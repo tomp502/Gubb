@@ -1,0 +1,37 @@
+<style>
+.editor-layout { display: block; }
+.editor-surface { box-sizing: border-box; min-height: 100%; padding-left: 16px; padding-right: 16px; padding-top: 14px; padding-bottom: 14px; }
+.editor-heading { height: 30px; margin-bottom: 4px; }
+.editor-message { height: 24px; margin-bottom: 8px; }
+.editor-button { box-sizing: border-box; height: 32px; margin-bottom: 6px; padding-left: 8px; padding-right: 8px; }
+.editor-row { display: flex; flex-direction: row; flex-wrap: wrap; gap: 6px; }
+.editor-textarea { width: 100%; height: 132px; font-size: 16px; padding-left: 0px; padding-right: 0px; padding-top: 0px; padding-bottom: 0px; border-left-width: 0px; border-right-width: 0px; border-top-width: 0px; border-bottom-width: 0px; border-radius: 0px; margin-bottom: 8px; }
+.editor-status { height: 28px; font-size: 13px; }
+</style>
+<div id="text-editor-theme-root" class="gubb-surface editor-surface editor-layout editor-theme">
+<label id="text-editor-theme-title" class="editor-layout editor-heading">TextEditor themes</label>
+<label id="text-editor-theme-instructions" class="editor-layout editor-message">Post confirmation with F8 (nonblocking) or Shift+F8 (blocking). F6 switches themes. Ctrl+S and Ctrl+F count requests. Ctrl+arrows/deletion, PageUp/Down, Shift selects.</label>
+<button id="text-editor-theme-cycle" class="editor-layout editor-button">Switch theme</button>
+<button id="text-editor-replace-selection" class="editor-layout editor-button">Replace selection</button>
+<div id="text-editor-prompt-examples" class="editor-layout editor-row">
+<button id="text-editor-error-prompt" class="editor-layout editor-button">Blocking error prompt</button>
+<button id="text-editor-nonblocking-prompt" class="editor-layout editor-button">Nonblocking prompt</button>
+<button id="text-editor-confirmation-prompt" class="editor-layout editor-button">Confirmation prompt</button>
+<button id="text-editor-nonblocking-confirmation" class="editor-layout editor-button">Nonblocking confirmation</button>
+</div>
+<button id="editor-enabled" class="editor-layout editor-button" data-gubb-togglebutton="true" data-gubb-is-checked="true">Editor enabled</button>
+<button id="editor-local-colours" class="editor-layout editor-button" data-gubb-togglebutton="true" data-gubb-is-checked="false">Local editor colours</button>
+<textarea id="text-editor-theme-editor" class="editor-layout editor-textarea" wrap="off">First short line
+Second line has more words to cross with Ctrl+Right
+Third
+Fourth line has a longer stretch of text for vertical caret movement
+Fifth
+Sixth line
+Seventh line
+Eighth line
+Ninth line
+Tenth line
+Eleventh line
+Twelfth line</textarea>
+<label id="text-editor-theme-status" class="editor-layout editor-status">Theme: WinForms Light. Local editor colours are clear.</label>
+</div>

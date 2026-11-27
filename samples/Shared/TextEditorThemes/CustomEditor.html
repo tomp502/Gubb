@@ -1,0 +1,25 @@
+<style>
+.editor-layout { display: block; }
+.editor-surface { box-sizing: border-box; min-height: 100%; padding-left: 16px; padding-right: 16px; padding-top: 14px; padding-bottom: 14px; }
+.gubb-surface { background-color: #f3f4f6; color: #263449; font-size: 16px; }
+.editor-heading { display: block; height: 30px; margin-bottom: 4px; }
+.editor-message { display: block; height: 24px; margin-bottom: 8px; }
+.editor-button { display: block; box-sizing: border-box; height: 32px; margin-bottom: 6px; padding-left: 8px; padding-right: 8px; }
+.editor-textarea { display: block; box-sizing: border-box; width: 100%; height: 132px; font-size: 16px; padding-left: 0px; padding-right: 0px; padding-top: 0px; padding-bottom: 0px; border-left-width: 0px; border-right-width: 0px; border-top-width: 0px; border-bottom-width: 0px; border-radius: 0px; margin-bottom: 8px; }
+.editor-status { display: block; height: 28px; font-size: 13px; }
+.editor-theme { background-color: #e8f0fb; color: #233952; }
+.editor-theme label { font-size: 16px; }
+.editor-theme button { font-size: 16px; }
+.editor-theme button { background-color: #315d92; color: #ffffff; }
+.editor-theme button:hover { background-color: #447db8; }
+.editor-theme button:focus { background-color: #5b86b5; }
+.editor-theme button:active { background-color: #203f67; }
+.editor-theme button:disabled { background-color: #9299a4; color: #e2e4e8; }
+.editor-theme textarea { color: #263449; background-color: #ffffff; -gubb-text-editor-frame-color: #77869b; -gubb-text-editor-selection-background-color: #d7e8ff; }
+.editor-theme textarea:focus { -gubb-text-editor-focus-frame-color: #2563eb; }
+.editor-theme textarea:disabled { color: #687385; background-color: #e7ebf1; -gubb-text-editor-frame-color: #c4ccd7; -gubb-text-editor-focus-frame-color: #c4ccd7; -gubb-text-editor-selection-background-color: #c9d9ee; }
+</style>
+<div>
+  <button id="editor-enabled" class="editor-layout editor-button" data-gubb-togglebutton="true" data-gubb-is-checked="true">Editor enabled</button>
+  <button id="editor-local-colours" class="editor-layout editor-button" data-gubb-togglebutton="true" data-gubb-is-checked="false">Local editor colours</button>
+</div>

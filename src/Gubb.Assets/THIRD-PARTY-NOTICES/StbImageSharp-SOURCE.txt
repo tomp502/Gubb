@@ -1,0 +1,9 @@
+StbImageSharp 2.30.16
+  NuGet package: https://www.nuget.org/packages/StbImageSharp/2.30.16
+  Package metadata declares `Unlicense OR MIT` and pins repository commit
+  125af70cb557033f2c46aec8e82eaaf72ac49817 at
+  https://github.com/StbSharp/StbImageSharp.
+  The package archive contains no licence text. The package's dual licensing
+  follows stb_image's original alternatives; the retained MIT text carries its
+  2017 Sean Barrett attribution. The MIT and Unlicense texts are retained as
+  StbImageSharp-MIT.txt and StbImageSharp-Unlicense.txt.

@@ -1,0 +1,137 @@
+using Gubb.Testing;
+
+internal static class TextAreaCase
+{
+    private const string NotesText = "Draft note";
+    private const string ArchivedText = "Do not edit this note.\nIts second line is part of the initial value.";
+
+    internal static async Task RunAsync(GubbTestApp app, CancellationToken token)
+    {
+        GubbTestWindow window = app.MainWindow;
+        GubbTestElement notesCaption = window.ById("notes-caption");
+        GubbTestElement notes = window.ById("notes");
+        GubbTestElement archivedCaption = window.ById("locked-notes-caption");
+        GubbTestElement archived = window.ById("locked-notes");
+
+        await notesCaption.ClickAsync(token);
+        await notes.ExpectFocusedAsync(token);
+        await notes.TypeTextAsync(NotesText, token);
+
+        GubbTestTextState edited = await notes.ReadTextStateAsync(token);
+        if (edited.Kind != "TextEditor" || edited.Text != NotesText || edited.TextLength != NotesText.Length ||
+            edited.CaretIndex != NotesText.Length || edited.SelectionStart != NotesText.Length || edited.SelectionLength != 0)
+            throw new InvalidOperationException("Working notes did not retain the typed text and collapsed end selection.");
+
+        await notes.ExpectFocusedAsync(token);
+        await window.PressAsync(GubbTestKey.Home, token);
+        GubbTestTextState home = await notes.ReadTextStateAsync(token);
+        if (home.Text != NotesText || home.CaretIndex != 0 || home.SelectionStart != 0 || home.SelectionLength != 0)
+            throw new InvalidOperationException("Home did not move the working notes caret to the start.");
+
+        await notes.ExpectFocusedAsync(token);
+        await window.PressAsync(GubbTestKey.End, token);
+        await notes.ExpectFocusedAsync(token);
+        await window.PressChordAsync(GubbTestChord.ShiftHome, token);
+        GubbTestTextState selected = await notes.ReadTextStateAsync(token);
+        if (selected.Text != NotesText || selected.CaretIndex != 0 || selected.SelectionStart != 0 || selected.SelectionLength != NotesText.Length)
+            throw new InvalidOperationException("Shift+Home did not select the working notes from the end to the start.");
+
+        await notes.ExpectFocusedAsync(token);
+        await notes.TypeTextAsync("x", token);
+        GubbTestTextState replaced = await notes.ReadTextStateAsync(token);
+        if (replaced.Text != "x" || replaced.TextLength != 1 || replaced.CaretIndex != 1 ||
+            replaced.SelectionStart != 1 || replaced.SelectionLength != 0)
+            throw new InvalidOperationException("Typing over the selected working notes did not replace that range.");
+
+        await notes.ExpectFocusedAsync(token);
+        await window.PressChordAsync(GubbTestChord.ControlZ, token);
+        GubbTestTextState undone = await notes.ReadTextStateAsync(token);
+        if (undone.Text != NotesText || undone.CaretIndex != 0 || undone.SelectionStart != 0 || undone.SelectionLength != NotesText.Length)
+            throw new InvalidOperationException("Undo did not restore the replaced working notes text and selection.");
+
+        await notes.ExpectFocusedAsync(token);
+        await window.PressChordAsync(GubbTestChord.ControlY, token);
+        edited = await notes.ReadTextStateAsync(token);
+        if (edited.Text != "x" || edited.CaretIndex != 1 || edited.SelectionStart != 1 || edited.SelectionLength != 0)
+            throw new InvalidOperationException("Redo did not restore the replacement text and caret.");
+
+        await notes.ExpectFocusedAsync(token);
+        await window.PressChordAsync(GubbTestChord.ControlZ, token);
+        await notes.ExpectFocusedAsync(token);
+        await window.PressAsync(GubbTestKey.End, token);
+        edited = await notes.ReadTextStateAsync(token);
+        if (edited.Text != NotesText || edited.CaretIndex != NotesText.Length || edited.SelectionStart != NotesText.Length || edited.SelectionLength != 0)
+            throw new InvalidOperationException("Undo and End did not restore the original working notes and final caret.");
+
+        await notes.ExpectFocusedAsync(token);
+        GubbTestTextEditorScrollState textViewport = await notes.ReadTextEditorScrollAsync(token);
+        double textY = textViewport.ViewportClipTop - textViewport.ViewportTop + 9;
+        double textLeft = textViewport.ViewportClipLeft - textViewport.ViewportLeft;
+        double textRight = textLeft + textViewport.ViewportClipWidth;
+        double selectionStartX = textLeft + 1;
+        double selectionEndX = textRight - 1;
+        // This fixture's 15px "Draft note" line puts x=20 inside the first word, away from the viewport edge.
+        double wordClickX = textLeft + 20;
+        await notes.DoubleClickTextEditorAsync(wordClickX, textY, token);
+        GubbTestTextState word = await notes.ReadTextStateAsync(token);
+        if (word.Text != NotesText || word.SelectionStart is not int wordStart || word.SelectionLength != 5 ||
+            wordStart < 0 || wordStart + 5 > NotesText.Length || NotesText.Substring(wordStart, 5) != "Draft")
+            throw new InvalidOperationException($"A double click did not select the expected first word in working notes " +
+                $"(viewport={textViewport.ViewportLeft:R},{textViewport.ViewportTop:R},{textViewport.ViewportWidth:R},{textViewport.ViewportHeight:R}; " +
+                $"clip={textViewport.ViewportClipLeft:R},{textViewport.ViewportClipTop:R},{textViewport.ViewportClipWidth:R},{textViewport.ViewportClipHeight:R}; " +
+                $"viewportPoint={wordClickX:R},{textY:R}; logicalPoint={textViewport.ViewportLeft + wordClickX:R}," +
+                $"{textViewport.ViewportTop + textY:R}; caret={word.CaretIndex?.ToString() ?? "null"}; " +
+                $"selection={word.SelectionStart?.ToString() ?? "null"}+{word.SelectionLength?.ToString() ?? "null"}; " +
+                $"expected=Draft).");
+
+        await notes.DragTextEditorSelectionAsync(selectionStartX, textY, selectionEndX, textY, token);
+        GubbTestTextState range = await notes.ReadTextStateAsync(token);
+        if (range.Text != NotesText || range.SelectionStart != 0 || range.SelectionLength != NotesText.Length ||
+            range.CaretIndex != NotesText.Length)
+            throw new InvalidOperationException($"A pointer drag from the clipped line start to its far edge did not select the complete working notes line " +
+                $"(priorSelection={word.SelectionStart?.ToString() ?? "null"}+{word.SelectionLength?.ToString() ?? "null"}; " +
+                $"priorCaret={word.CaretIndex?.ToString() ?? "null"}; " +
+                $"actualSelection={range.SelectionStart?.ToString() ?? "null"}+{range.SelectionLength?.ToString() ?? "null"}; " +
+                $"actualCaret={range.CaretIndex?.ToString() ?? "null"}; " +
+                $"viewportStart={selectionStartX:R},{textY:R}; viewportEnd={selectionEndX:R},{textY:R}; " +
+                $"expectedSelection=0+{NotesText.Length}; expectedCaret={NotesText.Length}).");
+
+        await notes.ExpectFocusedAsync(token);
+        await window.PressAsync(GubbTestKey.End, token);
+        edited = await notes.ReadTextStateAsync(token);
+        if (edited.Text != NotesText || edited.CaretIndex != NotesText.Length || edited.SelectionStart != NotesText.Length || edited.SelectionLength != 0)
+            throw new InvalidOperationException("End did not restore a collapsed caret after pointer selection.");
+
+        await archivedCaption.ExpectTextAsync("Archived note (read-only)", token);
+        await archivedCaption.ClickAsync(token);
+        await archived.ExpectFocusedAsync(token);
+        GubbTestTextState archivedState = await archived.ReadTextStateAsync(token);
+        if (archivedState.Kind != "TextEditor" || archivedState.Text != ArchivedText || archivedState.TextLength != ArchivedText.Length)
+            throw new InvalidOperationException("The archived note did not retain its read-only authored contents.");
+
+        await window.ById("read").ClickAsync(token);
+        await window.ById("status").ExpectTextAsync(
+            $"Record ; read {NotesText.Length} UTF-16 code units: {NotesText}", token);
+        archivedState = await archived.ReadTextStateAsync(token);
+        if (archivedState.Text != ArchivedText || archivedState.TextLength != ArchivedText.Length)
+            throw new InvalidOperationException("Reading the working note changed the archived note contents.");
+    }
+
+    internal static async Task RunWslgAsync(GubbTestApp app, CancellationToken token)
+    {
+        GubbTestWindow window = app.MainWindow;
+        GubbTestElement notes = window.ById("notes");
+        await window.ById("notes-caption").ClickAsync(token);
+        await notes.ExpectFocusedAsync(token);
+        GubbTestTextState before = await notes.ReadTextStateAsync(token);
+        if (before.Kind != "TextEditor" || before.Text != string.Empty || before.TextLength != 0 ||
+            before.CaretIndex != 0 || before.SelectionStart != 0 || before.SelectionLength != 0)
+            throw new InvalidOperationException("The empty working notes editor did not begin with a collapsed caret at the start.");
+
+        await notes.TypeTextAsync("ab", token);
+        GubbTestTextState edited = await notes.ReadTextStateAsync(token);
+        if (edited.Kind != "TextEditor" || edited.Text != "ab" || edited.TextLength != 2 ||
+            edited.CaretIndex != 2 || edited.SelectionStart != 2 || edited.SelectionLength != 0)
+            throw new InvalidOperationException("Physical lowercase a/b input did not produce the exact working notes text and collapsed end caret.");
+    }
+}

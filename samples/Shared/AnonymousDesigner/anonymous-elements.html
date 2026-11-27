@@ -1,0 +1,35 @@
+<style>
+  * { display: block; box-sizing: border-box; }
+  .page { padding: 12px; background-color: #111a26; }
+  .board { display: flex; flex-direction: column; gap: 8px; }
+  .card { flex-grow: 0; flex-shrink: 1; flex-basis: auto; min-width: 0px; padding: 10px; background-color: #202d3d; }
+  .heading { color: #70d6ff; font-size: 18px; height: 24px; }
+  .copy { color: #b8c8dc; font-size: 14px; }
+  .inline { display: inline; }
+  .accent { color: #ffbf40; }
+  #named-control { color: #dce6f4; font-size: 14px; height: 24px; }
+  @media (min-width: 600px) {
+    .board { flex-direction: row; }
+    .card { flex-grow: 1; flex-shrink: 1; flex-basis: 0px; padding: 14px; }
+    .accent { color: #70d6ff; }
+  }
+</style>
+<div class="page">
+  <div class="board">
+    <div class="card">
+      <p class="heading">First anonymous card</p>
+      <p class="copy">The ordered text stays in the source around this <span class="inline accent">nested highlighted span</span> when you edit its colour.</p>
+      <div class="detail"><p class="copy">Nested <span class="inline">span</span> and surrounding text remain intact.</p></div>
+      <label id="named-control">Named control with its required ID</label>
+    </div>
+    <div class="card">
+      <p class="heading">Second anonymous card</p>
+      <p class="copy">Repeated anonymous containers remain separate rows, with their classes and ordinals shown in the sidebar.</p>
+      <div class="detail"><p class="copy"><span class="inline accent">Responsive colour</span> remains attached to this rule.</p></div>
+    </div>
+    <div class="card">
+      <p class="heading">Third anonymous card</p>
+      <p class="copy">Page through the generic elements and spans without adding IDs to the authored source.</p>
+    </div>
+  </div>
+</div>

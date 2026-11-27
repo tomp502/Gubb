@@ -1,0 +1,23 @@
+<link rel="stylesheet" href="jobs-desk.css">
+<div id="jobs-root">
+  <div id="header">
+    <label id="title">New quote</label>
+    <div id="customer-row">
+      <label id="customer-label" for="customer">Customer</label>
+      <select id="customer"></select>
+    </div>
+  </div>
+  <div id="line-slot">
+    <div id="line-grid" data-gubb-datagrid="true" data-gubb-datagrid-model='{"columns":[{"header":"Description","width":300},{"header":"Qty","width":80},{"header":"Unit price","width":140},{"header":"Amount","width":140}],"rows":[]}'></div>
+    <label id="empty-state">No quote lines yet. Add a line to start this quote.</label>
+  </div>
+  <div id="footer">
+    <button id="remove-line" onclick="remove-line">Remove selected line</button>
+    <button id="add-line" onclick="add-line">Add line</button>
+    <label id="validation-message"></label>
+    <div id="total-group">
+      <label id="total-label">Quote total</label>
+      <label id="quote-total"></label>
+    </div>
+  </div>
+</div>

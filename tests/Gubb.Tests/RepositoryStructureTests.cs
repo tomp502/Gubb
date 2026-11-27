@@ -1,0 +1,302 @@
+using System.Xml.Linq;
+using NUnit.Framework;
+
+namespace Gubb.Tests;
+
+[TestFixture]
+public sealed class RepositoryStructureTests
+{
+    private static readonly string[] ExpectedProjects =
+    [
+        "src/Gubb.Contracts/Gubb.Contracts.csproj",
+        "src/Gubb/Gubb.csproj",
+        "src/Gubb.Html/Gubb.Html.csproj",
+        "src/Gubb.Assets/Gubb.Assets.csproj",
+        "src/Gubb.Hosting/Gubb.Hosting.csproj",
+        "src/Gubb.Shortcuts/Gubb.Shortcuts.csproj",
+        "src/Gubb.Hosting.Win32/Gubb.Hosting.Win32.csproj",
+        "src/Gubb.Hosting.Wayland/Gubb.Hosting.Wayland.csproj",
+        "src/Gubb.Hosting.Desktop.Win32/Gubb.Hosting.Desktop.Win32.csproj",
+        "src/Gubb.Hosting.Desktop.Wayland/Gubb.Hosting.Desktop.Wayland.csproj",
+        "src/Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj",
+        "src/Gubb.Settings/Gubb.Settings.csproj",
+        "src/Gubb.Platform.Win32/Gubb.Platform.Win32.csproj",
+        "src/Gubb.Platform.Wayland/Gubb.Platform.Wayland.csproj",
+        "src/Gubb.Rendering.Vulkan/Gubb.Rendering.Vulkan.csproj",
+        "src/Gubb.Testing/Gubb.Testing.csproj",
+        "tools/Gubb.Build/Gubb.Build.csproj",
+        "tools/Gubb.Designer/Gubb.Designer.csproj",
+        "tools/Gubb.Notifications.Generator/Gubb.Notifications.Generator.csproj",
+        "tools/Gubb.WinFormsReference/Gubb.WinFormsReference.csproj",
+        "tools/Gubb.TestScripter/Gubb.TestScripter.csproj",
+        "samples/Gubb.Playground.Win32/Gubb.Playground.Win32.csproj",
+        "samples/Gubb.Playground.Wayland/Gubb.Playground.Wayland.csproj",
+        "samples/Gubb.Counter.Win32/Gubb.Counter.Win32.csproj",
+        "samples/Gubb.Counter.Wayland/Gubb.Counter.Wayland.csproj",
+        "samples/Gubb.CustomControls/Gubb.CustomControls.csproj",
+        "samples/Gubb.Settings.Sample/Gubb.Settings.Sample.csproj",
+        "samples/SearchField.Library/Gubb.SearchField.csproj",
+        "samples/SearchField.Consumer/Gubb.SearchField.Consumer.csproj",
+        "tests/Gubb.Tests/Gubb.Tests.csproj",
+        "tests/Gubb.Html.Conformance/Gubb.Html.Conformance.csproj",
+        "tests/Gubb.Assets.Tests/Gubb.Assets.Tests.csproj",
+        "tests/Gubb.PlatformHarness/Gubb.PlatformHarness.csproj",
+        "tests/Gubb.Project.Tests/Gubb.Project.Tests.csproj",
+        "tests/Gubb.Proofs.Win32/Gubb.Proofs.Win32.csproj",
+        "tests/Gubb.Proofs.Wayland/Gubb.Proofs.Wayland.csproj",
+        "samples/Calculator/Gubb.Calculator.csproj",
+        "samples/LiveDashboard/Gubb.LiveDashboard.csproj",
+        "samples/JobsDesk/Gubb.JobsDesk.csproj",
+        "samples/Paint/Gubb.Paint.csproj",
+        "samples/ProjectWorkbench/Gubb.ProjectWorkbench.csproj"
+    ];
+
+    // These projects are independent templates or packaging entry points, not solution members.
+    private static readonly HashSet<string> IndependentProjects = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "samples/Gubb.Starter/Gubb.Starter.csproj",
+        "samples/Gubb.Starter.TwoForm/Gubb.Starter.TwoForm.csproj",
+        "tools/Gubb.Packaging.Testing.Windows/Gubb.Packaging.Testing.Windows.csproj",
+        "tools/Gubb.Packaging.Wayland/Gubb.Packaging.Wayland.csproj",
+        "tools/Gubb.Packaging.Windows/Gubb.Packaging.Windows.csproj",
+        "samples/QuoteForm.Direct/Gubb.QuoteForm.Direct.csproj",
+        "samples/QuoteForm.Mvc/Gubb.QuoteForm.Mvc.csproj",
+        "samples/QuoteForm.Mvvm/Gubb.QuoteForm.Mvvm.csproj",
+        "samples/ShippingBilling.Binding/ShippingBilling.Binding.csproj",
+        "samples/BackgroundWork.Consumer/Gubb.BackgroundWork.Consumer.csproj"
+    };
+
+    private static readonly IReadOnlyDictionary<string, string[]> AllowedReferences =
+        new Dictionary<string, string[]>
+        {
+            ["src/Gubb.Contracts/Gubb.Contracts.csproj"] = [],
+            ["src/Gubb/Gubb.csproj"] = ["src/Gubb.Contracts/Gubb.Contracts.csproj", "src/Gubb.Assets/Gubb.Assets.csproj"],
+            ["src/Gubb.Html/Gubb.Html.csproj"] = ["src/Gubb/Gubb.csproj"],
+            ["src/Gubb.Assets/Gubb.Assets.csproj"] = ["src/Gubb.Contracts/Gubb.Contracts.csproj"],
+            ["src/Gubb.Hosting/Gubb.Hosting.csproj"] = ["src/Gubb/Gubb.csproj", "src/Gubb.Contracts/Gubb.Contracts.csproj"],
+            ["src/Gubb.Shortcuts/Gubb.Shortcuts.csproj"] = ["src/Gubb.Hosting/Gubb.Hosting.csproj", "src/Gubb.Contracts/Gubb.Contracts.csproj"],
+            ["src/Gubb.Hosting.Win32/Gubb.Hosting.Win32.csproj"] = ["src/Gubb.Hosting/Gubb.Hosting.csproj", "src/Gubb.Contracts/Gubb.Contracts.csproj", "src/Gubb.Platform.Win32/Gubb.Platform.Win32.csproj"],
+            ["src/Gubb.Hosting.Wayland/Gubb.Hosting.Wayland.csproj"] = ["src/Gubb.Hosting/Gubb.Hosting.csproj", "src/Gubb.Contracts/Gubb.Contracts.csproj", "src/Gubb.Platform.Wayland/Gubb.Platform.Wayland.csproj"],
+            ["src/Gubb.Hosting.Desktop.Win32/Gubb.Hosting.Desktop.Win32.csproj"] = ["src/Gubb.Hosting/Gubb.Hosting.csproj", "src/Gubb.Hosting.Win32/Gubb.Hosting.Win32.csproj", "src/Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj"],
+            ["src/Gubb.Hosting.Desktop.Wayland/Gubb.Hosting.Desktop.Wayland.csproj"] = ["src/Gubb.Hosting/Gubb.Hosting.csproj", "src/Gubb.Hosting.Wayland/Gubb.Hosting.Wayland.csproj", "src/Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj"],
+            ["src/Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj"] = ["src/Gubb.Hosting/Gubb.Hosting.csproj", "src/Gubb.Contracts/Gubb.Contracts.csproj", "src/Gubb.Rendering.Vulkan/Gubb.Rendering.Vulkan.csproj"],
+            ["src/Gubb.Settings/Gubb.Settings.csproj"] = [],
+            ["src/Gubb.Platform.Win32/Gubb.Platform.Win32.csproj"] = [],
+            ["src/Gubb.Platform.Wayland/Gubb.Platform.Wayland.csproj"] = [],
+            ["src/Gubb.Rendering.Vulkan/Gubb.Rendering.Vulkan.csproj"] = ["src/Gubb/Gubb.csproj", "src/Gubb.Contracts/Gubb.Contracts.csproj"],
+            ["src/Gubb.Testing/Gubb.Testing.csproj"] = ["src/Gubb.Contracts/Gubb.Contracts.csproj"],
+            ["tools/Gubb.Build/Gubb.Build.csproj"] = ["src/Gubb.Html/Gubb.Html.csproj"],
+            ["tools/Gubb.Designer/Gubb.Designer.csproj"] = ["src/Gubb/Gubb.csproj", "src/Gubb.Html/Gubb.Html.csproj", "src/Gubb.Hosting/Gubb.Hosting.csproj", "src/Gubb.Hosting.Win32/Gubb.Hosting.Win32.csproj", "src/Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj"],
+            ["tools/Gubb.Notifications.Generator/Gubb.Notifications.Generator.csproj"] = [],
+            ["tools/Gubb.WinFormsReference/Gubb.WinFormsReference.csproj"] = [],
+            ["tools/Gubb.TestScripter/Gubb.TestScripter.csproj"] = ["src/Gubb.Testing/Gubb.Testing.csproj", "src/Gubb.Html/Gubb.Html.csproj", "src/Gubb.Assets/Gubb.Assets.csproj"],
+            ["samples/Gubb.Playground.Win32/Gubb.Playground.Win32.csproj"] = ["src/Gubb/Gubb.csproj", "src/Gubb.Html/Gubb.Html.csproj", "src/Gubb.Hosting/Gubb.Hosting.csproj", "src/Gubb.Shortcuts/Gubb.Shortcuts.csproj", "src/Gubb.Hosting.Win32/Gubb.Hosting.Win32.csproj", "src/Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj", "src/Gubb.Assets/Gubb.Assets.csproj", "src/Gubb.Platform.Win32/Gubb.Platform.Win32.csproj", "src/Gubb.Rendering.Vulkan/Gubb.Rendering.Vulkan.csproj", "tools/Gubb.Notifications.Generator/Gubb.Notifications.Generator.csproj"],
+            ["samples/Gubb.Playground.Wayland/Gubb.Playground.Wayland.csproj"] = ["src/Gubb/Gubb.csproj", "src/Gubb.Html/Gubb.Html.csproj", "src/Gubb.Hosting.Wayland/Gubb.Hosting.Wayland.csproj", "src/Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj", "src/Gubb.Hosting/Gubb.Hosting.csproj", "src/Gubb.Shortcuts/Gubb.Shortcuts.csproj", "src/Gubb.Rendering.Vulkan/Gubb.Rendering.Vulkan.csproj", "src/Gubb.Platform.Wayland/Gubb.Platform.Wayland.csproj", "tools/Gubb.Notifications.Generator/Gubb.Notifications.Generator.csproj"],
+            ["samples/Gubb.Counter.Win32/Gubb.Counter.Win32.csproj"] = ["src/Gubb.Hosting.Desktop.Win32/Gubb.Hosting.Desktop.Win32.csproj"],
+            ["samples/Gubb.Counter.Wayland/Gubb.Counter.Wayland.csproj"] = ["src/Gubb.Hosting.Desktop.Wayland/Gubb.Hosting.Desktop.Wayland.csproj"],
+            ["samples/Gubb.CustomControls/Gubb.CustomControls.csproj"] = ["src/Gubb/Gubb.csproj", "src/Gubb.Hosting.Desktop.Win32/Gubb.Hosting.Desktop.Win32.csproj", "src/Gubb.Hosting.Desktop.Wayland/Gubb.Hosting.Desktop.Wayland.csproj", "tools/Gubb.Build/Gubb.Build.csproj"],
+            ["samples/SearchField.Library/Gubb.SearchField.csproj"] = ["src/Gubb.Hosting.Desktop.Win32/Gubb.Hosting.Desktop.Win32.csproj", "src/Gubb.Hosting.Desktop.Wayland/Gubb.Hosting.Desktop.Wayland.csproj", "tools/Gubb.Build/Gubb.Build.csproj"],
+            ["samples/SearchField.Consumer/Gubb.SearchField.Consumer.csproj"] = ["samples/SearchField.Library/Gubb.SearchField.csproj", "samples/Gubb.CustomControls/Gubb.CustomControls.csproj", "src/Gubb.Hosting.Desktop.Win32/Gubb.Hosting.Desktop.Win32.csproj", "src/Gubb.Hosting.Desktop.Wayland/Gubb.Hosting.Desktop.Wayland.csproj", "tools/Gubb.Build/Gubb.Build.csproj"],
+            ["samples/Gubb.Settings.Sample/Gubb.Settings.Sample.csproj"] = ["src/Gubb.Settings/Gubb.Settings.csproj"],
+            ["tests/Gubb.Tests/Gubb.Tests.csproj"] = ["src/Gubb/Gubb.csproj", "src/Gubb.Contracts/Gubb.Contracts.csproj"],
+            ["tests/Gubb.Html.Conformance/Gubb.Html.Conformance.csproj"] = ["src/Gubb.Html/Gubb.Html.csproj", "src/Gubb/Gubb.csproj"],
+            ["tests/Gubb.Assets.Tests/Gubb.Assets.Tests.csproj"] = ["src/Gubb.Assets/Gubb.Assets.csproj"],
+            ["tests/Gubb.PlatformHarness/Gubb.PlatformHarness.csproj"] = ["src/Gubb/Gubb.csproj", "src/Gubb.Contracts/Gubb.Contracts.csproj", "src/Gubb.Platform.Win32/Gubb.Platform.Win32.csproj", "src/Gubb.Hosting/Gubb.Hosting.csproj", "src/Gubb.Hosting.Win32/Gubb.Hosting.Win32.csproj", "src/Gubb.Testing/Gubb.Testing.csproj"],
+            ["tests/Gubb.Project.Tests/Gubb.Project.Tests.csproj"] = ["src/Gubb.Hosting/Gubb.Hosting.csproj", "src/Gubb.Shortcuts/Gubb.Shortcuts.csproj", "src/Gubb.Settings/Gubb.Settings.csproj", "src/Gubb.Testing/Gubb.Testing.csproj", "src/Gubb.Hosting.Win32/Gubb.Hosting.Win32.csproj", "src/Gubb.Hosting.Wayland/Gubb.Hosting.Wayland.csproj", "src/Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj", "src/Gubb.Platform.Win32/Gubb.Platform.Win32.csproj", "src/Gubb.Platform.Wayland/Gubb.Platform.Wayland.csproj", "src/Gubb.Rendering.Vulkan/Gubb.Rendering.Vulkan.csproj", "tools/Gubb.Build/Gubb.Build.csproj", "tools/Gubb.Designer/Gubb.Designer.csproj", "tools/Gubb.Notifications.Generator/Gubb.Notifications.Generator.csproj", "tools/Gubb.TestScripter/Gubb.TestScripter.csproj", "samples/Gubb.Playground.Win32/Gubb.Playground.Win32.csproj", "samples/Gubb.Playground.Wayland/Gubb.Playground.Wayland.csproj", "samples/Gubb.Settings.Sample/Gubb.Settings.Sample.csproj", "samples/LiveDashboard/Gubb.LiveDashboard.csproj", "samples/Paint/Gubb.Paint.csproj", "samples/Calculator/Gubb.Calculator.csproj", "samples/JobsDesk/Gubb.JobsDesk.csproj", "samples/ProjectWorkbench/Gubb.ProjectWorkbench.csproj", "samples/Gubb.Counter.Win32/Gubb.Counter.Win32.csproj", "samples/QuoteForm.Direct/Gubb.QuoteForm.Direct.csproj", "samples/QuoteForm.Mvc/Gubb.QuoteForm.Mvc.csproj", "samples/QuoteForm.Mvvm/Gubb.QuoteForm.Mvvm.csproj", "samples/SearchField.Consumer/Gubb.SearchField.Consumer.csproj"],
+            ["tests/Gubb.Proofs.Win32/Gubb.Proofs.Win32.csproj"] = ["src/Gubb/Gubb.csproj", "src/Gubb.Hosting/Gubb.Hosting.csproj", "src/Gubb.Hosting.Win32/Gubb.Hosting.Win32.csproj", "src/Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj", "src/Gubb.Shortcuts/Gubb.Shortcuts.csproj", "src/Gubb.Assets/Gubb.Assets.csproj", "src/Gubb.Rendering.Vulkan/Gubb.Rendering.Vulkan.csproj"],
+            ["tests/Gubb.Proofs.Wayland/Gubb.Proofs.Wayland.csproj"] = ["src/Gubb/Gubb.csproj", "src/Gubb.Hosting.Wayland/Gubb.Hosting.Wayland.csproj", "src/Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj", "src/Gubb.Shortcuts/Gubb.Shortcuts.csproj", "src/Gubb.Assets/Gubb.Assets.csproj", "src/Gubb.Rendering.Vulkan/Gubb.Rendering.Vulkan.csproj"],
+            ["samples/Calculator/Gubb.Calculator.csproj"] = ["src/Gubb/Gubb.csproj", "src/Gubb.Hosting/Gubb.Hosting.csproj", "src/Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj", "src/Gubb.Shortcuts/Gubb.Shortcuts.csproj", "src/Gubb.Hosting.Win32/Gubb.Hosting.Win32.csproj", "src/Gubb.Hosting.Wayland/Gubb.Hosting.Wayland.csproj"],
+            ["samples/LiveDashboard/Gubb.LiveDashboard.csproj"] = ["src/Gubb/Gubb.csproj", "src/Gubb.Hosting/Gubb.Hosting.csproj", "src/Gubb.Hosting.Win32/Gubb.Hosting.Win32.csproj", "src/Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj"],
+            ["samples/JobsDesk/Gubb.JobsDesk.csproj"] = ["src/Gubb/Gubb.csproj", "src/Gubb.Hosting/Gubb.Hosting.csproj", "src/Gubb.Hosting.Win32/Gubb.Hosting.Win32.csproj", "src/Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj"],
+            ["samples/Paint/Gubb.Paint.csproj"] = ["src/Gubb/Gubb.csproj", "src/Gubb.Hosting/Gubb.Hosting.csproj", "src/Gubb.Hosting.Win32/Gubb.Hosting.Win32.csproj", "src/Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj"],
+            ["samples/ProjectWorkbench/Gubb.ProjectWorkbench.csproj"] = ["src/Gubb/Gubb.csproj", "src/Gubb.Hosting/Gubb.Hosting.csproj", "src/Gubb.Hosting.Win32/Gubb.Hosting.Win32.csproj", "src/Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj", "src/Gubb.Shortcuts/Gubb.Shortcuts.csproj", "src/Gubb.Settings/Gubb.Settings.csproj"]
+        };
+
+    private static string RepositoryRoot
+    {
+        get
+        {
+            var directory = new DirectoryInfo(TestContext.CurrentContext.TestDirectory);
+            while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "Gubb.slnx")))
+            {
+                directory = directory.Parent;
+            }
+
+            return directory?.FullName ?? throw new DirectoryNotFoundException("Could not locate Gubb.slnx.");
+        }
+    }
+
+    [Test]
+    public void SolutionContainsEveryProjectUnderTheProjectRoots()
+    {
+        var root = RepositoryRoot;
+        var excludedDirectories = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ".git", ".agents", "artifacts", "bin", "obj"
+        };
+        var discovered = new[] { "src", "tools", "samples", "tests" }
+            .SelectMany(folder => Directory.EnumerateFiles(Path.Combine(root, folder), "*.csproj", SearchOption.AllDirectories))
+            .Where(path => !Path.GetRelativePath(root, path)
+                .Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                .Any(excludedDirectories.Contains))
+            .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/'))
+            .Where(path => !IndependentProjects.Contains(path))
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+        var expected = ExpectedProjects.Order(StringComparer.Ordinal).ToArray();
+
+        Assert.That(discovered, Is.EqualTo(expected));
+
+        var solution = XDocument.Load(Path.Combine(root, "Gubb.slnx"));
+        var listed = solution.Descendants("Project")
+            .Select(project => (string?)project.Attribute("Path"))
+            .Where(path => path is not null)
+            .Select(path => path!.Replace('\\', '/'))
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+
+        Assert.That(listed, Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void ProjectReferencesMatchTheDeclaredLayerBoundariesAndHaveNoCycles()
+    {
+        var root = RepositoryRoot;
+        var graph = ExpectedProjects.ToDictionary(path => path, path => ReadReferences(root, path));
+
+        foreach (var (project, references) in graph)
+        {
+            Assert.That(references.Order(StringComparer.Ordinal), Is.EqualTo(AllowedReferences[project].Order(StringComparer.Ordinal)), project);
+        }
+
+        var visiting = new HashSet<string>(StringComparer.Ordinal);
+        var visited = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var project in graph.Keys)
+        {
+            Visit(project);
+        }
+
+        void Visit(string project)
+        {
+            Assert.That(visiting.Add(project), Is.True, $"Reference cycle reaches {project}.");
+            if (visited.Add(project))
+            {
+                if (!graph.TryGetValue(project, out var references))
+                {
+                    Assert.That(IndependentProjects.Contains(project), Is.True, $"Unexpected project reference {project}.");
+                    references = ReadReferences(root, project);
+                }
+
+                foreach (var reference in references)
+                {
+                    Visit(reference);
+                }
+            }
+
+            visiting.Remove(project);
+        }
+    }
+
+    [Test]
+    public void SharedAndPlatformTargetFrameworksAreExplicit()
+    {
+        var root = RepositoryRoot;
+        var shared = XDocument.Load(Path.Combine(root, "Directory.Build.props"));
+        Assert.That(shared.Descendants("TargetFramework").Single().Value, Is.EqualTo("net10.0"));
+
+        foreach (var path in ExpectedProjects)
+        {
+            var project = XDocument.Load(Path.Combine(root, path));
+            var targetFrameworks = project.Descendants("TargetFramework").ToArray();
+            var localFrameworks = targetFrameworks
+                .Select(targetFramework => targetFramework.Value)
+                .Where(value => !string.IsNullOrEmpty(value))
+                .Distinct(StringComparer.Ordinal)
+                .Order(StringComparer.Ordinal)
+                .ToArray();
+            var expectedFrameworks = path == "tools/Gubb.Notifications.Generator/Gubb.Notifications.Generator.csproj"
+                ? new[] { "netstandard2.0" }
+                : path == "samples/Calculator/Gubb.Calculator.csproj"
+                    ? new[] { "net10.0", "net10.0-windows" }
+                    : path is "samples/Gubb.CustomControls/Gubb.CustomControls.csproj"
+                        or "samples/SearchField.Library/Gubb.SearchField.csproj"
+                        or "samples/SearchField.Consumer/Gubb.SearchField.Consumer.csproj"
+                        ? new[] { "net10.0", "net10.0-windows" }
+                    : path is "src/Gubb.Shortcuts/Gubb.Shortcuts.csproj"
+                        or "src/Gubb.Hosting.Desktop.Wayland/Gubb.Hosting.Desktop.Wayland.csproj"
+                        or "samples/Gubb.Counter.Wayland/Gubb.Counter.Wayland.csproj"
+                        or "tests/Gubb.Proofs.Wayland/Gubb.Proofs.Wayland.csproj"
+                        ? new[] { "net10.0" }
+                    : path is "src/Gubb.Hosting.Win32/Gubb.Hosting.Win32.csproj"
+                    or "src/Gubb.Hosting.Desktop.Win32/Gubb.Hosting.Desktop.Win32.csproj"
+                    or "tools/Gubb.Designer/Gubb.Designer.csproj"
+                    or "tools/Gubb.WinFormsReference/Gubb.WinFormsReference.csproj"
+                    or "src/Gubb.Platform.Win32/Gubb.Platform.Win32.csproj"
+                    or "samples/Gubb.Playground.Win32/Gubb.Playground.Win32.csproj"
+                    or "samples/Gubb.Counter.Win32/Gubb.Counter.Win32.csproj"
+                    or "tests/Gubb.PlatformHarness/Gubb.PlatformHarness.csproj"
+                    or "tests/Gubb.Project.Tests/Gubb.Project.Tests.csproj"
+                    or "tests/Gubb.Proofs.Win32/Gubb.Proofs.Win32.csproj"
+                    or "samples/LiveDashboard/Gubb.LiveDashboard.csproj"
+                    or "samples/JobsDesk/Gubb.JobsDesk.csproj"
+                    or "samples/Paint/Gubb.Paint.csproj"
+                    or "samples/ProjectWorkbench/Gubb.ProjectWorkbench.csproj"
+                    ? new[] { "net10.0-windows" }
+                    : [];
+            Assert.That(localFrameworks, Is.EqualTo(expectedFrameworks), path);
+
+            if (path == "samples/Calculator/Gubb.Calculator.csproj")
+            {
+                var runtimeFrameworks = targetFrameworks
+                    .Where(targetFramework => ((string?)targetFramework.Attribute("Condition"))?.Contains("RuntimeIdentifier", StringComparison.Ordinal) == true)
+                    .Select(targetFramework => (Condition: (string?)targetFramework.Attribute("Condition"), Framework: targetFramework.Value))
+                    .ToArray();
+                Assert.That(runtimeFrameworks, Is.EquivalentTo(new[]
+                {
+                    ("'$(RuntimeIdentifier)' == 'win-x64'", "net10.0-windows"),
+                    ("'$(RuntimeIdentifier)' == 'linux-x64'", "net10.0")
+                }), path);
+            }
+        }
+    }
+
+    [Test]
+    public void ProductionProjectsDoNotReferenceToolsTestsOrTestPackages()
+    {
+        var root = RepositoryRoot;
+        foreach (var path in ExpectedProjects.Where(path => path.StartsWith("src/", StringComparison.Ordinal)))
+        {
+            var project = XDocument.Load(Path.Combine(root, path));
+            var references = project.Descendants("ProjectReference")
+                .Select(reference => (string?)reference.Attribute("Include") ?? string.Empty);
+            Assert.That(references.Any(reference => reference.Contains("tools", StringComparison.OrdinalIgnoreCase)
+                || reference.Contains("tests", StringComparison.OrdinalIgnoreCase)), Is.False, path);
+
+            var testPackages = project.Descendants("PackageReference")
+                .Select(reference => (string?)reference.Attribute("Include") ?? string.Empty)
+                .Where(package => package.Equals("Microsoft.NET.Test.Sdk", StringComparison.OrdinalIgnoreCase)
+                    || package.StartsWith("NUnit", StringComparison.OrdinalIgnoreCase)
+                    || package.StartsWith("xunit", StringComparison.OrdinalIgnoreCase)
+                    || package.StartsWith("MSTest", StringComparison.OrdinalIgnoreCase)
+                    || package.StartsWith("Microsoft.TestPlatform", StringComparison.OrdinalIgnoreCase));
+            Assert.That(testPackages, Is.Empty, path);
+        }
+    }
+
+    private static string[] ReadReferences(string root, string projectPath)
+    {
+        var projectFile = Path.Combine(root, projectPath.Replace('/', Path.DirectorySeparatorChar));
+        return XDocument.Load(projectFile).Descendants("ProjectReference")
+            .Select(reference =>
+            {
+                var include = (string?)reference.Attribute("Include")
+                    ?? throw new InvalidDataException($"Project reference in {projectPath} has no Include.");
+                var normalizedInclude = include
+                    .Replace('\\', Path.DirectorySeparatorChar)
+                    .Replace('/', Path.DirectorySeparatorChar);
+                var absolutePath = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(projectFile)!, normalizedInclude));
+                return Path.GetRelativePath(root, absolutePath).Replace('\\', '/');
+            })
+            .ToArray();
+    }
+}

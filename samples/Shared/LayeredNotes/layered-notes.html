@@ -1,0 +1,162 @@
+<style>
+  * { box-sizing: border-box; }
+  #notes-host {
+    --card-a-level: 1;
+    display: block;
+    width: auto;
+    height: 760px;
+    padding: 0px;
+    overflow-x: auto;
+    overflow-y: auto;
+    color: #e8edf2;
+    background-color: #121c25;
+    font-family: "Noto Sans";
+    font-size: 15px;
+  }
+  #notes-content { display: block; width: auto; height: auto; padding: 20px; }
+  #layer-cue:hover + #notes-stage { --card-a-level: 3; }
+  #layer-cue {
+    display: block;
+    height: 36px;
+    margin-bottom: 10px;
+    padding: 8px;
+    color: #e8f5fc;
+    background-color: #2b5368;
+    font-size: 13px;
+  }
+  #notes-stage {
+    position: relative;
+    width: auto;
+    height: 480px;
+    background-color: #0d151c;
+  }
+  #card-a, #card-b {
+    position: absolute;
+    padding: 14px;
+    border: 1px solid #597487;
+  }
+  #card-a {
+    top: 22px;
+    left: 20px;
+    width: 410px;
+    height: 350px;
+    z-index: var(--card-a-level);
+    color: #eef4f7;
+    background-color: #203544;
+  }
+  #card-b {
+    top: 118px;
+    left: 260px;
+    width: 440px;
+    height: 330px;
+    z-index: 2;
+    color: #f5eee3;
+    background-color: #44372d;
+  }
+  #card-a-title, #card-b-title {
+    display: block;
+    margin-bottom: 8px;
+    font-size: 18px;
+  }
+  #card-a-copy, #card-b-copy { display: block; margin-bottom: 10px; }
+  #editor-a, #editor-b {
+    display: block;
+    width: 360px;
+    height: 126px;
+    color: #eaf0f4;
+    background-color: #10191f;
+  }
+  #action-a {
+    position: absolute;
+    top: 190px;
+    left: 310px;
+    width: 104px;
+    height: 34px;
+    z-index: 100;
+    color: #fff;
+    background-color: #23718e;
+  }
+  #editor-b { width: 390px; color: #d5d0ca; background-color: #251f1a; }
+  #followup { display: block; margin-top: 14px; padding: 12px; color: #d4dfe6; background-color: #1b2934; }
+  #followup-title { display: block; margin-bottom: 8px; color: #f2f6f8; }
+  #followup-editor { display: block; width: 640px; height: 72px; }
+  #tech-summary { display: block; margin-top: 12px; padding: 12px; color: #e0e8ed; background-color: #1d2c37; }
+  #tech-summary-title { display: block; margin-bottom: 8px; font-size: 18px; }
+  #reference-grid { display: grid; width: 100%; grid-template-columns: 132px minmax(0, 1fr); gap: 6px; margin: 0; }
+  #reference-grid dt { display: block; margin: 0; color: #8fd4ef; }
+  #reference-grid dd { display: block; margin: 0; }
+  #summary-wide-term, #summary-wide-copy { grid-column-start: 1; grid-column-end: span 2; }
+  #summary-figure { display: block; margin: 10px 0 0; }
+  #summary-caption { display: block; margin-bottom: 6px; color: #8fd4ef; }
+  #summary-pre { display: block; margin: 0; padding: 8px; color: #dceaf1; background-color: #101920; white-space: pre-wrap; }
+  @media (max-height: 760px) { #notes-host { height: 680px; } }
+  @media (max-height: 680px) { #notes-host { height: 600px; } }
+  @media (max-height: 600px) { #notes-host { height: 520px; } }
+  @media (max-height: 520px) { #notes-host { height: 440px; } }
+  @media (max-height: 440px) { #notes-host { height: 360px; } }
+  @media (max-width: 620px) {
+    #notes-stage { height: 470px; }
+    #card-a { top: 18px; left: 14px; width: 360px; }
+    #card-b { top: 112px; left: 94px; width: 350px; }
+    #editor-a { width: 310px; }
+    #editor-b { width: 300px; }
+    #action-a { left: 250px; }
+    #followup-editor { width: 400px; }
+    #reference-grid { grid-template-columns: minmax(0, 1fr); }
+    #summary-wide-term, #summary-wide-copy { grid-column-start: 1; grid-column-end: span 1; }
+  }
+</style>
+
+<div id="notes-host">
+  <div id="notes-content">
+    <label id="layer-cue">Hover this cue to raise Note A above Note B; move away to restore the original layer order.</label>
+    <div id="notes-stage">
+      <section id="card-a">
+      <label id="card-a-title">Note A: working draft</label>
+      <p id="card-a-copy">This enabled editor keeps its own multiline text while the card overlaps the reference note.</p>
+      <textarea id="editor-a" wrap="off">Connection draft
+  format = json
+  literal = &lt;profile&gt; &amp; keep this text
+  closing-tag sample = &lt;/textarea&gt; remains text
+  long-line = this deliberately continues past the editor width so horizontal movement can be checked
+  status = ready
+  retry = queued
+  owner = support
+  region = west
+  note = retain these lines while resizing</textarea>
+      <button id="action-a" onclick="designer-noop">A layered action</button>
+      </section>
+      <section id="card-b">
+      <label id="card-b-title">Note B: read-only reference</label>
+      <p id="card-b-copy">This disabled editor sits above Note A until the cue raises A's stacking context.</p>
+      <textarea id="editor-b" wrap="off" disabled>Reference snapshot
+  endpoint = local
+  state = locked
+  edits are disabled in this note</textarea>
+      </section>
+    </div>
+    <section id="tech-summary">
+    <label id="tech-summary-title">Command and text reference</label>
+    <dl id="reference-grid">
+      <dt>Command</dt>
+      <dd>Press <kbd><span>Ctrl</span> + <kbd>Shift</kbd> + <kbd>P</kbd></kbd>; a query can return <samp><code>ready</code></samp>.</dd>
+      <dt>Configuration</dt>
+      <dd>Use <code>format = json</code> for the saved note.</dd>
+      <dt id="summary-wide-term">Literal text</dt>
+      <dd id="summary-wide-copy">The example keeps <code>&lt;profile&gt;</code> and <code>&amp;</code> as text.</dd>
+    </dl>
+    <figure id="summary-figure">
+      <figcaption id="summary-caption">A short transcript with a tab and a blank line</figcaption>
+      <pre id="summary-pre"><code>note inspect
+	state = ready
+
+	result = unchanged</code></pre>
+    </figure>
+    </section>
+    <section id="followup">
+    <label id="followup-title">After the layered notes</label>
+    <p id="followup-copy">This ordinary flow content follows the reserved stage height. Tab follows source order even though the action is absolutely positioned.</p>
+    <textarea id="followup-editor" wrap="off">Follow-up text stays editable.</textarea>
+    </section>
+  </div>
+</div>

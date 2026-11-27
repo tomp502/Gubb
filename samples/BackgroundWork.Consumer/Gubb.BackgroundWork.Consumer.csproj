@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Configurations>Debug;Release;WaylandDebug</Configurations>
+    <GubbBackgroundPlatform Condition="'$(Configuration)' == 'WaylandDebug'">Wayland</GubbBackgroundPlatform>
+    <RuntimeIdentifier Condition="'$(Configuration)' == 'WaylandDebug' and '$(GubbBackgroundPlatform)' == 'Wayland' and '$(RuntimeIdentifier)' == ''">linux-x64</RuntimeIdentifier>
+    <GubbBackgroundPlatform Condition="'$(GubbBackgroundPlatform)' == '' and '$(OS)' == 'Windows_NT'">Win32</GubbBackgroundPlatform>
+    <GubbBackgroundPlatform Condition="'$(GubbBackgroundPlatform)' == ''">Wayland</GubbBackgroundPlatform>
+    <TargetFramework Condition="'$(GubbBackgroundPlatform)' == 'Win32'">net10.0-windows</TargetFramework>
+    <TargetFramework Condition="'$(GubbBackgroundPlatform)' == 'Wayland'">net10.0</TargetFramework>
+    <OutputType Condition="'$(TargetFramework)' == 'net10.0-windows'">WinExe</OutputType>
+    <OutputType Condition="'$(TargetFramework)' == 'net10.0'">Exe</OutputType>
+    <RootNamespace>Gubb.BackgroundWork.Consumer</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+  <PropertyGroup>
+    <GubbPackageVersion Condition="'$(GubbPackageVersion)' == ''">0.8.0</GubbPackageVersion>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Configuration)' == 'WaylandDebug'">
+    <DebugSymbols>true</DebugSymbols>
+    <DebugType>portable</DebugType>
+    <Optimize>false</Optimize>
+    <DefineConstants>$(DefineConstants);DEBUG;TRACE</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(GUBB_PACKAGE_FEED)' != ''">
+    <RestoreAdditionalProjectSources>$(RestoreAdditionalProjectSources);$(GUBB_PACKAGE_FEED)</RestoreAdditionalProjectSources>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Gubb.Windows" Version="[$(GubbPackageVersion)]" Condition="'$(GubbBackgroundPlatform)' == 'Win32' and '$(GubbPackageVersion)' != ''" />
+    <PackageReference Include="Gubb.Wayland" Version="[$(GubbPackageVersion)]" Condition="'$(GubbBackgroundPlatform)' == 'Wayland' and '$(GubbPackageVersion)' != ''" />
+    <GubbForm Include="BackgroundWork.html" OutputFile="BackgroundWork.gubb" ResourceName="Gubb.BackgroundWork.Consumer.BackgroundWork.gubb" />
+  </ItemGroup>
+
+  <Target Name="RequireMatchedGubbPackage" BeforeTargets="Restore;PrepareForBuild" Condition="'$(GubbPackageVersion)' == ''">
+    <Error Text="Set GubbPackageVersion to the exact matched Gubb.Windows/Gubb.Wayland and Gubb.Build package version before restoring or building this package-only sample." />
+  </Target>
+</Project>

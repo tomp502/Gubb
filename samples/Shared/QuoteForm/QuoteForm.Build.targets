@@ -1,0 +1,48 @@
+<Project>
+  <PropertyGroup>
+    <GubbQuoteFormDirectory>$(MSBuildThisFileDirectory)</GubbQuoteFormDirectory>
+    <GubbQuoteFormRepositoryRoot>$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', '..', '..', '..'))/</GubbQuoteFormRepositoryRoot>
+    <GubbQuoteFormGeneratedFile>QuoteForm.gubb</GubbQuoteFormGeneratedFile>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(GUBB_PACKAGE_FEED)' != ''">
+    <RestoreAdditionalProjectSources>$(RestoreAdditionalProjectSources);$(GUBB_PACKAGE_FEED)</RestoreAdditionalProjectSources>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <UpToDateCheckInput Include="$(GubbQuoteFormDirectory)$(GubbQuoteFormEntry);$(GubbQuoteFormDirectory)QuoteFields.html;$(GubbQuoteFormDirectory)QuoteForm.css" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(GubbPackageVersion)' == ''">
+    <ProjectReference Include="$(GubbQuoteFormRepositoryRoot)tools/Gubb.Build/Gubb.Build.csproj"
+                      ReferenceOutputAssembly="false"
+                      GlobalPropertiesToRemove="RuntimeIdentifier;GubbQuotePlatform;GubbPackageVersion" />
+  </ItemGroup>
+
+  <Target Name="CompileQuoteForm" BeforeTargets="AssignTargetPaths"
+          Condition="'$(DesignTimeBuild)' != 'true' and '$(IsCrossTargetingBuild)' != 'true'">
+    <PropertyGroup>
+      <_GubbQuoteFormOutput>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', '$(GubbQuoteFormGeneratedFile)'))</_GubbQuoteFormOutput>
+      <_GubbQuoteFormBindingFile Condition="'$(GubbQuoteFormBindingClass)' != ''">$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'QuoteForm.bindings.g.cs'))</_GubbQuoteFormBindingFile>
+      <_GubbQuoteFormBindingArgs Condition="'$(GubbQuoteFormBindingClass)' != ''">--bindings &quot;$(GubbQuoteFormBindingClass)&quot; &quot;$(_GubbQuoteFormBindingFile)&quot;</_GubbQuoteFormBindingArgs>
+      <_GubbQuoteFormCompiler Condition="'$(GubbPackageVersion)' == ''">dotnet &quot;$(GubbQuoteFormRepositoryRoot)tools/Gubb.Build/bin/$(Configuration)/net10.0/Gubb.Build.dll&quot;</_GubbQuoteFormCompiler>
+      <_GubbQuoteFormCompiler Condition="'$(GubbPackageVersion)' != ''">dotnet tool run gubb-build</_GubbQuoteFormCompiler>
+    </PropertyGroup>
+
+    <MakeDir Directories="$([System.IO.Path]::GetDirectoryName('$(_GubbQuoteFormOutput)'))" />
+    <MSBuild Projects="$(GubbQuoteFormRepositoryRoot)tools/Gubb.Build/Gubb.Build.csproj"
+             Targets="Build" BuildInParallel="false"
+             Properties="Configuration=$(Configuration)"
+             RemoveProperties="TargetFramework;RuntimeIdentifier;RuntimeIdentifiers;GubbQuotePlatform;GubbPackageVersion"
+             Condition="'$(GubbPackageVersion)' == ''" />
+    <Exec WorkingDirectory="$(GubbQuoteFormDirectory)"
+          Command="$(_GubbQuoteFormCompiler) compile-html &quot;$(GubbQuoteFormDirectory)$(GubbQuoteFormEntry)&quot; &quot;$(_GubbQuoteFormOutput)&quot; --no-source-map --project-root &quot;$(GubbQuoteFormDirectory).&quot; $(_GubbQuoteFormBindingArgs)" />
+
+    <ItemGroup>
+      <EmbeddedResource Include="$(_GubbQuoteFormOutput)" LogicalName="$(RootNamespace).QuoteForm.gubb" />
+      <Compile Include="$(_GubbQuoteFormBindingFile)" Condition="'$(GubbQuoteFormBindingClass)' != ''" />
+    </ItemGroup>
+  </Target>
+</Project>

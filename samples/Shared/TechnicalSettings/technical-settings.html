@@ -1,0 +1,78 @@
+<style>
+  * { box-sizing: border-box; }
+  #settings-page {
+    display: block;
+    width: 760px;
+    max-width: 100%;
+    padding: 20px;
+    color: #e8edf2;
+    background-color: #151f29;
+    font-family: "Noto Sans";
+    font-size: 15px;
+  }
+  #settings-intro { display: block; margin-bottom: 10px; color: #b8c6d1; }
+  #settings-grid {
+    display: grid;
+    width: 100%;
+    grid-template-columns: 168px minmax(0, 1fr);
+    gap: 6px;
+    color: #e8edf2;
+  }
+  #grid-title, #apply-settings, #reference { grid-column-start: 1; grid-column-end: span 2; }
+  #grid-title { display: block; margin-bottom: 2px; font-size: 22px; }
+  .setting-label { display: block; padding-top: 4px; color: #b8c6d1; }
+  .setting-input { display: block; width: 100%; height: 34px; min-width: 0; }
+  #apply-settings { display: block; width: 100%; height: 36px; margin-top: 2px; color: #f5fbff; background-color: #246078; }
+  #reference { display: block; margin-top: 6px; padding: 8px; background-color: #202f3c; }
+  #reference-title { display: block; margin-bottom: 8px; font-size: 18px; }
+  #shortcut-note { display: block; margin-bottom: 6px; }
+  #setting-terms { display: block; margin: 0 0 6px; }
+  #setting-terms dt { display: block; margin-top: 4px; color: #8ed4f0; }
+  #setting-terms dd { display: block; margin: 2px 0 0 16px; color: #c5d1da; }
+  #transcript { display: block; margin: 0; padding: 10px; color: #d9e9f2; background-color: #101920; white-space: pre-wrap; }
+  #transcript-caption { display: block; margin-bottom: 6px; color: #8ed4f0; }
+  #next-section { display: block; margin-top: 14px; padding: 12px; color: #cad5dd; background-color: #1c2a35; }
+  #next-title { display: block; margin-bottom: 6px; color: #f2f6f8; }
+  @media (max-width: 620px) {
+    #settings-grid { grid-template-columns: minmax(0, 1fr); }
+    #grid-title, #apply-settings, #reference { grid-column-start: 1; grid-column-end: span 1; }
+  }
+</style>
+
+<div id="settings-page">
+  <p id="settings-intro">A compact reference for configuring a local developer tool. Change the values, then use the keyboard to inspect each control and the notes below.</p>
+  <div id="settings-grid">
+    <label id="grid-title">Technical settings</label>
+    <label class="setting-label" id="output-label">Output format</label>
+    <input class="setting-input" id="output-value" type="text" value="JSON">
+    <label class="setting-label" id="indent-label">Indent width</label>
+    <input class="setting-input" id="indent-value" type="text" value="4 spaces">
+    <label class="setting-label" id="endpoint-label">Service endpoint</label>
+    <input class="setting-input" id="endpoint-value" type="text" value="https://service.example.invalid">
+    <button id="apply-settings" onclick="designer-noop">Apply these settings</button>
+    <section id="reference">
+      <label id="reference-title">Keyboard and output reference</label>
+      <p id="shortcut-note">Press <kbd><span>Ctrl</span> + <kbd>Shift</kbd> + <kbd>P</kbd></kbd> to open commands. A lookup returns <samp><code>configuration loaded</code></samp>.</p>
+      <dl id="setting-terms">
+        <dt>Output format</dt>
+        <dd>Use a format the receiving tool accepts.</dd>
+        <dt>Indent width</dt>
+        <dd>Indent with spaces for readable nesting.</dd>
+        <dt>Service endpoint</dt>
+        <dd>Use the endpoint supplied by your service administrator.</dd>
+      </dl>
+      <figure id="transcript-figure">
+        <figcaption id="transcript-caption">Example transcript, with indentation and a blank line preserved</figcaption>
+        <pre id="transcript"><code>tool settings show
+	format: JSON
+	indent: 4 spaces
+
+	status: ready</code></pre>
+      </figure>
+    </section>
+  </div>
+  <section id="next-section">
+    <label id="next-title">Next: validate before saving</label>
+    <p id="next-copy">Review the displayed format and endpoint, then check the returned status. This note sits after the grid so the content-driven rows can grow naturally when the window narrows.</p>
+  </section>
+</div>

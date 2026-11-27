@@ -1,0 +1,28 @@
+
+
+
+
+  <style>
+    * { display: block; box-sizing: content-box; }
+    #reading, #immediate-close { display: block; white-space: nowrap; font-family: "Noto Sans"; font-size: 16px; text-align: left; }
+    .inline { display: inline; }
+    .value { font-size: 34px; color: #ffbf40; }
+    .unit { font-size: 12px; color: #70d6ff; }
+    .warm { color: #ffbf40; font-size: 20px; }
+    .cool { color: #70d6ff; font-size: 16px; }
+    .windows-face { font-family: "Segoe UI", "Noto Sans"; font-size: 18px; color: #b8e986; }
+    .large-ancestor { font-size: 30px; color: #dba7ff; }
+    .small-descendant { font-size: 11px; color: #f5b66f; }
+    .empty-large { font-size: 38px; }
+    .later-large { font-size: 48px; color: #ff8a80; }
+    .break-metric { display: inline; font-size: 21px; }
+    .immediate-large { font-size: 30px; color: #ffbf40; }
+  </style>
+
+
+  <div id="sample">
+    <p id="reading"><span class="inline value">12,480</span><span class="inline unit"> ms</span> <span class="inline warm">daily <span class="inline cool">average</span></span> <span class="inline windows-face">Segoe UI face</span> <span class="inline large-ancestor"><span class="inline small-descendant">small descendant</span></span><span class="inline empty-large"></span><br class="break-metric"><span class="inline later-large">Later forced line stays large</span></p>
+    <p id="immediate-close"><span class="inline immediate-large">AB<br class="break-metric"></span>outside the closed scope</p>
+  </div>
+
+

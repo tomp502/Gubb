@@ -1,0 +1,8 @@
+<div id="tab-stops">
+  <label id="a-label" for="a">A: default tab stop</label>
+  <input id="a" type="text" value="A">
+  <label id="b-label" for="b">B: Tab skips this field; clicking its label focuses it, then Tab continues to C.</label>
+  <input id="b" type="text" value="B" tabindex="-1">
+  <label id="c-label" for="c">C: explicitly included in Tab order</label>
+  <input id="c" type="text" value="C" tabindex="0">
+</div>

@@ -1,0 +1,28 @@
+Gubb licensing and third-party notices
+========================================
+
+Gubb's original work is Copyright (c) 2026 Gubb contributors and is licensed
+under GNU GPL version 3 only. See LICENSE. Proprietary terms are available
+only under a separate written agreement with the relevant copyright holders.
+Third-party source, data, fonts and other bundled materials retain their own
+licences and notices; they are not relicensed by the Gubb licence.
+
+The repository preserves the upstream notices alongside the components that
+use them:
+
+- src/Gubb.Assets/THIRD-PARTY-NOTICES/StbImageSharp-MIT.txt
+- src/Gubb.Assets/THIRD-PARTY-NOTICES/StbImageSharp-Unlicense.txt
+- src/Gubb.Assets/THIRD-PARTY-NOTICES/StbImageSharp-SOURCE.txt
+- src/Gubb.Html/THIRD-PARTY-NOTICES/WHATWG-CC-BY-4.0.txt
+- src/Gubb.Html/THIRD-PARTY-NOTICES/WHATWG-ENTITIES-SOURCE.txt
+- src/Gubb.Rendering.Vulkan/THIRD-PARTY-NOTICES/FreeType-FTL.txt
+- src/Gubb.Rendering.Vulkan/THIRD-PARTY-NOTICES/FreeType-LICENSE.txt
+- src/Gubb.Rendering.Vulkan/THIRD-PARTY-NOTICES/FreeTypeSharp-MIT.txt
+- src/Gubb.Rendering.Vulkan/THIRD-PARTY-NOTICES/HarfBuzz-COPYING.txt
+- src/Gubb.Rendering.Vulkan/THIRD-PARTY-NOTICES/HarfBuzzSharp-MIT.txt
+- src/Gubb.Rendering.Vulkan/THIRD-PARTY-NOTICES/JetBrainsMono-OFL.txt
+- src/Gubb.Rendering.Vulkan/THIRD-PARTY-NOTICES/NotoSans-OFL.txt
+- src/Gubb.Rendering.Vulkan/THIRD-PARTY-NOTICES/SOURCE.txt
+
+For dependencies restored from NuGet, consult the licence and notice files in
+the corresponding package and preserve those terms when redistributing it.

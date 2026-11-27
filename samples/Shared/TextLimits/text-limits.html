@@ -1,0 +1,19 @@
+<style>
+  * { display: block; box-sizing: border-box; }
+  #panel { width: 560px; padding: 16px; background-color: #17232e; color: #edf4fa; }
+  #title { margin-bottom: 6px; color: #ffbf40; font-size: 21px; }
+  #copy { margin-bottom: 14px; font-size: 13px; }
+  .caption { margin-bottom: 4px; color: #70d6ff; font-size: 14px; }
+  #short-name, #zero-note { width: 100%; margin-bottom: 10px; padding: 6px; background-color: #10191f; color: #f5f8ff; font-size: 14px; }
+  #short-name { height: 34px; }
+  #zero-note { height: 84px; white-space: normal; }
+</style>
+<div id="panel">
+  <label id="title">Text length limits</label>
+  <label id="copy">The name field has an eight-character limit and starts with longer text. The note sets a limit of zero; its initial text remains visible. Both fields keep their authored text when the limit is set.</label>
+  <label id="name-caption" class="caption" for="short-name">Name (8 characters)</label>
+  <input id="short-name" type="text" maxlength="8" value="Long initial name">
+  <label id="note-caption" class="caption" for="zero-note">Note (limit 0)</label>
+  <textarea id="zero-note" wrap="off" maxlength="0">This initial note is longer than zero characters.
+The second line is kept as authored.</textarea>
+</div>

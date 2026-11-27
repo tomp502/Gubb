@@ -1,0 +1,51 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Gubb.Assets/Gubb.Assets.csproj" />
+    <Project Path="src/Gubb.Contracts/Gubb.Contracts.csproj" />
+    <Project Path="src/Gubb.Hosting/Gubb.Hosting.csproj" />
+    <Project Path="src/Gubb.Shortcuts/Gubb.Shortcuts.csproj" />
+    <Project Path="src/Gubb.Hosting.Win32/Gubb.Hosting.Win32.csproj" />
+    <Project Path="src/Gubb.Hosting.Wayland/Gubb.Hosting.Wayland.csproj" />
+    <Project Path="src/Gubb.Hosting.Desktop.Win32/Gubb.Hosting.Desktop.Win32.csproj" />
+    <Project Path="src/Gubb.Hosting.Desktop.Wayland/Gubb.Hosting.Desktop.Wayland.csproj" />
+    <Project Path="src/Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj" />
+    <Project Path="src/Gubb.Html/Gubb.Html.csproj" />
+    <Project Path="src/Gubb.Platform.Win32/Gubb.Platform.Win32.csproj" />
+    <Project Path="src/Gubb.Platform.Wayland/Gubb.Platform.Wayland.csproj" />
+    <Project Path="src/Gubb.Rendering.Vulkan/Gubb.Rendering.Vulkan.csproj" />
+    <Project Path="src/Gubb.Settings/Gubb.Settings.csproj" />
+    <Project Path="src/Gubb.Testing/Gubb.Testing.csproj" />
+    <Project Path="src/Gubb/Gubb.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/Gubb.Designer/Gubb.Designer.csproj" />
+    <Project Path="tools/Gubb.Build/Gubb.Build.csproj" />
+    <Project Path="tools/Gubb.Notifications.Generator/Gubb.Notifications.Generator.csproj" />
+    <Project Path="tools/Gubb.WinFormsReference/Gubb.WinFormsReference.csproj" />
+    <Project Path="tools/Gubb.TestScripter/Gubb.TestScripter.csproj" />
+  </Folder>
+  <Folder Name="/samples/">
+    <Project Path="samples/Gubb.Playground.Win32/Gubb.Playground.Win32.csproj" />
+    <Project Path="samples/Gubb.Playground.Wayland/Gubb.Playground.Wayland.csproj" />
+    <Project Path="samples/SearchField.Consumer/Gubb.SearchField.Consumer.csproj" />
+    <Project Path="samples/SearchField.Library/Gubb.SearchField.csproj" />
+    <Project Path="samples/Gubb.CustomControls/Gubb.CustomControls.csproj" />
+    <Project Path="samples/Gubb.Counter.Win32/Gubb.Counter.Win32.csproj" />
+    <Project Path="samples/Gubb.Counter.Wayland/Gubb.Counter.Wayland.csproj" />
+    <Project Path="samples/Gubb.Settings.Sample/Gubb.Settings.Sample.csproj" />
+    <Project Path="samples/Calculator/Gubb.Calculator.csproj" />
+    <Project Path="samples/LiveDashboard/Gubb.LiveDashboard.csproj" />
+    <Project Path="samples/JobsDesk/Gubb.JobsDesk.csproj" />
+    <Project Path="samples/Paint/Gubb.Paint.csproj" />
+    <Project Path="samples/ProjectWorkbench/Gubb.ProjectWorkbench.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Gubb.Proofs.Wayland/Gubb.Proofs.Wayland.csproj" />
+    <Project Path="tests/Gubb.Proofs.Win32/Gubb.Proofs.Win32.csproj" />
+    <Project Path="tests/Gubb.Assets.Tests/Gubb.Assets.Tests.csproj" />
+    <Project Path="tests/Gubb.Html.Conformance/Gubb.Html.Conformance.csproj" />
+    <Project Path="tests/Gubb.PlatformHarness/Gubb.PlatformHarness.csproj" />
+    <Project Path="tests/Gubb.Tests/Gubb.Tests.csproj" />
+    <Project Path="tests/Gubb.Project.Tests/Gubb.Project.Tests.csproj" />
+  </Folder>
+</Solution>

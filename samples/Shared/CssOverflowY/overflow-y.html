@@ -1,0 +1,29 @@
+<style>
+  * { display: block; box-sizing: content-box; }
+  #sample { color: #dce6f4; }
+  #instructions { font-size: 14px; white-space: normal; }
+  #pane { width: auto; height: 220px; overflow-y: auto; }
+  #content { width: auto; height: auto; }
+  #reading { font-family: "Noto Sans"; font-size: 16px; white-space: normal; }
+  #warm, #cool { display: inline; }
+  #warm { color: #ffbf40; font-family: "Segoe UI", "Noto Sans"; font-size: 20px; }
+  #cool { color: #70d6ff; font-size: 14px; }
+  #field { height: 34px; }
+  #action { height: 34px; }
+  #status { font-size: 13px; white-space: normal; }
+  @media (min-width: 640px) {
+    #pane { overflow-y: visible; }
+  }
+</style>
+
+<div id="sample">
+  <label id="instructions">Wheel over the panel to move through its content. Tab to the field and button; focus may remain outside the visible part. Resize below 640 logical pixels to enable vertical scrolling, then widen to restore visible overflow.</label>
+  <div id="pane">
+    <div id="content">
+      <p id="reading">This long paragraph keeps ordinary Normal wrapping inside a bounded vertical panel. Its line lengths fit the panel horizontally while each line follows the metrics of its visible text. <span id="warm">This larger Segoe UI run changes the line height where it appears</span>, and <span id="cool">this smaller Noto Sans run changes it again</span>. The remaining words continue through several lines so the panel has a useful vertical range. Scroll movement changes the displayed position and clip while retaining the paragraph and controls in the same tree.</p>
+      <input id="field" type="text" value="TextBox near the end">
+      <button id="action" onclick="designer-noop">Button near the end</button>
+      <label id="status">Changing scroll position does not change control state.</label>
+    </div>
+  </div>
+</div>

@@ -1,0 +1,853 @@
+using System.Text;
+using System.Text.Json;
+using System.Globalization;
+using Gubb.Compilation;
+using Gubb.Html;
+
+namespace Gubb.Designer;
+
+/// <summary>Small source-preserving edits for the authored shapes exposed by the Designer.</summary>
+internal static partial class DesignerSourceEdits
+{
+    internal static string ReplaceCaption(string source, CompiledUiDescription model, int index, string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        ValidateText(text, nameof(text));
+        var document = Parse(source);
+        RejectAuthoredMenuEdit(model, index);
+        var (node, element) = GetNode(document, model, index);
+        if (node.Kind is not ("label" or "button") || element.Name != node.Tag)
+            throw Unsupported("Caption edits require a label or button with direct text only.");
+        HtmlUiCompiler.TextPart[]? iconCaptionSpans = GetIconCaptionSpans(node, element);
+        if (element.Content.Any(part => part is HtmlUiCompiler.Element) && iconCaptionSpans is null)
+            throw Unsupported("Caption edits require a label or button with direct text only.");
+        string current = string.Concat(node.Content.OfType<CompiledContent.Text>().Select(value => value.Value));
+        HtmlUiCompiler.TextPart[] spans = iconCaptionSpans ?? element.Content.OfType<HtmlUiCompiler.TextPart>().ToArray();
+        if (node.Content.Count != 1 || node.Content[0] is not CompiledContent.Text ||
+            !string.Equals(NormalizeCaption(string.Concat(spans.Select(part => part.Value))), current, StringComparison.Ordinal))
+            throw Unsupported("The source caption no longer matches the compiled node.");
+        if (spans.Length == 0) source = Replace(source, element.StartTagEndOffset, 0, EncodeText(text));
+        else
+            for (int span = spans.Length - 1; span >= 0; span--)
+                source = Replace(source, spans[span].Offset, spans[span].Length, span == 0 ? EncodeText(text) : string.Empty);
+        var candidateDocument = Parse(source);
+        if (!candidateDocument.ElementsByOffset.TryGetValue(element.Offset, out HtmlUiCompiler.Element? candidateElement) ||
+            candidateElement.Content.Any(part => part is HtmlUiCompiler.Element) && iconCaptionSpans is null)
+            throw Unsupported("The edited caption did not reparse to the requested direct text while preserving its source structure.");
+        HtmlUiCompiler.TextPart[] candidateSpans = GetIconCaptionSpans(node, candidateElement) ??
+            candidateElement.Content.OfType<HtmlUiCompiler.TextPart>().ToArray();
+        if (!string.Equals(NormalizeCaption(string.Concat(candidateSpans.Select(part => part.Value))),
+                NormalizeCaption(text), StringComparison.Ordinal))
+            throw Unsupported("The edited caption did not reparse to the requested direct text while preserving its source structure.");
+        return source;
+    }
+
+    private static HtmlUiCompiler.TextPart[]? GetIconCaptionSpans(CompiledNodeDefinition node, HtmlUiCompiler.Element element)
+    {
+        CompiledPropertyValue? iconProperty = null;
+        foreach (CompiledPropertyValue? property in node.Properties)
+            if (property?.Key == "icon-png")
+            {
+                if (iconProperty is not null) throw Unsupported("The compiled node repeats icon metadata.");
+                iconProperty = property;
+            }
+        if (iconProperty is null) return null;
+        bool button = node.Kind == "button" && string.Equals(node.Tag, "button", StringComparison.Ordinal);
+        bool label = node.Kind == "label" && string.Equals(node.Tag, "label", StringComparison.Ordinal);
+        if ((!button && !label) ||
+            iconProperty.Value is not { Kind: CompiledValueKind.String, Value: string expectedPayload })
+            throw Unsupported("The compiled icon metadata is invalid.");
+        if (element.Name != (button ? "button" : "label")) throw Unsupported("The authored icon no longer belongs to its ordinary element.");
+
+        HtmlUiCompiler.Element[] images = element.Content.OfType<HtmlUiCompiler.Element>().ToArray();
+        if (images.Length != 1 || images[0].Name != "img")
+            throw Unsupported("The authored element no longer has exactly one direct icon image.");
+        HtmlUiCompiler.Element image = images[0];
+        foreach (var (name, attribute) in image.Attributes)
+            if (name is not ("src" or "alt" or "width" or "height"))
+                throw Unsupported($"Unsupported authored icon attribute '{name}'.");
+        if (!image.Attributes.TryGetValue("src", out var sourceAttribute) ||
+            !sourceAttribute.Value.StartsWith("data:image/png;base64,", StringComparison.Ordinal) ||
+            !string.Equals(sourceAttribute.Value["data:image/png;base64,".Length..], expectedPayload, StringComparison.Ordinal) ||
+            !image.Attributes.TryGetValue("alt", out var altAttribute) || altAttribute.Value.Length != 0)
+            throw Unsupported("The authored icon no longer matches the compiled PNG and empty alt text.");
+        bool hasWidth = image.Attributes.TryGetValue("width", out var width);
+        bool hasHeight = image.Attributes.TryGetValue("height", out var height);
+        if (hasWidth != hasHeight || hasWidth && (width!.Value != "16" || height!.Value != "16"))
+            throw Unsupported("The authored icon dimensions are no longer supported.");
+
+        int iconIndex = element.Content.IndexOf(image);
+        for (int partIndex = 0; partIndex < iconIndex; partIndex++)
+            if (element.Content[partIndex] is not HtmlUiCompiler.TextPart prefix ||
+                prefix.Value.Any(character => character is not (' ' or '\t' or '\r' or '\n' or '\f')))
+                throw Unsupported("The authored icon is no longer the leading child.");
+        var captionSpans = new List<HtmlUiCompiler.TextPart>();
+        for (int partIndex = iconIndex + 1; partIndex < element.Content.Count; partIndex++)
+            if (element.Content[partIndex] is HtmlUiCompiler.TextPart text) captionSpans.Add(text);
+            else throw Unsupported("The authored icon must be followed by plain caption text only.");
+        return captionSpans.ToArray();
+    }
+
+    internal static string SetInputValue(string source, CompiledUiDescription model, int index, string value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        ValidateText(value, nameof(value));
+        var document = Parse(source);
+        RejectAuthoredMenuEdit(model, index);
+        var (node, element) = GetNode(document, model, index);
+        if (element.Name != "input" || node.Kind is not ("textbox" or "button"))
+            throw Unsupported("Value edits require an ordinary TextBox or input Button.");
+        if ((node.Kind == "textbox" && !string.Equals(node.Properties.FirstOrDefault(property => property.Key == "text")?.Value.Value as string ?? "", value, StringComparison.Ordinal)) ||
+            (node.Kind == "button" && !string.Equals(string.Concat(node.Content.OfType<CompiledContent.Text>().Select(part => part.Value)), value, StringComparison.Ordinal)))
+            throw Unsupported("The input value no longer matches the compiled node.");
+        return SetAttribute(source, element, "value", value);
+    }
+
+    internal static string SetNumericValue(string source, CompiledUiDescription model, int index, int value)
+    {
+        var document = Parse(source);
+        RejectAuthoredMenuEdit(model, index);
+        var (node, element) = GetNode(document, model, index);
+        if (!((element.Name == "input" && node.Kind == "slider") || (element.Name == "progress" && node.Kind == "progress")))
+            throw Unsupported("Numeric value edits require a Slider input or ProgressBar element.");
+        CompiledPropertyValue[] compiled = node.Properties.Where(property => property.Key == "value").ToArray();
+        if (compiled.Length != 1 || compiled[0].Value is not { Kind: CompiledValueKind.Number, Value: double expected } ||
+            !double.IsFinite(expected) || expected != Math.Truncate(expected))
+            throw Unsupported("The compiled numeric value is missing or not an integral finite number.");
+        if (element.Name == "input" && node.Kind == "slider" && !element.Attributes.ContainsKey("value"))
+        {
+            if (!element.Attributes.TryGetValue("type", out var typeAttribute) ||
+                !typeAttribute.Value.Equals("range", StringComparison.OrdinalIgnoreCase))
+                throw Unsupported("The source input type no longer matches the compiled Slider.");
+
+            int minimum = 0, maximum = 100;
+            bool hasMinimum = element.Attributes.TryGetValue("min", out var minimumAttribute);
+            bool hasMaximum = element.Attributes.TryGetValue("max", out var maximumAttribute);
+            if (hasMinimum && !int.TryParse(minimumAttribute!.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out minimum))
+                throw Unsupported("The authored Slider minimum is not an invariant Int32 value.");
+            if (hasMaximum && !int.TryParse(maximumAttribute!.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out maximum))
+                throw Unsupported("The authored Slider maximum is not an invariant Int32 value.");
+            if (minimum > maximum) throw Unsupported("The authored Slider minimum exceeds its maximum.");
+            if (!MatchesOptionalRangeMetadata("minimum", hasMinimum, minimum) ||
+                !MatchesOptionalRangeMetadata("maximum", hasMaximum, maximum))
+                throw Unsupported("The authored Slider bounds no longer match the compiled node.");
+
+            int midpoint = HtmlUiCompiler.GetRangeInputDefaultValue(minimum, maximum);
+            if (expected != midpoint)
+                throw Unsupported("The compiled Slider value no longer matches its implicit range midpoint.");
+            return value == midpoint
+                ? source
+                : SetAttribute(source, element, "value", value.ToString(CultureInfo.InvariantCulture));
+
+            bool MatchesOptionalRangeMetadata(string key, bool present, int expected)
+            {
+                CompiledPropertyValue[] metadata = node.Properties.Where(property => property.Key == key).ToArray();
+                if (!present) return metadata.Length == 0;
+                return metadata.Length == 1 &&
+                    metadata[0].Value is { Kind: CompiledValueKind.Number, Value: double actual } &&
+                    double.IsFinite(actual) && actual == expected;
+            }
+        }
+        int defaultValue = 0;
+        if (element.Attributes.TryGetValue("value", out var attribute))
+        {
+            if (attribute.HasEntities || !int.TryParse(attribute.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out defaultValue))
+                throw Unsupported("The authored numeric value is not a plain invariant integer.");
+        }
+        if (defaultValue != expected) throw Unsupported("The authored numeric value no longer matches the compiled control.");
+        return SetAttribute(source, element, "value", value.ToString(CultureInfo.InvariantCulture));
+    }
+
+    internal static string SetInputBooleanAttribute(string source, CompiledUiDescription model, int index, string name, bool enabled)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        var document = Parse(source);
+        RejectAuthoredMenuEdit(model, index);
+        var (node, element) = GetNode(document, model, index);
+        bool applicable = element.Name == "input" && name switch
+        {
+            "disabled" => node.Kind is "textbox" or "button" or "checkbox" or "radiobutton" or "slider",
+            "readonly" => node.Kind == "textbox",
+            "checked" => node.Kind is "checkbox" or "radiobutton",
+            _ => false
+        };
+        if (!applicable) throw Unsupported("This boolean attribute is not supported for the selected input.");
+        bool authoredState = element.Attributes.ContainsKey(name);
+        bool compiledState = name switch
+        {
+            "disabled" => !GetBooleanProperty(node, "is-enabled", true),
+            "readonly" => GetBooleanProperty(node, "is-read-only", false),
+            "checked" => GetBooleanProperty(node, "is-checked", false),
+            _ => false
+        };
+        if (authoredState != compiledState) throw Unsupported("The source boolean attribute no longer matches the compiled node.");
+        if (!enabled)
+            return element.Attributes.TryGetValue(name, out var existing) ? RemoveAttribute(source, existing) : source;
+        return element.Attributes.TryGetValue(name, out var current)
+            ? current.Value.Length == 0 || current.Value.Equals(name, StringComparison.OrdinalIgnoreCase)
+                ? source
+                : ReplaceAttributeValue(source, current, name)
+            : SetAttribute(source, element, name, name);
+    }
+
+    internal static string SetTabViewPageTitle(string source, CompiledUiDescription model, int pageIndex, string title)
+    {
+        ArgumentNullException.ThrowIfNull(title);
+        ValidateText(title, nameof(title));
+        var document = Parse(source);
+        RejectAuthoredMenuEdit(model, pageIndex);
+        var (page, element) = GetNode(document, model, pageIndex);
+        int parentIndex = FindParent(model, pageIndex);
+        if (element.Name != "div" || page.Tag != "div" || parentIndex < 0 || model.Nodes[parentIndex].Kind != "tabview" ||
+            !model.Nodes[parentIndex].Content.OfType<CompiledContent.Node>().Any(child => child.Index == pageIndex) ||
+            !element.Attributes.TryGetValue("data-gubb-tab-title", out var attribute))
+            throw Unsupported("A page title edit requires a direct authored TabView page.");
+        if (string.IsNullOrWhiteSpace(title)) throw Unsupported("A TabView page title must not be blank.");
+        string[] titles = ReadTabViewTitles(model.Nodes[parentIndex]);
+        int pageOrdinal = model.Nodes[parentIndex].Content.OfType<CompiledContent.Node>().ToList().FindIndex(child => child.Index == pageIndex);
+        if ((uint)pageOrdinal >= (uint)titles.Length || !string.Equals(titles[pageOrdinal], attribute.Value, StringComparison.Ordinal))
+            throw Unsupported("The source page title no longer matches the compiled TabView.");
+        return ReplaceAttributeValue(source, attribute, title);
+    }
+
+    internal static string ReplaceInlineStyle(string source, CompiledUiDescription model, int index, string style)
+    {
+        ArgumentNullException.ThrowIfNull(style);
+        var document = Parse(source);
+        RejectAuthoredMenuEdit(model, index);
+        var (_, element) = GetNode(document, model, index);
+        return SetAttribute(source, element, "style", style);
+    }
+
+    internal static string SetAuthoredIdOrClass(string source, CompiledUiDescription model, int index, string name, string? value)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        if (name is not ("id" or "class")) throw Unsupported("Only authored id and class attributes can be changed here.");
+        if (value is not null) ValidateText(value, nameof(value));
+        var document = Parse(source);
+        RejectAuthoredMenuEdit(model, index);
+        var (node, element) = GetNode(document, model, index);
+        if (name == "id" && !string.Equals(node.Id, element.Attributes.GetValueOrDefault("id")?.Value, StringComparison.Ordinal))
+            throw Unsupported("The source id no longer matches the compiled node.");
+        if (value is null) return element.Attributes.TryGetValue(name, out var existing) ? RemoveAttribute(source, existing) : source;
+        return SetAttribute(source, element, name, value);
+    }
+
+    internal static string ReadAuthoredClassText(string source, CompiledUiDescription model, int index)
+    {
+        var document = Parse(source);
+        var (_, element) = GetNode(document, model, index);
+        return element.Attributes.TryGetValue("class", out var attribute) ? attribute.Value : string.Empty;
+    }
+
+    internal static string SetInlineStyleProperty(string source, CompiledUiDescription model, int index, string property, string value)
+    {
+        ArgumentNullException.ThrowIfNull(property);
+        ArgumentNullException.ThrowIfNull(value);
+        if (property is not ("width" or "height" or "color"))
+            throw Unsupported("Inspector inline edits are limited to width, height, and color.");
+        var document = Parse(source);
+        RejectAuthoredMenuEdit(model, index);
+        var (node, element) = GetNode(document, model, index);
+        CompiledStyleValue[] compiled = node.InlineStyle.Where(declaration => declaration.Key == property).ToArray();
+        if (compiled.Length > 1) throw Unsupported("The compiled inline declaration is ambiguous.");
+        if (!element.Attributes.TryGetValue("style", out var styleAttribute))
+        {
+            if (compiled.Length != 0) throw Unsupported("The compiled inline declaration has no authored style attribute.");
+            if (string.IsNullOrWhiteSpace(value)) return source;
+            return SetAttribute(source, element, "style", $"{property}: {value}");
+        }
+        IReadOnlyList<InlineDeclarationSpan> authoredDeclarations = FindInlineDeclarations(styleAttribute.RawValue);
+        InlineDeclarationSpan[] matches = authoredDeclarations.Where(declaration =>
+            string.Equals(declaration.Property, property, StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (matches.Length > 1)
+            throw Unsupported($"Cannot edit '{property}' because the style attribute contains duplicate declarations.");
+        bool clear = string.IsNullOrWhiteSpace(value);
+        if (compiled.Length == 0)
+        {
+            if (clear && matches.Length == 0) return source;
+            if (matches.Length != 0)
+                throw Unsupported($"The authored '{property}' declaration is not represented by the compiled inline style.");
+            string separator = styleAttribute.RawValue.Length == 0 || styleAttribute.RawValue.TrimEnd().EndsWith(';') ? " " : "; ";
+            return AppendAttributeValue(source, styleAttribute, separator + property + ": " + value);
+        }
+        if (matches.Length != 1)
+            throw Unsupported($"The compiled '{property}' declaration has no unique authored declaration.");
+
+        CompiledSourceLocation[] locations = model.SourceMap!.Locations
+            .Where(location => location.Kind == CompiledSourceRecordKind.InlineDeclaration && location.OwnerIndex == index).ToArray();
+        if (locations.Length != node.InlineStyle.Count || compiled.Length != 1)
+            throw Unsupported("The inline declaration source map is incomplete or ambiguous.");
+        int declarationIndex = Enumerable.Range(0, node.InlineStyle.Count).Single(candidate => node.InlineStyle[candidate].Key == property);
+        CompiledSourceLocation[] declarationLocations = locations.Where(location => location.ItemIndex == declarationIndex).ToArray();
+        if (declarationLocations.Length != 1) throw Unsupported("The inline declaration source map is ambiguous.");
+        int declarationOffset = SourceOffsetFromLocation(document, declarationLocations[0]);
+        if (styleAttribute.StyleSourceOffsets is not null)
+            throw Unsupported("The inline style contains decoded source characters, so its declaration boundary is ambiguous.");
+        int relativeStart = declarationOffset - styleAttribute.RawValueOffset;
+        if ((uint)relativeStart >= (uint)styleAttribute.RawValue.Length || matches[0].Start != relativeStart)
+            throw Unsupported("The inline declaration source span is outside its style attribute.");
+        int relativeEnd = FindDeclarationEnd(styleAttribute.RawValue, relativeStart);
+        string declarationText = styleAttribute.RawValue[relativeStart..relativeEnd];
+        if (declarationText.Contains("/*", StringComparison.Ordinal))
+            throw Unsupported("The selected inline declaration contains a comment and cannot be replaced without dropping that comment.");
+        if (clear)
+        {
+            int removeEnd = matches[0].Terminator >= 0 ? matches[0].Terminator + 1 : matches[0].SegmentEnd;
+            return Replace(source, declarationOffset, removeEnd - relativeStart, string.Empty);
+        }
+        string important = compiled[0].Important ? " !important" : string.Empty;
+        return Replace(source, declarationOffset, relativeEnd - relativeStart, property + ": " + value + important);
+    }
+
+    internal static string MoveSibling(string source, CompiledUiDescription model, int index, int siblingIndex, bool before)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        RejectAuthoredMenuEdit(model, index);
+        RejectAuthoredMenuEdit(model, siblingIndex);
+        var document = Parse(source);
+        var (node, element) = GetNode(document, model, index);
+        var (targetNode, targetElement) = GetNode(document, model, siblingIndex);
+        int parentIndex = FindParent(model, index);
+        if (node.Kind != "button" || targetNode.Kind != "button" || parentIndex < 0 ||
+            FindParent(model, siblingIndex) != parentIndex || model.Nodes[parentIndex].Kind != "toolbar" ||
+            element.Name != "button" || targetElement.Name != "button")
+            throw Unsupported("Only ordinary Button children of the same ToolBar can be moved.");
+        var parentElement = GetNode(document, model, parentIndex).Element;
+        if (parentElement.Name != "div" || !parentElement.Attributes.TryGetValue("data-gubb-toolbar", out var toolbarFlag) ||
+            !toolbarFlag.Value.Equals("true", StringComparison.OrdinalIgnoreCase) ||
+            !ContainsDirectChild(parentElement, element) || !ContainsDirectChild(parentElement, targetElement))
+            throw Unsupported("The source elements are not direct children of the compiled ToolBar.");
+
+        int[] modelSiblings = model.Nodes[parentIndex].Content.OfType<CompiledContent.Node>().Select(child => child.Index).ToArray();
+        if (modelSiblings.Length < 2 || modelSiblings.Any(child => model.Nodes[child].Kind != "button"))
+            throw Unsupported("The ToolBar must contain ordinary Button children only.");
+        HtmlUiCompiler.Element[] parsedChildren = parentElement.Content.OfType<HtmlUiCompiler.Element>().ToArray();
+        if (parsedChildren.Length != modelSiblings.Length || parsedChildren.Any(child => child.Name != "button"))
+            throw Unsupported("The ToolBar source children no longer match the compiled Button list.");
+        var sourceSiblings = modelSiblings.Select(child =>
+        {
+            var (_, siblingElement) = GetNode(document, model, child);
+            if (siblingElement.Name != "button" || siblingElement.EndOffset <= siblingElement.Offset)
+                throw Unsupported("A ToolBar Button has no complete source span.");
+            return (Index: child, Element: siblingElement);
+        }).OrderBy(item => item.Element.Offset).ToList();
+        if (sourceSiblings.Select(item => item.Index).Distinct().Count() != modelSiblings.Length ||
+            sourceSiblings.Zip(sourceSiblings.Skip(1), (left, right) => left.Element.EndOffset <= right.Element.Offset).Any(valid => !valid))
+            throw Unsupported("ToolBar Button source spans are ambiguous or overlapping.");
+        int from = sourceSiblings.FindIndex(item => item.Index == index);
+        int to = sourceSiblings.FindIndex(item => item.Index == siblingIndex);
+        if (from < 0 || to < 0) throw Unsupported("The requested ToolBar siblings are not present in source.");
+        if (from == to) return source;
+        var originalSlots = sourceSiblings.ToArray();
+        var moving = sourceSiblings[from];
+        sourceSiblings.RemoveAt(from);
+        to = sourceSiblings.FindIndex(item => item.Index == siblingIndex);
+        sourceSiblings.Insert(before ? to : to + 1, moving);
+
+        var replacements = new List<(int Offset, int Length, string Text)>(sourceSiblings.Count);
+        for (int slot = 0; slot < sourceSiblings.Count; slot++)
+        {
+            var originalSlot = originalSlots[slot].Element;
+            var desired = sourceSiblings[slot].Element;
+            string originalText = source.Substring(originalSlot.Offset, originalSlot.EndOffset - originalSlot.Offset);
+            string desiredText = source.Substring(desired.Offset, desired.EndOffset - desired.Offset);
+            if (!string.Equals(originalText, desiredText, StringComparison.Ordinal))
+                replacements.Add((originalSlot.Offset, originalSlot.EndOffset - originalSlot.Offset, desiredText));
+        }
+        foreach (var edit in replacements.OrderByDescending(edit => edit.Offset))
+            source = Replace(source, edit.Offset, edit.Length, edit.Text);
+        return source;
+    }
+
+    internal static string InsertLabelAfter(string source, CompiledUiDescription model, int anchorIndex, string labelId, string text)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        RejectAuthoredMenuEdit(model, anchorIndex);
+        ArgumentNullException.ThrowIfNull(labelId);
+        ArgumentNullException.ThrowIfNull(text);
+        ValidateText(labelId, nameof(labelId));
+        ValidateText(text, nameof(text));
+        if (string.IsNullOrWhiteSpace(labelId)) throw Unsupported("A label id must not be blank.");
+        var document = Parse(source);
+        var (anchor, element) = GetNode(document, model, anchorIndex);
+        if (anchor.Kind != "label" || anchor.Tag != "label" || element.Name != "label" ||
+            element.EndOffset <= element.Offset || anchorIndex == model.RootNodeIndex)
+            throw Unsupported("A new Label can only follow an authored Label inside a generic div.");
+        if (model.Nodes.Any(node => string.Equals(node.Id, labelId, StringComparison.Ordinal)) ||
+            document.ElementsByOffset.Values.Any(item => item.Attributes.TryGetValue("id", out var id) &&
+                string.Equals(id.Value, labelId, StringComparison.Ordinal)))
+            throw Unsupported($"The id '{labelId}' is already in use.");
+
+        int parentIndex = FindParent(model, anchorIndex);
+        if (parentIndex < 0) throw Unsupported("The anchor has no source parent.");
+        var (parentNode, parent) = GetNode(document, model, parentIndex);
+        if (parentNode.Kind != "element" || parentNode.Tag != "div" || parent.Name != "div")
+            throw Unsupported("The anchor Label must be a direct child of a generic div.");
+        if (!ContainsDirectChild(parent, element)) throw Unsupported("The anchor is not a direct child of its compiled parent.");
+
+        string insertion = FormatInsertedSibling(source, element.Offset,
+            $"<label id=\"{EncodeAttribute(labelId)}\">{EncodeText(text)}</label>");
+        return Replace(source, element.EndOffset, 0, insertion);
+    }
+
+    private sealed record ParsedDocument(string Source, HtmlUiCompiler.Element Root, bool IsEnvelope,
+        IReadOnlyDictionary<int, HtmlUiCompiler.Element> ElementsByOffset,
+        IReadOnlyDictionary<(int Line, int Column), int> ElementOffsetsByLocation);
+    private sealed record InlineDeclarationSpan(string Property, int Start, int SegmentEnd, int Terminator);
+
+    internal static IReadOnlyDictionary<int, (string? ClickAttribute, bool HasExplicitType, string? TypeValue)>
+        ReadButtonSourceAttributes(string source, CompiledUiDescription description)
+    {
+        ArgumentNullException.ThrowIfNull(description);
+        if (description.SourceMap is null) return new Dictionary<int, (string?, bool, string?)>();
+        ParsedDocument document = Parse(source);
+        var result = new Dictionary<int, (string?, bool, string?)>();
+        foreach (CompiledSourceLocation location in description.SourceMap.Locations)
+        {
+            if (location.Kind != CompiledSourceRecordKind.Node ||
+                (uint)location.OwnerIndex >= (uint)description.Nodes.Count) continue;
+            CompiledNodeDefinition node = description.Nodes[location.OwnerIndex];
+            if (node.Kind is not ("button" or "linklabel") ||
+                !document.ElementOffsetsByLocation.TryGetValue((location.Line, location.Column), out int offset) ||
+                !document.ElementsByOffset.TryGetValue(offset, out HtmlUiCompiler.Element? element)) continue;
+            string? clickAttribute = element.Attributes.ContainsKey("data-gubb-on-click") ? "data-gubb-on-click" :
+                element.Attributes.ContainsKey("onclick") ? "onclick" : null;
+            bool hasExplicitType = node.Kind == "button" &&
+                string.Equals(node.Tag, "button", StringComparison.OrdinalIgnoreCase) &&
+                element.Attributes.TryGetValue("type", out _);
+            string? typeValue = hasExplicitType ? element.Attributes["type"].Value : null;
+            result[location.OwnerIndex] = (clickAttribute, hasExplicitType, typeValue);
+        }
+        return result;
+    }
+
+    private static ParsedDocument Parse(string source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        try
+        {
+            var parsed = new OwnedHtmlFragmentParser(source,
+                (offset, message) => throw Unsupported($"Invalid or stale HTML source at offset {offset}: {message}"),
+                (offset, message) => throw Unsupported($"Unsupported HTML source at offset {offset}: {message}")).Parse();
+            if (parsed.Root is null) throw Unsupported("HTML source has no root element.");
+            var elements = new Dictionary<int, HtmlUiCompiler.Element>();
+            void Visit(HtmlUiCompiler.Element element)
+            {
+                if (!elements.TryAdd(element.Offset, element)) throw Unsupported("HTML source contains ambiguous element offsets.");
+                foreach (var child in element.Content.OfType<HtmlUiCompiler.Element>()) Visit(child);
+            }
+            Visit(parsed.Root);
+            var locations = new Dictionary<(int Line, int Column), int>();
+            int line = 1, column = 1;
+            for (int offset = 0; offset <= source.Length; offset++)
+            {
+                if (elements.ContainsKey(offset) && !locations.TryAdd((line, column), offset))
+                    throw Unsupported("HTML source contains ambiguous element locations.");
+                if (offset < source.Length)
+                {
+                    if (source[offset] == '\n') { line++; column = 1; }
+                    else column++;
+                }
+            }
+            return new(source, parsed.Root, parsed.IsEnvelope, elements, locations);
+        }
+        catch (InvalidDataException) { throw; }
+        catch (Exception error) when (error is FormatException or ArgumentException or OverflowException)
+        {
+            throw new InvalidDataException("HTML source could not be parsed for a source-preserving edit.", error);
+        }
+    }
+
+    internal static bool IsHtmlEnvelope(string source) => OwnedHtmlFragmentParser.HasEnvelopePrefix(source);
+
+    internal static string ReplaceEnvelopeRoot(string source, string replacement)
+    {
+        ArgumentNullException.ThrowIfNull(replacement);
+        ArgumentNullException.ThrowIfNull(source);
+        (HtmlUiCompiler.Element Root, bool IsEnvelope) parsed = ParseEnvelopeRoot(source);
+        if (!parsed.IsEnvelope) throw Unsupported("The source is not an explicit HTML document envelope.");
+        HtmlUiCompiler.Element root = parsed.Root;
+        if (root.Name != "div" || root.EndBoundary != HtmlUiCompiler.EndBoundaryKind.ExplicitEndTag ||
+            root.EndOffset <= root.Offset || root.EndOffset > source.Length)
+            throw Unsupported("The document envelope root has no safe source span.");
+        return Replace(source, root.Offset, root.EndOffset - root.Offset, replacement);
+    }
+
+    private static (HtmlUiCompiler.Element Root, bool IsEnvelope) ParseEnvelopeRoot(string source)
+    {
+        try
+        {
+            var parsed = new OwnedHtmlFragmentParser(source,
+                (offset, message) => throw Unsupported($"Invalid or stale HTML source at offset {offset}: {message}"),
+                (offset, message) => throw Unsupported($"Unsupported HTML source at offset {offset}: {message}")).Parse();
+            if (parsed.Root is null) throw Unsupported("HTML source has no root element.");
+            return (parsed.Root, parsed.IsEnvelope);
+        }
+        catch (InvalidDataException) { throw; }
+        catch (Exception error) when (error is FormatException or ArgumentException or OverflowException)
+        {
+            throw new InvalidDataException("HTML source could not be parsed for an envelope root edit.", error);
+        }
+    }
+
+    private static (CompiledNodeDefinition Node, HtmlUiCompiler.Element Element) GetNode(
+        ParsedDocument document, CompiledUiDescription model, int index)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        if ((uint)index >= (uint)model.Nodes.Count || model.SourceMap is null)
+            throw Unsupported("The compiled node has no usable source map.");
+        CompiledSourceLocation[] locations = model.SourceMap.Locations
+            .Where(location => location.Kind == CompiledSourceRecordKind.Node && location.OwnerIndex == index).ToArray();
+        if (locations.Length != 1) throw Unsupported("The compiled node has an ambiguous source location.");
+        int offset = OffsetFromLocation(document, locations[0]);
+        if (!document.ElementsByOffset.TryGetValue(offset, out var element))
+            throw Unsupported("The compiled node source location no longer names an element.");
+        var node = model.Nodes[index];
+        if (!string.Equals(element.Name, node.Tag, StringComparison.Ordinal) ||
+            node.Id is not null && (!element.Attributes.TryGetValue("id", out var id) || id.Value != node.Id))
+            throw Unsupported("The compiled node no longer matches its source element.");
+        if (element.EndOffset <= element.Offset)
+            throw Unsupported("The source element has no complete span.");
+        return (node, element);
+    }
+
+    private static int OffsetFromLocation(ParsedDocument document, CompiledSourceLocation location)
+    {
+        if (document.ElementOffsetsByLocation.TryGetValue((location.Line, location.Column), out int elementOffset))
+            return elementOffset;
+        return SourceOffsetFromLocation(document, location);
+    }
+
+    private static int SourceOffsetFromLocation(ParsedDocument document, CompiledSourceLocation location)
+    {
+        if (location.Line < 1 || location.Column < 1) throw Unsupported("A source-map location is invalid.");
+        int line = 1, column = 1;
+        for (int offset = 0; offset <= document.Source.Length; offset++)
+        {
+            if (line == location.Line && column == location.Column) return offset;
+            // HtmlUiCompiler counts UTF-16 code units and treats LF as the line boundary; CR in CRLF advances the prior line's column.
+            if (offset < document.Source.Length)
+            {
+                if (document.Source[offset] == '\n') { line++; column = 1; }
+                else column++;
+            }
+        }
+        throw Unsupported("A source-map location cannot be resolved to an offset.");
+    }
+
+    private static string[] ReadTabViewTitles(CompiledNodeDefinition tabView)
+    {
+        CompiledPropertyValue[] properties = tabView.Properties.Where(property => property.Key == "page-titles").ToArray();
+        if (properties.Length != 1 || properties[0].Value.Kind != CompiledValueKind.String || properties[0].Value.Value is not string json)
+            throw Unsupported("The compiled TabView has no usable page-title list.");
+        try
+        {
+            using JsonDocument parsed = JsonDocument.Parse(json);
+            if (parsed.RootElement.ValueKind != JsonValueKind.Array) throw Unsupported("The compiled TabView page-title list is invalid.");
+            return parsed.RootElement.EnumerateArray().Select(item => item.ValueKind == JsonValueKind.String
+                ? item.GetString()! : throw Unsupported("The compiled TabView page-title list is invalid.")).ToArray();
+        }
+        catch (JsonException error) { throw new InvalidDataException("The compiled TabView page-title list is invalid.", error); }
+    }
+
+    private static string SetAttribute(string source, HtmlUiCompiler.Element element, string name, string value)
+    {
+        if (element.Attributes.TryGetValue(name, out var attribute))
+        {
+            if (!attribute.WasQuoted && attribute.RawValueLength == 0 && attribute.RawValueOffset == attribute.TokenOffset)
+                return Replace(source, attribute.TokenOffset, attribute.TokenLength,
+                    source.Substring(attribute.TokenOffset, attribute.TokenLength) + $"=\"{EncodeAttribute(value)}\"");
+            return ReplaceAttributeValue(source, attribute, value);
+        }
+        int insertion = element.StartTagEndOffset - 1;
+        if (insertion < 0 || source[insertion] != '>') throw Unsupported("The source start-tag boundary is invalid.");
+        if (insertion > 0 && source[insertion - 1] == '/') insertion--;
+        while (insertion > element.Offset && source[insertion - 1] is ' ' or '\t' or '\r' or '\n' or '\f') insertion--;
+        return Replace(source, insertion, 0, $" {name}=\"{EncodeAttribute(value)}\"");
+    }
+
+    private static string ReplaceAttributeValue(string source, HtmlUiCompiler.Attribute attribute, string value)
+    {
+        if (!attribute.WasQuoted && attribute.RawValueLength == 0 && attribute.RawValueOffset == attribute.TokenOffset)
+            throw Unsupported("A bare attribute requires its name to be preserved while adding a value.");
+        string raw = EncodeText(value);
+        if (attribute.WasQuoted)
+        {
+            raw = attribute.QuoteCharacter switch
+            {
+                '\'' => raw.Replace("'", "&#39;", StringComparison.Ordinal),
+                '"' => raw.Replace("\"", "&quot;", StringComparison.Ordinal),
+                _ => throw Unsupported("The source attribute quote character is invalid.")
+            };
+        }
+        else if (raw.Length == 0 || raw.Any(character => char.IsWhiteSpace(character) || character is '"' or '\'' or '`' or '=' or '<' or '>'))
+        {
+            raw = "\"" + raw.Replace("\"", "&quot;", StringComparison.Ordinal) + "\"";
+        }
+        return Replace(source, attribute.RawValueOffset, attribute.RawValueLength, raw);
+    }
+
+    private static string AppendAttributeValue(string source, HtmlUiCompiler.Attribute attribute, string value)
+    {
+        int end = attribute.RawValueOffset + attribute.RawValueLength;
+        if (attribute.WasQuoted)
+        {
+            string encoded = EncodeText(value).Replace(attribute.QuoteCharacter == '\'' ? "'" : "\"",
+                attribute.QuoteCharacter == '\'' ? "&#39;" : "&quot;", StringComparison.Ordinal);
+            return Replace(source, end, 0, encoded);
+        }
+        string unquotedEncoded = EncodeText(value).Replace("\"", "&quot;", StringComparison.Ordinal);
+        source = Replace(source, end, 0, unquotedEncoded + "\"");
+        return Replace(source, attribute.RawValueOffset, 0, "\"");
+    }
+
+    private static string RemoveAttribute(string source, HtmlUiCompiler.Attribute attribute) =>
+        Replace(source, attribute.TokenOffset, attribute.TokenLength, string.Empty);
+
+    private static IReadOnlyList<InlineDeclarationSpan> FindInlineDeclarations(string text)
+    {
+        var declarations = new List<InlineDeclarationSpan>();
+        int segmentStart = 0;
+        while (segmentStart < text.Length)
+        {
+            int start = SkipInlineCssTrivia(text, segmentStart);
+            int terminator = FindInlineCssTerminator(text, start);
+            int segmentEnd = terminator >= 0 ? terminator : text.Length;
+            if (start < segmentEnd)
+            {
+                int colon = FindInlineCssColon(text, start, segmentEnd);
+                if (colon < 0) throw Unsupported("The inline style declaration has no property separator.");
+                string property = NormaliseInlineProperty(text[start..colon]);
+                declarations.Add(new(property, start, segmentEnd, terminator));
+            }
+            if (terminator < 0) break;
+            segmentStart = terminator + 1;
+        }
+        return declarations;
+    }
+
+    private static int SkipInlineCssTrivia(string text, int start)
+    {
+        while (start < text.Length)
+        {
+            if (text[start] is ' ' or '\t' or '\r' or '\n' or '\f') { start++; continue; }
+            if (start + 1 < text.Length && text[start] == '/' && text[start + 1] == '*')
+            {
+                int close = text.IndexOf("*/", start + 2, StringComparison.Ordinal);
+                if (close < 0) throw Unsupported("The inline CSS declaration contains an unclosed comment.");
+                start = close + 2;
+                continue;
+            }
+            break;
+        }
+        return start;
+    }
+
+    private static int FindInlineCssTerminator(string text, int start)
+    {
+        char quote = '\0';
+        int parentheses = 0, brackets = 0;
+        for (int index = start; index < text.Length; index++)
+        {
+            char character = text[index];
+            if (quote != '\0')
+            {
+                if (character == '\\') { index++; continue; }
+                if (character == quote) quote = '\0';
+                continue;
+            }
+            if (character == '/' && index + 1 < text.Length && text[index + 1] == '*')
+            {
+                int close = text.IndexOf("*/", index + 2, StringComparison.Ordinal);
+                if (close < 0) throw Unsupported("The inline CSS declaration contains an unclosed comment.");
+                index = close + 1;
+                continue;
+            }
+            if (character is '\'' or '"') { quote = character; continue; }
+            if (character == '\\') { index++; continue; }
+            if (character == '(') { parentheses++; continue; }
+            if (character == ')') { if (parentheses == 0) throw Unsupported("The inline CSS declaration has an unmatched parenthesis."); parentheses--; continue; }
+            if (character == '[') { brackets++; continue; }
+            if (character == ']') { if (brackets == 0) throw Unsupported("The inline CSS declaration has an unmatched bracket."); brackets--; continue; }
+            if (character == ';' && parentheses == 0 && brackets == 0) return index;
+        }
+        if (quote != '\0' || parentheses != 0 || brackets != 0)
+            throw Unsupported("The inline CSS declaration has an ambiguous value boundary.");
+        return -1;
+    }
+
+    private static int FindInlineCssColon(string text, int start, int end)
+    {
+        for (int index = start; index < end; index++)
+        {
+            if (text[index] == '/' && index + 1 < end && text[index + 1] == '*')
+            {
+                int close = text.IndexOf("*/", index + 2, StringComparison.Ordinal);
+                if (close < 0 || close >= end) throw Unsupported("The inline CSS property contains an unclosed comment.");
+                index = close + 1;
+                continue;
+            }
+            if (text[index] == '\\')
+                throw Unsupported("An escaped inline CSS property name cannot be edited safely.");
+            if (text[index] == ':') return index;
+        }
+        return -1;
+    }
+
+    private static string NormaliseInlineProperty(string rawProperty)
+    {
+        var cleaned = new StringBuilder(rawProperty.Length);
+        for (int index = 0; index < rawProperty.Length; index++)
+        {
+            if (rawProperty[index] == '/' && index + 1 < rawProperty.Length && rawProperty[index + 1] == '*')
+            {
+                int close = rawProperty.IndexOf("*/", index + 2, StringComparison.Ordinal);
+                if (close < 0) throw Unsupported("The inline CSS property contains an unclosed comment.");
+                cleaned.Append(' ');
+                index = close + 1;
+                continue;
+            }
+            if (rawProperty[index] == '\\')
+                throw Unsupported("An escaped inline CSS property name cannot be edited safely.");
+            cleaned.Append(rawProperty[index]);
+        }
+        return cleaned.ToString().Trim().ToLowerInvariant();
+    }
+
+    private static int FindDeclarationEnd(string text, int start)
+    {
+        char quote = '\0';
+        int parentheses = 0, brackets = 0;
+        for (int index = start; index < text.Length; index++)
+        {
+            char character = text[index];
+            if (quote != '\0')
+            {
+                if (character == '\\') { index++; continue; }
+                if (character == quote) quote = '\0';
+                continue;
+            }
+            if (character == '/' && index + 1 < text.Length && text[index + 1] == '*')
+            {
+                int close = text.IndexOf("*/", index + 2, StringComparison.Ordinal);
+                if (close < 0) throw Unsupported("The inline CSS declaration contains an unclosed comment.");
+                index = close + 1;
+                continue;
+            }
+            if (character is '\'' or '"') { quote = character; continue; }
+            if (character == '\\') { index++; continue; }
+            if (character == '(') { parentheses++; continue; }
+            if (character == ')') { if (parentheses == 0) throw Unsupported("The inline CSS declaration has an unmatched parenthesis."); parentheses--; continue; }
+            if (character == '[') { brackets++; continue; }
+            if (character == ']') { if (brackets == 0) throw Unsupported("The inline CSS declaration has an unmatched bracket."); brackets--; continue; }
+            if (character == ';' && parentheses == 0 && brackets == 0) return TrimCssSpaceEnd(text, start, index);
+        }
+        if (quote != '\0' || parentheses != 0 || brackets != 0)
+            throw Unsupported("The inline CSS declaration has an ambiguous value boundary.");
+        return TrimCssSpaceEnd(text, start, text.Length);
+    }
+
+    private static int TrimCssSpaceEnd(string text, int start, int end)
+    {
+        while (end > start && text[end - 1] is ' ' or '\t' or '\r' or '\n' or '\f') end--;
+        return end;
+    }
+
+    private static bool GetBooleanProperty(CompiledNodeDefinition node, string key, bool fallback)
+    {
+        CompiledPropertyValue? property = node.Properties.FirstOrDefault(item => item.Key == key);
+        return property is { Value.Kind: CompiledValueKind.Boolean, Value.Value: bool value } ? value : fallback;
+    }
+
+    private static int FindParent(CompiledUiDescription model, int child)
+    {
+        int parent = -1;
+        for (int index = 0; index < model.Nodes.Count; index++)
+            if (model.Nodes[index].Content.OfType<CompiledContent.Node>().Any(item => item.Index == child))
+            {
+                if (parent >= 0) throw Unsupported("The compiled node has multiple parents.");
+                parent = index;
+            }
+        return parent;
+    }
+
+    internal static void RejectAuthoredMenuEdit(CompiledUiDescription model, int index)
+    {
+        if (IsAuthoredMenuNode(model, index))
+            throw Unsupported("Authored menu structure is source-edited; edit its HTML instead of changing it through a generic visual operation.");
+    }
+
+    internal static bool IsAuthoredMenuNode(CompiledUiDescription model, int index)
+    {
+        if ((uint)index >= (uint)model.Nodes.Count) return false;
+        for (int current = index; current >= 0; current = FindParent(model, current))
+        {
+            CompiledNodeDefinition node = model.Nodes[current];
+            if (node.Properties.Any(property => property.Key is "authored-menu" or "authored-menu-layout"))
+                return true;
+            if (current == model.RootNodeIndex) break;
+        }
+        return false;
+    }
+
+    private static bool ContainsDirectChild(HtmlUiCompiler.Element parent, HtmlUiCompiler.Element child) =>
+        parent.Content.OfType<HtmlUiCompiler.Element>().Any(item => ReferenceEquals(item, child));
+
+    private static string FormatInsertedSibling(string source, int anchorOffset, string markup)
+    {
+        int lineStart = source.LastIndexOf('\n', Math.Max(0, anchorOffset - 1)) + 1;
+        string indentation = source[lineStart..anchorOffset];
+        if (indentation.Any(character => character is not (' ' or '\t')) || anchorOffset == lineStart && source.Length == 0)
+            return markup;
+        bool hasCrLf = lineStart >= 2 && source[lineStart - 1] == '\n' && source[lineStart - 2] == '\r';
+        string newline = hasCrLf ? "\r\n" : "\n";
+        return newline + indentation + markup;
+    }
+
+    private static string NormalizeCaption(string text)
+    {
+        var result = new StringBuilder(text.Length);
+        bool pendingSpace = false;
+        foreach (char character in text)
+        {
+            if (character is ' ' or '\t' or '\r' or '\n' or '\f') { pendingSpace = result.Length > 0; continue; }
+            if (pendingSpace) result.Append(' ');
+            result.Append(character);
+            pendingSpace = false;
+        }
+        return result.ToString();
+    }
+
+    private static void ValidateText(string value, string parameter)
+    {
+        for (int index = 0; index < value.Length; index++)
+        {
+            int scalar = value[index];
+            if (char.IsHighSurrogate(value[index]))
+            {
+                if (index + 1 >= value.Length || !char.IsLowSurrogate(value[index + 1]))
+                    throw new ArgumentException("Text must contain well-formed UTF-16.", parameter);
+                scalar = char.ConvertToUtf32(value[index], value[++index]);
+            }
+            else if (char.IsLowSurrogate(value[index])) throw new ArgumentException("Text must contain well-formed UTF-16.", parameter);
+            if (scalar == 0 || scalar is >= 1 and <= 8 or 11 or >= 14 and <= 31 or >= 0x7f and <= 0x9f ||
+                scalar is >= 0xfdd0 and <= 0xfdef || (scalar & 0xffff) is 0xfffe or 0xffff)
+                throw new ArgumentException("Text contains a disallowed control or Unicode noncharacter.", parameter);
+        }
+    }
+
+    private static string EncodeText(string text) => text.Replace("&", "&amp;", StringComparison.Ordinal)
+        .Replace("<", "&lt;", StringComparison.Ordinal).Replace(">", "&gt;", StringComparison.Ordinal);
+
+    private static string EncodeAttribute(string value) => EncodeText(value)
+        .Replace("\"", "&quot;", StringComparison.Ordinal).Replace("'", "&#39;", StringComparison.Ordinal);
+
+    private static string Replace(string source, int offset, int length, string replacement)
+    {
+        if (offset < 0 || length < 0 || offset > source.Length - length) throw Unsupported("A source span is outside the input.");
+        return string.Concat(source.AsSpan(0, offset), replacement, source.AsSpan(offset + length));
+    }
+
+    private static InvalidDataException Unsupported(string message) => new(message);
+}

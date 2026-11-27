@@ -1,0 +1,29 @@
+<style>
+  * { display: block; box-sizing: border-box; }
+  #app { padding: 12px; background-color: #111a26; }
+  #heading { color: #ffbf40; font-size: 22px; height: 30px; margin-bottom: 10px; }
+  #cards { display: flex; flex-direction: column; gap: 10px; }
+  .card { flex-grow: 0; flex-shrink: 0; flex-basis: auto; min-width: 0px; min-height: 64px; padding: 10px; background-color: #17202b; }
+  .card-title { color: #dce6f4; font-size: 16px; height: 22px; }
+  .card-copy { color: #9fb2cc; font-size: 13px; }
+  #field { color: #f5f8ff; background-color: #1c222c; font-size: 16px; height: 32px; padding: 4px; }
+  @media (min-width: 600px) {
+    #cards { flex-direction: row; }
+    .card { flex-grow: 1; flex-shrink: 1; flex-basis: 0px; padding: 16px; background-color: #202d3d; }
+    .card-title { color: #70d6ff; }
+  }
+</style>
+<div id="app">
+  <h1 id="heading">Responsive styles</h1>
+  <div id="cards">
+    <div id="left-card" class="card">
+      <label id="left-title" class="card-title">First card</label>
+      <label id="left-copy" class="card-copy">The cards stack below 600 logical pixels.</label>
+    </div>
+    <div id="right-card" class="card">
+      <label id="right-title" class="card-title">Second card</label>
+      <label id="right-copy" class="card-copy">They sit in a row at 600 pixels and above.</label>
+      <input id="field" type="text" value="Drawn text input">
+    </div>
+  </div>
+</div>

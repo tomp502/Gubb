@@ -1,0 +1,45 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Gubb.Wayland</PackageId>
+    <TargetFramework>net10.0</TargetFramework>
+    <RuntimeIdentifier>linux-x64</RuntimeIdentifier>
+    <GubbIncludeFormsBuildCompiler>true</GubbIncludeFormsBuildCompiler>
+    <IsPackable>true</IsPackable>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <PackageVersion Condition="'$(PackageVersion)' == ''">0.8.0</PackageVersion>
+    <PackageReadmeFile Condition="Exists('README.md')">README.md</PackageReadmeFile>
+    <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
+    <PackageLicenseExpression>GPL-3.0-only</PackageLicenseExpression>
+    <Authors>Gubb</Authors>
+    <Description>Gubb framework assemblies for Linux Wayland.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="../../LICENSE" Pack="true" PackagePath="LICENSE" />
+    <None Include="../../THIRD-PARTY-NOTICES.txt" Pack="true" PackagePath="THIRD-PARTY-NOTICES.txt" />
+    <ProjectReference Include="../../src/Gubb/Gubb.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <ProjectReference Include="../../src/Gubb.Contracts/Gubb.Contracts.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <ProjectReference Include="../../src/Gubb.Assets/Gubb.Assets.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <ProjectReference Include="../../src/Gubb.Hosting/Gubb.Hosting.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <ProjectReference Include="../../src/Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <ProjectReference Include="../../src/Gubb.Rendering.Vulkan/Gubb.Rendering.Vulkan.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <ProjectReference Include="../../src/Gubb.Platform.Wayland/Gubb.Platform.Wayland.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <ProjectReference Include="../../src/Gubb.Hosting.Wayland/Gubb.Hosting.Wayland.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Wayland/Gubb.Hosting.Desktop.Wayland.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <ProjectReference Include="../../src/Gubb.Shortcuts/Gubb.Shortcuts.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <ProjectReference Include="../../src/Gubb.Settings/Gubb.Settings.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <ProjectReference Include="../Gubb.Build/Gubb.Build.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
+
+    <PackageReference Include="StbImageSharp" />
+    <PackageReference Include="HarfBuzzSharp" />
+    <PackageReference Include="HarfBuzzSharp.NativeAssets.Linux" />
+    <PackageReference Include="FreeTypeSharp" />
+    <PackageReference Include="Silk.NET.Vulkan" />
+    <PackageReference Include="Silk.NET.Vulkan.Extensions.KHR" />
+
+    <None Include="README.md" Pack="true" PackagePath="/" Condition="Exists('README.md')" />
+    <None Include="Gubb.Wayland.targets" Pack="true" PackagePath="build/Gubb.Wayland.targets" />
+  </ItemGroup>
+
+  <Import Project="../Gubb.Packaging.Runtime.targets" />
+</Project>

@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows7.0</TargetFramework>
+    <IsPackable>true</IsPackable>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <PackageId>Gubb.Testing</PackageId>
+    <PackageVersion Condition="'$(PackageVersion)' == ''">0.8.0</PackageVersion>
+    <PackageReadmeFile Condition="Exists('README.md')">README.md</PackageReadmeFile>
+    <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
+    <PackageLicenseExpression>GPL-3.0-only</PackageLicenseExpression>
+    <Authors>Gubb</Authors>
+    <Description>Gubb Windows x64 application testing driver.</Description>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <GubbIncludeRuntimeThirdPartyNotices>false</GubbIncludeRuntimeThirdPartyNotices>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="../../LICENSE" Pack="true" PackagePath="LICENSE" />
+    <None Include="../../THIRD-PARTY-NOTICES.txt" Pack="true" PackagePath="THIRD-PARTY-NOTICES.txt" />
+    <ProjectReference Include="../../src/Gubb.Testing/Gubb.Testing.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <PackageReference Include="Gubb.Windows" VersionOverride="[$(PackageVersion)]" />
+    <None Include="README.md" Pack="true" PackagePath="/" Condition="Exists('README.md')" />
+  </ItemGroup>
+
+  <Import Project="../Gubb.Packaging.Runtime.targets" />
+</Project>

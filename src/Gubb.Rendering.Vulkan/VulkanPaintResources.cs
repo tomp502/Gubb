@@ -1,0 +1,1200 @@
+using System.Numerics;
+using System.Runtime.InteropServices;
+using Gubb.Assets;
+using Gubb.Drawing;
+using Gubb.Styling;
+using Gubb.TextLayout;
+using Silk.NET.Vulkan;
+using Buffer = Silk.NET.Vulkan.Buffer;
+
+namespace Gubb.Rendering.Vulkan;
+
+internal sealed unsafe class VulkanPaintResources
+{
+    private const int GlyphInstanceCapacity = 16_384;
+
+    private readonly Vk _vk;
+    private Device _device;
+    private PhysicalDevice _physicalDevice;
+    private CommandBuffer _recordingCommandBuffer;
+    private Extent2D _recordingExtent;
+    private PipelineLayout _recordingPipelineLayout;
+    private Pipeline _recordingRectanglePipeline;
+    private Pipeline _recordingGlyphPipeline;
+    private bool _collectFrameMetrics;
+    private int _frameDrawCommands;
+    private int _framePreparedGlyphQuads;
+    private readonly string _traceOwner;
+    private readonly List<StagingPair> _recordedStaging = [];
+    private readonly List<StagingPair> _submittedStaging = [];
+    private readonly VulkanRasterTextureCache<DecodedRasterImage, VulkanImageTexture> _rasterCache = new();
+    private long _atlasGeneration;
+
+    private readonly record struct StagingPair(Buffer Buffer, DeviceMemory Memory, ulong Bytes,
+        VulkanImageTexture? Texture, long AtlasGeneration);
+
+    internal ITextProvider? TextProvider => _textProvider;
+    internal ITextProvider? EditorTextProvider => _editorTextProvider;
+    internal DescriptorSetLayout AtlasSetLayout => _atlasSetLayout;
+
+    internal VulkanPaintResources(Vk vk, ITextProvider? textProvider, ITextProvider? editorTextProvider,
+        bool borrowed = false)
+    {
+        _vk = vk;
+        _textProvider = textProvider;
+        _editorTextProvider = editorTextProvider;
+        _traceOwner = borrowed ? "borrowed" : "ordinary";
+        _wasImageUploadRecorded = _recordedImageUploads.Contains;
+    }
+
+    internal void InitializeDeviceResources(PhysicalDevice physicalDevice, Device device, uint maximumDimension)
+    {
+        _physicalDevice = physicalDevice;
+        _device = device;
+        InitializeTextResources(maximumDimension);
+    }
+
+    internal void BeginDrawing(CommandBuffer commandBuffer, Extent2D extent, VulkanDrawPipelines pipelines, bool collectMetrics)
+    {
+        // Discarded recordings leave their textures pending for the next recording.
+        _recordedImageUploads.Clear();
+        _recordingCommandBuffer = commandBuffer;
+        _recordingExtent = extent;
+        _recordingPipelineLayout = pipelines.PipelineLayout;
+        _recordingRectanglePipeline = pipelines.RectanglePipeline;
+        _recordingGlyphPipeline = pipelines.GlyphPipeline;
+        _collectFrameMetrics = collectMetrics;
+        _glyphInstanceCursor = 0;
+    }
+
+    internal void ResetDrawCounters()
+    {
+        _frameDrawCommands = 0;
+        _framePreparedGlyphQuads = 0;
+    }
+
+    internal int FrameDrawCommands => _frameDrawCommands;
+    internal int FramePreparedGlyphQuads => _framePreparedGlyphQuads;
+    internal void Prepare(IReadOnlyList<VulkanDrawOperation> operations)
+    {
+        PrepareText(operations);
+        PrepareImages(operations);
+    }
+
+    internal void RecordUploads()
+    {
+        _recordedStaging.Clear();
+        _recordedStaging.EnsureCapacity(_pendingImageUploads.Count + (_atlasNeedsUpload ? 1 : 0));
+        _submittedStaging.EnsureCapacity(_submittedStaging.Count + _pendingImageUploads.Count + (_atlasNeedsUpload ? 1 : 0));
+        RecordAtlasUpload();
+        RecordImageUploads();
+        WriteStagingReceipt("record");
+    }
+
+    internal void SubmitRecordedUploads()
+    {
+        foreach (StagingPair pair in _recordedStaging)
+        {
+            _submittedStaging.Add(pair);
+            if (pair.Texture is null && pair.AtlasGeneration == _atlasGeneration &&
+                _atlasStaging.Handle == pair.Buffer.Handle && _atlasStagingMemory.Handle == pair.Memory.Handle)
+                _atlasNeedsUpload = false;
+        }
+        _pendingImageUploads.RemoveAll(_wasImageUploadRecorded);
+        _recordedStaging.Clear();
+        _recordedImageUploads.Clear();
+        DestroyEvictedTextures(_rasterCache.SubmitRecorded());
+        WriteStagingReceipt("submitted");
+    }
+
+    internal void RetireCompletedUploads()
+    {
+        VulkanStagingTraceSource trace = VulkanStagingTraceSource.Log;
+        bool traceEnabled = trace.IsEnabled();
+        int completedRasterUploads = traceEnabled
+            ? _submittedStaging.Count(pair => pair.Texture is not null)
+            : 0;
+        foreach (StagingPair pair in _submittedStaging)
+            DestroyStagingPair(pair);
+        bool hadCompletedRasterUploads = _submittedStaging.Any(pair => pair.Texture is not null);
+        _submittedStaging.Clear();
+        if (hadCompletedRasterUploads)
+            DestroyEvictedTextures(_rasterCache.TrimSpares());
+        if (traceEnabled) WriteStagingReceipt("completed", completedRasterUploads);
+    }
+
+    internal void TraceDiscardedUploads()
+    {
+        int recordedRasterUploads = _recordedImageUploads.Count;
+        DestroyEvictedTextures(_rasterCache.DiscardRecording());
+        _rasterCache.CopyPendingUploadsTo(_pendingImageUploads);
+        _recordedImageUploads.Clear();
+        _recordedStaging.Clear();
+        WriteStagingReceipt("discarded", recordedRasterUploads: recordedRasterUploads);
+    }
+    internal void TraceUnknownSubmission() => WriteStagingReceipt("submit-unknown");
+    internal void TraceDeviceLostSubmission() => WriteStagingReceipt("submit-device-lost");
+
+    // The borrowed recorder's Completed release is caller-attested GPU completion.
+    internal void CommitRecordedUploads()
+    {
+        SubmitRecordedUploads();
+        RetireCompletedUploads();
+    }
+
+    private void WriteStagingReceipt(string checkpoint, int completedRasterUploads = 0, int? recordedRasterUploads = null)
+    {
+        VulkanStagingTraceSource trace = VulkanStagingTraceSource.Log;
+        if (!trace.IsEnabled()) return;
+
+        VulkanRasterTextureCache<DecodedRasterImage, VulkanImageTexture>.CacheTotals totals = _rasterCache.GetTotals();
+        int livePairs = checked(_submittedStaging.Count + totals.UnsubmittedStagingEntries);
+        ulong nativeAllocationBytes = 0;
+        int submittedRasterUploads = 0;
+        foreach (StagingPair pair in _submittedStaging)
+        {
+            nativeAllocationBytes = checked(nativeAllocationBytes + pair.Bytes);
+            if (pair.Texture is not null) submittedRasterUploads++;
+        }
+        nativeAllocationBytes = checked(nativeAllocationBytes + (ulong)totals.UnsubmittedStagingBytes);
+        if (_atlasNeedsUpload && _atlasStaging.Handle != 0)
+        {
+            livePairs++;
+            nativeAllocationBytes = checked(nativeAllocationBytes + _atlasStagingMemorySize);
+        }
+        trace.Receipt(_traceOwner, checkpoint, livePairs, nativeAllocationBytes,
+            recordedRasterUploads ?? _recordedImageUploads.Count, submittedRasterUploads, completedRasterUploads);
+    }
+
+    private void DestroyStagingPair(StagingPair pair)
+    {
+        if (pair.Buffer.Handle != 0) _vk.DestroyBuffer(_device, pair.Buffer, null);
+        if (pair.Memory.Handle != 0) _vk.FreeMemory(_device, pair.Memory, null);
+        if (pair.Texture is { } texture && texture.Staging.Handle == pair.Buffer.Handle &&
+            texture.StagingMemory.Handle == pair.Memory.Handle)
+        {
+            texture.Staging = default;
+            texture.StagingMemory = default;
+            texture.StagingMemorySize = 0;
+            _rasterCache.RetireStaging(texture, checked((long)pair.Bytes));
+        }
+        else if (pair.Texture is null && pair.AtlasGeneration == _atlasGeneration &&
+            _atlasStaging.Handle == pair.Buffer.Handle && _atlasStagingMemory.Handle == pair.Memory.Handle)
+        {
+            _atlasStaging = default;
+            _atlasStagingMemory = default;
+            _atlasStagingMemorySize = 0;
+        }
+    }
+
+    internal void BindDrawState()
+    {
+        _vk.CmdBindPipeline(_recordingCommandBuffer, PipelineBindPoint.Graphics, _recordingRectanglePipeline);
+        var viewport = new Viewport(0, 0, _recordingExtent.Width, _recordingExtent.Height, 0, 1);
+        _vk.CmdSetViewport(_recordingCommandBuffer, 0, 1, &viewport);
+        DescriptorSet set = _atlasSet;
+        _vk.CmdBindDescriptorSets(_recordingCommandBuffer, PipelineBindPoint.Graphics, _recordingPipelineLayout, 0, 1, &set, 0, null);
+    }
+
+    internal bool TryGetFramebufferRect(PixelBounds clip, out Rect2D rect)
+    {
+        int left = (int)Math.Clamp(clip.X, 0, _recordingExtent.Width), top = (int)Math.Clamp(clip.Y, 0, _recordingExtent.Height);
+        int right = (int)Math.Clamp((double)clip.X + clip.Width, 0, _recordingExtent.Width);
+        int bottom = (int)Math.Clamp((double)clip.Y + clip.Height, 0, _recordingExtent.Height);
+        if (right <= left || bottom <= top)
+        {
+            rect = default;
+            return false;
+        }
+        rect = new Rect2D(new Offset2D(left, top), new Extent2D((uint)(right - left), (uint)(bottom - top)));
+        return true;
+    }
+
+    internal void RecordOperation(VulkanDrawOperation operation)
+    {
+        if (!SetClip(operation.Clip, out Rect2D scissor)) return;
+        if (operation is VulkanFill fill)
+            DrawQuad(fill.Bounds, new Vector4(fill.R, fill.G, fill.B, fill.A), default, false);
+        else if (operation is VulkanRoundedBox rounded)
+        {
+            Vector4 background = rounded.Background is { } bg ? new(bg.R / 255f, bg.G / 255f, bg.B / 255f, bg.A / 255f) : default;
+            Vector4 border = rounded.BorderColour is { } edge ? new(edge.R / 255f, edge.G / 255f, edge.B / 255f, rounded.BorderWidth) : default;
+            Vector4 bottom = rounded.BottomBorderColour is { } bottomEdge ? new(bottomEdge.R / 255f, bottomEdge.G / 255f, bottomEdge.B / 255f, 1) : default;
+            float? mode = rounded.Radius == 0 && rounded.BorderWidth > 0 && rounded.BorderColour.HasValue ? 2f : null;
+            DrawQuad(rounded.Bounds, background, border, false, rounded.Radius, bottom, mode);
+        }
+        else if (operation is VulkanImageDraw image)
+        {
+            if (!_rasterCache.TryGet(image.Source, out VulkanImageTexture texture))
+                throw new InvalidOperationException("The raster image was not retained by frame preparation.");
+            DescriptorSet set = texture.DescriptorSet;
+            _vk.CmdBindDescriptorSets(_recordingCommandBuffer, PipelineBindPoint.Graphics, _recordingPipelineLayout, 0, 1, &set, 0, null);
+            DrawQuad(image.Bounds, Vector4.One, new Vector4(0, 0, 1, 1), true, modeOverride: 3);
+            DescriptorSet atlas = _atlasSet;
+            _vk.CmdBindDescriptorSets(_recordingCommandBuffer, PipelineBindPoint.Graphics, _recordingPipelineLayout, 0, 1, &atlas, 0, null);
+        }
+        else if (operation is VulkanText text)
+            DrawTextLine(text.Text, text.FontSize, text.Colour, text.Bounds, text.Clip, showCaret: false, editable: false,
+                text.FontFamily, text.Alignment, text.Weight, text.VerticalCenter);
+        else if (operation is VulkanPreparedText prepared)
+            DrawPreparedText(prepared);
+        else if (operation is VulkanPreparedInlineText inline)
+            DrawPreparedInlineText(inline);
+        else if (operation is VulkanEditableLine line)
+            DrawTextLine(line.Text, line.FontSize, line.Colour, line.Bounds, line.Clip, line.ShowCaret, editable: true, line.FontFamily, weight: line.Weight);
+        else if (operation is VulkanTextEditor editor)
+            DrawTextEditor(editor, scissor);
+    }
+
+    internal void RecordCanvas(VulkanCanvasImageLease? lease, PixelBounds bounds, PixelBounds clip)
+    {
+        if (!SetClip(clip, out _) || bounds.IsEmpty) return;
+        if (lease is not { } image)
+        {
+            DrawQuad(bounds, new Vector4(0.08f, 0.08f, 0.08f, 1f), default, false);
+            return;
+        }
+        int slot = image.Slot;
+        if (!_canvasResourcesInitialized || (uint)slot >= (uint)_canvasSets.Length || image.View.Handle == 0)
+            throw new InvalidOperationException("The Vulkan canvas image lease is invalid.");
+        if (_canvasGenerations[slot] != image.Generation || _canvasViews[slot].Handle != image.View.Handle)
+        {
+            var imageInfo = new DescriptorImageInfo
+            {
+                Sampler = _atlasSampler,
+                ImageView = image.View,
+                ImageLayout = ImageLayout.ShaderReadOnlyOptimal
+            };
+            var write = new WriteDescriptorSet
+            {
+                SType = StructureType.WriteDescriptorSet,
+                DstSet = _canvasSets[slot],
+                DstBinding = 0,
+                DescriptorCount = 1,
+                DescriptorType = DescriptorType.CombinedImageSampler,
+                PImageInfo = &imageInfo
+            };
+            _vk.UpdateDescriptorSets(_device, 1, &write, 0, null);
+            _canvasGenerations[slot] = image.Generation;
+            _canvasViews[slot] = image.View;
+        }
+        DescriptorSet set = _canvasSets[slot];
+        _vk.CmdBindDescriptorSets(_recordingCommandBuffer, PipelineBindPoint.Graphics,
+            _recordingPipelineLayout, 0, 1, &set, 0, null);
+        DrawQuad(bounds, Vector4.One, new Vector4(0, 0, 1, 1), true, modeOverride: 3);
+        DescriptorSet atlas = _atlasSet;
+        _vk.CmdBindDescriptorSets(_recordingCommandBuffer, PipelineBindPoint.Graphics,
+            _recordingPipelineLayout, 0, 1, &atlas, 0, null);
+    }
+
+    private void DrawQuad(PixelBounds bounds, Vector4 colour, Vector4 uv, bool textured, float radius = 0,
+        Vector4 bottomBorder = default, float? modeOverride = null)
+    {
+        if (bounds.IsEmpty) return;
+        var constants = new RectangleConstants
+        {
+            Bounds = new Vector4(bounds.X, bounds.Y, bounds.Width, bounds.Height), Colour = colour,
+            Viewport = new Vector4(_recordingExtent.Width, _recordingExtent.Height, modeOverride ?? (radius > 0 ? 2 : textured ? 1 : 0), radius), Texture = uv,
+            BottomBorder = bottomBorder
+        };
+        _vk.CmdPushConstants(_recordingCommandBuffer, _recordingPipelineLayout, ShaderStageFlags.VertexBit,
+            0, (uint)sizeof(RectangleConstants), &constants);
+        if (_collectFrameMetrics) _frameDrawCommands++;
+        _vk.CmdDraw(_recordingCommandBuffer, 6, 1, 0, 0);
+    }
+
+    private bool SetClip(PixelBounds clip, out Rect2D scissor)
+    {
+        if (!TryGetFramebufferRect(clip, out scissor)) return false;
+        Rect2D rect = scissor;
+        _vk.CmdSetScissor(_recordingCommandBuffer, 0, 1, &rect);
+        return true;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct GlyphInstance(Vector4 bounds, Vector4 uv, Vector4 colour, Vector4 viewport)
+    {
+        internal Vector4 Bounds = bounds;
+        internal Vector4 Uv = uv;
+        internal Vector4 Colour = colour;
+        internal Vector4 Viewport = viewport;
+    }
+
+    private ITextProvider? _textProvider;
+    private ITextProvider? _editorTextProvider;
+    private TextAtlas? _textAtlas;
+    private ITextProvider? _shapedRunProvider;
+    private readonly Dictionary<TextKey, ShapedText> _shapedRuns = [];
+    private int _maxAtlasDimension;
+    private DescriptorSetLayout _atlasSetLayout;
+    private DescriptorPool _atlasPool;
+    private DescriptorSet _atlasSet;
+    private Sampler _atlasSampler;
+    private DescriptorPool _canvasPool;
+    private DescriptorSet[] _canvasSets = new DescriptorSet[3];
+    private ImageView[] _canvasViews = new ImageView[3];
+    private long[] _canvasGenerations = new long[3];
+    private bool _canvasResourcesInitialized;
+    private Image _atlasImage;
+    private DeviceMemory _atlasMemory;
+    private ImageView _atlasView;
+    private Buffer _atlasStaging;
+    private DeviceMemory _atlasStagingMemory;
+    private ulong _atlasStagingMemorySize;
+    private bool _atlasNeedsUpload;
+    private Buffer _glyphInstanceBuffer;
+    private DeviceMemory _glyphInstanceMemory;
+    private void* _glyphInstanceMapped;
+    private int _glyphInstanceCursor;
+    private readonly List<VulkanImageTexture> _pendingImageUploads = [];
+    private readonly HashSet<VulkanImageTexture> _recordedImageUploads = new(ReferenceEqualityComparer.Instance);
+    private readonly Predicate<VulkanImageTexture> _wasImageUploadRecorded;
+
+    private sealed class VulkanImageTexture(DecodedRasterImage source)
+    {
+        internal DecodedRasterImage Source { get; } = source;
+        internal Image Image;
+        internal DeviceMemory Memory;
+        internal ulong ImageMemorySize;
+        internal ImageView View;
+        internal Buffer Staging;
+        internal DeviceMemory StagingMemory;
+        internal ulong StagingMemorySize;
+        internal DescriptorPool DescriptorPool;
+        internal DescriptorSet DescriptorSet;
+    }
+
+    private void InitializeTextResources(uint maximumDimension)
+    {
+        _maxAtlasDimension = checked((int)maximumDimension);
+        var binding = new DescriptorSetLayoutBinding(0, DescriptorType.CombinedImageSampler, 1, ShaderStageFlags.FragmentBit);
+        var layout = new DescriptorSetLayoutCreateInfo
+        {
+            SType = StructureType.DescriptorSetLayoutCreateInfo, BindingCount = 1, PBindings = &binding
+        };
+        VulkanRenderer.Check(_vk.CreateDescriptorSetLayout(_device, &layout, null, out _atlasSetLayout), "create atlas descriptor layout");
+        var poolSize = new DescriptorPoolSize(DescriptorType.CombinedImageSampler, 1);
+        var pool = new DescriptorPoolCreateInfo
+        {
+            SType = StructureType.DescriptorPoolCreateInfo, MaxSets = 1, PoolSizeCount = 1, PPoolSizes = &poolSize
+        };
+        VulkanRenderer.Check(_vk.CreateDescriptorPool(_device, &pool, null, out _atlasPool), "create atlas descriptor pool");
+        DescriptorSetLayout setLayout = _atlasSetLayout;
+        var allocation = new DescriptorSetAllocateInfo
+        {
+            SType = StructureType.DescriptorSetAllocateInfo, DescriptorPool = _atlasPool, DescriptorSetCount = 1, PSetLayouts = &setLayout
+        };
+        VulkanRenderer.Check(_vk.AllocateDescriptorSets(_device, &allocation, out _atlasSet), "allocate atlas descriptor");
+        var sampler = new SamplerCreateInfo
+        {
+            SType = StructureType.SamplerCreateInfo,
+            MagFilter = Filter.Nearest, MinFilter = Filter.Nearest,
+            MipmapMode = SamplerMipmapMode.Nearest,
+            AddressModeU = SamplerAddressMode.ClampToEdge, AddressModeV = SamplerAddressMode.ClampToEdge,
+            AddressModeW = SamplerAddressMode.ClampToEdge, MaxLod = 0
+        };
+        VulkanRenderer.Check(_vk.CreateSampler(_device, &sampler, null, out _atlasSampler), "create atlas sampler");
+        InitializeGlyphInstanceBuffer();
+    }
+
+    internal void InitializeCanvasDescriptors()
+    {
+        if (_canvasResourcesInitialized) return;
+        var poolSize = new DescriptorPoolSize(DescriptorType.CombinedImageSampler, 3);
+        var pool = new DescriptorPoolCreateInfo
+        {
+            SType = StructureType.DescriptorPoolCreateInfo,
+            MaxSets = 3,
+            PoolSizeCount = 1,
+            PPoolSizes = &poolSize
+        };
+        VulkanRenderer.Check(_vk.CreateDescriptorPool(_device, &pool, null, out _canvasPool), "create canvas descriptor pool");
+        DescriptorSetLayout layout = _atlasSetLayout;
+        DescriptorSetLayout* layouts = stackalloc DescriptorSetLayout[3] { layout, layout, layout };
+        var allocation = new DescriptorSetAllocateInfo
+        {
+            SType = StructureType.DescriptorSetAllocateInfo,
+            DescriptorPool = _canvasPool,
+            DescriptorSetCount = 3,
+            PSetLayouts = layouts
+        };
+        fixed (DescriptorSet* sets = _canvasSets)
+            VulkanRenderer.Check(_vk.AllocateDescriptorSets(_device, &allocation, sets), "allocate canvas descriptor sets");
+        _canvasResourcesInitialized = true;
+    }
+
+    private void InitializeGlyphInstanceBuffer()
+    {
+        var buffer = new BufferCreateInfo
+        {
+            SType = StructureType.BufferCreateInfo,
+            Size = (ulong)GlyphInstanceCapacity * (ulong)sizeof(GlyphInstance),
+            Usage = BufferUsageFlags.VertexBufferBit,
+            SharingMode = SharingMode.Exclusive
+        };
+        VulkanRenderer.Check(_vk.CreateBuffer(_device, &buffer, null, out _glyphInstanceBuffer), "create prepared glyph instance buffer");
+        _vk.GetBufferMemoryRequirements(_device, _glyphInstanceBuffer, out MemoryRequirements requirements);
+        _glyphInstanceMemory = AllocateMemory(requirements, MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
+        VulkanRenderer.Check(_vk.BindBufferMemory(_device, _glyphInstanceBuffer, _glyphInstanceMemory, 0), "bind prepared glyph instance buffer");
+        void* mapped;
+        VulkanRenderer.Check(_vk.MapMemory(_device, _glyphInstanceMemory, 0, buffer.Size, 0, &mapped), "map prepared glyph instance buffer");
+        _glyphInstanceMapped = mapped;
+    }
+
+    private void PrepareText(IReadOnlyList<VulkanDrawOperation> operations)
+    {
+        TextKey[] keys = operations.OfType<VulkanText>().Select(TextKey.From)
+            .Concat(operations.OfType<VulkanEditableLine>().Select(TextKey.From)).Distinct().ToArray();
+        var preparedLayouts = operations.OfType<VulkanPreparedText>().Select(operation => (operation.Layout, operation.Scale))
+            .Concat(operations.OfType<VulkanPreparedInlineText>().Select(operation => (operation.Layout, operation.Scale))).ToArray();
+        GlyphKey[] preparedKeys = preparedLayouts
+            .SelectMany(operation => operation.Layout.Lines.SelectMany(line => line.Glyphs)
+                .Where(glyph => glyph.HasGlyph)
+                .Select(glyph => new GlyphKey(glyph.FaceId, glyph.Index, PhysicalSize(glyph.LogicalFontSize, operation.Scale))))
+            .Distinct().ToArray();
+
+        VulkanTextEditor[] editorOperations = operations.OfType<VulkanTextEditor>().ToArray();
+        GlyphKey[] editorKeys = editorOperations.SelectMany(operation =>
+        {
+            (int firstLine, int endLine) = VisibleEditorRows(operation);
+            int size = PhysicalSize(operation.Geometry.FontSize, operation.Scale);
+            return operation.Geometry.Lines.Skip(firstLine).Take(endLine - firstLine)
+                .SelectMany(line => line.Glyphs.Select(glyph => new GlyphKey(glyph.FaceId, glyph.Index, size)));
+        }).Distinct().ToArray();
+
+        if (keys.Length > 0 || preparedKeys.Any(key => !HarfBuzzFreeTypeTextProvider.IsJetBrainsMonoFaceId(key.FaceId)) || editorKeys.Any(key => !HarfBuzzFreeTypeTextProvider.IsJetBrainsMonoFaceId(key.FaceId)))
+            _textProvider ??= new HarfBuzzFreeTypeTextProvider();
+        if (keys.Any(key => HarfBuzzFreeTypeTextProvider.IsJetBrainsMonoFaceId(_textProvider!.ResolveFaceId(key.FontFamily, key.Weight))) ||
+            preparedKeys.Any(key => HarfBuzzFreeTypeTextProvider.IsJetBrainsMonoFaceId(key.FaceId)) ||
+            editorKeys.Any(key => HarfBuzzFreeTypeTextProvider.IsJetBrainsMonoFaceId(key.FaceId)))
+            _editorTextProvider ??= new HarfBuzzFreeTypeTextProvider(1, "Gubb.Rendering.Vulkan.JetBrainsMonoNL-Regular.ttf", familySlot: 1);
+        if (!ReferenceEquals(_shapedRunProvider, _textProvider))
+        {
+            _shapedRuns.Clear();
+            _shapedRunProvider = _textProvider;
+        }
+
+        var currentKeys = keys.ToHashSet();
+        foreach (TextKey oldKey in _shapedRuns.Keys.Where(key => !currentKeys.Contains(key)).ToArray())
+            _shapedRuns.Remove(oldKey);
+        foreach (TextKey key in keys)
+            if (!_shapedRuns.ContainsKey(key)) _shapedRuns.Add(key, _textProvider!.Shape(key.Text, key.Size, key.FontFamily, key.Weight));
+
+        GlyphKey[] requiredKeys = _shapedRuns
+            .SelectMany(pair => pair.Value.Glyphs.Select(glyph => new GlyphKey(glyph.FaceId, glyph.Index, pair.Key.Size)))
+            .Concat(preparedKeys).Concat(editorKeys).Distinct().ToArray();
+        bool missingGlyph = _textAtlas is null || !ReferenceEquals(_textAtlas.Provider, _textProvider) ||
+            !ReferenceEquals(_textAtlas.EditorProvider, _editorTextProvider) ||
+            _textAtlas.MaximumDimension != _maxAtlasDimension ||
+            requiredKeys.Any(key => !_textAtlas.Glyphs.ContainsKey(key));
+        if (!missingGlyph && _atlasImage.Handle != 0) return;
+
+        TextAtlas atlas = new(requiredKeys, _textAtlas, _maxAtlasDimension, _textProvider, _editorTextProvider);
+        byte[] pixels = atlas.PackPixels();
+        DestroyAtlasImage();
+        _textAtlas = atlas;
+        _vk.GetPhysicalDeviceFormatProperties(_physicalDevice, Format.R8Unorm, out FormatProperties format);
+        if ((format.OptimalTilingFeatures & FormatFeatureFlags.SampledImageBit) == 0)
+            throw new NotSupportedException("This Vulkan device cannot sample R8 glyph coverage images.");
+        var image = new ImageCreateInfo
+        {
+            SType = StructureType.ImageCreateInfo, ImageType = ImageType.Type2D, Format = Format.R8Unorm,
+            Extent = new Extent3D((uint)atlas.Width, (uint)atlas.Height, 1), MipLevels = 1, ArrayLayers = 1,
+            Samples = SampleCountFlags.Count1Bit, Tiling = ImageTiling.Optimal,
+            Usage = ImageUsageFlags.TransferDstBit | ImageUsageFlags.SampledBit,
+            SharingMode = SharingMode.Exclusive, InitialLayout = ImageLayout.Undefined
+        };
+        VulkanRenderer.Check(_vk.CreateImage(_device, &image, null, out _atlasImage), "create glyph atlas image");
+        _atlasGeneration++;
+        _vk.GetImageMemoryRequirements(_device, _atlasImage, out MemoryRequirements imageMemory);
+        _atlasMemory = AllocateMemory(imageMemory, MemoryPropertyFlags.DeviceLocalBit);
+        VulkanRenderer.Check(_vk.BindImageMemory(_device, _atlasImage, _atlasMemory, 0), "bind glyph atlas memory");
+        var view = new ImageViewCreateInfo
+        {
+            SType = StructureType.ImageViewCreateInfo, Image = _atlasImage, ViewType = ImageViewType.Type2D,
+            Format = Format.R8Unorm, SubresourceRange = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, 1, 0, 1)
+        };
+        VulkanRenderer.Check(_vk.CreateImageView(_device, &view, null, out _atlasView), "create glyph atlas view");
+        var staging = new BufferCreateInfo
+        {
+            SType = StructureType.BufferCreateInfo, Size = (ulong)pixels.Length,
+            Usage = BufferUsageFlags.TransferSrcBit, SharingMode = SharingMode.Exclusive
+        };
+        VulkanRenderer.Check(_vk.CreateBuffer(_device, &staging, null, out _atlasStaging), "create glyph upload buffer");
+        _vk.GetBufferMemoryRequirements(_device, _atlasStaging, out MemoryRequirements stagingMemory);
+        _atlasStagingMemory = AllocateMemory(stagingMemory, MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
+        _atlasStagingMemorySize = stagingMemory.Size;
+        VulkanRenderer.Check(_vk.BindBufferMemory(_device, _atlasStaging, _atlasStagingMemory, 0), "bind glyph upload memory");
+        void* mapped;
+        VulkanRenderer.Check(_vk.MapMemory(_device, _atlasStagingMemory, 0, (ulong)pixels.Length, 0, &mapped), "map glyph upload memory");
+        try { pixels.CopyTo(new Span<byte>(mapped, pixels.Length)); }
+        finally { _vk.UnmapMemory(_device, _atlasStagingMemory); }
+        var descriptor = new DescriptorImageInfo(_atlasSampler, _atlasView, ImageLayout.ShaderReadOnlyOptimal);
+        var write = new WriteDescriptorSet
+        {
+            SType = StructureType.WriteDescriptorSet, DstSet = _atlasSet, DstBinding = 0,
+            DescriptorCount = 1, DescriptorType = DescriptorType.CombinedImageSampler, PImageInfo = &descriptor
+        };
+        _vk.UpdateDescriptorSets(_device, 1, &write, 0, null);
+        _atlasNeedsUpload = true;
+    }
+
+    private void PrepareImages(IReadOnlyList<VulkanDrawOperation> operations)
+    {
+        bool hasImage = false;
+        for (int index = 0; index < operations.Count; index++)
+            if (operations[index] is VulkanImageDraw) { hasImage = true; break; }
+        if (!hasImage)
+        {
+            _rasterCache.BeginCandidate();
+            try
+            {
+                DestroyEvictedTextures(_rasterCache.FinishCandidate());
+                _rasterCache.CopyPendingUploadsTo(_pendingImageUploads);
+            }
+            catch
+            {
+                DestroyEvictedTextures(_rasterCache.DiscardRecording());
+                _rasterCache.CopyPendingUploadsTo(_pendingImageUploads);
+                throw;
+            }
+            return;
+        }
+
+        _rasterCache.BeginCandidate();
+        try
+        {
+            for (int index = 0; index < operations.Count; index++)
+            {
+                if (operations[index] is not VulkanImageDraw image) continue;
+                DecodedRasterImage source = image.Source;
+                // New textures are registered at their actual operation position before LRU touch.
+                if (!_rasterCache.TryGet(source, out _))
+                {
+                    _rasterCache.EnsureCapacity(checked(_rasterCache.Count + 1));
+                    VulkanImageTexture texture = CreateImageTexture(source);
+                    try
+                    {
+                        _rasterCache.Add(source, texture, checked((long)source.Width * source.Height * 4),
+                            checked((long)texture.ImageMemorySize), checked((long)texture.StagingMemorySize));
+                    }
+                    catch
+                    {
+                        DestroyImageTexture(texture);
+                        throw;
+                    }
+                }
+                _rasterCache.TouchCandidate(source);
+            }
+            DestroyEvictedTextures(_rasterCache.FinishCandidate());
+            int pendingCount = _rasterCache.PendingUploadCount;
+            _pendingImageUploads.EnsureCapacity(pendingCount);
+            _recordedImageUploads.EnsureCapacity(pendingCount);
+            _rasterCache.CopyPendingUploadsTo(_pendingImageUploads);
+        }
+        catch
+        {
+            DestroyEvictedTextures(_rasterCache.DiscardRecording());
+            _rasterCache.CopyPendingUploadsTo(_pendingImageUploads);
+            throw;
+        }
+    }
+
+    private VulkanImageTexture CreateImageTexture(DecodedRasterImage source)
+    {
+        if (source.Width > _maxAtlasDimension || source.Height > _maxAtlasDimension)
+            throw new NotSupportedException("The raster image exceeds the Vulkan device image dimension limit.");
+        _vk.GetPhysicalDeviceFormatProperties(_physicalDevice, Format.R8G8B8A8Unorm, out FormatProperties format);
+        if ((format.OptimalTilingFeatures & FormatFeatureFlags.SampledImageBit) == 0)
+            throw new NotSupportedException("This Vulkan device cannot sample RGBA8 UNORM images.");
+        Result imageFormatResult = _vk.GetPhysicalDeviceImageFormatProperties(_physicalDevice,
+            Format.R8G8B8A8Unorm, ImageType.Type2D, ImageTiling.Optimal,
+            ImageUsageFlags.TransferDstBit | ImageUsageFlags.SampledBit, 0, out ImageFormatProperties imageFormat);
+        if (imageFormatResult == Result.ErrorFormatNotSupported)
+            throw new NotSupportedException("This Vulkan device cannot create the requested RGBA8 transfer-destination and sampled image.");
+        VulkanRenderer.Check(imageFormatResult, "query RGBA8 image format support");
+        if (source.Width > imageFormat.MaxExtent.Width || source.Height > imageFormat.MaxExtent.Height)
+            throw new NotSupportedException("The raster image exceeds the Vulkan format's maximum image extent.");
+
+        var texture = new VulkanImageTexture(source);
+        try
+        {
+            var image = new ImageCreateInfo
+            {
+                SType = StructureType.ImageCreateInfo, ImageType = ImageType.Type2D, Format = Format.R8G8B8A8Unorm,
+                Extent = new Extent3D((uint)source.Width, (uint)source.Height, 1), MipLevels = 1, ArrayLayers = 1,
+                Samples = SampleCountFlags.Count1Bit, Tiling = ImageTiling.Optimal,
+                Usage = ImageUsageFlags.TransferDstBit | ImageUsageFlags.SampledBit,
+                SharingMode = SharingMode.Exclusive, InitialLayout = ImageLayout.Undefined
+            };
+            VulkanRenderer.Check(_vk.CreateImage(_device, &image, null, out texture.Image), "create raster image");
+            _vk.GetImageMemoryRequirements(_device, texture.Image, out MemoryRequirements imageMemory);
+            texture.ImageMemorySize = imageMemory.Size;
+            texture.Memory = AllocateMemory(imageMemory, MemoryPropertyFlags.DeviceLocalBit);
+            VulkanRenderer.Check(_vk.BindImageMemory(_device, texture.Image, texture.Memory, 0), "bind raster image memory");
+            var view = new ImageViewCreateInfo
+            {
+                SType = StructureType.ImageViewCreateInfo, Image = texture.Image, ViewType = ImageViewType.Type2D,
+                Format = Format.R8G8B8A8Unorm,
+                SubresourceRange = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, 1, 0, 1)
+            };
+            VulkanRenderer.Check(_vk.CreateImageView(_device, &view, null, out texture.View), "create raster image view");
+            int byteLength = checked(source.Width * source.Height * 4);
+            var staging = new BufferCreateInfo
+            {
+                SType = StructureType.BufferCreateInfo, Size = (ulong)byteLength,
+                Usage = BufferUsageFlags.TransferSrcBit, SharingMode = SharingMode.Exclusive
+            };
+            VulkanRenderer.Check(_vk.CreateBuffer(_device, &staging, null, out texture.Staging), "create raster upload buffer");
+            _vk.GetBufferMemoryRequirements(_device, texture.Staging, out MemoryRequirements stagingMemory);
+            texture.StagingMemory = AllocateMemory(stagingMemory,
+                MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
+            texture.StagingMemorySize = stagingMemory.Size;
+            VulkanRenderer.Check(_vk.BindBufferMemory(_device, texture.Staging, texture.StagingMemory, 0), "bind raster upload memory");
+            void* mapped;
+            VulkanRenderer.Check(_vk.MapMemory(_device, texture.StagingMemory, 0, (ulong)byteLength, 0, &mapped), "map raster upload memory");
+            try { source.RgbaPixels.CopyTo(new Span<byte>(mapped, byteLength)); }
+            finally { _vk.UnmapMemory(_device, texture.StagingMemory); }
+
+            var poolSize = new DescriptorPoolSize(DescriptorType.CombinedImageSampler, 1);
+            var pool = new DescriptorPoolCreateInfo
+            {
+                SType = StructureType.DescriptorPoolCreateInfo, MaxSets = 1,
+                PoolSizeCount = 1, PPoolSizes = &poolSize
+            };
+            VulkanRenderer.Check(_vk.CreateDescriptorPool(_device, &pool, null, out texture.DescriptorPool), "create raster descriptor pool");
+            DescriptorSetLayout layout = _atlasSetLayout;
+            var allocation = new DescriptorSetAllocateInfo
+            {
+                SType = StructureType.DescriptorSetAllocateInfo, DescriptorPool = texture.DescriptorPool,
+                DescriptorSetCount = 1, PSetLayouts = &layout
+            };
+            VulkanRenderer.Check(_vk.AllocateDescriptorSets(_device, &allocation, out texture.DescriptorSet), "allocate raster descriptor");
+            var descriptor = new DescriptorImageInfo(_atlasSampler, texture.View, ImageLayout.ShaderReadOnlyOptimal);
+            var write = new WriteDescriptorSet
+            {
+                SType = StructureType.WriteDescriptorSet, DstSet = texture.DescriptorSet, DstBinding = 0,
+                DescriptorCount = 1, DescriptorType = DescriptorType.CombinedImageSampler, PImageInfo = &descriptor
+            };
+            _vk.UpdateDescriptorSets(_device, 1, &write, 0, null);
+            return texture;
+        }
+        catch
+        {
+            DestroyImageTexture(texture);
+            throw;
+        }
+    }
+
+    private void RecordImageUploads()
+    {
+        foreach (VulkanImageTexture texture in _pendingImageUploads)
+        {
+            RecordImageUpload(texture.Image, texture.Staging, (uint)texture.Source.Width, (uint)texture.Source.Height);
+            _recordedImageUploads.Add(texture);
+            _rasterCache.MarkRecorded(texture);
+            _recordedStaging.Add(new StagingPair(texture.Staging, texture.StagingMemory,
+                texture.StagingMemorySize, texture, 0));
+        }
+    }
+
+    private void DestroyImageTexture(VulkanImageTexture texture)
+    {
+        if (texture.DescriptorPool.Handle != 0)
+        {
+            _vk.DestroyDescriptorPool(_device, texture.DescriptorPool, null);
+            texture.DescriptorPool = default;
+            texture.DescriptorSet = default;
+        }
+        if (texture.View.Handle != 0)
+        {
+            _vk.DestroyImageView(_device, texture.View, null);
+            texture.View = default;
+        }
+        if (texture.Image.Handle != 0)
+        {
+            _vk.DestroyImage(_device, texture.Image, null);
+            texture.Image = default;
+        }
+        if (texture.Memory.Handle != 0)
+        {
+            _vk.FreeMemory(_device, texture.Memory, null);
+            texture.Memory = default;
+            texture.ImageMemorySize = 0;
+        }
+        if (texture.Staging.Handle != 0)
+        {
+            _vk.DestroyBuffer(_device, texture.Staging, null);
+            texture.Staging = default;
+        }
+        if (texture.StagingMemory.Handle != 0)
+        {
+            _vk.FreeMemory(_device, texture.StagingMemory, null);
+            texture.StagingMemory = default;
+            texture.StagingMemorySize = 0;
+        }
+    }
+
+    private void DestroyEvictedTextures(IEnumerable<VulkanImageTexture> textures, bool rendererRetirement = false)
+    {
+        // Materialise one batch and build submitted-staging membership once. The old per-texture
+        // Any scan made large eviction batches quadratic in the retained staging ledger.
+        List<VulkanImageTexture> batch = textures as List<VulkanImageTexture> ?? textures.ToList();
+        if (batch.Count == 0) return;
+        var batchMembership = new HashSet<VulkanImageTexture>(batch, ReferenceEqualityComparer.Instance);
+        foreach (StagingPair pair in _submittedStaging)
+        {
+            if (pair.Texture is not null && batchMembership.Contains(pair.Texture) && !rendererRetirement)
+                throw new InvalidOperationException("A raster texture cannot be evicted while its submitted upload staging is retained.");
+        }
+
+        var completed = new HashSet<VulkanImageTexture>(ReferenceEqualityComparer.Instance);
+        completed.EnsureCapacity(batch.Count);
+        Predicate<VulkanImageTexture> removePending = texture => completed.Contains(texture);
+        Predicate<StagingPair> removeRecordedStaging = pair => pair.Texture is not null && completed.Contains(pair.Texture);
+        Predicate<StagingPair> removeSubmittedStaging = pair => pair.Texture is not null && completed.Contains(pair.Texture);
+        try
+        {
+            foreach (VulkanImageTexture texture in batch)
+            {
+                DestroyImageTexture(texture);
+                _rasterCache.AcknowledgeEviction(texture);
+                completed.Add(texture);
+            }
+        }
+        finally
+        {
+            // Remove only the successfully destroyed prefix in one pass. If cleanup throws,
+            // the cache still owns the unacknowledged suffix for the next safe point or teardown.
+            if (completed.Count != 0)
+            {
+                _pendingImageUploads.RemoveAll(removePending);
+                _recordedImageUploads.ExceptWith(completed);
+                _recordedStaging.RemoveAll(removeRecordedStaging);
+                if (rendererRetirement)
+                    _submittedStaging.RemoveAll(removeSubmittedStaging);
+            }
+        }
+    }
+
+    private void DestroyImageTextures()
+    {
+        DestroyEvictedTextures(_rasterCache.Clear(), rendererRetirement: true);
+        _pendingImageUploads.Clear();
+        _recordedImageUploads.Clear();
+    }
+
+    private DeviceMemory AllocateMemory(MemoryRequirements requirements, MemoryPropertyFlags properties)
+    {
+        _vk.GetPhysicalDeviceMemoryProperties(_physicalDevice, out PhysicalDeviceMemoryProperties memory);
+        for (uint i = 0; i < memory.MemoryTypeCount; i++)
+        {
+            if ((requirements.MemoryTypeBits & (1u << (int)i)) == 0 ||
+                (memory.MemoryTypes[(int)i].PropertyFlags & properties) != properties) continue;
+            var allocation = new MemoryAllocateInfo
+            {
+                SType = StructureType.MemoryAllocateInfo, AllocationSize = requirements.Size, MemoryTypeIndex = i
+            };
+            VulkanRenderer.Check(_vk.AllocateMemory(_device, &allocation, null, out DeviceMemory result), "allocate glyph resource memory");
+            return result;
+        }
+        throw new NotSupportedException($"No Vulkan memory type supplies glyph resource properties {properties}.");
+    }
+
+    private void RecordAtlasUpload()
+    {
+        if (!_atlasNeedsUpload) return;
+        RecordImageUpload(_atlasImage, _atlasStaging, (uint)_textAtlas!.Width, (uint)_textAtlas.Height);
+        _recordedStaging.Add(new StagingPair(_atlasStaging, _atlasStagingMemory,
+            _atlasStagingMemorySize, null, _atlasGeneration));
+    }
+
+    private void RecordImageUpload(Image image, Buffer staging, uint width, uint height)
+    {
+        var barrier = new ImageMemoryBarrier
+        {
+            SType = StructureType.ImageMemoryBarrier, OldLayout = ImageLayout.Undefined,
+            NewLayout = ImageLayout.TransferDstOptimal, DstAccessMask = AccessFlags.TransferWriteBit,
+            SrcQueueFamilyIndex = Vk.QueueFamilyIgnored, DstQueueFamilyIndex = Vk.QueueFamilyIgnored,
+            Image = image, SubresourceRange = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, 1, 0, 1)
+        };
+        _vk.CmdPipelineBarrier(_recordingCommandBuffer, PipelineStageFlags.TopOfPipeBit, PipelineStageFlags.TransferBit,
+            0, 0, null, 0, null, 1, &barrier);
+        var copy = new BufferImageCopy
+        {
+            ImageSubresource = new ImageSubresourceLayers(ImageAspectFlags.ColorBit, 0, 0, 1),
+            ImageExtent = new Extent3D(width, height, 1)
+        };
+        _vk.CmdCopyBufferToImage(_recordingCommandBuffer, staging, image, ImageLayout.TransferDstOptimal, 1, &copy);
+        barrier.OldLayout = ImageLayout.TransferDstOptimal;
+        barrier.NewLayout = ImageLayout.ShaderReadOnlyOptimal;
+        barrier.SrcAccessMask = AccessFlags.TransferWriteBit;
+        barrier.DstAccessMask = AccessFlags.ShaderReadBit;
+        _vk.CmdPipelineBarrier(_recordingCommandBuffer, PipelineStageFlags.TransferBit, PipelineStageFlags.FragmentShaderBit,
+            0, 0, null, 0, null, 1, &barrier);
+    }
+
+    private void DrawPreparedText(VulkanPreparedText text)
+    {
+        int remaining = GlyphInstanceCapacity - _glyphInstanceCursor;
+        GlyphInstance* destination = (GlyphInstance*)_glyphInstanceMapped + _glyphInstanceCursor;
+        int written = 0;
+        bool overflow = false;
+        float scale = text.Scale;
+        foreach (PreparedTextLine line in text.Layout.Lines)
+        {
+            double x = text.Bounds.X + PreparedLineAlignmentOffset(text, line);
+            double baseline = text.Bounds.Y + line.Baseline * scale;
+            foreach (PreparedGlyph shaped in line.Glyphs)
+            {
+                if (!shaped.HasGlyph)
+                {
+                    x += shaped.XAdvance * scale;
+                    continue;
+                }
+                if (TryCreatePreparedGlyphInstance(text, shaped, x, baseline, out GlyphInstance instance))
+                {
+                    if (written == remaining)
+                    {
+                        overflow = true;
+                        break;
+                    }
+                    destination[written++] = instance;
+                }
+                x += shaped.XAdvance * scale;
+                baseline -= shaped.YAdvance * scale;
+            }
+            if (overflow) break;
+        }
+
+        if (written == 0 && !overflow)
+        {
+            DrawPreparedTextQuads(text);
+            return;
+        }
+        // The cursor is committed only when the complete label fits; an overflow tail is reusable.
+        if (overflow || written == 1)
+        {
+            DrawPreparedTextQuads(text);
+            return;
+        }
+        DrawPreparedGlyphInstances(written);
+    }
+
+    private bool TryCreatePreparedGlyphInstance(VulkanPreparedText text, PreparedGlyph shaped, double x, double baseline,
+        out GlyphInstance instance)
+    {
+        instance = default;
+        float scale = text.Scale;
+        AtlasGlyph glyph = _textAtlas!.Glyphs[new GlyphKey(shaped.FaceId, shaped.Index, PhysicalSize(shaped.LogicalFontSize, scale))];
+        GlyphBitmap bitmap = glyph.Bitmap;
+        if (bitmap.Width <= 0 || bitmap.Height <= 0) return false;
+
+        var bounds = new PixelBounds((float)Math.Round(x + shaped.XOffset * scale + bitmap.Left),
+            (float)Math.Round(baseline - shaped.YOffset * scale - bitmap.Top), bitmap.Width, bitmap.Height);
+        if (bounds.IsEmpty) return false;
+        var uv = new Vector4(glyph.X / (float)_textAtlas.Width, glyph.Y / (float)_textAtlas.Height,
+            bitmap.Width / (float)_textAtlas.Width, bitmap.Height / (float)_textAtlas.Height);
+        var colour = new Vector4(text.Colour.R / 255f, text.Colour.G / 255f, text.Colour.B / 255f, 1);
+        instance = new(new(bounds.X, bounds.Y, bounds.Width, bounds.Height), uv, colour,
+            new(_recordingExtent.Width, _recordingExtent.Height, 0, 0));
+        return true;
+    }
+
+    private void DrawPreparedGlyphInstances(int count)
+    {
+        _vk.CmdBindPipeline(_recordingCommandBuffer, PipelineBindPoint.Graphics, _recordingGlyphPipeline);
+        Buffer buffer = _glyphInstanceBuffer;
+        ulong offset = (ulong)_glyphInstanceCursor * (ulong)sizeof(GlyphInstance);
+        _vk.CmdBindVertexBuffers(_recordingCommandBuffer, 0, 1, &buffer, &offset);
+        if (_collectFrameMetrics)
+        {
+            _frameDrawCommands++;
+            _framePreparedGlyphQuads += count;
+        }
+        _vk.CmdDraw(_recordingCommandBuffer, 6, (uint)count, 0, 0);
+        _glyphInstanceCursor += count;
+        _vk.CmdBindPipeline(_recordingCommandBuffer, PipelineBindPoint.Graphics, _recordingRectanglePipeline);
+    }
+
+    private void DrawPreparedTextQuads(VulkanPreparedText text)
+    {
+        float scale = text.Scale;
+        var colour = new Vector4(text.Colour.R / 255f, text.Colour.G / 255f, text.Colour.B / 255f, 1);
+        foreach (PreparedTextLine line in text.Layout.Lines)
+        {
+            double x = text.Bounds.X + PreparedLineAlignmentOffset(text, line);
+            double baseline = text.Bounds.Y + line.Baseline * scale;
+            foreach (PreparedGlyph shaped in line.Glyphs)
+            {
+                if (!shaped.HasGlyph)
+                {
+                    x += shaped.XAdvance * scale;
+                    continue;
+                }
+                AtlasGlyph glyph = _textAtlas!.Glyphs[new GlyphKey(shaped.FaceId, shaped.Index, PhysicalSize(shaped.LogicalFontSize, scale))];
+                GlyphBitmap bitmap = glyph.Bitmap;
+                if (bitmap.Width > 0 && bitmap.Height > 0)
+                {
+                    var bounds = new PixelBounds((float)Math.Round(x + shaped.XOffset * scale + bitmap.Left),
+                        (float)Math.Round(baseline - shaped.YOffset * scale - bitmap.Top), bitmap.Width, bitmap.Height);
+                    var uv = new Vector4(glyph.X / (float)_textAtlas.Width, glyph.Y / (float)_textAtlas.Height,
+                        bitmap.Width / (float)_textAtlas.Width, bitmap.Height / (float)_textAtlas.Height);
+                    if (!bounds.IsEmpty)
+                    {
+                        if (_collectFrameMetrics) _framePreparedGlyphQuads++;
+                        DrawQuad(bounds, colour, uv, true);
+                    }
+                }
+                x += shaped.XAdvance * scale;
+                baseline -= shaped.YAdvance * scale;
+            }
+        }
+    }
+
+    private void DrawPreparedInlineText(VulkanPreparedInlineText text)
+    {
+        float scale = text.Scale;
+        foreach (PreparedTextLine line in text.Layout.Lines)
+        {
+            double x = text.Bounds.X;
+            double baseline = text.Bounds.Y + line.Baseline * scale;
+            foreach (PreparedGlyph shaped in line.Glyphs)
+            {
+                if ((uint)shaped.OwnerSlot >= (uint)text.Palette.Count) throw new InvalidOperationException("Prepared text refers to an invalid colour owner slot.");
+                if ((uint)shaped.OwnerSlot >= (uint)text.VisibleOwners.Count) throw new InvalidOperationException("Prepared text refers to an invalid visibility owner slot.");
+                if (!shaped.HasGlyph || !text.VisibleOwners[shaped.OwnerSlot])
+                {
+                    x += shaped.XAdvance * scale;
+                    baseline -= shaped.YAdvance * scale;
+                    continue;
+                }
+                RgbColor colourValue = text.Palette[shaped.OwnerSlot];
+                var colour = new Vector4(colourValue.R / 255f, colourValue.G / 255f, colourValue.B / 255f, 1);
+                AtlasGlyph glyph = _textAtlas!.Glyphs[new GlyphKey(shaped.FaceId, shaped.Index, PhysicalSize(shaped.LogicalFontSize, scale))];
+                GlyphBitmap bitmap = glyph.Bitmap;
+                if (bitmap.Width > 0 && bitmap.Height > 0)
+                {
+                    var bounds = new PixelBounds((float)Math.Round(x + shaped.XOffset * scale + bitmap.Left),
+                        (float)Math.Round(baseline - shaped.YOffset * scale - bitmap.Top), bitmap.Width, bitmap.Height);
+                    var uv = new Vector4(glyph.X / (float)_textAtlas.Width, glyph.Y / (float)_textAtlas.Height,
+                        bitmap.Width / (float)_textAtlas.Width, bitmap.Height / (float)_textAtlas.Height);
+                    DrawQuad(bounds, colour, uv, true);
+                }
+                x += shaped.XAdvance * scale;
+                baseline -= shaped.YAdvance * scale;
+            }
+        }
+    }
+
+    private static double PreparedLineAlignmentOffset(VulkanPreparedText text, PreparedTextLine line) =>
+        text.Alignment == TextAlignment.Left
+            ? 0
+            : AlignmentOffset(text.Alignment, text.Bounds.Width, line.Glyphs.Sum(glyph => glyph.XAdvance) * text.Scale);
+
+    private static double AlignmentOffset(TextAlignment alignment, double width, double textWidth) => alignment switch
+    {
+        TextAlignment.Center => (width - textWidth) / 2,
+        TextAlignment.Right => width - textWidth,
+        _ => 0
+    };
+
+    private static int PhysicalSize(double logicalSize, float scale)
+    {
+        double size = Math.Round(logicalSize * scale * 64d, MidpointRounding.AwayFromZero);
+        if (!double.IsFinite(size) || size < 1 || size > int.MaxValue)
+            throw new NotSupportedException("The physical font size is outside the proof's raster range.");
+        return (int)size;
+    }
+
+    private void DrawTextLine(string text, float fontSize, Gubb.Styling.RgbColor colourValue, PixelBounds area,
+        PixelBounds clip, bool showCaret, bool editable, string? fontFamily, TextAlignment alignment = TextAlignment.Left,
+        Gubb.Styling.FontWeight weight = Gubb.Styling.FontWeight.Normal, bool verticalCenter = false)
+    {
+        var key = new TextKey(text, checked((int)Math.Round(fontSize * 64d)), fontFamily, weight);
+        TextAtlas atlas = _textAtlas!;
+        ShapedText run = _shapedRuns[key];
+        float totalAdvance = 0;
+        if (showCaret || (!editable && alignment != TextAlignment.Left))
+            foreach (var glyph in run.Glyphs) totalAdvance += glyph.XAdvance;
+        float alignmentOffset = editable ? 0 : (float)AlignmentOffset(alignment, area.Width, totalAdvance);
+        float originX = editable ? Math.Max(area.X, clip.X) : area.X + alignmentOffset;
+        float visibleWidth = Math.Max(0, Math.Min(area.X + area.Width, clip.X + clip.Width) - originX);
+        float caretWidth = Math.Min(1, visibleWidth);
+        float offset = showCaret ? Math.Max(0, totalAdvance - Math.Max(0, visibleWidth - caretWidth)) : 0;
+        float baseline = area.Y + run.Ascender;
+        if (verticalCenter)
+        {
+            float lineHeight = run.Ascender - run.Descender + run.LineGap;
+            if (float.IsFinite(lineHeight) && lineHeight > 0)
+                baseline = area.Y + (area.Height - lineHeight) / 2 + run.Ascender + run.LineGap / 2;
+        }
+        float x = originX - offset;
+        var colour = new Vector4(colourValue.R / 255f, colourValue.G / 255f, colourValue.B / 255f, 1);
+        foreach (var shaped in run.Glyphs)
+        {
+            AtlasGlyph glyph = atlas.Glyphs[new GlyphKey(shaped.FaceId, shaped.Index, key.Size)];
+            var bitmap = glyph.Bitmap;
+            if (bitmap.Width > 0 && bitmap.Height > 0)
+            {
+                var bounds = new PixelBounds(MathF.Round(x + shaped.XOffset + bitmap.Left),
+                    MathF.Round(baseline - shaped.YOffset - bitmap.Top), bitmap.Width, bitmap.Height);
+                var uv = new Vector4(glyph.X / (float)atlas.Width, glyph.Y / (float)atlas.Height,
+                    bitmap.Width / (float)atlas.Width, bitmap.Height / (float)atlas.Height);
+                DrawQuad(bounds, colour, uv, true);
+            }
+            x += shaped.XAdvance;
+            baseline -= shaped.YAdvance;
+        }
+        if (showCaret && visibleWidth > 0 && area.Height > 0)
+        {
+            float caretX = Math.Clamp(originX + totalAdvance - offset, originX,
+                originX + visibleWidth - caretWidth);
+            DrawQuad(new PixelBounds(caretX, area.Y, Math.Min(caretWidth, area.Width), area.Height), colour, default, false);
+        }
+    }
+
+    private void DrawTextEditor(VulkanTextEditor editor, Rect2D scissor)
+    {
+        float scale = editor.Scale;
+        int size = PhysicalSize(editor.Geometry.FontSize, scale);
+        float originX = editor.Area.X - (float)(editor.ScrollX * scale);
+        float originY = editor.Area.Y - (float)(editor.ScrollY * scale);
+        (int visibleFirst, int visibleEnd) = VisibleEditorRows(editor);
+        var colour = new Vector4(editor.Colour.R / 255f, editor.Colour.G / 255f, editor.Colour.B / 255f, 1);
+        int selectionStart = Math.Min(editor.Anchor, editor.Caret), selectionEnd = Math.Max(editor.Anchor, editor.Caret);
+        if (selectionStart != selectionEnd)
+        {
+            var selectionColour = new Vector4(editor.SelectionBackground.R / 255f, editor.SelectionBackground.G / 255f, editor.SelectionBackground.B / 255f, 1);
+            float lineHeight = (float)(editor.Geometry.LineHeight * scale);
+            (int firstLine, int endLine) = editor.Geometry.GetLineRange(selectionStart, selectionEnd);
+            for (int lineIndex = Math.Max(firstLine, visibleFirst); lineIndex < Math.Min(endLine, visibleEnd); lineIndex++)
+            {
+                TextEditorLineGeometry line = editor.Geometry.Lines[lineIndex];
+                float y = originY + lineIndex * lineHeight;
+                if (IsOutsideScissorVertically(y, lineHeight, scissor)) continue;
+                for (int i = 0; i + 1 < line.Boundaries.Count; i++)
+                {
+                    if (line.Boundaries[i] >= selectionEnd || line.Boundaries[i + 1] <= selectionStart) continue;
+                    float x1 = originX + (float)(line.Positions[i] * scale);
+                    float x2 = originX + (float)(line.Positions[i + 1] * scale);
+                    var bounds = new PixelBounds(x1, y, Math.Max(1, x2 - x1), lineHeight);
+                    if (!IsOutsideScissor(bounds, scissor)) DrawQuad(bounds, selectionColour, default, false);
+                }
+                if (line.BreakEnd > line.End && selectionStart < line.BreakEnd && selectionEnd > line.End)
+                {
+                    float x = originX + (float)(line.Width * scale);
+                    var bounds = new PixelBounds(x, y, (float)(editor.Geometry.CellWidth * scale), lineHeight);
+                    if (!IsOutsideScissor(bounds, scissor)) DrawQuad(bounds, selectionColour, default, false);
+                }
+            }
+        }
+        for (int lineIndex = visibleFirst; lineIndex < visibleEnd; lineIndex++)
+        {
+            TextEditorLineGeometry line = editor.Geometry.Lines[lineIndex];
+            double x = originX;
+            double baseline = originY + lineIndex * editor.Geometry.LineHeight * scale + line.Baseline * scale;
+            foreach (PreparedGlyph shaped in line.Glyphs)
+            {
+                int sourceIndex = line.Start + shaped.SourceCluster;
+                bool selected = sourceIndex >= selectionStart && sourceIndex < selectionEnd;
+                AtlasGlyph glyph = _textAtlas!.Glyphs[new GlyphKey(shaped.FaceId, shaped.Index, size)];
+                GlyphBitmap bitmap = glyph.Bitmap;
+                if (bitmap.Width > 0 && bitmap.Height > 0)
+                {
+                    var bounds = new PixelBounds((float)Math.Round(x + shaped.XOffset * scale + bitmap.Left),
+                        (float)Math.Round(baseline - shaped.YOffset * scale - bitmap.Top), bitmap.Width, bitmap.Height);
+                    if (!IsOutsideScissor(bounds, scissor))
+                    {
+                        Vector4 glyphTint = colour;
+                        if (editor.HighlightingSnapshot is { } highlighting &&
+                            !(selected && highlighting.UseEditorForegroundForSelectedSpans))
+                        {
+                            RgbColor glyphColour = highlighting.GetForeground(sourceIndex, editor.Colour);
+                            if (glyphColour != editor.Colour)
+                                glyphTint = new Vector4(glyphColour.R / 255f, glyphColour.G / 255f, glyphColour.B / 255f, 1);
+                        }
+                        var uv = new Vector4(glyph.X / (float)_textAtlas.Width, glyph.Y / (float)_textAtlas.Height,
+                            bitmap.Width / (float)_textAtlas.Width, bitmap.Height / (float)_textAtlas.Height);
+                        DrawQuad(bounds, glyphTint, uv, true);
+                    }
+                }
+                x += shaped.XAdvance * scale;
+            }
+        }
+        if (editor.ShowCaret && editor.Geometry.TryLocate(editor.Caret, out int caretLine, out double caretX, out _, out _, editor.CaretVisualLine))
+            DrawQuad(new PixelBounds(Math.Clamp(originX + (float)(caretX * scale), editor.Area.X, Math.Max(editor.Area.X, editor.Area.X + editor.Area.Width - 1)),
+                originY + caretLine * (float)(editor.Geometry.LineHeight * scale),
+                Math.Min(1, editor.Area.Width), (float)(editor.Geometry.LineHeight * scale)), colour, default, false);
+    }
+
+    private static (int First, int End) VisibleEditorRows(VulkanTextEditor editor)
+    {
+        int count = editor.Geometry.Lines.Count;
+        float lineHeight = (float)(editor.Geometry.LineHeight * editor.Scale);
+        if (count == 0 || editor.Clipping.IsEmpty || !double.IsFinite(lineHeight) || lineHeight <= 0) return (0, 0);
+
+        float originY = editor.Area.Y - (float)(editor.ScrollY * editor.Scale);
+        double first = Math.Floor((editor.Clipping.Y - originY) / lineHeight) - 1;
+        double end = Math.Ceiling((editor.Clipping.Y + editor.Clipping.Height - originY) / lineHeight) + 1;
+        return ((int)Math.Clamp(first, 0, count), (int)Math.Clamp(end, 0, count));
+    }
+
+    private static bool IsOutsideScissor(PixelBounds bounds, in Rect2D scissor) =>
+        IsOutsideScissorVertically(bounds.Y, bounds.Height, scissor) ||
+        (double)(bounds.X + bounds.Width) <= scissor.Offset.X ||
+        (double)bounds.X >= scissor.Offset.X + (int)scissor.Extent.Width;
+
+    private static bool IsOutsideScissorVertically(float y, float height, in Rect2D scissor) =>
+        (double)(y + height) <= scissor.Offset.Y ||
+        (double)y >= scissor.Offset.Y + (int)scissor.Extent.Height;
+
+    private void DestroyAtlasImage()
+    {
+        if (_atlasView.Handle != 0) _vk.DestroyImageView(_device, _atlasView, null);
+        if (_atlasImage.Handle != 0) _vk.DestroyImage(_device, _atlasImage, null);
+        if (_atlasMemory.Handle != 0) _vk.FreeMemory(_device, _atlasMemory, null);
+        if (_atlasStaging.Handle != 0) _vk.DestroyBuffer(_device, _atlasStaging, null);
+        if (_atlasStagingMemory.Handle != 0) _vk.FreeMemory(_device, _atlasStagingMemory, null);
+        _atlasView = default; _atlasImage = default; _atlasMemory = default;
+        _atlasStaging = default; _atlasStagingMemory = default; _atlasNeedsUpload = false;
+        _atlasStagingMemorySize = 0;
+    }
+
+    internal void DestroyDeviceResources()
+    {
+        DestroyImageTextures();
+        DestroyAtlasImage();
+        if (_glyphInstanceMapped != null && _glyphInstanceMemory.Handle != 0)
+            _vk.UnmapMemory(_device, _glyphInstanceMemory);
+        if (_glyphInstanceBuffer.Handle != 0) _vk.DestroyBuffer(_device, _glyphInstanceBuffer, null);
+        if (_glyphInstanceMemory.Handle != 0) _vk.FreeMemory(_device, _glyphInstanceMemory, null);
+        _glyphInstanceMapped = null; _glyphInstanceBuffer = default; _glyphInstanceMemory = default; _glyphInstanceCursor = 0;
+        if (_atlasSampler.Handle != 0) _vk.DestroySampler(_device, _atlasSampler, null);
+        if (_atlasPool.Handle != 0) _vk.DestroyDescriptorPool(_device, _atlasPool, null);
+        if (_canvasPool.Handle != 0) _vk.DestroyDescriptorPool(_device, _canvasPool, null);
+        if (_atlasSetLayout.Handle != 0) _vk.DestroyDescriptorSetLayout(_device, _atlasSetLayout, null);
+        _atlasSampler = default; _atlasPool = default; _atlasSetLayout = default; _atlasSet = default;
+        _canvasPool = default; _canvasSets = new DescriptorSet[3]; _canvasViews = new ImageView[3]; _canvasGenerations = new long[3];
+        _canvasResourcesInitialized = false;
+        _recordedStaging.Clear();
+        _submittedStaging.Clear();
+        _device = default;
+        _physicalDevice = default;
+        _recordingCommandBuffer = default;
+        _recordingExtent = default;
+        _recordingPipelineLayout = default;
+        _recordingRectanglePipeline = default;
+        _recordingGlyphPipeline = default;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct RectangleConstants
+    {
+        internal Vector4 Bounds;
+        internal Vector4 Colour;
+        internal Vector4 Viewport;
+        internal Vector4 Texture;
+        internal Vector4 BottomBorder;
+    }
+}

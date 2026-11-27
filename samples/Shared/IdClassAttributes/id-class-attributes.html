@@ -1,0 +1,21 @@
+<style>
+  * { display: block; }
+  #id-class-attributes-demo { width: 480px; padding: 16px; color: #dce6f4; background-color: #111a26; font-family: "Noto Sans"; font-size: 14px; }
+  #title { margin-bottom: 6px; color: #ffbf40; font-size: 20px; }
+  #instruction { margin-bottom: 12px; color: #9fb2cc; font-size: 13px; }
+  .row { width: 420px; margin-bottom: 4px; padding: 6px 8px; background-color: #26384a; }
+  .row[id] { color: #10202b; background-color: #70d6ff; }
+  .row[id=""] { color: #10202b; background-color: #ffbf40; }
+  .row[id^="panel-" i] { color: #10202b; background-color: #91e6b8; }
+  .row[class~="highlight" i] { color: #10202b; background-color: #c8a6ff; }
+</style>
+<div id="id-class-attributes-demo">
+  <label id="title">ID and class attribute selectors</label>
+  <label id="instruction">[id] matches a present ID, including whitespace; [id=""] matches only the empty value. ID values are not trimmed. The class token test checks membership in the current class set and compares ASCII letters without case.</label>
+  <div class="row">No ID: the neutral baseline</div>
+  <div id="" class="row">Empty ID: [id] and [id=""] match</div>
+  <div id=" " class="row">Whitespace ID: [id] matches; [id=""] does not</div>
+  <div id="ordinary-card" class="row">Ordinary ID: [id] matches</div>
+  <div id="Panel-Start" class="row">Panel-Start: the green row matches [id^="panel-" i] ASCII case-insensitively</div>
+  <div id="class-token" class="row Highlight">Highlight: [class~="highlight" i] finds a class token</div>
+</div>

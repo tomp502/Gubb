@@ -1,0 +1,31 @@
+<style>
+  * { display: block; box-sizing: content-box; }
+  #sample { color: #dce6f4; }
+  #instructions { font-size: 14px; white-space: normal; }
+  #pane { width: auto; height: 280px; overflow-y: auto; }
+  #content { width: auto; height: auto; padding: 12px; }
+  p { font-family: "Noto Sans"; font-size: 16px; text-align: left; white-space: normal; }
+  #nowrap { white-space: nowrap; }
+  span { display: inline; }
+  br { display: inline; }
+  .\6c ong /* trivia */ { background-color: #E0802080; }
+  .mixed { color: #ffbf40; font-family: "Segoe UI", "Noto Sans"; font-size: 20px; }
+  .parent { font-size: 22px; background-color: #3080E080; }
+  .child { font-size: 12px; background-color: #F0A03080; }
+  .clearable:hover { background-color: #30C080A0; }
+  .transparent { background-color: #F020E000; }
+</style>
+
+<div id="sample">
+  <label id="instructions">Inline background and CSS token composition. Scroll inside the panel to see its clipped content. Hover the final sentence to add and clear its highlight. Resize the window to inspect wrapping and line heights.</label>
+  <div id="pane">
+    <div id="content">
+      <p>A Normal paragraph wraps this long highlighted phrase across ordinary lines: <span class="long">the highlight belongs to this long phrase and should follow the text on every wrapped line without changing the paragraph's line spacing</span>. These <span class="mixed">larger Segoe UI words</span> share its mixed-font line metrics.</p>
+      <p>The translucent parent uses its own larger font metrics: <span class="parent">parent background and text <span class="child">smaller child background</span> continue in the parent</span>, followed by ordinary text. The two colours overlap to make separate owner rectangles visible.</p>
+      <p>A present transparent background leaves the lower paint visible: <span class="transparent">transparent highlight</span>. Move over this later phrase to add a background, then move away to clear it: <span class="clearable">hover to highlight, then clear</span>.</p>
+      <p id="nowrap">NoWrap: <span class="parent">one two<br>three four</span> end.</p>
+      <p>Ordinary clipped content continues below. A second paragraph makes the vertical range visible without adding controls or another pane.</p>
+      <p>Scroll to the last line, then back to the top. The pane clips this text at its fixed height while retaining the normal paragraph layout.</p>
+    </div>
+  </div>
+</div>

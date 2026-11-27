@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>gubb-build</ToolCommandName>
+    <PackageId>Gubb.Build</PackageId>
+    <PackageVersion Condition="'$(PackageVersion)' == ''">0.8.0</PackageVersion>
+    <PackageReadmeFile Condition="Exists('README.md')">README.md</PackageReadmeFile>
+    <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
+    <PackageLicenseExpression>GPL-3.0-only</PackageLicenseExpression>
+    <Authors>Gubb</Authors>
+    <Description>Gubb build and HTML compilation command-line tool.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="../../src/Gubb.Html/THIRD-PARTY-NOTICES/**/*" Pack="true" PackagePath="THIRD-PARTY-NOTICES/%(Filename)%(Extension);contentFiles/any/any/THIRD-PARTY-NOTICES/%(Filename)%(Extension)" PackageCopyToOutput="true" PackageFlatten="false" BuildAction="None" />
+    <None Include="../../LICENSE" Pack="true" PackagePath="LICENSE" />
+    <None Include="../../THIRD-PARTY-NOTICES.txt" Pack="true" PackagePath="THIRD-PARTY-NOTICES.txt" />
+    <ProjectReference Include="..\..\src\Gubb.Html\Gubb.Html.csproj" />
+    <None Include="README.md" Pack="true" PackagePath="/" Condition="Exists('README.md')" />
+  </ItemGroup>
+</Project>

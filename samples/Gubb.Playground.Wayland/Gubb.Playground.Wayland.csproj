@@ -1,0 +1,107 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RuntimeFrameworkVersion>10.0.12</RuntimeFrameworkVersion>
+    <RollForward>LatestPatch</RollForward>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <Import Project="../Shared/HostedVulkanShaders.targets" />
+  <ItemGroup>
+    <Compile Include="../Shared/PlaygroundCatalogue.cs" Link="PlaygroundCatalogue.cs" />
+    <Compile Include="../Shared/ClipboardFormSample.cs" Link="ClipboardFormSample.cs" />
+    <Compile Include="../Shared/RichTextViewFormSample.cs" Link="RichTextViewFormSample.cs" />
+    <Compile Include="../Shared/RichTextEditorFormSample.cs" Link="RichTextEditorFormSample.cs" />
+    <Compile Include="../Shared/TreeViewFormSample.cs" Link="TreeViewFormSample.cs" />
+    <Compile Include="../Shared/ContextMenuFormSample.cs" Link="ContextMenuFormSample.cs" />
+    <Compile Include="../Shared/CombinedThemesFormSample.cs" Link="CombinedThemesFormSample.cs" />
+    <GubbStarterForm Include="CombinedThemes/CustomCombined.html" OutputFile="Forms/CombinedThemes/CustomCombined.gubb" ResourceName="Gubb.Playground.CombinedThemes.CustomCombined.gubb" />
+    <ProjectReference Include="..\..\src\Gubb\Gubb.csproj" />
+    <ProjectReference Include="..\..\src\Gubb.Html\Gubb.Html.csproj" />
+    <ProjectReference Include="..\..\src\Gubb.Hosting.Wayland\Gubb.Hosting.Wayland.csproj" />
+    <ProjectReference Include="..\..\src\Gubb.Hosting.Vulkan\Gubb.Hosting.Vulkan.csproj" />
+    <ProjectReference Include="..\..\src\Gubb.Hosting\Gubb.Hosting.csproj" />
+    <ProjectReference Include="..\..\src\Gubb.Shortcuts\Gubb.Shortcuts.csproj" />
+    <ProjectReference Include="..\..\src\Gubb.Rendering.Vulkan\Gubb.Rendering.Vulkan.csproj" />
+    <Compile Include="../Shared/ThreeControlSample.cs" Link="ThreeControlSample.cs" />
+    <Compile Include="../Shared/RasterImageSample.cs" Link="RasterImageSample.cs" />
+    <Compile Include="../Shared/VerifiedSampleResource.cs" Link="VerifiedSampleResource.cs" />
+    <Compile Include="../Shared/RasterExpectation.g.cs" Link="RasterExpectation.g.cs" />
+    <EmbeddedResource Include="../Shared/Assets/RasterA.png" LogicalName="Gubb.Playground.RasterA.png" />
+    <EmbeddedResource Include="../Shared/Assets/RasterB.png" LogicalName="Gubb.Playground.RasterB.png" />
+    <EmbeddedResource Include="../Shared/Assets/DragAssignment.png" LogicalName="Gubb.Playground.DragAssignment.png" />
+    <Compile Include="../Shared/TextBoxSample.cs" Link="TextBoxSample.cs" />
+    <Compile Include="../Shared/ResponsiveFormSample.cs" Link="ResponsiveFormSample.cs" />
+    <Compile Include="../Shared/CombinedAcceptanceSample.cs" Link="CombinedAcceptanceSample.cs" />
+    <Compile Include="../Shared/BackgroundResultSample.cs" Link="BackgroundResultSample.cs" />
+    <Compile Include="../Shared/StyleFormSample.cs" Link="StyleFormSample.cs" />
+    <Compile Include="../Shared/ButtonSemanticsFormSample.cs" Link="ButtonSemanticsFormSample.cs" />
+    <Compile Include="../Shared/SliderFormSample.cs" Link="SliderFormSample.cs" />
+    <Compile Include="../Shared/BarChartFormSample.cs" Link="BarChartFormSample.cs" />
+    <Compile Include="../Shared/ColourPickerFormSample.cs" Link="ColourPickerFormSample.cs" />
+    <Compile Include="../Shared/DomainUpDownFormSample.cs" Link="DomainUpDownFormSample.cs" />
+    <Compile Include="../Shared/PropertyGridFormSample.cs" Link="PropertyGridFormSample.cs" />
+    <Compile Include="../Shared/ProgressBarFormSample.cs" Link="ProgressBarFormSample.cs" />
+    <Compile Include="../Shared/StatusBarFormSample.cs" Link="StatusBarFormSample.cs" />
+    <Compile Include="../Shared/StatusBarBandSample.cs" Link="StatusBarBandSample.cs" />
+    <Compile Include="../Shared/RetainedTabTransferSample.cs" Link="RetainedTabTransferSample.cs" />
+    <Compile Include="../Shared/TabsFormSample.cs" Link="TabsFormSample.cs" />
+    <Compile Include="../Shared/FileBrowserEmbeddingSample.cs" Link="FileBrowserEmbeddingSample.cs" />
+    <Compile Include="../Shared/StockTabsReferenceSample.cs" Link="StockTabsReferenceSample.cs" />
+    <Compile Include="../Shared/TabsThemesFormSample.cs" Link="TabsThemesFormSample.cs" />
+    <Compile Include="../Shared/TreeListThemeCycler.cs" Link="TreeListThemeCycler.cs" />
+    <GubbStarterForm Include="TabsThemes/TabsThemes.html" OutputFile="Forms/TabsThemes/TabsThemes.gubb" ResourceName="Gubb.Playground.TabsThemes.TabsThemes.gubb" />
+    <GubbStarterForm Include="TabsThemes/CustomTabs.html" OutputFile="Forms/TabsThemes/CustomTabs.gubb" ResourceName="Gubb.Playground.TabsThemes.CustomTabs.gubb" />
+    <GubbStarterForm Include="AuthoredTabs/authored-tabs.html" OutputFile="Forms/AuthoredTabs/authored-tabs.gubb" ResourceName="Gubb.Playground.AuthoredTabs.authored-tabs.gubb" />
+    <Compile Include="../Shared/ThemeFormSample.cs" Link="ThemeFormSample.cs" />
+    <Compile Include="../Shared/SuppliedThemesFormSample.cs" Link="SuppliedThemesFormSample.cs" />
+
+    <Compile Include="../Shared/TextEditorThemesFormSample.cs" Link="TextEditorThemesFormSample.cs" />
+    <GubbStarterForm Include="TextEditorThemes/CustomEditor.html" OutputFile="Forms/TextEditorThemes/CustomEditor.gubb" ResourceName="Gubb.Playground.TextEditorThemes.CustomEditor.gubb" />
+    <GubbStarterForm Include="TextEditorThemes/TextEditorThemes.html" OutputFile="Forms/TextEditorThemes/TextEditorThemes.gubb" ResourceName="Gubb.Playground.TextEditorThemes.TextEditorThemes.gubb" />
+    <Content Include="../Shared/TextEditorThemes/sample-language.json" Link="TextEditorThemes/sample-language.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../Shared/TextEditorThemes/sample-style.json" Link="TextEditorThemes/sample-style.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <GubbStarterForm Include="SuppliedThemes/CustomGallery.html" OutputFile="Forms/SuppliedThemes/CustomGallery.gubb" ResourceName="Gubb.Playground.SuppliedThemes.CustomGallery.gubb" />
+    <GubbStarterForm Include="SuppliedThemes/SuppliedThemes.html" OutputFile="Forms/SuppliedThemes/SuppliedThemes.gubb" ResourceName="Gubb.Playground.SuppliedThemes.SuppliedThemes.gubb" />
+    <Compile Include="../Shared/BinaryFormSample.cs" Link="BinaryFormSample.cs" />
+    <Compile Include="../Shared/BlockFormSample.cs" Link="BlockFormSample.cs" />
+    <Compile Include="../Shared/ScrollFormSample.cs" Link="ScrollFormSample.cs" />
+    <Compile Include="../Shared/ListBoxFormSample.cs" Link="ListBoxFormSample.cs" />
+    <Compile Include="../Shared/ListViewFormSample.cs" Link="ListViewFormSample.cs" />
+    <Compile Include="../Shared/DataGridFormSample.cs" Link="DataGridFormSample.cs" />
+    <Compile Include="../Shared/ComboBoxFormSample.cs" Link="ComboBoxFormSample.cs" />
+    <GubbStarterForm Include="DataGridForm/data-grid-form.html" OutputFile="Forms/DataGridForm/data-grid-form.gubb" ResourceName="Gubb.Playground.DataGridForm.data-grid-form.gubb" />
+    <GubbStarterForm Include="ComboBoxForm/combo-box-form.html" OutputFile="Forms/ComboBoxForm/combo-box-form.gubb" ResourceName="Gubb.Playground.ComboBoxForm.combo-box-form.gubb" />
+    <Compile Include="../Shared/TimePickerFormSample.cs" Link="TimePickerFormSample.cs" />
+    <GubbStarterForm Include="ScrollReset/scroll-reset.html" OutputFile="Forms/ScrollReset/scroll-reset.gubb" ResourceName="Gubb.Playground.ScrollReset.scroll-reset.gubb" />
+    <Compile Include="../Shared/InlineParagraphSample.cs" Link="InlineParagraphSample.cs" />
+    <Compile Include="../Shared/HtmlFormSample.cs" Link="HtmlFormSample.cs" />
+    <Compile Include="../Shared/HtmlFormResource.cs" Link="HtmlFormResource.cs" />
+    <Compile Include="../Shared/TextAreaFormSample.cs" Link="TextAreaFormSample.cs" />
+    <Compile Include="../Shared/CssTransitionsFormSample.cs" Link="CssTransitionsFormSample.cs" />
+    <EmbeddedResource Include="../Shared/CssTransitions/css-transitions.html" LogicalName="Gubb.Playground.CssTransitions.css-transitions.html" />
+    <GubbStarterForm Include="TextArea/text-area.html" OutputFile="Forms/TextArea/text-area.gubb" ResourceName="Gubb.Playground.TextArea.text-area.gubb" />
+    <Compile Include="../Shared/OneWayBindingSample.cs" Link="OneWayBindingSample.cs" />
+    <Compile Include="../Shared/SampleLabelBinding.cs" Link="SampleLabelBinding.cs" />
+    <Compile Include="../Shared/GeneratedNotificationSample.cs" Link="GeneratedNotificationSample.cs" />
+    <Compile Include="../Shared/QuoteCalculatorSample.cs" Link="QuoteCalculatorSample.cs" />
+    <GubbStarterForm Include="QuoteCalculator/quote-calculator.html" OutputFile="Forms/QuoteCalculator/quote-calculator.gubb" ResourceName="Gubb.Playground.QuoteCalculator.quote-calculator.gubb" />
+    <Compile Include="../Shared/WinFormsThemeSample.cs" Link="WinFormsThemeSample.cs" />
+    <Compile Include="../Shared/HostedVulkanSample.cs" Link="HostedVulkanSample.cs" />
+    <Compile Include="../Shared/VulkanCanvasSample.cs" Link="VulkanCanvasSample.cs" />
+    <Compile Include="../Shared/PlaygroundProofEventListener.cs" Link="PlaygroundProofEventListener.cs" />
+    <Compile Include="../Shared/OwnedDialogSample.cs" Link="OwnedDialogSample.cs" />
+    <Compile Include="../Shared/OwnedToolWindowSample.cs" Link="OwnedToolWindowSample.cs" />
+    <Compile Include="../Shared/AppVulkanRenderer*.cs" Link="%(Filename)%(Extension)" />
+    <ProjectReference Include="..\..\src\Gubb.Platform.Wayland\Gubb.Platform.Wayland.csproj" />
+    <ProjectReference Include="..\..\tools\Gubb.Notifications.Generator\Gubb.Notifications.Generator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <PackageReference Include="Silk.NET.Vulkan" />
+    <PackageReference Include="Silk.NET.Vulkan.Extensions.KHR" />
+  </ItemGroup>
+  <ItemGroup Label="Authored collection and status sample shells">
+    <GubbStarterForm Include="TreeView/tree-view.html" OutputFile="Forms/TreeView/tree-view.gubb" ResourceName="Gubb.Playground.TreeView.tree-view.gubb" />
+    <GubbStarterForm Include="ListBox/list-box.html" OutputFile="Forms/ListBox/list-box.gubb" ResourceName="Gubb.Playground.ListBox.list-box.gubb" />
+    <GubbStarterForm Include="ListView/list-view.html" OutputFile="Forms/ListView/list-view.gubb" ResourceName="Gubb.Playground.ListView.list-view.gubb" />
+    <GubbStarterForm Include="StatusBar/status-bar.html" OutputFile="Forms/StatusBar/status-bar.gubb" ResourceName="Gubb.Playground.StatusBar.status-bar.gubb" />
+  </ItemGroup>
+  <Import Project="../Shared/Gubb.Playground.Forms.targets" />
+</Project>

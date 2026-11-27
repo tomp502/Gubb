@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\samples\Shared\GeometryFormSample.cs" Link="GeometryFormSample.cs" />
+    <Compile Include="..\..\samples\Shared\HostGeometrySnapshot.cs" Link="HostGeometrySnapshot.cs" />
+    <Compile Include="..\Gubb.Proofs.Shared\DirectFrameProofClient.cs" Link="DirectFrameProofClient.cs" />
+    <Compile Include="..\Gubb.Proofs.Shared\DirectFrameProof.cs" Link="DirectFrameProof.cs" />
+    <Compile Include="..\Gubb.Proofs.Shared\ChildVulkanWorker.cs" Link="ChildVulkanWorker.cs" />
+    <Compile Include="..\..\samples\Shared\AppVulkanRenderer*.cs" Link="%(Filename)%(Extension)" />
+    <ProjectReference Include="..\..\src\Gubb\Gubb.csproj" />
+    <ProjectReference Include="..\..\src\Gubb.Hosting\Gubb.Hosting.csproj" />
+    <ProjectReference Include="..\..\src\Gubb.Hosting.Win32\Gubb.Hosting.Win32.csproj" />
+    <ProjectReference Include="..\..\src\Gubb.Hosting.Vulkan\Gubb.Hosting.Vulkan.csproj" />
+    <ProjectReference Include="..\..\src\Gubb.Shortcuts\Gubb.Shortcuts.csproj" />
+    <ProjectReference Include="..\..\src\Gubb.Assets\Gubb.Assets.csproj" />
+    <ProjectReference Include="..\..\src\Gubb.Rendering.Vulkan\Gubb.Rendering.Vulkan.csproj" />
+    <PackageReference Include="Silk.NET.Vulkan" />
+    <PackageReference Include="Silk.NET.Vulkan.Extensions.KHR" />
+  </ItemGroup>
+</Project>

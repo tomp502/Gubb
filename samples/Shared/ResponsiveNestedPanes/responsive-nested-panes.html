@@ -1,0 +1,59 @@
+<style>
+  #reader { display: block; width: auto; color: #e4edf3; background-color: #0c151d; font-family: "Noto Sans"; font-size: 15px; }
+  #reader-header { display: block; width: auto; height: 68px; margin-bottom: 8px; }
+  #title { display: block; height: 25px; margin-bottom: 3px; font-size: 21px; }
+  #mode-compact, #mode-expanded { display: block; height: 18px; font-size: 12px; }
+  #mode-compact { color: #ffd166; }
+  #mode-expanded { color: #8295a4; }
+  #top-field, #inner-field, #after-field { display: block; width: auto; height: 32px; margin-bottom: 8px; color: #f0f5f8; background-color: #203140; }
+  #outer-pane { width: auto; height: 240px; padding: 0px; border-radius: 0px; overflow-y: auto; background-color: #182b39; }
+  #outer-content { width: auto; height: auto; padding: 12px; }
+  #outer-heading { display: block; height: 23px; margin-bottom: 5px; font-size: 16px; }
+  #lead-copy, #lead-copy-two, #after-copy, #after-copy-two, #after-copy-three { margin-bottom: 10px; white-space: normal; font-size: 14px; }
+  #inner-pane { width: auto; height: 140px; padding: 0px; border-radius: 0px; overflow-y: auto; background-color: #294254; }
+  #inner-content { width: auto; height: auto; padding: 10px; }
+  #inner-heading { display: block; height: 23px; margin-bottom: 6px; font-size: 16px; }
+  #inner-intro, #inner-copy-one, #inner-copy-two, #inner-copy-three, #inner-note { margin-bottom: 9px; white-space: normal; font-size: 13px; }
+  @media (max-width: 639px), (max-height: 479px) {
+    #outer-pane { height: 220px; background-color: #183248; }
+    #inner-pane { height: 124px; background-color: #2c4b60; }
+    #mode-compact { color: #ffd166; }
+    #mode-expanded { color: #8295a4; }
+  }
+  @media (min-width: 640px) and (min-height: 480px) {
+    #outer-pane { height: 282px; background-color: #203a32; }
+    #inner-pane { height: 188px; background-color: #315546; }
+    #mode-compact { color: #8295a4; }
+    #mode-expanded { color: #9fe0b7; }
+  }
+</style>
+<div id="reader">
+  <div id="reader-header">
+    <label id="title">Reading notes with a nested reference pane</label>
+    <label id="mode-compact">Compact mode: the view is narrow or short.</label>
+    <label id="mode-expanded">Expanded mode: the view is wide and tall.</label>
+  </div>
+  <input id="top-field" type="text" value="Top note: keep this text while resizing">
+  <div id="outer-pane">
+    <div id="outer-content">
+      <label id="outer-heading">Article and reading notes</label>
+      <p id="lead-copy">The reference excerpt is nested just below this opening note. Scroll the outer article to continue after the excerpt; scroll inside the excerpt to read its longer notes and reach the inner field.</p>
+      <p id="lead-copy-two">The excerpt begins close to the top, with its lower edge meeting the article viewport. Tabbing into the lower field can therefore reveal it through both scroll panes.</p>
+      <div id="inner-pane">
+        <div id="inner-content">
+          <label id="inner-heading">Nested reference pane</label>
+          <p id="inner-intro">This inner pane has its own vertical position. The outer article remains underneath it, with more text after the reference.</p>
+          <p id="inner-copy-one">A review note should say what changed, where it appeared and how to repeat the observation. Keeping that note with its source makes the next comparison easier to follow.</p>
+          <p id="inner-copy-two">Longer reference text stays inside this panel. Use the inner wheel area to read further; at its edge, the outer article can take over when it has more content in that direction.</p>
+          <p id="inner-copy-three">The field below belongs to the reference. Tab should reveal it through the nested pane while keeping its edited value when the viewport switches between compact and expanded heights.</p>
+          <input id="inner-field" type="text" value="Inner note: preserve this draft">
+          <p id="inner-note">This note follows the inner field in normal document order.</p>
+        </div>
+      </div>
+      <p id="after-copy">After the nested pane, the outer article continues with the review summary. Its own scroll position is separate from the reference panel.</p>
+      <p id="after-copy-two">When the inner panel reaches its limit, wheel input can move this outer article. Moving the pointer into the panel again gives its remaining content the first chance to move.</p>
+      <input id="after-field" type="text" value="Outer note: keep this text too">
+      <p id="after-copy-three">This final note follows the lower outer field. Tab order stays top note, inner note, then outer note, even after scrolling or resizing.</p>
+    </div>
+  </div>
+</div>

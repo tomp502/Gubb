@@ -1,0 +1,46 @@
+<style>
+  * { display: block; box-sizing: border-box; }
+  #app {
+    --space: 8px;
+    --ink: 37 49 66;
+    --accent: #176b87;
+    --alias: var(--ink);
+    padding: 12px;
+    color: rgb(var(--ink));
+    background-color: #f3f6f8;
+  }
+  #heading { font-size: 22px; height: 30px; margin-bottom: 10px; }
+  #cards { display: flex; flex-direction: column; gap: var(--space); }
+  .card { padding: 10px; background-color: #ffffff; }
+  .card-title { font-size: 16px; height: 22px; }
+  .card-copy { font-size: 13px; }
+  #scoped { height: 260px; min-height: 0px; min-width: 0px; flex-shrink: 0; --space: 12px; --ink: 137 67 42; }
+  #scoped-title { color: rgb(var(--ink)); }
+  #scoped-cards { display: flex; flex-direction: column; gap: calc(var(--space) * 2); }
+  #alias-readout { color: rgb(var(--alias)); }
+  #action { color: #ffffff; background-color: var(--missing, #31566a); font-size: 14px; height: 34px; padding: 4px; }
+  #action:hover { background-color: var(--accent); }
+  @media (min-width: 600px) {
+    #app { --space: 16px; }
+    #cards { flex-direction: row; }
+    .card { flex-grow: 1; flex-shrink: 1; flex-basis: 0px; padding: 16px; }
+  }
+</style>
+<div id="app">
+  <h1 id="heading">CSS variables</h1>
+  <div id="cards">
+    <div id="base-card" class="card">
+      <label id="base-title" class="card-title">Shared palette and spacing</label>
+      <label id="base-copy" class="card-copy">The outer gap follows the inherited space value: 8px when narrow, 16px when wide.</label>
+      <label id="action">Hover to recolour</label>
+    </div>
+    <div id="scoped" class="card">
+      <label id="scoped-title" class="card-title">Scoped values</label>
+      <label id="alias-readout" class="card-copy">This colour uses the ancestor's computed alias, even though this card overrides --ink.</label>
+      <div id="scoped-cards">
+        <label id="scope-one" class="card-copy">Scoped gap: calc(12px × 2).</label>
+        <label id="scope-two" class="card-copy">The alias remains the ancestor value.</label>
+      </div>
+    </div>
+  </div>
+</div>

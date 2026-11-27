@@ -1,0 +1,52 @@
+<style>
+  * { display: block; box-sizing: content-box; }
+  #reader { --ink: #e3edf5; --paper: #172633; --code-ink: #b8ddf2; --code-face: monospace; --inner-height: 190px; --axis-x: auto; color: var(--ink); background-color: #0d151d; font-family: "Noto Sans"; font-size: 15px; }
+  #outer-pane { width: auto; height: 258px; padding: 0px; border-radius: 0px; overflow-y: auto; }
+  #outer-article { width: auto; height: auto; color: var(--ink); background-color: var(--paper); }
+  #lead { height: auto; min-height: 286px; padding: 12px; }
+  #title { height: 28px; margin-bottom: 8px; font-size: 21px; }
+  #lead-copy, #lead-copy-two, #after-copy { margin-bottom: 10px; white-space: normal; }
+  #code-pane { width: auto; height: var(--inner-height); padding: 0px; border-radius: 0px; overflow-y: auto; overflow-x: var(--axis-x); background-color: #243747; }
+  #wide-content { width: max-content; height: auto; padding: 10px; }
+  #code-heading { height: 24px; margin-bottom: 6px; font-size: 17px; }
+  #code-intro { margin-bottom: 8px; white-space: normal; font-size: 14px; }
+  #code-excerpt { white-space: pre; font-family: var(--code-face); font-size: 13px; color: var(--code-ink); background-color: #111b24; padding: 8px; margin-bottom: 8px; }
+  #inner-field { width: 240px; height: 32px; margin-left: 1120px; margin-bottom: 8px; }
+  #after-field { width: auto; height: 32px; margin-bottom: 10px; }
+  #after-copy { font-size: 14px; }
+</style>
+
+<div id="reader">
+  <div id="outer-pane">
+    <article id="outer-article">
+      <section id="lead">
+        <label id="title">Reading notes and a code log</label>
+        <p id="lead-copy">This article keeps its reading order when the window is short. The code pane begins below the first screen. Scroll the article to reach it, then read its long source lines across and its log entries down.</p>
+        <p id="lead-copy-two">Ordinary wheel movement follows the pane under the pointer. Hold Shift while using the wheel to read across a wide code line. Tab moves through the fields in document order; the inner field sits low and far to the right so focus can bring both parts of the excerpt into view.</p>
+      </section>
+      <div id="code-pane">
+        <div id="wide-content">
+          <label id="code-heading">Code excerpt and recent log</label>
+          <p id="code-intro">The source keeps its authored line breaks and does not soft-wrap. Scroll vertically for later lines and use Shift+wheel for the long lines.</p>
+          <pre id="code-excerpt">using System;
+using System.IO;
+
+var path = "review.log";
+var lines = File.ReadAllLines(path);
+foreach (var line in lines)
+{
+    Console.WriteLine(string.Concat(DateTimeOffset.UtcNow.ToString("O"), " ", line, " / context: the complete diagnostic keeps the original key=value fields, adjacent source references, review status, and the surrounding request details visible for comparison"));
+}
+
+[09:14:02] Opened the reference section and kept its source text unchanged.
+[09:14:03] The refresh completed; the complete diagnostic line remains available beyond the visible right edge instead of being wrapped or shortened.
+[09:14:04] No pending changes.
+[09:14:05] Saved the review note after checking the surrounding source lines.</pre>
+          <input id="inner-field" type="text" value="Inner code review field">
+        </div>
+      </div>
+      <p id="after-copy">After the excerpt, the article continues with review notes and its own field. That field stays later in normal Tab order and can require the outer article to scroll.</p>
+      <input id="after-field" type="text" value="Outer article field">
+    </article>
+  </div>
+</div>

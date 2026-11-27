@@ -1,0 +1,66 @@
+<Project>
+  <PropertyGroup>
+    <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);CollectGubbProjectReferenceAssembliesForPackage</TargetsForTfmSpecificContentInPackage>
+    <TargetsForTfmSpecificContentInPackage Condition="'$(GubbIncludeFormsBuildCompiler)' == 'true'">$(TargetsForTfmSpecificContentInPackage);CollectGubbBuildToolForPackage</TargetsForTfmSpecificContentInPackage>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="$(MSBuildThisFileDirectory)../src/Gubb.Assets/THIRD-PARTY-NOTICES/**/*" Pack="true"
+          Condition="'$(GubbIncludeRuntimeThirdPartyNotices)' != 'false'"
+          PackagePath="THIRD-PARTY-NOTICES/%(Filename)%(Extension);contentFiles/any/any/THIRD-PARTY-NOTICES/%(Filename)%(Extension)"
+          PackageCopyToOutput="true" PackageFlatten="false" BuildAction="None" />
+    <None Include="$(MSBuildThisFileDirectory)../src/Gubb.Rendering.Vulkan/THIRD-PARTY-NOTICES/**/*" Pack="true"
+          Condition="'$(GubbIncludeRuntimeThirdPartyNotices)' != 'false'"
+          PackagePath="THIRD-PARTY-NOTICES/%(Filename)%(Extension);contentFiles/any/any/THIRD-PARTY-NOTICES/%(Filename)%(Extension)"
+          PackageCopyToOutput="true" PackageFlatten="false" BuildAction="None" />
+    <None Include="$(MSBuildThisFileDirectory)../src/Gubb.Html/THIRD-PARTY-NOTICES/**/*" Pack="true"
+          Condition="'$(GubbIncludeRuntimeThirdPartyNotices)' != 'false'"
+          PackagePath="THIRD-PARTY-NOTICES/%(Filename)%(Extension);contentFiles/any/any/THIRD-PARTY-NOTICES/%(Filename)%(Extension)"
+          PackageCopyToOutput="true" PackageFlatten="false" BuildAction="None" />
+  </ItemGroup>
+
+  <Target Name="CollectGubbProjectReferenceAssembliesForPackage">
+    <MSBuild Projects="@(ProjectReference)" Targets="GetTargetPath" BuildInParallel="true"
+             Properties="Configuration=$(Configuration)" RemoveProperties="TargetFramework;RuntimeIdentifier">
+      <Output TaskParameter="TargetOutputs" ItemName="_GubbProjectReferenceTargetPath" />
+    </MSBuild>
+    <Error Condition="'@(ProjectReference)' != '' and '@(_GubbProjectReferenceTargetPath)' == ''"
+           Text="GetTargetPath returned no output for direct ProjectReference(s) @(ProjectReference). Check the referenced project paths and targets before packing." />
+    <Error Condition="!Exists('%(_GubbProjectReferenceTargetPath.Identity)')"
+           Text="A direct ProjectReference output is missing at '%(_GubbProjectReferenceTargetPath.Identity)'. Build the referenced project and verify its target path before packing." />
+    <ItemGroup>
+      <_GubbProjectReferenceAssembly Include="@(_GubbProjectReferenceTargetPath)"
+                                     Condition="'%(_GubbProjectReferenceTargetPath.Extension)' == '.dll' and '%(_GubbProjectReferenceTargetPath.Filename)' != '$(AssemblyName)' and '%(_GubbProjectReferenceTargetPath.Filename)' != 'Gubb.Build'" />
+      <TfmSpecificPackageFile Include="@(_GubbProjectReferenceAssembly)">
+        <PackagePath>lib/$(TargetFramework)/%(_GubbProjectReferenceAssembly.Filename)%(_GubbProjectReferenceAssembly.Extension)</PackagePath>
+        <BuildAction>None</BuildAction>
+      </TfmSpecificPackageFile>
+    </ItemGroup>
+  </Target>
+
+  <Target Name="CollectGubbBuildToolForPackage">
+    <PropertyGroup>
+      <_GubbBuildToolPublishDir>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'gubb-build-tool'))</_GubbBuildToolPublishDir>
+    </PropertyGroup>
+    <MSBuild Projects="$(MSBuildThisFileDirectory)Gubb.Build/Gubb.Build.csproj" Targets="Publish" BuildInParallel="false"
+             Properties="Configuration=$(Configuration);PublishDir=$(_GubbBuildToolPublishDir);UseAppHost=false;SelfContained=false"
+             RemoveProperties="TargetFramework;RuntimeIdentifier" />
+    <Error Condition="!Exists('$(_GubbBuildToolPublishDir)Gubb.Build.dll') or !Exists('$(_GubbBuildToolPublishDir)Gubb.Build.deps.json') or !Exists('$(_GubbBuildToolPublishDir)Gubb.Build.runtimeconfig.json')"
+           Text="The RID-neutral framework-dependent Gubb.Build publish is incomplete at '$(_GubbBuildToolPublishDir)'." />
+    <ItemGroup>
+      <_GubbBuildToolFile Include="$(_GubbBuildToolPublishDir)**\*" />
+      <TfmSpecificPackageFile Include="@(_GubbBuildToolFile)">
+        <PackagePath>tools/Gubb.Build/%(_GubbBuildToolFile.RecursiveDir)%(_GubbBuildToolFile.Filename)%(_GubbBuildToolFile.Extension)</PackagePath>
+        <BuildAction>None</BuildAction>
+      </TfmSpecificPackageFile>
+      <TfmSpecificPackageFile Include="$(MSBuildThisFileDirectory)../samples/Gubb.Starter/Gubb.Starter.Build.targets">
+        <PackagePath>build/Gubb.Starter.Build.targets</PackagePath>
+        <BuildAction>None</BuildAction>
+      </TfmSpecificPackageFile>
+      <TfmSpecificPackageFile Include="$(MSBuildThisFileDirectory)Gubb.Packaging.Forms.targets">
+        <PackagePath>build/Gubb.Packaging.Forms.targets</PackagePath>
+        <BuildAction>None</BuildAction>
+      </TfmSpecificPackageFile>
+    </ItemGroup>
+  </Target>
+</Project>

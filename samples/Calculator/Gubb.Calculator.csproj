@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Configurations>Debug;Release;WaylandDebug</Configurations>
+    <RuntimeIdentifier Condition="'$(Configuration)' == 'WaylandDebug' and '$(RuntimeIdentifier)' == ''">linux-x64</RuntimeIdentifier>
+    <TargetFramework></TargetFramework>
+    <TargetFramework Condition="'$(RuntimeIdentifier)' == 'win-x64'">net10.0-windows</TargetFramework>
+    <TargetFramework Condition="'$(RuntimeIdentifier)' == 'linux-x64'">net10.0</TargetFramework>
+    <TargetFramework Condition="'$(TargetFramework)' == '' and '$(OS)' == 'Windows_NT'">net10.0-windows</TargetFramework>
+    <TargetFramework Condition="'$(TargetFramework)' == ''">net10.0</TargetFramework>
+    <RootNamespace>Gubb.Calculator</RootNamespace>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0-windows'">
+    <OutputType>WinExe</OutputType>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0'">
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="calculator-icon.png" />
+    <GubbStarterForm Include="calculator.html" OutputFile="calculator.gubb" ResourceName="Gubb.Calculator.calculator.gubb" />
+    <GubbStarterForm Include="calculator-instrument.html" OutputFile="calculator-instrument.gubb" ResourceName="Gubb.Calculator.calculator-instrument.gubb" />
+    <ProjectReference Include="../../src/Gubb/Gubb.csproj" />
+    <ProjectReference Include="../../src/Gubb.Hosting/Gubb.Hosting.csproj" />
+    <ProjectReference Include="../../src/Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj" />
+    <ProjectReference Include="../../src/Gubb.Shortcuts/Gubb.Shortcuts.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0-windows'">
+    <ProjectReference Include="../../src/Gubb.Hosting.Win32/Gubb.Hosting.Win32.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
+    <ProjectReference Include="../../src/Gubb.Hosting.Wayland/Gubb.Hosting.Wayland.csproj" />
+  </ItemGroup>
+  <Import Project="../Shared/Gubb.SourceForms.targets" />
+</Project>

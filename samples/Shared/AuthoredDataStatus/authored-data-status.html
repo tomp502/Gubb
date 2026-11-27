@@ -1,0 +1,37 @@
+<style>
+  * { display: block; box-sizing: border-box; }
+  #app { display: block; width: 660px; height: 500px; padding: 16px; }
+  #heading { height: 32px; margin-bottom: 8px; font-size: 22px; }
+  #scroll { display: block; width: 628px; height: 400px; }
+  #content { display: block; width: 600px; }
+  .section { display: block; width: 600px; margin-bottom: 8px; }
+  .caption { height: 24px; min-height: 24px; margin-bottom: 4px; font-size: 16px; }
+  #properties { width: 600px; height: 240px; }
+  #data { height: 254px; }
+  #notes { height: 200px; }
+  #status { width: 600px; height: 28px; }
+</style>
+
+<div id="app">
+  <label id="heading">Authored data and status</label>
+  <div id="scroll" data-gubb-scrollpanel="true" data-gubb-viewport-height="400">
+    <div id="content">
+      <div id="property-section" class="section">
+        <label id="property-caption" class="caption">Properties</label>
+        <div id="properties" data-gubb-propertygrid="true" data-gubb-propertygrid-model='{"items":[{"key":"name","name":"Name","value":"Example","isReadOnly":false},{"key":"version","name":"Version","value":"1.0","isReadOnly":true}]}'></div>
+      </div>
+      <div id="data-section" class="section">
+        <label id="data-caption" class="caption">Rows</label>
+        <div id="data" data-gubb-datagrid="true" data-gubb-datagrid-model='{"columns":[{"header":"Name","width":180},{"header":"State","width":140}],"rows":[["Example","Ready"],["Preview","Draft"]]}'></div>
+      </div>
+      <div id="notes-section" class="section">
+        <label id="notes-caption" class="caption">Notes</label>
+        <div id="notes" data-gubb-richtextview="true" data-gubb-richtextview-model='{"runs":[{"text":"Hello ","foreground":null,"fontSize":null},{"text":"world","foreground":"#205080","fontSize":18}]}'></div>
+      </div>
+      <div id="status-section" class="section">
+        <label id="status-caption" class="caption">Status</label>
+        <footer id="status" data-gubb-statusbar="true" data-gubb-statusbar-model='{"panels":[{"text":"Ready","width":100},{"text":"","width":null}]}'></footer>
+      </div>
+    </div>
+  </div>
+</div>

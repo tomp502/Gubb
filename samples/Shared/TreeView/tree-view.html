@@ -1,0 +1,29 @@
+<style>
+    #tree-view-sample { display: flex; flex-direction: column; gap: 8px; padding: 12px; }
+    #tree-view-title, #tree-view-instructions, #tree-view-status, #tree-view-checked-summary, #tree-view-used { display: block; flex-shrink: 0; }
+    #tree-view-title, #tree-view-instructions { height: 24px; flex-basis: 24px; }
+    #tree-view-instructions { height: 36px; flex-basis: 36px; }
+    #tree-view-actions, #tree-view-sort-actions { display: flex; flex-direction: row; gap: 8px; height: 36px; flex-basis: 36px; min-height: 36px; flex-shrink: 0; }
+    #tree-view-control { height: 210px; flex-basis: 210px; min-height: 210px; flex-shrink: 0; }
+    #tree-view-status, #tree-view-checked-summary, #tree-view-used { height: 24px; flex-basis: 24px; }
+</style>
+<div id="tree-view-sample">
+  <label id="tree-view-title">TreeView sorting and keyboard typeahead</label>
+  <label id="tree-view-instructions">Sort roots or the expanded branch's children. Equal child keys keep their order; type a name for typeahead.</label>
+  <label id="tree-view-theme" style="font-size:12px">Theme: WinForms Light (F6)</label>
+  <div id="tree-view-actions">
+    <input id="tree-view-check-mode" type="checkbox">
+    <label id="tree-view-check-mode-caption" for="tree-view-check-mode">Show checkboxes</label>
+    <button id="tree-view-use-checked">Use checked nodes</button>
+  </div>
+  <div id="tree-view-sort-actions">
+    <button id="tree-view-sort-roots-ascending">Roots A–Z</button>
+    <button id="tree-view-sort-roots-descending">Roots Z–A</button>
+    <button id="tree-view-sort-children-ascending">Children A–Z</button>
+    <button id="tree-view-sort-children-descending">Children Z–A</button>
+  </div>
+  <div id="tree-view-control" data-gubb-treeview="true"></div>
+  <label id="tree-view-status">Choose an item</label>
+  <label id="tree-view-checked-summary">Checked: none</label>
+  <label id="tree-view-used">Used: none</label>
+</div>

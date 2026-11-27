@@ -1,0 +1,57 @@
+<style>
+  * { display: block; box-sizing: content-box; }
+  #reader { --ink: #e3edf5; --paper: #172633; --code-ink: #b8ddf2; --code-face: monospace; --inner-height: 190px; color: var(--ink); background-color: #0d151d; font-family: "Noto Sans"; font-size: 15px; }
+  #outer-pane { width: auto; height: 258px; padding: 0px; border-radius: 0px; overflow-y: auto; }
+  #outer-article { width: auto; height: auto; color: var(--ink); background-color: var(--paper); }
+  #lead { height: auto; min-height: 286px; padding: 12px; }
+  #title { height: 28px; margin-bottom: 8px; font-size: 21px; }
+  #lead-copy, #lead-copy-two, #lead-copy-three, #after-copy, #after-copy-two { margin-bottom: 10px; white-space: normal; }
+  #lead-copy { font-size: 15px; }
+  #lead-copy-two, #lead-copy-three { font-size: 14px; }
+  #inner-pane { width: auto; height: var(--inner-height); padding: 0px; border-radius: 0px; overflow-y: auto; background-color: #243747; }
+  #inner-content { width: auto; height: auto; padding: 10px; }
+  #inner-heading { height: 24px; margin-bottom: 6px; font-size: 17px; }
+  #inner-intro, #inner-note { margin-bottom: 8px; white-space: normal; }
+  #inner-intro { font-size: 14px; }
+  #inner-log { white-space: pre-wrap; font-family: var(--code-face); font-size: 13px; color: var(--code-ink); background-color: #111b24; padding: 8px; margin-bottom: 8px; }
+  #inner-field { width: auto; height: 32px; margin-bottom: 8px; }
+  #inner-note { font-size: 13px; }
+  #after-field { width: auto; height: 32px; margin-bottom: 10px; }
+  #after-copy, #after-copy-two { font-size: 14px; }
+  @media (min-width: 640px) {
+    #inner-pane { height: auto; overflow-y: visible; }
+  }
+</style>
+
+<div id="reader">
+  <div id="outer-pane">
+    <article id="outer-article">
+      <section id="lead">
+        <label id="title">Reading notes and run log</label>
+        <p id="lead-copy">This article keeps its reading order when the view is short. The embedded reference pane begins below the outer pane's first screen, so scroll the article before using its inner log. Each clipped area has its own retained vertical position.</p>
+        <p id="lead-copy-two">The first section records a review routine: read the change, compare the rendered result with the source, then note the smallest useful reproduction. Keep each observation next to the step that produced it so another developer can repeat the path without guessing.</p>
+        <p id="lead-copy-three">A useful log has a time, a short event name and one result. Long lines should wrap inside the reference view, while preserved source lines should keep their indentation. The two formats below use the same ordinary document tree.</p>
+      </section>
+      <div id="inner-pane">
+        <div id="inner-content">
+          <label id="inner-heading">Reference excerpt and recent log</label>
+          <p id="inner-intro">The excerpt is kept in a preformatted block. Its line breaks and leading spaces remain visible; the following diagnostic line wraps at narrow widths. Read the lower field after scrolling this pane.</p>
+          <pre id="inner-log">var report = await session.RefreshAsync();
+if (report.HasChanges)
+{
+    await writer.SaveAsync(report);
+}
+
+[09:14:02] Loaded the reference section.
+[09:14:03] The refresh completed; this longer diagnostic line wraps inside the reference pane so it stays within the available width and remains readable without horizontal scrolling.
+[09:14:04] No pending changes.</pre>
+          <input id="inner-field" type="text" value="Inner reference field">
+          <p id="inner-note">This field sits below the excerpt. Tab can reveal it through the inner pane and the outer article, while the next field remains later in normal document order.</p>
+        </div>
+      </div>
+      <p id="after-copy">After the embedded reference, the article continues with review notes. The outer pane still has content below its initial viewport, so its wheel area remains useful after the inner section has been read.</p>
+      <input id="after-field" type="text" value="Outer article field">
+      <p id="after-copy-two">Keep the outer field in the article flow. Its focus target is below the inner pane and provides an ordinary check that Tab reveal moves the outer ancestor when needed.</p>
+    </article>
+  </div>
+</div>

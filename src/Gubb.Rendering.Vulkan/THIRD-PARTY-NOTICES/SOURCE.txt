@@ -1,0 +1,18 @@
+Third-party notice provenance
+
+HarfBuzzSharp 14.2.1.301 (.NET wrapper; MIT)
+  Notice copied from the selected NuGet package LICENSE.txt.
+  Package metadata identifies Microsoft as author and repository commit 4783f51448f9b070dda4f87b83e941c9599e466e on release/4.153.1.
+
+HarfBuzz native 14.2.1
+  Full upstream COPYING from https://github.com/harfbuzz/harfbuzz/blob/14.2.1/COPYING
+  Tag commit: 77a832110d40b0179636f5be8f8781f8299d7e50
+
+FreeTypeSharp 3.1.0 (.NET wrapper; MIT)
+  NuGet package metadata pins https://github.com/ryancheung/FreeTypeSharp at commit a628eb1028605703254c469d41a6d28c25442912.
+  Full LICENSE.txt from that commit is in FreeTypeSharp-MIT.txt.
+
+FreeType native 2.13.2
+  FreeTypeSharp package README identifies wrapped FreeType version 2.13.2 and native binaries built from https://github.com/ryancheung/freetype/tree/csharp-patch.
+  Branch commit used: 7d3c6bb04d0fdaa223dca25d20502acc29709972.
+  Full upstream docs/FTL.TXT and root LICENSE.TXT are in FreeType-FTL.txt and FreeType-LICENSE.txt. The csharp-patch branch has no docs/LICENSE.TXT; the generic LICENSE.TXT is at repository root.

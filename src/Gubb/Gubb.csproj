@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\Gubb.Contracts\Gubb.Contracts.csproj" />
+    <ProjectReference Include="..\Gubb.Assets\Gubb.Assets.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Themes\Assets\Gubb.gubb" LogicalName="Gubb.Themes.Gubb.gubb" />
+    <EmbeddedResource Include="Themes\Assets\GubbLight.gubb" LogicalName="Gubb.Themes.GubbLight.gubb" />
+    <EmbeddedResource Include="Themes\Assets\GubbDark.gubb" LogicalName="Gubb.Themes.GubbDark.gubb" />
+    <EmbeddedResource Include="Themes\Assets\WinFormsLight.gubb" LogicalName="Gubb.Themes.WinFormsLight.gubb" />
+    <EmbeddedResource Include="Themes\Assets\WinFormsDark.gubb" LogicalName="Gubb.Themes.WinFormsDark.gubb" />
+    <EmbeddedResource Include="Themes\Assets\WindowsXpBlue.gubb" LogicalName="Gubb.Themes.WindowsXpBlue.gubb" />
+    <EmbeddedResource Include="Themes\Assets\Windows7.gubb" LogicalName="Gubb.Themes.Windows7.gubb" />
+    <EmbeddedResource Include="Themes\Assets\ContextMenuFallback.gubb" LogicalName="Gubb.Themes.ContextMenuFallback.gubb" />
+    <EmbeddedResource Include="Themes\Assets\RuntimePartsFallback.gubb" LogicalName="Gubb.Themes.RuntimePartsFallback.gubb" />
+    <EmbeddedResource Include="Themes\Assets\FrameworkDefaults.gubb" LogicalName="Gubb.Themes.FrameworkDefaults.gubb" />
+    <EmbeddedResource Include="Themes\Assets\FrameworkLayoutDefaults.gubb" LogicalName="Gubb.Themes.FrameworkLayoutDefaults.gubb" />
+    <EmbeddedResource Include="Controls\TextEditorHighlighting\*.language.json" LogicalName="Gubb.Controls.TextEditorHighlighting.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Controls\TextEditorHighlighting\BuiltInPalettes.gubb" LogicalName="Gubb.Controls.TextEditorHighlighting.BuiltInPalettes.gubb" />
+  </ItemGroup>
+</Project>

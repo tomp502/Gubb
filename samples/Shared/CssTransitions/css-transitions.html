@@ -1,0 +1,27 @@
+<style>
+  #transition-box { display: block; width: 240px; height: 96px; background-color: #315d92; border-radius: 0px; transition: border-radius 1s linear; }
+  #transition-box:hover { border-radius: 40px; }
+  #transition-hit { display: block; width: 240px; height: 96px; background-color: transparent; color: #ffffff; }
+  #colour-transition-box { display: block; width: 240px; height: 48px; box-sizing: border-box; background-color: transparent; border: 2px solid #cf5f8f; transition: background-color 1s linear; }
+  #colour-transition-box:hover { background-color: #cf5f8f; }
+  #colour-transition-hit { display: block; width: 100%; height: 100%; box-sizing: border-box; padding: 12px; color: #7d2d52; }
+  #colour-transition-box:hover #colour-transition-hit { color: #ffffff; }
+  #inert-action { display: block; width: 240px; height: 48px; box-sizing: border-box; margin-top: 8px; margin-bottom: 8px; appearance: none; color: #ffffff; background-color: #315d92; border: 2px solid #203f67; border-radius: 8px; transition: background-color 1s linear; }
+  #inert-action:focus { background-color: #cf5f8f; }
+  #save-status { display: block; width: 240px; box-sizing: border-box; padding: 10px; background-color: #fff8fb; color: #6c2949; }
+  #save-status.saved { animation: saved-flash 700ms ease-out; }
+  #instructions, #colour-transition-label, #field-label, #transition-field, #save-action { display: block; }
+  @keyframes saved-flash { from { background-color: #fff8fb; } to { background-color: #cf5f8f; } }
+</style>
+<div id="css-transitions" style="padding: 16px;">
+  <h1 id="title">CSS transitions</h1>
+  <label id="instructions">Hover the blue box to round its corners and the outlined rectangle to fade its background from transparent to pink. Tab to the lower button for a blue-to-pink fade; type in the text field while a box is hovered. Resize the window, then minimise and restore it.</label>
+  <div id="transition-box"><label id="transition-hit">Hover over this fixed 240 × 96 pixel box.</label></div>
+  <label id="colour-transition-label">Transparent-to-pink background fade on hover</label>
+  <div id="colour-transition-box"><label id="colour-transition-hit">Hover over this outlined rectangle</label></div>
+  <label id="field-label" for="transition-field">Text field beside the box</label>
+  <input id="transition-field" type="text" placeholder="Type while the box is hovered">
+  <button id="inert-action">Tab here for a one-second blue-to-pink fade</button>
+  <button id="save-action" type="button" onclick="toggle-save">Play save status</button>
+  <label id="save-status">Ready</label>
+</div>

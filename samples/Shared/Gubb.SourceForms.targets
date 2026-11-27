@@ -1,0 +1,19 @@
+<Project>
+  <PropertyGroup>
+    <GubbSourceRepositoryRoot>$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', '..', '..'))/</GubbSourceRepositoryRoot>
+    <GubbBuildAssembly>$([MSBuild]::NormalizePath('$(GubbSourceRepositoryRoot)', 'tools', 'Gubb.Build', 'bin', '$(Configuration)', 'net10.0', 'Gubb.Build.dll'))</GubbBuildAssembly>
+    <GubbBuildCommand Condition="'$(GubbBuildCommand)' == ''">dotnet &quot;$(GubbBuildAssembly)&quot;</GubbBuildCommand>
+  </PropertyGroup>
+
+  <Import Project="$(MSBuildThisFileDirectory)../Gubb.Starter/Gubb.Starter.Build.targets" />
+
+  <ItemGroup>
+    <ProjectReference Include="$(GubbSourceRepositoryRoot)tools/Gubb.Build/Gubb.Build.csproj"
+                      ReferenceOutputAssembly="false"
+                      GlobalPropertiesToRemove="RuntimeIdentifier;RuntimeIdentifiers;GubbStarterPlatform;GubbPackageVersion" />
+    <UpToDateCheckInput Include="@(GubbStarterForm)" />
+    <UpToDateCheckInput Include="$(_GubbStarterFormAuthoringRoot)/**/*.html;$(_GubbStarterFormAuthoringRoot)/**/*.css"
+                        Exclude="$(MSBuildProjectDirectory)/bin/**;$(MSBuildProjectDirectory)/obj/**;**/bin/**;**/obj/**;**/.git/**;**/.vs/**" />
+  </ItemGroup>
+
+</Project>

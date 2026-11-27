@@ -1,0 +1,18 @@
+# Local editor and operating-system files
+.vs/
+.idea/
+.vscode/
+*.user
+*.suo
+Thumbs.db
+.DS_Store
+
+# Build output (for future .NET projects)
+bin/
+obj/
+artifacts/
+
+# Local scratch and machine-specific settings
+*.local
+*.userprefs
+**/TestResults/

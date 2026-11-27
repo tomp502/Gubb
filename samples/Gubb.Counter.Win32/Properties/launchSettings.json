@@ -1,0 +1,12 @@
+{
+  "profiles": {
+    "Project": {
+      "commandName": "Project",
+      "commandLineArgs": ""
+    },
+    "GDI renderer": {
+      "commandName": "Project",
+      "commandLineArgs": "--renderer gdi"
+    }
+  }
+}

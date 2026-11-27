@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\Gubb\Gubb.csproj" />
+    <ProjectReference Include="..\Gubb.Contracts\Gubb.Contracts.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="FrameFallback.Win32.gubb" LogicalName="Gubb.Hosting.FrameFallback.Win32.gubb" />
+    <EmbeddedResource Include="FrameFallback.Wayland.gubb" LogicalName="Gubb.Hosting.FrameFallback.Wayland.gubb" />
+  </ItemGroup>
+</Project>

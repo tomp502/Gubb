@@ -1,0 +1,43 @@
+<style>
+  * { display: block; box-sizing: border-box; }
+  #reader { --tracks: 180px 180px 180px; --distribution: space-between; --summary-span: span 3; padding: 12px; background-color: #111a26; color: #dce6f4; font-family: "Noto Sans"; font-size: 14px; }
+  #heading { height: 30px; margin-bottom: 6px; color: #ffbf40; font-size: 22px; }
+  #intro { margin-bottom: 14px; color: #9fb2cc; font-size: 13px; }
+  #workspace-grid { width: auto; max-width: 620px; display: grid; grid-template-columns: var(--tracks); justify-content: var(--distribution); gap: 12px; }
+  .card { min-width: 0px; min-height: 126px; padding: 14px; background-color: #202d3d; }
+  .card-title { height: 24px; margin-bottom: 8px; color: #70d6ff; font-size: 17px; }
+  .card-copy { margin-bottom: 12px; color: #b8c9d7; font-size: 13px; }
+  .card-action { width: 136px; height: 32px; }
+  #account-action { background-color: #2f87a5; }
+  #alerts-action { background-color: #344757; }
+  #storage-action { background-color: #344757; }
+  #summary { min-height: 72px; padding: 12px; grid-column-start: 1; grid-column-end: var(--summary-span); background-color: #172633; color: #b8c9d7; font-size: 13px; }
+  @media (max-width: 680px) {
+    #reader { --tracks: 220px; --distribution: center; --summary-span: span 1; }
+    #workspace-grid { max-width: none; }
+    .card { min-height: 0px; padding: 12px; }
+  }
+</style>
+
+<div id="reader">
+  <h1 id="heading">Workspace summary</h1>
+  <label id="intro">Current account, alerts and storage at a glance.</label>
+  <div id="workspace-grid">
+    <section id="account-card" class="card">
+      <h2 id="account-title" class="card-title">Account</h2>
+      <label id="account-copy" class="card-copy">Product design workspace</label>
+      <button id="account-action" class="card-action" onclick="designer-noop">Edit account</button>
+    </section>
+    <section id="alerts-card" class="card">
+      <h2 id="alerts-title" class="card-title">Notifications</h2>
+      <label id="alerts-copy" class="card-copy">12 updates need review</label>
+      <button id="alerts-action" class="card-action" onclick="designer-noop">Review alerts</button>
+    </section>
+    <section id="storage-card" class="card">
+      <h2 id="storage-title" class="card-title">Storage</h2>
+      <label id="storage-copy" class="card-copy">Europe · 64% used</label>
+      <button id="storage-action" class="card-action" onclick="designer-noop">Storage details</button>
+    </section>
+    <div id="summary">At wide widths, the fixed card tracks spread across the workspace. This row spans the complete track area, including the space distributed between columns. At 680 logical pixels or below, the cards and summary use one centred column.</div>
+  </div>
+</div>

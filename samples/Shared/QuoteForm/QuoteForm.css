@@ -1,0 +1,8 @@
+.quote-form { width: 100%; height: 100%; min-width: 0; min-height: 0; }
+.quote { display: flex; flex-direction: column; box-sizing: border-box; width: 100%; height: 100%; min-width: 0; min-height: 0; justify-content: center; gap: 12px; padding: 24px; }
+.quote-title { font-size: 22px; }
+.quote-quantity { width: 140px; height: 34px; }
+.quote-wrap { display: flex; flex-direction: row; align-items: center; height: 24px; min-height: 24px; gap: 8px; }
+.quote-total { font-size: 20px; }
+.quote-validation { min-height: 22px; }
+.quote-reset { width: 100px; height: 36px; }

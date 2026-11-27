@@ -1,0 +1,28 @@
+<link rel="stylesheet" href="benchmark-panel.css">
+<div id="benchmark-panel-root" class="benchmark-panel-root">
+  <label id="panel-heading" class="panel-heading">Benchmark Control Panel</label>
+  <div id="workload-row" class="workload-row">
+    <label id="workload-label" class="workload-label">Workload</label>
+    <div id="workload-slot" class="workload-slot"></div>
+  </div>
+  <div id="update-mode-row" class="update-mode-row">
+    <label id="update-mode-label" class="update-mode-label">Update mode</label>
+    <div id="update-mode-slot" class="update-mode-slot"></div>
+  </div>
+  <div id="switches-row" class="switches-row">
+    <div id="motion-row" class="motion-row">
+      <input id="motion" class="motion-checkbox" type="checkbox">
+      <label id="motion-label" class="motion-label" for="motion">Motion</label>
+    </div>
+    <div id="flashes-row" class="flashes-row">
+      <input id="flashes" class="flashes-checkbox" type="checkbox">
+      <label id="flashes-label" class="flashes-label" for="flashes">Price flashes</label>
+    </div>
+  </div>
+  <div id="start-row" class="start-row">
+    <button id="start" class="start-button" onclick="start-benchmark">Start</button>
+    <label id="status" class="panel-status">Ready to start.</label>
+  </div>
+  <label id="receipt-heading" class="receipt-heading">Latest receipt</label>
+  <textarea id="receipt" class="receipt" wrap="off" readonly placeholder="No benchmark receipt yet."></textarea>
+</div>

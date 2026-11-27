@@ -1,0 +1,46 @@
+<style>
+  * { display: block; box-sizing: border-box; }
+  #app { padding: 18px; background-color: #111a26; color: #dce6f4; font-family: "Noto Sans"; font-size: 14px; }
+  #heading { height: 30px; margin-bottom: 6px; color: #ffbf40; font-size: 22px; }
+  #intro { margin-bottom: 14px; color: #9fb2cc; font-size: 13px; }
+  #queue { height: 380px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+  .queue-card { min-width: 0px; display: grid; grid-template-columns: minmax(0, 1fr); align-content: space-between; gap: 8px; padding: 14px; background-color: #202d3d; }
+  #review-card { background-color: #202d3d; }
+  #publish-card { max-width: 360px; background-color: #253344; }
+  .card-title { height: 24px; color: #70d6ff; font-size: 17px; }
+  .card-copy { color: #b8c9d7; }
+  .card-actions { display: flex; flex-direction: row; gap: 8px; }
+  .card-action { width: 92px; height: 32px; background-color: #344757; }
+  #open-review, #open-publish { background-color: #2f87a5; }
+  #assign-review, #defer-publish { background-color: #344757; }
+  #queue-following { margin-top: 12px; padding: 10px; background-color: #172633; color: #c8d8e8; font-size: 13px; }
+  @media (max-width: 700px) {
+    #app { padding: 12px; }
+    #queue { grid-template-columns: minmax(0, 1fr); height: auto; gap: 8px; }
+    .queue-card { align-content: stretch; padding: 12px; }
+  }
+</style>
+
+<div id="app">
+  <h1 id="heading">Workspace queue</h1>
+  <label id="intro">Reviews and publishing share one fixed-height queue. Actions stay with their card and keep source-order focus.</label>
+  <div id="queue">
+    <section id="review-card" class="queue-card">
+      <h2 id="review-title" class="card-title">Review requests</h2>
+      <label id="review-copy" class="card-copy">Two changes are ready for review. Check the summary before assigning a reviewer.</label>
+      <div id="review-actions" class="card-actions">
+        <button id="open-review" class="card-action" onclick="designer-noop">Open</button>
+        <button id="assign-review" class="card-action" onclick="designer-noop">Assign</button>
+      </div>
+    </section>
+    <section id="publish-card" class="queue-card">
+      <h2 id="publish-title" class="card-title">Publish draft</h2>
+      <label id="publish-copy" class="card-copy">The workspace guide is ready to publish after a final copy check.</label>
+      <div id="publish-actions" class="card-actions">
+        <button id="open-publish" class="card-action" onclick="designer-noop">Preview</button>
+        <button id="defer-publish" class="card-action" onclick="designer-noop">Defer</button>
+      </div>
+    </section>
+  </div>
+  <label id="queue-following">Changes remain in draft until review is complete.</label>
+</div>

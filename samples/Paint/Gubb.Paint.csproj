@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RootNamespace>Gubb.Paint</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+  </PropertyGroup>
+  <ItemGroup>
+    <GubbStarterForm Include="paint.html" OutputFile="paint.gubb" ResourceName="Gubb.Paint.paint.gubb" />
+    <ProjectReference Include="../../src/Gubb/Gubb.csproj" />
+    <ProjectReference Include="../../src/Gubb.Hosting/Gubb.Hosting.csproj" />
+    <ProjectReference Include="../../src/Gubb.Hosting.Win32/Gubb.Hosting.Win32.csproj" />
+    <ProjectReference Include="../../src/Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj" />
+  </ItemGroup>
+  <Import Project="../Shared/Gubb.SourceForms.targets" />
+</Project>

@@ -1,0 +1,153 @@
+:root {
+  background-color: #eef3f8;
+}
+#jobs-root {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  padding-top: 14px;
+  padding-bottom: 12px;
+}
+#header {
+  display: block;
+  width: auto;
+  height: 76px;
+  min-height: 0px;
+  flex-shrink: 0;
+  margin-right: 18px;
+  margin-bottom: 10px;
+  margin-left: 18px;
+}
+#title {
+  display: block;
+  width: auto;
+  height: 30px;
+  font-size: 20px;
+}
+#customer-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  width: auto;
+  height: 38px;
+  flex-shrink: 0;
+}
+#customer-label {
+  display: block;
+  width: 80px;
+  height: 34px;
+  flex-shrink: 0;
+  padding-left: 4px;
+  padding-top: 4px;
+}
+#customer {
+  width: auto;
+  height: 34px;
+  flex-grow: 1;
+  flex-basis: 0px;
+  min-width: 0px;
+}
+#line-slot {
+  display: block;
+  flex-grow: 1;
+  flex-basis: 0px;
+  min-height: 0px;
+  width: auto;
+  margin-right: 18px;
+  margin-left: 18px;
+}
+#line-grid {
+  width: 100%;
+}
+#empty-state {
+  display: block;
+  margin-top: 12px;
+}
+#footer {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+  width: auto;
+  height: 58px;
+  flex-basis: 58px;
+  min-height: 58px;
+  flex-shrink: 0;
+  margin-top: 8px;
+  margin-right: 18px;
+  margin-left: 18px;
+}
+#remove-line {
+  width: 150px;
+  min-width: 150px;
+  height: 40px;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  padding-top: 4px;
+}
+#add-line {
+  width: 88px;
+  min-width: 88px;
+  height: 40px;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  padding-top: 4px;
+}
+#validation-message {
+  display: none;
+  width: 150px;
+  min-width: 150px;
+  height: 40px;
+  flex-shrink: 0;
+  color: #aa1414;
+  font-size: 12px;
+}
+#total-group {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  width: auto;
+  height: 48px;
+  flex-grow: 1;
+  flex-basis: 300px;
+  min-width: 0px;
+}
+#total-label {
+  display: block;
+  width: 92px;
+  height: 40px;
+  box-sizing: border-box;
+  padding-top: 8px;
+  text-align: right;
+}
+#quote-total {
+  display: block;
+  width: 192px;
+  height: 48px;
+  padding-right: 8px;
+  text-align: right;
+  background-color: #ffffff;
+  font-size: 24px;
+}
+@media (max-width: 640px) {
+  #footer {
+    flex-wrap: wrap;
+    height: 104px;
+    flex-basis: 104px;
+    min-height: 104px;
+    align-content: center;
+  }
+  #validation-message {
+    width: auto;
+    flex-grow: 1;
+    flex-basis: 0px;
+    min-width: 0px;
+  }
+}

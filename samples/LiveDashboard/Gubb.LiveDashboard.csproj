@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RootNamespace>Gubb.LiveDashboard</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <GubbStarterForm Include="dashboard.html" OutputFile="dashboard.gubb" ResourceName="Gubb.LiveDashboard.dashboard.gubb" />
+    <GubbStarterForm Include="benchmark-panel.html" OutputFile="benchmark-panel.gubb" ResourceName="Gubb.LiveDashboard.benchmark-panel.gubb" />
+    <GubbStarterForm Include="timing-monitor.html" OutputFile="timing-monitor.gubb" ResourceName="Gubb.LiveDashboard.timing-monitor.gubb" />
+    <ProjectReference Include="../../src/Gubb/Gubb.csproj" />
+    <ProjectReference Include="../../src/Gubb.Hosting/Gubb.Hosting.csproj" />
+    <ProjectReference Include="../../src/Gubb.Hosting.Win32/Gubb.Hosting.Win32.csproj" />
+    <ProjectReference Include="../../src/Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj" />
+  </ItemGroup>
+  <Import Project="../Shared/Gubb.SourceForms.targets" />
+</Project>

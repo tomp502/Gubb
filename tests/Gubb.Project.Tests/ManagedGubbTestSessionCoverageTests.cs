@@ -1,0 +1,943 @@
+using Gubb.Testing;
+using Gubb.Testing.Protocol;
+using Gubb.Controls;
+using Gubb.Hosting;
+using Gubb.Layout;
+using Gubb.Ui;
+using NUnit.Framework;
+
+namespace Gubb.Project.Tests;
+
+[TestFixture]
+internal sealed class ManagedGubbTestSessionCoverageTests
+{
+    private static readonly CancellationToken NoCancellation = CancellationToken.None;
+
+    [TestCase("Calendar", false)]
+    [TestCase("DatePicker", false)]
+    [TestCase("DatePicker", true)]
+    public async Task CalendarDateStateReturnsCanonicalTypedFactsForClosedAndOpenPopup(string kind, bool popupOpen)
+    {
+        bool hasMapping = kind == "Calendar" || popupOpen;
+        var session = new ScriptedSession(CalendarDateObservation(kind, popupOpen,
+            selectedDate: "2026-11-23", displayMonth: hasMapping ? "2026-11-01" : null,
+            calendarSelectedDate: hasMapping ? "2026-11-23" : "",
+            candidateDate: hasMapping ? "2026-11-24" : null));
+
+        GubbTestCalendarDateState state = await new GubbTestWindow(session).CalendarDate("dates")
+            .ReadStateAsync(NoCancellation);
+
+        Assert.That(state.Kind, Is.EqualTo(kind));
+        Assert.That(state.SelectedDate, Is.EqualTo(new DateOnly(2026, 11, 23)));
+        Assert.That(state.MinimumDate, Is.EqualTo(new DateOnly(2020, 1, 1)));
+        Assert.That(state.MaximumDate, Is.EqualTo(new DateOnly(2030, 12, 31)));
+        Assert.That(state.PopupGeneration, Is.EqualTo(popupOpen ? 4L : null));
+        Assert.That(state.MappingRevision, Is.EqualTo(hasMapping ? 8L : null));
+        Assert.That(state.DisplayMonth, Is.EqualTo(hasMapping ? new DateOnly(2026, 11, 1) : null));
+        Assert.That(state.CalendarSelectedDate, Is.EqualTo(hasMapping ? new DateOnly(2026, 11, 23) : null));
+        Assert.That(state.CandidateDate, Is.EqualTo(hasMapping ? new DateOnly(2026, 11, 24) : null));
+        Assert.That(session.Requests.Single().CalendarDateProtocol, Is.EqualTo(TestingProtocol.CalendarDateProtocolName));
+        Assert.That(session.Requests.Single().Id, Is.EqualTo("dates"));
+        Assert.That(session.Steps().Single().AttemptedInputEvents, Is.Zero);
+        if (kind == "DatePicker" && !popupOpen)
+            Assert.Throws<InvalidOperationException>(() => new GubbTestWindow(session).CalendarDate("dates")
+                .Day(state, new DateOnly(2026, 11, 23)));
+        session.VerifyScriptComplete();
+    }
+
+    [Test]
+    public async Task CalendarDateLocatorChecksExactTargetAndRejectsForeignWrapperLocally()
+    {
+        var session = new ScriptedSession(
+            CalendarDateObservation("DatePicker", true, selectedDate: "2026-11-23", displayMonth: "2026-11-01"),
+            CalendarDateObservation("DatePicker", true, selectedDate: "2026-11-23", displayMonth: "2026-11-01",
+                admission: true),
+            CalendarDateObservation("DatePicker", true, selectedDate: "2026-11-23", displayMonth: "2026-12-01",
+                admission: false, mappingRevision: 9));
+        GubbTestCalendarDate dates = new GubbTestWindow(session).CalendarDate("dates");
+        GubbTestCalendarDateState state = await dates.ReadStateAsync(NoCancellation);
+        GubbTestCalendarDateLocator locator = dates.Day(state, new DateOnly(2026, 11, 23));
+
+        Assert.That(await new GubbTestWindow(session).CalendarDate("other").IsCurrentAsync(locator, NoCancellation), Is.False);
+        Assert.That(session.Requests, Has.Count.EqualTo(1), "a locator from another exact ID must be refused locally");
+        Assert.That(await dates.IsCurrentAsync(locator, NoCancellation), Is.True);
+        Assert.That(await dates.IsCurrentAsync(locator, NoCancellation), Is.False);
+        TestingRequest request = session.Requests[1];
+        Assert.That(request.Id, Is.EqualTo("dates"));
+        Assert.That(request.CalendarDateProtocol, Is.EqualTo(TestingProtocol.CalendarDateProtocolName));
+        TestingCalendarDateTarget oldTarget = new(73, 2, 4, 8, "owner", "2026-11-01", "2026-11-23");
+        Assert.That(request.CalendarDateTarget, Is.EqualTo(oldTarget));
+        Assert.That(session.Requests[2].CalendarDateTarget, Is.EqualTo(oldTarget));
+        session.VerifyScriptComplete();
+    }
+
+    [TestCase("closed")]
+    [TestCase("unsupported")]
+    public async Task CalendarDateLocatorReturnsFalseForVerifiedTerminalStatus(string status)
+    {
+        var terminal = new TestingObservation(status, Window("owner", 1, "Owner"))
+        {
+            CalendarDateProtocol = TestingProtocol.CalendarDateProtocolName
+        };
+        var session = new ScriptedSession(
+            CalendarDateObservation("DatePicker", true, selectedDate: "2026-11-23", displayMonth: "2026-11-01"),
+            terminal);
+        GubbTestCalendarDate dates = new GubbTestWindow(session).CalendarDate("dates");
+        GubbTestCalendarDateState state = await dates.ReadStateAsync(NoCancellation);
+        GubbTestCalendarDateLocator locator = dates.Day(state, new DateOnly(2026, 11, 23));
+
+        Assert.That(await dates.IsCurrentAsync(locator, NoCancellation), Is.False);
+        Assert.That(session.Requests, Has.Count.EqualTo(2));
+        Assert.That(session.Requests[1].CalendarDateTarget,
+            Is.EqualTo(new TestingCalendarDateTarget(73, 2, 4, 8, "owner", "2026-11-01", "2026-11-23")));
+        Assert.That(session.Steps().SelectMany(step => new[] { step.AttemptedInputEvents, step.InsertedInputEvents }),
+            Is.All.Zero);
+        session.VerifyScriptComplete();
+    }
+
+    [Test]
+    public async Task CalendarDateLocatorRejectsMalformedTerminalIdentityWithoutInput()
+    {
+        var malformed = new TestingObservation("unsupported", Window("successor", 2, "Owner"))
+        {
+            CalendarDateProtocol = TestingProtocol.CalendarDateProtocolName
+        };
+        var session = new ScriptedSession(
+            CalendarDateObservation("DatePicker", true, selectedDate: "2026-11-23", displayMonth: "2026-11-01"),
+            malformed);
+        GubbTestCalendarDate dates = new GubbTestWindow(session).CalendarDate("dates");
+        GubbTestCalendarDateState state = await dates.ReadStateAsync(NoCancellation);
+        GubbTestCalendarDateLocator locator = dates.Day(state, new DateOnly(2026, 11, 23));
+
+        await Assert.ThrowsAsync<InvalidDataException>(async () => await dates.IsCurrentAsync(locator, NoCancellation));
+        Assert.That(session.Requests, Has.Count.EqualTo(2));
+        Assert.That(session.Steps().SelectMany(step => new[] { step.AttemptedInputEvents, step.InsertedInputEvents }),
+            Is.All.Zero);
+        Assert.That(session.Steps().Last().Error, Does.Contain("unverified terminal Calendar date locator response"));
+        Assert.Throws<InvalidDataException>(() => session.VerifyScriptComplete());
+    }
+
+    [Test]
+    public async Task CalendarDateStateRejectsNonCanonicalAuthoritativeDates()
+    {
+        var session = new ScriptedSession(CalendarDateObservation("Calendar", false,
+            selectedDate: "2026-2-03", displayMonth: null));
+
+        await Assert.ThrowsAsync<InvalidDataException>(async () =>
+            await new GubbTestWindow(session).CalendarDate("dates").ReadStateAsync(NoCancellation));
+
+        Assert.That(session.Requests.Single().CalendarDateProtocol, Is.EqualTo(TestingProtocol.CalendarDateProtocolName));
+        Assert.That(session.Steps().Single().Error, Does.Contain("invalid Calendar date state"));
+        Assert.That(session.Steps().Single().AttemptedInputEvents, Is.Zero);
+        Assert.That(session.Steps().Single().InsertedInputEvents, Is.Zero);
+        Assert.Throws<InvalidDataException>(() => session.VerifyScriptComplete());
+    }
+
+    [Test]
+    public async Task ReadTabStateReturnsAnImmutableOrderedPublicSnapshot()
+    {
+        var session = new ScriptedSession(new TestingObservation("ok", Window("owner", 1, "Owner"), Element("tabs"))
+        {
+            TabStateProtocol = TestingProtocol.TabStateProtocolName,
+            TabState = new TestingTabState(1,
+            [
+                new TestingTabPage(0, "Overview", "overview"),
+                new TestingTabPage(1, "History", null)
+            ])
+        });
+
+        GubbTestTabState state = await session.ReadTabStateAsync("tabs", NoCancellation);
+
+        Assert.That(state.SelectedIndex, Is.EqualTo(1));
+        Assert.That(state.Pages.Select(page => (page.Index, page.Title, page.Id)), Is.EqualTo(new[]
+        {
+            (0, "Overview", "overview"), (1, "History", null)
+        }));
+        Assert.That(session.Requests.Single().TabStateProtocol, Is.EqualTo(TestingProtocol.TabStateProtocolName));
+        Assert.That(session.Steps().Single().Phase, Is.EqualTo("complete"));
+        Assert.Throws<NotSupportedException>(() => ((IList<GubbTestTabPage>)state.Pages).Clear());
+        session.VerifyScriptComplete();
+    }
+
+    [TestCase("missing")]
+    [TestCase("ambiguous")]
+    public async Task ReadTabStateSurfacesExplicitHostRefusals(string status)
+    {
+        var session = new ScriptedSession(new TestingObservation(status)
+        {
+            TabStateProtocol = TestingProtocol.TabStateProtocolName,
+            Detail = "fixture refusal"
+        });
+
+        InvalidOperationException? error = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await session.ReadTabStateAsync("tabs", NoCancellation));
+
+        Assert.That(error!.Message, Does.Contain(status == "missing" ? "No live control" : "fixture refusal"));
+        Assert.That(session.Steps().Single().Error, Is.Not.Null);
+        Assert.Throws<InvalidOperationException>(() => session.VerifyScriptComplete());
+    }
+
+    [Test]
+    public async Task ReadTabStateRejectsOutOfRangeSelectionAndMalformedPageOrder()
+    {
+        var session = new ScriptedSession(new TestingObservation("ok", Window("owner", 1, "Owner"), Element("tabs"))
+        {
+            TabStateProtocol = TestingProtocol.TabStateProtocolName,
+            TabState = new TestingTabState(1, [new TestingTabPage(2, "Only page", "one")])
+        });
+
+        await Assert.ThrowsAsync<InvalidDataException>(async () =>
+            await session.ReadTabStateAsync("tabs", NoCancellation));
+        Assert.That(session.Steps().Single().Error, Does.Contain("invalid TabView page count"));
+    }
+
+    [Test]
+    public async Task ReadTabStateRejectsProtocolMismatchBeforeAcceptingSnapshot()
+    {
+        var session = new ScriptedSession(new TestingObservation("ok", Window("owner", 1, "Owner"), Element("tabs"))
+        {
+            TabStateProtocol = "other-protocol",
+            TabState = new TestingTabState(null, [])
+        });
+
+        await Assert.ThrowsAsync<NotSupportedException>(async () =>
+            await session.ReadTabStateAsync("tabs", NoCancellation));
+        Assert.That(session.Requests.Single().Id, Is.EqualTo("tabs"));
+    }
+
+    [Test]
+    public async Task ReadWindowGeometryRetriesNotReadyAndPreservesExactSnapshot()
+    {
+        TestingWindow window = Window("owner", 41, "Owner");
+        var session = new ScriptedSession(
+            GeometryObservation("not-ready", window), GeometryObservation("ok", window))
+        {
+            ExpectedWindowIdentity = (window.Id, window.Handle)
+        };
+
+        GubbTestWindowGeometry geometry = await session.ReadWindowGeometryAsync(NoCancellation);
+
+        Assert.That(geometry, Is.EqualTo(new GubbTestWindowGeometry(window.Id, window.Handle, 73,
+            window.Host, window.Renderer, window.Frame, window.Scale, window.ContentWidth,
+            window.ContentHeight, window.PixelWidth, window.PixelHeight, window.Revision)));
+        Assert.That(session.Requests, Has.Count.EqualTo(2));
+        Assert.That(session.Requests.Select(request => request.Id), Is.All.Null);
+        Assert.That(session.Steps().Single().Phase, Is.EqualTo("complete"));
+        AssertNoGeometryInput(session);
+        session.VerifyScriptComplete();
+    }
+
+    [Test]
+    public async Task ReadWindowGeometryBoundsPersistentNotReadyByActionDeadline()
+    {
+        TestingWindow window = Window("owner", 41, "Owner");
+        var session = new ScriptedSession(true, TimeSpan.FromMilliseconds(120), true,
+            GeometryObservation("not-ready", window))
+        {
+            ExpectedWindowIdentity = (window.Id, window.Handle)
+        };
+
+        await Assert.ThrowsAsync<TimeoutException>(async () =>
+            await session.ReadWindowGeometryAsync(NoCancellation));
+
+        Assert.That(session.Requests.Count, Is.GreaterThan(1));
+        Assert.That(session.Steps().Single().Status, Is.EqualTo("not-ready"));
+        Assert.That(session.Steps().Single().Error, Does.Contain("timed out"));
+        AssertNoGeometryInput(session);
+        Assert.Throws<TimeoutException>(() => session.VerifyScriptComplete());
+    }
+
+    [Test]
+    public async Task ReadWindowGeometryHonoursCallerCancellationDuringNotReadyRetry()
+    {
+        TestingWindow window = Window("owner", 41, "Owner");
+        var session = new ScriptedSession(true, TimeSpan.FromSeconds(2), true,
+            GeometryObservation("not-ready", window))
+        {
+            ExpectedWindowIdentity = (window.Id, window.Handle)
+        };
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(120));
+
+        await Assert.CatchAsync<OperationCanceledException>(async () =>
+            await session.ReadWindowGeometryAsync(cancellation.Token));
+
+        Assert.That(session.Requests.Count, Is.GreaterThan(0));
+        Assert.That(session.Steps().Single().Status, Is.EqualTo("not-ready"));
+        AssertNoGeometryInput(session);
+        Assert.Catch<OperationCanceledException>(() => session.VerifyScriptComplete());
+    }
+
+    [TestCase("unsupported")]
+    [TestCase("ok-without-window")]
+    public async Task ReadWindowGeometryRefusesTerminalOrMalformedObservation(string outcome)
+    {
+        TestingObservation observation = outcome == "ok-without-window"
+            ? new TestingObservation("ok")
+            : GeometryObservation(outcome, Window("owner", 41, "Owner"));
+        var session = new ScriptedSession(observation);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await session.ReadWindowGeometryAsync(NoCancellation));
+
+        Assert.That(session.Requests, Has.Count.EqualTo(1));
+        AssertNoGeometryInput(session);
+        Assert.Throws<InvalidOperationException>(() => session.VerifyScriptComplete());
+    }
+
+    [Test]
+    public async Task ReadWindowGeometryRefusesChangedMainWindowIdentityDuringRetry()
+    {
+        var session = new ScriptedSession(
+            GeometryObservation("not-ready", Window("owner", 41, "Owner")),
+            GeometryObservation("ok", Window("successor", 42, "Owner")))
+        {
+            ExpectedWindowIdentity = ("owner", 41)
+        };
+
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await session.ReadWindowGeometryAsync(NoCancellation));
+
+        Assert.That(session.Requests, Has.Count.EqualTo(2));
+        Assert.That(session.Steps().Single().Error, Does.Contain("window changed"));
+        AssertNoGeometryInput(session);
+        Assert.Throws<InvalidOperationException>(() => session.VerifyScriptComplete());
+    }
+
+    [Test]
+    public async Task ReadControlStatePreservesIdentityAndZeroSizeClippedGeometryWithoutText()
+    {
+        var session = new ScriptedSession(ControlObservation("ok", enabled: false, visible: false,
+            bounds: new TestingBounds(10, 20, 90, 30), clip: new TestingBounds(100, 20, 0, 30)));
+
+        GubbTestControlState state = await session.ReadControlStateAsync("target", null, NoCancellation);
+
+        Assert.That(state.Status, Is.EqualTo(GubbTestControlStateStatus.Present));
+        Assert.That(state.Kind, Is.EqualTo("Button"));
+        Assert.That(state.Enabled, Is.False);
+        Assert.That(state.Visible, Is.False);
+        Assert.That(state.PointerCandidateEligible, Is.False);
+        Assert.That(state.Identity, Is.EqualTo(73));
+        Assert.That(state.Attachment, Is.EqualTo(2));
+        Assert.That(state.WindowRevision, Is.EqualTo(9));
+        Assert.That(state.WindowId, Is.EqualTo("owner"));
+        Assert.That(state.Bounds, Is.EqualTo(new GubbTestBounds(10, 20, 90, 30)));
+        Assert.That(state.ClipBounds, Is.EqualTo(new GubbTestBounds(100, 20, 0, 30)));
+        Assert.That(session.Requests.Single().ControlStateProtocol, Is.EqualTo(TestingProtocol.ControlStateProtocolName));
+        Assert.That(session.Requests.Single().X, Is.Null);
+        Assert.That(session.Steps().Single().ObservedText, Is.Null);
+        Assert.That(session.Steps().Single().AttemptedInputEvents, Is.Zero);
+        Assert.That(session.Steps().Single().InsertedInputEvents, Is.Zero);
+        Assert.That(session.Steps().Single().ElementIdentity, Is.EqualTo(73));
+        Assert.That(session.Steps().Single().ElementWindowId, Is.EqualTo("owner"));
+        Assert.That(session.Steps().Single().TargetClipWidth, Is.Zero);
+        session.VerifyScriptComplete();
+    }
+
+    [Test]
+    public async Task TypedSliderValueParsesThroughPublicExactIdReader()
+    {
+        var session = new ScriptedSession(ValueControlObservation("Slider", enabled: true, focused: true,
+            new TestingControlValue("Slider", Value: 50, Minimum: -50, Maximum: 150)));
+
+        GubbTestSliderState state = await new GubbTestWindow(session).ById("target").ReadSliderStateAsync(NoCancellation);
+
+        Assert.That((state.Minimum, state.Maximum, state.Value, state.Enabled, state.Focused),
+            Is.EqualTo((-50, 150, 50, true, true)));
+        Assert.That(session.Steps().Single().AttemptedInputEvents, Is.Zero);
+        Assert.That(session.Steps().Single().InsertedInputEvents, Is.Zero);
+        session.VerifyScriptComplete();
+    }
+
+    [Test]
+    public async Task CompositeSpinnerValuesExposeEditorFocusAndBoundedDomainSelection()
+    {
+        var numeric = new ScriptedSession(ValueControlObservation("NumericUpDown", enabled: true, focused: false,
+            new TestingControlValue("NumericUpDown", EditorFocused: true, DecimalValue: 4m,
+                DecimalMinimum: 0m, DecimalMaximum: 100m, Increment: 1m)));
+        GubbTestNumericUpDownState number = await new GubbTestWindow(numeric).ById("target")
+            .ReadNumericUpDownStateAsync(NoCancellation);
+        Assert.That((number.Value, number.Increment, number.Enabled, number.Focused, number.EditorFocused),
+            Is.EqualTo((4m, 1m, true, false, true)));
+
+        var domain = new ScriptedSession(ValueControlObservation("DomainUpDown", enabled: true, focused: false,
+            new TestingControlValue("DomainUpDown", EditorFocused: true)
+            {
+                SelectedIndex = 0,
+                ItemCount = 2,
+                SelectedItem = "Local",
+                SelectedItemLength = 5,
+                SelectedItemOmitted = false,
+                ContentRevision = 7
+            }));
+        GubbTestDomainUpDownState selection = await new GubbTestWindow(domain).ById("target")
+            .ReadDomainUpDownStateAsync(NoCancellation);
+        Assert.That((selection.SelectedIndex, selection.ItemCount, selection.SelectedItem,
+            selection.ContentRevision, selection.EditorFocused, selection.Enabled),
+            Is.EqualTo((0, 2, "Local", 7L, true, true)));
+    }
+
+    [Test]
+    public async Task DisabledSliderArrowRefusalSendsNoInput()
+    {
+        var session = new ScriptedSession(ValueControlObservation("Slider", enabled: false, focused: false,
+            new TestingControlValue("Slider", Value: 50, Minimum: 0, Maximum: 100)));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await new GubbTestWindow(session).ById("target").PressSliderArrowAsync(GubbTestKey.Right, NoCancellation));
+
+        Assert.That(session.Requests.Single().ControlStateProtocol, Is.EqualTo(TestingProtocol.ControlStateProtocolName));
+        Assert.That(session.Steps().Single().AttemptedInputEvents, Is.Zero);
+        Assert.That(session.Steps().Single().InsertedInputEvents, Is.Zero);
+        Assert.That(session.Steps().Single().Error, Does.Contain("no key was sent"));
+    }
+
+    [TestCase("missing", GubbTestControlStateStatus.Missing)]
+    [TestCase("not-ready", GubbTestControlStateStatus.NotReady)]
+    public async Task ReadControlStateReturnsVerifiedMissingAndUnavailableStatuses(string hostStatus,
+        GubbTestControlStateStatus expected)
+    {
+        TestingObservation response = hostStatus == "missing" ? MissingControlObservation() :
+            new TestingObservation(hostStatus) { ControlStateProtocol = TestingProtocol.ControlStateProtocolName };
+        var session = new ScriptedSession(response);
+
+        GubbTestControlState state = await session.ReadControlStateAsync("target", null, NoCancellation);
+
+        Assert.That(state.Status, Is.EqualTo(expected));
+        Assert.That(session.Requests.Single().ControlStateProtocol, Is.EqualTo(TestingProtocol.ControlStateProtocolName));
+        Assert.That(session.Steps().Single().Status, Is.EqualTo(hostStatus));
+        Assert.That(session.Steps().Single().AttemptedInputEvents, Is.Zero);
+        session.VerifyScriptComplete();
+    }
+
+    [Test]
+    public async Task ReadControlStateRejectsAmbiguousAndOldProtocolResponses()
+    {
+        var ambiguous = new ScriptedSession(new TestingObservation("ambiguous", Detail: "duplicate exact ID")
+            { ControlStateProtocol = TestingProtocol.ControlStateProtocolName });
+        InvalidOperationException? duplicate = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await ambiguous.ReadControlStateAsync("target", null, NoCancellation));
+        Assert.That(duplicate!.Message, Does.Contain("duplicate exact ID"));
+
+        var oldKit = new ScriptedSession(new TestingObservation("missing"));
+        await Assert.ThrowsAsync<NotSupportedException>(async () =>
+            await oldKit.ReadControlStateAsync("target", null, NoCancellation));
+        Assert.That(oldKit.Requests.Single().ControlStateProtocol, Is.EqualTo(TestingProtocol.ControlStateProtocolName));
+
+        var stale = new ScriptedSession(new TestingObservation("stale", Detail: "route revoked")
+            { ControlStateProtocol = TestingProtocol.ControlStateProtocolName });
+        InvalidOperationException? revoked = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await stale.ReadControlStateAsync("target", null, NoCancellation));
+        Assert.That(revoked!.Message, Does.Contain("route revoked"));
+
+        var malformed = new ScriptedSession(new TestingObservation("missing")
+            { ControlStateProtocol = TestingProtocol.ControlStateProtocolName });
+        await Assert.ThrowsAsync<InvalidDataException>(async () =>
+            await malformed.ReadControlStateAsync("target", null, NoCancellation));
+    }
+
+    [Test]
+    public async Task ControlStateWaitHandlesAppearanceWithoutInputAndRejectsUnrequestedMissing()
+    {
+        var session = new ScriptedSession(
+            MissingControlObservation(),
+            ControlObservation("ok", focused: true));
+
+        await session.ExpectControlStateAsync("target", null,
+            new GubbTestControlStateExpectation(Focused: true, WaitForAppearance: true), NoCancellation);
+
+        Assert.That(session.Requests.Count, Is.EqualTo(2));
+        Assert.That(session.Requests.All(request => request.ControlStateProtocol == TestingProtocol.ControlStateProtocolName), Is.True);
+        Assert.That(session.Steps().Single().Status, Is.EqualTo("ok"));
+        Assert.That(session.Steps().Single().ElementFocused, Is.True);
+        Assert.That(session.Steps().Single().AttemptedInputEvents, Is.Zero);
+        Assert.That(session.Steps().Single().InsertedInputEvents, Is.Zero);
+        session.VerifyScriptComplete();
+
+        var missing = new ScriptedSession(MissingControlObservation());
+        InvalidOperationException? error = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await missing.ExpectControlStateAsync("target", null,
+                new GubbTestControlStateExpectation(Focused: true), NoCancellation));
+        Assert.That(error!.Message, Does.Contain("WaitForAppearance"));
+        Assert.That(missing.Requests.Count, Is.EqualTo(1));
+    }
+
+    [Test]
+    public async Task ControlStateWaitCanExpectAbsenceAndRejectsDialogScopeBeforeIo()
+    {
+        var missing = new ScriptedSession(MissingControlObservation());
+        await missing.ExpectControlStateAsync("target", null,
+            new GubbTestControlStateExpectation(Present: false), NoCancellation);
+        Assert.That(missing.Requests.Count, Is.EqualTo(1));
+        Assert.That(missing.Steps().Single().AttemptedInputEvents, Is.Zero);
+
+        var scoped = new ScriptedSession();
+        await Assert.ThrowsAsync<NotSupportedException>(async () =>
+            await scoped.ReadControlStateAsync("target", "0123456789abcdef0123456789abcdef", NoCancellation));
+        Assert.That(scoped.Requests, Is.Empty);
+
+        await Assert.ThrowsAsync<ArgumentException>(async () =>
+            await scoped.ExpectControlStateAsync("target", null, new GubbTestControlStateExpectation(), NoCancellation));
+        await Assert.ThrowsAsync<ArgumentException>(async () =>
+            await scoped.ExpectControlStateAsync("target", null,
+                new GubbTestControlStateExpectation(Present: false, WaitForAppearance: true), NoCancellation));
+        Assert.That(scoped.Requests, Is.Empty);
+    }
+
+    [Test]
+    public async Task ControlStateWaitPreservesDeadlineAndCallerCancellation()
+    {
+        var timeout = new ScriptedSession(true, TimeSpan.FromMilliseconds(80), true,
+            new TestingObservation("not-ready") { ControlStateProtocol = TestingProtocol.ControlStateProtocolName });
+        await Assert.ThrowsAsync<TimeoutException>(async () => await timeout.ExpectControlStateAsync("target", null,
+            new GubbTestControlStateExpectation(Present: true, WaitForAppearance: true), NoCancellation));
+        Assert.That(timeout.Requests.Count, Is.GreaterThan(0));
+        Assert.That(timeout.Steps().Single().AttemptedInputEvents, Is.Zero);
+
+        var cancelled = new ScriptedSession(true, TimeSpan.FromSeconds(2), true,
+            new TestingObservation("not-ready") { ControlStateProtocol = TestingProtocol.ControlStateProtocolName });
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(10));
+        await Assert.CatchAsync<OperationCanceledException>(async () => await cancelled.ExpectControlStateAsync("target", null,
+            new GubbTestControlStateExpectation(Focused: true, WaitForAppearance: true), cancellation.Token));
+        Assert.That(cancelled.Requests.Count, Is.GreaterThan(0));
+        Assert.That(cancelled.Steps().Single().AttemptedInputEvents, Is.Zero);
+    }
+
+    [TestCase("missing")]
+    [TestCase("not-ready")]
+    public async Task ControlStateWaitClearsOldFactsWhenLastPollHasNoCurrentElement(string lastStatus)
+    {
+        TestingObservation latest = lastStatus == "missing" ? MissingControlObservation() :
+            new TestingObservation("not-ready") { ControlStateProtocol = TestingProtocol.ControlStateProtocolName };
+        var session = new ScriptedSession(true, TimeSpan.FromMilliseconds(80), true,
+            ControlObservation("ok", focused: true, bounds: new TestingBounds(1, 2, 30, 20),
+                clip: new TestingBounds(1, 2, 30, 20)), latest);
+
+        await Assert.ThrowsAsync<TimeoutException>(async () => await session.ExpectControlStateAsync("target", null,
+            new GubbTestControlStateExpectation(Present: true, Focused: false, WaitForAppearance: true), NoCancellation));
+
+        GubbTestStep step = session.Steps().Single();
+        Assert.That(step.Status, Is.EqualTo(lastStatus));
+        Assert.That(step.ElementKind, Is.Null);
+        Assert.That(step.ElementIdentity, Is.Null);
+        Assert.That(step.ElementWindowId, Is.Null);
+        Assert.That(step.TargetLeft, Is.Null);
+        Assert.That(step.TargetClipWidth, Is.Null);
+        Assert.That(step.AttemptedInputEvents, Is.Zero);
+    }
+
+    [Test]
+    public void TestingDispatcherRejectsControlStateMixedWithDialogMetadata()
+    {
+        foreach (TestingRequest request in new[]
+        {
+            new TestingRequest("target")
+            {
+                ControlStateProtocol = TestingProtocol.ControlStateProtocolName,
+                DialogToken = "0123456789abcdef0123456789abcdef"
+            },
+            new TestingRequest("target")
+            {
+                ControlStateProtocol = TestingProtocol.ControlStateProtocolName,
+                DialogRole = "FilePicker"
+            }
+        })
+        {
+            TestingObservation? reply = GubbTestHost.Connection.RejectControlStateDialogMix(request);
+            Assert.That(reply?.Status, Is.EqualTo("invalid"));
+            Assert.That(reply?.ControlStateProtocol, Is.EqualTo(TestingProtocol.ControlStateProtocolName));
+            Assert.That(reply?.Detail, Does.Contain("scoped dialog"));
+        }
+        Assert.That(GubbTestHost.Connection.RejectControlStateDialogMix(new TestingRequest("target")
+            { ControlStateProtocol = TestingProtocol.ControlStateProtocolName }), Is.Null);
+    }
+
+    [Test]
+    public void DialogRetirementHostAcknowledgesOnlyExactRecordedTokensAcrossSuccessorReplacement()
+    {
+        const string oldToken = "0123456789abcdef0123456789abcdef";
+        const string successorToken = "fedcba9876543210fedcba9876543210";
+        var old = new GubbTestHost.Connection.DialogBinding(oldToken, "old-window", "FilePicker", "Open", 8, 41);
+        var successor = new GubbTestHost.Connection.DialogBinding(successorToken, "new-window", "FilePicker", "Open", 9, 42);
+        var request = new TestingRequest
+        {
+            DialogToken = oldToken,
+            DialogRetirementProtocol = TestingProtocol.DialogRetirementProtocolName
+        };
+        var retired = new Dictionary<string, GubbTestHost.Connection.DialogBinding>(StringComparer.Ordinal)
+        {
+            [oldToken] = old
+        };
+
+        TestingObservation beforeSuccessorPoll = GubbTestHost.Connection.DialogRetirementReply(
+            request, retired, null);
+        TestingObservation afterSuccessorPoll = GubbTestHost.Connection.DialogRetirementReply(
+            request, retired, successor);
+
+        foreach (TestingObservation reply in new[] { beforeSuccessorPoll, afterSuccessorPoll })
+        {
+            Assert.That(reply.Status, Is.EqualTo("retired"));
+            Assert.That(reply.DialogToken, Is.EqualTo(oldToken));
+            Assert.That(reply.DialogRole, Is.EqualTo("FilePicker"));
+        }
+
+        TestingObservation unknown = GubbTestHost.Connection.DialogRetirementReply(
+            request with { DialogToken = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }, retired, successor);
+        Assert.That(unknown.Status, Is.EqualTo("stale"));
+        TestingObservation malformed = GubbTestHost.Connection.DialogRetirementReply(
+            request with { Id = "action" }, retired, successor);
+        Assert.That(malformed.Status, Is.EqualTo("invalid"));
+
+        TestingObservation live = GubbTestHost.Connection.DialogRetirementReply(
+            request with { DialogToken = successorToken }, retired, successor);
+        Assert.That(live.Status, Is.EqualTo("not-ready"));
+    }
+
+    [Test]
+    public void DialogRetirementHostDoesNotInferReceiptsForVetoOwnerLossOrFailedDestroy()
+    {
+        var before = new UiNativeTarget(UiNativeTargetKind.Win32, 1, 41);
+        var destroyed = new UiNativeTarget(UiNativeTargetKind.Win32, 1, 0);
+        var stillLive = new UiNativeTarget(UiNativeTargetKind.Win32, 1, 41);
+
+        Assert.That(GubbTestHost.Connection.IsVerifiedWin32Retirement(before, destroyed, cleanupSucceeded: true,
+            exactStartedOwnerReservation: true), Is.True);
+        Assert.That(GubbTestHost.Connection.IsVerifiedWin32Retirement(before, stillLive, cleanupSucceeded: false,
+            exactStartedOwnerReservation: true), Is.False);
+        Assert.That(GubbTestHost.Connection.IsVerifiedWin32Retirement(before, destroyed, cleanupSucceeded: false,
+            exactStartedOwnerReservation: true), Is.False);
+        Assert.That(GubbTestHost.Connection.IsVerifiedWin32Retirement(before, destroyed, cleanupSucceeded: true,
+            exactStartedOwnerReservation: false), Is.False);
+        Assert.That(GubbTestHost.Connection.IsVerifiedWin32Retirement(default, destroyed, cleanupSucceeded: true,
+            exactStartedOwnerReservation: true), Is.False);
+    }
+
+    [Test]
+    public void CommittedObservationGeometryRetainsZeroSizeClipForFullyClippedControls()
+    {
+        using var root = new UiRoot();
+        var clipped = new Button("");
+        clipped.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        clipped.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(20));
+        clipped.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(20));
+        clipped.LocalStyle.Set(LayoutProperties.MarginLeft, 100d);
+        root.Add(clipped);
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        coordinator.Update(new LogicalBounds(0, 0, 40, 40));
+
+        Assert.That(coordinator.TryGetObservationPlacement(clipped, out LogicalBounds bounds, out LogicalBounds clip), Is.True);
+        LogicalBounds effective = bounds.Intersect(clip).Intersect(new LogicalBounds(0, 0, 40, 40));
+        Assert.That(bounds.X, Is.EqualTo(100));
+        Assert.That(effective.X, Is.EqualTo(100));
+        Assert.That(effective.Width, Is.Zero);
+        Assert.That(effective.Height, Is.EqualTo(20));
+        Assert.That(coordinator.TryGetDisplayPlacement(clipped, out _, out _, completedLayoutOnly: true), Is.False);
+    }
+
+    private static TestingObservation MissingControlObservation() =>
+        new("missing", Window("owner", 1, "Owner") with { Revision = 9 })
+        { ControlStateProtocol = TestingProtocol.ControlStateProtocolName };
+
+    private static TestingObservation ControlObservation(string status, bool enabled = true, bool visible = true,
+        bool focused = false, bool pointerCandidateEligible = false, TestingBounds? bounds = null, TestingBounds? clip = null) =>
+        new(status, Window("owner", 1, "Owner") with { Revision = 9 }, new TestingElement("target", "Button", null,
+            enabled, visible, focused, null, false, null, null, null, null, null, null))
+        {
+            ControlStateProtocol = TestingProtocol.ControlStateProtocolName,
+            ControlState = new TestingControlState(73, 2, 9, "owner", enabled, visible, focused,
+                pointerCandidateEligible, bounds, clip)
+        };
+
+    private static TestingObservation CalendarDateObservation(string kind, bool popupOpen, string? selectedDate,
+        string? displayMonth, string? calendarSelectedDate = null, string? candidateDate = null,
+        bool? admission = null, long mappingRevision = 8) =>
+        new("ok", Window("owner", 1, "Owner") with { Revision = 9 },
+            new TestingElement("dates", kind, null, true, true, false, null, false,
+                null, null, null, null, null, null))
+        {
+            CalendarDateProtocol = TestingProtocol.CalendarDateProtocolName,
+            CalendarDate = new TestingCalendarDateState(73, 2, 9, "owner", 11, selectedDate,
+                "2020-01-01", "2030-12-31", true, true,
+                kind == "DatePicker" && popupOpen ? 4 : null, displayMonth is null ? null : mappingRevision, displayMonth,
+                calendarSelectedDate, candidateDate),
+            CalendarDateAdmission = admission.HasValue
+                ? new TestingCalendarDateAdmission(admission.Value, admission.Value ? null : "owner-popup-month-or-date-changed")
+                : null
+        };
+
+    private static TestingObservation ValueControlObservation(string kind, bool enabled, bool focused,
+        TestingControlValue value) =>
+        new("ok", Window("owner", 1, "Owner") with { Revision = 9 }, new TestingElement("target", kind, null,
+            enabled, true, focused, null, false, null, null, null, null, null, null))
+        {
+            ControlStateProtocol = TestingProtocol.ControlStateProtocolName,
+            ControlState = new TestingControlState(73, 2, 9, "owner", enabled, true, focused, false,
+                new TestingBounds(0, 0, 100, 20), new TestingBounds(0, 0, 100, 20)) { Value = value }
+        };
+
+    [Test]
+    public async Task ScopedDialogIsBoundToReturnedIdentityAndRetirementClearsIt()
+    {
+        const string token = "0123456789abcdef0123456789abcdef";
+        var session = new ScriptedSession(
+            new TestingObservation("ok", Window("dialog-1", 41, "Open"))
+            {
+                DialogProtocol = "gubb-dialog-v1", DialogRole = "FilePicker", DialogToken = token
+            },
+            new TestingObservation("retired")
+            {
+                DialogProtocol = "gubb-dialog-v1", DialogRole = "FilePicker", DialogToken = token
+            });
+
+        GubbTestDialog dialog = await session.WaitForDialogAsync(GubbTestDialogRole.FilePicker, "Open", NoCancellation);
+        Assert.That(dialog.Role, Is.EqualTo(GubbTestDialogRole.FilePicker));
+        Assert.That(dialog.Title, Is.EqualTo("Open"));
+        Assert.That(session.ReadDialogHandle(token), Is.EqualTo((nint)41));
+        Assert.That(session.Requests[0].DialogTitle, Is.EqualTo("Open"));
+
+        await session.WaitForDialogRetirementAsync(token, GubbTestDialogRole.FilePicker, NoCancellation);
+
+        Assert.That(session.Requests[1].DialogRetirementProtocol,
+            Is.EqualTo(TestingProtocol.DialogRetirementProtocolName));
+        Assert.That(session.Requests[1].DialogToken, Is.EqualTo(token));
+        Assert.Throws<InvalidOperationException>(() => session.ReadDialogHandle(token));
+        Assert.That(session.RetiredTokens, Is.EqualTo(new[] { token }));
+        session.VerifyScriptComplete();
+    }
+
+    [Test]
+    public async Task ScopedDialogRetirementRejectsAcknowledgementForAnotherToken()
+    {
+        const string token = "0123456789abcdef0123456789abcdef";
+        const string otherToken = "fedcba9876543210fedcba9876543210";
+        var session = new ScriptedSession(
+            new TestingObservation("ok", Window("dialog-1", 41, "Open"))
+            {
+                DialogProtocol = "gubb-dialog-v1", DialogRole = "FilePicker", DialogToken = token
+            },
+            new TestingObservation("retired")
+            {
+                DialogProtocol = "gubb-dialog-v1", DialogRole = "FilePicker", DialogToken = otherToken
+            });
+
+        await session.WaitForDialogAsync(GubbTestDialogRole.FilePicker, "Open", NoCancellation);
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await session.WaitForDialogRetirementAsync(token, GubbTestDialogRole.FilePicker, NoCancellation));
+
+        Assert.That(session.ReadDialogHandle(token), Is.EqualTo((nint)41));
+        Assert.That(session.RetiredTokens, Is.Empty);
+    }
+
+    [Test]
+    public async Task OldDialogRetirementDoesNotClearSameTitleRoleSuccessor()
+    {
+        const string oldToken = "0123456789abcdef0123456789abcdef";
+        const string successorToken = "fedcba9876543210fedcba9876543210";
+        var session = new ScriptedSession(
+            new TestingObservation("ok", Window("old-dialog", 41, "Open"))
+            {
+                DialogProtocol = "gubb-dialog-v1", DialogRole = "FilePicker", DialogToken = oldToken
+            },
+            new TestingObservation("ok", Window("successor-dialog", 42, "Open"))
+            {
+                DialogProtocol = "gubb-dialog-v1", DialogRole = "FilePicker", DialogToken = successorToken
+            },
+            new TestingObservation("retired")
+            {
+                DialogProtocol = "gubb-dialog-v1", DialogRole = "FilePicker", DialogToken = oldToken
+            });
+
+        GubbTestDialog oldDialog = await session.WaitForDialogAsync(GubbTestDialogRole.FilePicker, "Open", NoCancellation);
+        GubbTestDialog successor = await session.WaitForDialogAsync(GubbTestDialogRole.FilePicker, "Open", NoCancellation);
+        await oldDialog.WaitForRetirementAsync(NoCancellation);
+
+        Assert.That(session.Requests[2].DialogToken, Is.EqualTo(oldToken));
+        Assert.That(session.Requests[2].DialogRetirementProtocol,
+            Is.EqualTo(TestingProtocol.DialogRetirementProtocolName));
+        Assert.That(session.ReadDialogHandle(successorToken), Is.EqualTo((nint)42));
+        Assert.Throws<InvalidOperationException>(() => session.ReadDialogHandle(oldToken));
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await oldDialog.ById("gubb-dialog-file-name").ClickAsync(NoCancellation));
+        Assert.That(session.ReadDialogHandle(successorToken), Is.EqualTo((nint)42));
+        Assert.That(session.RetiredTokens, Is.EqualTo(new[] { oldToken }));
+    }
+
+    [Test]
+    public async Task ScopedDialogRejectsMismatchedTitleAndRecordsFailure()
+    {
+        var session = new ScriptedSession(new TestingObservation("ok", Window("dialog-1", 41, "Save"))
+        {
+            DialogProtocol = "gubb-dialog-v1", DialogRole = "FilePicker",
+            DialogToken = "0123456789abcdef0123456789abcdef"
+        });
+
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await session.WaitForDialogAsync(GubbTestDialogRole.FilePicker, "Open", NoCancellation));
+        Assert.That(session.Steps().Single().Error, Does.Contain("Dialog selection returned 'ok'"));
+    }
+
+    [Test]
+    public async Task MessageBoxNativeInputFactsRemainWin32Only()
+    {
+        const string token = "0123456789abcdef0123456789abcdef";
+        var session = new ScriptedSession(new TestingObservation("ok", Window("dialog-1", 41, "Confirm operation"))
+        {
+            DialogProtocol = "gubb-dialog-v1", DialogRole = "MessageBox", DialogToken = token
+        });
+        GubbTestDialog dialog = await session.WaitForDialogAsync(GubbTestDialogRole.MessageBox,
+            "Confirm operation", NoCancellation);
+
+        await Assert.ThrowsAsync<NotSupportedException>(async () =>
+            await dialog.ReadNativeInputFactsAsync(NoCancellation));
+
+        Assert.That(session.Requests, Has.Count.EqualTo(1));
+        Assert.That(session.Steps().Last().Action, Is.EqualTo("read owned message-box input facts"));
+    }
+
+    [Test]
+    public async Task DialogValidationAndUnsupportedCapabilityDoNotConsumeObservations()
+    {
+        var unsupported = new ScriptedSession(false);
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () =>
+            await unsupported.WaitForDialogAsync((GubbTestDialogRole)99, "Title", NoCancellation));
+        await Assert.ThrowsAsync<ArgumentException>(async () =>
+            await unsupported.WaitForDialogAsync(GubbTestDialogRole.FilePicker, "  ", NoCancellation));
+        await Assert.ThrowsAsync<NotSupportedException>(async () =>
+            await unsupported.WaitForDialogAsync(GubbTestDialogRole.FilePicker, "Title", NoCancellation));
+        Assert.That(unsupported.Requests, Is.Empty);
+    }
+
+    [Test]
+    public void FilePickerGeneratedPartLocatorsMatchSupportedPartsAndExactActions()
+    {
+        TestingRequest location = ScriptedSession.MakeElementRequest(
+            "gubb-dialog-file-picker-location", "FilePickerLocation", null);
+        Assert.That(location.DialogPart, Is.EqualTo("FilePickerLocation"));
+        Assert.That(location.DialogPartIdentity, Is.Null);
+
+        foreach (string action in new[] { "Cancel", "Replace" })
+        {
+            TestingRequest overwrite = ScriptedSession.MakeElementRequest(
+                "gubb-dialog-picker-overwrite-action", "PickerOverwriteAction", action);
+            Assert.That(overwrite.DialogLabel, Is.EqualTo(action));
+        }
+
+        Assert.Throws<ArgumentException>(() => ScriptedSession.MakeElementRequest(
+            "gubb-dialog-picker-overwrite-action", "PickerOverwriteAction", "Save"));
+        Assert.Throws<ArgumentException>(() => ScriptedSession.MakeElementRequest(
+            "gubb-dialog-file-picker-location", "FilePickerLocation", "Downloads"));
+        Assert.Throws<ArgumentException>(() => ScriptedSession.MakeElementRequest(
+            "gubb-dialog-file-name", "PickerOverwriteAction", "Cancel"));
+    }
+
+    [Test]
+    public async Task FailedActionPoisonsLaterActionsAndScriptCompletion()
+    {
+        var session = new ScriptedSession(new TestingObservation("error", Detail: "scripted host error"));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await session.ReadTabStateAsync("tabs", NoCancellation));
+        Assert.Throws<InvalidOperationException>(() => session.VerifyScriptComplete());
+        Assert.That(session.Steps().Single().Error, Does.Contain("scripted host error"));
+    }
+
+    private static TestingWindow Window(string id, long handle, string title) =>
+        new(id, handle, "memory", "memory", "memory", title, 1, 0, 0, 400, 300, 400, 300, 1, true);
+
+    private static TestingObservation GeometryObservation(string status, TestingWindow window) =>
+        new(status, window);
+
+    private static void AssertNoGeometryInput(ScriptedSession session)
+    {
+        Assert.That(session.Steps().SelectMany(step => new[]
+            { step.AttemptedInputEvents, step.InsertedInputEvents }), Is.All.Zero);
+    }
+
+    private static TestingElement Element(string id) =>
+        new(id, "TabView", null, true, true, false, null, false, null, null, 0, 0, 100, 30);
+
+    private sealed class ScriptedSession : GubbTestSession
+    {
+        private readonly Queue<TestingObservation> _replies;
+        private readonly bool _supportsOwnedDialogs;
+        private readonly bool _repeatLast;
+        private TestingObservation? _lastReply;
+
+        internal ScriptedSession(params TestingObservation[] replies) : this(true, null, false, replies) { }
+        internal ScriptedSession(bool supportsOwnedDialogs, params TestingObservation[] replies)
+            : this(supportsOwnedDialogs, null, false, replies) { }
+
+        internal ScriptedSession(bool supportsOwnedDialogs, TimeSpan? actionTimeout, bool repeatLast, params TestingObservation[] replies)
+            : base(actionTimeout ?? TimeSpan.FromSeconds(2), NoCancellation, value => value)
+        {
+            _supportsOwnedDialogs = supportsOwnedDialogs;
+            _repeatLast = repeatLast;
+            _replies = new Queue<TestingObservation>(replies);
+        }
+
+        internal List<TestingRequest> Requests { get; } = [];
+        internal List<string> RetiredTokens { get; } = [];
+        internal (string Id, long Handle)? ExpectedWindowIdentity { get; init; }
+        internal nint ReadDialogHandle(string token) => base.DialogHandle(token);
+        internal static TestingRequest MakeElementRequest(string id, string part, string? label) =>
+            ElementRequest(id, part, label);
+
+        internal override Task WaitForReadyAsync(CancellationToken token) => Task.CompletedTask;
+        protected override bool SupportsOwnedDialogs => _supportsOwnedDialogs;
+        protected override void VerifyDialogSelection(string token, TestingWindow window)
+        {
+            if (window.Handle <= 0) throw new InvalidOperationException("Invalid fixture handle.");
+        }
+        protected override void OnDialogRetired(string token) => RetiredTokens.Add(token);
+        protected override Task<TestingObservation> ExchangeAsync(TestingRequest request, CancellationToken token)
+        {
+            Requests.Add(request);
+            if (_replies.Count == 0)
+            {
+                if (_repeatLast && _lastReply is not null) return Task.FromResult(_lastReply);
+                throw new InvalidOperationException("No scripted observation remains.");
+            }
+            _lastReply = _replies.Dequeue();
+            return Task.FromResult(_lastReply);
+        }
+        protected override void ObserveWindow(TestingRequest request, TestingObservation observation)
+        {
+            if (ExpectedWindowIdentity is { } expected && observation.Window is { } window &&
+                (window.Id != expected.Id || window.Handle != expected.Handle))
+                throw new InvalidOperationException("The observed main window changed its exact identity.");
+        }
+        protected override Task<GubbTestWindowGeometry> ReadWindowGeometryCoreAsync(TestingWindow window,
+            ActionAttempt attempt, CancellationToken token) => Task.FromResult(new GubbTestWindowGeometry(
+                window.Id, window.Handle, 73, window.Host, window.Renderer, window.Frame, window.Scale,
+                window.ContentWidth, window.ContentHeight, window.PixelWidth, window.PixelHeight, window.Revision));
+        protected override Task ClickAsync(string id, string? dialogToken, string? dialogPart, string? dialogLabel,
+            ActionAttempt attempt, CancellationToken token, bool requireMenuHeader = false,
+            long? expectedMenuRegistrationId = null, long? expectedMenuAttachment = null,
+            GubbTestDataGridCellLocator? dataGridCell = null)
+        {
+            if (dialogToken is not null) _ = ReadDialogHandle(dialogToken);
+            throw Unsupported();
+        }
+        protected override Task WheelDataGridCellCoreAsync(string id, GubbTestDataGridCellLocator cell,
+            GubbTestDataGridWheelAxis axis, int detents, ActionAttempt attempt, CancellationToken token) => throw Unsupported();
+        protected override Task DoubleClickDataGridCellCoreAsync(string id, GubbTestDataGridCellLocator cell,
+            ActionAttempt attempt, CancellationToken token) => throw Unsupported();
+        protected override Task TypeLatinKeysDataGridCoreAsync(string id, GubbTestDataGridCellLocator cell,
+            string text, ActionAttempt attempt, CancellationToken token) => throw Unsupported();
+        protected override Task PressAsync(GubbTestKey key, ushort code, string? dialogToken,
+            ActionAttempt attempt, CancellationToken token) => throw Unsupported();
+        protected override Task PressChordAsync(GubbTestChord chord, string? dialogToken,
+            ActionAttempt attempt, CancellationToken token) => throw Unsupported();
+        protected override Task TypeTextAsync(string id, string text, string? dialogToken, string? dialogPart,
+            string? dialogLabel, ActionAttempt attempt, CancellationToken token) => throw Unsupported();
+        protected override Task WheelFilePickerRowCoreAsync(string id, string dialogToken, string exactLabel,
+            int detents, ActionAttempt attempt, CancellationToken token) => throw Unsupported();
+        protected override Task PressMenuEscapeAsync(TestingMenuSnapshot expected, string? dialogToken,
+            ActionAttempt attempt, CancellationToken token) => throw Unsupported();
+        protected override Task WheelMenuCoreAsync(TestingMenuSnapshot expected, GubbTestMenuRow anchor, int detents,
+            ActionAttempt attempt, CancellationToken token) => throw Unsupported();
+        protected override Task<GubbTestMenuActionOutcome> ActivateMenuRowCoreAsync(string headerId, string? exactLabel,
+            GubbTestMenuRow? row, ActionAttempt attempt, CancellationToken token) => throw Unsupported();
+
+        private static NotSupportedException Unsupported() => new("This fixture does not issue input.");
+    }
+}

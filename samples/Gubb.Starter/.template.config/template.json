@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json.schemastore.org/template",
+  "author": "Gubb",
+  "classifications": [ "Gubb", "Desktop", "Application" ],
+  "identity": "Gubb.Starter.Project",
+  "name": "Gubb desktop application starter",
+  "shortName": "gubb-starter",
+  "sourceName": "Gubb.Starter",
+  "preferNameDirectory": true,
+  "tags": {
+    "language": "C#",
+    "type": "project"
+  },
+  "sources": [
+    {
+      "source": "./",
+      "target": "./",
+      "exclude": [ "**/bin/**", "**/obj/**", ".template.config/**/*", "template-assets/**/*", "Gubb.Starter.Build.targets", "**/*.filelist", "**/*.user", "**/*.lock.json" ]
+    },
+    {
+      "source": "./template-assets/Wayland",
+      "target": "./",
+      "condition": "platform == \"Wayland\""
+    }
+  ],
+  "symbols": {
+    "platform": {
+      "type": "parameter",
+      "datatype": "choice",
+      "description": "Choose the native host for this project.",
+      "defaultValue": "Win32",
+      "choices": [
+        {
+          "choice": "Win32",
+          "description": "Build for Windows with the Gubb.Windows package.",
+          "value": "Win32"
+        },
+        {
+          "choice": "Wayland",
+          "description": "Build for Linux Wayland with the Gubb.Wayland package.",
+          "value": "Wayland"
+        }
+      ]
+    }
+  }
+}

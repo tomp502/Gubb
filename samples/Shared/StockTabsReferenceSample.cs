@@ -1,0 +1,54 @@
+using Gubb.Controls;
+using Gubb.Layout;
+using Gubb.Styling;
+using Gubb.Themes;
+using Gubb.Ui;
+
+namespace Gubb.Playground;
+
+internal sealed class StockTabsReferenceSample : IDisposable
+{
+    private readonly UiRoot _root = new();
+
+    internal UiRoot Root => _root;
+
+    internal StockTabsReferenceSample(bool dark = false)
+    {
+        _root.SetThemeStyleSheets([dark ? SuppliedThemes.WinFormsDark : SuppliedThemes.WinFormsLight]);
+        _root.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+        _root.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Column);
+        _root.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(500));
+        _root.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(360));
+        _root.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(500));
+        _root.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(360));
+
+        var tabs = new TabView(
+        [
+            ("General", CreatePage("General preferences")),
+            ("Appearance", CreatePage("Application appearance"))
+        ]);
+        tabs.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Percentage(100));
+        tabs.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Percentage(100));
+        tabs.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(0));
+        tabs.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(0));
+        tabs.LocalStyle.Set(LayoutProperties.FlexGrow, 1d);
+        tabs.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(0));
+        _root.Add(tabs);
+    }
+
+    public void Dispose() => _root.Dispose();
+
+    private static UiElement CreatePage(string text)
+    {
+        var page = new UiElement();
+        page.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+        page.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Column);
+        page.LocalStyle.Set(LayoutProperties.Gap, 8d);
+        page.LocalStyle.Set(LayoutProperties.PaddingTop, 12d);
+        page.LocalStyle.Set(LayoutProperties.PaddingRight, 12d);
+        page.LocalStyle.Set(LayoutProperties.PaddingBottom, 12d);
+        page.LocalStyle.Set(LayoutProperties.PaddingLeft, 12d);
+        page.Add(new Label { Text = text });
+        return page;
+    }
+}

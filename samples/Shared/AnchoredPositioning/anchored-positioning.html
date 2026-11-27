@@ -1,0 +1,38 @@
+<style>
+  * { display: block; box-sizing: content-box; }
+  #reader { --ink: #e3edf5; --paper: #172633; --accent: #2f87a5; --edge: #527083; --card-position: relative; --action-position: absolute; --anchor-mode: absolute; color: var(--ink); background-color: #0d151d; font-family: "Noto Sans"; font-size: 15px; }
+  #top-field { width: auto; height: 32px; margin-bottom: 10px; }
+  #pane { width: auto; height: 280px; padding: 0px; border-radius: 0px; overflow-y: auto; }
+  #article { width: auto; height: auto; background-color: var(--paper); }
+  #lead { height: auto; min-height: 70px; padding: 12px; }
+  #lead-copy { margin-bottom: 10px; white-space: normal; }
+  #card { position: var(--card-position); width: auto; height: auto; padding: 12px 12px 68px; border-width: 1px; border-style: solid; border-left-color: var(--edge); border-right-color: var(--edge); border-top-color: var(--edge); border-bottom-color: var(--edge); background-color: #203544; }
+  #card-field { width: auto; height: 34px; margin-bottom: 12px; }
+  #card-action { position: var(--action-position); top: 12px; right: 12px; width: 124px; height: 34px; background-color: var(--accent); }
+  #card-title { height: 26px; margin-bottom: 8px; font-size: 19px; }
+  #card-copy, #card-copy-two, #after-copy { margin-bottom: 10px; white-space: normal; }
+  #card-copy-two { position: relative; top: -0.15em; }
+  #bottom-field { position: var(--anchor-mode); right: 12px; bottom: 12px; width: 190px; height: 32px; }
+  #after-field { width: auto; height: 32px; margin-bottom: 10px; }
+</style>
+
+<div id="reader">
+  <input id="top-field" type="text" value="Field before the reading pane">
+  <div id="pane">
+    <article id="article">
+      <section id="lead">
+        <p id="lead-copy">The card below keeps its place in the article as its copy wraps. Scroll the article to reach the lower field, then use Tab to reveal it without changing the source order.</p>
+      </section>
+      <section id="card">
+        <button id="card-action" onclick="designer-noop">Card action</button>
+        <input id="card-field" type="text" value="Editable card field">
+        <label id="card-title">A note that can grow</label>
+        <p id="card-copy">This ordinary card has a top-right action and a lower-right field. The copy remains in normal flow, so narrowing the view adds lines and moves the lower anchor with the card's content height. The first field stays editable at its left edge even where the action overlaps its far end.</p>
+        <p id="card-copy-two">The small negative em offset moves this paragraph visually while its flow slot remains in place. Resize the window to see the wrapped copy change the card height while the anchored field stays at the lower right.</p>
+        <input id="bottom-field" type="text" value="Lower-right card field">
+      </section>
+      <p id="after-copy">The article continues below the card, so the pane can scroll after the card has grown with its copy.</p>
+      <input id="after-field" type="text" value="Field after the card">
+    </article>
+  </div>
+</div>

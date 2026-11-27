@@ -1,0 +1,23 @@
+.search-field {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  padding: 8px;
+  height: 52px;
+  min-height: 52px;
+  background-color: #edf2f7;
+  border-width: 1px;
+  border-style: solid;
+  border-color: #8796a8;
+}
+
+.search-field input {
+  flex-grow: 1;
+  min-width: 0px;
+}
+
+.search-field button {
+  min-width: 52px;
+}

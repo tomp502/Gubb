@@ -1,0 +1,27 @@
+<style>
+  * { display: block; box-sizing: border-box; }
+  #app { width: 100%; padding: 12px; }
+  .title { font-size: 18px; margin-bottom: 8px; }
+  .scope { width: auto; height: auto; padding: 8px; }
+  .reading { font-size: 14px; white-space: normal; }
+  .slider { height: 22px; }
+  .scroll { width: auto; height: 220px; overflow-y: auto; padding-left: 0; padding-right: 0; padding-top: 0; padding-bottom: 0; }
+  @media (min-width: 600px) {
+    .scroll { overflow-y: visible; }
+  }
+</style>
+<div id="app">
+  <label id="heading" class="title" style="font-family: 'Café Nouveau', sans-serif; color: #70d6ff !important;">Inline CSS for selected elements</label>
+  <div class="scope" data-gubb-instance="true">
+    <label id="shared-note" class="reading" style="color: unset;">First scoped group: edit authored CSS, then clear it to restore stylesheet values.</label>
+    <input id="shared-slider" class="slider" type="range" value="50" min="0" max="100" step="1">
+    <progress id="shared-progress" value="0" max="100"></progress>
+  </div>
+  <div class="scroll">
+    <div class="scope" data-gubb-instance="true">
+      <label id="shared-note" class="reading">Second scoped group contains anonymous elements and retains the guarded overflow rule.</label>
+      <input id="shared-slider" class="slider" type="range" value="50" min="0" max="100" step="1">
+      <progress id="shared-progress" value="0" max="100"></progress>
+    </div>
+  </div>
+</div>

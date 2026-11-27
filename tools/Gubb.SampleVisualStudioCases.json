@@ -1,0 +1,664 @@
+{
+  "schema": 1,
+  "purpose": "Visual Studio sample startup breakpoint inputs. This is data only; no route is marked passed.",
+  "repositoryRoot": "..",
+  "debuggerStopMeaning": "Debugger.Stop terminates the debuggee. It is never evidence of normal application close.",
+  "cases": [
+    {
+      "id": "background-work-consumer",
+      "project": "samples/BackgroundWork.Consumer/Gubb.BackgroundWork.Consumer.csproj",
+      "kind": "single-window",
+      "start": {
+        "source": "samples/BackgroundWork.Consumer/BackgroundWorkForm.cs",
+        "line": 24,
+        "function": "OnLoad",
+        "text": "_posts = window.Posts;",
+        "sha256": "b35413b29329b0d27058fde32e59606f76001f801b4352619fbeec9c64c74f73"
+      },
+      "ready": {
+        "function": "OnLoad",
+        "sha256": "b35413b29329b0d27058fde32e59606f76001f801b4352619fbeec9c64c74f73",
+        "line": 38,
+        "source": "samples/BackgroundWork.Consumer/BackgroundWorkForm.cs",
+        "available": true,
+        "text": "if (testing is not null) Own(testing);"
+      },
+      "windows": {
+        "extraProfiles": [],
+        "launchProfile": null,
+        "available": true,
+        "configuration": null
+      },
+      "wayland": {
+        "configuration": "WaylandDebug",
+        "launchProfile": "Wayland (WSL)",
+        "available": true
+      },
+      "packageNote": "Package-only consumer route. The checked-in OnLoad source is the consumer source; project form resource is compiled by the matched Gubb package.",
+      "openMode": "Direct project open in an owned temporary solution (omit SolutionPath).",
+      "normalCloseRequirement": "Use the matched native driver or human acceptance to close the sample normally; DTE Stop only terminates the debuggee.",
+      "readyKind": "Late OnLoad setup statement; after resume, completion is inferred only from continued running. Native startup is checked separately; this breakpoint does not prove OnLoad return or normal close."
+    },
+    {
+      "id": "calculator",
+      "project": "samples/Calculator/Gubb.Calculator.csproj",
+      "kind": "single-window",
+      "start": {
+        "source": "samples/Calculator/Program.cs",
+        "line": 24,
+        "function": "Main",
+        "text": "if (!TrySelectOptions(args, out string? rendererSelection, out UiFrameMode? selectedFrame, out bool useCSharpUi, out string? argumentError))",
+        "sha256": "b4b205b07f9d33ef9d0a6e5d095ec5fa8a94142a2a915b1c64016bf3d1339b8f"
+      },
+      "ready": {
+        "source": "samples/Calculator/Program.cs",
+        "line": 122,
+        "function": "Main",
+        "text": "Console.WriteLine($\"Calculator starting theme: {ThemeName(ReadAppearanceIndex(root, instrumentStyleSheet))}\");",
+        "sha256": "b4b205b07f9d33ef9d0a6e5d095ec5fa8a94142a2a915b1c64016bf3d1339b8f"
+      },
+      "windows": {
+        "extraProfiles": [],
+        "launchProfile": null,
+        "available": true,
+        "configuration": null
+      },
+      "wayland": {
+        "configuration": "WaylandDebug",
+        "launchProfile": "Wayland (WSL)",
+        "available": true
+      },
+      "openMode": "Direct project open in an owned temporary solution (omit SolutionPath).",
+      "normalCloseRequirement": "Use the matched native driver or human acceptance to close the sample normally; DTE Stop only terminates the debuggee.",
+      "readyKind": "Post-OpenWindow setup statement before the event loop; after resume, continued running is process-level evidence only. Native startup and normal close are checked separately."
+    },
+    {
+      "id": "counter-win32",
+      "project": "samples/Gubb.Counter.Win32/Gubb.Counter.Win32.csproj",
+      "kind": "single-window",
+      "start": {
+        "source": "samples/Gubb.Counter.Win32/Program.cs",
+        "line": 5,
+        "function": "Main",
+        "text": "string renderer = \"vulkan\";",
+        "sha256": "1091575de117d858fb01aad5f9f5b9bffcfdfdf50a6d478a85e62f004a021adc"
+      },
+      "ready": {
+        "function": "OnLoad",
+        "sha256": "1d9745286c34cbaf5d1816362b5fc39582e5eb074863e5df089f31f4923e35bf",
+        "line": 25,
+        "source": "samples/Shared/Counter/CounterForm.cs",
+        "available": true,
+        "text": "_ = GubbTestHost.ConnectIfRequested(window);"
+      },
+      "windows": {
+        "extraProfiles": [],
+        "launchProfile": null,
+        "available": true,
+        "configuration": null
+      },
+      "packageNote": "The copy-out package route uses local Program.cs but the form implementation is package-owned; the Shared/Counter OnLoad breakpoint applies only when source-linked.",
+      "openMode": "Direct project open in an owned temporary solution (omit SolutionPath).",
+      "normalCloseRequirement": "Use the matched native driver or human acceptance to close the sample normally; DTE Stop only terminates the debuggee.",
+      "wayland": {
+        "reason": "This project has no WSLg/Wayland launch route.",
+        "available": false
+      },
+      "readyKind": "Late OnLoad setup statement; after resume, completion is inferred only from continued running. Native startup is checked separately; this breakpoint does not prove OnLoad return or normal close."
+    },
+    {
+      "id": "counter-wayland",
+      "project": "samples/Gubb.Counter.Wayland/Gubb.Counter.Wayland.csproj",
+      "kind": "single-window",
+      "start": {
+        "source": "samples/Gubb.Counter.Wayland/Program.cs",
+        "line": 4,
+        "function": "Main",
+        "text": "UiFrameMode? frame = null;",
+        "sha256": "099a6c2ae1a338aa30af267bf2a35655e0b6b99d9bfc665c20fc79dfabd82bc7"
+      },
+      "ready": {
+        "function": "OnLoad",
+        "sha256": "1d9745286c34cbaf5d1816362b5fc39582e5eb074863e5df089f31f4923e35bf",
+        "line": 25,
+        "source": "samples/Shared/Counter/CounterForm.cs",
+        "available": true,
+        "text": "_ = GubbTestHost.ConnectIfRequested(window);"
+      },
+      "windows": {
+        "reason": "This project has no Win32 target.",
+        "available": false
+      },
+      "wayland": {
+        "configuration": "Debug",
+        "launchProfile": "Wayland (WSL)",
+        "available": true
+      },
+      "packageNote": "The copy-out package route uses local Program.cs but the form implementation is package-owned; the Shared/Counter OnLoad breakpoint applies only when source-linked.",
+      "openMode": "Direct project open in an owned temporary solution (omit SolutionPath).",
+      "normalCloseRequirement": "Use the matched native driver or human acceptance to close the sample normally; DTE Stop only terminates the debuggee.",
+      "readyKind": "Late OnLoad setup statement; after resume, completion is inferred only from continued running. Native startup is checked separately; this breakpoint does not prove OnLoad return or normal close."
+    },
+    {
+      "id": "playground-win32-default",
+      "project": "samples/Gubb.Playground.Win32/Gubb.Playground.Win32.csproj",
+      "kind": "two-independent-windows-no-args",
+      "start": {
+        "source": "samples/Gubb.Playground.Win32/Program.cs",
+        "line": 15,
+        "function": "Main",
+        "text": "bool showWindowDiagnostics = string.Equals(Environment.GetEnvironmentVariable(\"GUBB_WINDOW_DIAGNOSTICS\"), \"1\", StringComparison.Ordinal);",
+        "sha256": "69f32e5f0d9a77e19d00b96673b92342890e90c879b54179670eea059908c9bd"
+      },
+      "ready": {
+        "source": "samples/Gubb.Playground.Win32/HostedPlayground.cs",
+        "line": 279,
+        "function": "RunTwoResponsive",
+        "text": "context.Run();",
+        "sha256": "21e6ed092d46bb30d3f9898364aa7b7199faffd4b847f2de9a3c865508f1e931"
+      },
+      "windows": {
+        "extraProfiles": [],
+        "launchProfile": null,
+        "available": true,
+        "configuration": null
+      },
+      "lifecycleNote": "Both default windows open before the ready breakpoint. Closing only the primary is insufficient for process-close acceptance; no automatic sibling close is used. The catalogue profiles are separate app modes and are not expanded in this default-route manifest.",
+      "openMode": "Direct project open in an owned temporary solution (omit SolutionPath).",
+      "normalCloseRequirement": "Close both windows normally and observe clean process exit; the DTE script Stop is not normal-close proof.",
+      "wayland": {
+        "reason": "This project has no WSLg/Wayland launch route.",
+        "available": false
+      },
+      "readyKind": "Both independent windows are opened before the Run call; the ready breakpoint and resumed-running observation do not prove clean process close."
+    },
+    {
+      "id": "playground-wayland-default",
+      "project": "samples/Gubb.Playground.Wayland/Gubb.Playground.Wayland.csproj",
+      "kind": "two-independent-windows-no-args",
+      "start": {
+        "source": "samples/Gubb.Playground.Wayland/Program.cs",
+        "line": 12,
+        "function": "Main",
+        "text": "bool showWindowDiagnostics = string.Equals(Environment.GetEnvironmentVariable(\"GUBB_WINDOW_DIAGNOSTICS\"), \"1\", StringComparison.Ordinal);",
+        "sha256": "9b2c36840518801cf03a5b653cd20334139e9ee5d718b4c8a5aa08ae459d0151"
+      },
+      "ready": {
+        "source": "samples/Gubb.Playground.Wayland/WaylandHostedProgram.cs",
+        "line": 196,
+        "function": "RunTwoManual",
+        "text": "context.Run();",
+        "sha256": "fcf1ff506887ec0366e5b49a0f6f9c67bf1af4ab0292212a549f4e27cad11ded"
+      },
+      "windows": {
+        "reason": "This project has no Win32 target.",
+        "available": false
+      },
+      "wayland": {
+        "configuration": "Debug",
+        "launchProfile": "Wayland (WSL)",
+        "available": true
+      },
+      "lifecycleNote": "Both default windows open before the ready breakpoint. Closing only the primary is insufficient for process-close acceptance; no automatic sibling close is used. WSL runtime/input evidence is separate.",
+      "openMode": "Direct project open in an owned temporary solution (omit SolutionPath).",
+      "normalCloseRequirement": "Close both windows normally and observe clean process exit; the DTE script Stop is not normal-close proof.",
+      "readyKind": "Both independent windows are opened before the Run call; the ready breakpoint and resumed-running observation do not prove clean process close."
+    },
+    {
+      "id": "settings-console",
+      "project": "samples/Gubb.Settings.Sample/Gubb.Settings.Sample.csproj",
+      "kind": "interactive-console",
+      "start": {
+        "source": "samples/Gubb.Settings.Sample/Program.cs",
+        "line": 3,
+        "function": "Main",
+        "text": "var applicationId = args.Length > 0 ? args[0] : \"gubb.settings.sample\";",
+        "sha256": "52c1b73ce93d33331a2d7952f5db89cb16c66b5760592e1939d1f861fe1c4bee"
+      },
+      "ready": {
+        "source": "samples/Gubb.Settings.Sample/Program.cs",
+        "line": 21,
+        "function": "Main",
+        "text": "while (true)",
+        "sha256": "52c1b73ce93d33331a2d7952f5db89cb16c66b5760592e1939d1f861fe1c4bee"
+      },
+      "windows": {
+        "extraProfiles": [],
+        "launchProfile": null,
+        "available": true,
+        "configuration": null
+      },
+      "lifecycleNote": "Ready is the command-loop entry after the prompt was written. An actual F5 interaction must send quit; debugger Stop is not normal-close evidence.",
+      "openMode": "Direct project open in an owned temporary solution (omit SolutionPath).",
+      "normalCloseRequirement": "Send the quit command; debugger Stop is not normal-close proof.",
+      "wayland": {
+        "reason": "This project has no WSLg/Wayland launch route.",
+        "available": false
+      },
+      "readyKind": "Interactive console command-loop entry after the prompt; resume is process-only and quit must be sent for normal close."
+    },
+    {
+      "id": "starter",
+      "project": "samples/Gubb.Starter/Gubb.Starter.csproj",
+      "kind": "single-window",
+      "start": {
+        "source": "samples/Gubb.Starter/StarterForm.cs",
+        "line": 17,
+        "function": "OnLoad",
+        "text": "Label count = GetControl<Label>(\"count\");",
+        "sha256": "73c96de96533e88e7fe08bcf1a547677d6e2aa99fd8aa4bfe0ace26e53f71bb4"
+      },
+      "ready": {
+        "function": "OnLoad",
+        "sha256": "73c96de96533e88e7fe08bcf1a547677d6e2aa99fd8aa4bfe0ace26e53f71bb4",
+        "line": 23,
+        "source": "samples/Gubb.Starter/StarterForm.cs",
+        "available": true,
+        "text": "if (testing is not null) Own(testing);"
+      },
+      "windows": {
+        "extraProfiles": [],
+        "launchProfile": null,
+        "available": true,
+        "configuration": null
+      },
+      "wayland": {
+        "configuration": "WaylandDebug",
+        "launchProfile": "Wayland (WSL)",
+        "available": true
+      },
+      "packageNote": "The package route compiles the checked-in form against the matched kit; retain the local source anchors and record symbol/source mapping separately.",
+      "openMode": "Direct project open in an owned temporary solution (omit SolutionPath).",
+      "normalCloseRequirement": "Use the matched native driver or human acceptance to close the sample normally; DTE Stop only terminates the debuggee.",
+      "readyKind": "Late OnLoad setup statement; after resume, completion is inferred only from continued running. Native startup is checked separately; this breakpoint does not prove OnLoad return or normal close."
+    },
+    {
+      "id": "starter-two-form",
+      "project": "samples/Gubb.Starter.TwoForm/Gubb.Starter.TwoForm.csproj",
+      "kind": "single-window-with-owned-child-actions",
+      "start": {
+        "source": "samples/Gubb.Starter.TwoForm/CounterForm.cs",
+        "line": 18,
+        "function": "OnLoad",
+        "text": "Label count = GetControl<Label>(\"count\");",
+        "sha256": "5b760a924b5c8a21858b6810e9178b72aba4387377caa49d839783b7201132fd"
+      },
+      "ready": {
+        "function": "OnLoad",
+        "sha256": "5b760a924b5c8a21858b6810e9178b72aba4387377caa49d839783b7201132fd",
+        "line": 49,
+        "source": "samples/Gubb.Starter.TwoForm/CounterForm.cs",
+        "available": true,
+        "text": "if (testing is not null) Own(testing);"
+      },
+      "windows": {
+        "extraProfiles": [],
+        "launchProfile": null,
+        "available": true,
+        "configuration": null
+      },
+      "wayland": {
+        "configuration": "WaylandDebug",
+        "launchProfile": "Wayland (WSL)",
+        "available": true
+      },
+      "openMode": "Direct project open in an owned temporary solution (omit SolutionPath).",
+      "packageNote": "The package configuration uses the matched Gubb package compiler/runtime; the default route starts Counter only. Owned/independent child routes require explicit demonstration.",
+      "normalCloseRequirement": "Use the matched native driver or human acceptance to close the sample normally; DTE Stop only terminates the debuggee.",
+      "readyKind": "Late OnLoad setup statement; after resume, completion is inferred only from continued running. Native startup is checked separately; this breakpoint does not prove OnLoad return or normal close."
+    },
+    {
+      "id": "jobs-desk",
+      "project": "samples/JobsDesk/Gubb.JobsDesk.csproj",
+      "kind": "single-window",
+      "start": {
+        "source": "samples/JobsDesk/Program.cs",
+        "line": 13,
+        "function": "Main",
+        "text": "JobsDeskView? view = null;",
+        "sha256": "4421faa441e539b673df51777590ba1198bbbb380333c781fab0776728dbebc4"
+      },
+      "ready": {
+        "source": "samples/JobsDesk/Program.cs",
+        "line": 25,
+        "function": "Main",
+        "text": "using var testing = GubbTestHost.ConnectIfRequested(window);",
+        "sha256": "4421faa441e539b673df51777590ba1198bbbb380333c781fab0776728dbebc4"
+      },
+      "windows": {
+        "extraProfiles": [],
+        "launchProfile": null,
+        "available": true,
+        "configuration": null
+      },
+      "openMode": "Direct project open in an owned temporary solution (omit SolutionPath).",
+      "normalCloseRequirement": "Use the matched native driver or human acceptance to close the sample normally; DTE Stop only terminates the debuggee.",
+      "wayland": {
+        "reason": "This project has no WSLg/Wayland launch route.",
+        "available": false
+      },
+      "readyKind": "Post-OpenWindow setup statement before the event loop; after resume, continued running is process-level evidence only. Native startup and normal close are checked separately."
+    },
+    {
+      "id": "live-dashboard",
+      "project": "samples/LiveDashboard/Gubb.LiveDashboard.csproj",
+      "kind": "single-window",
+      "start": {
+        "source": "samples/LiveDashboard/Program.cs",
+        "line": 23,
+        "function": "Main",
+        "text": "DashboardView? view = null;",
+        "sha256": "a4bb1b564bf8dfb8e5707a2a1d5aa96aa20c2a0e8fc56b0514b9180e6ba61abd"
+      },
+      "ready": {
+        "source": "samples/LiveDashboard/Program.cs",
+        "line": 211,
+        "function": "Main",
+        "text": "context.Run();",
+        "sha256": "a4bb1b564bf8dfb8e5707a2a1d5aa96aa20c2a0e8fc56b0514b9180e6ba61abd"
+      },
+      "windows": {
+        "extraProfiles": [],
+        "launchProfile": null,
+        "available": true,
+        "configuration": null
+      },
+      "lifecycleNote": "Ordinary Dashboard startup only. Benchmark and timing-monitor modes are specialist routes and are not inferred.",
+      "openMode": "Direct project open in an owned temporary solution (omit SolutionPath).",
+      "normalCloseRequirement": "Use the matched native driver or human acceptance to close the sample normally; DTE Stop only terminates the debuggee.",
+      "wayland": {
+        "reason": "This project has no WSLg/Wayland launch route.",
+        "available": false
+      },
+      "readyKind": "Post-OpenWindow setup statement before the event loop; after resume, continued running is process-level evidence only. Native startup and normal close are checked separately."
+    },
+    {
+      "id": "paint-vulkan",
+      "project": "samples/Paint/Gubb.Paint.csproj",
+      "kind": "single-window",
+      "start": {
+        "source": "samples/Paint/Program.cs",
+        "line": 21,
+        "function": "Main",
+        "text": "if (!TrySelectOptions(args, out bool useGdi, out UiFrameMode frame, out string? optionError))",
+        "sha256": "4458c08ec8a80420b76e72e5f87fded98dd5cfb03c2c6d2a3864b2af33038de3"
+      },
+      "ready": {
+        "source": "samples/Paint/Program.cs",
+        "line": 41,
+        "function": "Main",
+        "text": "using var testing = GubbTestHost.ConnectIfRequested(window);",
+        "sha256": "4458c08ec8a80420b76e72e5f87fded98dd5cfb03c2c6d2a3864b2af33038de3"
+      },
+      "windows": {
+        "extraProfiles": [],
+        "launchProfile": null,
+        "available": true,
+        "configuration": null
+      },
+      "renderer": "Vulkan",
+      "openMode": "Direct project open in an owned temporary solution (omit SolutionPath).",
+      "normalCloseRequirement": "Use the matched native driver or human acceptance to close the sample normally; DTE Stop only terminates the debuggee.",
+      "wayland": {
+        "reason": "This project has no WSLg/Wayland launch route.",
+        "available": false
+      },
+      "readyKind": "Post-OpenWindow setup statement before the event loop; after resume, continued running is process-level evidence only. Native startup and normal close are checked separately."
+    },
+    {
+      "id": "paint-gdi",
+      "project": "samples/Paint/Gubb.Paint.csproj",
+      "kind": "single-window",
+      "start": {
+        "source": "samples/Paint/Program.cs",
+        "line": 21,
+        "function": "Main",
+        "text": "if (!TrySelectOptions(args, out bool useGdi, out UiFrameMode frame, out string? optionError))",
+        "sha256": "4458c08ec8a80420b76e72e5f87fded98dd5cfb03c2c6d2a3864b2af33038de3"
+      },
+      "ready": {
+        "source": "samples/Paint/Program.cs",
+        "line": 41,
+        "function": "Main",
+        "text": "using var testing = GubbTestHost.ConnectIfRequested(window);",
+        "sha256": "4458c08ec8a80420b76e72e5f87fded98dd5cfb03c2c6d2a3864b2af33038de3"
+      },
+      "windows": {
+        "extraProfiles": [],
+        "launchProfile": "GDI renderer",
+        "available": true,
+        "configuration": null
+      },
+      "renderer": "GDI",
+      "openMode": "Direct project open in an owned temporary solution (omit SolutionPath).",
+      "normalCloseRequirement": "Use the matched native driver or human acceptance to close the sample normally; DTE Stop only terminates the debuggee.",
+      "wayland": {
+        "reason": "This project has no WSLg/Wayland launch route.",
+        "available": false
+      },
+      "readyKind": "Post-OpenWindow setup statement before the event loop; after resume, continued running is process-level evidence only. Native startup and normal close are checked separately."
+    },
+    {
+      "id": "project-workbench",
+      "project": "samples/ProjectWorkbench/Gubb.ProjectWorkbench.csproj",
+      "kind": "single-window",
+      "start": {
+        "source": "samples/ProjectWorkbench/Program.cs",
+        "line": 24,
+        "function": "Main",
+        "text": "string? testFixtureRoot = null;",
+        "sha256": "2738b0e68b328d8d0cf074e9edf1a2cc38923a4a9d34e13df93f9909d162a9b9"
+      },
+      "ready": {
+        "source": "samples/ProjectWorkbench/Program.cs",
+        "line": 73,
+        "function": "Main",
+        "text": "context.Run();",
+        "sha256": "2738b0e68b328d8d0cf074e9edf1a2cc38923a4a9d34e13df93f9909d162a9b9"
+      },
+      "windows": {
+        "extraProfiles": [],
+        "launchProfile": null,
+        "available": true,
+        "configuration": null
+      },
+      "lifecycleNote": "Normal no-args route provisions sample data and reads/saves user settings. The isolated --test-fixture-root route is not the ordinary profile and is not substituted here.",
+      "openMode": "Direct project open in an owned temporary solution (omit SolutionPath).",
+      "normalCloseRequirement": "Use the matched native driver or human acceptance to close the sample normally; DTE Stop only terminates the debuggee.",
+      "wayland": {
+        "reason": "This project has no WSLg/Wayland launch route.",
+        "available": false
+      },
+      "readyKind": "Post-OpenWindow setup statement before the event loop; after resume, continued running is process-level evidence only. Native startup and normal close are checked separately."
+    },
+    {
+      "id": "quote-direct",
+      "project": "samples/QuoteForm.Direct/Gubb.QuoteForm.Direct.csproj",
+      "kind": "single-window",
+      "start": {
+        "source": "samples/QuoteForm.Direct/Program.cs",
+        "line": 13,
+        "function": "OnLoad",
+        "text": "IReadOnlyList<UiInstance> scopes = Instance.FindAll<UiInstance>(\"quote-fields\");",
+        "sha256": "0cb0eed282ede1835c243d9437f761881e0462f0548afe96f043fdd95870ce08"
+      },
+      "ready": {
+        "function": "OnLoad",
+        "sha256": "0cb0eed282ede1835c243d9437f761881e0462f0548afe96f043fdd95870ce08",
+        "line": 40,
+        "source": "samples/QuoteForm.Direct/Program.cs",
+        "available": true,
+        "text": "if (testing is not null) Own(testing);"
+      },
+      "windows": {
+        "extraProfiles": [],
+        "launchProfile": null,
+        "available": true,
+        "configuration": null
+      },
+      "wayland": {
+        "configuration": "WaylandDebug",
+        "launchProfile": "Wayland (WSL)",
+        "available": true
+      },
+      "packageNote": "Package-copy form resource/compiler variants reuse this app source; record selected kit and generated resource identity with the receipt.",
+      "openMode": "Direct project open in an owned temporary solution (omit SolutionPath).",
+      "normalCloseRequirement": "Use the matched native driver or human acceptance to close the sample normally; DTE Stop only terminates the debuggee.",
+      "readyKind": "Late OnLoad setup statement; after resume, completion is inferred only from continued running. Native startup is checked separately; this breakpoint does not prove OnLoad return or normal close."
+    },
+    {
+      "id": "quote-mvc",
+      "project": "samples/QuoteForm.Mvc/Gubb.QuoteForm.Mvc.csproj",
+      "kind": "single-window",
+      "start": {
+        "source": "samples/QuoteForm.Mvc/Program.cs",
+        "line": 105,
+        "function": "OnLoad",
+        "text": "IReadOnlyList<UiInstance> scopes = Instance.FindAll<UiInstance>(\"quote-fields\");",
+        "sha256": "0f641afae9d0ece3a597ec8abee863cfd9f43c4a775de3819a7f3645038c365a"
+      },
+      "ready": {
+        "function": "OnLoad",
+        "sha256": "0f641afae9d0ece3a597ec8abee863cfd9f43c4a775de3819a7f3645038c365a",
+        "line": 117,
+        "source": "samples/QuoteForm.Mvc/Program.cs",
+        "available": true,
+        "text": "if (testing is not null) Own(testing);"
+      },
+      "windows": {
+        "extraProfiles": [],
+        "launchProfile": null,
+        "available": true,
+        "configuration": null
+      },
+      "wayland": {
+        "configuration": "WaylandDebug",
+        "launchProfile": "Wayland (WSL)",
+        "available": true
+      },
+      "packageNote": "Package-copy form resource/compiler variants reuse this app source; record selected kit and generated resource identity with the receipt.",
+      "openMode": "Direct project open in an owned temporary solution (omit SolutionPath).",
+      "normalCloseRequirement": "Use the matched native driver or human acceptance to close the sample normally; DTE Stop only terminates the debuggee.",
+      "readyKind": "Late OnLoad setup statement; after resume, completion is inferred only from continued running. Native startup is checked separately; this breakpoint does not prove OnLoad return or normal close."
+    },
+    {
+      "id": "quote-mvvm",
+      "project": "samples/QuoteForm.Mvvm/Gubb.QuoteForm.Mvvm.csproj",
+      "kind": "single-window",
+      "start": {
+        "source": "samples/QuoteForm.Mvvm/Program.cs",
+        "line": 63,
+        "function": "OnLoad",
+        "text": "var viewModel = new QuoteViewModel();",
+        "sha256": "6917dd5fe81688885f2564930db888ebc70962218b10afdb677b626c8166092e"
+      },
+      "ready": {
+        "function": "OnLoad",
+        "sha256": "6917dd5fe81688885f2564930db888ebc70962218b10afdb677b626c8166092e",
+        "line": 74,
+        "source": "samples/QuoteForm.Mvvm/Program.cs",
+        "available": true,
+        "text": "if (testing is not null) Own(testing);"
+      },
+      "windows": {
+        "extraProfiles": [],
+        "launchProfile": null,
+        "available": true,
+        "configuration": null
+      },
+      "wayland": {
+        "configuration": "WaylandDebug",
+        "launchProfile": "Wayland (WSL)",
+        "available": true
+      },
+      "packageNote": "Package-copy form resource/compiler variants reuse this app source; record selected kit and generated resource identity with the receipt.",
+      "openMode": "Direct project open in an owned temporary solution (omit SolutionPath).",
+      "normalCloseRequirement": "Use the matched native driver or human acceptance to close the sample normally; DTE Stop only terminates the debuggee.",
+      "readyKind": "Late OnLoad setup statement; after resume, completion is inferred only from continued running. Native startup is checked separately; this breakpoint does not prove OnLoad return or normal close."
+    },
+    {
+      "id": "search-field-consumer",
+      "project": "samples/SearchField.Consumer/Gubb.SearchField.Consumer.csproj",
+      "solutionPath": "Gubb.slnx",
+      "kind": "single-window",
+      "start": {
+        "source": "samples/SearchField.Consumer/SearchFieldForm.cs",
+        "line": 24,
+        "function": "OnLoad",
+        "text": "SearchField shipping = GetControl<SearchField>(\"shipping-search\");",
+        "sha256": "8c0b27e40573668cc6b111c82e0786ee9986623da7ce483c78db3522476d84b7"
+      },
+      "ready": {
+        "function": "OnLoad",
+        "sha256": "8c0b27e40573668cc6b111c82e0786ee9986623da7ce483c78db3522476d84b7",
+        "line": 39,
+        "source": "samples/SearchField.Consumer/SearchFieldForm.cs",
+        "available": true,
+        "text": "if (testing is not null) Own(testing);"
+      },
+      "windows": {
+        "extraProfiles": [],
+        "launchProfile": null,
+        "available": true,
+        "configuration": null
+      },
+      "wayland": {
+        "configuration": "WaylandDebug",
+        "launchProfile": "Wayland (WSL)",
+        "available": true
+      },
+      "packageNote": "PackageDebug source/package routes change component provenance, not the local consumer form anchor; receipt must record the selected variant.",
+      "openMode": "Open the root solution and set SearchField.Consumer as the startup project.",
+      "normalCloseRequirement": "Use the matched native driver or human acceptance to close the sample normally; DTE Stop only terminates the debuggee.",
+      "readyKind": "Late OnLoad setup statement; after resume, completion is inferred only from continued running. Native startup is checked separately; this breakpoint does not prove OnLoad return or normal close."
+    },
+    {
+      "id": "shipping-billing-binding",
+      "project": "samples/ShippingBilling.Binding/ShippingBilling.Binding.csproj",
+      "kind": "single-window",
+      "start": {
+        "source": "samples/ShippingBilling.Binding/ShippingBillingForm.cs",
+        "line": 63,
+        "function": "OnLoad",
+        "text": "var shipping = new AddressModel(\"SW1A 2AA\");",
+        "sha256": "77e9d55193bda9e5e11e3c3c3d4c30cd2b79202c073b5324350b9dc66384087d"
+      },
+      "ready": {
+        "function": "OnLoad",
+        "sha256": "77e9d55193bda9e5e11e3c3c3d4c30cd2b79202c073b5324350b9dc66384087d",
+        "line": 77,
+        "source": "samples/ShippingBilling.Binding/ShippingBillingForm.cs",
+        "available": true,
+        "text": "if (testing is not null) Own(testing);"
+      },
+      "windows": {
+        "extraProfiles": [],
+        "launchProfile": null,
+        "available": true,
+        "configuration": null
+      },
+      "wayland": {
+        "configuration": "WaylandDebug",
+        "launchProfile": "Wayland (WSL)",
+        "available": true
+      },
+      "packageNote": "Package-only compiler/resource route; app code remains local. Record the matched Gubb kit and generated form/binding resource.",
+      "openMode": "Direct project open in an owned temporary solution (omit SolutionPath).",
+      "normalCloseRequirement": "Use the matched native driver or human acceptance to close the sample normally; DTE Stop only terminates the debuggee.",
+      "readyKind": "Late OnLoad setup statement; after resume, completion is inferred only from continued running. Native startup is checked separately; this breakpoint does not prove OnLoad return or normal close."
+    }
+  ],
+  "executableProjectCount": 18,
+  "libraryProjects": [
+    {
+      "consumer": "samples/SearchField.Consumer/Gubb.SearchField.Consumer.csproj",
+      "project": "samples/Gubb.CustomControls/Gubb.CustomControls.csproj",
+      "standaloneF5": "not applicable; exercised through SearchField.Consumer"
+    },
+    {
+      "consumer": "samples/SearchField.Consumer/Gubb.SearchField.Consumer.csproj",
+      "project": "samples/SearchField.Library/Gubb.SearchField.csproj",
+      "standaloneF5": "not applicable; exercised through SearchField.Consumer"
+    }
+  ]
+}

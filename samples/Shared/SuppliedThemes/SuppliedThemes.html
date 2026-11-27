@@ -1,0 +1,28 @@
+<style>
+.gallery-layout { display: block; }
+.gallery-surface { min-height: 100%; padding-left: 14px; padding-right: 14px; padding-top: 12px; padding-bottom: 12px; }
+.gallery-label { font-size: 13px; height: 22px; margin-bottom: 2px; }
+.gallery-heading { font-size: 19px; height: 28px; margin-bottom: 2px; }
+.gallery-message { font-size: 12px; height: 22px; margin-bottom: 4px; }
+.gallery-button { font-size: 13px; height: 31px; padding-left: 8px; padding-right: 8px; margin-bottom: 3px; border-radius: 4px; }
+.gallery-field { font-size: 14px; height: 34px; padding-left: 8px; padding-right: 8px; margin-bottom: 4px; }
+.gallery-app-probe { background-color: #b7d7ed; color: #193952; }
+.gallery-slider { display: block; height: 28px; min-height: 28px; padding-left: 0px; padding-right: 0px; padding-top: 0px; padding-bottom: 0px; border-left-width: 0px; border-right-width: 0px; border-top-width: 0px; border-bottom-width: 0px; }
+.gallery-status { font-size: 11px; height: 26px; margin-top: 2px; }
+</style>
+<div id="supplied-themes-root" class="gubb-surface gallery-surface gallery-layout">
+  <label id="supplied-themes-title" class="gallery-layout gallery-label gallery-heading">Supplied themes</label>
+  <label id="supplied-themes-message" class="gallery-layout gallery-label gallery-message">F6 changes theme while the field is focused; the Switch theme button is also available.</label>
+  <label id="supplied-themes-override" class="gallery-layout gallery-label gallery-override">Label local colour override is clear.</label>
+  <button id="supplied-themes-cycle" class="gallery-layout gallery-button">Switch theme</button>
+  <button id="supplied-themes-enabled" class="gallery-layout gallery-button">Disable field, Slider and counter</button>
+  <button id="supplied-themes-hold-override" class="gallery-layout gallery-button">Set pink Label override</button>
+  <button id="supplied-themes-clear-override" class="gallery-layout gallery-button">Clear Label override</button>
+  <button id="supplied-themes-clicks" class="gallery-layout gallery-button">Clicks: 0</button>
+  <button id="supplied-themes-app-probe" class="gallery-layout gallery-button gallery-app-probe">App CSS probe (hover me)</button>
+  <input id="supplied-themes-field" class="gallery-layout gallery-field" type="text" value="Editable retained field">
+  <input id="supplied-themes-slider" class="gallery-layout gallery-slider" type="range" value="42" min="0" max="100" step="1">
+  <label id="supplied-themes-slider-readout" class="gallery-layout gallery-label">Slider: 42 - local colours clear</label>
+  <button id="supplied-themes-slider-colours" class="gallery-layout gallery-button">Set Slider colours</button>
+  <label id="supplied-themes-status" class="gallery-layout gallery-label gallery-status">Theme: WinForms Light. Type into the field, then try the theme and enabled controls.</label>
+</div>

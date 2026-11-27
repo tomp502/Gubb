@@ -1,0 +1,155 @@
+<style>
+  * { display: block; box-sizing: border-box; }
+  #sample {
+    width: 760px;
+    max-width: 100%;
+    padding: 10px;
+    color: #e8edf2;
+    background-color: #121c25;
+    font-family: "Noto Sans";
+    font-size: 15px;
+  }
+  #title { height: 26px; margin-bottom: 4px; color: #f2f6f8; font-size: 22px; }
+  #instructions { margin-bottom: 6px; color: #d4dfe6; font-size: 13px; }
+  #visibility-cue {
+    height: 30px;
+    margin-bottom: 6px;
+    padding: 6px;
+    color: #f5f8ff;
+    background-color: #2b5368;
+    font-size: 13px;
+  }
+  #visibility-zone:hover #visibility-panel { visibility: hidden; }
+  #visibility-panel {
+    padding: 8px;
+    color: #e8edf2;
+    background-color: #1d2c37;
+  }
+  #panel-title { margin-bottom: 3px; color: #8fd4ef; font-size: 17px; }
+  #panel-copy, #readonly-note-label {
+    margin-bottom: 2px;
+    font-size: 13px;
+  }
+  #readonly-note-label, #notes-readonly { visibility: visible; }
+  #notes-readonly {
+    width: 660px;
+    max-width: 100%;
+    height: 80px;
+    margin-bottom: 2px;
+    padding: 6px;
+    color: #eaf0f4;
+    background-color: #10191f;
+    font-family: "Noto Sans";
+    font-size: 13px;
+    white-space: normal;
+  }
+  #flow-marker {
+    height: 28px;
+    margin-top: 6px;
+    margin-bottom: 8px;
+    padding: 6px;
+    color: #f2f6f8;
+    background-color: #2d5282;
+    font-size: 13px;
+  }
+  #field-cards {
+    display: grid;
+    width: 100%;
+    grid-template-columns: 280px 280px;
+    gap: 8px;
+    justify-content: space-between;
+  }
+  .field-card {
+    width: 280px;
+    max-width: 100%;
+    min-width: 0px;
+    padding: 8px;
+    background-color: #1d2c37;
+  }
+  .field-card-title, .field-label {
+    margin-bottom: 3px;
+    font-size: 13px;
+  }
+  #field-editable, #field-readonly, #field-disabled, #notes-editable {
+    width: 100%;
+    max-width: 100%;
+    height: 30px;
+    margin-bottom: 4px;
+    padding: 4px;
+    color: #edf4f7;
+    background-color: #10191f;
+    font-family: "Noto Sans";
+    font-size: 13px;
+  }
+  #notes-editable { height: 72px; white-space: normal; }
+  #field-readonly { color: #d5d0ca; background-color: #251f1a; }
+  #field-disabled { color: #aebbd0; background-color: #202631; }
+  #alignment-title {
+    grid-column-start: 1;
+    grid-column-end: span 2;
+    margin-bottom: 3px;
+    font-size: 13px;
+  }
+  .alignment-example {
+    width: 110px;
+    height: 34px;
+    padding: 7px;
+    color: #f2f6f8;
+    background-color: #2b5368;
+    font-size: 12px;
+  }
+  #check-enabled, #check-disabled { width: 20px; height: 20px; margin-bottom: 4px; }
+  #align-start { justify-self: start; }
+  #align-end { justify-self: end; }
+  #align-centre { justify-self: center; }
+  @media (max-width: 620px) {
+    #sample { width: 590px; }
+    #notes-readonly, #field-editable, #field-readonly, #field-disabled { width: 500px; }
+    #field-cards { grid-template-columns: 280px; justify-content: center; }
+    #field-readonly-card { order: -1; }
+    #alignment-title { grid-column-end: span 1; }
+  }
+</style>
+
+<div id="sample">
+  <label id="title">Visibility and read-only fields</label>
+  <label id="instructions">The panel keeps its space when hidden and its read-only note stays visible. The lower fixed-track cards spread at wide widths; narrow mode centres one column and moves the retained-values card, while Tab follows source order. Empty hints, retained field values, checked options and fixed-width cell-alignment examples stay visible below.</label>
+  <div id="visibility-zone">
+    <label id="visibility-cue">Hover this fixed cue or the panel to hide it; move below the zone to restore it.</label>
+    <div id="visibility-panel">
+      <label id="panel-title">A hidden parent with visible descendants</label>
+      <label id="panel-copy">This note inherits the panel state.</label>
+      <label id="readonly-note-label">Visible read-only note, even while its panel is hidden</label>
+      <textarea id="notes-readonly" wrap="off" readonly>Reference note: edits are blocked, but selection remains available.
+Line two stays a separate initial line.
+Line three is also part of the initial value.
+Long line: this text continues past the fixed editor width so existing horizontal scrolling can be inspected without wrapping.
+Last line: the note remains in its original order.</textarea>
+    </div>
+  </div>
+  <label id="flow-marker">Following-flow marker: its position stays after the reserved panel space.</label>
+  <div id="field-cards">
+    <section id="field-editable-card" class="field-card">
+      <label id="editable-card-title" class="field-card-title">Editable fields</label>
+      <label id="field-editable-label" class="field-label">Empty text field with a hint</label>
+      <input id="field-editable" type="text" value="" placeholder="Enter your display name">
+      <label id="notes-editable-label" class="field-label">Empty multiline note with a hint</label>
+      <textarea id="notes-editable" wrap="off" placeholder="Add a note"></textarea>
+      <label id="check-enabled-label" class="field-label">Enabled, initially checked</label>
+      <input id="check-enabled" type="checkbox" checked>
+    </section>
+    <section id="field-readonly-card" class="field-card">
+      <label id="readonly-card-title" class="field-card-title">Retained values</label>
+      <label id="field-readonly-label" class="field-label">Read-only text field</label>
+      <input id="field-readonly" type="text" value="Read-only: select and copy this value" readonly>
+      <label id="field-disabled-label" class="field-label">Disabled text field</label>
+      <input id="field-disabled" type="text" value="Disabled: unavailable for editing" disabled>
+      <label id="check-disabled-label" class="field-label">Disabled, initially checked</label>
+      <input id="check-disabled" type="checkbox" checked disabled>
+    </section>
+    <label id="alignment-title">Definite-width Grid items aligned within cells</label>
+    <label id="align-start" class="alignment-example">Start</label>
+    <label id="align-end" class="alignment-example">End</label>
+    <label id="align-centre" class="alignment-example">Centre</label>
+  </div>
+</div>

@@ -1,0 +1,96 @@
+<style>
+  * { display: block; box-sizing: border-box; }
+  #theme-host {
+    --copy-size: 14px;
+    --copy-face: "Noto Sans";
+    --outer-inset: 12px;
+    --inner-inset: 8px;
+    --edge-width: 2px;
+    --edge-style: none;
+    --edge-colour: #53748a;
+    --corner-size: 6px;
+    --inner-shadow: none;
+    --detail-flow: column;
+    --note-display: none;
+    --marker-kind: disc;
+    height: 356px;
+    padding: 12px;
+    color: #263746;
+    background-color: #e8eef2;
+  }
+  #hover-cue { height: 24px; margin-bottom: 8px; color: #415b6d; font-family: "Noto Sans"; font-size: 14px; }
+  #theme-article {
+    height: 300px;
+    padding-left: var(--outer-inset);
+    padding-right: var(--outer-inset);
+    padding-top: var(--outer-inset);
+    font-family: var(--copy-face);
+    font-size: var(--copy-size);
+    color: #263746;
+    background-color: #ffffff;
+    border-top-width: var(--edge-width);
+    border-right-width: var(--edge-width);
+    border-bottom-width: var(--edge-width);
+    border-left-width: var(--edge-width);
+    border-top-style: var(--edge-style);
+    border-right-style: var(--edge-style);
+    border-bottom-style: var(--edge-style);
+    border-left-style: var(--edge-style);
+    border-top-color: var(--edge-colour);
+    border-right-color: var(--edge-colour);
+    border-bottom-color: var(--edge-colour);
+    border-left-color: var(--edge-colour);
+    border-radius: var(--corner-size);
+    box-shadow: var(--inner-shadow);
+    white-space: normal;
+  }
+  #article-title { height: 24px; margin-bottom: 8px; font-size: 18px; font-family: "Noto Sans"; }
+  #detail-row { display: flex; flex-direction: var(--detail-flow); gap: 8px; height: 208px; }
+  #summary-pane, #choice-pane { flex-grow: 1; flex-shrink: 1; flex-basis: 0px; height: 192px; padding-left: var(--inner-inset); padding-right: var(--inner-inset); background-color: #f2f6f8; }
+  #summary-title, #choice-title { height: 22px; margin-bottom: 4px; font-size: 14px; }
+  #summary-copy { height: 42px; font-size: var(--copy-size); }
+  #choice-list { height: 94px; padding-left: 22px; font-size: var(--copy-size); }
+  #choice-one, #choice-two, #choice-three { display: list-item; height: 22px; list-style-type: var(--marker-kind); }
+  #wide-note { height: 18px; display: var(--note-display); font-size: 12px; }
+  #theme-host:hover {
+    --copy-size: 15px;
+    --outer-inset: 16px;
+    --inner-inset: 12px;
+    --edge-width: 3px;
+    --edge-style: solid;
+    --edge-colour: currentcolor;
+    --corner-size: 10px;
+    --inner-shadow: inset 0px 0px 0px 2px #c7d2da;
+  }
+  @media (min-width: 640px) {
+    #theme-host {
+      --copy-size: 15px;
+      --outer-inset: 16px;
+      --detail-flow: row;
+      --edge-style: solid;
+      --note-display: block;
+      --marker-kind: decimal;
+    }
+  }
+</style>
+<div id="theme-host">
+  <label id="hover-cue">Point here to change the article theme.</label>
+  <div id="theme-article">
+    <label id="article-title">Component theme variables</label>
+    <div id="detail-row">
+      <div id="summary-pane">
+        <label id="summary-title">Shared presentation</label>
+        <label id="summary-copy">One inherited set of custom values controls text, spacing and the article edge.</label>
+      </div>
+      <div id="choice-pane">
+        <label id="choice-title">List and layout choices</label>
+        <ul id="choice-list">
+          <li id="choice-one">Flow follows the viewport.</li>
+          <li id="choice-two">The marker changes at 640px.</li>
+          <li id="choice-three">The wide note is displayed.</li>
+        </ul>
+      </div>
+    </div>
+    <label id="wide-note">Wide layout: two panes, decimal markers and the note is displayed.</label>
+  </div>
+</div>

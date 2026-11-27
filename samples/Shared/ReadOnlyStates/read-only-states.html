@@ -1,0 +1,79 @@
+<style>
+  #sample {
+    display: block;
+    box-sizing: border-box;
+    width: 620px;
+    max-width: 100%;
+    padding: 16px;
+    color: #e8edf2;
+    background-color: #121c25;
+    font-family: "Noto Sans";
+    font-size: 14px;
+  }
+  #sample h1, #sample p, #sample label, #sample input, #sample textarea {
+    display: block;
+    box-sizing: border-box;
+  }
+  #heading { margin-bottom: 6px; color: #f2f6f8; font-size: 22px; }
+  #intro { margin-bottom: 12px; color: #d4dfe6; font-size: 13px; }
+  .field-label { margin-bottom: 3px; color: #8fd4ef; font-size: 13px; }
+  .text-field {
+    width: 100%;
+    height: 32px;
+    margin-bottom: 10px;
+    padding: 5px 7px;
+    color: #edf4f7;
+    background-color: #10191f;
+    font-family: "Noto Sans";
+    font-size: 13px;
+  }
+  .text-field:read-write { background-color: #142431; }
+  .text-field:read-only { color: #d5d0ca; background-color: #251f1a; }
+  #disabled-password:read-only { color: #aebbd0; background-color: #202631; }
+  .notes {
+    width: 100%;
+    height: 76px;
+    margin-bottom: 10px;
+    padding: 6px;
+    color: #edf4f7;
+    background-color: #10191f;
+    font-family: "Noto Sans";
+    font-size: 13px;
+    white-space: normal;
+  }
+  .notes:read-write { background-color: #142431; }
+  .notes:read-only { color: #d5d0ca; background-color: #251f1a; }
+  #updates-row { display: block; margin-top: 4px; }
+  #updates { display: block; width: 20px; height: 20px; margin-bottom: 4px; }
+  #updates:read-only { color: #8fd4ef; }
+  #updates-label { margin-bottom: 2px; color: #e8edf2; font-size: 13px; }
+  #updates-note { color: #aebbd0; font-size: 12px; }
+</style>
+
+<div id="sample">
+  <h1 id="heading">Editable and read-only fields</h1>
+  <p id="intro">The field styling follows whether text can be edited. A read-only match does not mean every control is inactive.</p>
+
+  <label id="display-name-label" class="field-label" for="display-name">Editable text</label>
+  <input id="display-name" class="text-field" type="text" value="Ada Lovelace">
+
+  <label id="reference-code-label" class="field-label" for="reference-code">Read-only text</label>
+  <input id="reference-code" class="text-field" type="text" value="INV-2048" readonly>
+
+  <label id="disabled-password-label" class="field-label" for="disabled-password">Disabled password</label>
+  <input id="disabled-password" class="text-field" type="password" value="sample-only" disabled>
+
+  <label id="working-notes-label" class="field-label" for="working-notes">Editable multiline notes</label>
+  <textarea id="working-notes" class="notes" wrap="off">Review the draft before sending.
+Add any follow-up here.</textarea>
+
+  <label id="locked-notes-label" class="field-label" for="locked-notes">Read-only multiline notes</label>
+  <textarea id="locked-notes" class="notes" wrap="off" readonly>Approved reference text.
+This value can still be selected and copied.</textarea>
+
+  <div id="updates-row">
+    <input id="updates" type="checkbox" checked>
+    <label id="updates-label" for="updates">Receive product updates</label>
+    <label id="updates-note">This checkbox is enabled and can be toggled; it also matches :read-only because it is not a text editor.</label>
+  </div>
+</div>

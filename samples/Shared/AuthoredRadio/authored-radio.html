@@ -1,0 +1,24 @@
+<style>
+  * { display: block; box-sizing: border-box; }
+  #app { width: 360px; padding: 12px; }
+  #options { display: flex; flex-direction: column; gap: 4px; }
+  .choice { display: flex; flex-direction: row; align-items: center; gap: 8px; height: 28px; }
+  .radio { width: 20px; height: 20px; flex-basis: 20px; flex-grow: 0; flex-shrink: 0; }
+  .caption { height: 20px; }
+</style>
+<div id="app">
+  <div id="options">
+    <div id="normal-choice" class="choice">
+      <input id="normal" class="radio" type="radio" data-gubb-group="speed" checked>
+      <label id="normal-caption" class="caption" for="normal">Normal</label>
+    </div>
+    <div id="fast-choice" class="choice">
+      <input id="fast" class="radio" type="radio" data-gubb-group="speed">
+      <label id="fast-caption" class="caption" for="fast">Fast</label>
+    </div>
+    <div id="careful-choice" class="choice">
+      <input id="careful" class="radio" type="radio" data-gubb-group="speed">
+      <label id="careful-caption" class="caption" for="careful">Careful</label>
+    </div>
+  </div>
+</div>

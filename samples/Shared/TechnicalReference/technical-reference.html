@@ -1,0 +1,82 @@
+<style>
+  :root { --reference-ink: #e8edf3; }
+  #reference { width: auto; max-width: 860px; padding: 24px; color: var(--reference-ink); background-color: #17232e; font-size: 15px; }
+  #title { height: 30px; margin-bottom: 10px; color: #8fd3ff; font-size: 23px; }
+  #reference:focus-within #title { color: #f4ca73; }
+  #pane { width: auto; height: 560px; overflow-x: auto; overflow-y: auto; }
+  #content { width: auto; height: auto; }
+  @media (max-width: 600px) { #content { width: 552px; } }
+  #technical-table { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 8px 6px; border: 1px solid #43566a; background-color: #172633; }
+  #dataset-table { width: 100%; table-layout: auto; border-collapse: separate; border-spacing: 8px 6px; border: 1px solid #43566a; background-color: #172633; }
+  #technical-table tbody tr:nth-child(2 of [class~="REVIEW-ROW" i], [id="row-status-notice"]) > td { border-color: #70d6ff; }
+  #technical-table tbody tr:nth-last-child(1 of [class~="REVIEW-ROW" i], [id="row-status-notice"]) > td { border-color: #f4ca73; }
+  #record-column { width: 9em; font-size: 14px; }
+  #head-owner { width: 25%; }
+  .cell { margin: 0px; padding: 8px; border: 1px solid #43566a; background-color: #202d3d; }
+  th { text-align: left; color: #70d6ff; }
+  label { display: block; color: #c5d1dc; }
+  #status-notice { display: block; }
+  .stripe { background-color: #253344; }
+  .cell-copy { color: #b8c9d7; }
+  .top-column { vertical-align: top; }
+  #cell-review-field { vertical-align: middle; }
+  #cell-publish-label { vertical-align: bottom; }
+  .cell-control { display: block; width: 100%; height: 32px; }
+  #password-field { width: max-content; }
+  #review-owner:read-write { background-color: #10191f; }
+  #review-owner:read-only { background-color: #202631; }
+  #review-owner:placeholder-shown { background-color: #f4ca73; color: #17232e; }
+  #review-note { display: block; width: 100%; height: 84px; padding: 6px; color: #f5f8ff; background-color: #10191f; }
+  #inspect-action { width: 92px; height: 32px; background-color: #2f87a5; }
+  #following-note { margin-top: 12px; color: #9fb2cc; font-size: 13px; }
+  @media (max-width: 700px) { #record-column { font-size: 12px; } }
+  p { margin: 0 0 18px; }
+  #reference-separator { height: 1px; background-color: #405466; margin: 0 0 16px; }
+  #reference-quote { margin: 0 0 16px 20px; padding: 12px; background-color: #202d39; color: #c5d1dc; }
+  dl { margin: 0 0 16px; }
+  dt { margin-top: 10px; color: #8fd3ff; }
+  dd { margin: 3px 0 0 20px; color: #c5d1dc; }
+  figure { margin: 0; padding: 14px; background-color: #202d39; }
+  pre { margin: 0; white-space: pre-wrap; }
+  figcaption { margin-top: 10px; color: #aebdca; font-size: 13px; }
+  @media (max-width: 520px) {
+    #reference { padding: 14px; font-size: 14px; }
+    #pane { height: 430px; }
+    .cell { padding: 6px; font-size: 12px; }
+    dd { margin-left: 12px; }
+    figure { padding: 10px; }
+  }
+  @media (max-height: 760px) { #pane { height: 480px; } }
+  @media (max-height: 640px) { #pane { height: 390px; } }
+</style>
+<div id="reference">
+  <h2 id="title">Build reference and review table</h2>
+  <p>At narrow window widths the pane can scroll horizontally to reach the fixed-width table. The column group sets the record track to 9em. The owner column is auto, so its first-row 25% header width is the fallback; the description takes the remaining width across all rows. The quote preserves the command and first error line guidance. The review field, note editor, password field, Inspect action and status option have associated text labels. The review field accepts at most 16 characters; the note editor accepts at most 12. The password asks for an 8-character intrinsic width; the owner asks for 32 characters but retains its CSS 100% width. Inspect is skipped by Tab, but its Publish action label can still focus it. The password field masks its displayed text; this does not hide its application value.</p>
+  <div id="pane"><div id="content">
+    <hr id="reference-separator">
+    <blockquote id="reference-quote">Keep the command and first error line together when sharing a build failure.</blockquote>
+    <table id="technical-table">
+      <colgroup id="technical-columns" style="width: auto"><col id="record-column"><col id="details-column" span="2" style="width: auto"></colgroup>
+      <thead id="table-head"><tr id="header-row"><th id="head-record" class="cell">Record</th><th id="head-owner" class="cell">Owner</th><th id="head-description" class="cell">Description and check</th></tr></thead>
+      <tbody id="table-body">
+        <tr id="row-snapshot"><td id="cell-snapshot-record" class="cell">Layout snapshot</td><td id="cell-empty-owner" class="cell stripe"></td><td id="cell-snapshot-description" class="cell cell-copy top-column">The prepared <code>UiRoot</code> geometry records each element's measured box and the row's used height. This text wraps inside the remaining auto-width column shared by every row.</td></tr>
+        <tr id="row-review" class="review-row"><td id="cell-review-label" class="cell stripe" rowspan="2"><label id="review-owner-label" for="review-owner">Review input</label><label id="review-note-label" for="review-note">Review note</label></td><td id="cell-review-field" class="cell"><input id="review-owner" class="cell-control" type="text" size="32" maxlength="16" placeholder="Review owner" value="Avery Morgan"></td><td id="cell-review-description" class="cell cell-copy top-column">The review owner can be edited before the retained preview is checked. Its authored size hint remains subordinate to the existing CSS width of 100%.</td></tr>
+        <tr id="row-review-note" class="review-row"><td id="cell-review-note-editor" class="cell"><textarea id="review-note" wrap="off" maxlength="12">Quick note</textarea></td><td id="cell-review-note-help" class="cell cell-copy top-column">The note editor accepts at most 12 characters of new printable ASCII input.</td></tr>
+        <tr id="row-password" class="review-row"><td id="cell-password-label" class="cell stripe"><label id="password-label" for="password-field">Password field</label></td><td id="cell-password-input" class="cell"><input id="password-field" class="cell-control" type="password" size="8" maxlength="8" value="demo" tabindex="-1"></td><td id="cell-password-help" class="cell cell-copy top-column">The drawn field masks its displayed characters. Its application value remains ordinary TextBox text and is limited to eight characters; max-content width uses its 8-character size hint.</td></tr>
+        <tr id="row-publish"><td id="cell-publish-label" class="cell"><label id="inspect-label" for="inspect-action">Publish action</label></td><td id="cell-publish-action" class="cell stripe"><button id="inspect-action" class="cell-control" onclick="designer-noop" tabindex="-1">Inspect</button></td><td id="cell-publish-description" class="cell cell-copy top-column">The action remains in source order with the row and does not publish anything in the inert designer preview. It is skipped by Tab; activating its associated label still focuses it. The fixed table keeps three columns at narrow widths and wraps this description in the remaining auto-width column.</td></tr>
+        <tr id="row-status-notice" class="notice-row"><td id="cell-status-label" class="cell stripe"><label id="status-notice-label" for="status-notice">Send status updates</label></td><td id="cell-status-toggle" class="cell"><input id="status-notice" type="checkbox" checked tabindex="0"></td><td id="cell-status-description" class="cell cell-copy top-column">The option is explicitly included in Tab order, and its adjacent text label targets the checkbox.</td></tr>
+        <tr id="row-spacing"><td id="cell-spacing-record" class="cell stripe">Cell spacing</td><td id="cell-spacing-value" class="cell">8px by 6px</td><td id="cell-spacing-description" class="cell cell-copy top-column">Separate borders leave spacing around every cell and at the outer table edges.</td></tr>
+      </tbody>
+      <tfoot id="table-foot"><tr id="footer-row"><td id="footer-summary" class="cell cell-copy top-column" colspan="3">Review status: Pending. The header and footer use the same three columns as the body.</td></tr></tfoot>
+    </table>
+    <p id="following-note">The fixed control table ends before this ordinary paragraph; the data table below uses separate automatic tracks.</p>
+    <table id="dataset-table">
+      <thead id="dataset-head"><tr id="dataset-header"><th id="dataset-head-name" class="cell">Dataset</th><th id="dataset-head-rows" class="cell">Rows</th><th id="dataset-head-update" class="cell">Update</th></tr></thead>
+      <tbody id="dataset-body">
+        <tr id="dataset-row-current"><td id="dataset-current-name" class="cell">Current view</td><td id="dataset-current-count" class="cell">32 records</td><td id="dataset-current-update" class="cell cell-copy">One selection update</td></tr>
+        <tr id="dataset-row-batch"><td id="dataset-batch-name" class="cell">Batch refresh</td><td id="dataset-batch-count" class="cell">512 records</td><td id="dataset-batch-update" class="cell cell-copy">A larger dataset refresh updates retained rows after each selection change.</td></tr>
+      </tbody>
+    </table>
+    <p id="dataset-help">The second row's longer update description contributes to the automatic column tracks as the available width changes.</p>
+  </div></div>
+</div>

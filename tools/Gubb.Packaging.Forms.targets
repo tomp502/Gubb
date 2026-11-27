@@ -1,0 +1,45 @@
+<Project>
+  <PropertyGroup>
+    <GubbFormsPackageIntegration>true</GubbFormsPackageIntegration>
+  </PropertyGroup>
+
+  <Import Project="$(MSBuildThisFileDirectory)Gubb.Starter.Build.targets"
+          Condition="'$(GubbFormsBuildTargetsImported)' != 'true'" />
+
+  <ItemGroup Condition="'@(GubbForm)' != ''">
+    <UpToDateCheckInput Include="@(GubbForm)" />
+    <!-- Track project HTML/CSS conservatively so linked sheets and partials wake VS F5 builds. -->
+    <UpToDateCheckInput Include="**/*.html;**/*.css"
+                        Exclude="bin/**;obj/**;**/bin/**;**/obj/**;**/.git/**;**/.vs/**" />
+  </ItemGroup>
+
+  <Target Name="AdaptGubbFormsToStarterForms" BeforeTargets="CompileStarterForms;IncludeExistingGubbStarterBindingsForDesignTime"
+          Condition="'@(GubbForm)' != '' and '$(IsCrossTargetingBuild)' != 'true'">
+    <PropertyGroup>
+      <GubbBuildCommand>dotnet &quot;$(MSBuildThisFileDirectory)../tools/Gubb.Build/Gubb.Build.dll&quot;</GubbBuildCommand>
+    </PropertyGroup>
+    <ItemGroup>
+      <_GubbFormCompile Include="@(GubbForm)" KeepMetadata="OutputFile;ResourceName;BindingClass">
+        <NormalizedIdentity>$([System.String]::Copy('%(GubbForm.Identity)').Replace('\', '/'))</NormalizedIdentity>
+      </_GubbFormCompile>
+      <_GubbFormCompile Update="@(_GubbFormCompile)">
+        <AbsolutePath>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '%(_GubbFormCompile.NormalizedIdentity)'))</AbsolutePath>
+      </_GubbFormCompile>
+      <_GubbFormCompile Update="@(_GubbFormCompile)">
+        <ProjectRelativePath>$([MSBuild]::MakeRelative('$(MSBuildProjectDirectory)', '%(_GubbFormCompile.AbsolutePath)'))</ProjectRelativePath>
+      </_GubbFormCompile>
+      <_GubbFormCompile Update="@(_GubbFormCompile)">
+        <DefaultOutputFile>$([System.IO.Path]::ChangeExtension('%(_GubbFormCompile.ProjectRelativePath)', '.gubb'))</DefaultOutputFile>
+      </_GubbFormCompile>
+      <_GubbFormCompile Update="@(_GubbFormCompile)">
+        <OutputFile Condition="'%(_GubbFormCompile.OutputFile)' == ''">%(_GubbFormCompile.DefaultOutputFile)</OutputFile>
+        <ResourceName Condition="'%(_GubbFormCompile.ResourceName)' == ''">$([System.String]::Copy('%(_GubbFormCompile.DefaultOutputFile)').Replace('\', '/'))</ResourceName>
+      </_GubbFormCompile>
+      <GubbStarterForm Include="@(_GubbFormCompile)" KeepMetadata="OutputFile;ResourceName;BindingClass" />
+    </ItemGroup>
+  </Target>
+
+  <PropertyGroup Condition="'$(GubbFormsBuildTargetsImported)' != 'true'">
+    <GubbFormsBuildTargetsImported>true</GubbFormsBuildTargetsImported>
+  </PropertyGroup>
+</Project>

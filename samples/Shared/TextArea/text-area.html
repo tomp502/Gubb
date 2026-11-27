@@ -1,0 +1,31 @@
+<style>
+  * { display: block; box-sizing: border-box; }
+  #app { width: 620px; padding: 20px; }
+  #heading { height: 28px; margin-bottom: 8px; font-size: 22px; }
+  #instructions { height: 36px; margin-bottom: 14px; font-size: 14px; }
+  #archive-option { display: flex; flex-direction: row; align-items: center; gap: 8px; height: 28px; margin-bottom: 10px; }
+  #include-archived { width: 20px; height: 20px; flex-basis: 20px; flex-grow: 0; flex-shrink: 0; }
+  #include-archived:checked { color: #0078d4; }
+  #include-archived:checked + label { color: #0078d4; }
+  #archive-option-label { height: 20px; margin-bottom: 0px; font-size: 14px; }
+  .caption { height: 20px; margin-bottom: 5px; font-size: 14px; }
+  #notes, #locked-notes { width: 100%; height: 112px; margin-bottom: 14px; padding: 8px; font-size: 15px; }
+  #locked-notes { height: 68px; }
+  #record-id { width: 100%; height: 34px; margin-bottom: 14px; padding: 6px 8px; font-size: 14px; }
+  #read { width: 140px; height: 34px; margin-bottom: 8px; font-size: 14px; }
+  #status { font-size: 13px; }
+</style>
+<div id="app">
+  <h1 id="heading">Textarea notes</h1>
+  <label id="instructions">Hints appear only while fields are empty. Read reports the actual values.</label>
+  <div id="archive-option"><input id="include-archived" type="checkbox"><label id="archive-option-label" for="include-archived"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAE1SURBVEhLY2AYNsDUK0vC3D/dgQysgG4WVmDum55g7pfxn2Tsm96AbhZWALPAzC9jP0gTQeyXsZ4sC4jVQKp6kjWQqh5DAyjysEQoPFLR1RME6Bqg4YwzUtHVEwToGsCuRY9YEPZPd8CmniBA14AjiOBpHl09QYCuAWsQIRmGrp4gQNeANYigwYNNPUGArgFLEKEUCejqCQJ0DRhBhGYQunqCAF0DRhAhBQ829QQBqRpg6o3DqiaoFe3XQJfHAIQsUC/e76BevLcBhrUzlm7QT5z8Xztn9Xn1kn3/1Yv39cvn7xdA1wcHMAvM/DLmY0n/Dto5axaADcKL975XLdlvgG42GMB9gAMbxnb8185eiYE18rc+hxp+HeRLdHPhwNQ/ywAlUonEugkTU9SK9lagmzcKiAYAjbR2W0SRMXIAAAAASUVORK5CYII=" alt="" width="16" height="16" />Include archived note</label></div>
+  <label id="notes-caption" class="caption" for="notes">Working notes</label>
+  <textarea id="notes" wrap="off" placeholder="Add notes here"></textarea>
+  <label id="locked-notes-caption" class="caption" for="locked-notes">Archived note (read-only)</label>
+  <textarea id="locked-notes" wrap="off" readonly>Do not edit this note.
+Its second line is part of the initial value.</textarea>
+  <label id="record-id-caption" class="caption" for="record-id">Record ID (read-only)</label>
+  <input id="record-id" type="text" value="" placeholder="No ID assigned" readonly>
+  <button id="read" onclick="read-notes">Read</button>
+  <label id="status">Select Read to show the record ID and current working notes.</label>
+</div>

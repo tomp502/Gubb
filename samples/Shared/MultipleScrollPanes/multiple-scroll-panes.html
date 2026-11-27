@@ -1,0 +1,44 @@
+<style>
+  * { display: block; box-sizing: content-box; }
+  #sample { color: #dce6f4; }
+  #instructions { font-size: 14px; white-space: normal; }
+  #reference-pane { width: auto; height: 132px; overflow-y: auto; }
+  #reference-content { width: auto; height: auto; }
+  #reference-copy { font-size: 16px; white-space: normal; }
+  #reference-field { height: 34px; }
+  #reference-action { height: 34px; }
+  #form-pane { width: auto; height: 154px; overflow-y: auto; }
+  #form-content { width: auto; height: auto; }
+  #form-copy { font-size: 14px; white-space: normal; }
+  #form-copy-two, #form-copy-three, #form-copy-four { font-size: 14px; white-space: normal; }
+  #field { height: 34px; }
+  #action { height: 34px; }
+  #status { font-size: 13px; white-space: normal; }
+  @media (min-width: 640px) {
+    #reference-pane { height: auto; overflow-y: visible; }
+  }
+</style>
+
+<div id="sample">
+  <label id="instructions">Each panel keeps its own vertical position. Wheel over either panel to move it; Tab to the lower fields and buttons. At 640 logical pixels and wider, the reference panel returns to visible overflow at its natural height while the form panel remains independently scrollable.</label>
+  <div id="reference-pane">
+    <div id="reference-content">
+      <p id="reference-copy">Reference panel, passage one. Its fixed-height viewport has its own retained offset and can be moved without changing the form panel. This first passage is long enough to continue beyond the small viewport, while ordinary wrapping keeps the content within the pane width.</p>
+      <p id="reference-copy-two">Reference panel, passage two. The reference can be scrolled back and forth independently. Resizing to the wide mode makes this pane visible and lets its natural content height take part in normal flow.</p>
+      <p id="reference-copy-three">Reference panel, passage three. This final passage gives the narrow mode a useful scroll range at ordinary window sizes.</p>
+      <input id="reference-field" type="text" value="Reference panel field">
+      <button id="reference-action" onclick="designer-noop">Reference panel button</button>
+    </div>
+  </div>
+  <div id="form-pane" style="height: 154px;">
+    <div id="form-content">
+      <p id="form-copy">Form panel passage one. Its text comes before the controls so the lower field and button begin below the visible part at ordinary window widths.</p>
+      <p id="form-copy-two">Form panel passage two. The pane keeps this content and its own numeric position while the reference panel scrolls separately. At 480 logical pixels the text wraps across several lines and continues below the 154-pixel view.</p>
+      <p id="form-copy-three">Form panel passage three. This material remains inside the same ordinary content block, so the fixed-height pane clips it and can scroll to the form controls after the reading text.</p>
+      <p id="form-copy-four">Form panel passage four. The control order stays in the retained tree and follows the paragraphs in normal flow, leaving a useful lower target for Tab reveal and wheel movement.</p>
+      <input id="field" type="text" value="Independent form pane">
+      <button id="action" onclick="designer-noop">Form panel button</button>
+      <label id="status">Scrolling the reference panel leaves this form position unchanged.</label>
+    </div>
+  </div>
+</div>

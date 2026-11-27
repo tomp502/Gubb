@@ -1,0 +1,29 @@
+<style>
+  :root {
+    --page-accent: #d97706;
+    color: #26384a;
+    font-family: "Noto Sans";
+    font-size: 14px;
+  }
+  #root-selector-demo {
+    display: block;
+    width: 720px;
+    padding: 18px;
+  }
+  #title {
+    display: block;
+    margin-bottom: 8px;
+    color: var(--page-accent);
+    font-size: 22px;
+  }
+  #root-note { display: block; margin-bottom: 12px; }
+  #nested-instance { display: block; padding: 12px; }
+  #nested-note { display: block; color: var(--page-accent); }
+</style>
+<div id="root-selector-demo">
+  <label id="title">Styles from the runtime root</label>
+  <label id="root-note">The :root rule matches the containing runtime UiRoot. The panel inherits the root typeface and base colour. The title and nested note use the root accent variable. This authored root div does not itself match :root.</label>
+  <div id="nested-instance" data-gubb-instance="true">
+    <label id="nested-note">A nested UI instance inherits the same typeface and can use the root accent variable.</label>
+  </div>
+</div>

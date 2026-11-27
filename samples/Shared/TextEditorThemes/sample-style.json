@@ -1,0 +1,9 @@
+{
+  "styles": {
+    "ordinal": { "foreground": "#7C3AED" },
+    "comment": { "foreground": "#64748B" },
+    "string": { "foreground": "#059669" },
+    "keyword": { "foreground": "#D97706" },
+    "number": { "foreground": "#2563EB" }
+  }
+}

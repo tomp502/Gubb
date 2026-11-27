@@ -1,0 +1,53 @@
+<style>
+  * { display: block; box-sizing: content-box; }
+  #reader { --ink: #e3edf5; --paper: #172633; --accent: #2f87a5; --columns: 160px minmax(0, 1fr); --full-start: 1; --full-span: span 2; color: var(--ink); background-color: #0d151d; font-family: "Noto Sans"; font-size: 15px; }
+  #top-field { width: auto; height: 32px; margin-bottom: 10px; }
+  #pane { width: auto; height: 280px; padding: 0px; border-radius: 0px; overflow-y: auto; }
+  #article { width: auto; height: auto; padding: 16px; background-color: var(--paper); }
+  #settings-row { display: flex; flex-direction: row; flex-wrap: nowrap; width: 100%; gap: 12px; align-items: flex-start; }
+  #settings-grid { display: grid; flex: 1 1 0px; min-width: 0px; grid-template-columns: var(--columns); gap: 12px; justify-items: normal; }
+  #settings-note { width: 112px; flex: 0 0 112px; min-width: 112px; height: 36px; padding: 8px; background-color: #24394a; color: var(--ink); font-size: 12px; }
+  #title, #intro, #actions { grid-column-start: var(--full-start); grid-column-end: var(--full-span); }
+  #title { height: 28px; font-size: 21px; }
+  #intro { margin-bottom: 4px; white-space: normal; font-size: 13px; }
+  .field-label { height: 20px; align-self: center; justify-self: end; color: #b8c9d7; font-size: 13px; }
+  .field { width: auto; height: 32px; }
+  #actions { display: flex; flex-direction: row; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+  #primary-action, #secondary-action { width: 118px; height: 34px; }
+  #primary-action { background-color: var(--accent); }
+  #secondary-action { background-color: #344757; }
+  #after-field { width: auto; height: 32px; margin-top: 10px; }
+  @media (max-width: 620px) {
+    #reader { --columns: minmax(0, 1fr); --full-span: span 1; }
+    #article { padding: 12px; }
+    #settings-grid { gap: 8px; }
+    #title { font-size: 19px; }
+    .field-label { height: auto; justify-self: start; }
+  }
+</style>
+
+<div id="reader">
+  <input id="top-field" type="text" value="Field before the settings pane">
+  <div id="pane">
+    <article id="article">
+      <div id="settings-row">
+        <div id="settings-grid">
+          <h1 id="title">Workspace settings</h1>
+          <p id="intro">Choose a workspace name and defaults. The description can wrap as the pane narrows; the fields and actions remain in source order.</p>
+          <label id="name-label" class="field-label">Workspace name</label>
+          <input id="name-field" class="field" type="text" value="Product design">
+          <label id="owner-label" class="field-label">Owner</label>
+          <input id="owner-field" class="field" type="text" value="Design team">
+          <label id="region-label" class="field-label">Default region</label>
+          <input id="region-field" class="field" type="text" value="Europe">
+          <div id="actions">
+            <button id="secondary-action" onclick="designer-noop">Secondary action</button>
+            <button id="primary-action" onclick="designer-noop">Primary action</button>
+          </div>
+        </div>
+        <aside id="settings-note">Fixed-width status sibling</aside>
+      </div>
+    </article>
+  </div>
+  <input id="after-field" type="text" value="Field after the settings pane">
+</div>

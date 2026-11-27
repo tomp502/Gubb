@@ -1,0 +1,297 @@
+using Gubb.Controls;
+using Gubb.Drawing;
+using Gubb.Hosting;
+using Gubb.Layout;
+using Gubb.Rendering.Vulkan;
+using Gubb.Styling;
+using System.Runtime.ExceptionServices;
+using Silk.NET.Vulkan;
+using Silk.NET.Vulkan.Extensions.KHR;
+using Gubb.Ui;
+
+namespace Gubb.Hosting.Vulkan;
+
+public static class VulkanHosting
+{
+    public static UiRendering CreateRendering() => new(new VulkanRenderFactory());
+}
+
+internal sealed class VulkanRenderFactory : IUiRenderFactory
+{
+    public string DiagnosticsName => "Vulkan";
+    public bool SupportsRasterImages => true;
+
+    public void ValidatePreview(UiNativeTargetKind kind)
+    {
+        if (!Enum.IsDefined(kind)) throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unsupported Vulkan preview target.");
+    }
+
+    public void ValidatePreviewCompatible(IUiRenderFactory parentFactory, UiNativeTargetKind kind)
+    {
+        if (parentFactory is not VulkanRenderFactory)
+            throw new NotSupportedException("Vulkan previews require a Vulkan-hosted parent window.");
+        ValidatePreview(kind);
+    }
+
+    public IUiPreviewRenderSession CreatePreviewSession() => new VulkanPreviewRenderSession();
+
+    public void Validate(UiNativeTargetKind kind, UiFrameMode frame)
+    {
+        if (!Enum.IsDefined(kind)) throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unsupported native Vulkan target.");
+        if (!Enum.IsDefined(frame)) throw new ArgumentOutOfRangeException(nameof(frame), frame, "Unknown window frame mode.");
+    }
+
+    public IUiContentBinding PrepareContent(UiRoot root)
+    {
+        int matchCount = 0;
+        Control? match = null;
+        void Visit(UiNode node)
+        {
+            if (node is HostedVulkanControl or VulkanCanvasControl)
+            {
+                matchCount++;
+                match ??= (Control)node;
+            }
+            foreach (UiNode child in node.InternalChildren) Visit(child);
+        }
+        Visit(root);
+        if (matchCount > 1) throw new InvalidOperationException("A window can contain only one hosted Vulkan control or canvas.");
+        return match switch
+        {
+            VulkanCanvasControl canvas => canvas.Reserve(),
+            HostedVulkanControl hosted => hosted.Reserve(),
+            _ => EmptyVulkanBinding.Instance
+        };
+    }
+
+    public IUiRenderSession Create(UiNativeTarget target, IUiContentBinding binding)
+    {
+        if (binding is IUiCanvasContentBinding && target.Kind is not (UiNativeTargetKind.Win32 or UiNativeTargetKind.Wayland))
+            throw new NotSupportedException("Vulkan canvas controls require a Win32 or Wayland native target.");
+        return new VulkanRenderSession(target, binding);
+    }
+    public IUiDirectRenderSession CreateDirect(UiNativeTarget target)
+    {
+        Validate(target.Kind, UiFrameMode.Native);
+        if (target.Window == 0) throw new ArgumentException("Vulkan rendering requires a valid native window target.", nameof(target));
+        return new VulkanRenderSession(target, EmptyVulkanBinding.Instance);
+    }
+}
+
+internal sealed class EmptyVulkanBinding : IUiContentBinding
+{
+    internal static readonly EmptyVulkanBinding Instance = new();
+    public Control? ContinuousControl => null;
+    public void ValidateAttachment(Control control) => throw new InvalidOperationException("The window has no hosted Vulkan control.");
+    public void ReleaseReservation() { }
+}
+
+internal sealed class VulkanPreviewRenderSession : IUiPreviewRenderSession
+{
+    private readonly VulkanTextPreparation _text = new();
+    private readonly int _ownerThread = Environment.CurrentManagedThreadId;
+    private int _activeCaptures;
+    private bool _disposed, _disposePending;
+    public PlainTextPreparer PrepareText => _text.Prepare;
+    public InlineTextPreparer PrepareInline => _text.PrepareInline;
+    public TextEditorGeometryPreparer PrepareEditor => _text.PrepareEditor;
+    public TextBoxGeometryPreparer PrepareTextBox => _text.PrepareTextBox;
+    public TextContentMeasurer MeasureText => _text.MeasureText;
+    public InlineTextMaxContentMeasurer MeasureInlineMaxContent => _text.MeasureInlineMaxContent;
+    public InlineTextIntrinsicMeasurer MeasureInlineIntrinsic => _text.MeasureInlineIntrinsic;
+    public IDisposable AcquireCaptureLease()
+    {
+        VerifyAccess();
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        _activeCaptures++;
+        return new CaptureLease(this);
+    }
+    public void Dispose()
+    {
+        VerifyAccess();
+        if (_disposed) return;
+        _disposed = true;
+        if (_activeCaptures != 0) { _disposePending = true; return; }
+        _text.Dispose();
+    }
+
+    private void ReleaseCapture()
+    {
+        VerifyAccess();
+        if (--_activeCaptures == 0 && _disposePending) _text.Dispose();
+    }
+
+    private void VerifyAccess()
+    {
+        if (_ownerThread != Environment.CurrentManagedThreadId)
+            throw new InvalidOperationException("The Vulkan preview renderer is owner-thread-only.");
+    }
+
+    private sealed class CaptureLease(VulkanPreviewRenderSession owner) : IDisposable
+    {
+        private VulkanPreviewRenderSession? _owner = owner;
+        public void Dispose()
+        {
+            VulkanPreviewRenderSession? owner = Volatile.Read(ref _owner);
+            if (owner is null) return;
+            owner.VerifyAccess();
+            if (ReferenceEquals(Interlocked.CompareExchange(ref _owner, null, owner), owner))
+                owner.ReleaseCapture();
+        }
+    }
+}
+
+internal sealed unsafe class VulkanRenderSession : IUiRenderSession, IUiDirectRenderSession, IUiFrameMetricsSource, IVulkanCanvasSession
+{
+    private readonly VulkanTextPreparation _text = new();
+    private readonly VulkanRenderer _renderer;
+    private bool _disposed;
+    private UiRetirementResult? _retirement;
+
+    internal bool CollectFrameMetrics { get; set; }
+    internal VulkanFrameMetrics LastFrameMetrics { get; private set; }
+
+    bool IUiFrameMetricsSource.CollectFrameMetrics
+    {
+        get => CollectFrameMetrics;
+        set => CollectFrameMetrics = value;
+    }
+
+    UiRendererFrameMetrics IUiFrameMetricsSource.LastFrameMetrics => new(
+        LastFrameMetrics.RecordingTime,
+        LastFrameMetrics.DrawCommands,
+        LastFrameMetrics.PreparedGlyphQuads);
+
+    internal VulkanRenderSession(UiNativeTarget target, IUiContentBinding binding)
+    {
+        try
+        {
+            string surfaceExtension = target.Kind switch
+            {
+                UiNativeTargetKind.Win32 => KhrWin32Surface.ExtensionName,
+                UiNativeTargetKind.Wayland => KhrWaylandSurface.ExtensionName,
+                _ => throw new ArgumentOutOfRangeException(nameof(target), target.Kind, "Unsupported native Vulkan target.")
+            };
+            Func<Vk, Instance, SurfaceKHR> createSurface = target.Kind switch
+            {
+            UiNativeTargetKind.Win32 => (vk, instance) =>
+            {
+                if (!vk.TryGetInstanceExtension(instance, out KhrWin32Surface extension))
+                    throw new InvalidOperationException("VK_KHR_win32_surface was not loaded.");
+                using (extension)
+                {
+                    var info = new Win32SurfaceCreateInfoKHR { SType = StructureType.Win32SurfaceCreateInfoKhr, Hinstance = target.Connection, Hwnd = target.Window };
+                    Result result = extension.CreateWin32Surface(instance, in info, null, out SurfaceKHR surface);
+                    if (result != Result.Success) throw new InvalidOperationException($"vkCreateWin32SurfaceKHR failed: {result}.");
+                    return surface;
+                }
+            },
+            UiNativeTargetKind.Wayland => (vk, instance) =>
+            {
+                if (!vk.TryGetInstanceExtension(instance, out KhrWaylandSurface extension))
+                    throw new InvalidOperationException("VK_KHR_wayland_surface was not loaded.");
+                using (extension)
+                {
+                    var info = new WaylandSurfaceCreateInfoKHR { SType = StructureType.WaylandSurfaceCreateInfoKhr, Display = (nint*)target.Connection, Surface = (nint*)target.Window };
+                    Result result = extension.CreateWaylandSurface(instance, in info, null, out SurfaceKHR surface);
+                    if (result != Result.Success) throw new InvalidOperationException($"vkCreateWaylandSurfaceKHR failed: {result}.");
+                    return surface;
+                }
+            },
+                _ => throw new ArgumentOutOfRangeException(nameof(target), target.Kind, "Unsupported native Vulkan target.")
+            };
+
+            _renderer = VulkanRenderer.Create(surfaceExtension, createSurface,
+                (vk, instance, surface) =>
+                {
+                    if (!vk.TryGetInstanceExtension(instance, out KhrSurface extension))
+                        throw new InvalidOperationException("VK_KHR_surface was not loaded during cleanup.");
+                    using (extension) extension.DestroySurface(instance, surface, null);
+                }, _text.TextProvider, _text.TextProvider,
+                (binding as FixedHostedVulkanBinding)?.Registration,
+                canvasRegistration: (binding as FixedVulkanCanvasBinding)?.Registration);
+        }
+        catch (VulkanRetainedFailureException creationError)
+        {
+            throw new UiRetainedFailureException(creationError);
+        }
+        catch (Exception creationError)
+        {
+            if (creationError is IUiRetainedFailure) throw;
+            try { _text.Dispose(); }
+            catch (Exception cleanupError) { throw new AggregateException("Vulkan render-session creation and text cleanup both failed.", creationError, cleanupError); }
+            throw;
+        }
+    }
+
+    public PlainTextPreparer PrepareText => _text.Prepare;
+    public InlineTextPreparer PrepareInline => _text.PrepareInline;
+    public TextEditorGeometryPreparer PrepareEditor => _text.PrepareEditor;
+    public TextBoxGeometryPreparer PrepareTextBox => _text.PrepareTextBox;
+    public TextContentMeasurer MeasureText => _text.MeasureText;
+    public InlineTextMaxContentMeasurer MeasureInlineMaxContent => _text.MeasureInlineMaxContent;
+    public InlineTextIntrinsicMeasurer MeasureInlineIntrinsic => _text.MeasureInlineIntrinsic;
+
+    public bool Draw(ICapturedDrawingFrame frame, ICapturedDrawingFrame? overlay, UiGeometrySnapshot geometry, UiNativePaintTarget? paintTarget)
+        => DrawCore(frame, overlay, null, geometry);
+
+    public bool Draw(IUiDirectDrawing content, UiGeometrySnapshot geometry, UiNativePaintTarget? paintTarget)
+        => DrawCore(null, null, content, geometry);
+
+    public void SuspendCanvas() => _renderer.SuspendCanvas();
+
+    private bool DrawCore(ICapturedDrawingFrame? frame, ICapturedDrawingFrame? overlay, IUiDirectDrawing? direct, UiGeometrySnapshot geometry)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        LastFrameMetrics = default;
+        if ((frame is null) == (direct is null) || (direct is not null && overlay is not null)) throw new ArgumentException("Exactly one drawing source is required.");
+        WindowGeometry observed = geometry.Public;
+        var viewport = geometry.DrawingContentBounds;
+        using var drawing = new VulkanDrawingContext(observed.Scale, 0, 0, geometry.SurfaceBounds);
+        if (geometry.Frame is { } chrome) UiFrameDrawing.DrawFrame(drawing, geometry, chrome);
+        using var content = new VulkanDrawingContext(observed.Scale,
+            geometry.ContentOffsetX, geometry.ContentOffsetY, viewport);
+        if (frame is not null) frame.Draw(content, viewport);
+        else direct!.Draw(content, viewport);
+        if (overlay is UiDiagnosticsOverlayFrame diagnosticsOverlay)
+            diagnosticsOverlay.DrawContent(content, viewport);
+        else overlay?.Draw(content, viewport);
+        drawing.Append(content);
+        if (overlay is UiDiagnosticsOverlayFrame diagnosticsFooter)
+        {
+            using var footer = new VulkanDrawingContext(observed.Scale,
+                geometry.ContentOffsetX, geometry.ContentOffsetY, geometry.FullContentBounds);
+            diagnosticsFooter.DrawFooter(footer, geometry.DiagnosticsContentBounds, geometry.FullContentBounds);
+            drawing.Append(footer);
+        }
+        _renderer.CollectFrameMetrics = CollectFrameMetrics;
+        bool drawn = _renderer.TryDraw(geometry.PixelWidth, geometry.PixelHeight, drawing.Operations);
+        LastFrameMetrics = _renderer.LastFrameMetrics;
+        return drawn;
+    }
+
+    public UiRetirementResult Retire()
+    {
+        if (_retirement is { } known) return known;
+        _disposed = true;
+        VulkanRetirementResult rendererRetirement = _renderer.Retire();
+        _retirement = new(rendererRetirement.State == VulkanRetirementState.Retired ? UiRetirementState.Retired : UiRetirementState.Retained,
+            rendererRetirement.Error);
+        if (_retirement.Value.State == UiRetirementState.Retired)
+            try { _text.Dispose(); }
+            catch (Exception error)
+            {
+                Exception? first = _retirement.Value.Error;
+                Exception combined = first is null ? error : ReferenceEquals(first, error) ? first : new AggregateException(first, error);
+                _retirement = new(UiRetirementState.Retired, combined);
+            }
+        return _retirement.Value;
+    }
+
+    public void Dispose()
+    {
+        bool alreadyRetired = _retirement.HasValue;
+        UiRetirementResult result = Retire();
+        if (!alreadyRetired && result.Error is not null) ExceptionDispatchInfo.Capture(result.Error).Throw();
+    }
+}

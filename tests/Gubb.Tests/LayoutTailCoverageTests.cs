@@ -1,0 +1,217 @@
+using Gubb.Controls;
+using Gubb.Layout;
+using Gubb.Styling;
+using Gubb.Ui;
+using NUnit.Framework;
+
+namespace Gubb.Tests;
+
+[TestFixture]
+public sealed class LayoutTailCoverageTests
+{
+    [Test]
+    public void Flex_allocated_auto_pane_keeps_positive_height_and_reports_vertical_range()
+    {
+        var root = new UiRoot();
+        UiElement column = Block(100, 240);
+        column.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+        column.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Column);
+        column.LocalStyle.Set(LayoutProperties.RowGap, 8d);
+        UiElement pane = ScrollPane(null);
+        pane.LocalStyle.Set(LayoutProperties.FlexGrow, 1d);
+        var content = Block();
+        var log = Block(height: 240);
+        content.Add(log);
+        pane.Add(content);
+        UiElement footer = Block(height: 32);
+        footer.LocalStyle.Set(LayoutProperties.FlexShrink, 0d);
+        column.Add(pane);
+        column.Add(footer);
+        root.Add(column);
+
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        coordinator.Update(new LogicalBounds(0, 0, 100, 240));
+
+        Assert.That(Layout(root, pane).BorderBox, Is.EqualTo(new LogicalBounds(0, 0, 100, 200)));
+        Assert.That(Layout(root, footer).BorderBox, Is.EqualTo(new LogicalBounds(0, 208, 100, 32)));
+        Assert.That(pane.ScrollOffsetY, Is.Zero);
+        Assert.That(root.TryGetLayout(content, out LayoutBox contentBox), Is.True);
+        Assert.That(contentBox.BorderBox.Height, Is.EqualTo(240));
+        pane.ScrollBy(0, 100);
+        coordinator.Update(new LogicalBounds(0, 0, 100, 240));
+        Assert.That(pane.ScrollOffsetY, Is.EqualTo(40));
+    }
+
+    [Test]
+    public void Flex_allocated_pane_clamps_to_zero_while_fixed_footer_still_fits()
+    {
+        var root = new UiRoot();
+        UiElement column = Block(100, 40);
+        column.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+        column.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Column);
+        column.LocalStyle.Set(LayoutProperties.RowGap, 8d);
+        UiElement pane = ScrollPane(null);
+        pane.LocalStyle.Set(LayoutProperties.FlexGrow, 1d);
+        UiElement content = Block();
+        content.Add(Block(height: 100));
+        pane.Add(content);
+        UiElement footer = Block(height: 32);
+        footer.LocalStyle.Set(LayoutProperties.FlexShrink, 0d);
+        column.Add(pane);
+        column.Add(footer);
+        root.Add(column);
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        coordinator.Update(new LogicalBounds(0, 0, 100, 40));
+
+        Assert.That(Layout(root, pane).BorderBox.Height, Is.Zero);
+        Assert.That(Layout(root, footer).BorderBox, Is.EqualTo(new LogicalBounds(0, 8, 100, 32)));
+        Assert.That(BlockLayout.Calculate(root, new LogicalBounds(0, 0, 100, 40)).TryGetScrollState(pane, out var state), Is.True);
+        Assert.That((state.ExtentY, state.Height, state.OffsetY), Is.EqualTo((100d, 0d, 0d)));
+    }
+
+    [Test]
+    public void Increased_flex_viewport_clamps_previous_pane_offset_to_new_range()
+    {
+        var (root, column, pane, footer) = AllocatedPane();
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        coordinator.Update(new LogicalBounds(0, 0, 100, 240));
+        pane.ScrollBy(0, 40);
+        column.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(260));
+        coordinator.Update(new LogicalBounds(0, 0, 100, 260));
+        Assert.That(Layout(root, pane).BorderBox.Height, Is.EqualTo(220));
+        Assert.That(pane.ScrollOffsetY, Is.EqualTo(20));
+        Assert.That(Layout(root, footer).BorderBox.Y, Is.EqualTo(228));
+    }
+
+    [Test]
+    public void Nested_wheel_moves_deepest_viewport_without_chaining_remainder_in_same_event()
+    {
+        var root = new UiRoot();
+        UiElement outer = Block(height: 100);
+        outer.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+        UiElement inner = Block(height: 40);
+        inner.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+        UiElement innerContent = Block();
+        innerContent.Add(Block(height: 120));
+        inner.Add(innerContent);
+        UiElement outerContent = Block();
+        outerContent.Add(inner);
+        outerContent.Add(Block(height: 120));
+        outer.Add(outerContent);
+        root.Add(outer);
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        var viewport = new LogicalBounds(0, 0, 100, 100);
+        coordinator.Update(viewport);
+
+        coordinator.PointerWheelDistance(10, 10, 0, 30);
+        coordinator.Update(viewport);
+        Assert.That(inner.ScrollOffsetY, Is.EqualTo(30));
+        Assert.That(outer.ScrollOffsetY, Is.Zero);
+
+        coordinator.PointerWheelDistance(10, 10, 0, 100);
+        coordinator.Update(viewport);
+        Assert.That(inner.ScrollOffsetY, Is.EqualTo(80));
+        Assert.That(outer.ScrollOffsetY, Is.Zero);
+
+        coordinator.PointerWheelDistance(10, 10, 0, 30);
+        coordinator.Update(viewport);
+        Assert.That(inner.ScrollOffsetY, Is.EqualTo(80));
+        Assert.That(outer.ScrollOffsetY, Is.EqualTo(30));
+    }
+
+    [Test]
+    public void Shift_wheel_routes_vertical_wheel_to_horizontal_range()
+    {
+        var root = new UiRoot();
+        UiElement viewport = Block(height: 60);
+        viewport.LocalStyle.Set(LayoutProperties.OverflowX, OverflowMode.Auto);
+        viewport.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+        UiElement content = Block(180);
+        content.Add(Block(180, 100));
+        viewport.Add(content);
+        root.Add(viewport);
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        var bounds = new LogicalBounds(0, 0, 100, 60);
+        coordinator.Update(bounds);
+
+        coordinator.PointerWheelDistance(10, 10, 0, 25, shift: true);
+        coordinator.Update(bounds);
+        Assert.That(viewport.ScrollOffsetX, Is.EqualTo(25));
+        Assert.That(viewport.ScrollOffsetY, Is.Zero);
+        Assert.That(BlockLayout.Calculate(root, bounds).TryGetScrollState(viewport, out var state), Is.True);
+        Assert.That((state.ExtentX - state.Width, state.ExtentY - state.Height), Is.EqualTo((80d, 40d)));
+    }
+
+    [Test]
+    public void Rejected_layout_keeps_last_complete_root_geometry_then_recovers()
+    {
+        var root = new UiRoot();
+        UiElement child = Block(height: 10);
+        root.Add(child);
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        var viewport = new LogicalBounds(0, 0, 100, 100);
+        coordinator.Update(viewport);
+        Assert.That(root.TryGetLayout(child, out LayoutBox prior), Is.True);
+
+        UiElement invalidPane = Block(height: 40);
+        invalidPane.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+        invalidPane.Add(Block());
+        invalidPane.Add(Block());
+        root.Add(invalidPane);
+        InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => coordinator.Update(viewport))!;
+        Assert.That(error.Message, Does.Contain("one ordinary block content element"));
+        Assert.That(root.TryGetLayout(child, out LayoutBox retained), Is.True);
+        Assert.That(retained.BorderBox, Is.EqualTo(prior.BorderBox));
+
+        invalidPane.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Visible);
+        coordinator.Update(viewport);
+        Assert.That(root.TryGetLayout(invalidPane, out LayoutBox recovered), Is.True);
+        Assert.That(recovered.BorderBox.Height, Is.EqualTo(40));
+        Assert.That(root.TryGetLayout(child, out LayoutBox stillPresent), Is.True);
+        Assert.That(stillPresent.BorderBox, Is.EqualTo(prior.BorderBox));
+    }
+
+    private static (UiRoot Root, UiElement Column, UiElement Pane, UiElement Footer) AllocatedPane()
+    {
+        var root = new UiRoot();
+        UiElement column = Block(100, 240);
+        column.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+        column.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Column);
+        column.LocalStyle.Set(LayoutProperties.RowGap, 8d);
+        UiElement pane = ScrollPane(null);
+        pane.LocalStyle.Set(LayoutProperties.FlexGrow, 1d);
+        UiElement content = Block();
+        content.Add(Block(height: 240));
+        pane.Add(content);
+        UiElement footer = Block(height: 32);
+        footer.LocalStyle.Set(LayoutProperties.FlexShrink, 0d);
+        column.Add(pane);
+        column.Add(footer);
+        root.Add(column);
+        return (root, column, pane, footer);
+    }
+
+    private static UiElement ScrollPane(double? height)
+    {
+        UiElement pane = Block(height: height);
+        pane.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+        pane.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(0));
+        pane.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(0));
+        return pane;
+    }
+
+    private static UiElement Block(double? width = null, double? height = null)
+    {
+        var element = new UiElement();
+        element.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        if (width.HasValue) element.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(width.Value));
+        if (height.HasValue) element.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(height.Value));
+        return element;
+    }
+
+    private static LayoutBox Layout(UiRoot root, UiElement element)
+    {
+        Assert.That(root.TryGetLayout(element, out LayoutBox box), Is.True);
+        return box;
+    }
+}

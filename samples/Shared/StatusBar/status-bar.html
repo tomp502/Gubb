@@ -1,0 +1,20 @@
+<style>
+    #status-bar-sample { display: flex; flex-direction: column; gap: 10px; padding: 16px; width: 640px; min-width: 0; }
+    #status-bar-heading { display: block; height: 34px; flex-basis: 34px; min-height: 34px; flex-shrink: 0; }
+    #status-bar-surface { display: flex; flex-direction: column; width: 600px; height: 220px; flex-basis: 220px; min-width: 0; min-height: 0; flex-shrink: 0; }
+    #status-bar-content { display: block; height: 192px; flex-basis: 192px; min-height: 192px; flex-shrink: 0; }
+    #status-bar-control { width: 100%; height: 28px; flex-basis: 28px; min-width: 0; flex-shrink: 0; }
+    #status-bar-actions { display: flex; flex-direction: row; gap: 8px; height: 40px; flex-basis: 40px; min-height: 40px; flex-shrink: 0; }
+    #status-bar-update, #status-bar-resize { display: block; width: 190px; height: 38px; flex-basis: 38px; min-height: 38px; flex-shrink: 0; }
+</style>
+<div id="status-bar-sample">
+  <label id="status-bar-heading" style="font-size:24px">Status bar</label>
+  <div id="status-bar-surface">
+    <label id="status-bar-content">The bar is the last child in this ordinary vertical layout.</label>
+    <footer id="status-bar-control" data-gubb-statusbar="true" data-gubb-statusbar-model='{"panels":[{"text":"Ready","width":190},{"text":"Line 1, Column 1","width":190},{"text":"Three panels; the last fills spare width","width":null}]}'></footer>
+  </div>
+  <div id="status-bar-actions">
+    <button id="status-bar-update">Update status text</button>
+    <button id="status-bar-resize">Narrow surface</button>
+  </div>
+</div>

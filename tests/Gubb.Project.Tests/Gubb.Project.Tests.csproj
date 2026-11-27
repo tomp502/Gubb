@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <IsTestProject>true</IsTestProject>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\Gubb.Proofs.Win32\NativeCleanupLifetimeCheck.cs" Link="NativeCleanupLifetimeCheck.cs" />
+    <ProjectReference Include="..\..\src\Gubb.Hosting\Gubb.Hosting.csproj" />
+    <ProjectReference Include="..\..\src\Gubb.Shortcuts\Gubb.Shortcuts.csproj" />
+    <ProjectReference Include="..\..\src\Gubb.Settings\Gubb.Settings.csproj" />
+    <ProjectReference Include="..\..\src\Gubb.Testing\Gubb.Testing.csproj" />
+    <ProjectReference Include="..\..\src\Gubb.Hosting.Win32\Gubb.Hosting.Win32.csproj" />
+    <ProjectReference Include="..\..\src\Gubb.Hosting.Wayland\Gubb.Hosting.Wayland.csproj" />
+    <ProjectReference Include="..\..\src\Gubb.Hosting.Vulkan\Gubb.Hosting.Vulkan.csproj" />
+    <ProjectReference Include="..\..\src\Gubb.Platform.Win32\Gubb.Platform.Win32.csproj" />
+    <ProjectReference Include="..\..\src\Gubb.Platform.Wayland\Gubb.Platform.Wayland.csproj" />
+    <ProjectReference Include="..\..\src\Gubb.Rendering.Vulkan\Gubb.Rendering.Vulkan.csproj" />
+    <ProjectReference Include="..\..\tools\Gubb.Build\Gubb.Build.csproj" />
+    <ProjectReference Include="..\..\tools\Gubb.Designer\Gubb.Designer.csproj" />
+    <ProjectReference Include="..\..\samples\Gubb.Playground.Win32\Gubb.Playground.Win32.csproj" Aliases="PlaygroundWin32" />
+    <ProjectReference Include="..\..\samples\Gubb.Playground.Wayland\Gubb.Playground.Wayland.csproj" Aliases="PlaygroundWayland" />
+    <ProjectReference Include="..\..\samples\Gubb.Settings.Sample\Gubb.Settings.Sample.csproj" />
+    <ProjectReference Include="..\..\tools\Gubb.Notifications.Generator\Gubb.Notifications.Generator.csproj" />
+    <ProjectReference Include="..\..\tools\Gubb.TestScripter\Gubb.TestScripter.csproj" />
+    <ProjectReference Include="..\..\samples\LiveDashboard\Gubb.LiveDashboard.csproj" />
+    <ProjectReference Include="..\..\samples\Paint\Gubb.Paint.csproj" />
+    <ProjectReference Include="..\..\samples\Calculator\Gubb.Calculator.csproj" />
+    <ProjectReference Include="..\..\samples\QuoteForm.Mvvm\Gubb.QuoteForm.Mvvm.csproj" />
+    <ProjectReference Include="..\..\samples\QuoteForm.Direct\Gubb.QuoteForm.Direct.csproj" />
+    <ProjectReference Include="..\..\samples\QuoteForm.Mvc\Gubb.QuoteForm.Mvc.csproj" />
+    <ProjectReference Include="..\..\samples\Gubb.Counter.Win32\Gubb.Counter.Win32.csproj" />
+    <ProjectReference Include="..\..\samples\SearchField.Consumer\Gubb.SearchField.Consumer.csproj" />
+    <ProjectReference Include="..\..\samples\JobsDesk\Gubb.JobsDesk.csproj" />
+    <ProjectReference Include="..\..\samples\ProjectWorkbench\Gubb.ProjectWorkbench.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" PrivateAssets="all" />
+    <PackageReference Include="NUnit" PrivateAssets="all" />
+    <PackageReference Include="NUnit3TestAdapter" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

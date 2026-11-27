@@ -1,0 +1,3 @@
+<Project>
+  <Import Project="$(MSBuildThisFileDirectory)Gubb.Packaging.Forms.targets" Condition="'$(GubbFormsBuildTargetsImported)' != 'true'" />
+</Project>

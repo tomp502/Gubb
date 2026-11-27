@@ -1,0 +1,42 @@
+<link rel="stylesheet" href="wrap.css">
+<style>
+  * { display: block; box-sizing: border-box; }
+  #page { --accent: #8fd3ff; --article-width: 100%; width: var(--article-width); max-width: 900px; padding: 24px; color: #edf2f7; background-color: #17232e; font-family: "Noto Sans"; font-size: 16px; }
+  #pane { width: auto; height: 520px; overflow-y: auto; }
+  #article { width: auto; padding: 4px; }
+  #title { display: block; margin-bottom: 12px; font-size: 24px; }
+  p { margin: 0 0 12px; }
+  code, span, br { display: inline; }
+  .diagnostic-row { display: flex; }
+  .diagnostic { flex: 1 1 auto; max-width: 720px; }
+  pre { display: block; margin: 8px 0 14px; padding: 12px; background-color: #202d39; }
+  .label { color: var(--accent); }
+  .outer { background-color: #3475a580; }
+  .inner { background-color: #d0923680; }
+  .log { white-space: pre-wrap; background-color: #2b3945; }
+</style>
+
+<div id="page">
+  <div id="pane">
+    <article id="article">
+      <label id="title">Preformatted documents</label>
+      <p>Use inline <code>identifiers</code> when a term belongs in a sentence. Ordinary code text follows the paragraph's usual spacing.</p>
+      <div class="diagnostic-row"><p class="diagnostic">Missing document <code>/workspace/reports/<span class="label">CaféExport</span>/quarterly-transaction-summary.json</code><br>Request <span style="overflow-wrap: normal">REQ-0149</span> is pending.</p></div>
+      <p>A preformatted block keeps its line breaks, leading spaces and blank lines. The example uses an eight-space tab stop and nests two highlighted spans over their own text.</p>
+      <pre><code><span class="label">using System.Text;</span>
+
+<span class="outer">var report = new StringBuilder();
+	report.AppendLine(<span class="inner">"Daily summary"</span>);
+report.AppendLine("Ready");
+Console.WriteLine(report.ToString());</span>
+</code></pre>
+      <p>Preformatted text keeps each authored line and does not soft-wrap. Use a wrapping block for log excerpts that should fit a narrow pane.</p>
+      <pre class="log"><code>[09:14:02] Connected to the local service and loaded the latest document metadata.
+[09:14:03] The refresh completed; this naturally long diagnostic line may wrap at ordinary Western text opportunities when the panel is narrow.
+[09:14:04]	lookup=/cache/diagnostics/<span class="outer">rebuild-<span class="inner">Café</span>-transaction-index</span>/archive.json
+
+[09:14:05] No pending changes.</code></pre>
+      <p>Resize the window and scroll the single panel to compare the fixed code lines with the wrapping log.</p>
+    </article>
+  </div>
+</div>

@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Configurations>Debug;Release;WaylandDebug;PackageDebug;WaylandPackageDebug</Configurations>
+    <GubbSearchFieldPlatform Condition="'$(Configuration)' == 'WaylandDebug' or '$(Configuration)' == 'WaylandPackageDebug'">Wayland</GubbSearchFieldPlatform>
+    <RuntimeIdentifier Condition="('$(Configuration)' == 'WaylandDebug' or '$(Configuration)' == 'WaylandPackageDebug') and '$(GubbSearchFieldPlatform)' == 'Wayland' and '$(RuntimeIdentifier)' == ''">linux-x64</RuntimeIdentifier>
+    <GubbSearchFieldPlatform Condition="'$(GubbSearchFieldPlatform)' == '' and '$(OS)' == 'Windows_NT'">Win32</GubbSearchFieldPlatform>
+    <GubbSearchFieldPlatform Condition="'$(GubbSearchFieldPlatform)' == ''">Wayland</GubbSearchFieldPlatform>
+    <TargetFramework Condition="'$(GubbSearchFieldPlatform)' == 'Win32'">net10.0-windows</TargetFramework>
+    <TargetFramework Condition="'$(GubbSearchFieldPlatform)' == 'Wayland'">net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Gubb.SearchField.Consumer</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)' == 'PackageDebug' or '$(Configuration)' == 'WaylandPackageDebug'">
+    <GubbPackageVersion Condition="'$(GubbPackageVersion)' == ''">0.8.0</GubbPackageVersion>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)' == 'PackageDebug' or '$(Configuration)' == 'WaylandDebug' or '$(Configuration)' == 'WaylandPackageDebug'">
+    <DebugSymbols>true</DebugSymbols>
+    <DebugType>portable</DebugType>
+    <Optimize>false</Optimize>
+    <DefineConstants>$(DefineConstants);DEBUG;TRACE</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(GUBB_PACKAGE_FEED)' != ''">
+    <RestoreAdditionalProjectSources>$(RestoreAdditionalProjectSources);$(GUBB_PACKAGE_FEED)</RestoreAdditionalProjectSources>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../SearchField.Library/Gubb.SearchField.csproj" />
+    <ProjectReference Include="../Gubb.CustomControls/Gubb.CustomControls.csproj" />
+    <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Win32/Gubb.Hosting.Desktop.Win32.csproj" Condition="'$(GubbSearchFieldPlatform)' == 'Win32' and '$(GubbPackageVersion)' == ''" />
+    <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Wayland/Gubb.Hosting.Desktop.Wayland.csproj" Condition="'$(GubbSearchFieldPlatform)' == 'Wayland' and '$(GubbPackageVersion)' == ''" />
+    <PackageReference Include="Gubb.Windows" Version="[$(GubbPackageVersion)]" Condition="'$(GubbSearchFieldPlatform)' == 'Win32' and '$(GubbPackageVersion)' != ''" />
+    <PackageReference Include="Gubb.Wayland" Version="[$(GubbPackageVersion)]" Condition="'$(GubbSearchFieldPlatform)' == 'Wayland' and '$(GubbPackageVersion)' != ''" />
+    <ProjectReference Include="../../tools/Gubb.Build/Gubb.Build.csproj" ReferenceOutputAssembly="false" Condition="'$(GubbPackageVersion)' == ''" />
+    <GubbForm Include="SearchFieldForm.html" OutputFile="SearchFieldForm.gubb" ResourceName="Gubb.SearchField.Consumer.SearchFieldForm.gubb" Condition="'$(GubbPackageVersion)' != ''" />
+  </ItemGroup>
+  <Import Project="SearchField.Consumer.Build.targets" Condition="'$(GubbPackageVersion)' == ''" />
+</Project>

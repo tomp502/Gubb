@@ -1,0 +1,100 @@
+using System.Reflection;
+using System.Runtime.Loader;
+using NUnit.Framework;
+
+namespace Gubb.Project.Tests;
+
+[TestFixture]
+public sealed class SuppliedThemeLazyInitialisationTests
+{
+    private static readonly string[] SuppliedThemeFields =
+    [
+        "GubbSheet", "GubbLightSheet", "GubbDarkSheet", "WinFormsLightSheet",
+        "WinFormsDarkSheet", "WindowsXpBlueSheet", "Windows7Sheet"
+    ];
+
+    [Test]
+    public void FreshAssemblyLoadsInitialiseOnlyTheChosenSuppliedThemeAndKeepCopiesIndependent()
+    {
+        string assemblyPath = typeof(Gubb.Themes.SuppliedThemes).Assembly.Location;
+        using var first = LoadedGubbAssembly.Create(assemblyPath);
+        using var second = LoadedGubbAssembly.Create(assemblyPath);
+
+        foreach (string field in SuppliedThemeFields)
+            Assert.That(first.IsValueCreated(field), Is.False, $"{field} must be cold in a fresh load.");
+
+        object firstXp = first.GetTheme("WindowsXpBlue");
+        Assert.That(first.GetTheme("WindowsXpBlue"), Is.SameAs(firstXp));
+        Assert.That(first.IsValueCreated("WindowsXpBlueSheet"), Is.True);
+        Assert.That(first.GetIdentityName(firstXp), Is.EqualTo("Windows XP Blue"));
+
+        object secondXp = second.GetTheme("WindowsXpBlue");
+        Assert.That(second.GetIdentityName(secondXp), Is.EqualTo("Windows XP Blue"));
+        Assert.That(secondXp, Is.Not.SameAs(firstXp),
+            "A separately loaded assembly must own a separate supplied-theme singleton.");
+
+        object independentCopy = first.CreateStyleSheetCopy(firstXp);
+        Assert.That(independentCopy, Is.Not.SameAs(firstXp));
+        Assert.That(first.GetIdentityName(independentCopy), Is.Null,
+            "A separately constructed sheet must not acquire the supplied singleton identity.");
+        foreach (string field in SuppliedThemeFields.Where(field => field != "WindowsXpBlueSheet"))
+            Assert.That(first.IsValueCreated(field), Is.False, $"{field} must remain cold after XP classification.");
+    }
+
+    private sealed class LoadedGubbAssembly : IDisposable
+    {
+        private readonly AssemblyLoadContext _context;
+        private readonly Type _themes;
+        private readonly Type _styleSheet;
+
+        private LoadedGubbAssembly(AssemblyLoadContext context, Assembly assembly)
+        {
+            _context = context;
+            _themes = assembly.GetType("Gubb.Themes.SuppliedThemes", throwOnError: true)!;
+            _styleSheet = assembly.GetType("Gubb.Styling.StyleSheet", throwOnError: true)!;
+        }
+
+        internal static LoadedGubbAssembly Create(string assemblyPath)
+        {
+            var context = new AssemblyLoadContext("supplied-themes-" + Guid.NewGuid(), isCollectible: true);
+            context.Resolving += (_, name) =>
+            {
+                string dependency = Path.Combine(Path.GetDirectoryName(assemblyPath)!, name.Name + ".dll");
+                return File.Exists(dependency) ? context.LoadFromAssemblyPath(dependency) : null;
+            };
+            return new LoadedGubbAssembly(context, context.LoadFromAssemblyPath(assemblyPath));
+        }
+
+        internal bool IsValueCreated(string fieldName)
+        {
+            object lazy = GetField(fieldName).GetValue(null)!;
+            return (bool)lazy.GetType().GetProperty("IsValueCreated",
+                BindingFlags.Public | BindingFlags.Instance)!.GetValue(lazy)!;
+        }
+
+        internal object GetTheme(string propertyName) =>
+            _themes.GetProperty(propertyName, BindingFlags.Public | BindingFlags.Static)!.GetValue(null)!;
+
+        internal string? GetIdentityName(object sheet) =>
+            (string?)_themes.GetMethod("GetIdentityName", BindingFlags.NonPublic | BindingFlags.Static)!
+                .Invoke(null, [sheet]);
+
+        internal object CreateStyleSheetCopy(object source)
+        {
+            object rules = _styleSheet.GetProperty("Rules", BindingFlags.Public | BindingFlags.Instance)!.GetValue(source)!;
+            Type appearance = _styleSheet.Assembly.GetType("Gubb.Styling.ThemeAppearance", throwOnError: true)!;
+            object light = Enum.Parse(appearance, "Light");
+            return Activator.CreateInstance(_styleSheet, [rules, light])!;
+        }
+
+        private FieldInfo GetField(string fieldName) =>
+            _themes.GetField(fieldName, BindingFlags.NonPublic | BindingFlags.Static)
+            ?? throw new AssertionException($"Supplied theme field '{fieldName}' was not found.");
+
+        public void Dispose()
+        {
+            _context.Unload();
+            GC.SuppressFinalize(this);
+        }
+    }
+}

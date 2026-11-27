@@ -1,0 +1,39 @@
+<style>
+  * { display: block; box-sizing: content-box; }
+  #sample { --status-visibility: hidden; color: #e3edf5; background-color: #0d151d; font-family: "Noto Sans"; font-size: 15px; }
+  #instructions { margin-bottom: 10px; white-space: normal; }
+  #before-field, #after-field { width: auto; height: 34px; }
+  #before-field { margin-bottom: 10px; }
+  #after-field { margin-top: 10px; }
+  #pane { width: auto; height: 286px; padding: 0px; border-radius: 0px; overflow-y: auto; }
+  #article { width: auto; height: auto; background-color: #172633; }
+  #lead { margin: 0px 0px 10px; white-space: normal; }
+  #status-panel { margin-bottom: 10px; padding: 10px; border-width: 1px; border-style: solid; border-top-color: #527083; border-right-color: #527083; border-bottom-color: #527083; border-left-color: #527083; background-color: #203544; visibility: var(--status-visibility); }
+  #panel-title { margin-bottom: 6px; color: #8fd3ff; font-size: 18px; }
+  #hidden-field { width: auto; height: 34px; margin-bottom: 6px; }
+  #recovery-action { width: auto; height: 34px; background-color: #246078; visibility: visible; }
+  #status-copy { margin: 0px; white-space: normal; visibility: var(--status-visibility); }
+  #status-detail { display: inline; color: #8fd3ff; visibility: visible; }
+  #following-row { margin-top: 10px; padding: 8px; background-color: #202f3c; }
+  @media (max-width: 620px) {
+    #sample { --status-visibility: visible; }
+  }
+</style>
+
+<div id="sample">
+  <label id="instructions">Edit the notes before and after the pane. Above 620 logical pixels, the status panel and paragraph copy are hidden while their reserved space stays in flow. Below 620, they become visible and the status field returns to the Tab sequence. The text may wrap differently at the narrower width. Tab moves through the visible targets in source order. The utility button is inert.</label>
+  <input id="before-field" type="text" value="Editable note before the status pane">
+  <div id="pane">
+    <article id="article">
+      <p id="lead">A local service reports its latest check here. The panel and paragraph keep their measured space while their own text and backgrounds are masked.</p>
+      <section id="status-panel">
+        <label id="panel-title">Service status</label>
+        <input id="hidden-field" type="text" value="Hidden status field">
+        <button id="recovery-action" onclick="designer-noop">Open status notes</button>
+      </section>
+      <p id="status-copy">The health check completed and the service is ready for the next request. Its ordinary text keeps its reserved advances when hidden at the same width and may rewrap at a new width; <span id="status-detail">the short status marker remains visible</span> through the hidden paragraph.</p>
+      <div id="following-row">Following row: this remains in flow while the status details are hidden.</div>
+    </article>
+  </div>
+  <input id="after-field" type="text" value="Editable note after the status pane">
+</div>

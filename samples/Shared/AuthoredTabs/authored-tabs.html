@@ -1,0 +1,91 @@
+<style>
+  * { display: block; box-sizing: border-box; }
+  #app { display: flex; flex-direction: column; gap: 12px; width: 100%; height: 454px; flex-basis: 454px; min-height: 454px; padding: 12px; }
+  #settings { display: block; width: 680px; height: 430px; flex-basis: 430px; min-height: 430px; }
+  #settings > .gubb-tab-header-row { display: flex; flex-direction: row; height: 42px; flex-basis: 42px; min-height: 42px; }
+  #settings > .gubb-tab-page-container { display: block; flex-grow: 1; flex-basis: 360px; min-height: 0px; }
+  .tab-header { width: 160px; height: 42px; border-top-width: 3px; border-right-width: 3px; border-bottom-width: 3px; border-left-width: 3px; border-top-style: solid; border-right-style: solid; border-bottom-style: solid; border-left-style: solid; }
+  .page-body { height: 100%; padding: 12px; }
+  .page-title { height: 28px; font-size: 18px; }
+  .field { width: 460px; height: 42px; }
+  .status { width: 460px; height: 32px; }
+  .slider { width: 180px; height: 28px; min-height: 28px; }
+  .update { width: 180px; height: 40px; }
+  #tree-slot { display: flex; flex-direction: column; gap: 8px; width: 420px; height: 356px; flex-basis: 356px; min-height: 0px; }
+  #list-detail-slot { display: flex; flex-direction: column; gap: 8px; width: 640px; height: 356px; flex-basis: 356px; min-height: 0px; }
+  #records-list { width: 100%; height: 240px; flex-basis: 240px; min-width: 0px; min-height: 0px; }
+  #navigation { width: 420px; height: 240px; flex-basis: 240px; min-height: 0px; }
+</style>
+<div id="app">
+  <div id="settings" data-gubb-tabview="true" data-gubb-selected-index="1">
+    <div id="first-page" class="page-body" data-gubb-instance="true" data-gubb-tab-title="First">
+      <label id="title" class="page-title">First page</label>
+      <input id="field" class="field" type="text" value="First page: type here">
+      <label id="status" class="status">First page state is retained while hidden.</label>
+      <input id="slider" class="slider" type="range" value="50" min="0" max="100" step="1">
+      <button id="update" class="update" onclick="update-page">Update First page</button>
+    </div>
+    <div id="second-page" class="page-body" data-gubb-instance="true" data-gubb-tab-title="Second">
+      <label id="title" class="page-title">Second page</label>
+      <input id="field" class="field" type="text" value="Second page: type here">
+      <label id="status" class="status">Second page state is retained while hidden.</label>
+      <input id="slider" class="slider" type="range" value="50" min="0" max="100" step="1">
+      <button id="update" class="update" onclick="update-page">Update Second page</button>
+    </div>
+    <div id="tree-page" class="page-body" data-gubb-instance="true" data-gubb-tab-title="Tree">
+      <div id="tree-slot">
+        <div id="navigation" data-gubb-treeview="true" data-gubb-selected-node="desktop" data-gubb-is-enabled="true" data-gubb-is-tab-stop="true">
+          <div data-gubb-tree-node="projects" data-gubb-text="Projects" data-gubb-expanded="true">
+            <div data-gubb-tree-node="gubb" data-gubb-text="Gubb" data-gubb-expanded="true">
+              <div data-gubb-tree-node="controls" data-gubb-text="Controls" data-gubb-expanded="true">
+                <div data-gubb-tree-node="tree-view" data-gubb-text="Tree view"></div>
+                <div data-gubb-tree-node="text-box" data-gubb-text="Text box"></div>
+                <div data-gubb-tree-node="slider" data-gubb-text="Slider"></div>
+                <div data-gubb-tree-node="button" data-gubb-text="Button"></div>
+              </div>
+              <div data-gubb-tree-node="layout" data-gubb-text="Layout"></div>
+              <div data-gubb-tree-node="styling" data-gubb-text="Styling"></div>
+            </div>
+            <div data-gubb-tree-node="samples" data-gubb-text="Samples"></div>
+            <div data-gubb-tree-node="documentation" data-gubb-text="Documentation"></div>
+          </div>
+          <div data-gubb-tree-node="ideas" data-gubb-text="Ideas">
+            <div data-gubb-tree-node="desktop" data-gubb-text="Desktop toolkit">
+              <div data-gubb-tree-node="graphs" data-gubb-text="Graphs"></div>
+              <div data-gubb-tree-node="input-controls" data-gubb-text="Input controls"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div id="list-detail-page" class="page-body" data-gubb-instance="true" data-gubb-tab-title="List + detail">
+      <div id="list-detail-slot">
+        <div id="records-list" data-gubb-listview="true" data-gubb-listview-model="{
+          &quot;columns&quot;: [
+            { &quot;caption&quot;: &quot;Name&quot;, &quot;width&quot;: 100 },
+            { &quot;caption&quot;: &quot;Description&quot;, &quot;width&quot;: 260 }
+          ],
+          &quot;rows&quot;: [
+            [&quot;Build&quot;, &quot;Compile the current solution and review diagnostics.&quot;],
+            [&quot;Review&quot;, &quot;Inspect a focused source change before integration.&quot;],
+            [&quot;Plan&quot;, &quot;Keep the next implementation step small and explicit.&quot;],
+            [&quot;Build&quot;, &quot;A duplicate caption keeps selection tied to item identity.&quot;],
+            [&quot;Uncaptioned record&quot;, &quot;An empty caption is valid; the record still has a name.&quot;],
+            [&quot;Layout&quot;, &quot;Use bounded dimensions for the nested list and detail panel.&quot;],
+            [&quot;Events&quot;, &quot;Read SelectedItem when the synchronous event runs.&quot;],
+            [&quot;Styles&quot;, &quot;Keep the authored page separate from the C# control tree.&quot;],
+            [&quot;Input&quot;, &quot;Actions can mutate the list while preserving stable items.&quot;],
+            [&quot;Focus&quot;, &quot;Selection from an action button does not transfer focus.&quot;],
+            [&quot;Scroll&quot;, &quot;Reveal the selected row after selecting it from code.&quot;],
+            [&quot;State&quot;, &quot;Switching tabs retains the same list and detail controls.&quot;],
+            [&quot;Apply&quot;, &quot;Applying a name updates the record and its list item.&quot;],
+            [&quot;Clear&quot;, &quot;Clearing removes app records before mutating the control.&quot;],
+            [&quot;Remove&quot;, &quot;Removing a selected item keeps the lookup consistent.&quot;],
+            [&quot;Limits&quot;, &quot;This sample retains rows; it does not virtualise them.&quot;]
+          ],
+          &quot;selectedIndex&quot;: null
+        }"></div>
+      </div>
+    </div>
+  </div>
+</div>

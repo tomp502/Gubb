@@ -1,0 +1,5 @@
+<Project>
+  <PropertyGroup>
+    <GubbStarterPlatform>Wayland</GubbStarterPlatform>
+  </PropertyGroup>
+</Project>

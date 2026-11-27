@@ -1,0 +1,34 @@
+<link rel="stylesheet" href="workbench.css">
+<div class="workbench">
+  <div class="header">
+    <label id="title">Project Workbench</label>
+    <div id="toolbar" data-gubb-toolbar="true">
+      <button id="open-folder" onclick="open-folder">Open Folder</button>
+      <button id="save" onclick="save">Save</button>
+      <button id="revert" onclick="revert">Revert</button>
+    </div>
+  </div>
+  <div id="fixture-row">
+    <label id="fixture">Fixture: not loaded</label>
+    <button id="open-sample" onclick="open-sample">Open Sample</button>
+    <button id="cancel-scan" onclick="cancel-scan">Cancel Scan</button>
+  </div>
+  <div id="workspace">
+    <div id="split" data-gubb-splitcontainer="true" data-gubb-orientation="left-right" data-gubb-preferred-first-size="250" data-gubb-second-pane-minimum="260">
+      <div id="tree-pane"><div id="tree" data-gubb-treeview="true"></div></div>
+      <div id="editor-pane">
+        <div class="editor-surface">
+          <label id="active">Active: (none)</label>
+          <div id="find-bar">
+            <input id="find-query" type="text" placeholder="Find in file">
+            <button id="find-previous" onclick="find-previous">Previous</button>
+            <button id="find-next" onclick="find-next">Next</button>
+            <button id="find-close" onclick="find-close">Close</button>
+          </div>
+          <textarea id="editor" wrap="off" readonly></textarea>
+        </div>
+      </div>
+    </div>
+  </div>
+  <label id="status">Opening sample fixture…</label>
+</div>

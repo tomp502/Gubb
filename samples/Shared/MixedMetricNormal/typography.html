@@ -1,0 +1,19 @@
+<style>
+  * { display: block; box-sizing: content-box; }
+  #reading, #following { font-family: "Noto Sans"; font-size: 16px; text-align: left; white-space: normal; }
+  br { display: inline; }
+  .inline { display: inline; }
+  .warm { color: #ffbf40; font-size: 20px; }
+  .cool { color: #70d6ff; font-size: 16px; }
+  .windows-face { color: #b8e986; font-family: "Segoe UI", "Noto Sans"; font-size: 18px; }
+  .large-ancestor { color: #dba7ff; font-size: 28px; }
+  .small-descendant { color: #f5b66f; font-size: 11px; }
+  .empty-large { font-size: 34px; }
+  .break-metric { display: inline; font-size: 21px; }
+</style>
+
+<div id="sample">
+  <p id="reading">Mixed paragraph metrics should follow each visible line as this ordinary text wraps with the available width. <span class="inline warm">Warm larger words</span> and <span class="inline cool">cool baseline text</span> share a line where they fit. <span class="inline windows-face">Segoe UI uses an installed Windows face when available.</span> Nested ownership remains visible: <span class="inline large-ancestor">large ancestor with a <span class="inline small-descendant">smaller descendant</span> inside</span> and then ordinary text resumes. A balanced empty <span class="inline empty-large"></span> scope before this separator must affect the line metrics without drawing a box, then this sentence continues across the responsive paragraph.</p>
+  <p id="following">This ordinary paragraph follows the mixed-height lines above, so its vertical position changes with wrapping and line metrics.</p>
+  <p>First forced segment <span class="inline break-metric">ends here<br></span>Continuation starts after the closed scope, then wraps normally when the window narrows.</p>
+</div>

@@ -1,0 +1,24 @@
+<style>
+  * { display: block; box-sizing: border-box; }
+  #app { display: flex; flex-direction: column; gap: 4px; width: 100%; height: 300px; flex-basis: 300px; padding: 8px; }
+  #combo-box-heading { height: 32px; flex-basis: 32px; font-size: 24px; }
+  #combo-box-instructions { height: 40px; flex-basis: 40px; }
+  #combo-box-primary, #combo-box-dependent, #combo-box-dependent-route { width: 360px; height: 36px; min-height: 36px; flex-basis: 36px; }
+  #combo-box-selection { height: 24px; flex-basis: 24px; font-size: 15px; }
+  #combo-box-dependent-label { height: 24px; flex-basis: 24px; }
+</style>
+<div id="app">
+  <label id="combo-box-heading">ComboBox picker type-ahead</label>
+  <label id="combo-box-instructions">Open the picker and type a prefix. The highlighted row is tentative; Enter or a click commits, Escape cancels.</label>
+  <div id="combo-box-primary" data-gubb-combobox="true" data-gubb-on-value-changed="selection-changed">
+    <option>Alpha</option><option>Alpine</option><option>Amber</option><option>Beta</option><option>Bravo</option>
+    <option>Cedar</option><option>Delta</option><option>Echo</option><option>Foxtrot</option><option>Garden</option>
+    <option>Harbour</option><option>Island</option><option>Juniper</option><option>Kestrel</option><option>Lemon</option>
+    <option>Maple</option><option>North</option><option>Olive</option><option>Pine</option><option>Quartz</option>
+    <option>River</option><option>Silver</option><option>Willow</option><option>Zebra</option>
+  </div>
+  <label id="combo-box-selection">Text: ""; SelectedIndex: -1</label>
+  <label id="combo-box-dependent-label">Routes refresh when the source choice changes:</label>
+  <div id="combo-box-dependent" data-gubb-combobox="true"><option>Choose a source first</option></div>
+  <select id="combo-box-dependent-route"><option value="">Choose a source first</option></select>
+</div>

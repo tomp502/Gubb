@@ -1,0 +1,99 @@
+<style>
+  * { display: block; box-sizing: content-box; width: auto; height: auto; }
+  #app { padding-left: 8px; padding-right: 8px; padding-top: 8px; padding-bottom: 8px; }
+  #heading { font-size: 22px; height: 30px; margin-bottom: 8px; }
+  #layout { display: flex; flex-direction: column; height: 430px; width: 100%; max-width: 960px; box-sizing: border-box; gap: 8px; padding-left: 8px; padding-right: 8px; padding-top: 8px; padding-bottom: 8px; border-left-width: 1px; border-right-width: 1px; border-top-width: 1px; border-bottom-width: 1px; border-left-style: solid; border-right-style: solid; border-top-style: solid; border-bottom-style: solid; }
+  #panels { display: flex; flex-direction: row; gap: 12px; flex-basis: 214px; flex-grow: 1; flex-shrink: 1; min-height: 194px; }
+  .panel { display: flex; flex-direction: column; gap: 6px; flex-basis: 0px; flex-grow: 1; flex-shrink: 1; min-width: 0px; min-height: 0px; padding-left: 8px; padding-right: 8px; padding-top: 8px; padding-bottom: 8px; border-left-width: 1px; border-right-width: 1px; border-top-width: 1px; border-bottom-width: 1px; border-left-style: solid; border-right-style: solid; border-top-style: solid; border-bottom-style: solid; }
+  .panel-title { font-size: 14px; flex-shrink: 0; min-height: 0px; }
+  .row { display: flex; flex-direction: row; align-items: center; gap: 6px; height: 42px; flex-basis: 42px; flex-shrink: 0; min-height: 0px; }
+  .progress-row { display: flex; flex-direction: row; align-items: center; gap: 6px; height: 32px; flex-basis: 32px; flex-shrink: 0; min-height: 0px; }
+  .progress-label { font-size: 13px; width: max-content; flex-shrink: 0; }
+  .progress-value { flex-grow: 1; flex-shrink: 1; flex-basis: 0px; min-width: 0px; }
+  .progress-action { font-size: 13px; padding-left: 6px; padding-right: 6px; padding-top: 3px; padding-bottom: 3px; }
+  .field-label { font-size: 14px; width: max-content; flex-shrink: 0; }
+  .field { font-size: 16px; flex-grow: 1; flex-shrink: 1; flex-basis: 0px; min-width: 0px; padding-left: 3px; padding-right: 3px; padding-top: 2px; padding-bottom: 2px; }
+  .choice-label { font-size: 13px; flex-shrink: 0; min-height: 0px; }
+  .choice { font-size: 14px; height: 34px; width: 100%; flex-basis: 34px; flex-shrink: 0; min-width: 0px; min-height: 34px; }
+  .read { font-size: 15px; padding-left: 6px; padding-right: 6px; padding-top: 3px; padding-bottom: 3px; }
+  .echo { font-size: 12px; min-height: 0px; }
+  #paragraph { font-size: 14px; min-height: 0px; text-align: center; }
+  .warm { display: inline; color: #ffbf40; }
+  .cool { display: inline; color: #70d6ff; }
+  #change { font-size: 14px; height: 28px; flex-basis: 28px; flex-shrink: 0; min-height: 0px; }
+  #status { font-size: 11px; height: 48px; flex-basis: 48px; flex-shrink: 0; min-height: 0px; }
+  .margin-note { font-size: 11px; height: 16px; margin-top: 10px; margin-bottom: 14px; }
+  #second-note { margin-top: 6px; margin-bottom: 0px; }
+  #transition-box { display: block; width: 240px; height: 96px; background-color: #315d92; border-radius: 0px; transition: border-radius 1s linear; }
+  #transition-box:hover { border-radius: 40px; }
+  #transition-hit { display: block; width: 240px; height: 96px; background-color: transparent; color: #ffffff; }
+</style>
+<div id="app">
+  <h1 id="heading">Measured boxes, rows, columns and nested scopes</h1>
+  <label id="transition-instructions">Hover over the blue box to round its corners; edit either field and use its Read button.</label>
+  <div id="transition-box"><label id="transition-hit">CSS hover transition</label></div>
+  <div id="layout">
+    <div id="panels">
+      <div id="left" class="panel" data-gubb-instance="true">
+        <label id="title" class="panel-title">First instance</label>
+        <div id="row" class="row">
+          <label id="field-label" class="field-label">Field</label>
+          <input id="field" class="field" type="text" data-gubb-on-text-changed="field-changed" value="First value">
+          <button id="read" class="read" onclick="read-field">Read</button>
+        </div>
+        <label id="choice-label" class="choice-label" for="choice" data-gubb-is-enabled="false">Display scheme</label>
+        <select id="choice" class="choice" data-gubb-on-selection-changed="selection-changed">
+          <option value="">System default (empty value)</option>
+          <option value="light">Light</option>
+          <option value="shared">Shared value, first</option>
+          <option value="paper">Paper</option>
+          <option value="night">Night</option>
+          <option value="shared">Shared value, second</option>
+          <option value="contrast">High contrast</option>
+          <option value="dusk">Dusk</option>
+          <option value="dawn">Dawn</option>
+          <option value="ocean">Ocean</option>
+          <option value="forest">Forest</option>
+          <option value="ember">Ember</option>
+        </select>
+        <label id="selection-echo" class="echo">Selection changes appear here.</label>
+        <label id="echo" class="echo">Read keeps this instance's value separate.</label>
+      </div>
+      <div id="right" class="panel" data-gubb-instance="true">
+        <label id="title" class="panel-title">Second instance</label>
+        <div id="row" class="row">
+          <label id="field-label" class="field-label">Field</label>
+          <input id="field" class="field" type="text" data-gubb-on-text-changed="field-changed" value="Second value">
+          <button id="read" class="read" onclick="read-field">Read</button>
+        </div>
+        <label id="choice-label" class="choice-label" for="choice">Display scheme</label>
+        <select id="choice" class="choice" data-gubb-on-selection-changed="selection-changed">
+          <option value="">System default (empty value)</option>
+          <option value="light">Light</option>
+          <option value="shared">Shared value, first</option>
+          <option value="paper">Paper</option>
+          <option value="night" selected>Night</option>
+          <option value="shared">Shared value, second</option>
+          <option value="contrast">High contrast</option>
+          <option value="dusk">Dusk</option>
+          <option value="dawn">Dawn</option>
+          <option value="ocean">Ocean</option>
+          <option value="forest">Forest</option>
+          <option value="ember">Ember</option>
+        </select>
+        <label id="selection-echo" class="echo">Selection changes appear here.</label>
+        <label id="echo" class="echo">Read keeps this instance's value separate.</label>
+      </div>
+    </div>
+    <div id="paragraph">One measured paragraph has <span id="outer-span" class="warm">two <span id="inner-span" class="cool">nested colour</span> spans</span> and <span id="last-span" class="cool">another span</span>. Resize to wrap this text.</div>
+    <button id="change" onclick="change-layout">Change font, width and alignment / restore authored values</button>
+    <div id="progress-row" class="progress-row">
+      <label id="progress-label" class="progress-label">Progress</label>
+      <progress id="progress" class="progress-value" data-gubb-is-enabled="false" value="25" max="100"></progress>
+      <button id="advance-progress" class="progress-action" onclick="advance-progress">Advance 25%</button>
+    </div>
+    <label id="status">Read either field to report its scoped geometry, then change the font, width and paragraph alignment.</label>
+  </div>
+  <label id="first-note" class="margin-note">These ordinary block margins collapse.</label>
+  <label id="second-note" class="margin-note">The adjoining gap uses the larger margin.</label>
+</div>

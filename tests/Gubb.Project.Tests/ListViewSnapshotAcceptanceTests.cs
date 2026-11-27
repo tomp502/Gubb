@@ -1,0 +1,307 @@
+using Gubb.Controls;
+using Gubb.Assets;
+using Gubb.Drawing;
+using Gubb.Layout;
+using Gubb.Styling;
+using Gubb.Ui;
+using Gubb.Compilation;
+using Gubb.Html;
+using NUnit.Framework;
+
+namespace Gubb.Project.Tests;
+
+[TestFixture]
+public sealed class ListViewSnapshotAcceptanceTests
+{
+    private static readonly LogicalBounds Viewport = new(0, 0, 92, 72);
+
+    [Test]
+    public void DividerInputPublishesOneSharedWidthSnapshotAndAbortRestoresOriginal()
+    {
+        using var fixture = new ResizeFixture();
+        ListViewColumnWidths original = fixture.View.ColumnWidths;
+        (double x, double y) = fixture.Divider;
+
+        Assert.That(fixture.Coordinator.PointerPressed(x, y), Is.True);
+        fixture.Coordinator.PointerMoved(x + 24, y);
+        ListViewColumnWidths moved = fixture.View.ColumnWidths;
+        Assert.That(moved, Is.Not.SameAs(original));
+        Assert.That(moved.Widths, Is.EqualTo(new[] { 94d, 100d }));
+        fixture.Coordinator.PointerMoved(x + 24, y);
+        Assert.That(fixture.View.ColumnWidths, Is.SameAs(moved), "a repeated pointer position must not publish another snapshot");
+
+        ListViewRowDrawing header = (ListViewRowDrawing)fixture.View.Header.CaptureDrawing();
+        ListViewRowDrawing row = (ListViewRowDrawing)fixture.View.Row(fixture.Item)!.CaptureDrawing();
+        Assert.That(header.Widths, Is.SameAs(moved.Widths));
+        Assert.That(row.Widths, Is.SameAs(moved.Widths));
+        Assert.That(header.Widths, Is.EqualTo(row.Widths));
+
+        fixture.Coordinator.CancelInput();
+        Assert.That(fixture.View.ColumnWidths, Is.SameAs(original));
+        Assert.That(moved.Widths, Is.EqualTo(new[] { 94d, 100d }), "a retained pre-abort snapshot must remain immutable");
+        Assert.That(fixture.Coordinator.HasMouseInteraction, Is.False);
+    }
+
+    [Test]
+    public void NarrowLaidOutListViewCanResizeAtItsVisibleDividerAndScrollHorizontally()
+    {
+        using var root = new UiRoot();
+        var view = new ListView([new ListViewColumn("Name", 70), new ListViewColumn("Value", 100)]);
+        view.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(92));
+        view.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(72));
+        var item = new ListViewItem(["Alpha", "one"]);
+        view.AddItem(item);
+        root.Add(view);
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
+        coordinator.Update(Viewport);
+
+        Assert.That(coordinator.TryGetDisplayPlacement(view.Header, out LogicalBounds header, out _, requireEnabled: false), Is.True);
+        double dividerX = header.X + view.CurrentColumnWidths[0];
+        double dividerY = header.Y + header.Height / 2;
+        Assert.That(dividerX, Is.LessThan(Viewport.Width));
+        Assert.That(coordinator.PointerPressed(dividerX, dividerY), Is.True);
+        coordinator.PointerMoved(dividerX + 8, dividerY);
+        coordinator.PointerReleased(dividerX + 8, dividerY);
+        coordinator.Update(Viewport);
+        Assert.That(view.CurrentColumnWidths, Is.EqualTo(new[] { 78d, 100d }));
+
+        ScrollBarDrawing beforeScroll = (ScrollBarDrawing)view.HorizontalScrollBar.CaptureDrawing();
+        Assert.That(beforeScroll.Extent, Is.GreaterThan(beforeScroll.ViewportLength));
+        Assert.That(coordinator.SetKeyboardTarget(view.Row(item)!), Is.True);
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.TreeNavigationKey(EditorKey.Right, false, false, false), Is.True);
+        coordinator.Update(Viewport);
+        ScrollBarDrawing afterScroll = (ScrollBarDrawing)view.HorizontalScrollBar.CaptureDrawing();
+        Assert.That(afterScroll.Offset, Is.GreaterThan(beforeScroll.Offset));
+        ListViewColumnWidths widths = view.ColumnWidths;
+        Assert.That(((ListViewRowDrawing)view.Header.CaptureDrawing()).Widths, Is.SameAs(widths.Widths));
+        Assert.That(((ListViewRowDrawing)view.Row(item)!.CaptureDrawing()).Widths, Is.SameAs(widths.Widths));
+    }
+
+    [Test]
+    public void WidthPublicationRejectsInvalidOrOverflowingTotalsWithoutReplacingSnapshot()
+    {
+        var view = new ListView([new ListViewColumn("Wide", 1e308), new ListViewColumn("Small", 1)]);
+        ListViewColumnWidths original = view.ColumnWidths;
+        Assert.That(view.TryPublishColumnWidth(0, double.NaN, original, out ListViewColumnWidths invalid), Is.False);
+        Assert.That(invalid, Is.SameAs(original));
+        Assert.That(view.TryPublishColumnWidth(1, 1e308, original, out ListViewColumnWidths overflow), Is.False);
+        Assert.That(overflow, Is.SameAs(original));
+        Assert.That(view.ColumnWidths, Is.SameAs(original));
+        Assert.That(original.Widths, Is.EqualTo(new[] { 1e308, 1d }));
+    }
+
+    [Test]
+    public void ResizeReentryCancellingDuringLayoutCannotPublishAStaleWidth()
+    {
+        using var fixture = new ResizeFixture();
+        ListViewColumnWidths original = fixture.View.ColumnWidths;
+        (double x, double y) = fixture.Divider;
+        Assert.That(fixture.Coordinator.PointerPressed(x, y), Is.True);
+        fixture.DuringLayout = () => fixture.Coordinator.CancelInput();
+        fixture.View.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(64));
+
+        fixture.Coordinator.PointerMoved(x + 24, y);
+
+        Assert.That(fixture.View.ColumnWidths, Is.SameAs(original));
+        Assert.That(fixture.Coordinator.HasMouseInteraction, Is.False);
+    }
+
+    [Test]
+    public void AuthoredListViewResizeKeepsHeaderAndRowsOnThePublishedWidths()
+    {
+        const string html = "<div><div id=\"rows\" data-gubb-listview=\"true\" data-gubb-listview-model='{&quot;columns&quot;:[{&quot;caption&quot;:&quot;Name&quot;,&quot;width&quot;:70},{&quot;caption&quot;:&quot;Value&quot;,&quot;width&quot;:100}],&quot;rows&quot;:[[&quot;Alpha&quot;,&quot;one&quot;],[&quot;Beta&quot;,&quot;two&quot;]],&quot;selectedIndex&quot;:0}'></div></div>";
+        using PreparedUi prepared = CompiledUiLoader.Prepare(HtmlUiCompiler.Compile(html));
+        using var root = new UiRoot();
+        root.Add(prepared.Instance);
+        var view = prepared.Instance.Find<ListView>("rows")!;
+        ListViewItem[] items = view.Items.ToArray();
+        var placements = new[]
+        {
+            new ControlPlacement(view.Header, new(0, 0, 170, 28)),
+            new ControlPlacement(view.Row(items[0])!, new(0, 28, 170, 28)),
+            new ControlPlacement(view.Row(items[1])!, new(0, 56, 170, 28)),
+            new ControlPlacement(view.HorizontalScrollBar, new(0, 58, 92, 14))
+        };
+        using var coordinator = new ControlCoordinator(placements, null, static () => { }, root: root);
+        coordinator.Update(Viewport, _ => placements);
+        ListViewRowDrawing oldHeader = (ListViewRowDrawing)view.Header.CaptureDrawing();
+        ListViewRowDrawing oldFirst = (ListViewRowDrawing)view.Row(items[0])!.CaptureDrawing();
+        ListViewRowDrawing oldSecond = (ListViewRowDrawing)view.Row(items[1])!.CaptureDrawing();
+        Assert.That(coordinator.TryGetDisplayPlacement(view.Header, out LogicalBounds headerBounds, out _, requireEnabled: false), Is.True);
+        double x = headerBounds.X + view.CurrentColumnWidths[0];
+        double y = headerBounds.Y + headerBounds.Height / 2;
+        Assert.That(coordinator.PointerPressed(x, y), Is.True);
+        coordinator.PointerMoved(x + 24, y);
+        coordinator.PointerReleased(x + 24, y);
+        items[0].SetCellText(0, "Changed");
+
+        ListViewColumnWidths published = view.ColumnWidths;
+        Assert.That(published.Widths, Is.EqualTo(new[] { 94d, 100d }));
+        ListViewRowDrawing header = (ListViewRowDrawing)view.Header.CaptureDrawing();
+        ListViewRowDrawing first = (ListViewRowDrawing)view.Row(items[0])!.CaptureDrawing();
+        ListViewRowDrawing second = (ListViewRowDrawing)view.Row(items[1])!.CaptureDrawing();
+        Assert.That(header.Widths, Is.SameAs(published.Widths));
+        Assert.That(first.Widths, Is.SameAs(published.Widths));
+        Assert.That(second.Widths, Is.SameAs(published.Widths));
+        Assert.That(header.Cells, Is.SameAs(oldHeader.Cells));
+        Assert.That(second.Cells, Is.SameAs(oldSecond.Cells));
+        Assert.That(first.Cells, Is.Not.SameAs(oldFirst.Cells));
+        Assert.That(oldFirst.Cells, Is.EqualTo(new[] { "Alpha", "one" }));
+        Assert.That(first.Cells, Is.EqualTo(new[] { "Changed", "one" }));
+        Assert.That(oldFirst.Widths, Is.EqualTo(new[] { 70d, 100d }));
+        var oldFrameReplay = new RecordingContext();
+        var newFrameReplay = new RecordingContext();
+        oldFirst.Draw(oldFrameReplay, 170, 28);
+        first.Draw(newFrameReplay, 194, 28);
+        Assert.That(oldFrameReplay.Texts[0].Text, Is.EqualTo("Alpha"));
+        Assert.That(newFrameReplay.Texts[0].Text, Is.EqualTo("Changed"));
+    }
+
+    [Test]
+    public void CapturedCellVersionsAndDrawingsSurviveEditResizeSelectionAndDisposal()
+    {
+        var view = new ListView([new ListViewColumn("Name", 80), new ListViewColumn("Value", 70)]);
+        var item = new ListViewItem(["Before", "v1"]);
+        view.AddItem(item);
+        view.SelectedItem = item;
+        view.CheckBoxes = true;
+        item.IsChecked = true;
+
+        ListViewRow rowControl = view.Row(item)!;
+        ListViewRowDrawing oldRow = (ListViewRowDrawing)rowControl.CaptureDrawing();
+        ListViewRowDrawing sameRow = (ListViewRowDrawing)rowControl.CaptureDrawing();
+        ListViewRowDrawing oldHeader = (ListViewRowDrawing)view.Header.CaptureDrawing();
+        Assert.That(sameRow.Cells, Is.SameAs(oldRow.Cells));
+        Assert.That(sameRow.Widths, Is.SameAs(oldRow.Widths));
+        Assert.That(oldRow.Cells, Is.EqualTo(new[] { "Before", "v1" }));
+        Assert.That(oldHeader.Cells, Is.EqualTo(new[] { "Name", "Value" }));
+        Assert.That(oldRow.Selected, Is.True);
+        Assert.That(oldRow.CheckState, Is.True);
+
+        item.SetCellText(0, "After");
+        Assert.That(view.TryPublishColumnWidth(0, 96, view.ColumnWidths, out _), Is.True);
+        ListViewRowDrawing newRow = (ListViewRowDrawing)rowControl.CaptureDrawing();
+        ListViewRowDrawing newHeader = (ListViewRowDrawing)view.Header.CaptureDrawing();
+        Assert.That(newRow.Cells, Is.Not.SameAs(oldRow.Cells));
+        Assert.That(newRow.Cells, Is.EqualTo(new[] { "After", "v1" }));
+        Assert.That(newHeader.Cells, Is.SameAs(oldHeader.Cells));
+        Assert.That(newRow.Widths, Is.SameAs(newHeader.Widths));
+        Assert.That(oldRow.Widths, Is.Not.SameAs(newRow.Widths));
+        Assert.That(oldRow.Widths, Is.EqualTo(new[] { 80d, 70d }));
+
+        var oldReplay = new RecordingContext();
+        var newReplay = new RecordingContext();
+        oldRow.Draw(oldReplay, 150, 24);
+        newRow.Draw(newReplay, 166, 24);
+        Assert.That(oldReplay.Texts.Select(text => text.Text), Is.EqualTo(new[] { "Before", "v1" }));
+        Assert.That(newReplay.Texts.Select(text => text.Text), Is.EqualTo(new[] { "After", "v1" }));
+        Assert.That(oldReplay.Fills, Is.Not.Empty, "the checked marker and selected-row accent are part of the captured drawing");
+        var narrowReplay = new RecordingContext();
+        oldRow.Draw(narrowReplay, 90, 24);
+        Assert.That(narrowReplay.Texts.All(text => text.Bounds.X >= 0 && text.Bounds.Right <= 90), Is.True);
+        Assert.That(narrowReplay.Fills.All(fill => fill.Bounds.X >= 0 && fill.Bounds.Right <= 90), Is.True);
+
+        var empty = new ListView([new ListViewColumn("Name", 80)]);
+        ListViewRowDrawing placeholder = (ListViewRowDrawing)empty.EmptyRow.CaptureDrawing();
+        Assert.That(placeholder.Cells, Is.EqualTo(new[] { "Empty list" }));
+        empty.Dispose();
+        var placeholderReplay = new RecordingContext();
+        placeholder.Draw(placeholderReplay, 80, 24);
+        Assert.That(placeholderReplay.Texts.Single().Text, Is.EqualTo("Empty list"));
+        view.Dispose();
+        var disposedReplay = new RecordingContext();
+        oldRow.Draw(disposedReplay, 150, 24);
+        Assert.That(disposedReplay.Texts.First().Text, Is.EqualTo("Before"));
+    }
+
+    [Test]
+    public void RemovingSelectedRowRetiresItsControlAndKeepsRemainingRowOnCommittedGeometry()
+    {
+        using var view = new ListView([new ListViewColumn("Name", 80), new ListViewColumn("Value", 70)]);
+        var removedItem = new ListViewItem(["Removed", "r"]);
+        var remainingItem = new ListViewItem(["Remaining", "v"]);
+        view.AddItem(removedItem);
+        view.AddItem(remainingItem);
+        view.SelectedItem = removedItem;
+        Assert.That(view.TryPublishColumnWidth(0, 96, view.ColumnWidths, out ListViewColumnWidths published), Is.True);
+        ListViewRow removedRow = view.Row(removedItem)!;
+        ListViewRow remainingRow = view.Row(remainingItem)!;
+        ListViewRowDrawing removedSnapshot = (ListViewRowDrawing)removedRow.CaptureDrawing();
+
+        Assert.That(view.RemoveItem(removedItem), Is.True);
+
+        Assert.That(removedItem.ListView, Is.Null);
+        Assert.That(removedRow.IsDisposed, Is.True);
+        Assert.That(view.Items, Is.EqualTo(new[] { remainingItem }));
+        Assert.That(view.SelectedItem, Is.SameAs(remainingItem));
+        Assert.That(view.Row(removedItem), Is.Null);
+        Assert.That(view.Row(remainingItem), Is.SameAs(remainingRow));
+        Assert.That(((ListViewRowDrawing)remainingRow.CaptureDrawing()).Widths, Is.SameAs(published.Widths));
+
+        var replay = new RecordingContext();
+        removedSnapshot.Draw(replay, 150, 24);
+        Assert.That(replay.Texts.First().Text, Is.EqualTo("Removed"));
+    }
+
+    private sealed class ResizeFixture : IDisposable
+    {
+        internal UiRoot Root { get; } = new();
+        internal ListView View { get; } = new([new ListViewColumn("Name", 70), new ListViewColumn("Value", 100)]);
+        internal ListViewItem Item { get; } = new(["Alpha", "one"]);
+        private readonly ControlPlacement[] _placements;
+        internal ControlCoordinator Coordinator { get; }
+        internal Action? DuringLayout { get; set; }
+        internal (double X, double Y) Divider => (70, 14);
+
+        internal ResizeFixture()
+        {
+            View.AddItem(Item);
+            Root.Add(View);
+            _placements = [
+                new(View.Header, new(0, 0, 170, 28)),
+                new(View.Row(Item)!, new(0, 28, 170, 28)),
+                new(View.HorizontalScrollBar, new(0, 58, 92, 14))
+            ];
+            Coordinator = new(_placements, null, static () => { }, root: Root);
+            Coordinator.Update(Viewport, _ =>
+            {
+                DuringLayout?.Invoke();
+                DuringLayout = null;
+                return _placements;
+            });
+        }
+
+        public void Dispose()
+        {
+            Coordinator.Dispose();
+            Root.Dispose();
+        }
+    }
+
+    private static TextContentMetrics MeasureText(string text, string? family, double size, bool wrap,
+        FontWeight weight = FontWeight.Normal, object? identity = null) =>
+        new(text.Length * size * 0.5, text.Length * size * 0.5, size * 1.25);
+
+    private sealed class RecordingContext : IControlDrawingContext
+    {
+        internal List<(string Text, LogicalBounds Bounds)> Texts { get; } = [];
+        internal List<(LogicalBounds Bounds, RgbColor Colour)> Fills { get; } = [];
+        public IDisposable BeginControl(LogicalBounds bounds) => Scope.Empty;
+        public IDisposable BeginControl(LogicalBounds bounds, LogicalBounds clip) => Scope.Empty;
+        public void FillRectangle(LogicalBounds bounds, RgbColor colour) => Fills.Add((bounds, colour));
+        public void DrawImage(DecodedRasterImage source, LogicalBounds bounds) { }
+        public void DrawRoundedBox(LogicalBounds bounds, double radius, RgbaColor? background, double borderWidth, RgbColor? borderColour, RgbColor? bottomBorderColour) { }
+        public void DrawText(string text, string? fontFamily, double fontSize, RgbColor foreground, LogicalBounds bounds,
+            object? fontFamilyRequestIdentity = null, TextAlignment alignment = TextAlignment.Left, FontWeight fontWeight = FontWeight.Normal,
+            bool verticalCenter = false) => Texts.Add((text, bounds));
+        public void DrawPreparedText(PreparedTextLayout layout, RgbColor foreground, LogicalBounds bounds, TextAlignment alignment = TextAlignment.Left) => throw new NotSupportedException();
+        public void DrawEditableTextLine(string text, double fontSize, RgbColor foreground, LogicalBounds bounds, bool showCaret, string? fontFamily = null, FontWeight fontWeight = FontWeight.Normal) => throw new NotSupportedException();
+
+        private sealed class Scope : IDisposable
+        {
+            internal static Scope Empty { get; } = new();
+            public void Dispose() { }
+        }
+    }
+}

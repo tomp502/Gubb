@@ -1,0 +1,26 @@
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.webp binary
+*.svgz binary
+*.pdf binary
+*.zip binary
+*.gz binary
+*.dll binary
+*.exe binary
+*.pdb binary
+*.so binary
+*.dylib binary
+*.onnx binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.cs diff=csharp
+*.md diff=markdown
+*.html diff=html
+*.css diff=css

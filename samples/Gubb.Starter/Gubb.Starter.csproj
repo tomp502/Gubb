@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <Configurations>Debug;Release;WaylandDebug</Configurations>
+    <GubbStarterPlatform Condition="'$(GubbStarterPlatform)' == '' and '$(Configuration)' == 'WaylandDebug'">Wayland</GubbStarterPlatform>
+    <GubbStarterPlatform Condition="'$(GubbStarterPlatform)' == '' and '$(Configuration)' != 'WaylandDebug'">Win32</GubbStarterPlatform>
+  </PropertyGroup>
+
+  <Import Project="Platform.props" Condition="Exists('Platform.props')" />
+
+  <PropertyGroup>
+    <TargetFramework Condition="'$(GubbStarterPlatform)' == 'Win32'">net10.0-windows</TargetFramework>
+    <TargetFramework Condition="'$(GubbStarterPlatform)' == 'Wayland'">net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+    <DisableFastUpToDateCheck>true</DisableFastUpToDateCheck>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Configuration)' == 'WaylandDebug'">
+    <DebugSymbols>true</DebugSymbols>
+    <DebugType>portable</DebugType>
+    <Optimize>false</Optimize>
+    <DefineConstants>$(DefineConstants);DEBUG;TRACE</DefineConstants>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(GUBB_PACKAGE_FEED)' != ''">
+    <RestoreAdditionalProjectSources>$(RestoreAdditionalProjectSources);$(GUBB_PACKAGE_FEED)</RestoreAdditionalProjectSources>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Gubb.Windows" Version="[0.8.0]" Condition="'$(GubbStarterPlatform)' == 'Win32'" />
+    <PackageReference Include="Gubb.Wayland" Version="[0.8.0]" Condition="'$(GubbStarterPlatform)' == 'Wayland'" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <GubbForm Include="Form.html" OutputFile="Form.gubb" ResourceName="GubbStarter.Form.gubb" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,19 @@
+<style>
+  * { display: block; box-sizing: border-box; }
+  #input-sizes { padding: 16px; color: #edf4fa; background-color: #17232e; }
+  #default-size, #short-size, #password-size, #long-value { width: max-content; }
+  label { margin-top: 8px; }
+</style>
+
+<div id="input-sizes" style="padding: 16px;">
+  <h1 id="title">Text input sizing</h1>
+  <p id="note">The omitted size uses TextBox's default of 20 characters. Size sets a width hint; it does not limit how much text can be entered.</p>
+  <label id="default-label" for="default-size">Default size (20 characters)</label>
+  <input id="default-size" type="text" value="Default width">
+  <label id="short-label" for="short-size">Short field (8 characters)</label>
+  <input id="short-size" type="text" value="Short" size="8">
+  <label id="password-label" for="password-size">Password field (12 characters)</label>
+  <input id="password-size" type="password" value="demo" size="12" placeholder="Demo value">
+  <label id="long-label" for="long-value">Long text may exceed its 8-character hint</label>
+  <input id="long-value" type="text" value="A longer demonstration value" size="8" maxlength="40">
+</div>

@@ -1,0 +1,17 @@
+<link rel="stylesheet" href="paint.css">
+<div id="paint-root">
+  <div id="tool-row">
+    <button id="pencil" onclick="select-pencil">Pencil</button>
+    <button id="eraser" onclick="select-eraser">Eraser</button>
+  </div>
+  <label id="selection">Tool: Pencil   ·   Colour: Ink   ·   Width: 4 px</label>
+  <div id="brush-row">
+    <label id="brush-width-label">Brush width: 4 px</label>
+    <input id="brush-width" type="range" value="4">
+    <button id="clear" onclick="clear-canvas">Clear</button>
+    <button id="save-bmp" onclick="save-bmp">Save BMP</button>
+  </div>
+  <div id="palette"></div>
+  <div id="canvas-frame"></div>
+  <label id="status">Ready · 512 × 384 canvas</label>
+</div>

@@ -1,0 +1,139 @@
+.benchmark-panel-root {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding-left: 18px;
+  padding-right: 18px;
+  padding-top: 16px;
+  padding-bottom: 16px;
+}
+
+.panel-heading {
+  display: block;
+  width: auto;
+  height: 28px;
+  min-height: 0;
+  font-size: 18px;
+}
+
+.workload-row,
+.update-mode-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  width: auto;
+  height: 38px;
+  min-height: 0;
+}
+
+.workload-row { margin-top: 12px; }
+.update-mode-row { margin-top: 8px; }
+
+.workload-label,
+.update-mode-label {
+  display: block;
+  width: 88px;
+  height: 34px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.workload-slot,
+.update-mode-slot,
+#workload,
+#update-mode {
+  width: 300px;
+  height: 36px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.switches-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 28px;
+  width: auto;
+  height: 34px;
+  min-height: 0;
+  margin-top: 10px;
+}
+
+.motion-row,
+.flashes-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.motion-row { width: 108px; }
+.flashes-row { width: 142px; }
+
+.motion-checkbox,
+.flashes-checkbox {
+  width: 20px;
+  height: 20px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.motion-label,
+.flashes-label {
+  display: block;
+  height: 26px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.start-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  width: auto;
+  height: 38px;
+  min-height: 0;
+  margin-top: 12px;
+}
+
+.start-button {
+  width: 112px;
+  height: 36px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.panel-status {
+  display: block;
+  width: auto;
+  height: auto;
+  min-width: 0;
+  min-height: 0;
+  flex-grow: 1;
+  flex-basis: 0px;
+}
+
+.receipt-heading {
+  display: block;
+  width: auto;
+  height: 22px;
+  min-height: 0;
+  margin-top: 14px;
+}
+
+.receipt {
+  width: auto;
+  height: auto;
+  min-height: 120px;
+  flex-grow: 1;
+  flex-basis: 180px;
+  margin-top: 6px;
+}

@@ -1,0 +1,28 @@
+<style>
+  * { display: block; box-sizing: border-box; }
+  #focus-demo { padding: 18px; color: #dce6f4; background-color: #111a26; font-family: "Noto Sans"; font-size: 14px; }
+  #title { height: 28px; margin-bottom: 6px; color: #ffbf40; font-size: 21px; }
+  #instruction { margin-bottom: 14px; color: #9fb2cc; font-size: 13px; }
+  .group { margin-bottom: 12px; padding: 12px; border: 1px solid #40566b; color: #b8c9d7; background-color: #1a2734; }
+  .group:focus-within { border-color: #70d6ff; color: #f4f8fc; background-color: #243c4e; }
+  .field-label { margin-bottom: 5px; }
+  input { display: block; width: 100%; margin-bottom: 10px; padding: 6px 8px; background-color: #101820; }
+  #field-b { margin-bottom: 0; }
+  #group-two { margin-bottom: 0; }
+</style>
+<div id="focus-demo">
+  <h1 id="title">Focus within a group</h1>
+  <label id="instruction">Focus A or B to highlight the first group; focus C to highlight the second. Each group is a generic parent, not a focused control.</label>
+  <div id="group-one" class="group">
+    <label id="label-a" class="field-label" for="field-a">Field A</label>
+    <input id="field-a" type="text" value="First group">
+    <div id="nested-boundary" data-gubb-instance="true">
+      <label id="label-b" class="field-label" for="field-b">Field B, inside a nested UI instance</label>
+      <input id="field-b" type="text" value="Still in the first group">
+    </div>
+  </div>
+  <div id="group-two" class="group">
+    <label id="label-c" class="field-label" for="field-c">Field C</label>
+    <input id="field-c" type="text" value="Second group">
+  </div>
+</div>

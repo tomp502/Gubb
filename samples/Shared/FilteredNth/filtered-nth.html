@@ -1,0 +1,23 @@
+<style>
+  * { display: block; }
+  #filtered-nth-demo { width: 480px; padding: 16px; color: #dce6f4; background-color: #111a26; font-family: "Noto Sans"; font-size: 14px; }
+  #title { margin-bottom: 6px; color: #ffbf40; font-size: 20px; }
+  #instruction { margin-bottom: 12px; color: #9fb2cc; font-size: 13px; }
+  #list { padding: 8px; background-color: #1a2734; }
+  .row { width: 420px; margin-bottom: 4px; padding: 6px 8px; background-color: #26384a; }
+  .skip { color: #8795a3; background-color: #18212b; }
+  .row:nth-child(2 of .item, .alternate) { color: #10202b; background-color: #70d6ff; }
+  .row:nth-last-child(1 of .item, .alternate) { color: #10202b; background-color: #ffbf40; }
+</style>
+<div id="filtered-nth-demo">
+  <label id="title">Filtered sibling positions</label>
+  <label id="instruction">Positions count only .item or .alternate rows: the second matching row is blue and the last matching row is amber. Both muted rows are skipped; these rules do not reorder nodes.</label>
+  <div id="list">
+    <label id="row-a" class="row item">First matching item</label>
+    <label id="row-skip" class="row skip">Nonmatching row (skipped)</label>
+    <label id="row-b" class="row item">Second matching item (blue)</label>
+    <label id="row-c" class="row alternate">Third matching row (.alternate)</label>
+    <label id="row-d" class="row item">Last matching item (amber)</label>
+    <label id="row-tail" class="row skip">Trailing nonmatching row (skipped)</label>
+  </div>
+</div>

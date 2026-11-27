@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsTestProject>true</IsTestProject>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Gubb\Gubb.csproj" />
+    <ProjectReference Include="..\..\src\Gubb.Contracts\Gubb.Contracts.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\..\samples\Calculator\CalculatorState.cs" Link="ApplicationLogic\CalculatorState.cs" />
+    <Compile Include="..\..\samples\JobsDesk\QuoteDraft.cs" Link="ApplicationLogic\QuoteDraft.cs" />
+    <Compile Include="..\..\samples\ProjectWorkbench\ReadOnlyProjectFolder.cs" Link="ApplicationLogic\ReadOnlyProjectFolder.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" PrivateAssets="all" />
+    <PackageReference Include="NUnit" PrivateAssets="all" />
+    <PackageReference Include="NUnit3TestAdapter" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

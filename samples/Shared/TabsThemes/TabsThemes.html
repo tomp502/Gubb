@@ -1,0 +1,58 @@
+<style>
+  * { display: block; box-sizing: border-box; }
+  .tabs-root { display: flex; flex-direction: column; width: 100%; height: 100%; min-height: 0px; padding-left: 8px; padding-right: 8px; padding-top: 8px; padding-bottom: 8px; gap: 8px; }
+  .tabs-actions { display: flex; flex-direction: row; width: 100%; height: 34px; flex-basis: 34px; min-height: 34px; gap: 8px; }
+  .tabs-action { width: 170px; height: 34px; padding-left: 0px; padding-right: 0px; padding-top: 0px; padding-bottom: 0px; margin-left: 0px; margin-right: 0px; margin-top: 0px; margin-bottom: 0px; }
+  #tabs-theme-state { width: 220px; height: 32px; }
+  #tabs-theme-view { width: 560px; height: 430px; flex-basis: 430px; min-height: 430px; }
+  #tabs-theme-view .gubb-tab-header-row { display: flex; flex-direction: row; height: 42px; flex-basis: 42px; min-height: 42px; }
+  #tabs-theme-view .gubb-tab-page-container { display: block; flex-grow: 1; flex-basis: 360px; min-height: 0px; }
+  .tab-header { box-sizing: border-box; width: 200px; height: 42px; padding-left: 0px; padding-right: 0px; padding-top: 0px; padding-bottom: 0px; margin-left: 0px; margin-right: 0px; margin-top: 0px; margin-bottom: 0px; font-family: sans-serif; font-size: 16px; text-align: center; border-radius: 0px; border-top-width: 3px; border-right-width: 3px; border-bottom-width: 3px; border-left-width: 3px; border-top-style: solid; border-right-style: solid; border-bottom-style: solid; border-left-style: solid; }
+  .tabs-page { display: flex; flex-direction: column; height: 100%; min-height: 0px; gap: 12px; }
+  .tabs-page-field { width: 460px; height: 42px; }
+  .tabs-page-state { width: 460px; height: 32px; }
+  .tabs-page-slider { width: 180px; height: 28px; min-height: 28px; }
+  .tabs-page-update { width: 180px; height: 40px; }
+  .tabs-information { width: 480px; height: 32px; }
+</style>
+<div id="tabs-themes-root" class="tabs-root gubb-surface">
+  <div id="tabs-themes-actions" class="tabs-actions">
+    <button id="tabs-theme-cycle" class="tabs-action">Switch theme (F6)</button>
+    <button id="tabs-select-other-page" class="tabs-action">Select other page</button>
+    <button id="tabs-set-header-override" class="tabs-action">Set header override</button>
+    <button id="tabs-clear-header-override" class="tabs-action">Clear header override</button>
+  </div>
+  <label id="tabs-theme-state">WinForms Light</label>
+  <div id="tabs-theme-view" data-gubb-tabview="true" data-gubb-selected-index="0" data-gubb-show-close-buttons="true">
+    <div id="tabs-general-preferences" class="tabs-page gubb-surface" data-gubb-instance="true" data-gubb-tab-title="General preferences">
+      <input id="tabs-general-preferences-field" class="tabs-page-field" type="text" value="First page: type here">
+      <label id="tabs-general-preferences-state" class="tabs-page-state">First page state is retained while hidden</label>
+      <input id="tabs-general-preferences-slider" class="tabs-page-slider" type="range" value="50" min="0" max="100" step="1">
+      <button id="tabs-general-preferences-update" class="tabs-page-update" onclick="update-page">Update First page</button>
+    </div>
+    <div id="tabs-build-configuration" class="tabs-page gubb-surface" data-gubb-instance="true" data-gubb-tab-title="Build configuration">
+      <input id="tabs-build-configuration-field" class="tabs-page-field" type="text" value="Second page: type here">
+      <label id="tabs-build-configuration-state" class="tabs-page-state">Second page state is retained while hidden</label>
+      <input id="tabs-build-configuration-slider" class="tabs-page-slider" type="range" value="50" min="0" max="100" step="1">
+      <button id="tabs-build-configuration-update" class="tabs-page-update" onclick="update-page">Update Second page</button>
+    </div>
+    <div id="tabs-source-control-history-page" class="tabs-page gubb-surface" data-gubb-instance="true" data-gubb-tab-title="Source control history">
+      <label id="tabs-source-control-history" class="tabs-information">Recent changes and repository activity.</label>
+    </div>
+    <div id="tabs-editor-formatting-page" class="tabs-page gubb-surface" data-gubb-instance="true" data-gubb-tab-title="Editor and formatting">
+      <label id="tabs-editor-formatting" class="tabs-information">Editor behaviour and formatting preferences.</label>
+    </div>
+    <div id="tabs-keyboard-shortcuts-page" class="tabs-page gubb-surface" data-gubb-instance="true" data-gubb-tab-title="Keyboard shortcuts">
+      <label id="tabs-keyboard-shortcuts" class="tabs-information">Application keyboard shortcuts.</label>
+    </div>
+    <div id="tabs-application-appearance-page" class="tabs-page gubb-surface" data-gubb-instance="true" data-gubb-tab-title="Application appearance">
+      <label id="tabs-application-appearance" class="tabs-information">Colours, themes, and display preferences.</label>
+    </div>
+    <div id="tabs-files-and-directories-page" class="tabs-page gubb-surface" data-gubb-instance="true" data-gubb-tab-title="Files and directories">
+      <label id="tabs-files-and-directories" class="tabs-information">Default folders and file handling.</label>
+    </div>
+    <div id="tabs-diagnostics-and-logging-page" class="tabs-page gubb-surface" data-gubb-instance="true" data-gubb-tab-title="Diagnostics and logging">
+      <label id="tabs-diagnostics-and-logging" class="tabs-information">Diagnostic output and logging preferences.</label>
+    </div>
+  </div>
+</div>

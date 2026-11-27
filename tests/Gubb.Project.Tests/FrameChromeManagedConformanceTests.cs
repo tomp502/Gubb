@@ -1,0 +1,704 @@
+using Gubb.Assets;
+using Gubb.Compilation;
+using Gubb.Controls;
+using Gubb.Html;
+using Gubb.Hosting;
+using Gubb.Layout;
+using Gubb.Rendering.Vulkan;
+using Gubb.Styling;
+using Gubb.Themes;
+using NUnit.Framework;
+
+namespace Gubb.Project.Tests;
+
+[TestFixture]
+public sealed class FrameChromeManagedConformanceTests
+{
+    [Test]
+    public void Standard_caption_places_three_buttons_and_reserves_their_span()
+    {
+        LogicalBounds close = UiFrameChromeLayout.ButtonBounds(3, 1000, 1, 32, CaptionLayout.Ordinary);
+
+        Assert.That(close, Is.EqualTo(new LogicalBounds(967, 1, 32, 31)));
+        Assert.That(UiFrameChromeLayout.IsButtonPresent(1, UiFrameCaptionPolicy.Standard), Is.True);
+        Assert.That(UiFrameChromeLayout.IsButtonPresent(2, UiFrameCaptionPolicy.Standard), Is.True);
+        Assert.That(UiFrameChromeLayout.HitButton(968, 10, 1000, 1, 32, CaptionLayout.Ordinary), Is.EqualTo(3));
+        Assert.That(UiFrameChromeLayout.TitleButtonClearance(CaptionLayout.Ordinary, UiFrameCaptionPolicy.Standard), Is.EqualTo(112));
+        Assert.That(UiFrameChromeLayout.ButtonSpan(CaptionLayout.Ordinary, UiFrameCaptionPolicy.Standard), Is.EqualTo(96));
+    }
+
+    [Test]
+    public void Close_only_caption_removes_minimise_and_maximise_from_hits_and_adjusts_fit()
+    {
+        Assert.That(UiFrameChromeLayout.IsButtonPresent(1, UiFrameCaptionPolicy.CloseOnly), Is.False);
+        Assert.That(UiFrameChromeLayout.IsButtonPresent(2, UiFrameCaptionPolicy.CloseOnly), Is.False);
+        Assert.That(UiFrameChromeLayout.IsButtonPresent(3, UiFrameCaptionPolicy.CloseOnly), Is.True);
+        Assert.That(UiFrameChromeLayout.HitButton(904, 10, 1000, 1, 32, CaptionLayout.Ordinary,
+            UiFrameCaptionPolicy.CloseOnly), Is.Zero);
+        Assert.That(UiFrameChromeLayout.TitleButtonClearance(CaptionLayout.Ordinary, UiFrameCaptionPolicy.CloseOnly), Is.EqualTo(48));
+        Assert.That(UiFrameChromeLayout.ButtonSpan(CaptionLayout.Ordinary, UiFrameCaptionPolicy.CloseOnly), Is.EqualTo(32));
+        Assert.That(UiFrameChromeLayout.IsTitleArea(900, 10, 1000, 1, 32, CaptionLayout.Ordinary,
+            UiFrameCaptionPolicy.CloseOnly), Is.True);
+    }
+
+    [Test]
+    public void Windows7_caption_uses_gapped_button_sizes_and_excludes_top_border_hits()
+    {
+        LogicalBounds minimise = UiFrameChromeLayout.ButtonBounds(1, 1000, 1, 32, CaptionLayout.Grouped);
+        LogicalBounds maximise = UiFrameChromeLayout.ButtonBounds(2, 1000, 1, 32, CaptionLayout.Grouped);
+        LogicalBounds close = UiFrameChromeLayout.ButtonBounds(3, 1000, 1, 32, CaptionLayout.Grouped);
+
+        Assert.That(minimise, Is.EqualTo(new LogicalBounds(904, 0, 26, 19)));
+        Assert.That(maximise, Is.EqualTo(new LogicalBounds(930, 0, 24, 19)));
+        Assert.That(close, Is.EqualTo(new LogicalBounds(954, 0, 43, 19)));
+        Assert.That(UiFrameChromeLayout.HitButton(960, 0, 1000, 1, 32, CaptionLayout.Grouped), Is.Zero);
+        Assert.That(UiFrameChromeLayout.HitButton(960, 1, 1000, 1, 32, CaptionLayout.Grouped), Is.EqualTo(3));
+        Assert.That(UiFrameChromeLayout.IsGroupedTitleDragArea(500, 1, 1000, 1, 32,
+            CaptionLayout.Grouped, UiFrameCaptionPolicy.Standard), Is.True);
+    }
+
+    [Test]
+    public void Xp_blue_uses_compact_separated_faces_and_retains_distinct_caption_glyphs()
+    {
+        const double width = 500, height = 300, border = 6, titleHeight = 32;
+        using var sampler = new FrameThemeSampler();
+        FrameThemePalette palette = sampler.Sample([SuppliedThemes.WindowsXpBlue], UiNativeTargetKind.Win32,
+            active: true, hovered: 0, pressed: 0, contentWidth: width, contentHeight: height);
+        Assert.That(palette.Close.ImageWinner, Is.True);
+        Assert.That(palette.Close.CloseArtworkWinner, Is.True);
+        Assert.That(palette.Close.CloseArtwork, Is.EqualTo("xp-blue"));
+        Assert.That(palette.Close.FillWinner, Is.True);
+        Assert.That(palette.Close.FillGradient?.Stops.Count, Is.EqualTo(4));
+        Assert.That(palette.Close.Radius, Is.EqualTo(3));
+        Assert.That(palette.Close.Border?.Top?.Width, Is.EqualTo(1));
+        UiGeometrySnapshot geometry = FrameGeometry(width, height, 1, border, titleHeight, palette, maximised: false);
+        using var drawing = new VulkanDrawingContext(1, 0, 0, new LogicalBounds(0, 0, width, height));
+
+        UiFrameDrawing.DrawFrame(drawing, geometry, geometry.Frame!);
+
+        LogicalBounds[] slots = Enumerable.Range(1, 3)
+            .Select(button => UiFrameChromeLayout.ButtonBounds(button, width, border, titleHeight, CaptionLayout.Ordinary))
+            .ToArray();
+        RgbColor[] glyphs = [palette.Minimise.Glyph, palette.Maximise.Glyph, palette.Close.Glyph];
+        VulkanRoundedBox[] faces = drawing.Operations.OfType<VulkanRoundedBox>().ToArray();
+        Assert.That(faces, Has.Length.EqualTo(3), "Each XP caption slot should have a separate rounded face.");
+        for (int i = 0; i < slots.Length; i++)
+        {
+            LogicalBounds slot = slots[i];
+            double hitX = slot.X + slot.Width / 2;
+            double hitY = slot.Y + slot.Height / 2;
+            Assert.That(UiFrameChromeLayout.HitButton(hitX, hitY, width, border, titleHeight,
+                CaptionLayout.Ordinary), Is.EqualTo(i + 1));
+
+            LogicalBounds face = new(faces[i].Area.X, faces[i].Area.Y, faces[i].Area.Width, faces[i].Area.Height);
+            Assert.That(face.X, Is.GreaterThan(slot.X), "The face should leave a visible left gap in its hit slot.");
+            Assert.That(face.Y, Is.GreaterThanOrEqualTo(slot.Y), "The face should remain inside its hit slot.");
+            Assert.That(face.Right, Is.LessThan(slot.Right), "The face should leave a visible right gap in its hit slot.");
+            Assert.That(face.Bottom, Is.LessThan(slot.Bottom), "The face should leave a visible bottom gap in its hit slot.");
+            Assert.That(Math.Abs(face.Width - face.Height), Is.LessThanOrEqualTo(1), "The XP face should remain compact and near-square.");
+            Assert.That(faces[i].Radius, Is.GreaterThan(0), "The XP face should retain its softened corners.");
+            FrameThemePartPalette band = palette.CaptionBand!.Value;
+            double availableTop = (palette.Border?.Top?.Width ?? 0) + (band.Border?.Top?.Width ?? 0) + Math.Max(band.PaddingTop, 1);
+            double availableBottom = titleHeight - (band.Border?.Bottom?.Width ?? 0) - Math.Max(band.PaddingBottom, 1);
+            Assert.That(face.Y - availableTop, Is.EqualTo(availableBottom - face.Bottom).Within(.1),
+                "The face should be centred within the painted caption band while preserving equal colour gaps.");
+            VulkanFill[] slotFills = FillsWithin(drawing, slot).ToArray();
+            Assert.That(slotFills, Is.Not.Empty, $"Caption slot {i + 1} had no glyph marks.");
+            Assert.That(slotFills.Any(fill => Matches(fill, glyphs[i])), Is.True,
+                $"Caption slot {i + 1} did not draw its sampled glyph colour.");
+        }
+
+        Assert.That(faces[0].Area.X + faces[0].Area.Width, Is.LessThan(faces[1].Area.X),
+            "Minimise and maximise faces should be separated.");
+        Assert.That(faces[1].Area.X + faces[1].Area.Width, Is.LessThan(faces[2].Area.X),
+            "Maximise and close faces should be separated.");
+
+        VulkanFill[] minimiseGlyph = FillsWithin(drawing, slots[0]).Where(fill => Matches(fill, glyphs[0])).ToArray();
+        VulkanFill[] maximiseGlyph = FillsWithin(drawing, slots[1]).Where(fill => Matches(fill, glyphs[1])).ToArray();
+        VulkanFill[] closeGlyph = FillsWithin(drawing, slots[2]).Where(fill => Matches(fill, glyphs[2])).ToArray();
+        Assert.That(minimiseGlyph.Any(fill => fill.Area.Width >= 4 && fill.Area.Width > fill.Area.Height), Is.True,
+            "Minimise should remain a short horizontal line.");
+        Assert.That(maximiseGlyph.Any(fill => fill.Area.Width > fill.Area.Height) &&
+            maximiseGlyph.Any(fill => fill.Area.Height > fill.Area.Width), Is.True,
+            "Maximise should retain a recognisable outlined square.");
+        PixelBounds[] closeMarks = closeGlyph.Select(fill => fill.Area)
+            .Where(area => area.Width <= 4 && area.Height <= 4).ToArray();
+        Assert.That(closeMarks.Length, Is.GreaterThan(4), "Close should retain the two strokes of its X glyph.");
+        Assert.That(Math.Abs(Span(closeMarks, horizontal: true) - Span(closeMarks, horizontal: false)), Is.LessThanOrEqualTo(4),
+            "The close X should remain balanced in both directions.");
+        Assert.That(Span(closeMarks, horizontal: true), Is.GreaterThan(8),
+            "The close X should use a longer, heavier diagonal than the earlier compact glyph.");
+
+        using var maximisedDrawing = new VulkanDrawingContext(1, 0, 0, new LogicalBounds(0, 0, width, height));
+        UiGeometrySnapshot maximisedGeometry = FrameGeometry(width, height, 1, 0, titleHeight, palette, maximised: true);
+        UiFrameDrawing.DrawFrame(maximisedDrawing, maximisedGeometry, maximisedGeometry.Frame!);
+        LogicalBounds maximisedSlot = UiFrameChromeLayout.ButtonBounds(2, width, 0, titleHeight,
+            CaptionLayout.Ordinary);
+        VulkanRoundedBox maximisedFace = maximisedDrawing.Operations.OfType<VulkanRoundedBox>().Single(box =>
+            box.Area.X >= maximisedSlot.X && box.Area.X + box.Area.Width <= maximisedSlot.Right);
+        Assert.That(maximisedFace.Area.Y - maximisedSlot.Y, Is.EqualTo(2).Within(.1),
+            "A borderless caption should retain a two-pixel top rim.");
+        int restoreMarkCount = FillsWithin(maximisedDrawing, maximisedSlot)
+            .Count(fill => Matches(fill, palette.Maximise.Glyph));
+        Assert.That(restoreMarkCount, Is.GreaterThan(maximiseGlyph.Length),
+            "A maximised window should replace the single maximise mark with the overlapping Restore mark.");
+    }
+
+    [Test]
+    public void Xp_blue_compact_faces_fit_the_short_caption_and_scaled_surface()
+    {
+        const double width = 500, height = 300, border = 1;
+        using var sampler = new FrameThemeSampler();
+        FrameThemePalette palette = sampler.Sample([SuppliedThemes.WindowsXpBlue], UiNativeTargetKind.Win32,
+            active: true, hovered: 0, pressed: 0, contentWidth: width, contentHeight: height);
+
+        VulkanRoundedBox[] DrawFaces(double titleHeight, double scale, UiFrameCaptionPolicy policy)
+        {
+            UiGeometrySnapshot geometry = FrameGeometry(width, height, scale, border, titleHeight, palette,
+                maximised: false, policy);
+            using var drawing = new VulkanDrawingContext(scale, 0, 0, new LogicalBounds(0, 0, width, height));
+            UiFrameDrawing.DrawFrame(drawing, geometry, geometry.Frame!);
+            return drawing.Operations.OfType<VulkanRoundedBox>().ToArray();
+        }
+
+        VulkanRoundedBox[] standard = DrawFaces(32, 1, UiFrameCaptionPolicy.Standard);
+        VulkanRoundedBox[] closeOnly = DrawFaces(24, 1, UiFrameCaptionPolicy.CloseOnly);
+        VulkanRoundedBox[] scaled = DrawFaces(32, 1.5, UiFrameCaptionPolicy.Standard);
+        Assert.That(standard, Has.Length.EqualTo(3));
+        Assert.That(closeOnly, Has.Length.EqualTo(1));
+        Assert.That(scaled, Has.Length.EqualTo(3));
+        Assert.That(standard[0].Area.Width, Is.InRange(26, 28),
+            "Inward pixel snapping may trim a standard authored face by at most two logical pixels.");
+        Assert.That(closeOnly[0].Area.Width, Is.EqualTo(20).Within(.1),
+            "The compact Close-only face should use the available 20px while retaining its outer rim.");
+        Assert.That(standard[0].Radius, Is.GreaterThan(closeOnly[0].Radius),
+            "The larger face should keep a proportionately rounded rim.");
+
+        LogicalBounds standardSlot = UiFrameChromeLayout.ButtonBounds(1, width, border, 32,
+            CaptionLayout.Ordinary);
+        void AssertBandGaps(VulkanRoundedBox face, double scale)
+        {
+            FrameThemePartPalette band = palette.CaptionBand!.Value;
+            double top = (palette.Border?.Top?.Width ?? 0) + (band.Border?.Top?.Width ?? 0) + Math.Max(band.PaddingTop, 1 / scale);
+            double bottom = 32 - (band.Border?.Bottom?.Width ?? 0) - Math.Max(band.PaddingBottom, 1 / scale);
+            double topGap = face.Area.Y / scale - top;
+            double bottomGap = bottom - (face.Area.Y + face.Area.Height) / scale;
+            Assert.That(topGap, Is.EqualTo(bottomGap).Within(1 / scale + .01),
+                "The face should keep equal colour gaps inside the painted band after inward snapping.");
+        }
+        AssertBandGaps(standard[0], 1);
+        AssertBandGaps(scaled[0], 1.5);
+        LogicalBounds shortSlot = UiFrameChromeLayout.ButtonBounds(3, width, border, 24,
+            CaptionLayout.Ordinary);
+        Assert.That(standard[0].Area.Width, Is.LessThan(standardSlot.Width));
+        Assert.That(standard[0].Area.Height, Is.LessThan(standardSlot.Height));
+        Assert.That(closeOnly[0].Area.Width, Is.LessThan(shortSlot.Width));
+        Assert.That(closeOnly[0].Area.Height, Is.LessThan(shortSlot.Height));
+        Assert.That(closeOnly[0].Area.Width, Is.LessThan(standard[0].Area.Width),
+            "CloseOnly faces should shrink to fit the 24px tool-window caption.");
+        Assert.That(scaled[0].Area.Width / 1.5, Is.EqualTo(standard[0].Area.Width).Within(1),
+            "The face should retain its logical size at a scaled display density.");
+        foreach ((VulkanRoundedBox face, double scale) in standard.Select(face => (face, 1d))
+            .Concat(scaled.Select(face => (face, 1.5))))
+        {
+            Assert.That(face.Radius / scale, Is.GreaterThan(0));
+        }
+    }
+
+    [Test]
+    public void Xp_blue_narrow_fractional_frame_keeps_faces_and_glyphs_inside_caption_slots()
+    {
+        const double width = 104, height = 80, border = 4, titleHeight = 24, scale = 1.25;
+        using var sampler = new FrameThemeSampler();
+        FrameThemePalette palette = sampler.Sample([SuppliedThemes.WindowsXpBlue], UiNativeTargetKind.Win32,
+            active: true, hovered: 0, pressed: 0, contentWidth: width, contentHeight: height);
+        UiGeometrySnapshot geometry = FrameGeometry(width, height, scale, border, titleHeight, palette,
+            maximised: false);
+        using var drawing = new VulkanDrawingContext(scale, 0, 0, new LogicalBounds(0, 0, width, height));
+
+        UiFrameDrawing.DrawFrame(drawing, geometry, geometry.Frame!);
+
+        VulkanRoundedBox[] faces = drawing.Operations.OfType<VulkanRoundedBox>().ToArray();
+        Assert.That(faces, Has.Length.EqualTo(3));
+        RgbColor[] glyphs = [palette.Minimise.Glyph, palette.Maximise.Glyph, palette.Close.Glyph];
+        for (int button = 1; button <= 3; button++)
+        {
+            LogicalBounds slot = UiFrameChromeLayout.ButtonBounds(button, width, border, titleHeight,
+                CaptionLayout.Ordinary);
+            VulkanRoundedBox face = faces.Single(candidate => candidate.Area.X >= slot.X * scale - 1 &&
+                candidate.Area.X + candidate.Area.Width <= slot.Right * scale + 1);
+            Assert.That(face.Area.Y, Is.GreaterThanOrEqualTo(slot.Y * scale - 1));
+            Assert.That(face.Area.Y + face.Area.Height, Is.LessThanOrEqualTo(slot.Bottom * scale + 1));
+            Assert.That(face.Area.X, Is.GreaterThanOrEqualTo(border * scale));
+            Assert.That(face.Area.X + face.Area.Width, Is.LessThanOrEqualTo((width - border) * scale));
+            Assert.That(face.Area.Y + face.Area.Height, Is.LessThanOrEqualTo(titleHeight * scale + 1),
+                "The face must stay above the client content area.");
+
+            VulkanFill[] marks = FillsWithin(drawing, slot, scale).Where(fill => Matches(fill, glyphs[button - 1])).ToArray();
+            Assert.That(marks, Is.Not.Empty, $"Caption role {button} should keep its glyph on the narrow frame.");
+            Assert.That(marks.All(mark => mark.Area.X >= slot.X * scale - 1 &&
+                mark.Area.X + mark.Area.Width <= slot.Right * scale + 1 &&
+                mark.Area.Y >= slot.Y * scale - 1 && mark.Area.Y + mark.Area.Height <= titleHeight * scale + 1), Is.True,
+                $"Caption role {button} glyph should stay within its surviving slot and outside client content.");
+        }
+    }
+
+    [Test]
+    public void Xp_blue_small_slots_are_suppressed_independently_and_too_short_caption_suppresses_all_faces()
+    {
+        const double width = 46, height = 100, border = 6, titleHeight = 32, scale = 1.25;
+        using var sampler = new FrameThemeSampler();
+        FrameThemePalette palette = sampler.Sample([SuppliedThemes.WindowsXpBlue], UiNativeTargetKind.Win32,
+            active: true, hovered: 0, pressed: 0, contentWidth: width, contentHeight: height);
+
+        UiGeometrySnapshot narrowGeometry = FrameGeometry(width, height, scale, border, titleHeight, palette, maximised: false);
+        using var narrowDrawing = new VulkanDrawingContext(scale, 0, 0, new LogicalBounds(0, 0, width, height));
+        UiFrameDrawing.DrawFrame(narrowDrawing, narrowGeometry, narrowGeometry.Frame!);
+        VulkanRoundedBox[] narrowFaces = narrowDrawing.Operations.OfType<VulkanRoundedBox>().ToArray();
+        Assert.That(narrowFaces, Has.Length.EqualTo(1), "Only the surviving Close slot is wide enough for a face.");
+        LogicalBounds closeSlot = UiFrameChromeLayout.ButtonBounds(3, width, border, titleHeight, CaptionLayout.Ordinary);
+        Assert.That(narrowFaces[0].Area.X, Is.GreaterThanOrEqualTo(closeSlot.X * scale));
+        Assert.That(narrowFaces[0].Area.X + narrowFaces[0].Area.Width, Is.LessThanOrEqualTo(closeSlot.Right * scale));
+        Assert.That(UiFrameChromeLayout.HitButton(closeSlot.X + closeSlot.Width / 2,
+            closeSlot.Y + closeSlot.Height / 2, width, border, titleHeight, CaptionLayout.Ordinary), Is.EqualTo(3));
+        Assert.That(UiFrameChromeLayout.ButtonBounds(2, width, border, titleHeight, CaptionLayout.Ordinary),
+            Is.EqualTo(new LogicalBounds(-24, 6, 32, 26)), "Paint suppression must not alter the native hit slot.");
+
+        UiGeometrySnapshot shortGeometry = FrameGeometry(500, height, scale, border, 12, palette, maximised: false);
+        using var shortDrawing = new VulkanDrawingContext(scale, 0, 0, new LogicalBounds(0, 0, 500, height));
+        UiFrameDrawing.DrawFrame(shortDrawing, shortGeometry, shortGeometry.Frame!);
+        Assert.That(shortDrawing.Operations.OfType<VulkanRoundedBox>(), Is.Empty,
+            "A caption too short to maintain the minimum face height should keep glyphs and faces off the band.");
+        Assert.That(UiFrameChromeLayout.ButtonBounds(3, 500, border, 12, CaptionLayout.Ordinary),
+            Is.EqualTo(new LogicalBounds(462, 6, 32, 6)), "The caption slot remains available to native input.");
+    }
+
+    [Test]
+    public void Xp_blue_hover_press_and_drag_out_change_face_state_without_moving_caption_slots()
+    {
+        const double width = 500, height = 300, border = 6, titleHeight = 32;
+        using var sampler = new FrameThemeSampler();
+        FrameThemePalette normal = sampler.Sample([SuppliedThemes.WindowsXpBlue], UiNativeTargetKind.Win32,
+            active: true, hovered: 0, pressed: 0, contentWidth: width, contentHeight: height);
+        FrameThemePalette inactive = sampler.Sample([SuppliedThemes.WindowsXpBlue], UiNativeTargetKind.Win32,
+            active: false, hovered: 0, pressed: 0, contentWidth: width, contentHeight: height);
+        FrameThemePalette hover = sampler.Sample([SuppliedThemes.WindowsXpBlue], UiNativeTargetKind.Win32,
+            active: true, hovered: 3, pressed: 0, contentWidth: width, contentHeight: height);
+        FrameThemePalette pressed = sampler.Sample([SuppliedThemes.WindowsXpBlue], UiNativeTargetKind.Win32,
+            active: true, hovered: 3, pressed: 3, contentWidth: width, contentHeight: height);
+        FrameThemePalette draggedOut = sampler.Sample([SuppliedThemes.WindowsXpBlue], UiNativeTargetKind.Win32,
+            active: true, hovered: 0, pressed: 3, contentWidth: width, contentHeight: height);
+
+        (RgbaColor? Background, RgbColor? Border, RgbColor? Lower) DrawCloseFace(
+            FrameThemePalette palette, bool active, int hovered, int down)
+        {
+            UiGeometrySnapshot geometry = FrameGeometry(width, height, 1, border, titleHeight, palette, maximised: false);
+            using var drawing = new VulkanDrawingContext(1, 0, 0, new LogicalBounds(0, 0, width, height));
+            UiFrameDrawing.DrawFrame(drawing, geometry, geometry.Frame! with
+                { Active = active, HoveredButton = hovered, PressedButton = down });
+            LogicalBounds slot = UiFrameChromeLayout.ButtonBounds(3, width, border, titleHeight, CaptionLayout.Ordinary);
+            VulkanRoundedBox face = drawing.Operations.OfType<VulkanRoundedBox>().Single(box =>
+                box.Area.X >= slot.X && box.Area.Y >= slot.Y &&
+                box.Area.X + box.Area.Width <= slot.Right && box.Area.Y + box.Area.Height <= slot.Bottom);
+            return (face.Background, face.BorderColour, face.BottomBorderColour);
+        }
+
+        var normalFace = DrawCloseFace(normal, true, 0, 0);
+        var inactiveFace = DrawCloseFace(inactive, false, 0, 0);
+        var hoverFace = DrawCloseFace(hover, true, 3, 0);
+        var pressedFace = DrawCloseFace(pressed, true, 3, 3);
+        var draggedOutFace = DrawCloseFace(draggedOut, true, 0, 3);
+
+        Assert.That(inactiveFace, Is.Not.EqualTo(normalFace), "The inactive frame should use its sampled face state.");
+        Assert.That(hoverFace, Is.Not.EqualTo(normalFace), "Hover should change the close face appearance.");
+        Assert.That(pressedFace, Is.Not.EqualTo(hoverFace), "Press should recess the close face while hovered.");
+        Assert.That(draggedOutFace, Is.EqualTo(normalFace),
+            "Dragging outside the pressed target should restore the normal face appearance.");
+    }
+
+    [Test]
+    public void Compiled_XP_close_uses_copied_gradient_and_rim_winners_and_explicit_none_uses_solid_fill()
+    {
+        const double width = 500, height = 300, border = 6, titleHeight = 32;
+        StyleSheet compiled = SuppliedThemes.WindowsXpBlue;
+        StyleSheet copy = new(compiled.Rules, ThemeAppearance.Light);
+        var gradientTop = new RgbColor(19, 47, 83);
+        var gradientBottom = new RgbColor(181, 149, 117);
+        var rim = new RgbColor(37, 73, 109);
+        var solid = new RgbaColor(131, 89, 47, 255);
+        StyleSheet authored = CompileStyleSheet("""
+            .gubb-frame-button.gubb-frame-close {
+              background-image: linear-gradient(to bottom, #132f53 0%, #132f53 25%, #b59575 75%, #b59575 100%);
+              background-color: #83592f;
+              border-top-color: #25496d; border-left-color: #25496d; border-right-color: #25496d;
+            }
+            """);
+        FrameThemePalette sampled;
+        using (var sampler = new FrameThemeSampler())
+            sampled = sampler.Sample([copy, authored], UiNativeTargetKind.Win32,
+                active: true, hovered: 0, pressed: 0, contentWidth: width, contentHeight: height);
+
+        Assert.That(sampled.Treatment, Is.EqualTo(FrameThemeTreatment.Generic));
+        UiGeometrySnapshot geometry = FrameGeometry(width, height, 1, border, titleHeight, sampled, maximised: false);
+        LogicalBounds slot = UiFrameChromeLayout.ButtonBounds(3, width, border, titleHeight, sampled.CaptionLayout);
+        using var gradientDrawing = new VulkanDrawingContext(1, 0, 0, new LogicalBounds(0, 0, width, height));
+        UiFrameDrawing.DrawFrame(gradientDrawing, geometry, geometry.Frame!);
+        VulkanRoundedBox gradientFace = gradientDrawing.Operations.OfType<VulkanRoundedBox>().Single(box =>
+            box.Area.X >= slot.X && box.Area.Y >= slot.Y && box.Area.X + box.Area.Width <= slot.Right);
+        Assert.That(gradientFace.BorderColour, Is.EqualTo(rim));
+        Assert.That(gradientDrawing.Operations.OfType<VulkanFill>().Any(fill =>
+            fill.Area.X >= gradientFace.Area.X && fill.Area.X + fill.Area.Width <= gradientFace.Area.X + gradientFace.Area.Width &&
+            (Matches(fill, gradientTop) || Matches(fill, gradientBottom))), Is.True);
+
+        StyleSheet reset = CompileStyleSheet(".gubb-frame-button.gubb-frame-close { background-image: none; background-color: #83592f; }");
+        using var resetSampler = new FrameThemeSampler();
+        FrameThemePalette resetPalette = resetSampler.Sample([copy, reset], UiNativeTargetKind.Win32,
+            active: true, hovered: 0, pressed: 0, contentWidth: width, contentHeight: height);
+        Assert.That(resetPalette.Close.ImageWinner, Is.True);
+        Assert.That(resetPalette.Close.FillGradient, Is.Null);
+        UiGeometrySnapshot resetGeometry = FrameGeometry(width, height, 1, border, titleHeight, resetPalette, maximised: false);
+        using var resetDrawing = new VulkanDrawingContext(1, 0, 0, new LogicalBounds(0, 0, width, height));
+        UiFrameDrawing.DrawFrame(resetDrawing, resetGeometry, resetGeometry.Frame!);
+        VulkanRoundedBox resetFace = resetDrawing.Operations.OfType<VulkanRoundedBox>().Single(box =>
+            box.Area.X >= slot.X && box.Area.Y >= slot.Y && box.Area.X + box.Area.Width <= slot.Right);
+        Assert.That(resetFace.Background, Is.EqualTo(solid));
+        Assert.That(resetDrawing.Operations.OfType<VulkanFill>().Any(fill =>
+            fill.Area.X >= resetFace.Area.X && fill.Area.X + fill.Area.Width <= resetFace.Area.X + resetFace.Area.Width &&
+            (Matches(fill, gradientTop) || Matches(fill, gradientBottom))), Is.False);
+    }
+
+    [Test]
+    public void Compiled_XP_frame_copy_recolours_surface_band_and_every_button_then_none_uses_solid_parts()
+    {
+        const double width = 500, height = 300, border = 6, titleHeight = 32;
+        StyleSheet copy = new(SuppliedThemes.WindowsXpBlue.Rules, ThemeAppearance.Light);
+        RgbColor top = new(19, 47, 83), bottom = new(181, 149, 117), rim = new(37, 73, 109);
+        RgbaColor solid = new(131, 89, 47, 255);
+        StyleSheet authored = CompileStyleSheet("""
+            .gubb-frame { background-color: #83592f; border-top-color: #25496d; }
+            .gubb-frame-title-band {
+              background-image: linear-gradient(to bottom, #132f53 0%, #132f53 25%, #b59575 75%, #b59575 100%);
+              border-bottom-color: #25496d; padding-top: 1px;
+            }
+            .gubb-frame-button {
+              background-image: linear-gradient(to bottom, #132f53 0%, #132f53 25%, #b59575 75%, #b59575 100%);
+              border-top-color: #25496d; border-left-color: #25496d; border-right-color: #25496d;
+            }
+            .gubb-frame-button.gubb-frame-close {
+              background-image: linear-gradient(to bottom, #132f53 0%, #132f53 25%, #b59575 75%, #b59575 100%);
+              border-top-color: #25496d; border-left-color: #25496d; border-right-color: #25496d;
+            }
+            """);
+
+        FrameThemePalette palette;
+        using (var sampler = new FrameThemeSampler())
+            palette = sampler.Sample([copy, authored], UiNativeTargetKind.Win32, true, 0, 0, width, height);
+
+        Assert.That(palette.Treatment, Is.EqualTo(FrameThemeTreatment.Generic), "The copied sheet must not use supplied-theme identity.");
+        Assert.That(palette.SurfacePart is { ArtworkWinner: true, Artwork: "xp-blue", FillWinner: true }, Is.True);
+        Assert.That(palette.SurfacePart!.Value.Fill, Is.EqualTo(solid));
+        Assert.That(palette.SurfacePart.Value.Border?.Top?.Color, Is.EqualTo(rim));
+        Assert.That(palette.CaptionBand is { ArtworkWinner: true, Artwork: "xp-blue", ImageWinner: true }, Is.True);
+        Assert.That(palette.CaptionBand!.Value.FillGradient?.Stops[0].Colour, Is.EqualTo(top));
+        Assert.That(palette.CaptionBand.Value.FillGradient?.Stops[^1].Colour, Is.EqualTo(bottom));
+        Assert.That(new[] { palette.Minimise, palette.Maximise, palette.Close }.All(button =>
+            button.ImageWinner && button.FrameArtworkWinner && button.FrameArtwork == "xp-blue" && button.Border?.Top?.Color == rim), Is.True);
+
+        UiGeometrySnapshot geometry = FrameGeometry(width, height, 1, border, titleHeight, palette, maximised: false);
+        using var drawing = new VulkanDrawingContext(1, 0, 0, new LogicalBounds(0, 0, width, height));
+        UiFrameDrawing.DrawFrame(drawing, geometry, geometry.Frame!);
+        Assert.That(drawing.Operations.OfType<VulkanRoundedBox>().ToArray(), Has.Length.EqualTo(3));
+        Assert.That(drawing.Operations.OfType<VulkanFill>().Any(fill => Matches(fill, top)), Is.True);
+        Assert.That(drawing.Operations.OfType<VulkanFill>().Any(fill => Matches(fill, bottom)), Is.True);
+        Assert.That(drawing.Operations.OfType<VulkanFill>().Any(fill => Matches(fill, rim)), Is.True);
+
+        StyleSheet reset = CompileStyleSheet("""
+            .gubb-frame-title-band { background-image: none; background-color: #83592f; }
+            .gubb-frame-button { background-image: none; background-color: #83592f; }
+            .gubb-frame-button.gubb-frame-close { background-image: none; background-color: #83592f; }
+            """);
+        using var resetSampler = new FrameThemeSampler();
+        FrameThemePalette resetPalette = resetSampler.Sample([copy, reset], UiNativeTargetKind.Win32, true, 0, 0, width, height);
+        Assert.That(resetPalette.CaptionBand!.Value.ImageWinner, Is.True);
+        Assert.That(resetPalette.CaptionBand.Value.FillGradient, Is.Null);
+        Assert.That(resetPalette.Minimise.FillGradient, Is.Null);
+        UiGeometrySnapshot resetGeometry = FrameGeometry(width, height, 1, border, titleHeight, resetPalette, maximised: false);
+        using var resetDrawing = new VulkanDrawingContext(1, 0, 0, new LogicalBounds(0, 0, width, height));
+        UiFrameDrawing.DrawFrame(resetDrawing, resetGeometry, resetGeometry.Frame!);
+        Assert.That(resetDrawing.Operations.OfType<VulkanRoundedBox>().All(box => box.Background == solid), Is.True);
+        Assert.That(resetDrawing.Operations.OfType<VulkanFill>().Any(fill => Matches(fill, top) || Matches(fill, bottom)), Is.False);
+    }
+
+    private static StyleSheet CompileStyleSheet(string css)
+    {
+        CompiledUiDescription compiled = HtmlUiCompiler.Compile($"<style>{css}</style><div></div>", "frame-test.html");
+        using var stream = new MemoryStream();
+        CompiledUiCodec.Write(stream, compiled);
+        stream.Position = 0;
+        return CompiledUiLoader.LoadStyleSheet(CompiledUiCodec.Read(stream));
+    }
+
+    [TestCase(500, 300, false, false)]
+    [TestCase(420, 240, false, false)]
+    [TestCase(500, 300, true, false)]
+    [TestCase(120, 100, false, false)]
+    [TestCase(120, 100, false, true)]
+    public void Xp_blue_caption_geometry_keeps_hit_slots_and_title_clearance(
+        double width, double height, bool maximised, bool closeOnly)
+    {
+        UiFrameCaptionPolicy policy = closeOnly ? UiFrameCaptionPolicy.CloseOnly : UiFrameCaptionPolicy.Standard;
+        double border = maximised ? 0 : 6;
+        const double titleHeight = 32;
+        var icon = new DecodedRasterImage(16, 16, new byte[16 * 16 * 4]);
+        var image = UiFrameChromeLayout.CaptionLayout(icon, width, height, border, titleHeight,
+            CaptionLayout.Ordinary, policy);
+        int firstButton = policy == UiFrameCaptionPolicy.CloseOnly ? 3 : 1;
+        LogicalBounds firstSlot = UiFrameChromeLayout.ButtonBounds(firstButton, width, border, titleHeight,
+            CaptionLayout.Ordinary);
+
+        Assert.That(image.Icon is not null, Is.EqualTo(width > 120 || policy == UiFrameCaptionPolicy.CloseOnly),
+            "Caption icons should remain when the selected button span leaves enough title width.");
+        if (image.Icon is { } iconBounds)
+            Assert.That(iconBounds.Right, Is.LessThanOrEqualTo(image.Title.X));
+        Assert.That(image.Title.Right, Is.LessThanOrEqualTo(firstSlot.X));
+        Assert.That(UiFrameChromeLayout.IsTitleArea(border + 1, border + 1, width, border, titleHeight,
+            CaptionLayout.Ordinary, policy), Is.True);
+        for (int button = 1; button <= 3; button++)
+        {
+            LogicalBounds slot = UiFrameChromeLayout.ButtonBounds(button, width, border, titleHeight,
+                CaptionLayout.Ordinary);
+            int expected = UiFrameChromeLayout.IsButtonPresent(button, policy) ? button : 0;
+            Assert.That(UiFrameChromeLayout.HitButton(slot.X + slot.Width / 2, slot.Y + slot.Height / 2,
+                width, border, titleHeight, CaptionLayout.Ordinary, policy), Is.EqualTo(expected));
+        }
+        Assert.That(UiFrameChromeLayout.HitButton(width - border - UiFrameChromeLayout.ButtonSpan(
+                CaptionLayout.Ordinary, policy) - 1, titleHeight / 2, width, border,
+            titleHeight, CaptionLayout.Ordinary, policy), Is.Zero,
+            "The title-to-button clearance should remain a non-button drag area.");
+    }
+
+    [Test]
+    public void Tool_window_title_height_is_compact_and_small_titles_clamp_button_height()
+    {
+        Assert.That(UiFrameChromeLayout.TitleHeight(new UiWindowOptions("tool", 100, 100) { ToolWindow = true }), Is.EqualTo(24));
+        Assert.That(UiFrameChromeLayout.TitleHeight(new UiWindowOptions("standard", 100, 100)), Is.EqualTo(32));
+        Assert.That(UiFrameChromeLayout.ButtonBounds(3, 80, 2, 1, CaptionLayout.Ordinary).Height, Is.Zero);
+        Assert.Throws<ArgumentOutOfRangeException>(() => UiFrameChromeLayout.ButtonBounds(0, 100, 1, 20, CaptionLayout.Ordinary));
+    }
+
+    [Test]
+    public void Caption_icon_keeps_null_geometry_and_fits_rectangular_images_before_title()
+    {
+        var image = new DecodedRasterImage(32, 8, new byte[32 * 8 * 4]);
+        var originalTitle = new LogicalBounds(9, 7, 126, 20);
+
+        var withoutIcon = UiFrameChromeLayout.CaptionLayout(null, 240, 200, 1, 32,
+            CaptionLayout.Ordinary, UiFrameCaptionPolicy.Standard);
+        var withIcon = UiFrameChromeLayout.CaptionLayout(image, 240, 200, 1, 32,
+            CaptionLayout.Ordinary, UiFrameCaptionPolicy.Standard);
+
+        Assert.That(withoutIcon.Icon, Is.Null);
+        Assert.That(withoutIcon.Title, Is.EqualTo(originalTitle));
+        Assert.That(withIcon.Icon, Is.EqualTo(new LogicalBounds(9, 14, 16, 4)));
+        Assert.That(withIcon.Title, Is.EqualTo(new LogicalBounds(33, 7, 102, 20)));
+        Assert.That(withIcon.Icon!.Value.Right, Is.LessThanOrEqualTo(withIcon.Title.X));
+    }
+
+    [Test]
+    public void Caption_icon_omits_image_when_title_is_too_narrow_and_centres_compact_image()
+    {
+        var image = new DecodedRasterImage(8, 8, new byte[8 * 8 * 4]);
+        var narrow = UiFrameChromeLayout.CaptionLayout(image, 153, 200, 1, 32,
+            CaptionLayout.Ordinary, UiFrameCaptionPolicy.Standard);
+        var compact = UiFrameChromeLayout.CaptionLayout(image, 240, 200, 1, 24,
+            CaptionLayout.Ordinary, UiFrameCaptionPolicy.CloseOnly);
+        var tooShort = UiFrameChromeLayout.CaptionLayout(image, 240, 200, 1, 12,
+            CaptionLayout.Ordinary, UiFrameCaptionPolicy.Standard);
+        var tooShallow = UiFrameChromeLayout.CaptionLayout(image, 240, 12, 1, 32,
+            CaptionLayout.Ordinary, UiFrameCaptionPolicy.Standard);
+
+        Assert.That(narrow.Icon, Is.Null);
+        Assert.That(narrow.Title, Is.EqualTo(new LogicalBounds(9, 7, 39, 20)));
+        Assert.That(compact.Icon, Is.EqualTo(new LogicalBounds(9, 4, 16, 16)));
+        Assert.That(compact.Title.Y, Is.EqualTo(2));
+        Assert.That(compact.Icon!.Value.Right, Is.LessThanOrEqualTo(compact.Title.X));
+        Assert.That(tooShort.Icon, Is.Null);
+        Assert.That(tooShallow.Icon, Is.Null);
+    }
+
+    [Test]
+    public void Caption_icon_records_scaled_clipped_image_and_null_frame_has_no_image()
+    {
+        var image = new DecodedRasterImage(16, 8, new byte[16 * 8 * 4]);
+        UiGeometrySnapshot Geometry(DecodedRasterImage? icon) => new(new WindowGeometry(new LogicalBounds(0, 0, 276, 368), 1.5),
+            420, 600, Frame: new UiFrameSnapshot(UiNativeTargetKind.Win32, "caption", true, false,
+                0, 0, 2, 32, Icon: icon));
+
+        UiGeometrySnapshot withIconGeometry = Geometry(image);
+        using var withIcon = new VulkanDrawingContext(1.5, 0, 0, new LogicalBounds(0, 0, 280, 400),
+            new PixelBounds(18, 20, 15, 8));
+        UiFrameDrawing.DrawFrame(withIcon, withIconGeometry, withIconGeometry.Frame!);
+        VulkanImageDraw imageDraw = withIcon.Operations.OfType<VulkanImageDraw>().Single();
+
+        Assert.That(imageDraw.Area, Is.EqualTo(new PixelBounds(15, 18, 24, 12)));
+        Assert.That(imageDraw.Clipping, Is.EqualTo(new PixelBounds(18, 20, 15, 8)));
+        Assert.That(imageDraw.Source, Is.SameAs(image));
+
+        UiGeometrySnapshot noIconGeometry = Geometry(null);
+        using var withoutIcon = new VulkanDrawingContext(1.5, 0, 0, new LogicalBounds(0, 0, 280, 400));
+        UiFrameDrawing.DrawFrame(withoutIcon, noIconGeometry, noIconGeometry.Frame!);
+        Assert.That(withoutIcon.Operations.OfType<VulkanImageDraw>(), Is.Empty);
+    }
+
+    [Test]
+    public void Managed_frame_theme_sampler_uses_host_fallback_colours_and_cache_inputs()
+    {
+        using var sampler = new FrameThemeSampler();
+        IReadOnlyList<StyleSheet> themes = Array.Empty<StyleSheet>();
+
+        FrameThemePalette win32 = sampler.Sample(themes, UiNativeTargetKind.Win32, active: true, hovered: 1,
+            pressed: 0, contentWidth: 300, contentHeight: 200);
+        FrameThemePalette cached = sampler.Sample(themes, UiNativeTargetKind.Win32, active: true, hovered: 1,
+            pressed: 0, contentWidth: 300, contentHeight: 200);
+        FrameThemePalette wayland = sampler.Sample(themes, UiNativeTargetKind.Wayland, active: true, hovered: 1,
+            pressed: 0, contentWidth: 300, contentHeight: 200);
+
+        Assert.That(win32, Is.EqualTo(cached));
+        Assert.That(win32.Surface, Is.EqualTo(new RgbaColor(56, 56, 56, 255)));
+        Assert.That(win32.Minimise.Fill, Is.EqualTo(new RgbaColor(89, 89, 89, 255)));
+        Assert.That(wayland.Minimise.Fill, Is.EqualTo(new RgbaColor(71, 71, 71, 255)));
+        Assert.That(win32.Treatment, Is.EqualTo(FrameThemeTreatment.Generic));
+    }
+
+    [Test]
+    public void Managed_frame_theme_sampler_captures_explicit_side_colours_and_widths()
+    {
+        var top = new RgbColor(11, 21, 31);
+        var right = new RgbColor(41, 51, 61);
+        var bottom = new RgbColor(71, 81, 91);
+        var left = new RgbColor(101, 111, 121);
+        var sheet = new StyleSheet([
+            new StyleRule(".gubb-frame",
+                new StyleDeclaration<LayoutLength>(LayoutProperties.BorderTopWidth, StyleValue<LayoutLength>.From(LayoutLength.Pixels(1))),
+                new StyleDeclaration<LayoutLength>(LayoutProperties.BorderRightWidth, StyleValue<LayoutLength>.From(LayoutLength.Pixels(2))),
+                new StyleDeclaration<LayoutLength>(LayoutProperties.BorderBottomWidth, StyleValue<LayoutLength>.From(LayoutLength.Pixels(3))),
+                new StyleDeclaration<LayoutLength>(LayoutProperties.BorderLeftWidth, StyleValue<LayoutLength>.From(LayoutLength.Pixels(4))),
+                new StyleDeclaration<LayoutBorderStyle>(LayoutProperties.BorderTopStyle, StyleValue<LayoutBorderStyle>.From(LayoutBorderStyle.Solid)),
+                new StyleDeclaration<LayoutBorderStyle>(LayoutProperties.BorderRightStyle, StyleValue<LayoutBorderStyle>.From(LayoutBorderStyle.Solid)),
+                new StyleDeclaration<LayoutBorderStyle>(LayoutProperties.BorderBottomStyle, StyleValue<LayoutBorderStyle>.From(LayoutBorderStyle.Solid)),
+                new StyleDeclaration<LayoutBorderStyle>(LayoutProperties.BorderLeftStyle, StyleValue<LayoutBorderStyle>.From(LayoutBorderStyle.Solid)),
+                new StyleDeclaration<RgbColor?>(LayoutProperties.BorderTopColor, StyleValue<RgbColor?>.From(top)),
+                new StyleDeclaration<RgbColor?>(LayoutProperties.BorderRightColor, StyleValue<RgbColor?>.From(right)),
+                new StyleDeclaration<RgbColor?>(LayoutProperties.BorderBottomColor, StyleValue<RgbColor?>.From(bottom)),
+                new StyleDeclaration<RgbColor?>(LayoutProperties.BorderLeftColor, StyleValue<RgbColor?>.From(left)))
+        ]);
+
+        using var sampler = new FrameThemeSampler();
+        FrameThemePalette sampled = sampler.Sample([sheet], UiNativeTargetKind.Win32, active: true, hovered: 0,
+            pressed: 0, contentWidth: 300, contentHeight: 200);
+
+        Assert.That(sampled.Border, Is.EqualTo(new FrameThemeBorder(
+            new FrameThemeEdge(top, 1), new FrameThemeEdge(right, 2),
+            new FrameThemeEdge(bottom, 3), new FrameThemeEdge(left, 4))));
+    }
+
+    [Test]
+    public void Themed_frame_edges_meet_at_scaled_outer_bounds_without_client_damage()
+    {
+        RgbColor top = new(11, 21, 31), right = new(41, 51, 61);
+        RgbColor bottom = new(71, 81, 91), left = new(101, 111, 121);
+        FrameThemeBorder edges = new(new(top, 1), new(right, 1), new(bottom, 1), new(left, 1));
+        FrameThemePalette palette = FramePalette(edges);
+        UiGeometrySnapshot geometry = FrameGeometry(20, 20, 1.5, 4, 8, palette, maximised: false);
+        using var drawing = new VulkanDrawingContext(1.5, 0, 0, new LogicalBounds(0, 0, 20, 20));
+
+        UiFrameDrawing.DrawFrame(drawing, geometry, geometry.Frame!);
+
+        AssertFrameEdge(drawing, top, new PixelBounds(0, 0, 30, 2));
+        AssertFrameEdge(drawing, left, new PixelBounds(0, 2, 2, 27));
+        AssertFrameEdge(drawing, right, new PixelBounds(29, 2, 1, 27));
+        AssertFrameEdge(drawing, bottom, new PixelBounds(0, 29, 30, 1));
+        AssertNoFrameEdgeIntersectsClient(drawing, [top, right, bottom, left], new PixelBounds(6, 12, 18, 12));
+    }
+
+    [TestCase(3, 10, 1.5, false)]
+    [TestCase(20, 20, 1.5, true)]
+    public void Narrow_and_maximised_frames_clip_custom_edges_to_available_chrome(
+        double width, double height, double scale, bool maximised)
+    {
+        RgbColor top = new(11, 21, 31), right = new(41, 51, 61);
+        RgbColor bottom = new(71, 81, 91), left = new(101, 111, 121);
+        FrameThemeBorder edges = new(new(top, 4), new(right, 4), new(bottom, 4), new(left, 4));
+        FrameThemePalette palette = FramePalette(edges);
+        uint pixelWidth = (uint)Math.Round(width * scale, MidpointRounding.AwayFromZero);
+        uint pixelHeight = (uint)Math.Round(height * scale, MidpointRounding.AwayFromZero);
+        UiGeometrySnapshot geometry = FrameGeometry(width, height, scale, 2, 6, palette, maximised);
+        using var drawing = new VulkanDrawingContext(scale, 0, 0, new LogicalBounds(0, 0, width, height));
+
+        UiFrameDrawing.DrawFrame(drawing, geometry, geometry.Frame!);
+
+        VulkanFill[] edgeFills = drawing.Operations.OfType<VulkanFill>()
+            .Where(fill => Matches(fill, top) || Matches(fill, right) || Matches(fill, bottom) || Matches(fill, left)).ToArray();
+        Assert.That(edgeFills, Is.Not.Empty);
+        Assert.That(edgeFills.All(fill => fill.Area.X >= 0 && fill.Area.Y >= 0 &&
+            fill.Area.X + fill.Area.Width <= pixelWidth && fill.Area.Y + fill.Area.Height <= pixelHeight), Is.True);
+        float clientX = maximised ? 0 : (float)Math.Round(2 * scale, MidpointRounding.AwayFromZero);
+        float clientY = (float)Math.Round(6 * scale, MidpointRounding.AwayFromZero);
+        float clientWidth = maximised ? pixelWidth : Math.Max(0, pixelWidth - (float)Math.Round(4 * scale, MidpointRounding.AwayFromZero));
+        float clientBottom = maximised ? pixelHeight : pixelHeight - (float)Math.Round(2 * scale, MidpointRounding.AwayFromZero);
+        AssertNoFrameEdgeIntersectsClient(drawing, [top, right, bottom, left],
+            new PixelBounds(clientX, clientY, clientWidth, Math.Max(0, clientBottom - clientY)));
+
+        if (maximised)
+        {
+            Assert.That(edgeFills.Any(fill => Matches(fill, bottom) || Matches(fill, left) || Matches(fill, right)), Is.False);
+            Assert.That(edgeFills.Any(fill => Matches(fill, top)), Is.True);
+        }
+        else
+        {
+            PixelBounds[] leftAreas = edgeFills.Where(fill => Matches(fill, left)).Select(fill => fill.Area).ToArray();
+            PixelBounds[] rightAreas = edgeFills.Where(fill => Matches(fill, right)).Select(fill => fill.Area).ToArray();
+            Assert.That(leftAreas.All(a => rightAreas.All(b => a.X + a.Width <= b.X || b.X + b.Width <= a.X)), Is.True);
+        }
+    }
+
+    private static FrameThemePalette FramePalette(FrameThemeBorder edges) => new(
+        new RgbaColor(0, 84, 227, 255), RgbColor.White,
+        new FrameThemeButtonPalette(RgbColor.White, null), new FrameThemeButtonPalette(RgbColor.White, null),
+        new FrameThemeButtonPalette(RgbColor.White, null), FrameThemeTreatment.WindowsXpBlue, edges);
+
+    private static UiGeometrySnapshot FrameGeometry(double width, double height, double scale, double border,
+        double titleHeight, FrameThemePalette palette, bool maximised,
+        UiFrameCaptionPolicy policy = UiFrameCaptionPolicy.Standard)
+    {
+        uint pixels(double value) => (uint)Math.Round(value * scale, MidpointRounding.AwayFromZero);
+        var bounds = new LogicalBounds(0, 0, width, height);
+        return new(new WindowGeometry(bounds, scale), pixels(width), pixels(height), Frame: new UiFrameSnapshot(
+            UiNativeTargetKind.Win32, "frame", true, maximised, 0, 0, border, titleHeight, palette, policy,
+            CaptionLayout: palette.CaptionLayout));
+    }
+
+    private static void AssertFrameEdge(VulkanDrawingContext drawing, RgbColor colour, PixelBounds bounds) =>
+        Assert.That(drawing.Operations.OfType<VulkanFill>().Any(fill => Matches(fill, colour) && fill.Area == bounds), Is.True,
+            $"Expected {colour} edge at {bounds}.");
+
+    private static void AssertNoFrameEdgeIntersectsClient(VulkanDrawingContext drawing, RgbColor[] colours,
+        PixelBounds client)
+    {
+        bool intersects(PixelBounds a, PixelBounds b) => a.X < b.X + b.Width && a.X + a.Width > b.X &&
+            a.Y < b.Y + b.Height && a.Y + a.Height > b.Y;
+        Assert.That(drawing.Operations.OfType<VulkanFill>().Where(fill => colours.Any(colour => Matches(fill, colour)))
+            .Any(fill => intersects(fill.Area, client)), Is.False);
+    }
+
+    private static bool Matches(VulkanFill fill, RgbColor colour) =>
+        fill.R == colour.R / 255f && fill.G == colour.G / 255f && fill.B == colour.B / 255f;
+
+    private static IEnumerable<VulkanFill> FillsWithin(VulkanDrawingContext drawing, LogicalBounds bounds, double scale = 1) =>
+        drawing.Operations.OfType<VulkanFill>().Where(fill => fill.Area.X >= bounds.X * scale && fill.Area.Y >= bounds.Y * scale &&
+            fill.Area.X + fill.Area.Width <= bounds.Right * scale && fill.Area.Y + fill.Area.Height <= bounds.Bottom * scale);
+
+    private static float Span(PixelBounds[] areas, bool horizontal) => horizontal
+        ? areas.Max(area => area.X + area.Width) - areas.Min(area => area.X)
+        : areas.Max(area => area.Y + area.Height) - areas.Min(area => area.Y);
+}

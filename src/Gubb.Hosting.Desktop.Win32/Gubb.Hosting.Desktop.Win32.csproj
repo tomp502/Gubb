@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <AssemblyName>Gubb.Hosting.Desktop</AssemblyName>
+    <RootNamespace>Gubb.Hosting</RootNamespace>
+    <DefineConstants>$(DefineConstants);GUBB_DESKTOP_WIN32</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Gubb.Hosting.Desktop/GubbApplication.cs" Link="GubbApplication.cs" />
+    <ProjectReference Include="../Gubb.Hosting/Gubb.Hosting.csproj" />
+    <ProjectReference Include="../Gubb.Hosting.Win32/Gubb.Hosting.Win32.csproj" />
+    <ProjectReference Include="../Gubb.Hosting.Vulkan/Gubb.Hosting.Vulkan.csproj" />
+  </ItemGroup>
+</Project>

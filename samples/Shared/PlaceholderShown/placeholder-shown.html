@@ -1,0 +1,39 @@
+<style>
+  * { display: block; box-sizing: border-box; }
+  #sample { width: 620px; max-width: 100%; padding: 18px; color: #e8edf2; background-color: #121c25; font-family: "Noto Sans"; font-size: 14px; }
+  #heading { margin-bottom: 6px; color: #f2f6f8; font-size: 22px; }
+  #instructions { margin-bottom: 14px; color: #d4dfe6; font-size: 13px; }
+  .field-label { margin-bottom: 3px; color: #8fd4ef; font-size: 13px; }
+  .field { width: 100%; height: 32px; margin-bottom: 10px; padding: 5px 7px; color: #edf4f7; background-color: #10191f; font-family: "Noto Sans"; font-size: 13px; }
+  .field:placeholder-shown { color: #f2f6f8; background-color: #193044; border: 2px solid #70d6ff; }
+  .notes { width: 100%; height: 64px; margin-bottom: 10px; padding: 6px; color: #edf4f7; background-color: #10191f; font-family: "Noto Sans"; font-size: 13px; white-space: normal; }
+  .notes:placeholder-shown { color: #f2f6f8; background-color: #193044; border: 2px solid #70d6ff; }
+</style>
+<div id="sample">
+  <h1 id="heading">Placeholder shown</h1>
+  <label id="instructions">Blue fields have an empty value and a non-empty hint. The match is independent of focus, read-only and disabled state; whitespace counts as a value.</label>
+
+  <label id="empty-text-label" class="field-label" for="empty-text">Empty text</label>
+  <input id="empty-text" class="field" type="text" placeholder="Type a value">
+
+  <label id="filled-text-label" class="field-label" for="filled-text">Filled text</label>
+  <input id="filled-text" class="field" type="text" value="Type a value" placeholder="Type a value">
+
+  <label id="empty-password-label" class="field-label" for="empty-password">Empty password</label>
+  <input id="empty-password" class="field" type="password" placeholder="Enter a password">
+
+  <label id="readonly-label" class="field-label" for="readonly-text">Empty read-only text</label>
+  <input id="readonly-text" class="field" type="text" placeholder="Read-only hint" readonly>
+
+  <label id="disabled-label" class="field-label" for="disabled-text">Empty disabled text</label>
+  <input id="disabled-text" class="field" type="text" placeholder="Disabled hint" disabled>
+
+  <label id="empty-notes-label" class="field-label" for="empty-notes">Empty multiline notes</label>
+  <textarea id="empty-notes" class="notes" wrap="off" placeholder="Add notes here"></textarea>
+
+  <label id="filled-notes-label" class="field-label" for="filled-notes">Multiline notes with whitespace</label>
+  <textarea id="filled-notes" class="notes" wrap="off" placeholder="Add notes here"> </textarea>
+
+  <label id="no-hint-label" class="field-label" for="no-hint">Empty text without a hint</label>
+  <input id="no-hint" class="field" type="text">
+</div>

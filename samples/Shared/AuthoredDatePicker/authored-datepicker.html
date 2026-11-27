@@ -1,0 +1,11 @@
+<style>
+  * { display: block; box-sizing: border-box; }
+  #app { display: flex; flex-direction: column; gap: 12px; width: 360px; height: 120px; flex-basis: 120px; min-height: 120px; padding: 12px; }
+  #heading { height: 24px; flex-basis: 24px; min-height: 24px; flex-shrink: 0; font-size: 18px; }
+  #appointment-date { width: 260px; height: 36px; flex-basis: 36px; min-width: 0px; min-height: 36px; flex-shrink: 0; }
+</style>
+
+<div id="app">
+  <label id="heading">Appointment date</label>
+  <div id="appointment-date" class="appointment-date" data-gubb-datepicker="true" data-gubb-selected-date="2026-11-04"></div>
+</div>

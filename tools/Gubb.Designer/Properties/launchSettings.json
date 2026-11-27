@@ -1,0 +1,10 @@
+{
+  "profiles": {
+    "Gubb.Designer": {
+      "commandName": "Executable",
+      "executablePath": "$(TargetDir)$(TargetName).exe",
+      "workingDirectory": "$(TargetDir)",
+      "commandLineArgs": ""
+    }
+  }
+}

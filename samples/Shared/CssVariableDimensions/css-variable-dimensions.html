@@ -1,0 +1,78 @@
+<style>
+  * { display: block; box-sizing: border-box; }
+  #sizing-demo {
+    --demo-width: 100%;
+    --demo-min-width: 280px;
+    --demo-max-width: 920px;
+    --heading-height: 2em;
+    --heading-min-height: 1.8em;
+    --heading-max-height: 2.2em;
+    --card-basis: 15rem;
+    --card-min-width: 220px;
+    --card-max-width: 400px;
+    --card-min-height: 9rem;
+    --card-max-height: 14rem;
+    width: var(--demo-width);
+    min-width: var(--demo-min-width);
+    max-width: var(--demo-max-width);
+    padding: 16px;
+    color: #edf4fa;
+    background-color: #17232e;
+  }
+  #sizing-demo:hover {
+    --card-basis: 18rem;
+    --card-min-height: 12rem;
+  }
+  #title {
+    height: var(--heading-height);
+    min-height: var(--heading-min-height);
+    max-height: var(--heading-max-height);
+    font-size: 22px;
+  }
+  #resize-cue { height: 36px; margin-bottom: 12px; }
+  #cards { display: flex; flex-direction: row; flex-wrap: wrap; gap: 10px; }
+  .card {
+    flex-grow: 1;
+    flex-shrink: 1;
+    flex-basis: var(--card-basis);
+    min-width: var(--card-min-width);
+    max-width: var(--card-max-width);
+    min-height: var(--card-min-height);
+    max-height: var(--card-max-height);
+    padding: 12px;
+    color: #f4f7fa;
+    background-color: #31495d;
+  }
+  .card-title { height: 24px; font-size: 16px; }
+  .card-copy { font-size: 13px; }
+  @media (min-width: 600px) {
+    #sizing-demo {
+      --demo-min-width: 360px;
+      --demo-max-width: 1040px;
+      --card-basis: 42%;
+      --card-min-width: 240px;
+      --card-max-width: 460px;
+      --card-min-height: 10rem;
+      --card-max-height: 15rem;
+    }
+  }
+</style>
+
+<div>
+<article id="sizing-demo">
+  This article uses inherited length values to size its pane, heading and cards. Resize to inspect the min-width condition.
+  <label id="title">Sizing from shared variables</label>
+  <label id="resize-cue">Point here to change the card sizing definition.</label>
+  <div id="cards">
+    <div id="card-one" class="card">
+      <label id="card-one-title" class="card-title">Responsive bounds</label>
+      <label id="card-one-copy" class="card-copy">The containing pane uses variable width and min/max-width. Resize across 600px to see its selected bounds change.</label>
+    </div>
+    <div id="card-two" class="card">
+      <label id="card-two-title" class="card-title">Basis and height</label>
+      <label id="card-two-copy" class="card-copy">Both cards inherit a shared flex-basis and min/max-height palette. Hovering the sizing cue label changes the ancestor's basis and minimum height.</label>
+    </div>
+  </div>
+  This closing text follows the cards in the article flow.
+</article>
+</div>

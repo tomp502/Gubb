@@ -1,0 +1,26 @@
+<style>
+    #list-box-heading, #list-box-instructions, #list-box-theme, #list-box-selection, #list-box-checked, #list-box-used { display: block; }
+    #list-box-heading { font-size: 24px; }
+    #list-box-selection, #list-box-checked, #list-box-used { font-size: 15px; }
+    #list-box-selection-actions, #list-box-item-actions { display: flex; flex-direction: row; flex-wrap: wrap; gap: 6px; flex-shrink: 0; }
+    #list-box-control { width: 360px; }
+</style>
+<div id="list-box-sample">
+  <label id="list-box-heading">ListBox selection</label>
+  <label id="list-box-instructions">Extended: Ctrl toggles, Shift selects a range. Ctrl+Space toggles; Ctrl+A selects all.</label>
+  <label id="list-box-theme" style="font-size:12px">Theme: WinForms Light (F6)</label>
+  <label id="list-box-selection">Selected: none</label>
+  <div id="list-box-selection-actions">
+    <button id="list-box-selection-mode">Selection mode: Single</button>
+    <button id="list-box-set-selection">Select sample set</button>
+  </div>
+  <div id="list-box-item-actions">
+    <button id="list-box-remove-selection">Remove selected items</button>
+    <button id="list-box-move-selected-up">Move selected up</button>
+    <button id="list-box-use-selected">Use selected items</button>
+    <button id="list-box-use-checked">Use checked items</button>
+  </div>
+  <label id="list-box-checked">Checked: none</label>
+  <label id="list-box-used">Used: none</label>
+  <ul id="list-box-control" data-gubb-listbox="true"></ul>
+</div>

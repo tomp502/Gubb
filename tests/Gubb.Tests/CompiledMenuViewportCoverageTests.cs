@@ -1,0 +1,226 @@
+using Gubb.Compilation;
+using Gubb.Controls;
+using Gubb.Layout;
+using Gubb.Styling;
+using Gubb.Ui;
+using NUnit.Framework;
+
+namespace Gubb.Tests;
+
+[TestFixture]
+public sealed class CompiledMenuViewportCoverageTests
+{
+    [TestCase(100, 50, true)]
+    [TestCase(200, 100, true)]
+    [TestCase(200, 101, false)]
+    [TestCase(299, 40, false)]
+    [TestCase(300, 40, true)]
+    [TestCase(300, 41, false)]
+    public void Codec_loaded_viewport_alternatives_resolve_inclusively(double width, double height, bool matches)
+    {
+        CompiledUiDescription description = ViewportDescription();
+        CompiledUiDescription roundTrip = RoundTrip(description);
+        using PreparedUi prepared = CompiledUiLoader.Prepare(roundTrip);
+        var root = new UiRoot();
+        root.Add(prepared.Instance);
+        root.SetStyleSheets([CompiledUiLoader.LoadStyleSheet(roundTrip)]);
+        UiElement target = UiNode.EnumerateAllElements(root).Single(element => element.Id == "target");
+
+        var resolver = new StyleResolver();
+        Assert.That(resolver.Update(root, width, height), Is.True);
+        Assert.That(resolver.GetEffective(target, LayoutProperties.Width),
+            Is.EqualTo(LayoutLength.Pixels(matches ? 77 : 33)));
+    }
+
+    [Test]
+    public void Codec_loaded_authored_menu_retains_nested_actions_separator_and_disabled_header()
+    {
+        string menuJson = MenuModel().ToCanonicalJson();
+        var description = MenuDescription(menuJson);
+        CompiledUiDescription roundTrip = RoundTrip(description);
+
+        using PreparedUi prepared = CompiledUiLoader.Prepare(roundTrip);
+        Assert.That(prepared.AuthoredMenus, Has.Count.EqualTo(1));
+        AuthoredMenuBinding binding = prepared.AuthoredMenus[0];
+        Assert.That(binding.Header.IsEnabled, Is.False);
+        Assert.That(binding.Model.BarLabel, Is.EqualTo("Application commands"));
+        Assert.That(binding.Model.BarLabelledBy, Is.EqualTo("file"));
+        AuthoredMenuHeader header = binding.Model.Headers.Single();
+        Assert.That((header.Id, header.Label, header.PopupLabel, header.PopupHidden),
+            Is.EqualTo(("file", "File", "File commands", false)));
+        Assert.That(header.Items[0], Is.TypeOf<AuthoredMenuAction>());
+        Assert.That((((AuthoredMenuAction)header.Items[0]).Label, ((AuthoredMenuAction)header.Items[0]).CommandKey),
+            Is.EqualTo(("Open", "file.open")));
+        Assert.That(header.Items[1], Is.TypeOf<AuthoredMenuSeparator>());
+        Assert.That(header.Items[2], Is.TypeOf<AuthoredMenuSubmenu>());
+        var submenu = (AuthoredMenuSubmenu)header.Items[2];
+        Assert.That((submenu.Label, submenu.AriaLabel, submenu.Hidden), Is.EqualTo(("Recent", "Recent files", true)));
+        Assert.That((AuthoredMenuAction)submenu.Items.Single(), Is.EqualTo(new AuthoredMenuAction("Report", "file.open-recent")));
+    }
+
+    [TestCase("depth")]
+    [TestCase("separator-only")]
+    [TestCase("invalid-command")]
+    public void Codec_rejects_invalid_authored_menu_action_shapes_with_specific_reason(string defect)
+    {
+        string json = defect switch
+        {
+            "depth" => "{\"barLabel\":null,\"barLabelledBy\":null,\"headers\":[{\"id\":\"file\",\"label\":\"File\",\"popupLabel\":null,\"popupHidden\":true,\"items\":[{\"type\":\"submenu\",\"label\":\"More\",\"ariaLabel\":null,\"hidden\":true,\"items\":[{\"type\":\"submenu\",\"label\":\"Too deep\",\"ariaLabel\":null,\"hidden\":true,\"items\":[{\"type\":\"action\",\"label\":\"Open\",\"command\":\"file.open\"}]}]}]}]}",
+            "separator-only" => "{\"barLabel\":null,\"barLabelledBy\":null,\"headers\":[{\"id\":\"file\",\"label\":\"File\",\"popupLabel\":null,\"popupHidden\":true,\"items\":[{\"type\":\"separator\"}]}]}",
+            _ => "{\"barLabel\":null,\"barLabelledBy\":null,\"headers\":[{\"id\":\"file\",\"label\":\"File\",\"popupLabel\":null,\"popupHidden\":true,\"items\":[{\"type\":\"action\",\"label\":\"Open\",\"command\":\"bad command\"}]}]}"
+        };
+        var description = MenuDescription(json);
+
+        InvalidDataException error = Assert.Throws<InvalidDataException>(() => CompiledUiCodec.Write(Stream.Null, description))!;
+        string expected = defect switch
+        {
+            "depth" => "one level deep",
+            "separator-only" => "at least one action",
+            _ => "command key is invalid"
+        };
+        Assert.That(error.Message, Does.Contain(expected));
+    }
+
+    [Test]
+    public void Compiled_calendar_round_trip_loads_display_month_and_selected_date()
+    {
+        var description = new CompiledUiDescription(
+        [
+            new CompiledNodeDefinition("element", tag: "form", content: [CompiledContent.Child(1)]),
+            new CompiledNodeDefinition("calendar", id: "calendar", tag: "div",
+                properties: [new CompiledPropertyValue("model", CompiledValue.From(
+                    "{\"displayMonth\":\"2025-03-01\",\"selectedDate\":\"2025-03-07\"}"))])
+        ]);
+
+        using PreparedUi prepared = CompiledUiLoader.Prepare(RoundTrip(description));
+        Gubb.Controls.Calendar calendar = UiNode.EnumerateAllElements(prepared.Instance).OfType<Gubb.Controls.Calendar>().Single();
+        Assert.That(calendar.DisplayMonth, Is.EqualTo(new DateOnly(2025, 3, 1)));
+        Assert.That(calendar.SelectedDate, Is.EqualTo(new DateOnly(2025, 3, 7)));
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Compiled_calendar_factory_loads_selected_or_unselected_state_and_resolves_flex_roles(bool hasSelection)
+    {
+        CompiledUiDescription roundTrip = RoundTrip(CalendarDescription(hasSelection));
+        using PreparedUi prepared = CompiledUiLoader.Prepare(roundTrip);
+        using var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        root.Add(prepared.Instance);
+        root.SetStyleSheets([prepared.StyleSheet]);
+
+        Calendar calendar = UiNode.EnumerateAllElements(root).OfType<Calendar>().Single();
+        DateOnly selectedDate = new(2025, 3, 7);
+        Assert.That(calendar.DisplayMonth, Is.EqualTo(new DateOnly(2025, 3, 1)));
+        Assert.That(calendar.SelectedDate, Is.EqualTo(hasSelection ? selectedDate : null));
+        Assert.That(calendar.TryGetVisibleDay(selectedDate, out Button? selectedDay), Is.True);
+        Assert.That(selectedDay!.Classes.Contains("calendar-day-selected"), Is.EqualTo(hasSelection));
+        Assert.That(calendar.TryGetVisibleDay(new DateOnly(2025, 3, 8), out Button? neighborDay), Is.True);
+        Assert.That(neighborDay!.Classes, Does.Not.Contain("calendar-day-selected"));
+
+        var header = (UiElement)calendar.InternalChildren[0];
+        Button previous = (Button)header.InternalChildren[0];
+        UiElement monthLabel = (UiElement)header.InternalChildren[1];
+        Button next = (Button)header.InternalChildren[2];
+        var resolver = new StyleResolver();
+        Assert.That(resolver.Update(root), Is.True);
+
+        Assert.That(resolver.GetEffective(monthLabel, LayoutProperties.FlexGrow), Is.EqualTo(3d));
+        Assert.That(resolver.GetEffective(previous, LayoutProperties.FlexGrow), Is.EqualTo(1d));
+        Assert.That(resolver.GetEffective(next, LayoutProperties.FlexGrow), Is.EqualTo(1d));
+    }
+
+    [Test]
+    public void Compiled_calendar_factory_rejects_month_label_with_constructor_scaffold_override()
+    {
+        CompiledUiDescription roundTrip = RoundTrip(CalendarDescription());
+        Calendar? candidate = null;
+        CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault();
+        registry.Kinds["calendar"] = new CompiledUiRegistry.KindDefinition(() =>
+        {
+            candidate = new Calendar(new DateOnly(2025, 3, 1));
+            var header = (UiElement)candidate.InternalChildren[0];
+            ((UiElement)header.InternalChildren[1]).LocalStyle.Set(LayoutProperties.FlexGrow, 3d);
+            return candidate;
+        }, static element => element is Calendar);
+
+        InvalidOperationException error = Assert.Throws<InvalidOperationException>(
+            () => CompiledUiLoader.Prepare(roundTrip, registry: registry))!;
+
+        Assert.That(error.Message, Does.Contain("fresh Calendar with its original unselected constructor state and private layout"));
+        Assert.That(candidate, Is.Not.Null);
+        Assert.That(candidate!.IsDisposed, Is.True, "The rejected fresh Calendar is retired by loader rollback.");
+    }
+
+    [Test]
+    public void Codec_rejects_calendar_model_with_non_first_display_month()
+    {
+        var description = new CompiledUiDescription(
+        [
+            new CompiledNodeDefinition("element", tag: "form", content: [CompiledContent.Child(1)]),
+            new CompiledNodeDefinition("calendar", id: "calendar", tag: "div",
+                properties: [new CompiledPropertyValue("model", CompiledValue.From(
+                    "{\"displayMonth\":\"2025-03-07\",\"selectedDate\":null}"))])
+        ]);
+
+        InvalidDataException error = Assert.Throws<InvalidDataException>(() => CompiledUiCodec.Write(Stream.Null, description))!;
+        Assert.That(error.Message, Does.Contain("one valid model String"));
+    }
+
+    private static CompiledUiDescription ViewportDescription()
+    {
+        var baseRule = new CompiledStyleRule(Selector.Parse(".target"),
+            [new CompiledStyleValue("width", StyleKeyword.Value, CompiledValue.From(LayoutLength.Pixels(33)))]);
+        var conditional = CompiledStyleRule.ForViewport(Selector.Parse(".target"),
+            [new CompiledStyleValue("width", StyleKeyword.Value, CompiledValue.From(LayoutLength.Pixels(77)))],
+            [new ViewportRange(minWidth: 100, maxWidth: 200, minHeight: 50, maxHeight: 100),
+             new ViewportRange(minWidth: 300, maxHeight: 40)], ".target");
+        return new CompiledUiDescription(
+        [
+            new CompiledNodeDefinition("element", tag: "div", content: [CompiledContent.Child(1)]),
+            new CompiledNodeDefinition("element", id: "target", tag: "div", classes: ["target"])
+        ], [baseRule, conditional]);
+    }
+
+    private static CompiledUiDescription MenuDescription(string menuJson) => new(
+    [
+        new CompiledNodeDefinition("element", id: "app", tag: "form", content: [CompiledContent.Child(1)]),
+        new CompiledNodeDefinition("element", id: "menubar", tag: "ul",
+            properties: [new CompiledPropertyValue("authored-menu-layout", CompiledValue.From("bar"))], content: [CompiledContent.Child(2)]),
+        new CompiledNodeDefinition("element", id: "file-wrapper", tag: "li",
+            properties: [new CompiledPropertyValue("authored-menu-layout", CompiledValue.From("item"))], content: [CompiledContent.Child(3)]),
+        new CompiledNodeDefinition("button", id: "file", tag: "button",
+            properties:
+            [
+                new CompiledPropertyValue("authored-menu", CompiledValue.From(menuJson)),
+                new CompiledPropertyValue("is-enabled", CompiledValue.From(false))
+            ], content: [CompiledContent.TextRun("File")])
+    ]);
+
+    private static CompiledUiDescription CalendarDescription(bool hasSelection = true) => new(
+    [
+        new CompiledNodeDefinition("element", tag: "form", content: [CompiledContent.Child(1)]),
+        new CompiledNodeDefinition("calendar", id: "calendar", tag: "div",
+            properties: [new CompiledPropertyValue("model", CompiledValue.From(
+                hasSelection
+                    ? "{\"displayMonth\":\"2025-03-01\",\"selectedDate\":\"2025-03-07\"}"
+                    : "{\"displayMonth\":\"2025-03-01\",\"selectedDate\":null}"))])
+    ]);
+
+    private static AuthoredMenuModel MenuModel() => new(
+    [new AuthoredMenuHeader("file", "File",
+    [
+        new AuthoredMenuAction("Open", "file.open"),
+        new AuthoredMenuSeparator(),
+        new AuthoredMenuSubmenu("Recent",
+            [new AuthoredMenuAction("Report", "file.open-recent")], "Recent files", true)
+    ], "File commands", false)], "Application commands", "file");
+
+    private static CompiledUiDescription RoundTrip(CompiledUiDescription description)
+    {
+        using var stream = new MemoryStream();
+        CompiledUiCodec.Write(stream, description);
+        stream.Position = 0;
+        return CompiledUiCodec.Read(stream);
+    }
+}

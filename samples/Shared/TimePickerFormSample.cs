@@ -1,0 +1,50 @@
+using Gubb.Controls;
+using Gubb.Layout;
+using Gubb.Ui;
+
+namespace Gubb.Playground;
+
+internal sealed class TimePickerFormSample
+{
+    private readonly TimePicker _picker = new(new TimeOnly(9, 30, 0));
+    private readonly Label _readout = new() { Text = "Selected: 09:30:00" };
+    private readonly Button _assign = new("Set 17:05:42") { IsTabStop = true };
+    internal UiRoot Root { get; } = new();
+
+    internal TimePickerFormSample(bool testProof = false)
+    {
+        if (testProof)
+        {
+            Root.Id = "time-picker-proof-owner";
+            _readout.Id = "time-picker-proof-readout";
+            _picker.Id = "time-picker-proof";
+            _picker.TestingMinuteIncrementButton.Id = "time-picker-minute-increment";
+        }
+        var heading = new Label { Text = "TimePicker: hours, minutes and seconds" };
+        var instructions = new Label { Text = "Edit a field or use its arrows. Fields do not carry into one another. The button assigns all three fields." };
+        heading.FontSize = 24;
+        heading.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        instructions.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        _readout.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        _readout.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        _assign.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        _picker.SelectionChanged += (_, change) =>
+        {
+            _readout.Text = $"Selected: {change.NewTime:HH:mm:ss}; previous: {change.OldTime:HH:mm:ss}";
+        };
+        _assign.Click += (_, _) =>
+        {
+            _picker.SelectedTime = new TimeOnly(17, 5, 42);
+            _readout.Text = $"Selected: {_picker.SelectedTime:HH:mm:ss}; application assigned all fields.";
+        };
+
+        Root.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        Root.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(760));
+        Root.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(180));
+        Root.Add(heading);
+        Root.Add(instructions);
+        Root.Add(_picker);
+        Root.Add(_readout);
+        Root.Add(_assign);
+    }
+}

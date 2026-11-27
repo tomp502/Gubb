@@ -1,0 +1,74 @@
+<Project>
+  <PropertyGroup>
+    <_GubbStarterFormAuthoringRoot>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '..', 'Shared'))</_GubbStarterFormAuthoringRoot>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <GubbPlaygroundLooseForm Include="HtmlForm/form.html">
+      <OutputFile>HtmlForm/html-form.gubb</OutputFile>
+      <InputPath>$(_GubbStarterFormAuthoringRoot)/HtmlForm/form.html</InputPath>
+      <ExpectationFile>HtmlForm/HtmlFormExpectation.g.cs</ExpectationFile>
+    </GubbPlaygroundLooseForm>
+    <GubbPlaygroundLooseForm Include="WinFormsTheme/form.html">
+      <OutputFile>WinFormsTheme/winforms-theme.gubb</OutputFile>
+      <InputPath>$(_GubbStarterFormAuthoringRoot)/WinFormsTheme/form.html</InputPath>
+    </GubbPlaygroundLooseForm>
+  </ItemGroup>
+
+  <Target Name="PreflightPlaygroundLooseForms" BeforeTargets="CompileStarterForms"
+          Condition="'$(DesignTimeBuild)' != 'true' and '$(IsCrossTargetingBuild)' != 'true'">
+    <PropertyGroup>
+      <_GubbPlaygroundFormIntermediateRoot>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)\$(IntermediateOutputPath).'))</_GubbPlaygroundFormIntermediateRoot>
+    </PropertyGroup>
+    <ItemGroup>
+      <GubbPlaygroundLooseForm Update="@(GubbPlaygroundLooseForm)">
+        <OutputPath>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', '%(GubbPlaygroundLooseForm.OutputFile)'))</OutputPath>
+        <ExpectationPath Condition="'%(GubbPlaygroundLooseForm.ExpectationFile)' != ''">$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', '%(GubbPlaygroundLooseForm.ExpectationFile)'))</ExpectationPath>
+      </GubbPlaygroundLooseForm>
+    </ItemGroup>
+    <Exec WorkingDirectory="$(MSBuildProjectDirectory)"
+          Command="$(GubbBuildCommand) preflight-html --project-root &quot;$(_GubbStarterFormAuthoringRoot)&quot; --intermediate-root &quot;$(_GubbPlaygroundFormIntermediateRoot)&quot; @(GubbPlaygroundLooseForm->'--form &quot;%(InputPath)&quot; &quot;%(OutputPath)&quot;', ' ')" />
+  </Target>
+
+  <Target Name="CompilePlaygroundLooseForms" DependsOnTargets="PreflightPlaygroundLooseForms;CompileStarterForms" BeforeTargets="AssignTargetPaths"
+          Condition="'$(DesignTimeBuild)' != 'true' and '$(IsCrossTargetingBuild)' != 'true'">
+    <ItemGroup>
+      <FileWrites Include="$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'HtmlForm/html-form.gubb'))" />
+      <FileWrites Include="$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'HtmlForm/HtmlFormExpectation.g.cs'))" />
+      <FileWrites Include="$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'WinFormsTheme/winforms-theme.gubb'))" />
+    </ItemGroup>
+    <MakeDir Directories="$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'HtmlForm'));$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'WinFormsTheme'))" />
+    <Exec WorkingDirectory="$(MSBuildProjectDirectory)"
+          Command="$(GubbBuildCommand) compile-html &quot;$(_GubbStarterFormAuthoringRoot)/HtmlForm/form.html&quot; &quot;$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'HtmlForm/html-form.gubb'))&quot; --no-source-map --expectation &quot;$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'HtmlForm/HtmlFormExpectation.g.cs'))&quot; --project-root &quot;$(_GubbStarterFormAuthoringRoot)&quot;" />
+    <Exec WorkingDirectory="$(MSBuildProjectDirectory)"
+          Command="$(GubbBuildCommand) compile-html &quot;$(_GubbStarterFormAuthoringRoot)/WinFormsTheme/form.html&quot; &quot;$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'WinFormsTheme/winforms-theme.gubb'))&quot; --no-source-map --project-root &quot;$(_GubbStarterFormAuthoringRoot)&quot;" />
+    <ItemGroup>
+      <Compile Include="$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'HtmlForm/HtmlFormExpectation.g.cs'))" />
+      <Content Include="$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'HtmlForm/html-form.gubb'))">
+        <Link>html-form.gubb</Link>
+        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      </Content>
+      <Content Include="$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'WinFormsTheme/winforms-theme.gubb'))">
+        <Link>winforms-theme.gubb</Link>
+        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      </Content>
+    </ItemGroup>
+  </Target>
+
+  <Target Name="IncludeHtmlFormExpectationForDesignTime" BeforeTargets="CoreCompile"
+          Condition="'$(DesignTimeBuild)' == 'true' and '$(IsCrossTargetingBuild)' != 'true'">
+    <PropertyGroup>
+      <_GubbHtmlFormExpectationPath>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'HtmlForm/HtmlFormExpectation.g.cs'))</_GubbHtmlFormExpectationPath>
+    </PropertyGroup>
+    <ItemGroup>
+      <Compile Include="$(_GubbHtmlFormExpectationPath)"
+               Condition="Exists('$(_GubbHtmlFormExpectationPath)')" />
+      <Compile Include="../Shared/HtmlFormExpectation.g.cs"
+               Condition="!Exists('$(_GubbHtmlFormExpectationPath)')" />
+    </ItemGroup>
+  </Target>
+
+  <Import Project="$(MSBuildThisFileDirectory)Gubb.SourceForms.targets" />
+</Project>

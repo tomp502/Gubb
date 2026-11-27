@@ -1,0 +1,16 @@
+<style>
+  * { display: block; box-sizing: border-box; }
+  #app { display: flex; flex-direction: column; gap: 12px; width: 760px; height: 468px; flex-basis: 468px; min-height: 468px; padding: 16px; }
+  #heading { height: 32px; flex-basis: 32px; min-height: 32px; flex-shrink: 0; font-size: 22px; }
+  .caption { height: 24px; flex-basis: 24px; min-height: 24px; flex-shrink: 0; font-size: 16px; }
+  #time-picker { width: 600px; height: 68px; flex-basis: 68px; min-width: 536px; min-height: 68px; flex-shrink: 0; }
+  #colour-picker { width: 600px; height: 240px; flex-basis: 240px; min-width: 0px; min-height: 240px; flex-shrink: 0; }
+</style>
+
+<div id="app">
+  <label id="heading">Authored pickers</label>
+  <label class="caption">Appointment time</label>
+  <div id="time-picker" class="time-picker" data-gubb-timepicker="true" data-gubb-selected-time="13:24:05"></div>
+  <label class="caption">Accent colour</label>
+  <div id="colour-picker" class="colour-picker" data-gubb-colourpicker="true" data-gubb-selected-colour="#4a91cf"></div>
+</div>

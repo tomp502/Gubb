@@ -1,0 +1,95 @@
+<style>
+  * { display: block; box-sizing: border-box; }
+  #app { padding: 18px; background-color: #111a26; color: #dce6f4; font-family: "Noto Sans"; font-size: 14px; }
+  #heading { height: 30px; margin-bottom: 6px; color: #ffbf40; font-size: 22px; }
+  #intro { margin-bottom: 14px; color: #9fb2cc; font-size: 13px; }
+  #workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+  .card { min-width: 0px; padding: 14px; background-color: #202d3d; }
+  #layout-card { max-width: 360px; }
+  #release-card { display: grid; grid-template-columns: minmax(0, 1fr); height: 560px; }
+  #release-details { align-content: space-between; }
+  #workspace-pane { width: auto; height: 620px; padding: 0px; overflow-y: auto; }
+  #workspace-content { width: auto; height: auto; padding: 0px; }
+  .card-title { height: 24px; margin-bottom: 8px; color: #70d6ff; font-size: 17px; }
+  .details { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 6px; }
+  .detail-label { color: #9fb2cc; font-size: 12px; }
+  .detail-copy { color: #b8c9d7; }
+  .grid-span { grid-column-start: 1; grid-column-end: span 2; }
+  .explanation { margin-top: 4px; padding: 8px; background-color: #26384a; color: #c8d8e8; font-size: 13px; }
+  .card-actions { display: flex; flex-direction: row; gap: 8px; margin-top: 12px; }
+  .card-action { width: 92px; height: 32px; background-color: #344757; }
+  #review-layout { background-color: #2f87a5; }
+  #open-details { background-color: #344757; }
+  #export-layout { background-color: #2f87a5; }
+  #keep-draft { background-color: #344757; }
+  #digest-option, #pause-option { width: 20px; height: 20px; }
+  #digest-label, #pause-label { height: 20px; color: #9fb2cc; font-size: 12px; }
+  #digest-option:checked, #pause-option:checked { color: #70d6ff; }
+  #digest-option:checked + #digest-label, #pause-option:checked + #pause-label { color: #70d6ff; }
+  @media (max-height: 760px) { #workspace-pane { height: 560px; } }
+  @media (max-height: 680px) { #workspace-pane { height: 480px; } }
+  @media (max-height: 600px) { #workspace-pane { height: 400px; } }
+  @media (max-height: 520px) { #workspace-pane { height: 320px; } }
+  @media (max-height: 440px) { #workspace-pane { height: 240px; } }
+  @media (max-width: 700px) {
+    #app { padding: 12px; }
+    #workspace { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+    .card { padding: 12px; }
+    .details { grid-template-columns: minmax(0, 1fr); }
+    #release-card { height: auto; }
+    #release-details { align-content: stretch; }
+    .grid-span { grid-column-start: auto; grid-column-end: auto; }
+  }
+</style>
+
+<div id="app">
+  <h1 id="heading">Nested workspace cards</h1>
+  <label id="intro">Layout review stays an ordinary block card in the outer Grid. Release notes uses a nested Grid that is fixed-height wide and returns to natural height on narrow screens. Its digest option is enabled; the managed option is checked but unavailable.</label>
+  <div id="workspace-pane">
+    <div id="workspace-content">
+  <div id="workspace">
+    <section id="layout-card" class="card">
+      <h2 id="layout-title" class="card-title">Layout review</h2>
+      <div id="layout-details" class="details">
+        <label id="layout-owner-label" class="detail-label">Owner</label>
+        <label id="layout-owner" class="detail-copy">Avery Morgan</label>
+        <label id="layout-state-label" class="detail-label">Status</label>
+        <label id="layout-state" class="detail-copy">Ready for a content-width check</label>
+        <label id="layout-notes-label" class="detail-label">Notes</label>
+        <label id="layout-notes" class="detail-copy">The text wraps at the card's final inner width. Resizing the window changes that width while both Grids retain their columns.</label>
+        <label id="layout-explanation" class="explanation grid-span">This spanning row belongs to the inner Grid; it grows the card's natural height and the outer Grid stretches the shorter card to the taller sibling.</label>
+        <div id="layout-actions" class="card-actions grid-span">
+          <button id="review-layout" class="card-action" onclick="designer-noop">Review</button>
+          <button id="open-details" class="card-action" onclick="designer-noop">Details</button>
+        </div>
+      </div>
+    </section>
+    <section id="release-card" class="card">
+      <h2 id="release-title" class="card-title">Release notes</h2>
+      <div id="release-details" class="details">
+        <label id="release-owner-label" class="detail-label">Owner</label>
+        <label id="release-owner" class="detail-copy">Sam Patel</label>
+        <label id="release-state-label" class="detail-label">Status</label>
+        <label id="release-state" class="detail-copy">Waiting on the final copy edit</label>
+        <label id="release-notes-label" class="detail-label">Summary</label>
+        <label id="release-notes" class="detail-copy">The release notes include a longer explanation of the work, who it affects and how teams can adopt it. This deliberately wraps across several lines, making this card taller than Layout review at a wide viewport.</label>
+        <label id="release-scope-label" class="detail-label">Scope</label>
+        <label id="release-scope" class="detail-copy">Two workspace teams</label>
+        <label id="release-explanation" class="explanation grid-span">At 700 logical pixels or below, this Grid becomes one column. The details Grid also becomes one column and the explanatory row stops spanning.</label>
+        <div id="release-options" class="card-actions grid-span">
+          <input id="digest-option" type="checkbox" checked>
+          <label id="digest-label" class="detail-copy">Digest enabled</label>
+          <input id="pause-option" type="checkbox" checked disabled>
+          <label id="pause-label" class="detail-copy">Managed option</label>
+        </div>
+        <div id="release-actions" class="card-actions grid-span">
+          <button id="export-layout" class="card-action" onclick="designer-noop">Export</button>
+          <button id="keep-draft" class="card-action" onclick="designer-noop">Keep draft</button>
+        </div>
+      </div>
+    </section>
+    <label id="workspace-following" class="grid-span">Changes remain in draft until review is complete.</label>
+  </div>
+    </div>
+  </div>
+</div>

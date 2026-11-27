@@ -1,0 +1,41 @@
+namespace Gubb.Controls;
+
+/// <summary>Provides typed binding definitions for ordinary controls.</summary>
+public static class UiBindingProperties
+{
+    /// <summary>Gets the notifying Slider.Value definition.</summary>
+    public static UiBindingProperty<Slider, int> SliderValue { get; } = new(nameof(Slider.Value),
+        slider => slider.Value, (slider, value) => slider.Value = value, slider => slider.ValuePublicationRevision,
+        (slider, changed) =>
+        {
+            EventHandler<SliderValueChangedEventArgs> handler = (_, _) => changed();
+            slider.ValueChanged += handler;
+            return new Removal(() => slider.ValueChanged -= handler);
+        });
+
+    /// <summary>Gets the notifying TextEditor.Text definition.</summary>
+    public static UiBindingProperty<TextEditor, string> TextEditorText { get; } = new(nameof(TextEditor.Text),
+        editor => editor.Text, (editor, value) => editor.Text = value, editor => editor.TextPublicationRevision,
+        (editor, changed) =>
+        {
+            EventHandler handler = (_, _) => changed();
+            editor.TextChanged += handler;
+            return new Removal(() => editor.TextChanged -= handler);
+        });
+
+    /// <summary>Gets the notifying DatePicker.SelectedDate definition.</summary>
+    public static UiBindingProperty<DatePicker, DateOnly?> DatePickerSelectedDate { get; } = new(nameof(DatePicker.SelectedDate),
+        picker => picker.SelectedDate, (picker, value) => picker.SelectedDate = value, picker => picker.SelectedDateRevision,
+        (picker, changed) =>
+        {
+            EventHandler<CalendarSelectionChangedEventArgs> handler = (_, _) => changed();
+            picker.SelectionChanged += handler;
+            return new Removal(() => picker.SelectionChanged -= handler);
+        });
+
+    private sealed class Removal(Action remove) : IDisposable
+    {
+        private Action? _remove = remove;
+        public void Dispose() => Interlocked.Exchange(ref _remove, null)?.Invoke();
+    }
+}

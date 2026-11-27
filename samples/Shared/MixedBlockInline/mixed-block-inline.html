@@ -1,0 +1,36 @@
+<style>
+  * { display: block; box-sizing: content-box; }
+  article {
+    --accent: #63d5c2;
+    --channels: 24, 54, 72;
+    --space: 8px;
+    color: #edf4fa;
+    background-color: #17232e;
+    font-family: "Noto Sans";
+    font-size: 17px;
+    white-space: normal;
+    padding: 16px;
+  }
+  article:hover { --accent: #ffc46b; }
+  span { display: inline; color: var(--accent); background-color: rgba(var(--channels),0.75); }
+  aside {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space,8px);
+    margin: 10px 0;
+    padding: 12px;
+    color: #f4f7fa;
+    background-color: #31495d;
+  }
+  p { margin: 0; }
+  @media (min-width: 600px) {
+    article { --space: 20px; }
+  }
+</style>
+
+<div id="sample">
+  <article id="story">Hover the callout label to recolour both highlighted phrases; move away to restore their colour. Resize below 600px to tighten the callout spacing. This article starts with direct text and a <span>highlighted inline phrase</span>, then reaches the callout below.
+    <aside id="callout"><label id="hover-target">Hover here to recolour the highlighted phrases.</label><p>The second paragraph keeps the callout as an auto-height column whose gap changes at 600px.</p></aside>
+    After the callout, direct text continues with another <span>highlighted phrase</span> and wraps at the article width.
+  </article>
+</div>

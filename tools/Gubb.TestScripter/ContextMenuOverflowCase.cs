@@ -1,0 +1,101 @@
+using Gubb.Testing;
+using Gubb.Testing.Protocol;
+
+internal static class ContextMenuOverflowCase
+{
+    internal static async Task<GubbTestReceipt> RunAsync(string executable, string[] childArguments, CancellationToken token)
+    {
+        bool themed = childArguments.Length != 0;
+        string? theme = themed ? childArguments[3] : null;
+        string? renderer = themed ? childArguments[5] : null;
+        var options = new GubbTestOptions { Arguments = themed ? childArguments : ["--context-menu-form", "--short-initial"] };
+        GubbTestReceipt receipt = await GubbTest.RunAsync(executable, async (app, cancellation) =>
+        {
+            GubbTestWindow window = app.MainWindow;
+            if (themed)
+            {
+                GubbTestWindowGeometry geometry = await window.ReadGeometryAsync(cancellation);
+                string expectedRenderer = renderer == "gdi" ? "GDI" : "Vulkan";
+                if (geometry.Host != "Win32" || geometry.Renderer != expectedRenderer || geometry.Frame != "Gubb-drawn")
+                    throw new InvalidOperationException($"Expected Win32 {expectedRenderer} Gubb-drawn frame before input; observed host={geometry.Host}, renderer={geometry.Renderer}, frame={geometry.Frame}.");
+            }
+            if (themed)
+                await window.ById("menu-status").ExpectTextAsync(
+                    theme == "xp-blue" ? "Starting theme: Windows XP Blue." : "Starting theme: Windows 7.", cancellation);
+            GubbTestElement target = window.ById("menu-target");
+            await target.ClickAsync(cancellation);
+            await target.ExpectFocusedAsync(cancellation);
+
+            GubbTestMenuSnapshot initial = await window.ById("file").OpenMenuAsync(cancellation);
+            TestingMenuSnapshot expectedMenu = initial.ObservedMenu ??
+                throw new InvalidOperationException("The File menu did not return its exact observed MenuV2 identity.");
+            if (initial.Rows.Any(row => row.Level == 0 && row.Label == "Show menu navigation help"))
+                throw new InvalidOperationException("The short File menu unexpectedly showed its navigation-help action before scrolling.");
+            GubbTestMenuRow anchor = initial.Rows.FirstOrDefault(row => row.Level == 0 && row.Enabled && row.Kind == "action")
+                ?? throw new InvalidOperationException("The initially clipped File menu has no visible enabled root row for wheel admission.");
+
+            await window.WheelMenuAsync(initial, anchor, detents: -8, cancellation);
+
+            GubbTestMenuRow? command = null;
+            using (var poll = CancellationTokenSource.CreateLinkedTokenSource(cancellation))
+            {
+                poll.CancelAfter(TimeSpan.FromSeconds(2));
+                while (command is null)
+                {
+                    GubbTestMenuSnapshot? scrolled = await window.ReadMenuAsync(poll.Token);
+                    if (scrolled?.ObservedMenu is { } observed && SamePane(expectedMenu, observed))
+                        command = scrolled.Rows.SingleOrDefault(row => row.Level == 0 &&
+                            row.Label == "Show menu navigation help" && row.Kind == "action");
+                    if (command is null) await Task.Delay(50, poll.Token);
+                }
+            }
+            await window.ById("file").ActivateMenuRowAsync(command, cancellation);
+            await window.ById("menu-status").ExpectTextAsync("Use Up and Down to select an action, then Enter to run it.", cancellation);
+            await target.ExpectFocusedAsync(cancellation);
+
+            if (themed)
+            {
+                GubbTestMenuSnapshot root = await window.ById("file").OpenMenuAsync(cancellation);
+                GubbTestMenuRow submenu = root.Rows.Single(row => row.Level == 0 && row.Label == "Status and count" && row.Kind == "submenu");
+                if (!submenu.Enabled) throw new InvalidDataException("The exact Status and count submenu was disabled.");
+                GubbTestMenuActionResult opened = await window.ById("file").ActivateMenuRowAsync(submenu, cancellation);
+                if (opened is not { Outcome: GubbTestMenuActionOutcome.SubmenuOpened, AttemptedInputEvents: 2, InsertedInputEvents: 2 })
+                    throw new InvalidOperationException("The exact Status and count submenu did not receive its guarded click.");
+                GubbTestMenuSnapshot child = await window.ReadMenuAsync(cancellation) ??
+                    throw new InvalidDataException("The exact Status and count submenu did not open.");
+                if (child.ObservedMenu is not { } observed || observed.HeaderId != "file" ||
+                    observed.HeaderRegistrationId != root.ObservedMenu?.HeaderRegistrationId ||
+                    observed.HeaderAttachment != root.ObservedMenu?.HeaderAttachment ||
+                    observed.SessionVersion != root.ObservedMenu?.SessionVersion ||
+                    observed.OperationSerial != root.ObservedMenu?.OperationSerial ||
+                    !observed.HasOpenSubmenu || observed.ChildGeneration == 0 ||
+                    observed.ChildOpenerIndex != submenu.Index)
+                    throw new InvalidDataException("The child menu did not retain the exact File menu identity and submenu generation.");
+                GubbTestMenuRow checkedDisabled = child.Rows.Single(row => row.Level == 1 && row.Label == "Update status");
+                if (checkedDisabled.Enabled || !checkedDisabled.Checked)
+                    throw new InvalidDataException("The exact checked disabled child row did not expose its expected state.");
+                GubbTestMenuRow checkedAction = child.Rows.Single(row => row.Level == 1 && row.Label == "Checked choice (callback leaves it unchanged)");
+                if (!checkedAction.Enabled || !checkedAction.Checked)
+                    throw new InvalidDataException("The checked choice child action did not expose its expected enabled checked state.");
+                GubbTestMenuActionResult action = await window.ById("file").ActivateMenuRowAsync(checkedAction, cancellation);
+                if (action is not { Outcome: GubbTestMenuActionOutcome.PopupRetired, AttemptedInputEvents: 2, InsertedInputEvents: 2 })
+                    throw new InvalidOperationException("The exact checked child action did not receive its guarded click.");
+                await window.ById("menu-status").ExpectTextAsync("Checked choice remains checked.", cancellation);
+                await target.ExpectFocusedAsync(cancellation);
+            }
+        }, options, token);
+        if (themed)
+        {
+            string expectedRenderer = renderer == "gdi" ? "GDI" : "Vulkan";
+            if (receipt.Window is not { Host: "Win32", Renderer: var observedRenderer, Frame: "Gubb-drawn" } || observedRenderer != expectedRenderer)
+                throw new InvalidOperationException($"Expected Win32 {expectedRenderer} Gubb-drawn frame; observed host={receipt.Window?.Host ?? "none"}, renderer={receipt.Window?.Renderer ?? "none"}, frame={receipt.Window?.Frame ?? "none"}.");
+        }
+        return receipt;
+    }
+
+    private static bool SamePane(TestingMenuSnapshot expected, TestingMenuSnapshot current) =>
+        current.HeaderId == expected.HeaderId && current.HeaderRegistrationId == expected.HeaderRegistrationId &&
+        current.HeaderAttachment == expected.HeaderAttachment && current.SessionVersion == expected.SessionVersion &&
+        current.OperationSerial == expected.OperationSerial && current.HasOpenSubmenu == expected.HasOpenSubmenu &&
+        current.ChildGeneration == expected.ChildGeneration && current.ChildOpenerIndex == expected.ChildOpenerIndex;
+}

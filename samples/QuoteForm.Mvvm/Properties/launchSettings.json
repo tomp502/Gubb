@@ -1,0 +1,14 @@
+{
+  "profiles": {
+    "Project": {
+      "commandName": "Project",
+      "commandLineArgs": ""
+    },
+    "Wayland (WSL)": {
+      "distributionName": "",
+      "workingDirectory": "{OutDir}",
+      "commandLineArgs": "\"{OutDir}/Gubb.QuoteForm.Mvvm.dll\"",
+      "commandName": "WSL"
+    }
+  }
+}

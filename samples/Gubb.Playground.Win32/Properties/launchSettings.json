@@ -1,0 +1,252 @@
+{
+  "profiles": {
+    "Gubb.Playground.Win32": {
+      "commandLineArgs": "",
+      "commandName": "Project"
+    },
+    "Gallery controls": {
+      "commandLineArgs": "--gallery controls",
+      "commandName": "Project"
+    },
+    "Gallery layout": {
+      "commandLineArgs": "--gallery layout",
+      "commandName": "Project"
+    },
+    "Gallery themes": {
+      "commandLineArgs": "--gallery themes",
+      "commandName": "Project"
+    },
+    "Catalogue — Live Label font proof": {
+      "commandLineArgs": "--font-label",
+      "commandName": "Project"
+    },
+    "Catalogue — Button semantics": {
+      "commandLineArgs": "--button-semantics",
+      "commandName": "Project"
+    },
+    "Catalogue — Slider": {
+      "commandLineArgs": "--slider-form",
+      "commandName": "Project"
+    },
+    "Catalogue — Colour picker": {
+      "commandLineArgs": "--colour-picker-form",
+      "commandName": "Project"
+    },
+    "Catalogue — DomainUpDown": {
+      "commandLineArgs": "--domain-updown-form",
+      "commandName": "Project"
+    },
+    "Catalogue — Bar chart": {
+      "commandLineArgs": "--bar-chart-form",
+      "commandName": "Project"
+    },
+    "Catalogue — Property grid": {
+      "commandLineArgs": "--property-grid-form",
+      "commandName": "Project"
+    },
+    "Catalogue — Progress bar": {
+      "commandLineArgs": "--progress-bar-form",
+      "commandName": "Project"
+    },
+    "Catalogue — Status bar": {
+      "commandLineArgs": "--status-bar-form",
+      "commandName": "Project"
+    },
+    "Catalogue — Attached status bar band": {
+      "commandLineArgs": "--status-bar-band-form",
+      "commandName": "Project"
+    },
+    "Catalogue — TreeView": {
+      "commandLineArgs": "--tree-view",
+      "commandName": "Project"
+    },
+    "Catalogue — ComboBox": {
+      "commandLineArgs": "--combo-box",
+      "commandName": "Project"
+    },
+    "Catalogue — ListBox": {
+      "commandLineArgs": "--list-box",
+      "commandName": "Project"
+    },
+    "Catalogue — ListView": {
+      "commandLineArgs": "--list-view",
+      "commandName": "Project"
+    },
+    "Catalogue — DataGrid": {
+      "commandLineArgs": "--data-grid-form",
+      "commandName": "Project"
+    },
+    "Catalogue — Tabs": {
+      "commandLineArgs": "--tabs-form",
+      "commandName": "Project"
+    },
+    "Catalogue — Retained tab transfer": {
+      "commandLineArgs": "--retained-tab-transfer-form",
+      "commandName": "Project"
+    },
+    "Catalogue — Embedded file browser": {
+      "commandLineArgs": "--file-browser-form",
+      "commandName": "Project"
+    },
+    "Catalogue — Read-only rich text view": {
+      "commandLineArgs": "--rich-text-view-form",
+      "commandName": "Project"
+    },
+    "Catalogue — Rich text editor": {
+      "commandLineArgs": "--rich-text-editor-form",
+      "commandName": "Project"
+    },
+    "Catalogue — Context menu": {
+      "commandLineArgs": "--context-menu-form",
+      "commandName": "Project"
+    },
+    "Catalogue — Responsive form": {
+      "commandLineArgs": "--responsive-form",
+      "commandName": "Project"
+    },
+    "Catalogue — Block layout": {
+      "commandLineArgs": "--block-form",
+      "commandName": "Project"
+    },
+    "Catalogue — Scroll viewport": {
+      "commandLineArgs": "--scroll-form",
+      "commandName": "Project"
+    },
+    "Catalogue — Wrapping label": {
+      "commandLineArgs": "--wrap-form",
+      "commandName": "Project"
+    },
+    "Catalogue — Inline paragraph": {
+      "commandLineArgs": "--inline-form",
+      "commandName": "Project"
+    },
+    "Catalogue — HTML form": {
+      "commandLineArgs": "--html-form",
+      "commandName": "Project"
+    },
+    "Catalogue — Textarea form": {
+      "commandLineArgs": "--textarea",
+      "commandName": "Project"
+    },
+    "Catalogue — CSS transitions and finite keyframes": {
+      "commandLineArgs": "--css-transitions-form",
+      "commandName": "Project"
+    },
+    "Catalogue — Theme form": {
+      "commandLineArgs": "--theme-form",
+      "commandName": "Project"
+    },
+    "Catalogue — Text editor themes": {
+      "commandLineArgs": "--text-editor-themes",
+      "commandName": "Project"
+    },
+    "Catalogue — Supplied theme gallery": {
+      "commandLineArgs": "--supplied-themes",
+      "commandName": "Project"
+    },
+    "Catalogue — Tabs themes": {
+      "commandLineArgs": "--tabs-themes",
+      "commandName": "Project"
+    },
+    "Catalogue — Stock tabs reference": {
+      "commandLineArgs": "--tabs-reference",
+      "commandName": "Project"
+    },
+    "Catalogue — Combined themes": {
+      "commandLineArgs": "--combined-themes",
+      "commandName": "Project"
+    },
+    "Catalogue — WinForms theme": {
+      "commandLineArgs": "--winforms-theme",
+      "commandName": "Project"
+    },
+    "Catalogue — Raster image form": {
+      "commandLineArgs": "--image-form",
+      "commandName": "Project"
+    },
+    "Catalogue — Owned modeless dialog": {
+      "commandLineArgs": "--owned-dialog",
+      "commandName": "Project"
+    },
+    "Catalogue — Owned compact tool window": {
+      "commandLineArgs": "--tool-window",
+      "commandName": "Project"
+    },
+    "Catalogue — Two windows": {
+      "commandLineArgs": "--two-windows",
+      "commandName": "Project"
+    },
+    "Catalogue — Background result": {
+      "commandLineArgs": "--post-result",
+      "commandName": "Project"
+    },
+    "Catalogue — Textbox": {
+      "commandLineArgs": "--textbox",
+      "commandName": "Project"
+    },
+    "Catalogue — Clipboard": {
+      "commandLineArgs": "--clipboard-form",
+      "commandName": "Project"
+    },
+    "Catalogue — Style form": {
+      "commandLineArgs": "--style-form",
+      "commandName": "Project"
+    },
+    "Catalogue — Binary form round trip": {
+      "commandLineArgs": "--binary-form",
+      "commandName": "Project"
+    },
+    "Catalogue — One-way Label binding": {
+      "commandLineArgs": "--binding-form",
+      "commandName": "Project"
+    },
+    "Catalogue — Generated property notifications": {
+      "commandLineArgs": "--notify-form",
+      "commandName": "Project"
+    },
+    "Catalogue — Quote calculator": {
+      "commandLineArgs": "--quote-form",
+      "commandName": "Project"
+    },
+    "Catalogue — Time picker": {
+      "commandLineArgs": "--time-picker-form",
+      "commandName": "Project"
+    },
+    "Catalogue — Client frame": {
+      "commandLineArgs": "--client-frame",
+      "commandName": "Project"
+    },
+    "Catalogue — App-owned Vulkan": {
+      "commandLineArgs": "--app-vulkan",
+      "commandName": "Project"
+    },
+    "Catalogue — Gubb-scheduled hosted Vulkan": {
+      "commandLineArgs": "--hosted-vulkan",
+      "commandName": "Project"
+    },
+    "Catalogue — Mixed Vulkan canvas": {
+      "commandLineArgs": "--vulkan-canvas",
+      "commandName": "Project"
+    },
+    "Vulkan renderer (Gubb frame)": {
+      "commandLineArgs": "--renderer vulkan",
+      "commandName": "Project"
+    },
+    "App-owned Vulkan": {
+      "commandLineArgs": "--app-vulkan",
+      "commandName": "Project"
+    },
+    "Hosted Vulkan": {
+      "commandLineArgs": "--hosted-vulkan",
+      "commandName": "Project"
+    },
+    "Textbox (Vulkan)": {
+      "commandLineArgs": "--textbox --client-frame",
+      "commandName": "Project"
+    },
+    "Two windows (one UI thread)": {
+      "commandLineArgs": "--two-windows",
+      "commandName": "Project"
+    }
+  }
+}

@@ -1,0 +1,49 @@
+<style>
+  * { display: block; box-sizing: border-box; }
+  #app { --notification-order: 0; padding: 18px; background-color: #111a26; color: #dce6f4; font-family: "Noto Sans"; font-size: 14px; }
+  #heading { height: 30px; margin-bottom: 6px; color: #ffbf40; font-size: 22px; }
+  #instructions { margin-bottom: 14px; color: #9fb2cc; font-size: 13px; }
+  #cards { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+  .card { order: 0; min-width: 0px; min-height: 156px; padding: 14px; background-color: #202d3d; }
+  #notifications { order: var(--notification-order); }
+  .card-title { height: 24px; margin-bottom: 7px; color: #70d6ff; font-size: 17px; }
+  .card-copy { margin-bottom: 10px; color: #b8c9d7; font-size: 13px; }
+  .field-label { height: 20px; margin-bottom: 4px; color: #9fb2cc; font-size: 12px; }
+  .field { width: auto; height: 32px; }
+  #notification-actions { display: flex; flex-direction: row; gap: 6px; margin-top: 12px; }
+  #review-action, #keep-action, #dismiss-action { width: 82px; height: 32px; }
+  #review-action { order: 2; background-color: #2f87a5; }
+  #keep-action, #dismiss-action { order: 0; background-color: #344757; }
+  @media (max-width: 700px) {
+    #app { padding: 12px; }
+    #cards { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+    #notifications { --notification-order: -1; }
+    .card { min-height: 0px; padding: 12px; }
+  }
+</style>
+
+<div id="app">
+  <h1 id="heading">Workspace settings</h1>
+  <label id="instructions">At 700 logical pixels or below, Notifications moves above the other cards. Tab still follows the source sequence.</label>
+  <div id="cards">
+    <section id="account-card" class="card">
+      <h2 id="account-title" class="card-title">Account</h2>
+      <label id="account-name-label" class="field-label">Display name</label>
+      <input id="account-name" class="field" type="text" value="Avery Morgan">
+    </section>
+    <section id="notifications" class="card">
+      <h2 id="notifications-title" class="card-title">Notifications</h2>
+      <label id="notifications-copy" class="card-copy">Choose which workspace updates need your attention.</label>
+      <div id="notification-actions">
+        <button id="review-action" onclick="designer-noop">Review</button>
+        <button id="keep-action" onclick="designer-noop">Keep all</button>
+        <button id="dismiss-action" onclick="designer-noop">Dismiss</button>
+      </div>
+    </section>
+    <section id="storage-card" class="card">
+      <h2 id="storage-title" class="card-title">Storage</h2>
+      <label id="storage-location-label" class="field-label">Workspace location</label>
+      <input id="storage-location" class="field" type="text" value="Europe">
+    </section>
+  </div>
+</div>

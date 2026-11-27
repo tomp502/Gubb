@@ -1,0 +1,107 @@
+using Gubb.Layout;
+using Gubb.Styling;
+using Gubb.Ui;
+using NUnit.Framework;
+
+namespace Gubb.Tests;
+
+[TestFixture]
+public sealed class CoreCssSelectorTests
+{
+    [Test]
+    public void Is_ignores_an_unsupported_alternative_and_matches_a_supported_one()
+    {
+        var target = Element("button", "chosen");
+        var selector = Selector.Parse("button:is(.chosen, :unsupported)");
+
+        Assert.That(selector.TryMatch(target, out var specificity), Is.True);
+        Assert.That(specificity, Is.EqualTo(new Specificity(0, 1, 1)));
+        Assert.That(Selector.Parse("button:is(.other, :unsupported)").TryMatch(target, out _), Is.False);
+    }
+
+    [Test]
+    public void Where_contributes_no_specificity_and_class_rule_wins_in_runtime_cascade()
+    {
+        var where = Selector.Parse(":where(#other, .target)");
+        var classSelector = Selector.Parse(".target");
+        Assert.That(where.Specificity, Is.EqualTo(new Specificity(0, 0, 0)));
+        Assert.That(classSelector.Specificity, Is.EqualTo(new Specificity(0, 1, 0)));
+
+        var root = new UiRoot();
+        var target = Element("div", "target");
+        root.Add(target);
+        Assert.That(where.TryMatch(target, out _), Is.True);
+        root.SetStyleSheets([
+            new StyleSheet([
+                Rule(".target", 20),
+                Rule(":where(#other, .target)", 30)
+            ])
+        ]);
+
+        var resolver = new StyleResolver();
+        Assert.That(resolver.Update(root), Is.True);
+        Assert.That(resolver.GetEffective(target, LayoutProperties.Width), Is.EqualTo(LayoutLength.Pixels(20)));
+    }
+
+    [Test]
+    public void Not_excludes_matching_members_and_accepts_a_nonmatching_node()
+    {
+        var enabled = Element("button", "action");
+        var disabled = Element("button", "action", "disabled");
+        var selector = Selector.Parse("button:not(.disabled, #blocked)");
+
+        Assert.That(selector.TryMatch(enabled, out _), Is.True);
+        Assert.That(selector.TryMatch(disabled, out _), Is.False);
+    }
+
+    [Test]
+    public void Not_rejects_an_invalid_alternative_in_its_strict_list()
+    {
+        Assert.Throws<FormatException>(() => Selector.Parse("button:not(.disabled, :unsupported)"));
+        Assert.Throws<FormatException>(() => Selector.Parse("button:not(.disabled,)"));
+    }
+
+    [Test]
+    public void Child_and_descendant_combinators_match_the_retained_parent_chain()
+    {
+        var root = new UiRoot();
+        var section = Element("section", "panel");
+        var wrapper = Element("div", "inner");
+        var target = Element("button", "target");
+        wrapper.Add(target);
+        section.Add(wrapper);
+        root.Add(section);
+
+        Assert.That(Selector.Parse("section.panel > .inner").TryMatch(wrapper, out _), Is.True);
+        Assert.That(Selector.Parse(".panel button.target").TryMatch(target, out _), Is.True);
+        Assert.That(Selector.Parse("section > button.target").TryMatch(target, out _), Is.False);
+    }
+
+    [Test]
+    public void Adjacent_and_subsequent_sibling_combinators_use_element_siblings()
+    {
+        var root = new UiRoot();
+        var list = Element("div", "items");
+        var first = Element("button", "first");
+        var middle = Element("span", "middle");
+        var last = Element("button", "last");
+        list.Add(first);
+        list.Add(middle);
+        list.Add(last);
+        root.Add(list);
+
+        Assert.That(Selector.Parse(".first + .middle").TryMatch(middle, out _), Is.True);
+        Assert.That(Selector.Parse(".first + .last").TryMatch(last, out _), Is.False);
+        Assert.That(Selector.Parse(".first ~ .last").TryMatch(last, out _), Is.True);
+    }
+
+    private static UiElement Element(string tag, params string[] classes)
+    {
+        var element = new UiElement { Tag = tag };
+        foreach (string className in classes) element.AddClass(className);
+        return element;
+    }
+
+    private static StyleRule Rule(string selector, double width) => new(selector,
+        new StyleDeclaration<LayoutLength>(LayoutProperties.Width, StyleValue<LayoutLength>.From(LayoutLength.Pixels(width))));
+}

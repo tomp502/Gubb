@@ -1,0 +1,10 @@
+HTML named-reference data
+
+Source: https://html.spec.whatwg.org/entities.json
+Retrieved: 2026-10-26
+SHA-256: D741D877AC77C4194C4AD526B5B4A19AEF8DFE411AB840A466891CDBB9F362E6
+Entries: 2231 (including legacy semicolonless names)
+
+The JSON is embedded as compiler-owned data. Build, compile and runtime do not fetch it. The unmodified upstream licence is THIRD-PARTY-NOTICES/WHATWG-CC-BY-4.0.txt. It identifies WHATWG (Apple, Google, Mozilla, Microsoft), CC BY 4.0; portions incorporated into source code are licensed under BSD 3-Clause.
+
+Parser reference: WHATWG HTML Living Standard, Parsing HTML documents, https://html.spec.whatwg.org/multipage/parsing.html, version observed 2026-10-26 (Last Updated 2026-10-26).

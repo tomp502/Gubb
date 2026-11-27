@@ -1,0 +1,213 @@
+.calculator {
+  color: #e7edf5;
+  background-color: #101820;
+  font-family: "Segoe UI", sans-serif;
+  padding: 18px;
+  gap: 10px;
+}
+
+.calculator .display {
+  min-height: 76px;
+  padding: 12px;
+  color: #d9f1ff;
+  background-color: #071019;
+  font-family: monospace;
+  font-size: 28px;
+  text-align: right;
+  border: 2px solid #31536a;
+  border-radius: 5px;
+}
+
+.calculator button {
+  min-height: 54px;
+  padding: 8px;
+  color: #e5edf5;
+  background-color: #273746;
+  font-family: "Segoe UI", sans-serif;
+  font-size: 19px;
+  border: 1px solid #52687a;
+  border-radius: 5px;
+}
+
+.calculator #digit0,
+.calculator #digit1,
+.calculator #digit2,
+.calculator #digit3,
+.calculator #digit4,
+.calculator #digit5,
+.calculator #digit6,
+.calculator #digit7,
+.calculator #digit8,
+.calculator #digit9,
+.calculator #decimal {
+  color: #f2f6fa;
+  background-color: #1c2a36;
+}
+
+.calculator #clear,
+.calculator #backspace,
+.calculator #sign,
+.calculator #divide,
+.calculator #multiply,
+.calculator #subtract,
+.calculator #add {
+  color: #9bd9f3;
+  background-color: #243c4b;
+}
+
+.calculator #digit0:hover,
+.calculator #digit1:hover,
+.calculator #digit2:hover,
+.calculator #digit3:hover,
+.calculator #digit4:hover {
+  color: #ffffff;
+  background-color: #39718a;
+  border-color: #79c8ed;
+}
+
+.calculator #digit0:focus,
+.calculator #digit1:focus,
+.calculator #digit2:focus,
+.calculator #digit3:focus,
+.calculator #digit4:focus {
+  color: #ffffff;
+  background-color: #354d63;
+  border-color: #ffd166;
+  border-width: 2px;
+}
+
+.calculator #digit0:active,
+.calculator #digit1:active,
+.calculator #digit2:active,
+.calculator #digit3:active,
+.calculator #digit4:active {
+  color: #ffffff;
+  background-color: #101b25;
+  border-color: #70d6ff;
+}
+
+.calculator #digit5:hover,
+.calculator #digit6:hover,
+.calculator #digit7:hover,
+.calculator #digit8:hover,
+.calculator #digit9:hover,
+.calculator #decimal:hover {
+  color: #ffffff;
+  background-color: #39718a;
+  border-color: #79c8ed;
+}
+
+.calculator #digit5:focus,
+.calculator #digit6:focus,
+.calculator #digit7:focus,
+.calculator #digit8:focus,
+.calculator #digit9:focus,
+.calculator #decimal:focus {
+  color: #ffffff;
+  background-color: #354d63;
+  border-color: #ffd166;
+  border-width: 2px;
+}
+
+.calculator #digit5:active,
+.calculator #digit6:active,
+.calculator #digit7:active,
+.calculator #digit8:active,
+.calculator #digit9:active,
+.calculator #decimal:active {
+  color: #ffffff;
+  background-color: #101b25;
+  border-color: #70d6ff;
+}
+
+.calculator #clear:hover,
+.calculator #backspace:hover,
+.calculator #sign:hover,
+.calculator #divide:hover,
+.calculator #multiply:hover,
+.calculator #subtract:hover,
+.calculator #add:hover {
+  color: #ffffff;
+  background-color: #39718a;
+  border-color: #79c8ed;
+}
+
+.calculator #clear:focus,
+.calculator #backspace:focus,
+.calculator #sign:focus,
+.calculator #divide:focus,
+.calculator #multiply:focus,
+.calculator #subtract:focus,
+.calculator #add:focus {
+  color: #ffffff;
+  background-color: #354d63;
+  border-color: #ffd166;
+  border-width: 2px;
+}
+
+.calculator #clear:active,
+.calculator #backspace:active,
+.calculator #sign:active,
+.calculator #divide:active,
+.calculator #multiply:active,
+.calculator #subtract:active,
+.calculator #add:active {
+  color: #ffffff;
+  background-color: #101b25;
+  border-color: #70d6ff;
+}
+
+.calculator #equals:enabled {
+  color: #ffffff;
+  background-color: #c44622;
+  border-color: #ff9a63;
+}
+
+.calculator #equals:enabled:hover {
+  color: #ffffff;
+  background-color: #b13d20;
+  border-color: #ffd166;
+}
+
+.calculator #equals:enabled:focus {
+  color: #ffffff;
+  background-color: #a63a1e;
+  border-color: #fff0a6;
+}
+
+.calculator #equals:enabled:active {
+  color: #ffffff;
+  background-color: #8f321b;
+  border-color: #ff9a63;
+}
+
+@media (max-height: 560px) {
+  .calculator {
+    padding: 10px;
+    gap: 6px;
+  }
+
+  .calculator .display {
+    box-sizing: border-box;
+    min-height: 64px;
+    padding: 8px;
+  }
+
+  .calculator button {
+    box-sizing: border-box;
+    min-height: 48px;
+    padding: 6px;
+  }
+}
+
+@media (max-width: 370px) {
+  .calculator {
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+
+  .calculator .display {
+    padding-left: 0px;
+    padding-right: 0px;
+  }
+}

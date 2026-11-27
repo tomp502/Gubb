@@ -1,0 +1,30 @@
+<style>
+    #list-view-sample { display: flex; flex-direction: column; gap: 4px; padding: 8px; }
+    #list-view-heading, #listview-column-widths, #listview-sort-order, #list-view-selection, #list-view-checked, #list-view-used { display: block; flex-shrink: 0; }
+    #list-view-heading { display: block; height: 30px; flex-basis: 30px; font-size: 24px; }
+    #listview-column-widths, #listview-sort-order, #list-view-selection, #list-view-checked, #list-view-used { display: block; height: 20px; flex-basis: 20px; }
+    #listview-column-widths, #listview-sort-order, #list-view-selection, #list-view-checked, #list-view-used { font-size: 15px; }
+    #list-view-actions, #list-view-selection-actions { display: flex; flex-direction: row; gap: 6px; height: 36px; flex-basis: 36px; min-height: 36px; flex-shrink: 0; }
+    #list-view-actions button, #list-view-selection-actions button { display: block; height: 32px; flex-basis: 32px; min-height: 32px; flex-shrink: 0; }
+    #listview { display: block; width: 360px; height: 224px; flex-basis: 224px; min-height: 0; flex-shrink: 0; }
+</style>
+<div id="list-view-sample">
+  <label id="list-view-heading">ListView horizontal and vertical scrolling</label>
+  <div id="list-view-actions">
+    <button id="listview-read-widths">Read widths</button>
+    <button id="list-view-toggle-check-mode">Hide check markers</button>
+    <button id="list-view-use-checked">Use checked rows</button>
+  </div>
+  <div id="list-view-selection-actions">
+    <button id="list-view-toggle-selection-mode">Use extended selection</button>
+    <button id="list-view-select-batch">Select batch</button>
+    <button id="list-view-remove-selected">Remove selected</button>
+    <button id="list-view-use-selected">Use selected rows</button>
+  </div>
+  <label id="listview-column-widths">Column widths: not read yet</label>
+  <label id="listview-sort-order">Click a column heading to sort</label>
+  <label id="list-view-selection">Selected (0): none</label>
+  <label id="list-view-checked">Checked: none</label>
+  <label id="list-view-used">Used: none</label>
+  <div id="listview" data-gubb-listview="true" data-gubb-is-enabled="true" data-gubb-is-tab-stop="true" data-gubb-listview-model='{"columns":[{"caption":"Name","width":270},{"caption":"Category","width":220}],"rows":[],"selectedIndex":null}'></div>
+</div>

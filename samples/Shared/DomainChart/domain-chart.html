@@ -1,0 +1,12 @@
+<style>
+  * { display: block; box-sizing: border-box; }
+  #app { display: flex; flex-direction: column; gap: 12px; width: 520px; height: 340px; flex-basis: 340px; padding: 16px; }
+  #domain { width: 320px; height: 48px; flex-basis: 48px; flex-shrink: 0; }
+  #chart { width: 440px; height: 180px; flex-basis: 180px; flex-shrink: 0; }
+</style>
+
+<div id="app">
+  <label>Choice</label>
+  <div id="domain" class="domain-choice" data-gubb-domainupdown="true" data-gubb-domainupdown-model='{"items":["Same","Same","Later"],"selectedIndex":1}'></div>
+  <div id="chart" class="summary-chart" data-gubb-barchart="true" data-gubb-barchart-model='{"maximum":100,"bars":[{"label":"A","value":35},{"label":"B","value":68}]}'></div>
+</div>

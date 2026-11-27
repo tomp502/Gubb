@@ -1,0 +1,18 @@
+<Project>
+  <PropertyGroup>
+    <GubbSearchFieldConsumerRoot>$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', '..', '..'))/</GubbSearchFieldConsumerRoot>
+  </PropertyGroup>
+  <Target Name="CompileSearchFieldConsumerForm" BeforeTargets="AssignTargetPaths"
+          Condition="'$(DesignTimeBuild)' != 'true' and '$(IsCrossTargetingBuild)' != 'true'">
+    <PropertyGroup>
+      <_GubbSearchFieldConsumerOutput>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'SearchFieldForm.gubb'))</_GubbSearchFieldConsumerOutput>
+      <_GubbSearchFieldConsumerCompiler>dotnet &quot;$(GubbSearchFieldConsumerRoot)tools/Gubb.Build/bin/$(Configuration)/net10.0/Gubb.Build.dll&quot;</_GubbSearchFieldConsumerCompiler>
+    </PropertyGroup>
+    <MakeDir Directories="$([System.IO.Path]::GetDirectoryName('$(_GubbSearchFieldConsumerOutput)'))" />
+    <Exec WorkingDirectory="$(MSBuildProjectDirectory)"
+          Command="$(_GubbSearchFieldConsumerCompiler) compile-html &quot;$(MSBuildProjectDirectory)/SearchFieldForm.html&quot; &quot;$(_GubbSearchFieldConsumerOutput)&quot; --project-root &quot;$(MSBuildProjectDirectory)&quot;" />
+    <ItemGroup>
+      <EmbeddedResource Include="$(_GubbSearchFieldConsumerOutput)" LogicalName="Gubb.SearchField.Consumer.SearchFieldForm.gubb" />
+    </ItemGroup>
+  </Target>
+</Project>

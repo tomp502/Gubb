@@ -1,0 +1,249 @@
+<Project>
+  <PropertyGroup>
+    <GubbBuildCommand Condition="'$(GubbBuildCommand)' == ''">dotnet tool run gubb-build</GubbBuildCommand>
+    <_GubbStarterFormAuthoringRoot Condition="'$(GubbFormsPackageIntegration)' == 'true'">$(MSBuildProjectDirectory)</_GubbStarterFormAuthoringRoot>
+    <_GubbStarterFormAuthoringRoot Condition="'$(_GubbStarterFormAuthoringRoot)' == ''">$(MSBuildProjectDirectory)</_GubbStarterFormAuthoringRoot>
+  </PropertyGroup>
+
+  <UsingTask TaskName="ValidateGubbStarterForms" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Forms ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
+      <IntermediateOutputPath ParameterType="System.String" Required="true" />
+      <IntermediateRoot ParameterType="System.String" Required="true" />
+      <ValidatedForms ParameterType="Microsoft.Build.Framework.ITaskItem[]" Output="true" />
+      <BoundForms ParameterType="Microsoft.Build.Framework.ITaskItem[]" Output="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System" />
+      <Using Namespace="System.Collections.Generic" />
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.Linq" />
+      <Using Namespace="Microsoft.Build.Framework" />
+      <Using Namespace="Microsoft.Build.Utilities" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        var errors = new List<string>();
+        var declarations = new List<string>();
+        var inputPaths = new List<string>();
+        var outputPaths = new List<string>();
+        var resourceNames = new List<string>();
+        var outputDirectories = new List<string>();
+        var bindingClasses = new List<string>();
+        var bindingPaths = new List<string>();
+        var pathComparison = Path.DirectorySeparatorChar == '\\' ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var comparer = pathComparison == StringComparison.OrdinalIgnoreCase ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        Func<string, bool> validIdentifier = value => value.Length > 0 &&
+            (Char.IsLetter(value[0]) || value[0] == '_') &&
+            value.Skip(1).All(character => Char.IsLetterOrDigit(character) || character == '_');
+        Func<string, bool> validBindingClass = value =>
+            !String.IsNullOrWhiteSpace(value) && value.Split('.').All(validIdentifier);
+        var intermediateRoot = IntermediateRoot;
+        if (String.IsNullOrWhiteSpace(IntermediateOutputPath))
+            errors.Add("IntermediateOutputPath is blank; GubbStarterForm outputs cannot be resolved.");
+        if (String.IsNullOrWhiteSpace(intermediateRoot))
+            errors.Add("MSBuild could not resolve IntermediateOutputPath '" + IntermediateOutputPath + "' to a full path.");
+
+        Func<string, string> withTrailingSeparator = path =>
+            path.EndsWith(Path.DirectorySeparatorChar.ToString(), StringComparison.Ordinal)
+                ? path
+                : path + Path.DirectorySeparatorChar;
+        var intermediatePrefix = intermediateRoot.Length == 0 ? String.Empty : withTrailingSeparator(intermediateRoot);
+
+        foreach (var form in Forms)
+        {
+            var identity = form.ItemSpec;
+            var outputFile = form.GetMetadata("OutputFile");
+            var resourceName = form.GetMetadata("ResourceName");
+            declarations.Add("Identity='" + identity + "', OutputFile='" + outputFile + "', ResourceName='" + resourceName + "'");
+            resourceNames.Add(resourceName);
+
+            var inputPath = form.GetMetadata("InputPath");
+            var outputPath = form.GetMetadata("OutputPath");
+            var bindingClass = form.GetMetadata("BindingClass");
+            var bindingPath = String.IsNullOrWhiteSpace(bindingClass)
+                ? String.Empty
+                : Path.Combine(Path.GetDirectoryName(outputPath) ?? String.Empty,
+                    Path.GetFileNameWithoutExtension(outputPath) + ".bindings.g.cs");
+            var outputDirectory = String.Empty;
+
+            if (String.IsNullOrWhiteSpace(identity))
+                errors.Add("GubbStarterForm has a blank source Identity (OutputFile='" + outputFile + "', ResourceName='" + resourceName + "').");
+            else if (String.IsNullOrWhiteSpace(inputPath) || !File.Exists(inputPath))
+                errors.Add("GubbStarterForm source does not exist: Identity='" + identity + "', resolved path='" + inputPath + "'.");
+
+            if (String.IsNullOrWhiteSpace(outputFile))
+                errors.Add("GubbStarterForm has a blank OutputFile (Identity='" + identity + "', ResourceName='" + resourceName + "').");
+            else if (intermediateRoot.Length != 0 && !String.IsNullOrWhiteSpace(IntermediateOutputPath))
+            {
+                if (String.IsNullOrWhiteSpace(outputPath))
+                    errors.Add("MSBuild could not resolve GubbStarterForm output. Identity='" + identity + "', OutputFile='" + outputFile + "'.");
+                else
+                {
+                    if (String.IsNullOrWhiteSpace(Path.GetFileName(outputPath)))
+                        errors.Add("GubbStarterForm OutputFile must resolve to a file name. Identity='" + identity + "', OutputFile='" + outputFile + "', resolved output='" + outputPath + "'.");
+                    if (!outputPath.StartsWith(intermediatePrefix, pathComparison))
+                        errors.Add("GubbStarterForm output must be strictly under IntermediateOutputPath. Identity='" + identity + "', OutputFile='" + outputFile + "', resolved output='" + outputPath + "', intermediate directory='" + intermediateRoot + "'.");
+                    else
+                        outputDirectory = Path.GetDirectoryName(outputPath) ?? String.Empty;
+                }
+            }
+
+            if (String.IsNullOrWhiteSpace(resourceName))
+                errors.Add("GubbStarterForm has a blank ResourceName (Identity='" + identity + "', OutputFile='" + outputFile + "').");
+
+            inputPaths.Add(inputPath);
+            outputPaths.Add(outputPath);
+            outputDirectories.Add(outputDirectory);
+            bindingClasses.Add(bindingClass);
+            bindingPaths.Add(bindingPath);
+            if (bindingClass.Length != 0 && String.IsNullOrWhiteSpace(bindingClass))
+                errors.Add("GubbStarterForm BindingClass must be a fully-qualified helper class name when specified (Identity='" + identity + "').");
+            else if (bindingClass.Length != 0 && !validBindingClass(bindingClass))
+                errors.Add("GubbStarterForm BindingClass must be a dot-separated C# class name (Identity='" + identity + "', BindingClass='" + bindingClass + "').");
+            if (bindingPath.Length != 0 && !bindingPath.StartsWith(intermediatePrefix, pathComparison))
+                errors.Add("GubbStarterForm binding helper output must stay under IntermediateOutputPath. Identity='" + identity + "', BindingClass='" + bindingClass + "', resolved output='" + bindingPath + "'.");
+            if (bindingPath.Length != 0 && comparer.Equals(bindingPath, outputPath))
+                errors.Add("GubbStarterForm compiled and binding outputs resolve to the same path (Identity='" + identity + "', path='" + outputPath + "').");
+        }
+
+        for (var i = 0; i < Forms.Length; i++)
+        {
+            for (var j = i + 1; j < Forms.Length; j++)
+            {
+                if (resourceNames[i].Length != 0 && String.Equals(resourceNames[i], resourceNames[j], StringComparison.Ordinal))
+                    errors.Add("Duplicate embedded resource name '" + resourceNames[i] + "' is declared by GubbStarterForm { " + declarations[i] + " } and { " + declarations[j] + " }.");
+
+                if (outputPaths[i].Length != 0 && outputPaths[j].Length != 0 && comparer.Equals(outputPaths[i], outputPaths[j]))
+                    errors.Add("GubbStarterForm outputs resolve to the same path '" + outputPaths[i] + "': { " + declarations[i] + " } and { " + declarations[j] + " }.");
+                if (bindingClasses[i].Length != 0 && String.Equals(bindingClasses[i], bindingClasses[j], StringComparison.Ordinal))
+                    errors.Add("GubbStarterForm binding helper class names must be unique (case-sensitive): '" + bindingClasses[i] + "'.");
+                if (bindingPaths[i].Length != 0 && bindingPaths[j].Length != 0 && comparer.Equals(bindingPaths[i], bindingPaths[j]))
+                    errors.Add("GubbStarterForm binding helper outputs resolve to the same path '" + bindingPaths[i] + "'.");
+                if ((bindingPaths[i].Length != 0 && outputPaths[j].Length != 0 && comparer.Equals(bindingPaths[i], outputPaths[j])) ||
+                    (bindingPaths[j].Length != 0 && outputPaths[i].Length != 0 && comparer.Equals(bindingPaths[j], outputPaths[i])))
+                    errors.Add("GubbStarterForm compiled and binding outputs resolve to the same path.");
+            }
+        }
+
+        var allOutputPaths = new List<string>();
+        for (var i = 0; i < Forms.Length; i++)
+        {
+            if (!String.IsNullOrEmpty(outputPaths[i])) allOutputPaths.Add(outputPaths[i]);
+            if (!String.IsNullOrEmpty(bindingPaths[i])) allOutputPaths.Add(bindingPaths[i]);
+        }
+        Func<string, string, bool> isStrictlyUnder = (path, root) =>
+        {
+            var normalizedRoot = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            var normalizedPath = Path.GetFullPath(path);
+            var prefix = normalizedRoot + Path.DirectorySeparatorChar;
+            return !comparer.Equals(normalizedPath, normalizedRoot) && normalizedPath.StartsWith(prefix, pathComparison);
+        };
+        for (var i = 0; i < allOutputPaths.Count; i++)
+        {
+            for (var j = i + 1; j < allOutputPaths.Count; j++)
+            {
+                var first = Path.GetFullPath(allOutputPaths[i]);
+                var second = Path.GetFullPath(allOutputPaths[j]);
+                if (comparer.Equals(first, second) || isStrictlyUnder(first, second) || isStrictlyUnder(second, first))
+                    errors.Add("GubbStarterForm output paths must be distinct and cannot be ancestors of one another: '" + first + "' and '" + second + "'.");
+            }
+        }
+
+        for (var i = 0; i < Forms.Length; i++)
+        {
+            if (outputPaths[i].Length == 0)
+                continue;
+            for (var j = 0; j < Forms.Length; j++)
+            {
+                if (inputPaths[j].Length != 0 && comparer.Equals(outputPaths[i], inputPaths[j]))
+                    errors.Add("GubbStarterForm output aliases a declared HTML input at '" + outputPaths[i] + "': output declaration { " + declarations[i] + " }, input declaration { " + declarations[j] + " }.");
+                if (bindingPaths[i].Length != 0 && inputPaths[j].Length != 0 && comparer.Equals(bindingPaths[i], inputPaths[j]))
+                    errors.Add("GubbStarterForm binding output aliases a declared HTML input at '" + bindingPaths[i] + "': output declaration { " + declarations[i] + " }, input declaration { " + declarations[j] + " }.");
+            }
+        }
+
+        if (errors.Count > 0)
+        {
+            foreach (var error in errors)
+                Log.LogError(error);
+            return false;
+        }
+
+        var validated = new List<ITaskItem>();
+        var bound = new List<ITaskItem>();
+        for (var i = 0; i < Forms.Length; i++)
+        {
+            var item = new TaskItem(Forms[i]);
+            item.SetMetadata("InputPath", inputPaths[i]);
+            item.SetMetadata("OutputPath", outputPaths[i]);
+            item.SetMetadata("OutputDirectory", outputDirectories[i]);
+            item.SetMetadata("BindingOutputPath", bindingPaths[i]);
+            item.SetMetadata("PreflightArgs", "--form \"" + inputPaths[i] + "\" \"" + outputPaths[i] + "\"" +
+                (bindingPaths[i].Length == 0 ? String.Empty : " --bindings \"" + bindingClasses[i] + "\" \"" + bindingPaths[i] + "\""));
+            item.SetMetadata("CompilerBindingArgs", bindingPaths[i].Length == 0 ? String.Empty : "--bindings \"" + bindingClasses[i] + "\" \"" + bindingPaths[i] + "\"");
+            validated.Add(item);
+            if (bindingPaths[i].Length != 0) bound.Add(item);
+        }
+        ValidatedForms = validated.ToArray();
+        BoundForms = bound.ToArray();
+      ]]></Code>
+    </Task>
+  </UsingTask>
+
+  <Target Name="CompileStarterForms" BeforeTargets="AssignTargetPaths"
+          Condition="'$(DesignTimeBuild)' != 'true' and '$(IsCrossTargetingBuild)' != 'true' and ('@(GubbStarterForm)' != '' or ('$(GubbFormsPackageIntegration)' == 'true' and '@(GubbForm)' != ''))">
+    <ItemGroup>
+      <GubbStarterForm Update="@(GubbStarterForm)">
+        <InputPath>$([MSBuild]::NormalizePath('$(_GubbStarterFormAuthoringRoot)', '%(GubbStarterForm.Identity)'))</InputPath>
+        <OutputPath>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', '%(GubbStarterForm.OutputFile)'))</OutputPath>
+      </GubbStarterForm>
+    </ItemGroup>
+
+    <ValidateGubbStarterForms Forms="@(GubbStarterForm)"
+                              IntermediateOutputPath="$(IntermediateOutputPath)"
+                              IntermediateRoot="$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)'))">
+      <Output TaskParameter="ValidatedForms" ItemName="_GubbStarterFormValidated" />
+      <Output TaskParameter="BoundForms" ItemName="_GubbStarterBoundForm" />
+    </ValidateGubbStarterForms>
+
+    <Exec WorkingDirectory="$(MSBuildProjectDirectory)"
+          Command="$(GubbBuildCommand) preflight-html --project-root &quot;$(_GubbStarterFormAuthoringRoot)&quot; --intermediate-root &quot;$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)')).&quot; @(_GubbStarterFormValidated->'%(PreflightArgs)', ' ')" />
+
+    <MakeDir Directories="@(_GubbStarterFormValidated->'%(OutputDirectory)')" />
+    <Exec WorkingDirectory="$(MSBuildProjectDirectory)"
+          Command="$(GubbBuildCommand) compile-html &quot;%(_GubbStarterFormValidated.InputPath)&quot; &quot;%(_GubbStarterFormValidated.OutputPath)&quot; --no-source-map --project-root &quot;$(_GubbStarterFormAuthoringRoot)&quot; %(_GubbStarterFormValidated.CompilerBindingArgs)" />
+
+    <ItemGroup>
+      <EmbeddedResource Include="@(_GubbStarterFormValidated->'%(OutputPath)')">
+        <LogicalName>%(_GubbStarterFormValidated.ResourceName)</LogicalName>
+      </EmbeddedResource>
+      <Compile Include="@(_GubbStarterBoundForm->'%(BindingOutputPath)')" />
+      <FileWrites Include="@(_GubbStarterFormValidated->'%(OutputPath)')" />
+      <FileWrites Include="@(_GubbStarterBoundForm->'%(BindingOutputPath)')" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="IncludeExistingGubbStarterBindingsForDesignTime" BeforeTargets="CoreCompile"
+          Condition="'$(DesignTimeBuild)' == 'true' and '$(IsCrossTargetingBuild)' != 'true' and ('@(GubbStarterForm)' != '' or ('$(GubbFormsPackageIntegration)' == 'true' and '@(GubbForm)' != ''))">
+    <ItemGroup>
+      <_GubbStarterFormForDesignTime Include="@(GubbStarterForm)"
+                                     Condition="'%(GubbStarterForm.BindingClass)' != ''"
+                                     KeepMetadata="OutputFile;ResourceName;BindingClass">
+        <InputPath>$([MSBuild]::NormalizePath('$(_GubbStarterFormAuthoringRoot)', '%(GubbStarterForm.Identity)'))</InputPath>
+        <OutputPath>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', '%(GubbStarterForm.OutputFile)'))</OutputPath>
+      </_GubbStarterFormForDesignTime>
+    </ItemGroup>
+
+    <ValidateGubbStarterForms Forms="@(_GubbStarterFormForDesignTime)"
+                              IntermediateOutputPath="$(IntermediateOutputPath)"
+                              IntermediateRoot="$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)'))"
+                              Condition="'@(_GubbStarterFormForDesignTime)' != ''">
+      <Output TaskParameter="BoundForms" ItemName="_GubbStarterBoundFormForDesignTime" />
+    </ValidateGubbStarterForms>
+
+    <ItemGroup>
+      <_GubbStarterExistingBinding Include="@(_GubbStarterBoundFormForDesignTime)"
+                                   Condition="$([System.IO.File]::Exists('%(_GubbStarterBoundFormForDesignTime.BindingOutputPath)'))" />
+      <Compile Include="@(_GubbStarterExistingBinding->'%(BindingOutputPath)')" />
+    </ItemGroup>
+  </Target>
+</Project>

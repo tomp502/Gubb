@@ -1,0 +1,14 @@
+.order-form { display: flex; flex-direction: column; box-sizing: border-box; width: 100%; height: 100%; min-width: 0; min-height: 0; gap: 12px; padding: 20px; }
+h1 { height: 32px; min-height: 32px; flex: 0 0 32px; margin: 0; font-size: 24px; }
+.binding-explanation { height: 18px; min-height: 18px; flex: 0 0 18px; margin: 0; }
+.summary { height: 36px; min-height: 36px; flex: 0 0 36px; }
+.addresses { display: flex; flex-direction: row; height: 150px; min-height: 150px; flex: 0 0 150px; gap: 12px; }
+.address-section { display: flex; flex-direction: column; box-sizing: border-box; min-width: 0; height: 150px; min-height: 150px; flex: 1 1 0px; gap: 6px; }
+.address-section h2 { height: 24px; min-height: 24px; flex: 0 0 24px; margin: 0; font-size: 18px; }
+#shipping, #billing { display: flex; flex-direction: column; box-sizing: border-box; min-width: 0; min-height: 0; flex: 1 1 0px; gap: 6px; padding: 10px; border: 1px solid #9aa4b2; }
+#shipping input, #billing input { height: 32px; }
+#update-billing { width: 180px; height: 34px; min-height: 34px; flex: 0 0 34px; }
+.manual-comparison { display: flex; flex-direction: column; box-sizing: border-box; height: 110px; min-height: 110px; flex: 0 0 110px; gap: 4px; }
+.manual-comparison h2 { height: 24px; min-height: 24px; flex: 0 0 24px; margin: 0; font-size: 18px; }
+.manual-comparison p, #manual-label { height: 18px; min-height: 18px; flex: 0 0 18px; margin: 0; }
+#manual-postcode { width: 260px; height: 32px; min-height: 32px; flex: 0 0 32px; }

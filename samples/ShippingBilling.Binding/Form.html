@@ -1,0 +1,23 @@
+<link rel="stylesheet" href="Form.css">
+<div id="order" class="order-form" data-gubb-model="ShippingBilling.Binding.OrderModel">
+  <h1 id="title">Shipping and billing</h1>
+  <p class="binding-explanation">HTML binds both addresses; the summary is one-way.</p>
+  <label id="summary" class="summary" data-gubb-bind-text="Summary">Address summary appears here.</label>
+  <div class="addresses">
+    <section class="address-section">
+      <h2 id="shipping-title">Shipping</h2>
+      <div id="shipping" data-gubb-include="Address.html" data-gubb-bind-model="ShippingAddress"></div>
+    </section>
+    <section class="address-section">
+      <h2 id="billing-title">Billing</h2>
+      <div id="billing" data-gubb-include="Address.html" data-gubb-bind-model="BillingAddress"></div>
+    </section>
+  </div>
+  <button id="update-billing">Set billing from C#</button>
+  <section class="manual-comparison">
+    <h2 id="manual-title">Manual C# binding comparison</h2>
+    <p>Uses <code>UiBinding.BindText</code> in C#.</p>
+    <label id="manual-label" for="manual-postcode">Manual postcode</label>
+    <input id="manual-postcode" type="text">
+  </section>
+</div>

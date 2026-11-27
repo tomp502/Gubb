@@ -1,0 +1,107 @@
+<style>
+  #theme-host {
+    --article-size: 15px;
+    --article-padding: 16px;
+    --article-border-width: 2px;
+    --article-border-style: none;
+    --article-border-colour: #536d82;
+    --article-radius: 6px;
+    --article-shadow: none;
+    --article-ink: #e6edf3;
+    --article-fill: #152330;
+    --code-ink: #b6d8f2;
+    --code-face: monospace;
+    --log-mode: pre;
+    --article-min-width: 300px;
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    min-width: var(--article-min-width);
+    padding: 14px;
+    color: var(--article-ink);
+    background-color: #0b131b;
+  }
+  #hover-cue {
+    display: block;
+    height: 24px;
+    margin-bottom: 10px;
+    color: #d7e6f0;
+    font-family: "Noto Sans";
+    font-size: 12px;
+  }
+  #preformatted-article {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    padding-left: var(--article-padding);
+    padding-right: var(--article-padding);
+    padding-top: var(--article-padding);
+    padding-bottom: var(--article-padding);
+    font-family: "Noto Sans";
+    font-size: var(--article-size);
+    color: var(--article-ink);
+    background-color: var(--article-fill);
+    border-top-width: var(--article-border-width);
+    border-right-width: var(--article-border-width);
+    border-bottom-width: var(--article-border-width);
+    border-left-width: var(--article-border-width);
+    border-top-style: var(--article-border-style);
+    border-right-style: var(--article-border-style);
+    border-bottom-style: var(--article-border-style);
+    border-left-style: var(--article-border-style);
+    border-top-color: var(--article-border-colour);
+    border-right-color: var(--article-border-colour);
+    border-bottom-color: var(--article-border-colour);
+    border-left-color: var(--article-border-colour);
+    border-radius: var(--article-radius);
+    box-shadow: var(--article-shadow);
+  }
+  #article-title { display: block; height: 24px; margin-bottom: 8px; font-size: 18px; }
+  #introduction { display: block; margin-bottom: 10px; white-space: normal; }
+  #inline-example { display: inline; color: var(--code-ink); font-family: var(--code-face); font-size: 13px; }
+  #code-pane { display: block; height: 242px; overflow-y: auto; }
+  #logs {
+    display: block;
+    white-space: var(--log-mode);
+    font-family: var(--code-face);
+    font-size: 13px;
+    color: #d4e1eb;
+  }
+  #theme-host:hover {
+    --article-size: 16px;
+    --article-padding: 20px;
+    --article-border-width: 3px;
+    --article-border-style: solid;
+    --article-border-colour: currentcolor;
+    --article-radius: 0px;
+    --article-shadow: inset 0px 0px 0px 2px #6e91aa;
+    --article-fill: #1b2d3b;
+    --code-ink: #f0c878;
+    --log-mode: pre-wrap;
+  }
+  @media (min-width: 640px) {
+    #theme-host { --article-min-width: 420px; --log-mode: pre-wrap; }
+  }
+</style>
+<div id="theme-host">
+  <label id="hover-cue">Hover here to theme the notes below.</label>
+  <article id="preformatted-article">
+    <label id="article-title">Preformatted notes</label>
+    <div id="introduction">The inline <code id="inline-example">await dbContext.Orders.ToListAsync()</code> call stays in the sentence. The pane below keeps a tab-indented BCL example and a short log in one preformatted block.</div>
+    <div id="code-pane">
+      <pre id="logs">var items = await dbContext.Orders
+	.Where(order => order.IsOpen)
+	.OrderBy(order => order.CreatedAt)
+	.ToListAsync();
+
+foreach (var item in items)
+{
+	Console.WriteLine(item.Id);
+}
+
+[info] Loaded 3 open orders.
+[info] The refresh completed; this long diagnostic line demonstrates pre-wrap at narrower pane widths without adding horizontal scrolling, while retaining the exact authored words and a readable monospaced sequence for ordinary source review.
+[done] Summary written.</pre>
+    </div>
+  </article>
+</div>

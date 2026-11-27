@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <GubbPackageVersion Condition="'$(GubbPackageVersion)' == '' and !Exists('$(MSBuildThisFileDirectory)..\Shared\Counter\CounterForm.cs')">0.8.0</GubbPackageVersion>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(GUBB_PACKAGE_FEED)' != ''">
+    <RestoreAdditionalProjectSources>$(RestoreAdditionalProjectSources);$(GUBB_PACKAGE_FEED)</RestoreAdditionalProjectSources>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Shared/Counter/CounterForm.cs" Link="CounterForm.cs" Condition="'$(GubbPackageVersion)' == ''" />
+    <GubbStarterForm Include="Counter/CounterForm.html" OutputFile="Counter/CounterForm.gubb" ResourceName="Gubb.Counter.CounterForm.gubb" Condition="'$(GubbPackageVersion)' == ''" />
+    <GubbForm Include="Forms/CounterForm.html" OutputFile="CounterForm.gubb" ResourceName="Gubb.Counter.CounterForm.gubb" Condition="'$(GubbPackageVersion)' != ''" />
+    <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Wayland/Gubb.Hosting.Desktop.Wayland.csproj" Condition="'$(GubbPackageVersion)' == ''" />
+    <PackageReference Include="Gubb.Wayland" Version="[$(GubbPackageVersion)]" Condition="'$(GubbPackageVersion)' != ''" />
+  </ItemGroup>
+  <PropertyGroup Condition="'$(GubbPackageVersion)' == ''">
+    <_GubbStarterFormAuthoringRoot>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '../Shared'))</_GubbStarterFormAuthoringRoot>
+  </PropertyGroup>
+  <Import Project="../Shared/Gubb.SourceForms.targets" Condition="'$(GubbPackageVersion)' == ''" />
+</Project>

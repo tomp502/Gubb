@@ -1,0 +1,50 @@
+<style>
+  * { display: block; box-sizing: content-box; }
+  #sample { --card-a-level: 1; color: #e4edf4; background-color: #101a23; font-family: "Noto Sans"; font-size: 15px; }
+  #before-field { width: auto; height: 32px; margin-bottom: 10px; }
+  #pane { width: auto; height: 300px; padding: 0px; overflow-y: auto; }
+  #article { width: auto; height: auto; background-color: #182936; }
+  #intro { padding: 12px; white-space: normal; }
+  #cards { padding: 12px; }
+  #card-a { position: relative; z-index: var(--card-a-level); top: 0px; left: 0px; width: 330px; height: auto; padding: 14px 14px 56px; border-width: 1px; border-style: solid; border-top-color: #47718b; border-right-color: #47718b; border-bottom-color: #47718b; border-left-color: #47718b; background-color: #203d50; }
+  #title-a, #title-b { height: 24px; margin-bottom: 8px; font-size: 18px; }
+  #copy-a, #copy-b, #after-copy { margin-bottom: 10px; white-space: normal; }
+  #field-a { width: 240px; height: 32px; }
+  #nested-action { position: absolute; z-index: 100; right: 12px; bottom: 12px; width: 126px; height: 34px; background-color: #277c9b; }
+  #card-b { position: relative; z-index: 2; top: -60px; left: 104px; width: 290px; height: auto; padding: 58px 14px 14px; border-width: 1px; border-style: solid; border-top-color: #b58d52; border-right-color: #b58d52; border-bottom-color: #b58d52; border-left-color: #b58d52; background-color: #4a3823; }
+  #action-b { position: absolute; top: 16px; right: 12px; width: 126px; height: 34px; background-color: #a87535; }
+  #field-b { width: 250px; height: 32px; }
+  #after-field { width: auto; height: 32px; margin: 0px 12px 12px; }
+  @media (max-width: 760px) {
+    #card-a { z-index: auto; }
+  }
+  @media (max-width: 620px) {
+    #card-a { z-index: 0; width: 240px; }
+    #card-b { top: -74px; left: 58px; width: 230px; }
+  }
+</style>
+
+<div id="sample">
+  <input id="before-field" type="text" value="Editable field before the pane">
+  <div id="pane">
+    <article id="article">
+      <p id="intro">Two status cards overlap in one scrollable article. Resize to compare their layering, edit the fields, and use Tab to move through controls in source order.</p>
+      <div id="cards">
+        <section id="card-a">
+          <label id="title-a">Draft workspace</label>
+          <p id="copy-a">This first card keeps an editable workspace field and a small utility action. The action has a high local level, but the narrow and wide layouts keep that card grouped below the later status card.</p>
+          <input id="field-a" type="text" value="Northstar workspace">
+          <button id="nested-action" onclick="designer-noop">Open details</button>
+        </section>
+        <section id="card-b">
+          <button id="action-b" onclick="designer-noop">Review status</button>
+          <label id="title-b">Sync status</label>
+          <p id="copy-b">Waiting for a review. This later card crosses the first card and covers the part of its action that falls underneath.</p>
+          <input id="field-b" type="text" value="Review pending">
+        </section>
+      </div>
+      <p id="after-copy">The article continues after both cards. Ordinary card backgrounds do not block input; the overlapping buttons remain eligible pointer targets. Resize to wrap the copy, and use Tab to reach fields and buttons in source order.</p>
+      <input id="after-field" type="text" value="Editable field after the cards">
+    </article>
+  </div>
+</div>

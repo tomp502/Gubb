@@ -1,0 +1,3628 @@
+using System.Collections.ObjectModel;
+using Gubb.Controls;
+using Gubb.Drawing;
+using Gubb.Styling;
+using Gubb.Ui;
+
+namespace Gubb.Layout;
+
+public readonly record struct LayoutBox
+{
+    public LayoutBox(LogicalBounds borderBox, LogicalBounds contentBox) : this(borderBox, contentBox, contentBox, borderBox) { }
+    public LayoutBox(LogicalBounds borderBox, LogicalBounds contentBox, LogicalBounds paddingBox, LogicalBounds marginBox) =>
+        (BorderBox, ContentBox, PaddingBox, MarginBox) = (borderBox, contentBox, paddingBox, marginBox);
+    public LogicalBounds BorderBox { get; }
+    public LogicalBounds ContentBox { get; }
+    public LogicalBounds PaddingBox { get; }
+    public LogicalBounds MarginBox { get; }
+    internal LayoutBox Offset(double x, double y) => new(Shift(BorderBox, x, y), Shift(ContentBox, x, y), Shift(PaddingBox, x, y), Shift(MarginBox, x, y));
+    internal static LogicalBounds Shift(LogicalBounds b, double x, double y) => new(b.X + x, b.Y + y, b.Width, b.Height);
+}
+
+// Retain the diagnostic type consumed by the source/designer path.
+internal sealed class FlexRowLayoutException : NotSupportedException
+{
+    public StyleSource? StyleSource { get; }
+    public IReadOnlyList<int> TreePath { get; }
+    internal FlexRowLayoutException(string message, UiElement element, string property) : base(message)
+    {
+        IStyleProperty? definition = property switch
+        {
+            "width" => LayoutProperties.Width, "height" => LayoutProperties.Height,
+            "min-width" => LayoutProperties.MinWidth, "min-height" => LayoutProperties.MinHeight,
+            "max-width" => LayoutProperties.MaxWidth, "max-height" => LayoutProperties.MaxHeight,
+            "display" => LayoutProperties.Display, "overflow-y" => LayoutProperties.OverflowY, "overflow-x" => LayoutProperties.OverflowX, "flex-basis" => LayoutProperties.FlexBasis,
+            "position" => LayoutProperties.Position, "top" => LayoutProperties.Top, "right" => LayoutProperties.Right, "bottom" => LayoutProperties.Bottom, "left" => LayoutProperties.Left,
+            "flex-grow" => LayoutProperties.FlexGrow, "flex-shrink" => LayoutProperties.FlexShrink,
+            "align-items" => LayoutProperties.AlignItems, "align-self" => LayoutProperties.AlignSelf,
+            "flex-direction" => LayoutProperties.Direction, "flex-wrap" => LayoutProperties.Wrap,
+            "grid-template-columns" => LayoutProperties.GridTemplateColumns,
+            "grid-column-start" => LayoutProperties.GridColumnStart, "grid-column-end" => LayoutProperties.GridColumnEnd,
+            "table-layout" => LayoutProperties.TableLayout, "border-collapse" => LayoutProperties.BorderCollapse,
+            "border-spacing" => LayoutProperties.BorderSpacing, "vertical-align" => LayoutProperties.VerticalAlign,
+            "font-size" => StyleProperties.FontSize, "white-space" => StyleProperties.WhiteSpace,
+            "z-index" => LayoutProperties.ZIndex, _ => null
+        };
+        if (definition is not null && element.TryGetEffectiveBoxed(definition, out var effective)) StyleSource = effective.Source;
+        var path = new List<int>(); UiNode? current = element;
+        while (current?.Parent is UiElement parent)
+        { path.Add(parent.Children.ToList().FindIndex(child => ReferenceEquals(child, current))); current = parent; }
+        path.Reverse(); TreePath = Array.AsReadOnly(path.ToArray());
+    }
+}
+
+public sealed class BlockLayoutResult
+{
+    private readonly IReadOnlyDictionary<UiElement, LayoutBox> _boxes;
+    private readonly IReadOnlyList<ControlPlacement> _placements;
+    private readonly IReadOnlyDictionary<Control, PreparedTextLayout> _preparedText;
+    private readonly Control? _preparedTextOverrideControl;
+    private readonly PreparedTextLayout? _preparedTextOverride;
+    private readonly IReadOnlyDictionary<UiElement, IReadOnlyList<LogicalBounds>> _fragments;
+    private readonly IReadOnlyDictionary<UiElement, PreparedInlineParagraph> _preparedInline;
+    private readonly IReadOnlyList<UiElement> _drawOrder;
+    private readonly IReadOnlyList<LayoutPaintEntry> _paintOrder;
+    private readonly IReadOnlyDictionary<UiElement, LayoutBox> _displayBoxes;
+    private readonly IReadOnlyDictionary<UiElement, LogicalBounds> _clips;
+    private readonly IReadOnlyDictionary<UiElement, (OverflowMode ModeX, double ExtentX, double Width, double OffsetX, OverflowMode ModeY, double ExtentY, double Height, double OffsetY)> _scrollStates;
+    private readonly int _thread = Environment.CurrentManagedThreadId;
+    internal BlockLayoutResult(Dictionary<UiElement, LayoutBox> boxes, List<ControlPlacement> placements,
+        Dictionary<Control, PreparedTextLayout> text, Dictionary<UiElement, IReadOnlyList<LogicalBounds>> fragments,
+        Dictionary<UiElement, PreparedInlineParagraph> inline, List<UiElement> drawOrder, List<LayoutPaintEntry> paintOrder,
+        Dictionary<UiElement, LayoutBox> displayBoxes, Dictionary<UiElement, LogicalBounds> clips,
+        Dictionary<UiElement, (OverflowMode ModeX, double ExtentX, double Width, double OffsetX, OverflowMode ModeY, double ExtentY, double Height, double OffsetY)> scrollStates)
+    {
+        _boxes = new ReadOnlyDictionary<UiElement, LayoutBox>(boxes); _placements = Array.AsReadOnly(placements.ToArray());
+        _preparedText = new ReadOnlyDictionary<Control, PreparedTextLayout>(text);
+        _fragments = new ReadOnlyDictionary<UiElement, IReadOnlyList<LogicalBounds>>(fragments);
+        _preparedInline = new ReadOnlyDictionary<UiElement, PreparedInlineParagraph>(inline); _drawOrder = Array.AsReadOnly(drawOrder.ToArray());
+        _paintOrder = Array.AsReadOnly(paintOrder.ToArray());
+        _displayBoxes = new ReadOnlyDictionary<UiElement, LayoutBox>(displayBoxes);
+        _clips = new ReadOnlyDictionary<UiElement, LogicalBounds>(clips);
+        _scrollStates = new ReadOnlyDictionary<UiElement, (OverflowMode ModeX, double ExtentX, double Width, double OffsetX, OverflowMode ModeY, double ExtentY, double Height, double OffsetY)>(scrollStates);
+    }
+    private BlockLayoutResult(BlockLayoutResult source, Control control, PreparedTextLayout text)
+    {
+        _boxes = source._boxes; _placements = source._placements; _preparedText = source._preparedText;
+        _fragments = source._fragments; _preparedInline = source._preparedInline; _drawOrder = source._drawOrder;
+        _paintOrder = source._paintOrder; _displayBoxes = source._displayBoxes; _clips = source._clips;
+        _scrollStates = source._scrollStates; _thread = source._thread;
+        _preparedTextOverrideControl = control; _preparedTextOverride = text;
+    }
+    private void Verify(UiElement element)
+    {
+        if (Environment.CurrentManagedThreadId != _thread) throw new InvalidOperationException("Layout snapshots must be queried on their owner thread.");
+        ArgumentNullException.ThrowIfNull(element); element.VerifyOwnerThread();
+    }
+    public bool TryGetBounds(UiElement element, out LayoutBox box) { Verify(element); return _boxes.TryGetValue(element, out box); }
+    public bool TryGetBounds(UiElement element, UiElement relativeTo, out LayoutBox box)
+    {
+        Verify(element); Verify(relativeTo);
+        if (_boxes.TryGetValue(element, out box) && _boxes.TryGetValue(relativeTo, out var origin))
+        { box = box.Offset(-origin.BorderBox.X, -origin.BorderBox.Y); return true; }
+        box = default; return false;
+    }
+    public bool TryGetLayoutFragments(UiElement element, out IReadOnlyList<LogicalBounds> fragments)
+    {
+        Verify(element); if (_fragments.TryGetValue(element, out fragments!)) return true;
+        fragments = Array.Empty<LogicalBounds>(); return false;
+    }
+    public bool TryGetLayoutFragments(UiElement element, UiElement relativeTo, out IReadOnlyList<LogicalBounds> fragments)
+    {
+        Verify(element); Verify(relativeTo);
+        if (_fragments.TryGetValue(element, out var found) && _boxes.TryGetValue(relativeTo, out var origin))
+        { fragments = Array.AsReadOnly(found.Select(f => LayoutBox.Shift(f, -origin.BorderBox.X, -origin.BorderBox.Y)).ToArray()); return true; }
+        fragments = Array.Empty<LogicalBounds>(); return false;
+    }
+    internal IReadOnlyList<ControlPlacement> Placements => _placements;
+    internal IReadOnlyDictionary<UiElement, PreparedInlineParagraph> PreparedInline => _preparedInline;
+    internal IReadOnlyList<UiElement> DrawOrder => _drawOrder;
+    internal IReadOnlyList<LayoutPaintEntry> PaintOrder => _paintOrder;
+    internal bool TryGetDisplayBounds(UiElement element, out LayoutBox box) => _displayBoxes.TryGetValue(element, out box);
+    internal bool TryGetClip(UiElement element, out LogicalBounds clip) => _clips.TryGetValue(element, out clip);
+    internal bool TryGetScrollState(UiElement viewport, out (OverflowMode ModeX, double ExtentX, double Width, double OffsetX, OverflowMode ModeY, double ExtentY, double Height, double OffsetY) state) =>
+        _scrollStates.TryGetValue(viewport, out state);
+    internal void CommitScrollState()
+    {
+        foreach (var pair in _scrollStates) pair.Key.CommitScrollState(pair.Value.ModeX, pair.Value.ExtentX, pair.Value.Width, pair.Value.OffsetX, pair.Value.ModeY, pair.Value.ExtentY, pair.Value.Height, pair.Value.OffsetY);
+    }
+    internal bool TryGetPreparedText(Control control, out PreparedTextLayout text)
+    {
+        if (ReferenceEquals(_preparedTextOverrideControl, control) && _preparedTextOverride is { } replacement)
+        { text = replacement; return true; }
+        return _preparedText.TryGetValue(control, out text!);
+    }
+    internal bool TryWithPreparedText(Control control, PreparedTextLayout text, out BlockLayoutResult result)
+    {
+        if (_preparedTextOverrideControl is not null && !ReferenceEquals(_preparedTextOverrideControl, control))
+        { result = this; return false; }
+        result = new BlockLayoutResult(this, control, text);
+        return true;
+    }
+    internal bool CanReplacePreparedText(Control control) =>
+        _preparedTextOverrideControl is null || ReferenceEquals(_preparedTextOverrideControl, control);
+}
+
+internal sealed record LayoutPaintEntry(UiElement Owner, UiElement? Element, PreparedInlineParagraph? Inline, LogicalBounds Bounds, LogicalBounds Clip,
+    PreparedListMarker? Marker = null, bool DecorationOnly = false, bool ContentOnly = false, IReadOnlyList<UiElement>? AtomicGroups = null,
+    LogicalBounds AncestorClip = default);
+internal sealed record PreparedListMarker(UiElement Owner, PreparedTextLayout Text, LogicalBounds Bounds);
+
+/// <summary>Shared normal-flow and bounded single-line flex layout.</summary>
+public static class BlockLayout
+{
+    private static bool TryGetOwnedTabHeaderParts(UiElement element, out TabView owner, out UiElement strip,
+        out UiElement viewport, out UiElement row, out Button previous, out Button newTab, out Button next)
+    {
+        if (element.Parent is UiElement parent && parent.Parent is TabView tabs &&
+            tabs.TryGetOwnedHeaderLayoutParts(element, out strip, out viewport, out row, out previous, out newTab, out next))
+        { owner = tabs; return true; }
+        if (element.Parent is TabView direct && direct.TryGetOwnedHeaderLayoutParts(element, out strip, out viewport, out row, out previous, out newTab, out next))
+        { owner = direct; return true; }
+        owner = null!; strip = viewport = row = null!; previous = newTab = next = null!;
+        return false;
+    }
+
+    private sealed record MixedFlowPart(IReadOnlyList<UiNode>? Inline, UiElement? Block);
+    private const int MaximumDepth = 256, MaximumElements = 100_000, MaximumLayoutWork = 1_000_000;
+    internal const int MaximumGridColumns = MaximumElements;
+    public static BlockLayoutResult Calculate(UiRoot root, LogicalBounds viewport) => Calculate(root, viewport, null);
+    internal static BlockLayoutResult Calculate(UiRoot root, LogicalBounds viewport, PlainTextPreparer? prepareText) => Calculate(root, viewport, prepareText, null);
+    internal static BlockLayoutResult Calculate(UiRoot root, LogicalBounds viewport, PlainTextPreparer? prepareText, InlineTextPreparer? prepareInline, TextContentMeasurer? measureText = null, InlineTextMaxContentMeasurer? measureInlineMaxContent = null, InlineTextIntrinsicMeasurer? measureInlineIntrinsic = null, TextEditorGeometryPreparer? prepareEditor = null, TextBoxGeometryPreparer? prepareTextBox = null)
+    {
+        ArgumentNullException.ThrowIfNull(root); root.VerifyOwnerThread(); int count = 0;
+        void Check(UiNode node, int depth, bool ancestorOmitted)
+        {
+            if (depth > MaximumDepth || ++count > MaximumElements) throw new InvalidOperationException("The UI tree exceeds the layout resource limits.");
+            bool omitted = ancestorOmitted;
+            if (node is UiElement positioned)
+            {
+                omitted = Get(positioned, LayoutProperties.Display) == LayoutDisplay.None || ancestorOmitted ||
+                    (depth == 0 && positioned.Parent is UiElement rootParent && IsOmittedByDisplayNone(rootParent));
+                if (!omitted && IsTableLayoutRole(Get(positioned, LayoutProperties.Display)) &&
+                    positioned.Parent is UiElement tableParent && Get(tableParent, LayoutProperties.Display) is LayoutDisplay.Flex or LayoutDisplay.Grid &&
+                    IsActualInFlowItem(positioned, tableParent))
+                    throw Error(positioned, "display", "A table structure cannot be a direct flex or grid item.");
+                PositionMode position = Get(positioned, LayoutProperties.Position);
+                if (!omitted && Get(positioned, LayoutProperties.ZIndex) is not null &&
+                    position == PositionMode.Static && positioned.Parent is UiElement itemParent &&
+                    Get(itemParent, LayoutProperties.Display) is LayoutDisplay.Flex or LayoutDisplay.Grid &&
+                    IsActualInFlowItem(positioned, itemParent))
+                    throw Error(positioned, "z-index", "A numeric z-index is unsupported on a static in-flow flex or grid item.");
+                if (position != PositionMode.Static)
+                {
+                    if (positioned is UiRoot) throw Error(positioned, "position", "The host root cannot be positioned.");
+                    if (Get(positioned, LayoutProperties.OverflowX) == OverflowMode.Auto || Get(positioned, LayoutProperties.OverflowY) == OverflowMode.Auto)
+                        throw Error(positioned, "position", "An overflow area cannot be positioned.");
+                    LayoutDisplay display = Get(positioned, LayoutProperties.Display);
+                    if (positioned is not Control && display is LayoutDisplay.Inline or LayoutDisplay.ListItem or LayoutDisplay.Flex or LayoutDisplay.Grid)
+                        throw Error(positioned, "position", "Positioned ordinary elements must use block display.");
+                    if (position == PositionMode.Relative && positioned.Parent is UiElement layoutParent && Get(layoutParent, LayoutProperties.Display) is LayoutDisplay.Flex or LayoutDisplay.Grid)
+                        throw Error(positioned, "position", "Relative positioning of in-flow flex or grid items is unsupported.");
+                    if (position == PositionMode.Absolute)
+                    {
+                        for (UiNode? ancestor = positioned.Parent; ancestor is UiElement parent; ancestor = parent.Parent)
+                        {
+                            if (Get(parent, LayoutProperties.Position) is PositionMode.Relative or PositionMode.Absolute) break;
+                            if (Get(parent, LayoutProperties.OverflowX) == OverflowMode.Auto || Get(parent, LayoutProperties.OverflowY) == OverflowMode.Auto || IsClippingOverflow(parent))
+                                throw Error(positioned, "position", "An absolute containing block cannot cross an overflow-area boundary.");
+                        }
+                    }
+                }
+            }
+            if (node is UiElement element && element is not Control && string.Equals(element.Tag, "br", StringComparison.OrdinalIgnoreCase))
+            {
+                if (element.InternalChildren.Count != 0) throw Error(element, "children", "A br element must be empty.");
+                if (Get(element, LayoutProperties.Display) is not (LayoutDisplay.Inline or LayoutDisplay.None))
+                    throw Error(element, "display", "Block-displayed br elements are unsupported.");
+            }
+            if (node is UiElement clipScroll)
+            {
+                OverflowMode overflowX = Get(clipScroll, LayoutProperties.OverflowX), overflowY = Get(clipScroll, LayoutProperties.OverflowY);
+                bool clipsOverflow = overflowX == OverflowMode.Clip || overflowY == OverflowMode.Clip;
+                if (clipsOverflow && (overflowX != OverflowMode.Clip || overflowY != OverflowMode.Clip))
+                    throw Error(clipScroll, overflowX == OverflowMode.Clip ? "overflow-y" : "overflow-x", "The supported overflow:clip mode must be paired on both axes.");
+                if (clipsOverflow)
+                {
+                    if (clipScroll is UiRoot) throw Error(clipScroll, "overflow", "The host root cannot clip overflow; apply overflow:clip to an ordinary child element.");
+                    bool ownedTabHeaderViewport = TryGetOwnedTabHeaderParts(clipScroll, out _, out _, out UiElement clipOwnedViewport, out _, out _, out _, out _) &&
+                        ReferenceEquals(clipScroll, clipOwnedViewport);
+                    if (ownedTabHeaderViewport)
+                        throw Error(clipScroll, "overflow", "Overflow clipping is unsupported on a private TabView header viewport.");
+                    if (!omitted)
+                    {
+                        if (clipScroll is Control) throw Error(clipScroll, "overflow", "Controls cannot be overflow clipping containers.");
+                        if (clipScroll.GetType() != typeof(UiElement) && clipScroll is not UiInstance)
+                            throw Error(clipScroll, "overflow", "Overflow clipping is supported only on ordinary UiElement and UiInstance containers.");
+                        if (Get(clipScroll, LayoutProperties.Display) is not (LayoutDisplay.Block or LayoutDisplay.Flex or LayoutDisplay.Grid))
+                            throw Error(clipScroll, "display", "Paired overflow:clip is supported on ordinary block, flex and grid elements.");
+                        if (Get(clipScroll, StyleProperties.BorderRadius) != 0)
+                            throw Error(clipScroll, "overflow", "Rounded overflow clips are unsupported.");
+                    }
+                }
+            }
+            if (node is UiElement scroll && (Get(scroll, LayoutProperties.OverflowY) == OverflowMode.Auto || Get(scroll, LayoutProperties.OverflowX) == OverflowMode.Auto))
+            {
+                bool horizontal = Get(scroll, LayoutProperties.OverflowX) == OverflowMode.Auto;
+                bool ownedTabHeaderViewport = horizontal && Get(scroll, LayoutProperties.OverflowY) == OverflowMode.Visible &&
+                    TryGetOwnedTabHeaderParts(scroll, out _, out _, out UiElement ownedViewport, out _, out _, out _, out _) &&
+                    ReferenceEquals(scroll, ownedViewport);
+                if (horizontal && Get(scroll, LayoutProperties.OverflowY) != OverflowMode.Auto && !ownedTabHeaderViewport)
+                    throw Error(scroll, "overflow-y", "Horizontal overflow currently requires vertical overflow auto.");
+                if (scroll is UiRoot)
+                    throw Error(scroll, horizontal ? "overflow-x" : "overflow-y", "The host root cannot be an overflow area; apply overflow to an ordinary child element.");
+                if (omitted)
+                {
+                    foreach (var child in node.InternalChildren) Check(child, depth + 1, omitted);
+                    return;
+                }
+                if (scroll is Control) throw Error(scroll, horizontal ? "overflow-x" : "overflow-y", "Controls cannot be overflow areas.");
+                bool flexRow = Get(scroll, LayoutProperties.Display) == LayoutDisplay.Flex && horizontal &&
+                    Get(scroll, LayoutProperties.Direction) == FlexDirection.Row && Get(scroll, LayoutProperties.Wrap) == FlexWrap.NoWrap &&
+                    Get(scroll, LayoutProperties.Height).Kind == LayoutLengthKind.Pixels && Padding(scroll) == default &&
+                    Get(scroll, StyleProperties.BorderRadius) == 0;
+                bool autoHeightColumnViewport = IsAutoHeightVerticalOverflow(scroll);
+                bool listBoxFlexViewport = scroll is ScrollViewport viewport && viewport.Parent is ListBox owner &&
+                    owner.OwnsViewport(viewport) && owner.UseFlexAssignedViewportHeight &&
+                    Get(scroll, LayoutProperties.Height) == LayoutLength.Percentage(100);
+                if (ownedTabHeaderViewport)
+                {
+                    // The viewport is admitted only while it is still the live private part of its TabView.
+                }
+                else if (flexRow)
+                {
+                    if (scroll.InternalChildren.Any(child => child is UiText text && !Whitespace(text.Text)))
+                        throw Error(scroll, "children", "A scrolling flex row cannot contain non-whitespace UiText siblings.");
+                }
+                else
+                {
+                    UiElement[] children = scroll.InternalChildren.OfType<UiElement>().ToArray();
+                    if (children.Length != 1 || children[0] is Control or UiRoot ||
+                        autoHeightColumnViewport && children[0].GetType() != typeof(UiElement) ||
+                        scroll.InternalChildren.Any(child => child is UiText text && !Whitespace(text.Text)))
+                    {
+                        if (autoHeightColumnViewport)
+                            throw Error(scroll, "children", "An auto-height overflow pane requires one ordinary block content element and no UiText siblings.");
+                        throw new InvalidOperationException("An overflow area requires one ordinary block content element and no UiText siblings.");
+                    }
+                    if (autoHeightColumnViewport)
+                    {
+                        if (AutoHeightVerticalOverflowShapeError(scroll) is { } shapeError)
+                            throw Error(scroll, shapeError.Property, shapeError.Message);
+                    }
+                    else if (Get(scroll, LayoutProperties.Height).IsAuto)
+                        throw Error(scroll, horizontal ? "overflow-x" : "height", "Auto-height overflow is supported only for a vertical pane allocated by a definite nowrap flex column.");
+                    else if (Get(scroll, LayoutProperties.Display) != LayoutDisplay.Block || !Get(scroll, LayoutProperties.Width).IsAuto ||
+                        (Get(scroll, LayoutProperties.Height).Kind != LayoutLengthKind.Pixels && !listBoxFlexViewport) || !Get(scroll, LayoutProperties.MinWidth).IsAuto ||
+                        Get(scroll, LayoutProperties.MaxWidth).Kind != LayoutLengthKind.None || !Get(scroll, LayoutProperties.MinHeight).IsAuto ||
+                        Get(scroll, LayoutProperties.MaxHeight).Kind != LayoutLengthKind.None || Padding(scroll) != default ||
+                        Get(scroll, StyleProperties.BorderRadius) != 0)
+                        throw new InvalidOperationException("An overflow area requires display:block, auto width, fixed pixel height, no min/max size, zero padding and no rounded clip.");
+                    UiElement content = children[0];
+                    LayoutLength contentWidth = Get(content, LayoutProperties.Width);
+                    bool allowedWidth = contentWidth.IsAuto || horizontal && (contentWidth.Kind == LayoutLengthKind.MaxContent || contentWidth.Kind == LayoutLengthKind.Pixels && contentWidth.Value > 0);
+                    if (!allowedWidth || !Get(content, LayoutProperties.Height).IsAuto || Get(content, LayoutProperties.Display) != LayoutDisplay.Block ||
+                        !Get(content, LayoutProperties.MinWidth).IsAuto || !Get(content, LayoutProperties.MinHeight).IsAuto ||
+                        Get(content, LayoutProperties.MaxWidth).Kind != LayoutLengthKind.None || Get(content, LayoutProperties.MaxHeight).Kind != LayoutLengthKind.None)
+                    {
+                        if (autoHeightColumnViewport)
+                            throw Error(scroll, "children", "Allocated vertical overflow content must be an auto-height block with no min/max size.");
+                        throw new InvalidOperationException("Overflow content must be an auto-height block with no min/max size; horizontal overflow also allows positive pixel or max-content width.");
+                    }
+                }
+            }
+            foreach (var child in node.InternalChildren) Check(child, depth + 1, omitted);
+        }
+        Check(root, 0, ancestorOmitted: false); return new Calculation(new(prepareText, measureText, measureInlineMaxContent, measureInlineIntrinsic, prepareTextBox, prepareInline), prepareInline, prepareEditor).Run(root, viewport);
+    }
+    internal static void ValidateInlineStyles(UiRoot root)
+    {
+        void Walk(UiElement element)
+        {
+            if (Get(element, LayoutProperties.Display) == LayoutDisplay.None) return;
+            if (element is not Control && Get(element, LayoutProperties.Display) is not (LayoutDisplay.Flex or LayoutDisplay.Grid) && GetMixedFlowParts(element) is { } parts)
+            {
+                foreach (var part in parts)
+                {
+                    if (part.Inline is { } inline) _ = CollectInline(element, inline);
+                    else if (part.Block is { } block) Walk(block);
+                }
+                return;
+            }
+            if (element is not Control && Get(element, LayoutProperties.Display) is not (LayoutDisplay.Flex or LayoutDisplay.Grid) && IsParagraph(element)) { _ = CollectInline(element); return; }
+            foreach (var child in element.InternalChildren.OfType<UiElement>()) Walk(child);
+        }
+        Walk(root);
+    }
+    internal static void ValidateInlineOwnerPaintStyles(IEnumerable<UiElement> owners, int skip = 0)
+    {
+        ArgumentNullException.ThrowIfNull(owners);
+        if (skip < 0) throw new ArgumentOutOfRangeException(nameof(skip));
+        int index = 0;
+        foreach (UiElement owner in owners)
+        {
+            if (index++ < skip) continue;
+            if (Get(owner, LayoutProperties.Display) == LayoutDisplay.None ||
+                Get(owner, StyleProperties.Visibility) == VisibilityMode.Hidden) continue;
+            if (owner.TryGetEffective(StyleProperties.BackgroundImage, out EffectiveStyle<CssVerticalGradient?> image) &&
+                image.Value is not null)
+            {
+                string source = image.Source.Selector is { Length: > 0 } selector
+                    ? $"winning selector '{selector}'" : $"winning origin '{image.Source.Origin}'";
+                throw Error(owner, "background-image", $"Inline text-run owners do not support background images ({source}).");
+            }
+        }
+    }
+    internal static void ValidateTableHeaderStyles(UiRoot root)
+    {
+        ArgumentNullException.ThrowIfNull(root);
+        root.VerifyOwnerThread();
+        int count = 0;
+        void Walk(UiNode node, int depth)
+        {
+            if (depth > MaximumDepth || ++count > MaximumElements)
+                throw new InvalidOperationException("The UI tree exceeds the layout resource limits.");
+            if (node is not UiElement element || Get(element, LayoutProperties.Display) == LayoutDisplay.None) return;
+            LayoutDisplay display = Get(element, LayoutProperties.Display);
+            if (Get(element, StyleProperties.Visibility) != VisibilityMode.Hidden &&
+                (display is LayoutDisplay.TableHeaderGroup or LayoutDisplay.TableRowGroup or LayoutDisplay.TableFooterGroup or
+                    LayoutDisplay.TableRow or LayoutDisplay.TableColumnGroup or LayoutDisplay.TableColumn) &&
+                Get(element, StyleProperties.BackgroundImage) is not null)
+                throw Error(element, "background-image", "Table groups, rows and columns do not support background images.");
+            if (element is not Control && IsListTag(element, "th") && display == LayoutDisplay.TableCell)
+                ValidateTableHeaderStyle(element);
+            foreach (UiNode child in element.InternalChildren) Walk(child, depth + 1);
+        }
+        Walk(root, 0);
+    }
+    private readonly record struct Edges(double Left, double Top, double Right, double Bottom)
+    {
+        public double Horizontal => Finite(Left + Right);
+        public double Vertical => Finite(Top + Bottom);
+        public static Edges operator +(Edges a, Edges b) => new(Finite(a.Left + b.Left), Finite(a.Top + b.Top), Finite(a.Right + b.Right), Finite(a.Bottom + b.Bottom));
+    }
+    private sealed class Node(UiElement element, Edges margin, Edges padding, Edges border)
+    {
+        public UiElement Element = element;
+        public Edges Margin = margin, Padding = padding, Border = border;
+        public double Width, Height, X, Y, TopMargin = margin.Top, BottomMargin = margin.Bottom;
+        public double RelativeX, RelativeY;
+        public bool Through;
+        public List<Node> Children = [];
+        public List<Node> PositionedChildren = [];
+        public List<FlowEntry> Flow = [];
+        public PreparedTextLayout? Text;
+        public PreparedInlineParagraph? Inline;
+        public PreparedTextLayout? Marker;
+        public double MarkerBaseline;
+        public bool HasActiveItemFallbackLine;
+        public double ActiveItemFallbackBaseline;
+        public double ScrollOffset;
+        public double ScrollOffsetX;
+        public double ContentExtent;
+        public Node? ScrollContent;
+        public Node? PositioningAnchor;
+        public PaintBucket? PaintBucket;
+        public double BorderWidth => Finite(Width + Padding.Horizontal + Border.Horizontal);
+        public double BorderHeight => Finite(Height + Padding.Vertical + Border.Vertical);
+        public double OuterWidth => Finite(BorderWidth + Margin.Horizontal);
+        public double OuterHeight => Finite(BorderHeight + Margin.Vertical);
+    }
+    private sealed class PaintBucket
+    {
+        public List<ControlPlacement> Placements { get; } = [];
+        public List<UiElement> DrawOrder { get; } = [];
+        public List<LayoutPaintEntry> PaintOrder { get; } = [];
+    }
+    private sealed record FlowEntry(Node? Child, PreparedInlineParagraph? Inline, double X, double Y, double Width, double Height, bool Through = false);
+    private sealed class TableCellLayout(UiElement element, int startColumn, int columnSpan, int requestedRowSpan)
+    {
+        public UiElement Element { get; } = element;
+        public int StartColumn { get; set; } = startColumn;
+        public int ColumnSpan { get; } = columnSpan;
+        public int RequestedRowSpan { get; } = requestedRowSpan;
+        public int StartRow { get; set; } = -1;
+        public int EndRow { get; set; } = -1;
+    }
+    private sealed record TableRowLayout(UiElement Element, IReadOnlyList<TableCellLayout> Cells);
+    private sealed record TableGroupLayout(UiElement Element, IReadOnlyList<TableRowLayout> Rows);
+    private sealed record TableColumnLayout(UiElement? Element, LayoutLength Width);
+    private enum TableColumnHint : byte { Auto, Length, Percentage }
+    private sealed record TableColumnRange(UiElement Element, int FirstColumn, int ColumnCount);
+    private sealed record TableColumnGroupLayout(UiElement Element, int FirstColumn, int ColumnCount);
+    private readonly record struct BaselineSearch(double Value, bool Found, bool Stop)
+    {
+        internal static BaselineSearch Skip => new(0, false, false);
+        internal static BaselineSearch Boundary => new(0, false, true);
+        internal static BaselineSearch At(double value) => new(value, true, false);
+    }
+    private sealed class FlexItem(UiElement element, Edges margin, Edges edge)
+    {
+        public UiElement Element = element;
+        public Edges Margin = margin, Edge = edge;
+        public double Basis, Minimum, Maximum, Hypothetical, Target, Grow, Shrink;
+        public double? TabHeaderContentShrinkBasis;
+        public bool Frozen;
+        public int ViolationSign;
+        public Node? Node;
+    }
+    private sealed class Calculation(ContentMeasurementContext measurement, InlineTextPreparer? prepareInline, TextEditorGeometryPreparer? prepareEditor)
+    {
+        private int _layoutWork;
+        private bool _chargeIntrinsicWork;
+        private double _rootFontSize;
+        private readonly Dictionary<UiElement, (double Min, double Max)> _intrinsic = new(ReferenceEqualityComparer.Instance);
+        private readonly Dictionary<UiElement, LayoutBox> _boxes = new(ReferenceEqualityComparer.Instance);
+        private readonly List<ControlPlacement> _placements = [];
+        private readonly Dictionary<Control, PreparedTextLayout> _text = new(ReferenceEqualityComparer.Instance);
+        private readonly Dictionary<UiElement, IReadOnlyList<LogicalBounds>> _fragments = new(ReferenceEqualityComparer.Instance);
+        private readonly Dictionary<UiElement, PreparedInlineParagraph> _inline = new(ReferenceEqualityComparer.Instance);
+        private readonly List<UiElement> _drawOrder = [];
+        private readonly List<LayoutPaintEntry> _paintOrder = [];
+        private readonly Dictionary<UiElement, LayoutBox> _displayBoxes = new(ReferenceEqualityComparer.Instance);
+        private readonly Dictionary<UiElement, (UiElement Table, LogicalBounds Bounds)> _tableColumnGeometry = new(ReferenceEqualityComparer.Instance);
+        private readonly Dictionary<UiElement, LogicalBounds> _clips = new(ReferenceEqualityComparer.Instance);
+        private readonly Dictionary<UiElement, (OverflowMode ModeX, double ExtentX, double Width, double OffsetX, OverflowMode ModeY, double ExtentY, double Height, double OffsetY)> _scrollStates = new(ReferenceEqualityComparer.Instance);
+        private readonly Dictionary<UiElement, int> _listOrdinals = new(ReferenceEqualityComparer.Instance);
+        private readonly List<(UiElement Element, Node ContainingBlock)> _absoluteRequests = [];
+        private readonly Dictionary<UiElement, Node> _scrollNodes = new(ReferenceEqualityComparer.Instance);
+        private readonly Dictionary<Node, (double X, double Y, double TranslateX, double TranslateY, LogicalBounds Clip)> _emitContexts = new(ReferenceEqualityComparer.Instance);
+        private readonly Dictionary<UiElement, int> _sourceOrder = new(ReferenceEqualityComparer.Instance);
+        private readonly Dictionary<UiElement, int> _visualOrder = new(ReferenceEqualityComparer.Instance);
+        private readonly List<Node> _positionedNodes = [];
+        private readonly PaintBucket _ordinaryPaint = new();
+        private UiRoot? _root;
+        private LogicalBounds _viewport;
+        private void ChargeLayoutWork()
+        {
+            if (++_layoutWork > MaximumLayoutWork) throw new InvalidOperationException("The UI tree exceeds the layout resource limits.");
+        }
+        private void ChargeLayoutWork(int count)
+        {
+            if (count > MaximumLayoutWork - _layoutWork)
+            {
+                _layoutWork = MaximumLayoutWork + 1;
+                throw new InvalidOperationException("The UI tree exceeds the layout resource limits.");
+            }
+            _layoutWork += count;
+        }
+        private void ChargeIntrinsicWork()
+        {
+            if (_chargeIntrinsicWork) ChargeLayoutWork();
+        }
+        public BlockLayoutResult Run(UiRoot root, LogicalBounds viewport)
+        {
+            _root = root; _viewport = viewport;
+            _rootFontSize = Get(root, StyleProperties.FontSize);
+            int visualIndex = 0;
+            AssignVisualOrder(root);
+            AssignListOrdinals(root);
+            int sourceIndex = 0;
+            foreach (UiElement element in UiNode.EnumerateAllElements(root))
+            {
+                _sourceOrder[element] = sourceIndex++;
+                // An old Auto axis can need a reset even when display:none skips Build.
+                if (!element.HasCommittedAutoOverflow) continue;
+                OverflowMode modeX = Get(element, LayoutProperties.OverflowX), modeY = Get(element, LayoutProperties.OverflowY);
+                if (modeX == OverflowMode.Visible && modeY == OverflowMode.Visible || modeX == OverflowMode.Clip && modeY == OverflowMode.Clip)
+                    _scrollStates[element] = (modeX, 0, 0, 0, modeY, 0, 0, 0);
+            }
+            if (Get(root, LayoutProperties.Display) != LayoutDisplay.None)
+            {
+                // UiRoot is the host's initial containing block, not an authored auto-height div.
+                Node node = Build(root, viewport.Width, viewport.Height, viewport.Width, viewport.Height, true);
+                QueueAbsoluteChildren(node, node);
+                for (int index = 0; index < _absoluteRequests.Count; index++)
+                {
+                    var request = _absoluteRequests[index];
+                    Node positioned = BuildAbsolute(request.Element, request.ContainingBlock);
+                    request.ContainingBlock.PositionedChildren.Add(positioned);
+                    positioned.PositioningAnchor = request.ContainingBlock; _positionedNodes.Add(positioned);
+                    QueueAbsoluteChildren(positioned, positioned);
+                }
+                foreach (var pair in _scrollNodes)
+                {
+                    UiElement element = pair.Key; Node scrollNode = pair.Value;
+                    var old = _scrollStates[element];
+                    bool flexRow = Get(element, LayoutProperties.Display) == LayoutDisplay.Flex;
+                    Node? content = scrollNode.ScrollContent;
+                    double positionedRight = flexRow
+                        ? scrollNode.Children.Aggregate(0d, (extent, child) => Math.Max(extent, MaxRightPositioned(child)))
+                        : content is null ? 0 : MaxRightPositioned(content);
+                    double positionedBottom = flexRow
+                        ? scrollNode.Children.Aggregate(0d, (extent, child) => Math.Max(extent, MaxBottomPositioned(child)))
+                        : content is null ? 0 : MaxBottomPositioned(content);
+                    double extentX = old.ModeX == OverflowMode.Auto ? Math.Max(old.ExtentX, positionedRight) : old.ExtentX;
+                    double extentY = old.ModeY == OverflowMode.Auto ? Math.Max(old.ExtentY, positionedBottom) : old.ExtentY;
+                    if (!flexRow && content is not null && old.ModeX == OverflowMode.Visible && old.ModeY == OverflowMode.Auto && positionedRight > old.Width + 0.001)
+                        throw Error(content.Element, "width", "Vertical overflow content must fit the viewport width.");
+                    double offsetX = Math.Clamp(element.ScrollOffsetXForLayout, 0, Math.Max(0, extentX - old.Width));
+                    double offsetY = TryGetOwnedTabHeaderParts(element, out _, out _, out UiElement ownedViewport, out _, out _, out _, out _) &&
+                        ReferenceEquals(element, ownedViewport)
+                        ? 0 : Math.Clamp(element.ScrollOffsetForLayout, 0, Math.Max(0, extentY - old.Height));
+                    _scrollStates[element] = (old.ModeX, extentX, old.Width, offsetX, old.ModeY, extentY, old.Height, offsetY);
+                    scrollNode.ScrollOffsetX = offsetX; scrollNode.ScrollOffset = offsetY;
+                }
+                CollectRelativeNodes(node);
+                Emit(node, viewport.X, viewport.Y, 0, 0, viewport, _ordinaryPaint);
+                Node[] positionedInSourceOrder = _positionedNodes.OrderBy(item => _sourceOrder[item.Element]).ToArray();
+                foreach (Node positioned in positionedInSourceOrder)
+                {
+                    if (Get(positioned.Element, LayoutProperties.Position) == PositionMode.Relative) continue;
+                    Node anchor = positioned.PositioningAnchor!;
+                    if (!_emitContexts.TryGetValue(anchor, out var context)) throw Error(positioned.Element, "position", "The absolute containing block has no completed layout geometry.");
+                    Emit(positioned, context.X, context.Y, context.TranslateX, context.TranslateY, context.Clip, anchor.PaintBucket ?? _ordinaryPaint);
+                }
+                PublishTableColumnGeometry();
+                Append(_ordinaryPaint);
+                foreach (Node positioned in positionedInSourceOrder)
+                    if (positioned.PaintBucket is { } bucket) Append(bucket);
+                    else throw Error(positioned.Element, "position", "A positioned paint bucket was not prepared.");
+                ApplyStackingOrder();
+            }
+            return new(_boxes, _placements, _text, _fragments, _inline, _drawOrder, _paintOrder, _displayBoxes, _clips, _scrollStates);
+
+            void AssignVisualOrder(UiElement parent)
+            {
+                _visualOrder[parent] = visualIndex++;
+                IReadOnlyList<UiNode> siblings = parent.InternalChildren;
+                IEnumerable<UiElement> children = siblings.OfType<UiElement>();
+                LayoutDisplay display = Get(parent, LayoutProperties.Display);
+                if (display == LayoutDisplay.Flex)
+                {
+                    int previousOrder = int.MinValue;
+                    for (int index = 0; index < siblings.Count; index++)
+                    {
+                        if (siblings[index] is not UiElement child) continue;
+                        int order = FlexVisualOrder(child);
+                        if (order < previousOrder)
+                        {
+                            children = children.OrderBy(FlexVisualOrder);
+                            break;
+                        }
+                        previousOrder = order;
+                    }
+                }
+                else if (display == LayoutDisplay.Grid)
+                {
+                    children = children.Select((child, index) => (Child: child, Index: index, Order: Get(child, LayoutProperties.Order)))
+                        .OrderBy(item => item.Order).ThenBy(item => item.Index).Select(item => item.Child);
+                }
+                foreach (UiElement child in children) AssignVisualOrder(child);
+            }
+
+            static int FlexVisualOrder(UiElement child) => Get(child, LayoutProperties.Position) == PositionMode.Absolute
+                ? 0 : Get(child, LayoutProperties.Order);
+
+            void Append(PaintBucket bucket)
+            {
+                _placements.AddRange(bucket.Placements);
+                _drawOrder.AddRange(bucket.DrawOrder);
+                _paintOrder.AddRange(bucket.PaintOrder);
+            }
+        }
+        private void CollectRelativeNodes(Node node)
+        {
+            if (Get(node.Element, LayoutProperties.Position) == PositionMode.Relative) _positionedNodes.Add(node);
+            if (node.Flow.Count != 0)
+            {
+                foreach (Node child in node.Flow.Where(entry => entry.Child is not null).Select(entry => entry.Child!)) CollectRelativeNodes(child);
+            }
+            else foreach (Node child in node.Children) CollectRelativeNodes(child);
+            foreach (Node child in node.PositionedChildren) CollectRelativeNodes(child);
+        }
+        private void ApplyStackingOrder()
+        {
+            UiElement root = _root!;
+            var contexts = UiNode.EnumerateAllElements(root)
+                .Where(element => element is not UiRoot && Get(element, LayoutProperties.Position) != PositionMode.Static &&
+                    Get(element, LayoutProperties.ZIndex).HasValue && !IsOmittedByDisplayNone(element))
+                .ToArray();
+            var contextSet = new HashSet<UiElement>(contexts, ReferenceEqualityComparer.Instance);
+            bool IsContext(UiElement element) => contextSet.Contains(element);
+            UiElement NearestContext(UiElement element)
+            {
+                for (UiElement? current = element; current is not null; current = current.Parent as UiElement)
+                    if (IsContext(current)) return current;
+                return root;
+            }
+            var childrenByContext = new Dictionary<UiElement, List<UiElement>>(ReferenceEqualityComparer.Instance);
+            foreach (UiElement child in contexts)
+            {
+                UiElement parent = NearestContext(child.Parent as UiElement ?? root);
+                if (!childrenByContext.TryGetValue(parent, out var children)) childrenByContext[parent] = children = [];
+                children.Add(child);
+            }
+            var autoGroupsByContext = new Dictionary<UiElement, List<UiElement>>(ReferenceEqualityComparer.Instance);
+            foreach (UiElement element in UiNode.EnumerateAllElements(root)
+                .Where(element => element is not UiRoot && Get(element, LayoutProperties.Position) != PositionMode.Static &&
+                    !Get(element, LayoutProperties.ZIndex).HasValue && !IsOmittedByDisplayNone(element)))
+            {
+                UiElement context = NearestContext(element.Parent as UiElement ?? root);
+                if (!autoGroupsByContext.TryGetValue(context, out var groups)) autoGroupsByContext[context] = groups = [];
+                if (NearestAutoGroup(element, context) == element) groups.Add(element);
+            }
+            UiElement? NearestAutoGroup(UiElement element, UiElement context)
+            {
+                for (UiElement? current = element; current is not null && !ReferenceEquals(current, context); current = current.Parent as UiElement)
+                {
+                    if (IsContext(current)) return null;
+                    if (Get(current, LayoutProperties.Position) != PositionMode.Static && !Get(current, LayoutProperties.ZIndex).HasValue)
+                        return current;
+                }
+                return null;
+            }
+
+            var normalEntriesByContext = new Dictionary<UiElement, List<(int Index, LayoutPaintEntry Entry)>>
+                (ReferenceEqualityComparer.Instance);
+            var entriesByAutoGroup = new Dictionary<UiElement, List<(int Index, LayoutPaintEntry Entry)>>
+                (ReferenceEqualityComparer.Instance);
+            for (int index = 0; index < _paintOrder.Count; index++)
+            {
+                LayoutPaintEntry entry = _paintOrder[index];
+                UiElement context = NearestContext(entry.Owner);
+                if (NearestAutoGroup(entry.Owner, context) is { } auto)
+                {
+                    if (!entriesByAutoGroup.TryGetValue(auto, out var grouped)) entriesByAutoGroup[auto] = grouped = [];
+                    grouped.Add((index, entry));
+                }
+                else
+                {
+                    if (!normalEntriesByContext.TryGetValue(context, out var entries)) normalEntriesByContext[context] = entries = [];
+                    entries.Add((index, entry));
+                }
+            }
+
+            var result = new List<LayoutPaintEntry>(_paintOrder.Count);
+            void AppendContext(UiElement context, bool includeOwnerDecoration)
+            {
+                normalEntriesByContext.TryGetValue(context, out var entries);
+                entries ??= [];
+                if (includeOwnerDecoration)
+                    result.AddRange(entries.Where(item => ReferenceEquals(item.Entry.Owner, context) && item.Entry.DecorationOnly)
+                        .Select(item => item.Entry));
+
+                childrenByContext.TryGetValue(context, out var foundChildren);
+                UiElement[] children = foundChildren?.ToArray() ?? [];
+                var negative = children.Where(child => Get(child, LayoutProperties.ZIndex) < 0)
+                    .OrderBy(child => Get(child, LayoutProperties.ZIndex)).ThenBy(child => _visualOrder[child]);
+                foreach (UiElement child in negative) AppendContext(child, true);
+
+                var normal = entries.Where(item =>
+                    !(ReferenceEquals(item.Entry.Owner, context) && item.Entry.DecorationOnly && includeOwnerDecoration)).ToArray();
+                AppendNormal(normal);
+
+                var middle = new List<(int Visual, UiElement? Context, UiElement? Auto)>();
+                foreach (UiElement child in children)
+                    if (Get(child, LayoutProperties.ZIndex) == 0)
+                        middle.Add((_visualOrder[child], child, null));
+                if (autoGroupsByContext.TryGetValue(context, out var autoGroups))
+                foreach (UiElement element in autoGroups)
+                    middle.Add((_visualOrder[element], null, element));
+                foreach (var item in middle.OrderBy(item => item.Visual))
+                {
+                    if (item.Context is { } child) AppendContext(child, true);
+                    else if (item.Auto is { } auto && entriesByAutoGroup.TryGetValue(auto, out var groupEntries))
+                        AppendNormal(groupEntries.ToArray());
+                }
+
+                var positive = children.Where(child => Get(child, LayoutProperties.ZIndex) > 0)
+                    .OrderBy(child => Get(child, LayoutProperties.ZIndex)).ThenBy(child => _visualOrder[child]);
+                foreach (UiElement child in positive) AppendContext(child, true);
+            }
+            void AppendNormal((int Index, LayoutPaintEntry Entry)[] entries, int depth = 0)
+            {
+                result.AddRange(entries.Where(item => item.Entry.DecorationOnly && (item.Entry.AtomicGroups?.Count ?? 0) == depth)
+                    .Select(item => item.Entry));
+                var remaining = entries.Where(item => !(item.Entry.DecorationOnly && (item.Entry.AtomicGroups?.Count ?? 0) == depth)).ToArray();
+                var grouped = remaining.Where(item => (item.Entry.AtomicGroups?.Count ?? 0) > depth)
+                    .GroupBy(item => item.Entry.AtomicGroups![depth], ReferenceEqualityComparer.Instance);
+                var units = new List<(int First, (int Index, LayoutPaintEntry Entry)[]? Entries, LayoutPaintEntry? Single)>();
+                foreach (var group in grouped)
+                {
+                    // Filtering and grouping retain the ascending paint indices within each group.
+                    var members = group.ToArray();
+                    units.Add((members[0].Index, members, null));
+                }
+                foreach (var item in remaining.Where(item => (item.Entry.AtomicGroups?.Count ?? 0) <= depth))
+                    units.Add((item.Index, null, item.Entry));
+                foreach (var unit in units.OrderBy(unit => unit.First))
+                {
+                    if (unit.Entries is { } childEntries) AppendNormal(childEntries, depth + 1);
+                    else if (unit.Single is { } entry) result.Add(entry);
+                }
+            }
+            AppendContext(root, true);
+            _paintOrder.Clear(); _paintOrder.AddRange(result);
+
+            var firstPaint = new Dictionary<UiElement, int>(ReferenceEqualityComparer.Instance);
+            for (int index = 0; index < _paintOrder.Count; index++)
+                if (!firstPaint.ContainsKey(_paintOrder[index].Owner)) firstPaint[_paintOrder[index].Owner] = index;
+            var controlPaint = new Dictionary<Control, int>(ReferenceEqualityComparer.Instance);
+            for (int index = 0; index < _paintOrder.Count; index++)
+                if (_paintOrder[index] is { ContentOnly: true, Element: Control control }) controlPaint[control] = index;
+            _placements.Sort((left, right) => controlPaint.GetValueOrDefault(left.Control).CompareTo(controlPaint.GetValueOrDefault(right.Control)));
+            _drawOrder.Sort((left, right) => firstPaint.GetValueOrDefault(left).CompareTo(firstPaint.GetValueOrDefault(right)));
+        }
+        private void AssignListOrdinals(UiElement root)
+        {
+            void Visit(UiElement element)
+            {
+                LayoutDisplay display = Get(element, LayoutProperties.Display);
+                if (display == LayoutDisplay.None) return;
+                bool list = element is not ListBox && (IsListTag(element, "ul") || IsListTag(element, "ol"));
+                if (list && element is Control)
+                    throw Error(element, "display", "ul and ol list containers must be ordinary elements, not controls.");
+                if (display == LayoutDisplay.ListItem && (element is Control || !IsListTag(element, "li")))
+                    throw Error(element, "display", "list-item display is supported only on li elements.");
+                if (list)
+                {
+                    int ordinal = 0;
+                    foreach (UiNode child in element.InternalChildren)
+                    {
+                        if (child is UiText text)
+                        {
+                            if (!Whitespace(text.Text)) throw Error(element, "children", "A list accepts only li items and formatting whitespace.");
+                            continue;
+                        }
+                        if (child is not UiElement item || item is Control || !IsListTag(item, "li"))
+                            throw Error(element, "children", "A list accepts only li items and formatting whitespace.");
+                        if (Get(item, LayoutProperties.Display) == LayoutDisplay.ListItem && display != LayoutDisplay.Block)
+                            throw Error(item, "display", "An active list item requires its ul or ol parent to have block display.");
+                        if (Get(item, LayoutProperties.Display) == LayoutDisplay.ListItem) _listOrdinals[item] = ++ordinal;
+                        Visit(item);
+                    }
+                    return;
+                }
+                if (display == LayoutDisplay.ListItem)
+                {
+                    if (element is Control || !IsListTag(element, "li") || element.Parent is not UiElement parent || parent is Control || parent is ListBox || !(IsListTag(parent, "ul") || IsListTag(parent, "ol")) ||
+                        Get(parent, LayoutProperties.Display) == LayoutDisplay.None)
+                        throw Error(element, "display", "An active list item must be an li directly inside a visible ul or ol.");
+                }
+                foreach (UiElement child in element.InternalChildren.OfType<UiElement>()) Visit(child);
+            }
+            Visit(root);
+        }
+        private ContentMeasurement Measure(Control control, double width)
+        {
+            control.EnsureSupportedWhiteSpace();
+            ContentMeasurement result;
+            try { result = control.MeasureContent(measurement, Math.Max(0, width)); }
+            catch (NotSupportedException ex) { throw Error(control, "width", ex.Message); }
+            if (!double.IsFinite(result.MinContentWidth) || !double.IsFinite(result.MaxContentWidth) || !double.IsFinite(result.Height) ||
+                result.MinContentWidth < 0 || result.MaxContentWidth < result.MinContentWidth || result.Height < 0)
+                throw new InvalidOperationException("Content measurement returned invalid dimensions.");
+            return result;
+        }
+        private (double Min, double Max) Intrinsic(UiElement element)
+        {
+            if (_intrinsic.TryGetValue(element, out var known)) return known;
+            ChargeIntrinsicWork();
+            if (HasUnsupportedIntrinsicWidthFlex(element))
+                throw Error(element, "width", "Intrinsic measurement of a subtree containing a flex, grid or table container is unsupported; supply definite sizing and an explicit minimum.");
+            (double Min, double Max) result;
+            if (element is Control control) { var measured = Measure(control, 0); result = (measured.MinContentWidth, measured.MaxContentWidth); }
+            else if (GetMixedFlowParts(element) is { } parts)
+            {
+                double min = 0, max = 0;
+                foreach (var part in parts)
+                {
+                    ChargeIntrinsicWork();
+                    if (part.Inline is { } inline)
+                    {
+                        var widths = MeasureInlineIntrinsic(element, CollectInline(element, inline).Runs);
+                        min = Math.Max(min, widths.Min); max = Math.Max(max, widths.Max); continue;
+                    }
+                    UiElement item = part.Block!;
+                    {
+                        var kind = Get(item, LayoutProperties.Width).Kind;
+                        var inner = IsIntrinsicWidthDefinite(kind) ? (Min: 0d, Max: 0d) : Intrinsic(item);
+                        var edges = Padding(item) + Border(item); var margins = Margin(item);
+                        double Contribution(double natural)
+                        {
+                            var preferred = Resolve(item, LayoutProperties.Width, null, natural, inner);
+                            double content = preferred ?? natural;
+                            if (preferred.HasValue && kind is LayoutLengthKind.Pixels or LayoutLengthKind.Percentage or LayoutLengthKind.Em or LayoutLengthKind.Rem && Get(item, LayoutProperties.BoxSizing) == LayoutBoxSizing.BorderBox)
+                                content = Math.Max(0, content - edges.Horizontal);
+                            return Finite(Clamp(item, true, content, null, edges.Horizontal) + edges.Horizontal + margins.Horizontal);
+                        }
+                        min = Math.Max(min, Contribution(inner.Min)); max = Math.Max(max, Contribution(inner.Max));
+                    }
+                }
+                result = (min, max);
+            }
+            else if (IsParagraph(element))
+            {
+                result = MeasureInlineIntrinsic(element, CollectInline(element).Runs);
+            }
+            else
+            {
+                double min = 0, max = 0;
+                foreach (var child in BlockChildren(element))
+                {
+                    ChargeIntrinsicWork();
+                    var childWidthKind = Get(child, LayoutProperties.Width).Kind;
+                    var inner = IsIntrinsicWidthDefinite(childWidthKind) ? (Min: 0d, Max: 0d) : Intrinsic(child); var edges = Padding(child) + Border(child); var margins = Margin(child);
+                    double Contribution(double natural)
+                    {
+                        var preferred = Resolve(child, LayoutProperties.Width, null, natural, inner);
+                        double content = preferred ?? natural;
+                        if (preferred.HasValue && childWidthKind is LayoutLengthKind.Pixels or LayoutLengthKind.Percentage or LayoutLengthKind.Em or LayoutLengthKind.Rem && Get(child, LayoutProperties.BoxSizing) == LayoutBoxSizing.BorderBox)
+                            content = Math.Max(0, content - edges.Horizontal);
+                        return Finite(Clamp(child, true, content, null, edges.Horizontal) + edges.Horizontal + margins.Horizontal);
+                    }
+                    min = Math.Max(min, Contribution(inner.Min)); max = Math.Max(max, Contribution(inner.Max));
+                }
+                result = (min, max);
+            }
+            if (!double.IsFinite(result.Min) || !double.IsFinite(result.Max) || result.Min < 0 || result.Max < result.Min)
+                throw new InvalidOperationException("Intrinsic sizing produced invalid dimensions.");
+            _intrinsic[element] = result; return result;
+        }
+
+        private bool HasUnsupportedIntrinsicWidthFlex(UiElement element)
+        {
+            ChargeIntrinsicWork();
+            LayoutDisplay display = Get(element, LayoutProperties.Display);
+            if (display == LayoutDisplay.None) return false;
+            if (display is LayoutDisplay.Flex or LayoutDisplay.Grid or LayoutDisplay.Table or LayoutDisplay.TableColumnGroup or LayoutDisplay.TableColumn) return true;
+            IReadOnlyList<UiNode> children = element.InternalChildren;
+            for (int index = 0; index < children.Count; index++)
+            {
+                if (children[index] is not UiElement child) continue;
+                ChargeIntrinsicWork();
+                LayoutDisplay childDisplay = Get(child, LayoutProperties.Display);
+                if (childDisplay == LayoutDisplay.None || Get(child, LayoutProperties.Position) == PositionMode.Absolute || HasDefiniteIntrinsicWidth(child)) continue;
+                if (HasUnsupportedIntrinsicWidthFlex(child)) return true;
+            }
+            return false;
+        }
+
+        private (double Min, double Max) MeasureInlineIntrinsic(UiElement owner, IReadOnlyList<InlineTextRun> runs)
+        {
+            foreach (InlineTextRun _ in runs) ChargeIntrinsicWork();
+            WhiteSpaceMode whiteSpace = Get(owner, StyleProperties.WhiteSpace);
+            FontWeight parentWeight = Get(owner, StyleProperties.FontWeight);
+            bool mixed = runs.Any(run => run.FontFamily != Get(owner, StyleProperties.FontFamily) || run.FontSize != Get(owner, StyleProperties.FontSize) || run.Weight != parentWeight);
+            if (whiteSpace == WhiteSpaceMode.NoWrap && mixed)
+            {
+                var measure = measurement.MeasureInlineMaxContent ?? throw Error(owner, "width", "Mixed NoWrap intrinsic measurement requires a text provider.");
+                double width = measure(runs, Get(owner, StyleProperties.FontFamily), Get(owner, StyleProperties.FontSize), parentWeight);
+                return (width, width);
+            }
+            if (whiteSpace is WhiteSpaceMode.Pre or WhiteSpaceMode.PreWrap ||
+                whiteSpace == WhiteSpaceMode.Normal && (mixed || runs.Any(run => run.OverflowWrap == OverflowWrapMode.Anywhere)))
+            {
+                var measure = measurement.MeasureInlineIntrinsic ?? throw Error(owner, "width", "Shaped inline intrinsic measurement requires a text provider.");
+                var widths = measure(runs, Get(owner, StyleProperties.FontFamily), Get(owner, StyleProperties.FontSize), whiteSpace, parentWeight);
+                return (widths.MinContentWidth, widths.MaxContentWidth);
+            }
+            var measureText = measurement.MeasureText ?? throw Error(owner, "width", "Intrinsic text measurement requires a text provider.");
+            var segments = new List<string>(); var current = new System.Text.StringBuilder(); int length = 0;
+            foreach (var run in runs)
+            {
+                if (run.ForcedBreak) { segments.Add(current.ToString()); current.Clear(); }
+                else { length += run.Text.Length; if (length > 4096) throw Error(owner, "width", "Inline paragraph exceeds the proof's source length limit."); current.Append(run.Text); }
+            }
+            if (current.Length != 0 || segments.Count == 0) segments.Add(current.ToString());
+            double min = 0, max = 0;
+            foreach (string segment in segments)
+            {
+                ChargeIntrinsicWork();
+                var metrics = measureText(segment, Get(owner, StyleProperties.FontFamily), Get(owner, StyleProperties.FontSize), true, parentWeight);
+                min = Math.Max(min, whiteSpace == WhiteSpaceMode.NoWrap ? metrics.MaxContentWidth : metrics.MinContentWidth);
+                max = Math.Max(max, metrics.MaxContentWidth);
+            }
+            if (whiteSpace == WhiteSpaceMode.NoWrap) min = max;
+            return (min, max);
+        }
+
+        private double BuildMixedFlow(Node node, IReadOnlyList<MixedFlowPart> parts, double? fixedHeight, double? containingHeight, bool boundary, bool preserveEmptyMargins)
+        {
+            UiElement owner = node.Element;
+            bool collapseTop = !boundary && node.Padding.Top + node.Border.Top == 0;
+            bool collapseBottom = !boundary && !fixedHeight.HasValue && node.Padding.Bottom + node.Border.Bottom == 0 &&
+                (ContentLength(owner, LayoutProperties.MinHeight, containingHeight, node.Padding.Vertical + node.Border.Vertical, 0) ?? 0) == 0;
+            double cursor = 0, pending = 0;
+            bool atStart = true;
+            var empty = new List<Node>();
+            void BuildInline(IReadOnlyList<UiNode> inline)
+            {
+                var source = CollectInline(owner, inline);
+                var prepared = (prepareInline ?? throw Error(owner, "display", "Mixed normal flow requires a text provider."))(
+                    source.Runs, Get(owner, StyleProperties.FontFamily), Get(owner, StyleProperties.FontSize), node.Width,
+                    Get(owner, StyleProperties.TextAlign), Get(owner, StyleProperties.WhiteSpace), Get(owner, StyleProperties.FontWeight));
+                if (prepared.Text.Width != node.Width) throw new InvalidOperationException("Inline preparation returned the wrong width.");
+                var paragraph = new PreparedInlineParagraph(prepared, source.Owners);
+                double group = Math.Max(pending, 0);
+                double y = atStart && collapseTop ? 0 : Finite(cursor + group);
+                bool through = prepared.Text.Lines.Count == 0;
+                node.Flow.Add(new(null, paragraph, 0, y, node.Width, prepared.Text.Height, through));
+                if (through) pending = group;
+                else
+                {
+                    foreach (var carried in empty) carried.Y = y;
+                    cursor = Finite(y + prepared.Text.Height); pending = 0; atStart = false; empty.Clear();
+                }
+            }
+            foreach (var part in parts)
+            {
+                if (part.Inline is { } inline) { BuildInline(inline); continue; }
+                UiElement item = part.Block!;
+                LayoutDisplay display = Get(item, LayoutProperties.Display);
+                if (display == LayoutDisplay.Inline && item is Control)
+                    throw Error(item, "display", "Inline controls are unsupported in normal flow.");
+                var next = Build(item, node.Width, fixedHeight); next.X = next.Margin.Left;
+                double group = Math.Max(pending, next.TopMargin);
+                if (atStart && collapseTop)
+                {
+                    node.TopMargin = Math.Max(node.TopMargin, group);
+                    next.Y = 0;
+                }
+                else next.Y = Finite(cursor + group);
+                foreach (var carried in empty) carried.Y = next.Y;
+                node.Children.Add(next);
+                node.Flow.Add(new(next, null, next.X, next.Y, next.BorderWidth, next.BorderHeight, next.Through));
+                if (next.Through)
+                {
+                    pending = Math.Max(group, next.BottomMargin); empty.Add(next);
+                    if (atStart && collapseTop) node.TopMargin = Math.Max(node.TopMargin, pending);
+                }
+                else { cursor = Finite(next.Y + next.BorderHeight); pending = next.BottomMargin; atStart = false; empty.Clear(); }
+            }
+            if (collapseBottom) node.BottomMargin = Math.Max(node.BottomMargin, pending); else cursor = Finite(cursor + pending);
+            foreach (var carried in empty) carried.Y = cursor;
+            double usedMin = ContentLength(owner, LayoutProperties.MinHeight, containingHeight, node.Padding.Vertical + node.Border.Vertical, 0) ?? 0;
+            node.Through = !boundary && node.Padding.Vertical + node.Border.Vertical == 0 && usedMin == 0 &&
+                (!fixedHeight.HasValue || fixedHeight == 0) && node.Flow.All(entry => entry.Through);
+            if (node.Through && !preserveEmptyMargins)
+            {
+                node.TopMargin = node.BottomMargin = Math.Max(node.TopMargin, node.BottomMargin);
+                return 0;
+            }
+            return cursor;
+        }
+        private double? Resolve(UiElement element, StyleProperty<LayoutLength> property, double? basis, double? automatic = null, (double Min, double Max)? intrinsic = null)
+        {
+            var value = Get(element, property);
+            return value.Kind switch
+            {
+                LayoutLengthKind.Pixels => value.Value,
+                LayoutLengthKind.Percentage => basis.HasValue ? Finite(basis.Value * (value.Value / 100)) : throw Error(element, property.Name, "A percentage needs a definite, non-cyclic containing size."),
+                LayoutLengthKind.Em => Finite(value.Value * Get(element, StyleProperties.FontSize)),
+                LayoutLengthKind.Rem => Finite(value.Value * _rootFontSize),
+                LayoutLengthKind.Auto => automatic, LayoutLengthKind.None => null,
+                LayoutLengthKind.MinContent => (intrinsic ?? Intrinsic(element)).Min,
+                LayoutLengthKind.MaxContent => (intrinsic ?? Intrinsic(element)).Max,
+                _ => throw Error(element, property.Name, "Unsupported length kind.")
+            };
+        }
+        private double? ContentLength(UiElement element, StyleProperty<LayoutLength> property, double? basis, double edges, double? automatic = null, bool floor = true)
+        {
+            double? value = Resolve(element, property, basis, automatic); if (!value.HasValue) return null;
+            if (Get(element, LayoutProperties.BoxSizing) == LayoutBoxSizing.BorderBox && Get(element, property).Kind is LayoutLengthKind.Pixels or LayoutLengthKind.Percentage or LayoutLengthKind.Em or LayoutLengthKind.Rem) value -= edges;
+            return floor ? Math.Max(0, value.Value) : value;
+        }
+        private double Clamp(UiElement element, bool horizontal, double content, double? basis, double edges, double autoMinimum = 0)
+        {
+            double min = ContentLength(element, horizontal ? LayoutProperties.MinWidth : LayoutProperties.MinHeight, basis, edges, autoMinimum) ?? autoMinimum;
+            double max = ContentLength(element, horizontal ? LayoutProperties.MaxWidth : LayoutProperties.MaxHeight, basis, edges) ?? double.PositiveInfinity;
+            return Math.Max(min, Math.Min(content, max));
+        }
+        private Node Build(UiElement element, double availableWidth, double? containingHeight, double? assignedWidth = null, double? assignedHeight = null, bool boundary = false, bool naturalHeightOnly = false, bool tableCell = false, bool definiteColumnAllocation = false)
+        {
+            ChargeLayoutWork();
+            var display = Get(element, LayoutProperties.Display);
+            bool activeListItem = display == LayoutDisplay.ListItem && _listOrdinals.ContainsKey(element);
+            if (display == LayoutDisplay.Inline && !boundary) throw Error(element, "display", "Inline elements must belong to a text paragraph or participate as flex items.");
+            if (display is LayoutDisplay.Flex or LayoutDisplay.Grid or LayoutDisplay.Table && element is Control) throw Error(element, "display", "A control cannot be a layout container.");
+            if ((display is LayoutDisplay.TableHeaderGroup or LayoutDisplay.TableRowGroup or LayoutDisplay.TableFooterGroup or LayoutDisplay.TableRow or LayoutDisplay.TableColumnGroup or LayoutDisplay.TableColumn) && !tableCell)
+                throw Error(element, "display", "Table row, group and column displays are supported only in their matching table structure.");
+            if (display == LayoutDisplay.TableCell && !tableCell)
+                throw Error(element, "display", "Table-cell display is supported only as a participating table cell.");
+            if (tableCell && display != LayoutDisplay.TableCell)
+                throw Error(element, "display", "A table cell requires table-cell display.");
+            var node = new Node(element, Margin(element), Padding(element), Border(element)); var edges = node.Padding + node.Border;
+            double? requestedWidth = tableCell && assignedWidth.HasValue
+                ? null
+                : ContentLength(element, LayoutProperties.Width, availableWidth, edges.Horizontal);
+            node.Width = Clamp(element, true, assignedWidth ?? requestedWidth ?? Math.Max(0, availableWidth - edges.Horizontal - node.Margin.Horizontal), availableWidth, edges.Horizontal);
+            double? requestedHeight = naturalHeightOnly ? null : ContentLength(element, LayoutProperties.Height, containingHeight, edges.Vertical);
+            double? fixedHeight = assignedHeight ?? requestedHeight;
+            if (fixedHeight.HasValue) fixedHeight = Clamp(element, false, fixedHeight.Value, containingHeight, edges.Vertical);
+            double naturalHeight;
+            if (element is ComboBox comboBox) comboBox.ValidateParts();
+            if (TryGetOwnedTabHeaderParts(element, out TabView owner, out UiElement ownedStrip, out UiElement ownedViewport,
+                    out _, out Button previousHeader, out Button newTabButton, out Button nextHeader) && ReferenceEquals(element, ownedStrip))
+            {
+                if (!fixedHeight.HasValue) throw Error(element, "height", "The owned TabView header strip requires its allocated row slot.");
+                Edges previousEdges = Padding(previousHeader) + Border(previousHeader);
+                Edges newTabEdges = Padding(newTabButton) + Border(newTabButton);
+                Edges nextEdges = Padding(nextHeader) + Border(nextHeader);
+                double availableForNewTab = Math.Max(0, node.Width - 48);
+                double newTabWidth = owner.ShowNewTabButton && availableForNewTab >= newTabEdges.Horizontal
+                    ? Math.Min(24, availableForNewTab) : 0;
+                double viewportWidth = Math.Max(0, node.Width - 48 - newTabWidth);
+                Node previousNode = Build(previousHeader, node.Width, containingHeight,
+                    Math.Max(0, 24 - previousEdges.Horizontal), Math.Max(0, fixedHeight.Value - previousEdges.Vertical), true);
+                Node viewportNode = Build(ownedViewport, node.Width, containingHeight, viewportWidth, fixedHeight.Value, true);
+                Node? newTabNode = newTabWidth > 0
+                    ? Build(newTabButton, node.Width, containingHeight,
+                        Math.Max(0, newTabWidth - newTabEdges.Horizontal), Math.Max(0, fixedHeight.Value - newTabEdges.Vertical), true)
+                    : null;
+                Node nextNode = Build(nextHeader, node.Width, containingHeight,
+                    Math.Max(0, 24 - nextEdges.Horizontal), Math.Max(0, fixedHeight.Value - nextEdges.Vertical), true);
+                previousNode.X = 0; previousNode.Y = 0;
+                bool empty = owner.PageCount == 0;
+                viewportNode.X = empty ? Finite(24 + newTabWidth) : 24; viewportNode.Y = 0;
+                double visibleHeaderRight = 0;
+                if (newTabWidth > 0 && !empty && viewportNode.ScrollContent is Node headerRowNode)
+                    foreach (Node headerChild in headerRowNode.Children)
+                        if (Get(headerChild.Element, LayoutProperties.Display) != LayoutDisplay.None)
+                            visibleHeaderRight = Math.Max(visibleHeaderRight, headerChild.X + headerChild.BorderWidth + headerChild.Margin.Right);
+                if (newTabNode is not null)
+                { newTabNode.X = empty ? 24 : Finite(24 + Math.Min(viewportWidth, visibleHeaderRight)); newTabNode.Y = 0; }
+                nextNode.X = Finite(24 + viewportWidth + newTabWidth); nextNode.Y = 0;
+                node.Children.Add(previousNode); node.Children.Add(viewportNode);
+                if (newTabNode is not null) node.Children.Add(newTabNode);
+                node.Children.Add(nextNode);
+                naturalHeight = fixedHeight.Value;
+            }
+            else if (element is FileBrowserEntriesBand entriesBand)
+            {
+                if (!fixedHeight.HasValue)
+                    throw Error(element, "height", "The FileBrowser entries band requires its allocated row height.");
+
+                UiElement entries = entriesBand.Entries;
+                Edges entriesEdges = Padding(entries) + Border(entries);
+                Edges entriesMargin = Margin(entries);
+                double entriesOuterWidth = node.Width;
+                double entriesContentWidth = Math.Max(0, entriesOuterWidth - entriesEdges.Horizontal - entriesMargin.Horizontal);
+                double entriesContentHeight = Math.Max(0, fixedHeight.Value - entriesEdges.Vertical - entriesMargin.Vertical);
+                Node entriesNode = Build(entries, node.Width, containingHeight,
+                    entriesContentWidth, entriesContentHeight, true);
+                bool hasOverflow = _scrollStates.TryGetValue(entriesBand.ScrollBar.Viewport, out var scroll) &&
+                    scroll.ModeY == OverflowMode.Auto && scroll.ExtentY > scroll.Height;
+                if (hasOverflow)
+                {
+                    double barWidth = Math.Min(14, node.Width);
+                    entriesOuterWidth = Math.Max(0, node.Width - barWidth);
+                    entriesContentWidth = Math.Max(0, entriesOuterWidth - entriesEdges.Horizontal - entriesMargin.Horizontal);
+                    entriesNode = Build(entries, node.Width, containingHeight, entriesContentWidth,
+                        entriesContentHeight, true);
+                    entriesNode.X = entriesMargin.Left;
+                    entriesNode.Y = entriesMargin.Top;
+                    UiElement bar = entriesBand.ScrollBar;
+                    Edges barEdges = Padding(bar) + Border(bar);
+                    Edges barMargin = Margin(bar);
+                    Node barNode = Build(entriesBand.ScrollBar, node.Width, containingHeight,
+                        Math.Max(0, barWidth - barEdges.Horizontal - barMargin.Horizontal),
+                        Math.Max(0, fixedHeight.Value - barEdges.Vertical - barMargin.Vertical), true);
+                    barNode.X = entriesOuterWidth + barMargin.Left;
+                    barNode.Y = barMargin.Top;
+                    node.Children.Add(entriesNode);
+                    node.Children.Add(barNode);
+                }
+                else
+                {
+                    entriesNode.X = entriesMargin.Left;
+                    entriesNode.Y = entriesMargin.Top;
+                    node.Children.Add(entriesNode);
+                }
+                naturalHeight = fixedHeight.Value;
+            }
+            else if (element is Control control)
+            {
+                control.EnsureSupportedWhiteSpace();
+                control.ValidateLayoutContent();
+                // Controls own measurement; explicitly sized unsupported controls need no intrinsic path.
+                if (fixedHeight.HasValue) naturalHeight = fixedHeight.Value;
+                else if (control is TextEditor)
+                {
+                    if (prepareEditor is null) throw Error(element, "height", "Natural TextEditor height measurement is unsupported because no editor geometry provider is available.");
+                    TextEditorGeometry geometry = prepareEditor(string.Empty, Get(element, StyleProperties.FontSize), 0, false, Get(element, StyleProperties.FontWeight));
+                    naturalHeight = Finite(geometry.LineHeight * 2 + TextEditorDrawing.FrameInsets);
+                }
+                else { var measured = Measure(control, node.Width); naturalHeight = measured.Height; node.Text = measured.PreparedText; }
+                node.Text ??= control.PrepareLayoutContent(measurement, node.Width);
+            }
+            else if (Get(element, LayoutProperties.OverflowX) == OverflowMode.Auto &&
+                Get(element, LayoutProperties.OverflowY) == OverflowMode.Visible &&
+                TryGetOwnedTabHeaderParts(element, out _, out _, out UiElement headerViewport, out UiElement headerRow, out _, out _, out _) &&
+                ReferenceEquals(element, headerViewport))
+            {
+                if (!fixedHeight.HasValue) throw Error(element, "height", "The owned TabView header viewport requires its allocated header row height.");
+                double rowWidth = ContentLength(headerRow, LayoutProperties.Width, node.Width,
+                    Padding(headerRow).Horizontal + Border(headerRow).Horizontal) ??
+                    Math.Max(0, node.Width - Padding(headerRow).Horizontal - Border(headerRow).Horizontal - Margin(headerRow).Horizontal);
+                Edges rowEdges = Padding(headerRow) + Border(headerRow);
+                Edges rowMargin = Margin(headerRow);
+                double rowContentHeight = Math.Max(0, fixedHeight.Value - rowEdges.Vertical - rowMargin.Vertical);
+                Node row = Build(headerRow, node.Width, containingHeight, rowWidth, rowContentHeight, true);
+                row.X = row.Margin.Left; row.Y = row.Margin.Top;
+                node.Children.Add(row);
+                double extentX = MaxRightPositioned(row);
+                node.ContentExtent = row.OuterHeight;
+                node.ScrollContent = row;
+                _scrollNodes[element] = node;
+                double offsetX = Math.Clamp(element.ScrollOffsetXForLayout, 0, Math.Max(0, extentX - node.Width));
+                node.ScrollOffsetX = offsetX;
+                node.ScrollOffset = 0;
+                _scrollStates[element] = (OverflowMode.Auto, extentX, node.Width, offsetX,
+                    OverflowMode.Visible, 0, fixedHeight.Value, 0);
+                naturalHeight = fixedHeight.Value;
+            }
+            else if (Get(element, LayoutProperties.OverflowY) == OverflowMode.Auto || Get(element, LayoutProperties.OverflowX) == OverflowMode.Auto)
+            {
+                bool allocatedColumnViewport = IsAutoHeightVerticalOverflow(element);
+                if (allocatedColumnViewport)
+                {
+                    if (!definiteColumnAllocation || !fixedHeight.HasValue)
+                        throw Error(element, "height", "An auto-height vertical overflow pane requires a final allocation from a definite nowrap flex column.");
+                }
+                bool flexRow = Get(element, LayoutProperties.Display) == LayoutDisplay.Flex;
+                if (flexRow)
+                {
+                    if (Get(element, LayoutProperties.OverflowX) != OverflowMode.Auto || Get(element, LayoutProperties.OverflowY) != OverflowMode.Auto)
+                        throw Error(element, "overflow-y", "A scrolling flex row requires both horizontal and vertical overflow auto.");
+                    if (!fixedHeight.HasValue) throw Error(element, "height", "A scrolling flex row requires a fixed logical height.");
+                    naturalHeight = Flex(node, fixedHeight, containingHeight);
+                    double extentX = node.Children.Aggregate(0d, (extent, child) => Math.Max(extent, MaxRightPositioned(child)));
+                    double extentY = node.Children.Aggregate(0d, (extent, child) => Math.Max(extent, MaxBottomPositioned(child)));
+                    node.ContentExtent = extentY;
+                    _scrollNodes[element] = node;
+                    double offsetX = Math.Clamp(element.ScrollOffsetXForLayout, 0, Math.Max(0, extentX - node.Width));
+                    double offsetY = Math.Clamp(element.ScrollOffsetForLayout, 0, Math.Max(0, extentY - fixedHeight.Value));
+                    node.ScrollOffsetX = offsetX;
+                    node.ScrollOffset = offsetY;
+                    _scrollStates[element] = (OverflowMode.Auto, extentX, node.Width, offsetX,
+                        OverflowMode.Auto, extentY, fixedHeight.Value, offsetY);
+                }
+                else
+                {
+                UiElement[] children = BlockChildren(element).ToArray();
+                if (children.Length != 1 || element.InternalChildren.Any(child => child is UiText text && !Whitespace(text.Text)))
+                    throw Error(element, "children", "A vertical overflow area requires exactly one element child and no UiText siblings.");
+                if (!fixedHeight.HasValue) throw Error(element, "height", "A vertical overflow area requires a fixed logical height.");
+                bool horizontal = Get(element, LayoutProperties.OverflowX) == OverflowMode.Auto;
+                var content = Build(children[0], node.Width, fixedHeight.Value, null, null, true, true);
+                content.X = content.Margin.Left; content.Y = content.Margin.Top;
+                if (!horizontal && MaxRight(content) > node.Width + 0.001)
+                    throw Error(children[0], "width", "Vertical overflow content must fit the viewport width.");
+                node.Children.Add(content); node.ContentExtent = content.OuterHeight; node.ScrollContent = content; _scrollNodes[element] = node;
+                double extentX = horizontal ? MaxRight(content) : 0;
+                node.ScrollOffset = Math.Clamp(element.ScrollOffsetForLayout, 0, Math.Max(0, node.ContentExtent - fixedHeight.Value));
+                double offsetX = horizontal ? Math.Clamp(element.ScrollOffsetXForLayout, 0, Math.Max(0, extentX - node.Width)) : 0;
+                node.ScrollOffsetX = offsetX;
+                _scrollStates[element] = (horizontal ? OverflowMode.Auto : OverflowMode.Visible, extentX, node.Width, offsetX,
+                    OverflowMode.Auto, node.ContentExtent, fixedHeight.Value, node.ScrollOffset);
+                naturalHeight = fixedHeight.Value;
+                }
+            }
+            else if (display == LayoutDisplay.Flex) naturalHeight = Flex(node, fixedHeight, containingHeight);
+            else if (display == LayoutDisplay.Grid) naturalHeight = Grid(node, fixedHeight, containingHeight);
+            else if (display == LayoutDisplay.Table) naturalHeight = FormatTable(node, fixedHeight, containingHeight);
+            else if (display is LayoutDisplay.TableHeaderGroup or LayoutDisplay.TableRowGroup or LayoutDisplay.TableFooterGroup or LayoutDisplay.TableRow)
+                throw Error(element, "display", "Table row and group displays are supported only in their matching table structure.");
+            else if (GetMixedFlowParts(element) is { } parts) naturalHeight = BuildMixedFlow(node, parts, fixedHeight, containingHeight, boundary, activeListItem);
+            else if (IsParagraph(element))
+            {
+                var source = CollectInline(element);
+                var prepared = (prepareInline ?? throw Error(element, "display", "Inline paragraph layout requires a text provider."))(
+                    source.Runs, Get(element, StyleProperties.FontFamily), Get(element, StyleProperties.FontSize), node.Width,
+                    Get(element, StyleProperties.TextAlign), Get(element, StyleProperties.WhiteSpace), Get(element, StyleProperties.FontWeight));
+                if (prepared.Text.Width != node.Width) throw new InvalidOperationException("Inline preparation returned the wrong width.");
+                node.Inline = new(prepared, source.Owners); naturalHeight = prepared.Text.Height;
+            }
+            else
+            {
+                bool collapseTop = !boundary && edges.Top == 0;
+                bool collapseBottom = !boundary && !fixedHeight.HasValue && edges.Bottom == 0 &&
+                    (ContentLength(element, LayoutProperties.MinHeight, containingHeight, edges.Vertical, 0) ?? 0) == 0;
+                double cursor = 0, pending = 0; bool atStart = true; var empty = new List<Node>();
+                foreach (var child in BlockChildren(element))
+                {
+                    var next = Build(child, node.Width, fixedHeight); next.X = next.Margin.Left;
+                    double group = Math.Max(pending, next.TopMargin);
+                    if (atStart && collapseTop) { node.TopMargin = Math.Max(node.TopMargin, group); next.Y = 0; }
+                    else next.Y = Finite(cursor + group);
+                    foreach (var carried in empty) carried.Y = next.Y;
+                    node.Children.Add(next);
+                    if (next.Through)
+                    {
+                        pending = Math.Max(group, next.BottomMargin); empty.Add(next);
+                        if (atStart && collapseTop) node.TopMargin = Math.Max(node.TopMargin, pending);
+                    }
+                    else { cursor = Finite(next.Y + next.BorderHeight); pending = next.BottomMargin; atStart = false; empty.Clear(); }
+                }
+                if (collapseBottom) node.BottomMargin = Math.Max(node.BottomMargin, pending); else cursor = Finite(cursor + pending);
+                foreach (var carried in empty) carried.Y = cursor;
+                naturalHeight = cursor;
+                double usedMin = ContentLength(element, LayoutProperties.MinHeight, containingHeight, edges.Vertical, 0) ?? 0;
+                node.Through = !boundary && edges.Vertical == 0 && usedMin == 0 && (!fixedHeight.HasValue || fixedHeight == 0) && node.Children.All(c => c.Through);
+                if (node.Through)
+                {
+                    if (!activeListItem) node.TopMargin = node.BottomMargin = Math.Max(node.TopMargin, node.BottomMargin);
+                    naturalHeight = 0;
+                }
+            }
+            if (activeListItem && _listOrdinals.TryGetValue(element, out int ordinal))
+            {
+                ListStyleType markerType = Get(element, LayoutProperties.ListStyleType);
+                BaselineSearch firstLine = FindFirstBaseline(node, false);
+                TextContentMetrics? fallbackMetrics = null;
+                PreparedTextLayout? fallbackLine = null;
+                if (markerType != ListStyleType.None)
+                {
+                    string marker = markerType == ListStyleType.Decimal ? $"{ordinal}." : "•";
+                    double fontSize = Get(element, StyleProperties.FontSize);
+                    FontWeight fontWeight = Get(element, StyleProperties.FontWeight);
+                    var measure = measurement.MeasureText ?? throw Error(element, "font-size", "List markers require a text provider.");
+                    var metrics = measure(marker, Get(element, StyleProperties.FontFamily), fontSize, false, fontWeight);
+                    var prepare = measurement.PrepareText ?? throw Error(element, "font-size", "List markers require a text provider.");
+                    node.Marker = prepare(marker, Get(element, StyleProperties.FontFamily), fontSize, metrics.MaxContentWidth, fontWeight);
+                    fallbackMetrics = metrics;
+                    fallbackLine = node.Marker;
+                }
+                else if (!firstLine.Found)
+                {
+                    double fontSize = Get(element, StyleProperties.FontSize);
+                    string? fontFamily = Get(element, StyleProperties.FontFamily);
+                    FontWeight fontWeight = Get(element, StyleProperties.FontWeight);
+                    var measure = measurement.MeasureText ?? throw Error(element, "font-size", "Active list items require a text provider for their natural line.");
+                    fallbackMetrics = measure("M", fontFamily, fontSize, false, fontWeight);
+                    var prepare = measurement.PrepareText ?? throw Error(element, "font-size", "Active list items require a text provider for their natural line.");
+                    fallbackLine = prepare("M", fontFamily, fontSize, fallbackMetrics.Value.MaxContentWidth, fontWeight);
+                }
+                if (firstLine.Found)
+                {
+                    node.MarkerBaseline = firstLine.Value;
+                }
+                else
+                {
+                    double baseline = fallbackLine is { Lines.Count: > 0 } line ? line.Lines[0].Baseline : Get(element, StyleProperties.FontSize);
+                    node.ActiveItemFallbackBaseline = baseline;
+                    node.HasActiveItemFallbackLine = true;
+                    if (node.Marker is not null) node.MarkerBaseline = baseline;
+                    if (fallbackLine is not null && fallbackMetrics is { } metrics)
+                        naturalHeight = Math.Max(naturalHeight, Math.Max(fallbackLine.Height, metrics.LineHeight));
+                    node.Through = false;
+                }
+            }
+            node.Height = naturalHeightOnly ? naturalHeight : Clamp(element, false, fixedHeight ?? naturalHeight, containingHeight, edges.Vertical);
+            bool collapsibleEmptyContent = (element is Control emptyControl && emptyControl.HasCollapsibleEmptyContent) ||
+                (node.Inline is { } inlineParagraph && inlineParagraph.Text.Text.Lines.Count == 0);
+            if (!boundary && !activeListItem && collapsibleEmptyContent &&
+                edges.Vertical == 0 && node.Height == 0 && (Get(element, LayoutProperties.Height).IsAuto || requestedHeight == 0) &&
+                (ContentLength(element, LayoutProperties.MinHeight, containingHeight, edges.Vertical, 0) ?? 0) == 0)
+            {
+                node.Through = true;
+                node.TopMargin = node.BottomMargin = Math.Max(node.TopMargin, node.BottomMargin);
+            }
+            if (Get(element, LayoutProperties.Position) == PositionMode.Relative)
+            {
+                LayoutInset left = Get(element, LayoutProperties.Left), right = Get(element, LayoutProperties.Right);
+                LayoutInset top = Get(element, LayoutProperties.Top), bottom = Get(element, LayoutProperties.Bottom);
+                node.RelativeX = left.IsAuto ? right.IsAuto ? 0 : -ResolveInset(right, availableWidth, element, "right") : ResolveInset(left, availableWidth, element, "left");
+                node.RelativeY = top.IsAuto ? bottom.IsAuto ? 0 : -ResolveInset(bottom, containingHeight, element, "bottom") : ResolveInset(top, containingHeight, element, "top");
+            }
+            Finite(node.BorderWidth); Finite(node.BorderHeight); return node;
+        }
+
+        private void QueueAbsoluteChildren(Node node, Node containingBlock)
+        {
+            Node candidate = Get(node.Element, LayoutProperties.Position) == PositionMode.Static ? containingBlock : node;
+            foreach (UiElement child in node.Element.InternalChildren.OfType<UiElement>())
+                if (Get(child, LayoutProperties.Display) != LayoutDisplay.None && Get(child, LayoutProperties.Position) == PositionMode.Absolute)
+                    _absoluteRequests.Add((child, candidate));
+            if (node.Flow.Count != 0)
+            {
+                foreach (Node child in node.Flow.Where(entry => entry.Child is not null).Select(entry => entry.Child!)) QueueAbsoluteChildren(child, candidate);
+            }
+            else foreach (Node child in node.Children) QueueAbsoluteChildren(child, candidate);
+        }
+
+        private Node BuildAbsolute(UiElement element, Node containingBlock)
+        {
+            bool rootViewport = ReferenceEquals(containingBlock.Element, _root);
+            double cbWidth = rootViewport ? _viewport.Width : Finite(containingBlock.Width + containingBlock.Padding.Horizontal);
+            double cbHeight = rootViewport ? _viewport.Height : Finite(containingBlock.Height + containingBlock.Padding.Vertical);
+            LayoutDisplay display = Get(element, LayoutProperties.Display);
+            bool ordinaryBlock = element is not Control && display == LayoutDisplay.Block;
+            LayoutLength width = Get(element, LayoutProperties.Width);
+            foreach (var property in new[] { LayoutProperties.MinWidth, LayoutProperties.MinHeight, LayoutProperties.MaxWidth, LayoutProperties.MaxHeight })
+            {
+                var value = Get(element, property);
+                if (value.Kind is LayoutLengthKind.MinContent or LayoutLengthKind.MaxContent)
+                    throw Error(element, property.Name, "Intrinsic absolute sizing constraints are unsupported.");
+            }
+            LayoutLength height = Get(element, LayoutProperties.Height);
+            if (!height.IsAuto && height.Kind is not (LayoutLengthKind.Pixels or LayoutLengthKind.Percentage or LayoutLengthKind.Em or LayoutLengthKind.Rem))
+                throw Error(element, "height", "An absolute block requires auto or a numeric height.");
+            LayoutInset left = Get(element, LayoutProperties.Left), right = Get(element, LayoutProperties.Right);
+            LayoutInset top = Get(element, LayoutProperties.Top), bottom = Get(element, LayoutProperties.Bottom);
+            bool horizontalPair = !left.IsAuto && !right.IsAuto;
+            bool verticalPair = !top.IsAuto && !bottom.IsAuto;
+            if (horizontalPair)
+            {
+                if (!ordinaryBlock || !width.IsAuto)
+                    throw Error(element, "left", "Paired horizontal insets require auto width on an ordinary block element.");
+            }
+            else
+            {
+                if (left.IsAuto == right.IsAuto)
+                    throw Error(element, "left", "An absolute block requires exactly one non-auto horizontal inset.");
+                if (width.Kind is not (LayoutLengthKind.Pixels or LayoutLengthKind.Percentage or LayoutLengthKind.Em or LayoutLengthKind.Rem))
+                    throw Error(element, "width", "An absolute block requires an explicit numeric width.");
+            }
+            if (verticalPair)
+            {
+                if (!ordinaryBlock || !height.IsAuto)
+                    throw Error(element, "top", "Paired vertical insets require auto height on an ordinary block element.");
+            }
+            else if (top.IsAuto == bottom.IsAuto)
+                throw Error(element, "top", "An absolute block requires exactly one non-auto vertical inset.");
+
+            double? assignedWidth = null, assignedHeight = null;
+            if (horizontalPair || verticalPair)
+            {
+                Edges edges = Padding(element) + Border(element);
+                Edges margins = Margin(element);
+                if (horizontalPair)
+                {
+                    double leading = ResolveInset(left, cbWidth, element, "left");
+                    double trailing = ResolveInset(right, cbWidth, element, "right");
+                    assignedWidth = Math.Max(0, Finite(cbWidth - leading - trailing - margins.Horizontal - edges.Horizontal));
+                }
+                if (verticalPair)
+                {
+                    double leading = ResolveInset(top, cbHeight, element, "top");
+                    double trailing = ResolveInset(bottom, cbHeight, element, "bottom");
+                    assignedHeight = Math.Max(0, Finite(cbHeight - leading - trailing - margins.Vertical - edges.Vertical));
+                }
+            }
+            Node result = Build(element, cbWidth, cbHeight, assignedWidth, assignedHeight, boundary: true);
+            double leftValue = ResolveInset(left.IsAuto ? right : left, cbWidth, element, left.IsAuto ? "right" : "left");
+            double topValue = ResolveInset(top.IsAuto ? bottom : top, cbHeight, element, top.IsAuto ? "bottom" : "top");
+            double paddingOriginX = rootViewport ? 0 : containingBlock.Border.Left;
+            double paddingOriginY = rootViewport ? 0 : containingBlock.Border.Top;
+            double paddingRight = rootViewport ? cbWidth : containingBlock.Border.Left + containingBlock.Padding.Left + containingBlock.Width + containingBlock.Padding.Right;
+            double paddingBottom = rootViewport ? cbHeight : containingBlock.Border.Top + containingBlock.Padding.Top + containingBlock.Height + containingBlock.Padding.Bottom;
+            result.X = left.IsAuto
+                ? Finite(paddingRight - leftValue - result.BorderWidth - result.Margin.Right)
+                : Finite(paddingOriginX + leftValue + result.Margin.Left);
+            result.Y = top.IsAuto
+                ? Finite(paddingBottom - topValue - result.BorderHeight - result.Margin.Bottom)
+                : Finite(paddingOriginY + topValue + result.Margin.Top);
+            return result;
+        }
+
+        private double ResolveInset(LayoutInset inset, double? basis, UiElement element, string property) => inset.Kind switch
+        {
+            LayoutInsetKind.Pixels => inset.Value,
+            LayoutInsetKind.Percentage => basis.HasValue ? Finite(basis.Value * (inset.Value / 100)) : throw Error(element, property, "A percentage inset needs a definite containing size."),
+            LayoutInsetKind.Em => Finite(inset.Value * Get(element, StyleProperties.FontSize)),
+            LayoutInsetKind.Rem => Finite(inset.Value * _rootFontSize),
+            _ => 0
+        };
+
+        private static BaselineSearch FindFirstBaseline(Node node, bool includeOwnMarker = true)
+        {
+            if (includeOwnMarker)
+            {
+                if (node.HasActiveItemFallbackLine) return BaselineSearch.At(node.ActiveItemFallbackBaseline);
+                if (node.Marker is { Lines.Count: > 0 }) return BaselineSearch.At(node.MarkerBaseline);
+            }
+            bool opaque = node.Element is Control || Get(node.Element, LayoutProperties.Display) is LayoutDisplay.Flex or LayoutDisplay.Grid or LayoutDisplay.Table or LayoutDisplay.TableHeaderGroup or LayoutDisplay.TableRowGroup or LayoutDisplay.TableFooterGroup or LayoutDisplay.TableRow or LayoutDisplay.TableCell or LayoutDisplay.TableColumnGroup or LayoutDisplay.TableColumn ||
+                Get(node.Element, LayoutProperties.OverflowY) == OverflowMode.Auto || Get(node.Element, LayoutProperties.OverflowX) == OverflowMode.Auto;
+            if (opaque)
+            {
+                bool empty = node.Height == 0 && node.BorderHeight == 0 && (node.Text?.Lines.Count ?? 0) == 0 &&
+                    node.Children.All(child => child.Through) && node.Flow.All(entry => entry.Through);
+                return empty ? BaselineSearch.Skip : BaselineSearch.Boundary;
+            }
+            if (node.Inline is { Text.Text.Lines.Count: > 0 } paragraph) return BaselineSearch.At(paragraph.Text.Text.Lines[0].Baseline);
+            if (node.Flow.Count != 0)
+            {
+                foreach (FlowEntry entry in node.Flow.OrderBy(entry => entry.Y))
+                {
+                    if (entry.Inline is { Text.Text.Lines.Count: > 0 } inline) return BaselineSearch.At(entry.Y + inline.Text.Text.Lines[0].Baseline);
+                    if (entry.Child is { } child)
+                    {
+                        BaselineSearch childResult = FindFirstBaseline(child);
+                        if (childResult.Found) return BaselineSearch.At(entry.Y + child.Border.Top + child.Padding.Top + childResult.Value);
+                        if (childResult.Stop) return BaselineSearch.Boundary;
+                    }
+                }
+            }
+            else foreach (Node child in node.Children.OrderBy(child => child.Y))
+            {
+                BaselineSearch childResult = FindFirstBaseline(child);
+                if (childResult.Found) return BaselineSearch.At(child.Y + child.Border.Top + child.Padding.Top + childResult.Value);
+                if (childResult.Stop) return BaselineSearch.Boundary;
+            }
+            if (node.Through) return BaselineSearch.Skip;
+            return node.BorderHeight > 0 || node.Height > 0 ? BaselineSearch.Boundary : BaselineSearch.Skip;
+        }
+
+        private double[] CalculateAutoTableColumnWidths(UiElement table, IReadOnlyList<TableRowLayout> directRows,
+            IReadOnlyList<TableGroupLayout> groups, IReadOnlyList<TableColumnLayout> descriptors, int columns,
+            double horizontalSpacing, double availableColumnsWidth)
+        {
+            if (columns > MaximumElements)
+                throw new InvalidOperationException("The UI tree exceeds the layout resource limits.");
+            bool oldChargeIntrinsicWork = _chargeIntrinsicWork;
+            _chargeIntrinsicWork = true;
+            try
+            {
+                IEnumerable<TableRowLayout> AllRows()
+                {
+                    foreach (TableRowLayout row in directRows) { ChargeLayoutWork(); yield return row; }
+                    foreach (TableGroupLayout group in groups)
+                    {
+                        ChargeLayoutWork();
+                        foreach (TableRowLayout row in group.Rows) { ChargeLayoutWork(); yield return row; }
+                    }
+                }
+
+                int cellCount = 0;
+                foreach (TableRowLayout row in AllRows())
+                {
+                    int rowCellCount = row.Cells.Count;
+                    int remainingCells = MaximumElements - cellCount;
+                    // Charge through the first disallowed cell, as in the individual cell check.
+                    ChargeLayoutWork(Math.Min(rowCellCount, remainingCells + 1));
+                    if (rowCellCount > remainingCells)
+                        throw new InvalidOperationException("The UI tree exceeds the layout resource limits.");
+                    cellCount += rowCellCount;
+                }
+                var minimum = new double[columns];
+                var preferred = new double[columns];
+                List<(int Start, int End, double Minimum, double Preferred, int Ordinal)>? spans = null;
+                int ordinal = 0;
+                foreach (TableRowLayout row in AllRows())
+                foreach (TableCellLayout cell in row.Cells)
+                {
+                    ChargeLayoutWork();
+                    int start = cell.StartColumn, end = start + cell.ColumnSpan;
+                    Edges edges = Padding(cell.Element) + Border(cell.Element);
+                    (double Min, double Max) intrinsic = Intrinsic(cell.Element);
+                    double minRequirement = Finite(intrinsic.Min + edges.Horizontal);
+                    double preferredRequirement = Finite(intrinsic.Max + edges.Horizontal);
+                    LayoutLength cellWidth = Get(cell.Element, LayoutProperties.Width);
+                    if (!cellWidth.IsAuto)
+                    {
+                        double resolved = Resolve(cell.Element, LayoutProperties.Width,
+                            cellWidth.Kind == LayoutLengthKind.Percentage ? availableColumnsWidth : null)!.Value;
+                        double widthRequirement = Get(cell.Element, LayoutProperties.BoxSizing) == LayoutBoxSizing.ContentBox
+                            ? Finite(resolved + edges.Horizontal)
+                            : Math.Max(resolved, edges.Horizontal);
+                        minRequirement = Math.Max(minRequirement, widthRequirement);
+                        preferredRequirement = Math.Max(preferredRequirement, widthRequirement);
+                    }
+                    preferredRequirement = Math.Max(minRequirement, preferredRequirement);
+                    double internalSpacing = horizontalSpacing * (cell.ColumnSpan - 1d);
+                    if (!double.IsFinite(internalSpacing))
+                        throw Error(cell.Element, "border-spacing", "Cell span spacing exceeds the supported table width.");
+                    minRequirement = Math.Max(0, Finite(minRequirement - internalSpacing));
+                    preferredRequirement = Math.Max(minRequirement, Math.Max(0, Finite(preferredRequirement - internalSpacing)));
+                    int sourceOrdinal = ordinal++;
+                    if (cell.ColumnSpan == 1)
+                    {
+                        minimum[start] = Math.Max(minimum[start], minRequirement);
+                        preferred[start] = Math.Max(preferred[start], preferredRequirement);
+                    }
+                    else (spans ??= []).Add((start, end, minRequirement, preferredRequirement, sourceOrdinal));
+                }
+
+                for (int index = 0; index < descriptors.Count; index++)
+                {
+                    ChargeLayoutWork();
+                    TableColumnLayout descriptor = descriptors[index];
+                    LayoutLength hint = descriptor.Width;
+                    if (hint.IsAuto) continue;
+                    double resolved = hint.Kind == LayoutLengthKind.Percentage
+                        ? Finite(availableColumnsWidth * (hint.Value / 100))
+                        : Resolve(descriptor.Element!, LayoutProperties.Width, null)!.Value;
+                    double floor = Math.Max(0, resolved);
+                    minimum[index] = Math.Max(minimum[index], floor);
+                    preferred[index] = Math.Max(preferred[index], minimum[index]);
+                }
+                try
+                {
+                    spans?.Sort((left, right) =>
+                    {
+                        ChargeLayoutWork();
+                        int order = (left.End - left.Start).CompareTo(right.End - right.Start);
+                        if (order != 0) return order;
+                        order = left.Start.CompareTo(right.Start);
+                        if (order != 0) return order;
+                        order = right.Minimum.CompareTo(left.Minimum);
+                        if (order != 0) return order;
+                        order = right.Preferred.CompareTo(left.Preferred);
+                        return order != 0 ? order : left.Ordinal.CompareTo(right.Ordinal);
+                    });
+                }
+                catch (InvalidOperationException exception) when (exception.InnerException is InvalidOperationException)
+                { throw new InvalidOperationException("The UI tree exceeds the layout resource limits."); }
+                DistributeSpans(minimum, usePreferred: false);
+                for (int index = 0; index < columns; index++)
+                {
+                    ChargeLayoutWork();
+                    preferred[index] = Math.Max(preferred[index], minimum[index]);
+                }
+                DistributeSpans(preferred, usePreferred: true);
+
+                void DistributeSpans(double[] tracks, bool usePreferred)
+                {
+                    if (spans is null) return;
+                    int previousStart = -1, previousEnd = -1;
+                    double covered = 0;
+                    foreach (var span in spans)
+                    {
+                        ChargeLayoutWork();
+                        bool sameRange = span.Start == previousStart && span.End == previousEnd;
+                        covered = DistributeTableTrackDeficit(tracks, span.Start, span.End,
+                            usePreferred ? span.Preferred : span.Minimum, sameRange ? covered : null);
+                        previousStart = span.Start;
+                        previousEnd = span.End;
+                    }
+                }
+
+                double low = SumTableTracks(minimum);
+                double high = 0;
+                int lastPositive = -1;
+                for (int index = 0; index < columns; index++)
+                {
+                    ChargeLayoutWork();
+                    high = Finite(high + preferred[index]);
+                    if (preferred[index] > 0) lastPositive = index;
+                }
+                if (low > availableColumnsWidth)
+                    throw Error(table, "width", "Table cell and column minimum width requirements exceed the available column width.");
+                if (availableColumnsWidth == low)
+                {
+                    // The minimum copy and its first reconciliation sum would reproduce low exactly.
+                    ChargeLayoutWork(columns);
+                    ChargeLayoutWork(columns);
+                    return minimum;
+                }
+                var widths = new double[columns];
+                bool interpolating = availableColumnsWidth <= high;
+                if (interpolating)
+                {
+                    double range = high - low;
+                    double amount = Finite(availableColumnsWidth - low);
+                    double remaining = amount;
+                    int lastEligible = -1;
+                    for (int index = 0; index < columns; index++)
+                    {
+                        ChargeLayoutWork();
+                        if (preferred[index] > minimum[index]) lastEligible = index;
+                    }
+                    for (int index = 0; index < columns; index++)
+                    {
+                        ChargeLayoutWork();
+                        double headroom = Finite(preferred[index] - minimum[index]);
+                        if (headroom <= 0) { widths[index] = minimum[index]; continue; }
+                        double addition = index == lastEligible
+                            ? Math.Min(headroom, remaining)
+                            : Math.Min(Math.Min(headroom, remaining), Finite(amount * (headroom / range)));
+                        widths[index] = Finite(minimum[index] + addition);
+                        remaining = Math.Max(0, Finite(remaining - (widths[index] - minimum[index])));
+                    }
+                }
+                else
+                {
+                    double surplus = Finite(availableColumnsWidth - high);
+                    // Nonnegative preferred tracks already supplied the weight and last positive index.
+                    ChargeLayoutWork(columns);
+                    double weight = lastPositive >= 0 ? high : columns;
+                    double remaining = surplus;
+                    int lastEligible = lastPositive >= 0 ? lastPositive : columns - 1;
+                    if (lastPositive >= 0) ChargeLayoutWork(columns);
+                    for (int index = 0; index < columns; index++)
+                    {
+                        ChargeLayoutWork();
+                        double trackWeight = lastPositive >= 0 ? preferred[index] : 1;
+                        double addition = trackWeight <= 0 ? 0 : index == lastEligible
+                            ? remaining
+                            : Math.Min(remaining, Finite(surplus * (trackWeight / weight)));
+                        widths[index] = Finite(preferred[index] + addition);
+                        remaining = Math.Max(0, Finite(remaining - addition));
+                    }
+                }
+                ReconcileTableTrackTotal(widths, minimum, preferred, availableColumnsWidth, interpolating);
+                return widths;
+            }
+            finally { _chargeIntrinsicWork = oldChargeIntrinsicWork; }
+        }
+
+        private double DistributeTableTrackDeficit(double[] tracks, int start, int end, double requirement, double? previousExtent)
+        {
+            double covered = 0;
+            if (previousExtent is double extent)
+            {
+                ChargeLayoutWork(end - start);
+                covered = extent;
+            }
+            else
+                for (int index = start; index < end; index++)
+                {
+                    ChargeLayoutWork();
+                    covered = Finite(covered + tracks[index]);
+                }
+            if (covered >= requirement) return covered;
+            double deficit = Finite(requirement - covered);
+            double share = Finite(deficit / (end - start));
+            double remaining = deficit;
+            for (int index = start; index < end; index++)
+            {
+                ChargeLayoutWork();
+                double addition = index == end - 1 ? remaining : Math.Min(share, remaining);
+                double old = tracks[index];
+                tracks[index] = Finite(old + addition);
+                remaining = Math.Max(0, Finite(remaining - (tracks[index] - old)));
+            }
+            // Only the final track can change during residual correction.
+            int last = end - 1;
+            double prefix = 0;
+            for (int index = start; index < last; index++)
+            {
+                ChargeLayoutWork();
+                prefix = Finite(prefix + tracks[index]);
+            }
+            ChargeLayoutWork();
+            covered = Finite(prefix + tracks[last]);
+            while (covered < requirement)
+            {
+                ChargeLayoutWork();
+                double residual = Finite(requirement - covered);
+                double old = tracks[last];
+                double corrected = Finite(old + residual);
+                if (corrected <= old) corrected = Math.BitIncrement(old);
+                tracks[last] = corrected;
+                ChargeLayoutWork(end - start);
+                covered = Finite(prefix + tracks[last]);
+            }
+            return covered;
+        }
+
+        private double SumTableTracks(double[] tracks)
+        {
+            double total = 0;
+            foreach (double track in tracks)
+            {
+                ChargeLayoutWork();
+                total = Finite(total + track);
+            }
+            return total;
+        }
+
+        private void ReconcileTableTrackTotal(double[] widths, double[] minimum, double[] preferred, double target, bool interpolating)
+        {
+            while (true)
+            {
+                double total = SumTableTracks(widths);
+                if (total == target) return;
+                ChargeLayoutWork();
+                double residual = Finite(target - total);
+                if (residual > 0)
+                {
+                    int last = -1;
+                    for (int index = 0; index < widths.Length; index++)
+                    {
+                        ChargeLayoutWork();
+                        bool eligible = interpolating ? widths[index] < preferred[index] : preferred[index] > 0;
+                        if (eligible) last = index;
+                    }
+                    if (last < 0 && !interpolating) last = widths.Length - 1;
+                    if (last < 0) throw new InvalidOperationException("Table track rounding has no eligible width headroom.");
+                    double old = widths[last];
+                    double headroom = interpolating ? Math.Max(0, Finite(preferred[last] - old)) : double.PositiveInfinity;
+                    double correction = Math.Min(residual, headroom);
+                    double corrected = Finite(old + correction);
+                    if (corrected <= old) corrected = Math.BitIncrement(old);
+                    if (interpolating && corrected > preferred[last]) corrected = preferred[last];
+                    widths[last] = corrected;
+                    continue;
+                }
+                double excess = -residual;
+                for (int index = widths.Length - 1; index >= 0 && excess > 0; index--)
+                {
+                    ChargeLayoutWork();
+                    double slack = Math.Max(0, Finite(widths[index] - minimum[index]));
+                    double reduction = Math.Min(excess, slack);
+                    if (reduction <= 0) continue;
+                    double old = widths[index];
+                    double corrected = Math.Max(minimum[index], Finite(old - reduction));
+                    if (corrected >= old && old > minimum[index]) corrected = Math.BitDecrement(old);
+                    widths[index] = Math.Max(minimum[index], corrected);
+                    excess = Math.Max(0, Finite(excess - (old - widths[index])));
+                }
+                if (excess > 0) throw new InvalidOperationException("Table track rounding would violate a minimum width.");
+            }
+        }
+
+        private double FormatTable(Node container, double? fixedHeight, double? containingHeight)
+        {
+            UiElement table = container.Element;
+            LayoutLength width = Get(table, LayoutProperties.Width);
+            TableLayoutMode tableLayout = Get(table, LayoutProperties.TableLayout);
+            if (table is Control || ReferenceEquals(table, _root) || Get(table, LayoutProperties.Position) != PositionMode.Static ||
+                Get(table, LayoutProperties.OverflowX) != OverflowMode.Visible || Get(table, LayoutProperties.OverflowY) != OverflowMode.Visible)
+                throw Error(table, "display", "A table requires an ordinary, non-root, static container with visible overflow.");
+            if (tableLayout is not (TableLayoutMode.Fixed or TableLayoutMode.Auto))
+                throw Error(table, "table-layout", "The table layout mode is unsupported.");
+            if (width.Kind is not (LayoutLengthKind.Pixels or LayoutLengthKind.Em or LayoutLengthKind.Rem or LayoutLengthKind.Percentage) || width.Value <= 0 || container.Width <= 0)
+                throw Error(table, "width", "A table requires an explicit positive width with a definite percentage basis.");
+            if (!Get(table, LayoutProperties.Height).IsAuto || fixedHeight.HasValue || !Get(table, LayoutProperties.MinWidth).IsAuto ||
+                !Get(table, LayoutProperties.MinHeight).IsAuto || Get(table, LayoutProperties.MaxWidth).Kind != LayoutLengthKind.None ||
+                Get(table, LayoutProperties.MaxHeight).Kind != LayoutLengthKind.None)
+                throw Error(table, "height", "Tables require auto height and default minimum and maximum dimensions.");
+            if (Get(table, LayoutProperties.BorderCollapse) != TableBorderCollapse.Separate)
+                throw Error(table, "border-collapse", "Only separate table borders are supported.");
+            ValidateTableSurface(table, requireDefaultDimensions: false, allowBoxDecoration: true, allowEdges: true, allowMargins: true);
+
+            TableBorderSpacing spacing = Get(table, LayoutProperties.BorderSpacing);
+            if (!double.IsFinite(spacing.Horizontal) || !double.IsFinite(spacing.Vertical) || spacing.Horizontal < 0 || spacing.Vertical < 0)
+                throw Error(table, "border-spacing", "Table border spacing must be finite and non-negative.");
+
+            var directRows = new List<TableRowLayout>();
+            var groups = new List<TableGroupLayout>();
+            var columnDescriptors = new List<TableColumnLayout>();
+            var columnRanges = new List<TableColumnRange>();
+            var columnGroups = new List<TableColumnGroupLayout>();
+            bool sawDirectRows = false, sawGroups = false, sawHeader = false, sawBody = false, sawFooter = false;
+            int columnCount = -1;
+            foreach (UiNode childNode in table.InternalChildren)
+            {
+                ChargeLayoutWork();
+                if (childNode is UiText text)
+                {
+                    if (!Whitespace(text.Text)) throw Error(table, "children", "A table accepts only formatting whitespace between row structures.");
+                    continue;
+                }
+                if (childNode is not UiElement child) throw Error(table, "children", "A table accepts only column groups, rows, row groups and formatting whitespace.");
+                if (Get(child, LayoutProperties.Display) == LayoutDisplay.None) continue;
+                LayoutDisplay display = Get(child, LayoutProperties.Display);
+                if (display == LayoutDisplay.TableColumnGroup)
+                {
+                    if (sawDirectRows || sawGroups)
+                        throw Error(child, "display", "Column groups must precede table rows and row groups.");
+                    ValidateTableSurface(child, allowWidthHint: true);
+                    if (!Get(child, LayoutProperties.Width).IsAuto)
+                        throw Error(child, "width", "Table column groups require auto width.");
+                    int firstColumn = columnDescriptors.Count;
+                    bool hasColumns = false;
+                    foreach (UiNode columnNode in child.InternalChildren)
+                    {
+                        ChargeLayoutWork();
+                        if (columnNode is UiText columnText)
+                        {
+                            if (!Whitespace(columnText.Text)) throw Error(child, "children", "A column group accepts only columns and formatting whitespace.");
+                            continue;
+                        }
+                        if (columnNode is not UiElement column) throw Error(child, "children", "A column group accepts only columns and formatting whitespace.");
+                        if (Get(column, LayoutProperties.Display) == LayoutDisplay.None) continue;
+                        if (Get(column, LayoutProperties.Display) != LayoutDisplay.TableColumn)
+                            throw Error(column, "display", "Column groups may contain only table columns.");
+                        ValidateTableSurface(column, allowWidthHint: true);
+                        foreach (UiNode content in column.InternalChildren)
+                        {
+                            ChargeLayoutWork();
+                            if (content is UiText childText && Whitespace(childText.Text)) continue;
+                            throw Error(column, "children", "Table columns cannot contain elements or meaningful text.");
+                        }
+                        LayoutLength columnWidth = Get(column, LayoutProperties.Width);
+                        if (columnWidth.Kind != LayoutLengthKind.Auto &&
+                            (columnWidth.Kind is not (LayoutLengthKind.Pixels or LayoutLengthKind.Em or LayoutLengthKind.Rem or LayoutLengthKind.Percentage) ||
+                             !double.IsFinite(columnWidth.Value) || columnWidth.Value < 0))
+                            throw Error(column, "width", "Table column widths must be auto or a finite non-negative pixel, em, rem or percentage value.");
+                        int span = column.TableColumnSpan;
+                        AddColumnDescriptors(column, columnWidth, span);
+                        columnRanges.Add(new(column, columnDescriptors.Count - span, span));
+                        hasColumns = true;
+                    }
+                    if (!hasColumns)
+                        AddColumnDescriptors(null, LayoutLength.Auto, child.TableColumnSpan);
+                    columnGroups.Add(new(child, firstColumn, columnDescriptors.Count - firstColumn));
+                    continue;
+                }
+                if (display == LayoutDisplay.TableRow)
+                {
+                    if (sawGroups) throw Error(child, "display", "A table cannot mix direct rows with row groups.");
+                    sawDirectRows = true;
+                    directRows.Add(ReadTableRow(child));
+                    continue;
+                }
+                if (display is not (LayoutDisplay.TableHeaderGroup or LayoutDisplay.TableRowGroup or LayoutDisplay.TableFooterGroup))
+                    throw Error(child, "children", "A table accepts only column groups, direct rows or table row groups.");
+                if (sawDirectRows) throw Error(child, "display", "A table cannot mix direct rows with row groups.");
+                sawGroups = true;
+                switch (display)
+                {
+                    case LayoutDisplay.TableHeaderGroup:
+                        if (sawHeader || sawBody || sawFooter) throw Error(child, "display", "A table header group must appear once before body and footer groups.");
+                        sawHeader = true;
+                        break;
+                    case LayoutDisplay.TableRowGroup:
+                        if (sawFooter) throw Error(child, "display", "Body row groups must precede the optional footer group.");
+                        sawBody = true;
+                        break;
+                    case LayoutDisplay.TableFooterGroup:
+                        if (sawFooter) throw Error(child, "display", "A table can have only one footer group.");
+                        sawFooter = true;
+                        break;
+                }
+                ValidateTableSurface(child);
+                groups.Add(new(child, ReadTableRows(child)));
+            }
+
+            int participatingRows = directRows.Count + groups.Sum(group => group.Rows.Count);
+            TableRowLayout? firstParticipatingRow = directRows.FirstOrDefault();
+            if (firstParticipatingRow is null)
+            {
+                foreach (TableGroupLayout group in groups)
+                {
+                    ChargeLayoutWork();
+                    if (group.Rows.Count == 0) continue;
+                    firstParticipatingRow = group.Rows[0];
+                    break;
+                }
+            }
+            if (firstParticipatingRow is not null)
+            {
+                columnCount = 0;
+                foreach (TableCellLayout cell in firstParticipatingRow.Cells)
+                {
+                    ChargeLayoutWork();
+                    if (cell.ColumnSpan > MaximumElements - columnCount)
+                        throw new InvalidOperationException("The UI tree exceeds the layout resource limits.");
+                    columnCount += cell.ColumnSpan;
+                }
+                if (columnCount <= 0)
+                    throw Error(firstParticipatingRow.Element, "children", "The first participating table row must establish a positive column count.");
+                if (columnCount > MaximumElements)
+                    throw new InvalidOperationException("The UI tree exceeds the layout resource limits.");
+                var occupiedUntil = new int[columnCount];
+                if (directRows.Count > 0) MapRows(directRows, occupiedUntil, 0);
+                int groupStart = 0;
+                foreach (TableGroupLayout group in groups)
+                {
+                    MapRows(group.Rows, occupiedUntil, groupStart);
+                    groupStart += group.Rows.Count;
+                }
+            }
+            int columns = Math.Max(0, columnCount);
+            if (columnDescriptors.Count > columns)
+                throw Error(table, "children", "Column descriptors cannot exceed the participating row cell count.");
+            double rowWidth = container.Width;
+            double[] columnWidths;
+            if (columns == 0) columnWidths = [];
+            else if (tableLayout == TableLayoutMode.Auto)
+            {
+                double occupiedSpacing = spacing.Horizontal * (columns + 1d);
+                if (!double.IsFinite(occupiedSpacing) || occupiedSpacing > container.Width)
+                    throw Error(table, "border-spacing", "Horizontal border spacing leaves insufficient width for the table columns.");
+                double availableColumnsWidth = Finite(container.Width - occupiedSpacing);
+                columnWidths = CalculateAutoTableColumnWidths(table, directRows, groups, columnDescriptors, columns, spacing.Horizontal, availableColumnsWidth);
+                rowWidth = Finite(container.Width - 2 * spacing.Horizontal);
+            }
+            else
+            {
+                columnWidths = new double[columns];
+                double occupiedSpacing = spacing.Horizontal * (columns + 1d);
+                if (!double.IsFinite(occupiedSpacing) || occupiedSpacing > container.Width)
+                    throw Error(table, "border-spacing", "Horizontal border spacing leaves insufficient width for the table columns.");
+                double availableColumnsWidth = Finite(container.Width - occupiedSpacing);
+                var hintKinds = new TableColumnHint[columns];
+                TableRowLayout? firstRow = firstParticipatingRow;
+                if (firstRow is not null)
+                {
+                    foreach (TableCellLayout cellHint in firstRow.Cells)
+                    {
+                        ChargeLayoutWork();
+                        LayoutLength cellWidth = Get(cellHint.Element, LayoutProperties.Width);
+                        if (cellWidth.IsAuto) continue;
+                        bool allTracksOverridden = true;
+                        int spanEnd = cellHint.StartColumn + cellHint.ColumnSpan;
+                        for (int index = cellHint.StartColumn; index < spanEnd; index++)
+                        {
+                            ChargeLayoutWork();
+                            if (index >= columnDescriptors.Count || columnDescriptors[index].Width.IsAuto)
+                            {
+                                allTracksOverridden = false;
+                                break;
+                            }
+                        }
+                        if (allTracksOverridden) continue;
+                        double totalContribution;
+                        bool percentage = cellWidth.Kind == LayoutLengthKind.Percentage;
+                        if (percentage)
+                        {
+                            totalContribution = Finite(availableColumnsWidth * (cellWidth.Value / 100));
+                        }
+                        else
+                        {
+                            double resolved = Resolve(cellHint.Element, LayoutProperties.Width, null)!.Value;
+                            Edges edges = Padding(cellHint.Element) + Border(cellHint.Element);
+                            double borderWidth = Get(cellHint.Element, LayoutProperties.BoxSizing) == LayoutBoxSizing.ContentBox
+                                ? Finite(resolved + edges.Horizontal)
+                                : Math.Max(resolved, edges.Horizontal);
+                            totalContribution = Math.Max(0, Finite(borderWidth - spacing.Horizontal * (cellHint.ColumnSpan - 1)));
+                        }
+                        double contribution = Finite(totalContribution / cellHint.ColumnSpan);
+                        double assignedContribution = 0;
+                        int lastColumn = spanEnd - 1;
+                        TableColumnHint hintKind = percentage ? TableColumnHint.Percentage : TableColumnHint.Length;
+                        for (int index = cellHint.StartColumn; index < spanEnd; index++)
+                        {
+                            ChargeLayoutWork();
+                            double trackContribution = index == lastColumn
+                                ? Finite(totalContribution - assignedContribution)
+                                : contribution;
+                            columnWidths[index] = trackContribution;
+                            hintKinds[index] = hintKind;
+                            assignedContribution = Finite(assignedContribution + trackContribution);
+                        }
+                    }
+                }
+
+                int autoColumnCount = 0, lastAutoColumn = -1;
+                for (int index = 0; index < columns; index++)
+                {
+                    ChargeLayoutWork();
+                    if (index < columnDescriptors.Count && columnDescriptors[index] is { Width.IsAuto: false } descriptor)
+                    {
+                        LayoutLength hint = descriptor.Width;
+                        bool percentage = hint.Kind == LayoutLengthKind.Percentage;
+                        columnWidths[index] = percentage
+                            ? Finite(availableColumnsWidth * (hint.Value / 100))
+                            : Resolve(descriptor.Element!, LayoutProperties.Width, null)!.Value;
+                        hintKinds[index] = percentage ? TableColumnHint.Percentage : TableColumnHint.Length;
+                    }
+                    if (hintKinds[index] == TableColumnHint.Auto)
+                    {
+                        autoColumnCount++;
+                        lastAutoColumn = index;
+                    }
+                }
+
+                double hintedWidth = 0;
+                for (int index = 0; index < columns; index++)
+                {
+                    ChargeLayoutWork();
+                    if (columnWidths[index] > availableColumnsWidth - hintedWidth)
+                        throw Error(table, "width", "Table column width hints exceed the available table column width.");
+                    hintedWidth += columnWidths[index];
+                }
+
+                double remainingWidth = Finite(availableColumnsWidth - hintedWidth);
+                if (autoColumnCount > 0)
+                {
+                    double share = Finite(remainingWidth / autoColumnCount);
+                    double assigned = 0;
+                    for (int index = 0; index <= lastAutoColumn; index++)
+                    {
+                        if (hintKinds[index] != TableColumnHint.Auto) continue;
+                        ChargeLayoutWork();
+                        double columnShare = index == lastAutoColumn ? Finite(remainingWidth - assigned) : share;
+                        columnWidths[index] = columnShare;
+                        assigned = Finite(assigned + columnShare);
+                    }
+                }
+                else if (remainingWidth > 0)
+                {
+                    double weight = 0;
+                    for (int index = 0; index < columns; index++)
+                    {
+                        ChargeLayoutWork();
+                        if (hintKinds[index] == TableColumnHint.Length) weight = Finite(weight + columnWidths[index]);
+                    }
+                    int distribution = 1;
+                    if (weight == 0)
+                    {
+                        distribution = 2;
+                        for (int index = 0; index < columns; index++)
+                        {
+                            ChargeLayoutWork();
+                            if (hintKinds[index] == TableColumnHint.Percentage) weight = Finite(weight + columnWidths[index]);
+                        }
+                    }
+                    if (weight == 0) { distribution = 3; weight = columns; }
+
+                    double assignedRemainder = 0;
+                    int lastWeightedColumn = -1;
+                    for (int index = 0; index < columns; index++)
+                    {
+                        ChargeLayoutWork();
+                        double trackWeight = distribution switch
+                        {
+                            1 when hintKinds[index] == TableColumnHint.Length => columnWidths[index],
+                            2 when hintKinds[index] == TableColumnHint.Percentage => columnWidths[index],
+                            3 => 1,
+                            _ => 0
+                        };
+                        if (trackWeight > 0) lastWeightedColumn = index;
+                        double share = Finite(remainingWidth * (trackWeight / weight));
+                        columnWidths[index] = Finite(columnWidths[index] + share);
+                        assignedRemainder = Finite(assignedRemainder + share);
+                    }
+                    if (lastWeightedColumn >= 0)
+                        columnWidths[lastWeightedColumn] = Finite(columnWidths[lastWeightedColumn] + (remainingWidth - assignedRemainder));
+                }
+                rowWidth = Finite(container.Width - 2 * spacing.Horizontal);
+            }
+
+            var columnStarts = new double[columnWidths.Length + 1];
+            double trackX = spacing.Horizontal;
+            for (int index = 0; index < columnWidths.Length; index++)
+            {
+                ChargeLayoutWork();
+                columnStarts[index] = trackX;
+                trackX = Finite(trackX + columnWidths[index] + spacing.Horizontal);
+            }
+            columnStarts[columnWidths.Length] = trackX;
+
+            var rowNodes = new Node[participatingRows];
+            var rowHeights = new double[participatingRows];
+            var cells = new List<(Node Node, TableVerticalAlign Align, int Start, int End)>();
+            var constraints = new List<(int Start, int End, double Height, int Ordinal)>();
+            bool[]? spanOrigins = null;
+            int globalRow = 0, cellOrdinal = 0;
+            void BuildRow(TableRowLayout row, int rowIndex)
+            {
+                ChargeLayoutWork();
+                var rowNode = new Node(row.Element, default, default, default) { Width = rowWidth };
+                rowNodes[rowIndex] = rowNode;
+                foreach (TableCellLayout rowCell in row.Cells)
+                {
+                    UiElement cellElement = rowCell.Element;
+                    ChargeLayoutWork();
+                    Edges edges = Padding(cellElement) + Border(cellElement);
+                    double columnWidth = 0;
+                    int endColumn = rowCell.StartColumn + rowCell.ColumnSpan;
+                    for (int index = rowCell.StartColumn; index < endColumn; index++)
+                    {
+                        ChargeLayoutWork();
+                        columnWidth = Finite(columnWidth + columnWidths[index]);
+                        if (index + 1 < endColumn) columnWidth = Finite(columnWidth + spacing.Horizontal);
+                    }
+                    if (edges.Horizontal > columnWidth)
+                        throw Error(cellElement, "padding-left", "Cell padding and borders must fit within the fixed table column width.");
+                    Node cell = Build(cellElement, columnWidth, null, columnWidth - edges.Horizontal, null, boundary: true, tableCell: true);
+                    cell.X = columnStarts[rowCell.StartColumn] - spacing.Horizontal;
+                    cell.Y = 0;
+                    rowNode.Children.Add(cell);
+                    int endRow = rowIndex + (rowCell.EndRow - rowCell.StartRow);
+                    var align = Get(cellElement, LayoutProperties.VerticalAlign);
+                    int ordinal = cellOrdinal++;
+                    cells.Add((cell, align, rowIndex, endRow));
+                    if (endRow == rowIndex + 1)
+                        rowHeights[rowIndex] = Math.Max(rowHeights[rowIndex], cell.BorderHeight);
+                    else
+                    {
+                        spanOrigins ??= new bool[participatingRows];
+                        spanOrigins[rowIndex] = true;
+                        constraints.Add((rowIndex, endRow, cell.BorderHeight, ordinal));
+                    }
+                }
+            }
+
+            if (sawGroups)
+            {
+                foreach (TableGroupLayout group in groups)
+                {
+                    ChargeLayoutWork();
+                    foreach (TableRowLayout row in group.Rows) BuildRow(row, globalRow++);
+                }
+            }
+            else foreach (TableRowLayout row in directRows) BuildRow(row, globalRow++);
+
+            try
+            {
+                constraints.Sort((left, right) =>
+                {
+                    ChargeLayoutWork();
+                    int order = left.End.CompareTo(right.End);
+                    if (order != 0) return order;
+                    order = right.Start.CompareTo(left.Start);
+                    if (order != 0) return order;
+                    order = right.Height.CompareTo(left.Height);
+                    return order != 0 ? order : left.Ordinal.CompareTo(right.Ordinal);
+                });
+            }
+            catch (InvalidOperationException exception) when (exception.InnerException is InvalidOperationException)
+            {
+                throw new InvalidOperationException("The UI tree exceeds the layout resource limits.");
+            }
+
+            double SpanExtent(int start, int end)
+            {
+                double extent = 0;
+                for (int row = start; row < end; row++)
+                {
+                    ChargeLayoutWork();
+                    extent = Finite(extent + rowHeights[row]);
+                    if (row + 1 < end) extent = Finite(extent + spacing.Vertical);
+                }
+                return extent;
+            }
+
+            List<int>? recipients = null;
+            foreach (var constraint in constraints)
+            {
+                ChargeLayoutWork();
+                double covered = SpanExtent(constraint.Start, constraint.End);
+                double deficit = Math.Max(0, Finite(constraint.Height - covered));
+                if (deficit <= 0) continue;
+                recipients?.Clear();
+                int lastRecipient = -1;
+                for (int row = constraint.Start + 1; row < constraint.End; row++)
+                {
+                    ChargeLayoutWork();
+                    if (spanOrigins![row]) (recipients ??= []).Add(row);
+                }
+                if (recipients is { Count: > 0 })
+                {
+                    lastRecipient = recipients[^1];
+                    double share = deficit / recipients.Count, assigned = 0;
+                    for (int index = 0; index < recipients.Count; index++)
+                    {
+                        ChargeLayoutWork();
+                        int row = recipients[index];
+                        double add = index == recipients.Count - 1 ? Math.Max(0, deficit - assigned) : share;
+                        rowHeights[row] = Finite(rowHeights[row] + add);
+                        assigned = Finite(assigned + add);
+                    }
+                }
+                else
+                {
+                    double weight = 0; int lastPositive = -1;
+                    for (int row = constraint.Start; row < constraint.End; row++)
+                    {
+                        ChargeLayoutWork();
+                        if (rowHeights[row] > 0)
+                        {
+                            weight = Finite(weight + rowHeights[row]);
+                            lastPositive = row;
+                        }
+                    }
+                    if (weight > 0)
+                    {
+                        lastRecipient = lastPositive;
+                        double assigned = 0;
+                        for (int row = constraint.Start; row < constraint.End; row++)
+                        {
+                            ChargeLayoutWork();
+                            if (rowHeights[row] == 0) continue;
+                            double add = row == lastPositive ? Math.Max(0, deficit - assigned) : deficit * (rowHeights[row] / weight);
+                            rowHeights[row] = Finite(rowHeights[row] + add);
+                            assigned = Finite(assigned + add);
+                        }
+                    }
+                    else lastRecipient = constraint.End - 1;
+                    if (weight == 0) rowHeights[lastRecipient] = Finite(rowHeights[lastRecipient] + deficit);
+                }
+                double reconciled = SpanExtent(constraint.Start, constraint.End);
+                while (reconciled < constraint.Height)
+                {
+                    ChargeLayoutWork();
+                    double residual = Finite(constraint.Height - reconciled);
+                    double oldHeight = rowHeights[lastRecipient];
+                    double corrected = Finite(oldHeight + residual);
+                    if (corrected <= oldHeight) corrected = Finite(Math.BitIncrement(oldHeight));
+                    rowHeights[lastRecipient] = corrected;
+                    reconciled = SpanExtent(constraint.Start, constraint.End);
+                }
+            }
+
+            int previousStart = -1, previousEnd = -1;
+            double alignmentExtent = 0;
+            foreach (var item in cells)
+            {
+                ChargeLayoutWork();
+                // Row heights have settled. Reusing an extent still costs one work unit per covered row.
+                if (item.Start == previousStart && item.End == previousEnd)
+                    ChargeLayoutWork(item.End - item.Start);
+                else
+                {
+                    alignmentExtent = SpanExtent(item.Start, item.End);
+                    previousStart = item.Start;
+                    previousEnd = item.End;
+                }
+                double spare = Math.Max(0, Finite(alignmentExtent - item.Node.BorderHeight));
+                switch (item.Align)
+                {
+                    case TableVerticalAlign.Top:
+                        item.Node.Padding = item.Node.Padding with { Bottom = Finite(item.Node.Padding.Bottom + spare) };
+                        break;
+                    case TableVerticalAlign.Middle:
+                        double half = spare / 2;
+                        item.Node.Padding = item.Node.Padding with { Top = Finite(item.Node.Padding.Top + half), Bottom = Finite(item.Node.Padding.Bottom + (spare - half)) };
+                        break;
+                    case TableVerticalAlign.Bottom:
+                        item.Node.Padding = item.Node.Padding with { Top = Finite(item.Node.Padding.Top + spare) };
+                        break;
+                    default:
+                        throw Error(item.Node.Element, "vertical-align", "Table cells require top, middle or bottom vertical alignment.");
+                }
+            }
+
+            double totalRowsHeight = 0;
+            foreach (double height in rowHeights)
+            {
+                ChargeLayoutWork();
+                totalRowsHeight = Finite(totalRowsHeight + height);
+            }
+            double naturalHeight = participatingRows == 0 ? 0 : Finite(totalRowsHeight + spacing.Vertical * (participatingRows + 1d));
+            if (sawGroups)
+            {
+                int offset = 0;
+                bool hasRowsBefore = false;
+                double tableY = spacing.Vertical;
+                foreach (TableGroupLayout group in groups)
+                {
+                    ChargeLayoutWork();
+                    var groupNode = new Node(group.Element, default, default, default)
+                    {
+                        Width = participatingRows == 0 ? container.Width : rowWidth,
+                        X = participatingRows == 0 ? 0 : spacing.Horizontal,
+                        Y = participatingRows == 0 ? 0 : tableY
+                    };
+                    double groupHeight = 0, rowY = 0;
+                    for (int index = 0; index < group.Rows.Count; index++)
+                    {
+                        ChargeLayoutWork();
+                        Node rowNode = rowNodes[offset++];
+                        rowNode.Height = rowHeights[offset - 1];
+                        rowNode.Y = rowY;
+                        groupNode.Children.Add(rowNode);
+                        groupHeight = Finite(groupHeight + rowNode.Height);
+                        rowY = Finite(rowY + rowNode.Height + (index + 1 < group.Rows.Count ? spacing.Vertical : 0));
+                    }
+                    if (group.Rows.Count != 0)
+                    {
+                        if (hasRowsBefore) groupNode.Y = Finite(tableY + spacing.Vertical);
+                        groupNode.Height = Finite(groupHeight + spacing.Vertical * Math.Max(0, group.Rows.Count - 1));
+                        tableY = Finite(groupNode.Y + groupNode.Height);
+                        hasRowsBefore = true;
+                    }
+                    container.Children.Add(groupNode);
+                }
+            }
+            else
+            {
+                double rowY = spacing.Vertical;
+                for (int index = 0; index < directRows.Count; index++)
+                {
+                    ChargeLayoutWork();
+                    Node rowNode = rowNodes[index];
+                    rowNode.Height = rowHeights[index]; rowNode.Y = rowY; rowNode.X = spacing.Horizontal;
+                    container.Children.Add(rowNode);
+                    rowY = Finite(rowY + rowNode.Height + spacing.Vertical);
+                }
+            }
+            double trackHeight = participatingRows == 0 ? 0 : Finite(totalRowsHeight + spacing.Vertical * (participatingRows - 1d));
+            foreach (TableColumnRange range in columnRanges)
+            {
+                ChargeLayoutWork();
+                _tableColumnGeometry[range.Element] = (table, new(columnStarts[range.FirstColumn], spacing.Vertical,
+                    SumColumnRangeWidth(range.FirstColumn, range.ColumnCount), trackHeight));
+            }
+            foreach (TableColumnGroupLayout group in columnGroups)
+            {
+                ChargeLayoutWork();
+                double groupX = columnStarts[group.FirstColumn];
+                double groupWidth = SumColumnRangeWidth(group.FirstColumn, group.ColumnCount);
+                _tableColumnGeometry[group.Element] = (table, new(groupX, spacing.Vertical, groupWidth, trackHeight));
+            }
+            return naturalHeight;
+
+            void AddColumnDescriptors(UiElement? element, LayoutLength columnWidth, int span)
+            {
+                if (span > MaximumElements - columnDescriptors.Count)
+                    throw new InvalidOperationException("The UI tree exceeds the layout resource limits.");
+                var descriptor = new TableColumnLayout(element, columnWidth);
+                for (int index = 0; index < span; index++)
+                {
+                    ChargeLayoutWork();
+                    columnDescriptors.Add(descriptor);
+                }
+            }
+
+            double SumColumnRangeWidth(int firstColumn, int columnSpan)
+            {
+                double width = 0;
+                int endColumn = firstColumn + columnSpan;
+                for (int index = firstColumn; index < endColumn; index++)
+                {
+                    ChargeLayoutWork();
+                    width = Finite(width + columnWidths[index]);
+                    if (index + 1 < endColumn) width = Finite(width + spacing.Horizontal);
+                }
+                return width;
+            }
+
+            void MapRows(IReadOnlyList<TableRowLayout> rows, int[] occupiedUntil, int groupStart)
+            {
+                int fullWidthEndRow = 0;
+                for (int rowIndex = 0; rowIndex < rows.Count; rowIndex++)
+                {
+                    TableRowLayout row = rows[rowIndex];
+                    int absoluteRow = groupStart + rowIndex;
+                    int cursor = 0;
+                    foreach (TableCellLayout cell in row.Cells)
+                    {
+                        ChargeLayoutWork();
+                        while (cursor < columnCount && occupiedUntil[cursor] > absoluteRow)
+                        {
+                            ChargeLayoutWork();
+                            cursor++;
+                        }
+                        if (cell.ColumnSpan > columnCount - cursor)
+                            throw Error(cell.Element, "children", "Table cells exceed the established table column count.");
+                        int endColumn = cursor + cell.ColumnSpan;
+                        for (int column = cursor; column < endColumn; column++)
+                        {
+                            ChargeLayoutWork();
+                            if (occupiedUntil[column] > absoluteRow)
+                                throw Error(cell.Element, "children", "A table cell overlaps a column occupied by an earlier row span.");
+                        }
+                        int effectiveSpan = Math.Min(cell.RequestedRowSpan, rows.Count - rowIndex);
+                        int endRow = rowIndex + effectiveSpan;
+                        int absoluteEndRow = groupStart + endRow;
+                        for (int column = cursor; column < endColumn; column++)
+                        {
+                            ChargeLayoutWork();
+                            occupiedUntil[column] = absoluteEndRow;
+                        }
+                        if (cell.ColumnSpan == columnCount) fullWidthEndRow = endRow;
+                        cell.StartColumn = cursor;
+                        cell.StartRow = rowIndex;
+                        cell.EndRow = endRow;
+                        cursor = endColumn;
+                    }
+                    // Skipped and marked slots cover the prefix. A full-width span also covers subsequent empty rows.
+                    int coveredColumns = row.Cells.Count == 0 && rowIndex < fullWidthEndRow ? columnCount : cursor;
+                    ChargeLayoutWork(coveredColumns);
+                    for (int column = coveredColumns; column < columnCount; column++)
+                    {
+                        ChargeLayoutWork();
+                        if (occupiedUntil[column] <= absoluteRow)
+                            throw Error(row.Element, "children", "Every participating table row must occupy the same positive column count.");
+                    }
+                }
+            }
+
+            IReadOnlyList<TableRowLayout> ReadTableRows(UiElement parent)
+            {
+                var rows = new List<TableRowLayout>();
+                foreach (UiNode rowNode in parent.InternalChildren)
+                {
+                    ChargeLayoutWork();
+                    if (rowNode is UiText text)
+                    {
+                        if (!Whitespace(text.Text)) throw Error(parent, "children", "A table row group accepts only rows and formatting whitespace.");
+                        continue;
+                    }
+                    if (rowNode is not UiElement row) throw Error(parent, "children", "A table row group accepts only rows and formatting whitespace.");
+                    if (Get(row, LayoutProperties.Display) == LayoutDisplay.None) continue;
+                    if (Get(row, LayoutProperties.Display) != LayoutDisplay.TableRow)
+                        throw Error(row, "display", "Table row groups may contain only table rows.");
+                    rows.Add(ReadTableRow(row));
+                }
+                return Array.AsReadOnly(rows.ToArray());
+            }
+
+            TableRowLayout ReadTableRow(UiElement row)
+            {
+                ValidateTableSurface(row);
+                var cells = new List<TableCellLayout>();
+                foreach (UiNode cellNode in row.InternalChildren)
+                {
+                    ChargeLayoutWork();
+                    if (cellNode is UiText text)
+                    {
+                        if (!Whitespace(text.Text)) throw Error(row, "children", "A table row accepts only cells and formatting whitespace.");
+                        continue;
+                    }
+                    if (cellNode is not UiElement cell) throw Error(row, "children", "A table row accepts only cells and formatting whitespace.");
+                    if (Get(cell, LayoutProperties.Display) == LayoutDisplay.None) continue;
+                    if (cell is Control || Get(cell, LayoutProperties.Display) != LayoutDisplay.TableCell)
+                        throw Error(cell, "display", "A table row may contain only ordinary table cells.");
+                    ValidateTableSurface(cell, allowBoxDecoration: true, allowEdges: true, allowWidthHint: true);
+                    LayoutLength widthHint = Get(cell, LayoutProperties.Width);
+                    if (widthHint.Kind != LayoutLengthKind.Auto &&
+                        (widthHint.Kind is not (LayoutLengthKind.Pixels or LayoutLengthKind.Em or LayoutLengthKind.Rem or LayoutLengthKind.Percentage) ||
+                         !double.IsFinite(widthHint.Value) || widthHint.Value < 0))
+                        throw Error(cell, "width", "Table cell widths must be auto or a finite non-negative pixel, em, rem or percentage value.");
+                    TableVerticalAlign align = Get(cell, LayoutProperties.VerticalAlign);
+                    if (align == TableVerticalAlign.Baseline)
+                        throw Error(cell, "vertical-align", "Baseline table-cell alignment is unsupported; use top, middle or bottom.");
+                    if (IsListTag(cell, "th"))
+                        ValidateTableHeaderStyle(cell);
+                    ValidateTableCellContent(cell);
+                    int span = cell.TableColumnSpan;
+                    if (span > MaximumElements)
+                        throw new InvalidOperationException("The UI tree exceeds the layout resource limits.");
+                    int rowSpan = cell.TableRowSpan;
+                    cells.Add(new(cell, -1, span, rowSpan));
+                }
+                return new(row, Array.AsReadOnly(cells.ToArray()));
+            }
+        }
+
+        private void PublishTableColumnGeometry()
+        {
+            foreach (var pair in _tableColumnGeometry)
+            {
+                ChargeLayoutWork();
+                if (!_boxes.TryGetValue(pair.Value.Table, out LayoutBox tableBox) || !_displayBoxes.TryGetValue(pair.Value.Table, out LayoutBox displayTableBox))
+                    throw Error(pair.Value.Table, "display", "Table column geometry requires a published table box.");
+                if (!_clips.TryGetValue(pair.Value.Table, out LogicalBounds tableClip))
+                    throw Error(pair.Value.Table, "display", "Table column geometry requires a published table clip.");
+                LogicalBounds local = pair.Value.Bounds;
+                LogicalBounds bounds = LayoutBox.Shift(local, tableBox.ContentBox.X, tableBox.ContentBox.Y);
+                LogicalBounds displayBounds = LayoutBox.Shift(local, displayTableBox.ContentBox.X, displayTableBox.ContentBox.Y);
+                _boxes[pair.Key] = new(bounds, bounds);
+                _displayBoxes[pair.Key] = new(displayBounds, displayBounds);
+                _clips[pair.Key] = tableClip.Intersect(displayBounds);
+            }
+        }
+
+        private void ValidateTableSurface(UiElement element, bool requireDefaultDimensions = true, bool allowBoxDecoration = false, bool allowEdges = false, bool allowMargins = false, bool allowWidthHint = false)
+        {
+            if (element is Control || Get(element, LayoutProperties.Position) != PositionMode.Static ||
+                Get(element, LayoutProperties.OverflowX) != OverflowMode.Visible || Get(element, LayoutProperties.OverflowY) != OverflowMode.Visible)
+                throw Error(element, "display", "Table structures require ordinary static elements with visible overflow.");
+            if (!allowBoxDecoration && Get(element, StyleProperties.BackgroundImage) is not null)
+                throw Error(element, "background-image", "Table structures do not support background images.");
+            if (!allowBoxDecoration && (Get(element, StyleProperties.BackgroundColor) is { A: > 0 } ||
+                Get(element, StyleProperties.BorderRadius) != 0 || Get(element, StyleProperties.BoxShadow) is not null))
+                throw Error(element, "background-color", "Table structures do not support backgrounds, rounded corners or shadows.");
+            LayoutLength width = Get(element, LayoutProperties.Width);
+            if (requireDefaultDimensions && (!(allowWidthHint || width.IsAuto) || !Get(element, LayoutProperties.Height).IsAuto ||
+                !Get(element, LayoutProperties.MinWidth).IsAuto || !Get(element, LayoutProperties.MinHeight).IsAuto ||
+                Get(element, LayoutProperties.MaxWidth).Kind != LayoutLengthKind.None || Get(element, LayoutProperties.MaxHeight).Kind != LayoutLengthKind.None))
+                throw Error(element, "width", "Table rows, groups and cells require auto dimensions and default minimum and maximum sizes.");
+            if (!allowMargins && Margin(element) != default || !allowEdges && (Padding(element) != default || Border(element) != default))
+                throw Error(element, "padding", "Table and row structures require zero edges; table cells require zero margins.");
+        }
+
+        private void ValidateTableCellContent(UiElement cell)
+        {
+            void Visit(UiElement element, bool root)
+            {
+                ChargeLayoutWork();
+                if (Get(element, LayoutProperties.Display) == LayoutDisplay.None) return;
+                if (Get(element, LayoutProperties.Position) != PositionMode.Static)
+                    throw Error(element, "position", "Positioned descendants are unsupported inside table cells.");
+                if (Get(element, LayoutProperties.OverflowX) == OverflowMode.Auto || Get(element, LayoutProperties.OverflowY) == OverflowMode.Auto)
+                    throw Error(element, "overflow-y", "Overflow areas are unsupported inside table cells.");
+                LayoutDisplay display = Get(element, LayoutProperties.Display);
+                if (!root && display is LayoutDisplay.Table or LayoutDisplay.Flex or LayoutDisplay.Grid or LayoutDisplay.TableHeaderGroup or LayoutDisplay.TableRowGroup or LayoutDisplay.TableFooterGroup or LayoutDisplay.TableRow or LayoutDisplay.TableCell or LayoutDisplay.TableColumnGroup or LayoutDisplay.TableColumn)
+                    throw Error(element, "display", "Nested tables, flex containers and grids are unsupported inside table cells.");
+                foreach (UiElement child in element.InternalChildren.OfType<UiElement>()) Visit(child, false);
+            }
+            Visit(cell, true);
+        }
+
+        private double Grid(Node container, double? fixedHeight, double? containingHeight)
+        {
+            UiElement element = container.Element;
+            if (element is Control || ReferenceEquals(element, _root) || Get(element, LayoutProperties.Position) != PositionMode.Static)
+                throw Error(element, "display", "Grid requires an ordinary non-root static container.");
+            if (!double.IsFinite(container.Width)) throw Error(element, "width", "Grid requires a definite available width.");
+
+            GridTrackList columns = Get(element, LayoutProperties.GridTemplateColumns);
+            if (columns.Count == 0) throw Error(element, "grid-template-columns", "Grid requires explicit nonempty columns.");
+            if (columns.Count > MaximumGridColumns) throw new InvalidOperationException("The UI tree exceeds the layout resource limits.");
+            double columnGap = Get(element, LayoutProperties.ColumnGap);
+            double rowGap = Get(element, LayoutProperties.RowGap);
+            double fixedTotal = 0, factorTotal = 0;
+            foreach (GridTrack track in columns)
+            {
+                ChargeLayoutWork();
+                if (!double.IsFinite(track.Value) || track.Value < 0) throw Error(element, "grid-template-columns", "Grid track values must be finite and nonnegative.");
+                if (track.Kind == GridTrackKind.Pixels) fixedTotal = Finite(fixedTotal + track.Value);
+                else if (track.Kind == GridTrackKind.ZeroMinFraction) factorTotal = Finite(factorTotal + track.Value);
+                else throw Error(element, "grid-template-columns", "Grid supports only pixel and zero-minimum fractional tracks.");
+            }
+            double columnGaps = Finite(columnGap * Math.Max(0, columns.Count - 1));
+            double remaining = Math.Max(0, Finite(container.Width - fixedTotal - columnGaps));
+            double divisor = Math.Max(1, factorTotal);
+            double[] trackStarts = new double[columns.Count + 1];
+            for (int index = 0; index < columns.Count; index++)
+                trackStarts[index + 1] = columns[index].Kind == GridTrackKind.Pixels
+                    ? columns[index].Value : Finite(remaining * (columns[index].Value / divisor));
+            for (int index = 0; index < columns.Count; index++)
+                trackStarts[index + 1] = Finite(trackStarts[index] + trackStarts[index + 1]);
+            double freeWidth = Finite(container.Width - trackStarts[^1] - columnGaps);
+            var columnDistribution = Justify(freeWidth, columnGap, columns.Count, Get(element, LayoutProperties.JustifyContent));
+            double leadingOffset = Finite(columnDistribution.Offset), distributedGap = Finite(columnDistribution.Between);
+            if (Get(element, LayoutProperties.JustifyContent) == FlexJustifyContent.SpaceAround && freeWidth < 0)
+            {
+                // Negative free space uses the safe start fallback for Grid tracks.
+                leadingOffset = 0;
+                distributedGap = columnGap;
+            }
+
+            var placed = new List<(Node Node, int Row, double AreaX, double AreaWidth)>();
+            var eligible = new List<UiElement>();
+            foreach (UiNode childNode in element.InternalChildren)
+            {
+                ChargeLayoutWork();
+                if (childNode is UiText text)
+                {
+                    if (!Whitespace(text.Text)) throw Error(element, "children", "Grid does not support meaningful anonymous text; use an explicit child element.");
+                    continue;
+                }
+                if (childNode is not UiElement child) throw Error(element, "children", "Grid children must be elements and formatting whitespace.");
+                if (Get(child, LayoutProperties.Display) == LayoutDisplay.None) continue;
+                if (Get(child, LayoutProperties.Position) != PositionMode.Static)
+                    throw Error(child, "position", "Grid does not support positioned direct children.");
+                LayoutDisplay childDisplay = Get(child, LayoutProperties.Display);
+                if (child is not Control && (childDisplay is LayoutDisplay.Inline or LayoutDisplay.ListItem))
+                    throw Error(child, "display", "Grid items must be ordinary blocks, controls, grids or supported flex action groups; inline/list items are unsupported.");
+                if (childDisplay == LayoutDisplay.Flex && child is Control)
+                    throw Error(child, "display", "A control cannot be a flex action group.");
+                ValidateGridItemSize(child);
+                GridPlacement start = Get(child, LayoutProperties.GridColumnStart);
+                GridPlacement end = Get(child, LayoutProperties.GridColumnEnd);
+                if (start.Kind is not (GridPlacementKind.Auto or GridPlacementKind.Line) ||
+                    end.Kind is not (GridPlacementKind.Auto or GridPlacementKind.Span))
+                    throw Error(child, start.Kind == GridPlacementKind.Span ? "grid-column-start" : "grid-column-end", "Grid column start accepts auto or a line; column end accepts auto or a span.");
+                int span = end.Kind == GridPlacementKind.Span ? end.Value : 1;
+                if (span > columns.Count)
+                    throw Error(child, "grid-column-end", "Grid spans cannot exceed the explicit column count.");
+                int column = start.Kind == GridPlacementKind.Line ? start.Value - 1 : 0;
+                if (start.Kind == GridPlacementKind.Line && (column < 0 || column >= columns.Count || span <= 0 || span > columns.Count - column))
+                    throw Error(child, "grid-column-start", "Grid placement must fit within the explicit columns.");
+                if (start.Kind == GridPlacementKind.Auto && span <= 0)
+                    throw Error(child, "grid-column-end", "Grid placement must fit within the explicit columns.");
+                eligible.Add(child);
+            }
+
+            long cursor = 0;
+            int occupiedCount = 0;
+            foreach (UiElement child in eligible.OrderBy(child => Get(child, LayoutProperties.Order)).ThenBy(child => _sourceOrder[child]))
+            {
+                GridPlacement start = Get(child, LayoutProperties.GridColumnStart);
+                GridPlacement end = Get(child, LayoutProperties.GridColumnEnd);
+                int span = end.Kind == GridPlacementKind.Span ? end.Value : 1;
+                int column = start.Kind == GridPlacementKind.Line ? start.Value - 1 : (int)(cursor % columns.Count);
+                int row = checked((int)Math.Max(0L, cursor / columns.Count));
+                if (start.Kind == GridPlacementKind.Auto && span > columns.Count - column)
+                {
+                    row++;
+                    column = 0;
+                }
+                while (true)
+                {
+                    ChargeLayoutWork();
+                    // Every earlier span ends at or before the cursor. An explicit line behind it wraps to the next row.
+                    if ((long)row * columns.Count + column >= cursor) break;
+                    row++;
+                }
+                for (int col = column; col < column + span; col++)
+                    ChargeLayoutWork();
+                double areaWidth = Finite(trackStarts[column + span] - trackStarts[column] + distributedGap * (span - 1));
+                double areaX = Finite(leadingOffset + trackStarts[column] + distributedGap * column);
+                Edges margin = Margin(child), edges = Padding(child) + Border(child);
+                GridJustifyItems justify = GridJustification(child, element);
+                double? itemWidth = Get(child, LayoutProperties.Width).IsAuto
+                    ? justify is GridJustifyItems.Normal or GridJustifyItems.Stretch
+                        ? Math.Max(0, areaWidth - edges.Horizontal - margin.Horizontal)
+                        : FitContentColumnWidth(child, areaWidth, edges, margin)
+                    : null;
+                Node item = Build(child, areaWidth, null, itemWidth, null, true);
+                placed.Add((item, row, areaX, areaWidth));
+                for (int col = column; col < column + span; col++)
+                {
+                    ChargeLayoutWork();
+                    if (++occupiedCount > MaximumElements) throw new InvalidOperationException("The UI tree exceeds the layout resource limits.");
+                }
+                cursor = (long)row * columns.Count + column + span;
+            }
+
+            int rowCount = placed.Count == 0 ? 0 : placed[^1].Row + 1;
+            double[] rowHeights = new double[rowCount], rowY = new double[rowCount];
+            foreach (var item in placed) rowHeights[item.Row] = Math.Max(rowHeights[item.Row], item.Node.OuterHeight);
+            double naturalHeight = 0;
+            for (int row = 0; row < rowCount; row++)
+            {
+                ChargeLayoutWork();
+                naturalHeight = Finite(naturalHeight + rowHeights[row] + (row + 1 < rowCount ? rowGap : 0));
+            }
+
+            double usedHeight = fixedHeight ?? Clamp(element, false, naturalHeight, containingHeight, container.Padding.Vertical + container.Border.Vertical);
+            double freeHeight = Finite(usedHeight - naturalHeight), rowOffset = 0, distributedRowGap = rowGap;
+            switch (Get(element, LayoutProperties.AlignContent))
+            {
+                case FlexAlignContent.Stretch:
+                    if (rowCount > 0 && freeHeight > 0)
+                    {
+                        double share = Finite(freeHeight / rowCount);
+                        for (int row = 0; row < rowCount; row++) rowHeights[row] = Finite(rowHeights[row] + share);
+                    }
+                    break;
+                case FlexAlignContent.FlexEnd:
+                    rowOffset = freeHeight;
+                    break;
+                case FlexAlignContent.Center:
+                    rowOffset = Finite(freeHeight / 2);
+                    break;
+                case FlexAlignContent.SpaceBetween:
+                    if (rowCount > 1 && freeHeight > 0)
+                        distributedRowGap = Finite(distributedRowGap + freeHeight / (rowCount - 1));
+                    break;
+                case FlexAlignContent.SpaceAround:
+                    if (rowCount > 0 && freeHeight > 0)
+                    {
+                        distributedRowGap = Finite(distributedRowGap + freeHeight / rowCount);
+                        rowOffset = Finite(freeHeight / (2 * rowCount));
+                    }
+                    break;
+                case FlexAlignContent.SpaceEvenly:
+                    (rowOffset, distributedRowGap) = DistributeEvenly(freeHeight, rowGap, rowCount);
+                    break;
+            }
+
+            double rowTop = rowOffset;
+            for (int row = 0; row < rowCount; row++)
+            {
+                rowY[row] = rowTop;
+                rowTop = Finite(rowTop + rowHeights[row] + (row + 1 < rowCount ? distributedRowGap : 0));
+            }
+            foreach (var item in placed)
+            {
+                Node node = item.Node;
+                double areaHeight = rowHeights[item.Row];
+                FlexAlignItems align = Alignment(node.Element, element);
+                if (align == FlexAlignItems.Stretch && Get(node.Element, LayoutProperties.Height).IsAuto)
+                {
+                    double height = Math.Max(0, areaHeight - node.Padding.Vertical - node.Border.Vertical - node.Margin.Vertical);
+                    double? width = Get(node.Element, LayoutProperties.Width).IsAuto
+                        ? node.Width : null;
+                    // Keep the row height indefinite while rebuilding: it must not become a percentage basis.
+                    node = Build(node.Element, item.AreaWidth, null, width, height, true);
+                }
+                double spare = areaHeight - node.OuterHeight;
+                double offset = align == FlexAlignItems.Center ? spare / 2 : align == FlexAlignItems.FlexEnd ? spare : 0;
+                double spareX = item.AreaWidth - node.OuterWidth;
+                GridJustifyItems justify = GridJustification(node.Element, element);
+                double offsetX = justify == GridJustifyItems.Center ? spareX / 2
+                    : justify == GridJustifyItems.End ? spareX : 0;
+                node.X = Finite(item.AreaX + offsetX + node.Margin.Left);
+                node.Y = Finite(rowY[item.Row] + offset + node.Margin.Top);
+                container.Children.Add(node);
+            }
+            return usedHeight;
+
+            static void ValidateGridItemSize(UiElement child)
+            {
+                bool Numeric(LayoutLength value, bool percentage = false) =>
+                    value.Kind is LayoutLengthKind.Pixels or LayoutLengthKind.Em or LayoutLengthKind.Rem ||
+                    percentage && value.Kind == LayoutLengthKind.Percentage;
+                LayoutLength width = Get(child, LayoutProperties.Width), height = Get(child, LayoutProperties.Height);
+                LayoutLength minWidth = Get(child, LayoutProperties.MinWidth), maxWidth = Get(child, LayoutProperties.MaxWidth);
+                LayoutLength minHeight = Get(child, LayoutProperties.MinHeight), maxHeight = Get(child, LayoutProperties.MaxHeight);
+                if (!width.IsAuto && !Numeric(width, true)) throw Error(child, "width", "Grid item width must be auto or a definite numeric width.");
+                if (!height.IsAuto && !Numeric(height)) throw Error(child, "height", "Grid item height must be auto or a definite numeric height; percentage heights depend on the row being measured.");
+                if (!minWidth.IsAuto && !Numeric(minWidth, true)) throw Error(child, "min-width", "Grid item min-width must be auto or a definite numeric value.");
+                if (maxWidth.Kind != LayoutLengthKind.None && !Numeric(maxWidth, true)) throw Error(child, "max-width", "Grid item max-width must be none or a definite numeric value.");
+                if (!minHeight.IsAuto && !Numeric(minHeight)) throw Error(child, "min-height", "Grid item min-height must be auto or a definite numeric value.");
+                if (maxHeight.Kind != LayoutLengthKind.None && !Numeric(maxHeight)) throw Error(child, "max-height", "Grid item max-height must be none or a definite numeric value.");
+            }
+
+        }
+
+        private double Flex(Node container, double? fixedHeight, double? containingHeight)
+        {
+            UiElement element = container.Element; var direction = Get(element, LayoutProperties.Direction);
+            bool row = direction is FlexDirection.Row or FlexDirection.RowReverse;
+            bool reverse = direction is FlexDirection.RowReverse or FlexDirection.ColumnReverse;
+            bool wrap = Get(element, LayoutProperties.Wrap) == FlexWrap.Wrap;
+            bool definiteHeightColumn = !row && fixedHeight.HasValue && !wrap;
+            bool definiteColumnAllocation = direction == FlexDirection.Column && fixedHeight.HasValue && !wrap;
+            var wrappedRowMinimum = Get(element, LayoutProperties.MinHeight);
+            if (wrap && (!fixedHeight.HasValue && !row || row && !fixedHeight.HasValue &&
+                (Get(element, LayoutProperties.Height).Kind != LayoutLengthKind.Auto ||
+                 !(wrappedRowMinimum.IsAuto ||
+                   wrappedRowMinimum.Kind is (LayoutLengthKind.Pixels or LayoutLengthKind.Em or LayoutLengthKind.Rem) && wrappedRowMinimum.Value >= 0) ||
+                 !HasSupportedWrappedRowMaximum(element))))
+                throw Error(element, "flex-wrap", row
+                    ? "A row without a definite height requires auto height, an auto or nonnegative pixel or font-relative minimum height, and no maximum height or a nonnegative pixel or font-relative maximum."
+                    : "A wrapped column requires a definite content height.");
+            bool contentHeightColumn = !row && !fixedHeight.HasValue;
+            double main = row ? container.Width : fixedHeight ?? 0;
+            double? cross = row ? fixedHeight : container.Width;
+            var children = new List<UiElement>();
+            bool requiresSort = false;
+            int previousOrder = int.MinValue;
+            // Validate every in-flow child before sizing any of them.
+            foreach (UiElement child in BlockChildren(element))
+            {
+                children.Add(child);
+                if (requiresSort) continue;
+                int order = Get(child, LayoutProperties.Order);
+                requiresSort = order < previousOrder;
+                previousOrder = order;
+            }
+            IEnumerable<UiElement> orderedChildren = requiresSort ? children.OrderBy(static child => Get(child, LayoutProperties.Order)) : children;
+            double mainGap = Get(element, row ? LayoutProperties.ColumnGap : LayoutProperties.RowGap);
+            var items = new List<FlexItem>(children.Count);
+            foreach (var child in orderedChildren)
+            {
+                UiElement sizingElement = child;
+                bool ownedTabHeaderStrip = false;
+                TabView? ownedTabHeaderOwner = null;
+                Button? ownedNewTabButton = null;
+                if (!row && TryGetOwnedTabHeaderParts(child, out _, out UiElement ownedStrip,
+                    out _, out UiElement ownedHeaderRow, out _, out Button newTabButton, out _) && ReferenceEquals(child, ownedStrip) &&
+                    child.Parent is TabView owner)
+                { sizingElement = ownedHeaderRow; ownedTabHeaderStrip = true; ownedTabHeaderOwner = owner; ownedNewTabButton = newTabButton; }
+                var margin = ownedTabHeaderStrip ? default : Margin(child);
+                var edges = ownedTabHeaderStrip ? default : Padding(child) + Border(child);
+                var item = new FlexItem(child, margin, edges)
+                { Grow = Get(sizingElement, LayoutProperties.FlexGrow), Shrink = Get(sizingElement, LayoutProperties.FlexShrink) };
+                if (contentHeightColumn && IsAutoHeightVerticalOverflow(child))
+                    throw Error(child, "height", "An auto-height vertical overflow pane requires a final allocation from a definite nowrap flex column.");
+                if (contentHeightColumn && item.Grow != 0) throw Error(child, "flex-grow", "An auto-height column requires every visible item to have flex-grow: 0.");
+                double edge = row ? edges.Horizontal : edges.Vertical;
+                var mainProperty = row ? LayoutProperties.Width : LayoutProperties.Height;
+                var minProperty = row ? LayoutProperties.MinWidth : LayoutProperties.MinHeight;
+                var maxProperty = row ? LayoutProperties.MaxWidth : LayoutProperties.MaxHeight;
+                var basisValue = Get(sizingElement, LayoutProperties.FlexBasis); var mainValue = Get(sizingElement, mainProperty);
+                var minimumValue = Get(sizingElement, minProperty);
+                double? wrappedColumnWidth = null;
+                if (wrap && !row)
+                {
+                    var widthValue = Get(child, LayoutProperties.Width);
+                    if (!widthValue.IsAuto && widthValue.Kind is not (LayoutLengthKind.Pixels or LayoutLengthKind.Percentage or LayoutLengthKind.Em or LayoutLengthKind.Rem or LayoutLengthKind.MinContent or LayoutLengthKind.MaxContent))
+                        throw Error(child, "width", "A wrapped column item requires auto, min-content, max-content or an explicit numeric width.");
+                    if (!basisValue.IsAuto && basisValue.Kind is not (LayoutLengthKind.Pixels or LayoutLengthKind.Percentage or LayoutLengthKind.Em or LayoutLengthKind.Rem))
+                        throw Error(child, "flex-basis", "A wrapped column item requires flex-basis:auto or a definite numeric flex-basis.");
+                    if (basisValue.IsAuto && !mainValue.IsAuto && mainValue.Kind is not (LayoutLengthKind.Pixels or LayoutLengthKind.Percentage or LayoutLengthKind.Em or LayoutLengthKind.Rem))
+                        throw Error(child, "height", "A wrapped column item with flex-basis:auto requires auto height or a definite numeric height.");
+                    wrappedColumnWidth = widthValue.IsAuto
+                        ? FitContentColumnWidth(child, container.Width, edges, margin)
+                        : ContentLength(child, LayoutProperties.Width, container.Width, edges.Horizontal);
+                }
+                if (contentHeightColumn && item.Shrink != 0 && !ownedTabHeaderStrip &&
+                    (!basisValue.IsAuto || !mainValue.IsAuto ||
+                     !(minimumValue.IsAuto || minimumValue.Kind is LayoutLengthKind.Pixels or LayoutLengthKind.Em or LayoutLengthKind.Rem) || Get(sizingElement, maxProperty).Kind is not (LayoutLengthKind.None or LayoutLengthKind.Pixels or LayoutLengthKind.Em or LayoutLengthKind.Rem)))
+                {
+                    if (!basisValue.IsAuto) throw Error(child, "flex-basis", "A shrinking auto-height column item requires flex-basis: auto.");
+                    if (!mainValue.IsAuto) throw Error(child, mainProperty.Name, "A shrinking auto-height column item requires an auto main size.");
+                    if (!(minimumValue.IsAuto || minimumValue.Kind is LayoutLengthKind.Pixels or LayoutLengthKind.Em or LayoutLengthKind.Rem)) throw Error(child, minProperty.Name, "A shrinking auto-height column item requires an auto or definite pixel or font-relative minimum.");
+                    throw Error(child, maxProperty.Name, "A shrinking auto-height column item requires no maximum or a definite pixel or font-relative maximum.");
+                }
+                bool gridFlexItem = Get(child, LayoutProperties.Display) == LayoutDisplay.Grid;
+                static bool NumericFlexWidth(LayoutLength value) => value.Kind is
+                    LayoutLengthKind.Pixels or LayoutLengthKind.Percentage or LayoutLengthKind.Em or LayoutLengthKind.Rem;
+                bool definiteGridMainSize = NumericFlexWidth(basisValue) || basisValue.IsAuto && NumericFlexWidth(mainValue);
+                bool explicitGridMinimum = NumericFlexWidth(minimumValue);
+                bool allocatedGridRowItem = gridFlexItem && row && !wrap &&
+                    Get(child, LayoutProperties.Position) == PositionMode.Static && definiteGridMainSize && explicitGridMinimum;
+                if (gridFlexItem && !allocatedGridRowItem)
+                    throw Error(child, "display", "A grid container cannot be a flex item.");
+                bool nestedFlex = Get(child, LayoutProperties.Display) == LayoutDisplay.Flex;
+                bool naturalRowInColumn = nestedFlex && definiteHeightColumn && CanMeasureNaturalRowInColumn(child, container.Width, Alignment(child, element));
+                (double Min, double Max)? fixedLeafRowIntrinsic = null;
+                if (row && nestedFlex && !naturalRowInColumn && (basisValue.IsAuto && mainValue.IsAuto || minimumValue.IsAuto) &&
+                    TryMeasureFixedLeafFlexRow(child, element, container.Width, out var measuredIntrinsic))
+                    fixedLeafRowIntrinsic = measuredIntrinsic;
+                if (nestedFlex && !ownedTabHeaderStrip && !naturalRowInColumn && !fixedLeafRowIntrinsic.HasValue && (Get(child, minProperty).Kind is not (LayoutLengthKind.Pixels or LayoutLengthKind.Percentage or LayoutLengthKind.Em or LayoutLengthKind.Rem) ||
+                    basisValue.IsAuto && mainValue.Kind is not (LayoutLengthKind.Pixels or LayoutLengthKind.Percentage or LayoutLengthKind.Em or LayoutLengthKind.Rem)))
+                    throw Error(child, "flex-basis", "A nested flex item requires a definite basis/main size and an explicit numeric main minimum.");
+                double? mainBasis = contentHeightColumn ? null : main;
+                double sizingEdge = ownedTabHeaderStrip ? Padding(sizingElement).Vertical + Border(sizingElement).Vertical : edge;
+                double? specified = ContentLength(sizingElement, mainProperty, mainBasis, sizingEdge, floor: false);
+                double? basis = basisValue.IsAuto ? specified : ContentLength(sizingElement, LayoutProperties.FlexBasis, mainBasis, sizingEdge, floor: false);
+                Node? measured = null;
+                bool? containsIntrinsicContainer = null;
+                double NaturalMain()
+                {
+                    if (row) return fixedLeafRowIntrinsic?.Max ?? Intrinsic(child).Max;
+                    if (ownedTabHeaderStrip)
+                    {
+                        Node header = Build(sizingElement, Math.Max(0, container.Width - 48), mainBasis, null, null, true, true);
+                        double height = header.Height;
+                        if (ownedTabHeaderOwner!.ShowNewTabButton)
+                        {
+                            Node newTab = Build(ownedNewTabButton!, container.Width, mainBasis, 24, null, true);
+                            height = Math.Max(height, newTab.OuterHeight);
+                        }
+                        return height;
+                    }
+                    if (!containsIntrinsicContainer.HasValue)
+                        containsIntrinsicContainer = naturalRowInColumn
+                            ? ContainsVisibleIntrinsicDescendantContainer(child)
+                            : ContainsVisibleIntrinsicContainer(child);
+                    if (containsIntrinsicContainer.Value) throw Error(child, "flex-basis", "Intrinsic height of a subtree containing a flex, grid or table container is unsupported; supply definite sizing and an explicit minimum.");
+                    measured ??= Build(child, container.Width, fixedHeight, wrappedColumnWidth ?? ColumnWidth(child, container.Width, edges, margin, Alignment(child, element)), null, true, true);
+                    return measured.Height;
+                }
+                if (ownedTabHeaderStrip)
+                {
+                    double contentBasis = basis ?? specified ?? NaturalMain();
+                    item.TabHeaderContentShrinkBasis = contentBasis;
+                    item.Basis = Finite(contentBasis + sizingEdge + Margin(sizingElement).Vertical);
+                }
+                else item.Basis = basis ?? NaturalMain();
+                double autoMin = 0;
+                if (Get(sizingElement, minProperty).IsAuto)
+                {
+                    autoMin = row ? fixedLeafRowIntrinsic?.Min ?? Intrinsic(child).Min : NaturalMain();
+                    if (specified.HasValue) autoMin = Math.Min(autoMin, specified.Value);
+                    double? maximum = ContentLength(sizingElement, maxProperty, mainBasis, sizingEdge);
+                    if (maximum.HasValue) autoMin = Math.Min(autoMin, maximum.Value);
+                }
+                item.Minimum = ContentLength(sizingElement, minProperty, mainBasis, sizingEdge, autoMin) ?? autoMin;
+                item.Maximum = Math.Max(item.Minimum, ContentLength(sizingElement, maxProperty, mainBasis, sizingEdge) ?? double.PositiveInfinity);
+                if (ownedTabHeaderStrip)
+                {
+                    double outer = sizingEdge + Margin(sizingElement).Vertical;
+                    item.Minimum = Finite(item.Minimum + outer);
+                    if (double.IsFinite(item.Maximum)) item.Maximum = Finite(item.Maximum + outer);
+                }
+                item.Hypothetical = Math.Max(item.Minimum, Math.Min(Math.Max(0, item.Basis), item.Maximum));
+                item.Target = item.Basis; items.Add(item);
+            }
+            double EdgeAndMargin(FlexItem i) => row ? i.Edge.Horizontal + i.Margin.Horizontal : i.Edge.Vertical + i.Margin.Vertical;
+            if (wrap)
+            {
+                double crossGap = Get(element, row ? LayoutProperties.RowGap : LayoutProperties.ColumnGap);
+                return FlexWrapped(container, items, mainGap, crossGap, row, reverse, fixedHeight);
+            }
+            double gapTotal = Finite(mainGap * Math.Max(0, items.Count - 1));
+            if (contentHeightColumn)
+            {
+                double naturalHeight = Finite(items.Sum(i => i.Hypothetical + EdgeAndMargin(i)) + gapTotal);
+                main = Clamp(element, false, naturalHeight, containingHeight, container.Padding.Vertical + container.Border.Vertical);
+                if (main >= naturalHeight)
+                    foreach (var item in items) { item.Target = item.Hypothetical; item.Frozen = true; }
+            }
+            SizeFlexLine(items, main, mainGap, row);
+            double lineCross = cross ?? 0;
+            foreach (var item in items)
+            {
+                var align = Alignment(item.Element, element);
+                double? width = row ? item.Target : ColumnWidth(item.Element, container.Width, item.Edge, item.Margin, align);
+                double? height = !row ? item.Target : cross.HasValue && align == FlexAlignItems.Stretch && Get(item.Element, LayoutProperties.Height).IsAuto
+                    ? Math.Max(0, cross.Value - item.Edge.Vertical - item.Margin.Vertical) : null;
+                item.Node = Build(item.Element, container.Width, fixedHeight, width, height, true,
+                    definiteColumnAllocation: definiteColumnAllocation);
+                if (!cross.HasValue) lineCross = Math.Max(lineCross, row ? item.Node.OuterHeight : item.Node.OuterWidth);
+            }
+            if (row && !cross.HasValue) lineCross = Clamp(element, false, lineCross, containingHeight, container.Padding.Vertical + container.Border.Vertical);
+            double freeMain = Finite(main - gapTotal - items.Sum(i => row ? i.Node!.OuterWidth : i.Node!.OuterHeight));
+            (double offset, double between) = Justify(freeMain, mainGap, items.Count,
+                Get(element, LayoutProperties.JustifyContent), reverse);
+            foreach (var item in items)
+            {
+                var align = Alignment(item.Element, element);
+                if (row && !cross.HasValue && align == FlexAlignItems.Stretch && Get(item.Element, LayoutProperties.Height).IsAuto)
+                    item.Node = Build(item.Element, container.Width, fixedHeight, item.Target, Math.Max(0, lineCross - item.Edge.Vertical - item.Margin.Vertical), true);
+                var node = item.Node!; double spare = lineCross - (row ? node.OuterHeight : node.OuterWidth);
+                double crossOffset = align == FlexAlignItems.Center ? spare / 2 : align == FlexAlignItems.FlexEnd ? spare : 0;
+                node.X = row
+                    ? Finite((reverse ? main - offset - node.OuterWidth : offset) + node.Margin.Left)
+                    : Finite(crossOffset + node.Margin.Left);
+                node.Y = row
+                    ? Finite(crossOffset + node.Margin.Top)
+                    : Finite((reverse ? main - offset - node.OuterHeight : offset) + node.Margin.Top);
+                offset = Finite(offset + (row ? node.OuterWidth : node.OuterHeight) + between); container.Children.Add(node);
+            }
+            return row ? lineCross : main;
+        }
+        private double FlexWrapped(Node container, List<FlexItem> items, double mainGap, double crossGap,
+            bool row, bool reverse, double? fixedHeight)
+        {
+            if (items.Count == 0) return fixedHeight ?? 0;
+            double main = row ? container.Width : fixedHeight ?? throw Error(container.Element, "height", "A wrapped column requires a definite content height.");
+            double OuterHypothetical(FlexItem item) => Finite(item.Hypothetical +
+                (row ? item.Edge.Horizontal : item.Edge.Vertical) +
+                (row ? item.Margin.Horizontal : item.Margin.Vertical));
+            var lines = new List<List<FlexItem>>();
+            var line = new List<FlexItem>(); double occupied = 0;
+            foreach (var item in items)
+            {
+                double outer = OuterHypothetical(item), needed = Finite(outer + (line.Count == 0 ? 0 : mainGap));
+                if (line.Count > 0 && Finite(occupied + needed) > main)
+                { lines.Add(line); line = []; occupied = 0; needed = outer; }
+                line.Add(item); occupied = Finite(occupied + needed);
+            }
+            lines.Add(line);
+
+            foreach (var itemsInLine in lines) SizeFlexLine(itemsInLine, main, mainGap, row);
+            foreach (var item in items)
+            {
+                var widthValue = Get(item.Element, LayoutProperties.Width);
+                double? width = row ? item.Target : widthValue.IsAuto
+                    ? FitContentColumnWidth(item.Element, container.Width, item.Edge, item.Margin)
+                    : ContentLength(item.Element, LayoutProperties.Width, container.Width, item.Edge.Horizontal)
+                        ?? throw Error(item.Element, "width", "A wrapped column item requires auto, min-content, max-content or an explicit numeric width.");
+                double? height = row ? null : item.Target;
+                item.Node = Build(item.Element, container.Width, fixedHeight, width, height, true);
+            }
+
+            var lineCrossSizes = new double[lines.Count];
+            for (int index = 0; index < lines.Count; index++)
+                lineCrossSizes[index] = lines[index].Max(item => row ? item.Node!.OuterHeight : item.Node!.OuterWidth);
+
+            double occupiedCross = Finite(lineCrossSizes.Sum() + crossGap * Math.Max(0, lines.Count - 1));
+            double usedCross = row
+                ? fixedHeight ?? Clamp(container.Element, false, occupiedCross, null, container.Padding.Vertical + container.Border.Vertical)
+                : container.Width;
+            double freeCross = Finite(usedCross - occupiedCross);
+            double lineOffset = 0, lineGap = crossGap;
+            switch (Get(container.Element, LayoutProperties.AlignContent))
+            {
+                case FlexAlignContent.Stretch:
+                    if (freeCross > 0)
+                    {
+                        double share = Finite(freeCross / lines.Count);
+                        for (int index = 0; index < lineCrossSizes.Length; index++)
+                            lineCrossSizes[index] = Finite(lineCrossSizes[index] + share);
+                    }
+                    break;
+                case FlexAlignContent.FlexEnd:
+                    lineOffset = freeCross;
+                    break;
+                case FlexAlignContent.Center:
+                    lineOffset = Finite(freeCross / 2);
+                    break;
+                case FlexAlignContent.SpaceBetween:
+                    if (lines.Count > 1 && freeCross > 0)
+                        lineGap = Finite(lineGap + freeCross / (lines.Count - 1));
+                    break;
+                case FlexAlignContent.SpaceAround:
+                    if (freeCross > 0)
+                    {
+                        lineGap = Finite(lineGap + freeCross / lines.Count);
+                        lineOffset = Finite(freeCross / (2 * lines.Count));
+                    }
+                    break;
+                case FlexAlignContent.SpaceEvenly:
+                    (lineOffset, lineGap) = DistributeEvenly(freeCross, crossGap, lines.Count);
+                    break;
+            }
+
+            double lineTop = lineOffset;
+            for (int lineIndex = 0; lineIndex < lines.Count; lineIndex++)
+            {
+                var itemsInLine = lines[lineIndex]; double lineCross = lineCrossSizes[lineIndex];
+                foreach (var item in itemsInLine)
+                    if (row && Alignment(item.Element, container.Element) == FlexAlignItems.Stretch && Get(item.Element, LayoutProperties.Height).IsAuto)
+                        item.Node = Build(item.Element, container.Width, fixedHeight, item.Target,
+                            Math.Max(0, lineCross - item.Edge.Vertical - item.Margin.Vertical), true);
+                    else if (!row && Get(item.Element, LayoutProperties.Width).IsAuto &&
+                        Alignment(item.Element, container.Element) == FlexAlignItems.Stretch)
+                        item.Node = Build(item.Element, container.Width, fixedHeight,
+                            Math.Max(0, lineCross - item.Edge.Horizontal - item.Margin.Horizontal), item.Target, true);
+
+                double gapTotal = Finite(mainGap * Math.Max(0, itemsInLine.Count - 1));
+                double freeMain = Finite(main - gapTotal - itemsInLine.Sum(item => row ? item.Node!.OuterWidth : item.Node!.OuterHeight));
+                (double offset, double between) = Justify(freeMain, mainGap, itemsInLine.Count,
+                    Get(container.Element, LayoutProperties.JustifyContent), reverse);
+                foreach (var item in itemsInLine)
+                {
+                    var node = item.Node!; var align = Alignment(item.Element, container.Element);
+                    double spare = lineCross - (row ? node.OuterHeight : node.OuterWidth);
+                    double crossOffset = align == FlexAlignItems.Center ? spare / 2 : align == FlexAlignItems.FlexEnd ? spare : 0;
+                    node.X = Finite((row ? reverse ? main - offset - node.OuterWidth : offset : lineTop + crossOffset) + node.Margin.Left);
+                    node.Y = Finite((row ? lineTop + crossOffset : reverse ? main - offset - node.OuterHeight : offset) + node.Margin.Top);
+                    offset = Finite(offset + (row ? node.OuterWidth : node.OuterHeight) + between); container.Children.Add(node);
+                }
+                lineTop = Finite(lineTop + lineCross + (lineIndex + 1 < lines.Count ? lineGap : 0));
+            }
+            return row ? usedCross : main;
+        }
+
+        private static (double Offset, double Between) Justify(double freeMain, double gap, int count, FlexJustifyContent justify, bool reverse = false)
+        {
+            double offset = 0, between = gap;
+            switch (justify)
+            {
+                case FlexJustifyContent.FlexEnd: offset = freeMain; break;
+                case FlexJustifyContent.Center: offset = freeMain / 2; break;
+                case FlexJustifyContent.SpaceBetween: if (count > 1 && freeMain > 0) between += freeMain / (count - 1); break;
+                case FlexJustifyContent.SpaceAround:
+                    if (freeMain >= 0 && count > 0) { between += freeMain / count; offset = freeMain / (2 * count); }
+                    else offset = freeMain / 2;
+                    break;
+                case FlexJustifyContent.SpaceEvenly:
+                    // Offsets on a reversed axis are measured from the container's end edge.
+                    if (reverse && freeMain < 0) return (freeMain, gap);
+                    return DistributeEvenly(freeMain, gap, count);
+            }
+            return (offset, between);
+        }
+
+        private static (double Offset, double Between) DistributeEvenly(double freeSpace, double gap, int count)
+        {
+            if (freeSpace <= 0 || count == 0) return (0, gap);
+            double share = freeSpace / (count + 1);
+            return (share, Finite(gap + share));
+        }
+
+        private bool HasSupportedWrappedRowMaximum(UiElement element)
+        {
+            var maximum = Get(element, LayoutProperties.MaxHeight);
+            return maximum.Kind == LayoutLengthKind.None ||
+                (maximum.Kind is LayoutLengthKind.Pixels or LayoutLengthKind.Em or LayoutLengthKind.Rem) && maximum.Value >= 0;
+        }
+        private void SizeFlexLine(List<FlexItem> items, double main, double gap, bool row)
+        {
+            double EdgeAndMargin(FlexItem item) => Finite(row
+                ? item.Edge.Horizontal + item.Margin.Horizontal
+                : item.Edge.Vertical + item.Margin.Vertical);
+            double gapTotal = Finite(gap * Math.Max(0, items.Count - 1));
+            bool growing = Finite(items.Sum(item => item.Hypothetical + EdgeAndMargin(item)) + gapTotal) < main;
+            int activeCount = 0;
+            foreach (var item in items)
+            {
+                if ((growing ? item.Grow : item.Shrink) == 0 || (growing ? item.Basis > item.Hypothetical : item.Basis < item.Hypothetical))
+                { item.Target = item.Hypothetical; item.Frozen = true; }
+                if (!item.Frozen) activeCount++;
+            }
+            double Free() => Finite(main - gapTotal - items.Sum(item => (item.Frozen ? item.Target : item.Basis) + EdgeAndMargin(item)));
+            double Weight(FlexItem item) => growing ? item.Grow : item.Shrink * Math.Max(0, item.TabHeaderContentShrinkBasis ?? item.Basis);
+            double initialFree = Free();
+            for (int pass = 0; activeCount > 0; pass++)
+            {
+                if (pass > items.Count) throw new InvalidOperationException("Flex sizing failed to freeze an item.");
+                if (pass > 0) ChargeLayoutWork(checked(items.Count * 5));
+                double free = pass == 0 ? initialFree : Free();
+                double factor = 0;
+                foreach (var item in items)
+                    if (!item.Frozen) factor += growing ? item.Grow : item.Shrink;
+                factor = Finite(factor);
+                if (factor < 1 && Math.Abs(initialFree * factor) < Math.Abs(free)) free = initialFree * factor;
+                double weights = 0;
+                foreach (var item in items)
+                    if (!item.Frozen) weights += Weight(item);
+                weights = Finite(weights);
+                double total = 0;
+                foreach (var item in items)
+                {
+                    if (item.Frozen) continue;
+                    double weight = Weight(item);
+                    double target = Finite(item.Basis + (weights == 0 ? 0 : free * (weight / weights)));
+                    item.Target = Math.Max(item.Minimum, Math.Min(Math.Max(0, target), item.Maximum));
+                    double violation = item.Target - target;
+                    total = Finite(total + violation);
+                    item.ViolationSign = Math.Sign(violation);
+                }
+                int freezeSign = Math.Sign(total);
+                foreach (var item in items)
+                    if (!item.Frozen && (freezeSign == 0 || item.ViolationSign == freezeSign))
+                    {
+                        item.Frozen = true;
+                        activeCount--;
+                    }
+            }
+        }
+        private double? ColumnWidth(UiElement child, double available, Edges edges, Edges margin, FlexAlignItems align)
+        {
+            if (!Get(child, LayoutProperties.Width).IsAuto) return null;
+            if (align == FlexAlignItems.Stretch) return Math.Max(0, available - edges.Horizontal - margin.Horizontal);
+            return FitContentColumnWidth(child, available, edges, margin);
+        }
+        private bool CanMeasureNaturalRowInColumn(UiElement child, double availableWidth, FlexAlignItems align)
+        {
+            FlexDirection direction = Get(child, LayoutProperties.Direction);
+            LayoutLength width = Get(child, LayoutProperties.Width);
+            LayoutLengthKind widthKind = width.Kind;
+            bool definiteWidth = width.IsAuto
+                ? align == FlexAlignItems.Stretch
+                : widthKind is LayoutLengthKind.Pixels or LayoutLengthKind.Percentage or LayoutLengthKind.Em or LayoutLengthKind.Rem;
+            return direction is (FlexDirection.Row or FlexDirection.RowReverse) &&
+                Get(child, LayoutProperties.Wrap) == FlexWrap.NoWrap &&
+                Get(child, LayoutProperties.FlexGrow) == 0 && Get(child, LayoutProperties.FlexShrink) == 0 &&
+                Get(child, LayoutProperties.FlexBasis).IsAuto &&
+                Get(child, LayoutProperties.Height).IsAuto && Get(child, LayoutProperties.MinHeight).IsAuto &&
+                Get(child, LayoutProperties.OverflowX) == OverflowMode.Visible && Get(child, LayoutProperties.OverflowY) == OverflowMode.Visible &&
+                definiteWidth &&
+                (width.IsAuto || ContentLength(child, LayoutProperties.Width, availableWidth,
+                    Padding(child).Horizontal + Border(child).Horizontal).HasValue);
+        }
+        private bool TryMeasureFixedLeafFlexRow(UiElement row, UiElement parent, double availableWidth, out (double Min, double Max) intrinsic)
+        {
+            intrinsic = default;
+            static bool DefiniteOrAuto(LayoutLength value) => value.IsAuto || value.Kind is LayoutLengthKind.Pixels or LayoutLengthKind.Percentage or LayoutLengthKind.Em or LayoutLengthKind.Rem;
+            static bool Definite(LayoutLength value) => value.Kind is LayoutLengthKind.Pixels or LayoutLengthKind.Percentage or LayoutLengthKind.Em or LayoutLengthKind.Rem;
+            static bool DefiniteLeafLength(LayoutLength value) => value.Kind is LayoutLengthKind.Pixels or LayoutLengthKind.Em or LayoutLengthKind.Rem;
+
+            if (!double.IsFinite(availableWidth) || availableWidth < 0 || parent is Control ||
+                Get(parent, LayoutProperties.Display) != LayoutDisplay.Flex ||
+                Get(parent, LayoutProperties.Direction) is not (FlexDirection.Row or FlexDirection.RowReverse) ||
+                Get(parent, LayoutProperties.Wrap) != FlexWrap.NoWrap ||
+                Get(row, LayoutProperties.Direction) is not (FlexDirection.Row or FlexDirection.RowReverse) ||
+                Get(row, LayoutProperties.Wrap) != FlexWrap.NoWrap ||
+                !DefiniteOrAuto(Get(row, LayoutProperties.Width)) || !DefiniteOrAuto(Get(row, LayoutProperties.FlexBasis)) ||
+                !DefiniteOrAuto(Get(row, LayoutProperties.MinWidth)) ||
+                !(Get(row, LayoutProperties.MaxWidth).Kind == LayoutLengthKind.None || Definite(Get(row, LayoutProperties.MaxWidth))))
+                return false;
+
+            double gap = Get(row, LayoutProperties.ColumnGap);
+            if (!double.IsFinite(gap) || gap < 0) return false;
+
+            if (_intrinsic.TryGetValue(row, out var cachedIntrinsic))
+            {
+                intrinsic = cachedIntrinsic;
+                return true;
+            }
+
+            var children = new List<Control>();
+            foreach (UiNode node in row.InternalChildren)
+            {
+                ChargeLayoutWork();
+                if (node is UiText text)
+                {
+                    if (!Whitespace(text.Text)) return false;
+                    continue;
+                }
+                if (node is not UiElement child) return false;
+                if (Get(child, LayoutProperties.Display) == LayoutDisplay.None || Get(child, LayoutProperties.Position) == PositionMode.Absolute) continue;
+                if (child is not Control control || Get(child, LayoutProperties.Display) is LayoutDisplay.Flex or LayoutDisplay.Grid or LayoutDisplay.Table)
+                    return false;
+                foreach (UiNode descendant in control.InternalChildren)
+                {
+                    ChargeLayoutWork();
+                    if (descendant is UiText) continue;
+                    if (descendant is UiElement descendantElement &&
+                        Get(descendantElement, LayoutProperties.Display) != LayoutDisplay.None &&
+                        Get(descendantElement, LayoutProperties.Position) != PositionMode.Absolute)
+                        return false;
+                }
+                LayoutLength width = Get(control, LayoutProperties.Width);
+                LayoutLength basisValue = Get(control, LayoutProperties.FlexBasis);
+                LayoutLength minimumValue = Get(control, LayoutProperties.MinWidth);
+                LayoutLength maximumValue = Get(control, LayoutProperties.MaxWidth);
+                double grow = Get(control, LayoutProperties.FlexGrow);
+                double shrink = Get(control, LayoutProperties.FlexShrink);
+                bool shrinkablePreferredWidth = !width.IsAuto && DefiniteLeafLength(width) && basisValue.IsAuto && grow == 0 && shrink == 1;
+                bool inflexible = grow == 0 && shrink == 0;
+                if (!(width.IsAuto || DefiniteLeafLength(width)) ||
+                    !(basisValue.IsAuto || DefiniteLeafLength(basisValue)) ||
+                    !(DefiniteLeafLength(minimumValue) || minimumValue.IsAuto) ||
+                    !(maximumValue.Kind == LayoutLengthKind.None || DefiniteLeafLength(maximumValue)) ||
+                    !(inflexible || shrinkablePreferredWidth) ||
+                    basisValue.IsAuto && width.IsAuto)
+                    return false;
+                children.Add(control);
+            }
+
+            if (children.Count == 0)
+            {
+                intrinsic = (0, 0);
+            }
+            else
+            {
+                double total = 0;
+                foreach (Control control in children)
+                {
+                    ChargeLayoutWork();
+                    Edges edges = Padding(control) + Border(control);
+                    Edges margin = Margin(control);
+                    double edge = edges.Horizontal;
+                    double? specified = ContentLength(control, LayoutProperties.Width, availableWidth, edge, floor: false);
+                    LayoutLength basisValue = Get(control, LayoutProperties.FlexBasis);
+                    double? basis = basisValue.IsAuto
+                        ? specified
+                        : ContentLength(control, LayoutProperties.FlexBasis, availableWidth, edge, floor: false);
+                    if (!basis.HasValue) return false;
+
+                    double autoMinimum = 0;
+                    if (Get(control, LayoutProperties.MinWidth).IsAuto)
+                    {
+                        autoMinimum = Intrinsic(control).Min;
+                        if (specified.HasValue) autoMinimum = Math.Min(autoMinimum, specified.Value);
+                        double? maximum = ContentLength(control, LayoutProperties.MaxWidth, availableWidth, edge);
+                        if (maximum.HasValue) autoMinimum = Math.Min(autoMinimum, maximum.Value);
+                    }
+                    double minimum = ContentLength(control, LayoutProperties.MinWidth, availableWidth, edge, autoMinimum) ?? autoMinimum;
+                    double maximumWidth = ContentLength(control, LayoutProperties.MaxWidth, availableWidth, edge) ?? double.PositiveInfinity;
+                    double maximumHypothetical = Math.Min(Math.Max(0, basis.Value), maximumWidth);
+                    double hypothetical = Math.Max(minimum, maximumHypothetical);
+                    total = Finite(total + hypothetical + edge + margin.Horizontal);
+                }
+                total = Finite(total + gap * (children.Count - 1));
+                total = Math.Max(0, total);
+                intrinsic = (total, total);
+            }
+
+            _intrinsic[row] = intrinsic;
+            return true;
+        }
+        private double FitContentColumnWidth(UiElement child, double available, Edges edges, Edges margin)
+        {
+            double limit = Math.Max(0, available - edges.Horizontal - margin.Horizontal);
+            var intrinsic = Intrinsic(child);
+            return Math.Min(intrinsic.Max, Math.Max(intrinsic.Min, limit));
+        }
+        private void Emit(Node node, double x, double y, double translateX, double translateY, LogicalBounds clip, PaintBucket inheritedPaint, IReadOnlyList<UiElement>? inheritedAtomicGroups = null)
+        {
+            x = Finite(x + node.X + node.RelativeX); y = Finite(y + node.Y + node.RelativeY); var edge = node.Padding + node.Border;
+            PaintBucket paint = Get(node.Element, LayoutProperties.Position) == PositionMode.Static ? inheritedPaint : new PaintBucket();
+            IReadOnlyList<UiElement>? atomicGroups = Get(node.Element, LayoutProperties.Position) == PositionMode.Static ? inheritedAtomicGroups : null;
+            if (node.Element is Control && (atomicGroups is null || !ReferenceEquals(atomicGroups[^1], node.Element)))
+                atomicGroups = atomicGroups is null ? [node.Element] : atomicGroups.Append(node.Element).ToArray();
+            node.PaintBucket = paint;
+            var content = new LogicalBounds(Finite(x + edge.Left), Finite(y + edge.Top), node.Width, node.Height);
+            var border = new LogicalBounds(x, y, node.BorderWidth, node.BorderHeight);
+            var padding = new LogicalBounds(x + node.Border.Left, y + node.Border.Top, node.Width + node.Padding.Horizontal, node.Height + node.Padding.Vertical);
+            var margin = new LogicalBounds(x - node.Margin.Left, y - node.Margin.Top, node.OuterWidth, node.OuterHeight);
+            _boxes.Add(node.Element, new(border, content, padding, margin));
+            var displayBorder = LayoutBox.Shift(border, translateX, translateY);
+            var displayContent = LayoutBox.Shift(content, translateX, translateY);
+            var displayPadding = LayoutBox.Shift(padding, translateX, translateY);
+            var displayMargin = LayoutBox.Shift(margin, translateX, translateY);
+            _displayBoxes[node.Element] = new(displayBorder, displayContent, displayPadding, displayMargin);
+            bool clipsOverflow = IsClippingOverflow(node.Element);
+            var effectiveClip = clip.Intersect(displayBorder);
+            var contentClip = clipsOverflow ? clip.Intersect(displayPadding) : effectiveClip;
+            _clips[node.Element] = effectiveClip;
+            paint.DrawOrder.Add(node.Element);
+            bool splitInlineMarker = node.Marker is not null && node.Inline is not null;
+            paint.PaintOrder.Add(new LayoutPaintEntry(node.Element, node.Element, null, displayBorder, clipsOverflow ? clip : effectiveClip,
+                DecorationOnly: true, AtomicGroups: atomicGroups, AncestorClip: clip));
+            if (!splitInlineMarker)
+                paint.PaintOrder.Add(new LayoutPaintEntry(node.Element, node.Element, null, displayBorder, contentClip,
+                    ContentOnly: true, AtomicGroups: atomicGroups, AncestorClip: clip));
+            if (node.Marker is { } markerText)
+            {
+                double fontSize = Get(node.Element, StyleProperties.FontSize);
+                double gap = fontSize * 0.5;
+                double baseline = displayContent.Y + node.MarkerBaseline;
+                double markerLineBaseline = markerText.Lines.Count == 0 ? markerText.FontSize : markerText.Lines[0].Baseline;
+                var markerBounds = new LogicalBounds(displayBorder.X - gap - markerText.Width,
+                    baseline - markerLineBaseline, markerText.Width, markerText.Height);
+                paint.PaintOrder.Add(new LayoutPaintEntry(node.Element, null, null, markerBounds, clip,
+                    new PreparedListMarker(node.Element, markerText, markerBounds), AtomicGroups: atomicGroups));
+            }
+            if (splitInlineMarker)
+                paint.PaintOrder.Add(new LayoutPaintEntry(node.Element, null, node.Inline, displayContent, contentClip, AtomicGroups: atomicGroups));
+            _fragments[node.Element] = Array.AsReadOnly(border.Width > 0 && border.Height > 0 ? new[] { border } : Array.Empty<LogicalBounds>());
+            if (node.Element is Control control)
+            { paint.Placements.Add(new(control, displayBorder, effectiveClip)); if (node.Text is { } text) _text[control] = text; }
+            if (node.Inline is { } paragraph)
+            {
+                _inline[node.Element] = paragraph;
+                var collected = new Dictionary<UiElement, List<LogicalBounds>>(ReferenceEqualityComparer.Instance);
+                foreach (var pair in paragraph.Text.Fragments)
+                {
+                    if ((uint)pair.Key >= (uint)paragraph.Owners.Count) throw new InvalidOperationException("Text preparation returned an invalid owner slot.");
+                    UiElement owner = paragraph.Owners[pair.Key];
+                    if (pair.Value.Count == 0 && owner is not Control && string.Equals(owner.Tag, "br", StringComparison.OrdinalIgnoreCase))
+                    { _fragments[owner] = Array.Empty<LogicalBounds>(); continue; }
+                    var occupied = pair.Value.Select(f => LayoutBox.Shift(f, content.X, content.Y)).ToArray();
+                    for (UiElement? current = owner; current is not null; current = current.Parent as UiElement)
+                    {
+                        if (!collected.TryGetValue(current, out var list)) collected[current] = list = [];
+                        list.AddRange(occupied); if (ReferenceEquals(current, node.Element)) break;
+                    }
+                }
+                foreach (var pair in collected)
+                {
+                    var ordered = pair.Value.Where(f => f.Width > 0 && f.Height > 0).GroupBy(f => (f.Y, f.Height))
+                        .OrderBy(g => g.Key.Y).Select(g => Union(g.ToArray())).ToArray();
+                    if (ordered.Length == 0 && !ReferenceEquals(pair.Key, node.Element)) continue;
+                    _fragments[pair.Key] = Array.AsReadOnly(ordered);
+                    if (!ReferenceEquals(pair.Key, node.Element))
+                    {
+                        var union = Union(ordered); _boxes[pair.Key] = new(union, union);
+                        var shown = LayoutBox.Shift(union, translateX, translateY);
+                        _displayBoxes[pair.Key] = new(shown, shown);
+                        _clips[pair.Key] = (clipsOverflow ? contentClip : clip).Intersect(shown);
+                    }
+                }
+                if (!collected.ContainsKey(node.Element)) _fragments[node.Element] = Array.Empty<LogicalBounds>();
+            }
+            LogicalBounds childClip = clip;
+            double childTranslateX = translateX, childTranslateY = translateY;
+            if (clipsOverflow)
+                childClip = contentClip;
+            else if (Get(node.Element, LayoutProperties.OverflowY) == OverflowMode.Auto || Get(node.Element, LayoutProperties.OverflowX) == OverflowMode.Auto)
+            {
+                var viewportClip = clip.Intersect(LayoutBox.Shift(content, translateX, translateY));
+                childClip = viewportClip;
+                childTranslateX -= node.ScrollOffsetX;
+                childTranslateY -= node.ScrollOffset;
+            }
+            _emitContexts[node] = (x, y, childTranslateX, childTranslateY, childClip);
+            if (node.Flow.Count != 0)
+            {
+                foreach (var entry in node.Flow)
+                {
+                    if (entry.Child is { } child)
+                    {
+                        IReadOnlyList<UiElement>? childGroups = Get(node.Element, LayoutProperties.Display) is LayoutDisplay.Flex or LayoutDisplay.Grid
+                            ? atomicGroups is null ? [child.Element] : atomicGroups.Append(child.Element).ToArray()
+                            : atomicGroups;
+                        Emit(child, content.X, content.Y, childTranslateX, childTranslateY, childClip, paint, childGroups); continue;
+                    }
+                    if (entry.Inline is not { } inlineRun) continue;
+                    double runX = Finite(content.X + entry.X), runY = Finite(content.Y + entry.Y);
+                    var runDisplay = new LogicalBounds(Finite(runX + childTranslateX), Finite(runY + childTranslateY), entry.Width, entry.Height);
+                    paint.PaintOrder.Add(new LayoutPaintEntry(node.Element, null, inlineRun, runDisplay, childClip.Intersect(runDisplay), AtomicGroups: atomicGroups));
+                    var collected = new Dictionary<UiElement, List<LogicalBounds>>(ReferenceEqualityComparer.Instance);
+                    foreach (var pair in inlineRun.Text.Fragments)
+                    {
+                        if ((uint)pair.Key >= (uint)inlineRun.Owners.Count) throw new InvalidOperationException("Text preparation returned an invalid owner slot.");
+                        if (pair.Key == 0) continue;
+                        UiElement owner = inlineRun.Owners[pair.Key];
+                        if (pair.Value.Count == 0 && string.Equals(owner.Tag, "br", StringComparison.OrdinalIgnoreCase))
+                        { _fragments[owner] = Array.Empty<LogicalBounds>(); continue; }
+                        var occupied = pair.Value.Select(f => LayoutBox.Shift(f, runX, runY)).ToArray();
+                        for (UiElement? current = owner; current is not null && !ReferenceEquals(current, node.Element); current = current.Parent as UiElement)
+                        {
+                            if (!collected.TryGetValue(current, out var list)) collected[current] = list = [];
+                            list.AddRange(occupied);
+                        }
+                    }
+                    foreach (var pair in collected)
+                    {
+                        var ordered = pair.Value.Where(f => f.Width > 0 && f.Height > 0).GroupBy(f => (f.Y, f.Height))
+                            .OrderBy(g => g.Key.Y).Select(g => Union(g.ToArray())).ToArray();
+                        if (ordered.Length == 0) continue;
+                        _fragments[pair.Key] = Array.AsReadOnly(ordered);
+                        var union = Union(ordered); _boxes[pair.Key] = new(union, union);
+                        var shown = LayoutBox.Shift(union, childTranslateX, childTranslateY);
+                        _displayBoxes[pair.Key] = new(shown, shown);
+                        _clips[pair.Key] = childClip.Intersect(runDisplay).Intersect(shown);
+                    }
+                }
+            }
+            else foreach (var child in node.Children)
+            {
+                IReadOnlyList<UiElement>? childGroups = Get(node.Element, LayoutProperties.Display) is LayoutDisplay.Flex or LayoutDisplay.Grid
+                    ? atomicGroups is null ? [child.Element] : atomicGroups.Append(child.Element).ToArray()
+                    : atomicGroups;
+                Emit(child, content.X, content.Y, childTranslateX, childTranslateY, childClip, paint, childGroups);
+            }
+        }
+        private static double MaxRight(Node node, double parentContentX = 0)
+        {
+            double x = parentContentX + node.X;
+            double right = x + node.BorderWidth + node.Margin.Right;
+            if (Get(node.Element, LayoutProperties.OverflowX) == OverflowMode.Auto || Get(node.Element, LayoutProperties.OverflowY) == OverflowMode.Auto || IsClippingOverflow(node.Element)) return right;
+            foreach (var child in node.Children) right = Math.Max(right,
+                MaxRight(child, x + node.Border.Left + node.Padding.Left));
+            return right;
+        }
+        private static double MaxRightPositioned(Node node, double parentContentX = 0)
+        {
+            double x = parentContentX + node.X + node.RelativeX;
+            double right = x + node.BorderWidth + node.Margin.Right;
+            if (Get(node.Element, LayoutProperties.OverflowX) == OverflowMode.Auto || Get(node.Element, LayoutProperties.OverflowY) == OverflowMode.Auto || IsClippingOverflow(node.Element)) return right;
+            double childOrigin = x + node.Border.Left + node.Padding.Left;
+            IEnumerable<Node> children = node.Flow.Count != 0 ? node.Flow.Where(entry => entry.Child is not null).Select(entry => entry.Child!) : node.Children;
+            foreach (Node child in children) right = Math.Max(right, MaxRightPositioned(child, childOrigin));
+            foreach (Node child in node.PositionedChildren) right = Math.Max(right, MaxRightPositioned(child, x));
+            return right;
+        }
+        private static double MaxBottomPositioned(Node node, double parentContentY = 0)
+        {
+            double y = parentContentY + node.Y + node.RelativeY;
+            double bottom = y + node.BorderHeight + node.Margin.Bottom;
+            if (Get(node.Element, LayoutProperties.OverflowY) == OverflowMode.Auto || IsClippingOverflow(node.Element)) return bottom;
+            double childOrigin = y + node.Border.Top + node.Padding.Top;
+            IEnumerable<Node> children = node.Flow.Count != 0 ? node.Flow.Where(entry => entry.Child is not null).Select(entry => entry.Child!) : node.Children;
+            foreach (Node child in children) bottom = Math.Max(bottom, MaxBottomPositioned(child, childOrigin));
+            foreach (Node child in node.PositionedChildren) bottom = Math.Max(bottom, MaxBottomPositioned(child, y));
+            return bottom;
+        }
+    }
+    private static bool IsOmittedByDisplayNone(UiElement element)
+    {
+        for (UiElement? current = element; current is not null; current = current.Parent)
+            if (Get(current, LayoutProperties.Display) == LayoutDisplay.None) return true;
+        return false;
+    }
+    private static bool IsClippingOverflow(UiElement element) =>
+        Get(element, LayoutProperties.OverflowX) == OverflowMode.Clip && Get(element, LayoutProperties.OverflowY) == OverflowMode.Clip;
+    private static bool IsActualInFlowItem(UiElement child, UiElement parent)
+    {
+        LayoutDisplay display = Get(child, LayoutProperties.Display);
+        if (display == LayoutDisplay.None || Get(child, LayoutProperties.Position) == PositionMode.Absolute) return false;
+        if (Get(parent, LayoutProperties.Display) == LayoutDisplay.Flex)
+            return display != LayoutDisplay.None;
+        // Invalid flex or Grid children are diagnosed by their container during layout.
+        return (child is Control || display is not (LayoutDisplay.Inline or LayoutDisplay.ListItem)) &&
+            !(display == LayoutDisplay.Flex && child is Control);
+    }
+    private static bool ContainsVisibleIntrinsicContainer(UiElement element)
+    {
+        var display = Get(element, LayoutProperties.Display);
+        if (display == LayoutDisplay.None) return false;
+        if (display is LayoutDisplay.Flex or LayoutDisplay.Grid or LayoutDisplay.Table or LayoutDisplay.TableColumnGroup or LayoutDisplay.TableColumn) return true;
+        return element.InternalChildren.OfType<UiElement>().Any(child => Get(child, LayoutProperties.Position) != PositionMode.Absolute && ContainsVisibleIntrinsicContainer(child));
+    }
+    private static bool ContainsVisibleIntrinsicDescendantContainer(UiElement element) =>
+        element.InternalChildren.OfType<UiElement>().Any(child =>
+            Get(child, LayoutProperties.Position) != PositionMode.Absolute && ContainsVisibleIntrinsicContainer(child));
+    private static bool HasDefiniteIntrinsicWidth(UiElement element)
+    {
+        var width = Get(element, LayoutProperties.Width).Kind;
+        var minWidth = Get(element, LayoutProperties.MinWidth).Kind;
+        var maxWidth = Get(element, LayoutProperties.MaxWidth).Kind;
+        return IsIntrinsicWidthDefinite(width) &&
+            (minWidth is LayoutLengthKind.Auto or LayoutLengthKind.Pixels or LayoutLengthKind.Em or LayoutLengthKind.Rem) &&
+            (maxWidth is LayoutLengthKind.None or LayoutLengthKind.Pixels or LayoutLengthKind.Em or LayoutLengthKind.Rem);
+    }
+
+    private static bool IsIntrinsicWidthDefinite(LayoutLengthKind kind) => kind is LayoutLengthKind.Pixels or LayoutLengthKind.Em or LayoutLengthKind.Rem;
+    private static bool IsTableLayoutRole(LayoutDisplay display) => display is LayoutDisplay.Table or LayoutDisplay.TableHeaderGroup or LayoutDisplay.TableRowGroup or LayoutDisplay.TableFooterGroup or LayoutDisplay.TableRow or LayoutDisplay.TableCell or LayoutDisplay.TableColumnGroup or LayoutDisplay.TableColumn;
+    private static FlexAlignItems Alignment(UiElement item, UiElement parent) => Get(item, LayoutProperties.AlignSelf) switch
+    {
+        FlexAlignSelf.Auto => Get(parent, LayoutProperties.AlignItems), FlexAlignSelf.Stretch => FlexAlignItems.Stretch,
+        FlexAlignSelf.Center => FlexAlignItems.Center, FlexAlignSelf.FlexEnd => FlexAlignItems.FlexEnd, _ => FlexAlignItems.FlexStart
+    };
+    private static GridJustifyItems GridJustification(UiElement item, UiElement parent) => Get(item, LayoutProperties.JustifySelf) switch
+    {
+        GridJustifySelf.Auto => Get(parent, LayoutProperties.JustifyItems),
+        GridJustifySelf.Normal => GridJustifyItems.Normal,
+        GridJustifySelf.Stretch => GridJustifyItems.Stretch,
+        GridJustifySelf.Start => GridJustifyItems.Start,
+        GridJustifySelf.End => GridJustifyItems.End,
+        GridJustifySelf.Center => GridJustifyItems.Center,
+        _ => GridJustifyItems.Normal
+    };
+    private static bool Whitespace(string text) => text.All(c => c is ' ' or '\t' or '\r' or '\n' or '\f');
+    private static bool IsListTag(UiElement element, string tag) => string.Equals(element.Tag, tag, StringComparison.OrdinalIgnoreCase);
+    private static void ValidateTableHeaderStyle(UiElement cell)
+    {
+        if (!cell.TryGetEffective(StyleProperties.TextAlign, out EffectiveStyle<TextAlignment> textAlign) ||
+            textAlign.Source.InheritedFrom is not null || textAlign.Source.Origin is not (StyleOrigin.Author or StyleOrigin.Theme or StyleOrigin.Inline or StyleOrigin.Local) ||
+            !Enum.IsDefined(textAlign.Value))
+            throw Error(cell, "text-align", "A table header cell requires a directly resolved left, center or right text alignment.");
+    }
+    private static bool IsStrictInlineContainer(UiElement element) => element.Tag is string tag &&
+        (tag.Equals("p", StringComparison.OrdinalIgnoreCase) || tag.Equals("span", StringComparison.OrdinalIgnoreCase) ||
+         tag.Equals("pre", StringComparison.OrdinalIgnoreCase) || tag.Equals("code", StringComparison.OrdinalIgnoreCase));
+    private static IEnumerable<UiNode> InlineChildren(UiElement element) => IsStrictInlineContainer(element)
+        ? element.InternalChildren
+        : element.InternalChildren.Where(node => node is not UiElement child || Get(child, LayoutProperties.Position) != PositionMode.Absolute);
+    private static bool IsParagraph(UiElement element)
+    {
+        UiNode[] children = InlineChildren(element).ToArray();
+        return string.Equals(element.Tag, "pre", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(element.Tag, "code", StringComparison.OrdinalIgnoreCase) ||
+        (Get(element, StyleProperties.WhiteSpace) is WhiteSpaceMode.Pre or WhiteSpaceMode.PreWrap && children.Any(n => n is UiText)) || children.Any(n => n is UiText text && !Whitespace(text.Text) ||
+        n is UiElement e && e is not Control && Get(e, LayoutProperties.Display) == LayoutDisplay.Inline) ||
+        children.Length > 0 && children.All(n => n is UiText);
+    }
+    private static IReadOnlyList<MixedFlowPart>? GetMixedFlowParts(UiElement element)
+    {
+        if (element is Control || IsStrictInlineContainer(element)) return null;
+        var parts = new List<MixedFlowPart>();
+        List<UiNode>? inline = null;
+        foreach (UiNode child in element.InternalChildren)
+        {
+            if (child is UiText) { (inline ??= []).Add(child); continue; }
+            if (child is not UiElement item) throw Error(element, "display", "Normal flow admits only text and elements.");
+            LayoutDisplay display = Get(item, LayoutProperties.Display);
+            if (display == LayoutDisplay.None) continue;
+            if (Get(item, LayoutProperties.Position) == PositionMode.Absolute) continue;
+            if (display == LayoutDisplay.Inline && item is not Control) { (inline ??= []).Add(item); continue; }
+            if (inline is not null) { parts.Add(new(inline, null)); inline = null; }
+            parts.Add(new(null, item));
+        }
+        if (inline is not null) parts.Add(new(inline, null));
+        return parts.Any(part => part.Block is not null) && parts.Any(part => part.Inline is { } run && run.Any(node =>
+            node is UiText text && (!Whitespace(text.Text) || Get(element, StyleProperties.WhiteSpace) is WhiteSpaceMode.Pre or WhiteSpaceMode.PreWrap) || node is UiElement))
+            ? parts : null;
+    }
+    private static IEnumerable<UiElement> BlockChildren(UiElement element)
+    {
+        foreach (var child in element.InternalChildren)
+        {
+            if (child is UiText text && Whitespace(text.Text)) continue;
+            if (child is not UiElement item) throw Error(element, "display", "Non-whitespace text requires a paragraph or a control item.");
+            if (Get(item, LayoutProperties.Display) != LayoutDisplay.None && Get(item, LayoutProperties.Position) != PositionMode.Absolute) yield return item;
+        }
+    }
+    private static (IReadOnlyList<InlineTextRun> Runs, IReadOnlyList<UiElement> Owners) CollectInline(UiElement paragraph) => CollectInline(paragraph, InlineChildren(paragraph));
+    private static (IReadOnlyList<InlineTextRun> Runs, IReadOnlyList<UiElement> Owners) CollectInline(UiElement paragraph, IEnumerable<UiNode> topLevel)
+    {
+        var owners = new List<UiElement> { paragraph }; var runs = new List<InlineTextRun>();
+        string? Family(UiElement element) => Get(element, StyleProperties.FontFamily);
+        double Size(UiElement element) => Get(element, StyleProperties.FontSize);
+        FontWeight Weight(UiElement element) => Get(element, StyleProperties.FontWeight);
+        void Walk(UiElement element, int slot, IReadOnlyList<int> ancestors)
+        {
+            foreach (var child in ReferenceEquals(element, paragraph) ? topLevel : element.InternalChildren)
+            {
+                if (child is UiText text)
+                {
+                    runs.Add(new(text.Text, slot, FontFamily: Family(element), FontSize: Size(element), Ancestors: ancestors,
+                        Weight: Weight(element), OverflowWrap: Get(element, StyleProperties.OverflowWrap)));
+                    continue;
+                }
+                if (child is not UiElement span) throw Error(paragraph, "display", "Inline paragraphs admit only text and noninteractive spans.");
+                if (Get(span, LayoutProperties.Display) == LayoutDisplay.None) continue;
+                ValidateInlineOwnerPaintStyles([span]);
+                if (span is Control) throw Error(paragraph, "display", "Inline paragraphs admit only text and noninteractive spans.");
+                if (Get(span, StyleProperties.WhiteSpace) != Get(paragraph, StyleProperties.WhiteSpace))
+                    throw Error(span, "white-space", "Visible inline elements must use the paragraph's white-space mode.");
+                if (string.Equals(span.Tag, "br", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (span.InternalChildren.Any()) throw Error(span, "display", "A br element must be empty.");
+                    if (Get(span, LayoutProperties.Display) != LayoutDisplay.Inline) throw Error(span, "display", "A br element requires inline display.");
+                    if (HasUnsupportedInlineRestrictions(span, paragraph, true))
+                        throw Error(span, "display", "Inline br elements require shared font metrics and no explicit dimensions, background, radius, shadow or box edges.");
+                    int breakSlot = owners.Count; owners.Add(span);
+                    runs.Add(InlineTextRun.Break(breakSlot, Family(span), Size(span), ancestors, Weight(span)));
+                    continue;
+                }
+                if (Get(span, LayoutProperties.Display) != LayoutDisplay.Inline || HasUnsupportedInlineRestrictions(span, paragraph, true))
+                    throw Error(span, "display", "Inline spans require no explicit dimensions, radius, shadow or box edges.");
+                int next = owners.Count; owners.Add(span);
+                var childAncestors = ancestors.Append(next).ToArray();
+                runs.Add(InlineTextRun.Scope(next, Family(span), Size(span), childAncestors, true, Weight(span)));
+                Walk(span, next, childAncestors);
+                runs.Add(InlineTextRun.Scope(next, Family(span), Size(span), childAncestors, false, Weight(span)));
+            }
+        }
+        Walk(paragraph, 0, [0]); return (Array.AsReadOnly(runs.ToArray()), Array.AsReadOnly(owners.ToArray()));
+    }
+    private static bool HasUnsupportedInlineRestrictions(UiElement element, UiElement paragraph, bool mixedMetricsAllowed) =>
+        (!mixedMetricsAllowed && (Get(element, StyleProperties.FontSize) != Get(paragraph, StyleProperties.FontSize) ||
+        Get(element, StyleProperties.FontFamily) != Get(paragraph, StyleProperties.FontFamily) ||
+        Get(element, StyleProperties.FontWeight) != Get(paragraph, StyleProperties.FontWeight))) ||
+        !Get(element, LayoutProperties.Width).IsAuto || !Get(element, LayoutProperties.Height).IsAuto ||
+        !Get(element, LayoutProperties.MinWidth).IsAuto || !Get(element, LayoutProperties.MinHeight).IsAuto ||
+        Get(element, LayoutProperties.MaxWidth).Kind != LayoutLengthKind.None || Get(element, LayoutProperties.MaxHeight).Kind != LayoutLengthKind.None ||
+        Get(element, LayoutProperties.Display) != LayoutDisplay.TableCell && Get(element, LayoutProperties.VerticalAlign) != TableVerticalAlign.Baseline ||
+        (element is Control || string.Equals(element.Tag, "br", StringComparison.OrdinalIgnoreCase)) && (Get(element, StyleProperties.BackgroundColor) is not null || Get(element, StyleProperties.BackgroundImage) is not null) ||
+        Get(element, StyleProperties.BorderRadius) != 0 ||
+        Get(element, StyleProperties.BoxShadow) is { Spread: > 0 } ||
+        Get(element, LayoutProperties.Display) != LayoutDisplay.TableCell && (Padding(element) != default || Border(element) != default) || Margin(element) != default;
+    private static Edges Padding(UiElement element) => new(Get(element, LayoutProperties.PaddingLeft), Get(element, LayoutProperties.PaddingTop), Get(element, LayoutProperties.PaddingRight), Get(element, LayoutProperties.PaddingBottom));
+    private static Edges Margin(UiElement element) => new(Get(element, LayoutProperties.MarginLeft), Get(element, LayoutProperties.MarginTop), Get(element, LayoutProperties.MarginRight), Get(element, LayoutProperties.MarginBottom));
+    private static Edges Border(UiElement element)
+    {
+        double Width(StyleProperty<LayoutLength> width, StyleProperty<LayoutBorderStyle> style)
+        {
+            if (Get(element, style) == LayoutBorderStyle.None) return 0;
+            var value = Get(element, width);
+            if (value.Kind != LayoutLengthKind.Pixels) throw Error(element, width.Name, "A solid border requires an explicit pixel width.");
+            return value.Value;
+        }
+        return new(Width(LayoutProperties.BorderLeftWidth, LayoutProperties.BorderLeftStyle), Width(LayoutProperties.BorderTopWidth, LayoutProperties.BorderTopStyle),
+            Width(LayoutProperties.BorderRightWidth, LayoutProperties.BorderRightStyle), Width(LayoutProperties.BorderBottomWidth, LayoutProperties.BorderBottomStyle));
+    }
+    private static LogicalBounds Union(IReadOnlyList<LogicalBounds> values)
+    {
+        double left = values.Min(b => b.X), top = values.Min(b => b.Y), right = values.Max(b => b.Right), bottom = values.Max(b => b.Bottom);
+        return new(left, top, right - left, bottom - top);
+    }
+    private static T Get<T>(UiElement element, StyleProperty<T> property) => element.TryGetEffective(property, out EffectiveStyle<T> value) ? value.Value : property.InitialValue;
+    private static double Finite(double value) => double.IsFinite(value) ? value : throw new InvalidOperationException("Layout produced a non-finite value.");
+    private static bool IsAutoHeightVerticalOverflow(UiElement element) =>
+        Get(element, LayoutProperties.OverflowY) == OverflowMode.Auto &&
+        Get(element, LayoutProperties.OverflowX) == OverflowMode.Visible && Get(element, LayoutProperties.Height).IsAuto;
+    private static (string Property, string Message)? AutoHeightVerticalOverflowShapeError(UiElement element)
+    {
+        if (element.GetType() != typeof(UiElement)) return ("overflow-y", "Allocated vertical overflow is supported only on an ordinary UiElement pane.");
+        if (Get(element, LayoutProperties.Display) != LayoutDisplay.Block) return ("display", "An allocated vertical overflow pane requires display:block.");
+        if (!Get(element, LayoutProperties.Width).IsAuto) return ("width", "An allocated vertical overflow pane requires auto width.");
+        if (!Get(element, LayoutProperties.MinWidth).IsAuto) return ("min-width", "An allocated vertical overflow pane requires no minimum width.");
+        if (Get(element, LayoutProperties.MaxWidth).Kind != LayoutLengthKind.None) return ("max-width", "An allocated vertical overflow pane requires no maximum width.");
+        if (Get(element, LayoutProperties.MinHeight) != LayoutLength.Pixels(0)) return ("min-height", "An allocated vertical overflow pane requires min-height:0px.");
+        if (Get(element, LayoutProperties.MaxHeight).Kind != LayoutLengthKind.None) return ("max-height", "An allocated vertical overflow pane cannot set max-height.");
+        if (Padding(element) != default) return ("padding", "An allocated vertical overflow pane requires zero padding.");
+        if (Get(element, StyleProperties.BorderRadius) != 0) return ("border-radius", "An allocated vertical overflow pane requires square clipping.");
+        if (Get(element, LayoutProperties.FlexBasis) != LayoutLength.Pixels(0)) return ("flex-basis", "An allocated vertical overflow pane requires flex-basis:0px.");
+        if (Get(element, LayoutProperties.FlexGrow) != 1) return ("flex-grow", "An allocated vertical overflow pane requires flex-grow:1.");
+        return null;
+    }
+    private static FlexRowLayoutException Error(UiElement element, string property, string message) => new($"{message} Element '{element.Id ?? element.Tag ?? element.GetType().Name}', property '{property}'.", element, property);
+}

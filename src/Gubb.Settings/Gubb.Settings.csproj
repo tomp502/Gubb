@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Gubb.Settings</AssemblyName>
+    <RootNamespace>Gubb.Settings</RootNamespace>
+  </PropertyGroup>
+</Project>

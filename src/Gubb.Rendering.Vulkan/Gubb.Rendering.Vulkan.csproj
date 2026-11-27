@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <GubbShaderCompiler Condition="'$(GubbShaderCompiler)' == '' and '$(VULKAN_SDK)' != '' and '$(OS)' == 'Windows_NT'">$(VULKAN_SDK)/Bin/glslc.exe</GubbShaderCompiler>
+    <GubbShaderCompiler Condition="'$(GubbShaderCompiler)' == '' and '$(VULKAN_SDK)' != ''">$(VULKAN_SDK)/bin/glslc</GubbShaderCompiler>
+    <GubbShaderCompiler Condition="'$(GubbShaderCompiler)' == ''">glslc</GubbShaderCompiler>
+    <GubbShaderOutputDirectory>$(MSBuildProjectDirectory)/obj/$(Configuration)/$(TargetFramework)/Shaders</GubbShaderOutputDirectory>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Gubb\Gubb.csproj" />
+    <ProjectReference Include="..\Gubb.Contracts\Gubb.Contracts.csproj" />
+    <PackageReference Include="HarfBuzzSharp" />
+    <PackageReference Include="HarfBuzzSharp.NativeAssets.Win32" />
+    <PackageReference Include="HarfBuzzSharp.NativeAssets.Linux" />
+    <PackageReference Include="FreeTypeSharp" />
+    <PackageReference Include="Silk.NET.Vulkan" />
+    <PackageReference Include="Silk.NET.Vulkan.Extensions.KHR" />
+    <EmbeddedResource Include="$(GubbShaderOutputDirectory)/rectangle.vert.spv" LogicalName="Gubb.Rendering.Vulkan.rectangle.vert.spv" />
+    <EmbeddedResource Include="$(GubbShaderOutputDirectory)/glyph.vert.spv" LogicalName="Gubb.Rendering.Vulkan.glyph.vert.spv" />
+    <EmbeddedResource Include="$(GubbShaderOutputDirectory)/rectangle.frag.spv" LogicalName="Gubb.Rendering.Vulkan.rectangle.frag.spv" />
+    <EmbeddedResource Include="Assets/NotoSans-Regular.ttf" LogicalName="Gubb.Rendering.Vulkan.NotoSans-Regular.ttf" />
+    <EmbeddedResource Include="Assets/NotoSans-Bold.ttf" LogicalName="Gubb.Rendering.Vulkan.NotoSans-Bold.ttf" />
+    <EmbeddedResource Include="Assets/JetBrainsMonoNL-Regular.ttf" LogicalName="Gubb.Rendering.Vulkan.JetBrainsMonoNL-Regular.ttf" />
+    <EmbeddedResource Include="Assets/JetBrainsMonoNL-Bold.ttf" LogicalName="Gubb.Rendering.Vulkan.JetBrainsMonoNL-Bold.ttf" />
+    <None Update="THIRD-PARTY-NOTICES/**/*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="CompileGubbRectangleShaders" BeforeTargets="BeforeBuild"
+          Inputs="$(MSBuildProjectDirectory)/Shaders/rectangle.vert;$(MSBuildProjectDirectory)/Shaders/glyph.vert;$(MSBuildProjectDirectory)/Shaders/rectangle.frag;$(MSBuildProjectFullPath)"
+          Outputs="$(GubbShaderOutputDirectory)/rectangle.vert.spv;$(GubbShaderOutputDirectory)/glyph.vert.spv;$(GubbShaderOutputDirectory)/rectangle.frag.spv">
+    <MakeDir Directories="$(GubbShaderOutputDirectory)" />
+    <Exec Command="&quot;$(GubbShaderCompiler)&quot; --target-env=vulkan1.0 -O &quot;$(MSBuildProjectDirectory)/Shaders/rectangle.vert&quot; -o &quot;$(GubbShaderOutputDirectory)/rectangle.vert.spv&quot;" />
+    <Exec Command="&quot;$(GubbShaderCompiler)&quot; --target-env=vulkan1.0 -O &quot;$(MSBuildProjectDirectory)/Shaders/glyph.vert&quot; -o &quot;$(GubbShaderOutputDirectory)/glyph.vert.spv&quot;" />
+    <Exec Command="&quot;$(GubbShaderCompiler)&quot; --target-env=vulkan1.0 -O &quot;$(MSBuildProjectDirectory)/Shaders/rectangle.frag&quot; -o &quot;$(GubbShaderOutputDirectory)/rectangle.frag.spv&quot;" />
+  </Target>
+</Project>

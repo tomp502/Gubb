@@ -1,0 +1,78 @@
+<style>
+  #document-lists {
+    --article-width: 100%;
+    --article-min-width: 280px;
+    --article-max-width: 900px;
+    --item-min-height: 0px;
+    display: block;
+    box-sizing: border-box;
+    width: var(--article-width);
+    min-width: var(--article-min-width);
+    max-width: var(--article-max-width);
+    padding: 24px;
+    color: #edf2f7;
+    background-color: #17232e;
+    font-family: "Noto Sans";
+    font-size: 16px;
+  }
+  #document-lists:hover { --item-min-height: 3em; }
+  @media (min-width: 600px) {
+    #document-lists {
+      --article-min-width: 360px;
+      --article-max-width: 1040px;
+    }
+  }
+  #title { display: block; margin-bottom: 12px; font-size: 24px; }
+  #hover-cue {
+    display: block;
+    box-sizing: border-box;
+    margin-bottom: 12px;
+    padding: 8px;
+    color: #d7e8f7;
+    background-color: #29445a;
+    font-size: 13px;
+  }
+  .intro, .blank-note { display: block; margin: 0 0 10px; }
+  .term { display: inline; color: #8fd3ff; }
+  .sizing-row { min-height: var(--item-min-height); }
+  .callout {
+    display: block;
+    margin: 8px 0;
+    padding: 10px 12px;
+    color: #fff0c2;
+    background-color: #4b4027;
+  }
+  .quiet-item { list-style-type: none; }
+</style>
+
+<div>
+<article id="document-lists">
+  <label id="title">Lists that read naturally</label>
+  <label id="hover-cue">Point here to give the first bullet and first numbered step more room. Move away to restore their original height.</label>
+  <div class="intro">Lists group related information and keep each point easy to scan. A short introduction can explain what the items have in common.</div>
+  <ul>
+    <li class="sizing-row">Use a <span class="term">bullet list</span> when the order does not matter.</li>
+    <li>Keep each item focused on one useful point.
+      <div class="callout">A callout can add context inside an item without breaking the list's flow.</div>
+      <ul>
+        <li>Nested bullets show a supporting detail.</li>
+        <li>A second detail stays grouped with its parent.</li>
+      </ul>
+    </li>
+    <li></li>
+  </ul>
+  <div class="blank-note">The blank bullet above is an intentionally empty item: it leaves one line of space as part of the list.</div>
+  <ol>
+    <li class="sizing-row">Start with the first step.</li>
+    <li>Continue with the next step.
+      <ol>
+        <li>Nested <span class="term">numbering</span> starts its own sequence.</li>
+        <li>Its order is independent of the outer list.</li>
+      </ol>
+    </li>
+    <li>Finish with the last step.</li>
+    <li class="quiet-item">This numbered item is intentionally unmarked; it still occupies its place in the sequence.</li>
+    <li>The following item keeps the next ordinal.</li>
+  </ol>
+</article>
+</div>

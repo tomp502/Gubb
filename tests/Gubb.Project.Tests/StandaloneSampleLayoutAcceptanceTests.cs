@@ -1,0 +1,265 @@
+using System.Text;
+using Gubb.Controls;
+using Gubb.Drawing;
+using Gubb.Hosting;
+using Gubb.Hosting.Vulkan;
+using Gubb.Hosting.Win32;
+using Gubb.JobsDesk;
+using Gubb.Layout;
+using Gubb.LiveDashboard;
+using Gubb.Paint;
+using Gubb.Ui;
+using NUnit.Framework;
+
+namespace Gubb.Project.Tests;
+
+[TestFixture]
+public sealed class StandaloneSampleLayoutAcceptanceTests
+{
+    [TestCase(false, 584, 660)]
+    [TestCase(false, 584, 640)]
+    [TestCase(true, 584, 660)]
+    [TestCase(true, 584, 640)]
+    public void Paint_compiled_composition_captures_the_full_authored_canvas(bool useGdi, int width, int height)
+    {
+        using var app = new PaintApplication(useGdi);
+        using var host = new ManagedSampleWindow(app.Root, width, height,
+            UiFrameMode.GubbDrawn, minimumWidth: 584, minimumHeight: 640);
+
+        Assert.That(host.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+        Control canvas = Descendants(app.Root).OfType<Control>()
+            .Single(control => control is HostedVulkanControl or GdiPaintCanvasControl);
+        LayoutBox canvasBox = Layout(host.Window, canvas);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(canvasBox.BorderBox.Width, Is.EqualTo(512));
+            Assert.That(canvasBox.BorderBox.Height, Is.EqualTo(384));
+            Assert.That(canvasBox.BorderBox.X, Is.GreaterThanOrEqualTo(0));
+            Assert.That(canvasBox.BorderBox.Right, Is.LessThanOrEqualTo(width));
+            Assert.That(canvasBox.BorderBox.Bottom, Is.LessThanOrEqualTo(height));
+        });
+        host.CloseNormally();
+    }
+
+    [Test]
+    public void JobsDesk_compiled_grid_uses_the_authored_viewport_and_stays_inside_the_default_window()
+    {
+        const int width = 800, height = 550;
+        IReadOnlyList<QuoteDraft> drafts = QuoteDraft.CreateSamples();
+        using var view = new JobsDeskView(drafts);
+        using var host = new ManagedSampleWindow(view.Root, width, height, UiFrameMode.GubbDrawn);
+
+        Assert.That(host.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+        view.MeasureViewportHeight();
+        Assert.That(host.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+        UiElement slot = Find<UiElement>(view.Root, "line-slot");
+        DataGrid grid = Find<DataGrid>(view.Root, "line-grid");
+        LayoutBox slotBox = Layout(host.Window, slot);
+        LayoutBox gridBox = Layout(host.Window, grid);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(grid.RowCount, Is.EqualTo(drafts[0].Lines.Count));
+            Assert.That(slotBox.ContentBox.Height, Is.GreaterThan(0));
+            Assert.That(gridBox.BorderBox.Width, Is.GreaterThan(0));
+            Assert.That(gridBox.BorderBox.X, Is.GreaterThanOrEqualTo(0));
+            Assert.That(gridBox.BorderBox.Right, Is.LessThanOrEqualTo(width));
+            Assert.That(gridBox.BorderBox.Bottom, Is.LessThanOrEqualTo(height));
+        });
+        host.CloseNormally();
+    }
+
+    [Test]
+    public void Live_dashboard_compiled_main_and_benchmark_panel_capture_within_their_default_viewports()
+    {
+        const int width = 960, height = 600;
+        using var dashboard = new DashboardView();
+        dashboard.SetRows(PriceSimulation.CreateRows(24));
+        dashboard.SetMotionEnabled(false);
+        dashboard.SetFlashesEnabled(true);
+        using var dashboardHost = new ManagedSampleWindow(dashboard.Root, width, height, UiFrameMode.GubbDrawn);
+
+        Assert.That(dashboardHost.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+        dashboard.MeasureViewportHeight();
+        Assert.That(dashboardHost.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+        UiElement table = Find<UiElement>(dashboard.Root, "price-table");
+        UiElement marker = Find<UiElement>(dashboard.Root, "motion-marker");
+        AssertInside(dashboardHost.Window, table, width, height);
+        AssertInside(dashboardHost.Window, marker, width, height);
+        dashboardHost.CloseNormally();
+
+        using var panel = new BenchmarkPanelView(DashboardCase.Burst, motion: true, flashes: false,
+            BenchmarkUpdateMode.PostPerUpdate);
+        panel.SetRunning(running: false, "No benchmark run yet.");
+        panel.SetSummary("No benchmark receipt yet.");
+        using var panelHost = new ManagedSampleWindow(panel.Root, 540, 440, UiFrameMode.GubbDrawn);
+        Assert.That(panelHost.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+        AssertInside(panelHost.Window, Find<UiElement>(panel.Root, "panel-heading"), 540, 440);
+        AssertInside(panelHost.Window, Find<UiElement>(panel.Root, "receipt"), 540, 440);
+        AssertInside(panelHost.Window, Find<Button>(panel.Root, "start"), 540, 440);
+        panelHost.CloseNormally();
+    }
+
+    private static void AssertInside(UiWindow window, UiElement element, int width, int height)
+    {
+        LayoutBox box = Layout(window, element);
+        Assert.Multiple(() =>
+        {
+            Assert.That(box.BorderBox.Width, Is.GreaterThan(0), element.Id);
+            Assert.That(box.BorderBox.Height, Is.GreaterThan(0), element.Id);
+            Assert.That(box.BorderBox.X, Is.GreaterThanOrEqualTo(0), element.Id);
+            Assert.That(box.BorderBox.Y, Is.GreaterThanOrEqualTo(0), element.Id);
+            Assert.That(box.BorderBox.Right, Is.LessThanOrEqualTo(width), element.Id);
+            Assert.That(box.BorderBox.Bottom, Is.LessThanOrEqualTo(height), element.Id);
+        });
+    }
+
+    private static LayoutBox Layout(UiWindow window, UiElement element)
+    {
+        Assert.That(window.Content.Root.TryGetLayout(element, out LayoutBox box), Is.True,
+            $"No committed host layout was published for '{element.Id ?? element.GetType().Name}'.");
+        return box;
+    }
+
+    private static T Find<T>(UiNode node, string id) where T : UiElement =>
+        Descendants(node).OfType<T>().Single(element => element.Id == id);
+
+    private static IEnumerable<UiNode> Descendants(UiNode node)
+    {
+        yield return node;
+        foreach (UiNode child in node.Children)
+            foreach (UiNode descendant in Descendants(child)) yield return descendant;
+    }
+
+    private sealed class ManagedSampleWindow : IDisposable
+    {
+        private readonly ManagedNativeContext _native;
+        private readonly UiContext _context;
+        internal UiWindow Window { get; }
+
+        internal ManagedSampleWindow(UiRoot root, int width, int height, UiFrameMode frame,
+            int? minimumWidth = null, int? minimumHeight = null)
+        {
+            _native = new ManagedNativeContext(width, height);
+            var rendering = new UiRendering(new ManagedRenderFactory());
+            _context = new UiContext(_native, rendering, new UiContextOptions(UiExitMode.Explicit));
+            Window = _context.OpenWindow(UiContent.Automatic(root),
+                new UiWindowOptions("sample layout", width, height, Frame: frame)
+                {
+                    MinimumContentWidth = minimumWidth,
+                    MinimumContentHeight = minimumHeight
+                });
+        }
+
+        public void Dispose()
+        {
+            Window.Dispose();
+            _context.Dispose();
+        }
+
+        internal void CloseNormally()
+        {
+            int closed = 0;
+            Window.Closed += (_, _) => closed++;
+            Window.RequestClose();
+            Assert.Multiple(() =>
+            {
+                Assert.That(Window.State, Is.EqualTo(UiWindowState.Closed));
+                Assert.That(closed, Is.EqualTo(1));
+            });
+        }
+    }
+
+    private sealed class ManagedNativeContext(int width, int height) : IUiNativeContext
+    {
+        public void Open(IUiNativeWindowClient window)
+        {
+            window.Initialise(new ManagedNativeWindow(width, height));
+            window.Show();
+        }
+        public void Run(IUiNativeLoopClient context) => throw new InvalidOperationException("The fixture does not run a native loop.");
+        public bool Wake() => true;
+        public void RetainUntilProcessExit() => throw new NotSupportedException();
+        public void Dispose() { }
+    }
+
+    private sealed class ManagedNativeWindow(int width, int height) : IUiNativeWindow
+    {
+        public WindowPostQueue Posts { get; } = new(() => true);
+        public UiNativeTarget Target { get; } = new(UiNativeTargetKind.Win32, 1, 1);
+        public UiGeometrySnapshot? ReadGeometry() => new(new WindowGeometry(new LogicalBounds(0, 0, width, height), 1),
+            checked((uint)width), checked((uint)height), ContentPixelWidth: checked((uint)width), ContentPixelHeight: checked((uint)height));
+        public void SetTitle(string title) { }
+        public void Show() { }
+        public void Invalidate() { }
+        public void SetContinuousRendering(bool enabled) { }
+        public void Destroy() { }
+        public void CaptureCallbackError(Exception error) => throw error;
+    }
+
+    private sealed class ManagedBinding : IUiContentBinding
+    {
+        public void ValidateAttachment(Control control) { }
+        public Control? ContinuousControl => null;
+        public void ReleaseReservation() { }
+    }
+
+    private sealed class ManagedRenderFactory : IUiRenderFactory
+    {
+        public void Validate(UiNativeTargetKind kind, UiFrameMode frame) { }
+        public void ValidatePreview(UiNativeTargetKind kind) { }
+        public void ValidatePreviewCompatible(IUiRenderFactory parentFactory, UiNativeTargetKind kind) { }
+        public IUiContentBinding PrepareContent(UiRoot root)
+        {
+            int matchCount = 0;
+            Control? hosted = null;
+            void Visit(UiNode node)
+            {
+                if (node is HostedVulkanControl or GdiPaintCanvasControl)
+                {
+                    matchCount++;
+                    hosted ??= (Control)node;
+                }
+                foreach (UiNode child in node.Children) Visit(child);
+            }
+
+            Visit(root);
+            if (matchCount > 1)
+                throw new InvalidOperationException("The managed sample fixture supports one hosted canvas per window.");
+            return hosted switch
+            {
+                HostedVulkanControl vulkan => vulkan.Reserve(),
+                GdiPaintCanvasControl gdi => gdi.Reserve(),
+                _ => new ManagedBinding()
+            };
+        }
+        public IUiRenderSession Create(UiNativeTarget target, IUiContentBinding binding) => new ManagedRenderSession();
+        public IUiDirectRenderSession CreateDirect(UiNativeTarget target) => throw new NotSupportedException();
+        public IUiPreviewRenderSession CreatePreviewSession() => throw new NotSupportedException();
+    }
+
+    private sealed class ManagedRenderSession : IUiRenderSession
+    {
+        // This session lets the real host publish composition and layout; it does not claim renderer pixel parity.
+        public PlainTextPreparer? PrepareText => null;
+        public InlineTextPreparer? PrepareInline => null;
+        public TextEditorGeometryPreparer? PrepareEditor => null;
+        public TextBoxGeometryPreparer? PrepareTextBox => null;
+        public TextContentMeasurer? MeasureText => static (text, _, size, _, _, _) =>
+        {
+            double advance = size * .56;
+            double lineHeight = size * 1.2;
+            double maximum = text.EnumerateRunes().Count() * advance;
+            double minimum = text.Split([' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
+                .Select(word => word.EnumerateRunes().Count() * advance).DefaultIfEmpty(0).Max();
+            return new TextContentMetrics(minimum, maximum, lineHeight);
+        };
+        public InlineTextMaxContentMeasurer? MeasureInlineMaxContent => null;
+        public InlineTextIntrinsicMeasurer? MeasureInlineIntrinsic => null;
+        public bool Draw(ICapturedDrawingFrame frame, ICapturedDrawingFrame? overlay, UiGeometrySnapshot geometry,
+            UiNativePaintTarget? paintTarget) => true;
+        public UiRetirementResult Retire() => new(UiRetirementState.Retired);
+        public void Dispose() { }
+    }
+}

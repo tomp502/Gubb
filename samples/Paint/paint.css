@@ -1,0 +1,78 @@
+#paint-root {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  padding-top: 14px;
+  padding-right: 24px;
+  padding-bottom: 12px;
+  padding-left: 24px;
+}
+#tool-row, #brush-row, #palette {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  width: 536px;
+}
+#tool-row { height: 38px; }
+#pencil, #eraser { width: 92px; height: 36px; }
+#selection {
+  display: block;
+  width: 536px;
+  height: 26px;
+  margin-top: 10px;
+  margin-bottom: 8px;
+  font-size: 15px;
+}
+#brush-row {
+  height: 36px;
+  margin-bottom: 14px;
+}
+#brush-width-label { width: 120px; height: 34px; }
+#brush-width {
+  box-sizing: content-box;
+  width: 180px;
+  height: 34px;
+  min-width: 0px;
+  padding: 0px;
+  border-width: 0px;
+  border-style: none;
+  background-color: transparent;
+  box-shadow: none;
+  appearance: auto;
+}
+#clear { width: 84px; height: 34px; }
+#save-bmp { width: 92px; height: 34px; }
+#palette {
+  height: 36px;
+  margin-bottom: 16px;
+}
+#canvas-frame {
+  display: block;
+  box-sizing: content-box;
+  width: 512px;
+  height: 384px;
+  border-top-width: 2px;
+  border-right-width: 2px;
+  border-bottom-width: 2px;
+  border-left-width: 2px;
+  border-top-style: solid;
+  border-right-style: solid;
+  border-bottom-style: solid;
+  border-left-style: solid;
+  border-top-color: #3c434b;
+  border-right-color: #3c434b;
+  border-bottom-color: #3c434b;
+  border-left-color: #3c434b;
+  padding-top: 2px;
+  padding-right: 2px;
+  padding-bottom: 2px;
+  padding-left: 2px;
+  background-color: #dee2e6;
+}
+#status {
+  display: block;
+  width: 536px;
+  height: 24px;
+  margin-top: 14px;
+}

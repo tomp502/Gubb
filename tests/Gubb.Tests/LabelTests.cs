@@ -1,0 +1,155 @@
+using System.Collections.Generic;
+using System.Threading;
+using Gubb.Controls;
+using Gubb.Styling;
+using NUnit.Framework;
+
+namespace Gubb.Tests;
+
+[TestFixture]
+public sealed class LabelTests
+{
+    [TestCase(0)]
+    [TestCase(-1)]
+    [TestCase(double.NaN)]
+    [TestCase(double.PositiveInfinity)]
+    public void RejectsInvalidFontSizes(double fontSize)
+    {
+        var label = new Label();
+
+        Assert.That(() => label.FontSize = fontSize, Throws.TypeOf<ArgumentOutOfRangeException>());
+    }
+
+    [Test]
+    public void AttachedLabelNotifiesOnlyForChangedTextAndForeground()
+    {
+        var label = new Label { Foreground = RgbColor.White };
+        var notifications = new List<(string Text, RgbColor Foreground)>();
+        label.Attach(() => notifications.Add((label.Text, label.Foreground)));
+        var attachedNotifications = notifications.Count;
+
+        label.Text = string.Empty;
+        Assert.That(notifications.Count, Is.EqualTo(attachedNotifications));
+        label.Foreground = RgbColor.White;
+        Assert.That(notifications.Count, Is.EqualTo(attachedNotifications));
+
+        label.FontFamily = "Startup";
+        label.FontSize = 24;
+        var configuredNotifications = notifications.Count;
+        Assert.That(configuredNotifications, Is.GreaterThan(attachedNotifications));
+
+        label.Text = "changed";
+        var changedTextNotifications = notifications.Count;
+        Assert.That(changedTextNotifications, Is.GreaterThan(configuredNotifications));
+        label.Text = "changed";
+        Assert.That(notifications.Count, Is.EqualTo(changedTextNotifications));
+
+        label.Text = string.Empty;
+        var clearedTextNotifications = notifications.Count;
+        Assert.That(clearedTextNotifications, Is.GreaterThan(changedTextNotifications));
+
+        label.Foreground = new RgbColor(1, 2, 3);
+        var changedForegroundNotifications = notifications.Count;
+        Assert.That(changedForegroundNotifications, Is.GreaterThan(clearedTextNotifications));
+        label.Foreground = new RgbColor(1, 2, 3);
+        Assert.That(notifications.Count, Is.EqualTo(changedForegroundNotifications));
+        label.Foreground = RgbColor.White;
+        Assert.That(notifications.Count, Is.GreaterThan(changedForegroundNotifications));
+        Assert.That(notifications, Does.Contain(("changed", RgbColor.White)));
+        Assert.That(notifications, Does.Contain((string.Empty, new RgbColor(1, 2, 3))));
+        Assert.That(notifications[^1], Is.EqualTo((string.Empty, RgbColor.White)));
+
+        label.Detach();
+    }
+
+    [Test]
+    public void AttachedLabelRejectsEveryCrossThreadPropertyAccessBeforeValidationOrMutation()
+    {
+        var label = new Label { Text = "initial", FontFamily = "Initial", FontSize = 14, Foreground = new RgbColor(4, 5, 6) };
+        var notifications = 0;
+        label.Attach(() => notifications++);
+
+        Action[] accesses =
+        [
+            () => _ = label.Text,
+            () => label.Text = "initial",
+            () => label.Text = null!,
+            () => _ = label.FontFamily,
+            () => label.FontFamily = "Changed",
+            () => _ = label.FontSize,
+            () => label.FontSize = 14,
+            () => label.FontSize = double.NaN,
+            () => _ = label.Foreground,
+            () => label.Foreground = new RgbColor(4, 5, 6),
+            () => label.Foreground = RgbColor.White
+        ];
+
+        foreach (var access in accesses)
+        {
+            Assert.That(RunOnWorker(access), Is.TypeOf<InvalidOperationException>());
+        }
+
+        Assert.That(label.Text, Is.EqualTo("initial"));
+        Assert.That(label.FontFamily, Is.EqualTo("Initial"));
+        Assert.That(label.FontSize, Is.EqualTo(14));
+        Assert.That(label.Foreground, Is.EqualTo(new RgbColor(4, 5, 6)));
+        Assert.That(notifications, Is.Zero);
+        label.Detach();
+    }
+
+    [Test]
+    public void AttachValidationAndDetachedCrossThreadUse()
+    {
+        var label = new Label();
+        Assert.That(() => label.Attach(null!), Throws.TypeOf<ArgumentNullException>());
+
+        label.Attach(() => { });
+        Assert.That(() => label.Attach(() => { }), Throws.TypeOf<InvalidOperationException>());
+        Assert.That(RunOnWorker(label.Detach), Is.TypeOf<InvalidOperationException>());
+        label.Detach();
+
+        Exception? workerError = null;
+        var worker = new Thread(() =>
+        {
+            try
+            {
+                label.Text = "worker";
+                label.FontFamily = "Worker";
+                label.FontSize = 18;
+                label.Foreground = new RgbColor(8, 9, 10);
+            }
+            catch (Exception exception)
+            {
+                workerError = exception;
+            }
+        });
+        worker.Start();
+        worker.Join();
+
+        Assert.That(workerError, Is.Null);
+        Assert.That(label.Text, Is.EqualTo("worker"));
+        Assert.That(label.FontFamily, Is.EqualTo("Worker"));
+        Assert.That(label.FontSize, Is.EqualTo(18));
+        Assert.That(label.Foreground, Is.EqualTo(new RgbColor(8, 9, 10)));
+    }
+
+    private static Exception? RunOnWorker(Action action)
+    {
+        Exception? error = null;
+        var worker = new Thread(() =>
+        {
+            try
+            {
+                action();
+            }
+            catch (Exception exception)
+            {
+                error = exception;
+            }
+        });
+
+        worker.Start();
+        worker.Join();
+        return error;
+    }
+}

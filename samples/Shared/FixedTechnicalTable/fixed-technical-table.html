@@ -1,0 +1,68 @@
+<style>
+  #app { padding: 18px; background-color: #111a26; color: #dce6f4; font-family: "Noto Sans"; font-size: 14px; }
+  #heading { height: 30px; margin-bottom: 6px; color: #ffbf40; font-size: 22px; }
+  #intro { display: block; margin-bottom: 14px; color: #9fb2cc; font-size: 13px; }
+  #technical-table { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 8px 6px; border: 1px solid #43566a; background-color: #172633; }
+  #column-record { width: 9em; }
+  #head-owner { width: 25%; }
+  .cell { margin: 0px; padding: 8px; border: 1px solid #43566a; background-color: #202d3d; }
+  th { text-align: left; color: #70d6ff; }
+  .stripe { background-color: #253344; }
+  .cell-copy { color: #b8c9d7; }
+  .top-column { vertical-align: top; }
+  #cell-review-field { vertical-align: middle; }
+  .cell-control { display: block; width: 100%; height: 32px; }
+  #inspect-action { width: 92px; height: 32px; background-color: #2f87a5; }
+  #following-note { margin-top: 12px; color: #9fb2cc; font-size: 13px; }
+  @media (max-width: 700px) {
+    #app { padding: 12px; }
+    #column-record { font-size: 12px; }
+    .cell { padding: 6px; font-size: 12px; }
+  }
+</style>
+
+<div id="app">
+  <h1 id="heading">Technical reference table</h1>
+  <label id="intro">An explicit 9em record column is followed by one auto column descriptor repeated across the owner and description tracks. The first-row 25% owner width is a fallback; the description takes the remaining width across all rows.</label>
+  <table id="technical-table">
+    <colgroup id="table-columns">
+      <col id="column-record">
+      <col id="column-details" span="2">
+    </colgroup>
+    <thead id="table-head">
+      <tr id="header-row">
+        <th id="head-record" class="cell">Record</th>
+        <th id="head-owner" class="cell">Owner</th>
+        <th id="head-description" class="cell">Description and check</th>
+      </tr>
+    </thead>
+    <tbody id="table-body">
+      <tr id="row-snapshot">
+        <td id="cell-snapshot-record" class="cell">Layout snapshot</td>
+        <td id="cell-empty-owner" class="cell stripe"></td>
+        <td id="cell-snapshot-description" class="cell cell-copy top-column">The prepared <code>UiRoot</code> geometry records each element's measured box and the row's used height. This text wraps inside the remaining auto-width column shared by every row.</td>
+      </tr>
+      <tr id="row-review">
+        <td id="cell-review-label" class="cell stripe" rowspan="2">Review and publish</td>
+        <td id="cell-review-field" class="cell"><input id="review-owner" class="cell-control" type="text" value="Avery Morgan"></td>
+        <td id="cell-review-description" class="cell cell-copy top-column">The review owner can be edited before the retained preview is checked. The field remains a block control in its table cell.</td>
+      </tr>
+      <tr id="row-publish">
+        <td id="cell-publish-action" class="cell stripe"><button id="inspect-action" class="cell-control" onclick="designer-noop">Inspect</button></td>
+        <td id="cell-publish-description" class="cell cell-copy top-column">The action remains in source order with the row and does not publish anything in the inert designer preview. The fixed table keeps three columns at narrow widths and wraps this description.</td>
+      </tr>
+      <tr id="row-spacing">
+        <td id="cell-spacing-record" class="cell stripe">Cell spacing</td>
+        <td id="cell-spacing-value" class="cell">8px by 6px</td>
+        <td id="cell-spacing-description" class="cell cell-copy top-column">Separate borders leave spacing around every cell and at the outer table edges.</td>
+      </tr>
+    </tbody>
+    <tfoot id="table-foot">
+      <tr id="footer-row">
+        <th id="footer-summary" class="cell">Review status</th>
+        <td id="footer-state" class="cell stripe cell-copy" colspan="2">Pending. The header and footer share the same three tracks; this status cell spans the final two.</td>
+      </tr>
+    </tfoot>
+  </table>
+  <p id="following-note">The table ends before this ordinary following paragraph.</p>
+</div>

@@ -1,0 +1,40 @@
+<style>
+  * { display: block; box-sizing: content-box; }
+  #sample { color: #dce6f4; }
+  #heading { color: #ffbf40; font-size: 24px; }
+  #instructions, .note { font-size: 14px; white-space: normal; }
+  #pane-a, #pane-b { width: auto; height: 120px; border-width: 2px; border-style: solid; }
+  #pane-a { background-color: #182a3b; border-color: #70d6ff; }
+  #pane-b { background-color: #30233d; border-color: #d89bff; }
+  .content { width: auto; height: auto; padding-left: 10px; padding-right: 10px; padding-top: 8px; padding-bottom: 8px; }
+  .reading { font-family: "Noto Sans"; font-size: 16px; white-space: normal; }
+  .field { height: 34px; }
+  .action { height: 34px; }
+  #footer { font-size: 13px; white-space: normal; }
+  #pane-a { overflow-y: auto; }
+  #pane-b { overflow-y: auto; }
+  @media (min-width: 640px) {
+    #pane-b { overflow-y: visible; height: auto; }
+  }
+</style>
+
+<div id="sample">
+  <h1 id="heading">INLINE CSS + TWO PANES</h1>
+  <label id="instructions">Pane A stays scrollable at every width. Try its empty inline CSS field in Designer: apply height: 160px, try height: auto, then clear and reapply 160px. Resize below 640 logical pixels to make Pane B scrollable; widen to show its content normally.</label>
+  <div id="pane-a">
+    <div id="content-a" class="content">
+      <p id="reading-a" class="reading">Pane A keeps this first long paragraph inside its own vertical viewport. Ordinary text wraps to the available width, and the panel clips the lower lines while scrolling. This second sentence adds more reading content so the initial 120 pixel height has a useful scroll range. The retained paragraph remains in the same tree as the field and button below it.</p>
+      <input id="field-a" class="field" type="text" value="Edit Pane A near its lower edge">
+      <button id="action-a" class="action" onclick="designer-noop">Pane A button</button>
+    </div>
+  </div>
+  <label id="note-b" class="note">Pane B is a separate authored scroll pane with its own content and offset.</label>
+  <div id="pane-b">
+    <div id="content-b" class="content">
+      <p id="reading-b" class="reading">Pane B has its own paragraph, scroll range and lower controls. Its contrasting purple border makes the second viewport easy to identify. At narrower widths its content wraps further, while the fixed viewport lets you scroll down to the field and button. At wider widths this pane uses visible overflow and natural height, so the footer stays below its full content.</p>
+      <input id="field-b" class="field" type="text" value="Edit Pane B near its lower edge">
+      <button id="action-b" class="action" onclick="designer-noop">Pane B button</button>
+    </div>
+  </div>
+  <label id="footer">Both panes and their controls are ordinary HTML elements. The buttons have no side effect.</label>
+</div>

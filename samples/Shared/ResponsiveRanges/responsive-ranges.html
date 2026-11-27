@@ -1,0 +1,39 @@
+<style>
+  * { display: block; box-sizing: border-box; }
+  #responsive-shell { padding: 22px; background-color: #111a26; }
+  #responsive-heading { height: 30px; margin-bottom: 8px; color: #ffbf40; font-size: 22px; }
+  #mode-note { height: 20px; margin-bottom: 18px; color: #9fb2cc; font-size: 13px; }
+  #content-row { display: flex; flex-direction: column; gap: 10px; }
+  .pane { min-width: 0px; min-height: 96px; padding: 16px; background-color: #202d3d; }
+  .pane-title { height: 24px; margin-bottom: 8px; color: #70d6ff; font-size: 16px; }
+  .pane-copy { color: #dce6f4; font-size: 13px; }
+  @media (min-width: 621px) and (min-height: 421px) {
+    #responsive-shell { padding: 26px; }
+    #mode-note { margin-bottom: 22px; }
+    #content-row { flex-direction: row; gap: 16px; }
+    .pane { flex-grow: 1; flex-shrink: 1; flex-basis: 0px; min-height: 132px; padding: 20px; }
+  }
+  @media (max-width: 620px), (max-height: 420px) {
+    #responsive-shell { padding: 12px; }
+    #responsive-heading { height: 26px; margin-bottom: 4px; font-size: 18px; }
+    #mode-note { height: 18px; margin-bottom: 8px; font-size: 12px; }
+    #content-row { gap: 6px; }
+    .pane { min-height: 68px; padding: 8px; background-color: #17202b; }
+    .pane-title { height: 20px; margin-bottom: 3px; font-size: 14px; }
+    .pane-copy { font-size: 12px; }
+  }
+</style>
+<div id="responsive-shell">
+  <h1 id="responsive-heading">Responsive workspace</h1>
+  <label id="mode-note">Compact when the content area is narrow or short.</label>
+  <div id="content-row">
+    <div id="measure-pane-a" class="pane">
+      <label id="pane-a-title" class="pane-title">Current work</label>
+      <label id="pane-a-copy" class="pane-copy">Keep the next action and its context together.</label>
+    </div>
+    <div id="measure-pane-b" class="pane">
+      <label id="pane-b-title" class="pane-title">Recent notes</label>
+      <label id="pane-b-copy" class="pane-copy">The two panes regain a side-by-side layout when space returns.</label>
+    </div>
+  </div>
+</div>

@@ -1,0 +1,19 @@
+<link rel="stylesheet" href="dashboard.css">
+<div id="dashboard" class="dashboard">
+  <div id="header" class="dashboard-header">
+    <label id="title" class="dashboard-title">Live dashboard</label>
+    <div id="motion-marker-slot" class="motion-marker-slot"></div>
+    <button id="benchmark-panel" class="benchmark-panel-button" onclick="open-benchmark-panel">Benchmark Control Panel</button>
+  </div>
+  <div id="debug-row" class="debug-row">
+    <label id="debug-label" class="debug-label">Debug</label>
+    <button id="timing-monitor" class="timing-monitor-button" onclick="open-timing-monitor">Timing Monitor</button>
+    <button id="debug-pause" class="debug-pause-button" onclick="pause-source-ui">Pause source UI · 2.5 s</button>
+  </div>
+  <div id="typing-row" class="typing-row">
+    <label id="typing-label" class="typing-label" for="typing">Typing check</label>
+    <input id="typing" class="typing-check" type="text" placeholder="Type here while updates run">
+  </div>
+  <div id="price-table-slot" class="price-table-slot"></div>
+  <label id="status" class="dashboard-status">Ready · no run active</label>
+</div>

@@ -1,0 +1,12 @@
+<div class="quote" data-gubb-model="Gubb.QuoteForm.Mvvm.QuoteViewModel">
+  <label id="title" class="quote-title">Quote</label>
+  <label id="quantity-label" for="quantity">Quantity</label>
+  <input id="quantity" class="quote-quantity" type="text" value="1" data-gubb-bind-value="QuantityDraft" data-gubb-bind-mode="two-way">
+  <div class="quote-wrap">
+    <input id="gift-wrap" type="checkbox" data-gubb-bind-checked="AddGiftWrap" data-gubb-bind-mode="two-way">
+    <label id="gift-wrap-label" for="gift-wrap">Add gift wrap (£3)</label>
+  </div>
+  <label id="total" class="quote-total" data-gubb-bind-text="TotalText">Total: £10.00</label>
+  <label id="validation" class="quote-validation" data-gubb-bind-text="ValidationMessage"></label>
+  <button id="reset" class="quote-reset">Reset</button>
+</div>

@@ -1,0 +1,21 @@
+<Project>
+  <PropertyGroup>
+    <GubbShaderCompiler Condition="'$(GubbShaderCompiler)' == '' and '$(VULKAN_SDK)' != '' and '$(OS)' == 'Windows_NT'">$(VULKAN_SDK)/Bin/glslc.exe</GubbShaderCompiler>
+    <GubbShaderCompiler Condition="'$(GubbShaderCompiler)' == '' and '$(VULKAN_SDK)' != ''">$(VULKAN_SDK)/bin/glslc</GubbShaderCompiler>
+    <GubbShaderCompiler Condition="'$(GubbShaderCompiler)' == ''">glslc</GubbShaderCompiler>
+    <GubbHostedVulkanShaderSourceDirectory>$(MSBuildThisFileDirectory)Shaders</GubbHostedVulkanShaderSourceDirectory>
+    <GubbHostedVulkanShaderTargetFile>$(MSBuildThisFileFullPath)</GubbHostedVulkanShaderTargetFile>
+    <GubbHostedVulkanShaderOutputDirectory>$(MSBuildProjectDirectory)/obj/$(Configuration)/$(TargetFramework)/HostedVulkanShaders</GubbHostedVulkanShaderOutputDirectory>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="$(GubbHostedVulkanShaderOutputDirectory)/hosted-triangle.vert.spv" LogicalName="Gubb.Playground.HostedVulkan.hosted-triangle.vert.spv" />
+    <EmbeddedResource Include="$(GubbHostedVulkanShaderOutputDirectory)/hosted-triangle.frag.spv" LogicalName="Gubb.Playground.HostedVulkan.hosted-triangle.frag.spv" />
+  </ItemGroup>
+  <Target Name="CompileGubbHostedVulkanShaders" BeforeTargets="BeforeBuild"
+          Inputs="$(GubbHostedVulkanShaderSourceDirectory)/hosted-triangle.vert;$(GubbHostedVulkanShaderSourceDirectory)/hosted-triangle.frag;$(GubbHostedVulkanShaderTargetFile)"
+          Outputs="$(GubbHostedVulkanShaderOutputDirectory)/hosted-triangle.vert.spv;$(GubbHostedVulkanShaderOutputDirectory)/hosted-triangle.frag.spv">
+    <MakeDir Directories="$(GubbHostedVulkanShaderOutputDirectory)" />
+    <Exec Command="&quot;$(GubbShaderCompiler)&quot; --target-env=vulkan1.0 -O &quot;$(GubbHostedVulkanShaderSourceDirectory)/hosted-triangle.vert&quot; -o &quot;$(GubbHostedVulkanShaderOutputDirectory)/hosted-triangle.vert.spv&quot;" />
+    <Exec Command="&quot;$(GubbShaderCompiler)&quot; --target-env=vulkan1.0 -O &quot;$(GubbHostedVulkanShaderSourceDirectory)/hosted-triangle.frag&quot; -o &quot;$(GubbHostedVulkanShaderOutputDirectory)/hosted-triangle.frag.spv&quot;" />
+  </Target>
+</Project>

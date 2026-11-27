@@ -1,0 +1,80 @@
+/* Browser-facing authoring proposal. Semantic controls are used where possible;
+   wf-* classes describe visual parts that HTML controls do not expose. */
+:root {
+  font-family: "Segoe UI", sans-serif;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--text);
+  background: var(--form);
+  font-synthesis: none;
+}
+* { box-sizing: border-box; }
+body { margin: 0; color: var(--text); background: var(--form); }
+button, input, select, textarea { font: inherit; color: inherit; }
+input, select, textarea { color: var(--field-text); }
+button, select, input, textarea, .wf-control {
+  border: 1px solid var(--border);
+  border-bottom-color: var(--border-bottom);
+  border-radius: 4px;
+  background: var(--field);
+}
+button, .wf-button {
+  min-height: 23px;
+  padding: 3px 10px;
+  background: var(--surface);
+  text-align: center;
+  cursor: default;
+}
+button:not(:disabled):hover, .wf-button:not([aria-disabled="true"]):hover, select:not(:disabled):hover, input:not(:disabled):hover, textarea:not(:disabled):hover { background-color: var(--hover); }
+button:not(:disabled):active, .wf-button:not([aria-disabled="true"]):active { background-color: var(--pressed); border-color: var(--accent); }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):focus, textarea:focus, select:focus, .wf-control:focus-within {
+  border-color: var(--border);
+  border-bottom: 2px solid var(--focus);
+  padding-bottom: calc(.25em - 1px);
+  outline: none;
+}
+:disabled, [aria-disabled="true"] { color: var(--disabled-text); background-color: var(--disabled); cursor: default; }
+button:disabled, .wf-button[aria-disabled="true"] { color: var(--button-disabled-text); background-color: var(--button-disabled); border-color: var(--button-disabled-border); }
+[readonly] { background: var(--field-readonly); }
+input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
+input[type="range"], progress { accent-color: var(--accent); }
+fieldset, .wf-group { min-width: 0; margin: 0; padding: 12px; border: 1px solid var(--border); background: var(--form); }
+legend { padding: 0 4px; }
+.wf-row > label { min-width: 0; flex: 1 1 180px; }
+label { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.wf-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+input, select, textarea { max-width: 100%; }
+.wf-stack { display: grid; align-content: start; gap: 8px; min-width: 0; }
+.wf-editor { display: flex; flex-direction: column; align-items: stretch; margin-top: 8px; }
+.wf-editor > textarea, .wf-editor > [contenteditable] { width: 100%; min-height: 62px; padding: 4px 6px; }
+.wf-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border); }
+.wf-tab[aria-selected="true"] { background: var(--surface); border-bottom: 2px solid var(--accent); }
+.wf-list, .wf-tree, .wf-grid, .wf-calendar { border: 1px solid var(--border); background: var(--field); color: var(--field-text); }
+.wf-list { margin: 0; padding: 3px; list-style: none; }
+.wf-list [aria-selected="true"], .wf-grid [aria-selected="true"] { background: var(--selection); color: var(--selection-text); }
+.wf-tree ul { margin: 2px 0 2px 18px; padding-left: 12px; border-left: 1px solid var(--border); list-style: none; }
+.wf-grid { width: 100%; border-collapse: collapse; }
+.wf-grid th { background: var(--header); text-align: left; font-weight: 600; }
+.wf-grid th, .wf-grid td { padding: 5px 8px; border: 1px solid var(--grid-line); }
+.wf-grid tr[aria-selected="true"] { background: var(--selection); color: var(--selection-text); }
+.wf-menu { padding: 4px; border: 1px solid var(--border); background: var(--menu); box-shadow: 0 3px 10px #0003; }
+.wf-menu button { display: block; width: 100%; border: 0; text-align: left; }
+.wf-toolbar, .wf-statusbar { display: flex; align-items: center; gap: 6px; padding: 5px 8px; background: var(--header); border: 1px solid var(--border); }
+.wf-statusbar { justify-content: space-between; }
+.wf-link { color: var(--accent); text-decoration: underline; }
+.wf-tooltip { max-width: 240px; padding: 5px 8px; border: 1px solid var(--border); background: var(--menu); box-shadow: 0 2px 6px #0003; }
+.wf-calendar { display: grid; grid-template-columns: repeat(7, minmax(28px, 1fr)); gap: 2px; padding: 6px; }
+.wf-calendar > * { text-align: center; padding: 4px 2px; }
+.wf-calendar [aria-current="date"] { outline: 1px solid var(--accent); }
+.wf-checkmark { display: inline-block; width: 14px; height: 14px; border: 1px solid var(--border-bottom); background: var(--field); }
+.wf-checkmark[aria-checked="true"]::after { content: "✓"; display: block; color: var(--accent); text-align: center; line-height: 12px; }
+.wf-checkmark[aria-checked="mixed"]::after { content: "−"; display: block; color: var(--accent); text-align: center; line-height: 11px; }
+.wf-progress { height: 10px; overflow: hidden; border: 1px solid var(--border); background: var(--field); }
+.wf-progress > span { display: block; height: 100%; background: var(--accent); }
+.wf-progress-sample > span { width: 68%; }
+.wf-split { display: grid; grid-template-columns: minmax(0, 1fr) 5px minmax(0, 1fr); min-height: 90px; }
+.wf-splitter { background: var(--border); }
+.wf-property-grid { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--border); }
+.wf-property-grid > * { padding: 5px 8px; border-bottom: 1px solid var(--grid-line); }
+.wf-property-grid > :nth-child(odd) { background: var(--header); }

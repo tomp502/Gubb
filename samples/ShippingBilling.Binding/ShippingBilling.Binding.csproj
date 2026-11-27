@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Configurations>Debug;Release;WaylandDebug</Configurations>
+    <GubbBindingPlatform Condition="'$(Configuration)' == 'WaylandDebug'">Wayland</GubbBindingPlatform>
+    <RuntimeIdentifier Condition="'$(Configuration)' == 'WaylandDebug' and '$(GubbBindingPlatform)' == 'Wayland' and '$(RuntimeIdentifier)' == ''">linux-x64</RuntimeIdentifier>
+    <OutputType>Exe</OutputType>
+    <GubbBindingPlatform Condition="'$(GubbBindingPlatform)' == '' and '$(OS)' == 'Windows_NT'">Win32</GubbBindingPlatform>
+    <GubbBindingPlatform Condition="'$(GubbBindingPlatform)' == ''">Wayland</GubbBindingPlatform>
+    <TargetFramework Condition="'$(GubbBindingPlatform)' == 'Win32'">net10.0-windows</TargetFramework>
+    <TargetFramework Condition="'$(GubbBindingPlatform)' == 'Wayland'">net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+    <DisableFastUpToDateCheck>true</DisableFastUpToDateCheck>
+    <GubbPackageVersion Condition="'$(GubbPackageVersion)' == ''">0.8.0</GubbPackageVersion>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Configuration)' == 'WaylandDebug'">
+    <DebugSymbols>true</DebugSymbols>
+    <DebugType>portable</DebugType>
+    <Optimize>false</Optimize>
+    <DefineConstants>$(DefineConstants);DEBUG;TRACE</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(GUBB_PACKAGE_FEED)' != ''">
+    <RestoreAdditionalProjectSources>$(RestoreAdditionalProjectSources);$(GUBB_PACKAGE_FEED)</RestoreAdditionalProjectSources>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Gubb.Windows" Version="[$(GubbPackageVersion)]" Condition="'$(GubbBindingPlatform)' == 'Win32'" />
+    <PackageReference Include="Gubb.Wayland" Version="[$(GubbPackageVersion)]" Condition="'$(GubbBindingPlatform)' == 'Wayland'" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <GubbForm Include="Form.html" OutputFile="Form.gubb" ResourceName="ShippingBilling.Binding.Form.gubb" BindingClass="ShippingBilling.Binding.FormBindings" />
+  </ItemGroup>
+</Project>

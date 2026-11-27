@@ -1,0 +1,65 @@
+<style>
+  * { display: block; box-sizing: border-box; }
+  #shorthand-demo {
+    --page-space: 12px 16px;
+    --card-space: 8px 10px;
+    --card-margin: 0px 0px 10px;
+    --edge-widths: 1px 2px;
+    --edge-style: solid;
+    --edge-colour: #53748a;
+    --card-border: 1px solid #53748a;
+    --top-edge: 1px solid #53748a;
+    --right-edge: 1px solid #53748a;
+    --bottom-edge: 1px solid #53748a;
+    --left-edge: 1px solid #53748a;
+    --card-flex: 1 1 0px;
+    --pane-flow: column nowrap;
+    --page-colour: #e8eef2;
+    height: 380px;
+    padding: var(--page-space);
+    font-family: "Noto Sans";
+    font-size: 13px;
+    color: #263746;
+    background: var(--page-colour);
+  }
+  #intro { height: 48px; margin: 0px 0px 12px; }
+  #title { height: 24px; margin-bottom: 4px; font-size: 18px; }
+  #hint { height: 18px; font-size: 12px; color: #415b6d; }
+  #panes { display: flex; flex-flow: var(--pane-flow); gap: 12px; height: 268px; }
+  #spacing-card, #edge-card { flex: var(--card-flex); padding: var(--card-space); border: var(--card-border); background: #ffffff; }
+  #spacing-card { border-width: var(--edge-widths); border-style: var(--edge-style); border-color: var(--edge-colour); margin: var(--card-margin); }
+  #edge-card { border-top: var(--top-edge); border-right: var(--right-edge); border-bottom: var(--bottom-edge); border-left: var(--left-edge); }
+  #spacing-title, #edge-title { height: 22px; margin-bottom: 6px; font-size: 15px; }
+  #spacing-copy, #edge-copy { height: 48px; margin: 0px 0px 8px; font-size: 13px; }
+  #shorthand-demo:hover {
+    --page-space: 16px 20px;
+    --card-space: 10px 12px;
+    --edge-widths: 2px 3px;
+    --edge-colour: #a04b35;
+    --card-border: 2px solid #a04b35;
+    --top-edge: 2px solid #a04b35;
+    --right-edge: 2px solid #a04b35;
+    --bottom-edge: 2px solid #a04b35;
+    --left-edge: 2px solid #a04b35;
+    --page-colour: #f3e8df;
+  }
+  @media (min-width: 640px) and (min-height: 480px) {
+    #shorthand-demo { --pane-flow: row nowrap; --page-space: 16px 20px; }
+  }
+</style>
+<div id="shorthand-demo">
+  <div id="intro">
+    <label id="title">Shorthand variables</label>
+    <label id="hint">Hover to update shared values; resize to change the pane flow.</label>
+  </div>
+  <div id="panes">
+    <div id="spacing-card">
+      <label id="spacing-title">Spacing and border groups</label>
+      <label id="spacing-copy">Padding and margin variables carry two and three values. Border width, style and colour use their existing shorthand grammars.</label>
+    </div>
+    <div id="edge-card">
+      <label id="edge-title">Flex and edge forms</label>
+      <label id="edge-copy">The flex value sets grow, shrink and basis. Flex flow sets direction and wrapping for the two-pane layout.</label>
+    </div>
+  </div>
+</div>

@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Gubb\Gubb.csproj" />
+    <ProjectReference Include="..\..\src\Gubb.Contracts\Gubb.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\Gubb.Platform.Win32\Gubb.Platform.Win32.csproj" />
+    <ProjectReference Include="..\..\src\Gubb.Hosting\Gubb.Hosting.csproj" />
+    <ProjectReference Include="..\..\src\Gubb.Hosting.Win32\Gubb.Hosting.Win32.csproj" />
+    <ProjectReference Include="..\..\src\Gubb.Testing\Gubb.Testing.csproj" />
+  </ItemGroup>
+</Project>
