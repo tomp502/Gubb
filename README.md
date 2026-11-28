@@ -1,6 +1,8 @@
 # Gubb
 
-Gubb is a cross-platform .NET toolkit for native desktop applications on Windows and Linux/Wayland. Define forms in HTML and CSS and write behaviour in C#, sharing both across the two platforms. Gubb draws its own controls inside native windows.
+Gubb is a cross-platform .NET desktop UI toolkit built around a shared UI model and runtime, with native window hosts for Windows and Linux/Wayland. Forms can currently be authored in HTML/CSS or constructed in C#, with application behaviour written in C#. Gubb draws its own controls inside native windows.
+
+HTML/CSS is the first supported markup input. Authored forms compile during the build into a format that the runtime loads into the Gubb UI model. Planned XAML support will target the same model and compiled format. Controls, styling, layout, binding and rendering belong to Gubb and are shared across authoring inputs.
 
 **Linux status:** Linux/Wayland has only been tested through WSLg so far. Testing on native Linux desktops is planned.
 
