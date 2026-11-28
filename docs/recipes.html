@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Application recipes — Gubb 0.8</title>
+  <link rel="stylesheet" href="docs.css">
+  <link rel="stylesheet" href="code.css">
+  
+  <script src="code.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8</a></header>
+  <div class="docs-layout">
+    <nav class="docs-nav" aria-label="Documentation">
+        <a href="index.html">Gubb documentation</a>
+        <a href="first-application.html">Your first Gubb app</a>
+        <a href="layout.html">Let the form resize</a>
+        <a href="events.html">Events</a>
+        <a href="binding.html">Binding</a>
+        <a href="styling.html">Styling</a>
+        <a href="windows.html">Windows</a>
+        <a href="designer.html">Designer</a>
+        <a href="testing.html">Testing</a>
+        <a href="components.html">Components</a>
+        <a href="build-and-distribute.html">Build and distribute</a>
+        <a href="compiled-format.html">Compiled form format</a>
+        <a href="reference.html">Quick reference</a>
+        <a href="recipes.html" aria-current="page">Application recipes</a>
+        <a href="themes-and-frames.html">Themes and frames</a>
+    </nav>
+    <main id="content" tabindex="-1"><article>
+<h1>Application recipes</h1>
+<p class="lede">These small patterns come from current Gubb samples. They show ownership, outcomes and thread boundaries; copy the surrounding sample code when you need its validation and cleanup, not just the shortest call.</p>
+<p>Each recipe points to a current source example. Package status and setup are covered in <a href="build-and-distribute.html">Build and distribute</a>.</p>
+
+<section aria-labelledby="windows-heading">
+  <h2 id="windows-heading">Open an owned or independent window</h2>
+  <p><code>samples/Gubb.Starter.TwoForm/CounterForm.cs</code> opens a Status form in two ways:</p>
+  <pre><code class="language-csharp">window.OpenForm(new StatusForm(window)); // owned by Counter
+window.OpenForm(new StatusForm());        // independent Status</code></pre>
+  <p><code>StatusForm</code> passes the owner as the fourth positional <code>UiWindowOptions</code> argument: <code>new UiWindowOptions("Status form", 420, 260, owner)</code>. The no-argument form leaves that owner unset. Use the owner relationship when the secondary window belongs with the parent; use an independent form for a separately managed window. The sample also shows the owner-close case.</p>
+  <p>Open both forms through the owning window’s <code>OpenForm</code> path so the application context tracks them. See <a href="windows.html">Windows</a> for host and frame choices.</p>
+</section>
+
+<section aria-labelledby="message-heading">
+  <h2 id="message-heading">Ask for confirmation</h2>
+  <p>Build a standard Yes/No choice with <code>UiMessageBoxOptions.ForButtons</code>, then pass it to <code>TryShowMessageBox</code>:</p>
+<pre><code class="language-csharp">static UiPromptStartResult ShowConfirmation(
+    UiWindow window, Action&lt;string&gt; onChoice) =&gt;
+    window.TryShowMessageBox(
+        UiMessageBoxOptions.ForButtons(
+            "Confirm operation",
+            "Continue with the requested operation?",
+            UiMessageBoxKind.Question,
+            UiMessageBoxButtonSet.YesNo),
+        onChoice);</code></pre>
+  <p>The method returns <code>Started</code>, <code>Busy</code> or <code>Unavailable</code>; handle each at the call site. Once started, the callback receives <code>yes</code> or <code>no</code> after the owned prompt closes. The current sample in <code>samples/Shared/CombinedThemesFormSample.cs</code> also shows how the owning form presents that result.</p>
+</section>
+
+<section aria-labelledby="file-heading">
+  <h2 id="file-heading">Let the user choose a file</h2>
+  <p><code>UiWindow.PickFileAsync</code> returns a status as well as an optional selected path. The current Gubb-drawn picker can return <code>Selected</code>, <code>Cancelled</code>, <code>Busy</code>, <code>Unsupported</code> or <code>Failed</code>. A native provider is not available yet. Read or write files in application code after checking the status and path; the picker chooses the location but does not perform general document I/O for the app.</p>
+  <p><code>samples/Shared/TextEditorThemesFormSample.cs</code> handles each result, reads selected UTF-8 text off the UI thread, and writes a captured save snapshot. It also checks cancellation and editor revision before applying a result. Reuse those checks if an operation can finish after the user changes or closes the editor.</p>
+</section>
+
+<section aria-labelledby="background-heading">
+  <h2 id="background-heading">Run work without blocking input</h2>
+  <p><code>samples/BackgroundWork.Consumer/BackgroundWorkForm.cs</code> reads and validates the controls on the UI thread, captures immutable input and the window’s post handle, then starts its worker. The worker computes away from the UI thread and posts the outcome back:</p>
+  <pre><code class="language-csharp">long sum = await Task.Run(
+    () =&gt; CalculateAsync(input, request.Token)).ConfigureAwait(false);
+outcome = WorkOutcome.Success(sum);
+_ = posts.TryPost(() =&gt; ApplyOutcome(formIdentity, request, outcome));</code></pre>
+  <p>The callback runs through the UI post queue. <code>ApplyOutcome</code> checks that the form is open and the same request is still current before touching controls; a superseded result is ignored. Retiring a request cancels it, and the form retires its current request when the window closes. If posting is refused after close, do not try to reach controls from the worker. Keep cancellation and cleanup even when no callback is delivered.</p>
+</section>
+
+<section aria-labelledby="settings-heading">
+  <h2 id="settings-heading">Persist application settings</h2>
+  <p><code>samples/Gubb.Settings.Sample/Program.cs</code> is a console example of the current settings library, not a desktop settings service or a ready-made settings window. It declares typed defaults, loads saved overrides, stages edits in a separate map, validates application limits and saves that map. After a successful save it reloads to show the new effective and saved values. The sample accepts an optional application ID and custom settings path; otherwise it uses the user-configuration location.</p>
+  <p>Read this sample when you need the load/save outcome model. Your app owns the UI, validation rules and response to diagnostics. Continue with <a href="events.html">Events</a>, <a href="binding.html">binding</a> and the <a href="reference.html">control reference</a> for form-side work.</p>
+</section>
+
+
+    </article></main>
+    <footer>Gubb 0.8.0 is under construction. APIs and compiled form formats may change; no compatibility guarantee is made.</footer>
+  </div>
+</body>
+</html>

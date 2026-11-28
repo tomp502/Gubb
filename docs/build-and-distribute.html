@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Build and distribute — Gubb 0.8</title>
+  <link rel="stylesheet" href="docs.css">
+  <link rel="stylesheet" href="code.css">
+  
+  <script src="code.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8</a></header>
+  <div class="docs-layout">
+    <nav class="docs-nav" aria-label="Documentation">
+        <a href="index.html">Gubb documentation</a>
+        <a href="first-application.html">Your first Gubb app</a>
+        <a href="layout.html">Let the form resize</a>
+        <a href="events.html">Events</a>
+        <a href="binding.html">Binding</a>
+        <a href="styling.html">Styling</a>
+        <a href="windows.html">Windows</a>
+        <a href="designer.html">Designer</a>
+        <a href="testing.html">Testing</a>
+        <a href="components.html">Components</a>
+        <a href="build-and-distribute.html" aria-current="page">Build and distribute</a>
+        <a href="compiled-format.html">Compiled form format</a>
+        <a href="reference.html">Quick reference</a>
+        <a href="recipes.html">Application recipes</a>
+        <a href="themes-and-frames.html">Themes and frames</a>
+    </nav>
+    <main id="content" tabindex="-1"><article>
+<h1>Build and distribute</h1>
+<p class="lede">The current development route builds from the source checkout with the repository’s .NET SDK. Starter package references describe a separate consumer route; version 0.8.0 is declared in source but is not published.</p>
+<h2>Build from source</h2>
+<p>Install the .NET 10 SDK and Visual Studio with the .NET desktop development workload. Open <code>Gubb.slnx</code> in Visual Studio. For the blank HelloWorld sample on Windows, select <code>Gubb.HelloWorld</code>, the <code>Project</code> launch profile and <code>Debug</code>, then press F5. The default renderer is Vulkan and needs a compatible driver. Source builds compile Vulkan shaders through <code>glslc</code>, located through <code>VULKAN_SDK</code> or <code>PATH</code>. For a configured WSL environment, select the <code>WaylandDebug</code> build configuration and the <code>Wayland (WSL)</code> launch profile. <code>WaylandDebug</code> selects the Wayland/Linux target; it needs a Wayland session. Linux/Wayland has only been tested through WSLg so far; testing on native Linux desktops is planned.</p>
+<h2>Compile authored forms during the build</h2>
+<p>HelloWorld source uses <code>GubbStarterForm</code> through <code>samples/Shared/Gubb.SourceForms.targets</code>; package consumers use <code>GubbForm</code> and the package-supplied compiler. Both routes compile the form, linked CSS and HTML partials during a normal build. The compiled <code>.gubb</code> resource and any generated binding C# are build outputs. Edit HTML/CSS and rebuild; do not hand-edit generated files. See <a href="binding.html">Binding</a> for matching source and package item examples.</p>
+<p>The source target invokes Gubb.Build through MSBuild; the package target uses the compiler supplied by the package. Supported HTML/CSS constructs keep their HTML/CSS meanings. The compiled resource is a compact native runtime form, not a browser page or JavaScript application. See <a href="compiled-format.html">Compiled format</a>, <a href="styling.html">Styling</a> and <a href="binding.html">Binding</a>.</p>
+<h2>Publish an application</h2>
+<p>For example, publish the Windows Counter as a self-contained folder:</p>
+<pre><code>dotnet publish samples/Gubb.Counter.Win32/Gubb.Counter.Win32.csproj -c Release -r win-x64 --self-contained true</code></pre>
+<p>Distribute the whole publish directory so its application files and native assets stay together. Self-contained output is larger because it includes the .NET runtime. A framework-dependent publish is smaller but requires the .NET 10 runtime on the target machine. Either route still needs its platform dependencies; a Vulkan-rendered application needs a working Vulkan driver.</p>
+<h2>Package status and notices</h2>
+<p>Starter projects declare <code>Gubb.Windows</code> or <code>Gubb.Wayland</code> version <code>0.8.0</code> for package-owned form builds. That version is not published, so this is not a usable package installation route today. Use the source solution and samples until a matching release is available; do not substitute an older package and treat it as equivalent.</p>
+<p>Gubb’s original work is licensed under GNU GPL version 3 only. GPLv3 permits commercial use under its terms. For proprietary/closed-source distribution under non-GPL terms, a separate commercial licence can be agreed in writing with Gubb’s copyright holders. Bundled third-party code, data and fonts retain their own licences and notices. When redistributing, include the project licence and preserve applicable third-party notice files. Consult <code>LICENSE</code> and <code>THIRD-PARTY-NOTICES.txt</code>; this summary is not a replacement for those files. The project is under construction and makes no API or binary compatibility guarantee.</p>
+    </article></main>
+    <footer>Gubb 0.8.0 is under construction. APIs and compiled form formats may change; no compatibility guarantee is made.</footer>
+  </div>
+</body>
+</html>

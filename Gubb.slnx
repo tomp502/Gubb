@@ -32,6 +32,7 @@
     <Project Path="samples/Gubb.CustomControls/Gubb.CustomControls.csproj" />
     <Project Path="samples/Gubb.Counter.Win32/Gubb.Counter.Win32.csproj" />
     <Project Path="samples/Gubb.Counter.Wayland/Gubb.Counter.Wayland.csproj" />
+    <Project Path="samples/Gubb.HelloWorld/Gubb.HelloWorld.csproj" />
     <Project Path="samples/Gubb.Settings.Sample/Gubb.Settings.Sample.csproj" />
     <Project Path="samples/Calculator/Gubb.Calculator.csproj" />
     <Project Path="samples/LiveDashboard/Gubb.LiveDashboard.csproj" />

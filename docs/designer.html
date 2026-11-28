@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Designer — Gubb 0.8</title>
+  <link rel="stylesheet" href="docs.css">
+  <link rel="stylesheet" href="code.css">
+  
+  <script src="code.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8</a></header>
+  <div class="docs-layout">
+    <nav class="docs-nav" aria-label="Documentation">
+        <a href="index.html">Gubb documentation</a>
+        <a href="first-application.html">Your first Gubb app</a>
+        <a href="layout.html">Let the form resize</a>
+        <a href="events.html">Events</a>
+        <a href="binding.html">Binding</a>
+        <a href="styling.html">Styling</a>
+        <a href="windows.html">Windows</a>
+        <a href="designer.html" aria-current="page">Designer</a>
+        <a href="testing.html">Testing</a>
+        <a href="components.html">Components</a>
+        <a href="build-and-distribute.html">Build and distribute</a>
+        <a href="compiled-format.html">Compiled form format</a>
+        <a href="reference.html">Quick reference</a>
+        <a href="recipes.html">Application recipes</a>
+        <a href="themes-and-frames.html">Themes and frames</a>
+    </nav>
+    <main id="content" tabindex="-1"><article>
+<h1>Use the Gubb Designer</h1>
+<p class="lede">Gubb Designer is a Windows tool for opening authored HTML/CSS, inspecting a compiled form and trying the supported preview interactions.</p>
+<figure><img src="assets/designer-workspace.png" alt="Gubb Designer with source, preview, toolbox and inspector panes"><figcaption>The workspace shows the source and preview with the toolbox and inspector available.</figcaption></figure>
+<h2>Open a form</h2>
+<p>Open an HTML source file from the Designer or start it with a source path. When linked files or partials belong to a project, give the project root so the compiler can resolve them within that project:</p>
+<pre><code class="language-shell">Gubb.Designer path\to\Form.html --project-root path\to\project</code></pre>
+<p>The <code>Open</code> button loads a source file. The workspace has <code>Tools</code>, <code>Preview</code>, <code>Source</code> and <code>Inspector</code> views for the toolbox, running preview, markup and selected-element properties. HTML and linked CSS are edited in the source workspace. The toolbox groups include Inputs, Choices and pickers, Containers and navigation, Data, and Display. Select an element in the outline or preview to inspect its authored identity, value and supported properties.</p>
+<h2>Apply and save edits</h2>
+<p>For source edits, choose <code>Apply</code> when linked CSS is open, or <code>Apply HTML</code> otherwise, to compile the current markup and refresh the preview. Use <code>Show CSS</code> to edit linked stylesheets and <code>Apply inline CSS</code> for the supported selected-element edit. <code>Save</code> writes the source; for linked CSS, the Designer saves the HTML and dirty linked stylesheets together. The source path and project root remain relevant to resolving partials and relative stylesheets. If a change cannot be applied, the status area reports the compiler or editing boundary; the previous preview is not a substitute for a successful compile.</p>
+<h2>Run means preview</h2>
+<p><code>Run</code> compiles the current supported document and opens a separate preview window. That preview supplies a small set of Designer-owned demonstration handlers, such as reading a field or changing a sample layout. It does not load your application’s C# form class, invoke its event-handler registrations or reproduce its service setup. Use the normal application project and its host to check those behaviours.</p>
+<p>The Designer supports the HTML/CSS and editing features listed in its status messages. It is not a web browser or a complete visual form builder. Some source-preserving modes disable visual edits, and Inspector edits cover specific properties only. Check the status message and save prompts before opening another source file. For the application build and runtime loop, see <a href="first-application.html">Your first Gubb app</a> and <a href="testing.html">Test an application</a>.</p>
+
+
+
+    </article></main>
+    <footer>Gubb 0.8.0 is under construction. APIs and compiled form formats may change; no compatibility guarantee is made.</footer>
+  </div>
+</body>
+</html>

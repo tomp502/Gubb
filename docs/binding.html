@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Binding — Gubb 0.8</title>
+  <link rel="stylesheet" href="docs.css">
+  <link rel="stylesheet" href="code.css">
+  
+  <script src="code.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8</a></header>
+  <div class="docs-layout">
+    <nav class="docs-nav" aria-label="Documentation">
+        <a href="index.html">Gubb documentation</a>
+        <a href="first-application.html">Your first Gubb app</a>
+        <a href="layout.html">Let the form resize</a>
+        <a href="events.html">Events</a>
+        <a href="binding.html" aria-current="page">Binding</a>
+        <a href="styling.html">Styling</a>
+        <a href="windows.html">Windows</a>
+        <a href="designer.html">Designer</a>
+        <a href="testing.html">Testing</a>
+        <a href="components.html">Components</a>
+        <a href="build-and-distribute.html">Build and distribute</a>
+        <a href="compiled-format.html">Compiled form format</a>
+        <a href="reference.html">Quick reference</a>
+        <a href="recipes.html">Application recipes</a>
+        <a href="themes-and-frames.html">Themes and frames</a>
+    </nav>
+    <main id="content" tabindex="-1"><article>
+<h1>Bind a compiled form to a model</h1>
+
+<p>HTML-first two-way binding keeps the field layout in the form and current values in ordinary .NET objects. The build reads HTML binding declarations and generates C# for typed property access. The compiled form supplies the controls; application code creates the model and attaches the generated binding object when the form loads.</p>
+
+<pre><code class="language-html">&lt;div id="order" data-gubb-model="ShippingBilling.Binding.OrderModel"&gt;
+  &lt;label id="summary" data-gubb-bind-text="Summary"&gt;&lt;/label&gt;
+  &lt;div id="shipping" data-gubb-include="Address.html"
+       data-gubb-bind-model="ShippingAddress"&gt;&lt;/div&gt;
+  &lt;div id="billing" data-gubb-include="Address.html"
+       data-gubb-bind-model="BillingAddress"&gt;&lt;/div&gt;
+&lt;/div&gt;
+
+&lt;!-- Address.html --&gt;
+&lt;div data-gubb-model="ShippingBilling.Binding.AddressModel"&gt;
+  &lt;input id="postcode" type="text" data-gubb-bind-value="Postcode"
+         data-gubb-bind-mode="two-way"&gt;
+&lt;/div&gt;
+</code></pre>
+
+<p>The root <code>data-gubb-model</code> identifies the model shape to the compiler. <code>data-gubb-include</code> adds a reusable partial, and <code>data-gubb-bind-model</code> selects the parent property supplied to that partial. <code>data-gubb-bind-text</code> is one-way: model changes update the label. <code>data-gubb-bind-value</code> with <code>data-gubb-bind-mode="two-way"</code> also sends accepted editor values back to the model.</p>
+
+<p>The model remains ordinary .NET code. This excerpt uses <code>using System.ComponentModel;</code> and the <code>ShippingBilling.Binding</code> namespace required by the markup model names. Each address notifies when its postcode changes; the order relays either address change as a summary change.</p>
+
+<pre><code class="language-csharp">using System.ComponentModel;
+namespace ShippingBilling.Binding;
+
+public sealed class AddressModel(string postcode) : INotifyPropertyChanged
+{
+    private string _postcode = postcode;
+    public event PropertyChangedEventHandler? PropertyChanged;
+    public string Postcode
+    {
+        get =&gt; _postcode;
+        set
+        {
+            if (_postcode == value) return;
+            _postcode = value;
+            PropertyChanged?.Invoke(this, new(nameof(Postcode)));
+        }
+    }
+}
+
+public sealed class OrderModel : INotifyPropertyChanged, IDisposable
+{
+    public OrderModel(AddressModel shipping, AddressModel billing)
+    {
+        ShippingAddress = shipping;
+        BillingAddress = billing;
+        shipping.PropertyChanged += OnAddressChanged;
+        billing.PropertyChanged += OnAddressChanged;
+    }
+    public AddressModel ShippingAddress { get; }
+    public AddressModel BillingAddress { get; }
+    public string Summary =&gt; $"Shipping: {ShippingAddress.Postcode}    Billing: {BillingAddress.Postcode}";
+    public event PropertyChangedEventHandler? PropertyChanged;
+    public void Dispose()
+    {
+        ShippingAddress.PropertyChanged -= OnAddressChanged;
+        BillingAddress.PropertyChanged -= OnAddressChanged;
+    }
+    private void OnAddressChanged(object? sender, PropertyChangedEventArgs args) =&gt;
+        PropertyChanged?.Invoke(this, new(nameof(Summary)));
+}
+</code></pre>
+
+<p>For this form, the generated helper subscribes to these notifications and connects the declared controls. The C# form must create that helper:</p>
+
+<p>This is an <code>OnLoad</code> excerpt from <code>ShippingBillingForm</code>, using <code>Gubb.Controls</code> and <code>Gubb.Hosting</code>.</p>
+<pre><code class="language-csharp">protected override void OnLoad(UiWindow window)
+{
+    var shipping = new AddressModel("SW1A 2AA");
+    var billing = new AddressModel("EH1 1YZ");
+    var order = Own(new OrderModel(shipping, billing));
+    Own(FormBindings.Attach(Instance, order));
+}
+</code></pre>
+
+<p>The Shipping/Billing project is package-only. The following source-sample setup is for a form declaring these same bindings; its generated resource and binding class use the same names as the package route.</p>
+<p>Source project:</p>
+<pre><code class="language-xml">&lt;Import Project="../Shared/Gubb.SourceForms.targets" /&gt;
+&lt;ItemGroup&gt;
+  &lt;GubbStarterForm Include="Form.html"
+                   OutputFile="Form.gubb"
+                   ResourceName="ShippingBilling.Binding.Form.gubb"
+                   BindingClass="ShippingBilling.Binding.FormBindings" /&gt;
+&lt;/ItemGroup&gt;</code></pre>
+<p>Package project:</p>
+<pre><code class="language-xml">&lt;ItemGroup&gt;
+  &lt;GubbForm Include="Form.html"
+             OutputFile="Form.gubb"
+             ResourceName="ShippingBilling.Binding.Form.gubb"
+             BindingClass="ShippingBilling.Binding.FormBindings" /&gt;
+&lt;/ItemGroup&gt;</code></pre>
+<p>Both build routes compile the binding declarations into that helper class. The root model attribute alone does not attach anything at runtime: application code must create the model and call <code>FormBindings.Attach</code>; otherwise the controls remain unbound. The blank <code>Gubb.HelloWorld</code> sample has no bindings until you add them.</p>
+
+<p>Each <code>Own</code> call returns the supplied resource so it can be registered inline. Cleanup runs in reverse order, detaching the generated binding before disposing the model. For an imperative comparison, a single field can use <code>Own(UiBinding.BindText(...))</code>; this is useful for a small exception, while generated HTML bindings keep repeated fields and partials consistent.</p>
+
+<p>Inside <code>ShippingBillingForm.OnLoad</code>, with <code>using Gubb.Controls;</code>, the manual comparison owns its binding the same way:</p>
+<pre><code class="language-csharp">var manualAddress = new AddressModel("AB1 2CD");
+Own(UiBinding.BindText(GetControl&lt;TextBox&gt;("manual-postcode"),
+    manualAddress, nameof(AddressModel.Postcode),
+    value =&gt; value.Postcode, (value, text) =&gt; value.Postcode = text));
+</code></pre>
+
+<p>Binding is not a domain validation framework. Keep validation rules in the model or application service, and decide what an invalid value should do before exposing a setter to an editor. Notifications are what carry accepted model changes back to bound controls. Read <a href="events.html">Events</a>, <a href="components.html">Components</a> and <a href="compiled-format.html">Compiled format</a> for related lifecycle and build details.</p>
+
+
+
+
+
+<p>To follow the complete example, open <code>samples/ShippingBilling.Binding/Form.html</code> and <code>samples/ShippingBilling.Binding/ShippingBilling.Binding.csproj</code>.</p>
+
+    </article></main>
+    <footer>Gubb 0.8.0 is under construction. APIs and compiled form formats may change; no compatibility guarantee is made.</footer>
+  </div>
+</body>
+</html>

@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Windows — Gubb 0.8</title>
+  <link rel="stylesheet" href="docs.css">
+  <link rel="stylesheet" href="code.css">
+  
+  <script src="code.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8</a></header>
+  <div class="docs-layout">
+    <nav class="docs-nav" aria-label="Documentation">
+        <a href="index.html">Gubb documentation</a>
+        <a href="first-application.html">Your first Gubb app</a>
+        <a href="layout.html">Let the form resize</a>
+        <a href="events.html">Events</a>
+        <a href="binding.html">Binding</a>
+        <a href="styling.html">Styling</a>
+        <a href="windows.html" aria-current="page">Windows</a>
+        <a href="designer.html">Designer</a>
+        <a href="testing.html">Testing</a>
+        <a href="components.html">Components</a>
+        <a href="build-and-distribute.html">Build and distribute</a>
+        <a href="compiled-format.html">Compiled form format</a>
+        <a href="reference.html">Quick reference</a>
+        <a href="recipes.html">Application recipes</a>
+        <a href="themes-and-frames.html">Themes and frames</a>
+    </nav>
+    <main id="content" tabindex="-1"><article>
+<h1>Choose a window host and frame</h1>
+<p class="lede">A Gubb form is rendered inside a native desktop window. The project target selects the host; the application can select a renderer where that host supports more than one.</p>
+<h2>Run an ordinary form</h2>
+<p><code>GubbApplication</code> selects the host compiled into the application. A Win32 build uses the Windows host; a Wayland build uses the Wayland host. The normal rendering choice is Vulkan. On Win32, an application can instead pass the GDI renderer:</p>
+<pre><code class="language-csharp">using Gubb.Hosting;
+using Gubb.Hosting.Win32;
+
+GubbApplication.Run(form, Win32Hosting.CreateGdiRendering());</code></pre>
+<p>GDI is a Windows option. The Wayland host uses Vulkan; there is no GDI renderer on Linux. The form, controls, events and authored UI remain the same, while the renderer changes how Gubb draws them. Vulkan also needs a compatible graphics driver at runtime. See <a href="first-application.html">Your first Gubb app</a> and <a href="build-and-distribute.html">Build and distribute</a>.</p>
+<h2>Choose the frame</h2>
+<p><code>UiWindowOptions.Frame</code> accepts <code>UiFrameMode.Native</code>, <code>UiFrameMode.GubbDrawn</code> or <code>UiFrameMode.Frameless</code>. The default is <code>GubbDrawn</code>. Native asks the platform host to use the platform frame; Gubb-drawn puts Gubb’s caption and frame controls inside the client rendering; frameless requests a window without either frame. For example:</p>
+<pre><code class="language-csharp">using Gubb.Hosting;
+
+var options = new UiWindowOptions(
+    "My application", 900, 600,
+    Frame: UiFrameMode.Native);</code></pre>
+<p>A frame value is a request to the host. On Wayland, decoration is negotiated with the compositor, which may choose the effective decoration. Keep the requested mode separate from any observed compositor result. Windows native frames follow Win32 window rules. With Gubb-drawn framing, Gubb draws the caption and buttons inside the client area.</p>
+<h2>Keep rendering ownership clear</h2>
+<p>Use an ordinary <code>UiForm</code> when Gubb should own the control tree, layout and input. A mixed window can combine Gubb controls with application-rendered Vulkan content. An application can also own its Vulkan window and render loop. These routes have different scheduling and lifetime responsibilities; an application-owned loop remains the application’s job.</p>
+<p>The Linux host targets Wayland. Linux/Wayland has only been tested through WSLg so far; testing on native Linux desktops is planned.</p>
+
+
+
+    </article></main>
+    <footer>Gubb 0.8.0 is under construction. APIs and compiled form formats may change; no compatibility guarantee is made.</footer>
+  </div>
+</body>
+</html>

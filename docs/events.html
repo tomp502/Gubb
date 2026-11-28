@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Events — Gubb 0.8</title>
+  <link rel="stylesheet" href="docs.css">
+  <link rel="stylesheet" href="code.css">
+  
+  <script src="code.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8</a></header>
+  <div class="docs-layout">
+    <nav class="docs-nav" aria-label="Documentation">
+        <a href="index.html">Gubb documentation</a>
+        <a href="first-application.html">Your first Gubb app</a>
+        <a href="layout.html">Let the form resize</a>
+        <a href="events.html" aria-current="page">Events</a>
+        <a href="binding.html">Binding</a>
+        <a href="styling.html">Styling</a>
+        <a href="windows.html">Windows</a>
+        <a href="designer.html">Designer</a>
+        <a href="testing.html">Testing</a>
+        <a href="components.html">Components</a>
+        <a href="build-and-distribute.html">Build and distribute</a>
+        <a href="compiled-format.html">Compiled form format</a>
+        <a href="reference.html">Quick reference</a>
+        <a href="recipes.html">Application recipes</a>
+        <a href="themes-and-frames.html">Themes and frames</a>
+    </nav>
+    <main id="content" tabindex="-1"><article>
+<h1>Connect events to application code</h1>
+
+<p>Keep window setup in a <code>UiForm</code> and connect ordinary control events in <code>OnLoad</code>. The first snippet is an excerpt inside an application form with an <code>int _count</code> field; the second calls <code>SaveRecord</code>, an application method rather than a Gubb API. Gubb prepares the compiled form before calling this method, so a typed lookup can fail early if an ID is missing or belongs to another control type. Use the control reference after lookup rather than searching the tree for every event.</p>
+
+<pre><code class="language-csharp">protected override void OnLoad(UiWindow window)
+{
+    Label count = GetControl&lt;Label&gt;("count");
+    Button increment = GetControl&lt;Button&gt;("increment");
+    EventHandler clicked = (_, _) =&gt; count.Text = $"Count: {++_count}";
+
+    increment.Click += clicked;
+    Own(() =&gt; increment.Click -= clicked);
+}
+</code></pre>
+
+<p><code>Own</code> accepts an <code>IDisposable</code> or cleanup action. The form runs owned cleanup in reverse registration order before retiring its prepared controls. That order is useful when later resources depend on earlier ones: register a model first, then its binding, then event unsubscriptions. It makes the lifetime explicit and ensures subscriptions are removed while their controls still exist. Handlers should update model or control state on the UI thread; marshal work back to the UI context before changing controls from background work.</p>
+
+<p>For declarative event wiring, a supported authored click key can refer to an entry in <code>GetEventHandlers</code>. The key is a name chosen by the application, not a method name resolved by reflection.</p>
+
+<pre><code class="language-html">&lt;button id="save" data-gubb-on-click="save-record"&gt;Save&lt;/button&gt;
+</code></pre>
+<pre><code class="language-csharp">protected override IReadOnlyDictionary&lt;string, EventHandler&gt; GetEventHandlers() =&gt;
+    new Dictionary&lt;string, EventHandler&gt;
+    {
+        ["save-record"] = (_, _) =&gt; SaveRecord()
+    };
+</code></pre>
+
+<p>The handler key in the compiled form must be present in the map. A missing or misspelt key is a form preparation error; adding a map entry alone does not attach an event to markup. Use <code>OnLoad</code> when an action needs typed controls or form state, and use authored wiring when the compiled event key is part of the form definition. See <a href="first-application.html">First application</a>, <a href="binding.html">Binding</a> and <a href="windows.html">Windows</a>.</p>
+
+<p>Partial forms create a lookup boundary. <code>GetControl&lt;T&gt;</code> searches from the form instance and does not return nested <code>UiInstance</code> boundaries. Find the partial boundary with <code>Instance.FindAll&lt;UiInstance&gt;("quote-fields")</code>, require exactly one match, then call <code>fields.Find&lt;TextBox&gt;("price")</code> for its local controls. This explicit step prevents accidentally binding a control from a different repeated partial.</p>
+
+
+
+
+
+    </article></main>
+    <footer>Gubb 0.8.0 is under construction. APIs and compiled form formats may change; no compatibility guarantee is made.</footer>
+  </div>
+</body>
+</html>

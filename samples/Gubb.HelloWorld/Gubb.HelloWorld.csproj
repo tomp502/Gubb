@@ -1,0 +1,49 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Configurations>Debug;Release;WaylandDebug</Configurations>
+    <GubbUsePackages Condition="'$(GubbUsePackages)' == ''">false</GubbUsePackages>
+    <GubbPackageVersion Condition="'$(GubbPackageVersion)' == ''">0.8.0</GubbPackageVersion>
+    <GubbPlatform Condition="'$(GubbPlatform)' == '' and '$(Configuration)' == 'WaylandDebug'">Wayland</GubbPlatform>
+    <GubbPlatform Condition="'$(GubbPlatform)' == '' and '$(OS)' == 'Windows_NT'">Win32</GubbPlatform>
+    <GubbPlatform Condition="'$(GubbPlatform)' == ''">Wayland</GubbPlatform>
+    <TargetFramework Condition="'$(GubbPlatform)' == 'Win32'">net10.0-windows</TargetFramework>
+    <TargetFramework Condition="'$(GubbPlatform)' == 'Wayland'">net10.0</TargetFramework>
+    <OutputType Condition="'$(GubbPlatform)' == 'Win32'">WinExe</OutputType>
+    <OutputType Condition="'$(GubbPlatform)' == 'Wayland'">Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Configuration)' == 'WaylandDebug'">
+    <RuntimeIdentifier Condition="'$(GubbPlatform)' == 'Wayland' and '$(RuntimeIdentifier)' == ''">linux-x64</RuntimeIdentifier>
+    <DebugSymbols>true</DebugSymbols>
+    <DebugType>portable</DebugType>
+    <Optimize>false</Optimize>
+    <DefineConstants>$(DefineConstants);DEBUG;TRACE</DefineConstants>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(GUBB_PACKAGE_FEED)' != ''">
+    <RestoreAdditionalProjectSources>$(RestoreAdditionalProjectSources);$(GUBB_PACKAGE_FEED)</RestoreAdditionalProjectSources>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(GubbUsePackages)' == 'true' and '$(GubbPlatform)' == 'Win32'">
+    <PackageReference Include="Gubb.Windows" Version="[$(GubbPackageVersion)]" />
+    <GubbForm Include="Form.html" OutputFile="Form.gubb" ResourceName="Gubb.HelloWorld.Form.gubb" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(GubbUsePackages)' == 'true' and '$(GubbPlatform)' == 'Wayland'">
+    <PackageReference Include="Gubb.Wayland" Version="[$(GubbPackageVersion)]" />
+    <GubbForm Include="Form.html" OutputFile="Form.gubb" ResourceName="Gubb.HelloWorld.Form.gubb" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(GubbUsePackages)' != 'true' and '$(GubbPlatform)' == 'Win32'">
+    <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Win32/Gubb.Hosting.Desktop.Win32.csproj" />
+    <GubbStarterForm Include="Form.html" OutputFile="Form.gubb" ResourceName="Gubb.HelloWorld.Form.gubb" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(GubbUsePackages)' != 'true' and '$(GubbPlatform)' == 'Wayland'">
+    <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Wayland/Gubb.Hosting.Desktop.Wayland.csproj" />
+    <GubbStarterForm Include="Form.html" OutputFile="Form.gubb" ResourceName="Gubb.HelloWorld.Form.gubb" />
+  </ItemGroup>
+
+  <Import Project="../Shared/Gubb.SourceForms.targets" Condition="'$(GubbUsePackages)' != 'true'" />
+</Project>

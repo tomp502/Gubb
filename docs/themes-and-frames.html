@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Themes and frames — Gubb 0.8</title>
+  <link rel="stylesheet" href="docs.css">
+  <link rel="stylesheet" href="code.css">
+  
+  <script src="code.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8</a></header>
+  <div class="docs-layout">
+    <nav class="docs-nav" aria-label="Documentation">
+        <a href="index.html">Gubb documentation</a>
+        <a href="first-application.html">Your first Gubb app</a>
+        <a href="layout.html">Let the form resize</a>
+        <a href="events.html">Events</a>
+        <a href="binding.html">Binding</a>
+        <a href="styling.html">Styling</a>
+        <a href="windows.html">Windows</a>
+        <a href="designer.html">Designer</a>
+        <a href="testing.html">Testing</a>
+        <a href="components.html">Components</a>
+        <a href="build-and-distribute.html">Build and distribute</a>
+        <a href="compiled-format.html">Compiled form format</a>
+        <a href="reference.html">Quick reference</a>
+        <a href="recipes.html">Application recipes</a>
+        <a href="themes-and-frames.html" aria-current="page">Themes and frames</a>
+    </nav>
+    <main id="content" tabindex="-1"><article>
+<header>
+      <h1>Themes and frames</h1>
+      <p>Calculator captures from Gubb on Windows. The paired theme views show GDI on the left and Vulkan on the right.</p>
+    </header>
+
+    <section class="theme-hero" aria-labelledby="themes-heading">
+      <h2 id="themes-heading">Six Calculator appearances</h2>
+      <p>The calculation remains 0. The Light Vulkan view includes a minimise-button hover state.</p>
+      <figure>
+        <img class="theme-hero-image" id="theme-motion" src="assets/themes/01-winforms-light.png" data-animation="assets/calculator-renderers.gif" alt="WinForms Light Calculator, paired GDI and Vulkan stills" width="928" height="644">
+        <figcaption id="motion-caption">WinForms Light — GDI and Vulkan, shown side by side.</figcaption>
+      </figure>
+      <div class="theme-controls">
+        <button id="motion-toggle" type="button" aria-pressed="false">Play theme cycle</button>
+        <label for="theme-choice">Choose an appearance</label>
+        <select id="theme-choice">
+          <option value="01-winforms-light.png">WinForms Light</option>
+          <option value="02-winforms-dark.png">WinForms Dark</option>
+          <option value="03-dark-instrument.png">Dark Instrument</option>
+          <option value="04-windows-xp-blue.png">Windows XP Blue</option>
+          <option value="05-windows-7.png">Windows 7</option>
+          <option value="06-gubb.png">Gubb</option>
+        </select>
+      </div>
+    </section>
+
+    <section aria-labelledby="frames-heading">
+      <h2 id="frames-heading">Three window frames</h2>
+      <p>All three captures use Vulkan and WinForms Dark.</p>
+      <figure class="frame-strip">
+        <img src="assets/calculator-frames-vulkan.png" alt="WinForms Dark Calculator in native, Gubb-drawn and frameless windows, all using Vulkan" width="1346" height="642">
+        <figcaption>Native, Gubb-drawn and frameless — Vulkan, WinForms Dark.</figcaption>
+      </figure>
+      <p class="frame-links" aria-label="Full-window frame captures">
+        <a href="assets/frames/native-vulkan.png">Full native-frame capture</a>
+        <a href="assets/frames/gubb-drawn-vulkan.png">Full Gubb-drawn capture</a>
+        <a href="assets/frames/frameless-vulkan.png">Full frameless capture</a>
+      </p>
+      <p><a href="assets/calculator-frames-vulkan.gif">Open the separate Vulkan frame cycle</a></p>
+    </section>
+
+    <section aria-labelledby="designer-heading">
+      <h2 id="designer-heading">Designer workspace</h2>
+      <figure class="designer">
+        <img src="assets/designer-workspace.png" alt="Gubb Designer with a selected display label, source, preview and inspector" width="1477" height="903">
+        <figcaption>The selected display label, source, preview and inspector are visible.</figcaption>
+      </figure>
+    </section>
+<script>
+(() => {
+      const motion = document.querySelector('#theme-motion');
+      const toggle = document.querySelector('#motion-toggle');
+      const caption = document.querySelector('#motion-caption');
+      const select = document.querySelector('#theme-choice');
+      const names = new Map([...select.options].map(option => [option.value, option.textContent]));
+      const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+      let playing = false;
+      const setMotion = (enabled) => {
+        playing = enabled;
+        motion.src = playing ? motion.dataset.animation : `assets/themes/${select.value}`;
+        toggle.setAttribute('aria-pressed', String(playing));
+        toggle.textContent = playing ? 'Show selected still' : 'Play theme cycle';
+        caption.textContent = playing
+          ? 'Paired GDI and Vulkan views cycle through six appearances.'
+          : `${names.get(select.value)} — GDI and Vulkan, shown side by side.`;
+      };
+      const showTheme = (file) => {
+        const name = names.get(file);
+        if (!name) return;
+        select.value = file;
+        setMotion(false);
+        motion.alt = `${name} Calculator, paired GDI and Vulkan stills`;
+      };
+      toggle.addEventListener('click', () => setMotion(!playing));
+      select.addEventListener('change', () => showTheme(select.value));
+      reduced.addEventListener?.('change', () => { if (reduced.matches) setMotion(false); });
+    })();
+</script>
+    </article></main>
+    <footer>Gubb 0.8.0 is under construction. APIs and compiled form formats may change; no compatibility guarantee is made.</footer>
+  </div>
+</body>
+</html>

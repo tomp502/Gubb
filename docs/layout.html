@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Let the form resize — Gubb 0.8</title>
+  <link rel="stylesheet" href="docs.css">
+  <link rel="stylesheet" href="code.css">
+  
+  <script src="code.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8</a></header>
+  <div class="docs-layout">
+    <nav class="docs-nav" aria-label="Documentation">
+        <a href="index.html">Gubb documentation</a>
+        <a href="first-application.html">Your first Gubb app</a>
+        <a href="layout.html" aria-current="page">Let the form resize</a>
+        <a href="events.html">Events</a>
+        <a href="binding.html">Binding</a>
+        <a href="styling.html">Styling</a>
+        <a href="windows.html">Windows</a>
+        <a href="designer.html">Designer</a>
+        <a href="testing.html">Testing</a>
+        <a href="components.html">Components</a>
+        <a href="build-and-distribute.html">Build and distribute</a>
+        <a href="compiled-format.html">Compiled form format</a>
+        <a href="reference.html">Quick reference</a>
+        <a href="recipes.html">Application recipes</a>
+        <a href="themes-and-frames.html">Themes and frames</a>
+    </nav>
+    <main id="content" tabindex="-1"><article>
+<h1>Let the form resize</h1>
+<p class="lede">The window size is a host request. CSS arranges the retained controls inside the content box that the host supplies; it does not measure the outer frame.</p>
+
+<section aria-labelledby="model-heading">
+  <h2 id="model-heading">Size against the parent</h2>
+  <p>The Counter root, <code>.counter-form</code>, fills its available parent with <code>width: 100%</code> and <code>height: 100%</code>. Its <code>box-sizing: border-box</code> keeps the 20 CSS-pixel padding inside those declared dimensions. The two children form a centred column with a 12-pixel gap.</p>
+  <figure>
+    <div class="layout-figure" role="img" aria-label="Explanatory layout diagram: a root fills the available content box; twenty pixels of padding surround a centred label and button, separated by twelve pixels. This is not a captured Gubb window.">
+      <p class="figure-title">Counter content box · CSS pixels</p>
+      <div class="layout-root">
+        <span class="layout-root-label">.counter-form</span>
+        <div class="layout-controls">
+          <div class="layout-label">Count: 0</div>
+          <div class="layout-button">Increment</div>
+        </div>
+      </div>
+      <p class="figure-legend">Label: 32 px high · Button: 140 × 38 px · Gap: 12 px.</p>
+      <p class="figure-note">20 px padding is inside the root. The host’s outer frame is not part of this box.</p>
+    </div>
+    <figcaption>Conceptual diagram only; display scaling maps CSS pixels to physical pixels.</figcaption>
+  </figure>
+</section>
+
+<section aria-labelledby="rules-heading">
+  <h2 id="rules-heading">Keep the controls’ sizes explicit</h2>
+  <p>The label remains 32 CSS pixels high and uses a 24-pixel font. The button remains 140 by 38 CSS pixels. These sizes do not expand just because the window is wider.</p>
+  <pre><code class="language-css">.counter-form {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 20px;
+}
+.counter-value { height: 32px; font-size: 24px; }
+.counter-increment { width: 140px; height: 38px; font-size: 16px; }</code></pre>
+  <p>The zero minimums let the root shrink below its children’s natural minimum. They do not add scrolling or guarantee that the controls fit in an arbitrarily small window.</p>
+</section>
+
+<section aria-labelledby="resize-heading">
+  <h2 id="resize-heading">Try it in the running sample</h2>
+  <p>For this independent Counter example, open <code>Gubb.slnx</code> in the repository root, select <code>Gubb.Counter.Win32</code> as the startup project, choose its <strong>GDI renderer</strong> profile and press F5. Widen the window: the label and button should stay centred in the available content area with their 12-pixel gap. The padding stays within the root’s declared size. The <code>count</code> and <code>increment</code> IDs and C# click handler remain unchanged.</p>
+</section>
+
+<section aria-labelledby="mistakes-heading">
+  <h2 id="mistakes-heading">Three common layout mistakes</h2>
+  <ul>
+    <li><strong>An unresolved percentage.</strong> Percentage dimensions need a definite, non-cyclic parent size.</li>
+    <li><strong>Padding outside the box.</strong> A 100% content-box plus padding extends beyond the available parent size.</li>
+    <li><strong>Too little room for fixed controls.</strong> A fixed height does not grow when text wraps or a theme uses larger fonts; allow enough room for the contents.</li>
+  </ul>
+  <p>These examples use the current bounded layout behaviour. They do not imply browser-equivalent CSS or that every nested flex arrangement is supported.</p>
+</section>
+    </article></main>
+    <footer>Gubb 0.8.0 is under construction. APIs and compiled form formats may change; no compatibility guarantee is made.</footer>
+  </div>
+</body>
+</html>

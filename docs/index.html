@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Gubb documentation — Gubb 0.8</title>
+  <link rel="stylesheet" href="docs.css">
+  <link rel="stylesheet" href="code.css">
+  
+  <script src="code.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8</a></header>
+  <div class="docs-layout">
+    <nav class="docs-nav" aria-label="Documentation">
+        <a href="index.html" aria-current="page">Gubb documentation</a>
+        <a href="first-application.html">Your first Gubb app</a>
+        <a href="layout.html">Let the form resize</a>
+        <a href="events.html">Events</a>
+        <a href="binding.html">Binding</a>
+        <a href="styling.html">Styling</a>
+        <a href="windows.html">Windows</a>
+        <a href="designer.html">Designer</a>
+        <a href="testing.html">Testing</a>
+        <a href="components.html">Components</a>
+        <a href="build-and-distribute.html">Build and distribute</a>
+        <a href="compiled-format.html">Compiled form format</a>
+        <a href="reference.html">Quick reference</a>
+        <a href="recipes.html">Application recipes</a>
+        <a href="themes-and-frames.html">Themes and frames</a>
+    </nav>
+    <main id="content" tabindex="-1"><article>
+<h1>Gubb documentation</h1>
+<p class="lede">Build a native desktop app from a small HTML form, CSS layout and C# event handler. The source sample is the quickest way to see how those parts meet.</p>
+
+<p class="version-note"><strong>Gubb 0.8.0 is under construction.</strong> SDK packages have not been built or published. Start with the source checkout and its Visual Studio solution; package status and prerequisites are on <a href="build-and-distribute.html">Build and distribute</a>.</p>
+
+<section aria-labelledby="start-heading">
+  <h2 id="start-heading">Start with an app</h2>
+  <p>Open the blank HelloWorld sample from the repository solution and run its Project profile on Windows. Add an HTML label and CSS rule, then use the normal Visual Studio Build and F5 loop.</p>
+  <p><a href="first-application.html">Run the source HelloWorld app</a></p>
+</section>
+
+<section aria-labelledby="author-heading">
+  <h2 id="author-heading">Author the form</h2>
+  <p>Use HTML for the controls and their stable IDs, CSS for their layout, and C# for behaviour. The build compiles the authored form into a resource that the application loads into its retained UI tree.</p>
+  <ul>
+    <li><a href="layout.html">Let a form resize</a> — size the root against its available content box.</li>
+    <li><a href="compiled-format.html">What the compiled form contains</a> — follow source structure into runtime data.</li>
+    <li><a href="events.html">Events</a> and <a href="binding.html">binding</a> — connect controls to application state.</li>
+    <li><a href="styling.html">Styling</a> and <a href="themes-and-frames.html">themes and frames</a> — choose appearance and window presentation.</li>
+  </ul>
+</section>
+
+<section aria-labelledby="tools-heading">
+  <h2 id="tools-heading">Build and inspect</h2>
+  <ul>
+    <li><a href="designer.html">Designer</a> — edit authored forms and inspect their preview.</li>
+    <li><a href="testing.html">Testing</a> — use the supported test host and control observations.</li>
+    <li><a href="windows.html">Windows</a> — understand the first native backend.</li>
+    <li><a href="build-and-distribute.html">Build and distribute</a> — distinguish source projects from package consumers.</li>
+  </ul>
+</section>
+
+<section aria-labelledby="reference-heading">
+  <h2 id="reference-heading">Reference and recipes</h2>
+  <p>Find current control and property coverage in the <a href="reference.html">reference</a>. The <a href="components.html">components</a> guide covers reusable form parts; <a href="recipes.html">recipes</a> collects small application patterns.</p>
+</section>
+
+<p>Gubb draws its controls in native windows. Windows supports GDI and Vulkan rendering; Linux/Wayland uses Vulkan. A source build includes the shader compiler even when you run the GDI renderer. These guides describe the current 0.8.0 development surface, not a stable binary or file-format compatibility promise.</p>
+
+    </article></main>
+    <footer>Gubb 0.8.0 is under construction. APIs and compiled form formats may change; no compatibility guarantee is made.</footer>
+  </div>
+</body>
+</html>

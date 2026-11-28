@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Testing — Gubb 0.8</title>
+  <link rel="stylesheet" href="docs.css">
+  <link rel="stylesheet" href="code.css">
+  
+  <script src="code.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8</a></header>
+  <div class="docs-layout">
+    <nav class="docs-nav" aria-label="Documentation">
+        <a href="index.html">Gubb documentation</a>
+        <a href="first-application.html">Your first Gubb app</a>
+        <a href="layout.html">Let the form resize</a>
+        <a href="events.html">Events</a>
+        <a href="binding.html">Binding</a>
+        <a href="styling.html">Styling</a>
+        <a href="windows.html">Windows</a>
+        <a href="designer.html">Designer</a>
+        <a href="testing.html" aria-current="page">Testing</a>
+        <a href="components.html">Components</a>
+        <a href="build-and-distribute.html">Build and distribute</a>
+        <a href="compiled-format.html">Compiled form format</a>
+        <a href="reference.html">Quick reference</a>
+        <a href="recipes.html">Application recipes</a>
+        <a href="themes-and-frames.html">Themes and frames</a>
+    </nav>
+    <main id="content" tabindex="-1"><article>
+<h1>Test an application with the GUI driver</h1>
+<p class="lede">The opt-in GUI driver launches a Windows Gubb application, authenticates to its test connection, then reads supported control state and sends bounded input actions.</p>
+<h2>Attach only when requested</h2>
+<p>Ordinary applications need not expose a test connection. A form can attach when the driver supplies its private launch environment and own the connection for the form lifetime:</p>
+<pre><code class="language-csharp">protected override void OnLoad(UiWindow window)
+{
+    IDisposable? connection = GubbTestHost.ConnectIfRequested(window);
+    if (connection is not null)
+        Own(connection);
+}</code></pre>
+<p>If the driver did not opt in, <code>ConnectIfRequested</code> returns <code>null</code> and the application continues normally. Owning only a non-null connection avoids registering an invalid disposable and lets form retirement stop the observer. Do not add separate public test ports, unauthenticated commands or test-only input paths.</p>
+<h2>Launch and assert</h2>
+<p>The public source project <code>Gubb.Testing</code> provides <code>GubbTest.RunAsync</code>. Its callback receives a <code>GubbTestApp</code> and cancellation token. This complete helper follows the real Button Semantics case in the source TestScripter:</p>
+<pre><code class="language-csharp">using Gubb.Testing;
+
+static async Task CheckButtonAsync(string executable)
+{
+    await GubbTest.RunAsync(executable, async (app, token) =&gt;
+    {
+        GubbTestWindow window = app.MainWindow;
+        await window.ById("button-semantics-click-count")
+            .ExpectTextAsync("Clicks: 0", token);
+        await window.ById("button-semantics-target").ClickAsync(token);
+        await window.ById("button-semantics-click-count")
+            .ExpectTextAsync("Clicks: 1", token);
+    }, new GubbTestOptions { Arguments = ["--button-semantics"] });
+}</code></pre>
+<p>Pass the built <code>Gubb.Playground.Win32</code> executable as <code>executable</code>. This case uses the sample’s selected renderer and needs an interactive, unobstructed Windows desktop.</p>
+<p>That check proves the launched sample exposed the expected control, accepted a click, and published the changed label. It does not prove appearance, accessibility, every keyboard route or behaviour outside the assertions. Extend a case only with IDs and actions that the application already supports.</p>
+<h2>Read refusals correctly</h2>
+<p>Admission is deliberately narrow. The driver authenticates the launched process and checks that a requested control or action belongs to the supported current window state. Unsupported operations, stale targets and ambiguous observations fail before input is sent; a refused action is not an application interaction failure. A child that fails before authentication is a startup failure to investigate separately. Preserve the receipt and exact refusal when triaging either outcome.</p>
+<p><code>ReadGeometryAsync</code> supports the Win32 main window. Wayland and WSLg use a separate startup relay; they do not expose this geometry API. Package status is on <a href="build-and-distribute.html">Build and distribute</a>.</p>
+
+
+    </article></main>
+    <footer>Gubb 0.8.0 is under construction. APIs and compiled form formats may change; no compatibility guarantee is made.</footer>
+  </div>
+</body>
+</html>

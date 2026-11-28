@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Compiled form format — Gubb 0.8</title>
+  <link rel="stylesheet" href="docs.css">
+  <link rel="stylesheet" href="code.css">
+    <link rel="stylesheet" href="compiled-format.css">
+  <script src="code.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8</a></header>
+  <div class="docs-layout">
+    <nav class="docs-nav" aria-label="Documentation">
+        <a href="index.html">Gubb documentation</a>
+        <a href="first-application.html">Your first Gubb app</a>
+        <a href="layout.html">Let the form resize</a>
+        <a href="events.html">Events</a>
+        <a href="binding.html">Binding</a>
+        <a href="styling.html">Styling</a>
+        <a href="windows.html">Windows</a>
+        <a href="designer.html">Designer</a>
+        <a href="testing.html">Testing</a>
+        <a href="components.html">Components</a>
+        <a href="build-and-distribute.html">Build and distribute</a>
+        <a href="compiled-format.html" aria-current="page">Compiled form format</a>
+        <a href="reference.html">Quick reference</a>
+        <a href="recipes.html">Application recipes</a>
+        <a href="themes-and-frames.html">Themes and frames</a>
+    </nav>
+    <main id="content" tabindex="-1"><article>
+<h1>Inside a compiled form</h1>
+<p class="lede">A <code>.gubb</code> file stores indexed strings, control records and style rules. This view follows one small Counter example from its HTML and CSS into those records.</p>
+
+<section class="cf-section" aria-labelledby="cf-inspector-heading">
+  <h2 id="cf-inspector-heading">Read the file from left to right</h2>
+  <p>Source tokens use the same colours as their string references below. Each green node marker jumps to its record; blue <code>S#</code> links jump to one shared string, and amber marks a typed value.</p>
+
+  <figure class="cf-figure" aria-labelledby="cf-figure-title">
+    <div class="cf-figure-head">
+      <h3 id="cf-figure-title">Counter file inspector</h3>
+      <p>Illustrative records and indices; follows the format, not captured compiler output.</p>
+    </div>
+    <div class="cf-source">
+      <div class="cf-source-heading">
+        <h4>Authored source</h4>
+        <div class="cf-legend" aria-label="Colour key">
+          <span><i class="cf-swatch cf-blue" aria-hidden="true"></i>String reference</span>
+          <span><i class="cf-swatch cf-green" aria-hidden="true"></i>Node reference</span>
+          <span><i class="cf-swatch cf-amber" aria-hidden="true"></i>Typed value</span>
+          <span><i class="cf-swatch cf-neutral" aria-hidden="true"></i>Counts and flags</span>
+        </div>
+      </div>
+      <div class="cf-source-grid">
+        <div class="cf-source-block">
+          <h5>HTML <span class="cf-annotation-note">Green N labels link to records; they are not source text.</span></h5>
+          <pre><code data-highlight="manual"><a class="cf-ref cf-node" href="#n-0">N0</a> <span class="tok-punctuation">&lt;</span><span class="tok-tag"><a class="cf-ref cf-string" href="#s-1">div</a></span><span class="tok-punctuation">&gt;</span>
+  <a class="cf-ref cf-node" href="#n-1">N1</a> <span class="tok-punctuation">&lt;</span><span class="tok-tag"><a class="cf-ref cf-string" href="#s-2">label</a></span> <span class="tok-attr">id</span><span class="tok-punctuation">=</span><span class="tok-string">"<a class="cf-ref cf-string" href="#s-3">count</a>"</span>
+    <span class="tok-attr">class</span><span class="tok-punctuation">=</span><span class="tok-string">"<a class="cf-ref cf-string" href="#s-4">counter-value</a>"</span><span class="tok-punctuation">&gt;</span><a class="cf-ref cf-string" href="#s-5">Count: 0</a><span class="tok-punctuation">&lt;/</span><span class="tok-tag"><a class="cf-ref cf-string" href="#s-2">label</a></span><span class="tok-punctuation">&gt;</span>
+  <a class="cf-ref cf-node" href="#n-2">N2</a> <span class="tok-punctuation">&lt;</span><span class="tok-tag"><a class="cf-ref cf-string" href="#s-6">button</a></span> <span class="tok-attr">id</span><span class="tok-punctuation">=</span><span class="tok-string">"<a class="cf-ref cf-string" href="#s-7">increment</a>"</span><span class="tok-punctuation">&gt;</span><a class="cf-ref cf-string" href="#s-8">Increment</a><span class="tok-punctuation">&lt;/</span><span class="tok-tag"><a class="cf-ref cf-string" href="#s-6">button</a></span><span class="tok-punctuation">&gt;</span>
+<span class="tok-punctuation">&lt;/</span><span class="tok-tag"><a class="cf-ref cf-string" href="#s-1">div</a></span><span class="tok-punctuation">&gt;</span></code></pre>
+        </div>
+        <div class="cf-source-block">
+          <h5>CSS</h5>
+          <pre><code data-highlight="manual"><span class="tok-selector">.<a class="cf-ref cf-string" href="#s-4">counter-value</a></span> <span class="tok-punctuation">{</span> <span class="tok-property"><a class="cf-ref cf-string" href="#s-10">height</a></span><span class="tok-punctuation">:</span> <span class="tok-number"><a class="cf-ref cf-value" href="#r-0">32px</a></span><span class="tok-punctuation">;</span> <span class="tok-punctuation">}</span></code></pre>
+        </div>
+      </div>
+    </div>
+
+    <div class="cf-file-order" aria-label="Stored section order">
+      <div class="cf-file-block cf-header-block"><strong>Header</strong><span><code>GUBB</code> · hex 47 55 42 42 · schema 8 · reserved 0</span><small>8 bytes</small></div>
+      <div class="cf-file-block"><strong>String pool</strong><span>11 entries</span><small>count + UTF-8 strings</small></div>
+      <div class="cf-file-block"><strong>Nodes</strong><span>3 records · root <a class="cf-ref cf-node" href="#n-0">N0</a></span><small>ordered content</small></div>
+      <div class="cf-file-block"><strong>Style rules</strong><span>1 record</span><small>selector + declaration</small></div>
+      <div class="cf-file-block"><strong>Source map</strong><span>0 locations</span><small>count + location records</small></div>
+    </div>
+    <p class="cf-strip-note">Sections are shown in write order, not byte proportions. Counts and string references are little-endian 32-bit integers; optional string references use −1. The file has no offset directory.</p>
+
+    <div class="cf-record-grid">
+      <section class="cf-record-panel" aria-labelledby="cf-strings-heading">
+        <h4 id="cf-strings-heading">String pool <span>11 entries</span></h4>
+        <div class="cf-table-scroll" role="region" tabindex="0" aria-label="String pool records">
+          <table>
+            <thead><tr><th scope="col">Index</th><th scope="col">Stored UTF-8 text</th></tr></thead>
+            <tbody>
+              <tr id="s-0"><th scope="row"><code>S0</code></th><td>element</td></tr>
+              <tr id="s-1"><th scope="row"><code>S1</code></th><td>div</td></tr>
+              <tr id="s-2"><th scope="row"><code>S2</code></th><td>label</td></tr>
+              <tr id="s-3"><th scope="row"><code>S3</code></th><td>count</td></tr>
+              <tr id="s-4"><th scope="row"><code>S4</code></th><td>counter-value</td></tr>
+              <tr id="s-5"><th scope="row"><code>S5</code></th><td>Count: 0</td></tr>
+              <tr id="s-6"><th scope="row"><code>S6</code></th><td>button</td></tr>
+              <tr id="s-7"><th scope="row"><code>S7</code></th><td>increment</td></tr>
+              <tr id="s-8"><th scope="row"><code>S8</code></th><td>Increment</td></tr>
+              <tr id="s-9"><th scope="row"><code>S9</code></th><td>.counter-value</td></tr>
+              <tr id="s-10"><th scope="row"><code>S10</code></th><td>height</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+      <section class="cf-record-panel" aria-labelledby="cf-nodes-heading">
+        <h4 id="cf-nodes-heading">Node records <span>3 records</span></h4>
+        <div class="cf-node-list">
+          <article class="cf-node-record" id="n-0">
+            <h5><a class="cf-ref cf-node" href="#n-0">N0</a> · root</h5>
+            <dl>
+              <dt>Kind</dt><dd><a class="cf-ref cf-string" href="#s-0">S0</a> element</dd>
+              <dt>ID</dt><dd class="cf-neutral-text">−1 (none)</dd>
+              <dt>Tag</dt><dd><a class="cf-ref cf-string" href="#s-1">S1</a> div</dd>
+              <dt>Content</dt><dd><span class="cf-neutral-text">2 items:</span> <a class="cf-ref cf-node" href="#n-1">byte 1 → N1</a>, <a class="cf-ref cf-node" href="#n-2">byte 1 → N2</a></dd>
+            </dl>
+          </article>
+          <article class="cf-node-record" id="n-1">
+            <h5><a class="cf-ref cf-node" href="#n-1">N1</a></h5>
+            <dl>
+              <dt>Kind</dt><dd><a class="cf-ref cf-string" href="#s-2">S2</a> label</dd>
+              <dt>ID</dt><dd><a class="cf-ref cf-string" href="#s-3">S3</a> count</dd>
+              <dt>Tag</dt><dd><a class="cf-ref cf-string" href="#s-2">S2</a> label</dd>
+              <dt>Class</dt><dd><a class="cf-ref cf-string" href="#s-4">S4</a> counter-value</dd>
+              <dt>Content</dt><dd><span class="cf-neutral-text">1 item:</span> byte 2 → <a class="cf-ref cf-string" href="#s-5">S5</a> Count: 0</dd>
+            </dl>
+          </article>
+          <article class="cf-node-record" id="n-2">
+            <h5><a class="cf-ref cf-node" href="#n-2">N2</a></h5>
+            <dl>
+              <dt>Kind</dt><dd><a class="cf-ref cf-string" href="#s-6">S6</a> button</dd>
+              <dt>ID</dt><dd><a class="cf-ref cf-string" href="#s-7">S7</a> increment</dd>
+              <dt>Tag</dt><dd><a class="cf-ref cf-string" href="#s-6">S6</a> button</dd>
+              <dt>Content</dt><dd><span class="cf-neutral-text">1 item:</span> byte 2 → <a class="cf-ref cf-string" href="#s-8">S8</a> Increment</dd>
+            </dl>
+          </article>
+        </div>
+        <details class="cf-optional">
+          <summary>Zero-valued node fields</summary>
+          <p>All three records have boundary flag 0, zero properties, zero inline-style declarations and zero event bindings. N0 and N2 have zero classes. N1’s one class is shown above.</p>
+        </details>
+      </section>
+    </div>
+
+    <section class="cf-rule-panel" aria-labelledby="cf-rule-heading">
+      <h4 id="cf-rule-heading">Style rule <span>R0</span></h4>
+      <div class="cf-rule-grid" id="r-0">
+        <div><b>Selector text</b><a class="cf-ref cf-string" href="#s-9">S9</a> .counter-value</div>
+        <div><b>Viewport flag</b><span class="cf-neutral-text">0</span></div>
+        <div><b>Branches / parts</b><span class="cf-neutral-text">1 / 1</span></div>
+        <div><b>Relation byte</b><span class="cf-neutral-text">0 (None)</span></div>
+        <div><b>Tests</b><span class="cf-neutral-text">1: kind byte 3 (Class), value <a class="cf-ref cf-string" href="#s-4">S4</a></span></div>
+        <div><b>Declarations</b><span class="cf-neutral-text">1</span></div>
+        <div><b>Property</b><a class="cf-ref cf-string" href="#s-10">S10</a> height</div>
+        <div><b>Declaration</b><span class="cf-neutral-text">kind 1 (Typed), keyword 0 (Value), important 0</span></div>
+        <div class="cf-payload"><b>Payload</b><a class="cf-ref cf-value" href="#r-0">unit byte 1 (Pixels) · Float64 32.0</a></div>
+      </div>
+      <p class="cf-rule-note">The payload type comes from the registered height property; the file does not repeat a LayoutLength type tag here.</p>
+    </section>
+
+    <details class="cf-source-map">
+      <summary>Source map · count 0 locations</summary>
+      <p>The count field is always stored. Location records follow it when present; each stores: kind, owner index, item index, file string reference, line and column. A zero count means no location records follow.</p>
+    </details>
+  </figure>
+
+  <p>Each section follows the previous one; counts and indices let the reader find its fields. Every string entry starts with a 32-bit byte length, then its UTF-8 bytes. The string pool stores text once, so <a class="cf-ref cf-string" href="#s-4">S4</a> is reused by the label’s class and the selector test. Node content keeps child order and distinguishes a child-node index (byte 1) from a text string reference (byte 2).</p>
+  <p>A typed style value is stored as a compact binary value, not as a CSS string: this example’s pixel length is a unit byte followed by a 64-bit floating-point number. The runtime still creates controls, resolves styles and computes layout as state and window size change. The file contains no C# delegate, model object or final geometry. The Counter button’s click handler is attached by C# after loading.</p>
+</section>
+
+
+
+
+
+
+
+
+    </article></main>
+    <footer>Gubb 0.8.0 is under construction. APIs and compiled form formats may change; no compatibility guarantee is made.</footer>
+  </div>
+</body>
+</html>

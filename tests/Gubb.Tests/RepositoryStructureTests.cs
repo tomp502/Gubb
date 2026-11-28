@@ -34,6 +34,7 @@ public sealed class RepositoryStructureTests
         "samples/Gubb.Counter.Win32/Gubb.Counter.Win32.csproj",
         "samples/Gubb.Counter.Wayland/Gubb.Counter.Wayland.csproj",
         "samples/Gubb.CustomControls/Gubb.CustomControls.csproj",
+        "samples/Gubb.HelloWorld/Gubb.HelloWorld.csproj",
         "samples/Gubb.Settings.Sample/Gubb.Settings.Sample.csproj",
         "samples/SearchField.Library/Gubb.SearchField.csproj",
         "samples/SearchField.Consumer/Gubb.SearchField.Consumer.csproj",
@@ -95,6 +96,7 @@ public sealed class RepositoryStructureTests
             ["samples/Gubb.Counter.Win32/Gubb.Counter.Win32.csproj"] = ["src/Gubb.Hosting.Desktop.Win32/Gubb.Hosting.Desktop.Win32.csproj"],
             ["samples/Gubb.Counter.Wayland/Gubb.Counter.Wayland.csproj"] = ["src/Gubb.Hosting.Desktop.Wayland/Gubb.Hosting.Desktop.Wayland.csproj"],
             ["samples/Gubb.CustomControls/Gubb.CustomControls.csproj"] = ["src/Gubb/Gubb.csproj", "src/Gubb.Hosting.Desktop.Win32/Gubb.Hosting.Desktop.Win32.csproj", "src/Gubb.Hosting.Desktop.Wayland/Gubb.Hosting.Desktop.Wayland.csproj", "tools/Gubb.Build/Gubb.Build.csproj"],
+            ["samples/Gubb.HelloWorld/Gubb.HelloWorld.csproj"] = ["src/Gubb.Hosting.Desktop.Win32/Gubb.Hosting.Desktop.Win32.csproj", "src/Gubb.Hosting.Desktop.Wayland/Gubb.Hosting.Desktop.Wayland.csproj"],
             ["samples/SearchField.Library/Gubb.SearchField.csproj"] = ["src/Gubb.Hosting.Desktop.Win32/Gubb.Hosting.Desktop.Win32.csproj", "src/Gubb.Hosting.Desktop.Wayland/Gubb.Hosting.Desktop.Wayland.csproj", "tools/Gubb.Build/Gubb.Build.csproj"],
             ["samples/SearchField.Consumer/Gubb.SearchField.Consumer.csproj"] = ["samples/SearchField.Library/Gubb.SearchField.csproj", "samples/Gubb.CustomControls/Gubb.CustomControls.csproj", "src/Gubb.Hosting.Desktop.Win32/Gubb.Hosting.Desktop.Win32.csproj", "src/Gubb.Hosting.Desktop.Wayland/Gubb.Hosting.Desktop.Wayland.csproj", "tools/Gubb.Build/Gubb.Build.csproj"],
             ["samples/Gubb.Settings.Sample/Gubb.Settings.Sample.csproj"] = ["src/Gubb.Settings/Gubb.Settings.csproj"],
@@ -219,6 +221,7 @@ public sealed class RepositoryStructureTests
                 : path == "samples/Calculator/Gubb.Calculator.csproj"
                     ? new[] { "net10.0", "net10.0-windows" }
                     : path is "samples/Gubb.CustomControls/Gubb.CustomControls.csproj"
+                        or "samples/Gubb.HelloWorld/Gubb.HelloWorld.csproj"
                         or "samples/SearchField.Library/Gubb.SearchField.csproj"
                         or "samples/SearchField.Consumer/Gubb.SearchField.Consumer.csproj"
                         ? new[] { "net10.0", "net10.0-windows" }

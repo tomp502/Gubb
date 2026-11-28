@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Quick reference — Gubb 0.8</title>
+  <link rel="stylesheet" href="docs.css">
+  <link rel="stylesheet" href="code.css">
+  
+  <script src="code.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8</a></header>
+  <div class="docs-layout">
+    <nav class="docs-nav" aria-label="Documentation">
+        <a href="index.html">Gubb documentation</a>
+        <a href="first-application.html">Your first Gubb app</a>
+        <a href="layout.html">Let the form resize</a>
+        <a href="events.html">Events</a>
+        <a href="binding.html">Binding</a>
+        <a href="styling.html">Styling</a>
+        <a href="windows.html">Windows</a>
+        <a href="designer.html">Designer</a>
+        <a href="testing.html">Testing</a>
+        <a href="components.html">Components</a>
+        <a href="build-and-distribute.html">Build and distribute</a>
+        <a href="compiled-format.html">Compiled form format</a>
+        <a href="reference.html" aria-current="page">Quick reference</a>
+        <a href="recipes.html">Application recipes</a>
+        <a href="themes-and-frames.html">Themes and frames</a>
+    </nav>
+    <main id="content" tabindex="-1"><article>
+<h1>Quick reference</h1>
+<p class="lede">Gubb accepts a bounded, documented subset of HTML and CSS. These common forms map to Gubb controls; they do not make the compiler a browser or guarantee browser-equivalent rendering.</p>
+
+<section aria-labelledby="html-heading">
+  <h2 id="html-heading">Common HTML controls</h2>
+  <div class="table-scroll" role="region" aria-label="Common HTML controls" tabindex="0">
+    <table>
+      <thead><tr><th scope="col">Authored markup</th><th scope="col">Gubb control</th><th scope="col">Notes</th></tr></thead>
+      <tbody>
+        <tr><td><code>&lt;label id="name"&gt;Name&lt;/label&gt;</code></td><td>Label</td><td>Use an ID for a C# lookup; <code>for</code> can identify its input.</td></tr>
+        <tr><td><code>&lt;button type="button"&gt;Save&lt;/button&gt;</code></td><td>Button</td><td>Only <code>type="button"</code> is supported; submit/reset are not.</td></tr>
+        <tr><td><code>&lt;input type="text"&gt;</code><br><code>&lt;input type="password"&gt;</code></td><td>TextBox</td><td>Text, placeholder and input limits use the supported attributes.</td></tr>
+        <tr><td><code>&lt;input type="checkbox"&gt;</code></td><td>CheckBox</td><td>The <code>checked</code> attribute sets initial state.</td></tr>
+        <tr><td><code>&lt;input id="size-small" type="radio" data-gubb-group="size"&gt;</code></td><td>RadioButton</td><td>Give each radio an ID and a non-blank shared group key.</td></tr>
+        <tr><td><code>&lt;input type="range"&gt;</code></td><td>Slider</td><td>Use supported numeric <code>min</code>, <code>max</code>, <code>step</code> and <code>value</code>.</td></tr>
+        <tr><td><code>&lt;textarea&gt;…&lt;/textarea&gt;</code></td><td>TextEditor</td><td>Supports authored text, read-only and wrapping settings.</td></tr>
+        <tr><td><code>&lt;select&gt;&lt;option value="basic"&gt;Basic&lt;/option&gt;&lt;/select&gt;</code></td><td>DropDownList</td><td>Options are direct children with plain-text captions.</td></tr>
+        <tr><td><code>&lt;progress value="3" max="10"&gt;&lt;/progress&gt;</code></td><td>ProgressBar</td><td>Value and maximum are typed numeric inputs.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section aria-labelledby="markers-heading">
+  <h2 id="markers-heading">Marker and model-backed controls</h2>
+  <p>These controls use a specific HTML element and a <code>data-gubb-*</code> marker. In this table, bracket notation abbreviates an attribute selector; it is not complete markup. Boolean markers shown with <code>="true"</code> require that exact lower-case value. A marker selects the control; it is not always its full data model.</p>
+  <div class="table-scroll" role="region" aria-label="Marker controls" tabindex="0">
+    <table>
+      <thead><tr><th scope="col">Control</th><th scope="col">Source form</th><th scope="col">What to supply</th></tr></thead>
+      <tbody>
+        <tr><td>ComboBox</td><td><code>div[data-gubb-combobox="true"]</code></td><td>Required ID and direct plain-text <code>option</code> children.</td></tr>
+        <tr><td>ListBox</td><td><code>ul[data-gubb-listbox="true"]</code></td><td>Required ID and the supported list-item model.</td></tr>
+        <tr><td>TreeView</td><td><code>div[data-gubb-treeview="true"]</code></td><td>Required ID and tree-node entries with keys and text.</td></tr>
+        <tr><td>ListView, DataGrid</td><td><code>div[data-gubb-listview]</code>, <code>div[data-gubb-datagrid]</code></td><td>Required model data; see the current sample model format.</td></tr>
+        <tr><td>Calendar</td><td><code>div[data-gubb-calendar]</code></td><td>Calendar model supplies its initial selection and display state.</td></tr>
+        <tr><td>DatePicker</td><td><code>div[data-gubb-datepicker]</code></td><td>Use the supported selected-date value.</td></tr>
+        <tr><td>TabView</td><td><code>div[data-gubb-tabview="true"]</code></td><td>Direct page divs need <code>data-gubb-tab-title</code> and instance boundaries.</td></tr>
+        <tr><td>GroupBox, Expander</td><td><code>div[data-gubb-groupbox]</code>, <code>div[data-gubb-expander]</code></td><td>Supply captions and expansion state where needed; GroupBox also supports <code>fieldset</code>/<code>legend</code>.</td></tr>
+        <tr><td>SplitContainer</td><td><code>div[data-gubb-splitcontainer="true"]</code></td><td>Set orientation and provide its two pane contents.</td></tr>
+        <tr><td>ScrollPanel</td><td><code>div[data-gubb-scrollpanel]</code></td><td>Supply a viewport height and scrollable content.</td></tr>
+        <tr><td>PropertyGrid, StatusBar</td><td><code>div[data-gubb-propertygrid]</code>, <code>div[data-gubb-statusbar]</code></td><td>Each needs its corresponding model data.</td></tr>
+        <tr><td>UiFileBrowser</td><td><code>div[data-gubb-filebrowser]</code></td><td>Requires an ordinary hosted <code>UiForm</code>.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>For model-backed controls, follow the matching form and model in <code>samples/Shared</code>. A marker alone does not create rows, tree nodes, calendar state or grid columns. The <a href="components.html">components</a> guide covers reusable controls; <a href="binding.html">binding</a> covers model values and updates.</p>
+</section>
+
+<section aria-labelledby="css-heading">
+  <h2 id="css-heading">Common CSS groups</h2>
+  <div class="table-scroll" role="region" aria-label="CSS property groups" tabindex="0">
+    <table>
+      <thead><tr><th scope="col">Group</th><th scope="col">Examples</th><th scope="col">Current bound</th></tr></thead>
+      <tbody>
+        <tr><td>Layout</td><td><code>display</code>, flex direction/grow/shrink/basis, <code>gap</code>, alignment</td><td>Use the documented block, flex, grid and table layout forms; flex sizing and percentages need their documented parent constraints.</td></tr>
+        <tr><td>Box</td><td><code>width</code>, <code>height</code>, min/max sizes, <code>box-sizing</code>, edge padding/margins and border edges</td><td>Length units and supported border values are typed; arbitrary browser shorthand is not implied.</td></tr>
+        <tr><td>Text and colour</td><td><code>color</code>, background colour, font size/family/weight, text alignment and wrapping</td><td>These properties use Gubb’s text and drawing implementation, not browser font or glyph behaviour.</td></tr>
+        <tr><td>Selectors and variables</td><td>Element, ID and class selectors, supported state selectors, custom properties and <code>var()</code></td><td>The selector and variable grammars are bounded. Unsupported syntax does not acquire browser meaning.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>Check compiler diagnostics when markup, attributes, selectors or declarations are rejected or recovered. Current layout rules are explained in <a href="layout.html">Let the form resize</a>; styling precedence and examples are in <a href="styling.html">Styling</a>. For control examples, start in <code>samples/Shared</code>.</p>
+</section>
+
+<section aria-labelledby="scopes-heading">
+  <h2 id="scopes-heading">IDs and partial scopes</h2>
+  <p>Give controls stable IDs and use typed lookups such as <code>GetControl&lt;Button&gt;("save")</code>. An included HTML partial creates a nested <code>UiInstance</code> boundary; look up its controls within that instance. Partial models can be associated through the supported <code>data-gubb-bind-model</code> placement rather than relying on a page-wide ID search. See <a href="events.html">Events</a> for C# event wiring and <a href="reference.html">this quick reference</a> for the current control map.</p>
+</section>
+
+
+    </article></main>
+    <footer>Gubb 0.8.0 is under construction. APIs and compiled form formats may change; no compatibility guarantee is made.</footer>
+  </div>
+</body>
+</html>

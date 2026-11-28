@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Components — Gubb 0.8</title>
+  <link rel="stylesheet" href="docs.css">
+  <link rel="stylesheet" href="code.css">
+  
+  <script src="code.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8</a></header>
+  <div class="docs-layout">
+    <nav class="docs-nav" aria-label="Documentation">
+        <a href="index.html">Gubb documentation</a>
+        <a href="first-application.html">Your first Gubb app</a>
+        <a href="layout.html">Let the form resize</a>
+        <a href="events.html">Events</a>
+        <a href="binding.html">Binding</a>
+        <a href="styling.html">Styling</a>
+        <a href="windows.html">Windows</a>
+        <a href="designer.html">Designer</a>
+        <a href="testing.html">Testing</a>
+        <a href="components.html" aria-current="page">Components</a>
+        <a href="build-and-distribute.html">Build and distribute</a>
+        <a href="compiled-format.html">Compiled form format</a>
+        <a href="reference.html">Quick reference</a>
+        <a href="recipes.html">Application recipes</a>
+        <a href="themes-and-frames.html">Themes and frames</a>
+    </nav>
+    <main id="content" tabindex="-1"><article>
+<h1>Build reusable components</h1>
+
+<p>A reusable component library can export either a composed UI element or a custom-drawn leaf control. Choose composition when the component is made from ordinary Gubb controls and should keep their events, focus and styling. Choose <code>CustomControl</code> when one element needs its own intrinsic measurement and drawing; it does not provide a general child-control or arbitrary rendering surface.</p>
+
+<h2>Compile a component asset</h2>
+<p>The SearchField sample keeps its component markup and stylesheet in a library project. Its build target invokes the Gubb HTML compiler, then embeds the resulting <code>.gubb</code> resource under a stable resource name. The public <code>SearchField</code> class loads that compiled tree, adds its private instance as a child, and exposes a small C# API such as <code>Query</code> and <code>Submitted</code>. This keeps the reusable form internal while callers use ordinary properties and events.</p>
+
+<p>A consuming form registers a key, a factory and optional default styles. The factory must create a fresh component for each authored occurrence.</p>
+
+<p>The following is a form-class excerpt; the component types and their stylesheet lists come from the referenced library projects.</p>
+<pre><code class="language-csharp">using System;
+using System.Collections.Generic;
+using Gubb.Compilation;
+using Gubb.Hosting;
+using Gubb.SearchField;
+
+private static readonly IReadOnlyList&lt;CompiledComponentRegistration&gt; Components =
+    Array.AsReadOnly(new[]
+    {
+        new CompiledComponentRegistration(
+            "example.search-field", static () =&gt; new SearchField(),
+            SearchField.DefaultStyleSheets)
+    });
+
+protected override IReadOnlyList&lt;CompiledComponentRegistration&gt; GetCompiledComponents() =&gt; Components;
+</code></pre>
+
+<p>The compiled form uses the registered key:</p>
+<pre><code class="language-html">&lt;div id="shipping-search"
+     data-gubb-component="example.search-field"&gt;&lt;/div&gt;
+</code></pre>
+
+<p>Put the library and consumer in separate projects: the library owns the compiled asset and C# component type; the consuming form owns the registration and its authored usage. This boundary lets another application register the same public component without copying its internal tree. A factory that returns a shared instance cannot safely represent multiple occurrences.</p>
+
+<h2>Draw one leaf control</h2>
+<p><code>CustomControl</code> is a leaf with an activation event, style snapshot, measurement callback and bounded drawing builder. The following excerpt shows the measured size and a rounded outline using the resolved foreground colour:</p>
+
+<p>These are excerpts from <code>IndicatorButton : CustomControl</code>. Its constructor sets the tag and class and toggles <code>IsOn</code> on activation; the property invalidates paint when changed.</p>
+<pre><code class="language-csharp">public IndicatorButton()
+{
+    Tag = "button";
+    AddClass("indicator-button");
+    Activated += (_, _) =&gt; IsOn = !IsOn;
+}
+</code></pre>
+<pre><code class="language-csharp">using Gubb.Controls;
+
+protected override CustomContentMeasurement MeasureIntrinsicContent(
+    CustomControlMeasureInput input) =&gt; new(20, 20, 20);
+
+protected override void CaptureContent(CustomControlPaintInput input,
+    CustomDrawingBuilder drawing)
+{
+    var bounds = new LogicalBounds(3, 3, 14, 14);
+    drawing.DrawRoundedBox(bounds, 7, null, 2,
+        input.Styles.Color, input.Styles.Color);
+}
+</code></pre>
+
+<p>The drawing builder also supports <code>FillRectangle</code>. This narrow leaf contract has no text or image drawing API, general pointer gesture or capture API, or permission to host child elements. Keep those behaviours in composed controls unless a separate public contract provides them.</p>
+
+<p>Open the <code>samples/SearchField.Library</code> and <code>samples/SearchField.Consumer</code> projects to follow the library and consumer sides.</p>
+
+<p>See <a href="build-and-distribute.html">Build and distribute</a>, <a href="designer.html">Designer</a> and <a href="recipes.html">Recipes</a> for consumer project structure and packaging.</p>
+
+
+
+    </article></main>
+    <footer>Gubb 0.8.0 is under construction. APIs and compiled form formats may change; no compatibility guarantee is made.</footer>
+  </div>
+</body>
+</html>

@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Styling — Gubb 0.8</title>
+  <link rel="stylesheet" href="docs.css">
+  <link rel="stylesheet" href="code.css">
+  
+  <script src="code.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8</a></header>
+  <div class="docs-layout">
+    <nav class="docs-nav" aria-label="Documentation">
+        <a href="index.html">Gubb documentation</a>
+        <a href="first-application.html">Your first Gubb app</a>
+        <a href="layout.html">Let the form resize</a>
+        <a href="events.html">Events</a>
+        <a href="binding.html">Binding</a>
+        <a href="styling.html" aria-current="page">Styling</a>
+        <a href="windows.html">Windows</a>
+        <a href="designer.html">Designer</a>
+        <a href="testing.html">Testing</a>
+        <a href="components.html">Components</a>
+        <a href="build-and-distribute.html">Build and distribute</a>
+        <a href="compiled-format.html">Compiled form format</a>
+        <a href="reference.html">Quick reference</a>
+        <a href="recipes.html">Application recipes</a>
+        <a href="themes-and-frames.html">Themes and frames</a>
+    </nav>
+    <main id="content" tabindex="-1"><article>
+<h1>Style forms with CSS and themes</h1>
+
+<p>HTML-authored and C#-constructed forms use the same compiled CSS rules and style resolver. A stylesheet remains useful when controls are created in code: it can target their tags and classes after the elements are attached to the root. The root stores framework theme sheets separately from ordinary author sheets.</p>
+
+<pre><code class="language-csharp">using System.Reflection;
+using Gubb.Compilation;
+using Gubb.Hosting;
+using Gubb.Styling;
+using Gubb.Themes;
+using Gubb.Ui;
+
+using Stream source = Assembly.GetExecutingAssembly()
+    .GetManifestResourceStream("MyApp.Form.gubb")
+    ?? throw new InvalidOperationException("Missing compiled form resource.");
+var registry = CompiledUiRegistry.CreateDefault();
+var description = CompiledUiCodec.Read(source, registry);
+StyleSheet applicationSheet = CompiledUiLoader.LoadStyleSheet(description, registry);
+
+var root = new UiRoot();
+root.SetStyleSheets([applicationSheet]);
+var options = new UiContextOptions
+{
+    Theme = new UiThemeOptions { Mode = UiThemeMode.FollowSystem }
+};
+</code></pre>
+<p>Replace <code>MyApp.Form.gubb</code> with the manifest resource name produced by the app's HTML build item. This reads the compiled CSS from that form resource and applies it to a C#-constructed root. Pass <code>options</code> to the context factory; with no explicit root theme sheet, the root receives the context-selected theme.</p>
+
+<p><code>SuppliedThemes</code> exposes Gubb Light and Dark, WinForms Light and Dark, Windows XP Blue and Windows 7 sheets. Select one for a fixed application appearance, or leave the context's theme mode at its default <code>FollowSystem</code> so the host chooses the light or dark sheet from system appearance. A root that explicitly pins its own theme sheets with <code>SetThemeStyleSheets</code> uses that explicit choice; following system appearance does not override a pinned root choice.</p>
+
+<pre><code class="language-csharp">root.SetThemeStyleSheets([SuppliedThemes.WinFormsDark]);</code></pre>
+
+
+<p>For each property, the normal priority is framework fallback, theme CSS, author CSS, inline CSS, then an explicit <code>LocalStyle</code> value. Within a CSS origin, specificity and source order decide which matching rule wins. Inherited values are used only for properties that define inheritance; a child does not inherit every parent style.</p>
+
+<p><code>!important</code> changes the ordering. Author-important declarations outrank ordinary inline declarations; inline-important declarations outrank author-important declarations. A local C# value still has the highest priority. Theme declarations cannot be marked important. This gives CSS an explicit escape from ordinary inline style while retaining a direct application override for imperative state. Use it sparingly: important rules are harder to override predictably than a deliberate selector or a local value.</p>
+
+<p><code>InlineStyle</code> is attached to one element and is often appropriate for a value emitted with that element. <code>LocalStyle</code> is also per element, but is the explicit highest-priority C# override. To return a property to CSS resolution, clear it:</p>
+
+<pre><code class="language-csharp">static void ClearColourOverride(UiElement button) =&gt;
+    button.LocalStyle.Clear(StyleProperties.Color);
+</code></pre>
+
+<p>Clearing removes only the local declaration; the next style resolution can select the current stylesheet value. It does not delete CSS or inline declarations. Use this when an application temporarily owns a style value and later hands control back to the stylesheet.</p>
+
+<p>Component default sheets are ordinary author CSS. In a hosted form, Gubb places component sheets before the compiled form stylesheet. Therefore a later form rule wins a tie in specificity, while a more specific component selector can still win. A stylesheet created in C# has the same author priority; construction language does not create a new cascade origin. See <a href="components.html">Components</a>, <a href="themes-and-frames.html">Themes and frames</a> and <a href="reference.html">Reference</a>.</p>
+
+
+
+
+
+    </article></main>
+    <footer>Gubb 0.8.0 is under construction. APIs and compiled form formats may change; no compatibility guarantee is made.</footer>
+  </div>
+</body>
+</html>

@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Your first Gubb app — Gubb 0.8</title>
+  <link rel="stylesheet" href="docs.css">
+  <link rel="stylesheet" href="code.css">
+  
+  <script src="code.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8</a></header>
+  <div class="docs-layout">
+    <nav class="docs-nav" aria-label="Documentation">
+        <a href="index.html">Gubb documentation</a>
+        <a href="first-application.html" aria-current="page">Your first Gubb app</a>
+        <a href="layout.html">Let the form resize</a>
+        <a href="events.html">Events</a>
+        <a href="binding.html">Binding</a>
+        <a href="styling.html">Styling</a>
+        <a href="windows.html">Windows</a>
+        <a href="designer.html">Designer</a>
+        <a href="testing.html">Testing</a>
+        <a href="components.html">Components</a>
+        <a href="build-and-distribute.html">Build and distribute</a>
+        <a href="compiled-format.html">Compiled form format</a>
+        <a href="reference.html">Quick reference</a>
+        <a href="recipes.html">Application recipes</a>
+        <a href="themes-and-frames.html">Themes and frames</a>
+    </nav>
+    <main id="content" tabindex="-1"><article>
+<h1>Your first Gubb app</h1>
+<p class="lede">Run the blank HelloWorld sample from the root solution, then add one authored label and build it with Visual Studio. This starts with the smallest source form and keeps the normal HTML/CSS build loop.</p>
+
+<section aria-labelledby="prerequisites-heading">
+  <h2 id="prerequisites-heading">Before you start</h2>
+  <p>Install the <strong>.NET 10 SDK</strong> and Visual Studio with the <strong>.NET desktop development</strong> workload. The source build also compiles Vulkan shaders, so install the Vulkan SDK and make <code>glslc</code> available through <code>VULKAN_SDK</code> or <code>PATH</code>. The default renderer is Vulkan and needs a compatible driver.</p>
+  <p>Gubb 0.8.0 has not been built or published as an SDK package. This walkthrough uses project references from the source checkout.</p>
+</section>
+
+<section aria-labelledby="run-heading">
+  <h2 id="run-heading">Open and run HelloWorld</h2>
+  <p>Open <code>Gubb.slnx</code> in the repository root. On Windows, set <code>Gubb.HelloWorld</code> as the startup project, choose the <strong>Project</strong> launch profile and select <strong>Debug</strong>. Press F5. The app opens an intentionally empty 640 × 400 window.</p>
+  <p><code>Program.cs</code> starts <code>HelloForm</code>; <code>HelloForm.cs</code> supplies the window title, size and compiled resource name. <code>Form.html</code> links <code>Form.css</code>, and the form resource is compiled automatically during the normal build. Edit HTML or CSS, then use Build and F5 again. No separate compiler command is needed.</p>
+  <p>The Windows form uses the default Vulkan renderer. A compatible Vulkan driver is required at runtime. For a configured WSL environment, select the <code>WaylandDebug</code> build configuration and the <code>Wayland (WSL)</code> launch profile. <code>WaylandDebug</code> selects the Wayland/Linux target.</p>
+</section>
+
+<section aria-labelledby="change-heading">
+  <h2 id="change-heading">Add a label</h2>
+  <p>Replace the contents of <code>samples/Gubb.HelloWorld/Form.html</code> with:</p>
+  <pre><code class="language-html">&lt;link rel="stylesheet" href="Form.css"&gt;
+&lt;div class="hello-root"&gt;
+  &lt;label class="hello-message"&gt;Hello, Gubb!&lt;/label&gt;
+&lt;/div&gt;</code></pre>
+  <p>Add these rules to the otherwise empty <code>samples/Gubb.HelloWorld/Form.css</code>:</p>
+  <pre><code class="language-css">.hello-root { padding: 20px; }
+.hello-message {
+  display: block;
+  height: 32px;
+  font-size: 24px;
+}</code></pre>
+  <p>The explicit block display and height give the text a supported box size. Build and press F5; the label appears inside the padded root. This edit changes only HTML and CSS; HelloForm.cs stays as it is.</p>
+</section>
+
+<section aria-labelledby="next-heading">
+  <h2 id="next-heading">Continue with examples</h2>
+  <p><a href="events.html">Events</a> shows C# control behaviour; <a href="binding.html">Binding</a> shows generated bindings and model ownership. For a separate behaviour example, open <code>samples/Gubb.Counter.Win32</code>. <a href="layout.html">Let the form resize</a> uses Counter to demonstrate centring and resizing.</p>
+  <p>The source build still requires <code>glslc</code>. See <a href="build-and-distribute.html">Build and distribute</a> for source and package routes.</p>
+</section>
+    </article></main>
+    <footer>Gubb 0.8.0 is under construction. APIs and compiled form formats may change; no compatibility guarantee is made.</footer>
+  </div>
+</body>
+</html>
