@@ -27,7 +27,7 @@ The Designer workspace shows the selected display label, source, preview and ins
 
 These three frame modes use Vulkan and WinForms Dark. [View the separate frame cycle](docs/assets/calculator-frames-vulkan.gif).
 
-See [themes and frames](docs/themes-and-frames.html) for the lossless stills and frame comparison.
+See [themes and frames](https://tomp502.github.io/Gubb/themes-and-frames.html) for the lossless stills and frame comparison.
 
 ## Try it on Windows
 
@@ -39,7 +39,7 @@ The samples include small forms, binding examples and larger desktop application
 
 ## Documentation
 
-Read the [Gubb documentation](docs/index.html) for the first-app guide, layout, controls, events, binding, themes and build routes.
+Read the [Gubb documentation](https://tomp502.github.io/Gubb/) for the first-app guide, layout, controls, events, binding, themes and build routes.
 
 ## Licence
 
