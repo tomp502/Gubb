@@ -105,15 +105,20 @@ internal static class HostedPlayground
         IDisposable? testing = null;
         IDisposable? childShortcut = null;
         Action? openRequested = null, themeChanged = null, closeRequested = null;
+        EventHandler? measureContent = null;
         bool ownerReturned = false, childReturned = false, unreturnedChild = false;
         Exception? failure = null;
         try
         {
             context = Win32Hosting.CreateContext(Rendering(useGdi), new UiContextOptions());
             owner = context.OpenWindow(UiContent.Automatic(sample.Root),
-                new UiWindowOptions("Gubb Combined Themes", 960, 660, Frame: frame));
+                new UiWindowOptions("Gubb Combined Themes", 960, 660, Frame: frame)
+                { MinimumContentWidth = 720, MinimumContentHeight = 540 });
             UiWindow ownerWindow = owner;
             owner.Closed += (_, _) => ownerReturned = true;
+            measureContent = (_, _) => sample.MeasureViewportHeight();
+            owner.GeometryChanged += measureContent;
+            sample.MeasureViewportHeight();
             testing = GubbTestHost.ConnectIfRequested(owner);
             owner.Closed += (_, _) => testing?.Dispose();
             sample.AttachMessageDialogMenu(owner);
@@ -203,6 +208,7 @@ internal static class HostedPlayground
         {
             if (ownerReturned)
             {
+                if (measureContent is not null && owner is not null) owner.GeometryChanged -= measureContent;
                 if (openRequested is not null) sample.OpenRequested -= openRequested;
                 if (themeChanged is not null) sample.ThemeChanged -= themeChanged;
                 if (closeRequested is not null) sample.Menu.CloseRequested -= closeRequested;

@@ -1,5 +1,21 @@
 {
   "profiles": {
+    "Capture - Themes and Gubb frame (Vulkan)": {
+      "commandName": "Project",
+      "commandLineArgs": "--ui html --renderer vulkan --frame gubb"
+    },
+    "Capture - Native frame (Vulkan)": {
+      "commandName": "Project",
+      "commandLineArgs": "--ui html --renderer vulkan --frame native"
+    },
+    "Capture - Frameless (Vulkan)": {
+      "commandName": "Project",
+      "commandLineArgs": "--ui html --renderer vulkan --frame frameless"
+    },
+    "Capture - GDI comparison": {
+      "commandName": "Project",
+      "commandLineArgs": "--ui html --renderer gdi --frame gubb"
+    },
     "Project": {
       "commandName": "Project",
       "commandLineArgs": ""

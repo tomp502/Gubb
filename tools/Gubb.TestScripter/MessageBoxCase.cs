@@ -76,7 +76,7 @@ internal static class MessageBoxCase
         GubbTestWindow window = app.MainWindow;
         await RequireCaptionSurfaceAsync(window, expectedRenderer, token).ConfigureAwait(false);
         await window.ById(StatusId).ExpectTextAsync(
-            "Theme: WinForms Light. OS appearance reports are informational until Follow OS is selected. Type, move controls, scroll, then switch with F6.", token).ConfigureAwait(false);
+            "Ready. F6 changes theme; F7 opens the Layout expander.", token).ConfigureAwait(false);
 
         await window.PressAsync(GubbTestKey.F6, token).ConfigureAwait(false);
         await window.PressAsync(GubbTestKey.F6, token).ConfigureAwait(false);
@@ -243,6 +243,7 @@ internal static class MessageBoxCase
 
     private static async Task<GubbTestDialog> OpenConfirmationAsync(GubbTestWindow window, CancellationToken token)
     {
+        await window.ById("gallery-nav-text").ClickAsync(token).ConfigureAwait(false);
         GubbTestElement field = window.ById(FieldId);
         await field.ClickAsync(token).ConfigureAwait(false);
         await field.ExpectFocusedAsync(token).ConfigureAwait(false);

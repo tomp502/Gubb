@@ -49,6 +49,8 @@ public sealed class InteractionLifetimeTests
                 ShowCloseButtons = showCloseButtons,
                 AllowReordering = allowReordering
             };
+            Tabs.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(Viewport.Width));
+            Tabs.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(Viewport.Height));
             Root.Add(Tabs);
             Coordinator = new(Root, () => { }, prepareInline: MeasureInline, measureText: MeasureText);
             Coordinator.Update(Viewport);

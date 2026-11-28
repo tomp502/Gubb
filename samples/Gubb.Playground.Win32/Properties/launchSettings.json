@@ -1,5 +1,13 @@
 {
   "profiles": {
+    "Capture - Controls gallery (Vulkan)": {
+      "commandName": "Project",
+      "commandLineArgs": "--combined-themes --renderer vulkan --frame gubb"
+    },
+    "Capture - Controls gallery (GDI)": {
+      "commandName": "Project",
+      "commandLineArgs": "--combined-themes --renderer gdi --frame gubb"
+    },
     "Gubb.Playground.Win32": {
       "commandLineArgs": "",
       "commandName": "Project"

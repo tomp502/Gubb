@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Text;
 using Gubb.Compilation;
 using Gubb.Controls;
 using Gubb.Hosting;
@@ -15,30 +14,20 @@ internal enum OsAppearanceState { Light, Dark, NoPreference, Unavailable }
 internal sealed class CombinedThemesFormSample : IDisposable
 {
     private readonly (string Name, StyleSheet Sheet)[] _themes;
-    private readonly UiElement _surface = new() { Tag = "div" };
     private readonly ToolBar _toolbar;
-    private readonly Label _title = new() { Tag = "label", Text = "Combined theme gallery" };
-    private readonly Label _status = new() { Id = "combined-status", Tag = "label", Text = "Theme: WinForms Light. OS appearance reports are informational until Follow OS is selected. Type, move controls, scroll, then switch with F6." };
-    private readonly Label _osAppearance = new() { Tag = "label", Text = "Selection: WinForms Light; OS appearance: Reading (informational until Follow OS is selected); effective theme: WinForms Light" };
-    private readonly Button _themeButton;
-    private readonly Button _openDialog;
+    private readonly Label _status;
+    private readonly Label _osAppearance;
     private readonly Button _counter;
     private readonly Button _disableScroll;
-    private readonly Button _galleryNextPage = new("Next page") { Id = "gallery-next-page", Tag = "button" };
+    private readonly Button _helpHeader;
     private readonly List<IDisposable> _galleryBindings = [];
-    private readonly Button _helpHeader = new("Help") { Id = "combined-help", Tag = "button" };
-    private readonly TextBox _field = new() { Id = "combined-field", Tag = "input", Text = "Editable field; retained across theme changes" };
-    private readonly Slider _slider = new() { Value = 38 };
-    private readonly TextEditor _editor = new(new UndoHistory())
-    {
-        Text = "First line\nSecond line\nThird line\nFourth line\nFifth line\nSixth line\nSeventh line\nEighth line"
-    };
-    private readonly Label _sliderReadout = new() { Tag = "label", Text = "Slider: 38" };
-    private readonly Expander _tabsExpander;
+    private readonly UiElement _contentSlot;
+    private readonly UiElement[] _categoryPages;
+    private readonly Button[] _categoryButtons;
+    private readonly Expander _layoutExpander;
     private readonly ScrollPanel _scrollPanel;
+    private readonly ScrollPanel _demoScroll;
     private PreparedUi? _preparedControlsLifetime;
-    private readonly UiElement _content;
-    private readonly TabView _tabs;
     private readonly StyleSheet _layoutSheet;
     private CombinedThemesDialogSample? _openChild;
     private bool _applyingTheme;
@@ -49,7 +38,6 @@ internal sealed class CombinedThemesFormSample : IDisposable
     private bool _followsOs;
     private bool _hasOsReport;
     private OsAppearanceState _osState = OsAppearanceState.Unavailable;
-    private string _osReason = "Reading";
     private int _clicks;
     private UiWindow? _messageDialogOwner;
     private IDisposable? _messageDialogMenu;
@@ -60,7 +48,11 @@ internal sealed class CombinedThemesFormSample : IDisposable
     internal event Action? ThemeChanged;
     internal string CurrentThemeName => _followsOs ? "Follow OS" : _themes[_themeIndex].Name;
 
-    internal void ToggleTabsExpanded() => _tabsExpander.IsExpanded = !_tabsExpander.IsExpanded;
+    internal void ToggleTabsExpanded()
+    {
+        SelectCategory("layout");
+        _layoutExpander.IsExpanded = !_layoutExpander.IsExpanded;
+    }
 
     internal CombinedThemesFormSample() : this(includeMessageBoxTestAction: false) { }
 
@@ -78,29 +70,20 @@ internal sealed class CombinedThemesFormSample : IDisposable
         Menu = new ContextMenuFormSample(Root, includeEditorViews: false);
         var preparedControls = PrepareAuthoredControls(styles.Description);
         _scrollPanel = preparedControls.ScrollPanel;
-        _content = _scrollPanel.Content;
-        (_toolbar, _themeButton, _openDialog, _counter, _disableScroll, _tabsExpander, _tabs) =
-            (preparedControls.Toolbar, preparedControls.ThemeButton, preparedControls.OpenDialog, preparedControls.Counter,
-                preparedControls.DisableScroll, preparedControls.TabsExpander, preparedControls.Tabs);
+        _toolbar = preparedControls.Toolbar;
+        _counter = preparedControls.Counter;
+        _disableScroll = preparedControls.DisableScroll;
+        _helpHeader = preparedControls.HelpHeader;
+        _status = preparedControls.Status;
+        _osAppearance = preparedControls.ThemeReadout;
+        _contentSlot = preparedControls.ContentSlot;
+        _categoryPages = preparedControls.CategoryPages;
+        _categoryButtons = preparedControls.CategoryButtons;
+        _layoutExpander = preparedControls.LayoutExpander;
+        _demoScroll = preparedControls.DemoScroll;
         BuildTree(_layoutSheet);
-        if (includeMessageBoxTestAction)
-        {
-            var messageBoxTest = new Button("Open message-box proof")
-            {
-                Id = "combined-message-box-test",
-                Tag = "button"
-            };
-            messageBoxTest.AddClass("combined-button");
-            messageBoxTest.AddClass("combined-column");
-            messageBoxTest.Click += (_, _) => StartConfirmationMessageBox();
-            _toolbar.Add(messageBoxTest);
-        }
-        _slider.ValueChanged += (_, args) => _sliderReadout.Text = $"Slider: {args.Value}";
-        _tabsExpander.ExpandedChanged += (_, args) =>
-        {
-            SetStatus(args.NewValue ? "Tabs restored; scroll content should overflow." : "Tabs hidden; scroll content should fit.");
-        };
         Root.SetThemeStyleSheets([_themes[_themeIndex].Sheet]);
+        SelectCategory("essentials");
     }
 
     internal void SelectNextTheme()
@@ -127,7 +110,7 @@ internal sealed class CombinedThemesFormSample : IDisposable
         if (_closing || Root.IsDisposed) return;
         _hasOsReport = true;
         _osState = state;
-        _osReason = reason;
+        _ = reason;
         if (_followsOs) SetTheme(_osState == OsAppearanceState.Dark ? 1 : 0, "Follow OS");
         else UpdateAppearanceReadout();
     }
@@ -152,22 +135,10 @@ internal sealed class CombinedThemesFormSample : IDisposable
 
     private void UpdateAppearanceReadout()
     {
-        if (!Root.IsDisposed) _osAppearance.Text = $"Selection: {CurrentThemeName}; OS appearance: {(_hasOsReport ? $"{_osState} - {EscapeReadoutText(_osReason)}" : "Reading")}; effective theme: {_themes[_themeIndex].Name}";
-    }
-
-    private static string EscapeReadoutText(string value)
-    {
-        const int displayLimit = 256;
-        int length = Math.Min(value.Length, displayLimit);
-        var escaped = new StringBuilder(length + (value.Length > displayLimit ? 3 : 0));
-        for (int i = 0; i < length; i++)
-        {
-            char character = value[i];
-            if (character is >= ' ' and <= '~') escaped.Append(character);
-            else escaped.Append("\\u").Append(((int)character).ToString("X4"));
-        }
-        if (value.Length > displayLimit) escaped.Append("...");
-        return escaped.ToString();
+        if (!Root.IsDisposed)
+            _osAppearance.Text = _hasOsReport
+                ? $"Theme: {_themes[_themeIndex].Name} · OS: {_osState}"
+                : $"Theme: {_themes[_themeIndex].Name}";
     }
 
     internal bool TakeOpenRequest()
@@ -306,68 +277,19 @@ internal sealed class CombinedThemesFormSample : IDisposable
         catch (Exception failure)
         {
             Exception? cleanupFailure = null;
-            bool cleanDetachedRoots = false;
-            try
+            foreach (IDisposable binding in _galleryBindings)
             {
-                cleanDetachedRoots = !_surface.IsDisposed && _surface.Parent is null;
+                try { binding.Dispose(); }
+                catch (Exception error) { cleanupFailure = Combine(cleanupFailure, error); }
             }
-            catch (Exception inspectionFailure)
-            {
-                cleanupFailure = inspectionFailure;
-            }
-            if (cleanDetachedRoots)
-            {
-                foreach (UiElement detachedRoot in new UiElement[] { _toolbar, _scrollPanel })
-                {
-                    bool isDisposed;
-                    UiElement? parent;
-                    try
-                    {
-                        isDisposed = detachedRoot.IsDisposed;
-                        if (isDisposed) continue;
-                        parent = detachedRoot.Parent;
-                    }
-                    catch (Exception inspectionFailure)
-                    {
-                        cleanupFailure = cleanupFailure is null
-                            ? inspectionFailure
-                            : new AggregateException(cleanupFailure, inspectionFailure);
-                        continue;
-                    }
-                    if (!ReferenceEquals(parent, _surface) && parent is not null) continue;
-                    if (ReferenceEquals(parent, _surface))
-                    {
-                        try { _surface.Remove(detachedRoot); }
-                        catch (Exception cleanupException)
-                        {
-                            cleanupFailure = cleanupFailure is null
-                                ? cleanupException
-                                : new AggregateException(cleanupFailure, cleanupException);
-                        }
-                    }
-                    bool canDispose;
-                    try { canDispose = !detachedRoot.IsDisposed && detachedRoot.Parent is null; }
-                    catch (Exception inspectionFailure)
-                    {
-                        cleanupFailure = cleanupFailure is null
-                            ? inspectionFailure
-                            : new AggregateException(cleanupFailure, inspectionFailure);
-                        continue;
-                    }
-                    if (canDispose)
-                    {
-                        try { detachedRoot.Dispose(); }
-                        catch (Exception cleanupException)
-                        {
-                            cleanupFailure = cleanupFailure is null
-                                ? cleanupException
-                                : new AggregateException(cleanupFailure, cleanupException);
-                        }
-                    }
-                }
-            }
+            _galleryBindings.Clear();
+            try { Root.Dispose(); }
+            catch (Exception error) { cleanupFailure = Combine(cleanupFailure, error); }
+            try { _preparedControlsLifetime?.Dispose(); }
+            catch (Exception error) { cleanupFailure = Combine(cleanupFailure, error); }
+            _preparedControlsLifetime = null;
             if (cleanupFailure is not null)
-                throw new AggregateException("Combined theme setup failed and detached-root cleanup also failed.", failure, cleanupFailure);
+                throw new AggregateException("Combined theme setup failed and its prepared UI cleanup also failed.", failure, cleanupFailure);
             throw;
         }
     }
@@ -376,60 +298,58 @@ internal sealed class CombinedThemesFormSample : IDisposable
     {
         Root.AddClass("gubb-surface");
         Root.AddClass("combined-root");
-        _surface.AddClass("gubb-surface");
-        _surface.AddClass("combined-surface");
-        _surface.AddClass("combined-column");
-        _title.AddClass("combined-title");
-        _status.AddClass("combined-status");
-        _field.AddClass("combined-field");
-        _slider.AddClass("combined-slider");
-        _sliderReadout.AddClass("combined-label");
-        _tabsExpander.HeaderButton.AddClass("combined-button");
-        _tabsExpander.HeaderButton.AddClass("combined-overflow-button");
-        _editor.AddClass("combined-editor");
-        _scrollPanel.AddClass("combined-scroll-row");
-        _scrollPanel.Viewport.AddClass("combined-viewport");
-        _content.AddClass("combined-content");
-
-        _content.Add(_title);
-        if (!_messageBoxTestProof) _content.Add(_field);
-        _content.Add(_sliderReadout);
-        _content.Add(_slider);
-        _content.Add(_editor);
-
         foreach (UiElement menuChild in new UiElement[] { (UiElement)Menu.Status, Menu.Target, Menu.Restore })
             Root.Remove(menuChild);
-        _surface.Add(_toolbar);
-        _toolbar.Add(Menu.Target);
-        _toolbar.Add(Menu.Restore);
-        _toolbar.Add(_helpHeader);
-        Menu.SetTargetContainer(_toolbar);
-        _surface.Add(_status);
-        _osAppearance.AddClass("combined-status");
-        _surface.Add(_osAppearance);
-        _surface.Add(Menu.Status);
-        _galleryNextPage.AddClass("combined-button");
-        _galleryNextPage.AddClass("combined-next-page");
-        _galleryNextPage.Click += (_, _) => SelectNextGalleryPage();
-        _surface.Add(_galleryNextPage);
-        if (_messageBoxTestProof) _surface.Add(_field);
-        _surface.Add(_scrollPanel);
-        foreach (UiElement child in new UiElement[] { _themeButton, _openDialog, _counter, _disableScroll, Menu.Target, Menu.Restore, _helpHeader })
-            child.AddClass("combined-column");
-        _helpHeader.AddClass("combined-button");
+        Root.Add(_preparedControlsLifetime!.Instance);
+        UiElement filesPage = _categoryPages[7];
+        UiElement menuActions = _categoryPages[7].Children.OfType<UiElement>()
+            .Single(element => element.Id == "gallery-menu-actions");
+        menuActions.Add(Menu.Target);
+        menuActions.Add(Menu.Restore);
+        filesPage.Add(Menu.Status);
+        Menu.SetTargetContainer(menuActions);
         Menu.Target.AddClass("combined-menu-target");
         Menu.Restore.AddClass("combined-menu-restore");
         Menu.Status.AddClass("combined-menu-status");
-        _surface.AddClass("combined-content-surface");
         Root.SetStyleSheets([layoutSheet]);
-        Root.Add(_surface);
+        UpdateAppearanceReadout();
+        if (_messageBoxTestProof)
+        {
+            _toolbar.AddClass("combined-header-actions-proof");
+            var messageBoxTest = new Button("Message box") { Id = "combined-message-box-test", Tag = "button" };
+            messageBoxTest.AddClass("combined-button");
+            messageBoxTest.AddClass("combined-header-button");
+            messageBoxTest.Click += (_, _) => StartConfirmationMessageBox();
+            _toolbar.Add(messageBoxTest);
+        }
     }
 
-    private void SelectNextGalleryPage()
+    internal void MeasureViewportHeight()
     {
-        int selectedIndex = _tabs.SelectedIndex >= _tabs.PageCount - 1 ? 0 : _tabs.SelectedIndex + 1;
-        _tabs.SelectedIndex = selectedIndex;
-        _scrollPanel.Viewport.ScrollTo(0);
+        if (_closing || Root.IsDisposed || !_scrollPanel.IsEnabled || !Root.TryGetLayout(_contentSlot, out LayoutBox box)) return;
+        double height = Math.Max(1, box.ContentBox.Height);
+        if (_scrollPanel.ViewportHeight != height) _scrollPanel.ViewportHeight = height;
+    }
+
+    private void SelectCategory(string key)
+    {
+        string[] keys = ["essentials", "text", "data", "pickers", "layout", "display", "binding", "files"];
+        int selected = Array.IndexOf(keys, key);
+        if (selected < 0) return;
+        for (int i = 0; i < keys.Length; i++)
+        {
+            if (i == selected)
+            {
+                _categoryPages[i].RemoveClass("combined-gallery-page-inactive");
+                _categoryButtons[i].AddClass("gallery-nav-selected");
+            }
+            else
+            {
+                _categoryPages[i].AddClass("combined-gallery-page-inactive");
+                _categoryButtons[i].RemoveClass("gallery-nav-selected");
+            }
+        }
+        if (!Root.IsDisposed) _scrollPanel.Viewport.ScrollTo(0);
     }
 
     private void AttachGallerySamples(UiInstance instance)
@@ -455,13 +375,9 @@ internal sealed class CombinedThemesFormSample : IDisposable
         if (fileBrowserSlot.Parent is not UiElement parent || !parent.Remove(fileBrowserSlot))
             throw new InvalidDataException("The FileBrowser starter slot could not be replaced.");
         fileBrowserSlot.Dispose();
-        var fileBrowser = new UiFileBrowser(Path.GetTempPath()) { Id = "gallery-file-browser" };
-        fileBrowser.AddClass("combined-gallery-box");
-        fileBrowser.AddClass("combined-gallery-composite");
-        fileBrowser.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Percentage(100));
-        fileBrowser.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Percentage(100));
-        fileBrowser.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(0));
-        fileBrowser.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(0));
+        var fileBrowser = new UiFileBrowser(AppContext.BaseDirectory) { Id = "gallery-file-browser" };
+        fileBrowser.AddClass("combined-gallery-browser-frame");
+        fileBrowser.AddClass("combined-composite");
         parent.Add(fileBrowser);
     }
 
@@ -495,52 +411,6 @@ internal sealed class CombinedThemesFormSample : IDisposable
         internal string Readout => $"{Text} | {(Checked ? "On" : "Off")}";
     }
 
-    private static void ConfigureTabs(TabView tabs)
-    {
-        tabs.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(330));
-        tabs.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(330));
-        tabs.HeaderRowStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(34));
-        tabs.HeaderRowStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(34));
-        tabs.HeaderRowStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(34));
-        for (int i = 0; i < tabs.PageCount; i++)
-        {
-            tabs.GetPageContainerStyle(i).Set(LayoutProperties.FlexGrow, 1d);
-            tabs.GetPageContainerStyle(i).Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(296));
-            tabs.GetPageContainerStyle(i).Set(LayoutProperties.MinHeight, LayoutLength.Pixels(0));
-        }
-        for (int i = 0; i < tabs.PageCount; i++)
-        {
-            LocalStyle header = tabs.GetHeaderStyle(i);
-            header.Set(LayoutProperties.Height, LayoutLength.Pixels(34));
-            header.Set(LayoutProperties.Width, LayoutLength.Pixels(140));
-            header.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(0));
-            header.Set(LayoutProperties.PaddingLeft, 0d);
-            header.Set(LayoutProperties.PaddingRight, 0d);
-            header.Set(LayoutProperties.PaddingTop, 0d);
-            header.Set(LayoutProperties.PaddingBottom, 0d);
-            header.Set(LayoutProperties.MarginLeft, 0d);
-            header.Set(LayoutProperties.MarginRight, 0d);
-            header.Set(LayoutProperties.MarginTop, 0d);
-            header.Set(LayoutProperties.MarginBottom, 0d);
-            header.Set(StyleProperties.FontSize, 14d);
-            header.Set(StyleProperties.FontFamily, "sans-serif");
-            header.Set(StyleProperties.TextAlign, TextAlignment.Center);
-            header.Set(StyleProperties.BorderRadius, 0d);
-            SetFixedHeaderBorder(header, LayoutProperties.BorderTopStyle, LayoutProperties.BorderRightStyle,
-                LayoutProperties.BorderBottomStyle, LayoutProperties.BorderLeftStyle, LayoutBorderStyle.Solid);
-            SetFixedHeaderBorder(header, LayoutProperties.BorderTopWidth, LayoutProperties.BorderRightWidth,
-                LayoutProperties.BorderBottomWidth, LayoutProperties.BorderLeftWidth, LayoutLength.Pixels(3));
-        }
-    }
-    private static void SetFixedHeaderBorder<T>(LocalStyle header, StyleProperty<T> top, StyleProperty<T> right,
-        StyleProperty<T> bottom, StyleProperty<T> left, T value)
-    {
-        header.Set(top, value);
-        header.Set(right, value);
-        header.Set(bottom, value);
-        header.Set(left, value);
-    }
-
     private static ( (string Name, StyleSheet Sheet)[] Themes, StyleSheet LayoutSheet, CompiledUiDescription Description) LoadStyles()
     {
         const string resourceName = "Gubb.Playground.CombinedThemes.CustomCombined.gubb";
@@ -548,10 +418,10 @@ internal sealed class CombinedThemesFormSample : IDisposable
             ?? throw new InvalidOperationException($"The combined theme resource '{resourceName}' is missing.");
         var description = CompiledUiCodec.Read(stream);
         var registry = CompiledUiRegistry.CreateDefault();
-        string[] layoutSelectors = [".combined-root", ".combined-surface", ".combined-column", ".combined-toolbar", ".combined-scroll-row", ".combined-viewport-wrap", ".combined-viewport", ".combined-content", ".combined-title", ".combined-status", ".combined-menu-status", ".combined-button", ".combined-theme-button", ".combined-open-button", ".combined-counter-button", ".combined-scroll-button", ".combined-overflow-button", ".combined-next-page", ".combined-menu-target", ".combined-menu-restore", ".combined-label", ".combined-field", ".combined-slider", ".combined-editor", ".combined-tabs", ".combined-tab-page", ".combined-gallery-page", ".combined-gallery-page-wide", ".combined-gallery-browser-page", ".combined-gallery-browser-frame", ".combined-gallery-row", ".combined-gallery-row-compact", ".combined-gallery-row-image", ".combined-gallery-row-controls", ".combined-gallery-row-tall", ".combined-gallery-row-list", ".combined-gallery-pane", ".combined-gallery-field", ".combined-gallery-caption", ".combined-gallery-text", ".combined-gallery-combo", ".combined-gallery-tree", ".combined-gallery-grid", ".combined-gallery-grid input", ".combined-gallery-item", ".combined-gallery-composite", ".combined-gallery-image", ".combined-gallery-slider", ".combined-gallery-box", ".combined-gallery-editor", ".combined-gallery-binding-readout", ".combined-gallery-calendar", ".combined-dialog-root", ".combined-dialog-surface", ".combined-dialog-surface .combined-label", ".combined-dialog-surface .combined-field", ".combined-dialog-surface .combined-button"];
-        var layoutRules = description.Rules.Where(rule => layoutSelectors.Contains(rule.DiagnosticSelectorText, StringComparer.Ordinal)).ToArray();
-        if (layoutRules.Length != layoutSelectors.Length)
-            throw new InvalidDataException("The combined stylesheet must contain every named gallery layout rule.");
+        var layoutRules = description.Rules.Where(rule => rule.DiagnosticSelectorText is { } selector &&
+            (selector.StartsWith(".combined-", StringComparison.Ordinal) || selector == ".gallery-nav-selected")).ToArray();
+        if (layoutRules.Length == 0)
+            throw new InvalidDataException("The combined stylesheet does not contain its authored layout rules.");
         var themeRules = description.Rules.Except(layoutRules).ToArray();
         var customTheme = CompiledUiLoader.LoadStyleSheet(new CompiledUiDescription(description.Nodes, themeRules), registry);
         var layout = CompiledUiLoader.LoadStyleSheet(new CompiledUiDescription(description.Nodes, layoutRules), registry);
@@ -568,7 +438,14 @@ internal sealed class CombinedThemesFormSample : IDisposable
         ], layout, description);
     }
 
-    private (ToolBar Toolbar, Button ThemeButton, Button OpenDialog, Button Counter, Button DisableScroll, ScrollPanel ScrollPanel, Expander TabsExpander, TabView Tabs) PrepareAuthoredControls(CompiledUiDescription description)
+    private static Exception Combine(Exception? accumulated, Exception next) =>
+        accumulated is null ? next : new AggregateException(accumulated, next);
+
+    private (ToolBar Toolbar, Button ThemeButton, Button OpenDialog, Button Counter, Button HelpHeader,
+        Label Status, Label ThemeReadout, UiElement ContentSlot, UiElement[] CategoryPages,
+        Button[] CategoryButtons, Expander LayoutExpander, ScrollPanel ScrollPanel,
+        Button DisableScroll, ScrollPanel DemoScroll)
+        PrepareAuthoredControls(CompiledUiDescription description)
     {
         var handlers = new Dictionary<string, EventHandler>(StringComparer.Ordinal)
         {
@@ -581,216 +458,117 @@ internal sealed class CombinedThemesFormSample : IDisposable
             ["counter"] = (_, _) => _counter.Caption = $"Clicks: {++_clicks}",
             ["disable-scroll"] = (_, _) =>
             {
-                bool enabled = !_scrollPanel.Viewport.IsEnabled;
-                _scrollPanel.Viewport.IsEnabled = enabled;
-                _scrollPanel.VerticalScrollBar.IsEnabled = enabled;
+                bool enabled = !_demoScroll.Viewport.IsEnabled;
+                _demoScroll.Viewport.IsEnabled = enabled;
+                _demoScroll.VerticalScrollBar.IsEnabled = enabled;
                 _disableScroll.Caption = enabled ? "Disable scrollbar" : "Enable scrollbar";
-                SetStatus(enabled ? "Scrollbar enabled." : "Scrollbar disabled by the application.");
+                SetStatus(enabled ? "ScrollPanel enabled." : "ScrollPanel disabled by the application.");
             },
-            ["gallery-link"] = (_, _) => SetStatus("Gallery LinkLabel activated.")
+            ["gallery-link"] = (_, _) => SetStatus("Gallery LinkLabel activated."),
+            ["gallery-essentials"] = (_, _) => SelectCategory("essentials"),
+            ["gallery-text"] = (_, _) => SelectCategory("text"),
+            ["gallery-data"] = (_, _) => SelectCategory("data"),
+            ["gallery-pickers"] = (_, _) => SelectCategory("pickers"),
+            ["gallery-layout"] = (_, _) => SelectCategory("layout"),
+            ["gallery-display"] = (_, _) => SelectCategory("display"),
+            ["gallery-binding"] = (_, _) => SelectCategory("binding"),
+            ["gallery-files"] = (_, _) => SelectCategory("files")
         };
         var preparedDescription = new CompiledUiDescription(description.Nodes, [], description.RootNodeIndex);
-        ToolBar? detachedToolbar = null;
-        ScrollPanel? detachedScrollPanel = null;
         PreparedUi? prepared = null;
-        bool preparedDisposeAttempted = false;
         try
         {
             prepared = CompiledUiLoader.PrepareForRoot(Root, preparedDescription, handlers);
-            ToolBar toolbar = prepared.Instance.Find<ToolBar>("combined-toolbar")
-                ?? throw new InvalidDataException("The combined theme source did not prepare its ToolBar.");
-            ScrollPanel scrollPanel = prepared.Instance.Find<ScrollPanel>("combined-scroll-panel")
-                ?? throw new InvalidDataException("The combined theme source did not prepare its ScrollPanel.");
-            Expander expander = prepared.Instance.Find<Expander>("combined-tabs-expander")
-                ?? throw new InvalidDataException("The combined theme source did not prepare its Expander.");
-            TabView tabs = prepared.Instance.Find<TabView>("combined-tabs")
-                ?? throw new InvalidDataException("The combined theme source did not prepare its TabView.");
-            Button themeButton = prepared.Instance.Find<Button>("theme-switch-button")
-                ?? throw new InvalidDataException("The combined theme source did not prepare its theme Button.");
-            Button openDialog = prepared.Instance.Find<Button>("open-dialog-button")
-                ?? throw new InvalidDataException("The combined theme source did not prepare its dialog Button.");
-            Button counter = prepared.Instance.Find<Button>("counter-button")
-                ?? throw new InvalidDataException("The combined theme source did not prepare its counter Button.");
-            Button disableScroll = prepared.Instance.Find<Button>("scrollbar-button")
-                ?? throw new InvalidDataException("The combined theme source did not prepare its scrollbar Button.");
-            if (tabs.PageCount != 12)
-                throw new InvalidDataException("The combined theme TabView must contain its three retained pages and nine gallery pages.");
-            toolbar.LocalStyle.Set(LayoutProperties.OverflowX, OverflowMode.Auto);
-            toolbar.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
-            foreach (Button button in toolbar.Children.OfType<Button>().Concat([Menu.Target, Menu.Restore]))
-                button.LocalStyle.Set(LayoutProperties.FlexShrink, 0d);
-            UiElement[] rootControls = prepared.Instance.Children.OfType<UiElement>().ToArray();
-            UiElement[] firstPageControls = tabs.GetPage(0).Children.OfType<UiElement>().ToArray();
-            UiElement[] secondPageControls = tabs.GetPage(1).Children.OfType<UiElement>().ToArray();
-            TreeView galleryTree = prepared.Instance.Find<TreeView>("gallery-tree")
-                ?? throw new InvalidDataException("The controls page did not prepare its TreeView.");
-            DataGrid galleryGrid = prepared.Instance.Find<DataGrid>("gallery-grid")
-                ?? throw new InvalidDataException("The controls page did not prepare its DataGrid.");
-            if (!ReferenceEquals(toolbar.Parent, prepared.Instance)
-                || rootControls.Length != 2
-                || !ReferenceEquals(rootControls[0], toolbar)
-                || !ReferenceEquals(rootControls[1], scrollPanel)
-                || !ReferenceEquals(scrollPanel.Parent, prepared.Instance)
-                || scrollPanel.Content.Children.Count != 1
-                || !ReferenceEquals(scrollPanel.Content.Children[0], expander)
-                || !ReferenceEquals(expander.Parent, scrollPanel.Content)
-                || expander.Content.Children.Count != 1
-                || !ReferenceEquals(expander.Content.Children[0], tabs)
-                || !ReferenceEquals(tabs.Parent, expander.Content)
-                || firstPageControls.Length != 3
-                || firstPageControls[0] is not Label
-                || firstPageControls[1] is not TextBox
-                || firstPageControls[2] is not Slider
-                || secondPageControls.Length != 3
-                || secondPageControls[0] is not Label
-                || secondPageControls[1] is not TextBox
-                || secondPageControls[2] is not Slider
-                || toolbar.Children.Count != 4
-                || !ReferenceEquals(toolbar.Children[0], themeButton)
-                || !ReferenceEquals(toolbar.Children[1], openDialog)
-                || !ReferenceEquals(toolbar.Children[2], counter)
-                || !ReferenceEquals(toolbar.Children[3], disableScroll)
-                || !ReferenceEquals(themeButton.Parent, toolbar)
-                || !ReferenceEquals(openDialog.Parent, toolbar)
-                || !ReferenceEquals(counter.Parent, toolbar)
-                || !ReferenceEquals(disableScroll.Parent, toolbar))
-                throw new InvalidDataException("The combined theme source must prepare its ToolBar and ScrollPanel as ordered root children, with twelve authored pages in the panel TabView and four authored Buttons in source order.");
+            UiInstance instance = prepared.Instance;
+            ToolBar toolbar = instance.Find<ToolBar>("combined-toolbar")
+                ?? throw new InvalidDataException("The combined theme source did not prepare its header ToolBar.");
+            ScrollPanel scrollPanel = instance.Find<ScrollPanel>("combined-scroll-panel")
+                ?? throw new InvalidDataException("The combined theme source did not prepare its catalogue ScrollPanel.");
+            UiElement contentSlot = instance.Find<UiElement>("combined-content-slot")
+                ?? throw new InvalidDataException("The combined theme source did not prepare its content slot.");
+            TabView tabs = instance.Find<TabView>("combined-tabs")
+                ?? throw new InvalidDataException("The Layout page did not prepare its TabView.");
+            Expander layoutExpander = instance.Find<Expander>("gallery-expander")
+                ?? throw new InvalidDataException("The Layout page did not prepare its Expander.");
+            layoutExpander.HeaderButton.Id = "gallery-expander-header";
+            Button themeButton = instance.Find<Button>("theme-switch-button")
+                ?? throw new InvalidDataException("The header did not prepare its theme Button.");
+            Button openDialog = instance.Find<Button>("open-dialog-button")
+                ?? throw new InvalidDataException("The header did not prepare its dialog Button.");
+            Button counter = instance.Find<Button>("counter-button")
+                ?? throw new InvalidDataException("The Essentials page did not prepare its counter Button.");
+            Button disableScroll = instance.Find<Button>("scrollbar-button")
+                ?? throw new InvalidDataException("The Layout page did not prepare its scrollbar Button.");
+            Button helpHeader = instance.Find<Button>("combined-help")
+                ?? throw new InvalidDataException("The header did not prepare its Help Button.");
+            Label status = instance.Find<Label>("combined-status")
+                ?? throw new InvalidDataException("The shell did not prepare its status Label.");
+            Label themeReadout = instance.Find<Label>("combined-theme-readout")
+                ?? throw new InvalidDataException("The header did not prepare its theme readout.");
+            string[] keys = ["essentials", "text", "data", "pickers", "layout", "display", "binding", "files"];
+            UiElement[] pages = keys.Select(key => instance.Find<UiElement>($"gallery-page-{key}")
+                ?? throw new InvalidDataException($"The {key} category page is missing.")).ToArray();
+            Button[] nav = keys.Select(key => instance.Find<Button>($"gallery-nav-{key}")
+                ?? throw new InvalidDataException($"The {key} navigation Button is missing.")).ToArray();
+            Button[] toolbarButtons = toolbar.Children.OfType<Button>().ToArray();
+            if (tabs.PageCount != 2 || toolbarButtons.Length != 3 ||
+                !ReferenceEquals(toolbarButtons[0], themeButton) || !ReferenceEquals(toolbarButtons[1], openDialog) ||
+                !ReferenceEquals(toolbarButtons[2], helpHeader) ||
+                !ReferenceEquals(themeButton.Parent, toolbar) || !ReferenceEquals(openDialog.Parent, toolbar) ||
+                !ReferenceEquals(helpHeader.Parent, toolbar))
+                throw new InvalidDataException("The authored header must keep its three direct ToolBar Buttons and the Layout demonstration must retain two TabView pages.");
 
-            galleryGrid.LocalStyle.Clear(LayoutProperties.Width);
-            ScrollPanel layoutScrollPanel = prepared.Instance.Find<ScrollPanel>("gallery-scroll")
+            ScrollPanel demoScroll = instance.Find<ScrollPanel>("gallery-scroll")
                 ?? throw new InvalidDataException("The Layout page did not prepare its ScrollPanel.");
-            layoutScrollPanel.VerticalScrollBar.Id = "gallery-scroll-bar";
-            galleryTree.ViewportStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(78));
-            galleryGrid.SetAllocatedHeight(78);
+            demoScroll.VerticalScrollBar.Id = "gallery-scroll-bar";
             UiElement?[] galleryControls =
             [
-                prepared.Instance.Find<Image>("gallery-image"), prepared.Instance.Find<ProgressBar>("gallery-progress"),
-                prepared.Instance.Find<BarChart>("gallery-chart"), prepared.Instance.Find<RichTextView>("gallery-rich-text"),
-                prepared.Instance.Find<StatusBar>("gallery-status"), prepared.Instance.Find<ToolBar>("gallery-toolbar"),
-                prepared.Instance.Find<Button>("gallery-button"), prepared.Instance.Find<ToggleButton>("gallery-toggle"),
-                prepared.Instance.Find<CheckBox>("gallery-check"), prepared.Instance.Find<RadioButton>("gallery-radio"),
-                prepared.Instance.Find<Slider>("gallery-slider"), prepared.Instance.Find<NumericUpDown>("gallery-number"),
-                prepared.Instance.Find<DomainUpDown>("gallery-domain"), prepared.Instance.Find<TextEditor>("gallery-text-editor"),
-                prepared.Instance.Find<DropDownList>("gallery-dropdown"), prepared.Instance.Find<ListBox>("gallery-list-box"),
-                prepared.Instance.Find<ListView>("gallery-list-view"), prepared.Instance.Find<DatePicker>("gallery-date"),
-                prepared.Instance.Find<Calendar>("gallery-calendar"), prepared.Instance.Find<TimePicker>("gallery-time"),
-                prepared.Instance.Find<ColourPicker>("gallery-colour-picker"), prepared.Instance.Find<ColourField>("gallery-colour-field"),
-                prepared.Instance.Find<LinkLabel>("gallery-link"), prepared.Instance.Find<GroupBox>("gallery-group"),
-                prepared.Instance.Find<SplitContainer>("gallery-split"), prepared.Instance.Find<PropertyGrid>("gallery-property-grid"),
-                prepared.Instance.Find<ScrollPanel>("gallery-scroll"), prepared.Instance.Find<ScrollBar>("gallery-scroll-bar")
+                instance.Find<Label>("gallery-readonly-label"), instance.Find<ComboBox>("gallery-choice"),
+                instance.Find<TreeView>("gallery-tree"), instance.Find<DataGrid>("gallery-grid"),
+                instance.Find<Image>("gallery-image"), instance.Find<ProgressBar>("gallery-progress"),
+                instance.Find<BarChart>("gallery-chart"), instance.Find<RichTextView>("gallery-rich-text"),
+                instance.Find<StatusBar>("gallery-status"), instance.Find<ToolBar>("gallery-toolbar"),
+                instance.Find<Button>("gallery-button"), instance.Find<ToggleButton>("gallery-toggle"),
+                instance.Find<CheckBox>("gallery-check"), instance.Find<RadioButton>("gallery-radio"),
+                instance.Find<RadioButton>("gallery-radio-alternate"), instance.Find<Slider>("gallery-slider"),
+                instance.Find<NumericUpDown>("gallery-number"), instance.Find<DomainUpDown>("gallery-domain"),
+                instance.Find<TextEditor>("main_editor"), instance.Find<DropDownList>("gallery-dropdown"),
+                instance.Find<ListBox>("gallery-list-box"), instance.Find<ListView>("gallery-list-view"),
+                instance.Find<DatePicker>("gallery-date"), instance.Find<Calendar>("gallery-calendar"),
+                instance.Find<TimePicker>("gallery-time"), instance.Find<ColourPicker>("gallery-colour-picker"),
+                instance.Find<ColourField>("gallery-colour-field"), instance.Find<LinkLabel>("gallery-link"),
+                instance.Find<GroupBox>("gallery-group"), instance.Find<SplitContainer>("gallery-split"),
+                instance.Find<PropertyGrid>("gallery-property-grid"), demoScroll,
+                instance.Find<ScrollBar>("gallery-scroll-bar")
             ];
             if (galleryControls.Any(control => control is null))
-                throw new InvalidDataException("A combined theme gallery control was not prepared with its expected CLR type.");
-            RadioButton galleryRadio = prepared.Instance.Find<RadioButton>("gallery-radio")
-                ?? throw new InvalidDataException("The Input page did not prepare its RadioButton.");
-            if (galleryRadio.Parent is not UiElement radioField || radioField.Parent is not UiElement radioRow ||
-                !radioField.HasClass("combined-gallery-field") || !radioRow.HasClass("combined-gallery-row") ||
-                !radioRow.HasClass("combined-gallery-row-compact"))
-                throw new InvalidDataException("The gallery RadioButton must remain in its compact, flexible input row.");
-            var alternateRadioField = new UiElement { Tag = "div" };
-            alternateRadioField.AddClass("combined-gallery-field");
-            var alternateRadioLabel = new Label { Id = "gallery-radio-alternate-label", Text = "Alternate mode" };
-            alternateRadioLabel.AddClass("combined-gallery-caption");
-            var alternateRadio = new RadioButton(galleryRadio.Group) { Id = "gallery-radio-alternate" };
-            alternateRadio.AddClass("combined-gallery-item");
-            alternateRadioField.Add(alternateRadioLabel);
-            alternateRadioField.Add(alternateRadio);
-            // The 44px row leaves room for each field's 18px caption, 2px gap and 20px radio control.
-            radioRow.Add(alternateRadioField);
-            if (!galleryRadio.IsChecked || alternateRadio.IsChecked)
-                throw new InvalidDataException("The existing gallery radio must remain the initially selected member of its group.");
+                throw new InvalidDataException("A control in the authored showcase was not prepared with its expected type.");
 
-            Expander galleryExpander = prepared.Instance.Find<Expander>("gallery-expander")
-                ?? throw new InvalidDataException("The Layout page did not prepare its Expander.");
-            galleryExpander.HeaderButton.Id = "gallery-expander-header";
-
-            ListBox galleryListBox = prepared.Instance.Find<ListBox>("gallery-list-box")
-                ?? throw new InvalidDataException("The Selection page did not prepare its ListBox.");
-            // The authored ul tag describes the source item grammar; runtime layout sees the generated viewport and rows.
-            galleryListBox.Tag = "list-box";
-            SplitContainer gallerySplit = prepared.Instance.Find<SplitContainer>("gallery-split")
-                ?? throw new InvalidDataException("The Layout page did not prepare its SplitContainer.");
-            gallerySplit.FirstPane.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
-            gallerySplit.SecondPane.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
-            Image galleryImage = prepared.Instance.Find<Image>("gallery-image")
-                ?? throw new InvalidDataException("The Display page did not prepare its Image.");
-            galleryImage.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(96));
-            galleryImage.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(64));
-            galleryImage.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(64));
-            galleryImage.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(0));
-            galleryImage.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(0));
-            Slider gallerySlider = prepared.Instance.Find<Slider>("gallery-slider")
-                ?? throw new InvalidDataException("The Input page did not prepare its Slider.");
-            gallerySlider.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(180));
-            gallerySlider.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(28));
-            gallerySlider.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(28));
-            gallerySlider.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(0));
-            gallerySlider.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(0));
-            AttachGallerySamples(prepared.Instance);
-            galleryTree.ViewportStyle.Set(LayoutProperties.OverflowX, OverflowMode.Auto);
+            SplitContainer split = instance.Find<SplitContainer>("gallery-split")!;
+            split.FirstPane.AddClass("combined-gallery-pane");
+            split.SecondPane.AddClass("combined-gallery-pane");
+            if (instance.Find<ListBox>("gallery-list-box")!.Tag != "ul")
+                throw new InvalidDataException("The showcase ListBox must retain its authored ul item grammar.");
+            AttachGallerySamples(instance);
             scrollPanel.Viewport.LocalStyle.Set(LayoutProperties.OverflowX, OverflowMode.Auto);
-            ConfigureTabs(tabs);
-            detachedToolbar = toolbar;
-            if (!prepared.Instance.Remove(toolbar))
-                throw new InvalidDataException("The prepared combined theme root did not release its ToolBar.");
-            detachedScrollPanel = scrollPanel;
-            if (!prepared.Instance.Remove(scrollPanel))
-                throw new InvalidDataException("The prepared combined theme root did not release its ScrollPanel.");
             _preparedControlsLifetime = prepared;
             prepared = null;
-            return (toolbar, themeButton, openDialog, counter, disableScroll, scrollPanel, expander, tabs);
+            return (toolbar, themeButton, openDialog, counter, helpHeader, status, themeReadout, contentSlot,
+                pages, nav, layoutExpander, scrollPanel, disableScroll, demoScroll);
         }
         catch (Exception failure)
         {
             Exception? cleanupFailure = null;
-            if (prepared is not null && !preparedDisposeAttempted)
+            foreach (IDisposable binding in _galleryBindings)
             {
-                preparedDisposeAttempted = true;
-                try { prepared.Dispose(); }
-                catch (Exception cleanupException) { cleanupFailure = cleanupException; }
+                try { binding.Dispose(); }
+                catch (Exception error) { cleanupFailure = Combine(cleanupFailure, error); }
             }
-            try
-            {
-                if (detachedToolbar is not null)
-                {
-                    bool canDispose;
-                    try { canDispose = !detachedToolbar.IsDisposed && detachedToolbar.Parent is null; }
-                    catch (Exception inspectionFailure)
-                    {
-                        cleanupFailure = cleanupFailure is null ? inspectionFailure : new AggregateException(cleanupFailure, inspectionFailure);
-                        canDispose = false;
-                    }
-                    if (canDispose) detachedToolbar.Dispose();
-                }
-            }
-            catch (Exception cleanupException)
-            {
-                cleanupFailure = cleanupFailure is null
-                    ? cleanupException
-                    : new AggregateException(cleanupFailure, cleanupException);
-            }
-            try
-            {
-                if (detachedScrollPanel is not null)
-                {
-                    bool canDispose;
-                    try { canDispose = !detachedScrollPanel.IsDisposed && detachedScrollPanel.Parent is null; }
-                    catch (Exception inspectionFailure)
-                    {
-                        cleanupFailure = cleanupFailure is null ? inspectionFailure : new AggregateException(cleanupFailure, inspectionFailure);
-                        canDispose = false;
-                    }
-                    if (canDispose) detachedScrollPanel.Dispose();
-                }
-            }
-            catch (Exception cleanupException)
-            {
-                cleanupFailure = cleanupFailure is null
-                    ? cleanupException
-                    : new AggregateException(cleanupFailure, cleanupException);
-            }
+            _galleryBindings.Clear();
+            try { prepared?.Dispose(); }
+            catch (Exception error) { cleanupFailure = Combine(cleanupFailure, error); }
             if (cleanupFailure is not null)
-                throw new AggregateException("Combined theme preparation failed and detached-root cleanup also failed.", failure, cleanupFailure);
+                throw new AggregateException("Combined theme preparation failed and its attached binding or prepared UI cleanup also failed.", failure, cleanupFailure);
             throw;
         }
     }

@@ -1,61 +1,78 @@
 <style>
-.combined-root { display: block; width: 100%; height: 100%; min-width: 0px; min-height: 0px; }
-.combined-surface { display: flex; flex-direction: column; box-sizing: border-box; width: 100%; height: 100%; min-width: 0px; min-height: 0px; padding-left: 8px; padding-right: 8px; padding-top: 8px; padding-bottom: 8px; gap: 6px; }
-.combined-column { display: block; }
-.combined-toolbar { display: flex; flex-direction: row; width: 100%; height: 36px; flex-basis: 36px; min-width: 0px; min-height: 36px; gap: 5px; }
-.combined-scroll-row { display: flex; flex-direction: row; width: 100%; height: 340px; flex-basis: 340px; min-width: 0px; min-height: 340px; gap: 0px; }
-.combined-viewport-wrap { display: block; flex-grow: 1; flex-basis: 0px; min-width: 0px; height: 340px; }
-.combined-viewport { display: block; width: auto; min-width: auto; height: 340px; }
-.combined-content { display: block; width: auto; height: auto; padding-left: 8px; padding-right: 8px; padding-top: 6px; padding-bottom: 8px; }
-.combined-title { display: block; height: 24px; font-size: 18px; margin-bottom: 4px; }
-.combined-status { display: block; height: 22px; font-size: 12px; }
-.combined-menu-status { display: block; height: 22px; font-size: 12px; }
-.combined-button { display: block; box-sizing: border-box; height: 32px; flex-basis: 32px; min-height: 32px; padding-left: 4px; padding-right: 4px; padding-top: 2px; padding-bottom: 2px; margin-left: 0px; margin-right: 0px; margin-top: 0px; margin-bottom: 0px; font-size: 12px; }
-.combined-theme-button { width: 112px; flex-basis: 112px; }
-.combined-open-button { width: 88px; flex-basis: 88px; }
-.combined-counter-button { width: 78px; flex-basis: 78px; }
-.combined-scroll-button { width: 126px; flex-basis: 126px; }
-.combined-overflow-button { box-sizing: border-box; width: 176px; max-width: 100%; height: 30px; flex-basis: 30px; }
-.combined-menu-target { width: 174px; flex-basis: 174px; }
-.combined-menu-restore { width: 112px; flex-basis: 112px; }
-.combined-label { display: block; height: 22px; font-size: 13px; margin-bottom: 3px; }
-.combined-field { display: block; box-sizing: border-box; width: 100%; height: 34px; font-size: 13px; padding-left: 6px; padding-right: 6px; padding-top: 2px; padding-bottom: 2px; margin-bottom: 4px; }
-.combined-slider { display: block; box-sizing: border-box; width: 260px; max-width: 100%; height: 26px; min-height: 26px; padding-left: 0px; padding-right: 0px; padding-top: 0px; padding-bottom: 0px; border-left-width: 0px; border-right-width: 0px; border-top-width: 0px; border-bottom-width: 0px; margin-bottom: 5px; }
-.combined-editor { display: block; box-sizing: border-box; width: 100%; height: 124px; font-size: 13px; padding-left: 2px; padding-right: 2px; padding-top: 2px; padding-bottom: 2px; margin-bottom: 8px; }
-.combined-tabs { display: flex; flex-direction: column; width: auto; height: 330px; min-height: 330px; min-width: 0px; }
-.combined-tab-page { display: flex; flex-direction: column; box-sizing: border-box; width: 100%; min-width: 0px; height: 100%; min-height: 0px; padding-left: 8px; padding-right: 8px; padding-top: 6px; padding-bottom: 6px; }
-.combined-gallery-page { display: flex; flex-direction: column; gap: 4px; }
-.combined-gallery-row { display: flex; flex-direction: row; gap: 8px; min-width: 0px; }
-.combined-gallery-row-compact { height: 44px; flex-basis: 44px; min-height: 44px; }
-.combined-gallery-row-image { height: 76px; flex-basis: 76px; min-height: 76px; }
-.combined-gallery-row-controls { height: 98px; flex-basis: 98px; min-height: 98px; }
-.combined-gallery-field { display: flex; flex-direction: column; flex-grow: 1; flex-basis: 0px; min-width: 0px; gap: 2px; }
-.combined-gallery-caption { display: block; height: 18px; flex-basis: 18px; flex-shrink: 0; }
-.combined-gallery-text { display: block; box-sizing: border-box; width: 100%; height: 24px; flex-basis: 24px; min-width: 0px; padding-left: 4px; padding-right: 4px; padding-top: 1px; padding-bottom: 1px; }
-.combined-gallery-combo { display: flex; box-sizing: border-box; width: 100%; height: 24px; flex-basis: 24px; min-width: 0px; min-height: 24px; }
-.combined-gallery-tree { display: block; width: 100%; height: 78px; flex-basis: 78px; min-width: 0px; min-height: 0px; }
-.combined-gallery-grid { display: block; width: 100%; height: 78px; flex-basis: 78px; min-width: 0px; min-height: 0px; }
-.combined-gallery-grid input { box-sizing: border-box; }
-.combined-gallery-page-wide { display: flex; flex-direction: column; gap: 5px; }
-.combined-gallery-row-tall { height: 74px; flex-basis: 74px; min-height: 74px; }
-.combined-gallery-row-list { height: 128px; flex-basis: 128px; min-height: 128px; }
-.combined-gallery-pane { display: block; }
-.combined-gallery-item { display: block; box-sizing: border-box; width: 100%; height: 28px; flex-basis: 28px; min-width: 0px; min-height: 28px; }
-.combined-gallery-image { display: block; box-sizing: border-box; width: 96px; height: 64px; flex-basis: 96px; min-width: 0px; }
-.combined-gallery-slider { display: block; box-sizing: border-box; width: 180px; height: 28px; flex-basis: 180px; min-height: 28px; }
-.combined-gallery-box { display: block; width: 100%; height: 120px; flex-basis: 120px; min-width: 0px; min-height: 120px; }
-.combined-gallery-composite { display: flex; }
-.combined-gallery-browser-page { display: flex; flex-direction: column; gap: 4px; }
-.combined-gallery-browser-frame { display: block; width: 100%; height: 228px; flex-basis: 228px; min-width: 0px; min-height: 228px; }
-.combined-gallery-editor { display: block; box-sizing: border-box; width: 100%; height: 82px; flex-basis: 82px; min-width: 0px; }
-.combined-gallery-binding-readout { display: block; height: 24px; flex-basis: 24px; }
-.combined-gallery-calendar { display: block; width: 100%; height: 270px; flex-basis: 270px; min-width: 0px; min-height: 270px; }
-.combined-next-page { box-sizing: border-box; width: 128px; height: 30px; flex-basis: 30px; margin-bottom: 0px; }
-.combined-dialog-root { display: block; width: 100%; height: 100%; min-width: 0px; min-height: 0px; }
-.combined-dialog-surface { display: flex; flex-direction: column; box-sizing: border-box; width: 100%; height: 100%; min-width: 0px; min-height: 0px; padding-left: 16px; padding-right: 16px; padding-top: 14px; padding-bottom: 14px; gap: 8px; }
-.combined-dialog-surface .combined-label { height: 42px; }
-.combined-dialog-surface .combined-field { height: 38px; }
-.combined-dialog-surface .combined-button { box-sizing: border-box; width: 160px; max-width: 100%; height: 36px; flex-basis: 36px; }
+.combined-root { display:block; width:100%; height:100%; min-width:0px; min-height:0px; }
+.combined-shell { display:flex; flex-direction:column; box-sizing:border-box; width:100%; height:100%; min-width:0px; min-height:0px; padding:16px; gap:12px; }
+.combined-header { display:flex; flex-direction:row; align-items:center; width:100%; height:56px; flex-basis:56px; min-width:0px; min-height:56px; gap:12px; }
+.combined-brand { display:flex; flex-direction:column; justify-content:center; flex-grow:1; flex-basis:0px; height:56px; min-width:0px; min-height:0px; gap:3px; }
+.combined-brand-name { display:block; height:24px; font-size:19px; font-weight:bold; }
+.combined-theme-readout { display:block; height:20px; font-size:12px; }
+.combined-header-actions { display:flex; flex-direction:row; width:304px; flex-basis:304px; min-width:304px; height:36px; min-height:36px; gap:8px; }
+.combined-header-actions-proof { width:404px; flex-basis:404px; min-width:404px; }
+.combined-header-button { box-sizing:border-box; height:36px; flex-basis:36px; min-width:92px; padding:6px 10px; }
+.combined-main { display:flex; flex-direction:row; flex-grow:1; flex-basis:0px; min-width:0px; min-height:0px; gap:12px; }
+.combined-rail { display:flex; flex-direction:column; width:164px; flex-basis:164px; min-width:164px; min-height:0px; gap:6px; }
+.combined-nav-button { display:block; box-sizing:border-box; width:164px; height:38px; flex-basis:38px; min-width:0px; min-height:38px; padding:6px 8px 6px 10px; text-align:left; }
+.gallery-nav-selected { border-left-width:4px; font-weight:bold; }
+.combined-content-slot { display:block; flex-grow:1; flex-basis:0px; min-width:0px; min-height:0px; }
+.combined-gallery-scroll { display:flex; width:100%; min-width:0px; min-height:0px; }
+.combined-gallery-pages { display:block; width:100%; }
+.combined-gallery-page { display:block; box-sizing:border-box; width:100%; padding:2px 2px 0px 2px; }
+.combined-gallery-page-inactive { display:none; }
+.combined-page-heading { display:block; height:30px; flex-basis:30px; margin-bottom:8px; font-size:21px; font-weight:bold; }
+.combined-page-intro { display:block; height:38px; flex-basis:38px; margin-bottom:8px; font-size:13px; }
+.combined-radio-choice { display:block; box-sizing:border-box; width:20px; height:20px; flex-basis:20px; }
+.combined-check-choice { display:block; box-sizing:border-box; width:20px; height:20px; flex-basis:20px; }
+.combined-radio-label { display:block; height:32px; }
+.combined-gallery-row { display:flex; flex-direction:row; box-sizing:border-box; width:100%; height:56px; flex-basis:56px; min-width:0px; min-height:56px; margin-bottom:12px; gap:12px; }
+.combined-display-row-image { height:162px; flex-basis:162px; min-height:162px; }
+.combined-display-row-visual { height:174px; flex-basis:174px; min-height:174px; }
+.combined-gallery-field { display:flex; flex-direction:column; flex-grow:1; flex-basis:0px; height:56px; min-width:0px; min-height:0px; gap:4px; }
+.combined-display-field-image { height:162px; min-height:0px; }
+.combined-display-field-visual { height:174px; min-height:0px; }
+.combined-gallery-block { display:block; box-sizing:border-box; width:100%; min-width:0px; margin-bottom:12px; }
+.combined-gallery-caption { display:block; height:20px; flex-basis:20px; flex-shrink:0; font-size:13px; }
+.combined-gallery-item { display:block; box-sizing:border-box; width:100%; height:32px; flex-basis:32px; min-width:0px; min-height:0px; }
+.combined-gallery-text { display:block; box-sizing:border-box; width:100%; height:32px; flex-basis:32px; min-width:0px; padding:3px 7px; }
+.combined-gallery-combo { display:flex; box-sizing:border-box; width:100%; height:32px; flex-basis:32px; min-width:0px; min-height:0px; }
+.combined-radio-pair { display:flex; flex-direction:row; align-items:center; box-sizing:border-box; width:100%; height:32px; flex-basis:32px; min-width:0px; min-height:0px; gap:5px; }
+.combined-gallery-editor { display:block; box-sizing:border-box; width:100%; height:148px; flex-basis:148px; min-width:0px; min-height:0px; padding:5px; }
+.combined-gallery-short-editor { display:block; box-sizing:border-box; width:100%; height:92px; flex-basis:92px; min-width:0px; }
+.combined-gallery-tree { display:block; box-sizing:border-box; width:100%; min-width:0px; min-height:0px; }
+.combined-gallery-list { display:block; box-sizing:border-box; width:100%; min-width:0px; min-height:0px; }
+.combined-gallery-grid { display:block; box-sizing:border-box; width:100%; min-width:0px; min-height:0px; }
+.combined-gallery-grid input { box-sizing:border-box; }
+.combined-gallery-property-grid { display:block; box-sizing:border-box; width:100%; min-width:0px; min-height:0px; }
+.combined-gallery-image { display:block; box-sizing:border-box; width:220px; height:138px; flex-basis:138px; min-width:0px; min-height:0px; }
+.combined-gallery-chart { display:block; box-sizing:border-box; width:100%; height:120px; flex-basis:120px; min-width:0px; }
+.combined-gallery-richtext { display:block; box-sizing:border-box; width:100%; height:150px; flex-basis:150px; min-width:0px; min-height:0px; }
+.combined-gallery-status { display:block; box-sizing:border-box; width:100%; height:30px; flex-basis:30px; min-width:0px; }
+.combined-gallery-toolbar { display:flex; flex-direction:row; width:100%; height:42px; flex-basis:42px; min-width:0px; gap:8px; }
+.combined-gallery-calendar { display:block; width:100%; height:270px; flex-basis:270px; min-width:0px; min-height:270px; }
+.combined-demo-tabs { display:flex; flex-direction:column; width:100%; height:236px; flex-basis:236px; min-width:0px; min-height:236px; }
+.combined-demo-tab-page { display:flex; flex-direction:column; box-sizing:border-box; width:100%; height:100%; min-width:0px; min-height:0px; gap:8px; padding:8px; }
+.combined-demo-field { display:block; box-sizing:border-box; width:100%; height:32px; flex-basis:32px; min-width:0px; }
+.combined-demo-slider { display:block; box-sizing:border-box; width:100%; height:28px; flex-basis:28px; min-width:0px; }
+.combined-layout-tools { display:flex; flex-direction:row; box-sizing:border-box; width:100%; height:108px; min-width:0px; min-height:108px; margin-bottom:12px; gap:12px; }
+.combined-group { display:block; box-sizing:border-box; flex-grow:1; flex-basis:0px; min-width:0px; height:108px; min-height:0px; }
+.combined-expander { display:block; box-sizing:border-box; flex-grow:1; flex-basis:0px; min-width:0px; height:108px; min-height:0px; }
+.combined-split { display:flex; box-sizing:border-box; flex-grow:1; flex-basis:0px; min-width:0px; height:108px; min-height:0px; }
+.combined-gallery-pane { display:block; }
+.combined-demo-scroll { display:flex; box-sizing:border-box; width:100%; }
+.combined-demo-scroll-content { display:block; }
+.combined-demo-scroll-line { display:block; height:24px; flex-basis:24px; margin-bottom:6px; }
+.combined-gallery-browser-frame { display:flex; box-sizing:border-box; width:100%; height:330px; flex-basis:330px; min-width:0px; min-height:0px; }
+.combined-composite { display:flex; }
+.combined-gallery-binding-readout { display:block; width:100%; height:28px; flex-basis:28px; }
+.combined-status { display:block; box-sizing:border-box; width:100%; height:24px; flex-basis:24px; min-width:0px; font-size:12px; }
+.combined-menu-status { display:block; box-sizing:border-box; width:100%; height:24px; flex-basis:24px; }
+.combined-button { display:block; box-sizing:border-box; height:36px; flex-basis:36px; padding:6px 10px; }
+.combined-menu-target { display:block; box-sizing:border-box; width:180px; height:36px; flex-basis:36px; }
+.combined-menu-restore { display:block; box-sizing:border-box; width:96px; height:36px; flex-basis:36px; }
+.combined-menu-actions { display:flex; flex-direction:row; flex-wrap:wrap; width:100%; gap:8px; }
+.combined-dialog-root { display:block; width:100%; height:100%; min-width:0px; min-height:0px; }
+.combined-dialog-surface { display:flex; flex-direction:column; box-sizing:border-box; width:100%; height:100%; min-width:0px; min-height:0px; padding:18px; gap:10px; }
+.combined-dialog-surface .combined-label { height:42px; }
+.combined-dialog-surface .combined-field { height:38px; }
+.combined-dialog-surface .combined-button { box-sizing:border-box; width:160px; max-width:100%; height:36px; flex-basis:36px; }
 .gubb-surface { box-sizing: border-box; background-color: #e8f0fb; color: #233952; font-family: sans-serif; font-size: 14px; }
 label, button, input, textarea { font-size: inherit; }
 button { color: #ffffff; background-color: #315d92; border-left-width: 1px; border-right-width: 1px; border-top-width: 1px; border-bottom-width: 1px; border-left-style: solid; border-right-style: solid; border-top-style: solid; border-bottom-style: solid; border-left-color: #315d92; border-right-color: #315d92; border-top-color: #315d92; border-bottom-color: #315d92; border-radius: 3px; }
@@ -97,214 +114,320 @@ textarea:disabled { color: #687385; background-color: #e3e6eb; -gubb-text-editor
 .menu-item.menu-selected:hover { background-color: #287888; }
 .menu-item.menu-selected:active { background-color: #125867; }
 .menu-item:disabled { color: #9eafad; background-color: #293638; }
+
 </style>
-<div>
-  <div id="combined-toolbar" data-gubb-toolbar="true" class="combined-toolbar">
-    <button id="theme-switch-button" onclick="switch-theme" class="combined-button combined-theme-button">Switch theme (F6)</button>
-    <button id="open-dialog-button" onclick="open-dialog" class="combined-button combined-open-button">Open dialog</button>
-    <button id="counter-button" onclick="counter" class="combined-button combined-counter-button">Clicks: 0</button>
-    <button id="scrollbar-button" onclick="disable-scroll" class="combined-button combined-scroll-button">Disable scrollbar</button>
+<div id="combined-shell" class="combined-shell gubb-surface">
+  <div class="combined-header">
+    <div class="combined-brand">
+      <label id="combined-brand-name" class="combined-brand-name">Gubb controls</label>
+      <label id="combined-theme-readout" class="combined-theme-readout">Theme: WinForms Light</label>
+    </div>
+    <div id="combined-toolbar" data-gubb-toolbar="true" class="combined-header-actions">
+      <button id="theme-switch-button" onclick="switch-theme" class="combined-button combined-header-button">Theme · F6</button>
+      <button id="open-dialog-button" onclick="open-dialog" class="combined-button combined-header-button">Open dialog</button>
+      <button id="combined-help" class="combined-button combined-header-button">Help</button>
+    </div>
   </div>
-  <div id="combined-scroll-panel" data-gubb-scrollpanel="true" data-gubb-viewport-height="340" class="combined-scroll-row">
-    <div id="combined-tabs-expander" data-gubb-expander="true" data-gubb-caption="Tabs (scroll content)" data-gubb-is-expanded="true">
-      <div id="combined-tabs" data-gubb-tabview="true" class="combined-tabs">
-        <div data-gubb-tab-title="First" class="gubb-surface combined-tab-page">
-          <label id="first-tab-label" class="combined-label">Tab text and Slider values stay attached while switching tabs.</label>
-          <input type="text" id="first-tab-field" class="combined-field" value="First tab: editable">
-          <input type="range" id="first-tab-slider" class="combined-slider" value="62">
-        </div>
-        <div data-gubb-tab-title="Second" class="gubb-surface combined-tab-page">
-          <label id="second-tab-label" class="combined-label">The retained page remains in the same theme and scroll tree.</label>
-          <input type="text" id="second-tab-field" class="combined-field" value="Second tab: editable">
-          <input type="range" id="second-tab-slider" class="combined-slider" value="62">
-        </div>
-        <div data-gubb-tab-title="Controls" class="gubb-surface combined-tab-page combined-gallery-page">
-          <div class="combined-gallery-row combined-gallery-row-compact">
-            <div class="combined-gallery-field">
-              <label id="gallery-readonly-label" class="combined-gallery-caption">Read-only value</label>
-              <input type="text" id="gallery-readonly" class="combined-gallery-text" value="Ready to copy" readonly>
-            </div>
-            <div class="combined-gallery-field">
-              <label id="gallery-choice-label" class="combined-gallery-caption">Choice</label>
-              <div id="gallery-choice" data-gubb-combobox="true" data-gubb-text="Win32" class="combined-gallery-combo">
-                <option>Win32</option>
-                <option>Wayland</option>
-                <option>Vulkan</option>
+  <div class="combined-main">
+    <div class="combined-rail">
+      <button id="gallery-nav-essentials" onclick="gallery-essentials" class="combined-button combined-nav-button gallery-nav-selected">Essentials</button>
+      <button id="gallery-nav-text" onclick="gallery-text" class="combined-button combined-nav-button">Text &amp; editing</button>
+      <button id="gallery-nav-data" onclick="gallery-data" class="combined-button combined-nav-button">Lists &amp; data</button>
+      <button id="gallery-nav-pickers" onclick="gallery-pickers" class="combined-button combined-nav-button">Dates &amp; colour</button>
+      <button id="gallery-nav-layout" onclick="gallery-layout" class="combined-button combined-nav-button">Layout &amp; tabs</button>
+      <button id="gallery-nav-display" onclick="gallery-display" class="combined-button combined-nav-button">Display</button>
+      <button id="gallery-nav-binding" onclick="gallery-binding" class="combined-button combined-nav-button">Binding</button>
+      <button id="gallery-nav-files" onclick="gallery-files" class="combined-button combined-nav-button">Files &amp; dialogs</button>
+    </div>
+    <div id="combined-content-slot" class="combined-content-slot">
+      <div id="combined-scroll-panel" data-gubb-scrollpanel="true" data-gubb-viewport-height="400" class="combined-gallery-scroll">
+        <div class="combined-gallery-pages">
+          <div id="gallery-page-essentials" class="combined-gallery-page">
+            <label id="gallery-heading-essentials" class="combined-page-heading">Essentials</label>
+            <label id="gallery-intro-essentials" class="combined-page-intro">Everyday controls with live theme, focus and input states.</label>
+            <div class="combined-gallery-row">
+              <div class="combined-gallery-field">
+                <label id="gallery-button-label" class="combined-gallery-caption">Action</label>
+                <button id="gallery-button" class="combined-gallery-item">Apply</button>
+              </div>
+              <div class="combined-gallery-field">
+                <label id="gallery-toggle-label" class="combined-gallery-caption">Toggle</label>
+                <button id="gallery-toggle" data-gubb-togglebutton="true" class="combined-gallery-item">Pin</button>
               </div>
             </div>
-          </div>
-          <div class="combined-gallery-row combined-gallery-row-controls">
-            <div class="combined-gallery-field">
-              <label id="gallery-tree-label" class="combined-gallery-caption">Expandable tree</label>
-              <div id="gallery-tree" data-gubb-treeview="true" data-gubb-is-tab-stop="true" class="combined-gallery-tree">
-                <div data-gubb-tree-node="platforms" data-gubb-text="Platforms" data-gubb-expanded="true">
-                  <div data-gubb-tree-node="win32" data-gubb-text="Win32"></div>
-                  <div data-gubb-tree-node="wayland" data-gubb-text="Wayland"></div>
+            <div class="combined-gallery-row">
+              <div class="combined-gallery-field">
+                <label id="gallery-check-label" class="combined-gallery-caption">Enabled</label>
+                <input id="gallery-check" type="checkbox" class="combined-check-choice" checked>
+              </div>
+              <div class="combined-gallery-field">
+                <label id="gallery-radio-label" class="combined-gallery-caption">Mode</label>
+                <div class="combined-radio-pair">
+                  <input id="gallery-radio" type="radio" data-gubb-group="gallery-mode" class="combined-radio-choice" checked>
+                  <label id="gallery-radio-label-standard" class="combined-radio-label" for="gallery-radio">Standard</label>
+                  <input id="gallery-radio-alternate" type="radio" data-gubb-group="gallery-mode" class="combined-radio-choice">
+                  <label id="gallery-radio-label-compact" class="combined-radio-label" for="gallery-radio-alternate">Compact</label>
                 </div>
               </div>
             </div>
-            <div class="combined-gallery-field">
-              <label id="gallery-grid-label" class="combined-gallery-caption">Editable rows</label>
-              <div id="gallery-grid" data-gubb-datagrid="true" data-gubb-datagrid-model='{"columns":[{"header":"Name","width":80},{"header":"State","width":82}],"rows":[["Window","Ready"],["Renderer","Draft"]]}' class="combined-gallery-grid"></div>
+            <div class="combined-gallery-row">
+              <div class="combined-gallery-field">
+                <label id="gallery-slider-label" class="combined-gallery-caption">Level</label>
+                <input id="gallery-slider" type="range" value="48" class="combined-gallery-item">
+              </div>
+              <div class="combined-gallery-field">
+                <label id="gallery-number-label" class="combined-gallery-caption">Count</label>
+                <div id="gallery-number" data-gubb-numericupdown="true" data-gubb-value="4" class="combined-composite combined-gallery-item">
+                </div>
+              </div>
             </div>
-          </div>
-        </div>
-        <div data-gubb-tab-title="Display" class="gubb-surface combined-tab-page combined-gallery-page-wide">
-          <div class="combined-gallery-row combined-gallery-row-image">
-            <div class="combined-gallery-field">
-              <label id="gallery-image-label" class="combined-gallery-caption">Raster image</label>
-              <img id="gallery-image" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/r9sAAAAASUVORK5CYII=" class="combined-gallery-image">
+            <div class="combined-gallery-row">
+              <div class="combined-gallery-field">
+                <label id="gallery-domain-label" class="combined-gallery-caption">Target</label>
+                <div id="gallery-domain" data-gubb-domainupdown="true" data-gubb-domainupdown-model='{"items":["Local","Remote"],"selectedIndex":0}' class="combined-composite combined-gallery-item">
+                </div>
+              </div>
+              <div class="combined-gallery-field">
+                <label id="gallery-choice-label" class="combined-gallery-caption">Renderer</label>
+                <div id="gallery-choice" data-gubb-combobox="true" data-gubb-text="Win32" class="combined-gallery-combo">
+                  <option>Win32</option>
+                  <option>Wayland</option>
+                  <option>Vulkan</option>
+                </div>
+              </div>
             </div>
-            <div class="combined-gallery-field">
-              <label id="gallery-progress-label" class="combined-gallery-caption">Progress</label>
-              <progress id="gallery-progress" value="64" max="100" class="combined-gallery-item"></progress>
+            <div class="combined-gallery-row">
+              <div class="combined-gallery-field">
+                <label id="gallery-counter-label" class="combined-gallery-caption">Clicks</label>
+                <button id="counter-button" onclick="counter" class="combined-gallery-item">Clicks: 0</button>
+              </div>
             </div>
-          </div>
-          <div class="combined-gallery-row combined-gallery-row-tall">
-            <div class="combined-gallery-field">
-              <label id="gallery-chart-label" class="combined-gallery-caption">Bar chart</label>
-              <div id="gallery-chart" data-gubb-barchart="true" data-gubb-barchart-model='{"maximum":100,"bars":[{"label":"Build","value":72},{"label":"Docs","value":48}]}' class="combined-gallery-item"></div>
-            </div>
-            <div class="combined-gallery-field">
-              <label id="gallery-rich-text-label" class="combined-gallery-caption">Rich text</label>
-              <div id="gallery-rich-text" data-gubb-richtextview="true" data-gubb-richtextview-model='{"runs":[{"text":"Ready","foreground":null,"fontSize":null}]}' class="combined-gallery-item"></div>
-            </div>
-          </div>
-          <footer id="gallery-status" data-gubb-statusbar="true" data-gubb-statusbar-model='{"panels":[{"text":"Ready","width":100}]}' class="combined-gallery-item"></footer>
-          <div id="gallery-toolbar" data-gubb-toolbar="true" class="combined-gallery-row combined-gallery-row-compact">
-            <button id="gallery-toolbar-action" class="combined-gallery-item">Refresh</button>
-          </div>
-        </div>
-        <div data-gubb-tab-title="Input" class="gubb-surface combined-tab-page combined-gallery-page-wide">
-          <div class="combined-gallery-row combined-gallery-row-compact">
-            <div class="combined-gallery-field">
-              <label id="gallery-button-label" class="combined-gallery-caption">Action</label>
-              <button id="gallery-button" class="combined-gallery-item">Apply</button>
-            </div>
-            <div class="combined-gallery-field">
-              <label id="gallery-toggle-label" class="combined-gallery-caption">Toggle</label>
-              <button id="gallery-toggle" data-gubb-togglebutton="true" class="combined-gallery-item">Pin</button>
-            </div>
-          </div>
-          <div class="combined-gallery-row combined-gallery-row-compact">
-            <div class="combined-gallery-field">
-              <label id="gallery-check-label" class="combined-gallery-caption">Enabled</label>
-              <input id="gallery-check" type="checkbox" class="combined-gallery-item" checked>
-            </div>
-            <div class="combined-gallery-field">
-              <label id="gallery-radio-label" class="combined-gallery-caption">Mode</label>
-              <input id="gallery-radio" type="radio" data-gubb-group="gallery-mode" class="combined-gallery-item" checked>
-            </div>
-          </div>
-          <div class="combined-gallery-row combined-gallery-row-compact">
-            <div class="combined-gallery-field">
-              <label id="gallery-slider-label" class="combined-gallery-caption">Level</label>
-              <input id="gallery-slider" type="range" value="48" class="combined-gallery-slider">
-            </div>
-            <div class="combined-gallery-field">
-              <label id="gallery-number-label" class="combined-gallery-caption">Count</label>
-              <div id="gallery-number" data-gubb-numericupdown="true" data-gubb-value="4" class="combined-gallery-item combined-gallery-composite"></div>
-            </div>
-          </div>
-          <div class="combined-gallery-row combined-gallery-row-compact">
-            <div class="combined-gallery-field">
-              <label id="gallery-domain-label" class="combined-gallery-caption">Target</label>
-              <div id="gallery-domain" data-gubb-domainupdown="true" data-gubb-domainupdown-model='{"items":["Local","Remote"],"selectedIndex":0}' class="combined-gallery-item combined-gallery-composite"></div>
-            </div>
-            <div class="combined-gallery-field">
-              <label id="gallery-editor-label" class="combined-gallery-caption">Notes</label>
-              <textarea id="gallery-text-editor" class="combined-gallery-editor">Update notes</textarea>
-            </div>
-          </div>
-        </div>
-        <div data-gubb-tab-title="Selection" class="gubb-surface combined-tab-page combined-gallery-page-wide">
-          <div class="combined-gallery-row combined-gallery-row-compact">
-            <div class="combined-gallery-field">
-              <label id="gallery-dropdown-label" class="combined-gallery-caption">Drop-down</label>
+            <div class="combined-gallery-block">
+              <label id="gallery-dropdown-label" class="combined-gallery-caption">Drop-down list</label>
               <select id="gallery-dropdown" class="combined-gallery-item">
                 <option>Local</option>
                 <option>Remote</option>
               </select>
             </div>
-            <div class="combined-gallery-field">
-              <label id="gallery-list-box-label" class="combined-gallery-caption">List</label>
-              <ul id="gallery-list-box" data-gubb-listbox="true" class="combined-gallery-item">
-                <li>Build</li>
+          </div>
+          <div id="gallery-page-text" class="combined-gallery-page combined-gallery-page-inactive">
+            <label id="gallery-heading-text" class="combined-page-heading">Text &amp; editing</label>
+            <label id="gallery-intro-text" class="combined-page-intro">Single-line fields and a larger editor keep their text and selection.</label>
+            <div class="combined-gallery-block">
+              <label id="combined-field-label" class="combined-gallery-caption">Editable field</label>
+              <input type="text" id="combined-field" class="combined-gallery-text" value="A field that keeps its value when the theme changes">
+            </div>
+            <div class="combined-gallery-row">
+              <div class="combined-gallery-field">
+                <label id="gallery-readonly-label" class="combined-gallery-caption">Read-only value</label>
+                <input type="text" id="gallery-readonly" class="combined-gallery-text" value="Ready to copy" readonly>
+              </div>
+              <div class="combined-gallery-field">
+                <label id="main-editor-field-label" class="combined-gallery-caption">Text box</label>
+                <input type="text" id="main_editor_field" class="combined-gallery-text" value="Type here; selection stays with the control.">
+              </div>
+            </div>
+            <div class="combined-gallery-block">
+              <label id="gallery-editor-label" class="combined-gallery-caption">Notes editor</label>
+              <textarea id="main_editor" class="combined-gallery-editor">Update notes without losing the caret when the theme changes.</textarea>
+            </div>
+            <div class="combined-gallery-block">
+              <label id="gallery-text-editor-label" class="combined-gallery-caption">Multi-line field</label>
+              <textarea id="gallery-text-editor" class="combined-gallery-short-editor">A smaller multi-line field for notes.</textarea>
+            </div>
+            <div class="combined-gallery-block">
+              <label id="main-slider-label" class="combined-gallery-caption">Slider</label>
+              <input type="range" id="main_slider" value="38" class="combined-gallery-item">
+            </div>
+          </div>
+          <div id="gallery-page-data" class="combined-gallery-page combined-gallery-page-inactive">
+            <label id="gallery-heading-data" class="combined-page-heading">Lists &amp; data</label>
+            <label id="gallery-intro-data" class="combined-page-intro">Lists and an editable grid with room to read their rows.</label>
+            <div class="combined-gallery-block">
+              <label id="gallery-tree-label" class="combined-gallery-caption">Tree</label>
+              <div id="gallery-tree" data-gubb-treeview="true" data-gubb-is-tab-stop="true" class="combined-gallery-tree">
+                <div data-gubb-tree-node="platforms" data-gubb-text="Platforms" data-gubb-expanded="true">
+                  <div data-gubb-tree-node="win32" data-gubb-text="Win32">
+                  </div>
+                  <div data-gubb-tree-node="wayland" data-gubb-text="Wayland">
+                  </div>
+                  <div data-gubb-tree-node="vulkan" data-gubb-text="Vulkan">
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="combined-gallery-block">
+              <label id="gallery-list-box-label" class="combined-gallery-caption">Build steps</label>
+              <ul id="gallery-list-box" data-gubb-listbox="true" class="combined-gallery-list">
+                <li>Compile</li>
                 <li>Review</li>
+                <li>Package</li>
+                <li>Verify</li>
               </ul>
             </div>
-          </div>
-          <div class="combined-gallery-row combined-gallery-row-list">
-            <div class="combined-gallery-field">
-              <label id="gallery-list-view-label" class="combined-gallery-caption">Rows</label>
-              <div id="gallery-list-view" data-gubb-listview="true" data-gubb-listview-model='{"columns":[{"caption":"Name","width":80},{"caption":"State","width":90}],"rows":[["Window","Ready"],["Input","Draft"]],"selectedIndex":null}' class="combined-gallery-box"></div>
+            <div class="combined-gallery-block">
+              <label id="gallery-list-view-label" class="combined-gallery-caption">Release rows</label>
+              <div id="gallery-list-view" data-gubb-listview="true" data-gubb-listview-model='{"columns":[{"caption":"Stage","width":170},{"caption":"State","width":140}],"rows":[["Compile","Ready"],["Review","In progress"],["Package","Pending"],["Verify","Pending"]],"selectedIndex":null}' class="combined-gallery-list">
+              </div>
+            </div>
+            <div class="combined-gallery-block">
+              <label id="gallery-grid-label" class="combined-gallery-caption">Editable work items</label>
+              <div id="gallery-grid" data-gubb-datagrid="true" data-gubb-datagrid-model='{"columns":[{"header":"Work item","width":190},{"header":"State","width":150}],"rows":[["Window","Ready"],["Renderer","Draft"],["Input","Review"]]}' class="combined-gallery-grid">
+              </div>
             </div>
           </div>
-          <span id="gallery-link" data-gubb-linklabel="true" onclick="gallery-link" class="combined-gallery-item">Open details</span>
-        </div>
-        <div data-gubb-tab-title="Pickers" class="gubb-surface combined-tab-page combined-gallery-page-wide">
-          <div class="combined-gallery-row combined-gallery-row-compact">
-            <div class="combined-gallery-field">
-              <label id="gallery-date-label" class="combined-gallery-caption">Date</label>
-              <div id="gallery-date" data-gubb-datepicker="true" data-gubb-selected-date="2026-11-22" class="combined-gallery-item combined-gallery-composite"></div>
+          <div id="gallery-page-pickers" class="combined-gallery-page combined-gallery-page-inactive">
+            <label id="gallery-heading-pickers" class="combined-page-heading">Dates &amp; colour</label>
+            <label id="gallery-intro-pickers" class="combined-page-intro">Choose dates, times and colours with themed controls.</label>
+            <div class="combined-gallery-row">
+              <div class="combined-gallery-field">
+                <label id="gallery-date-label" class="combined-gallery-caption">Date</label>
+                <div id="gallery-date" data-gubb-datepicker="true" data-gubb-selected-date="2026-11-22" class="combined-composite combined-gallery-item">
+                </div>
+              </div>
+              <div class="combined-gallery-field">
+                <label id="gallery-time-label" class="combined-gallery-caption">Time</label>
+                <div id="gallery-time" data-gubb-timepicker="true" data-gubb-selected-time="09:30:00" class="combined-composite combined-gallery-item">
+                </div>
+              </div>
             </div>
-            <div class="combined-gallery-field">
-              <label id="gallery-time-label" class="combined-gallery-caption">Time</label>
-              <div id="gallery-time" data-gubb-timepicker="true" data-gubb-selected-time="09:30:00" class="combined-gallery-item combined-gallery-composite"></div>
+            <div class="combined-gallery-row">
+              <div class="combined-gallery-field">
+                <label id="gallery-colour-picker-label" class="combined-gallery-caption">Colour picker</label>
+                <div id="gallery-colour-picker" data-gubb-colourpicker="true" data-gubb-selected-colour="#315D92" class="combined-composite combined-gallery-item">
+                </div>
+              </div>
+              <div class="combined-gallery-field">
+                <label id="gallery-colour-field-label" class="combined-gallery-caption">Colour field</label>
+                <div id="gallery-colour-field" data-gubb-colourfield="true" data-gubb-text="#315d92" class="combined-gallery-item">
+                </div>
+              </div>
+            </div>
+            <div class="combined-gallery-block">
+              <label id="gallery-calendar-label" class="combined-gallery-caption">Calendar</label>
+              <div id="gallery-calendar-frame" class="combined-gallery-calendar">
+                <div id="gallery-calendar" data-gubb-calendar="true" data-gubb-calendar-model="{&quot;displayMonth&quot;:&quot;2026-11-01&quot;,&quot;selectedDate&quot;:null}">
+                </div>
+              </div>
             </div>
           </div>
-          <div class="combined-gallery-row combined-gallery-row-compact">
-            <div class="combined-gallery-field">
-              <label id="gallery-colour-picker-label" class="combined-gallery-caption">Colour picker</label>
-              <div id="gallery-colour-picker" data-gubb-colourpicker="true" data-gubb-selected-colour="#315D92" class="combined-gallery-item combined-gallery-composite"></div>
+          <div id="gallery-page-layout" class="combined-gallery-page combined-gallery-page-inactive">
+            <label id="gallery-heading-layout" class="combined-page-heading">Layout &amp; tabs</label>
+            <label id="gallery-intro-layout" class="combined-page-intro">Retained tabs, grouping, expansion, splitting and a small scroll viewport. F7 opens the expander.</label>
+            <div class="combined-gallery-block">
+              <label id="gallery-tabs-label" class="combined-gallery-caption">Tab view</label>
+              <div id="combined-tabs" data-gubb-tabview="true" class="combined-demo-tabs">
+                <div data-gubb-tab-title="First" class="gubb-surface combined-demo-tab-page">
+                  <label id="first-tab-label">First tab. Edits stay when you visit Second.</label>
+                  <input type="text" id="first-tab-field" class="combined-demo-field" value="First tab: editable">
+                  <input type="range" id="first-tab-slider" class="combined-demo-slider" value="62">
+                </div>
+                <div data-gubb-tab-title="Second" class="gubb-surface combined-demo-tab-page">
+                  <label id="second-tab-label">Second tab. The first tab remains attached.</label>
+                  <input type="text" id="second-tab-field" class="combined-demo-field" value="Second tab: editable">
+                  <input type="range" id="second-tab-slider" class="combined-demo-slider" value="62">
+                </div>
+              </div>
             </div>
-            <div class="combined-gallery-field">
-              <label id="gallery-colour-field-label" class="combined-gallery-caption">Colour field</label>
-              <div id="gallery-colour-field" data-gubb-colourfield="true" data-gubb-text="#315d92" class="combined-gallery-item"></div>
+            <div class="combined-layout-tools">
+              <fieldset id="gallery-group" class="combined-group">
+                <legend>GroupBox</legend>
+                <label id="gallery-group-label" class="combined-gallery-caption">Account options stay together.</label>
+              </fieldset>
+              <div id="gallery-expander" data-gubb-expander="true" data-gubb-caption="Advanced" class="combined-expander">
+                <label id="gallery-expander-label" class="combined-gallery-caption">Additional settings</label>
+              </div>
+            </div>
+            <div class="combined-gallery-block">
+              <label id="gallery-split-label" class="combined-gallery-caption">SplitContainer</label>
+              <div id="gallery-split" data-gubb-splitcontainer="true" data-gubb-orientation="left-right" class="combined-split">
+                <div class="combined-gallery-pane">
+                  <label id="gallery-split-left" class="combined-gallery-caption">Preview</label>
+                </div>
+                <div class="combined-gallery-pane">
+                  <label id="gallery-split-right" class="combined-gallery-caption">Details</label>
+                </div>
+              </div>
+            </div>
+            <div class="combined-gallery-block">
+              <label id="gallery-property-grid-label" class="combined-gallery-caption">PropertyGrid</label>
+              <div id="gallery-property-grid" data-gubb-propertygrid="true" data-gubb-propertygrid-model='{"items":[{"key":"theme","name":"Theme","value":"WinForms Light","isReadOnly":false},{"key":"renderer","name":"Renderer","value":"Vulkan","isReadOnly":false}]}' class="combined-gallery-property-grid">
+              </div>
+              <label id="gallery-scroll-heading" class="combined-gallery-caption">ScrollPanel</label>
+              <button id="scrollbar-button" onclick="disable-scroll" class="combined-button combined-gallery-item">Disable scrollbar</button>
+              <div id="gallery-scroll" data-gubb-scrollpanel="true" data-gubb-viewport-height="82" class="combined-demo-scroll">
+                <div class="combined-demo-scroll-content">
+                  <label id="gallery-scroll-label" class="combined-demo-scroll-line">Build output: 4 tasks</label>
+                  <label id="gallery-scroll-label-two" class="combined-demo-scroll-line">2 tasks completed</label>
+                  <label id="gallery-scroll-label-three" class="combined-demo-scroll-line">Waiting for package</label>
+                  <label id="gallery-scroll-label-four" class="combined-demo-scroll-line">Verification pending</label>
+                </div>
+              </div>
             </div>
           </div>
-        </div>
-        <div data-gubb-tab-title="Calendar" class="gubb-surface combined-tab-page combined-gallery-page-wide">
-          <div id="gallery-calendar-frame" class="combined-gallery-calendar">
-            <div id="gallery-calendar" data-gubb-calendar="true" data-gubb-calendar-model="{&quot;displayMonth&quot;:&quot;2026-11-01&quot;,&quot;selectedDate&quot;:null}"></div>
+          <div id="gallery-page-display" class="combined-gallery-page combined-gallery-page-inactive">
+            <label id="gallery-heading-display" class="combined-page-heading">Display</label>
+            <label id="gallery-intro-display" class="combined-page-intro">Rendered content and status controls keep their own drawing behaviour.</label>
+            <div class="combined-gallery-row combined-display-row-image">
+              <div class="combined-gallery-field combined-display-field-image">
+                <label id="gallery-image-label" class="combined-gallery-caption">Raster image</label>
+                <img id="gallery-image" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAIAAAABQCAYAAADRAH3kAAABD0lEQVR42u3bsQ2AMAwAwexCkyaTMASrMB4NQ9CwAXWgQrQIFAl8ln4B60o7LaXUyOWpD10CAAAAAAAAAAAAAAAAAAAAAIBLbw0AZ6lxAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOAgBAAAAADASRgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPwCQh7VGbpu70AEAAAAAAAAAAAAAAAAAAHyv8UnHEu4GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAeA0DAAAAAAAAAAAAAAAAAABo2g4J7kixcHQ2LgAAAABJRU5ErkJggg==" class="combined-gallery-image">
+              </div>
+              <div class="combined-gallery-field combined-display-field-image">
+                <label id="gallery-progress-label" class="combined-gallery-caption">Progress</label>
+                <progress id="gallery-progress" value="64" max="100" class="combined-gallery-item"></progress>
+              </div>
+            </div>
+            <div class="combined-gallery-row combined-display-row-visual">
+              <div class="combined-gallery-field combined-display-field-visual">
+                <label id="gallery-chart-label" class="combined-gallery-caption">Build and review</label>
+                <div id="gallery-chart" data-gubb-barchart="true" data-gubb-barchart-model='{"maximum":100,"bars":[{"label":"Build","value":72},{"label":"Docs","value":48},{"label":"Review","value":86}]}' class="combined-gallery-chart">
+                </div>
+              </div>
+              <div class="combined-gallery-field combined-display-field-visual">
+                <label id="gallery-rich-text-label" class="combined-gallery-caption">Rich text</label>
+                <div id="gallery-rich-text" data-gubb-richtextview="true" data-gubb-richtextview-model='{"runs":[{"text":"Release notes: ","foreground":null,"fontSize":null},{"text":"Controls keep their own drawing.","foreground":null,"fontSize":null}]}' class="combined-gallery-richtext">
+                </div>
+              </div>
+            </div>
+            <footer id="gallery-status" data-gubb-statusbar="true" data-gubb-statusbar-model='{"panels":[{"text":"Ready","width":120},{"text":"3 views","width":90}]}' class="combined-gallery-status">
+            </footer>
+            <div id="gallery-toolbar" data-gubb-toolbar="true" class="combined-gallery-toolbar">
+              <button id="gallery-toolbar-action" class="combined-button">Refresh view</button>
+            </div>
+            <div class="combined-gallery-block">
+              <label id="gallery-link-label" class="combined-gallery-caption">LinkLabel</label>
+              <span id="gallery-link" data-gubb-linklabel="true" onclick="gallery-link" class="combined-button combined-gallery-item">Open details</span>
+            </div>
           </div>
-        </div>
-        <div data-gubb-tab-title="Layout" class="gubb-surface combined-tab-page combined-gallery-page-wide">
-          <fieldset id="gallery-group" class="combined-gallery-row-tall">
-            <legend>Group</legend>
-            <label id="gallery-group-label" class="combined-gallery-caption">General settings</label>
-          </fieldset>
-          <div id="gallery-expander" data-gubb-expander="true" data-gubb-caption="Advanced" class="combined-gallery-row-compact">
-            <label id="gallery-expander-label" class="combined-gallery-caption">Optional settings</label>
+          <div id="gallery-page-binding" class="combined-gallery-page combined-gallery-page-inactive">
+            <label id="gallery-heading-binding" class="combined-page-heading">Binding</label>
+            <label id="gallery-intro-binding" class="combined-page-intro">Edit the controls or update the model to see both directions.</label>
+            <div class="combined-gallery-block">
+              <label id="gallery-binding-caption" class="combined-gallery-caption">Text</label>
+              <input type="text" id="gallery-binding-text" value="Original" class="combined-gallery-text">
+            </div>
+            <div class="combined-gallery-block">
+              <label id="gallery-binding-check-caption" class="combined-gallery-caption">Confirmation</label>
+              <input type="checkbox" id="gallery-binding-check" class="combined-gallery-item">
+            </div>
+            <label id="gallery-binding-readout" class="combined-gallery-binding-readout">Original | Off</label>
+            <button id="gallery-binding-update" class="combined-button combined-gallery-item">Update model</button>
           </div>
-          <div id="gallery-split" data-gubb-splitcontainer="true" data-gubb-orientation="left-right" class="combined-gallery-row-tall">
-            <div class="combined-gallery-pane"><label id="gallery-split-left" class="combined-gallery-caption">Left pane</label></div>
-            <div class="combined-gallery-pane"><label id="gallery-split-right" class="combined-gallery-caption">Right pane</label></div>
-          </div>
-        </div>
-        <div data-gubb-tab-title="Viewport" class="gubb-surface combined-tab-page combined-gallery-page-wide">
-          <label id="gallery-property-grid-label" class="combined-gallery-caption">Properties</label>
-          <div id="gallery-property-grid" data-gubb-propertygrid="true" data-gubb-propertygrid-model='{"items":[{"key":"theme","name":"Theme","value":"Gubb Light","isReadOnly":false}]}' class="combined-gallery-box"></div>
-          <div id="gallery-scroll" data-gubb-scrollpanel="true" data-gubb-viewport-height="32" class="combined-gallery-box combined-gallery-composite">
-            <label id="gallery-scroll-label" class="combined-gallery-caption">Scrollable sample with its own vertical scrollbar.</label>
-            <label id="gallery-scroll-label-two" class="combined-gallery-caption">Additional content remains in the viewport.</label>
-          </div>
-        </div>
-        <div data-gubb-tab-title="Binding" class="gubb-surface combined-tab-page combined-gallery-page-wide">
-          <label id="gallery-binding-caption" class="combined-gallery-caption">Text binding</label>
-          <input type="text" id="gallery-binding-text" class="combined-gallery-item" value="Original">
-          <label id="gallery-binding-check-caption" class="combined-gallery-caption">Confirmation</label>
-          <input type="checkbox" id="gallery-binding-check" class="combined-gallery-item">
-          <label id="gallery-binding-readout" class="combined-gallery-binding-readout">Original | Off</label>
-          <button id="gallery-binding-update" class="combined-gallery-item">Update model</button>
-        </div>
-        <div data-gubb-tab-title="Starter" class="gubb-surface combined-tab-page combined-gallery-browser-page">
-          <label id="gallery-file-browser-label" class="combined-gallery-caption">Designer FileBrowser starter</label>
-          <div id="gallery-file-browser-frame" class="combined-gallery-browser-frame">
-            <div id="gallery-file-browser" class="combined-gallery-browser-frame"></div>
+          <div id="gallery-page-files" class="combined-gallery-page combined-gallery-page-inactive">
+            <label id="gallery-heading-files" class="combined-page-heading">Files &amp; dialogs</label>
+            <label id="gallery-intro-files" class="combined-page-intro">Browse a directory, open the context menu and try an owned dialog.</label>
+            <div id="gallery-file-browser-frame" class="combined-gallery-block">
+              <div id="gallery-file-browser" class="combined-gallery-browser-frame">
+              </div>
+            </div>
+            <label id="gallery-file-browser-label" class="combined-gallery-caption">FileBrowser opens in the application directory.</label>
+            <div id="gallery-menu-actions" class="combined-menu-actions">
+            </div>
           </div>
         </div>
       </div>
     </div>
   </div>
+  <label id="combined-status" class="combined-status">Ready. F6 changes theme; F7 opens the Layout expander.</label>
 </div>

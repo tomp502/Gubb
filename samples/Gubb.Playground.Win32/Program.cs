@@ -349,7 +349,7 @@ if (args.Contains("--combined-themes", StringComparer.Ordinal))
             captionThemeSwitchTestProof: captionThemeSwitchTestProof);
         Console.WriteLine(captionThemeSwitchTestProof
             ? "Combined themes held-caption proof: starts with Windows XP Blue; the exact captured Maximise press advances to Windows 7."
-            : "Combined themes gallery: starts with WinForms Light. F6 cycles WinForms Dark, Windows XP Blue, Windows 7, Custom, Gubb, Follow OS, Gubb Light, Gubb Dark, then WinForms Light; Follow OS maps the Windows appearance report to Gubb Light or Gubb Dark, with Gubb Light as the no-preference or unavailable fallback. Press F7 to collapse/expand the tabs while a page TextBox is focused and observe focus; open the live dialog and inspect the frame and menu colours.");
+            : "Combined themes gallery: starts with WinForms Light. F6 cycles WinForms Dark, Windows XP Blue, Windows 7, Custom, Gubb, Follow OS, Gubb Light, Gubb Dark, then WinForms Light; Follow OS maps the Windows appearance report to Gubb Light or Gubb Dark, with Gubb Light as the no-preference or unavailable fallback. Use the eight category buttons to browse the gallery. F7 selects Layout and toggles its Expander; the two-page TabView remains there with both pages attached. Open the live dialog and inspect the frame and menu colours.");
         return HostedPlayground.RunCombinedThemes(sample, useGdi, frame, captionThemeSwitchTestProof);
     }
     catch (Exception error)

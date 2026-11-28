@@ -37,15 +37,20 @@ internal static class WaylandHostedProgram
         CombinedThemesDialogSample? childSample = null;
         IDisposable? menu = null, shortcut = null, expanderShortcut = null, childShortcut = null, testing = null;
         Action? openRequested = null, themeChanged = null, closeRequested = null;
+        EventHandler? measureContent = null;
         bool ownerReturned = false, childReturned = false, unreturnedChild = false;
         Exception? failure = null;
         try
         {
             context = WaylandHosting.CreateContext(VulkanHosting.CreateRendering(), new UiContextOptions());
             owner = context.OpenWindow(UiContent.Automatic(sample.Root),
-                new UiWindowOptions("Gubb Combined Themes - Gallery", 800, 500, Frame: UiFrameMode.GubbDrawn));
+                new UiWindowOptions("Gubb Combined Themes - Gallery", 960, 660, Frame: UiFrameMode.GubbDrawn)
+                { MinimumContentWidth = 720, MinimumContentHeight = 540 });
             UiWindow ownerWindow = owner;
             owner.Closed += (_, _) => ownerReturned = true;
+            measureContent = (_, _) => sample.MeasureViewportHeight();
+            owner.GeometryChanged += measureContent;
+            sample.MeasureViewportHeight();
             testing = GubbTestHost.ConnectIfRequested(owner);
             sample.AttachMessageDialogMenu(owner);
             menu = owner.RegisterContextMenu(sample.Menu.Target, () => sample.Menu.Actions);
@@ -115,6 +120,7 @@ internal static class WaylandHostedProgram
         {
             if (ownerReturned)
             {
+                if (measureContent is not null && owner is not null) owner.GeometryChanged -= measureContent;
                 if (openRequested is not null) sample.OpenRequested -= openRequested;
                 if (themeChanged is not null) sample.ThemeChanged -= themeChanged;
                 if (closeRequested is not null) sample.Menu.CloseRequested -= closeRequested;

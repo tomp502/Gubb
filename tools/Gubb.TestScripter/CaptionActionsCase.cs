@@ -161,7 +161,7 @@ internal static class CaptionActionsCase
     {
         if (windows7)
             await window.ById("combined-status").ExpectTextAsync(
-                "Theme: WinForms Light. OS appearance reports are informational until Follow OS is selected. Type, move controls, scroll, then switch with F6.", token);
+                "Ready. F6 changes theme; F7 opens the Layout expander.", token);
         string[] themes = windows7 ? ["WinForms Dark", "Windows XP Blue", "Windows 7"] : ["WinForms Dark", "Windows XP Blue"];
         foreach (string theme in themes)
         {

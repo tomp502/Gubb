@@ -3,11 +3,8 @@ using Gubb.Testing.Protocol;
 
 internal static class XpWin7ControlsCase
 {
-    private static readonly string[] PageTitles =
-    [
-        "First", "Second", "Controls", "Display", "Input", "Selection",
-        "Pickers", "Calendar", "Layout", "Viewport", "Binding", "Starter"
-    ];
+    private static readonly string[] Categories =
+        ["essentials", "text", "data", "pickers", "layout", "display", "binding", "files"];
 
     private static readonly string[] HelpRows =
     [
@@ -23,9 +20,10 @@ internal static class XpWin7ControlsCase
         GubbTestTabView tabs = window.ById("combined-tabs").AsTabView();
         GubbTestElement field = window.ById("first-tab-field");
         await window.ById("combined-status").ExpectTextAsync(
-            "Theme: WinForms Light. OS appearance reports are informational until Follow OS is selected. Type, move controls, scroll, then switch with F6.", token);
+            "Ready. F6 changes theme; F7 opens the Layout expander.", token);
 
-        await SelectPageAsync(tabs, 0, token);
+        await SelectCategoryAsync(window, "layout", token);
+        await RequireTabStructureAsync(tabs, 0, token);
         await field.ClickAsync(token);
         await window.PressChordAsync(GubbTestChord.ControlA, token);
         await field.TypeTextAsync(EditedText, token);
@@ -50,7 +48,7 @@ internal static class XpWin7ControlsCase
     private static async Task ExerciseXpAsync(GubbTestWindow window, GubbTestTabView tabs,
         GubbTestElement field, CancellationToken token)
     {
-        await SelectPageAsync(tabs, 4, token);
+        await SelectCategoryAsync(window, "essentials", token);
         GubbTestElement button = window.ById("gallery-button");
         await window.ById("gallery-button-label").ExpectTextAsync("Action", token);
         await button.ClickAsync(token);
@@ -58,15 +56,16 @@ internal static class XpWin7ControlsCase
 
         GubbTestElement toggle = window.ById("gallery-toggle");
         if (await toggle.ReadCheckedStateAsync(token))
-            throw new InvalidDataException("The Input-page ToggleButton should start unchecked before XP Blue coverage.");
+            throw new InvalidDataException("The Essentials ToggleButton should start unchecked before XP Blue coverage.");
         await toggle.ClickAsync(token);
         if (!await toggle.ReadCheckedStateAsync(token))
             throw new InvalidDataException("The XP Blue ToggleButton click did not commit its checked state.");
-
-        await SelectPageAsync(tabs, 2, token);
         await SelectComboOptionAsync(window, "Vulkan", 2, token);
 
-        await SelectPageAsync(tabs, 0, token);
+        await SelectCategoryAsync(window, "text", token);
+        await RequireTextAsync(window.ById("combined-field"), "A field that keeps its value when the theme changes", token);
+        await SelectCategoryAsync(window, "layout", token);
+        await RequireTabStructureAsync(tabs, 0, token);
         await RequireTextAsync(field, EditedText, token);
         await RequireHelpDismissalAsync(window, field, token);
         await RequireTextAsync(field, EditedText, token);
@@ -75,26 +74,17 @@ internal static class XpWin7ControlsCase
     private static async Task ExerciseWindows7Async(GubbTestWindow window, GubbTestTabView tabs,
         GubbTestElement field, CancellationToken token)
     {
-        await SelectPageAsync(tabs, 0, token);
-        GubbTestTabActionSnapshot beforeNext = await tabs.ReadStateAsync(token);
-        if (beforeNext.SelectedIndex != 0)
-            throw new InvalidOperationException("The Windows 7 next-page Button check must start on the First page.");
-        await window.ById("gallery-next-page").ClickAsync(token);
-        GubbTestTabActionSnapshot afterNext = await tabs.ReadStateAsync(token);
-        RequirePages(afterNext, 1);
-        await SelectPageAsync(tabs, 4, token);
-
+        await SelectCategoryAsync(window, "essentials", token);
         GubbTestElement toggle = window.ById("gallery-toggle");
         if (!await toggle.ReadCheckedStateAsync(token))
             throw new InvalidDataException("The ToggleButton lost its XP Blue checked state across the theme change.");
         await toggle.ClickAsync(token);
         if (await toggle.ReadCheckedStateAsync(token))
             throw new InvalidDataException("The Windows 7 ToggleButton click did not clear its checked state.");
-
-        await SelectPageAsync(tabs, 2, token);
         await SelectComboOptionAsync(window, "Wayland", 1, token);
 
-        await SelectPageAsync(tabs, 0, token);
+        await SelectCategoryAsync(window, "layout", token);
+        await RequireTabStructureAsync(tabs, 0, token);
         await RequireTextAsync(field, EditedText, token);
         await RequireHelpDismissalAsync(window, field, token);
         await RequireTextAsync(field, EditedText, token);
@@ -116,8 +106,7 @@ internal static class XpWin7ControlsCase
             throw new InvalidDataException($"The theme-specific Slider arrow did not commit an in-range value in the {direction} direction; before {before}, after {after}.");
     }
 
-    private static async Task SelectComboOptionAsync(GubbTestWindow window, string option, int expectedIndex,
-        CancellationToken token)
+    private static async Task SelectComboOptionAsync(GubbTestWindow window, string option, int expectedIndex, CancellationToken token)
     {
         GubbTestComboBox combo = window.ById("gallery-choice").AsComboBox();
         await combo.OpenAsync(token);
@@ -125,15 +114,12 @@ internal static class XpWin7ControlsCase
         if (row.Index != expectedIndex)
             throw new InvalidDataException($"The exact '{option}' option resolved at index {row.Index}, expected {expectedIndex}.");
         GubbTestComboBoxActionResult action = await combo.ClickAsync(row, token);
-        if (action is not { InputSent: true, Status: "clicked" })
-            throw new InvalidOperationException($"The exact '{option}' ComboBox option did not receive its guarded click.");
         GubbTestComboBoxSelection selected = await combo.ReadSelectionAsync(token);
-        if (selected.SelectedIndex != expectedIndex || selected.SelectedItem != option)
+        if (action is not { InputSent: true, Status: "clicked" } || selected.SelectedIndex != expectedIndex || selected.SelectedItem != option)
             throw new InvalidDataException($"Expected committed ComboBox choice '{option}' at index {expectedIndex}; observed '{selected.SelectedItem}' at {selected.SelectedIndex}.");
     }
 
-    private static async Task RequireHelpDismissalAsync(GubbTestWindow window, GubbTestElement focusTarget,
-        CancellationToken token)
+    private static async Task RequireHelpDismissalAsync(GubbTestWindow window, GubbTestElement focusTarget, CancellationToken token)
     {
         await focusTarget.ClickAsync(token);
         await focusTarget.ExpectFocusedAsync(token);
@@ -141,8 +127,7 @@ internal static class XpWin7ControlsCase
         GubbTestMenuSnapshot menu = await header.OpenMenuAsync(token);
         TestingMenuSnapshot observed = menu.ObservedMenu ??
             throw new InvalidOperationException("The registered Help header did not return an exact current menu identity.");
-        string[] rootRows = menu.Rows.Where(row => row.Level == 0).OrderBy(row => row.Index)
-            .Select(row => row.Label).ToArray();
+        string[] rootRows = menu.Rows.Where(row => row.Level == 0).OrderBy(row => row.Index).Select(row => row.Label).ToArray();
         if (observed.HeaderId != "combined-help" || !rootRows.SequenceEqual(HelpRows) ||
             menu.Rows.Where(row => row.Level == 0).Any(row => !row.Enabled || row.Kind != "action"))
             throw new InvalidDataException("The registered Help menu did not expose its exact six enabled root actions in fixture order.");
@@ -150,31 +135,26 @@ internal static class XpWin7ControlsCase
         await focusTarget.ExpectFocusedAsync(token);
     }
 
-    private static async Task SelectPageAsync(GubbTestTabView tabs, int index, CancellationToken token)
+    private static async Task SelectCategoryAsync(GubbTestWindow window, string category, CancellationToken token)
+    {
+        await window.ById($"gallery-nav-{category}").ClickAsync(token);
+        foreach (string key in Categories)
+        {
+            GubbTestElementObservation page = await window.ById($"gallery-page-{key}").ObserveForCaseAsync(token);
+            if (page.Visible != (key == category))
+                throw new InvalidOperationException($"Selecting '{category}' must show only gallery-page-{category}; gallery-page-{key} visible={page.Visible}.");
+        }
+    }
+
+    private static async Task RequireTabStructureAsync(GubbTestTabView tabs, int selectedIndex, CancellationToken token)
     {
         GubbTestTabActionSnapshot state = await tabs.ReadStateAsync(token);
-        RequireStructure(state);
-        await tabs.SelectAsync(tabs.PageAt(state, index), token);
-        RequirePages(await tabs.ReadStateAsync(token), index);
-    }
-
-    private static void RequirePages(GubbTestTabActionSnapshot state, int selectedIndex)
-    {
-        RequireStructure(state);
-        if (state.SelectedIndex != selectedIndex)
-            throw new InvalidOperationException($"Expected the exact twelve-page Combined Themes TabView with selected page {selectedIndex}.");
-    }
-
-    private static void RequireStructure(GubbTestTabActionSnapshot state)
-    {
-        if (!state.Pages.Select(page => page.Title).SequenceEqual(PageTitles) ||
-            state.SelectedIndex is not { } selected || (uint)selected >= PageTitles.Length)
-            throw new InvalidOperationException("Expected the exact twelve-page Combined Themes TabView in fixture order with a valid selected page.");
+        if (!state.Pages.Select(page => page.Title).SequenceEqual(["First", "Second"]) || state.SelectedIndex != selectedIndex)
+            throw new InvalidOperationException($"Expected the exact two-page First/Second Layout TabView with selected page {selectedIndex}.");
     }
 
     private static async Task RequireThemeAsync(GubbTestWindow window, string theme, CancellationToken token) =>
-        await window.ById("combined-status").ExpectTextAsync(
-            $"Theme: {theme}. Values, focus and editor undo history are retained.", token);
+        await window.ById("combined-status").ExpectTextAsync($"Theme: {theme}. Values, focus and editor undo history are retained.", token);
 
     private static async Task RequireTextAsync(GubbTestElement element, string expected, CancellationToken token)
     {

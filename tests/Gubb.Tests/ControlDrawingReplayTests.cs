@@ -218,8 +218,32 @@ public sealed class ControlDrawingReplayTests
             decoration, false, bounds);
         new ControlFrame([control]).Draw(context, bounds);
 
-        Assert.That(context.Fills.Any(fill => fill.Colour == RgbColor.White), Is.True);
-        Assert.That(context.Fills.Any(fill => fill.Colour == new RgbColor(230, 232, 234)), Is.True);
+        Assert.That(context.Fills, Has.Count.EqualTo(20));
+        Assert.That(context.Fills.All(fill => fill.Bounds.X == 0 && fill.Bounds.Width == 40 && fill.Bounds.Y >= 0 &&
+            fill.Bounds.Bottom <= 20 && fill.Bounds.Height == 1), Is.True);
+        Assert.That(context.Fills.Sum(fill => fill.Bounds.Height), Is.EqualTo(20).Within(0.0001));
+        for (int band = 0; band < context.Fills.Count; band++)
+        {
+            Assert.That(context.Fills[band].Bounds.Y, Is.EqualTo(band));
+            if (band > 0)
+                Assert.That(context.Fills[band].Bounds.Y, Is.EqualTo(context.Fills[band - 1].Bounds.Bottom).Within(0.0001));
+        }
+        RgbColor[] colours = context.Fills.Select(fill => fill.Colour).ToArray();
+        Assert.That(colours[0], Is.EqualTo(new RgbColor(254, 254, 254)));
+        Assert.That(colours[9], Is.EqualTo(new RgbColor(245, 245, 245)));
+        Assert.That(colours[10], Is.EqualTo(new RgbColor(243, 243, 244)));
+        Assert.That(colours[^1], Is.EqualTo(new RgbColor(231, 233, 235)));
+        Assert.That(colours.Zip(colours.Skip(1), (a, b) => a.R >= b.R).All(value => value), Is.True);
+        Assert.That(colours.Zip(colours.Skip(1), (a, b) => a.G >= b.G).All(value => value), Is.True);
+        Assert.That(colours.Zip(colours.Skip(1), (a, b) => a.B >= b.B).All(value => value), Is.True);
+        Assert.That(colours.All(colour => colour.R is >= 230 and <= 255 && colour.G is >= 232 and <= 255 &&
+            colour.B is >= 234 and <= 255), Is.True);
+        Assert.That(colours.Distinct().Count(), Is.GreaterThan(1));
+        int caption = context.Operations.FindIndex(operation => operation.Kind == "Text" && operation.Text == "Run");
+        Assert.That(caption, Is.EqualTo(context.Fills.Count));
+        Assert.That(context.Operations, Has.Count.EqualTo(context.Fills.Count + 1));
+        Assert.That(context.Operations.Take(caption).All(operation => operation.Kind == "Fill"), Is.True);
+        Assert.That(context.Operations[^1], Is.EqualTo(("Text", "Run")));
         Assert.That(context.Texts.Single().Text, Is.EqualTo("Run"));
         Assert.That(context.Texts.Single().VerticalCenter, Is.True);
     }
@@ -283,6 +307,7 @@ public sealed class ControlDrawingReplayTests
             var context = new RecordingContext();
             customFrame.Draw(context, viewport);
             Assert.That(context.Fills.Any(fill => fill.Colour == customFace), Is.True);
+            Assert.That(context.InlinePrepared, Is.Not.Empty);
         }
 
         root.SetStyleSheets([new StyleSheet([new StyleRule(".gubb-tab-header-row > .tab-header",
@@ -621,6 +646,8 @@ public sealed class ControlDrawingReplayTests
         internal List<(DecodedRasterImage Source, LogicalBounds Bounds)> Images { get; } = [];
         internal List<(LogicalBounds Bounds, double Radius, RgbaColor? Background, double BorderWidth, RgbColor? BorderColour)> Rounded { get; } = [];
         internal List<(LogicalBounds Bounds, LogicalBounds Clip)> Scopes { get; } = [];
+        internal List<(string Kind, string? Text)> Operations { get; } = [];
+        internal List<(PreparedTextLayout Layout, IReadOnlyList<RgbColor> Palette, IReadOnlyList<bool> VisibleOwners, LogicalBounds Bounds)> InlinePrepared { get; } = [];
         public bool SupportsRasterImages { get; init; }
 
         public IDisposable BeginControl(LogicalBounds bounds)
@@ -647,6 +674,7 @@ public sealed class ControlDrawingReplayTests
         private LogicalBounds _currentScopeBounds;
         public void FillRectangle(LogicalBounds bounds, RgbColor colour)
         {
+            Operations.Add(("Fill", null));
             Fills.Add((bounds, colour));
             if (_scopeDepth > 0) ScopedFills.Add((bounds, _currentScopeBounds, colour, _currentScopeIndex));
         }
@@ -655,9 +683,19 @@ public sealed class ControlDrawingReplayTests
             RgbColor? borderColour, RgbColor? bottomBorderColour) => Rounded.Add((bounds, radius, background, borderWidth, borderColour));
         public void DrawText(string text, string? fontFamily, double fontSize, RgbColor foreground, LogicalBounds bounds,
             object? fontFamilyRequestIdentity = null, TextAlignment alignment = TextAlignment.Left, FontWeight fontWeight = FontWeight.Normal,
-            bool verticalCenter = false) => Texts.Add((text, bounds, alignment, verticalCenter));
+            bool verticalCenter = false)
+        {
+            Operations.Add(("Text", text));
+            Texts.Add((text, bounds, alignment, verticalCenter));
+        }
         public void DrawPreparedText(PreparedTextLayout layout, RgbColor foreground, LogicalBounds bounds,
             TextAlignment alignment = TextAlignment.Left) => throw new NotSupportedException("Unexpected prepared text in this replay.");
+        public void DrawInlinePreparedText(PreparedTextLayout layout, IReadOnlyList<RgbColor> palette,
+            IReadOnlyList<bool> visibleOwners, LogicalBounds bounds)
+        {
+            Operations.Add(("InlinePreparedText", null));
+            InlinePrepared.Add((layout, palette.ToArray(), visibleOwners.ToArray(), bounds));
+        }
         public void DrawEditableTextLine(string text, double fontSize, RgbColor foreground, LogicalBounds bounds, bool showCaret,
             string? fontFamily = null, FontWeight fontWeight = FontWeight.Normal) => throw new NotSupportedException("Unexpected editable text in this replay.");
         public void DrawTextEditor(TextEditorGeometry geometry, string text, int anchor, int caret, double scrollX, double scrollY,

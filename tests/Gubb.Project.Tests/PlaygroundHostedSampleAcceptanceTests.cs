@@ -569,20 +569,27 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
         Assembly assembly = SampleAssembly(backend);
         object sample = CreateSample(assembly, "CombinedThemesFormSample");
         UiRoot root = (UiRoot)Get(sample, "Root");
-        TabView tabs = (TabView)sample.GetType().GetField("_tabs", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(sample)!;
-        Button themeButton = (Button)sample.GetType().GetField("_themeButton", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(sample)!;
-        Button nextPageButton = UiNode.EnumerateAllElements(root).OfType<Button>().Single(button => button.Id == "gallery-next-page");
+        TabView tabs = UiNode.EnumerateAllElements(root).OfType<TabView>().Single(view => view.Id == "combined-tabs");
+        Button themeButton = UiNode.EnumerateAllElements(root).OfType<Button>().Single(button => button.Id == "theme-switch-button");
+        string[] categoryKeys = ["essentials", "text", "data", "pickers", "layout", "display", "binding", "files"];
+        UiElement[] categoryPages = categoryKeys.Select(key => UiNode.EnumerateAllElements(root)
+            .Single(element => element.Id == $"gallery-page-{key}")).ToArray();
+        Button[] categoryButtons = categoryKeys.Select(key => UiNode.EnumerateAllElements(root).OfType<Button>()
+            .Single(button => button.Id == $"gallery-nav-{key}")).ToArray();
+        TextBox firstTabField = UiNode.EnumerateAllElements(root).OfType<TextBox>().Single(element => element.Id == "first-tab-field");
+        TextBox secondTabField = UiNode.EnumerateAllElements(root).OfType<TextBox>().Single(element => element.Id == "second-tab-field");
+        Slider firstTabSlider = UiNode.EnumerateAllElements(root).OfType<Slider>().Single(element => element.Id == "first-tab-slider");
         string[] themeOrder = ["WinForms Light", "WinForms Dark", "Windows XP Blue", "Windows 7", "Custom", "Gubb", "Gubb Light", "Gubb Dark"];
-        (string Id, Type ControlType, FlexDirection Direction, int PageIndex)[] compositeRoles =
+        (string Id, Type ControlType, FlexDirection Direction, string Category)[] compositeRoles =
         [
-            ("gallery-choice", typeof(ComboBox), FlexDirection.Row, 2),
-            ("gallery-number", typeof(NumericUpDown), FlexDirection.Row, 4),
-            ("gallery-domain", typeof(DomainUpDown), FlexDirection.Row, 4),
-            ("gallery-date", typeof(DatePicker), FlexDirection.Row, 6),
-            ("gallery-time", typeof(TimePicker), FlexDirection.Row, 6),
-            ("gallery-colour-picker", typeof(ColourPicker), FlexDirection.Column, 6),
-            ("gallery-scroll", typeof(ScrollPanel), FlexDirection.Row, 9),
-            ("gallery-file-browser", typeof(UiFileBrowser), FlexDirection.Column, 11)
+            ("gallery-choice", typeof(ComboBox), FlexDirection.Row, "essentials"),
+            ("gallery-number", typeof(NumericUpDown), FlexDirection.Row, "essentials"),
+            ("gallery-domain", typeof(DomainUpDown), FlexDirection.Row, "essentials"),
+            ("gallery-date", typeof(DatePicker), FlexDirection.Row, "pickers"),
+            ("gallery-time", typeof(TimePicker), FlexDirection.Row, "pickers"),
+            ("gallery-colour-picker", typeof(ColourPicker), FlexDirection.Column, "pickers"),
+            ("gallery-scroll", typeof(ScrollPanel), FlexDirection.Row, "layout"),
+            ("gallery-file-browser", typeof(UiFileBrowser), FlexDirection.Column, "files")
         ];
         double width = backend == "Win32" ? 960 : 800;
         double height = backend == "Win32" ? 660 : 500;
@@ -601,35 +608,78 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
             AttachSample(sample, window, attachments);
             window.Paint();
             Assert.That(capture.Generation, Is.EqualTo(1));
-            Assert.That(tabs.PageCount, Is.EqualTo(12));
+            Assert.That(tabs.PageCount, Is.EqualTo(2));
+            Assert.That(capture.HasControlFrom(categoryPages[0]), Is.True,
+                $"{backend} initial Combined Themes capture did not publish the Essentials section.");
+            Assert.That(categoryPages[0].TryGetEffective(LayoutProperties.Display, out EffectiveStyle<LayoutDisplay> initialEssentialsDisplay), Is.True);
+            Assert.That(initialEssentialsDisplay.Value, Is.EqualTo(LayoutDisplay.Block));
+            foreach (int hiddenIndex in Enumerable.Range(1, categoryPages.Length - 1))
+            {
+                UiElement hiddenPage = categoryPages[hiddenIndex];
+                Assert.That(hiddenPage.TryGetEffective(LayoutProperties.Display, out EffectiveStyle<LayoutDisplay> initialHiddenDisplay), Is.True);
+                Assert.That(initialHiddenDisplay.Value, Is.EqualTo(LayoutDisplay.None),
+                    $"{backend} initial Combined Themes layout exposed {hiddenPage.Id} before navigation.");
+                Assert.That(capture.HasControlFrom(hiddenPage), Is.False,
+                    $"{backend} initial Combined Themes capture published hidden {hiddenPage.Id}.");
+            }
+            firstTabField.Text = "Managed first retained value";
+            secondTabField.Text = "Managed second retained value";
+            firstTabSlider.Value = firstTabSlider.Value < firstTabSlider.Maximum ? firstTabSlider.Value + 1 : firstTabSlider.Value - 1;
+            int retainedSliderValue = firstTabSlider.Value;
 
             for (int themeIndex = 0; themeIndex < themeOrder.Length; themeIndex++)
             {
                 Assert.That(Read(sample, "CurrentThemeName"), Is.EqualTo(themeOrder[themeIndex]),
-                    $"{backend} Combined Themes is not using the expected theme before page traversal.");
-                for (int pageIndex = 0; pageIndex < tabs.PageCount; pageIndex++)
+                    $"{backend} Combined Themes is not using the expected theme before category traversal.");
+                foreach (int categoryIndex in Enumerable.Range(0, categoryKeys.Length))
                 {
-                    Assert.That(tabs.SelectedIndex, Is.EqualTo(pageIndex),
-                        $"{backend} {themeOrder[themeIndex]} sample traversal reached the wrong page before capture.");
+                    string category = categoryKeys[categoryIndex];
+                    categoryButtons[categoryIndex].DispatchClick();
                     window.Paint();
-                    UiElement page = tabs.GetPage(pageIndex);
-                    Assert.That(tabs.SelectedIndex, Is.EqualTo(pageIndex));
-                    Assert.That(tabs.CommittedSelectedPage, Is.SameAs(page),
-                        $"{backend} {themeOrder[themeIndex]} did not commit page {pageIndex}.");
-                    Assert.That(capture.HasControlFrom(page), Is.True,
-                        $"{backend} {themeOrder[themeIndex]} published no visible controls from page {pageIndex}.");
+                    for (int sibling = 0; sibling < categoryPages.Length; sibling++)
+                    {
+                        UiElement siblingPage = categoryPages[sibling];
+                        Assert.That(siblingPage.TryGetEffective(LayoutProperties.Display, out EffectiveStyle<LayoutDisplay> display), Is.True,
+                            $"{backend} {themeOrder[themeIndex]} {category} has no published display for gallery-page-{categoryKeys[sibling]}.");
+                        Assert.That(display.Value, Is.EqualTo(sibling == categoryIndex ? LayoutDisplay.Block : LayoutDisplay.None),
+                            $"{backend} {themeOrder[themeIndex]} category {category} published the wrong visibility for gallery-page-{categoryKeys[sibling]}.");
+                    }
+                    UiElement selectedCategoryPage = categoryPages[categoryIndex];
+                    Assert.That(capture.HasControlFrom(selectedCategoryPage), Is.True,
+                        $"{backend} {themeOrder[themeIndex]} published no visible controls from category {category}.");
 
-                    foreach (var role in compositeRoles.Where(candidate => candidate.PageIndex == pageIndex))
+                    foreach (var role in compositeRoles.Where(candidate => candidate.Category == category))
                         AssertCombinedCompositeRole(root, role.Id, role.ControlType, role.Direction,
-                            $"{backend} {themeOrder[themeIndex]} page {pageIndex}");
-                    nextPageButton.DispatchClick();
-                    Assert.That(tabs.SelectedIndex, Is.EqualTo((pageIndex + 1) % tabs.PageCount),
-                        $"{backend} {themeOrder[themeIndex]} sample Next page action did not advance correctly.");
+                            $"{backend} {themeOrder[themeIndex]} category {category}");
+                    foreach (UiElement siblingPage in categoryPages.Where((_, index) => index != categoryIndex))
+                        Assert.That(capture.HasControlFrom(siblingPage), Is.False,
+                            $"{backend} {themeOrder[themeIndex]} published hidden sibling {siblingPage.Id}.");
+
+                    if (category == "layout")
+                    {
+                        Assert.That(tabs.Headers.Count, Is.EqualTo(2));
+                        for (int tabIndex = 0; tabIndex < 2; tabIndex++)
+                        {
+                            tabs.Headers[tabIndex].DispatchClick();
+                            window.Paint();
+                            UiElement tabPage = tabs.GetPage(tabIndex);
+                            Assert.That(tabs.SelectedIndex, Is.EqualTo(tabIndex));
+                            Assert.That(tabs.CommittedSelectedPage, Is.SameAs(tabPage),
+                                $"{backend} {themeOrder[themeIndex]} did not commit Layout tab {tabIndex}.");
+                            Assert.That(capture.HasControlFrom(tabPage), Is.True,
+                                $"{backend} {themeOrder[themeIndex]} published no content from Layout tab {tabIndex}.");
+                            Assert.That(firstTabField.Text, Is.EqualTo("Managed first retained value"));
+                            Assert.That(secondTabField.Text, Is.EqualTo("Managed second retained value"));
+                            Assert.That(firstTabSlider.Value, Is.EqualTo(retainedSliderValue));
+                        }
+                        tabs.Headers[0].DispatchClick();
+                        window.Paint();
+                        Assert.That(tabs.CommittedSelectedPage, Is.SameAs(tabs.GetPage(0)));
+                    }
                 }
 
-                window.Paint();
-                Assert.That(tabs.CommittedSelectedPage, Is.SameAs(tabs.GetPage(0)),
-                    $"{backend} {themeOrder[themeIndex]} did not return to the first page.");
+                Assert.That(tabs.PageCount, Is.EqualTo(2), $"{backend} {themeOrder[themeIndex]} changed the retained Layout TabView page count.");
+                Assert.That(tabs.SelectedIndex, Is.Zero, $"{backend} {themeOrder[themeIndex]} changed the initially selected First tab.");
 
                 if (themeIndex == themeOrder.Length - 1) break;
                 themeButton.DispatchClick();
@@ -643,9 +693,14 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 $"{backend} theme traversal did not return to WinForms Light.");
             Assert.That(root.ThemeStyleSheets.Single(), Is.SameAs(initialTheme),
                 $"{backend} theme traversal did not restore its original supplied stylesheet.");
-            Assert.That(tabs.SelectedIndex, Is.Zero);
+            categoryButtons[Array.IndexOf(categoryKeys, "layout")].DispatchClick();
             window.Paint();
+            Assert.That(tabs.SelectedIndex, Is.Zero);
             Assert.That(tabs.CommittedSelectedPage, Is.SameAs(tabs.GetPage(0)));
+            categoryButtons[0].DispatchClick();
+            window.Paint();
+            Assert.That(categoryPages[0].TryGetEffective(LayoutProperties.Display, out EffectiveStyle<LayoutDisplay> essentialsDisplay), Is.True);
+            Assert.That(essentialsDisplay.Value, Is.EqualTo(LayoutDisplay.Block));
         }
         finally
         {
