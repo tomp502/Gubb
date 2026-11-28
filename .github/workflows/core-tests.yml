@@ -1,0 +1,53 @@
+name: Core tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Core tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Test Gubb.Tests
+        run: dotnet test tests/Gubb.Tests/Gubb.Tests.csproj --configuration Release --logger "trx;LogFileName=Gubb.Tests.trx" --results-directory "TestResults/Gubb.Tests"
+
+      - name: Test Gubb.Assets.Tests
+        if: ${{ !cancelled() }}
+        run: dotnet test tests/Gubb.Assets.Tests/Gubb.Assets.Tests.csproj --configuration Release --logger "trx;LogFileName=Gubb.Assets.Tests.trx" --results-directory "TestResults/Gubb.Assets.Tests"
+
+      - name: Test Gubb.Html.Conformance
+        if: ${{ !cancelled() }}
+        run: dotnet test tests/Gubb.Html.Conformance/Gubb.Html.Conformance.csproj --configuration Release --logger "trx;LogFileName=Gubb.Html.Conformance.trx" --results-directory "TestResults/Gubb.Html.Conformance"
+
+      - name: Upload test results
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-${{ matrix.os }}
+          path: TestResults/**/*.trx
+          retention-days: 7
+          if-no-files-found: warn

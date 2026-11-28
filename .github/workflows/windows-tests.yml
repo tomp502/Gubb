@@ -1,0 +1,60 @@
+name: Windows project tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Install Vulkan SDK
+        shell: pwsh
+        run: |
+          $sdkVersion = '1.4.350.0'
+          $installer = Join-Path $env:RUNNER_TEMP 'vulkansdk-windows-X64-1.4.350.0.exe'
+          $sdkRoot = Join-Path $env:RUNNER_TEMP 'VulkanSDK'
+          Invoke-WebRequest -Uri "https://sdk.lunarg.com/sdk/download/$sdkVersion/windows/vulkansdk-windows-X64-$sdkVersion.exe" -OutFile $installer
+          $quotedSdkRoot = '"' + $sdkRoot + '"'
+          $arguments = @('--root', $quotedSdkRoot, '--accept-licenses', '--default-answer', '--confirm-command', 'install', 'copy_only=1')
+          $process = Start-Process -FilePath $installer -ArgumentList $arguments -Wait -PassThru -WindowStyle Hidden
+          if ($process.ExitCode -ne 0) {
+            throw "Vulkan SDK installer failed with exit code $($process.ExitCode)."
+          }
+          $glslc = Join-Path $sdkRoot 'Bin/glslc.exe'
+          if (-not (Test-Path -LiteralPath $glslc)) {
+            throw "Expected shader compiler was not installed: $glslc"
+          }
+          "VULKAN_SDK=$sdkRoot" >> $env:GITHUB_ENV
+          "$sdkRoot/Bin" >> $env:GITHUB_PATH
+
+      - name: Test Gubb.Project.Tests
+        run: dotnet test tests/Gubb.Project.Tests/Gubb.Project.Tests.csproj --configuration Release --logger "trx;LogFileName=Gubb.Project.Tests.trx" --results-directory "TestResults/Gubb.Project.Tests"
+
+      - name: Upload test results
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-windows-project
+          path: TestResults/**/*.trx
+          retention-days: 7
+          if-no-files-found: warn

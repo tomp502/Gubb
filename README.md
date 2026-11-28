@@ -1,5 +1,8 @@
 # Gubb
 
+[![Core tests](https://github.com/tomp502/Gubb/actions/workflows/core-tests.yml/badge.svg?branch=main&event=push)](https://github.com/tomp502/Gubb/actions/workflows/core-tests.yml)
+[![Windows project tests](https://github.com/tomp502/Gubb/actions/workflows/windows-tests.yml/badge.svg?branch=main&event=push)](https://github.com/tomp502/Gubb/actions/workflows/windows-tests.yml)
+
 Gubb is a cross-platform .NET desktop UI toolkit built around a shared UI model and runtime, with native window hosts for Windows and Linux/Wayland. Forms can currently be authored in HTML/CSS or constructed in C#, with application behaviour written in C#. Gubb draws its own controls inside native windows.
 
 HTML/CSS is the first supported markup input. Authored forms compile during the build into a format that the runtime loads into the Gubb UI model. Planned XAML support will target the same model and compiled format. Controls, styling, layout, binding and rendering belong to Gubb and are shared across authoring inputs.
@@ -42,6 +45,10 @@ The samples include small forms, binding examples and larger desktop application
 ## Documentation
 
 Read the [Gubb documentation](https://tomp502.github.io/Gubb/) for the first-app guide, layout, controls, events, binding, themes and build routes.
+
+## Testing
+
+GitHub Actions runs the core test projects on Windows and Linux, and the Windows project tests on Windows with the Vulkan SDK installed. Both workflows run on pushes and pull requests targeting `main`, and can also be started manually from the Actions tab. Test result `.trx` files are uploaded as downloadable workflow artefacts. Interactive GUI tests and explicitly marked acceptance checks are not included.
 
 ## Licence
 
