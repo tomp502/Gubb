@@ -187,6 +187,66 @@ public sealed class UiDragDropTests
         Assert.That(fixture.DragDrop.CaptureVisual(Viewport), Is.Null);
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Pointer_leave_suspends_drag_visual_and_finite_reentry_restarts_target_until_one_terminal_result(bool cancel)
+    {
+        using var fixture = new Fixture();
+        var feedback = new List<DragFeedback>();
+        var deliveries = new List<DragContext>();
+        fixture.DragDrop.RegisterTarget(fixture.FirstTarget, _ => true,
+            context => { deliveries.Add(context); return true; }, feedback.Add);
+
+        Assert.That(fixture.Coordinator.PointerPressed(10, 10), Is.True);
+        fixture.Coordinator.PointerMoved(65, 10);
+        fixture.Coordinator.PointerMoved(66, 10);
+        Assert.That(fixture.DragDrop.HasInteraction, Is.True);
+        Assert.That(feedback.Select(item => item.Kind), Is.EqualTo([DragFeedbackKind.Enter, DragFeedbackKind.Over]));
+        var initialVisual = fixture.DragDrop.CaptureVisual(Viewport)!.Value;
+
+        fixture.Coordinator.PointerLeft();
+
+        Assert.That(fixture.DragDrop.HasInputOperation, Is.True);
+        Assert.That(fixture.DragDrop.CaptureVisual(Viewport), Is.Null);
+        Assert.That(feedback.Select(item => item.Kind), Is.EqualTo(
+            [DragFeedbackKind.Enter, DragFeedbackKind.Over, DragFeedbackKind.Leave]));
+        Assert.That(fixture.Completions, Is.Empty);
+        Assert.That(fixture.CaptureReleases, Is.Zero);
+
+        fixture.Coordinator.PointerMoved(70, 10);
+        var reenteredVisual = fixture.DragDrop.CaptureVisual(Viewport)!.Value;
+        Assert.That(reenteredVisual.Bounds.X, Is.EqualTo(initialVisual.Bounds.X + 4));
+        Assert.That(reenteredVisual.Bounds.Y, Is.EqualTo(initialVisual.Bounds.Y));
+        Assert.That(reenteredVisual.Bounds.Width, Is.EqualTo(initialVisual.Bounds.Width));
+        Assert.That(reenteredVisual.Bounds.Height, Is.EqualTo(initialVisual.Bounds.Height));
+        Assert.That(feedback.Select(item => item.Kind), Is.EqualTo([
+            DragFeedbackKind.Enter, DragFeedbackKind.Over, DragFeedbackKind.Leave,
+            DragFeedbackKind.Enter]));
+        Assert.That(fixture.DragDrop.HasInputOperation, Is.True);
+        Assert.That(fixture.CaptureReleases, Is.Zero);
+        Assert.That(fixture.Completions, Is.Empty);
+
+        if (cancel)
+            fixture.DragDrop.Cancel(DragCompletionReason.Cancelled);
+        else
+            fixture.Coordinator.PointerReleased(70, 10);
+
+        Assert.That(fixture.Completions, Is.EqualTo([cancel
+            ? new DragCompletion(DragCompletionKind.Cancelled, DragCompletionReason.Cancelled)
+            : new DragCompletion(DragCompletionKind.Dropped, DragCompletionReason.None)]));
+        Assert.That(deliveries, Has.Count.EqualTo(cancel ? 0 : 1));
+        Assert.That(fixture.CaptureReleases, Is.EqualTo(1));
+        Assert.That(fixture.DragDrop.HasInputOperation, Is.False);
+        Assert.That(fixture.DragDrop.CaptureVisual(Viewport), Is.Null);
+        Assert.That(feedback[^1].Kind, Is.EqualTo(DragFeedbackKind.Leave));
+
+        fixture.Coordinator.PointerReleased(70, 10);
+        Assert.That(fixture.Completions, Has.Count.EqualTo(1));
+        Assert.That(deliveries, Has.Count.EqualTo(cancel ? 0 : 1));
+        Assert.That(fixture.CaptureReleases, Is.EqualTo(1));
+        Assert.That(fixture.DragDrop.CaptureVisual(Viewport), Is.Null);
+    }
+
     [Test]
     public void CompetingCancellationRequestedByTargetCallbackWaitsUntilCallbackReturns()
     {

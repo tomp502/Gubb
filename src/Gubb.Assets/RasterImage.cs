@@ -16,9 +16,22 @@ public sealed class RasterImage
         _decoded = new DecodedRasterImage(width, height, rgbaPixels);
     }
 
+    private RasterImage(DecodedRasterImage decoded) => _decoded = decoded;
+
     public int Width => _decoded.Width;
     public int Height => _decoded.Height;
     internal DecodedRasterImage Decoded => _decoded;
+
+    internal static RasterImage FromDecoded(DecodedRasterImage decoded)
+    {
+        ArgumentNullException.ThrowIfNull(decoded);
+        if (decoded.Width <= 0 || decoded.Height <= 0 || decoded.Width > MaximumDimension || decoded.Height > MaximumDimension)
+            throw new InvalidDataException("The decoded image dimensions are outside the supported bounds.");
+        int expectedLength = checked(decoded.Width * decoded.Height * 4);
+        if (expectedLength > MaximumDecodedLength || decoded.RgbaPixels.Length != expectedLength)
+            throw new InvalidDataException("The decoded image RGBA byte length is outside the supported bounds.");
+        return new RasterImage(decoded);
+    }
 
     /// <summary>Decodes one bounded PNG from the stream's current position without taking ownership of it.</summary>
     public static RasterImage LoadPng(Stream source)

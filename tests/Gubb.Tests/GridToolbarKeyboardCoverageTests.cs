@@ -1,3 +1,4 @@
+using System.Threading;
 using Gubb.Controls;
 using Gubb.Drawing;
 using Gubb.Layout;
@@ -112,6 +113,96 @@ public sealed class GridToolbarKeyboardCoverageTests
             Assert.That(coordinator.TestingFocusedControl, Is.SameAs(grid.GetFocusCellEditor(0, 0)));
             Assert.That(coordinator.HasDataGridFocus, Is.True);
         }
+    }
+
+    [Test]
+    public void DataGrid_recycled_pressed_cell_releases_host_capture_and_stale_up_cannot_select_replacement()
+    {
+        var root = new UiRoot();
+        var grid = new DataGrid([new DataGridColumn("Value", 120)],
+            Enumerable.Range(0, 100).Select(row => (IReadOnlyList<string>)[ $"row-{row}" ]));
+        root.Add(grid);
+        int hostReleases = 0;
+        using var coordinator = new ControlCoordinator(root, static () => { }, prepareText: MeasureText,
+            measureText: MeasureMetrics, releaseContentPointerCapture: () => hostReleases++);
+        LogicalBounds viewport = new(0, 0, 600, 180);
+        coordinator.SetKeyboardFocus(true);
+        coordinator.Update(viewport);
+
+        Assert.That(grid.TryGetTestingCell(0, 0, out Control? firstCell, out _), Is.True);
+        Assert.That(coordinator.TryGetDisplayPlacement(firstCell!, out LogicalBounds firstBounds, out _), Is.True);
+        double x = firstBounds.X + firstBounds.Width / 2, y = firstBounds.Y + firstBounds.Height / 2;
+        Assert.That(coordinator.PointerPressed(x, y), Is.True);
+        Assert.That(hostReleases, Is.Zero);
+
+        grid.TestingRowsViewport.ScrollTo(50 * 32d);
+        coordinator.Update(viewport);
+
+        Assert.That(hostReleases, Is.EqualTo(1), "virtualisation must retire the held host capture before the old up arrives");
+        Assert.That(grid.TryGetTestingCell(0, 0, out Control? retiredCell, out _), Is.True,
+            "the valid model cell remains addressable after its visual row is unmounted");
+        Assert.That(retiredCell, Is.Null);
+        Assert.That(grid.TryGetTestingRowElement(0, out _, out _), Is.False,
+            "virtualisation removes the old row element from the realised tree");
+        Assert.That(grid.TryGetTestingCell(50, 0, out Control? replacement, out _), Is.True);
+        coordinator.PointerReleased(x, y);
+        Assert.That(hostReleases, Is.EqualTo(1), "the stale up must not release the retired capture again");
+        Assert.That(grid.SelectedCell, Is.Null);
+        Assert.That(grid.HasPendingEdit, Is.False);
+        Assert.That(grid.GetCellText(50, 0), Is.EqualTo("row-50"));
+
+        Assert.That(coordinator.TryGetDisplayPlacement(replacement!, out LogicalBounds replacementBounds, out _), Is.True);
+        double replacementX = replacementBounds.X + replacementBounds.Width / 2;
+        double replacementY = replacementBounds.Y + replacementBounds.Height / 2;
+        Assert.That(coordinator.PointerPressed(replacementX, replacementY), Is.True);
+        coordinator.PointerReleased(replacementX, replacementY);
+        Assert.That(grid.SelectedCell, Is.EqualTo((50, 0)));
+        Assert.That(grid.GetCellText(50, 0), Is.EqualTo("row-50"));
+    }
+
+    [Test]
+    public void DataGrid_no_move_scrollbar_thumb_press_breaks_idle_cell_double_click_candidate()
+    {
+        var root = new UiRoot();
+        var grid = new DataGrid([new DataGridColumn("Value", 120)],
+            Enumerable.Range(0, 100).Select(row => (IReadOnlyList<string>)[ $"row-{row}" ]));
+        root.Add(grid);
+        using var coordinator = new ControlCoordinator(root, static () => { }, prepareText: MeasureText, measureText: MeasureMetrics);
+        LogicalBounds viewport = new(0, 0, 600, 180);
+        coordinator.SetKeyboardFocus(true);
+        coordinator.Update(viewport);
+
+        Assert.That(grid.TryGetTestingCell(0, 0, out Control? display, out _), Is.True);
+        Assert.That(coordinator.TryGetDisplayPlacement(display!, out LogicalBounds cellBounds, out _), Is.True);
+        double cellX = cellBounds.X + cellBounds.Width / 2, cellY = cellBounds.Y + cellBounds.Height / 2;
+        Assert.That(coordinator.PointerPressed(cellX, cellY), Is.True);
+        coordinator.PointerReleased(cellX, cellY);
+        Assert.That(grid.SelectedCell, Is.EqualTo((0, 0)));
+        Assert.That(grid.HasPendingEdit, Is.False);
+
+        ScrollBar verticalBar = UiNode.EnumerateAllElements(grid).OfType<ScrollBar>()
+            .Single(bar => bar.Orientation == ScrollBarOrientation.Vertical);
+        Assert.That(coordinator.TryGetDisplayPlacement(verticalBar, out LogicalBounds track, out _), Is.True);
+        LogicalBounds thumb = ScrollBar.ThumbBounds(track, verticalBar.Extent, verticalBar.ViewportLength,
+            verticalBar.Offset, ScrollBarOrientation.Vertical);
+        double thumbX = thumb.X + thumb.Width / 2, thumbY = thumb.Y + thumb.Height / 2;
+        double offset = grid.TestingVerticalOffset;
+        Assert.That(coordinator.PointerPressed(thumbX, thumbY), Is.True);
+        coordinator.PointerReleased(thumbX, thumbY);
+        Assert.That(grid.TestingVerticalOffset, Is.EqualTo(offset));
+        Assert.That(grid.SelectedCell, Is.EqualTo((0, 0)));
+        Assert.That(coordinator.HasDataGridFocus, Is.True);
+        Assert.That(grid.HasPendingEdit, Is.False);
+
+        Assert.That(coordinator.PointerPressed(cellX, cellY), Is.True);
+        coordinator.PointerReleased(cellX, cellY);
+        Assert.That(grid.SelectedCell, Is.EqualTo((0, 0)));
+        Assert.That(grid.HasPendingEdit, Is.False, "a cell click after the unrelated scrollbar gesture is a fresh first click");
+
+        Assert.That(coordinator.PointerPressed(cellX, cellY), Is.True);
+        coordinator.PointerReleased(cellX, cellY);
+        Assert.That(grid.HasPendingEdit, Is.True, "a later qualifying same-cell double click still opens the editor");
+        Assert.That(grid.GetFocusCellEditor(0, 0), Is.Not.Null);
     }
 
     [TestCase(" kept whitespace ", false)]
@@ -421,6 +512,64 @@ public sealed class GridToolbarKeyboardCoverageTests
     }
 
     [Test]
+    public void DataGrid_row_identity_is_stable_for_edits_and_rejects_replaced_rows_and_invalid_access()
+    {
+        var (root, grid, coordinator) = CreateGrid(["Value"], ["first", "second"]);
+        using (coordinator)
+        {
+            coordinator.Update(new LogicalBounds(0, 0, 600, 180));
+            long firstIdentity = grid.GetCellRowIdentity(0);
+            long secondIdentity = grid.GetCellRowIdentity(1);
+            Assert.That(firstIdentity, Is.GreaterThan(0));
+            Assert.That(secondIdentity, Is.GreaterThan(0));
+            Assert.That(firstIdentity, Is.Not.EqualTo(secondIdentity));
+            Assert.That(grid.TryGetTestingRow(firstIdentity, out int firstRow), Is.True);
+            Assert.That(firstRow, Is.Zero);
+            Assert.That(grid.TryGetTestingRow(secondIdentity, out int secondRow), Is.True);
+            Assert.That(secondRow, Is.EqualTo(1));
+
+            Control display = grid.GetFocusCellTarget(0, 0)!;
+            Focus(coordinator, display);
+            Assert.That(coordinator.DataGridKeyPressed(EditorKey.F2, shift: false, repeat: false), Is.True);
+            TextBox editor = grid.GetFocusCellEditor(0, 0)!;
+            editor.Text = "edited";
+            Assert.That(grid.TryCommitEdit(), Is.True);
+            Assert.That(grid.GetCellText(0, 0), Is.EqualTo("edited"));
+            Assert.That(grid.GetCellRowIdentity(0), Is.EqualTo(firstIdentity));
+            Assert.That(grid.TryGetTestingRow(firstIdentity, out firstRow), Is.True);
+            Assert.That(firstRow, Is.Zero);
+
+            foreach (int invalidRow in new[] { -1, grid.RowCount })
+            {
+                ArgumentOutOfRangeException error = Assert.Throws<ArgumentOutOfRangeException>(
+                    () => grid.GetCellRowIdentity(invalidRow))!;
+                Assert.That(error.ParamName, Is.EqualTo("row"));
+            }
+
+            Exception? workerError = null;
+            var worker = new Thread(() =>
+            {
+                try { grid.GetCellRowIdentity(-1); }
+                catch (Exception error) { workerError = error; }
+            });
+            worker.Start();
+            Assert.That(worker.Join(TimeSpan.FromSeconds(5)), Is.True);
+            Assert.That(workerError, Is.TypeOf<InvalidOperationException>());
+            Assert.That(workerError!.Message, Does.Contain("owning thread"),
+                "the attached-tree thread guard must run before model index validation");
+
+            grid.SetRows([["replacement"], ["remaining"]]);
+            long replacementIdentity = grid.GetCellRowIdentity(0);
+            Assert.That(replacementIdentity, Is.Not.EqualTo(firstIdentity));
+            Assert.That(grid.TryGetTestingRow(replacementIdentity, out int replacementRow), Is.True);
+            Assert.That(replacementRow, Is.Zero);
+            Assert.That(grid.TryGetTestingCellByIdentity(firstIdentity, 0, out int staleRow, out Control? staleCell), Is.False);
+            Assert.That(staleRow, Is.EqualTo(-1));
+            Assert.That(staleCell, Is.Null);
+        }
+    }
+
+    [Test]
     public void DataGrid_SetCellText_during_a_draft_returns_focus_to_the_idle_cell()
     {
         var (root, grid, coordinator) = CreateGrid(["Value"], ["before"]);
@@ -577,6 +726,64 @@ public sealed class GridToolbarKeyboardCoverageTests
         Assert.That(grid.GetFocusCellEditor(50, 0), Is.SameAs(draft));
         Assert.That(grid.TestingMountedCellEditorCount, Is.EqualTo(1));
         Assert.That(grid.SelectedCell, Is.EqualTo((50, 0)));
+    }
+
+    [Test]
+    public void DataGrid_changed_realised_column_has_one_tab_stop_and_same_cell_selection_is_quiet()
+    {
+        var root = new UiRoot();
+        var grid = new DataGrid([new DataGridColumn("First", 120), new DataGridColumn("Second", 120)], [["a", "b"]]);
+        root.Add(grid);
+        var cellTabStops = new Dictionary<Control, bool>(ReferenceEqualityComparer.Instance);
+        var tabStopChanges = new List<(Control Cell, bool IsTabStop)>();
+        int cellStateNotifications = 0;
+        using var coordinator = new ControlCoordinator(root, static () => { }, prepareText: MeasureText,
+            measureText: MeasureMetrics, classifiedChanged: (node, kind) =>
+            {
+                if ((kind & UiChangeKind.State) == 0 || node is not Control control || !cellTabStops.ContainsKey(control)) return;
+                cellStateNotifications++;
+                bool current = control.IsTabStop;
+                if (cellTabStops[control] != current)
+                {
+                    tabStopChanges.Add((control, current));
+                    cellTabStops[control] = current;
+                }
+            });
+        coordinator.Update(new LogicalBounds(0, 0, 600, 180));
+        Control first = grid.GetFocusCellTarget(0, 0)!;
+        Control second = grid.GetFocusCellTarget(0, 1)!;
+        cellTabStops.Add(first, first.IsTabStop);
+        cellTabStops.Add(second, second.IsTabStop);
+        Assert.That(grid.SelectCell(0, 0), Is.True);
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(first), Is.True);
+        Assert.That(first.IsTabStop, Is.True);
+        Assert.That(second.IsTabStop, Is.False);
+        tabStopChanges.Clear();
+        int beforeNavigation = cellStateNotifications;
+
+        Assert.That(coordinator.DataGridKeyPressed(EditorKey.Right, shift: false, repeat: false), Is.True);
+
+        Assert.That(grid.SelectedCell, Is.EqualTo((0, 1)));
+        Assert.That(first.IsTabStop, Is.False);
+        Assert.That(second.IsTabStop, Is.True);
+        Assert.That(new[] { first, second }.Count(cell => cell.IsTabStop), Is.EqualTo(1));
+        Assert.That(first.HasClass("datagrid-cell-selected"), Is.False);
+        Assert.That(second.HasClass("datagrid-cell-selected"), Is.True);
+        Assert.That(tabStopChanges, Is.EqualTo(new[] { (first, false), (second, true) }));
+        Assert.That(cellStateNotifications, Is.GreaterThan(beforeNavigation));
+
+        int afterNavigation = cellStateNotifications;
+        Assert.That(grid.SelectCell(0, 1), Is.True);
+
+        Assert.That(grid.SelectedCell, Is.EqualTo((0, 1)));
+        Assert.That(first.IsTabStop, Is.False);
+        Assert.That(second.IsTabStop, Is.True);
+        Assert.That(first.HasClass("datagrid-cell-selected"), Is.False);
+        Assert.That(second.HasClass("datagrid-cell-selected"), Is.True);
+        Assert.That(cellStateNotifications, Is.EqualTo(afterNavigation),
+            "reselecting the current mapped cell must not publish another cell-state change");
+        Assert.That(tabStopChanges, Is.EqualTo(new[] { (first, false), (second, true) }));
     }
 
     [Test]

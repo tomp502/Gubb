@@ -218,6 +218,225 @@ public sealed class TextEditorCoreTests
     }
 
     [Test]
+    public void SharedHistoryKeyboardUndoStaysAtReadOnlyHeadUntilDestinationIsWritable()
+    {
+        var history = new UndoHistory();
+        var first = new TextEditor(history) { Text = "a" };
+        var second = new TextEditor(history) { Text = "b" };
+        first.Select(1, 0);
+        first.InputCommittedText("1");
+        second.Select(1, 0);
+        second.InputCommittedText("2");
+        first.Select(0, 1);
+        second.Select(0, 1);
+        second.IsReadOnly = true;
+
+        var events = new List<string>();
+        first.TextChanged += (_, _) => events.Add("first:" + first.Text);
+        second.TextChanged += (_, _) => events.Add("second:" + second.Text);
+        history.Changed += (_, _) => events.Add("history:" + first.Text + "/" + second.Text);
+
+        Assert.That(first.HandleKey(EditorKey.Undo, false, false), Is.True);
+        Assert.That(first.Text, Is.EqualTo("a1"));
+        Assert.That(second.Text, Is.EqualTo("b2"));
+        Assert.That((first.SelectionStart, first.SelectionLength), Is.EqualTo((0, 1)));
+        Assert.That((second.SelectionStart, second.SelectionLength), Is.EqualTo((0, 1)));
+        Assert.That(history.CanUndo, Is.True);
+        Assert.That(history.CanRedo, Is.False);
+        Assert.That(events, Is.Empty);
+
+        second.IsReadOnly = false;
+        first.HandleKey(EditorKey.Undo, false, false);
+        Assert.That(second.Text, Is.EqualTo("b"));
+        Assert.That((second.SelectionStart, second.SelectionLength), Is.EqualTo((1, 0)));
+        Assert.That(history.CanUndo, Is.True);
+        Assert.That(history.CanRedo, Is.True);
+        Assert.That(events, Is.EqualTo(new[] { "second:b", "history:a1/b" }));
+
+        first.HandleKey(EditorKey.Undo, false, false);
+        Assert.That(first.Text, Is.EqualTo("a"));
+        Assert.That(history.CanUndo, Is.False);
+        Assert.That(events, Is.EqualTo(new[] { "second:b", "history:a1/b", "first:a", "history:a/b" }));
+    }
+
+    [Test]
+    public void SharedHistoryKeyboardRedoStaysAtReadOnlyHeadUntilDestinationIsWritable()
+    {
+        var history = new UndoHistory();
+        var first = new TextEditor(history) { Text = "a" };
+        var second = new TextEditor(history) { Text = "b" };
+        second.Select(1, 0);
+        second.InputCommittedText("2");
+        first.Select(1, 0);
+        first.InputCommittedText("1");
+        history.Undo();
+        history.Undo();
+        first.Select(0, 1);
+        second.Select(0, 1);
+        second.IsReadOnly = true;
+
+        var events = new List<string>();
+        first.TextChanged += (_, _) => events.Add("first:" + first.Text);
+        second.TextChanged += (_, _) => events.Add("second:" + second.Text);
+        history.Changed += (_, _) => events.Add("history:" + first.Text + "/" + second.Text);
+
+        Assert.That(first.HandleKey(EditorKey.Redo, false, false), Is.True);
+        Assert.That(first.Text, Is.EqualTo("a"));
+        Assert.That(second.Text, Is.EqualTo("b"));
+        Assert.That((first.SelectionStart, first.SelectionLength), Is.EqualTo((0, 1)));
+        Assert.That((second.SelectionStart, second.SelectionLength), Is.EqualTo((0, 1)));
+        Assert.That(history.CanUndo, Is.False);
+        Assert.That(history.CanRedo, Is.True);
+        Assert.That(events, Is.Empty);
+
+        second.IsReadOnly = false;
+        first.HandleKey(EditorKey.Redo, false, false);
+        Assert.That(second.Text, Is.EqualTo("b2"));
+        Assert.That((second.SelectionStart, second.SelectionLength), Is.EqualTo((2, 0)));
+        Assert.That(history.CanUndo, Is.True);
+        Assert.That(history.CanRedo, Is.True);
+        Assert.That(events, Is.EqualTo(new[] { "second:b2", "history:a/b2" }));
+
+        first.HandleKey(EditorKey.Redo, false, false);
+        Assert.That(first.Text, Is.EqualTo("a1"));
+        Assert.That(history.CanRedo, Is.False);
+        Assert.That(events, Is.EqualTo(new[] { "second:b2", "history:a/b2", "first:a1", "history:a1/b2" }));
+    }
+
+    [Test]
+    public void PublicHistoryUndoAndRedoStillReplayToAReadOnlySharedDestination()
+    {
+        var history = new UndoHistory();
+        var first = new TextEditor(history) { Text = "a" };
+        var second = new TextEditor(history) { Text = "b" };
+        second.Select(1, 0);
+        second.InputCommittedText("2");
+        second.IsReadOnly = true;
+
+        history.Undo();
+
+        Assert.That(second.Text, Is.EqualTo("b"));
+        Assert.That(history.CanRedo, Is.True);
+
+        history.Redo();
+
+        Assert.That(second.Text, Is.EqualTo("b2"));
+        Assert.That(history.CanUndo, Is.True);
+    }
+
+    [Test]
+    public void ComboBoxGroupedTypingUndoRedoPreservesSelectionRevisionsAndEventOrder()
+    {
+        var combo = new ComboBox(["cat"], "cat");
+        TextBox editor = combo.Editor;
+        editor.Select(1, 1);
+        var events = new List<string>();
+        editor.TextChanged += (_, _) => events.Add("text:" + combo.Text);
+        combo.ValueChanged += (_, change) => events.Add("value:" + change.OldText + "->" + change.NewText);
+
+        Assert.That(editor.InputCommittedText("X"), Is.True);
+        long groupedTextRevision = editor.TextRevision;
+        long groupedInputRevision = editor.InputRevision;
+        Assert.That(editor.InputCommittedText("Y"), Is.True);
+        Assert.That(editor.InputCommittedText("Z"), Is.True);
+        Assert.That(combo.Text, Is.EqualTo("cXYZt"));
+        Assert.That((editor.SelectionStart, editor.SelectionLength), Is.EqualTo((4, 0)));
+        Assert.That(editor.TextRevision - groupedTextRevision, Is.EqualTo(2));
+        Assert.That(editor.InputRevision - groupedInputRevision, Is.EqualTo(2));
+
+        long beforeUndoTextRevision = editor.TextRevision;
+        long beforeUndoInputRevision = editor.InputRevision;
+        Assert.That(editor.HandleKey(EditorKey.Undo, false, false), Is.True);
+        Assert.That(combo.Text, Is.EqualTo("cXt"));
+        Assert.That((editor.SelectionStart, editor.SelectionLength), Is.EqualTo((2, 0)));
+        Assert.That(editor.TextRevision - beforeUndoTextRevision, Is.EqualTo(2));
+        Assert.That(editor.InputRevision - beforeUndoInputRevision, Is.EqualTo(1));
+
+        long beforeRedoTextRevision = editor.TextRevision;
+        long beforeRedoInputRevision = editor.InputRevision;
+        Assert.That(editor.HandleKey(EditorKey.Redo, false, false), Is.True);
+        Assert.That(combo.Text, Is.EqualTo("cXYZt"));
+        Assert.That((editor.SelectionStart, editor.SelectionLength), Is.EqualTo((4, 0)));
+        Assert.That(editor.TextRevision - beforeRedoTextRevision, Is.EqualTo(2));
+        Assert.That(editor.InputRevision - beforeRedoInputRevision, Is.EqualTo(1));
+        Assert.That(events, Is.EqualTo(new[]
+        {
+            "text:cXt", "value:cat->cXt",
+            "text:cXYt", "value:cXt->cXYt",
+            "text:cXYZt", "value:cXYt->cXYZt",
+            "text:cXt", "value:cXYZt->cXt",
+            "text:cXYZt", "value:cXt->cXYZt"
+        }));
+    }
+
+    [Test]
+    public void TextEditorGroupedHistoryAdvancesTextRevisionOncePerChangedReplay()
+    {
+        var history = new UndoHistory();
+        var editor = new TextEditor(history) { Text = "a" };
+        editor.Select(1, 0);
+        Assert.That(editor.InputCommittedText("b"), Is.True);
+        long groupedTextRevision = editor.TextRevision;
+        long groupedInputRevision = editor.InputRevision;
+        Assert.That(editor.InputCommittedText("c"), Is.True);
+        Assert.That(editor.Text, Is.EqualTo("abc"));
+        Assert.That(editor.TextRevision - groupedTextRevision, Is.EqualTo(1));
+        Assert.That(editor.InputRevision - groupedInputRevision, Is.EqualTo(1));
+
+        long beforeUndoTextRevision = editor.TextRevision;
+        long beforeUndoInputRevision = editor.InputRevision;
+        history.Undo();
+        Assert.That(editor.Text, Is.EqualTo("a"));
+        Assert.That(editor.TextRevision - beforeUndoTextRevision, Is.EqualTo(1));
+        Assert.That(editor.InputRevision - beforeUndoInputRevision, Is.EqualTo(1));
+
+        long beforeRedoTextRevision = editor.TextRevision;
+        long beforeRedoInputRevision = editor.InputRevision;
+        history.Redo();
+        Assert.That(editor.Text, Is.EqualTo("abc"));
+        Assert.That(editor.TextRevision - beforeRedoTextRevision, Is.EqualTo(1));
+        Assert.That(editor.InputRevision - beforeRedoInputRevision, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void ComboBoxTextChangedReentryRetiresTheSupersededValueNotification()
+    {
+        var combo = new ComboBox([], "");
+        TextBox editor = combo.Editor;
+        var changes = new List<string>();
+        bool replaced = false;
+        editor.TextChanged += (_, _) =>
+        {
+            if (replaced || combo.Text != "proposed") return;
+            replaced = true;
+            combo.Text = "callback";
+        };
+        combo.ValueChanged += (_, change) => changes.Add(change.OldText + "->" + change.NewText);
+
+        Assert.That(editor.InputCommittedText("proposed"), Is.True);
+
+        Assert.That(combo.Text, Is.EqualTo("callback"));
+        Assert.That(changes, Is.EqualTo(new[] { "proposed->callback" }));
+    }
+
+    [Test]
+    public void PasswordTextBoxHistoryRefreshesItsDisplayedMaskAfterUndoAndRedo()
+    {
+        var textBox = new TextBox { IsPassword = true, Text = "ab" };
+        textBox.Select(2, 0);
+        Assert.That(textBox.InputCommittedText("c"), Is.True);
+        Assert.That(textBox.DisplayText, Is.EqualTo("***"));
+
+        textBox.HandleKey(EditorKey.Undo, false, false);
+        Assert.That(textBox.Text, Is.EqualTo("ab"));
+        Assert.That(textBox.DisplayText, Is.EqualTo("**"));
+
+        textBox.HandleKey(EditorKey.Redo, false, false);
+        Assert.That(textBox.Text, Is.EqualTo("abc"));
+        Assert.That(textBox.DisplayText, Is.EqualTo("***"));
+    }
+
+    [Test]
     public void TextBoxApplicationReplacementIsUndoableAndSeparateFromUserLengthLimit()
     {
         var textBox = new TextBox { Text = "abc", MaxLength = 2, IsReadOnly = true };

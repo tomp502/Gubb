@@ -94,6 +94,121 @@ public sealed class CompiledStyleProvenanceTests
         }
     }
 
+    [Test]
+    public void CssWideResetsKeepTheirCascadeSourceAcrossCompileCodecLoadAndResolve()
+    {
+        const string source = """
+            <style>
+            #parent { color: #123456; padding: 12px; --reset: var(--missing, initial); }
+            #direct { color: initial; padding: initial; }
+            #fallback { color: var(--missing, initial); padding: var(--missing, INHERIT); }
+            #variable { color: var(--reset); padding: var(--reset); }
+            #inherit { color: inherit; padding: inherit; }
+            #unset { color: unset; padding: unset; }
+            #escaped { color: inh\65 rit; padding: un\73 et; }
+            #inline { color: #abcdef; padding: 12px; }
+            </style>
+            <div id="form"><div id="parent">
+              <div id="direct"></div><div id="fallback"></div><div id="variable"></div>
+              <div id="inherit"></div><div id="unset"></div><div id="escaped"></div>
+              <div id="inline" style="color: initial; padding: initial"></div>
+            </div>
+            </div>
+            """;
+
+        CompiledUiDescription compiled = HtmlUiCompiler.Compile(source, "reset.html");
+        using var stream = new MemoryStream();
+        CompiledUiCodec.Write(stream, compiled);
+        stream.Position = 0;
+        using PreparedUi prepared = CompiledUiLoader.Prepare(CompiledUiCodec.Read(stream));
+        using var root = new UiRoot();
+        root.Add(prepared.Instance);
+        root.SetStyleSheets([prepared.StyleSheet]);
+        var resolver = new StyleResolver();
+        resolver.Update(root);
+
+        UiElement parent = prepared.Instance.Find<UiElement>("parent")!;
+        AssertReset("direct", new RgbColor(0, 0, 0),
+            new StyleSource(StyleOrigin.Author, "#direct", 1, 0), 0,
+            new StyleSource(StyleOrigin.Author, "#direct", 1), [1, 2, 3, 4]);
+        AssertReset("fallback", new RgbColor(0, 0, 0),
+            new StyleSource(StyleOrigin.Author, "#fallback", 2, 0), 12,
+            new StyleSource(StyleOrigin.Inherited, "#fallback", 2, InheritedFrom: parent), [1, 1, 1, 1]);
+        AssertReset("variable", new RgbColor(0, 0, 0),
+            new StyleSource(StyleOrigin.Author, "#variable", 3, 0), 0,
+            new StyleSource(StyleOrigin.Author, "#variable", 3), [1, 1, 1, 1]);
+        AssertReset("inherit", new RgbColor(18, 52, 86),
+            new StyleSource(StyleOrigin.Inherited, "#inherit", 4, 0, parent), 12,
+            new StyleSource(StyleOrigin.Inherited, "#inherit", 4, InheritedFrom: parent), [1, 2, 3, 4]);
+        AssertReset("unset", new RgbColor(18, 52, 86),
+            new StyleSource(StyleOrigin.Inherited, "#unset", 5, 0, parent), 0,
+            new StyleSource(StyleOrigin.Initial));
+        AssertReset("escaped", new RgbColor(18, 52, 86),
+            new StyleSource(StyleOrigin.Inherited, "#escaped", 6, 0, parent), 0,
+            new StyleSource(StyleOrigin.Initial));
+
+        UiElement inline = prepared.Instance.Find<UiElement>("inline")!;
+        AssertColour(inline, new RgbColor(0, 0, 0), new StyleSource(StyleOrigin.Inline, RuleOrder: int.MaxValue, DeclarationOrder: 0));
+        AssertPadding(inline, 0, new StyleSource(StyleOrigin.Inline, RuleOrder: int.MaxValue), [1, 2, 3, 4]);
+        inline.LocalStyle.Set(StyleProperties.Color, new RgbColor(9, 8, 7));
+        resolver.Update(root);
+        AssertColour(inline, new RgbColor(9, 8, 7), new StyleSource(StyleOrigin.Local));
+        Assert.That(inline.LocalStyle.Clear(StyleProperties.Color), Is.True);
+        resolver.Update(root);
+        AssertColour(inline, new RgbColor(0, 0, 0), new StyleSource(StyleOrigin.Inline, RuleOrder: int.MaxValue, DeclarationOrder: 0));
+
+        const string noParentSource = "<style>#no-parent { color: inherit; padding: inherit; }</style><div id=\"no-parent\"></div>";
+        CompiledUiDescription noParentCompiled = HtmlUiCompiler.Compile(noParentSource, "no-parent.html");
+        using var noParentStream = new MemoryStream();
+        CompiledUiCodec.Write(noParentStream, noParentCompiled);
+        noParentStream.Position = 0;
+        using PreparedUi noParentPrepared = CompiledUiLoader.Prepare(CompiledUiCodec.Read(noParentStream));
+        using var noParentRoot = new UiRoot { Id = "no-parent" };
+        noParentRoot.SetThemeStyleSheets([new StyleSheet([new StyleRule("#no-parent",
+            new StyleDeclaration<RgbColor>(StyleProperties.Color, StyleValue<RgbColor>.From(new RgbColor(9, 8, 7))),
+            new StyleDeclaration<double>(LayoutProperties.PaddingTop, StyleValue<double>.From(12)),
+            new StyleDeclaration<double>(LayoutProperties.PaddingRight, StyleValue<double>.From(12)),
+            new StyleDeclaration<double>(LayoutProperties.PaddingBottom, StyleValue<double>.From(12)),
+            new StyleDeclaration<double>(LayoutProperties.PaddingLeft, StyleValue<double>.From(12)))])]);
+        noParentRoot.SetStyleSheets([noParentPrepared.StyleSheet]);
+        new StyleResolver().Update(noParentRoot);
+        Assert.That(noParentRoot.Parent, Is.Null);
+        AssertColour(noParentRoot, new RgbColor(0, 0, 0), new StyleSource(StyleOrigin.Initial));
+        AssertPadding(noParentRoot, 0, new StyleSource(StyleOrigin.Initial));
+
+        void AssertReset(string id, RgbColor colour, StyleSource colourSource, double padding,
+            StyleSource paddingSource, int[]? paddingDeclarationOrders = null)
+        {
+            UiElement element = prepared.Instance.Find<UiElement>(id)!;
+            AssertColour(element, colour, colourSource);
+            AssertPadding(element, padding, paddingSource, paddingDeclarationOrders);
+        }
+
+        static void AssertColour(UiElement element, RgbColor expected, StyleSource expectedSource)
+        {
+            Assert.That(element.TryGetEffective(StyleProperties.Color, out EffectiveStyle<RgbColor> effective), Is.True);
+            Assert.That(effective.Value, Is.EqualTo(expected));
+            Assert.That(effective.Source, Is.EqualTo(expectedSource));
+        }
+
+        static void AssertPadding(UiElement element, double expected, StyleSource expectedSource,
+            int[]? declarationOrders = null)
+        {
+            StyleProperty<double>[] properties = [LayoutProperties.PaddingTop, LayoutProperties.PaddingRight,
+                LayoutProperties.PaddingBottom, LayoutProperties.PaddingLeft];
+            for (int index = 0; index < properties.Length; index++)
+            {
+                StyleProperty<double> property = properties[index];
+                Assert.That(element.TryGetEffective(property, out EffectiveStyle<double> effective), Is.True);
+                Assert.That(effective.Value, Is.EqualTo(expected));
+                StyleSource source = declarationOrders is null
+                    ? expectedSource
+                    : expectedSource with { DeclarationOrder = declarationOrders[index] };
+                Assert.That(effective.Source, Is.EqualTo(source));
+            }
+        }
+    }
+
     private static CompiledUiDescription CompileProjectForm(string htmlPath, string projectRoot)
     {
         // This is the internal project-root entry point used by Gubb.Build.

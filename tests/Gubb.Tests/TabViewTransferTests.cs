@@ -8,6 +8,82 @@ namespace Gubb.Tests;
 public sealed class TabViewTransferTests
 {
     [Test]
+    public void Removing_selected_history_page_commits_structure_and_superseding_selection_after_clear_failure()
+    {
+        using var root = new UiRoot();
+        var history = new UndoHistory();
+        var editor = new TextEditor(history) { Text = "seed" };
+        editor.Select(0, editor.Text.Length);
+        editor.ReplaceSelection("edited");
+        Assert.That(history.CanUndo, Is.True);
+
+        var insertedPage = new UiElement();
+        var beforePage = new UiElement();
+        var selectedPage = new UiElement();
+        selectedPage.Add(editor);
+        var afterPage = new UiElement();
+        var tabs = new TabView([
+            ("Before", beforePage), ("Selected", selectedPage), ("After", afterPage)
+        ]);
+        tabs.SelectedIndex = 1;
+        root.Add(tabs);
+        using var coordinator = new ControlCoordinator(root, static () => { });
+
+        tabs.InsertPage(0, "Inserted", insertedPage);
+
+        Assert.That(tabs.PageCount, Is.EqualTo(4));
+        Assert.That(tabs.SelectedIndex, Is.EqualTo(2));
+        Assert.That(tabs.SelectedPage, Is.SameAs(selectedPage));
+        Assert.That(selectedPage.Parent, Is.SameAs(tabs.PageWrapper(2)));
+        Assert.That(editor.Parent, Is.SameAs(selectedPage));
+
+        var sentinel = new InvalidOperationException("history clear observer");
+        int clearNotifications = 0;
+        history.Changed += (_, _) =>
+        {
+            if (!history.CanUndo && !history.CanRedo)
+            {
+                clearNotifications++;
+                throw sentinel;
+            }
+        };
+        var selectionChanges = new List<(UiElement? OldPage, UiElement? NewPage)>();
+        tabs.SelectionChanged += (_, args) =>
+        {
+            selectionChanges.Add((args.OldPage, args.NewPage));
+            if (ReferenceEquals(args.OldPage, selectedPage) && ReferenceEquals(args.NewPage, afterPage))
+                tabs.SelectedIndex = 1;
+        };
+
+        Exception? failure = Assert.Catch(() => tabs.RemovePage(selectedPage));
+
+        Assert.That(failure, Is.SameAs(sentinel));
+        Assert.That(clearNotifications, Is.EqualTo(1));
+        Assert.That(history.CanUndo, Is.False);
+        Assert.That(history.CanRedo, Is.False);
+        Assert.That(tabs.PageCount, Is.EqualTo(3));
+        Assert.That(Enumerable.Range(0, tabs.PageCount).Select(tabs.GetPage),
+            Is.EqualTo(new[] { insertedPage, beforePage, afterPage }));
+        Assert.That(tabs.SelectedIndex, Is.EqualTo(1));
+        Assert.That(tabs.SelectedPage, Is.SameAs(beforePage));
+        Assert.That(selectedPage.Parent, Is.Null);
+        Assert.That(editor.Parent, Is.SameAs(selectedPage));
+        for (int index = 0; index < tabs.PageCount; index++)
+        {
+            UiElement page = tabs.GetPage(index);
+            Assert.That(page.Parent, Is.SameAs(tabs.PageWrapper(index)));
+            Assert.That(tabs.PageWrapper(index).Parent, Is.SameAs(tabs));
+        }
+        Assert.That(selectionChanges, Is.EqualTo(new[]
+        {
+            ((UiElement?)selectedPage, (UiElement?)afterPage),
+            ((UiElement?)afterPage, (UiElement?)beforePage)
+        }));
+
+        selectedPage.Dispose();
+    }
+
+    [Test]
     public void Linked_transfer_retains_page_identity_and_selects_it_in_destination()
     {
         using var scope = new LinkedViews();

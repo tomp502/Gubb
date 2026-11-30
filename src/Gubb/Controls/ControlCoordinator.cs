@@ -164,6 +164,14 @@ internal sealed class ControlCoordinator : IDisposable
     private DataGrid? _pendingGridRowsStyleUpdate;
     private DataGrid? _activeGridRowsStyleUpdate;
     private bool _activeGridRowsStyleUpdateValid;
+    private List<UiElement.LocalStyleMutationBatch>? _pendingLocalGeometryBatches;
+    private UiElement.LocalGeometryStyleNotification? _pendingSplitLocalGeometry;
+    private bool _pendingLocalGeometryStyleValid;
+    private UiChangeKind _pendingLocalGeometryStyleReasons;
+    private int _pendingLocalGeometryNotificationCount;
+    private long _pendingLocalGeometryChangeVersion;
+    private long _pendingLocalGeometryModelRevision;
+    private long _pendingLocalGeometryRootAttachment;
     private HashSet<UiElement>? _activeGridRowsTouched;
     private bool _processingClassifiedChange;
     private long _hoverRevision;
@@ -2271,7 +2279,7 @@ internal sealed class ControlCoordinator : IDisposable
     }
 
     internal bool HasSliderFocus => _keyboardFocused && _focusedControl is Slider slider && IsFocusedCurrent(slider);
-    internal bool HasScrollBarFocus => _keyboardFocused && _focusedControl is ScrollBar bar && IsFocusedCurrent(bar) &&
+    internal bool HasScrollBarFocus => _keyboardFocused && _focusedControl is ScrollBar bar && IsFocusedCurrent(bar) && bar.HasScrollableRange &&
         !IsCompositeScrollBar(bar);
 
     internal bool RouteFocusedRangeKey(RangeControlKey key, bool isRepeat, bool shift, bool control, bool alt, bool super)
@@ -2973,23 +2981,25 @@ internal sealed class ControlCoordinator : IDisposable
                 for (var i = 0; i < _placements.Count; i++)
                 {
                     var placement = _placements[i];
+                    bool visible = IsVisible(placement.Control) &&
+                        (placement.Control is not ScrollBar legacyBar || legacyBar.HasScrollableRange);
                     placement.Control.EnsureSupportedWhiteSpace();
                     if (placement.Control is TextEditor editor) RefreshEditorGeometry(editor, placement.Bounds);
                     if (placement.Control is TextBox textBox) RefreshTextBoxGeometry(textBox, placement.Bounds);
                     bool compiledButtonFace = DrawingStyleCapture.UsesCompiledButtonFace(placement.Control);
                     bool compiledRangeFace = DrawingStyleCapture.IsCompiledRangeFace(placement.Control);
-                    if (IsVisible(placement.Control) && !compiledButtonFace)
+                    if (visible && !compiledButtonFace)
                         DrawingStyleCapture.RejectUnsupportedGradient(placement.Control, "legacy control without shared box drawing");
                     var contentBounds = new LogicalBounds(0, 0, placement.Bounds.Width, placement.Bounds.Height);
                     ChoiceArtworkState? choiceArtwork = DrawingStyleCapture.CaptureChoiceArtwork(placement.Control);
-                    CapturedBoxDecoration? compiledFace = IsVisible(placement.Control) && compiledRangeFace
+                    CapturedBoxDecoration? compiledFace = visible && compiledRangeFace
                         ? DrawingStyleCapture.CaptureCompiledRangeFace(placement.Control) : null;
-                    CapturedBoxDecoration? editorScrollBarFace = IsVisible(placement.Control) &&
+                    CapturedBoxDecoration? editorScrollBarFace = visible &&
                         placement.Control is TextEditor editorWithScrollBars &&
                         (editorWithScrollBars.ShowVerticalScrollBar || editorWithScrollBars.HorizontalScrollBarGutterEnabled)
                             ? DrawingStyleCapture.CaptureTextEditorScrollBarFace(placement.Control) : null;
                     (RgbColor? trackTop, RgbColor? trackBottom) = DrawingStyleCapture.CaptureCompiledSliderTrackEdges(placement.Control, compiledFace);
-                    ControlDrawing? drawing = IsVisible(placement.Control)
+                    ControlDrawing? drawing = visible
                         ? placement.Control.CaptureDrawing(new ControlDrawingCaptureContext(
                             null, ReferenceEquals(placement.Control, _focusedControl) && _keyboardFocused,
                             SeparateBlockDecoration: compiledButtonFace,
@@ -3000,7 +3010,7 @@ internal sealed class ControlCoordinator : IDisposable
                         : null;
                     if (_modelRevision != legacyRevision)
                         throw new InvalidOperationException("The UI tree changed during drawing capture; retry the paint.");
-                    CapturedBoxDecoration? decoration = IsVisible(placement.Control)
+                    CapturedBoxDecoration? decoration = visible
                         ? compiledButtonFace ? DrawingStyleCapture.CaptureBoxDecoration(placement.Control, suppressThemeFace: true)
                             : null
                         : null;
@@ -3076,7 +3086,8 @@ internal sealed class ControlCoordinator : IDisposable
             LogicalBounds clip = entry.Clip;
             var contentBounds = new LogicalBounds(box.ContentBox.X - box.BorderBox.X,
                 box.ContentBox.Y - box.BorderBox.Y, box.ContentBox.Width, box.ContentBox.Height);
-            bool visible = IsVisible(element);
+            bool visible = IsVisible(element) &&
+                (element is not ScrollBar blockBar || HasScrollBarPaintRange(blockBar, layoutSnapshot));
             bool focused = element is Control focusedElement && ReferenceEquals(focusedElement, _focusedControl) && _keyboardFocused;
             bool compiledRangeFace = DrawingStyleCapture.IsCompiledRangeFace(element);
             ChoiceArtworkState? choiceArtwork = DrawingStyleCapture.CaptureChoiceArtwork(element);
@@ -3324,6 +3335,17 @@ internal sealed class ControlCoordinator : IDisposable
         }
     }
 
+    internal bool IsPreviewFrameCurrent(ControlFrame frame)
+    {
+        ArgumentNullException.ThrowIfNull(frame);
+        VerifyOwnerThread();
+        if (_disposed) return false;
+        EnsureCurrent();
+        return !_disposed && !_updating && !_modelDirty && !_stateChanged &&
+            _blockInvalidation == UiChangeKind.None && !_presentationTransitions.HasActiveTransitions &&
+            frame.VisualSerial == _visualSerial && !frame.HasActiveTransitions;
+    }
+
     internal bool HasActiveTransitions => _presentationTransitions.HasActiveTransitions;
 
     internal void AdvanceTransitions(long timestamp)
@@ -3391,6 +3413,14 @@ internal sealed class ControlCoordinator : IDisposable
 
     internal static bool IsVisible(UiElement element) =>
         GetEffective(element, StyleProperties.Visibility) == VisibilityMode.Visible;
+
+    private static bool HasScrollBarPaintRange(ScrollBar bar, BlockLayoutResult layout)
+    {
+        if (!layout.TryGetScrollState(bar.Viewport, out var state)) return false;
+        return bar.Orientation == ScrollBarOrientation.Vertical
+            ? state.ModeY == OverflowMode.Auto && ScrollBar.HasPositiveScrollRange(state.ExtentY, state.Height)
+            : state.ModeX == OverflowMode.Auto && ScrollBar.HasPositiveScrollRange(state.ExtentX, state.Width);
+    }
 
     private HashSet<Control> CaptureVisibleControls() =>
         new(_controls.Where(IsVisible), ReferenceEqualityComparer.Instance);
@@ -3552,6 +3582,7 @@ internal sealed class ControlCoordinator : IDisposable
         {
             _candidateVisibleControls = null;
             _updating = false;
+            ClearPendingLocalGeometryBatch();
             try { DrainHostedPointerCancellation(); }
             catch (Exception error)
             {
@@ -4563,7 +4594,30 @@ internal sealed class ControlCoordinator : IDisposable
                 _inputRevision == pointerMoveInputRevision && _keyboardFocusRevision == focusRevisionBeforeEnsure &&
                 _interactionGeneration == interactionBeforeEnsure &&
                 (activeControlBeforeEnsure is not TextBox capturedDisabledTextBox || capturedDisabledTextBox.InputRevision == activeTextBoxInputRevisionBeforeEnsure));
+        SplitterControl? coalescedSplitter = null;
+        long coalescedSplitterAttachment = 0;
+        long coalescedSplitOperationIdentity = 0;
+        bool OriginalSplitMoveCurrent(SplitterControl divider, long attachment, long operationIdentity) =>
+            PointerMoveCaptureCurrent() && _inputOwner == InputOwner.Mouse &&
+            ReferenceEquals(_activeSplitter, divider) && ReferenceEquals(_activeControl, divider) &&
+            _activeAttachmentVersion == attachment && _activeSplitOperationIdentity == operationIdentity &&
+            IsCurrentSplitCapture(divider, attachment, _splitCaptureGeometry);
+        void CancelOriginalSplitMoveIfStillOwned(SplitterControl divider, long operationIdentity)
+        {
+            if (!_disposed && ReferenceEquals(_activeSplitter, divider) &&
+                _activeSplitOperationIdentity == operationIdentity &&
+                Nullable.Equals(_activeDisableRevisionStamp, disableStampBeforeEnsure))
+                CancelInput(reconciliation: true);
+        }
         SetPointer(x, y);
+        if (_inputOwner == InputOwner.Mouse && _activeSplitter is { } movingSplitter &&
+            ReferenceEquals(_activeControl, movingSplitter) && PointerMoveCaptureCurrent() &&
+            IsCurrentSplitCapture(movingSplitter, _activeAttachmentVersion, _splitCaptureGeometry))
+        {
+            coalescedSplitter = movingSplitter;
+            coalescedSplitterAttachment = _activeAttachmentVersion;
+            coalescedSplitOperationIdentity = _activeSplitOperationIdentity;
+        }
         if (menuHeader is not null)
         {
             if (!SetHoverAtForMenu(x, y, menuState)) return;
@@ -4585,7 +4639,8 @@ internal sealed class ControlCoordinator : IDisposable
                 return;
             }
         }
-        else
+        // Wait for the splitter's new layout before reporting hover at the moved pointer.
+        else if (coalescedSplitter is null)
         {
             Control? hoverCapture = _activeControl;
             InputOwner hoverOwner = _inputOwner;
@@ -4667,12 +4722,36 @@ internal sealed class ControlCoordinator : IDisposable
         else if (_inputOwner == InputOwner.Mouse && _activeSplitter is { } splitter)
         {
             long attachment = _activeAttachmentVersion;
+            long operationIdentity = _activeSplitOperationIdentity;
             SplitCaptureGeometry capture = _splitCaptureGeometry;
             EnsureCurrent();
             if (PointerMoveCaptureCurrent() && !_disposed && ReferenceEquals(_activeSplitter, splitter) && _activeAttachmentVersion == attachment &&
                 IsCurrentSplitCapture(splitter, attachment, capture) &&
                 TryGetSplitGeometry(splitter, _completedBlockLayout, out SplitGeometry geometry))
+            {
                 SetSplitPreferredFromPointer(splitter, geometry, x, y);
+                if (ReferenceEquals(coalescedSplitter, splitter) && coalescedSplitterAttachment == attachment &&
+                    coalescedSplitOperationIdentity == operationIdentity)
+                {
+                    if (!OriginalSplitMoveCurrent(splitter, attachment, operationIdentity))
+                    {
+                        CancelOriginalSplitMoveIfStillOwned(splitter, operationIdentity);
+                        return;
+                    }
+                    EnsureCurrent();
+                    if (!OriginalSplitMoveCurrent(splitter, attachment, operationIdentity))
+                    {
+                        CancelOriginalSplitMoveIfStillOwned(splitter, operationIdentity);
+                        return;
+                    }
+                    if (!SetHoverAtForToggle(x, y,
+                        () => OriginalSplitMoveCurrent(splitter, attachment, operationIdentity)))
+                    {
+                        CancelOriginalSplitMoveIfStillOwned(splitter, operationIdentity);
+                        return;
+                    }
+                }
+            }
             else if (!_disposed && ReferenceEquals(_activeSplitter, splitter) &&
                 Nullable.Equals(_activeDisableRevisionStamp, disableStampBeforeEnsure)) CancelInput(reconciliation: true);
         }
@@ -7545,7 +7624,7 @@ internal sealed class ControlCoordinator : IDisposable
         Control[] allTargets = UiNode.EnumerateAllElements(_root).OfType<Control>()
             .Where(control => placed.Contains(control) && (control is Button or ToggleButton or LinkLabel or CustomControl or CheckBox or RadioButton or TextBox or TextEditor or Slider or ScrollBar or DropDownList or SplitterControl or ListViewRow ||
                     FindDataGrid(control) is { } grid && grid.IsGridCellControl(control)) &&
-                (control is not ScrollBar bar || !IsCompositeScrollBar(bar)) && IsEnabled(control) &&
+                (control is not ScrollBar bar || bar.HasScrollableRange && !IsCompositeScrollBar(bar)) && IsEnabled(control) &&
                 !IsInactiveTabHeader(control)).ToArray();
         List<Control> groupedTargets = [];
         Dictionary<ToolBar, Button[]>? toolBarMembers = null;
@@ -9892,6 +9971,7 @@ internal sealed class ControlCoordinator : IDisposable
         try { SetFocusedControl(null, NumericFocusDisposition.Cancel); } catch (Exception error) { (errors ??= []).Add(error); }
         _keyboardFocused = false;
         _disposed = true;
+        ClearPendingLocalGeometryBatch();
         _plainTextCache?.Clear();
         foreach (TabView tabs in _elements.OfType<TabView>())
             tabs.UnbindSelectionCoordinator(_tabSelectionBindingToken);
@@ -9990,6 +10070,32 @@ internal sealed class ControlCoordinator : IDisposable
 
     private void OnRootChangedWithOrigin(UiNode origin, UiChangeKind kind)
     {
+        UiElement.LocalGeometryStyleNotification? localGeometry = origin is UiElement localElement
+            ? localElement.TakeLocalGeometryStyleNotification() : null;
+        if (_pendingLocalGeometryBatches is not null)
+        {
+            _pendingLocalGeometryStyleReasons |= kind;
+            if (!_processingClassifiedChange && !_updating &&
+                TryAddLocalGeometryNotification(origin, kind, localGeometry))
+            {
+                _pendingLocalGeometryNotificationCount++;
+            }
+            else _pendingLocalGeometryStyleValid = false;
+        }
+        else if (!_processingClassifiedChange && !_updating && !_modelDirty && !_stateChanged &&
+            _blockInvalidation == UiChangeKind.None &&
+            TryGetLocalGeometryNotificationShape(origin, kind, localGeometry, out _))
+        {
+            _pendingLocalGeometryBatches = [];
+            _pendingLocalGeometryStyleValid = true;
+            _pendingLocalGeometryStyleReasons = kind;
+            _pendingLocalGeometryNotificationCount = 1;
+            _pendingLocalGeometryChangeVersion = _blockChangeVersion;
+            _pendingLocalGeometryModelRevision = _modelRevision;
+            _pendingLocalGeometryRootAttachment = _root.AttachmentVersion;
+            if (!TryAddLocalGeometryNotification(origin, kind, localGeometry)) _pendingLocalGeometryStyleValid = false;
+        }
+
         if (_processingClassifiedChange)
         {
             if (_activeGridRowsStyleUpdate is not null) _activeGridRowsStyleUpdateValid = false;
@@ -10045,6 +10151,147 @@ internal sealed class ControlCoordinator : IDisposable
             _localLabelChangeEligible = false;
         }
         OnRootChangedFromOrigin(origin, kind);
+    }
+
+    private static bool TryGetLocalGeometryNotificationShape(UiNode origin, UiChangeKind kind,
+        UiElement.LocalGeometryStyleNotification? notification, out bool isSplit)
+    {
+        isSplit = false;
+        if (notification is null || !ReferenceEquals(notification.Origin, origin)) return false;
+        if (notification.Split is { } split)
+        {
+            isSplit = true;
+            return ReferenceEquals(split, origin) && kind == (UiChangeKind.Layout | UiChangeKind.Style) &&
+                notification.Batches.Count == 2 &&
+                notification.Batches.Any(batch => ReferenceEquals(batch.Element, split.FirstHostForCoordinator)) &&
+                notification.Batches.Any(batch => ReferenceEquals(batch.Element, split.SecondHostForCoordinator));
+        }
+        if (kind != UiChangeKind.Style || notification.Batches.Count != 1) return false;
+        UiElement.LocalStyleMutationBatch batch = notification.Batches[0];
+        return ReferenceEquals(batch.Element, origin) && batch.Mutations.Count == 1 &&
+            IsLocalGeometryReplacement(batch.Mutations[0]);
+    }
+
+    private static bool IsLocalGeometryReplacement(LocalStyleMutation mutation) => mutation.HadOldValue && mutation.HasNewValue &&
+        mutation.AfterRevision == unchecked(mutation.BeforeRevision + 1) &&
+        (ReferenceEquals(mutation.Property, LayoutProperties.Left) || ReferenceEquals(mutation.Property, LayoutProperties.Top) ||
+         ReferenceEquals(mutation.Property, LayoutProperties.Width) || ReferenceEquals(mutation.Property, LayoutProperties.Height) ||
+         ReferenceEquals(mutation.Property, LayoutProperties.MinHeight) || ReferenceEquals(mutation.Property, LayoutProperties.FlexBasis) ||
+         ReferenceEquals(mutation.Property, LayoutProperties.MinWidth));
+
+    private bool TryAddLocalGeometryNotification(UiNode origin, UiChangeKind kind,
+        UiElement.LocalGeometryStyleNotification? notification)
+    {
+        List<UiElement.LocalStyleMutationBatch>? pendingBatches = _pendingLocalGeometryBatches;
+        if (pendingBatches is null) return false;
+        if (!TryGetLocalGeometryNotificationShape(origin, kind, notification, out bool isSplit)) return false;
+        if (isSplit)
+        {
+            if (_pendingSplitLocalGeometry is not null) return false;
+            _pendingSplitLocalGeometry = notification;
+        }
+        foreach (UiElement.LocalStyleMutationBatch incoming in notification!.Batches)
+        {
+            if (incoming.Mutations.Count == 0)
+            {
+                if (!isSplit || incoming.MutationCount != 0 || incoming.StartRevision != incoming.EndRevision ||
+                    incoming.StartOwnerThreadId != incoming.EndOwnerThreadId || incoming.StartAttachmentVersion != incoming.EndAttachmentVersion ||
+                    !ReferenceEquals(incoming.StartParent, incoming.EndParent) ||
+                    incoming.StartParentLinkRevision != incoming.EndParentLinkRevision ||
+                    pendingBatches.Any(batch => ReferenceEquals(batch.Element, incoming.Element))) return false;
+                pendingBatches.Add(incoming);
+                continue;
+            }
+            if (incoming.MutationCount != incoming.Mutations.Count ||
+                incoming.EndRevision - incoming.StartRevision != incoming.MutationCount ||
+                incoming.StartOwnerThreadId != incoming.EndOwnerThreadId ||
+                incoming.StartAttachmentVersion != incoming.EndAttachmentVersion ||
+                !ReferenceEquals(incoming.StartParent, incoming.EndParent) ||
+                incoming.StartParentLinkRevision != incoming.EndParentLinkRevision) return false;
+            long expected = incoming.StartRevision;
+            foreach (LocalStyleMutation mutation in incoming.Mutations)
+            {
+                if (!IsLocalGeometryReplacement(mutation) || mutation.BeforeRevision != expected) return false;
+                expected = mutation.AfterRevision;
+            }
+            if (expected != incoming.EndRevision) return false;
+            int existingIndex = pendingBatches.FindIndex(batch => ReferenceEquals(batch.Element, incoming.Element));
+            if (existingIndex < 0)
+            {
+                pendingBatches.Add(incoming);
+                continue;
+            }
+            UiElement.LocalStyleMutationBatch existing = pendingBatches[existingIndex];
+            if (existing.EndRevision != incoming.StartRevision || existing.EndOwnerThreadId != incoming.StartOwnerThreadId ||
+                existing.EndAttachmentVersion != incoming.StartAttachmentVersion ||
+                !ReferenceEquals(existing.EndParent, incoming.StartParent) ||
+                existing.EndParentLinkRevision != incoming.StartParentLinkRevision) return false;
+            var merged = existing.Mutations.ToList();
+            foreach (LocalStyleMutation mutation in incoming.Mutations)
+            {
+                int propertyIndex = merged.FindIndex(previous => ReferenceEquals(previous.Property, mutation.Property));
+                if (propertyIndex < 0) merged.Add(mutation);
+                else
+                {
+                    LocalStyleMutation previous = merged[propertyIndex];
+                    if (!Equals(previous.NewValue, mutation.OldValue)) return false;
+                    merged[propertyIndex] = previous with
+                    { HasNewValue = mutation.HasNewValue, NewValue = mutation.NewValue, AfterRevision = mutation.AfterRevision };
+                }
+            }
+            pendingBatches[existingIndex] = existing with
+            { EndOwnerThreadId = incoming.EndOwnerThreadId, EndAttachmentVersion = incoming.EndAttachmentVersion,
+              EndParent = incoming.EndParent, EndParentLinkRevision = incoming.EndParentLinkRevision,
+              EndRevision = incoming.EndRevision, MutationCount = existing.MutationCount + incoming.MutationCount,
+              Mutations = Array.AsReadOnly(merged.ToArray()) };
+        }
+        return true;
+    }
+
+    private bool TryConsumeLocalGeometryBatch(UiChangeKind invalidation,
+        out IReadOnlyList<UiElement.LocalGeometryStyleNotification>? notifications)
+    {
+        List<UiElement.LocalStyleMutationBatch>? pending = _pendingLocalGeometryBatches;
+        UiElement.LocalGeometryStyleNotification? split = _pendingSplitLocalGeometry;
+        bool valid = pending is { Count: > 0 } && _pendingLocalGeometryStyleValid &&
+            _pendingLocalGeometryStyleReasons == (split is not null
+                ? UiChangeKind.Layout | UiChangeKind.Style : UiChangeKind.Style) &&
+            invalidation == _pendingLocalGeometryStyleReasons && _blockInvalidation == invalidation &&
+            _blockChangeVersion == unchecked(_pendingLocalGeometryChangeVersion + _pendingLocalGeometryNotificationCount) &&
+            _modelRevision == unchecked(_pendingLocalGeometryModelRevision + _pendingLocalGeometryNotificationCount) &&
+            _root.AttachmentVersion == _pendingLocalGeometryRootAttachment &&
+            (split is null || split.IsComplete);
+        if (valid)
+        {
+            UiElement.LocalGeometryStyleNotification aggregate = split is null
+                ? new(pending![0].Element, pending.AsReadOnly())
+                : new(split.Origin, pending!.AsReadOnly(), split.Split, split.OwnerThreadId, split.AttachmentVersion,
+                    split.Parent, split.ParentLinkRevision, split.ConfigurationBefore, split.ConfigurationAfter,
+                    split.Orientation, complete: split.IsComplete, splitBatches: split.Batches);
+            notifications = Array.AsReadOnly(new[] { aggregate });
+        }
+        else notifications = null;
+        _pendingLocalGeometryBatches = null;
+        _pendingSplitLocalGeometry = null;
+        _pendingLocalGeometryStyleValid = false;
+        _pendingLocalGeometryStyleReasons = UiChangeKind.None;
+        _pendingLocalGeometryNotificationCount = 0;
+        _pendingLocalGeometryChangeVersion = 0;
+        _pendingLocalGeometryModelRevision = 0;
+        _pendingLocalGeometryRootAttachment = 0;
+        return valid;
+    }
+
+    private void ClearPendingLocalGeometryBatch()
+    {
+        _pendingLocalGeometryBatches = null;
+        _pendingSplitLocalGeometry = null;
+        _pendingLocalGeometryStyleValid = false;
+        _pendingLocalGeometryStyleReasons = UiChangeKind.None;
+        _pendingLocalGeometryNotificationCount = 0;
+        _pendingLocalGeometryChangeVersion = 0;
+        _pendingLocalGeometryModelRevision = 0;
+        _pendingLocalGeometryRootAttachment = 0;
     }
 
     private void OnRootChangedFromOrigin(UiNode origin, UiChangeKind kind)
@@ -10459,9 +10706,27 @@ internal sealed class ControlCoordinator : IDisposable
                 TryGetGridRowsStyleCandidate(rowsGrid.RowsViewportForStyleResolution, out DataGrid? currentGrid, requirePendingLayout: false) &&
                 ReferenceEquals(rowsGrid, currentGrid);
             _activeGridRowsStyleUpdateValid = false;
-            bool styleLayoutChanged = resolveStyles && (useGridRowsStyleUpdate
-                ? ResolveGridRowsStyles(rowsGrid!, preparedGridRowsStyleCandidates)
-                : ResolveStyles("layout.style.initial"));
+            bool styleLayoutChanged = false;
+            if (resolveStyles)
+            {
+                bool hadLocalGeometryCandidate = _pendingLocalGeometryBatches is not null;
+                bool hasLocalGeometryBatch = TryConsumeLocalGeometryBatch(invalidation,
+                    out IReadOnlyList<UiElement.LocalGeometryStyleNotification>? localGeometryBatch);
+                if (useGridRowsStyleUpdate && hadLocalGeometryCandidate)
+                    styleLayoutChanged = ResolveStyles("layout.style.initial");
+                else if (useGridRowsStyleUpdate)
+                    styleLayoutChanged = ResolveGridRowsStyles(rowsGrid!, preparedGridRowsStyleCandidates);
+                else if (hasLocalGeometryBatch)
+                {
+                    bool appliedLocalGeometry;
+                    using (UiBenchmarkTrace.Begin(_traceIdentity, "layout.style.local-geometry"))
+                        appliedLocalGeometry = _styleResolver.TryUpdateLocalGeometry(_root,
+                            _hasHostViewport ? _viewport.Width : null, _hasHostViewport ? _viewport.Height : null,
+                            localGeometryBatch!, out styleLayoutChanged);
+                    if (!appliedLocalGeometry) styleLayoutChanged = ResolveStyles("layout.style.initial");
+                }
+                else styleLayoutChanged = ResolveStyles("layout.style.initial");
+            }
             long placementProofChangeVersion = _blockChangeVersion;
             long placementProofRootAttachment = _root.AttachmentVersion;
             if (resolveStyles)
@@ -10641,6 +10906,7 @@ internal sealed class ControlCoordinator : IDisposable
                 {
                     _candidateVisibleControls = null;
                     _updating = false;
+                    ClearPendingLocalGeometryBatch();
                     try { DrainHostedPointerCancellation(); }
                     catch (Exception error)
                     {

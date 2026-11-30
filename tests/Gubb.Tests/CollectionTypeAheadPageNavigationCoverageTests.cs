@@ -67,6 +67,81 @@ public sealed class CollectionTypeAheadPageNavigationCoverageTests
     }
 
     [Test]
+    public void ListViewTypeAheadUsesCurrentMembershipAfterTheViewIsReparented()
+    {
+        var root = new UiRoot(); root.SetThemeStyleSheets([]);
+        var view = new ListView([new ListViewColumn("Name", 120)]);
+        var alpha = new ListViewItem(["Alpha"]);
+        var beta = new ListViewItem(["Beta"]);
+        view.AddItem(alpha); view.AddItem(beta);
+        root.Add(view);
+        using var coordinator = CreateCoordinator(root, 180, 180);
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(view.Row(alpha)!), Is.True);
+
+        Assert.That(root.Remove(view), Is.True);
+        var host = new UiElement();
+        host.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        host.Add(view);
+        root.Add(host);
+        coordinator.Update(new LogicalBounds(0, 0, 180, 180));
+
+        Assert.That(coordinator.SetKeyboardTarget(view.Row(alpha)!), Is.True);
+        coordinator.TypeAheadText("b");
+
+        Assert.That(view.SelectedItem, Is.SameAs(beta));
+        Assert.That(view.Row(alpha)!.IsTabStop, Is.False);
+        Assert.That(view.Row(beta)!.IsTabStop, Is.True);
+    }
+
+    [Test]
+    public void ListViewTypeAheadWaitsForRejectedLayoutToRecoverBeforeUsingCurrentMembership()
+    {
+        var root = new UiRoot(); root.SetThemeStyleSheets([]);
+        var view = new ListView([new ListViewColumn("Name", 120)]);
+        var alpha = new ListViewItem(["Alpha"]);
+        var beta = new ListViewItem(["Beta"]);
+        view.AddItem(alpha); view.AddItem(beta); view.SelectedItem = alpha;
+        root.Add(view);
+        using var coordinator = CreateCoordinator(root, 180, 180);
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(view.Row(alpha)!), Is.True);
+        Assert.That(root.TryGetLayout(view, out LayoutBox prior), Is.True);
+
+        var invalidPane = new UiElement();
+        invalidPane.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        invalidPane.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+        invalidPane.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+        for (int index = 0; index < 2; index++)
+        {
+            var child = new UiElement();
+            child.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            invalidPane.Add(child);
+        }
+        root.Add(invalidPane);
+        InvalidOperationException layoutError = Assert.Throws<InvalidOperationException>(
+            () => coordinator.Update(new LogicalBounds(0, 0, 180, 180)))!;
+        Assert.That(layoutError.Message, Does.Contain("one ordinary block content element"));
+        Assert.That(root.TryGetLayout(view, out LayoutBox retained), Is.True);
+        Assert.That(retained.BorderBox, Is.EqualTo(prior.BorderBox));
+
+        InvalidOperationException inputError = Assert.Throws<InvalidOperationException>(() => coordinator.TypeAheadText("b"))!;
+        Assert.That(inputError.Message, Does.Contain("one ordinary block content element"));
+        Assert.That(view.SelectedItem, Is.SameAs(alpha));
+
+        invalidPane.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Visible);
+        coordinator.Update(new LogicalBounds(0, 0, 180, 180));
+        Assert.That(root.TryGetLayout(view, out LayoutBox recovered), Is.True);
+        Assert.That(recovered.BorderBox, Is.EqualTo(prior.BorderBox));
+        Assert.That(coordinator.SetKeyboardTarget(view.Row(alpha)!), Is.True);
+        coordinator.TypeAheadText("b");
+
+        Assert.That(view.SelectedItem, Is.SameAs(beta));
+        Assert.That(view.Row(alpha)!.IsTabStop, Is.False);
+        Assert.That(view.Row(beta)!.IsTabStop, Is.True);
+    }
+
+    [Test]
     public void ListViewPageNavigationUsesViewportDistanceAndUnequalRowCentres()
     {
         var root = new UiRoot(); root.SetThemeStyleSheets([]);
@@ -92,6 +167,38 @@ public sealed class CollectionTypeAheadPageNavigationCoverageTests
         Assert.That(coordinator.PageNavigationKey(forward: true, shift: false, control: false, alt: false, super: false), Is.True);
         Assert.That(view.SelectedItem, Is.SameAs(expected));
         Assert.That(view.SelectedItem, Is.Not.SameAs(items[0]));
+    }
+
+    [Test]
+    public void ListBoxCtrlShiftPageNavigationUnionsTheAnchorRangeWithDisjointSelection()
+    {
+        var root = new UiRoot(); root.SetThemeStyleSheets([]);
+        var list = new ListBox { SelectionMode = ListBoxSelectionMode.Extended };
+        var items = Enumerable.Range(0, 12).Select(index => new ListItem($"Row {index}")).ToArray();
+        foreach (ListItem item in items) list.AddItem(item);
+        root.Add(list);
+        using var coordinator = CreateCoordinator(root, 180, 180);
+        for (int index = 0; index < items.Length; index++)
+            list.Row(items[index])!.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(index % 2 == 0 ? 24 : 36));
+        coordinator.Update(new LogicalBounds(0, 0, 180, 180));
+        list.SetSelectedItems([items[0], items[^1]]);
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(list.Row(items[0])!), Is.True);
+        Assert.That(root.TryGetLayout((UiElement)list.Children[0], out LayoutBox viewport), Is.True);
+        Assert.That(root.TryGetLayout(list.Row(items[0])!, out LayoutBox firstRow), Is.True);
+        double targetCentre = firstRow.BorderBox.Y + firstRow.BorderBox.Height / 2 + viewport.ContentBox.Height;
+        ListItem expected = items.Skip(1)
+            .OrderBy(item => Math.Abs(root.TryGetLayout(list.Row(item)!, out LayoutBox row)
+                ? row.BorderBox.Y + row.BorderBox.Height / 2 - targetCentre : double.PositiveInfinity))
+            .First();
+        int expectedIndex = Array.IndexOf(items, expected);
+        Assert.That(expectedIndex, Is.GreaterThan(0));
+        Assert.That(list.SelectedItems, Is.EqualTo(new[] { items[0], items[^1] }));
+
+        Assert.That(coordinator.PageNavigationKey(forward: true, shift: true, control: true, alt: false, super: false), Is.True);
+
+        Assert.That(list.SelectedItems, Is.EqualTo(items.Take(expectedIndex + 1).Append(items[^1])));
+        Assert.That(list.SelectedItem, Is.SameAs(items[0]));
     }
 
     [Test]

@@ -18,20 +18,38 @@ public sealed class PopupSessionTests
     private sealed class MenuHarness : IDisposable
     {
         internal Button Target { get; } = new("Menu");
+        internal TextBox EditorA { get; } = new();
+        internal TextBox EditorB { get; } = new();
         internal ControlCoordinator Coordinator { get; }
         internal ContextMenuSession Session { get; }
+        internal Action? BeforeActions { get; set; }
+        internal Action? BeforeThemes { get; set; }
+        private readonly bool _includeFocusEditors;
 
-        internal MenuHarness(MenuAction[]? actions = null, bool menuBar = false, StyleSheet[]? themes = null)
+        internal IReadOnlyList<ControlPlacement> Placements() => _includeFocusEditors
+            ? [new(Target, TargetBounds), new(EditorA, new(120, 20, 150, 32)), new(EditorB, new(120, 70, 150, 32))]
+            : [new(Target, TargetBounds)];
+
+        internal MenuHarness(MenuAction[]? actions = null, bool menuBar = false, StyleSheet[]? themes = null,
+            bool includeFocusEditors = false)
         {
-            Coordinator = new([new ControlPlacement(Target, TargetBounds)], Target, () => { });
+            _includeFocusEditors = includeFocusEditors;
+            Coordinator = new(Placements(), Target, () => { });
             if (menuBar)
             {
-                Coordinator.Update(Content, _ => [new ControlPlacement(Target, TargetBounds)]);
+                Coordinator.Update(Content, _ => Placements());
                 Assert.That(Coordinator.SetMenuBarHeader(Target, 17), Is.True);
                 Coordinator.ReserveMenuOperation();
             }
-            Session = new(Target, _ => actions ?? [new MenuAction("Run", true, () => { })],
-                () => themes, () => { }, menuBarHeader: menuBar, targetRegistrationId: menuBar ? 17 : 0);
+            Session = new(Target, _ =>
+            {
+                BeforeActions?.Invoke();
+                return actions ?? [new MenuAction("Run", true, () => { })];
+            }, () =>
+            {
+                BeforeThemes?.Invoke();
+                return themes;
+            }, () => { }, menuBarHeader: menuBar, targetRegistrationId: menuBar ? 17 : 0);
         }
 
         internal MenuOperationContext Context(MenuInvocation invocation = MenuInvocation.Pointer, double x = 30, double y = 30)
@@ -39,7 +57,7 @@ public sealed class PopupSessionTests
             MenuHostFacts facts = new(true, true, true, false, false, true, 1);
             ControlCoordinator.MenuInputState state = Coordinator.CaptureMenuInputState();
             return new(Coordinator, Content, true, 1, invocation, x, y, () => facts,
-                () => Coordinator.Update(Content, _ => [new ControlPlacement(Target, TargetBounds)]), () => { },
+                () => Coordinator.Update(Content, _ => Placements()), () => { },
                 () => { }, () => { }, RetireInvalidMenuTarget: _ =>
                     new(ControlCoordinator.MenuInputCompletion.Completed, false), OperationSerial: state.OperationSerial);
         }
@@ -48,6 +66,8 @@ public sealed class PopupSessionTests
         {
             Session.Dispose();
             Coordinator.Dispose();
+            EditorA.Dispose();
+            EditorB.Dispose();
         }
     }
 
@@ -178,6 +198,47 @@ public sealed class PopupSessionTests
         using var fixture = new MenuHarness([]);
         Assert.That(fixture.Session.TryOpen(fixture.Context()), Is.EqualTo(MenuOpenResult.NoItems));
         Assert.That(fixture.Session.IsOpen, Is.False);
+    }
+
+    [TestCase(false, false)]
+    [TestCase(false, true)]
+    [TestCase(true, false)]
+    [TestCase(true, true)]
+    public void PointerMenuProviderFocusChangeCancelsOpeningAndPreservesNewFocus(bool themeProvider, bool returnsToOriginal)
+    {
+        int invoked = 0;
+        using var fixture = new MenuHarness([new MenuAction("Run", true, () => invoked++)],
+            themes: [], includeFocusEditors: true);
+        Assert.That(fixture.Coordinator.SetKeyboardTarget(fixture.EditorA), Is.True);
+        fixture.Coordinator.SetKeyboardFocus(true);
+        var before = fixture.Coordinator.CaptureMenuInputState();
+        Assert.That(before.Focus, Is.SameAs(fixture.EditorA));
+        Assert.That(fixture.Target, Is.Not.SameAs(before.Focus), "Pointer target may differ from the focused editor.");
+
+        Action changeFocus = () =>
+        {
+            Assert.That(fixture.Coordinator.SetKeyboardTarget(fixture.EditorB), Is.True);
+            if (returnsToOriginal)
+                Assert.That(fixture.Coordinator.SetKeyboardTarget(fixture.EditorA), Is.True);
+        };
+        if (themeProvider) fixture.BeforeThemes = changeFocus;
+        else fixture.BeforeActions = changeFocus;
+
+        Assert.That(fixture.Session.TryOpen(fixture.Context()), Is.EqualTo(MenuOpenResult.Unavailable));
+        Assert.That(fixture.Session.IsOpen, Is.False);
+        var afterRefusal = fixture.Coordinator.CaptureMenuInputState();
+        Assert.That(afterRefusal.Focus, Is.SameAs(returnsToOriginal ? fixture.EditorA : fixture.EditorB));
+        Assert.That(afterRefusal.KeyboardFocused, Is.True);
+        Assert.That(afterRefusal.InputOwnerValue, Is.EqualTo(before.InputOwnerValue), "A refused open must not suspend main input.");
+        Assert.That(invoked, Is.Zero, "Preparing the menu must not invoke an action.");
+
+        fixture.BeforeActions = null;
+        fixture.BeforeThemes = null;
+        Assert.That(fixture.Session.TryOpen(fixture.Context()), Is.EqualTo(MenuOpenResult.Opened));
+        Assert.That(fixture.Session.IsOpen, Is.True);
+        Assert.That(fixture.Coordinator.CaptureKeyboardFocus().Control,
+            Is.SameAs(returnsToOriginal ? fixture.EditorA : fixture.EditorB),
+            "A clean pointer open remains allowed while another editor has focus.");
     }
 
     [Test]

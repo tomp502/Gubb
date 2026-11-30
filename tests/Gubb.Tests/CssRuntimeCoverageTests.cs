@@ -143,6 +143,87 @@ public sealed class CssCustomPropertyCoverageTests
     }
 
     [Test]
+    public void InitialCustomPropertyIsInvalidAndUsesTheConsumerFallbackCleanly()
+    {
+        var root = new UiRoot();
+        var target = Element("target");
+        target.Id = "target";
+        root.Add(target);
+        root.SetStyleSheets([new StyleSheet([
+            Rule(".target", new StyleDeclaration<RgbColor>(StyleProperties.Color,
+                StyleValue<RgbColor>.From(new RgbColor(170, 0, 1)))),
+            Rule("#target", InitialCustom("--reset"), Deferred("color", "var(--reset, #123456)"))
+        ])]);
+
+        new StyleResolver().Update(root);
+
+        Assert.That(target.TryGetEffective(StyleProperties.Color, out EffectiveStyle<RgbColor> effective), Is.True);
+        Assert.That(effective.Value, Is.EqualTo(new RgbColor(18, 52, 86)));
+        Assert.That(effective.Source.Origin, Is.EqualTo(StyleOrigin.Author));
+        Assert.That(root.StyleDiagnostics, Is.Empty);
+    }
+
+    [TestCase("revert", "revert")]
+    [TestCase("revert-layer", "revert-layer")]
+    [TestCase("REVERT", "revert")]
+    [TestCase("ReVeRt-LaYeR", "revert-layer")]
+    [TestCase(@"r\65 vert", "revert")]
+    public void UnsupportedCascadeResetAfterVariableSubstitutionReportsExactDiagnostic(string keyword, string canonicalKeyword)
+    {
+        var root = new UiRoot();
+        root.LocalStyle.Set(StyleProperties.Color, new RgbColor(18, 52, 86));
+        var target = Element("target");
+        target.Id = "target";
+        root.Add(target);
+        root.SetStyleSheets([new StyleSheet([
+            Rule(".target", new StyleDeclaration<RgbColor>(StyleProperties.Color,
+                StyleValue<RgbColor>.From(new RgbColor(1, 2, 3)))),
+            Rule("#target", Custom("--reset", keyword, "rule:1:0"), Deferred("color", "var(--reset)", "rule:1:1"))
+        ])]);
+
+        new StyleResolver().Update(root);
+
+        Assert.That(target.TryGetEffective(StyleProperties.Color, out EffectiveStyle<RgbColor> effective), Is.True);
+        Assert.That(effective.Value, Is.EqualTo(new RgbColor(18, 52, 86)),
+            "An unsupported winning reset must not restore the lower declaration.");
+        Assert.That(effective.Source, Is.EqualTo(new StyleSource(StyleOrigin.Inherited, "#target", 1, 1, root)));
+        StyleResolutionDiagnostic diagnostic = root.StyleDiagnostics.Single();
+        Assert.That(diagnostic.Element, Is.SameAs(target));
+        Assert.That(diagnostic.PropertyName, Is.EqualTo("color"));
+        Assert.That(diagnostic.DeclarationIdentity, Is.EqualTo("rule:1:1"));
+        Assert.That(diagnostic.Reason, Is.EqualTo($"The substituted CSS-wide keyword '{canonicalKeyword}' is unsupported."));
+    }
+
+    [Test]
+    public void InvalidWinningVariableDoesNotResurrectLowerDeclaration()
+    {
+        var root = new UiRoot();
+        var parent = Element("parent");
+        var target = Element("target");
+        target.Id = "target";
+        parent.Add(target);
+        root.Add(parent);
+        root.SetStyleSheets([new StyleSheet([
+            Rule(".parent", new StyleDeclaration<RgbColor>(StyleProperties.Color,
+                StyleValue<RgbColor>.From(new RgbColor(18, 52, 86)))),
+            Rule(".target", new StyleDeclaration<RgbColor>(StyleProperties.Color,
+                StyleValue<RgbColor>.From(new RgbColor(170, 0, 1)))),
+            Rule("#target", Custom("--invalid", "14px", "rule:2:0"), Deferred("color", "var(--invalid)", "rule:2:1"))
+        ])]);
+
+        new StyleResolver().Update(root);
+
+        Assert.That(target.TryGetEffective(StyleProperties.Color, out EffectiveStyle<RgbColor> effective), Is.True);
+        Assert.That(effective.Value, Is.EqualTo(new RgbColor(18, 52, 86)));
+        Assert.That(effective.Source.Origin, Is.EqualTo(StyleOrigin.Inherited));
+        Assert.That(effective.Source.InheritedFrom, Is.SameAs(parent));
+        Assert.That(root.StyleDiagnostics, Has.Count.EqualTo(1));
+        Assert.That(root.StyleDiagnostics[0].DeclarationIdentity, Is.EqualTo("rule:2:1"));
+        Assert.That(root.StyleDiagnostics[0].Reason, Is.EqualTo(
+            "Colours must use an opaque CSS named colour, #RGB, #RRGGBB, or bounded rgb()/hsl() syntax."));
+    }
+
+    [Test]
     public void VariableCycleCanUseAPropertyFallback()
     {
         var root = new UiRoot();
@@ -281,12 +362,14 @@ public sealed class CssCustomPropertyCoverageTests
 
     private static StyleRule Rule(string selector, params object[] declarations) => new(selector, declarations);
 
-    private static object Custom(string key, string value) => Make(key, value, CompiledStyleDeclarationKind.CustomProperty);
-    private static object Deferred(string key, string value) => Make(key, value, CompiledStyleDeclarationKind.DeferredLonghand);
+    private static object Custom(string key, string value, string identity = "") => Make(key, value, CompiledStyleDeclarationKind.CustomProperty, identity);
+    private static object InitialCustom(string key) => CompiledUiRegistry.CreateDefault().MakeDeclaration(
+        new CompiledStyleValue(key, StyleKeyword.Initial, default, DeclarationKind: CompiledStyleDeclarationKind.CustomProperty));
+    private static object Deferred(string key, string value, string identity = "") => Make(key, value, CompiledStyleDeclarationKind.DeferredLonghand, identity);
     private static object DeferredShorthand(string key, string value) => Make(key, value, CompiledStyleDeclarationKind.DeferredShorthand);
-    private static object Make(string key, string value, CompiledStyleDeclarationKind kind) =>
+    private static object Make(string key, string value, CompiledStyleDeclarationKind kind, string identity = "") =>
         CompiledUiRegistry.CreateDefault().MakeDeclaration(new CompiledStyleValue(key, StyleKeyword.Value,
-            CompiledValue.From(value), DeclarationKind: kind));
+            CompiledValue.From(value), DeclarationKind: kind), identity: identity);
 }
 
 [TestFixture]
@@ -377,5 +460,81 @@ public sealed class CssExtendedSelectorCoverageTests
         element.AddClass(className);
         if (className.Contains('-')) element.Id = className;
         return element;
+    }
+}
+
+[TestFixture]
+public sealed class StyleReuseParityCoverageTests
+{
+    [Test]
+    public void TypedReuseRetainsSourceAndChangedCascadeInputsMatchFreshResolution()
+    {
+        var root = new UiRoot();
+        var parent = new UiElement();
+        var target = new UiElement();
+        target.AddClass("target");
+        parent.LocalStyle.Set(StyleProperties.Color, new RgbColor(20, 40, 60));
+        parent.Add(target);
+        root.Add(parent);
+        var resolver = new StyleResolver();
+
+        resolver.Update(root, 320, 200);
+        Assert.That(target.TryGetEffective(StyleProperties.Color, out EffectiveStyle<RgbColor> first), Is.True);
+        Assert.That(first, Is.EqualTo(new EffectiveStyle<RgbColor>(new RgbColor(20, 40, 60),
+            new StyleSource(StyleOrigin.Inherited, InheritedFrom: parent))));
+        Assert.That(target.TryGetUnderlyingEffectiveBoxed(StyleProperties.Color, out var firstBoxed), Is.True);
+
+        resolver.Update(root, 320, 200);
+        Assert.That(target.TryGetEffective(StyleProperties.Color, out EffectiveStyle<RgbColor> repeated), Is.True);
+        Assert.That(repeated, Is.EqualTo(first));
+        Assert.That(target.TryGetUnderlyingEffectiveBoxed(StyleProperties.Color, out var repeatedBoxed), Is.True);
+        Assert.That(repeatedBoxed, Is.SameAs(firstBoxed), "An unchanged typed cascade keeps its effective-style snapshot.");
+
+        parent.LocalStyle.Set(StyleProperties.Color, new RgbColor(30, 50, 70));
+        resolver.Update(root, 320, 200);
+        Assert.That(target.TryGetEffective(StyleProperties.Color, out EffectiveStyle<RgbColor> inherited), Is.True);
+        Assert.That(inherited.Value, Is.EqualTo(new RgbColor(30, 50, 70)));
+        Assert.That(inherited.Source, Is.EqualTo(new StyleSource(StyleOrigin.Inherited, InheritedFrom: parent)));
+        AssertMatchesFreshResolver(root, target, inherited);
+
+        var theme = new StyleSheet([new StyleRule(".target",
+            new StyleDeclaration<RgbColor>(StyleProperties.Color, StyleValue<RgbColor>.From(new RgbColor(1, 2, 3))))]);
+        root.SetThemeStyleSheets([theme]);
+        resolver.Update(root, 320, 200);
+        Assert.That(target.TryGetEffective(StyleProperties.Color, out EffectiveStyle<RgbColor> themed), Is.True);
+        Assert.That(themed.Value, Is.EqualTo(new RgbColor(1, 2, 3)));
+        Assert.That(themed.Source.Origin, Is.EqualTo(StyleOrigin.Theme));
+        AssertMatchesFreshResolver(root, target, themed);
+
+        root.SetStyleSheets([new StyleSheet([new StyleRule(".target",
+            Deferred("--accent", "#405060", CompiledStyleDeclarationKind.CustomProperty),
+            Deferred("color", "var(--accent)", CompiledStyleDeclarationKind.DeferredLonghand))])]);
+        resolver.Update(root, 320, 200);
+        Assert.That(target.TryGetEffective(StyleProperties.Color, out EffectiveStyle<RgbColor> authored), Is.True);
+        Assert.That(authored.Value, Is.EqualTo(new RgbColor(64, 80, 96)));
+        Assert.That(authored.Source.Origin, Is.EqualTo(StyleOrigin.Author));
+        AssertMatchesFreshResolver(root, target, authored);
+
+        root.SetStyleSheets([new StyleSheet([new StyleRule(".target",
+            Deferred("--accent", "#506070", CompiledStyleDeclarationKind.CustomProperty),
+            Deferred("color", "var(--accent)", CompiledStyleDeclarationKind.DeferredLonghand))])]);
+        resolver.Update(root, 320, 200);
+        Assert.That(target.TryGetEffective(StyleProperties.Color, out EffectiveStyle<RgbColor> changed), Is.True);
+        Assert.That(changed.Value, Is.EqualTo(new RgbColor(80, 96, 112)));
+        Assert.That(changed.Source.Origin, Is.EqualTo(StyleOrigin.Author));
+        AssertMatchesFreshResolver(root, target, changed);
+    }
+
+    private static object Deferred(string key, string value, CompiledStyleDeclarationKind kind) =>
+        CompiledUiRegistry.CreateDefault().MakeDeclaration(new CompiledStyleValue(key, StyleKeyword.Value,
+            CompiledValue.From(value), DeclarationKind: kind));
+
+    private static void AssertMatchesFreshResolver(UiRoot root, UiElement target, EffectiveStyle<RgbColor> actual)
+    {
+        var fresh = new StyleResolver();
+        fresh.Update(root, 320, 200);
+        Assert.That(target.TryGetEffective(StyleProperties.Color, out EffectiveStyle<RgbColor> expected), Is.True);
+        Assert.That(actual.Value, Is.EqualTo(expected.Value));
+        Assert.That(actual.Source, Is.EqualTo(expected.Source));
     }
 }

@@ -31,6 +31,7 @@ public sealed class ScrollBar : Control
     internal ScrollBarOrientation Orientation => _orientation;
     internal double Extent => _orientation == ScrollBarOrientation.Vertical ? _viewport.CommittedScrollExtent : _viewport.CommittedScrollExtentX;
     internal double ViewportLength => _orientation == ScrollBarOrientation.Vertical ? _viewport.CommittedScrollViewportHeight : _viewport.CommittedScrollViewportWidth;
+    internal bool HasScrollableRange => HasPositiveScrollRange(Extent, ViewportLength);
     internal double Offset => _orientation == ScrollBarOrientation.Vertical ? _viewport.ScrollOffsetY : _viewport.ScrollOffsetX;
     internal void SetScrollOffset(double value) { if (_orientation == ScrollBarOrientation.Vertical) _viewport.ScrollTo(value); else _viewport.ScrollTo(value, _viewport.ScrollOffsetForLayout); }
     internal void MoveScrollOffset(double value) { if (_orientation == ScrollBarOrientation.Vertical) _viewport.ScrollBy(value); else _viewport.ScrollBy(value, 0); }
@@ -40,7 +41,12 @@ public sealed class ScrollBar : Control
         VerifyOwnerThread(); ValidateViewport();
         RgbaColor? track = TryGetEffective(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> background) ? background.Value : null;
         RgbColor thumb = TryGetEffective(StyleProperties.Color, out EffectiveStyle<RgbColor> colour) ? colour.Value : FrameworkStyleDefaults.Foreground;
-        return new ScrollBarDrawing(track, thumb, Extent, ViewportLength, Offset, _orientation, context.CompiledFace);
+        var paint = new ScrollBarPaintStyle(
+            TryGetEffective(StyleProperties.ScrollBarThumbWidth, out EffectiveStyle<double?> width) ? width.Value : null,
+            TryGetEffective(StyleProperties.ScrollBarThumbRadius, out EffectiveStyle<double?> radius) ? radius.Value : null,
+            TryGetEffective(StyleProperties.ScrollBarThumbColor, out EffectiveStyle<RgbColor?> thumbColour) ? thumbColour.Value : null,
+            TryGetEffective(StyleProperties.ScrollBarTrackColor, out EffectiveStyle<RgbaColor?> trackColour) ? trackColour.Value : null);
+        return new ScrollBarDrawing(track, thumb, Extent, ViewportLength, Offset, _orientation, context.CompiledFace, paint);
     }
 
     private void ValidateViewport()
@@ -66,26 +72,69 @@ public sealed class ScrollBar : Control
             return new LogicalBounds(track.X + (track.Width - Math.Min(ThumbWidth, track.Width)) / 2, start, Math.Min(ThumbWidth, track.Width), thumbLength);
         return new LogicalBounds(start, track.Y + (track.Height - Math.Min(ThumbWidth, track.Height)) / 2, thumbLength, Math.Min(ThumbWidth, track.Height));
     }
+
+    internal static bool HasPositiveScrollRange(double extent, double viewportLength) =>
+        double.IsFinite(extent) && double.IsFinite(viewportLength) && viewportLength > 0 && extent > viewportLength;
 }
 
 internal sealed record ScrollBarDrawing(RgbaColor? TrackColour, RgbColor ThumbColour, double Extent,
     double ViewportLength, double Offset, ScrollBarOrientation Orientation,
-    CapturedBoxDecoration? CompiledFace = null) : ControlDrawing
+    CapturedBoxDecoration? CompiledFace = null, ScrollBarPaintStyle? PaintStyle = null) : ControlDrawing
 {
     internal override void Draw(IControlDrawingContext context, double width, double height)
     {
-        if (width <= 0 || height <= 0) return;
+        if (width <= 0 || height <= 0 || !ScrollBar.HasPositiveScrollRange(Extent, ViewportLength)) return;
         var track = new LogicalBounds(0, 0, width, height);
-        if (TrackColour is { } trackColour) context.FillRectangle(track, trackColour);
+        if (PaintStyle?.TrackColour is { } authoredTrackColour) context.FillRectangle(track, authoredTrackColour);
+        else if (TrackColour is { } trackColour) context.FillRectangle(track, trackColour);
         LogicalBounds thumb = ScrollBar.ThumbBounds(track, Extent, ViewportLength, Offset, Orientation);
         if (thumb.Width > 0 && thumb.Height > 0)
-        {
-            if (CompiledFace is { } face)
-            {
-                if (face.BackgroundImage is null) context.FillRectangle(thumb, ThumbColour);
-                ControlFrame.DrawDecoration(context, thumb, face);
-            }
-            else context.FillRectangle(thumb, ThumbColour);
-        }
+            DrawThumb(context, track, thumb, Orientation, PaintStyle, ThumbColour, CompiledFace);
     }
+
+    internal static LogicalBounds PaintBounds(LogicalBounds track, LogicalBounds thumb,
+        ScrollBarOrientation orientation, double? requestedWidth)
+    {
+        if (requestedWidth is not double width) return thumb;
+        if (orientation == ScrollBarOrientation.Vertical)
+        {
+            width = Math.Min(width, track.Width);
+            return new LogicalBounds(track.X + (track.Width - width) / 2, thumb.Y, width, thumb.Height);
+        }
+        width = Math.Min(width, track.Height);
+        return new LogicalBounds(thumb.X, track.Y + (track.Height - width) / 2, thumb.Width, width);
+    }
+
+    internal static void DrawThumb(IControlDrawingContext context, LogicalBounds track, LogicalBounds thumb,
+        ScrollBarOrientation orientation, ScrollBarPaintStyle? paintStyle, RgbColor fallbackColour,
+        CapturedBoxDecoration? compiledFace)
+    {
+        thumb = PaintBounds(track, thumb, orientation, paintStyle?.ThumbWidth);
+        if (thumb.Width <= 0 || thumb.Height <= 0) return;
+        RgbColor colour = paintStyle?.ThumbColour ?? fallbackColour;
+        double? radius = paintStyle?.ThumbRadius;
+        if (compiledFace is { } face)
+        {
+            if (paintStyle?.ThumbColour is { } authoredColour)
+                face = face with { Background = new RgbaColor(authoredColour.R, authoredColour.G, authoredColour.B, byte.MaxValue) };
+            else if (radius is > 0)
+            {
+                if (face.BackgroundImage is null && face.Background is null)
+                    face = face with { Background = new RgbaColor(colour.R, colour.G, colour.B, byte.MaxValue) };
+            }
+            else if (face.BackgroundImage is null) context.FillRectangle(thumb, colour);
+            if (radius is double explicitRadius) face = face with { Radius = ClampRadius(explicitRadius, thumb) };
+            ControlFrame.DrawDecoration(context, thumb, face);
+        }
+        else if (radius is double roundedRadius && roundedRadius > 0)
+            context.DrawRoundedBox(thumb, ClampRadius(roundedRadius, thumb),
+                new RgbaColor(colour.R, colour.G, colour.B, byte.MaxValue), 0, null, null);
+        else context.FillRectangle(thumb, colour);
+    }
+
+    private static double ClampRadius(double radius, LogicalBounds thumb) =>
+        Math.Min(radius, Math.Min(thumb.Width, thumb.Height) / 2);
 }
+
+internal sealed record ScrollBarPaintStyle(double? ThumbWidth = null, double? ThumbRadius = null,
+    RgbColor? ThumbColour = null, RgbaColor? TrackColour = null);

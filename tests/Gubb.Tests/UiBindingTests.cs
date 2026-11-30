@@ -3,6 +3,7 @@ using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.Runtime.CompilerServices;
 using Gubb.Controls;
+using Gubb.Ui;
 using NUnit.Framework;
 
 namespace Gubb.Tests;
@@ -541,6 +542,252 @@ public sealed class UiBindingTests
         Assert.That(target.Items, Is.Empty);
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Collection_binding_disconnect_during_old_row_unlink_finishes_committed_snapshot(bool clearSource)
+    {
+        object first = "first", second = "second", replacement = "replacement";
+        var source = new ObservableCollection<object> { first, second };
+        var target = new ListBox { SelectionMode = ListBoxSelectionMode.Extended };
+        IDisposable binding = UiBinding.BindItems(target, source, item => new ListItem(item.ToString() ?? "item"));
+        ListItem firstItem = target.Items[0], secondItem = target.Items[1];
+        Button firstRow = target.Row(firstItem)!, secondRow = target.Row(secondItem)!;
+        target.SelectedItem = secondItem;
+        bool disconnected = false;
+        target.AttachTreeClassified((node, kind) =>
+        {
+            if (disconnected || kind != UiChangeKind.Structure || firstRow.Parent is not null) return;
+            if (clearSource ? target.Items.Count != 0 : target.Items.Count != 2 || target.Items[0].RawText != replacement.ToString()) return;
+            disconnected = true;
+            binding.Dispose();
+        });
+
+        if (clearSource) source.Clear();
+        else source[0] = replacement;
+
+        Assert.That(disconnected, Is.True);
+        Assert.That(firstRow.IsDisposed, Is.True);
+        if (clearSource)
+        {
+            Assert.That(target.Items, Is.Empty);
+            Assert.That(target.SelectedItems, Is.Empty);
+            Assert.That(secondRow.IsDisposed, Is.True);
+            Assert.That(target.TabCandidate.IsDisposed, Is.False);
+            Assert.That(target.TabCandidate.IsTabStop, Is.True);
+            Assert.That(target.TabCandidate.OwnerThreadId, Is.EqualTo(Environment.CurrentManagedThreadId));
+            Assert.That(AttachedRows(target), Is.EqualTo(new[] { target.TabCandidate }));
+            Assert.That(CountAttachedRow(target, firstRow), Is.Zero);
+            Assert.That(CountAttachedRow(target, secondRow), Is.Zero);
+            Assert.That(CountAttachedRow(target, target.TabCandidate), Is.EqualTo(1));
+        }
+        else
+        {
+            ListItem committed = target.Items[0];
+            Button committedRow = target.Row(committed)!;
+            Assert.That(target.Items, Is.EqualTo(new[] { committed, secondItem }));
+            Assert.That(committed.RawText, Is.EqualTo(replacement.ToString()));
+            Assert.That(target.Owns(committed), Is.True);
+            Assert.That(committedRow.IsDisposed, Is.False);
+            Assert.That(committedRow.Parent, Is.Not.Null);
+            Assert.That(committedRow.OwnerThreadId, Is.EqualTo(Environment.CurrentManagedThreadId));
+            Assert.That(target.Row(secondItem), Is.SameAs(secondRow));
+            Assert.That(secondRow.Parent, Is.Not.Null);
+            Assert.That(secondRow.OwnerThreadId, Is.EqualTo(Environment.CurrentManagedThreadId));
+            Assert.That(target.SelectedItem, Is.SameAs(secondItem));
+            Assert.That(secondRow.IsDisposed, Is.False);
+            Assert.That(AttachedRows(target), Is.EqualTo(new[] { committedRow, secondRow }));
+            Assert.That(CountAttachedRow(target, firstRow), Is.Zero);
+            Assert.That(CountAttachedRow(target, committedRow), Is.EqualTo(1));
+            Assert.That(CountAttachedRow(target, secondRow), Is.EqualTo(1));
+        }
+
+        int count = target.Items.Count;
+        source.Add(new object());
+        Assert.That(target.Items, Has.Count.EqualTo(count));
+        target.DetachTree();
+        binding.Dispose();
+    }
+
+    [TestCase("insert")]
+    [TestCase("remove")]
+    [TestCase("clear")]
+    [TestCase("add")]
+    [TestCase("clear-then-add-and-throw")]
+    public void Reentrant_successor_mutations_keep_their_rows_and_retire_only_stale_candidates(string mutation)
+    {
+        object first = "first", second = "second", replacement = "replacement";
+        var source = new ObservableCollection<object> { first, second };
+        var target = new ListBox { SelectionMode = ListBoxSelectionMode.Extended };
+        IDisposable binding = UiBinding.BindItems(target, source, item => new ListItem(item.ToString() ?? "item"));
+        ListItem firstItem = target.Items[0], secondItem = target.Items[1];
+        Button firstRow = target.Row(firstItem)!, secondRow = target.Row(secondItem)!;
+        target.SelectedItem = secondItem;
+        var inserted = new ListItem("inserted");
+        var successor = new ListItem("successor");
+        var originalFailure = new InvalidOperationException("successor callback failed");
+        int staleCandidateDisposals = 0;
+        bool entered = false;
+        ListItem? candidateItem = null;
+        Button? candidateRow = null;
+        target.AttachTreeClassified((node, kind) =>
+        {
+            if (entered || kind != UiChangeKind.Structure || firstRow.Parent is not null ||
+                target.Items.Count != 2 || target.Items[0].RawText != replacement.ToString()) return;
+            entered = true;
+            candidateItem = target.Items[0];
+            candidateRow = target.Row(candidateItem)!;
+            if (mutation == "clear-then-add-and-throw")
+                _ = candidateRow.RegisterBeforeDispose(() => staleCandidateDisposals++);
+            binding.Dispose();
+            switch (mutation)
+            {
+                case "insert": target.InsertItem(0, inserted); break;
+                case "remove": target.RemoveItem(secondItem); break;
+                case "clear": target.ClearItems(); break;
+                case "add": target.AddItem(inserted); break;
+                case "clear-then-add-and-throw":
+                    target.ClearItems();
+                    target.AddItem(successor);
+                    throw originalFailure;
+                default: throw new AssertionException($"Unknown re-entry case '{mutation}'.");
+            }
+        });
+
+        if (mutation == "clear-then-add-and-throw")
+            Assert.That(Assert.Throws<InvalidOperationException>(() => source[0] = replacement), Is.SameAs(originalFailure));
+        else
+            source[0] = replacement;
+
+        Assert.That(entered, Is.True);
+        Assert.That(firstRow.IsDisposed, Is.True);
+        switch (mutation)
+        {
+            case "insert":
+                Assert.That(target.Items, Is.EqualTo(new[] { inserted, candidateItem, secondItem }));
+                Assert.That(target.Row(candidateItem!), Is.SameAs(candidateRow));
+                Assert.That(target.Row(secondItem), Is.SameAs(secondRow));
+                Assert.That(secondRow.Parent, Is.Not.Null);
+                Assert.That(secondRow.OwnerThreadId, Is.EqualTo(Environment.CurrentManagedThreadId));
+                Assert.That(target.SelectedItem, Is.SameAs(secondItem));
+                break;
+            case "remove":
+                Assert.That(target.Items, Has.Count.EqualTo(1));
+                Assert.That(target.Items[0].RawText, Is.EqualTo(replacement.ToString()));
+                Assert.That(target.Row(target.Items[0]), Is.SameAs(candidateRow));
+                Assert.That(target.SelectedItems, Is.Empty);
+                Assert.That(secondRow.IsDisposed, Is.True);
+                break;
+            case "clear":
+                Assert.That(target.Items, Is.Empty);
+                Assert.That(target.SelectedItems, Is.Empty);
+                Assert.That(target.TabCandidate.IsTabStop, Is.True);
+                Assert.That(candidateRow!.IsDisposed, Is.True);
+                Assert.That(secondRow.IsDisposed, Is.True);
+                break;
+            case "add":
+                Assert.That(target.Items, Has.Count.EqualTo(3));
+                Assert.That(target.Items[0].RawText, Is.EqualTo(replacement.ToString()));
+                Assert.That(target.Items[1], Is.SameAs(secondItem));
+                Assert.That(target.Items[2], Is.SameAs(inserted));
+                Assert.That(target.Row(target.Items[0]), Is.SameAs(candidateRow));
+                Assert.That(secondRow.Parent, Is.Not.Null);
+                Assert.That(secondRow.OwnerThreadId, Is.EqualTo(Environment.CurrentManagedThreadId));
+                Assert.That(target.SelectedItem, Is.SameAs(secondItem));
+                break;
+            case "clear-then-add-and-throw":
+                Assert.That(target.Items, Is.EqualTo(new[] { successor }));
+                Assert.That(target.Row(successor)!.IsDisposed, Is.False);
+                Assert.That(candidateRow!.IsDisposed, Is.True);
+                Assert.That(staleCandidateDisposals, Is.EqualTo(1));
+                Assert.That(target.SelectedItems, Is.Empty);
+                Assert.That(secondRow.IsDisposed, Is.True);
+                break;
+        }
+        if (mutation is "insert" or "remove" or "add")
+        {
+            Assert.That(target.Owns(candidateItem!), Is.True);
+            Assert.That(candidateRow!.Parent, Is.Not.Null);
+            Assert.That(candidateRow.OwnerThreadId, Is.EqualTo(Environment.CurrentManagedThreadId));
+            Assert.That(candidateRow.IsDisposed, Is.False);
+        }
+
+        Button[] expectedAttachedRows = target.Items.Count == 0
+            ? [target.TabCandidate]
+            : target.Items.Select(item => target.Row(item)!).ToArray();
+        Assert.That(AttachedRows(target), Is.EqualTo(expectedAttachedRows),
+            "The live content children must retain the committed row order, not only the item snapshot.");
+        Assert.That(CountAttachedRow(target, firstRow), Is.Zero);
+        foreach (Button row in expectedAttachedRows)
+            Assert.That(CountAttachedRow(target, row), Is.EqualTo(1));
+
+        int finalCount = target.Items.Count;
+        source.Add(new object());
+        Assert.That(target.Items, Has.Count.EqualTo(finalCount));
+        target.DetachTree();
+        binding.Dispose();
+    }
+
+    [Test]
+    public void Reentrant_clear_preserves_an_adopted_staged_row_and_newer_successor_after_throw()
+    {
+        object first = "first", second = "second", replacement = "replacement";
+        var source = new ObservableCollection<object> { first, second };
+        var target = new ListBox { SelectionMode = ListBoxSelectionMode.Extended };
+        IDisposable binding = UiBinding.BindItems(target, source, item => new ListItem(item.ToString() ?? "item"));
+        ListItem firstItem = target.Items[0], secondItem = target.Items[1];
+        Button firstRow = target.Row(firstItem)!, secondRow = target.Row(secondItem)!;
+        target.SelectedItem = secondItem;
+        var adopter = new UiElement();
+        var successor = new ListItem("successor");
+        var originalFailure = new InvalidOperationException("adopted-row callback failed");
+        int firstDisposals = 0, secondDisposals = 0;
+        _ = firstRow.RegisterBeforeDispose(() => firstDisposals++);
+        _ = secondRow.RegisterBeforeDispose(() => secondDisposals++);
+        bool entered = false;
+        ListItem? stagedItem = null;
+        Button? stagedRow = null;
+        target.AttachTreeClassified((node, kind) =>
+        {
+            if (entered || kind != UiChangeKind.Structure || firstRow.Parent is not null ||
+                target.Items.Count != 2 || target.Items[0].RawText != replacement.ToString()) return;
+            entered = true;
+            stagedItem = target.Items[0];
+            stagedRow = target.Row(stagedItem)!;
+            Assert.That(stagedRow.Parent, Is.Null);
+            binding.Dispose();
+            adopter.Add(stagedRow);
+            target.ClearItems();
+            target.AddItem(successor);
+            throw originalFailure;
+        });
+
+        Assert.That(Assert.Throws<InvalidOperationException>(() => source[0] = replacement), Is.SameAs(originalFailure));
+
+        Assert.That(entered, Is.True);
+        Assert.That(target.Items, Is.EqualTo(new[] { successor }));
+        Assert.That(target.Row(successor), Is.Not.Null);
+        Assert.That(target.Row(successor)!.Parent, Is.Not.Null);
+        Assert.That(target.SelectedItems, Is.Empty);
+        Assert.That(target.SelectedItem, Is.Null);
+        Assert.That(target.Row(stagedItem!), Is.Null);
+        Assert.That(stagedRow!.IsDisposed, Is.False);
+        Assert.That(stagedRow.Parent, Is.SameAs(adopter));
+        Assert.That(adopter.Children, Does.Contain(stagedRow));
+        Assert.That(firstRow.IsDisposed, Is.True);
+        Assert.That(secondRow.IsDisposed, Is.True);
+        Assert.That(firstDisposals, Is.EqualTo(1));
+        Assert.That(secondDisposals, Is.EqualTo(1));
+
+        source.Add(new object());
+        Assert.That(target.Items, Is.EqualTo(new[] { successor }));
+        Assert.That(stagedRow.IsDisposed, Is.False);
+        Assert.That(stagedRow.Parent, Is.SameAs(adopter));
+        target.DetachTree();
+        binding.Dispose();
+        target.Dispose();
+        adopter.Dispose();
+    }
+
     [Test]
     public void Collection_binding_keeps_duplicate_and_null_occurrences_distinct()
     {
@@ -856,4 +1103,13 @@ public sealed class UiBindingTests
         public IEnumerator<T> GetEnumerator() => items.GetEnumerator();
         System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
     }
+
+    private static Button[] AttachedRows(ListBox list)
+    {
+        UiElement content = (UiElement)list.InternalChildren.Single().InternalChildren.Single();
+        return content.InternalChildren.OfType<Button>().ToArray();
+    }
+
+    private static int CountAttachedRow(ListBox list, Button row) =>
+        AttachedRows(list).Count(candidate => ReferenceEquals(candidate, row));
 }

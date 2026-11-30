@@ -425,11 +425,16 @@ public sealed class TextEditor : Control
         RgbColor? farEdge = hasFarEdge && (!(authoredPrimary || authoredBorder) || authoredFarEdge)
             ? farEdgeStyle.Value : null;
         RgbColor selection = Effective(StyleProperties.TextEditorSelectionBackgroundColor);
+        var scrollBarPaint = new ScrollBarPaintStyle(
+            TryGetEffective(StyleProperties.ScrollBarThumbWidth, out EffectiveStyle<double?> thumbWidth) ? thumbWidth.Value : null,
+            TryGetEffective(StyleProperties.ScrollBarThumbRadius, out EffectiveStyle<double?> thumbRadius) ? thumbRadius.Value : null,
+            TryGetEffective(StyleProperties.ScrollBarThumbColor, out EffectiveStyle<RgbColor?> thumbColour) ? thumbColour.Value : null,
+            TryGetEffective(StyleProperties.ScrollBarTrackColor, out EffectiveStyle<RgbaColor?> trackColour) ? trackColour.Value : null);
         return new TextEditorDrawing(_text, _anchor, _caret, context.HasFocus, foreground, background, frame, selection,
             _horizontalScroll, _verticalScroll, _geometry ?? TextEditorGeometry.Empty,
             _text.Length == 0 ? _placeholder : string.Empty, _placeholderGeometry, _highlightingSnapshot, _caretVisualLine,
             _showVerticalScrollBar, HorizontalScrollBarGutterEnabled, background, foreground,
-            context.CompiledScrollBarFace, farEdge);
+            context.CompiledScrollBarFace, farEdge, scrollBarPaint);
     }
 
     private RgbColor Effective(StyleProperty<RgbColor> property) => TryGetEffective(property, out EffectiveStyle<RgbColor> value) ? value.Value : property.InitialValue;

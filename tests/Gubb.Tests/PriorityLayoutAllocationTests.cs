@@ -84,6 +84,59 @@ public sealed class PriorityLayoutAllocationTests
     }
 
     [Test]
+    public void GridExplicitFirstColumnProgressesPastFlattenedInt32Range()
+    {
+        const int columns = 100_000, items = 21_477;
+        var root = new UiRoot();
+        var grid = Block(1);
+        root.Add(grid);
+        grid.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Grid);
+        grid.LocalStyle.Set(LayoutProperties.GridTemplateColumns, new GridTrackList(Enumerable.Repeat(GridTrack.Pixels(1), columns).ToArray()));
+        UiElement? penultimate = null, last = null;
+        for (int index = 0; index < items; index++)
+        {
+            var child = Block(height: 1);
+            child.LocalStyle.Set(LayoutProperties.GridColumnStart, GridPlacement.Line(1));
+            grid.Add(child);
+            penultimate = last;
+            last = child;
+        }
+
+        var result = Layout(root, 1, items);
+
+        Assert.That(Box(result, penultimate!).BorderBox, Is.EqualTo(new LogicalBounds(0, items - 2, 1, 1)));
+        Assert.That(Box(result, last!).BorderBox, Is.EqualTo(new LogicalBounds(0, items - 1, 1, 1)));
+    }
+
+    [Test]
+    public void GridOverColumnLimitRefusalPreservesPreviouslyPublishedGeometry()
+    {
+        var root = new UiRoot();
+        var grid = Block(1);
+        root.Add(grid);
+        grid.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Grid);
+        grid.LocalStyle.Set(LayoutProperties.GridTemplateColumns, new GridTrackList(GridTrack.Pixels(1)));
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        var viewport = new LogicalBounds(0, 0, 10, 10);
+        coordinator.Update(viewport);
+        Assert.That(root.TryGetLayout(grid, out var committed), Is.True);
+
+        grid.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(2));
+        grid.LocalStyle.Set(LayoutProperties.GridTemplateColumns,
+            new GridTrackList(Enumerable.Repeat(GridTrack.Pixels(1), 100_001).ToArray()));
+
+        var error = Assert.Throws<InvalidOperationException>(() => coordinator.Update(viewport));
+        Assert.That(error!.Message, Does.Contain("layout resource limits"));
+        Assert.That(root.TryGetLayout(grid, out var after), Is.True);
+        Assert.That(after, Is.EqualTo(committed));
+
+        grid.LocalStyle.Set(LayoutProperties.GridTemplateColumns, new GridTrackList(GridTrack.Pixels(1)));
+        coordinator.Update(viewport);
+        Assert.That(root.TryGetLayout(grid, out var recovered), Is.True);
+        Assert.That(recovered.BorderBox.Width, Is.EqualTo(2));
+    }
+
+    [Test]
     public void GridRejectsInlineDirectChildWithDocumentedShapeError()
     {
         var root = new UiRoot();

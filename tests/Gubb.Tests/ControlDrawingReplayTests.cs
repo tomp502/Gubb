@@ -1,4 +1,5 @@
 using Gubb.Assets;
+using Gubb.Compilation;
 using Gubb.Controls;
 using Gubb.Drawing;
 using Gubb.Layout;
@@ -71,6 +72,115 @@ public sealed class ControlDrawingReplayTests
         Assert.That(context.Fills.Single(fill => fill.Colour == Ink).Bounds, Is.EqualTo(new LogicalBounds(expectedX, 4, 16, 16)));
     }
 
+    [Test]
+    public void XpSliderAndCheckedCheckBoxCaptureTypedAndDeferredInitialResetsWithoutChangingStockArt()
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([SuppliedThemes.WindowsXpBlue]);
+        var stockSlider = CreateSlider("stock-slider");
+        var typedSlider = CreateSlider("typed-slider");
+        var variableSlider = CreateSlider("variable-slider");
+        var stockCheckBox = CreateCheckBox("stock-checkbox");
+        var typedCheckBox = CreateCheckBox("typed-checkbox");
+        var variableCheckBox = CreateCheckBox("variable-checkbox");
+        foreach (UiElement control in new UiElement[] { stockSlider, typedSlider, variableSlider, stockCheckBox, typedCheckBox, variableCheckBox })
+            root.Add(control);
+
+        root.SetStyleSheets([new StyleSheet([
+            new StyleRule(".typed-slider", new StyleDeclaration<RgbColor>(StyleProperties.Color, StyleValue<RgbColor>.Initial)),
+            new StyleRule(".variable-slider", Deferred("color", "var(--missing, initial)")),
+            new StyleRule(".typed-checkbox", new StyleDeclaration<RgbColor?>(StyleProperties.ChoiceMarkColor, StyleValue<RgbColor?>.Initial)),
+            new StyleRule(".variable-checkbox", Deferred("-gubb-choice-mark-color", "var(--missing, initial)"))
+        ])]);
+
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        LogicalBounds viewport = new(0, 0, 160, 200);
+        coordinator.Update(viewport);
+        using ControlFrame frame = coordinator.Capture();
+
+        var stockSliderDrawing = (SliderDrawing)DrawingFor(stockSlider);
+        var typedSliderDrawing = (SliderDrawing)DrawingFor(typedSlider);
+        var variableSliderDrawing = (SliderDrawing)DrawingFor(variableSlider);
+        Assert.That(stockSliderDrawing.CompiledFace?.BackgroundImage, Is.Not.Null,
+            "The ordinary XP slider keeps its compiled thumb art when it has no reset declaration.");
+        Assert.That(stockSliderDrawing.TrackColor, Is.EqualTo(new RgbColor(127, 157, 185)));
+        Assert.That(typedSliderDrawing.Foreground, Is.EqualTo(StyleProperties.Color.InitialValue));
+        Assert.That(typedSliderDrawing.Foreground, Is.Not.EqualTo(stockSliderDrawing.Foreground));
+        Assert.That(typedSliderDrawing.CompiledFace?.BackgroundImage, Is.Null,
+            "An authored initial colour suppresses the XP thumb artwork just like any authored foreground.");
+        Assert.That(variableSliderDrawing.Foreground, Is.EqualTo(typedSliderDrawing.Foreground));
+        Assert.That(variableSliderDrawing.TrackColor, Is.EqualTo(typedSliderDrawing.TrackColor));
+        Assert.That(variableSliderDrawing.CompiledFace, Is.EqualTo(typedSliderDrawing.CompiledFace));
+        Assert.That(typedSliderDrawing.TrackTopEdgeColor, Is.Null);
+        Assert.That(variableSliderDrawing.TrackTopEdgeColor, Is.Null);
+        var stockSliderInk = Draw(stockSliderDrawing, 100, 24);
+        var typedSliderInk = Draw(typedSliderDrawing, 100, 24);
+        var variableSliderInk = Draw(variableSliderDrawing, 100, 24);
+        Assert.That(typedSliderInk.Fills, Is.EqualTo(variableSliderInk.Fills));
+        Assert.That(stockSliderInk.Fills.Any(fill => fill.Colour == stockSliderDrawing.TrackColor), Is.True);
+        Assert.That(typedSliderInk.Fills.Any(fill => fill.Colour == typedSliderDrawing.TrackColor), Is.True);
+        Assert.That(stockSliderInk.Fills.Any(fill => fill.Colour == new RgbColor(236, 233, 216)), Is.True,
+            "The no-reset capture still paints the stock XP thumb gradient.");
+        Assert.That(typedSliderInk.Fills.Any(fill => fill.Colour == typedSliderDrawing.Foreground), Is.True,
+            "The reset capture paints its thumb with the resolved initial foreground.");
+
+        var stockCheckDrawing = (CheckBoxDrawing)DrawingFor(stockCheckBox);
+        var typedCheckDrawing = (CheckBoxDrawing)DrawingFor(typedCheckBox);
+        var variableCheckDrawing = (CheckBoxDrawing)DrawingFor(variableCheckBox);
+        Assert.That(stockCheckDrawing.IsChecked, Is.True);
+        Assert.That(stockCheckDrawing.ChoiceArtwork?.Mark, Is.EqualTo(new RgbColor(28, 75, 143)),
+            "The ordinary checked XP checkbox keeps its themed mark colour without a reset declaration.");
+        Assert.That(typedCheckDrawing.IsChecked, Is.True);
+        Assert.That(typedCheckDrawing.ChoiceArtwork?.Mark, Is.Null);
+        Assert.That(variableCheckDrawing.ChoiceArtwork?.Mark, Is.Null);
+        Assert.That(variableCheckDrawing.ChoiceArtwork, Is.EqualTo(typedCheckDrawing.ChoiceArtwork));
+        Assert.That(typedCheckDrawing.ChoiceArtwork?.ExplicitForeground, Is.False);
+        Assert.That(variableCheckDrawing.ChoiceArtwork?.ExplicitForeground, Is.False);
+        Assert.That(variableCheckDrawing.Foreground, Is.EqualTo(typedCheckDrawing.Foreground));
+        var stockCheckInk = Draw(stockCheckDrawing, 24, 24);
+        var typedCheckInk = Draw(typedCheckDrawing, 24, 24);
+        var variableCheckInk = Draw(variableCheckDrawing, 24, 24);
+        Assert.That(typedCheckInk.Fills, Is.EqualTo(variableCheckInk.Fills));
+        Assert.That(stockCheckInk.Fills.Any(fill => fill.Colour == new RgbColor(28, 75, 143)), Is.True);
+        Assert.That(typedCheckInk.Fills.Any(fill => fill.Colour == typedCheckDrawing.Foreground), Is.True,
+            "With the mark reset to its initial null value, the checked tick uses the captured foreground ink.");
+        Assert.That(typedCheckInk.Fills.Any(fill => fill.Colour == new RgbColor(28, 75, 143)), Is.False);
+
+        CapturedControl FindCaptured(UiElement control) => frame.Controls.Single(item => ReferenceEquals(item.Origin, control));
+        ControlDrawing DrawingFor(UiElement control) => FindCaptured(control).Drawing!;
+
+        static Slider CreateSlider(string className)
+        {
+            var slider = new Slider();
+            slider.AddClass(className);
+            slider.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            slider.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+            slider.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+            return slider;
+        }
+
+        static CheckBox CreateCheckBox(string className)
+        {
+            var checkBox = new CheckBox { IsChecked = true };
+            checkBox.AddClass(className);
+            checkBox.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            checkBox.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(24));
+            checkBox.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+            return checkBox;
+        }
+
+        static RecordingContext Draw(ControlDrawing drawing, double width, double height)
+        {
+            var context = new RecordingContext();
+            drawing.Draw(context, width, height);
+            return context;
+        }
+
+        static object Deferred(string key, string value) => CompiledUiRegistry.CreateDefault().MakeDeclaration(
+            new CompiledStyleValue(key, StyleKeyword.Value, CompiledValue.From(value),
+                DeclarationKind: CompiledStyleDeclarationKind.DeferredLonghand));
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public void SuppliedThemeThumbsDrawInsideTheirActiveControlScope(bool windows7)
@@ -134,6 +244,15 @@ public sealed class ControlDrawingReplayTests
             offsetX: 0, offsetY: 0, clipBounds: new LogicalBounds(55, 25, 4, 8));
         Assert.That(clipped.Scopes.Single(), Is.EqualTo((new LogicalBounds(10, 20, 100, 24), new LogicalBounds(55, 25, 4, 8))));
         AssertGradientPaintInScope(clipped, 0, sliderFace.BackgroundImage!, sliderThumb);
+        Assert.That(clipped.BeginControlCalls, Is.EqualTo([(new LogicalBounds(10, 20, 100, 24), true)]));
+        LogicalBounds[] thumbGradientBands = clipped.ScopedFills.Where(fill => fill.ScopeIndex == 0 &&
+                fill.Bounds.X >= sliderThumb.X && fill.Bounds.Right <= sliderThumb.Right &&
+                fill.Bounds.Y >= sliderThumb.Y && fill.Bounds.Bottom <= sliderThumb.Bottom)
+            .Select(fill => fill.Bounds).ToArray();
+        Assert.That(thumbGradientBands.Min(fill => fill.Y), Is.EqualTo(sliderThumb.Y));
+        Assert.That(thumbGradientBands.Max(fill => fill.Bottom), Is.EqualTo(sliderThumb.Bottom));
+        Assert.That(thumbGradientBands.Sum(fill => fill.Height), Is.EqualTo(sliderThumb.Height).Within(0.0001),
+            "The clip belongs to the drawing scope; rounded gradient bands still cover the full thumb from its original local origin.");
         Assert.That(clipped.ScopedFills.All(fill => fill.Bounds.X >= 0 && fill.Bounds.Y >= 0 &&
             fill.Bounds.Right <= fill.ScopeBounds.Width && fill.Bounds.Bottom <= fill.ScopeBounds.Height), Is.True,
             "The recorder sees raw local thumb geometry within its original control bounds; the drawing backend applies the forwarded clip.");
@@ -148,6 +267,59 @@ public sealed class ControlDrawingReplayTests
         new ControlFrame([Captured(new SliderDrawing(50, 0, 100, Ink, Track, RgbColor.White, false, sliderFace), 0, 0)])
             .Draw(empty, new LogicalBounds(0, 0, 1, 1));
         Assert.That(empty.Fills, Is.Empty, "An empty part must not add a duplicate or extra fill.");
+    }
+
+    [Test]
+    public void ScrollBarDrawingOmitsThumbWhenItsContentFitsTheViewport()
+    {
+        var context = new RecordingContext();
+        new ScrollBarDrawing(null, Ink, Extent: 100, ViewportLength: 100, Offset: 0,
+            Orientation: ScrollBarOrientation.Vertical).Draw(context, 12, 80);
+
+        Assert.That(context.Fills, Is.Empty);
+        Assert.That(context.RgbaFills, Is.Empty);
+        Assert.That(context.Rounded, Is.Empty);
+
+        var overflowing = new RecordingContext();
+        new ScrollBarDrawing(null, Ink, Extent: 120, ViewportLength: 100, Offset: 0,
+            Orientation: ScrollBarOrientation.Vertical).Draw(overflowing, 12, 80);
+        Assert.That(overflowing.Fills.Count + overflowing.RgbaFills.Count + overflowing.Rounded.Count, Is.GreaterThan(0),
+            "A positive scroll range retains a visible thumb.");
+    }
+
+    [Test]
+    public void GubbQuietRailStylesTextEditorThumbAcrossHoverActiveAndDisabledStates()
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([SuppliedThemes.GubbLight]);
+        var editor = new TextEditor { Text = "overflow", ShowVerticalScrollBar = true, ShowHorizontalScrollBar = true };
+        root.Add(editor);
+        var resolver = new StyleResolver();
+
+        resolver.Update(root, 320, 200);
+        AssertEditorThumb(editor, width: 6, colour: new RgbColor(113, 132, 157));
+
+        editor.SetState(hovered: true);
+        resolver.Update(root, 320, 200);
+        AssertEditorThumb(editor, width: 10, colour: new RgbColor(80, 107, 141));
+
+        editor.SetState(active: true);
+        resolver.Update(root, 320, 200);
+        AssertEditorThumb(editor, width: 10, colour: new RgbColor(56, 87, 121));
+
+        editor.SetState(enabled: false);
+        resolver.Update(root, 320, 200);
+        AssertEditorThumb(editor, width: 6, colour: new RgbColor(183, 190, 200));
+    }
+
+    private static void AssertEditorThumb(TextEditor editor, double width, RgbColor colour)
+    {
+        Assert.That(editor.TryGetEffective(StyleProperties.ScrollBarThumbWidth, out EffectiveStyle<double?> actualWidth), Is.True);
+        Assert.That(actualWidth.Value, Is.EqualTo(width));
+        Assert.That(actualWidth.Source.Origin, Is.EqualTo(StyleOrigin.Theme));
+        Assert.That(editor.TryGetEffective(StyleProperties.ScrollBarThumbColor, out EffectiveStyle<RgbColor?> actualColour), Is.True);
+        Assert.That(actualColour.Value, Is.EqualTo(colour));
+        Assert.That(actualColour.Source.Origin, Is.EqualTo(StyleOrigin.Theme));
     }
 
     private static CapturedBoxDecoration CompiledFace(UiElement element, StyleProperty<CssVerticalGradient?> property)
@@ -538,7 +710,176 @@ public sealed class ControlDrawingReplayTests
             new LogicalBounds(5, 3, 12, 12), new LogicalBounds(25, 3, 8, 8)]));
         Assert.That(context.Scopes.Select(scope => scope.Clip), Is.EqualTo([
             new LogicalBounds(8, 3, 9, 12), new LogicalBounds(25, 3, 5, 8)]));
+        Assert.That(context.BeginControlCalls.Select(call => call.HasExplicitClip), Is.EqualTo([true, true]));
         Assert.That(context.Fills.Select(fill => fill.Colour), Is.EqualTo([red, blue]));
+    }
+
+    [Test]
+    public void FrameReplayUsesUnclippedScopeWhenEffectiveClipEqualsBounds()
+    {
+        LogicalBounds bounds = new(4, 6, 20, 12);
+        var context = new RecordingContext();
+        var frame = new ControlFrame([
+            new CapturedControl(new RectangleDrawing(Ink), bounds,
+                new LogicalBounds(0, 0, bounds.Width, bounds.Height), null, false, bounds)
+        ]);
+
+        int replayed = frame.DrawClipped(context, new LogicalBounds(0, 0, 40, 30), 0, 0, bounds);
+
+        Assert.That(replayed, Is.EqualTo(1));
+        Assert.That(context.BeginControlCalls, Is.EqualTo([(bounds, false)]));
+        Assert.That(context.Scopes, Is.EqualTo([(bounds, bounds)]));
+    }
+
+    [Test]
+    public void FrameReplayKeepsRasterDestinationUnderPartialClip()
+    {
+        LogicalBounds bounds = new(10, 20, 40, 32);
+        LogicalBounds clip = new(14, 34, 4, 2);
+        var image = new DecodedRasterImage(4, 1,
+            [1, 2, 3, 255, 1, 2, 3, 255, 1, 2, 3, 255, 1, 2, 3, 255]);
+        var context = new RecordingContext { SupportsRasterImages = true };
+        var frame = new ControlFrame([
+            new CapturedControl(new LabelDrawing("Image", null, 12, Ink, Icon: image), bounds,
+                new LogicalBounds(0, 0, bounds.Width, bounds.Height), null, false, bounds)
+        ]);
+
+        int replayed = frame.DrawClipped(context, new LogicalBounds(0, 0, 100, 80), 0, 0, clip);
+
+        Assert.That(replayed, Is.EqualTo(1));
+        Assert.That(context.Scopes, Is.EqualTo([(bounds, clip)]));
+        Assert.That(context.BeginControlCalls, Is.EqualTo([(bounds, true)]));
+        Assert.That(context.Images.Single().Source, Is.SameAs(image));
+        Assert.That(context.Images.Single().Bounds, Is.EqualTo(new LogicalBounds(0, 14, 16, 4)),
+            "The partial clip must not move or crop the drawing's full aspect-fit raster destination.");
+    }
+
+    [Test]
+    public void FrameReplayRejectsBoundsAndClipThatAreSeparatelyVisibleButHaveNoCommonDamage()
+    {
+        var label = new Label { Text = "No common damage", Foreground = Ink };
+        var bounds = new LogicalBounds(0, 0, 10, 10);
+        var clip = new LogicalBounds(12, 0, 10, 10);
+        var viewport = new LogicalBounds(5, 0, 15, 10);
+        Assert.That(bounds.Intersects(viewport), Is.True);
+        Assert.That(clip.Intersects(viewport), Is.True);
+
+        using var coordinator = new ControlCoordinator([new ControlPlacement(label, bounds, clip)], null, static () => { });
+        using ControlFrame frame = coordinator.Capture();
+        var context = new RecordingContext();
+
+        int replayed = frame.DrawClipped(context, viewport, 0, 0, null);
+
+        Assert.That(replayed, Is.Zero);
+        Assert.That(context.Texts, Is.Empty);
+        Assert.That(context.Fills, Is.Empty);
+        Assert.That(context.BeginControlCalls, Is.Empty);
+    }
+
+    [TestCase(10, 2, 10, 6)]
+    [TestCase(2, 10, 6, 10)]
+    [TestCase(11, 2, 6, 6)]
+    [TestCase(2, 11, 6, 6)]
+    public void FrameReplayRejectsTouchingOrOneAxisDisjointClips(double clipX, double clipY, double clipWidth, double clipHeight)
+    {
+        var label = new Label { Text = "No drawable area", Foreground = Ink };
+        var bounds = new LogicalBounds(0, 0, 10, 10);
+        var clip = new LogicalBounds(clipX, clipY, clipWidth, clipHeight);
+        var viewport = new LogicalBounds(-10, -10, 40, 40);
+        using var coordinator = new ControlCoordinator([new ControlPlacement(label, bounds, clip)], null, static () => { });
+        using ControlFrame frame = coordinator.Capture();
+        var context = new RecordingContext();
+
+        int replayed = frame.DrawClipped(context, viewport, 0, 0, null);
+
+        Assert.That(replayed, Is.Zero);
+        Assert.That(context.Texts, Is.Empty);
+        Assert.That(context.Fills, Is.Empty);
+        Assert.That(context.BeginControlCalls, Is.Empty);
+    }
+
+    [Test]
+    public void FrameReplayStillDrawsCapturedControlsWhenForceDrawBypassesEmptyDamage()
+    {
+        var label = new Label { Text = "Forced", Foreground = Ink, ForceDrawWhenOffscreen = true };
+        var bounds = new LogicalBounds(40, 50, 30, 12);
+        using var coordinator = new ControlCoordinator([new ControlPlacement(label, bounds)], null, static () => { });
+        using ControlFrame frame = coordinator.Capture();
+        var context = new RecordingContext();
+
+        int replayed = frame.DrawClipped(context, new LogicalBounds(0, 0, 10, 10), 0, 0,
+            new LogicalBounds(0, 0, 5, 5));
+
+        Assert.That(replayed, Is.EqualTo(1));
+        Assert.That(context.Texts.Select(text => text.Text), Is.EqualTo(["Forced"]));
+    }
+
+    [Test]
+    public void BlockChartAndDropDownReplayTranslucentBackgroundOnceWithTheirContent()
+    {
+        var background = new RgbaColor(38, 72, 106, 128);
+        var chart = new BarChart(10);
+        chart.SetBars([new BarChartBar("Series", 7)]);
+        SetBlockAppearance(chart, background);
+        var choices = new DropDownList([new DropDownOption("Choice", "choice")], selectedIndex: 0);
+        SetBlockAppearance(choices, background);
+        var root = new UiRoot();
+        root.Add(chart);
+        root.Add(choices);
+        var viewport = new LogicalBounds(0, 0, 240, 220);
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
+        coordinator.Update(viewport);
+        using ControlFrame frame = coordinator.Capture();
+
+        var chartCapture = frame.DrawOrder.Single(item => ReferenceEquals(item.Origin, chart));
+        var choiceCapture = frame.DrawOrder.Single(item => ReferenceEquals(item.Origin, choices));
+        Assert.That(((BarChartDrawing)chartCapture.Drawing!).Background, Is.Null);
+        Assert.That(((DropDownListDrawing)choiceCapture.Drawing!).BackgroundColor, Is.Null);
+        var context = new RecordingContext();
+        frame.Draw(context, viewport);
+
+        Assert.That(context.Rounded.Count(item => item.Background == background), Is.EqualTo(2));
+        Assert.That(context.Fills.Count(item => item.Colour == new RgbColor(background.R, background.G, background.B)), Is.Zero,
+            "The shared block decoration owns each translucent face; content must not paint it again.");
+        Assert.That(context.Texts.Select(item => item.Text), Does.Contain("Series"));
+        Assert.That(context.Texts.Select(item => item.Text), Does.Contain("Choice"));
+        BarChartDrawing chartDrawing = (BarChartDrawing)chartCapture.Drawing!;
+        DropDownListDrawing choiceDrawing = (DropDownListDrawing)choiceCapture.Drawing!;
+        LogicalBounds chartScope = new(chartCapture.Bounds.X + chartCapture.ContentBounds.X,
+            chartCapture.Bounds.Y + chartCapture.ContentBounds.Y, chartCapture.ContentBounds.Width, chartCapture.ContentBounds.Height);
+        LogicalBounds choiceScope = new(choiceCapture.Bounds.X + choiceCapture.ContentBounds.X,
+            choiceCapture.Bounds.Y + choiceCapture.ContentBounds.Y, choiceCapture.ContentBounds.Width, choiceCapture.ContentBounds.Height);
+        Assert.That(context.ScopedFills.Count(fill => fill.ScopeBounds == chartScope &&
+            fill.Colour == chartDrawing.SeriesColour && fill.Bounds.Width > 0 && fill.Bounds.Height > 0), Is.EqualTo(1),
+            "The chart content scope must retain the captured bar series as well as its axis and label.");
+        var dropdownArrow = context.ScopedFills.Where(fill => fill.ScopeBounds == choiceScope &&
+                fill.Colour == choiceDrawing.Foreground && fill.Bounds.X >= choiceCapture.ContentBounds.Width - 18 &&
+                fill.Bounds.Y > 0 && fill.Bounds.Height == 1)
+            .Select(fill => fill.Bounds).ToArray();
+        Assert.That(dropdownArrow, Has.Length.EqualTo(4), "The dropdown content scope must retain all four arrow rows.");
+        Assert.That(dropdownArrow.Select(fill => fill.Y), Is.EqualTo(
+            Enumerable.Range(0, 4).Select(row => choiceCapture.ContentBounds.Height / 2d + (row - 1.5))));
+
+        var legacyChart = (BarChartDrawing)chart.CaptureDrawing(new ControlDrawingCaptureContext(SeparateBlockDecoration: false));
+        var legacyChoice = (DropDownListDrawing)choices.CaptureDrawing(new ControlDrawingCaptureContext(SeparateBlockDecoration: false));
+        Assert.That(legacyChart.Background, Is.EqualTo(background));
+        Assert.That(legacyChoice.BackgroundColor, Is.EqualTo(background));
+        var legacyChartContext = new RecordingContext();
+        legacyChart.Draw(legacyChartContext, chartCapture.ContentBounds.Width, chartCapture.ContentBounds.Height);
+        var legacyChoiceContext = new RecordingContext();
+        legacyChoice.Draw(legacyChoiceContext, choiceCapture.ContentBounds.Width, choiceCapture.ContentBounds.Height);
+
+        Assert.That(legacyChartContext.RgbaFills, Is.EqualTo([(
+            new LogicalBounds(0, 0, chartCapture.ContentBounds.Width, chartCapture.ContentBounds.Height), background)]));
+        Assert.That(legacyChoiceContext.RgbaFills, Is.EqualTo([(
+            new LogicalBounds(0, 0, choiceCapture.ContentBounds.Width, choiceCapture.ContentBounds.Height), background)]));
+        Assert.That(legacyChartContext.Texts.Select(text => text.Text), Does.Contain("Series"));
+        Assert.That(legacyChartContext.Fills.Count(fill => fill.Colour == legacyChart.SeriesColour &&
+            fill.Bounds.Width > 0 && fill.Bounds.Height > 0), Is.EqualTo(1));
+        Assert.That(legacyChoiceContext.Texts.Select(text => text.Text), Does.Contain("Choice"));
+        Assert.That(legacyChoiceContext.Fills.Count(fill => fill.Colour == legacyChoice.Foreground &&
+            fill.Bounds.X >= choiceCapture.ContentBounds.Width - 18 && fill.Bounds.Y > 0 && fill.Bounds.Height == 1),
+            Is.EqualTo(4), "The legacy dropdown capture must retain each arrow row as well as its background and caption.");
     }
 
     [Test]
@@ -641,11 +982,13 @@ public sealed class ControlDrawingReplayTests
             _allowTextEditor = allowTextEditor;
         }
         internal List<(LogicalBounds Bounds, RgbColor Colour)> Fills { get; } = [];
+        internal List<(LogicalBounds Bounds, RgbaColor Colour)> RgbaFills { get; } = [];
         internal List<(LogicalBounds Bounds, LogicalBounds ScopeBounds, RgbColor Colour, int ScopeIndex)> ScopedFills { get; } = [];
         internal List<(string Text, LogicalBounds Bounds, TextAlignment Alignment, bool VerticalCenter)> Texts { get; } = [];
         internal List<(DecodedRasterImage Source, LogicalBounds Bounds)> Images { get; } = [];
         internal List<(LogicalBounds Bounds, double Radius, RgbaColor? Background, double BorderWidth, RgbColor? BorderColour)> Rounded { get; } = [];
         internal List<(LogicalBounds Bounds, LogicalBounds Clip)> Scopes { get; } = [];
+        internal List<(LogicalBounds Bounds, bool HasExplicitClip)> BeginControlCalls { get; } = [];
         internal List<(string Kind, string? Text)> Operations { get; } = [];
         internal List<(PreparedTextLayout Layout, IReadOnlyList<RgbColor> Palette, IReadOnlyList<bool> VisibleOwners, LogicalBounds Bounds)> InlinePrepared { get; } = [];
         public bool SupportsRasterImages { get; init; }
@@ -654,12 +997,14 @@ public sealed class ControlDrawingReplayTests
         {
             EnterScope(bounds);
             Scopes.Add((bounds, bounds));
+            BeginControlCalls.Add((bounds, false));
             return new Scope(this);
         }
         public IDisposable BeginControl(LogicalBounds bounds, LogicalBounds clip)
         {
             EnterScope(bounds);
             Scopes.Add((bounds, clip));
+            BeginControlCalls.Add((bounds, true));
             return new Scope(this);
         }
         private void EnterScope(LogicalBounds bounds)
@@ -677,6 +1022,11 @@ public sealed class ControlDrawingReplayTests
             Operations.Add(("Fill", null));
             Fills.Add((bounds, colour));
             if (_scopeDepth > 0) ScopedFills.Add((bounds, _currentScopeBounds, colour, _currentScopeIndex));
+        }
+        public void FillRectangle(LogicalBounds bounds, RgbaColor colour)
+        {
+            RgbaFills.Add((bounds, colour));
+            if (colour.A != 0) FillRectangle(bounds, new RgbColor(colour.R, colour.G, colour.B));
         }
         public void DrawImage(DecodedRasterImage source, LogicalBounds bounds) => Images.Add((source, bounds));
         public void DrawRoundedBox(LogicalBounds bounds, double radius, RgbaColor? background, double borderWidth,
@@ -718,4 +1068,13 @@ public sealed class ControlDrawingReplayTests
         double fontSize, double availableWidth, TextAlignment alignment, WhiteSpaceMode whiteSpace, FontWeight weight) =>
         new(new PreparedTextLayout(fontSize, availableWidth, 0, Array.Empty<PreparedTextLine>()),
             new Dictionary<int, IReadOnlyList<LogicalBounds>>());
+
+    private static void SetBlockAppearance(Control control, RgbaColor background)
+    {
+        control.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        control.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(180));
+        control.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(72));
+        control.LocalStyle.Set(StyleProperties.BackgroundColor, (RgbaColor?)background);
+        control.LocalStyle.Set(StyleProperties.BorderRadius, 4d);
+    }
 }

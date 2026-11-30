@@ -6,12 +6,15 @@ using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Text.Json;
 using Gubb.Compilation;
+using Gubb.Contracts.Hosting;
 using Gubb.Controls;
+using Gubb.Diagnostics;
 using Gubb.Hosting;
 using Gubb.Hosting.Win32;
 using Gubb.Hosting.Vulkan;
 using Gubb.Html;
 using Gubb.Layout;
+using Gubb.Shortcuts;
 using Gubb.Styling;
 using Gubb.Themes;
 using Gubb.Ui;
@@ -27,6 +30,8 @@ internal static class Program
     private sealed record CssInput(string Identity, string Path);
     private sealed record StartupOptions(string? SourcePath, string? DocumentIdentity, IReadOnlyList<CssInput> CssInputs,
         bool PreserveSource = false, string? WorkbenchProjectPath = null, string? ProjectRoot = null);
+    private sealed record PrivateRunSnapshot(int Version, byte[] CompiledUi, string Title, string ThemeName,
+        UiFrameMode FrameMode, double Width, double Height, byte[]? AppThemeCss, byte[]? FrameCss);
     private static readonly HashSet<string> SupportedRunHandlers = new(StringComparer.Ordinal)
     {
         "read-field", "field-changed", "change-layout", "advance-progress", SelectionChangedHandler, NoopHandler
@@ -128,12 +133,46 @@ internal static class Program
         Guid.TryParseExact(value, "N", out id) && string.Equals(value, id.ToString("N"), StringComparison.Ordinal);
 
     private static string RunSnapshotPath(Guid id) => Path.Combine(Path.GetTempPath(), "Gubb.Designer", $"{id:N}.gubb");
+    private static string RunPresentationSnapshotPath(Guid id) => Path.Combine(Path.GetTempPath(), "Gubb.Designer", $"{id:N}.run.json");
 
-    private static int RunPrivateCompiled(Guid snapshotId) => RunCompiled(RunSnapshotPath(snapshotId), deleteAfterDecode: true);
+    private static int RunPrivateCompiled(Guid snapshotId)
+    {
+        string presentationPath = RunPresentationSnapshotPath(snapshotId);
+        if (!File.Exists(presentationPath)) return RunCompiled(RunSnapshotPath(snapshotId), deleteAfterDecode: true);
+        try
+        {
+            var info = new FileInfo(presentationPath);
+            if (info.Length is <= 0 or > 50 * 1024 * 1024)
+                throw new InvalidDataException("The private Designer Run snapshot is outside its size limit.");
+            PrivateRunSnapshot snapshot = JsonSerializer.Deserialize<PrivateRunSnapshot>(File.ReadAllBytes(presentationPath))
+                ?? throw new InvalidDataException("The private Designer Run snapshot is empty.");
+            if (snapshot.Version != 1 || snapshot.Title is null || snapshot.ThemeName is null ||
+                snapshot.FrameMode is not (UiFrameMode.Native or UiFrameMode.GubbDrawn or UiFrameMode.Frameless) ||
+                !double.IsFinite(snapshot.Width) || snapshot.Width <= 0 ||
+                !double.IsFinite(snapshot.Height) || snapshot.Height <= 0)
+                throw new InvalidDataException("The private Designer Run snapshot contains invalid window settings.");
+            if (snapshot.CompiledUi is null) throw new InvalidDataException("The private Designer Run snapshot has no compiled form.");
+            return RunCompiled(ReadCompiledDescription(snapshot.CompiledUi), snapshot);
+        }
+        finally
+        {
+            try { File.Delete(presentationPath); }
+            catch (Exception error)
+            {
+                try { Console.Error.WriteLine($"Run snapshot cleanup failed: {error}"); }
+                catch { }
+            }
+        }
+    }
 
     private static int RunCompiled(string path, bool deleteAfterDecode = false)
     {
         CompiledUiDescription description = ReadCompiledDescription(path, deleteAfterDecode);
+        return RunCompiled(description, null, Path.GetFileName(path));
+    }
+
+    private static int RunCompiled(CompiledUiDescription description, PrivateRunSnapshot? presentation, string? legacyTitle = null)
+    {
         if (UnsupportedRunHandlerMessage(description) is { } unsupported)
             throw new InvalidDataException(unsupported);
         UiInstance? instance = null;
@@ -198,10 +237,20 @@ internal static class Program
             });
         }
         using var document = ApplicationDocument.Create(description, handlers, static () => new UiFileBrowser());
+        StyleSheet[] appThemeSheets = presentation is null
+            ? []
+            : BuildRunThemeSheets(presentation.ThemeName, presentation.AppThemeCss);
+        StyleSheet[]? frameThemeSheets = presentation?.FrameCss is { } frameCssDescription
+            ? BuildFrameThemeSheets(presentation.ThemeName, frameCssDescription)
+            : null;
+        if (presentation is not null) document.Root.SetThemeStyleSheets(appThemeSheets);
         root = document.Root;
         instance = document.Root.Children.OfType<UiInstance>().Single();
         using UiContext context = Win32Hosting.CreateContext(VulkanHosting.CreateRendering(), new UiContextOptions());
-        UiWindow window = context.OpenWindow(UiContent.Automatic(document.Root), new UiWindowOptions(Path.GetFileName(path), 800, 500));
+        UiWindow window = context.OpenWindow(UiContent.Automatic(document.Root), presentation is null
+            ? new UiWindowOptions(legacyTitle ?? "Gubb Designer Run", 800, 500)
+            : new UiWindowOptions(presentation.Title, presentation.Width, presentation.Height, Frame: presentation.FrameMode));
+        if (frameThemeSheets is not null) window.SetFrameThemeStyleSheets(frameThemeSheets);
         var menuEntries = document.AuthoredMenus.Select(menu => new UiMenuBarEntry(menu.Header, () =>
             AuthoredMenuProjection.CreateItems(menu.Model.Headers.Single().Items,
                 action => new UiMenuAction(action.Label, true, static () => { })))).ToList();
@@ -210,6 +259,33 @@ internal static class Program
         document.DetachAndDispose();
         return 0;
 
+    }
+
+    private static StyleSheet[] BuildRunThemeSheets(string themeName, byte[]? appThemeCss)
+    {
+        StyleSheet theme = ResolveSuppliedTheme(themeName);
+        return appThemeCss is null ? [theme] : [theme, CompiledUiLoader.LoadStyleSheet(ReadCompiledDescription(appThemeCss))];
+    }
+
+    private static StyleSheet[] BuildFrameThemeSheets(string themeName, byte[] frameCss) =>
+        [ResolveSuppliedTheme(themeName), CompiledUiLoader.LoadStyleSheet(ReadCompiledDescription(frameCss))];
+
+    private static StyleSheet ResolveSuppliedTheme(string themeName) => themeName switch
+    {
+        "Gubb" => SuppliedThemes.Gubb,
+        "Gubb Light" => SuppliedThemes.GubbLight,
+        "Gubb Dark" => SuppliedThemes.GubbDark,
+        "WinForms Light" => SuppliedThemes.WinFormsLight,
+        "WinForms Dark" => SuppliedThemes.WinFormsDark,
+        "Windows XP Blue" => SuppliedThemes.WindowsXpBlue,
+        "Windows 7" => SuppliedThemes.Windows7,
+        _ => throw new InvalidDataException($"Unknown supplied theme '{themeName}' in the private Run snapshot.")
+    };
+
+    private static CompiledUiDescription ReadCompiledDescription(byte[] bytes)
+    {
+        using var input = new MemoryStream(bytes, writable: false);
+        return CompiledUiCodec.Read(input);
     }
 
     private static CompiledUiDescription ReadCompiledDescription(string path, bool deleteAfterDecode)
@@ -253,6 +329,9 @@ internal static class Program
 
     private sealed class DesignerEditor : IDisposable
     {
+        private sealed record RelativeCssPublication(bool HasLinkedInputs, RelativeCssInput[] Inputs,
+            (string Path, RelativeCssRole Role)[] RoleAssignments);
+
         private readonly string? _documentIdentity;
         private readonly IReadOnlyList<CssInput> _cssInputs;
         private readonly string? _sourceSessionPath;
@@ -269,9 +348,13 @@ internal static class Program
         private readonly Dictionary<string, bool> _relativeCssDirtyState = new(OperatingSystem.IsWindows()
             ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
         private bool _syncingRelativeCssInputs;
-        private bool _syncingSourceFile;
+        private bool _rebuildingFormFiles;
+        private readonly Dictionary<string, bool> _formFilesExpansion = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, TreeNode> _formFileNodesByKey = new(StringComparer.Ordinal);
+        private readonly Dictionary<TreeNode, FormFileEntry> _formFileEntries = new(ReferenceEqualityComparer.Instance);
+        private long _formFilesGeneration;
+        private UiWindow.DesignerFileIconAttachment? _formFileIcons;
         private bool _showEditPartialSource;
-        private readonly DropDownList _sourceFile = new([new DropDownOption("HTML", "html")], selectedIndex: 0);
         private bool _showingCssSource;
         private bool RelativeCssEditMode => !CatalogueMode && !PreserveSource && _relativeCssSessionActive;
         private bool SourceOnly => CatalogueMode && !PreserveSource || _relativeCssSourceOnly && !RelativeCssEditMode;
@@ -281,13 +364,41 @@ internal static class Program
         private readonly UiRoot _chrome = new();
         private readonly UiElement _toolSurface = new() { Tag = "div" };
         private readonly UiElement _inspectorSurface = new() { Tag = "div" };
+        private readonly UiElement _outlineSurface = new() { Tag = "div" };
         private readonly UiElement _toolScrollHost = new() { Tag = "div" };
         private readonly UiElement _inspectorScrollHost = new() { Tag = "div" };
+        private readonly UiElement _outlineScrollHost = new() { Tag = "div" };
+        private readonly UiElement _columnSplitHost = new() { Tag = "div" };
+        private readonly UiElement _workspaceSplitHost = new() { Tag = "div" };
         private readonly UiElement _workSplitHost = new() { Tag = "div" };
+        private readonly UiElement _rightSplitHost = new() { Tag = "div" };
+        private readonly UiElement _frameSettingsCanvas = new() { Tag = "div" };
         private readonly ScrollPanel _toolScroll = new(280);
         private readonly ScrollPanel _inspectorScroll = new(420);
+        private readonly ScrollPanel _outlineScroll = new(240);
+        private readonly ScrollBar _toolboxScrollBar;
+        private readonly ScrollBar _outlineScrollBar;
+        private readonly ScrollBar _formFilesScrollBar;
         private readonly UiElement _toolCanvas = new() { Tag = "div" };
         private readonly UiElement _inspectorCanvas = new() { Tag = "div" };
+        private readonly UiElement _outlineCanvas = new() { Tag = "div" };
+        private readonly UiElement _selectionInspectorCanvas = new() { Tag = "div" };
+        private readonly SplitContainer _columnSplit = new()
+        {
+            Orientation = SplitOrientation.LeftRight,
+            PreferredFirstSize = 300,
+            FirstPaneMinimum = 170,
+            SecondPaneMinimum = 180,
+            DividerThickness = 8
+        };
+        private readonly SplitContainer _workspaceSplit = new()
+        {
+            Orientation = SplitOrientation.LeftRight,
+            PreferredFirstSize = 560,
+            FirstPaneMinimum = 180,
+            SecondPaneMinimum = 280,
+            DividerThickness = 8
+        };
         private readonly SplitContainer _workSplit = new()
         {
             Orientation = SplitOrientation.TopBottom,
@@ -296,13 +407,74 @@ internal static class Program
             SecondPaneMinimum = 120,
             DividerThickness = 8
         };
+        private readonly SplitContainer _rightSplit = new()
+        {
+            Orientation = SplitOrientation.TopBottom,
+            PreferredFirstSize = 230,
+            FirstPaneMinimum = 120,
+            SecondPaneMinimum = 120,
+            DividerThickness = 8
+        };
         private readonly UiRendering _rendering;
         private readonly UiPreview _preview;
+        private readonly DesignerFramePreview _framePreview = new();
+        private readonly record struct FramePreparationKey(UiFrameMode Mode, StyleSheet[] AppThemeStyleSheets,
+            StyleSheet[]? FrameStyleSheets, LogicalBounds ClientRequest, double Scale, string Title,
+            bool Active, int HoveredButton, int PressedButton);
+        private FramePreparationKey? _publishedFrameKey;
+        private readonly UiElement _previewCanvasHost = new() { Tag = "div" };
+        private readonly ScrollPanel _previewCanvasScroll = new(120, horizontalScrollBar: true);
+        private readonly UiElement _previewCanvas = new() { Tag = "div" };
+        private readonly DropDownList _frameModeSelector = new(
+            [new DropDownOption("Gubb drawn", "gubb-drawn"), new DropDownOption("Native", "native"),
+                new DropDownOption("Frameless", "frameless")], selectedIndex: 0);
+        private readonly DropDownList _frameThemeSelector = new(
+            [new DropDownOption("Gubb", "Gubb"), new DropDownOption("Gubb Light", "Gubb Light"),
+                new DropDownOption("Gubb Dark", "Gubb Dark"), new DropDownOption("WinForms Light", "WinForms Light"),
+                new DropDownOption("WinForms Dark", "WinForms Dark"), new DropDownOption("Windows XP Blue", "Windows XP Blue"),
+                new DropDownOption("Windows 7", "Windows 7")], selectedIndex: 0);
+        private readonly DropDownList _frameActiveSelector = new(
+            [new DropDownOption("Active", "active"), new DropDownOption("Inactive", "inactive")], selectedIndex: 0);
+        private readonly DropDownList _frameHoverSelector = CreateCaptionStateSelector();
+        private readonly DropDownList _framePressSelector = CreateCaptionStateSelector();
+        private readonly TextBox _frameTitleField = new() { Placeholder = "Window title" };
+        private readonly TextBox _appThemeCssPathField = new() { Placeholder = "App theme CSS path (optional)" };
+        private readonly TextBox _frameCssPathField = new() { Placeholder = "Frame CSS path (e.g. frame.css)" };
+        private readonly Label _frameModeNote = new();
+        private readonly Button _applyFrameSettingsButton = new("Apply frame and theme");
+        private readonly Label _frameSettingsHeading = new() { Text = "Form settings", FontSize = 14 };
+        private readonly Label _frameSizeLabel = new() { Text = "800 × 500 px client. Preview and Run keep this size; the canvas scrolls." };
+        private readonly Label _frameTitleLabel = new() { Text = "Window title" };
+        private readonly Label _frameModeLabel = new() { Text = "Frame mode" };
+        private readonly Label _frameThemeLabel = new() { Text = "Theme" };
+        private readonly Label _frameActiveLabel = new() { Text = "Caption activity" };
+        private readonly Label _frameHoverLabel = new() { Text = "Hovered button · inspection only" };
+        private readonly Label _framePressLabel = new() { Text = "Pressed button · inspection only" };
+        private readonly Label _appThemeCssLabel = new() { Text = "App theme CSS · optional" };
+        private readonly Label _frameCssLabel = new() { Text = "Frame CSS · optional" };
+        private readonly Button _selectionContextButton = new("Selection");
+        private readonly Button _formContextButton = new("Form");
+        private bool _formSettingsSelected;
+        private DesignerFrameSettings _appliedFrameSettings = new(UiFrameMode.GubbDrawn, "Gubb Designer",
+            "Gubb", Active: true, HoveredButton: 0, PressedButton: 0, AppThemeCssPath: null, FrameCssPath: null);
+        private LogicalBounds _frameClientRequest = new(0, 0, 800, 500);
+        private StyleSheet[] _appliedAppThemeStyleSheets = [SuppliedThemes.Gubb];
+        private StyleSheet[]? _appliedFrameStyleSheets;
+        private CompiledUiDescription? _appliedAppThemeCss;
+        private CompiledUiDescription? _appliedFrameCss;
         private readonly UndoHistory _sourceHistory = new();
         private readonly TextEditor _source;
         private readonly TextBox _path = new();
-        private readonly TextBox _text = new() { Placeholder = "Text" };
-        private readonly TextBox _value = new();
+        private readonly TextBox _text = new();
+        private readonly CheckBox _checkedValue = new();
+        private readonly UiElement _numericValueHost = new() { Tag = "div" };
+        private readonly NumericUpDown _numericValue = new(CultureInfo.InvariantCulture)
+        {
+            Maximum = int.MaxValue,
+            Minimum = int.MinValue,
+            MaxDecimalPlaces = 0,
+            Increment = 1
+        };
         private readonly ColourField _colour = CreateColourField();
         private readonly DropDownList _addKind = new(
             [
@@ -343,30 +515,59 @@ internal static class Program
                 new DropDownOption("RadioButton group", "radiobutton"),
                 new DropDownOption("ScrollBar with viewport", "scrollbar")
             ], selectedIndex: 0);
-        private readonly TextEditor _inlineStyle = new(null);
+        private readonly TextEditor _inlineStyle = new(null)
+        {
+            Highlighting = TextEditorHighlighting.FollowTheme(TextEditorLanguage.Css,
+                TextEditorHighlightingPalette.Dark),
+            ShowVerticalScrollBar = true,
+            ShowHorizontalScrollBar = true
+        };
         private readonly Label _selection = new() { Text = "No element selected" };
         private readonly Button _editPartialSourceButton = new("Edit partial source");
-        private readonly Label _outlineHeading = new() { Text = "Outline", FontSize = 14 };
+        private readonly Label _outlineHeading = new() { Text = "Document tree", FontSize = 14 };
+        private readonly Label _filesHeading = new() { Text = "Form files", FontSize = 14 };
+        private readonly Label _activeFileBreadcrumb = new() { FontSize = 12 };
+        private readonly Label _saveScopeHint = new() { Text = "Save writes form HTML and dirty CSS files, not just this file.", FontSize = 12 };
+        private readonly Label _propertiesHeading = new() { Text = "Properties", FontSize = 14 };
+        private readonly Label _identitySection = new() { Text = "Identity", FontSize = 14 };
+        private readonly Label _contentSection = new() { Text = "Content and state", FontSize = 14 };
+        private readonly Label _layoutSection = new() { Text = "Layout", FontSize = 14 };
+        private readonly Label _appearanceSection = new() { Text = "Appearance", FontSize = 14 };
+        private readonly Label _controlTypeLabel = new() { Text = "Control type" };
+        private readonly Label _controlType = new();
+        private readonly Label _idLabel = new() { Text = "ID" };
+        private readonly Label _classesLabel = new() { Text = "CSS classes" };
+        private readonly Label _textLabel = new() { Text = "Text" };
+        private readonly Label _colourLabel = new() { Text = "Text colour" };
+        private readonly Label _widthLabel = new() { Text = "Inline width" };
+        private readonly Label _heightLabel = new() { Text = "Inline height" };
+        private readonly Label _dimensionHelp = new() { Text = "Blank clears the inline override and restores stylesheet/default sizing; auto stays explicit. Numbers use px." };
+        private readonly Label _measuredSize = new();
+        private readonly Label _propertyAvailability = new();
         private readonly TreeView _outline = new();
-        private readonly TextBox _authoredId = new() { Placeholder = "Authored id" };
-        private readonly TextBox _authoredClasses = new() { Placeholder = "Authored classes" };
-        private readonly TextBox _inlineWidth = new() { Placeholder = "Inline width" };
-        private readonly TextBox _inlineHeight = new() { Placeholder = "Inline height" };
-        private readonly Button _applyPropertiesButton = new("Apply properties");
-        private readonly Button _applyInspectorFields = new("Apply ID/class/size");
-        private readonly Label _valueHeading = new() { Text = "Authored value:", FontSize = 14 };
-        private readonly Label _inlineStyleHeading = new() { Text = "Authored inline CSS:", FontSize = 14 };
+        private readonly TreeView _formFiles = new() { IsTabStop = true };
+        private readonly TextBox _authoredId = new();
+        private readonly TextBox _authoredClasses = new();
+        private readonly TextBox _inlineWidth = new();
+        private readonly TextBox _inlineHeight = new();
+        private readonly Button _applyPropertiesButton = new("Apply content and colour");
+        private readonly Button _applyInspectorFields = new("Apply ID, classes and size");
+        private readonly Label _valueHeading = new() { FontSize = 14 };
+        private readonly Label _inlineStyleHeading = new() { Text = "Authored inline CSS (raw declarations)", FontSize = 14 };
+        private readonly Label _inlineStyleNote = new() { Text = "CSS display controls layout participation." };
         private readonly Label _sourceHeading = new() { Text = "HTML source", FontSize = 16 };
         private readonly Label _previewHeading = new() { Text = "Preview", FontSize = 16 };
-        private readonly Button _toolsTabButton = new("Tools");
-        private readonly Button _inspectorTabButton = new("Inspector");
+        private readonly Button _toolboxTabButton = new("Toolbox");
+        private readonly Button _filesTabButton = new("Files");
+        private readonly Button _outlineTabButton = new("Document tree");
+        private readonly Button _inspectorTabButton = new("Properties");
         private readonly Button _previewTabButton = new("Preview");
         private readonly Button _sourceTabButton = new("Source");
         private readonly Label[] _statusLines = [new() { FontSize = 14 }, new() { FontSize = 14 }, new() { FontSize = 14 }];
         private readonly Dictionary<int, TreeNode> _outlineNodesByIndex = [];
         private readonly Dictionary<TreeNode, int> _outlineIndicesByNode = new(ReferenceEqualityComparer.Instance);
-        private readonly List<Control> _chromeControls = [];
-        private readonly Dictionary<Control, bool> _promptDisabledStates = new();
+        private readonly List<UiElement> _chromeControls = [];
+        private readonly Dictionary<UiElement, bool> _promptDisabledStates = new();
         private readonly Button _undoButton = new("Undo") { IsEnabled = false };
         private readonly Button _redoButton = new("Redo") { IsEnabled = false };
         private readonly Button _runButton = new("Run");
@@ -430,6 +631,7 @@ internal static class Program
         private Process? _workbenchProcess;
         private UiDragDrop? _dragDrop;
         private readonly List<IDisposable> _dragSourceRegistrations = [];
+        private readonly List<Button> _toolboxDragRepresentations = [];
         private DropDestination? _validatedDropDestination;
         private IDisposable? _dragTargetRegistration;
         private long _dragRevision;
@@ -459,12 +661,21 @@ internal static class Program
         private bool _allowClose;
         private bool _promptVisible;
         private bool _inspectorTabSelected;
+        private bool _outlineTabSelected;
+        private bool _filesTabSelected;
         private bool _sourceTabSelected;
         private bool _lastCompactWork;
         private bool _applyingSplitSize;
-        private double _normalPreviewHeight = 380;
+        private bool _applyingRightSplitSize;
+        private bool _applyingColumnSplitSize;
+        private bool _applyingWorkspaceSplitSize;
+        private double _normalPreviewHeight = 640;
+        private double _normalOutlineHeight = 230;
+        private double _normalToolWidth = 300;
+        private double _normalPropertiesWidth = 320;
         private bool _promptControlsAttached;
         private bool _outlineEnabledBeforePrompt;
+        private bool _formFilesEnabledBeforePrompt;
         private bool _cssVisible;
         private int _statusPage;
         private int _statusPageCount = 1;
@@ -473,10 +684,20 @@ internal static class Program
         private bool _disposed;
         private LogicalBounds _lastViewport = new(0, 0, 1180, 760);
         private UiWindow? _window;
+        private DesignerResizeTrace? _resizeTrace;
+        private enum LeftToolView { Toolbox, Files }
+        private LeftToolView _leftToolView;
+
+        private enum FormFileEntryKind { Folder, RootHtml, Css, Partial }
+        private sealed record FormFileEntry(string Key, FormFileEntryKind Kind, string Path, string DisplayPath);
 
         private sealed record DesignerDragPayload(string Kind, long Revision, UiRoot ContentRoot);
         private readonly record struct ToolboxAddTarget(CompiledUiDescription Model, string Kind, int Parent, int? After);
-        private sealed record DropDestination(int ParentIndex, int SelectedIndex, UiElement HintParent, UiElement? HintAfter,
+        private enum DropPosition { Before, After, Append }
+        private enum DropAxis { Horizontal, Vertical }
+        private sealed record DropDestination(int ParentIndex, int InsertionIndex, int? ReferenceNodeIndex,
+            int? ReferenceChildIndex, DropPosition Position, DropAxis Axis, bool Reverse,
+            UiElement HintParent, UiElement? HintReference,
             long Revision, UiRoot ContentRoot);
         private sealed record IdReplacementConfirmation(ApplicationDocument Document, int Index, string ExistingId,
             string ReplacementId, string ClassText, string WidthText, string HeightText);
@@ -533,8 +754,15 @@ internal static class Program
             }
         }
 
+        private static DropDownList CreateCaptionStateSelector() => new(
+            [new DropDownOption("None", "0"), new DropDownOption("Minimise", "1"),
+                new DropDownOption("Maximise", "2"), new DropDownOption("Close", "3")], selectedIndex: 0);
+
         internal DesignerEditor(StartupOptions startup)
         {
+            _toolboxScrollBar = new(_toolbox.ScrollViewport);
+            _outlineScrollBar = new(_outline.ScrollViewport);
+            _formFilesScrollBar = new(_formFiles.ScrollViewport);
             _documentIdentity = startup.DocumentIdentity;
             _projectRoot = startup.ProjectRoot;
             _cssInputs = startup.CssInputs;
@@ -542,6 +770,15 @@ internal static class Program
             _workbenchProjectPath = startup.WorkbenchProjectPath;
             _workbenchSourcePath = startup.WorkbenchProjectPath is null ? null : startup.SourcePath;
             _sourceSessionPath = startup.DocumentIdentity is null ? null : startup.SourcePath;
+            if (_workbenchProjectPath is not null)
+            {
+                _frameClientRequest = new LogicalBounds(0, 0, 1000, 680);
+                _frameSizeLabel.Text = "1000 × 680 px client. This preview keeps the Workbench Run size.";
+                _appliedFrameSettings = _appliedFrameSettings with { Title = "Project Workbench", ThemeName = "WinForms Light" };
+                _appliedAppThemeStyleSheets = [SuppliedThemes.WinFormsLight];
+                _frameThemeSelector.SelectedIndex = 3;
+            }
+            _frameTitleField.Text = _appliedFrameSettings.Title;
             string? startupSource = null;
             string? startupPath = null;
             bool startupSourceHasUtf8Bom = false;
@@ -579,18 +816,27 @@ internal static class Program
             });
             _applyPropertiesButton.Click += (_, _) => ApplyProperties();
             _applyInspectorFields.Click += (_, _) => ApplyInspectorFields();
+            _selectionContextButton.Click += (_, _) => SelectInspectorContext(form: false);
+            _formContextButton.Click += (_, _) => SelectInspectorContext(form: true);
             _editPartialSourceButton.Click += (_, _) => OpenSelectedPartialSource();
             foreach (TextBox editor in new[] { _authoredId, _authoredClasses, _inlineWidth, _inlineHeight })
                 editor.TextChanged += (_, _) => _idReplacementConfirmation = null;
-            _source = new TextEditor(_sourceHistory);
+            _source = new TextEditor(_sourceHistory)
+            {
+                Highlighting = TextEditorHighlighting.FollowTheme(TextEditorLanguage.Html,
+                    TextEditorHighlightingPalette.Dark),
+                ShowVerticalScrollBar = true,
+                ShowHorizontalScrollBar = true
+            };
             _source.Id = "designer-source";
-            _sourceFile.Id = "designer-linked-css-selector";
+            _formFiles.Id = "designer-form-files-tree";
             _source.TextChanged += SourceChanged;
             _source.OperationFailed += SourceOperationFailed;
             _sourceHistory.Changed += SourceHistoryChanged;
             _undoButton.Click += (_, _) => UndoSelectedSource();
             _redoButton.Click += (_, _) => RedoSelectedSource();
             _applySourceButton.Click += (_, _) => ApplySource();
+            _applyFrameSettingsButton.Click += (_, _) => ApplyFrameSettings();
             _applyInlineStyleButton.Click += (_, _) => ApplyInlineStyle();
             _toggleCssButton.Click += (_, _) => SetCssVisible(!_cssVisible);
             _discardSourceButton.Click += (_, _) => DiscardSource();
@@ -612,10 +858,47 @@ internal static class Program
                 if (!_rebuildingToolbox && !_toolboxFilterActive && args.Node.Key is string key && key.StartsWith("group:", StringComparison.Ordinal))
                     _toolboxExpansion[key[6..]] = args.IsExpanded;
             };
-            _sourceFile.SelectionChanged += (_, args) => SelectSourceFile(args.NewValue);
+            _formFiles.SelectionChanged += (_, args) =>
+            {
+                if (_promptVisible || _rebuildingFormFiles) return;
+                if (args.NewNode is { } node && _formFileEntries.TryGetValue(node, out FormFileEntry? entry))
+                {
+                    if (entry.Kind == FormFileEntryKind.RootHtml)
+                    {
+                        SelectSourceFile("html");
+                        SelectWorkPane(source: true);
+                    }
+                    else if (entry.Kind == FormFileEntryKind.Css)
+                    {
+                        SelectSourceFile(entry.Path);
+                        SelectWorkPane(source: true);
+                    }
+                }
+            };
+            _formFiles.ExpansionChanged += (_, args) =>
+            {
+                if (!_rebuildingFormFiles && args.Node.Key is string key)
+                    _formFilesExpansion[key] = args.IsExpanded;
+            };
+            _formFiles.SetActivationHandler((_, node) => ActivateFormFile(node));
             _path.Text = Path.Combine(AppContext.BaseDirectory, "designer-form.html");
-            _toolsTabButton.Click += (_, _) => SelectToolColumn(inspector: false);
-            _inspectorTabButton.Click += (_, _) => SelectToolColumn(inspector: true);
+            _framePreview.Id = "designer-frame-preview";
+            _frameModeSelector.Id = "designer-frame-mode";
+            _frameThemeSelector.Id = "designer-frame-theme";
+            _frameActiveSelector.Id = "designer-frame-active";
+            _frameHoverSelector.Id = "designer-frame-hover";
+            _framePressSelector.Id = "designer-frame-pressed";
+            _frameTitleField.Id = "designer-frame-title";
+            _appThemeCssPathField.Id = "designer-app-theme-css";
+            _frameCssPathField.Id = "designer-frame-css";
+            _frameModeNote.Id = "designer-frame-mode-note";
+            _applyFrameSettingsButton.Id = "designer-frame-apply";
+            _selectionContextButton.Id = "designer-inspector-selection";
+            _formContextButton.Id = "designer-inspector-form";
+            _toolboxTabButton.Click += (_, _) => SelectLeftToolView(LeftToolView.Toolbox);
+            _filesTabButton.Click += (_, _) => SelectLeftToolView(LeftToolView.Files);
+            _outlineTabButton.Click += (_, _) => SelectPanel(LeftToolView.Toolbox, outline: true, properties: false);
+            _inspectorTabButton.Click += (_, _) => SelectPanel(LeftToolView.Toolbox, outline: false, properties: true);
             _previewTabButton.Click += (_, _) => SelectWorkPane(source: false);
             _sourceTabButton.Click += (_, _) => SelectWorkPane(source: true);
             Button open = AddButton("Open", (_, _) => Open());
@@ -634,8 +917,12 @@ internal static class Program
             Button previous = AddButton("Previous", (_, _) => Page(-1));
             Button next = AddButton("Next", (_, _) => Page(1));
             Button parent = AddButton("Parent", (_, _) => SelectParent());
-            foreach (UiElement pane in new[] { _workSplit.FirstPane, _workSplit.SecondPane })
+            foreach (UiElement pane in new[] { _columnSplit.FirstPane, _columnSplit.SecondPane,
+                         _workspaceSplit.FirstPane, _workspaceSplit.SecondPane,
+                         _workSplit.FirstPane, _workSplit.SecondPane,
+                         _rightSplit.FirstPane, _rightSplit.SecondPane })
             {
+                pane.Tag = "div";
                 pane.LocalStyle.Set(LayoutProperties.Position, PositionMode.Relative);
                 pane.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Percentage(100));
                 pane.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Percentage(100));
@@ -644,28 +931,77 @@ internal static class Program
             }
             _toolSurface.AddClass("designer-surface");
             _inspectorSurface.AddClass("designer-surface");
+            _outlineSurface.AddClass("designer-surface");
             _preview.AddClass("designer-preview");
-            foreach (Label heading in new[] { _sourceHeading, _previewHeading }) heading.AddClass("designer-heading");
-            foreach (Label label in new[] { _valueHeading, _inlineStyleHeading }) label.AddClass("designer-label");
+            _previewCanvasHost.AddClass("designer-preview-canvas-host");
+            _previewCanvasScroll.AddClass("designer-preview-scroll");
+            _previewCanvas.AddClass("designer-preview-canvas");
+            _frameSettingsCanvas.AddClass("designer-form-settings");
+            foreach (Label heading in new[] { _sourceHeading, _previewHeading, _filesHeading, _outlineHeading, _propertiesHeading, _frameSettingsHeading }) heading.AddClass("designer-heading");
+            foreach (Label label in new[] { _identitySection, _contentSection, _layoutSection, _appearanceSection }) label.AddClass("designer-section");
+            foreach (Label label in new[] { _valueHeading, _controlTypeLabel, _controlType, _idLabel, _classesLabel, _textLabel, _colourLabel, _widthLabel, _heightLabel, _dimensionHelp, _measuredSize, _propertyAvailability, _inlineStyleHeading, _inlineStyleNote }) label.AddClass("designer-label");
+            _activeFileBreadcrumb.AddClass("designer-file-breadcrumb");
+            _saveScopeHint.AddClass("designer-file-save-scope");
             _selection.AddClass("designer-selection");
             _chrome.AddClass("gubb-surface");
             _colour.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
             _colour.Editor.Placeholder = "Inline colour";
+            _valueHeading.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
+            _checkedValue.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
+            _numericValueHost.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
+            _inlineStyleNote.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
             foreach (Label label in _statusLines) label.AddClass("designer-status");
             _addTargetHint.AddClass("designer-target-hint");
             _toolbox.AddClass("designer-tree");
+            _toolbox.AddClass("designer-toolbox");
             _outline.AddClass("designer-tree");
-            foreach (Control field in new Control[] { _path, _text, _value, _source, _inlineStyle, _colour.Editor })
+            _formFiles.AddClass("designer-tree");
+            _formFiles.AddClass("designer-form-files-tree");
+            foreach (UiElement field in new UiElement[] { _path, _text, _checkedValue, _numericValue,
+                         _authoredId, _authoredClasses, _inlineWidth, _inlineHeight, _source, _inlineStyle, _colour.Editor })
                 field.AddClass("designer-field");
-            _sourceFile.AddClass("designer-field");
-            foreach (Button tab in new[] { _toolsTabButton, _inspectorTabButton, _previewTabButton, _sourceTabButton })
+            foreach (Control field in new Control[] { _frameTitleField, _appThemeCssPathField, _frameCssPathField })
+                field.AddClass("designer-field");
+            _frameModeNote.AddClass("designer-form-note");
+            foreach (Label label in new[] { _frameSizeLabel, _frameTitleLabel, _frameModeLabel, _frameThemeLabel,
+                         _frameActiveLabel, _frameHoverLabel, _framePressLabel, _appThemeCssLabel, _frameCssLabel })
+                label.AddClass("designer-form-label");
+            _selectionContextButton.AddClass("designer-tab");
+            _formContextButton.AddClass("designer-tab");
+            foreach (SplitContainer split in new[] { _columnSplit, _workspaceSplit, _workSplit, _rightSplit })
+                split.Divider.AddClass("designer-splitter");
+            foreach (Button tab in new[] { _toolboxTabButton, _filesTabButton, _outlineTabButton,
+                         _inspectorTabButton, _previewTabButton, _sourceTabButton })
                 tab.AddClass("designer-tab");
 
-            _chrome.Add(_toolSurface);
-            _chrome.Add(_inspectorSurface);
-            _chrome.Add(_toolScrollHost);
-            _chrome.Add(_inspectorScrollHost);
-            _chrome.Add(_workSplitHost);
+            _chrome.Add(_columnSplitHost);
+            _columnSplitHost.Add(_columnSplit);
+            _columnSplit.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+            _columnSplit.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Percentage(100));
+            _columnSplit.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Percentage(100));
+            _columnSplit.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(0));
+            _columnSplit.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(0));
+            _columnSplit.FirstPane.Add(_toolSurface);
+            _columnSplit.SecondPane.Add(_workspaceSplitHost);
+            _workspaceSplitHost.Add(_workspaceSplit);
+            _workspaceSplitHost.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            _workspaceSplitHost.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Percentage(100));
+            _workspaceSplitHost.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Percentage(100));
+            _workspaceSplitHost.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(0));
+            _workspaceSplitHost.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(0));
+            _workspaceSplit.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+            _workspaceSplit.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Percentage(100));
+            _workspaceSplit.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Percentage(100));
+            _workspaceSplit.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(0));
+            _workspaceSplit.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(0));
+            _workspaceSplit.FirstPane.Add(_workSplitHost);
+            _workspaceSplit.SecondPane.Add(_rightSplitHost);
+            _rightSplitHost.Add(_rightSplit);
+            _rightSplit.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+            _rightSplit.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Percentage(100));
+            _rightSplit.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Percentage(100));
+            _rightSplit.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(0));
+            _rightSplit.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(0));
             _workSplitHost.Add(_workSplit);
             _workSplit.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
             _workSplit.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Percentage(100));
@@ -673,8 +1009,27 @@ internal static class Program
             _workSplit.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(0));
             _workSplit.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(0));
             _toolScrollHost.Add(_toolScroll);
+            _toolScrollHost.Add(_toolboxScrollBar);
+            _toolScrollHost.Add(_formFilesScrollBar);
+            _previewCanvasHost.Add(_previewCanvasScroll);
+            _previewCanvasScroll.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Percentage(100));
+            _previewCanvasScroll.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Percentage(100));
+            _previewCanvasScroll.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(0));
+            _previewCanvasScroll.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(0));
+            _rightSplit.FirstPane.Add(_outlineSurface);
+            _outlineSurface.Add(_outlineHeading);
+            _outlineSurface.Add(_outlineScrollHost);
+            _outlineScrollHost.Add(_outlineScroll);
+            _outlineScrollHost.Add(_outlineScrollBar);
+            _rightSplit.SecondPane.Add(_inspectorSurface);
+            _inspectorSurface.Add(_propertiesHeading);
+            _inspectorSurface.Add(_selectionContextButton);
+            _inspectorSurface.Add(_formContextButton);
+            _inspectorSurface.Add(_inspectorScrollHost);
             _inspectorScrollHost.Add(_inspectorScroll);
-            foreach (ScrollPanel scroll in new[] { _toolScroll, _inspectorScroll })
+            _toolSurface.Add(_filesHeading);
+            _toolSurface.Add(_toolScrollHost);
+            foreach (ScrollPanel scroll in new[] { _toolScroll, _outlineScroll, _inspectorScroll })
             {
                 scroll.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Percentage(100));
                 scroll.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Percentage(100));
@@ -682,23 +1037,54 @@ internal static class Program
                 scroll.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(0));
             }
             _toolScroll.Content.Add(_toolCanvas);
+            _outlineScroll.Content.Add(_outlineCanvas);
             _inspectorScroll.Content.Add(_inspectorCanvas);
-            _inspectorCanvas.Add(_selection); _chromeControls.Add(_selection);
-            _inspectorCanvas.Add(_editPartialSourceButton); _chromeControls.Add(_editPartialSourceButton);
-            _inspectorCanvas.Add(_text); _chromeControls.Add(_text);
-            _inspectorCanvas.Add(_valueHeading); _chromeControls.Add(_valueHeading);
-            _inspectorCanvas.Add(_value); _chromeControls.Add(_value);
-            _inspectorCanvas.Add(_colour); _chromeControls.Add(_colour.Editor); _chromeControls.Add(_colour.Swatch);
+            _frameSettingsCanvas.Id = "designer-frame-settings-canvas";
+            _previewCanvasScroll.Content.Add(_previewCanvas);
+            _numericValueHost.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            _numericValueHost.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Percentage(100));
+            _numericValue.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Percentage(100));
+            _numericValue.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(0));
+            _numericValueHost.Add(_numericValue);
+            _chromeControls.Add(_propertiesHeading);
+            _chromeControls.Add(_selectionContextButton);
+            _chromeControls.Add(_formContextButton);
+            _inspectorCanvas.Add(_selectionInspectorCanvas);
+            _inspectorCanvas.Add(_frameSettingsCanvas);
+            foreach (Label label in new[] { _identitySection, _contentSection, _layoutSection, _appearanceSection,
+                         _controlTypeLabel, _controlType, _idLabel, _classesLabel, _textLabel, _colourLabel,
+                         _widthLabel, _heightLabel, _dimensionHelp, _measuredSize, _propertyAvailability })
+            { _selectionInspectorCanvas.Add(label); _chromeControls.Add(label); }
+            _selectionInspectorCanvas.Add(_selection); _chromeControls.Add(_selection);
+            _selectionInspectorCanvas.Add(_editPartialSourceButton); _chromeControls.Add(_editPartialSourceButton);
+            _selectionInspectorCanvas.Add(_text); _chromeControls.Add(_text);
+            _selectionInspectorCanvas.Add(_valueHeading); _chromeControls.Add(_valueHeading);
+            _selectionInspectorCanvas.Add(_checkedValue); _chromeControls.Add(_checkedValue);
+            _selectionInspectorCanvas.Add(_numericValueHost); _chromeControls.Add(_numericValueHost); _chromeControls.Add(_numericValue);
+            _selectionInspectorCanvas.Add(_colour); _chromeControls.Add(_colour.Editor); _chromeControls.Add(_colour.Swatch);
             foreach (Control control in new Control[]
                 { _applyPropertiesButton, clearColor, _authoredId, _authoredClasses, _inlineWidth, _inlineHeight, _applyInspectorFields })
-            { _inspectorCanvas.Add(control); _chromeControls.Add(control); }
-            _toolCanvas.Add(_outlineHeading); _chromeControls.Add(_outlineHeading);
-            _toolCanvas.Add(_outline);
+            { _selectionInspectorCanvas.Add(control); _chromeControls.Add(control); }
+            _frameSettingsCanvas.Add(_frameSettingsHeading);
+            foreach (Label label in new[] { _frameSizeLabel, _frameTitleLabel, _frameModeLabel, _frameThemeLabel,
+                         _frameActiveLabel, _frameHoverLabel, _framePressLabel, _appThemeCssLabel, _frameCssLabel })
+            { _frameSettingsCanvas.Add(label); _chromeControls.Add(label); }
+            _chromeControls.Add(_outlineHeading);
+            _chromeControls.Add(_toolboxScrollBar);
+            _chromeControls.Add(_formFilesScrollBar);
+            _chromeControls.Add(_outlineScrollBar);
+            _outlineCanvas.Add(_outline);
             _workSplit.SecondPane.Add(_inlineStyleHeading); _chromeControls.Add(_inlineStyleHeading);
+            _workSplit.SecondPane.Add(_inlineStyleNote); _chromeControls.Add(_inlineStyleNote);
             _workSplit.SecondPane.Add(_sourceHeading); _chromeControls.Add(_sourceHeading);
-            _workSplit.SecondPane.Add(_sourceFile); _chromeControls.Add(_sourceFile);
             _workSplit.FirstPane.Add(_previewHeading); _chromeControls.Add(_previewHeading);
-            foreach (Button tab in new[] { _toolsTabButton, _inspectorTabButton, _previewTabButton, _sourceTabButton })
+            _workSplit.FirstPane.Add(_previewCanvasHost); _chromeControls.Add(_previewCanvasHost);
+            foreach (UiElement control in new UiElement[] { _frameModeSelector, _frameThemeSelector,
+                         _frameActiveSelector, _frameHoverSelector, _framePressSelector, _frameTitleField,
+                         _appThemeCssPathField, _frameCssPathField, _applyFrameSettingsButton, _frameModeNote })
+            { _frameSettingsCanvas.Add(control); _chromeControls.Add(control); }
+            foreach (Button tab in new[] { _toolboxTabButton, _filesTabButton, _outlineTabButton,
+                         _inspectorTabButton, _previewTabButton, _sourceTabButton })
             { _chrome.Add(tab); _chromeControls.Add(tab); }
             _workSplit.SecondPane.Add(_source); _chromeControls.Add(_source);
             _workSplit.SecondPane.Add(_inlineStyle); _chromeControls.Add(_inlineStyle);
@@ -714,8 +1100,12 @@ internal static class Program
             foreach (Control control in new Control[] { open, save, run, _toggleCssButton })
             { _chrome.Add(control); _chromeControls.Add(control); }
             foreach (Control control in new Control[] { remove, up, down, previous, next, parent })
-            { _inspectorCanvas.Add(control); _chromeControls.Add(control); }
+            { _selectionInspectorCanvas.Add(control); _chromeControls.Add(control); }
             _toolCanvas.Add(_toolboxSearch); _chromeControls.Add(_toolboxSearch);
+            _chromeControls.Add(_filesHeading);
+            _toolCanvas.Add(_activeFileBreadcrumb); _chromeControls.Add(_activeFileBreadcrumb);
+            _toolCanvas.Add(_saveScopeHint); _chromeControls.Add(_saveScopeHint);
+            _toolCanvas.Add(_formFiles);
             _toolCanvas.Add(_addTargetHint); _chromeControls.Add(_addTargetHint);
             _toolCanvas.Add(_toolbox);
             _toolCanvas.Add(_addKind); _chromeControls.Add(_addKind);
@@ -730,12 +1120,42 @@ internal static class Program
             foreach (var group in ToolboxGroups) _toolboxExpansion[group.Key] = true;
             RefreshToolbox();
             RefreshPaletteSlots();
-            _workSplit.FirstPane.Add(_preview); _chromeControls.Add(_preview);
+            _previewCanvas.Add(_framePreview); _chromeControls.Add(_framePreview);
+            _previewCanvas.Add(_preview); _chromeControls.Add(_preview);
             _workSplit.PreferredFirstSizeChanged += (_, args) =>
             {
                 if (!_applyingSplitSize && !_lastCompactWork)
                 {
+                    using var trace = ResizeTrace("designer.split.work");
                     _normalPreviewHeight = args.NewValue;
+                    if (_window is not null) ApplyLayout(_lastViewport);
+                }
+            };
+            _rightSplit.PreferredFirstSizeChanged += (_, args) =>
+            {
+                if (!_applyingRightSplitSize && !_lastCompactWork && _lastViewport.Width >= 1000)
+                {
+                    using var trace = ResizeTrace("designer.split.right");
+                    _normalOutlineHeight = args.NewValue;
+                    if (_window is not null) ApplyLayout(_lastViewport);
+                }
+            };
+            _columnSplit.PreferredFirstSizeChanged += (_, args) =>
+            {
+                if (!_applyingColumnSplitSize && !_lastCompactWork && _lastViewport.Width >= 1000)
+                {
+                    using var trace = ResizeTrace("designer.split.column");
+                    _normalToolWidth = args.NewValue;
+                    if (_window is not null) ApplyLayout(_lastViewport);
+                }
+            };
+            _workspaceSplit.PreferredFirstSizeChanged += (_, args) =>
+            {
+                if (!_applyingWorkspaceSplitSize && !_lastCompactWork && _lastViewport.Width >= 1000)
+                {
+                    using var trace = ResizeTrace("designer.split.workspace");
+                    double workspaceWidth = Math.Max(1, _lastViewport.Width - 24 - _normalToolWidth - 8);
+                    _normalPropertiesWidth = Math.Max(280, workspaceWidth - args.NewValue - 8);
                     if (_window is not null) ApplyLayout(_lastViewport);
                 }
             };
@@ -744,7 +1164,7 @@ internal static class Program
             if (SourceOnly) SetSourceOnlyControls();
             else if (PreserveSource) SetPreserveSourceControls();
             if (_cssInputs.Count > 0)
-                _inlineStyleHeading.Text = "Edit linked CSS externally, then Apply HTML";
+                _inlineStyleHeading.Text = "Edit linked CSS externally (raw declarations), then Apply HTML";
             if (startupSource is not null)
             {
                 string opened = $"Opened {Path.GetFileName(startupPath)}.";
@@ -771,11 +1191,12 @@ internal static class Program
 
         private void SetSourceOnlyControls()
         {
-            _inlineStyleHeading.Text = "Authored inline CSS · view only";
+            _inlineStyleHeading.Text = "Authored inline CSS (raw declarations) · view only";
             _previewHeading.Text = "Preview · source-only";
             _path.IsEnabled = !CatalogueMode;
             _text.IsEnabled = false;
-            _value.IsEnabled = false;
+            _checkedValue.IsEnabled = false;
+            _numericValue.IsEnabled = false;
             _colour.IsEnabled = false;
             _colour.Editor.IsEnabled = false;
             _colour.Swatch.IsEnabled = false;
@@ -802,13 +1223,13 @@ internal static class Program
             {
                 SetSourceOnlyControls();
                 RefreshWorkbenchRunAvailability();
-                _inlineStyleHeading.Text = "Edit linked CSS, then Apply";
+                _inlineStyleHeading.Text = "Edit linked CSS (raw declarations), then Apply";
                 ApplyLayout(_lastViewport);
                 return;
             }
 
             _path.IsEnabled = true;
-            _inlineStyleHeading.Text = "Authored inline CSS:";
+            _inlineStyleHeading.Text = "Authored inline CSS (raw declarations)";
             _colour.IsEnabled = true;
             _colour.Editor.IsEnabled = true;
             _colour.Swatch.IsEnabled = true;
@@ -832,10 +1253,11 @@ internal static class Program
 
         private void SetPreserveSourceControls()
         {
-            _inlineStyleHeading.Text = "Authored inline CSS · view only";
+            _inlineStyleHeading.Text = "Authored inline CSS (raw declarations) · view only";
             _path.IsEnabled = !CatalogueMode;
             _text.IsEnabled = false;
-            _value.IsEnabled = false;
+            _checkedValue.IsEnabled = false;
+            _numericValue.IsEnabled = false;
             _colour.IsEnabled = false;
             _colour.Editor.IsEnabled = false;
             _colour.Swatch.IsEnabled = false;
@@ -868,11 +1290,23 @@ internal static class Program
         internal int Run()
         {
             using UiContext context = Win32Hosting.CreateContext(_rendering, new UiContextOptions());
-            UiWindow window = context.OpenWindow(UiContent.Automatic(_chrome), new UiWindowOptions("Gubb Designer", 1180, 760));
+            string? tracePath = Environment.GetEnvironmentVariable("GUBB_DESIGNER_RESIZE_LOG");
+            bool traceEnabled = !string.IsNullOrWhiteSpace(tracePath);
+            UiWindow window = context.OpenWindow(UiContent.Automatic(_chrome),
+                new UiWindowOptions(traceEnabled ? "Gubb Designer [resize timing - bounds fix]" : "Gubb Designer", 1180, 760));
             _window = window;
             window.GeometryChanged += WindowGeometryChanged;
+            IDisposable? resizeHotkey = null;
             try
             {
+                if (traceEnabled)
+                {
+                    _resizeTrace = new DesignerResizeTrace(Path.GetFullPath(tracePath!), window);
+                    resizeHotkey = Hotkeys.Register(window, new KeyChord(Hotkey.F8), ToggleResizeTrace);
+                    SetStatus("Resize timing capture is available; press F8 to start or stop it.");
+                }
+                _formFileIcons = window.AttachDesignerFileIcons();
+                RefreshFormFiles();
                 if (window.Geometry is { } geometry) ApplyLayout(geometry.ContentBounds);
                 _dragDrop = window.DragDrop;
                 _dragTargetRegistration = _dragDrop.RegisterTarget(_preview, CanAcceptPreviewDrop, TryAppendDraggedControl, PreviewDropFeedback);
@@ -886,11 +1320,42 @@ internal static class Program
             }
             finally
             {
+                try { _resizeTrace?.Dispose(); }
+                catch (Exception error) { Console.Error.WriteLine($"Designer resize trace could not be finalised: {error}"); }
+                _resizeTrace = null;
+                resizeHotkey?.Dispose();
                 window.GeometryChanged -= WindowGeometryChanged;
+                unchecked { _formFilesGeneration++; }
                 _window = null;
             }
             return 0;
         }
+
+        private void ToggleResizeTrace()
+        {
+            DesignerResizeTrace? trace = _resizeTrace;
+            UiWindow? window = _window;
+            if (trace is null || window is null) return;
+            try
+            {
+                if (!trace.IsRecording)
+                {
+                    SetStatus("Resize timing capture started; press F8 to stop and write the log.");
+                    trace.Start(window);
+                    return;
+                }
+                string path = trace.StopAndWrite();
+                Console.WriteLine($"Designer resize timing written: {path}");
+                SetStatus($"Resize timing log written: {path}");
+            }
+            catch (Exception error)
+            {
+                Console.Error.WriteLine($"Designer resize timing failed: {error}");
+                SetStatus($"Resize timing failed: {error.Message}");
+            }
+        }
+
+        private UiBenchmarkTrace.Scope ResizeTrace(string phase) => _resizeTrace?.Begin(phase) ?? default;
 
         private void WindowGeometryChanged(object? sender, EventArgs args)
         {
@@ -912,6 +1377,9 @@ internal static class Program
             }
             Exception? error = null;
             try { RetireDragSource(); } catch (Exception caught) { error = caught; }
+            unchecked { _formFilesGeneration++; }
+            try { _formFileIcons?.Dispose(); } catch (Exception caught) { error = error is null ? caught : new AggregateException(error, caught); }
+            _formFileIcons = null;
             _preview.ElementClicked -= PreviewElementClicked;
             _outline.SelectionChanged -= OutlineSelectionChanged;
             foreach (Button representation in _dragRepresentations)
@@ -932,33 +1400,75 @@ internal static class Program
         private static void Place(UiElement control, double x, double y, double width, double height)
         {
             LocalStyle style = control.LocalStyle;
-            style.Set(LayoutProperties.Position, PositionMode.Absolute);
-            style.Set(LayoutProperties.Left, LayoutInset.Pixels(x));
-            style.Set(LayoutProperties.Top, LayoutInset.Pixels(y));
-            style.Set(LayoutProperties.Right, LayoutInset.Auto);
-            style.Set(LayoutProperties.Bottom, LayoutInset.Auto);
-            style.Set(LayoutProperties.Width, LayoutLength.Pixels(width));
-            style.Set(LayoutProperties.Height, LayoutLength.Pixels(height));
-            style.Set(LayoutProperties.BoxSizing, LayoutBoxSizing.BorderBox);
-            style.Set(LayoutProperties.MarginLeft, 0d); style.Set(LayoutProperties.MarginRight, 0d);
-            style.Set(LayoutProperties.MarginTop, 0d); style.Set(LayoutProperties.MarginBottom, 0d);
-            style.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(0));
-            style.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(0));
+            SetIfChanged(style, LayoutProperties.Position, PositionMode.Absolute);
+            SetIfChanged(style, LayoutProperties.Left, LayoutInset.Pixels(x));
+            SetIfChanged(style, LayoutProperties.Top, LayoutInset.Pixels(y));
+            SetIfChanged(style, LayoutProperties.Right, LayoutInset.Auto);
+            SetIfChanged(style, LayoutProperties.Bottom, LayoutInset.Auto);
+            SetIfChanged(style, LayoutProperties.Width, LayoutLength.Pixels(width));
+            SetIfChanged(style, LayoutProperties.Height, LayoutLength.Pixels(height));
+            SetIfChanged(style, LayoutProperties.BoxSizing, LayoutBoxSizing.BorderBox);
+            SetIfChanged(style, LayoutProperties.MarginLeft, 0d); SetIfChanged(style, LayoutProperties.MarginRight, 0d);
+            SetIfChanged(style, LayoutProperties.MarginTop, 0d); SetIfChanged(style, LayoutProperties.MarginBottom, 0d);
+            SetIfChanged(style, LayoutProperties.MinWidth, LayoutLength.Pixels(0));
+            SetIfChanged(style, LayoutProperties.MinHeight, LayoutLength.Pixels(0));
             if (control is Button && height <= 24)
             {
-                style.Set(LayoutProperties.PaddingLeft, 0d); style.Set(LayoutProperties.PaddingRight, 0d);
-                style.Set(LayoutProperties.PaddingTop, 0d); style.Set(LayoutProperties.PaddingBottom, 0d);
+                SetIfChanged(style, LayoutProperties.PaddingLeft, 0d); SetIfChanged(style, LayoutProperties.PaddingRight, 0d);
+                SetIfChanged(style, LayoutProperties.PaddingTop, 0d); SetIfChanged(style, LayoutProperties.PaddingBottom, 0d);
             }
         }
 
+        private static void SetIfChanged<T>(LocalStyle style, StyleProperty<T> property, T value)
+        {
+            if (!style.TryGet(property, out T current) || !EqualityComparer<T>.Default.Equals(current, value))
+                style.Set(property, value);
+        }
+
+        private static void SetPreferredFirstSizeIfChanged(SplitContainer split, double value)
+        {
+            if (Math.Abs(split.PreferredFirstSize - value) > 1e-6)
+                split.PreferredFirstSize = value;
+        }
+
+        private static void SetDividerThicknessIfVisible(SplitContainer split, double thickness)
+        {
+            if (thickness > 0)
+            {
+                if (Math.Abs(split.DividerThickness - thickness) > 1e-6)
+                    split.DividerThickness = thickness;
+                SetIfChanged(split.Divider.LocalStyle, LayoutProperties.Display, LayoutDisplay.Block);
+            }
+            else
+                SetIfChanged(split.Divider.LocalStyle, LayoutProperties.Display, LayoutDisplay.None);
+        }
+
+        private FramePreparationKey FrameKey(DesignerFrameSettings settings, StyleSheet[] appThemeStyleSheets,
+            StyleSheet[]? frameStyleSheets) => new(settings.Mode, appThemeStyleSheets, frameStyleSheets,
+                _frameClientRequest, _window?.Geometry?.Scale ?? 1, settings.Title, settings.Active,
+                settings.HoveredButton, settings.PressedButton);
+
+        private void RememberPublishedFrame(FramePreparationKey key) => _publishedFrameKey = key;
+
         private void ApplyLayout(LogicalBounds viewport)
         {
+            using var trace = ResizeTrace("designer.layout.apply");
             const double compactColumnWidth = 1000;
-            bool wasCompactColumns = _lastViewport.Width < compactColumnWidth;
             _lastViewport = viewport;
             double w = Math.Max(1, viewport.Width), h = Math.Max(1, viewport.Height);
-            _statusLineCharacters = Math.Max(12, (int)((w - 184) / 8));
-            RefreshStatusLines();
+            int statusLineCharacters = Math.Max(12, (int)((w - 184) / 8));
+            if (_statusLineCharacters != statusLineCharacters)
+            {
+                _statusLineCharacters = statusLineCharacters;
+                RefreshStatusLines();
+            }
+            string frameModeNote = _appliedFrameSettings.Mode switch
+            {
+                UiFrameMode.Native => "Native mode: this preview is client-only; Run opens the OS frame.",
+                UiFrameMode.Frameless => "Frameless mode: the preview and Run have no frame insets.",
+                _ => "Gubb-drawn mode: caption artwork is shown for inspection; it does not perform window actions."
+            };
+            if (_frameModeNote.Text != frameModeNote) _frameModeNote.Text = frameModeNote;
             double commandWidth = 62 + 6 + 62 + 6 + 62 + 6 + 88;
             double pathWidth = Math.Max(80, w - commandWidth - 44);
             Place(_path, 12, 10, pathWidth, 32);
@@ -978,172 +1488,314 @@ internal static class Program
             }
             double bottom = Math.Max(top + 80, h - 76);
             bool compactColumns = w < compactColumnWidth;
-            if (compactColumns && !wasCompactColumns &&
-                (_colour.Editor.IsFocused || _inspectorScroll.VerticalScrollBar.IsFocused ||
-                    _inspectorCanvas.Children.OfType<Control>().Any(control => control.IsFocused)))
-                _inspectorTabSelected = true;
             bool compactWork = w < 780 || h < 440;
             _lastCompactWork = compactWork;
-            double toolWidth = compactColumns ? Math.Clamp(w * .23, 142, 188) : 210;
-            double inspectorWidth = compactColumns ? Math.Clamp(w * .23, 142, 188) : 246;
-            double centreX = 12 + toolWidth + 14;
-            double inspectorX = compactColumns ? 12 : w - inspectorWidth - 12;
-            double centreWidth = Math.Max(120, compactColumns ? w - centreX - 12 : inspectorX - centreX - 12);
-            double panelHeight = bottom - top;
-            double toolTop = top + (compactColumns ? 36 : 0);
-            double inspectorTop = top + (compactColumns ? 36 : 0);
-            double workTop = top + (compactWork ? 36 : 0);
+            double panelTabHeight = 32;
+            double workTabHeight = compactWork ? 32 : 0;
+            double workTop = top + panelTabHeight + workTabHeight;
+            double panelHeight = Math.Max(1, bottom - workTop);
+            bool showToolColumn = !compactColumns || (!_outlineTabSelected && !_inspectorTabSelected);
+            bool showRightPanels = !compactColumns || _outlineTabSelected || _inspectorTabSelected;
+            double outerWidth = Math.Max(1, w - 24);
+            double toolWidth = showToolColumn
+                ? compactColumns ? Math.Clamp(w * .32, 180, 238) : Math.Clamp(_normalToolWidth, 260, 380)
+                : 0;
+            double columnDivider = showToolColumn ? 8 : 0;
+            double workspaceWidth = Math.Max(1, outerWidth - toolWidth - columnDivider);
+            double propertiesWidth = showRightPanels
+                ? compactColumns ? Math.Clamp(w * .34, 190, 250) : Math.Clamp(_normalPropertiesWidth, 280, 380)
+                : 0;
+            double workspaceDivider = showRightPanels ? 8 : 0;
+            double centreWidth = Math.Max(120, workspaceWidth - propertiesWidth - workspaceDivider);
 
-            foreach (Button tab in new[] { _toolsTabButton, _inspectorTabButton })
-                tab.LocalStyle.Set(LayoutProperties.Display, compactColumns ? LayoutDisplay.Block : LayoutDisplay.None);
+            foreach (Button tab in new[] { _toolboxTabButton, _filesTabButton })
+                SetIfChanged(tab.LocalStyle, LayoutProperties.Display, LayoutDisplay.Block);
+            foreach (Button tab in new[] { _outlineTabButton, _inspectorTabButton })
+                SetIfChanged(tab.LocalStyle, LayoutProperties.Display, compactColumns ? LayoutDisplay.Block : LayoutDisplay.None);
             foreach (Button tab in new[] { _previewTabButton, _sourceTabButton })
-                tab.LocalStyle.Set(LayoutProperties.Display, compactWork ? LayoutDisplay.Block : LayoutDisplay.None);
-            Place(_toolsTabButton, 12, top, 82, 28);
-            Place(_inspectorTabButton, 98, top, 94, 28);
-            Place(_previewTabButton, centreX, top, 94, 28);
-            Place(_sourceTabButton, centreX + 100, top, 82, 28);
-            SetSelectedTab(_toolsTabButton, !_inspectorTabSelected);
+                SetIfChanged(tab.LocalStyle, LayoutProperties.Display, compactWork ? LayoutDisplay.Block : LayoutDisplay.None);
+            Place(_toolboxTabButton, 12, top, 82, 28);
+            Place(_filesTabButton, 98, top, 70, 28);
+            Place(_outlineTabButton, 174, top, 100, 28);
+            Place(_inspectorTabButton, 280, top, 92, 28);
+            SetSelectedTab(_toolboxTabButton, !_filesTabSelected && !_outlineTabSelected && !_inspectorTabSelected);
+            SetSelectedTab(_filesTabButton, _filesTabSelected);
+            SetSelectedTab(_outlineTabButton, _outlineTabSelected);
             SetSelectedTab(_inspectorTabButton, _inspectorTabSelected);
+            double workspaceTabX = showToolColumn ? 12 + toolWidth + columnDivider + 8 : 20;
+            Place(_previewTabButton, workspaceTabX, top + panelTabHeight, 94, 28);
+            Place(_sourceTabButton, workspaceTabX + 100, top + panelTabHeight, 82, 28);
             SetSelectedTab(_previewTabButton, !_sourceTabSelected);
             SetSelectedTab(_sourceTabButton, _sourceTabSelected);
 
-            LayoutToolPane(12, toolTop, toolWidth, panelHeight);
-            bool showInspector = !compactColumns || _inspectorTabSelected;
+            Place(_columnSplitHost, 12, workTop, outerWidth, panelHeight);
+            _columnSplit.FirstPaneMinimum = showToolColumn
+                ? compactColumns ? Math.Min(170, toolWidth) : Math.Min(260, toolWidth)
+                : 0;
+            _columnSplit.SecondPaneMinimum = compactColumns
+                ? Math.Min(180, workspaceWidth)
+                : Math.Max(180, outerWidth - columnDivider - 380);
+            SetDividerThicknessIfVisible(_columnSplit, columnDivider);
+            _columnSplit.IsResizingEnabled = !compactColumns;
+            _columnSplit.IsSplitterTabStop = !compactColumns;
+            _applyingColumnSplitSize = true;
+            SetPreferredFirstSizeIfChanged(_columnSplit, toolWidth);
+            _applyingColumnSplitSize = false;
+
+            _workspaceSplit.FirstPaneMinimum = compactColumns
+                ? Math.Min(150, centreWidth)
+                : Math.Max(180, workspaceWidth - workspaceDivider - 380);
+            _workspaceSplit.SecondPaneMinimum = showRightPanels
+                ? compactColumns ? Math.Min(180, propertiesWidth) : 280
+                : 0;
+            SetDividerThicknessIfVisible(_workspaceSplit, workspaceDivider);
+            _workspaceSplit.IsResizingEnabled = !compactColumns && showRightPanels;
+            _workspaceSplit.IsSplitterTabStop = !compactColumns && showRightPanels;
+            _applyingWorkspaceSplitSize = true;
+            SetPreferredFirstSizeIfChanged(_workspaceSplit, centreWidth);
+            _applyingWorkspaceSplitSize = false;
+
+            SetIfChanged(_toolSurface.LocalStyle, LayoutProperties.Display, showToolColumn ? LayoutDisplay.Block : LayoutDisplay.None);
+            SetIfChanged(_toolScrollHost.LocalStyle, LayoutProperties.Display, showToolColumn ? LayoutDisplay.Block : LayoutDisplay.None);
+            SetIfChanged(_rightSplitHost.LocalStyle, LayoutProperties.Display, showRightPanels ? LayoutDisplay.Block : LayoutDisplay.None);
+            Place(_toolSurface, 0, 0, toolWidth, panelHeight);
+            bool filesView = _leftToolView == LeftToolView.Files;
+            SetIfChanged(_filesHeading.LocalStyle, LayoutProperties.Display, filesView ? LayoutDisplay.Block : LayoutDisplay.None);
+            double toolContentTop = filesView ? 32 : 0;
+            if (filesView) PlaceChrome(_filesHeading, 8, 4, Math.Max(1, toolWidth - 16), 24);
+            double toolContentHeight = Math.Max(1, panelHeight - toolContentTop);
+            Place(_toolScrollHost, 0, toolContentTop, toolWidth, toolContentHeight);
+            _toolScroll.ViewportHeight = toolContentHeight;
+            double toolCanvasWidth = Math.Max(1, toolWidth - 14);
+            double toolCanvasHeight = showToolColumn ? LayoutToolPane(toolCanvasWidth, toolContentHeight) : 1;
+            SetScrollCanvasExtent(_toolCanvas, toolCanvasWidth, toolCanvasHeight);
+
+            SetIfChanged(_outlineSurface.LocalStyle, LayoutProperties.Display,
+                compactColumns && !_outlineTabSelected ? LayoutDisplay.None : LayoutDisplay.Block);
+            SetIfChanged(_inspectorSurface.LocalStyle, LayoutProperties.Display,
+                compactColumns && !_inspectorTabSelected ? LayoutDisplay.None : LayoutDisplay.Block);
+            double rightDivider = compactColumns ? 0 : 8;
+            double minimumRightPaneHeight = Math.Max(0, Math.Min(120, (panelHeight - rightDivider) / 2));
+            _rightSplit.FirstPaneMinimum = compactColumns
+                ? (_outlineTabSelected ? Math.Min(100, panelHeight) : 0)
+                : minimumRightPaneHeight;
+            _rightSplit.SecondPaneMinimum = compactColumns
+                ? (_inspectorTabSelected ? Math.Min(100, panelHeight) : 0)
+                : minimumRightPaneHeight;
+            SetDividerThicknessIfVisible(_rightSplit, rightDivider);
+            _rightSplit.IsResizingEnabled = !compactColumns;
+            _rightSplit.IsSplitterTabStop = !compactColumns;
+            double maximumOutlineHeight = Math.Max(_rightSplit.FirstPaneMinimum,
+                panelHeight - rightDivider - _rightSplit.SecondPaneMinimum);
+            _applyingRightSplitSize = true;
+            SetPreferredFirstSizeIfChanged(_rightSplit, compactColumns
+                ? _outlineTabSelected ? panelHeight : 0
+                : Math.Clamp(_normalOutlineHeight, _rightSplit.FirstPaneMinimum, maximumOutlineHeight));
+            _applyingRightSplitSize = false;
+            double outlinePaneHeight = Math.Clamp(_rightSplit.PreferredFirstSize,
+                _rightSplit.FirstPaneMinimum, maximumOutlineHeight);
+            double propertiesPaneHeight = Math.Max(0, panelHeight - outlinePaneHeight - rightDivider);
+            Place(_outlineSurface, 0, 0, propertiesWidth, outlinePaneHeight);
+            PlaceChrome(_outlineHeading, 8, 4, Math.Max(1, propertiesWidth - 16), 24);
+            double outlineContentHeight = Math.Max(1, outlinePaneHeight - 32);
+            Place(_outlineScrollHost, 0, 32, propertiesWidth, outlineContentHeight);
+            Place(_inspectorSurface, 0, 0, propertiesWidth, propertiesPaneHeight);
+            PlaceChrome(_propertiesHeading, 8, 4, Math.Max(1, propertiesWidth - 16), 24);
+            double contextButtonWidth = Math.Max(1, (propertiesWidth - 22) / 2);
+            PlaceChrome(_selectionContextButton, 8, 32, contextButtonWidth, 28);
+            PlaceChrome(_formContextButton, 14 + contextButtonWidth, 32, contextButtonWidth, 28);
+            SetSelectedTab(_selectionContextButton, !_formSettingsSelected);
+            SetSelectedTab(_formContextButton, _formSettingsSelected);
+            double inspectorContentHeight = Math.Max(1, propertiesPaneHeight - 64);
+            Place(_inspectorScrollHost, 0, 64, propertiesWidth, inspectorContentHeight);
+            _outlineScroll.ViewportHeight = outlineContentHeight;
+            _inspectorScroll.ViewportHeight = inspectorContentHeight;
+            double rightCanvasWidth = Math.Max(1, propertiesWidth - 14);
+            LayoutOutline(rightCanvasWidth, outlineContentHeight);
+            SetScrollCanvasExtent(_outlineCanvas, rightCanvasWidth, outlineContentHeight);
+            LayoutInspectorPane(rightCanvasWidth);
+
             bool showSource = !compactWork || _sourceTabSelected;
             bool showPreview = !compactWork || !_sourceTabSelected;
-            _inspectorSurface.LocalStyle.Set(LayoutProperties.Display, showInspector ? LayoutDisplay.Block : LayoutDisplay.None);
-            _inspectorScrollHost.LocalStyle.Set(LayoutProperties.Display, showInspector ? LayoutDisplay.Block : LayoutDisplay.None);
-            _inspectorScroll.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
-            Place(_inspectorSurface, inspectorX - 6, inspectorTop - 4, inspectorWidth + 12, Math.Max(1, bottom - inspectorTop + 4));
-            Place(_inspectorScrollHost, inspectorX, inspectorTop, inspectorWidth, Math.Max(1, bottom - inspectorTop));
-            _inspectorScroll.ViewportHeight = Math.Max(1, bottom - inspectorTop);
-
-            LayoutInspectorPane(Math.Max(1, inspectorWidth - 14));
             foreach (Control control in new Control[] { FindButton("Previous"), FindButton("Next"), FindButton("Parent") })
-                control.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
+                SetIfChanged(control.LocalStyle, LayoutProperties.Display, LayoutDisplay.None);
 
-            double splitHeight = Math.Max(1, bottom - workTop);
+            double splitHeight = panelHeight;
             double divider = compactWork ? 1 : 8;
             double minimumPreview = compactWork ? 0 : Math.Min(120, splitHeight * .3);
             bool showInlineEditor = _cssVisible && showSource;
             double requestedInlineHeight = showInlineEditor ? Math.Clamp(splitHeight * .15, 48, 82) : 0;
-            double sourceHeaderHeight = _relativeCssSession.Files.Count > 0 ? 58 : 28;
-            double sourceBaseMinimum = 34 + sourceHeaderHeight + 96 + 8;
+            int sourceActionRows = SourceActionRowCount(Math.Max(1, centreWidth - 16));
+            double sourceHeaderHeight = 32 + sourceActionRows * 26 + Math.Max(0, sourceActionRows - 1) * 4;
+            double sourceBaseMinimum = 56 + sourceHeaderHeight + 96 + 8;
             double inlineCapacity = Math.Max(0, splitHeight - divider - minimumPreview - sourceBaseMinimum);
             double inlineHeight = Math.Min(requestedInlineHeight, inlineCapacity);
             double sourceMinimum = sourceBaseMinimum + inlineHeight;
             double effectivePreviewHeight = compactWork ? (showSource ? 0 : splitHeight) :
                 Math.Clamp(_normalPreviewHeight, minimumPreview, Math.Max(minimumPreview, splitHeight - divider - sourceMinimum));
             double effectiveSourceHeight = compactWork ? splitHeight : Math.Max(1, splitHeight - effectivePreviewHeight - divider);
-            Place(_workSplitHost, centreX, workTop, centreWidth, splitHeight);
+            Place(_workSplitHost, 0, 0, centreWidth, splitHeight);
+            Place(_rightSplitHost, 0, 0, propertiesWidth, splitHeight);
             _workSplit.FirstPaneMinimum = minimumPreview;
             _workSplit.SecondPaneMinimum = compactWork ? 0 : Math.Min(sourceMinimum, splitHeight - minimumPreview - divider);
             _workSplit.DividerThickness = divider;
             _workSplit.IsResizingEnabled = !compactWork;
             _workSplit.IsSplitterTabStop = !compactWork;
             _applyingSplitSize = true;
-            _workSplit.PreferredFirstSize = effectivePreviewHeight;
+            SetPreferredFirstSizeIfChanged(_workSplit, effectivePreviewHeight);
             _applyingSplitSize = false;
-            _workSplit.FirstPane.LocalStyle.Set(LayoutProperties.Display, showPreview ? LayoutDisplay.Block : LayoutDisplay.None);
-            _workSplit.SecondPane.LocalStyle.Set(LayoutProperties.Display, showSource ? LayoutDisplay.Block : LayoutDisplay.None);
+            SetIfChanged(_workSplit.FirstPane.LocalStyle, LayoutProperties.Display, showPreview ? LayoutDisplay.Block : LayoutDisplay.None);
+            SetIfChanged(_workSplit.SecondPane.LocalStyle, LayoutProperties.Display, showSource ? LayoutDisplay.Block : LayoutDisplay.None);
             double previewPaneHeight = showPreview ? effectivePreviewHeight : 1;
             PlaceChrome(_previewHeading, 8, 6, centreWidth - 16, 24);
-            PlaceChrome(_preview, 0, 32, centreWidth, Math.Max(1, previewPaneHeight - 32));
-            _previewHeading.LocalStyle.Set(LayoutProperties.Display, showPreview ? LayoutDisplay.Block : LayoutDisplay.None);
-            _preview.SetViewport(new LogicalBounds(0, 0, centreWidth, Math.Max(1, previewPaneHeight - 32)));
+            double canvasTop = 34;
+            double canvasOuterHeight = Math.Max(1, previewPaneHeight - canvasTop - 4);
+            ScrollPanelGutterMetrics canvasGutters = _previewCanvasScroll.GutterMetrics;
+            double canvasViewportHeight = Math.Max(1, canvasOuterHeight - canvasGutters.HorizontalHeight);
+            double canvasViewportWidth = Math.Max(1, centreWidth - canvasGutters.VerticalWidth);
+            _previewCanvasScroll.ViewportHeight = canvasViewportHeight;
+            PlaceChrome(_previewCanvasHost, 0, canvasTop, centreWidth, canvasOuterHeight);
+            FramePreparationKey frameKey = FrameKey(_appliedFrameSettings, _appliedAppThemeStyleSheets, _appliedFrameStyleSheets);
+            if (_publishedFrameKey is not { } publishedKey || publishedKey != frameKey)
+            {
+                using var frameTrace = ResizeTrace("designer.frame.prepare-publish");
+                DesignerFramePreview.PreparedConfiguration frame = _framePreview.PrepareConfiguration(
+                    _appliedFrameSettings.Mode, _appliedAppThemeStyleSheets, _appliedFrameStyleSheets,
+                    _frameClientRequest, frameKey.Scale,
+                    _appliedFrameSettings.Title, _appliedFrameSettings.Active, _appliedFrameSettings.HoveredButton,
+                    _appliedFrameSettings.PressedButton);
+                _framePreview.PublishConfiguration(frame);
+                RememberPublishedFrame(frameKey);
+            }
+            LogicalBounds frameSurface = _framePreview.SurfaceBounds;
+            LogicalBounds frameClient = _framePreview.ClientBounds;
+            double canvasWidth = Math.Max(canvasViewportWidth, frameSurface.Width + 48);
+            double canvasHeight = Math.Max(canvasViewportHeight, frameSurface.Height + 48);
+            double frameX = frameSurface.Width + 48 <= canvasViewportWidth
+                ? (canvasViewportWidth - frameSurface.Width) / 2 : 24;
+            double frameY = frameSurface.Height + 48 <= canvasViewportHeight
+                ? (canvasViewportHeight - frameSurface.Height) / 2 : 24;
+            SetScrollCanvasExtent(_previewCanvas, canvasWidth, canvasHeight);
+            PlaceChrome(_framePreview, frameX, frameY, frameSurface.Width, frameSurface.Height);
+            PlaceChrome(_preview, frameX + frameClient.X, frameY + frameClient.Y,
+                Math.Max(1, frameClient.Width), Math.Max(1, frameClient.Height));
+            SetIfChanged(_previewHeading.LocalStyle, LayoutProperties.Display, showPreview ? LayoutDisplay.Block : LayoutDisplay.None);
+            using (ResizeTrace("designer.preview.viewport"))
+                _preview.SetViewport(new LogicalBounds(0, 0, Math.Max(1, frameClient.Width), Math.Max(1, frameClient.Height)));
+            using (ResizeTrace("designer.preview.measure")) RefreshMeasuredSize();
 
-            _inlineStyleHeading.LocalStyle.Set(LayoutProperties.Display, inlineHeight > 0 ? LayoutDisplay.Block : LayoutDisplay.None);
-            _inlineStyle.LocalStyle.Set(LayoutProperties.Display, inlineHeight > 0 ? LayoutDisplay.Block : LayoutDisplay.None);
+            SetIfChanged(_inlineStyleHeading.LocalStyle, LayoutProperties.Display, inlineHeight > 0 ? LayoutDisplay.Block : LayoutDisplay.None);
+            SetIfChanged(_inlineStyleNote.LocalStyle, LayoutProperties.Display, inlineHeight > 0 ? LayoutDisplay.Block : LayoutDisplay.None);
+            SetIfChanged(_inlineStyle.LocalStyle, LayoutProperties.Display, inlineHeight > 0 ? LayoutDisplay.Block : LayoutDisplay.None);
             bool showApplyInline = inlineHeight > 0 && _cssInputs.Count == 0 && !SourceOnly && !PreserveSource;
-            _applyInlineStyleButton.LocalStyle.Set(LayoutProperties.Display, showApplyInline ? LayoutDisplay.Block : LayoutDisplay.None);
+            SetIfChanged(_applyInlineStyleButton.LocalStyle, LayoutProperties.Display, showApplyInline ? LayoutDisplay.Block : LayoutDisplay.None);
             if (inlineHeight > 0)
             {
                 PlaceChrome(_inlineStyleHeading, 8, 4, centreWidth - (showApplyInline ? 150 : 16), 24);
                 if (showApplyInline) PlaceChrome(_applyInlineStyleButton, centreWidth - 134, 3, 126, 26);
-                PlaceChrome(_inlineStyle, 8, 30, centreWidth - 16, inlineHeight);
+                PlaceChrome(_inlineStyleNote, 8, 27, centreWidth - 16, 20);
+                PlaceChrome(_inlineStyle, 8, 51, centreWidth - 16, inlineHeight);
             }
-            double sourceTitleY = inlineHeight > 0 ? inlineHeight + 34 : 6;
+            double sourceTitleY = inlineHeight > 0 ? inlineHeight + 56 : 6;
             double sourcePaneHeight = effectiveSourceHeight;
             double sourceY = sourceTitleY + sourceHeaderHeight;
             double editorHeight = Math.Max(1, sourcePaneHeight - sourceY - 8);
-            foreach (Control control in new Control[] { _sourceHeading, _sourceFile, _source, _applySourceButton, _discardSourceButton, _undoButton, _redoButton })
-                control.LocalStyle.Set(LayoutProperties.Display, showSource ? LayoutDisplay.Block : LayoutDisplay.None);
+            foreach (Control control in new Control[] { _sourceHeading, _source, _applySourceButton, _discardSourceButton, _undoButton, _redoButton })
+                SetIfChanged(control.LocalStyle, LayoutProperties.Display, showSource ? LayoutDisplay.Block : LayoutDisplay.None);
             LayoutSourcePane(8, sourceTitleY, centreWidth - 16, sourceY, editorHeight);
             if (compactWork && !showSource)
-                foreach (Control control in new Control[] { _sourceHeading, _sourceFile, _source, _applySourceButton, _discardSourceButton, _undoButton, _redoButton, _inlineStyleHeading, _inlineStyle, _applyInlineStyleButton })
-                    control.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
+                foreach (Control control in new Control[] { _sourceHeading, _source, _applySourceButton, _discardSourceButton, _undoButton, _redoButton, _inlineStyleHeading, _inlineStyleNote, _inlineStyle, _applyInlineStyleButton })
+                    SetIfChanged(control.LocalStyle, LayoutProperties.Display, LayoutDisplay.None);
             for (int i = 0; i < _statusLines.Length; i++) Place(_statusLines[i], 12, bottom + 3 + i * 23, w - 170, 22);
             Place(_statusPrevious, w - 150, bottom + 3, 64, 24);
             Place(_statusNext, w - 82, bottom + 3, 70, 24);
         }
 
-        private void LayoutOutline(UiElement pane, double x, double y, double width, double height)
+        private void LayoutOutline(double width, double height)
         {
-            Attach(pane, _outlineHeading);
-            Attach(pane, _outline);
-            PlaceChrome(_outlineHeading, x, y, width, 20);
-            double viewportHeight = Math.Max(0, height - 22);
-            _outline.ViewportStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(viewportHeight));
-            PlaceChrome(_outline, x, y + 22, width, viewportHeight);
+            using var trace = ResizeTrace("designer.pane.outline");
+            double viewportHeight = Math.Max(0, height);
+            bool visible = viewportHeight > 0;
+            SetIfChanged(_outline.LocalStyle, LayoutProperties.Display, visible ? LayoutDisplay.Block : LayoutDisplay.None);
+            SetIfChanged(_outlineScrollBar.LocalStyle, LayoutProperties.Display, visible ? LayoutDisplay.Block : LayoutDisplay.None);
+            if (!visible) return;
+            SetIfChanged(_outline.ViewportStyle, LayoutProperties.Height, LayoutLength.Pixels(viewportHeight));
+            PlaceChrome(_outline, 8, 0, Math.Max(1, width - 16), viewportHeight);
+            PlaceChrome(_outlineScrollBar, width, 0, 14, viewportHeight);
         }
 
         private void LayoutInspectorPane(double width)
+        {
+            using var trace = ResizeTrace("designer.pane.inspector");
+            double innerWidth = Math.Max(1, width - 16);
+            UiElement activeCanvas = _formSettingsSelected ? _frameSettingsCanvas : _selectionInspectorCanvas;
+            UiElement inactiveCanvas = _formSettingsSelected ? _selectionInspectorCanvas : _frameSettingsCanvas;
+            SetIfChanged(inactiveCanvas.LocalStyle, LayoutProperties.Display, LayoutDisplay.None);
+            SetIfChanged(activeCanvas.LocalStyle, LayoutProperties.Display, LayoutDisplay.Block);
+            double contentHeight;
+            if (_formSettingsSelected)
+            {
+                contentHeight = LayoutFormSettings(innerWidth);
+                PlaceChrome(_frameSettingsCanvas, 8, 0, innerWidth, contentHeight);
+            }
+            else
+            {
+                contentHeight = LayoutSelectionInspector(innerWidth);
+                PlaceChrome(_selectionInspectorCanvas, 8, 0, innerWidth, contentHeight);
+            }
+            SetScrollCanvasExtent(_inspectorCanvas, width, contentHeight);
+        }
+
+        private double LayoutSelectionInspector(double width)
         {
             const double gap = 6;
             const double labelHeight = 24;
             const double fieldHeight = 30;
             const double buttonHeight = 28;
-            const double valueLabelWidth = 112;
-            const double valueFieldMinWidth = 84;
-            const double dimensionMinWidth = 94;
-            const double applyPropertiesMinWidth = 116;
-            const double clearColourMinWidth = 96;
+            const double alignedLabelWidth = 108;
             const double removeMinWidth = 72;
             const double upMinWidth = 46;
             const double downMinWidth = 60;
 
             double y = 0;
             PlaceRow(_selection, labelHeight);
-            _editPartialSourceButton.LocalStyle.Set(LayoutProperties.Display,
+            PlaceRow(_identitySection, labelHeight);
+            PlaceLabeledField(_controlTypeLabel, _controlType);
+            PlaceLabeledField(_idLabel, _authoredId);
+            PlaceLabeledField(_classesLabel, _authoredClasses);
+
+            PlaceRow(_contentSection, labelHeight);
+            PlaceLabeledField(_textLabel, _text);
+            if (IsVisible(_valueHeading))
+            {
+                if (_valueHeading.Text == "Checked") PlaceLabeledField(_valueHeading, _checkedValue);
+                else PlaceLabeledField(_valueHeading, _numericValueHost);
+            }
+
+            PlaceRow(_layoutSection, labelHeight);
+            PlaceRow(_dimensionHelp, WrappedTextHeight(_dimensionHelp.Text, width, 14));
+            PlaceLabeledField(_widthLabel, _inlineWidth);
+            PlaceLabeledField(_heightLabel, _inlineHeight);
+            PlaceRow(_measuredSize, labelHeight);
+            PlaceRow(_applyInspectorFields, buttonHeight);
+
+            PlaceRow(_appearanceSection, labelHeight);
+            PlaceLabeledField(_colourLabel, _colour);
+            const double swatchSize = 16;
+            double colourFieldWidth = width >= 260 ? width - alignedLabelWidth - gap : width;
+            PlaceChrome(_colour.Editor, 0, 0, Math.Max(1, colourFieldWidth - swatchSize - gap), fieldHeight);
+            PlaceChrome(_colour.Swatch, Math.Max(0, colourFieldWidth - swatchSize), (fieldHeight - swatchSize) / 2, swatchSize, swatchSize);
+            PlaceRow(_applyPropertiesButton, buttonHeight);
+            PlaceRow(FindButton("Clear colour"), buttonHeight);
+
+            bool showAvailability = !string.IsNullOrEmpty(_propertyAvailability.Text);
+            SetIfChanged(_propertyAvailability.LocalStyle, LayoutProperties.Display, showAvailability ? LayoutDisplay.Block : LayoutDisplay.None);
+            if (showAvailability)
+                PlaceRow(_propertyAvailability, WrappedTextHeight(_propertyAvailability.Text, width, 14));
+
+            SetIfChanged(_editPartialSourceButton.LocalStyle, LayoutProperties.Display,
                 _showEditPartialSource ? LayoutDisplay.Block : LayoutDisplay.None);
             if (_showEditPartialSource) PlaceRow(_editPartialSourceButton, buttonHeight);
-            PlaceRow(_text, fieldHeight);
-            if (width >= valueLabelWidth + gap + valueFieldMinWidth)
-            {
-                PlaceChrome(_valueHeading, 0, y + (fieldHeight - labelHeight) / 2, valueLabelWidth, labelHeight);
-                PlaceChrome(_value, valueLabelWidth + gap, y, width - valueLabelWidth - gap, fieldHeight);
-                y += fieldHeight + gap;
-            }
-            else
-            {
-                PlaceRow(_valueHeading, labelHeight);
-                PlaceRow(_value, fieldHeight);
-            }
-
-            PlaceRow(_colour, fieldHeight);
-            const double swatchSize = 16;
-            PlaceChrome(_colour.Editor, 0, 0, width - swatchSize - gap, fieldHeight);
-            PlaceChrome(_colour.Swatch, width - swatchSize, (fieldHeight - swatchSize) / 2, swatchSize, swatchSize);
-
-            Button clearColour = FindButton("Clear colour");
-            if (width >= applyPropertiesMinWidth + gap + clearColourMinWidth)
-                PlacePair(_applyPropertiesButton, clearColour, applyPropertiesMinWidth, buttonHeight);
-            else
-            {
-                PlaceRow(_applyPropertiesButton, buttonHeight);
-                PlaceRow(clearColour, buttonHeight);
-            }
-
-            PlaceRow(_authoredId, fieldHeight);
-            PlaceRow(_authoredClasses, fieldHeight);
-            if (width >= 2 * dimensionMinWidth + gap)
-                PlacePair(_inlineWidth, _inlineHeight, (width - gap) / 2, fieldHeight);
-            else
-            {
-                PlaceRow(_inlineWidth, fieldHeight);
-                PlaceRow(_inlineHeight, fieldHeight);
-            }
-            PlaceRow(_applyInspectorFields, buttonHeight);
 
             Button remove = FindButton("Remove");
             Button up = FindButton("Up");
@@ -1161,7 +1813,7 @@ internal static class Program
                 PlaceRow(remove, buttonHeight);
                 PlacePair(up, down, (width - gap) / 2, buttonHeight);
             }
-            SetScrollCanvasExtent(_inspectorCanvas, width, y);
+            return Math.Max(1, y);
 
             void PlaceRow(UiElement control, double height)
             {
@@ -1175,69 +1827,169 @@ internal static class Program
                 PlaceChrome(second, firstWidth + gap, y, width - firstWidth - gap, height);
                 y += height + gap;
             }
+
+            void PlaceLabeledField(UiElement label, UiElement field)
+            {
+                if (!IsVisible(label)) return;
+                if (!IsVisible(field)) return;
+                if (width >= 260)
+                {
+                    PlaceChrome(label, 0, y + (fieldHeight - labelHeight) / 2, alignedLabelWidth, labelHeight);
+                    PlaceChrome(field, alignedLabelWidth + gap, y, width - alignedLabelWidth - gap, fieldHeight);
+                    y += fieldHeight + gap;
+                }
+                else
+                {
+                    PlaceRow(label, labelHeight);
+                    PlaceRow(field, fieldHeight);
+                }
+            }
+
+            bool IsVisible(UiElement element) =>
+                !element.LocalStyle.TryGet(LayoutProperties.Display, out LayoutDisplay display) || display != LayoutDisplay.None;
         }
 
-        private void LayoutToolPane(double leftX, double toolTop, double leftWidth, double panelHeight)
+        private double LayoutFormSettings(double width)
         {
-            double canvasWidth = Math.Max(1, leftWidth - 14);
-            bool legacyPalette = PreserveSource;
-            bool toolboxVisible = !legacyPalette && !SourceOnly;
+            const double gap = 7;
+            const double labelHeight = 23;
+            const double fieldHeight = 34;
+            double y = 0;
+            PlaceChrome(_frameSettingsHeading, 0, y, width, 28);
+            y += 34;
+            PlaceChrome(_frameSizeLabel, 0, y, width, WrappedTextHeight(_frameSizeLabel.Text, width, 13));
+            y += WrappedTextHeight(_frameSizeLabel.Text, width, 13) + gap;
+            PlaceSetting(_frameTitleLabel, _frameTitleField);
+            PlaceSetting(_frameModeLabel, _frameModeSelector);
+            PlaceSetting(_frameThemeLabel, _frameThemeSelector);
+            PlaceSetting(_frameActiveLabel, _frameActiveSelector);
+            PlaceSetting(_frameHoverLabel, _frameHoverSelector);
+            PlaceSetting(_framePressLabel, _framePressSelector);
+            PlaceSetting(_appThemeCssLabel, _appThemeCssPathField);
+            PlaceSetting(_frameCssLabel, _frameCssPathField);
+            PlaceChrome(_applyFrameSettingsButton, 0, y, width, 34);
+            y += 41;
+            double noteHeight = WrappedTextHeight(_frameModeNote.Text, width, 13);
+            PlaceChrome(_frameModeNote, 0, y, width, noteHeight);
+            y += noteHeight;
+            return Math.Max(1, y);
+
+            void PlaceSetting(UiElement label, UiElement field)
+            {
+                PlaceChrome(label, 0, y, width, labelHeight);
+                y += labelHeight;
+                PlaceChrome(field, 0, y, width, fieldHeight);
+                y += fieldHeight + gap;
+            }
+        }
+
+        private static double WrappedTextHeight(string text, double width, double fontSize)
+        {
+            int columns = Math.Max(12, (int)(Math.Max(1, width) / Math.Max(6, fontSize * .52)));
+            int lines = 0;
+            foreach (string paragraph in text.Split('\n'))
+            {
+                int lineLength = 0;
+                int paragraphLines = 1;
+                foreach (string word in paragraph.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    if (word.Length > columns)
+                    {
+                        if (lineLength > 0) { paragraphLines++; lineLength = 0; }
+                        paragraphLines += word.Length / columns;
+                        lineLength = word.Length % columns;
+                        continue;
+                    }
+                    int required = word.Length + (lineLength == 0 ? 0 : 1);
+                    if (lineLength > 0 && lineLength + required > columns)
+                    {
+                        paragraphLines++;
+                        lineLength = word.Length;
+                    }
+                    else lineLength += required;
+                }
+                lines += paragraphLines;
+            }
+            return Math.Max(22, lines * Math.Ceiling(fontSize * 1.45) + 4);
+        }
+
+        private double LayoutToolPane(double width, double panelHeight)
+        {
+            using var trace = ResizeTrace("designer.pane.tool");
+            bool toolboxPage = _leftToolView == LeftToolView.Toolbox;
+            bool legacyPalette = toolboxPage && PreserveSource;
+            bool showToolbox = toolboxPage && !legacyPalette && !SourceOnly;
+            if (!showToolbox)
+            {
+                SetIfChanged(_toolbox.LocalStyle, LayoutProperties.Display, LayoutDisplay.None);
+                SetIfChanged(_toolboxScrollBar.LocalStyle, LayoutProperties.Display, LayoutDisplay.None);
+            }
+            if (toolboxPage)
+            {
+                SetIfChanged(_formFiles.LocalStyle, LayoutProperties.Display, LayoutDisplay.None);
+                SetIfChanged(_formFilesScrollBar.LocalStyle, LayoutProperties.Display, LayoutDisplay.None);
+            }
+            SetIfChanged(_filesHeading.LocalStyle, LayoutProperties.Display, toolboxPage ? LayoutDisplay.None : LayoutDisplay.Block);
+            SetIfChanged(_activeFileBreadcrumb.LocalStyle, LayoutProperties.Display, toolboxPage ? LayoutDisplay.None : LayoutDisplay.Block);
+            SetIfChanged(_saveScopeHint.LocalStyle, LayoutProperties.Display, toolboxPage ? LayoutDisplay.None : LayoutDisplay.Block);
+            SetIfChanged(_toolboxSearch.LocalStyle, LayoutProperties.Display, showToolbox ? LayoutDisplay.Block : LayoutDisplay.None);
+            SetIfChanged(_addTargetHint.LocalStyle, LayoutProperties.Display, toolboxPage ? LayoutDisplay.Block : LayoutDisplay.None);
+            SetIfChanged(FindButton("Add").LocalStyle, LayoutProperties.Display,
+                legacyPalette || showToolbox ? LayoutDisplay.Block : LayoutDisplay.None);
             foreach (UiElement control in new UiElement[] { _addKind, _palettePrevious, _palettePageLabel, _paletteNext }.Concat(_dragButtons))
-                control.LocalStyle.Set(LayoutProperties.Display, legacyPalette ? LayoutDisplay.Block : LayoutDisplay.None);
-            _toolboxSearch.LocalStyle.Set(LayoutProperties.Display, toolboxVisible ? LayoutDisplay.Block : LayoutDisplay.None);
-            _toolbox.LocalStyle.Set(LayoutProperties.Display, toolboxVisible ? LayoutDisplay.Block : LayoutDisplay.None);
-            _addTargetHint.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
-            _outlineHeading.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
-            _outline.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
-            double contentHeight;
+                SetIfChanged(control.LocalStyle, LayoutProperties.Display, legacyPalette ? LayoutDisplay.Block : LayoutDisplay.None);
+
+            if (!toolboxPage)
+            {
+                PlaceChrome(_activeFileBreadcrumb, 8, 4, width - 16, 24);
+                double saveHintHeight = WrappedTextHeight(_saveScopeHint.Text, Math.Max(1, width - 16), 12);
+                PlaceChrome(_saveScopeHint, 8, 31, width - 16, saveHintHeight);
+                double filesTop = 35 + saveHintHeight;
+                double filesHeight = Math.Max(0, panelHeight - filesTop - 4);
+                bool filesVisible = filesHeight > 0;
+                SetIfChanged(_formFiles.LocalStyle, LayoutProperties.Display, filesVisible ? LayoutDisplay.Block : LayoutDisplay.None);
+                SetIfChanged(_formFilesScrollBar.LocalStyle, LayoutProperties.Display, filesVisible ? LayoutDisplay.Block : LayoutDisplay.None);
+                if (!filesVisible) return filesTop;
+                SetIfChanged(_formFiles.ViewportStyle, LayoutProperties.Height, LayoutLength.Pixels(filesHeight));
+                PlaceChrome(_formFiles, 8, filesTop, width - 16, filesHeight);
+                PlaceChrome(_formFilesScrollBar, width, filesTop, 14, filesHeight);
+                return filesTop + filesHeight;
+            }
             if (legacyPalette)
             {
-                PlaceChrome(_addKind, 0, 4, Math.Max(70, canvasWidth - 104), 30);
-                PlaceChrome(FindButton("Add"), canvasWidth - 48, 4, 44, 30);
-                PlaceChrome(_palettePrevious, 0, 38, 24, 26);
-                PlaceChrome(_palettePageLabel, 28, 38, 40, 26);
-                PlaceChrome(_paletteNext, 72, 38, 24, 26);
-                int columns = canvasWidth < 170 ? 2 : 3;
-                double cell = Math.Max(1, (canvasWidth - (columns - 1) * 4) / columns);
+                PlaceChrome(_addKind, 4, 4, Math.Max(70, width - 56), 30);
+                PlaceChrome(FindButton("Add"), width - 48, 4, 44, 30);
+                PlaceChrome(_palettePrevious, 4, 38, 24, 26);
+                PlaceChrome(_palettePageLabel, 32, 38, 40, 26);
+                PlaceChrome(_paletteNext, 76, 38, 24, 26);
+                int columns = width < 170 ? 2 : 3;
+                double cell = Math.Max(1, (width - (columns - 1) * 4 - 8) / columns);
                 for (int i = 0; i < _dragButtons.Length; i++)
-                    PlaceChrome(_dragButtons[i], (i % columns) * (cell + 4), 70 + (i / columns) * 24, cell, 20);
+                    PlaceChrome(_dragButtons[i], 4 + (i % columns) * (cell + 4), 70 + (i / columns) * 24, cell, 20);
                 double paletteHeight = 76 + ((_dragButtons.Length + columns - 1) / columns) * 24;
-                PlaceChrome(_addTargetHint, 0, paletteHeight + 4, canvasWidth, 28);
-                double outlineY = paletteHeight + 36;
-                LayoutOutline(_toolCanvas, 0, outlineY, canvasWidth, Math.Max(100, panelHeight - outlineY));
-                contentHeight = outlineY + Math.Max(100, panelHeight - outlineY);
+                PlaceChrome(_addTargetHint, 4, paletteHeight + 4, width - 8, 32);
+                return paletteHeight + 44;
             }
-            else if (toolboxVisible)
-            {
-                PlaceChrome(_toolboxSearch, 0, 4, Math.Max(60, canvasWidth - 52), 28);
-                PlaceChrome(FindButton("Add"), canvasWidth - 48, 4, 44, 28);
-                PlaceChrome(_addTargetHint, 0, 36, canvasWidth, 26);
-                double toolboxHeight = Math.Clamp(panelHeight * .30, 90, 140);
-                _toolbox.ViewportStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(toolboxHeight));
-                PlaceChrome(_toolbox, 0, 64, canvasWidth, toolboxHeight);
-                double outlineY = 68 + toolboxHeight;
-                LayoutOutline(_toolCanvas, 0, outlineY, canvasWidth, Math.Max(100, panelHeight - outlineY));
-                contentHeight = outlineY + Math.Max(100, panelHeight - outlineY);
-            }
-            else
-            {
-                PlaceChrome(_addTargetHint, 0, 4, canvasWidth, 28);
-                LayoutOutline(_toolCanvas, 0, 36, canvasWidth, Math.Max(100, panelHeight - 36));
-                contentHeight = Math.Max(136, panelHeight);
-            }
-            bool compactColumns = _lastViewport.Width < 1000;
-            bool showTools = !compactColumns || !_inspectorTabSelected;
-            _toolSurface.LocalStyle.Set(LayoutProperties.Display, showTools ? LayoutDisplay.Block : LayoutDisplay.None);
-            _toolScrollHost.LocalStyle.Set(LayoutProperties.Display, showTools ? LayoutDisplay.Block : LayoutDisplay.None);
-            _toolScroll.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
-            double visibleHeight = Math.Max(1, panelHeight - (toolTop - (_promptVisible ? 88 : 52)));
-            Place(_toolSurface, leftX - 6, toolTop - 4, leftWidth + 12, visibleHeight + 4);
-            Place(_toolScrollHost, leftX, toolTop, leftWidth, visibleHeight);
-            _toolScroll.ViewportHeight = visibleHeight;
-            SetScrollCanvasExtent(_toolCanvas, Math.Max(1, leftWidth - 14), contentHeight);
-        }
 
-        private static double ToolboxRowsHeight(double panelHeight) => Math.Clamp(panelHeight - 193, 40, 150);
+            if (showToolbox)
+            {
+                PlaceChrome(_toolboxSearch, 8, 8, Math.Max(60, width - 64), 30);
+                PlaceChrome(FindButton("Add"), width - 48, 8, 40, 30);
+                PlaceChrome(_addTargetHint, 8, 44, width - 16, 36);
+                double toolboxHeight = Math.Max(0, panelHeight - 88);
+                bool toolboxVisible = toolboxHeight > 0;
+                SetIfChanged(_toolbox.LocalStyle, LayoutProperties.Display, toolboxVisible ? LayoutDisplay.Block : LayoutDisplay.None);
+                SetIfChanged(_toolboxScrollBar.LocalStyle, LayoutProperties.Display, toolboxVisible ? LayoutDisplay.Block : LayoutDisplay.None);
+                if (!toolboxVisible) return 82;
+                SetIfChanged(_toolbox.ViewportStyle, LayoutProperties.Height, LayoutLength.Pixels(toolboxHeight));
+                PlaceChrome(_toolbox, 8, 82, width - 16, toolboxHeight);
+                PlaceChrome(_toolboxScrollBar, width, 82, 14, toolboxHeight);
+                return 82 + toolboxHeight;
+            }
+
+            PlaceChrome(_addTargetHint, 8, 8, width - 16, 36);
+            return 52;
+        }
 
         private static void Attach(UiElement parent, UiElement child)
         {
@@ -1248,10 +2000,10 @@ internal static class Program
 
         private static void SetScrollCanvasExtent(UiElement canvas, double width, double height)
         {
-            canvas.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
-            canvas.LocalStyle.Set(LayoutProperties.Position, PositionMode.Relative);
-            canvas.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(Math.Max(1, width)));
-            canvas.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(Math.Max(1, height)));
+            SetIfChanged(canvas.LocalStyle, LayoutProperties.Display, LayoutDisplay.Block);
+            SetIfChanged(canvas.LocalStyle, LayoutProperties.Position, PositionMode.Relative);
+            SetIfChanged(canvas.LocalStyle, LayoutProperties.Width, LayoutLength.Pixels(Math.Max(1, width)));
+            SetIfChanged(canvas.LocalStyle, LayoutProperties.Height, LayoutLength.Pixels(Math.Max(1, height)));
         }
 
         private static void PlaceChrome(UiElement control, double x, double y, double width, double height) =>
@@ -1263,7 +2015,24 @@ internal static class Program
             else tab.RemoveClass("designer-tab-selected");
         }
 
-        private void SelectToolColumn(bool inspector) { _inspectorTabSelected = inspector; ApplyLayout(_lastViewport); }
+        private void SelectPanel(LeftToolView leftView, bool outline, bool properties)
+        {
+            _leftToolView = leftView;
+            _filesTabSelected = leftView == LeftToolView.Files;
+            _outlineTabSelected = outline;
+            _inspectorTabSelected = properties;
+            ApplyLayout(_lastViewport);
+        }
+
+        private void SelectLeftToolView(LeftToolView view) => SelectPanel(view, outline: false, properties: false);
+        private void SelectInspectorContext(bool form)
+        {
+            _formSettingsSelected = form;
+            if (form && _lastViewport.Width < 1000)
+                SelectPanel(LeftToolView.Toolbox, outline: false, properties: true);
+            else
+                ApplyLayout(_lastViewport);
+        }
         private void SelectWorkPane(bool source) { _sourceTabSelected = source; ApplyLayout(_lastViewport); }
 
         private void ApplyChromeStyling()
@@ -1276,21 +2045,42 @@ internal static class Program
         {
             const string source = """
                 <style>
-                  :root { background-color: #202124; color: #e7edf5; }
+                  :root { background-color: #171a1f; color: #e5ebf3; }
                   button { font-size: 12px; }
-                  .designer-surface { background-color: #292d34; }
-                  .designer-preview { background-color: #17191d; }
-                  .designer-field { background-color: #303640; color: #e7edf5; }
-                  .designer-heading { font-size: 16px; }
+                  .designer-surface { background-color: #252b34; }
+                  .designer-preview { background-color: #202630; }
+                  .designer-preview-canvas-host { background-color: #171a1f; }
+                  .designer-preview-scroll { background-color: #171a1f; }
+                  .designer-preview-canvas { background-color: #171a1f; }
+                  .designer-form-settings { background-color: #252b34; }
+                  .designer-field { background-color: #303946; color: #e5ebf3; }
+                  .designer-heading { font-size: 16px; background-color: #303946; color: #e5ebf3; }
+                  .designer-section { font-size: 14px; background-color: #303946; color: #e5ebf3; }
                   .designer-label { font-size: 14px; }
+                  .designer-form-label { font-size: 12px; color: #d5deea; }
+                  .designer-form-note { font-size: 12px; color: #b9c7d8; }
+                  .designer-splitter { background-color: #414b59; }
+                  .designer-splitter:hover { background-color: #82b3ff; }
+                  .designer-splitter:focus { background-color: #82b3ff; border-width: 1px; border-color: #e5ebf3; }
+                  .designer-file-breadcrumb { color: #c9d6e8; }
+                  .designer-file-save-scope { color: #aab6c5; }
                   .designer-status { font-size: 12px; }
                   .designer-selection { font-size: 16px; color: #82b3ff; }
                   .designer-target-hint { color: #c1cad6; }
                   .designer-target-hint-error { color: #ffb4ab; }
                   .designer-tree .tree-selected { background-color: #344f72; color: #f1f3f4; }
                   .designer-tree:focus .tree-selected { border-bottom-color: #ffbf4d; }
+                  .designer-tree .tree-caption { background-color: transparent; border-width: 0; border-radius: 0; color: #dbe4ef; padding: 4px 6px; text-align: left; }
+                  .designer-tree .tree-caption:hover { background-color: #343b46; color: #f4f7fb; }
+                  .designer-tree .tree-caption:focus { background-color: #39485b; border-bottom-width: 2px; border-bottom-color: #8ab4f8; color: #ffffff; }
+                  .designer-tree .tree-selected { background-color: #304d6b; color: #ffffff; }
+                  .designer-tree .tree-selected:hover { background-color: #3a5878; }
+                  .designer-tree .tree-caption:disabled { color: #8793a1; }
+                  .designer-tree .tree-disclosure { background-color: transparent; border-width: 0; border-radius: 0; color: #9eafc4; padding: 2px; }
+                  .designer-tree .tree-disclosure:hover { background-color: #343b46; color: #f4f7fb; }
                   .designer-tab { color: #82b3ff; }
                   .designer-tab-selected { background-color: #344f72; color: #e7edf5; }
+                  .designer-tab:focus { border-bottom-color: #ffbf4d; }
                 </style>
                 <div id="designer-chrome-style-root"></div>
                 """;
@@ -1299,28 +2089,48 @@ internal static class Program
 
         private void LayoutSourcePane(double rightX, double sourceTitleY, double rightWidth, double sourceY, double editorHeight)
         {
+            using var trace = ResizeTrace("designer.pane.source");
             bool hasRelativeCssFiles = _relativeCssSession.Files.Count > 0;
-            _sourceHeading.LocalStyle.Set(LayoutProperties.Display, hasRelativeCssFiles ? LayoutDisplay.None : LayoutDisplay.Block);
-            _sourceFile.LocalStyle.Set(LayoutProperties.Display, hasRelativeCssFiles ? LayoutDisplay.Block : LayoutDisplay.None);
-            _source.LocalStyle.Set(LayoutProperties.Display, _showingCssSource ? LayoutDisplay.None : LayoutDisplay.Block);
+            SetIfChanged(_sourceHeading.LocalStyle, LayoutProperties.Display, LayoutDisplay.Block);
+            SetIfChanged(_source.LocalStyle, LayoutProperties.Display, _showingCssSource ? LayoutDisplay.None : LayoutDisplay.Block);
             foreach (RelativeCssFile file in _relativeCssSession.Files)
             {
                 Attach(_workSplit.SecondPane, file.Editor);
                 bool selected = _showingCssSource && ReferenceEquals(file, _relativeCssSession.ActiveFile);
-                file.Editor.LocalStyle.Set(LayoutProperties.Display, selected ? LayoutDisplay.Block : LayoutDisplay.None);
-                file.Editor.IsEnabled = selected && !_promptVisible;
+                SetIfChanged(file.Editor.LocalStyle, LayoutProperties.Display, selected ? LayoutDisplay.Block : LayoutDisplay.None);
+                bool enabled = selected && !_promptVisible;
+                if (file.Editor.IsEnabled != enabled) file.Editor.IsEnabled = enabled;
             }
-            if (hasRelativeCssFiles) PlaceChrome(_sourceFile, rightX, sourceTitleY - 1, rightWidth, 26);
-            else PlaceChrome(_sourceHeading, rightX, sourceTitleY, Math.Max(100, rightWidth - 306), 24);
-            _applySourceButton.Caption = hasRelativeCssFiles ? "Apply" : "Apply HTML";
-            double actionY = hasRelativeCssFiles ? sourceTitleY + 27 : sourceTitleY - 2;
-            PlaceChrome(_applySourceButton, rightX + rightWidth - 298, actionY, 82, 26);
-            PlaceChrome(_discardSourceButton, rightX + rightWidth - 212, actionY, 84, 26);
-            PlaceChrome(_undoButton, rightX + rightWidth - 124, actionY, 56, 26);
-            PlaceChrome(_redoButton, rightX + rightWidth - 64, actionY, 60, 26);
+            PlaceChrome(_sourceHeading, rightX, sourceTitleY, Math.Max(1, rightWidth), 24);
+            string applyCaption = hasRelativeCssFiles ? "Apply" : "Apply HTML";
+            if (_applySourceButton.Caption != applyCaption) _applySourceButton.Caption = applyCaption;
+            double actionY = sourceTitleY + 28;
+            if (rightWidth >= 300)
+            {
+                PlaceChrome(_applySourceButton, rightX, actionY, 82, 26);
+                PlaceChrome(_discardSourceButton, rightX + 86, actionY, 84, 26);
+                PlaceChrome(_undoButton, rightX + 174, actionY, 56, 26);
+                PlaceChrome(_redoButton, rightX + 234, actionY, 60, 26);
+            }
+            else if (rightWidth >= 170)
+            {
+                PlaceChrome(_applySourceButton, rightX, actionY, 82, 26);
+                PlaceChrome(_discardSourceButton, rightX + 86, actionY, 84, 26);
+                PlaceChrome(_undoButton, rightX, actionY + 30, 56, 26);
+                PlaceChrome(_redoButton, rightX + 60, actionY + 30, 60, 26);
+            }
+            else
+            {
+                PlaceChrome(_applySourceButton, rightX, actionY, rightWidth, 26);
+                PlaceChrome(_discardSourceButton, rightX, actionY + 30, rightWidth, 26);
+                PlaceChrome(_undoButton, rightX, actionY + 60, rightWidth, 26);
+                PlaceChrome(_redoButton, rightX, actionY + 90, rightWidth, 26);
+            }
             PlaceChrome(_source, rightX, sourceY, rightWidth, editorHeight);
             foreach (RelativeCssFile file in _relativeCssSession.Files) PlaceChrome(file.Editor, rightX, sourceY, rightWidth, editorHeight);
         }
+
+        private static int SourceActionRowCount(double width) => width >= 300 ? 1 : width >= 170 ? 2 : 4;
         private void SetCssVisible(bool visible)
         {
             if (_cssVisible == visible) return;
@@ -1331,7 +2141,6 @@ internal static class Program
 
         private void SelectSourceFile(string? value, bool updateLayout = true)
         {
-            if (_syncingSourceFile) return;
             RelativeCssFile? selected = value is null || value == "html" ? null :
                 _relativeCssSession.Files.FirstOrDefault(file => PathEquals(file.Path, value));
             _relativeCssSession.SetActivePath(selected?.Path);
@@ -1339,6 +2148,17 @@ internal static class Program
             _showingCssSource = showCss;
             _source.IsEnabled = !showCss;
             _sourceHeading.Text = selected is null ? "HTML source" : CssFileLabel(selected);
+            string selectedKey = selected is null ? "file:html" : CssFileKey(selected.Path);
+            TreeNode? selectedNode = _formFiles.FindNode(selectedKey);
+            if (!ReferenceEquals(_formFiles.SelectedNode, selectedNode))
+            {
+                _rebuildingFormFiles = true;
+                try { _formFiles.SelectedNode = selectedNode; }
+                finally { _rebuildingFormFiles = false; }
+            }
+            _activeFileBreadcrumb.Text = selected is null
+                ? $"Form · {Path.GetFileName(CurrentFormPath)}"
+                : $"Stylesheet · {CssDisplayPath(selected.Path)} · {selected.RoleLabel}";
             UndoHistory history = selected?.History ?? _sourceHistory;
             bool selectedDirty = selected is null
                 ? !string.Equals(_source.Text, _lastAppliedText, StringComparison.Ordinal)
@@ -1351,19 +2171,64 @@ internal static class Program
             if (updateLayout) ApplyLayout(_lastViewport);
         }
 
-        private void PublishRelativeCssInputs(IReadOnlyList<RelativeCssInput> inputs)
+        private RelativeCssPublication PrepareRelativeCssPublication(IReadOnlyList<RelativeCssInput> inputs,
+            DesignerFrameStyles? candidateStyles = null)
         {
-            _relativeCssSessionActive = inputs.Count > 0;
+            var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+            var expanded = inputs.Select(input => input with
+                { Path = CssCatalogueFileReader.ResolveCssPath(input.Path) }).ToList();
+            DesignerFrameSettings settings = candidateStyles?.Settings ?? _appliedFrameSettings;
+            foreach ((string? path, string identity) in new[]
+                {
+                    (settings.AppThemeCssPath, "designer-app-theme"),
+                    (settings.FrameCssPath, "designer-frame-theme")
+                })
+            {
+                if (path is null) continue;
+                string fullPath = CssCatalogueFileReader.ResolveCssPath(path);
+                if (expanded.Any(input => comparer.Equals(input.Path, fullPath))) continue;
+                RelativeCssInput staged = candidateStyles?.ConfiguredInputs.FirstOrDefault(input => comparer.Equals(input.Path, fullPath))
+                    ?? DesignerFrameConfiguration.ReadCssInput(fullPath, identity);
+                RelativeCssFile? existing = _relativeCssSession.Files.FirstOrDefault(file => comparer.Equals(file.Path, fullPath));
+                if (existing is { IsDirty: true })
+                    staged = staged with { Text = existing.Editor.Text, IsSuppliedDraft = true };
+                if (staged.IsSuppliedDraft && existing is null)
+                    throw new InvalidOperationException($"The draft for configured stylesheet '{fullPath}' has no retained editor.");
+                expanded.Add(staged with { Path = fullPath });
+            }
+            foreach (RelativeCssInput input in expanded.Where(input => input.IsSuppliedDraft))
+                if (!_relativeCssSession.Files.Any(file => comparer.Equals(file.Path, input.Path)))
+                    throw new InvalidOperationException($"The draft for configured stylesheet '{input.Path}' has no retained editor.");
+            var roleAssignments = inputs.Select(input =>
+                (CssCatalogueFileReader.ResolveCssPath(input.Path), RelativeCssRole.Linked)).ToList();
+            if (settings.AppThemeCssPath is { } appCssPath)
+                roleAssignments.Add((CssCatalogueFileReader.ResolveCssPath(appCssPath), RelativeCssRole.AppTheme));
+            if (settings.FrameCssPath is { } frameCssPath)
+                roleAssignments.Add((CssCatalogueFileReader.ResolveCssPath(frameCssPath), RelativeCssRole.FrameTheme));
+            return new RelativeCssPublication(inputs.Count > 0, expanded.ToArray(), roleAssignments.ToArray());
+        }
+
+        private void PublishRelativeCssInputs(RelativeCssPublication publication)
+        {
+            _relativeCssSessionActive = publication.HasLinkedInputs;
             IReadOnlyList<RelativeCssFile> removed;
             _syncingRelativeCssInputs = true;
-            try { removed = _relativeCssSession.SyncAppliedInputs(inputs); }
+            try
+            {
+                removed = _relativeCssSession.SyncAppliedInputs(publication.Inputs);
+                _relativeCssSession.AssignRoles(publication.RoleAssignments);
+            }
             finally { _syncingRelativeCssInputs = false; }
             AttachRelativeCssEditors();
             foreach (RelativeCssFile file in removed)
                 RemoveRelativeCssEditor(file);
 
-            RefreshSourceFileOptions();
+            RefreshFormFiles();
         }
+
+        private void PublishRelativeCssInputs(IReadOnlyList<RelativeCssInput> inputs,
+            DesignerFrameStyles? candidateStyles = null) =>
+            PublishRelativeCssInputs(PrepareRelativeCssPublication(inputs, candidateStyles));
 
         private void RecoverRelativeCssInputs(IReadOnlyList<RelativeCssInput> inputs, Exception error)
         {
@@ -1378,7 +2243,7 @@ internal static class Program
                 _showingCssSource = true;
                 _relativeCssSession.SetActivePath(failedInput.Path);
             }
-            RefreshSourceFileOptions();
+            RefreshFormFiles();
         }
 
         private void AttachRelativeCssEditors()
@@ -1395,20 +2260,173 @@ internal static class Program
             }
         }
 
-        private void RefreshSourceFileOptions()
+        private void RefreshFormFiles()
         {
-            string? selectedPath = _showingCssSource ? _relativeCssSession.ActivePath : null;
-            string[] paths = _relativeCssSession.Files.Select(file => file.Path).ToArray();
-            int selectedIndex = selectedPath is null ? -1 : Array.FindIndex(paths, path => PathEquals(path, selectedPath));
-            string htmlPath = _sourcePath ?? _path.Text;
-            string htmlLabel = $"HTML: {Path.GetFileName(htmlPath)}";
-            string? rootPath = Path.GetDirectoryName(Path.GetFullPath(htmlPath));
-            DropDownOption[] options = [new DropDownOption(htmlLabel, "html"), .. _relativeCssSession.Files.Select(file =>
-                new DropDownOption($"{Path.GetRelativePath(rootPath!, file.Path)}{(file.IsDirty ? " *" : string.Empty)}", file.Path))];
-            _syncingSourceFile = true;
-            try { _sourceFile.ReplaceOptions(options, selectedIndex < 0 ? 0 : selectedIndex + 1); }
-            finally { _syncingSourceFile = false; }
-            SelectSourceFile(_sourceFile.SelectedValue, updateLayout: false);
+            string selectedKey = _showingCssSource && _relativeCssSession.ActivePath is { } activePath
+                ? CssFileKey(activePath) : "file:html";
+            unchecked { _formFilesGeneration++; }
+            long generation = _formFilesGeneration;
+            _formFileNodesByKey.Clear();
+            _formFileEntries.Clear();
+            _rebuildingFormFiles = true;
+            try
+            {
+                _formFiles.ClearNodes();
+                string htmlPath = CurrentFormPath;
+                string htmlDirectory = Path.GetDirectoryName(Path.GetFullPath(htmlPath)) ?? AppContext.BaseDirectory;
+                string rootName = Path.GetFileName(htmlDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+                if (string.IsNullOrWhiteSpace(rootName)) rootName = "Form";
+                TreeNode root = CreateFormFileNode(rootName, "folder:root", FormFileEntryKind.Folder, htmlDirectory,
+                    rootName, null, generation);
+                _formFiles.AddNode(root);
+                TreeNode html = CreateFormFileNode($"{Path.GetFileName(htmlPath)}{HtmlDirtyMarker()}", "file:html",
+                    FormFileEntryKind.RootHtml, htmlPath, Path.GetFileName(htmlPath), ".html", generation);
+                root.AddNode(html);
+
+                if (_relativeCssSession.Files.Count > 0)
+                {
+                    TreeNode cssRoot = CreateFormFileNode("Stylesheets", "folder:css", FormFileEntryKind.Folder,
+                        htmlDirectory, "Stylesheets", null, generation);
+                    root.AddNode(cssRoot);
+                    foreach (RelativeCssFile file in _relativeCssSession.Files.OrderBy(file => CssDisplayPath(file.Path), StringComparer.OrdinalIgnoreCase))
+                        AddHierarchicalFile(cssRoot, htmlDirectory, file.Path, CssFileKey(file.Path), FormFileEntryKind.Css,
+                            CssDisplayPath(file.Path), Path.GetExtension(file.Path), generation, "folder:css");
+                }
+
+                if (_projectRoot is not null && _appliedHtmlPartials.Count > 0)
+                {
+                    TreeNode partialRoot = CreateFormFileNode("Partials · separate window", "folder:partials",
+                        FormFileEntryKind.Folder, _projectRoot, "Partials", null, generation);
+                    root.AddNode(partialRoot);
+                    var partialPaths = new HashSet<string>(OperatingSystem.IsWindows()
+                        ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+                    foreach (RelativeHtmlPartialInput partial in _appliedHtmlPartials)
+                    {
+                        string path = partial.Path;
+                        if (!partialPaths.Add(path)) continue;
+                        AddHierarchicalFile(partialRoot, _projectRoot, path, PartialFileKey(path),
+                            FormFileEntryKind.Partial, Path.GetRelativePath(_projectRoot, path), ".html", generation,
+                            "folder:partials");
+                    }
+                }
+                SetFolderExpansions(root);
+                TreeNode? selected = _formFiles.FindNode(selectedKey) ?? _formFiles.FindNode("file:html");
+                _formFiles.SelectedNode = selected;
+                SetFolderExpansions(root);
+            }
+            finally { _rebuildingFormFiles = false; }
+            RelativeCssFile? selectedCss = _relativeCssSession.Files.FirstOrDefault(file =>
+                string.Equals(CssFileKey(file.Path), selectedKey, OperatingSystem.IsWindows()
+                    ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal));
+            SelectSourceFile(selectedCss?.Path ?? "html", updateLayout: false);
+            RefreshFormFileLabels();
+        }
+
+        private void SetFolderExpansions(TreeNode node)
+        {
+            if (node.Key is string key)
+                node.IsExpanded = _formFilesExpansion.TryGetValue(key, out bool expanded) ? expanded :
+                    key is "folder:root" or "folder:css" or "folder:partials";
+            foreach (TreeNode child in node.Nodes) SetFolderExpansions(child);
+        }
+
+        private void AddHierarchicalFile(TreeNode parent, string baseDirectory, string fullPath, string fileKey,
+            FormFileEntryKind kind, string displayPath, string? extension, long generation, string rootKey)
+        {
+            string relative = Path.GetRelativePath(baseDirectory, fullPath);
+            string[] parts = relative.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries);
+            TreeNode current = parent;
+            string currentKey = rootKey;
+            for (int i = 0; i < parts.Length - 1; i++)
+            {
+                currentKey += "/" + parts[i];
+                TreeNode? folder = current.Nodes.FirstOrDefault(node => string.Equals(node.Key, currentKey, StringComparison.Ordinal));
+                if (folder is null)
+                {
+                    folder = CreateFormFileNode(parts[i], currentKey, FormFileEntryKind.Folder,
+                        Path.Combine(baseDirectory, Path.Combine(parts.Take(i + 1).ToArray())), parts[i], null, generation);
+                    current.AddNode(folder);
+                }
+                current = folder;
+            }
+            current.AddNode(CreateFormFileNode($"{parts[^1]}{FileDirtyMarker(kind, fullPath)} · {FileRoleLabel(kind, fullPath)}",
+                fileKey, kind, fullPath, displayPath, extension, generation));
+        }
+
+        private TreeNode CreateFormFileNode(string caption, string key, FormFileEntryKind kind, string path,
+            string displayPath, string? extension, long generation)
+        {
+            var node = new TreeNode(caption, key);
+            _formFileNodesByKey.Add(key, node);
+            _formFileEntries.Add(node, new FormFileEntry(key, kind, path, displayPath));
+            if (_formFileIcons is { } icons)
+            {
+                node.Icon = kind == FormFileEntryKind.Folder ? icons.GetFolder() : icons.GetFile(extension);
+                if (kind == FormFileEntryKind.Folder)
+                    icons.RequestFolder(image => UpdateFormFileIcon(generation, key, node, image));
+                else
+                    icons.RequestFile(extension, image => UpdateFormFileIcon(generation, key, node, image));
+            }
+            return node;
+        }
+
+        private void UpdateFormFileIcon(long generation, string key, TreeNode node, Gubb.Assets.RasterImage image)
+        {
+            if (_disposed || generation != _formFilesGeneration || _window is null ||
+                !_formFileNodesByKey.TryGetValue(key, out TreeNode? current) || !ReferenceEquals(current, node)) return;
+            node.Icon = image;
+        }
+
+        private void ActivateFormFile(TreeNode? node)
+        {
+            if (_promptVisible || node is null || !_formFileEntries.TryGetValue(node, out FormFileEntry? entry) ||
+                !_formFileNodesByKey.TryGetValue(entry.Key, out TreeNode? current) || !ReferenceEquals(current, node)) return;
+            if (entry.Kind == FormFileEntryKind.Folder)
+            {
+                node.IsExpanded = !node.IsExpanded;
+                return;
+            }
+            if (entry.Kind == FormFileEntryKind.Partial) OpenPartialSource(entry.Path);
+            else if (entry.Kind == FormFileEntryKind.RootHtml)
+            {
+                SelectSourceFile("html");
+                SelectWorkPane(source: true);
+            }
+            else if (entry.Kind == FormFileEntryKind.Css)
+            {
+                SelectSourceFile(entry.Path);
+                SelectWorkPane(source: true);
+            }
+        }
+
+        private string HtmlDirtyMarker() => string.Equals(_source.Text, _lastSavedText, StringComparison.Ordinal) ? string.Empty : " *";
+        private string FileDirtyMarker(FormFileEntryKind kind, string path) => kind == FormFileEntryKind.Css &&
+            _relativeCssSession.Files.FirstOrDefault(file => PathEquals(file.Path, path)) is { IsDirty: true } ? " *" : string.Empty;
+        private string FileRoleLabel(FormFileEntryKind kind, string path) => kind == FormFileEntryKind.Css &&
+            _relativeCssSession.Files.FirstOrDefault(file => PathEquals(file.Path, path)) is { } file ? file.RoleLabel : kind == FormFileEntryKind.Partial ? "partial" : "form";
+        private string CurrentFormPath => !string.IsNullOrWhiteSpace(_sourcePath) ? _sourcePath :
+            !string.IsNullOrWhiteSpace(_path.Text) ? _path.Text : Path.Combine(AppContext.BaseDirectory, "designer-form.html");
+
+        private string CssDisplayPath(string path)
+        {
+            string baseDirectory = Path.GetDirectoryName(Path.GetFullPath(CurrentFormPath)) ?? AppContext.BaseDirectory;
+            return Path.GetRelativePath(baseDirectory, path);
+        }
+        private static string CssFileKey(string path) => "file:css:" + Path.GetFullPath(path);
+        private static string PartialFileKey(string path) => "file:partial:" + Path.GetFullPath(path);
+
+        private void RefreshFormFileLabels()
+        {
+            foreach ((TreeNode node, FormFileEntry entry) in _formFileEntries)
+            {
+                if (entry.Kind == FormFileEntryKind.RootHtml)
+                    node.Text = $"{Path.GetFileName(entry.Path)}{HtmlDirtyMarker()}";
+                else if (entry.Kind is FormFileEntryKind.Css or FormFileEntryKind.Partial)
+                    node.Text = $"{Path.GetFileName(entry.Path)}{FileDirtyMarker(entry.Kind, entry.Path)} · {FileRoleLabel(entry.Kind, entry.Path)}";
+            }
+            if (_showingCssSource && _relativeCssSession.ActiveFile is { } active)
+                _activeFileBreadcrumb.Text = $"Stylesheet · {CssDisplayPath(active.Path)} · {active.RoleLabel}{(active.IsDirty ? " *" : string.Empty)}";
+            else _activeFileBreadcrumb.Text = $"Form · {Path.GetFileName(CurrentFormPath)}{HtmlDirtyMarker()}";
         }
 
         private void RemoveRelativeCssEditor(RelativeCssFile file)
@@ -1425,18 +2443,20 @@ internal static class Program
         {
             foreach (RelativeCssFile file in _relativeCssSession.Reset()) RemoveRelativeCssEditor(file);
             _relativeCssDirtyState.Clear();
-            RefreshSourceFileOptions();
+            RefreshFormFiles();
             ApplyLayout(_lastViewport);
         }
 
         private void PruneCleanRelativeCssFiles()
         {
             foreach (RelativeCssFile file in _relativeCssSession.PruneCleanUnreferencedFiles()) RemoveRelativeCssEditor(file);
-            RefreshSourceFileOptions();
+            RefreshFormFiles();
             ApplyLayout(_lastViewport);
         }
 
-        private static string CssFileLabel(RelativeCssFile file) => $"{file.Path}{(file.IsDirty ? " *" : string.Empty)}";
+        private string CssFileLabel(RelativeCssFile file) => $"{CssDisplayPath(file.Path)} · {file.RoleLabel}{(file.IsDirty ? " *" : string.Empty)}";
+
+        private string CurrentSourceFileValue() => _showingCssSource && _relativeCssSession.ActivePath is { } path ? path : "html";
 
         private void RelativeCssTextChanged(object? sender, EventArgs args)
         {
@@ -1448,9 +2468,9 @@ internal static class Program
             if (!_relativeCssDirtyState.TryGetValue(file.Path, out bool wasDirty) || wasDirty != dirty)
             {
                 _relativeCssDirtyState[file.Path] = dirty;
-                RefreshSourceFileOptions();
+                RefreshFormFileLabels();
             }
-            SelectSourceFile(_sourceFile.SelectedValue, updateLayout: false);
+            SelectSourceFile(CurrentSourceFileValue(), updateLayout: false);
             RefreshAddPresentation();
             _statusMessage = "Stylesheet changed. Apply to update the preview; Save writes linked HTML and dirty CSS.";
             RefreshStatusLines();
@@ -1674,7 +2694,7 @@ internal static class Program
                     if (retainCurrentPreview)
                         _sourceOnlyRefreshDiagnostic = failureMessage;
                 }
-                SelectSourceFile(_sourceFile.SelectedValue, updateLayout: false);
+                SelectSourceFile(CurrentSourceFileValue(), updateLayout: false);
                 ApplyLayout(_lastViewport);
                 RefreshEditor(); SetStatus(failureMessage);
                 RefreshRelativeCssModeControls();
@@ -1831,7 +2851,12 @@ internal static class Program
                 }
                 prepareLinkedApplyOnLivePreview &= ReferenceEquals(compiled, parsed);
                 (int selectedIndex, int selectedPage) = MapSelectionForApply(compiled, compileResult.PartialNodes);
-                var candidate = CreatePreviewDocument(compiled, path);
+                DesignerFrameStyles frameStyles = PrepareFrameStyles(_appliedFrameSettings,
+                    compileResult.RelativeCssInputs, compileResult.HtmlPartials.Select(partial => partial.Path));
+                RelativeCssPublication? cssPublication = !CatalogueMode && !PreserveSource
+                    ? PrepareRelativeCssPublication(compileResult.RelativeCssInputs, frameStyles)
+                    : null;
+                var candidate = CreatePreviewDocument(compiled, path, frameStyles.AppThemeStyleSheets);
                 ReplaceDocument(candidate, () =>
                 {
                     candidateCommitted = true;
@@ -1873,8 +2898,8 @@ internal static class Program
                         SetSourceText(appliedSource, clearHistory: true);
                         _lastAppliedText = appliedSource;
                     }
-                    if (!CatalogueMode && !PreserveSource) PublishRelativeCssInputs(compileResult.RelativeCssInputs);
-                }, prepareLinkedApplyOnLivePreview ? RetireDragSourceForValidatedReplacement : null);
+                    if (cssPublication is not null) PublishRelativeCssInputs(cssPublication);
+                }, prepareLinkedApplyOnLivePreview ? RetireDragSourceForValidatedReplacement : null, frameStyles);
                 ApplyLayout(_lastViewport);
                 RefreshEditor(); SetStatus(RelativeCssEditMode && sameAppliedPath
                     ? "HTML and linked CSS applied; the authored HTML source was preserved."
@@ -1891,7 +2916,7 @@ internal static class Program
                 if (!candidateCommitted && !CatalogueMode && !PreserveSource &&
                     _description is null && _lastAppliedText is null)
                     RecoverRelativeCssInputs(cssInputsRead, error);
-                SelectSourceFile(_sourceFile.SelectedValue, updateLayout: false);
+                SelectSourceFile(CurrentSourceFileValue(), updateLayout: false);
                 ApplyLayout(_lastViewport);
                 RefreshEditor();
                 string message = FormatSourceError(error, parsed);
@@ -1978,9 +3003,10 @@ internal static class Program
             return $"{location.File}({location.Line},{location.Column}): {error.Message}";
         }
 
-        private void ValidateWithTemporaryPreview(CompiledUiDescription description, string? sourcePath = null)
+        private void ValidateWithTemporaryPreview(CompiledUiDescription description, string? sourcePath = null,
+            IReadOnlyList<StyleSheet>? themeSheets = null)
         {
-            ApplicationDocument candidate = CreatePreviewDocument(description, sourcePath);
+            ApplicationDocument candidate = CreatePreviewDocument(description, sourcePath, themeSheets);
             UiRoot initialRoot = CreateEmptyPreviewRoot();
             UiPreview? validation = null;
             try
@@ -2000,13 +3026,14 @@ internal static class Program
             }
         }
 
-        private ApplicationDocument CreatePreviewDocument(CompiledUiDescription description, string? sourcePath = null)
+        private ApplicationDocument CreatePreviewDocument(CompiledUiDescription description, string? sourcePath = null,
+            IReadOnlyList<StyleSheet>? themeSheets = null)
         {
             bool workbenchPreview = IsWorkbenchPreview(description, sourcePath ?? _sourcePath);
             ApplicationDocument candidate = ApplicationDocument.Create(description, InertHandlers(description), CreateFileBrowserPreview);
             try
             {
-                candidate.Root.SetThemeStyleSheets([workbenchPreview ? SuppliedThemes.WinFormsLight : SuppliedThemes.Gubb]);
+                candidate.Root.SetThemeStyleSheets(themeSheets ?? _appliedAppThemeStyleSheets);
                 if (!PreserveSource && !workbenchPreview) return candidate;
                 for (int index = 0; index < description.Nodes.Count; index++)
                 {
@@ -2032,6 +3059,136 @@ internal static class Program
             }
         }
 
+        private DesignerFrameSettings ReadRequestedFrameSettings()
+        {
+            UiFrameMode mode = _frameModeSelector.SelectedValue switch
+            {
+                "gubb-drawn" => UiFrameMode.GubbDrawn,
+                "native" => UiFrameMode.Native,
+                "frameless" => UiFrameMode.Frameless,
+                _ => throw new InvalidDataException("Choose a supported preview frame mode.")
+            };
+            string title = _frameTitleField.Text.Trim();
+            if (title.Length == 0 || title.Length > 256 || title.Any(char.IsControl))
+                throw new InvalidDataException("The preview title must contain 1 to 256 printable characters.");
+            string theme = _frameThemeSelector.SelectedValue ?? throw new InvalidDataException("Choose a supplied theme.");
+            bool active = _frameActiveSelector.SelectedValue switch
+            {
+                "active" => true,
+                "inactive" => false,
+                _ => throw new InvalidDataException("Choose active or inactive caption state.")
+            };
+            static int State(DropDownList selector) => selector.SelectedValue switch
+            {
+                "0" => 0, "1" => 1, "2" => 2, "3" => 3,
+                _ => throw new InvalidDataException("Choose a valid caption-button inspection state.")
+            };
+            string? appPath = string.IsNullOrWhiteSpace(_appThemeCssPathField.Text) ? null : ResolveDesignerCssPath(_appThemeCssPathField.Text);
+            string? framePath = string.IsNullOrWhiteSpace(_frameCssPathField.Text) ? null : ResolveDesignerCssPath(_frameCssPathField.Text);
+            return new DesignerFrameSettings(mode, title, theme, active, State(_frameHoverSelector), State(_framePressSelector), appPath, framePath);
+        }
+
+        private string ResolveDesignerCssPath(string path, IEnumerable<string>? candidatePartialPaths = null)
+        {
+            string fullPath = CssCatalogueFileReader.ResolveCssPath(path.Trim());
+            fullPath = _projectRoot is null ? fullPath : RelativeCssSource.ValidateProjectRootAndHtml(_projectRoot, fullPath);
+            string[] protectedPaths = new[] { _sourcePath, _path.Text.Trim() }
+                .Where(value => !string.IsNullOrWhiteSpace(value)).Cast<string>()
+                .Concat(_appliedHtmlPartials.Select(input => input.Path))
+                .Concat(candidatePartialPaths ?? []).ToArray();
+            if (FilePathIdentity.PathsAliasAny(fullPath, protectedPaths))
+                throw new InvalidDataException("A Designer app-theme or frame stylesheet cannot alias the HTML form or one of its included partials.");
+            return fullPath;
+        }
+
+        private DesignerFrameStyles PrepareFrameStyles(DesignerFrameSettings settings,
+            IReadOnlyList<RelativeCssInput>? candidateLinkedInputs = null,
+            IEnumerable<string>? candidatePartialPaths = null)
+        {
+            StyleSheet theme = ResolveSuppliedTheme(settings.ThemeName);
+            StringComparer comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+            var inputsByPath = new Dictionary<string, RelativeCssInput>(comparer);
+            if (candidateLinkedInputs is not null)
+                foreach (RelativeCssInput input in candidateLinkedInputs)
+                    inputsByPath[CssCatalogueFileReader.ResolveCssPath(input.Path)] = input;
+            else
+                foreach (RelativeCssInput input in _relativeCssSession.AppliedInputs)
+                {
+                    string inputPath = CssCatalogueFileReader.ResolveCssPath(input.Path);
+                    RelativeCssFile? file = _relativeCssSession.Files.FirstOrDefault(candidate => comparer.Equals(candidate.Path, inputPath));
+                    inputsByPath[inputPath] = file is { IsDirty: true } ? input with { Text = file.Editor.Text } : input;
+                }
+
+            var compiled = new Dictionary<string, (CompiledUiDescription Description, StyleSheet Sheet)>(comparer);
+            var configuredInputs = new List<RelativeCssInput>();
+            (CompiledUiDescription Description, StyleSheet Sheet)? Load(string? configuredPath, string identity)
+            {
+                if (configuredPath is null) return null;
+                string fullPath = ResolveDesignerCssPath(configuredPath, candidatePartialPaths);
+                RelativeCssInput disk = DesignerFrameConfiguration.ReadCssInput(fullPath, identity);
+                RelativeCssFile? existing = _relativeCssSession.Files.FirstOrDefault(file => comparer.Equals(file.Path, fullPath));
+                if (!inputsByPath.TryGetValue(fullPath, out RelativeCssInput? input))
+                {
+                    input = existing is { IsDirty: true } ? disk with { Text = existing.Editor.Text } : disk;
+                    inputsByPath.Add(fullPath, input);
+                }
+                else if (existing is { IsDirty: true } && !input.IsSuppliedDraft)
+                    input = disk with { Text = existing.Editor.Text };
+                if (!configuredInputs.Any(existing => comparer.Equals(existing.Path, fullPath)))
+                    configuredInputs.Add(input.IsSuppliedDraft ? disk : input);
+                if (compiled.TryGetValue(fullPath, out var existingCompiled)) return existingCompiled;
+                var result = DesignerFrameConfiguration.CompileCss(input.Text, fullPath);
+                compiled.Add(fullPath, result);
+                return result;
+            }
+
+            var appCss = Load(settings.AppThemeCssPath, "designer-app-theme");
+            var frameCss = Load(settings.FrameCssPath, "designer-frame-theme");
+            StyleSheet[] appThemeSheets = appCss is null ? [theme] : [theme, appCss.Value.Sheet];
+            StyleSheet[]? frameSheets = frameCss is null ? null : [theme, frameCss.Value.Sheet];
+            return new DesignerFrameStyles(settings, appThemeSheets, frameSheets,
+                appCss?.Description, frameCss?.Description, Array.AsReadOnly(configuredInputs.ToArray()));
+        }
+
+        private DesignerFramePreview.PreparedConfiguration PrepareFrameDrawing(DesignerFrameStyles styles) =>
+            _framePreview.PrepareConfiguration(styles.Settings.Mode, styles.AppThemeStyleSheets, styles.FrameStyleSheets,
+                _frameClientRequest, _window?.Geometry?.Scale ?? 1, styles.Settings.Title, styles.Settings.Active,
+                styles.Settings.HoveredButton, styles.Settings.PressedButton);
+
+        private void ApplyFrameSettings()
+        {
+            if (_promptVisible) return;
+            try
+            {
+                DesignerFrameSettings candidateSettings = ReadRequestedFrameSettings();
+                DesignerFrameStyles candidate = PrepareFrameStyles(candidateSettings);
+                if (_description is { } description)
+                    ValidateWithTemporaryPreview(description, _sourcePath, candidate.AppThemeStyleSheets);
+                DesignerFramePreview.PreparedConfiguration frame = PrepareFrameDrawing(candidate);
+                RelativeCssInput[] linkedInputs = _relativeCssSession.AppliedInputs.Where(input =>
+                    _relativeCssSession.Files.FirstOrDefault(file => PathEquals(file.Path, input.Path)) is { } file &&
+                    (file.Roles & RelativeCssRole.Linked) != 0).ToArray();
+                RelativeCssPublication cssPublication = PrepareRelativeCssPublication(linkedInputs, candidate);
+                _preview.ContentRoot.SetThemeStyleSheets(candidate.AppThemeStyleSheets);
+                _appliedFrameSettings = candidate.Settings;
+                _appliedAppThemeStyleSheets = candidate.AppThemeStyleSheets;
+                _appliedFrameStyleSheets = candidate.FrameStyleSheets;
+                _appliedAppThemeCss = candidate.AppThemeCss;
+                _appliedFrameCss = candidate.FrameCss;
+                _framePreview.PublishConfiguration(frame);
+                RememberPublishedFrame(FrameKey(candidate.Settings, candidate.AppThemeStyleSheets, candidate.FrameStyleSheets));
+                _appThemeCssPathField.Text = candidate.Settings.AppThemeCssPath ?? string.Empty;
+                _frameCssPathField.Text = candidate.Settings.FrameCssPath ?? string.Empty;
+                PublishRelativeCssInputs(cssPublication);
+                ApplyLayout(_lastViewport);
+                SetStatus("Preview frame and theme settings applied; caption controls remain inert.");
+            }
+            catch (Exception error)
+            {
+                SetStatus($"Frame or theme settings were not applied: {error.Message}");
+            }
+        }
+
         private static bool IsWorkbenchPreview(CompiledUiDescription description, string? sourcePath)
         {
             if (sourcePath is null || !string.Equals(Path.GetFileName(sourcePath), "workbench.html", StringComparison.OrdinalIgnoreCase))
@@ -2048,8 +3205,38 @@ internal static class Program
             return panes.Length == 2 && panes[0].Id == "tree-pane" && panes[1].Id == "editor-pane";
         }
 
-        private void ReplaceDocument(ApplicationDocument candidate, Action? onCommitted = null, Action? beforePreviewRetirement = null) =>
-            ReplaceContent(candidate.Root, candidate, onCommitted, beforePreviewRetirement);
+        private void ReplaceDocument(ApplicationDocument candidate, Action? onCommitted = null,
+            Action? beforePreviewRetirement = null, DesignerFrameStyles? frameStyles = null)
+        {
+            DesignerFrameStyles styles = frameStyles ?? PrepareFrameStyles(_appliedFrameSettings);
+            DesignerFramePreview.PreparedConfiguration frame;
+            try
+            {
+                candidate.Root.SetThemeStyleSheets(styles.AppThemeStyleSheets);
+                frame = PrepareFrameDrawing(styles);
+            }
+            catch (Exception primaryError)
+            {
+                try { candidate.Dispose(); }
+                catch (Exception cleanupError)
+                { throw new AggregateException("Designer frame preparation failed, and candidate disposal also failed.", primaryError, cleanupError); }
+                throw;
+            }
+            ReplaceContent(candidate.Root, candidate, () =>
+            {
+                if (frameStyles is not null)
+                {
+                    _appliedFrameSettings = styles.Settings;
+                    _appliedAppThemeStyleSheets = styles.AppThemeStyleSheets;
+                    _appliedFrameStyleSheets = styles.FrameStyleSheets;
+                    _appliedAppThemeCss = styles.AppThemeCss;
+                    _appliedFrameCss = styles.FrameCss;
+                }
+                _framePreview.PublishConfiguration(frame);
+                RememberPublishedFrame(FrameKey(styles.Settings, styles.AppThemeStyleSheets, styles.FrameStyleSheets));
+                onCommitted?.Invoke();
+            }, beforePreviewRetirement);
+        }
 
         private void ReplaceWithEmptyContent() => ReplaceContent(CreateEmptyPreviewRoot(), null);
 
@@ -2121,6 +3308,16 @@ internal static class Program
             _idReplacementConfirmation = null;
             Exception? bookkeepingError = null;
             try { onCommitted?.Invoke(); } catch (Exception error) { bookkeepingError = error; }
+            try
+            {
+                _formFileIcons?.ResetForDocument();
+                RefreshFormFiles();
+            }
+            catch (Exception error)
+            {
+                bookkeepingError = bookkeepingError is null ? error :
+                    new AggregateException("Document committed; both source bookkeeping and file-tree refresh failed.", bookkeepingError, error);
+            }
             Exception? retirementError = null;
             try { DisposeDetachedContent(detached, previousDocument); } catch (Exception error) { retirementError = error; }
             if (replacementError is not null || bookkeepingError is not null || retirementError is not null)
@@ -2278,7 +3475,7 @@ internal static class Program
                 }
                 else
                 {
-                    bool checkedState = node.Kind == "checkbox" && ParseCheckboxState(_value.Text);
+                    bool checkedState = node.Kind == "checkbox" && _checkedValue.IsChecked;
                     if (node.Kind == "textbox" && !IsTextBoxSingleLine(text))
                         throw new InvalidDataException("TextBox values must be well-formed single-line text without control characters, U+2028, or U+2029.");
                     CompiledNodeDefinition changed = node.Kind switch
@@ -2287,7 +3484,7 @@ internal static class Program
                         "textbox" => Copy(node, properties: ReplaceTextProperty(node, text)),
                         "checkbox" => Copy(node, properties: ReplaceCheckedProperty(node, checkedState)),
                         "textarea" or "linklabel" or "combobox" or "image" or "radiobutton" => node,
-                        "slider" or "progress" => Copy(node, properties: ReplaceNumberProperty(node, ParseAuthoredValue(_value.Text))),
+                        "slider" or "progress" => Copy(node, properties: ReplaceNumberProperty(node, ReadNumericValue())),
                         "element" or "groupbox" or "expander" or "scrollpanel" or "scrollviewport" or "scrollbar" or "colourfield" or "togglebutton" or "listbox" or "listview" or "splitcontainer" or "toolbar" or "timepicker" or "colourpicker" or "datepicker" or "calendar" or "domainupdown" or "barchart" or "propertygrid" or "datagrid" or "richtextview" or "statusbar" when text.Length == 0 => node,
                         _ => throw new InvalidOperationException("Select a Label, Button, TextBox, Slider, or ProgressBar to edit its authored value; a blank container field only permits colour changes.")
                     };
@@ -2337,8 +3534,8 @@ internal static class Program
                     "button" when node.Tag == "button" => DesignerSourceEdits.ReplaceCaption(source, model, index, text),
                     "button" when node.Tag == "input" => DesignerSourceEdits.SetInputValue(source, model, index, text),
                     "textbox" => DesignerSourceEdits.SetInputValue(source, model, index, text),
-                    "checkbox" => DesignerSourceEdits.SetInputBooleanAttribute(source, model, index, "checked", ParseCheckboxState(_value.Text)),
-                    "slider" or "progress" => DesignerSourceEdits.SetNumericValue(source, model, index, ParseAuthoredValue(_value.Text)),
+                    "checkbox" => DesignerSourceEdits.SetInputBooleanAttribute(source, model, index, "checked", _checkedValue.IsChecked),
+                    "slider" or "progress" => DesignerSourceEdits.SetNumericValue(source, model, index, ReadNumericValue()),
                     _ => source
                 };
             }
@@ -2446,6 +3643,19 @@ internal static class Program
         private static CompiledUiDescription CreateAddedNode(CompiledUiDescription model, string kind, int parent, int selected,
             out int addedIndex, out Dictionary<int, int> sourceIndexMap)
         {
+            CompiledContent.Node[] children = model.Nodes[parent].Content.OfType<CompiledContent.Node>().ToArray();
+            int selectedChild = Array.FindIndex(children, child => child.Index == selected);
+            if (parent == selected)
+                return CreateAddedNodeAt(model, kind, parent, null, DropPosition.Append, out addedIndex, out sourceIndexMap);
+            if (selectedChild < 0)
+                throw new InvalidOperationException("The selected insertion sibling is not a direct child of its parent.");
+            return CreateAddedNodeAt(model, kind, parent, selected, DropPosition.After, out addedIndex, out sourceIndexMap);
+        }
+
+        private static CompiledUiDescription CreateAddedNodeAt(CompiledUiDescription model, string kind, int parent,
+            int? referenceNodeIndex, DropPosition position, out int addedIndex, out Dictionary<int, int> sourceIndexMap)
+        {
+            int contentInsertionIndex = GetContentInsertionIndex(model.Nodes[parent], referenceNodeIndex, position);
             if (GetAddKindError(model.Nodes[parent], kind) is { } kindError)
                 throw new InvalidOperationException(kindError);
             if (model.Nodes[parent].Kind is "tabview" or "splitcontainer")
@@ -2510,9 +3720,7 @@ internal static class Program
                 CompiledNodeDefinition[] subtreeNodes = [outer, firstBody, firstLabel, secondBody, secondLabel];
                 var nodesWithSubtree = model.Nodes.Concat(subtreeNodes).ToArray();
                 var parentContent = nodesWithSubtree[parent].Content.ToList();
-                int subtreeInsertAt = selected != parent ? parentContent.FindIndex(item => item is CompiledContent.Node child && child.Index == selected) + 1 : parentContent.Count;
-                if (subtreeInsertAt <= 0 || subtreeInsertAt > parentContent.Count) subtreeInsertAt = parentContent.Count;
-                parentContent.Insert(subtreeInsertAt, CompiledContent.Child(rawIndex));
+                InsertAuthoredContent(parentContent, contentInsertionIndex, rawIndex);
                 nodesWithSubtree[parent] = Copy(nodesWithSubtree[parent], content: parentContent);
                 CompiledUiDescription subtree = Reindex(new CompiledUiDescription(nodesWithSubtree, model.Rules), out Dictionary<int, int> subtreeMap);
                 addedIndex = subtreeMap[rawIndex];
@@ -2552,9 +3760,7 @@ internal static class Program
                 ];
                 var nodesWithSubtree = model.Nodes.Concat(subtreeNodes).ToArray();
                 var parentContent = nodesWithSubtree[parent].Content.ToList();
-                int subtreeInsertAt = selected != parent ? parentContent.FindIndex(item => item is CompiledContent.Node child && child.Index == selected) + 1 : parentContent.Count;
-                if (subtreeInsertAt <= 0 || subtreeInsertAt > parentContent.Count) subtreeInsertAt = parentContent.Count;
-                parentContent.Insert(subtreeInsertAt, CompiledContent.Child(rawIndex));
+                InsertAuthoredContent(parentContent, contentInsertionIndex, rawIndex);
                 nodesWithSubtree[parent] = Copy(nodesWithSubtree[parent], content: parentContent);
                 CompiledUiDescription subtree = Reindex(new CompiledUiDescription(nodesWithSubtree, model.Rules), out Dictionary<int, int> subtreeMap);
                 addedIndex = subtreeMap[rawIndex];
@@ -2653,9 +3859,7 @@ internal static class Program
                 CompiledNodeDefinition[] subtreeNodes = [wrapper, viewportWrapper, viewport, scrollContent, topLabel, bottomLabel, bar];
                 var nodesWithSubtree = model.Nodes.Concat(subtreeNodes).ToArray();
                 var parentContent = nodesWithSubtree[parent].Content.ToList();
-                int subtreeInsertAt = selected != parent ? parentContent.FindIndex(item => item is CompiledContent.Node child && child.Index == selected) + 1 : parentContent.Count;
-                if (subtreeInsertAt <= 0 || subtreeInsertAt > parentContent.Count) subtreeInsertAt = parentContent.Count;
-                parentContent.Insert(subtreeInsertAt, CompiledContent.Child(rawIndex));
+                InsertAuthoredContent(parentContent, contentInsertionIndex, rawIndex);
                 nodesWithSubtree[parent] = Copy(nodesWithSubtree[parent], content: parentContent);
                 CompiledUiDescription subtree = Reindex(new CompiledUiDescription(nodesWithSubtree, model.Rules), out Dictionary<int, int> subtreeMap);
                 addedIndex = subtreeMap[rawIndex];
@@ -2667,9 +3871,7 @@ internal static class Program
             {
                 CompiledNodeDefinition[] subtreeNodes = CreateToolBarSubtree(model, id, rawIndex);
                 var toolbarParentContent = model.Nodes[parent].Content.ToList();
-                int toolbarInsertAt = selected != parent ? toolbarParentContent.FindIndex(item => item is CompiledContent.Node child && child.Index == selected) + 1 : toolbarParentContent.Count;
-                if (toolbarInsertAt <= 0 || toolbarInsertAt > toolbarParentContent.Count) toolbarInsertAt = toolbarParentContent.Count;
-                toolbarParentContent.Insert(toolbarInsertAt, CompiledContent.Child(rawIndex));
+                InsertAuthoredContent(toolbarParentContent, contentInsertionIndex, rawIndex);
                 var toolbarNodes = model.Nodes.Concat(subtreeNodes).ToArray();
                 toolbarNodes[parent] = Copy(toolbarNodes[parent], content: toolbarParentContent);
                 CompiledUiDescription toolbarDescription = Reindex(new CompiledUiDescription(toolbarNodes, model.Rules), out Dictionary<int, int> toolbarMap);
@@ -2720,9 +3922,7 @@ internal static class Program
                 };
                 var nodesWithSubtree = model.Nodes.Concat([container, child]).ToArray();
                 var parentContent = nodesWithSubtree[parent].Content.ToList();
-                int subtreeInsertAt = selected != parent ? parentContent.FindIndex(item => item is CompiledContent.Node node && node.Index == selected) + 1 : parentContent.Count;
-                if (subtreeInsertAt <= 0 || subtreeInsertAt > parentContent.Count) subtreeInsertAt = parentContent.Count;
-                parentContent.Insert(subtreeInsertAt, CompiledContent.Child(rawIndex));
+                InsertAuthoredContent(parentContent, contentInsertionIndex, rawIndex);
                 nodesWithSubtree[parent] = Copy(nodesWithSubtree[parent], content: parentContent);
                 CompiledUiDescription subtree = Reindex(new CompiledUiDescription(nodesWithSubtree, model.Rules), out Dictionary<int, int> subtreeMap);
                 addedIndex = subtreeMap[rawIndex];
@@ -2799,14 +3999,38 @@ internal static class Program
                 _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unsupported designer palette kind.")
             };
             var content = model.Nodes[parent].Content.ToList();
-            int insertAt = selected != parent ? content.FindIndex(item => item is CompiledContent.Node child && child.Index == selected) + 1 : content.Count;
-            if (insertAt <= 0 || insertAt > content.Count) insertAt = content.Count;
-            content.Insert(insertAt, CompiledContent.Child(rawIndex));
+            InsertAuthoredContent(content, contentInsertionIndex, rawIndex);
             var nodes = model.Nodes.Concat([added]).ToArray();
             nodes[parent] = Copy(nodes[parent], content: content);
             CompiledUiDescription normalized = Reindex(new CompiledUiDescription(nodes, model.Rules), out sourceIndexMap);
             addedIndex = sourceIndexMap[rawIndex];
             return normalized;
+        }
+
+        private static int GetContentInsertionIndex(CompiledNodeDefinition parent, int? referenceNodeIndex, DropPosition position)
+        {
+            if (position == DropPosition.Append)
+            {
+                if (referenceNodeIndex is not null)
+                    throw new InvalidOperationException("An append slot cannot name a reference child.");
+                return parent.Content.Count;
+            }
+
+            if (referenceNodeIndex is not int reference)
+                throw new InvalidOperationException("A before/after insertion slot must name its reference child.");
+            for (int contentIndex = 0; contentIndex < parent.Content.Count; contentIndex++)
+            {
+                if (parent.Content[contentIndex] is not CompiledContent.Node child || child.Index != reference) continue;
+                return position == DropPosition.Before ? contentIndex : contentIndex + 1;
+            }
+            throw new InvalidOperationException("The insertion reference is not a direct authored child of its parent.");
+        }
+
+        private static void InsertAuthoredContent(List<CompiledContent> content, int contentIndex, int newNodeIndex)
+        {
+            if ((uint)contentIndex > (uint)content.Count)
+                throw new InvalidOperationException("The insertion slot is outside the authored parent content.");
+            content.Insert(contentIndex, CompiledContent.Child(newNodeIndex));
         }
 
         private static CompiledNodeDefinition[] CreateToolBarSubtree(CompiledUiDescription model, string id, int rawIndex)
@@ -3177,13 +4401,21 @@ internal static class Program
                 SetStatus("Select an applied HTML partial placement before opening its source.");
                 return;
             }
+            OpenPartialSource(_appliedHtmlPartialNodes[selected].SourcePath);
+        }
+
+        private void OpenPartialSource(string sourcePath)
+        {
             try
             {
-                HtmlPartialNodeMetadata provenance = _appliedHtmlPartialNodes[selected];
-                string path = RelativeCssSource.ValidateProjectRootAndHtml(_projectRoot, provenance.SourcePath);
+                if (_promptVisible || _projectRoot is null || _description is null)
+                    throw new InvalidOperationException("Applied partial source is unavailable in the current Designer session.");
+                string path = RelativeCssSource.ValidateProjectRootAndHtml(_projectRoot, sourcePath);
+                EnsureAppliedPartialSnapshotCurrent();
                 RelativeHtmlPartialInput? applied = _appliedHtmlPartials.FirstOrDefault(input =>
                     PathEquals(input.Identity, path) && PathEquals(input.Path, path));
-                if (applied is null) throw new InvalidDataException("The selected source is not in the committed partial provenance.");
+                if (applied is null)
+                    throw new InvalidDataException("The requested file is not in the current committed partial provenance.");
 
                 string process = Environment.ProcessPath ?? throw new InvalidOperationException("Cannot locate the Designer executable.");
                 var start = new ProcessStartInfo(process)
@@ -3689,6 +4921,15 @@ internal static class Program
             if (_sourcePath is null || !PathEquals(_sourcePath, _workbenchSourcePath) ||
                 !PathEquals(_path.Text.Trim(), _workbenchSourcePath))
             { SetStatus("Workbench Run is limited to the original bound workbench.html path."); return false; }
+            if (!IsWorkbenchPresentation(_appliedFrameSettings))
+            { SetStatus("ProjectWorkbench Run does not yet accept Designer frame, title, theme or custom CSS settings; the preview settings were not used for this publish."); return false; }
+            try
+            {
+                if (ReadRequestedFrameSettings() != _appliedFrameSettings)
+                { SetStatus("Apply the frame and theme settings before Workbench Run."); return false; }
+            }
+            catch (Exception error)
+            { SetStatus($"Frame or theme settings are invalid: {error.Message}"); return false; }
 
             if (!ApplySource()) return false;
             if (_description is null || _lastAppliedText is null || HasUnappliedSource)
@@ -3819,16 +5060,26 @@ internal static class Program
                 { SetStatus("Source changes are unapplied. Apply the source before Run."); return; }
                 if (UnsupportedRunHandlerMessage(_description) is { } unsupported)
                 { SetStatus(unsupported); return; }
+                if (ReadRequestedFrameSettings() != _appliedFrameSettings)
+                { SetStatus("Apply the frame and theme settings before Run."); return; }
                 if (!Save()) return;
                 if (_sourcePath is null || _description is null) return;
                 Guid runId = Guid.NewGuid();
                 string snapshotId = runId.ToString("N");
-                snapshotPath = RunSnapshotPath(runId);
+                snapshotPath = RunPresentationSnapshotPath(runId);
                 Directory.CreateDirectory(Path.GetDirectoryName(snapshotPath)!);
+                var snapshot = new PrivateRunSnapshot(1, EncodeCompiledDescription(_description), _appliedFrameSettings.Title,
+                    _appliedFrameSettings.ThemeName, _appliedFrameSettings.Mode,
+                    Math.Max(1, _frameClientRequest.Width), Math.Max(1, _frameClientRequest.Height),
+                    _appliedAppThemeCss is null ? null : EncodeCompiledDescription(_appliedAppThemeCss),
+                    _appliedFrameCss is null ? null : EncodeCompiledDescription(_appliedFrameCss));
+                byte[] snapshotBytes = JsonSerializer.SerializeToUtf8Bytes(snapshot);
+                if (snapshotBytes.Length > 50 * 1024 * 1024)
+                    throw new InvalidDataException("The private Designer Run snapshot exceeds its 50 MiB limit.");
                 using (var output = new FileStream(snapshotPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 {
                     ownsSnapshot = true;
-                    CompiledUiCodec.Write(output, _description);
+                    output.Write(snapshotBytes);
                 }
                 string process = Environment.ProcessPath ?? throw new InvalidOperationException("Cannot locate the current executable.");
                 var start = new ProcessStartInfo(process)
@@ -3868,6 +5119,17 @@ internal static class Program
                 SetStatus(message);
             }
         }
+
+        private static byte[] EncodeCompiledDescription(CompiledUiDescription description)
+        {
+            using var output = new MemoryStream();
+            CompiledUiCodec.Write(output, description);
+            return output.ToArray();
+        }
+
+        private static bool IsWorkbenchPresentation(DesignerFrameSettings settings) =>
+            settings.Mode == UiFrameMode.GubbDrawn && settings.Title == "Project Workbench" &&
+            settings.ThemeName == "WinForms Light" && settings.AppThemeCssPath is null && settings.FrameCssPath is null;
 
         private async Task ObserveRunProcessAsync(Process child, UiPostHandle posts, string snapshotPath)
         {
@@ -3948,7 +5210,7 @@ internal static class Program
                         IsExpanded = filtering || !_toolboxExpansion.TryGetValue(definition.Key, out bool expanded) || expanded
                     };
                     foreach (var item in items)
-                        group.AddNode(new TreeNode(item.Caption, $"tool:{item.Kind}"));
+                        group.AddNode(new TreeNode($"{ToolboxGlyph(item.Kind)}  {item.Caption}", $"tool:{item.Kind}"));
                     _toolbox.AddNode(group);
                 }
                 if (selectedKey is not null)
@@ -3964,6 +5226,40 @@ internal static class Program
             RegisterDragSourceIfReady();
             KeepPromptControlsDisabled();
         }
+
+        private static string ToolboxGlyph(string kind) => kind switch
+        {
+            "label" => "T",
+            "button" => "▭",
+            "textbox" => "▤",
+            "textarea" => "¶",
+            "slider" => "━",
+            "progress" => "▰",
+            "checkbox" => "☐",
+            "radiobutton" => "◉",
+            "select" or "combobox" => "▾",
+            "listbox" or "listview" => "☷",
+            "treeview" => "⌘",
+            "groupbox" => "▱",
+            "expander" => "▸",
+            "scrollpanel" => "▤",
+            "timepicker" => "◷",
+            "colourpicker" or "colourfield" => "◉",
+            "datepicker" or "calendar" => "▦",
+            "domainupdown" or "scrollbar" => "↕",
+            "barchart" => "▥",
+            "numericupdown" => "±",
+            "togglebutton" => "◉",
+            "linklabel" => "↗",
+            "toolbar" => "☰",
+            "tabview" => "▣",
+            "splitcontainer" => "║",
+            "propertygrid" or "datagrid" => "▦",
+            "statusbar" => "▰",
+            "filebrowser" => "▰",
+            "image" => "▧",
+            _ => "·"
+        };
 
         private TreeNode? FindToolboxNode(string key)
         {
@@ -4239,6 +5535,60 @@ internal static class Program
             _inlineHeight.Text = InlineDimensionText(node, "height");
         }
 
+        private void RefreshMeasuredSize()
+        {
+            if (_document is null || _description is null || _selectedNodeIndex is not int index ||
+                (uint)index >= (uint)_description.Nodes.Count ||
+                !_preview.TryGetElementPlacement(_document.ElementAt(index), out LogicalBounds measured, out _))
+            {
+                _measuredSize.Text = "Measured preview size: unavailable until placement is committed";
+                return;
+            }
+            _measuredSize.Text = $"Measured preview size: {measured.Width.ToString("0.##", CultureInfo.InvariantCulture)} × {measured.Height.ToString("0.##", CultureInfo.InvariantCulture)} px";
+        }
+
+        private static string DisplayControlType(CompiledNodeDefinition node) => node.Kind switch
+        {
+            "label" => "Label",
+            "button" => "Button",
+            "textbox" => "TextBox",
+            "checkbox" => "CheckBox",
+            "slider" => "Slider",
+            "progress" => "ProgressBar",
+            "textarea" => "TextEditor",
+            "combobox" => "ComboBox",
+            "select" => "DropDownList",
+            "tabview" => "TabView",
+            "scrollpanel" => "ScrollPanel",
+            "scrollviewport" => "ScrollViewport",
+            "scrollbar" => "ScrollBar",
+            "radiobutton" => "RadioButton",
+            "togglebutton" => "ToggleButton",
+            "linklabel" => "LinkLabel",
+            "listbox" => "ListBox",
+            "listview" => "ListView",
+            "treeview" => "TreeView",
+            "groupbox" => "GroupBox",
+            "expander" => "Expander",
+            "splitcontainer" => "SplitContainer",
+            "toolbar" => "ToolBar",
+            "colourfield" => "ColourField",
+            "colourpicker" => "ColourPicker",
+            "datepicker" => "DatePicker",
+            "timepicker" => "TimePicker",
+            "filebrowser" => "FileBrowser",
+            "domainupdown" => "DomainUpDown",
+            "numericupdown" => "NumericUpDown",
+            "barchart" => "BarChart",
+            "propertygrid" => "PropertyGrid",
+            "datagrid" => "DataGrid",
+            "richtextview" => "RichTextView",
+            "statusbar" => "StatusBar",
+            "calendar" => "Calendar",
+            "image" => "Image",
+            _ => node.Tag ?? node.Kind
+        };
+
         private static bool IsGeneratedClass(string kind, string value) => kind switch
         {
             "slider" => value == "gubb-slider",
@@ -4277,7 +5627,7 @@ internal static class Program
                 if (_idReplacementConfirmation != confirmation)
                 {
                     _idReplacementConfirmation = confirmation;
-                    SetStatus("Changing an existing id affects only this document element. CSS selectors and external references keep the old id. Choose Apply ID/class/size again to confirm.");
+                    SetStatus("Changing an existing ID affects only this document element. CSS selectors and external references keep the old ID. Choose Apply ID, classes and size again to confirm.");
                     return;
                 }
             }
@@ -4379,9 +5729,21 @@ internal static class Program
                 _authoredId.Text = _authoredClasses.Text = _inlineWidth.Text = _inlineHeight.Text = string.Empty;
                 _authoredId.IsEnabled = _authoredClasses.IsEnabled = _inlineWidth.IsEnabled = _inlineHeight.IsEnabled = false;
                 _applyInspectorFields.IsEnabled = false;
+                _controlType.Text = "—";
+                _measuredSize.Text = "Measured preview size: unavailable";
+                _propertyAvailability.Text = SourceOnly ? "Read-only: this preview is source-only." : "Select an element to inspect its properties.";
                 _previewHeading.Text = _hasModelBindings ? "Preview · literal defaults; bindings in built apps" : SourceOnly ? "Preview · source-only" : LinkedPreserveSource ? "Preview · linked preserve-source" : PreserveSource ? "Preview · preserve-source" : "Preview · drop unavailable";
                 _text.Text = ""; _text.IsEnabled = !SourceOnly && !PreserveSource;
-                _value.Text = ""; _value.IsEnabled = !SourceOnly && !PreserveSource;
+                _valueHeading.Text = "Value";
+                _valueHeading.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
+                _checkedValue.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
+                _numericValueHost.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
+                _checkedValue.IsChecked = false;
+                _numericValue.Value = 0;
+                _checkedValue.IsEnabled = _numericValue.IsEnabled = false;
+                _colour.IsEnabled = _colour.Editor.IsEnabled = _colour.Swatch.IsEnabled = false;
+                _inlineStyle.IsEnabled = false;
+                _applyPropertiesButton.IsEnabled = false;
                 _colour.Editor.Text = ""; _inlineStyle.Text = ""; _preview.HighlightedElement = null;
                 if (PreserveSource)
                 {
@@ -4400,21 +5762,27 @@ internal static class Program
             _showEditPartialSource = partialNode;
             _editPartialSourceButton.LocalStyle.Set(LayoutProperties.Display, partialNode ? LayoutDisplay.Block : LayoutDisplay.None);
             _editPartialSourceButton.IsEnabled = partialNode && _projectRoot is not null && !_promptVisible;
-            string identity = node.Id is not null ? $"id={node.Id}" :
-                node.Classes.Count > 0 ? $"class={string.Join(" ", node.Classes)} #{ordinal}" : $"anonymous #{ordinal}";
             string sourceStatus = partialNode
                 ? $"  · {_appliedHtmlPartialNodes[selectedNodeIndex].SourcePath} (read-only)" : "";
-            _selection.Text = $"{node.Tag ?? node.Kind}  {identity}{sourceStatus}";
+            _selection.Text = $"Selected element #{ordinal}{sourceStatus}";
             RefreshInspectorFields(node, selectedNodeIndex);
             bool inspectorFieldsEnabled = !SourceOnly && !partialNode && !HasUnappliedSource && _document is not null;
             _authoredId.IsEnabled = _authoredClasses.IsEnabled = _inlineWidth.IsEnabled = _inlineHeight.IsEnabled = inspectorFieldsEnabled;
             _applyInspectorFields.IsEnabled = inspectorFieldsEnabled;
+            _controlType.Text = DisplayControlType(node);
+            _propertyAvailability.Text = SourceOnly ? "Read-only: source-only preview; edit the source to change authored values." :
+                partialNode ? "Read-only: this element belongs to a resolved HTML partial." :
+                HasUnappliedSource ? "Read-only: apply or discard pending source edits before editing properties." :
+                "";
+            RefreshMeasuredSize();
             if (!partialNode)
             {
-                _colour.Editor.IsEnabled = !SourceOnly;
-                _inlineStyle.IsEnabled = !SourceOnly && !PreserveSource;
-                _applyPropertiesButton.IsEnabled = !SourceOnly;
-                _applyInlineStyleButton.IsEnabled = !SourceOnly && !PreserveSource && _cssInputs.Count == 0;
+                _colour.IsEnabled = !SourceOnly && !HasUnappliedSource;
+                _colour.Editor.IsEnabled = !SourceOnly && !HasUnappliedSource;
+                _colour.Swatch.IsEnabled = !SourceOnly && !HasUnappliedSource;
+                _inlineStyle.IsEnabled = !SourceOnly && !PreserveSource && !HasUnappliedSource;
+                _applyPropertiesButton.IsEnabled = !SourceOnly && !HasUnappliedSource;
+                _applyInlineStyleButton.IsEnabled = !SourceOnly && !PreserveSource && !HasUnappliedSource && _cssInputs.Count == 0;
                 FindButton("Remove").IsEnabled = !SourceOnly && !PreserveSource && !partialRange;
                 FindButton("Up").IsEnabled = !SourceOnly && !PreserveSource && CanMoveWithoutPartial(_description!, selectedNodeIndex, -1);
                 FindButton("Down").IsEnabled = !SourceOnly && !PreserveSource && CanMoveWithoutPartial(_description!, selectedNodeIndex, 1);
@@ -4438,17 +5806,25 @@ internal static class Program
                 ? (IsTextBoxSingleLine(valueText) ? valueText : "")
                 : isTabViewPage ? (IsTextBoxSingleLine(pageCaption) ? pageCaption : "")
                 : valueText.All(ch => ch is >= ' ' and <= '~') ? valueText : "";
-            _text.IsEnabled = !SourceOnly && !partialNode && (PreserveSource
+            _text.IsEnabled = !SourceOnly && !partialNode && !HasUnappliedSource && (PreserveSource
                 ? (node.Kind is "label" or "button") && IsTextBoxSingleLine(valueText)
-                : isTabViewPage ? IsTextBoxSingleLine(pageCaption) :
-                    node.Kind is not ("textarea" or "checkbox" or "radiobutton" or "togglebutton" or "listbox" or "listview" or "linklabel" or "combobox" or "toolbar" or "colourfield" or "image" or "timepicker" or "colourpicker" or "datepicker" or "filebrowser" or "calendar" or "domainupdown" or "barchart" or "propertygrid" or "datagrid" or "richtextview" or "statusbar" or "scrollviewport" or "scrollbar"));
-            _value.IsEnabled = !SourceOnly && !PreserveSource && !partialNode && node.Kind is not ("togglebutton" or "image" or "radiobutton" or "timepicker" or "colourpicker" or "datepicker" or "filebrowser" or "calendar" or "domainupdown" or "barchart" or "propertygrid" or "datagrid" or "richtextview" or "statusbar" or "scrollviewport" or "scrollbar");
+                : isTabViewPage ? IsTextBoxSingleLine(pageCaption)
+                : node.Kind is "label" or "button" or "textbox");
+            bool hasCheckedValue = node.Kind == "checkbox";
+            bool hasNumericValue = node.Kind is "slider" or "progress";
+            _valueHeading.Text = hasCheckedValue ? "Checked" : "Value";
+            _valueHeading.LocalStyle.Set(LayoutProperties.Display, hasCheckedValue || hasNumericValue ? LayoutDisplay.Block : LayoutDisplay.None);
+            _checkedValue.LocalStyle.Set(LayoutProperties.Display, hasCheckedValue ? LayoutDisplay.Block : LayoutDisplay.None);
+            _numericValueHost.LocalStyle.Set(LayoutProperties.Display, hasNumericValue ? LayoutDisplay.Block : LayoutDisplay.None);
+            if (hasNumericValue) _numericValue.LocalStyle.Clear(LayoutProperties.Display);
+            bool valueEditable = !SourceOnly && !PreserveSource && !partialNode && !HasUnappliedSource;
+            _checkedValue.IsEnabled = valueEditable && hasCheckedValue;
+            _numericValue.IsEnabled = valueEditable && hasNumericValue;
             var numericValue = node.Properties.FirstOrDefault(value => value.Key == "value");
-            _value.Text = node.Kind == "checkbox"
-                ? ((bool?)node.Properties.FirstOrDefault(value => value.Key == "is-checked")?.Value.Value ?? false).ToString().ToLowerInvariant()
-                : node.Kind is "slider" or "progress"
-                    ? ((int)(double)(numericValue?.Value.Value ?? (node.Kind == "slider" ? 50d : 0d))).ToString(CultureInfo.InvariantCulture)
-                    : "";
+            _checkedValue.IsChecked = hasCheckedValue && ((bool?)node.Properties.FirstOrDefault(value => value.Key == "is-checked")?.Value.Value ?? false);
+            _numericValue.Value = hasNumericValue
+                ? (int)(double)(numericValue?.Value.Value ?? (node.Kind == "slider" ? 50d : 0d))
+                : 0;
             var colour = node.InlineStyle.FirstOrDefault(value => value.Key == "color");
             _colour.Editor.Text = colour is null || colour.Keyword != StyleKeyword.Value ||
                 colour.DeclarationKind != CompiledStyleDeclarationKind.Typed ? "" : FormatColour((RgbColor)colour.Value.Value!);
@@ -4459,7 +5835,9 @@ internal static class Program
                 ? document.ElementAt(currentIndex) : null;
             if (partialNode)
             {
+                _colour.IsEnabled = false;
                 _colour.Editor.IsEnabled = false;
+                _colour.Swatch.IsEnabled = false;
                 _inlineStyle.IsEnabled = false;
                 _applyPropertiesButton.IsEnabled = false;
                 FindButton("Remove").IsEnabled = false;
@@ -4477,10 +5855,10 @@ internal static class Program
                     ? "Preserve-source edits captions exactly; Up/Down reorder toolbar Buttons, and the Label palette item inserts after a Label in a div."
                     : "Preserve-source visual edits are limited to simple Label/Button captions, toolbar Button order, and Label insertion after a Label in a div.");
             }
-            else if (isTabViewPage && !IsTextBoxSingleLine(pageCaption)) SetStatus("This TabView page caption cannot be represented in the Text field; edit it in source. Apply properties retains it while allowing colour changes.");
-            else if (isTabViewPage) SetStatus("Edit this TabView page caption in Text; Apply properties also applies an optional inline colour to the page.");
-            else if (node.Kind == "textarea") SetStatus("TextArea initial text is authored in source; the value field does not apply.");
-            else if (node.Kind == "checkbox") SetStatus("Checkbox initial state is shown in Authored value; enter true or false and choose Apply properties. Text does not apply.");
+            else if (isTabViewPage && !IsTextBoxSingleLine(pageCaption)) SetStatus("This TabView page caption cannot be represented in the Text field; edit it in source. Apply content and colour retains it while allowing colour changes.");
+            else if (isTabViewPage) SetStatus("Edit this TabView page caption in Text; Apply content and colour also applies an optional inline colour to the page.");
+            else if (node.Kind == "textarea") SetStatus("TextArea initial text is authored in source; no visual text editor is available for this control.");
+            else if (node.Kind == "checkbox") SetStatus("Edit the initial Checked state above, then choose Apply content and colour. Text does not apply.");
             else if (node.Kind == "radiobutton") SetStatus("RadioButton group and initial selection are authored in source; the text and value fields do not apply.");
             else if (node.Kind == "combobox") SetStatus("ComboBox choices and initial text are authored in source; the text field does not apply.");
             else if (node.Kind == "colourfield") SetStatus("ColourField raw text is authored in source; the text field does not apply.");
@@ -4494,15 +5872,18 @@ internal static class Program
             else if (node.Kind == "barchart") SetStatus("BarChart maximum and bars are authored in source; the text and value fields do not apply.");
             else if (node.Kind == "togglebutton") SetStatus("ToggleButton caption and initial checked state are authored in source; the text and value fields do not apply.");
             else if (NonAsciiText(node)) SetStatus("Text contains non-ASCII characters; it remains unchanged unless you enter replacement text.");
+            if (!SourceOnly && !partialNode && !HasUnappliedSource && !_text.IsEnabled && !hasCheckedValue && !hasNumericValue && _propertyAvailability.Text.Length == 0)
+                _propertyAvailability.Text = $"Text is authored in source for {DisplayControlType(node)}; this field is read-only here.";
             KeepPromptControlsDisabled();
         }
 
         private void KeepPromptControlsDisabled()
         {
             if (!_promptVisible) return;
-            foreach (Control control in _promptDisabledStates.Keys) control.IsEnabled = false;
+            foreach (UiElement control in _promptDisabledStates.Keys) control.IsEnabled = false;
             _toolbox.IsEnabled = false;
             _outline.IsEnabled = false;
+            _formFiles.IsEnabled = false;
         }
 
         private void RefreshRows()
@@ -4540,6 +5921,10 @@ internal static class Program
             root = _preview.ContentRoot;
             if (SourceOnly || _disposed || _promptVisible || HasUnappliedSource || _document is null || description is null ||
                 _lastAppliedText is null || root.IsDisposed || !ReferenceEquals(_document.Root, root) ||
+                !ReferenceEquals(_preview.Parent, _previewCanvas) ||
+                !ReferenceEquals(_previewCanvas.Parent, _previewCanvasScroll.Content) ||
+                !ReferenceEquals(_previewCanvasScroll.Parent, _previewCanvasHost) ||
+                !ReferenceEquals(_previewCanvasHost.Parent, _workSplit.FirstPane) ||
                 (uint)description.RootNodeIndex >= (uint)description.Nodes.Count) return false;
             CompiledNodeDefinition rootNode = description.Nodes[description.RootNodeIndex];
             return rootNode.Kind is "element" or "scrollpanel" or "scrollviewport";
@@ -4552,6 +5937,9 @@ internal static class Program
             IDisposable[] registrations = _dragSourceRegistrations.ToArray();
             _dragSourceRegistrations.Clear();
             foreach (IDisposable registration in registrations) registration.Dispose();
+            Button[] representations = _toolboxDragRepresentations.ToArray();
+            _toolboxDragRepresentations.Clear();
+            foreach (Button representation in representations) representation.Dispose();
         }
 
         private void RegisterDragSourceIfReady()
@@ -4568,6 +5956,8 @@ internal static class Program
                     string kind = key[5..];
                     long revision = _dragRevision;
                     TreeNode registeredNode = node;
+                    var representation = new Button($"＋ {PaletteKinds.First(item => item.Kind == kind).Caption}");
+                    _toolboxDragRepresentations.Add(representation);
                     _dragSourceRegistrations.Add(_dragDrop.RegisterSourceWithClick(caption,
                         () => TryGetSupportedDropRoot(out _, out UiRoot currentRoot) &&
                             revision == _dragRevision && ReferenceEquals(currentRoot, root)
@@ -4585,7 +5975,8 @@ internal static class Program
                         {
                             if (revision == _dragRevision && ReferenceEquals(_preview.ContentRoot, root))
                                 ClearValidatedInsertionHint();
-                        }));
+                        },
+                        representation: new ControlPlacement(representation, new LogicalBounds(12, 12, 150, 30))));
                 }
                 return;
             }
@@ -4629,23 +6020,55 @@ internal static class Program
 
         private void PreviewDropFeedback(DragFeedback feedback)
         {
-            if (feedback.Kind == DragFeedbackKind.Leave || !feedback.Accepted || !TrySetValidatedInsertionHint())
+            if (feedback.Kind == DragFeedbackKind.Leave)
+            {
                 ClearValidatedInsertionHint();
+                return;
+            }
+            if (!feedback.Accepted || !TrySetValidatedInsertionHint())
+            {
+                ClearValidatedInsertionHint();
+                SetDropStatus("Drop unavailable here. Use a visible block or single-line flex area with a clear insertion order.");
+                return;
+            }
+            if (_validatedDropDestination is { } destination && TryGetSupportedDropRoot(out CompiledUiDescription model, out _))
+                SetDropStatus(DescribeDropSlot(model, destination));
         }
 
         private bool TrySetValidatedInsertionHint()
         {
             if (_validatedDropDestination is not { } destination || destination.Revision != _dragRevision ||
                 !TryGetSupportedDropRoot(out _, out UiRoot root) || !ReferenceEquals(destination.ContentRoot, root) ||
-                destination.HintParent.IsDisposed || destination.HintAfter is { IsDisposed: true }) return false;
-            _preview.SetInsertionHint(destination.HintParent, destination.HintAfter);
+                !IsDropDestinationCurrent(destination)) return false;
+            _preview.SetDesignerInsertionHint(destination.HintParent, destination.ReferenceChildIndex ?? destination.InsertionIndex,
+                destination.HintReference, destination.Position switch
+                {
+                    DropPosition.Before => DesignerInsertionPosition.Before,
+                    DropPosition.After => DesignerInsertionPosition.After,
+                    _ => DesignerInsertionPosition.Append
+                }, destination.Axis == DropAxis.Horizontal ? DesignerInsertionAxis.Horizontal : DesignerInsertionAxis.Vertical,
+                destination.Reverse);
             return true;
+        }
+
+        private void SetDropStatus(string message)
+        {
+            if (!string.Equals(_statusMessage, message, StringComparison.Ordinal)) SetStatus(message);
+        }
+
+        private static string DescribeDropSlot(CompiledUiDescription model, DropDestination destination)
+        {
+            if (destination.Position == DropPosition.Append) return "Inside panel";
+            CompiledNodeDefinition reference = model.Nodes[destination.ReferenceNodeIndex!.Value];
+            int paletteIndex = Array.FindIndex(PaletteKinds, item => item.Kind == reference.Kind);
+            string name = paletteIndex >= 0 ? PaletteKinds[paletteIndex].Caption : reference.Tag ?? reference.Kind;
+            return $"{(destination.Position == DropPosition.Before ? "Before" : "After")} {name}";
         }
 
         private void ClearValidatedInsertionHint()
         {
             _validatedDropDestination = null;
-            _preview.SetInsertionHint(null);
+            _preview.ClearDesignerInsertionHint();
         }
 
         private bool CanAcceptPreviewDrop(DragContext context)
@@ -4660,7 +6083,9 @@ internal static class Program
             else if (!TryGetToolboxSourceKind(context.Source, out string? sourceKind) || sourceKind != payload.Kind ||
                 !PaletteKinds.Any(item => item.Kind == payload.Kind) || _toolbox.Parent != _toolCanvas) return false;
             if (payload.Revision != _dragRevision || !ReferenceEquals(payload.ContentRoot, root) ||
-                !ReferenceEquals(context.Target, _preview) || _preview.Parent != _workSplit.FirstPane ||
+                !ReferenceEquals(context.Target, _preview) || !ReferenceEquals(_preview.Parent, _previewCanvas) ||
+                !ReferenceEquals(_previewCanvas.Parent, _previewCanvasScroll.Content) ||
+                !ReferenceEquals(_previewCanvasHost.Parent, _workSplit.FirstPane) ||
                 !TryResolvePointerDestination(model, root, context.TargetX, context.TargetY, out DropDestination destination)) return false;
             if (DesignerSourceEdits.IsAuthoredMenuNode(model, destination.ParentIndex)) return false;
             if (model.Nodes[destination.ParentIndex].Kind == "toolbar" && payload.Kind != "button") return false;
@@ -4685,20 +6110,27 @@ internal static class Program
                 {
                     if (payload.Kind != "label" || model.Nodes[destination.ParentIndex].Kind != "element" ||
                         model.Nodes[destination.ParentIndex].Tag != "div" ||
-                        model.Nodes[destination.SelectedIndex].Kind != "label" ||
-                        ParentOf(model, destination.SelectedIndex) != destination.ParentIndex)
+                        destination.Position != DropPosition.After || destination.ReferenceNodeIndex is not int anchorIndex ||
+                        model.Nodes[anchorIndex].Kind != "label" || ParentOf(model, anchorIndex) != destination.ParentIndex)
                         throw new InvalidOperationException("Preserve-source Label insertion requires a Label anchor inside an ordinary div.");
-                    InsertPreservedLabel(model, destination.ParentIndex, destination.SelectedIndex);
+                    InsertPreservedLabel(model, destination.ParentIndex, anchorIndex);
                     return true;
                 }
                 catch (Exception error) { SetStatus(error.Message); return false; }
             }
-            CompiledUiDescription edited = CreateAddedNode(model, payload.Kind, destination.ParentIndex, destination.SelectedIndex,
+            if (!IsDropDestinationCurrent(destination))
+            {
+                SetStatus("The insertion slot changed before the drop. No control was added.");
+                return false;
+            }
+            CompiledUiDescription edited = CreateAddedNodeAt(model, payload.Kind, destination.ParentIndex,
+                destination.ReferenceNodeIndex, destination.Position,
                 out int selectedIndex, out Dictionary<int, int> sourceIndexMap);
             if (RequiresSourcePreservingEdits)
             {
                 string source = DesignerSourceEdits.InsertSubtree(_source.Text, model, destination.ParentIndex,
-                    destination.SelectedIndex == destination.ParentIndex ? null : destination.SelectedIndex, edited, selectedIndex);
+                    destination.Position == DropPosition.After ? destination.ReferenceNodeIndex : null, edited, selectedIndex,
+                    originalBeforeIndex: destination.Position == DropPosition.Before ? destination.ReferenceNodeIndex : null);
                 CommitSourcePreservingEdit(source, CanonicalizeAddedSubtree(edited, selectedIndex), selectedIndex,
                     $"Added {PaletteKinds.First(item => item.Kind == payload.Kind).Caption} by drag and drop.");
                 return true;
@@ -4782,33 +6214,50 @@ internal static class Program
                     UiElement hitArea = node.Kind == "scrollpanel" ? ((ScrollPanel)element).Viewport : content;
                     if (node.Kind == "scrollviewport" && node.Content.Count != 0) continue;
                     if (!IsPointerInside(hitArea, x, y)) return false;
-                    candidates.Add(new(index, index, content, null, _dragRevision, root));
+                    if (TryCreateAppendDestination(model, root, index, content, out DropDestination append))
+                        candidates.Add(append);
                     continue;
                 }
                 if (node.Kind == "element")
                 {
-                    hits.Add(new(index, BlocksFallback: false, RequiresDescendant: false));
-                    candidates.Add(new(index, index, element, null, _dragRevision, root));
+                    bool canAppend = TryCreateAppendDestination(model, root, index, element, out DropDestination append);
+                    hits.Add(new(index, BlocksFallback: !canAppend || PreserveSource, RequiresDescendant: false));
+                    if (canAppend) candidates.Add(append);
                     continue;
                 }
 
                 int parent = ParentOf(model, index);
-                bool canInsertAfter = IsSupportedAuthoredContainer(model, parent);
-                hits.Add(new(index, BlocksFallback: !canInsertAfter, RequiresDescendant: true));
-                if (!canInsertAfter) continue;
+                bool canInsert = IsSupportedAuthoredContainer(model, parent);
+                if (!canInsert)
+                {
+                    hits.Add(new(index, BlocksFallback: true, RequiresDescendant: true));
+                    continue;
+                }
                 UiElement? actualParent = element.Parent as UiElement;
-                if (actualParent is null || !ReferenceEquals(actualParent, GetAuthoredContent(model, parent))) continue;
-                candidates.Add(new(parent, index, actualParent, element, _dragRevision, root));
+                if (actualParent is null || !ReferenceEquals(actualParent, GetAuthoredContent(model, parent)) ||
+                    !TryCreateSiblingDestination(model, root, parent, index, actualParent, x, y, out DropDestination sibling))
+                {
+                    hits.Add(new(index, BlocksFallback: true, RequiresDescendant: true));
+                    continue;
+                }
+                if (PreserveSource && sibling.Position != DropPosition.After)
+                {
+                    hits.Add(new(index, BlocksFallback: true, RequiresDescendant: true));
+                    continue;
+                }
+                hits.Add(new(index, BlocksFallback: false, RequiresDescendant: true));
+                candidates.Add(sibling);
             }
 
             if (PreserveSource)
-                candidates.RemoveAll(candidate => candidate.SelectedIndex == candidate.ParentIndex ||
+                candidates.RemoveAll(candidate => candidate.Position != DropPosition.After ||
                     model.Nodes[candidate.ParentIndex].Kind != "element" || model.Nodes[candidate.ParentIndex].Tag != "div" ||
-                    model.Nodes[candidate.SelectedIndex].Kind != "label" ||
-                    ParentOf(model, candidate.SelectedIndex) != candidate.ParentIndex);
+                    candidate.ReferenceNodeIndex is not int reference || model.Nodes[reference].Kind != "label" ||
+                    ParentOf(model, reference) != candidate.ParentIndex);
 
             if (hits.Any(hit => IsPartialNode(model, hit.NodeIndex)) ||
-                candidates.Any(candidate => IsPartialNode(model, candidate.ParentIndex) || IsPartialNode(model, candidate.SelectedIndex)))
+                candidates.Any(candidate => IsPartialNode(model, candidate.ParentIndex) ||
+                    candidate.ReferenceNodeIndex is int reference && IsPartialNode(model, reference)))
                 return false;
 
             int[] hitIndexes = hits.Select(hit => hit.NodeIndex).Distinct().ToArray();
@@ -4818,8 +6267,8 @@ internal static class Program
                         return false;
             if (candidates.Count == 0) return false;
             DropDestination chosen = candidates.OrderByDescending(candidate => AuthoredDepth(model,
-                candidate.SelectedIndex == candidate.ParentIndex ? candidate.ParentIndex : candidate.SelectedIndex)).First();
-            int effectiveIndex = chosen.SelectedIndex == chosen.ParentIndex ? chosen.ParentIndex : chosen.SelectedIndex;
+                candidate.ReferenceNodeIndex ?? candidate.ParentIndex)).First();
+            int effectiveIndex = chosen.ReferenceNodeIndex ?? chosen.ParentIndex;
             foreach (DropHit hit in hits)
             {
                 if (!hit.BlocksFallback) continue;
@@ -4828,6 +6277,111 @@ internal static class Program
             }
             destination = chosen;
             return true;
+        }
+
+        private bool TryCreateAppendDestination(CompiledUiDescription model, UiRoot root, int parentIndex,
+            UiElement actualParent, out DropDestination destination)
+        {
+            destination = null!;
+            if (!TryGetSupportedInsertionLayout(model, parentIndex, actualParent, out CompiledContent.Node[] children,
+                    out DropAxis axis, out bool reverse)) return false;
+            destination = new DropDestination(parentIndex, children.Length, null, null, DropPosition.Append, axis, reverse,
+                actualParent, null, _dragRevision, root);
+            return true;
+        }
+
+        private bool TryCreateSiblingDestination(CompiledUiDescription model, UiRoot root, int parentIndex,
+            int referenceIndex, UiElement actualParent, double x, double y, out DropDestination destination)
+        {
+            destination = null!;
+            if (!TryGetSupportedInsertionLayout(model, parentIndex, actualParent, out CompiledContent.Node[] children,
+                    out DropAxis axis, out bool reverse) ||
+                !_preview.TryGetElementPlacement(_document!.ElementAt(referenceIndex), out LogicalBounds bounds, out LogicalBounds clip) ||
+                !bounds.Contains(x, y) || !clip.Contains(x, y)) return false;
+            int childIndex = Array.FindIndex(children, child => child.Index == referenceIndex);
+            if (childIndex < 0) return false;
+            bool physicalLeadingHalf = axis == DropAxis.Horizontal
+                ? x < bounds.X + bounds.Width / 2
+                : y < bounds.Y + bounds.Height / 2;
+            bool sourceBefore = reverse ? !physicalLeadingHalf : physicalLeadingHalf;
+            DropPosition position = sourceBefore ? DropPosition.Before : DropPosition.After;
+            destination = new DropDestination(parentIndex, childIndex + (sourceBefore ? 0 : 1), referenceIndex, childIndex,
+                position, axis, reverse, actualParent, _document.ElementAt(referenceIndex), _dragRevision, root);
+            return true;
+        }
+
+        private bool TryGetSupportedInsertionLayout(CompiledUiDescription model, int parentIndex, UiElement actualParent,
+            out CompiledContent.Node[] children, out DropAxis axis, out bool reverse)
+        {
+            children = model.Nodes[parentIndex].Content.OfType<CompiledContent.Node>().ToArray();
+            axis = default;
+            reverse = false;
+            IReadOnlyList<UiNode> actualChildren = actualParent.Children;
+            if (model.Nodes[parentIndex].Content.OfType<CompiledContent.Text>().Any(text => !string.IsNullOrWhiteSpace(text.Value)) ||
+                actualChildren.Count != children.Length) return false;
+            for (int index = 0; index < children.Length; index++)
+            {
+                if (actualChildren[index] is not UiElement child ||
+                    !ReferenceEquals(child, _document!.ElementAt(children[index].Index)) ||
+                    !child.TryGetEffective(LayoutProperties.Position, out var position) || position.Value != PositionMode.Static ||
+                    !child.TryGetEffective(LayoutProperties.Order, out var order) || order.Value != 0) return false;
+            }
+
+            if (!actualParent.TryGetEffective(LayoutProperties.Display, out var display)) return false;
+            if (display.Value == LayoutDisplay.Block)
+            {
+                axis = DropAxis.Vertical;
+                return true;
+            }
+            if (display.Value != LayoutDisplay.Flex ||
+                !actualParent.TryGetEffective(LayoutProperties.Direction, out var direction) ||
+                !actualParent.TryGetEffective(LayoutProperties.Wrap, out var wrap) || wrap.Value != FlexWrap.NoWrap)
+                return false;
+            switch (direction.Value)
+            {
+                case FlexDirection.Row:
+                    axis = DropAxis.Horizontal;
+                    break;
+                case FlexDirection.RowReverse:
+                    axis = DropAxis.Horizontal;
+                    reverse = true;
+                    break;
+                case FlexDirection.Column:
+                    axis = DropAxis.Vertical;
+                    break;
+                case FlexDirection.ColumnReverse:
+                    axis = DropAxis.Vertical;
+                    reverse = true;
+                    break;
+                default:
+                    return false;
+            }
+            return true;
+        }
+
+        private bool IsDropDestinationCurrent(DropDestination destination)
+        {
+            if (_document is null || _description is null || destination.HintParent.IsDisposed ||
+                !ReferenceEquals(_document.Root, destination.ContentRoot) ||
+                !IsSupportedAuthoredContainer(_description, destination.ParentIndex)) return false;
+            UiElement currentParent = GetAuthoredContent(_description, destination.ParentIndex);
+            if (!ReferenceEquals(currentParent, destination.HintParent) ||
+                !TryGetSupportedInsertionLayout(_description, destination.ParentIndex, currentParent,
+                    out CompiledContent.Node[] children, out DropAxis axis, out bool reverse) ||
+                axis != destination.Axis || reverse != destination.Reverse ||
+                (uint)destination.InsertionIndex > (uint)children.Length) return false;
+            if (destination.Position == DropPosition.Append)
+                return destination.ReferenceNodeIndex is null && destination.ReferenceChildIndex is null && destination.HintReference is null &&
+                    destination.InsertionIndex == children.Length;
+            if (destination.ReferenceNodeIndex is not int referenceIndex || destination.ReferenceChildIndex is not int referenceChildIndex ||
+                destination.HintReference is null ||
+                destination.HintReference.IsDisposed || (uint)referenceIndex >= (uint)_description.Nodes.Count ||
+                !ReferenceEquals(_document.ElementAt(referenceIndex), destination.HintReference) ||
+                ParentOf(_description, referenceIndex) != destination.ParentIndex) return false;
+            int childIndex = Array.FindIndex(children, child => child.Index == referenceIndex);
+            if (childIndex < 0 || !ReferenceEquals(destination.HintReference.Parent, currentParent)) return false;
+            int expectedIndex = childIndex + (destination.Position == DropPosition.After ? 1 : 0);
+            return referenceChildIndex == childIndex && destination.InsertionIndex == expectedIndex;
         }
 
         private bool IsPointerInside(UiElement element, double x, double y) =>
@@ -4867,7 +6421,7 @@ internal static class Program
         {
             _idReplacementConfirmation = null;
             if (_syncingSource) return;
-            SelectSourceFile(_sourceFile.SelectedValue, updateLayout: false);
+            SelectSourceFile(CurrentSourceFileValue(), updateLayout: false);
             RetireDragSource();
             unchecked { _dragRevision++; }
             RegisterDragSourceIfReady();
@@ -4899,7 +6453,7 @@ internal static class Program
         private void SourceOperationFailed(object? sender, TextEditorOperationFailedEventArgs e) => SetStatus(e.Message);
         private void SourceHistoryChanged(object? sender, EventArgs e)
         {
-            SelectSourceFile(_sourceFile.SelectedValue, updateLayout: false);
+            SelectSourceFile(CurrentSourceFileValue(), updateLayout: false);
         }
 
         private void SetSourceText(string text, bool clearHistory)
@@ -4945,8 +6499,10 @@ internal static class Program
                 _toolbox.IsEnabled = false;
                 _outlineEnabledBeforePrompt = _outline.IsEnabled;
                 _outline.IsEnabled = false;
+                _formFilesEnabledBeforePrompt = _formFiles.IsEnabled;
+                _formFiles.IsEnabled = false;
                 _promptDisabledStates.Clear();
-                foreach (Control control in _chromeControls)
+                foreach (UiElement control in _chromeControls)
                 {
                     _promptDisabledStates.Add(control, control.IsEnabled);
                     control.IsEnabled = false;
@@ -4998,10 +6554,11 @@ internal static class Program
             if (_promptControlsAttached)
             {
                 _chrome.Remove(_promptMessage); _chrome.Remove(_promptSave); _chrome.Remove(_promptDiscard); _chrome.Remove(_promptCancel);
-                foreach ((Control control, bool wasEnabled) in _promptDisabledStates) control.IsEnabled = wasEnabled;
+                foreach ((UiElement control, bool wasEnabled) in _promptDisabledStates) control.IsEnabled = wasEnabled;
                 _promptDisabledStates.Clear();
                 _toolbox.IsEnabled = _toolboxEnabledBeforePrompt;
                 _outline.IsEnabled = _outlineEnabledBeforePrompt;
+                _formFiles.IsEnabled = _formFilesEnabledBeforePrompt;
                 _promptControlsAttached = false;
             }
             RefreshAddPresentation();
@@ -5040,6 +6597,7 @@ internal static class Program
 
         private void RefreshStatusLines()
         {
+            RefreshFormFileLabels();
             string state = HasUnsavedSource ? "Unsaved" : "Saved";
             state += HasUnappliedSource ? " | unapplied" : string.Empty;
             state += _sourceOnlyRefreshDiagnostic is not null
@@ -5092,6 +6650,13 @@ internal static class Program
                 lines.Add(remaining);
             }
             return lines.ToArray();
+        }
+
+        private int ReadNumericValue()
+        {
+            if (!_numericValue.TryCommit())
+                throw new InvalidDataException("Slider and ProgressBar authored values must be signed Int32 integers.");
+            return decimal.ToInt32(_numericValue.Value);
         }
     }
 
@@ -5295,19 +6860,6 @@ internal static class Program
         if (isChecked && !found) properties.Add(new("is-checked", CompiledValue.From(true)));
         return properties;
     }
-
-    private static bool ParseCheckboxState(string text)
-    {
-        string value = text.Trim();
-        if (string.Equals(value, "true", StringComparison.OrdinalIgnoreCase)) return true;
-        if (string.Equals(value, "false", StringComparison.OrdinalIgnoreCase)) return false;
-        throw new InvalidDataException("CheckBox initial state must be true or false.");
-    }
-
-    private static int ParseAuthoredValue(string text) =>
-        int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value)
-            ? value
-            : throw new InvalidDataException("Slider and ProgressBar authored values must be signed Int32 integers.");
 
     private static CompiledUiDescription SetInlineColour(CompiledUiDescription model, int index, RgbColor colour)
     {
@@ -7665,12 +9217,14 @@ internal static class Program
             {
             "color" => FormatColour((RgbColor)declaration.Value.Value!),
             "-gubb-slider-track-color" or "-gubb-slider-focus-outline-color" or "-gubb-text-editor-frame-color" or "-gubb-text-editor-focus-frame-color" or "-gubb-text-editor-selection-background-color" => FormatColour((RgbColor)declaration.Value.Value!),
+            "-gubb-scrollbar-thumb-color" => ((RgbColor?)declaration.Value.Value) is { } thumbColour ? FormatColour(thumbColour) : "none",
+            "-gubb-scrollbar-track-color" => ((RgbaColor?)declaration.Value.Value) is { } trackColour ? FormatBackground(trackColour) : "none",
             "background-color" => ((RgbaColor?)declaration.Value.Value) is { } background ? FormatBackground(background) : "initial",
             "background-image" => FormatGradientValue((string)declaration.Value.Value!),
             "-gubb-caption-close-artwork" => (string?)declaration.Value.Value ?? "initial",
             "border-left-color" or "border-right-color" or "border-top-color" or "border-bottom-color" =>
                 ((RgbColor?)declaration.Value.Value) is { } border ? FormatColour(border) : "currentColor",
-            "font-size" or "border-radius" or "outline-offset" => Number((double)declaration.Value.Value!) + "px",
+            "font-size" or "border-radius" or "outline-offset" or "-gubb-scrollbar-thumb-width" or "-gubb-scrollbar-thumb-radius" => Number((double)declaration.Value.Value!) + "px",
             "transition" => (string)declaration.Value.Value!,
             "-gubb-background-animation" => throw new InvalidDataException("Finite CSS animations preserve authored source and cannot be written from compiled styles."),
             "box-shadow" => InsetBoxShadow.Parse((string)declaration.Value.Value!)?.ToString() ?? "none",

@@ -120,6 +120,44 @@ public sealed class HeadlessToolCliTests
     }
 
     [Test]
+    public async Task BuildCompileHtmlExpectationMatchesIndependentPublicCompilerAndCodecBytes()
+    {
+        using var temporary = new TemporaryDirectory();
+        string html = Path.Combine(temporary.Path, "form.html");
+        string output = Path.Combine(temporary.Path, "obj", "form.gubb");
+        string expectation = Path.Combine(temporary.Path, "obj", "form.g.cs");
+        const string source = "<div class=\"card\"><label id=\"message\">Expectation output</label></div>";
+        File.WriteAllText(html, source);
+
+        CliResult result = await InvokeEntryPointAsync("Gubb.Build", "compile-html", html, output,
+            "--expectation", expectation);
+
+        Assert.That(result.ExitCode, Is.EqualTo(0), result.StandardError);
+        Assert.That(result.StandardError, Is.Empty);
+        Assert.That(File.ReadAllText(html), Is.EqualTo(source));
+        byte[] actual = File.ReadAllBytes(output);
+        var independentDescription = Gubb.Html.HtmlUiCompiler.Compile(source, html, includeSourceMap: false);
+        using var expectedStream = new MemoryStream();
+        Gubb.Compilation.CompiledUiCodec.Write(expectedStream, independentDescription);
+        byte[] expected = expectedStream.ToArray();
+        Assert.That(actual, Is.EqualTo(expected));
+
+        string generated = File.ReadAllText(expectation);
+        var syntax = CSharpSyntaxTree.ParseText(generated);
+        var compilation = CSharpCompilation.Create("HtmlFormExpectationFixture", [syntax], TrustedPlatformReferences(),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        using var assemblyBytes = new MemoryStream();
+        var emit = compilation.Emit(assemblyBytes);
+        Assert.That(emit.Success, Is.True, string.Join(Environment.NewLine, emit.Diagnostics));
+        Assembly generatedAssembly = Assembly.Load(assemblyBytes.ToArray());
+        Type generatedType = generatedAssembly.GetType("Gubb.Playground.Shared.HtmlFormExpectation", throwOnError: true)!;
+        Assert.That(generatedType.GetField("Length", BindingFlags.Static | BindingFlags.NonPublic)!.GetRawConstantValue(),
+            Is.EqualTo((long)actual.Length));
+        Assert.That(generatedType.GetField("Sha256", BindingFlags.Static | BindingFlags.NonPublic)!.GetRawConstantValue(),
+            Is.EqualTo(Convert.ToHexString(SHA256.HashData(actual))));
+    }
+
+    [Test]
     public async Task BuildRelativeLinkedStylesheetMatchesExplicitCatalogueCompilation()
     {
         using var temporary = new TemporaryDirectory();
@@ -371,6 +409,26 @@ public sealed class HeadlessToolCliTests
         CliResult unknown = await InvokeEntryPointAsync("Gubb.TestScripter", "unknown-case", "--app", "safe-nonexistent-target");
         Assert.That(unknown.ExitCode, Is.EqualTo(2));
         Assert.That(unknown.StandardError, Does.Contain("Unknown test case 'unknown-case'"));
+    }
+
+    [Test]
+    public async Task CalculatorRejectsRemovedBenchmarkReplayAndReceiptArgumentsBeforeStartup()
+    {
+        CliResult replay = await InvokeEntryPointAsync("Gubb.Calculator", "--benchmark-replay");
+        AssertRemovedCalculatorArgument(replay);
+
+        CliResult receipt = await InvokeEntryPointAsync("Gubb.Calculator", "--receipt", "unused-receipt.json");
+        AssertRemovedCalculatorArgument(receipt);
+    }
+
+    private static void AssertRemovedCalculatorArgument(CliResult result)
+    {
+        Assert.That(result.ExitCode, Is.EqualTo(2));
+        Assert.That(result.StandardError, Does.Contain("Usage: Gubb.Calculator"));
+        Assert.That(result.StandardOutput, Is.Empty);
+        Assert.That(result.StandardError, Does.Not.Contain("starting theme:"));
+        Assert.That(result.StandardError, Does.Not.Contain("renderer:"));
+        Assert.That(result.StandardError, Does.Not.Contain("window"));
     }
 
     [Test]

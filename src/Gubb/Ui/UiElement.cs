@@ -10,6 +10,33 @@ namespace Gubb.Ui;
 /// <summary>An element can be styled and can contain elements or text runs.</summary>
 public class UiElement : UiNode
 {
+    internal sealed record LocalStyleMutationBatch(UiElement Element, int? StartOwnerThreadId, long StartAttachmentVersion,
+        UiElement? StartParent, long StartParentLinkRevision, int? EndOwnerThreadId, long EndAttachmentVersion,
+        UiElement? EndParent, long EndParentLinkRevision, long StartRevision, long EndRevision,
+        IReadOnlyList<LocalStyleMutation> Mutations, int MutationCount);
+
+    internal sealed class LocalGeometryStyleNotification(UiElement origin, IReadOnlyList<LocalStyleMutationBatch> batches,
+        SplitContainer? split = null, int? ownerThreadId = null, long attachmentVersion = 0,
+        UiElement? parent = null, long parentLinkRevision = 0, long configurationBefore = 0,
+        long configurationAfter = 0, SplitOrientation orientation = default, bool? complete = null,
+        IReadOnlyList<LocalStyleMutationBatch>? splitBatches = null)
+    {
+        internal UiElement Origin { get; } = origin;
+        internal IReadOnlyList<LocalStyleMutationBatch> Batches { get; } = batches;
+        internal IReadOnlyList<LocalStyleMutationBatch> SplitBatches { get; } = splitBatches ??
+            (split is null ? Array.Empty<LocalStyleMutationBatch>() : batches);
+        internal SplitContainer? Split { get; } = split;
+        internal int? OwnerThreadId { get; } = ownerThreadId;
+        internal long AttachmentVersion { get; } = attachmentVersion;
+        internal UiElement? Parent { get; } = parent;
+        internal long ParentLinkRevision { get; } = parentLinkRevision;
+        internal long ConfigurationBefore { get; } = configurationBefore;
+        internal long ConfigurationAfter { get; } = configurationAfter;
+        internal SplitOrientation Orientation { get; } = orientation;
+        internal bool IsComplete { get; private set; } = complete ?? split is null;
+        internal void Complete() => IsComplete = true;
+    }
+
     private string? _tag;
     private string? _id;
     private int _tableColumnSpan = 1;
@@ -37,11 +64,20 @@ public class UiElement : UiNode
     private bool _hasCompletedScrollLayout;
     private double _scrollExtentX, _scrollExtentY, _scrollViewportWidth, _scrollViewportHeight, _scrollOffsetX, _scrollOffsetY, _candidateScrollOffsetX, _candidateScrollOffsetY;
     private bool _hasCandidateScrollOffsetX, _hasCandidateScrollOffsetY;
+    private List<LocalStyleMutation>? _localStyleMutationCapture;
+    private long _localStyleMutationCaptureStart;
+    private int? _localStyleCaptureOwnerThreadId;
+    private long _localStyleCaptureAttachment;
+    private UiElement? _localStyleCaptureParent;
+    private long _localStyleCaptureParentLinkRevision;
+    private LocalGeometryStyleNotification? _activeLocalGeometryStyleNotification;
+    private bool _activeLocalGeometryStyleNotificationPoisoned;
+    private LocalStyleMutation? _pendingNotifyingLocalStyleMutation;
 
     public UiElement()
     {
         InlineStyle.SetOwner(OnStyleChanged, VerifyOwnerThread);
-        LocalStyle.SetOwner(OnStyleChanged, VerifyOwnerThread, OnLocalStyleValueChanged, this is Label);
+        LocalStyle.SetOwner(OnStyleChanged, VerifyOwnerThread, OnLocalStyleValueChanged, this is Label, OnLocalStyleMutationChanged);
     }
 
     public string? Tag { get { VerifyOwnerThread(); return _tag; } set { VerifyOwnerThread(); if (_tag == value) return; _tag = value; NotifyChanged(UiChangeKind.Style); } }
@@ -655,6 +691,69 @@ public class UiElement : UiNode
         }
     }
 
+    private void OnLocalStyleMutationChanged(LocalStyleMutation mutation, bool notifies)
+    {
+        _localStyleMutationCapture?.Add(mutation);
+        _pendingNotifyingLocalStyleMutation = notifies && IsLocalGeometryReplacement(mutation) &&
+            !Equals(mutation.OldValue, mutation.NewValue) ? mutation : null;
+    }
+
+    private static bool IsLocalGeometryReplacement(LocalStyleMutation mutation) => mutation.HadOldValue && mutation.HasNewValue &&
+        mutation.AfterRevision == unchecked(mutation.BeforeRevision + 1) &&
+        (ReferenceEquals(mutation.Property, LayoutProperties.Left) || ReferenceEquals(mutation.Property, LayoutProperties.Top) ||
+         ReferenceEquals(mutation.Property, LayoutProperties.Width) || ReferenceEquals(mutation.Property, LayoutProperties.Height) ||
+         ReferenceEquals(mutation.Property, LayoutProperties.MinHeight) || ReferenceEquals(mutation.Property, LayoutProperties.FlexBasis) ||
+         ReferenceEquals(mutation.Property, LayoutProperties.MinWidth));
+
+    internal void BeginLocalStyleMutationCapture()
+    {
+        VerifyOwnerThread();
+        if (_localStyleMutationCapture is not null) throw new InvalidOperationException("A local style mutation capture is already active.");
+        _localStyleMutationCaptureStart = LocalStyle.Revision;
+        _localStyleCaptureOwnerThreadId = OwnerThreadId;
+        _localStyleCaptureAttachment = AttachmentVersion;
+        _localStyleCaptureParent = Parent;
+        _localStyleCaptureParentLinkRevision = ParentLinkRevision;
+        _localStyleMutationCapture = new List<LocalStyleMutation>(5);
+    }
+
+    internal LocalStyleMutationBatch EndLocalStyleMutationCapture()
+    {
+        VerifyOwnerThread();
+        List<LocalStyleMutation> mutations = _localStyleMutationCapture ??
+            throw new InvalidOperationException("No local style mutation capture is active.");
+        _localStyleMutationCapture = null;
+        return new(this, _localStyleCaptureOwnerThreadId, _localStyleCaptureAttachment, _localStyleCaptureParent,
+            _localStyleCaptureParentLinkRevision, OwnerThreadId, AttachmentVersion, Parent, ParentLinkRevision,
+            _localStyleMutationCaptureStart, LocalStyle.Revision, Array.AsReadOnly(mutations.ToArray()), mutations.Count);
+    }
+
+    internal void CancelLocalStyleMutationCapture() => _localStyleMutationCapture = null;
+
+    internal LocalGeometryStyleNotification? TakeLocalGeometryStyleNotification()
+    {
+        LocalGeometryStyleNotification? result = _activeLocalGeometryStyleNotificationPoisoned
+            ? null : _activeLocalGeometryStyleNotification;
+        _activeLocalGeometryStyleNotification = null;
+        _activeLocalGeometryStyleNotificationPoisoned = false;
+        return result;
+    }
+
+    internal void NotifyChangedWithLocalGeometryStyle(UiChangeKind kind, LocalGeometryStyleNotification notification)
+    {
+        VerifyOwnerThread();
+        if (_activeLocalGeometryStyleNotification is not null)
+        {
+            _activeLocalGeometryStyleNotificationPoisoned = true;
+            NotifyChanged(kind);
+            return;
+        }
+        _activeLocalGeometryStyleNotification = notification;
+        _activeLocalGeometryStyleNotificationPoisoned = false;
+        try { NotifyChanged(kind); }
+        finally { _activeLocalGeometryStyleNotification = null; _activeLocalGeometryStyleNotificationPoisoned = false; }
+    }
+
     private static RadiusPresentationCandidate BaseCandidate(double target, StyleSource source, RadiusTransitionRecord state, double? inherited) =>
         new(true, target, source, state,
             source.Origin == StyleOrigin.Inherited && inherited is double parentValue
@@ -783,7 +882,7 @@ public class UiElement : UiNode
     {
         CancelPresentationTransitions();
         InlineStyle.SetOwner(OnStyleChanged, VerifyOwnerThread);
-        LocalStyle.SetOwner(OnStyleChanged, VerifyOwnerThread, OnLocalStyleValueChanged, this is Label);
+        LocalStyle.SetOwner(OnStyleChanged, VerifyOwnerThread, OnLocalStyleValueChanged, this is Label, OnLocalStyleMutationChanged);
         OnAttached();
     }
     internal void OnOwnerDetaching()
@@ -839,7 +938,21 @@ public class UiElement : UiNode
         foreach (var child in node.InternalChildren) AppendText(child, text);
     }
 
-    private void OnStyleChanged() { VerifyOwnerThread(); NotifyChanged(UiChangeKind.Style); }
+    private void OnStyleChanged()
+    {
+        VerifyOwnerThread();
+        if (_pendingNotifyingLocalStyleMutation is { } mutation)
+        {
+            _pendingNotifyingLocalStyleMutation = null;
+            var batch = new LocalStyleMutationBatch(this, OwnerThreadId, AttachmentVersion, Parent, ParentLinkRevision,
+                OwnerThreadId, AttachmentVersion, Parent, ParentLinkRevision, mutation.BeforeRevision, mutation.AfterRevision,
+                Array.AsReadOnly(new[] { mutation }), 1);
+            NotifyChangedWithLocalGeometryStyle(UiChangeKind.Style,
+                new LocalGeometryStyleNotification(this, Array.AsReadOnly(new[] { batch })));
+            return;
+        }
+        NotifyChanged(UiChangeKind.Style);
+    }
 
     private static void ValidateClassToken(string className)
     {

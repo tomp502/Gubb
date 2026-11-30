@@ -156,6 +156,33 @@ internal static class NativeCleanupLifetimeCheck
         Check(failure is null && native.DisposeCalls == 3,
             "successful native cleanup is not retried", ref assertions);
 
+        var loopNative = new RetryNativeContext { WakeFailuresRemaining = 1, DisposeFailuresRemaining = 0 };
+        var loopContext = new UiContext(loopNative, new UiRendering(new FailFastRenderFactory()),
+            new UiContextOptions(UiExitMode.Explicit));
+        Exception? firstDispose = null;
+        Exception? secondDispose = null;
+        Exception? thirdDispose = null;
+        bool exitProcessed = false;
+        bool exitRequestedAfterDrain = false;
+        loopNative.RunLoop = loop =>
+        {
+            firstDispose = Capture(loopContext.Dispose);
+            secondDispose = Capture(loopContext.Dispose);
+            thirdDispose = Capture(loopContext.Dispose);
+            if (loop.ExitRequestPending)
+            {
+                loop.ProcessExitRequest();
+                exitProcessed = loop.ShouldExitNow;
+            }
+            exitRequestedAfterDrain = loop.ShouldExitNow;
+        };
+        loopContext.Run();
+        Check(firstDispose is InvalidOperationException && secondDispose is null && thirdDispose is null,
+            "an in-loop Dispose retries the failed wake once and later Dispose is inert", ref assertions);
+        Check(loopNative.WakeCalls == 2 && exitProcessed && exitRequestedAfterDrain &&
+            loopNative.DisposeCalls == 1 && !loopNative.HasPendingCleanup,
+            "the accepted retry exits the same loop and tears native state down exactly once", ref assertions);
+
         var callbackNative = new CompletedNativeContext();
         var callbackContext = new UiContext(callbackNative, new UiRendering(new FailFastRenderFactory()),
             new UiContextOptions(UiExitMode.Explicit));
@@ -290,16 +317,29 @@ internal static class NativeCleanupLifetimeCheck
         internal int DisposeCalls { get; private set; }
         internal int RetainCalls { get; private set; }
         internal Action? Reenter { get; set; }
+        internal Action<IUiNativeLoopClient>? RunLoop { get; set; }
+        internal int WakeFailuresRemaining { get; set; }
+        internal int DisposeFailuresRemaining { get; set; } = 2;
+        internal int WakeCalls { get; private set; }
         public bool HasPendingCleanup { get; set; } = true;
         public void Open(IUiNativeWindowClient window) => throw new InvalidOperationException("Unexpected native open.");
-        public void Run(IUiNativeLoopClient context) => throw new InvalidOperationException("Unexpected native run.");
-        public bool Wake() => throw new InvalidOperationException("Unexpected native wake.");
+        public void Run(IUiNativeLoopClient context) => (RunLoop ?? throw new InvalidOperationException("Unexpected native run."))(context);
+        public bool Wake()
+        {
+            WakeCalls++;
+            if (WakeFailuresRemaining > 0) { WakeFailuresRemaining--; return false; }
+            return true;
+        }
         public void RetainUntilProcessExit() => RetainCalls++;
         public void Dispose()
         {
             DisposeCalls++;
             Reenter?.Invoke();
-            if (DisposeCalls < 3) throw new Win32Exception(DisposeCalls == 1 ? 5 : 6, "injected cleanup failure");
+            if (DisposeFailuresRemaining > 0)
+            {
+                DisposeFailuresRemaining--;
+                throw new Win32Exception(DisposeCalls == 1 ? 5 : 6, "injected cleanup failure");
+            }
             HasPendingCleanup = false;
         }
     }

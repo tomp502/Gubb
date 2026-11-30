@@ -9,9 +9,11 @@
   label, button, input {
     font-size: inherit;
   }
-  textarea { color: #263449; background-color: #ffffff; -gubb-text-editor-frame-color: #77869b; -gubb-text-editor-selection-background-color: #d7e8ff; }
+  textarea { color: #263449; background-color: #ffffff; -gubb-text-editor-frame-color: #77869b; -gubb-text-editor-selection-background-color: #d7e8ff; -gubb-scrollbar-thumb-width: 6px; -gubb-scrollbar-thumb-radius: 999px; -gubb-scrollbar-thumb-color: #71849d; -gubb-scrollbar-track-color: #e2e7ee; }
+  textarea:hover, textarea:focus { -gubb-scrollbar-thumb-width: 10px; -gubb-scrollbar-thumb-color: #506b8d; }
+  textarea:active { -gubb-scrollbar-thumb-width: 10px; -gubb-scrollbar-thumb-color: #385779; }
   textarea:focus { -gubb-text-editor-focus-frame-color: #2563eb; }
-  textarea:disabled { color: #687385; background-color: #e7ebf1; -gubb-text-editor-frame-color: #c4ccd7; -gubb-text-editor-focus-frame-color: #c4ccd7; -gubb-text-editor-selection-background-color: #c9d9ee; }
+  textarea:disabled { color: #687385; background-color: #e7ebf1; -gubb-text-editor-frame-color: #c4ccd7; -gubb-text-editor-focus-frame-color: #c4ccd7; -gubb-text-editor-selection-background-color: #c9d9ee; -gubb-scrollbar-thumb-width: 6px; -gubb-scrollbar-thumb-color: #b7bec8; -gubb-scrollbar-track-color: #eceef1; }
   .gubb-slider { color: #2563eb; -gubb-slider-track-color: #aab4c2; -gubb-slider-focus-outline-color: #1d4ed8; }
   .gubb-slider:hover { color: #1d4ed8; -gubb-slider-track-color: #8292a8; }
   .gubb-slider:active { color: #1e40af; -gubb-slider-track-color: #64748b; }
@@ -154,10 +156,12 @@
   .gubb-frame-button.gubb-frame-close { color: #9a2431; }
   .gubb-frame-button.gubb-frame-close:hover { background-color: #c42b3b; color: #ffffff; }
   .gubb-frame-button.gubb-frame-close:active { background-color: #8f1825; color: #ffffff; }
-  .gubb-scrollbar { background-color: #e2e7ee; color: #71849d; }
-  .gubb-scrollbar:hover { background-color: #d1d9e4; color: #506b8d; }
-  .gubb-scrollbar:active { background-color: #bcc9d9; color: #385779; }
-  .gubb-scrollbar:disabled { background-color: #eceef1; color: #b7bec8; }
+  .gubb-scrollbar { background-color: #e2e7ee; color: #71849d; -gubb-scrollbar-thumb-width: 6px; -gubb-scrollbar-thumb-radius: 999px; }
+  .gubb-scrollbar:hover { background-color: #e2e7ee; color: #506b8d; }
+  .gubb-scrollbar:focus { color: #506b8d; }
+  .gubb-scrollbar:active { background-color: #e2e7ee; color: #385779; }
+  .gubb-scrollbar:hover, .gubb-scrollbar:focus, .gubb-scrollbar:active { -gubb-scrollbar-thumb-width: 10px; }
+  .gubb-scrollbar:disabled { background-color: #eceef1; color: #b7bec8; -gubb-scrollbar-thumb-width: 6px; }
   .menu-item { color: #202938; background-color: #ffffff; }
   .menu-item:hover { background-color: #edf4ff; }
   .menu-item:active { background-color: #dbeafe; }

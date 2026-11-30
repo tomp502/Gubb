@@ -91,7 +91,8 @@ internal sealed class VulkanDrawingContext : IControlDrawingContext, IDisposable
     {
         VerifyDrawing();
         PixelBounds area = ToLocalPixels(bounds);
-        if (!area.IsEmpty && !_clip.IsEmpty)
+        PixelBounds visible = PixelBounds.Intersect(area, _clip);
+        if (!area.IsEmpty && !_clip.IsEmpty && !visible.IsEmpty)
             _operations.Add(new VulkanFill(area, _clip, colour.R / 255f, colour.G / 255f, colour.B / 255f, colour.A / 255f));
     }
 
@@ -110,7 +111,8 @@ internal sealed class VulkanDrawingContext : IControlDrawingContext, IDisposable
     {
         VerifyDrawing();
         PixelBounds area = ToLocalPixels(bounds);
-        if (!area.IsEmpty && !_clip.IsEmpty)
+        PixelBounds visible = PixelBounds.Intersect(area, _clip);
+        if (!area.IsEmpty && !_clip.IsEmpty && !visible.IsEmpty)
             _operations.Add(new VulkanRoundedBox(area, _clip, (float)(radius * _scale), background,
                 (float)(borderWidth * _scale), borderColour, bottomBorderColour));
     }
@@ -214,7 +216,8 @@ internal sealed class VulkanDrawingContext : IControlDrawingContext, IDisposable
     }
 
     public void DrawPreviewFrame(ICapturedDrawingFrame frame, double width, double height,
-        PreviewSelectionOutline? selected, PreviewInsertionMarker? insertion)
+        PreviewSelectionOutline? selected, PreviewInsertionMarker? insertion,
+        PreviewDesignerInsertionMarker? designerInsertion = null)
     {
         VerifyDrawing();
         ArgumentNullException.ThrowIfNull(frame);
@@ -250,7 +253,34 @@ internal sealed class VulkanDrawingContext : IControlDrawingContext, IDisposable
                 nested.FillRectangle(new LogicalBounds(x, y + bracketHeight - edge, arm, edge), colour);
             }
         }
+        if (designerInsertion is { } slot)
+        {
+            using (nested.BeginControl(viewport, slot.Clip))
+            {
+                var outline = new RgbColor(35, 220, 235);
+                var contrast = new RgbColor(18, 24, 32);
+                DrawOutline(slot.ParentBounds, contrast, 4);
+                DrawOutline(new LogicalBounds(slot.ParentBounds.X + 4, slot.ParentBounds.Y + 4,
+                    Math.Max(0, slot.ParentBounds.Width - 8), Math.Max(0, slot.ParentBounds.Height - 8)), outline, 2);
+                nested.FillRectangle(slot.InsertionLine, contrast);
+                LogicalBounds innerLine = slot.Axis == PreviewInsertionAxis.Horizontal
+                    ? new LogicalBounds(slot.InsertionLine.X + 2, slot.InsertionLine.Y,
+                        Math.Max(0, slot.InsertionLine.Width - 4), slot.InsertionLine.Height)
+                    : new LogicalBounds(slot.InsertionLine.X, slot.InsertionLine.Y + 2,
+                        slot.InsertionLine.Width, Math.Max(0, slot.InsertionLine.Height - 4));
+                nested.FillRectangle(innerLine, outline);
+            }
+        }
         Append(nested);
+
+        void DrawOutline(LogicalBounds bounds, RgbColor colour, double edge)
+        {
+            if (bounds.Width <= 0 || bounds.Height <= 0) return;
+            nested.FillRectangle(new LogicalBounds(bounds.X, bounds.Y, bounds.Width, edge), colour);
+            nested.FillRectangle(new LogicalBounds(bounds.X, Math.Max(bounds.Y, bounds.Bottom - edge), bounds.Width, edge), colour);
+            nested.FillRectangle(new LogicalBounds(bounds.X, bounds.Y, edge, bounds.Height), colour);
+            nested.FillRectangle(new LogicalBounds(Math.Max(bounds.X, bounds.Right - edge), bounds.Y, edge, bounds.Height), colour);
+        }
     }
 
     private PixelBounds ToLocalPixels(LogicalBounds bounds) => ToPixels(new LogicalBounds(

@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using Gubb.Compilation;
+using Gubb.Controls;
 using Gubb.Designer;
 using Gubb.Html;
 using NUnit.Framework;
@@ -10,6 +11,58 @@ namespace Gubb.Project.Tests;
 [TestFixture]
 public sealed class RelativeCssSessionTests
 {
+    [Test]
+    public void AssignRolesUnionsSharedPathRolesThenClearsAndReassignsThem()
+    {
+        using var temporary = new TemporaryDirectory();
+        string htmlPath = Path.Combine(temporary.Path, "page.html");
+        string sharedPath = Path.Combine(temporary.Path, "shared.css");
+        string oldPath = Path.Combine(temporary.Path, "old.css");
+        File.WriteAllText(sharedPath, ".shared { color: red; }");
+        File.WriteAllText(oldPath, ".old { color: blue; }");
+        var session = new RelativeCssSession();
+
+        try
+        {
+            session.SyncAppliedInputs(Compile(htmlPath, HtmlFor("shared.css", "old.css")).Inputs);
+            session.AssignRoles([
+                (sharedPath, RelativeCssRole.Linked),
+                (sharedPath, RelativeCssRole.AppTheme),
+                (sharedPath, RelativeCssRole.FrameTheme),
+                (oldPath, RelativeCssRole.AppTheme)
+            ]);
+            RelativeCssFile shared = session.Files.Single(file => file.Path == Path.GetFullPath(sharedPath));
+            RelativeCssFile old = session.Files.Single(file => file.Path == Path.GetFullPath(oldPath));
+            TextEditor editor = shared.Editor;
+            UndoHistory history = shared.History;
+            string baseline = shared.BaselineText;
+            editor.Text = ".shared { color: green; }";
+            Assert.That(shared.Roles, Is.EqualTo(RelativeCssRole.Linked | RelativeCssRole.AppTheme | RelativeCssRole.FrameTheme));
+            Assert.That(shared.RoleLabel, Is.EqualTo("linked + app theme + frame theme"));
+            Assert.That(old.Roles, Is.EqualTo(RelativeCssRole.AppTheme));
+            Assert.That(shared.Editor, Is.SameAs(editor));
+            Assert.That(shared.History, Is.SameAs(history));
+            Assert.That(shared.IsDirty, Is.True);
+            Assert.That(shared.BaselineText, Is.EqualTo(baseline));
+
+            session.AssignRoles([(sharedPath, RelativeCssRole.FrameTheme)]);
+            Assert.That(shared.Roles, Is.EqualTo(RelativeCssRole.FrameTheme));
+            Assert.That(shared.RoleLabel, Is.EqualTo("frame theme"));
+            Assert.That(old.Roles, Is.EqualTo(RelativeCssRole.None));
+            Assert.That(shared.Editor, Is.SameAs(editor));
+            Assert.That(shared.History, Is.SameAs(history));
+            Assert.That(shared.IsDirty, Is.True);
+            Assert.That(shared.BaselineText, Is.EqualTo(baseline));
+
+            RelativeCssFile[] reset = session.Reset().ToArray();
+            Assert.That(reset, Has.Length.EqualTo(2));
+            Assert.That(session.Files, Is.Empty);
+            Assert.That(session.ActiveFile, Is.Null);
+            foreach (RelativeCssFile file in reset) file.Editor.Dispose();
+        }
+        finally { DisposeSession(session); }
+    }
+
     [Test]
     public void DiskInputKeepsExactBaselineDigestAndUtf8Metadata()
     {

@@ -133,6 +133,72 @@ public sealed class WslgTestRelayTests
 }
 
 [TestFixture]
+public sealed class GubbTestOutputCaptureTests
+{
+    private const int MaximumOutput = 16_384;
+    private const string Secret = "synthetic-secret-token";
+    private const string PipeName = "synthetic-pipe-token";
+    private const string SessionId = "synthetic-session-token";
+    private static readonly Type CaptureType = typeof(GubbTest).GetNestedType("OutputCapture", BindingFlags.NonPublic)!;
+
+    [TestCase(Secret)]
+    [TestCase(PipeName)]
+    [TestCase(SessionId)]
+    public async Task SnapshotRedactsRegisteredTokensAndPreservesOrdinaryOutput(string token)
+    {
+        const string prefix = "child started; ";
+        const string suffix = "; child ready";
+        string output = await Capture(prefix + token + suffix);
+
+        Assert.That(output, Is.EqualTo(prefix + "[redacted]" + suffix));
+    }
+
+    [TestCase(Secret)]
+    [TestCase(PipeName)]
+    [TestCase(SessionId)]
+    public async Task DrainAndSnapshotDoNotExposeTokensSplitAtReadOrOutputLimit(string token)
+    {
+        string readBoundary = new string('x', 4094) + token + " tail";
+        string readResult = await Capture(readBoundary);
+        Assert.That(readResult, Is.EqualTo(new string('x', 4094) + "[redacted] tail"));
+
+        int tokenStart = MaximumOutput - token.Length / 2;
+        string truncated = new string('y', tokenStart) + token + " remaining child output";
+        string truncatedResult = await Capture(truncated);
+        Assert.That(truncatedResult, Is.EqualTo(new string('y', tokenStart) + "\n[output truncated]"));
+        Assert.That(truncatedResult.Length, Is.LessThanOrEqualTo(MaximumOutput + "\n[output truncated]".Length));
+        Assert.That(truncatedResult, Does.Not.Contain(token));
+        Assert.That(truncatedResult, Does.Not.Contain(token[..(token.Length / 2)]));
+    }
+
+    [Test]
+    public async Task SnapshotUsesCaseInsensitiveRedactionForAnUntruncatedDiagnostic()
+    {
+        string mixedCase = string.Concat(Secret.Select((character, index) => index % 2 == 0
+            ? char.ToUpperInvariant(character) : char.ToLowerInvariant(character)));
+
+        Assert.That(await Capture("normal: " + mixedCase + "."), Is.EqualTo("normal: [redacted]."));
+    }
+
+    private static async Task<string> Capture(string text)
+    {
+        object capture = Activator.CreateInstance(CaptureType, BindingFlags.Instance | BindingFlags.NonPublic,
+            binder: null, args: [Secret, PipeName, SessionId], culture: null)!;
+        using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(text));
+        using var reader = new StreamReader(stream);
+        var drain = (Task)CaptureType.GetMethod("DrainAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(capture, [reader, CancellationToken.None])!;
+        await drain;
+        return (string)CaptureType.GetMethod("Snapshot", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(capture, [new Func<string, string>(Clean)])!;
+    }
+
+    private static string Clean(string text) => text.Replace(Secret, "[redacted]", StringComparison.OrdinalIgnoreCase)
+        .Replace(PipeName, "[redacted]", StringComparison.OrdinalIgnoreCase)
+        .Replace(SessionId, "[redacted]", StringComparison.OrdinalIgnoreCase);
+}
+
+[TestFixture]
 public sealed class WslgProjectionTests
 {
     private const string Marker = "0123456789abcdef0123456789abcdef";

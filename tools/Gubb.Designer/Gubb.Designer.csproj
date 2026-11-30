@@ -11,6 +11,7 @@
     <ProjectReference Include="..\..\src\Gubb.Hosting\Gubb.Hosting.csproj" />
     <ProjectReference Include="..\..\src\Gubb.Hosting.Win32\Gubb.Hosting.Win32.csproj" />
     <ProjectReference Include="..\..\src\Gubb.Hosting.Vulkan\Gubb.Hosting.Vulkan.csproj" />
+    <ProjectReference Include="..\..\src\Gubb.Shortcuts\Gubb.Shortcuts.csproj" />
     <Content Include="..\..\samples\Shared\HtmlForm\form.html" Link="starter-form.html" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

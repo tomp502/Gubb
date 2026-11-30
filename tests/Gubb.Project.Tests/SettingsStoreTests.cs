@@ -181,6 +181,38 @@ public sealed class SettingsStoreTests
         Assert.That(Directory.GetFiles(_directory, "*.tmp"), Is.Empty);
     }
 
+    [Test]
+    public void SaveReplacesNearLimitBasenameAndPreservesDestinationOnInvalidSave()
+    {
+        string longPath = Path.Combine(_directory, new string('s', 240) + ".json");
+        Assert.That(Path.GetFileName(longPath).Length, Is.EqualTo(245));
+        var store = new SettingsStore("test.settings", SettingsLocation.Custom(longPath), Defaults);
+        var first = new Dictionary<string, SettingsValue> { ["name"] = SettingsValue.From("first") };
+        var replacement = new Dictionary<string, SettingsValue>
+        {
+            ["name"] = SettingsValue.From("replacement ✓"),
+            ["count"] = SettingsValue.From(42L)
+        };
+
+        Assert.That(store.Save(first).Succeeded, Is.True);
+        byte[] firstBytes = File.ReadAllBytes(longPath);
+        Assert.That(store.Save(first).Succeeded, Is.True);
+        Assert.That(File.ReadAllBytes(longPath), Is.EqualTo(firstBytes));
+        Assert.That(store.Save(replacement).Succeeded, Is.True);
+        byte[] replacementBytes = File.ReadAllBytes(longPath);
+        var loaded = store.Load();
+        Assert.That(loaded.Outcome, Is.EqualTo(SettingsOutcome.Loaded));
+        Assert.That(loaded.SavedOverrides, Is.EquivalentTo(replacement));
+        Assert.That(loaded.EffectiveValues["name"].AsString(), Is.EqualTo("replacement ✓"));
+        Assert.That(loaded.EffectiveValues["count"].AsInt64(), Is.EqualTo(42L));
+        Assert.That(Directory.GetFiles(_directory), Is.EqualTo(new[] { longPath }));
+
+        var invalid = new Dictionary<string, SettingsValue> { ["name"] = SettingsValue.From(new string('\uD800', 1)) };
+        Assert.Throws<ArgumentException>(() => store.Save(invalid));
+        Assert.That(File.ReadAllBytes(longPath), Is.EqualTo(replacementBytes));
+        Assert.That(Directory.GetFiles(_directory), Is.EqualTo(new[] { longPath }));
+    }
+
     [TestCase("{", SettingsOutcome.InvalidData)]
     [TestCase("null", SettingsOutcome.InvalidData)]
     [TestCase("{\"formatVersion\":2,\"applicationId\":\"test.settings\",\"overrides\":{}}", SettingsOutcome.UnsupportedVersion)]

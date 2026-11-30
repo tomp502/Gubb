@@ -6,11 +6,15 @@ namespace Gubb.Designer;
 internal static partial class DesignerSourceEdits
 {
     internal static string InsertSubtree(string source, CompiledUiDescription original,
-        int originalParentIndex, int? originalAnchorIndex, CompiledUiDescription edited, int subtreeRootIndex)
+        int originalParentIndex, int? originalAnchorIndex, CompiledUiDescription edited, int subtreeRootIndex,
+        int? originalBeforeIndex = null)
     {
         ArgumentNullException.ThrowIfNull(original);
+        if (originalAnchorIndex is not null && originalBeforeIndex is not null)
+            throw Unsupported("A source insertion cannot be both before and after an anchor.");
         RejectAuthoredMenuEdit(original, originalParentIndex);
         if (originalAnchorIndex is int menuAnchor) RejectAuthoredMenuEdit(original, menuAnchor);
+        if (originalBeforeIndex is int menuBefore) RejectAuthoredMenuEdit(original, menuBefore);
         ArgumentNullException.ThrowIfNull(edited);
         var document = Parse(source);
         var (originalParent, parent) = GetNode(document, original, originalParentIndex);
@@ -27,6 +31,18 @@ internal static partial class DesignerSourceEdits
             string afterMarkup = Program.HtmlSourceWriter.WriteSubtree(edited, subtreeRootIndex);
             // The compiler retains indentation as text parts; do not invent another part at the insertion point.
             return Replace(source, anchor.EndOffset, 0, afterMarkup);
+        }
+
+        if (originalBeforeIndex is int beforeIndex)
+        {
+            var (_, anchor) = GetNode(document, original, beforeIndex);
+            if (FindParent(original, beforeIndex) != originalParentIndex ||
+                !originalParent.Content.OfType<CompiledContent.Node>().Any(child => child.Index == beforeIndex) ||
+                anchor.EndOffset <= anchor.Offset || !ContainsDirectChild(parent, anchor))
+                throw Unsupported("The insertion anchor must be an authored direct child of its compiled parent.");
+
+            string beforeMarkup = Program.HtmlSourceWriter.WriteSubtree(edited, subtreeRootIndex);
+            return Replace(source, anchor.Offset, 0, beforeMarkup);
         }
 
         if (parent.EndBoundary != HtmlUiCompiler.EndBoundaryKind.ExplicitEndTag ||

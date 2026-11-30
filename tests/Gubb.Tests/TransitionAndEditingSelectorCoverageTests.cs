@@ -225,6 +225,69 @@ public sealed class TransitionPresentationCoverageTests
         Assert.That(element.HasActiveBackgroundColorTransition, Is.False);
     }
 
+    [TestCase(false, StyleOrigin.Author)]
+    [TestCase(true, StyleOrigin.Inline)]
+    public void ImportantBackgroundMasksActiveKeyframesThenRemovalRevealsProgressedColour(bool inlineImportant,
+        StyleOrigin importantOrigin)
+    {
+        RgbaColor baseColour = new(30, 90, 150, 255);
+        RgbaColor importantColour = new(220, 180, 40, 255);
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        var element = new UiElement { Tag = "div" };
+        var animation = new BackgroundColorKeyframeAnimation("important-mask", 1,
+            TransitionEasing.Linear, new RgbaColor(0, 0, 0, 255), new RgbaColor(255, 255, 255, 255));
+        IReadOnlyList<object> baseDeclarations = [
+            new StyleDeclaration<RgbaColor?>(StyleProperties.BackgroundColor, StyleValue<RgbaColor?>.From(baseColour)),
+            new StyleDeclaration<BackgroundColorKeyframeAnimation?>(StyleProperties.BackgroundAnimation,
+                StyleValue<BackgroundColorKeyframeAnimation?>.From(animation))
+        ];
+        IReadOnlyList<object> importantDeclarations = [
+            new StyleDeclaration<RgbaColor?>(StyleProperties.BackgroundColor,
+                StyleValue<RgbaColor?>.From(importantColour), important: true)
+        ];
+        root.SetStyleSheets([StyleSheetParser.Parse([
+            ("div", baseDeclarations), (".important", importantDeclarations)
+        ]).StyleSheet]);
+        if (inlineImportant)
+            element.InlineStyle.Set(StyleProperties.BackgroundColor,
+                StyleValue<RgbaColor?>.From(importantColour), important: true);
+        else
+            element.AddClass("important");
+        root.Add(element);
+        var resolver = new StyleResolver();
+        resolver.Update(root);
+
+        var start = element.BuildBackgroundColorCandidate(null, At(0), rendered: true, null);
+        element.CommitBackgroundColorCandidate(start);
+        Assert.That(start.Presentation!.Value.Value, Is.EqualTo(importantColour));
+        Assert.That(start.Presentation.Value.Source.Origin, Is.EqualTo(importantOrigin));
+        Assert.That(element.HasActiveBackgroundColorTransition, Is.True);
+
+        var maskedAdvance = element.BuildBackgroundColorAdvance(At(0.4), null);
+        element.CommitBackgroundColorAdvance(maskedAdvance);
+        Assert.That(maskedAdvance.Presentation!.Value.Value, Is.EqualTo(importantColour));
+        Assert.That(maskedAdvance.Presentation.Value.Source.Origin, Is.EqualTo(importantOrigin));
+        Assert.That(element.HasActiveBackgroundColorTransition, Is.True);
+
+        if (inlineImportant)
+            Assert.That(element.InlineStyle.Clear(StyleProperties.BackgroundColor), Is.True);
+        else
+            element.SetClasses([]);
+        resolver.Update(root);
+        var progressed = element.BuildBackgroundColorCandidate(importantColour, At(0.5), rendered: true, null);
+        element.CommitBackgroundColorCandidate(progressed);
+        Assert.That(progressed.Presentation!.Value.Value, Is.EqualTo(new RgbaColor(128, 128, 128, 255)));
+        Assert.That(progressed.Presentation.Value.Source.Origin, Is.EqualTo(StyleOrigin.Transition));
+        Assert.That(element.HasActiveBackgroundColorTransition, Is.True);
+
+        var settled = element.BuildBackgroundColorAdvance(At(1.1), null);
+        element.CommitBackgroundColorAdvance(settled);
+        Assert.That(settled.Presentation!.Value.Value, Is.EqualTo(baseColour));
+        Assert.That(settled.Presentation.Value.Source.Origin, Is.EqualTo(StyleOrigin.Author));
+        Assert.That(element.HasActiveBackgroundColorTransition, Is.False);
+    }
+
     private static (UiRoot Root, UiElement Element, StyleResolver Resolver) RadiusFixture()
     {
         var root = new UiRoot();

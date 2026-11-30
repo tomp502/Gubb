@@ -367,6 +367,7 @@ public sealed partial class TreeView : UiElement
     }
 
     internal void VerifyTreeThread() => VerifyOwnerThread();
+    internal ScrollViewport ScrollViewport { get { VerifyTreeThread(); return _viewport; } }
     internal bool Owns(TreeNode node) => ReferenceEquals(node.RawTreeView, this) && IsDescendant(node);
     internal bool IsFocusIntentTargetValid(TreeNode? node)
     {

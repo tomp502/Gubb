@@ -1,5 +1,6 @@
 using Gubb.Controls;
 using Gubb.Compilation;
+using Gubb.Diagnostics;
 using Gubb.Layout;
 using Gubb.Ui;
 
@@ -14,6 +15,30 @@ public sealed class StyleResolver
     private readonly record struct Candidate(object? Value, StyleKeyword Keyword, StyleSource Source,
         int Rank, Specificity Specificity, int RuleOrder, long DeclarationOrder, AuthoredCssDeclaration? Authored = null,
         string? ProjectionKey = null, int ProjectionOrder = -1);
+    private sealed record StyleReuseSnapshot(UiRoot Root, int? RootOwnerThreadId, long RootAttachment,
+        double? ViewportWidth, double? ViewportHeight, StyleSheet[] AuthorSheets, StyleSheet[] ThemeSheets,
+        IStyleProperty[] Properties, Dictionary<UiNode, NodeStyleSnapshot> Nodes,
+        HashSet<IStyleProperty> SafeLocalGeometryProperties);
+    private sealed record NodeStyleSnapshot(int? OwnerThreadId, long Attachment, UiElement? Parent,
+        long ParentLinkRevision, long ChildStructureRevision, long LocalStyleRevision,
+        Dictionary<IStyleProperty, PropertyStyleSnapshot> Properties);
+    private static readonly Dictionary<IStyleProperty, PropertyStyleSnapshot> EmptyPropertySnapshots =
+        new(ReferenceEqualityComparer.Instance);
+    private sealed record PropertyStyleSnapshot(bool HasCandidate, Candidate Candidate, IEffectiveStyle Output,
+        UiElement? ParentInput, IEffectiveStyle? ParentOutput);
+    private readonly record struct LocalGeometryReplacement(UiElement Element, IStyleProperty Property,
+        object? Value, IEffectiveStyle Effective, Candidate Candidate, PropertyStyleSnapshot PriorSnapshot);
+    private sealed class LocalGeometryKeyComparer : IEqualityComparer<(UiElement Element, IStyleProperty Property)>
+    {
+        internal static LocalGeometryKeyComparer Instance { get; } = new();
+        public bool Equals((UiElement Element, IStyleProperty Property) left,
+            (UiElement Element, IStyleProperty Property) right) =>
+            ReferenceEquals(left.Element, right.Element) && ReferenceEquals(left.Property, right.Property);
+        public int GetHashCode((UiElement Element, IStyleProperty Property) value) =>
+            HashCode.Combine(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(value.Element),
+                System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(value.Property));
+    }
+    private StyleReuseSnapshot? _previousSuccessfulSnapshot;
     private sealed record ShorthandResolution(bool Valid, Dictionary<string, (StyleKeyword Keyword, object? Value)> Values, string? Reason);
     private sealed class CascadeWinners
     {
@@ -54,6 +79,164 @@ public sealed class StyleResolver
         return UpdateCore(root, viewportWidth, viewportHeight);
     }
 
+    internal bool TryUpdateLocalGeometry(UiRoot root, double? viewportWidth, double? viewportHeight,
+        IReadOnlyList<UiElement.LocalGeometryStyleNotification> notifications, out bool layoutChanged)
+    {
+        try
+        {
+            bool updated = TryUpdateLocalGeometryCore(root, viewportWidth, viewportHeight, notifications, out layoutChanged);
+            if (!updated) _previousSuccessfulSnapshot = null;
+            return updated;
+        }
+        catch
+        {
+            _previousSuccessfulSnapshot = null;
+            throw;
+        }
+    }
+
+    private bool TryUpdateLocalGeometryCore(UiRoot root, double? viewportWidth, double? viewportHeight,
+        IReadOnlyList<UiElement.LocalGeometryStyleNotification> notifications, out bool layoutChanged)
+    {
+        ArgumentNullException.ThrowIfNull(root);
+        ArgumentNullException.ThrowIfNull(notifications);
+        root.VerifyOwnerThread();
+        layoutChanged = false;
+        StyleReuseSnapshot? snapshot = _previousSuccessfulSnapshot;
+        if (snapshot is null || snapshot.SafeLocalGeometryProperties.Count == 0 ||
+            !ReferenceEquals(snapshot.Root, root) || snapshot.RootOwnerThreadId != root.OwnerThreadId ||
+            snapshot.RootAttachment != root.AttachmentVersion || snapshot.ViewportWidth != viewportWidth || snapshot.ViewportHeight != viewportHeight ||
+            !SameReferences(snapshot.AuthorSheets, root.StyleSheets.ToArray()) || !SameReferences(snapshot.ThemeSheets, root.ThemeStyleSheets.ToArray()) ||
+            root.StyleDiagnostics.Count != 0 || root.StyleDiagnosticsTruncated || notifications.Count == 0)
+            return false;
+
+        UiNode[] nodes = Walk(root).ToArray();
+        if (nodes.Length != snapshot.Nodes.Count) return false;
+        for (int i = 0; i < nodes.Length; i++)
+            if (!snapshot.Nodes.TryGetValue(nodes[i], out NodeStyleSnapshot? stamp) || stamp is null ||
+                !HasSameNodeStamp(nodes[i], stamp)) return false;
+
+        var changedRevisions = new Dictionary<UiElement, long>(ReferenceEqualityComparer.Instance);
+        var stagedValues = new Dictionary<(UiElement Element, IStyleProperty Property), object?>(LocalGeometryKeyComparer.Instance);
+        var priorStyles = new Dictionary<(UiElement Element, IStyleProperty Property), IEffectiveStyle>(LocalGeometryKeyComparer.Instance);
+        UiElement.LocalGeometryStyleNotification? splitNotification = null;
+        foreach (UiElement.LocalGeometryStyleNotification notification in notifications)
+        {
+            if (!notification.IsComplete || notification.Batches.Count == 0) return false;
+            if (notification.Split is { } split)
+            {
+                if (splitNotification is not null || !ReferenceEquals(notification.Origin, split) || notification.Batches.Count < 2 ||
+                    !notification.Batches.Any(batch => ReferenceEquals(batch.Element, split.FirstHostForCoordinator)) ||
+                    !notification.Batches.Any(batch => ReferenceEquals(batch.Element, split.SecondHostForCoordinator)) ||
+                    notification.OwnerThreadId != split.OwnerThreadId || notification.AttachmentVersion != split.AttachmentVersion ||
+                    !ReferenceEquals(notification.Parent, split.Parent) || notification.ParentLinkRevision != split.ParentLinkRevision ||
+                    notification.ConfigurationAfter != unchecked(notification.ConfigurationBefore + 1) ||
+                    split.ConfigurationRevision != notification.ConfigurationAfter || split.Orientation != notification.Orientation)
+                    return false;
+                splitNotification = notification;
+            }
+
+            foreach (UiElement.LocalStyleMutationBatch batch in notification.Batches)
+            {
+                if (batch.StartOwnerThreadId != batch.EndOwnerThreadId || batch.StartAttachmentVersion != batch.EndAttachmentVersion ||
+                    !ReferenceEquals(batch.StartParent, batch.EndParent) || batch.StartParentLinkRevision != batch.EndParentLinkRevision ||
+                    !snapshot.Nodes.TryGetValue(batch.Element, out NodeStyleSnapshot? nodeSnapshot) || nodeSnapshot is null ||
+                    batch.StartOwnerThreadId != nodeSnapshot.OwnerThreadId || batch.StartAttachmentVersion != nodeSnapshot.Attachment ||
+                    !ReferenceEquals(batch.StartParent, nodeSnapshot.Parent) || batch.StartParentLinkRevision != nodeSnapshot.ParentLinkRevision ||
+                    batch.MutationCount < 0 || batch.Mutations.Count == 0 && batch.MutationCount != 0 ||
+                    batch.Mutations.Count != 0 && batch.MutationCount == 0 ||
+                    batch.EndRevision - batch.StartRevision != batch.MutationCount) return false;
+                long expectedRevision = changedRevisions.TryGetValue(batch.Element, out long previousEnd)
+                    ? previousEnd : nodeSnapshot.LocalStyleRevision;
+                if (batch.StartRevision != expectedRevision) return false;
+                var batchProperties = new HashSet<IStyleProperty>(ReferenceEqualityComparer.Instance);
+                foreach (LocalStyleMutation mutation in batch.Mutations)
+                {
+                    if (!IsLocalGeometryReplacement(mutation) || !snapshot.SafeLocalGeometryProperties.Contains(mutation.Property) ||
+                        mutation.BeforeRevision < batch.StartRevision || mutation.AfterRevision > batch.EndRevision ||
+                        mutation.AfterRevision <= mutation.BeforeRevision || !batchProperties.Add(mutation.Property) ||
+                        !mutation.Property.IsValidBoxed(mutation.NewValue)) return false;
+                    var key = (batch.Element, mutation.Property);
+                    if (stagedValues.TryGetValue(key, out object? priorNewValue))
+                    {
+                        if (!Equals(priorNewValue, mutation.OldValue)) return false;
+                    }
+                    else
+                    {
+                        if (!nodeSnapshot.Properties.TryGetValue(mutation.Property, out PropertyStyleSnapshot? propertySnapshot) ||
+                            propertySnapshot is null || !propertySnapshot.HasCandidate || propertySnapshot.Candidate.Authored is not null ||
+                            propertySnapshot.Candidate.Source.Origin != StyleOrigin.Local || propertySnapshot.Candidate.Rank != 7 ||
+                            propertySnapshot.ParentInput is not null || propertySnapshot.Output.Source.Origin != StyleOrigin.Local ||
+                            !Equals(propertySnapshot.Candidate.Value, mutation.OldValue) ||
+                            !snapshot.SafeLocalGeometryProperties.Contains(mutation.Property)) return false;
+                        IEffectiveStyle previousEffective = propertySnapshot.Output;
+                        if (
+                            previousEffective.Source.Origin != StyleOrigin.Local || !Equals(previousEffective.ValueUntyped, mutation.OldValue) ||
+                            !batch.Element.TryGetUnderlyingEffectiveBoxed(mutation.Property, out IEffectiveStyle currentEffective) ||
+                            !ReferenceEquals(previousEffective, currentEffective)) return false;
+                        priorStyles.Add(key, previousEffective);
+                    }
+                    stagedValues[key] = mutation.NewValue;
+                }
+                changedRevisions[batch.Element] = batch.EndRevision;
+            }
+        }
+        if (stagedValues.Count == 0) return false;
+        foreach (UiNode node in nodes)
+        {
+            if (node is not UiElement element) continue;
+            long expectedRevision = changedRevisions.TryGetValue(element, out long changedRevision)
+                ? changedRevision : snapshot.Nodes[element].LocalStyleRevision;
+            if (element.LocalStyle.Revision != expectedRevision) return false;
+        }
+        foreach (var pair in stagedValues)
+            if (!pair.Key.Element.LocalStyle.TryGetUntyped(pair.Key.Property, out object? current) || !Equals(current, pair.Value)) return false;
+        if (splitNotification is not null && !ValidateSplitMutationValues(splitNotification)) return false;
+
+        var replacements = new LocalGeometryReplacement[stagedValues.Count];
+        var refreshedNodeSnapshots = new Dictionary<UiElement, NodeStyleSnapshot>(ReferenceEqualityComparer.Instance);
+        int index = 0;
+        foreach (var pair in stagedValues)
+        {
+            IStyleProperty property = pair.Key.Property;
+            NodeStyleSnapshot nodeSnapshot;
+            if (!refreshedNodeSnapshots.TryGetValue(pair.Key.Element, out nodeSnapshot!))
+            {
+                NodeStyleSnapshot priorNode = snapshot.Nodes[pair.Key.Element];
+                var refreshedProperties = new Dictionary<IStyleProperty, PropertyStyleSnapshot>(priorNode.Properties,
+                    ReferenceEqualityComparer.Instance);
+                nodeSnapshot = priorNode with { Properties = refreshedProperties };
+                refreshedNodeSnapshots[pair.Key.Element] = nodeSnapshot;
+            }
+            if (!pair.Key.Element.LocalStyle.TryGetEntry(property, out object? value, out long order) ||
+                !nodeSnapshot.Properties.TryGetValue(property, out PropertyStyleSnapshot? old) || old is null) return false;
+            IEffectiveStyle effective = property.MakeEffective(pair.Value, new StyleSource(StyleOrigin.Local));
+            Candidate candidate = old.Candidate with { Value = value, DeclarationOrder = order };
+            replacements[index++] = new(pair.Key.Element, property, pair.Value, effective, candidate, old);
+            nodeSnapshot.Properties[property] = old with
+            { Candidate = candidate, Output = effective, ParentInput = null, ParentOutput = null };
+            refreshedNodeSnapshots[pair.Key.Element] = nodeSnapshot with
+            { LocalStyleRevision = changedRevisions[pair.Key.Element] };
+        }
+        foreach (LocalGeometryReplacement replacement in replacements)
+        {
+            IEffectiveStyle prior = priorStyles[(replacement.Element, replacement.Property)];
+            if (replacement.Property.Effect == StyleEffect.Layout && !Equals(prior.ValueUntyped, replacement.Value)) layoutChanged = true;
+        }
+        try
+        {
+            foreach (LocalGeometryReplacement replacement in replacements)
+                replacement.Element.SetEffectiveUntyped(replacement.Property, replacement.Effective);
+            foreach (var pair in refreshedNodeSnapshots) snapshot.Nodes[pair.Key] = pair.Value;
+        }
+        catch
+        {
+            _previousSuccessfulSnapshot = null;
+            throw;
+        }
+        return true;
+    }
+
     internal bool UpdateGridRowsRegion(UiRoot root, double viewportWidth, double viewportHeight, UiElement rowsContainer,
         IReadOnlyList<DataGrid.RowStyleReuseCandidate> reuseCandidates)
     {
@@ -67,8 +250,11 @@ public sealed class StyleResolver
     private bool UpdateCore(UiRoot root, double? viewportWidth, double? viewportHeight = null, UiElement? requestedRegion = null,
         IReadOnlyList<DataGrid.RowStyleReuseCandidate>? reuseCandidates = null)
     {
+        StyleReuseSnapshot? previousSnapshot = _previousSuccessfulSnapshot;
+        _previousSuccessfulSnapshot = null;
         ArgumentNullException.ThrowIfNull(root);
         root.VerifyOwnerThread();
+        using var passTiming = UiBenchmarkTrace.BeginStylePassTiming();
         var authorSheets = root.StyleSheets;
         var themeSheets = root.ThemeStyleSheets;
         if (!viewportWidth.HasValue || !viewportHeight.HasValue)
@@ -132,6 +318,19 @@ public sealed class StyleResolver
                 ? property.Effect : null;
             return (Property: property, FixedEffect: fixedEffect);
         }).ToArray();
+        passTiming?.SetStage(UiBenchmarkTrace.StylePassStage.SnapshotProof);
+        HashSet<IStyleProperty> safeLocalGeometryProperties = GetSafeLocalGeometryProperties(authorSheets, themeSheets, nodes);
+        StyleSheet[] authorSheetSnapshot = authorSheets.ToArray();
+        StyleSheet[] themeSheetSnapshot = themeSheets.ToArray();
+        IStyleProperty[] propertySnapshot = resolutionProperties.Select(item => item.Property).ToArray();
+        bool cacheEligible = requestedRegion is null && !hasInlineAuthoredDeclarations &&
+            root.StyleDiagnostics.Count == 0 && !root.StyleDiagnosticsTruncated &&
+            resolutionProperties.All(item => item.FixedEffect.HasValue) &&
+            !HasAuthoredDeclarations(authorSheetSnapshot) && !HasAuthoredDeclarations(themeSheetSnapshot);
+        if (previousSnapshot is not null && !CanReuseSnapshot(previousSnapshot, root, viewportWidth, viewportHeight,
+            authorSheetSnapshot, themeSheetSnapshot, propertySnapshot, cacheEligible)) previousSnapshot = null;
+        Dictionary<UiNode, NodeStyleSnapshot>? stagedNodeSnapshots = null;
+        bool nodeSetChanged = previousSnapshot is null;
         UiNode[] resolutionNodes = nodes;
         HashSet<UiElement>? reusableRows = null;
         bool regionInputsStable = false;
@@ -164,6 +363,7 @@ public sealed class StyleResolver
             }
             if (node is UiElement currentElement && reusableRows is { Count: > 0 } && regionInputsStable && reusableRows.Contains(currentElement))
             { skippedRow = currentElement; continue; }
+            passTiming?.SetStage(UiBenchmarkTrace.StylePassStage.Matching);
             var winners = node is UiElement element ? BuildWinners(element, themeRules, authorRules) : null;
             Dictionary<string, ComputedCustomValue>? customValues = null;
             if (node is UiElement customElement)
@@ -173,9 +373,18 @@ public sealed class StyleResolver
                 customValues = ComputeCustomProperties(winners!, parentValues, budgets);
                 customByElement.Add(customElement, customValues);
             }
+            passTiming?.SetStage(UiBenchmarkTrace.StylePassStage.SnapshotProof);
             Dictionary<AuthoredCssDeclaration, ShorthandResolution>? shorthandResults = null;
+            NodeStyleSnapshot? previousNode = null;
+            bool hasPreviousNode = cacheEligible && previousSnapshot is not null && previousSnapshot.Nodes.TryGetValue(node, out previousNode);
+            if (cacheEligible && !hasPreviousNode) nodeSetChanged = true;
+            bool nodeCanReuse = hasPreviousNode && HasSameNodeStamp(node, previousNode!);
+            Dictionary<IStyleProperty, PropertyStyleSnapshot>? stagedProperties = null;
+            passTiming?.SetStage(UiBenchmarkTrace.StylePassStage.ResolvePublish);
             foreach (var (property, fixedEffect) in resolutionProperties)
             {
+                Candidate currentCandidate = default;
+                bool hasCandidate = winners is not null && winners.Typed.TryGetValue(property, out currentCandidate);
                 IEffectiveStyle? previous = null;
                 if (fixedEffect is null or StyleEffect.Layout)
                 {
@@ -184,10 +393,17 @@ public sealed class StyleResolver
                 }
                 var hadPrevious = previous is not null;
                 var previousValue = previous?.ValueUntyped;
-                var resolved = node is UiElement elementNode
-                    ? ResolveWithDeferred(elementNode, property, fixedEffect.HasValue, winners!, customValues!, budgets,
-                        ref shorthandResults, diagnostics, ref diagnosticsTruncated)
-                    : ResolveText((UiText)node, property);
+                IEffectiveStyle reusedStyle = default!;
+                bool reused = nodeCanReuse && fixedEffect.HasValue &&
+                    TryReuseEffective(node, property, currentCandidate, hasCandidate, previousNode!,
+                        out reusedStyle);
+                IEffectiveStyle resolved;
+                if (reused) resolved = reusedStyle;
+                else
+                    resolved = node is UiElement elementNode
+                        ? ResolveWithDeferred(elementNode, property, fixedEffect.HasValue, winners!, customValues!, budgets,
+                            ref shorthandResults, diagnostics, ref diagnosticsTruncated)
+                        : ResolveText((UiText)node, property);
                 if (ReferenceEquals(node, requestedRegion) && regionInputsStable)
                 {
                     IEffectiveStyle? priorStyle = node is UiElement regionElement &&
@@ -199,17 +415,219 @@ public sealed class StyleResolver
                         !Equals(priorValue, resolvedValue) || priorStyle.Source != resolved.Source)
                         regionInputsStable = false;
                 }
-                if (node is UiElement targetElement) targetElement.SetEffectiveUntyped(property, resolved);
-                else ((UiText)node).SetEffectiveUntyped(property, resolved);
+                if (!reused)
+                {
+                    if (node is UiElement targetElement) targetElement.SetEffectiveUntyped(property, resolved);
+                    else ((UiText)node).SetEffectiveUntyped(property, resolved);
+                }
+                if (cacheEligible && !reused)
+                {
+                    bool canStore = IsReuseValue(resolved.ValueUntyped) &&
+                        (!hasCandidate || IsReuseValue(currentCandidate.Value) && currentCandidate.Authored is null);
+                    if (canStore || stagedProperties is not null || hasPreviousNode && previousNode!.Properties.ContainsKey(property))
+                    {
+                        stagedProperties ??= hasPreviousNode
+                            ? new Dictionary<IStyleProperty, PropertyStyleSnapshot>(previousNode!.Properties, ReferenceEqualityComparer.Instance)
+                            : new Dictionary<IStyleProperty, PropertyStyleSnapshot>(ReferenceEqualityComparer.Instance);
+                        if (canStore)
+                        {
+                            UiElement? parentInput = GetRequiredParent(node, property, hasCandidate, currentCandidate);
+                            IEffectiveStyle? parentOutput = null;
+                            if (parentInput is not null && TryGetUnderlying(parentInput, property, out IEffectiveStyle capturedParentOutput))
+                                parentOutput = capturedParentOutput;
+                            stagedProperties[property] = new PropertyStyleSnapshot(hasCandidate, currentCandidate, resolved,
+                                parentInput, parentOutput);
+                        }
+                        else stagedProperties.Remove(property);
+                    }
+                }
                 if ((fixedEffect ?? property.Effect) == StyleEffect.Layout && (!hadPrevious || !Equals(previousValue, resolved.ValueUntyped)))
                     layoutChanged = true;
             }
+            passTiming?.SetStage(UiBenchmarkTrace.StylePassStage.SnapshotProof);
             if (node is TextEditor editor) editor.UpdateThemeAppearance(appearance);
             if (node is UiElement styledElement)
                 styledElement.SetBackgroundColorCascadeImportant(IsBackgroundColorImportant(winners!));
+            bool localStyleRevisionChanged = node is UiElement localStyleElement && hasPreviousNode &&
+                localStyleElement.LocalStyle.Revision != previousNode!.LocalStyleRevision;
+            if (cacheEligible && (stagedProperties is not null || !hasPreviousNode || !nodeCanReuse || localStyleRevisionChanged))
+            {
+                stagedNodeSnapshots ??= previousSnapshot is null
+                    ? new Dictionary<UiNode, NodeStyleSnapshot>(ReferenceEqualityComparer.Instance)
+                    : new Dictionary<UiNode, NodeStyleSnapshot>(previousSnapshot.Nodes, ReferenceEqualityComparer.Instance);
+                stagedNodeSnapshots[node] = CaptureNodeSnapshot(node, stagedProperties ??
+                    (hasPreviousNode ? previousNode!.Properties : EmptyPropertySnapshots));
+            }
         }
+        passTiming?.SetStage(UiBenchmarkTrace.StylePassStage.SnapshotProof);
         root.PublishStyleDiagnostics(diagnostics, diagnosticsTruncated);
+        if (cacheEligible && diagnostics.Count == 0 && !diagnosticsTruncated)
+        {
+            stagedNodeSnapshots ??= previousSnapshot!.Nodes;
+            if (nodeSetChanged || stagedNodeSnapshots.Count != nodes.Length)
+            {
+                if (ReferenceEquals(stagedNodeSnapshots, previousSnapshot?.Nodes))
+                    stagedNodeSnapshots = new Dictionary<UiNode, NodeStyleSnapshot>(stagedNodeSnapshots, ReferenceEqualityComparer.Instance);
+                var currentNodes = new HashSet<UiNode>(nodes, ReferenceEqualityComparer.Instance);
+                foreach (UiNode staleNode in stagedNodeSnapshots.Keys.Where(node => !currentNodes.Contains(node)).ToArray())
+                    stagedNodeSnapshots.Remove(staleNode);
+            }
+            _previousSuccessfulSnapshot = new StyleReuseSnapshot(root, root.OwnerThreadId, root.AttachmentVersion,
+                viewportWidth, viewportHeight, authorSheetSnapshot, themeSheetSnapshot, propertySnapshot, stagedNodeSnapshots,
+                safeLocalGeometryProperties);
+        }
+        passTiming?.Complete();
         return layoutChanged;
+    }
+
+    private static bool HasAuthoredDeclarations(IEnumerable<StyleSheet> sheets) =>
+        sheets.SelectMany(sheet => sheet.Rules).Any(rule => rule.Declarations.Any(declaration => declaration is AuthoredCssDeclaration));
+
+    private static HashSet<IStyleProperty> GetSafeLocalGeometryProperties(IReadOnlyList<StyleSheet> authorSheets,
+        IReadOnlyList<StyleSheet> themeSheets, UiNode[] nodes)
+    {
+        IStyleProperty[] geometry = [LayoutProperties.Left, LayoutProperties.Top, LayoutProperties.Width,
+            LayoutProperties.Height, LayoutProperties.MinHeight, LayoutProperties.FlexBasis, LayoutProperties.MinWidth];
+        var safe = new HashSet<IStyleProperty>(geometry, ReferenceEqualityComparer.Instance);
+        foreach (StyleSheet sheet in authorSheets.Concat(themeSheets))
+            foreach (object declaration in sheet.Rules.SelectMany(rule => rule.Declarations))
+                if (!RemoveInheritedGeometry(declaration, safe)) return new HashSet<IStyleProperty>(ReferenceEqualityComparer.Instance);
+        foreach (UiElement element in nodes.OfType<UiElement>())
+        {
+            foreach (IStyleDeclaration declaration in element.InlineStyle.TypedDeclarations)
+                if (!RemoveInheritedGeometry(declaration, safe)) return new HashSet<IStyleProperty>(ReferenceEqualityComparer.Instance);
+            if (element.InlineStyle.AuthoredCssDeclarations.Count != 0)
+                return new HashSet<IStyleProperty>(ReferenceEqualityComparer.Instance);
+        }
+        return safe;
+
+        static bool RemoveInheritedGeometry(object declaration, HashSet<IStyleProperty> safe)
+        {
+            if (declaration is not IStyleDeclaration typed ||
+                !declaration.GetType().IsConstructedGenericType ||
+                declaration.GetType().GetGenericTypeDefinition() != typeof(StyleDeclaration<>)) return false;
+            if (safe.Contains(typed.PropertyUntyped) && typed.Keyword is StyleKeyword.Inherit or StyleKeyword.Unset)
+                safe.Remove(typed.PropertyUntyped);
+            return true;
+        }
+    }
+
+    private static bool IsLocalGeometryReplacement(LocalStyleMutation mutation) => mutation.HadOldValue &&
+        mutation.HasNewValue && mutation.AfterRevision > mutation.BeforeRevision &&
+        (ReferenceEquals(mutation.Property, LayoutProperties.Left) || ReferenceEquals(mutation.Property, LayoutProperties.Top) ||
+         ReferenceEquals(mutation.Property, LayoutProperties.Width) || ReferenceEquals(mutation.Property, LayoutProperties.Height) ||
+         ReferenceEquals(mutation.Property, LayoutProperties.MinHeight) || ReferenceEquals(mutation.Property, LayoutProperties.FlexBasis) ||
+         ReferenceEquals(mutation.Property, LayoutProperties.MinWidth));
+
+    private static bool ValidateSplitMutationValues(UiElement.LocalGeometryStyleNotification notification)
+    {
+        SplitContainer split = notification.Split!;
+        if (notification.SplitBatches.Count != 2 ||
+            !notification.SplitBatches.Any(batch => ReferenceEquals(batch.Element, split.FirstHostForCoordinator)) ||
+            !notification.SplitBatches.Any(batch => ReferenceEquals(batch.Element, split.SecondHostForCoordinator))) return false;
+        bool horizontal = split.Orientation == SplitOrientation.LeftRight;
+        foreach (UiElement.LocalStyleMutationBatch batch in notification.SplitBatches)
+        {
+            bool first = ReferenceEquals(batch.Element, split.FirstHostForCoordinator);
+            bool second = ReferenceEquals(batch.Element, split.SecondHostForCoordinator);
+            if (!first && !second) continue;
+            foreach (LocalStyleMutation mutation in batch.Mutations)
+            {
+                object? expected = null;
+                if (ReferenceEquals(mutation.Property, LayoutProperties.FlexBasis))
+                    expected = LayoutLength.Pixels(first ? split.PreferredFirstSize : 0);
+                else if (ReferenceEquals(mutation.Property, horizontal ? LayoutProperties.MinWidth : LayoutProperties.MinHeight))
+                    expected = LayoutLength.Pixels(first ? split.FirstPaneMinimum : split.SecondPaneMinimum);
+                else if (ReferenceEquals(mutation.Property, horizontal ? LayoutProperties.MinHeight : LayoutProperties.MinWidth))
+                    expected = LayoutLength.Pixels(0);
+                else return false;
+                if (!Equals(expected, mutation.NewValue)) return false;
+            }
+        }
+        return notification.Batches.Any(batch => ReferenceEquals(batch.Element, split.FirstHostForCoordinator) &&
+            batch.Mutations.Any(mutation => ReferenceEquals(mutation.Property, LayoutProperties.FlexBasis)));
+    }
+
+    private static bool CanReuseSnapshot(StyleReuseSnapshot snapshot, UiRoot root, double? viewportWidth,
+        double? viewportHeight, StyleSheet[] authorSheets, StyleSheet[] themeSheets,
+        IStyleProperty[] properties, bool eligible) => eligible && ReferenceEquals(snapshot.Root, root) &&
+        snapshot.RootOwnerThreadId == root.OwnerThreadId && snapshot.RootAttachment == root.AttachmentVersion &&
+        snapshot.ViewportWidth == viewportWidth && snapshot.ViewportHeight == viewportHeight &&
+        SameReferences(snapshot.AuthorSheets, authorSheets) && SameReferences(snapshot.ThemeSheets, themeSheets) &&
+        SameReferences(snapshot.Properties, properties);
+
+    private static bool SameReferences<T>(T[] left, T[] right) where T : class
+    {
+        if (left.Length != right.Length) return false;
+        for (int i = 0; i < left.Length; i++)
+            if (!ReferenceEquals(left[i], right[i])) return false;
+        return true;
+    }
+
+    private static bool HasSameNodeStamp(UiNode node, NodeStyleSnapshot snapshot) =>
+        node.OwnerThreadId == snapshot.OwnerThreadId && node.AttachmentVersion == snapshot.Attachment &&
+        ReferenceEquals(node.Parent, snapshot.Parent) && node.ParentLinkRevision == snapshot.ParentLinkRevision &&
+        node.ChildStructureRevision == snapshot.ChildStructureRevision;
+
+    private static NodeStyleSnapshot CaptureNodeSnapshot(UiNode node,
+        Dictionary<IStyleProperty, PropertyStyleSnapshot> properties) =>
+        new(node.OwnerThreadId, node.AttachmentVersion, node.Parent, node.ParentLinkRevision,
+            node.ChildStructureRevision, node is UiElement element ? element.LocalStyle.Revision : 0, properties);
+
+    private static bool TryReuseEffective(UiNode node, IStyleProperty property, Candidate candidate, bool hasCandidate,
+        NodeStyleSnapshot previousNode, out IEffectiveStyle result)
+    {
+        result = default!;
+        if (hasCandidate && (!IsReuseValue(candidate.Value) || candidate.Authored is not null) ||
+            !previousNode.Properties.TryGetValue(property, out PropertyStyleSnapshot? prior) || prior is null ||
+            prior.HasCandidate != hasCandidate || hasCandidate && !SameCandidate(prior.Candidate, candidate)) return false;
+        IEffectiveStyle? current = node switch
+        {
+            UiElement element when TryGetUnderlying(element, property, out IEffectiveStyle value) => value,
+            UiText text when text.TryGetEffectiveBoxed(property, out IEffectiveStyle value) => value,
+            _ => null
+        };
+        if (current is null || !ReferenceEquals(current, prior.Output)) return false;
+        UiElement? requiredParent = GetRequiredParent(node, property, hasCandidate, candidate);
+        if (!ReferenceEquals(requiredParent, prior.ParentInput)) return false;
+        if (requiredParent is not null)
+        {
+            if (!TryGetUnderlying(requiredParent, property, out IEffectiveStyle currentParent) || prior.ParentOutput is null ||
+                !Equals(currentParent.ValueUntyped, prior.ParentOutput.ValueUntyped) || currentParent.Source != prior.ParentOutput.Source)
+                return false;
+        }
+        result = prior.Output;
+        return true;
+    }
+
+    private static UiElement? GetRequiredParent(UiNode node, IStyleProperty property, bool hasCandidate, Candidate candidate)
+    {
+        if (node is UiText text) return property.Inherited ? text.Parent : null;
+        if (node is not UiElement element) return null;
+        bool readsParent = hasCandidate
+            ? candidate.Keyword == StyleKeyword.Inherit || candidate.Keyword == StyleKeyword.Unset && property.Inherited
+            : property.Inherited;
+        return readsParent ? element.Parent : null;
+    }
+
+    private static bool SameCandidate(Candidate left, Candidate right) =>
+        Equals(left.Value, right.Value) && left.Keyword == right.Keyword && left.Source == right.Source &&
+        left.Rank == right.Rank && left.Specificity == right.Specificity && left.RuleOrder == right.RuleOrder &&
+        left.DeclarationOrder == right.DeclarationOrder && ReferenceEquals(left.Authored, right.Authored) &&
+        string.Equals(left.ProjectionKey, right.ProjectionKey, StringComparison.Ordinal) &&
+        left.ProjectionOrder == right.ProjectionOrder;
+
+    private static bool IsReuseValue(object? value)
+    {
+        if (value is null) return true;
+        Type type = value.GetType();
+        if (type.IsPrimitive || type.IsEnum || type == typeof(string)) return true;
+        return type == typeof(RgbColor) || type == typeof(RgbaColor) ||
+            type == typeof(LayoutLength) || type == typeof(LayoutInset) || type == typeof(GridPlacement) ||
+            type == typeof(TableBorderSpacing) || type == typeof(BorderRadiusTransition) ||
+            type == typeof(InsetBoxShadow) || type == typeof(OutlineStyle) ||
+            type == typeof(CssVerticalGradient) || type == typeof(GridTrackList) ||
+            type == typeof(BackgroundColorKeyframeAnimation);
     }
 
     private static bool IsSafeReuseValue(object? value) => value is null || value is string ||

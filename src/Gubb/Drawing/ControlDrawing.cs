@@ -598,7 +598,7 @@ internal sealed record TextEditorDrawing(string Text, int Anchor, int Caret, boo
     bool ShowVerticalScrollBar = false, bool ShowHorizontalScrollBar = false,
     RgbaColor? ScrollBarTrackColour = null,
     RgbColor? ScrollBarThumbColour = null, CapturedBoxDecoration? CompiledScrollBarFace = null,
-    RgbColor? FarEdgeColor = null) : ControlDrawing
+    RgbColor? FarEdgeColor = null, ScrollBarPaintStyle? ScrollBarPaint = null) : ControlDrawing
 {
     internal const double FrameInsets = 2;
     private const double ScrollBarGutter = ScrollBar.ThumbWidth + 6;
@@ -703,20 +703,16 @@ internal sealed record TextEditorDrawing(string Text, int Anchor, int Caret, boo
     {
         if (!layout.IsVisible) return;
         LogicalBounds track = layout.Track;
-        if (ScrollBarTrackColour is { } trackColour) context.FillRectangle(track, trackColour);
+        if (ScrollBarPaint?.TrackColour is { } authoredTrackColour) context.FillRectangle(track, authoredTrackColour);
+        else if (ScrollBarTrackColour is { } trackColour) context.FillRectangle(track, trackColour);
         LogicalBounds thumb = ScrollBar.ThumbBounds(track, layout.Extent, layout.ViewportLength, offset, orientation);
         LogicalBounds separator = orientation == ScrollBarOrientation.Vertical
             ? new(track.X, track.Y, 1, track.Height)
             : new(track.X, track.Y, track.Width, 1);
         context.FillRectangle(separator, FrameColor);
         if (thumb.Width <= 0 || thumb.Height <= 0) return;
-        if (CompiledScrollBarFace is { } compiledFace)
-        {
-            if (compiledFace.BackgroundImage is null)
-                context.FillRectangle(thumb, ScrollBarThumbColour ?? FrameworkStyleDefaults.Foreground);
-            ControlFrame.DrawDecoration(context, thumb, compiledFace);
-        }
-        else context.FillRectangle(thumb, ScrollBarThumbColour ?? FrameworkStyleDefaults.Foreground);
+        ScrollBarDrawing.DrawThumb(context, track, thumb, orientation, ScrollBarPaint,
+            ScrollBarThumbColour ?? FrameworkStyleDefaults.Foreground, CompiledScrollBarFace);
     }
 }
 
@@ -727,15 +723,25 @@ internal readonly record struct TextEditorScrollBarLayout(LogicalBounds Track, d
     double ViewportLength, double Range, bool IsVisible);
 
 internal sealed record PreviewDrawing(ControlFrame Frame, LogicalBounds Viewport, PreviewSelectionOutline? Selected,
-    PreviewInsertionMarker? Insertion, IDisposable Lease) : ControlDrawing, IDisposable
+    PreviewInsertionMarker? Insertion, PreviewDesignerInsertionMarker? DesignerInsertion, IDisposable Lease) : ControlDrawing, IDisposable
 {
+    internal IDisposable? FrameLease { get; init; }
+
     internal override void Draw(IControlDrawingContext context, double width, double height) =>
-        context.DrawPreviewFrame(Frame, Viewport.Width, Viewport.Height, Selected, Insertion);
+        context.DrawPreviewFrame(Frame, Viewport.Width, Viewport.Height, Selected, Insertion, DesignerInsertion);
 
     public void Dispose()
     {
-        try { Frame.Dispose(); }
-        finally { Lease.Dispose(); }
+        Exception? failure = null;
+        try
+        {
+            if (FrameLease is { } frameLease) frameLease.Dispose();
+            else Frame.Dispose();
+        }
+        catch (Exception error) { failure = error; }
+        try { Lease.Dispose(); }
+        catch (Exception error) { failure = failure is null ? error : new AggregateException(failure, error); }
+        if (failure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
     }
 }
 
@@ -772,6 +778,56 @@ internal sealed class ControlFrame : ICapturedDrawingFrame
     internal long VisualSerial { get; }
     internal CaretDamageCandidate? CaretDamage { get; }
     internal bool HasActiveTransitions { get; }
+
+    internal bool CanReuseForPreview()
+    {
+        foreach (CapturedControl control in _controls)
+            if (control.Origin is { } origin && !IsStockPreviewOrigin(origin)) return false;
+        foreach (CapturedControl control in _drawOrder)
+        {
+            if (control.Origin is { } origin && !IsStockPreviewOrigin(origin)) return false;
+            if (control.Drawing is { } drawing && !IsImmutablePreviewDrawing(drawing)) return false;
+        }
+        return true;
+    }
+
+    private static bool IsStockPreviewOrigin(UiNode origin)
+    {
+        Type type = origin.GetType();
+        return type == typeof(Label) || type == typeof(Rectangle) || type == typeof(Button) ||
+            type == typeof(ToggleButton) || type == typeof(LinkLabel) || type == typeof(DropDownList) ||
+            type == typeof(CheckBox) || type == typeof(RadioButton) || type == typeof(Slider) ||
+            type == typeof(TextBox) || type == typeof(TextEditor) || type == typeof(ProgressBar) ||
+            type == typeof(Image) || type == typeof(TreeView);
+    }
+
+    private static bool IsImmutablePreviewDrawing(ControlDrawing drawing) => drawing switch
+    {
+        LabelDrawing label => label.Icon is null || label.Icon is DecodedRasterImage,
+        PreparedLabelDrawing label => label.Layout is not null && (label.Icon is null || label.Icon is DecodedRasterImage),
+        PreparedInlineDrawing inline => inline.Layout is not null &&
+            inline.Palette is System.Collections.ObjectModel.ReadOnlyCollection<RgbColor> &&
+            inline.Backgrounds is System.Collections.ObjectModel.ReadOnlyCollection<RgbaColor?> &&
+            inline.VisibleOwners is System.Collections.ObjectModel.ReadOnlyCollection<bool>,
+        RectangleDrawing => true,
+        RoundedOutlineDrawing => true,
+        TreeViewBranchGuidesDrawing guides => guides.Cores is LogicalBounds[] && guides.Halos is LogicalBounds[],
+        ImageDrawing image => image.Source is null || image.Source.Decoded is DecodedRasterImage,
+        ButtonDrawing button => (button.RowImage is null || button.RowImage is DecodedRasterImage) &&
+            (button.Icon is null || button.Icon is DecodedRasterImage),
+        ToggleButtonDrawing => true,
+        LinkLabelDrawing => true,
+        DropDownListDrawing => true,
+        CheckBoxDrawing => true,
+        RadioButtonDrawing => true,
+        SliderDrawing => true,
+        ProgressBarDrawing => true,
+        TextBoxDrawing textBox => textBox.Geometry is null || textBox.Geometry is TextEditorGeometry,
+        TextEditorDrawing editor => editor.Geometry is not null &&
+            (editor.PlaceholderGeometry is null || editor.PlaceholderGeometry is TextEditorGeometry) &&
+            (editor.HighlightingSnapshot is null || editor.HighlightingSnapshot is TextEditorHighlightingSnapshot),
+        _ => false
+    };
 
     internal static ControlFrame CombineOwned(ControlFrame first, ControlFrame second)
     {

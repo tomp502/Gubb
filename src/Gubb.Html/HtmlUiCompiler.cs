@@ -4131,7 +4131,8 @@ public static class HtmlUiCompiler
 
             static bool IsVariableCapableLonghand(string key) => key is not ("background-image" or "-gubb-compiled-range-face" or
                 "-gubb-slider-track-top-edge-color" or "-gubb-slider-track-bottom-edge-color" or "-gubb-range-thumb-image" or
-                "-gubb-text-editor-scrollbar-face" or "-gubb-text-editor-scrollbar-thumb-image" or
+                "-gubb-text-editor-scrollbar-face" or "-gubb-text-editor-scrollbar-thumb-image" or "-gubb-scrollbar-thumb-width" or
+                "-gubb-scrollbar-thumb-radius" or "-gubb-scrollbar-thumb-color" or "-gubb-scrollbar-track-color" or
                 "-gubb-caption-close-artwork" or "-gubb-caption-frame-artwork" or "-gubb-tree-view-branch-line-color" or
                 "-gubb-tree-view-branch-line-width" or "-gubb-tree-view-branch-halo-color" or "-gubb-caption-layout") && IsSupportedStyleKey(key);
 
@@ -4146,7 +4147,7 @@ public static class HtmlUiCompiler
             static bool IsEdgeShorthand(string key) => key is "padding" or "margin" or "border-width" or "border-style" or "border-color";
 
             static bool IsSupportedStyleKey(string key) => key is
-                "-gubb-slider-track-top-edge-color" or "-gubb-slider-track-bottom-edge-color" or "-gubb-compiled-range-face" or "-gubb-range-thumb-image" or "-gubb-text-editor-scrollbar-face" or "-gubb-text-editor-scrollbar-thumb-image" or
+                "-gubb-slider-track-top-edge-color" or "-gubb-slider-track-bottom-edge-color" or "-gubb-compiled-range-face" or "-gubb-range-thumb-image" or "-gubb-text-editor-scrollbar-face" or "-gubb-text-editor-scrollbar-thumb-image" or "-gubb-scrollbar-thumb-width" or "-gubb-scrollbar-thumb-radius" or "-gubb-scrollbar-thumb-color" or "-gubb-scrollbar-track-color" or
                 "color" or "-gubb-slider-track-color" or "-gubb-slider-focus-outline-color" or "-gubb-choice-face-color" or "-gubb-choice-edge-color" or "-gubb-choice-far-edge-color" or "-gubb-choice-mark-color" or "-gubb-menu-check-color" or "-gubb-text-editor-frame-color" or "-gubb-text-editor-focus-frame-color" or "-gubb-text-editor-selection-background-color" or "-gubb-caption-close-artwork" or "-gubb-caption-frame-artwork" or "-gubb-tree-view-branch-line-color" or "-gubb-tree-view-branch-line-width" or "-gubb-tree-view-branch-halo-color" or "-gubb-caption-layout" or "background-color" or "background-image" or "border-radius" or "transition" or "box-shadow" or "outline" or "outline-offset" or "font-size" or "font-weight" or "font-family" or "text-align" or "white-space" or "overflow-wrap" or "appearance" or "display" or "visibility" or "grid-template-columns" or "grid-column-start" or "grid-column-end" or "justify-items" or "justify-self" or "list-style-type" or "overflow-y" or "overflow-x" or "box-sizing" or "position" or "z-index" or "order" or "table-layout" or "border-collapse" or "border-spacing" or "vertical-align" or "top" or "right" or "bottom" or "left" or "width" or "height" or
                 "min-width" or "min-height" or "max-width" or "max-height" or "flex-basis" or "row-gap" or "column-gap" or
                 "padding-left" or "padding-right" or "padding-top" or "padding-bottom" or

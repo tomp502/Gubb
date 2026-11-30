@@ -5,6 +5,10 @@ using Gubb.Styling;
 namespace Gubb.Drawing;
 
 internal readonly record struct PreviewInsertionMarker(LogicalBounds Bounds, LogicalBounds Clip);
+internal enum PreviewInsertionAxis { Horizontal, Vertical }
+internal enum PreviewInsertionPosition { Before, After, Append }
+internal readonly record struct PreviewDesignerInsertionMarker(LogicalBounds ParentBounds,
+    LogicalBounds InsertionLine, LogicalBounds Clip, PreviewInsertionAxis Axis, PreviewInsertionPosition Position);
 internal readonly record struct PreviewSelectionOutline(LogicalBounds Bounds, LogicalBounds Clip);
 
 internal interface IControlDrawingContext
@@ -40,7 +44,7 @@ internal interface IControlDrawingContext
         TextEditorHighlightingSnapshot? highlightingSnapshot = null, int caretVisualLine = -1) =>
         throw new NotSupportedException("This drawing context does not support the TextEditor control.");
     void DrawPreviewFrame(ICapturedDrawingFrame frame, double width, double height, PreviewSelectionOutline? selected,
-        PreviewInsertionMarker? insertion) =>
+        PreviewInsertionMarker? insertion, PreviewDesignerInsertionMarker? designerInsertion = null) =>
         throw new NotSupportedException("This drawing context does not support hosted UI previews.");
 }
 

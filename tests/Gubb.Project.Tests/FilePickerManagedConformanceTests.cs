@@ -82,6 +82,51 @@ public sealed class FilePickerManagedConformanceTests
         Assert.Throws<NotSupportedException>(() => ((IList<string>)filter.Extensions)[0] = ".bin");
     }
 
+    [Test]
+    public void Starting_directory_defaults_to_null_and_accepts_a_fully_qualified_missing_path()
+    {
+        var defaults = new UiFilePickerOptions(UiFilePickerMode.Open);
+        Assert.That(defaults.StartingDirectory, Is.Null);
+
+        string missing = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"gubb-picker-missing-{Guid.NewGuid():N}");
+        Assert.That(Directory.Exists(missing), Is.False);
+        var explicitPath = new UiFilePickerOptions(UiFilePickerMode.Open, startingDirectory: missing);
+        Assert.That(explicitPath.StartingDirectory, Is.EqualTo(missing));
+        Assert.That(Directory.Exists(missing), Is.False, "Options admission must not create the requested folder.");
+    }
+
+    [TestCase("relative/folder")]
+    [TestCase("  ")]
+    [TestCase("~/Documents")]
+    [TestCase("$HOME/Documents")]
+    [TestCase("%USERPROFILE%\\Documents")]
+    public void Starting_directory_rejects_relative_blank_and_unexpanded_values(string startingDirectory)
+    {
+        var error = Assert.Throws<ArgumentException>(() =>
+            new UiFilePickerOptions(UiFilePickerMode.Open, startingDirectory: startingDirectory));
+        Assert.That(error!.ParamName, Is.EqualTo("startingDirectory"));
+    }
+
+    [Test]
+    public void Starting_directory_uses_windows_drive_and_unc_qualification_rules()
+    {
+        if (!OperatingSystem.IsWindows()) Assert.Ignore("Drive and UNC path rules are Windows-specific.");
+
+        foreach (string relative in new[] { @"D:Reports", @"\Reports" })
+        {
+            var error = Assert.Throws<ArgumentException>(() =>
+                new UiFilePickerOptions(UiFilePickerMode.Open, startingDirectory: relative));
+            Assert.That(error!.ParamName, Is.EqualTo("startingDirectory"));
+        }
+
+        const string drivePath = @"C:\Gubb\NotCreated";
+        const string uncPath = @"\\server\share\NotCreated";
+        Assert.That(new UiFilePickerOptions(UiFilePickerMode.Open, startingDirectory: drivePath).StartingDirectory,
+            Is.EqualTo(drivePath));
+        Assert.That(new UiFilePickerOptions(UiFilePickerMode.Open, startingDirectory: uncPath).StartingDirectory,
+            Is.EqualTo(uncPath));
+    }
+
     [TestCase("", new[] { ".txt" })]
     [TestCase("Documents\n", new[] { ".txt" })]
     [TestCase("Text", new[] { "txt" })]

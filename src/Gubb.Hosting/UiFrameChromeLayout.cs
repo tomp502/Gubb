@@ -8,6 +8,7 @@ internal static class UiFrameChromeLayout
 {
     internal const double StandardTitleHeight = 32;
     internal const double ToolWindowTitleHeight = 24;
+    internal const int DrawnFrameBorder = 4;
     private const double GenericButtonWidth = 32;
     private const double Windows7ButtonHeight = 19;
     internal const double CaptionIconSize = 16;

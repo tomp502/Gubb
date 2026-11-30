@@ -21,16 +21,25 @@ public sealed partial class TextEditorHighlighting
     private static readonly Lazy<IReadOnlyDictionary<string, StyleValue<RgbColor>>> BuiltInPaletteRoles =
         new(LoadBuiltInPaletteRoles, LazyThreadSafetyMode.ExecutionAndPublication);
     private readonly Rule[] _rules;
+    private readonly Rule[]? _embeddedCssRules;
     private readonly TextEditorLanguage? _builtInLanguage;
     private readonly TextEditorHighlightingPalette _builtInPalette;
     private readonly bool _followsTheme;
+    private readonly RgbColor? _htmlTagColour;
+    private readonly RgbColor? _htmlPunctuationColour;
+    private readonly RgbColor? _htmlAttributeColour;
+    private readonly RgbColor? _htmlValueColour;
     internal bool UseEditorForegroundForSelectedSpans { get; }
 
     private TextEditorHighlighting(Rule[] rules, TextEditorLanguage? builtInLanguage = null,
         TextEditorHighlightingPalette builtInPalette = TextEditorHighlightingPalette.Light, bool followsTheme = false,
-        bool useEditorForegroundForSelectedSpans = false) =>
-        (_rules, _builtInLanguage, _builtInPalette, _followsTheme, UseEditorForegroundForSelectedSpans) =
-        (rules, builtInLanguage, builtInPalette, followsTheme, useEditorForegroundForSelectedSpans);
+        bool useEditorForegroundForSelectedSpans = false, Rule[]? embeddedCssRules = null,
+        RgbColor? htmlTagColour = null, RgbColor? htmlPunctuationColour = null,
+        RgbColor? htmlAttributeColour = null, RgbColor? htmlValueColour = null) =>
+        (_rules, _embeddedCssRules, _builtInLanguage, _builtInPalette, _followsTheme, UseEditorForegroundForSelectedSpans,
+            _htmlTagColour, _htmlPunctuationColour, _htmlAttributeColour, _htmlValueColour) =
+        (rules, embeddedCssRules, builtInLanguage, builtInPalette, followsTheme, useEditorForegroundForSelectedSpans,
+            htmlTagColour, htmlPunctuationColour, htmlAttributeColour, htmlValueColour);
 
     /// <summary>Returns the shared built-in lexical highlighting profile for a language and palette.</summary>
     public static TextEditorHighlighting GetBuiltIn(TextEditorLanguage language, TextEditorHighlightingPalette palette)
@@ -50,7 +59,12 @@ public sealed partial class TextEditorHighlighting
         if ((uint)initialPalette >= 2) throw new ArgumentOutOfRangeException(nameof(initialPalette));
         TextEditorHighlighting profile = GetBuiltIn(language, initialPalette);
         return new TextEditorHighlighting(profile._rules, language, initialPalette, followsTheme: true,
-            useEditorForegroundForSelectedSpans: profile.UseEditorForegroundForSelectedSpans);
+            useEditorForegroundForSelectedSpans: profile.UseEditorForegroundForSelectedSpans,
+            embeddedCssRules: profile._embeddedCssRules,
+            htmlTagColour: profile._htmlTagColour,
+            htmlPunctuationColour: profile._htmlPunctuationColour,
+            htmlAttributeColour: profile._htmlAttributeColour,
+            htmlValueColour: profile._htmlValueColour);
     }
 
     internal bool FollowsTheme => _followsTheme;
@@ -128,7 +142,7 @@ public sealed partial class TextEditorHighlighting
             {
                 throw DefinitionError(where, $"pattern is unsupported: {ex.Message}");
             }
-            rules[index++] = new Rule(regex, colour);
+            rules[index++] = new Rule(regex, colour, styleName);
         }
         return new TextEditorHighlighting(rules);
     }
@@ -141,8 +155,11 @@ public sealed partial class TextEditorHighlighting
         int work = 0;
         bool useBuiltInAsciiFinders = _builtInLanguage == TextEditorLanguage.CSharp &&
             text.AsSpan().IndexOfAnyExceptInRange('\0', '\x7f') < 0;
+        bool useBuiltInCssFinders = _builtInLanguage == TextEditorLanguage.Css;
         int lastBlockCommentClose = useBuiltInAsciiFinders ? text.LastIndexOf("*/", StringComparison.Ordinal) : -1;
         int skipCSharpDoubleQuoteBefore = 0;
+        int skipCssDoubleQuoteBefore = 0;
+        int skipCssSingleQuoteBefore = 0;
         bool[] boundaries = new bool[text.Length + 1];
         boundaries[0] = true;
         try
@@ -157,6 +174,9 @@ public sealed partial class TextEditorHighlighting
                 position += length;
                 boundaries[position] = true;
             }
+
+            if (_builtInLanguage == TextEditorLanguage.Html && _embeddedCssRules is not null)
+                return CreateHtmlSnapshot(text, started, ref work, boundaries);
 
             var candidates = new Candidate[_rules.Length];
             var starts = new int[_rules.Length];
@@ -199,6 +219,13 @@ public sealed partial class TextEditorHighlighting
                             else if (useBuiltInAsciiFinders && i == 3)
                             {
                                 matched = FindCSharpNumber(text, searchAt, started, out matchIndex, out matchLength, out bool timedOut);
+                                if (timedOut) return TextEditorHighlightingSnapshot.Plain("a regex match timed out");
+                            }
+                            else if (useBuiltInCssFinders)
+                            {
+                                matched = FindBuiltInCssRule(text.AsSpan(), i, searchAt,
+                                    ref skipCssDoubleQuoteBefore, ref skipCssSingleQuoteBefore, started,
+                                    out matchIndex, out matchLength, out bool timedOut);
                                 if (timedOut) return TextEditorHighlightingSnapshot.Plain("a regex match timed out");
                             }
                             else
@@ -314,13 +341,21 @@ public sealed partial class TextEditorHighlighting
             colours.Add(styleName, value.Value);
         }
         TextEditorHighlighting parsed = ParseLanguage(languageJson, colours);
+        Rule[]? embeddedCssRules = language == TextEditorLanguage.Html
+            ? GetBuiltIn(TextEditorLanguage.Css, palette)._rules
+            : null;
         string selectedRole = "csharp-dark-selected";
         bool useEditorForegroundForSelectedSpans = language == TextEditorLanguage.CSharp &&
             palette == TextEditorHighlightingPalette.Dark &&
             BuiltInPaletteRoles.Value.TryGetValue(selectedRole, out StyleValue<RgbColor> selectedValue) &&
             selectedValue.Keyword == StyleKeyword.Inherit;
         return new TextEditorHighlighting(parsed._rules, language, palette,
-            useEditorForegroundForSelectedSpans: useEditorForegroundForSelectedSpans);
+            useEditorForegroundForSelectedSpans: useEditorForegroundForSelectedSpans,
+            embeddedCssRules: embeddedCssRules,
+            htmlTagColour: language == TextEditorLanguage.Html ? colours["tag"] : null,
+            htmlPunctuationColour: language == TextEditorLanguage.Html ? colours["punctuation"] : null,
+            htmlAttributeColour: language == TextEditorLanguage.Html ? colours["attribute"] : null,
+            htmlValueColour: language == TextEditorLanguage.Html ? colours["value"] : null);
     }
 
     private static class BuiltIns
@@ -387,7 +422,8 @@ public sealed partial class TextEditorHighlighting
     private static string[] BuiltInStyleNames(TextEditorLanguage language) => language switch
     {
         TextEditorLanguage.CSharp => ["comment", "string", "keyword", "number"],
-        TextEditorLanguage.Html => ["comment", "string", "keyword", "number", "tag", "entity", "property", "length"],
+        TextEditorLanguage.Html => ["comment", "string", "keyword", "number", "tag", "entity", "property", "length",
+            "punctuation", "attribute", "value"],
         TextEditorLanguage.Css => ["comment", "string", "property", "length"],
         _ => throw new ArgumentOutOfRangeException(nameof(language))
     };
@@ -449,7 +485,7 @@ public sealed partial class TextEditorHighlighting
 
     private static FormatException DefinitionError(string where, string detail) => new($"Invalid {where} definition: {detail}");
 
-    private sealed record Rule(Regex Regex, RgbColor Colour);
+    private sealed record Rule(Regex Regex, RgbColor Colour, string StyleName);
 
     private readonly record struct Candidate(bool Ready, bool Success, int Index, int Length);
 }

@@ -4,6 +4,15 @@ using Gubb.Html;
 
 namespace Gubb.Designer;
 
+[Flags]
+internal enum RelativeCssRole
+{
+    None = 0,
+    Linked = 1,
+    AppTheme = 2,
+    FrameTheme = 4
+}
+
 /// <summary>One linked stylesheet editor and the exact disk state from which it was opened.</summary>
 internal sealed class RelativeCssFile
 {
@@ -14,7 +23,13 @@ internal sealed class RelativeCssFile
         if (input.IsSuppliedDraft) throw new ArgumentException("A stylesheet file needs a disk-backed baseline.", nameof(input));
         Path = path;
         History = new UndoHistory();
-        Editor = new TextEditor(History);
+        Editor = new TextEditor(History)
+        {
+            Highlighting = TextEditorHighlighting.FollowTheme(TextEditorLanguage.Css,
+                TextEditorHighlightingPalette.Dark),
+            ShowVerticalScrollBar = true,
+            ShowHorizontalScrollBar = true
+        };
         UpdateFromDisk(input);
     }
 
@@ -25,6 +40,18 @@ internal sealed class RelativeCssFile
     internal byte[]? BaselineSha256 => _baselineSha256?.ToArray();
     internal bool BaselineIsValidUtf8 { get; private set; }
     internal bool HasUtf8Bom { get; private set; }
+    internal RelativeCssRole Roles { get; set; }
+    internal string RoleLabel
+    {
+        get
+        {
+            List<string> labels = [];
+            if ((Roles & RelativeCssRole.Linked) != 0) labels.Add("linked");
+            if ((Roles & RelativeCssRole.AppTheme) != 0) labels.Add("app theme");
+            if ((Roles & RelativeCssRole.FrameTheme) != 0) labels.Add("frame theme");
+            return labels.Count == 0 ? "CSS" : string.Join(" + ", labels);
+        }
+    }
     internal bool IsDirty => !string.Equals(Editor.Text, BaselineText, StringComparison.Ordinal);
 
     internal RelativeCssDraft CreateDraft() => new(Editor.Text, HasUtf8Bom);
@@ -76,6 +103,18 @@ internal sealed class RelativeCssSession
     internal RelativeCssFile? ActiveFile => _activePath is not null && _files.TryGetValue(_activePath, out RelativeCssFile? file)
         ? file
         : null;
+
+    internal void AssignRoles(IEnumerable<(string Path, RelativeCssRole Role)> assignments)
+    {
+        ArgumentNullException.ThrowIfNull(assignments);
+        foreach (RelativeCssFile file in _files.Values) file.Roles = RelativeCssRole.None;
+        foreach ((string path, RelativeCssRole role) in assignments)
+        {
+            if (string.IsNullOrWhiteSpace(path)) throw new ArgumentException("CSS role paths cannot be empty.", nameof(assignments));
+            string resolved = CssCatalogueFileReader.ResolveCssPath(path);
+            if (_files.TryGetValue(resolved, out RelativeCssFile? file)) file.Roles |= role;
+        }
+    }
 
     internal void SetActivePath(string? path)
     {

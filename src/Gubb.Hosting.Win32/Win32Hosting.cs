@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Gubb.Controls;
 using Gubb.Hosting;
@@ -290,12 +291,14 @@ internal sealed class Win32NativeContext : IUiNativeContext
 
     private void Pump(uint category, int limit, IUiNativeLoopClient context)
     {
+        long started = Stopwatch.GetTimestamp();
         for (int i = 0; i < limit; i++)
         {
             if (!NativeMethods.PeekMessageW(out NativeMethods.Message message, 0, 0, 0,
                     NativeMethods.PmRemove | category)) return;
             if (message.Id == NativeMethods.WmQuit) throw new InvalidOperationException("WM_QUIT was posted outside the hosting context lifecycle.");
             Dispatch(ref message, context);
+            if (Stopwatch.GetElapsedTime(started) >= TimeSpan.FromMilliseconds(8)) return;
         }
     }
 
@@ -484,7 +487,6 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
     private const uint WmRetryPaint = 0x8000 + 77;
     private const nuint RetryTimer = 7;
     private const nuint ContinuousTimer = 8;
-    private const int DrawnFrameBorder = 4;
     private const uint FramelessWindowStyle = 0x80000000; // WS_POPUP: a top-level window without caption or border bits.
     private readonly Win32NativeContext _context;
     private readonly IUiNativeWindowClient _window;
@@ -837,8 +839,8 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
         }
         else
         {
-            double surfaceWidth = drawnFrame ? width + DrawnFrameBorder * 2 : width;
-            double surfaceHeight = drawnFrame ? height + drawnTitleHeight + DrawnFrameBorder : height;
+            double surfaceWidth = drawnFrame ? width + UiFrameChromeLayout.DrawnFrameBorder * 2 : width;
+            double surfaceHeight = drawnFrame ? height + drawnTitleHeight + UiFrameChromeLayout.DrawnFrameBorder : height;
             double pxW = surfaceWidth * dpi / 96d, pxH = surfaceHeight * dpi / 96d;
             if (!double.IsFinite(pxW) || !double.IsFinite(pxH) || pxW > int.MaxValue || pxH > int.MaxValue)
                 throw new ArgumentOutOfRangeException(nameof(width), "Initial client dimensions exceed Win32 limits.");
@@ -2414,7 +2416,7 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
     internal static FrameChromeMetrics CalculateFrameChromeMetrics(double scale, bool drawnFrame, bool maximised,
         double drawnTitleHeight)
     {
-        double border = drawnFrame && !maximised ? DrawnFrameBorder : 0;
+        double border = drawnFrame && !maximised ? UiFrameChromeLayout.DrawnFrameBorder : 0;
         double titleHeight = drawnFrame ? drawnTitleHeight : 0;
         int borderPixels = Pixels(border, scale);
         int titlePixels = Pixels(titleHeight, scale);
@@ -2901,7 +2903,7 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
     {
         if (UsesDrawnFrame)
         {
-            int border = Pixels(NativeMethods.IsZoomed(_hwnd) ? 0 : DrawnFrameBorder);
+            int border = Pixels(NativeMethods.IsZoomed(_hwnd) ? 0 : UiFrameChromeLayout.DrawnFrameBorder);
             int title = Pixels(FrameTitleHeight);
             if (!allowOutsideDrawnContent && (x < border || y < title || x >= _pixelWidth - border || y >= _pixelHeight - border))
                 return (double.NegativeInfinity, double.NegativeInfinity);

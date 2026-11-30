@@ -21,6 +21,57 @@ public sealed class LabelTests
     }
 
     [Test]
+    public void PlainTextAndFontAdmissionKeepExactLimitsAndRejectInvalidChangesAtomically()
+    {
+        var label = new Label { Text = "starting text", FontSize = 18 };
+        var notifications = 0;
+        label.Attach(() => notifications++);
+
+        string maximumText = new('x', 4096);
+        label.Text = maximumText;
+        label.FontSize = 256;
+        Assert.That(label.Text, Is.EqualTo(maximumText));
+        Assert.That(label.FontSize, Is.EqualTo(256));
+
+        foreach (string invalidText in new[]
+        {
+            new string('x', 4097), "before\0after", "\uD800", "\uDC00", "\uD800x"
+        })
+        {
+            int beforeNotifications = notifications;
+            Assert.That(() => label.Text = invalidText, Throws.TypeOf<ArgumentException>());
+            Assert.That(label.Text, Is.EqualTo(maximumText));
+            Assert.That(notifications, Is.EqualTo(beforeNotifications));
+        }
+
+        int beforeInvalidFont = notifications;
+        Assert.That(() => label.FontSize = 257, Throws.TypeOf<ArgumentOutOfRangeException>());
+        Assert.That(label.FontSize, Is.EqualTo(256));
+        Assert.That(notifications, Is.EqualTo(beforeInvalidFont));
+
+        label.Text = "e\u0301 \u03A9 \U0001F642\t\r\n";
+        Assert.That(label.Text, Is.EqualTo("e\u0301 \u03A9 \U0001F642\t\r\n"));
+        label.Detach();
+    }
+
+    [Test]
+    public void LegacyFontFamilyConvenienceKeepsEmptyRequestWhileLocalStyleRemainsCssValidated()
+    {
+        var label = new Label();
+        Assert.That(label.FontFamily, Is.Null);
+
+        label.FontFamily = string.Empty;
+        Assert.That(label.FontFamily, Is.Empty);
+        Assert.That(label.ActiveFontFamily, Is.Empty);
+        Assert.That(() => label.LocalStyle.Set(StyleProperties.FontFamily, string.Empty),
+            Throws.TypeOf<ArgumentOutOfRangeException>());
+
+        label.FontFamily = null;
+        Assert.That(label.FontFamily, Is.Null);
+        Assert.That(label.HasLocalFontFamily, Is.False);
+    }
+
+    [Test]
     public void AttachedLabelNotifiesOnlyForChangedTextAndForeground()
     {
         var label = new Label { Foreground = RgbColor.White };

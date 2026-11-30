@@ -356,6 +356,155 @@ public sealed class SubtreeLayoutCoverageTests
     }
 
     [Test]
+    public void Repeated_root_layout_reuses_warmed_plain_text_measurement_and_preparation()
+    {
+        var fixture = CreatePlainTextCacheFixture();
+        int measureCalls = 0, prepareCalls = 0;
+        TextContentMeasurer measure = (text, _, _, _, _, _) =>
+        {
+            measureCalls++;
+            return new TextContentMetrics(text.Length * 6, text.Length * 6, 14);
+        };
+        PlainTextPreparer prepare = (text, _, size, width, _) =>
+        {
+            prepareCalls++;
+            return MakePreparedText(text, size, width);
+        };
+        using var coordinator = new ControlCoordinator(fixture.Root, static () => { }, prepare, measureText: measure);
+        coordinator.Update(new LogicalBounds(0, 0, 200, 120));
+        using ControlFrame initial = coordinator.Capture();
+        LayoutBox initialBox = Layout(fixture.Root, fixture.Label);
+        int warmedMeasureCalls = measureCalls, warmedPrepareCalls = prepareCalls;
+
+        fixture.Root.UpdateLayout();
+        using ControlFrame repeated = coordinator.Capture();
+
+        Assert.That(warmedMeasureCalls, Is.GreaterThan(0));
+        Assert.That(warmedPrepareCalls, Is.GreaterThan(0));
+        Assert.That(measureCalls, Is.EqualTo(warmedMeasureCalls));
+        Assert.That(prepareCalls, Is.EqualTo(warmedPrepareCalls));
+        Assert.That(Layout(fixture.Root, fixture.Label), Is.EqualTo(initialBox));
+        Assert.That(PreparedLabel(repeated, fixture.Label).Layout.Lines,
+            Is.EqualTo(PreparedLabel(initial, fixture.Label).Layout.Lines));
+    }
+
+    [Test]
+    public void Explicit_font_family_assignment_bypasses_warmed_measurement_cache()
+    {
+        var fixture = CreatePlainTextCacheFixture();
+        const string family = "Cache acceptance family";
+        fixture.Root.SetStyleSheets([new StyleSheet([
+            new StyleRule("label", new StyleDeclaration<string?>(StyleProperties.FontFamily,
+                StyleValue<string?>.From(family)))
+        ])]);
+        int measureCalls = 0;
+        TextContentMeasurer measure = (text, _, _, _, _, _) =>
+        {
+            measureCalls++;
+            return new TextContentMetrics(text.Length * 6, text.Length * 6, 14);
+        };
+        using var coordinator = new ControlCoordinator(fixture.Root, static () => { }, PrepareText, measureText: measure);
+        coordinator.Update(new LogicalBounds(0, 0, 200, 120));
+        int beforeAssignment = measureCalls;
+
+        fixture.Label.FontFamily = family;
+        fixture.Root.UpdateLayout();
+        int afterAssignment = measureCalls;
+        fixture.Root.UpdateLayout();
+
+        Assert.That(beforeAssignment, Is.GreaterThan(0));
+        Assert.That(afterAssignment, Is.GreaterThan(beforeAssignment),
+            "An explicit family request must reach the provider despite matching cached metrics.");
+        Assert.That(measureCalls, Is.GreaterThan(afterAssignment),
+            "Repeated explicit family requests continue to bypass measurement caching.");
+    }
+
+    [Test]
+    public void Scale_invalidation_clears_text_cache_and_recomputes_label_geometry()
+    {
+        var fixture = CreatePlainTextCacheFixture();
+        int measureCalls = 0, prepareCalls = 0;
+        double providerScale = 1;
+        TextContentMeasurer measure = (text, _, _, _, _, _) =>
+        {
+            measureCalls++;
+            double width = text.Length * 6 * providerScale;
+            return new TextContentMetrics(width, width, 14 * providerScale);
+        };
+        PlainTextPreparer prepare = (text, _, size, width, _) =>
+        {
+            prepareCalls++;
+            return new PreparedTextLayout(size, width, 14 * providerScale,
+                [new PreparedTextLine(10 * providerScale,
+                    [new PreparedGlyph(1, 4, 0, 0, 0)], 14 * providerScale)]);
+        };
+        using var coordinator = new ControlCoordinator(fixture.Root, static () => { }, prepare, measureText: measure);
+        coordinator.Update(new LogicalBounds(0, 0, 200, 120));
+        using ControlFrame beforeScaleFrame = coordinator.Capture();
+        LayoutBox beforeScale = Layout(fixture.Root, fixture.Label);
+        int warmedMeasureCalls = measureCalls, warmedPrepareCalls = prepareCalls;
+        providerScale = 1.5;
+
+        coordinator.InvalidateScaleDependentTextGeometry();
+        coordinator.Update(new LogicalBounds(0, 0, 200, 120));
+        using ControlFrame afterScaleFrame = coordinator.Capture();
+        LayoutBox afterScale = Layout(fixture.Root, fixture.Label);
+
+        Assert.That(warmedMeasureCalls, Is.GreaterThan(0));
+        Assert.That(warmedPrepareCalls, Is.GreaterThan(0));
+        Assert.That(measureCalls, Is.GreaterThan(warmedMeasureCalls));
+        Assert.That(prepareCalls, Is.GreaterThan(warmedPrepareCalls));
+        Assert.That(afterScale.BorderBox.Height, Is.GreaterThan(beforeScale.BorderBox.Height));
+        Assert.That(PreparedLabel(afterScaleFrame, fixture.Label).Layout.Height,
+            Is.GreaterThan(PreparedLabel(beforeScaleFrame, fixture.Label).Layout.Height));
+    }
+
+    [Test]
+    public void Separate_coordinator_does_not_reuse_another_roots_warmed_text_entries()
+    {
+        int measureCalls = 0, prepareCalls = 0;
+        TextContentMeasurer measure = (text, _, _, _, _, _) =>
+        {
+            measureCalls++;
+            return new TextContentMetrics(text.Length * 6, text.Length * 6, 14);
+        };
+        PlainTextPreparer prepare = (text, _, size, width, _) =>
+        {
+            prepareCalls++;
+            return MakePreparedText(text, size, width);
+        };
+        var first = CreatePlainTextCacheFixture();
+        using (var firstCoordinator = new ControlCoordinator(first.Root, static () => { }, prepare, measureText: measure))
+        {
+            firstCoordinator.Update(new LogicalBounds(0, 0, 200, 120));
+            using ControlFrame firstCapture = firstCoordinator.Capture();
+            first.Root.UpdateLayout();
+            using ControlFrame firstRepeated = firstCoordinator.Capture();
+        }
+        int firstMeasureCalls = measureCalls, firstPrepareCalls = prepareCalls;
+        var second = CreatePlainTextCacheFixture();
+        using (var secondCoordinator = new ControlCoordinator(second.Root, static () => { }, prepare, measureText: measure))
+        {
+            secondCoordinator.Update(new LogicalBounds(0, 0, 200, 120));
+            using ControlFrame secondCapture = secondCoordinator.Capture();
+        }
+
+        Assert.That(firstMeasureCalls, Is.GreaterThan(0));
+        Assert.That(firstPrepareCalls, Is.GreaterThan(0));
+        Assert.That(measureCalls, Is.GreaterThan(firstMeasureCalls));
+        Assert.That(prepareCalls, Is.GreaterThan(firstPrepareCalls));
+    }
+
+    private static (UiRoot Root, Label Label) CreatePlainTextCacheFixture()
+    {
+        var root = new UiRoot();
+        var label = new Label { Text = "cache text" };
+        label.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        root.Add(label);
+        return (root, label);
+    }
+
+    [Test]
     public void Hover_layout_change_after_local_label_update_replaces_placements_and_visibility()
     {
         var fixture = CreateFixture();
@@ -385,6 +534,112 @@ public sealed class SubtreeLayoutCoverageTests
         Assert.That(afterHover, Is.Not.EqualTo(beforeHover));
         Assert.That(coordinator.PlacementReplacementCount, Is.GreaterThan(replacementsBeforeHover));
         Assert.That(coordinator.VisibilityCandidateRefreshCount, Is.GreaterThan(visibilityRefreshesBeforeHover));
+    }
+
+    [Test]
+    public void Hover_tracks_child_sibling_and_pointer_leave_then_routes_click_to_current_sibling()
+    {
+        var fixture = CreateFixture();
+        UiRoot root = fixture.Root;
+        var parent = new UiElement();
+        parent.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        parent.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+        parent.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(50));
+        var child = CreateHoverButton("child");
+        parent.Add(child);
+        root.Add(parent);
+        Button sibling = fixture.HitTarget;
+        using var coordinator = new ControlCoordinator(root, static () => { }, PrepareText);
+        var viewport = new LogicalBounds(0, 0, 200, 180);
+        coordinator.Update(viewport);
+
+        LogicalBounds childBounds = Layout(root, child).BorderBox;
+        LogicalBounds siblingBounds = Layout(root, sibling).BorderBox;
+        coordinator.PointerMoved(childBounds.X + childBounds.Width / 2, childBounds.Y + childBounds.Height / 2);
+
+        Assert.That(root.IsHovered, Is.True);
+        Assert.That(parent.IsHovered, Is.True);
+        Assert.That(child.IsHovered, Is.True);
+        Assert.That(sibling.IsHovered, Is.False);
+
+        coordinator.PointerMoved(siblingBounds.X + siblingBounds.Width / 2, siblingBounds.Y + siblingBounds.Height / 2);
+        Assert.That(root.IsHovered, Is.True);
+        Assert.That(parent.IsHovered, Is.False);
+        Assert.That(child.IsHovered, Is.False);
+        Assert.That(sibling.IsHovered, Is.True);
+
+        coordinator.PointerLeft();
+        Assert.That(new[] { root.IsHovered, parent.IsHovered, child.IsHovered, sibling.IsHovered },
+            Is.All.False);
+
+        ControlFrame frame = coordinator.Capture();
+        Assert.That(frame.DrawOrder.Any(item => ReferenceEquals(item.Origin, child)), Is.True);
+        Assert.That(frame.DrawOrder.Any(item => ReferenceEquals(item.Origin, sibling)), Is.True);
+        int clicks = 0;
+        sibling.Click += (_, _) => clicks++;
+        Assert.That(coordinator.PointerPressed(siblingBounds.X + siblingBounds.Width / 2,
+            siblingBounds.Y + siblingBounds.Height / 2), Is.True);
+        coordinator.PointerReleased(siblingBounds.X + siblingBounds.Width / 2,
+            siblingBounds.Y + siblingBounds.Height / 2);
+        Assert.That(clicks, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void Hover_state_callback_replacing_target_publishes_and_routes_only_to_replacement()
+    {
+        var fixture = CreateFixture();
+        UiRoot root = fixture.Root;
+        Button retired = fixture.HitTarget;
+        var replacement = CreateHoverButton("replacement");
+        replacement.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(90));
+        bool replaceOnHover = false;
+        bool replaced = false;
+        ControlCoordinator coordinator = null!;
+        coordinator = new ControlCoordinator(root, static () => { }, PrepareText, classifiedChanged: (node, kind) =>
+        {
+            if (!replaceOnHover || replaced || !ReferenceEquals(node, retired) ||
+                kind != UiChangeKind.State || !retired.IsHovered) return;
+            replaced = true;
+            Assert.That(root.Remove(retired), Is.True);
+            root.Add(replacement);
+        });
+        using (coordinator)
+        {
+            var viewport = new LogicalBounds(0, 0, 200, 180);
+            coordinator.Update(viewport);
+            LogicalBounds originalBounds = Layout(root, retired).BorderBox;
+            replaceOnHover = true;
+
+            coordinator.PointerMoved(originalBounds.X + originalBounds.Width / 2,
+                originalBounds.Y + originalBounds.Height / 2);
+            coordinator.Update(viewport);
+
+            Assert.That(replaced, Is.True);
+            Assert.That(retired.Parent, Is.Null);
+            Assert.That(retired.IsAttached, Is.False);
+            Assert.That(retired.IsHovered, Is.False);
+            Assert.That(replacement.IsHovered, Is.True);
+            Assert.That(Layout(root, replacement).BorderBox.Width, Is.GreaterThan(originalBounds.Width),
+                "The replacement is measured from its new tree and style after hover publication.");
+            ControlFrame frame = coordinator.Capture();
+            Assert.That(frame.DrawOrder.Any(item => ReferenceEquals(item.Origin, retired)), Is.False);
+            Assert.That(frame.DrawOrder.Any(item => ReferenceEquals(item.Origin, replacement)), Is.True);
+
+            int retiredClicks = 0, replacementClicks = 0;
+            retired.Click += (_, _) => retiredClicks++;
+            replacement.Click += (_, _) => replacementClicks++;
+            LogicalBounds replacementBounds = Layout(root, replacement).BorderBox;
+            double x = replacementBounds.X + replacementBounds.Width / 2;
+            double y = replacementBounds.Y + replacementBounds.Height / 2;
+            coordinator.PointerMoved(-1, -1);
+            Assert.That(replacement.IsHovered, Is.False);
+            coordinator.PointerMoved(x, y);
+            Assert.That(replacement.IsHovered, Is.True);
+            Assert.That(coordinator.PointerPressed(x, y), Is.True);
+            coordinator.PointerReleased(x, y);
+            Assert.That(retiredClicks, Is.Zero);
+            Assert.That(replacementClicks, Is.EqualTo(1));
+        }
     }
 
     [Test]
@@ -451,6 +706,15 @@ public sealed class SubtreeLayoutCoverageTests
         root.Add(scroll);
         root.Add(hitTarget);
         return (root, label, sibling, scroll, hitTarget);
+    }
+
+    private static Button CreateHoverButton(string caption)
+    {
+        var button = new Button(caption);
+        button.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        button.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(60));
+        button.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        return button;
     }
 
     private static PreparedTextLayout PrepareText(string text, string? family, double size, double width, FontWeight weight = FontWeight.Normal) =>

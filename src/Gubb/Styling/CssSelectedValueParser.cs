@@ -280,6 +280,8 @@ internal static class CssSelectedValueParser
             "-gubb-text-editor-selection-background-color" => CompiledValue.From(Color(value)),
             "-gubb-text-editor-far-edge-color" => CompiledValue.From((RgbColor?)(lower == "none" ? null : Color(value))),
             "-gubb-file-chooser-row-far-edge-color" => CompiledValue.From((RgbColor?)(lower == "none" ? null : Color(value))),
+            "-gubb-scrollbar-thumb-color" => CompiledValue.From((RgbColor?)(lower == "none" ? null : Color(value))),
+            "-gubb-scrollbar-track-color" => CompiledValue.From((RgbaColor?)(lower == "none" ? null : BackgroundColor(value))),
             "-gubb-compiled-range-face" when lower is "true" or "false" => CompiledValue.From(lower == "true"),
             "-gubb-text-editor-scrollbar-face" when lower is "true" or "false" => CompiledValue.From(lower == "true"),
             "-gubb-choice-face-color" or "-gubb-choice-edge-color" or "-gubb-choice-far-edge-color" or "-gubb-choice-mark-color" or "-gubb-menu-check-color" or
@@ -302,6 +304,7 @@ internal static class CssSelectedValueParser
             "border-radius" => CompiledValue.From(Number(value, "px")),
             "outline-offset" => CompiledValue.From(ParseOutlineOffset(value)),
             "-gubb-tree-view-branch-line-width" => CompiledValue.From(Number(value, "px")),
+            "-gubb-scrollbar-thumb-width" or "-gubb-scrollbar-thumb-radius" => CompiledValue.From(Number(value, "px")),
             "font-family" => CompiledValue.From(ParseFontFamily(value)),
             "text-align" when lower is "left" or "center" or "right" => CompiledValue.From(lower),
             "overflow-wrap" when lower is "normal" or "anywhere" => CompiledValue.From(lower),

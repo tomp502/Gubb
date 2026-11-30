@@ -120,10 +120,35 @@ public sealed class SplitContainer : UiElement
         ValidateNonNegative(value, nameof(value));
         if (unchecked(_configurationRevision + 1) != expectedRevision || _preferredFirstSize == value) return false;
         double old = _preferredFirstSize;
-        _preferredFirstSize = value;
-        _configurationRevision = expectedRevision;
-        ApplyPreference();
-        NotifyChanged(UiChangeKind.Layout | UiChangeKind.Style);
+        long configurationBefore = _configurationRevision;
+        int? ownerThreadId = OwnerThreadId;
+        long attachment = AttachmentVersion;
+        UiElement? parent = Parent;
+        long parentLinkRevision = ParentLinkRevision;
+        SplitOrientation orientation = _orientation;
+        FirstHost.BeginLocalStyleMutationCapture();
+        UiElement.LocalStyleMutationBatch firstBatch;
+        UiElement.LocalStyleMutationBatch secondBatch;
+        try
+        {
+            SecondHost.BeginLocalStyleMutationCapture();
+            _preferredFirstSize = value;
+            _configurationRevision = expectedRevision;
+            ApplyPreference();
+            firstBatch = FirstHost.EndLocalStyleMutationCapture();
+            secondBatch = SecondHost.EndLocalStyleMutationCapture();
+        }
+        catch
+        {
+            FirstHost.CancelLocalStyleMutationCapture();
+            SecondHost.CancelLocalStyleMutationCapture();
+            throw;
+        }
+        var notification = new UiElement.LocalGeometryStyleNotification(this,
+            Array.AsReadOnly(new[] { firstBatch, secondBatch }), this, ownerThreadId, attachment, parent,
+            parentLinkRevision, configurationBefore, expectedRevision, orientation);
+        NotifyChangedWithLocalGeometryStyle(UiChangeKind.Layout | UiChangeKind.Style, notification);
+        notification.Complete();
         if (!IsDisposed) _preferredFirstSizeChanged?.Invoke(this, new SplitContainerPreferenceChangedEventArgs(old, value));
         return true;
     }

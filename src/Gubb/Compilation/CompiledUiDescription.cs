@@ -816,6 +816,14 @@ public sealed class CompiledUiRegistry
                 try { return CssSelectedValueParser.ParseBackgroundImageCanonical((string)v.Value!); }
                 catch (FormatException error) { throw new InvalidDataException("The compiled editor scrollbar thumb image is invalid.", error); }
             });
+        registry.RegisterStyleProperty(StyleProperties.ScrollBarThumbWidth.Name, StyleProperties.ScrollBarThumbWidth,
+            CompiledValueKind.Number, static v => (double?) (double)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.ScrollBarThumbRadius.Name, StyleProperties.ScrollBarThumbRadius,
+            CompiledValueKind.Number, static v => (double?) (double)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.ScrollBarThumbColor.Name, StyleProperties.ScrollBarThumbColor,
+            CompiledValueKind.NullableRgbColor, static v => (RgbColor?)v.Value);
+        registry.RegisterStyleProperty(StyleProperties.ScrollBarTrackColor.Name, StyleProperties.ScrollBarTrackColor,
+            CompiledValueKind.NullableRgbaColor, static v => (RgbaColor?)v.Value);
         registry.RegisterStyleProperty(StyleProperties.TextEditorFrameColor.Name, StyleProperties.TextEditorFrameColor, CompiledValueKind.RgbColor,
             static v => (RgbColor)v.Value!);
         registry.RegisterStyleProperty(StyleProperties.TextEditorFocusFrameColor.Name, StyleProperties.TextEditorFocusFrameColor, CompiledValueKind.RgbColor,

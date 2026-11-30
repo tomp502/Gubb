@@ -1,3 +1,5 @@
+using System.Reflection;
+using System.Runtime.ExceptionServices;
 using Gubb.Assets;
 using NUnit.Framework;
 
@@ -77,6 +79,75 @@ public sealed class RasterImageContractTests
         InvalidDataException error = Assert.Throws<InvalidDataException>(() => RasterImage.LoadPng(stream))!;
 
         Assert.That(error.Message, Is.EqualTo("The PNG dimensions are outside the supported bounds."));
+    }
+
+    [Test]
+    public void FromDecodedAcceptsTinyBoundedRgbaAndRetainsPublicDimensionsAfterSourceCloses()
+    {
+        object decoded = DecodeOnePixel();
+
+        RasterImage image = FromDecoded(decoded);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(image.Width, Is.EqualTo(1));
+            Assert.That(image.Height, Is.EqualTo(1));
+            Assert.That(DecodedValue(image), Is.SameAs(decoded));
+        });
+    }
+
+    [Test]
+    public void FromDecodedRejectsNullAndDimensionsOutsideItsBounds()
+    {
+        ArgumentNullException nullError = Assert.Throws<ArgumentNullException>(() => FromDecoded(null))!;
+        Assert.That(nullError.ParamName, Is.EqualTo("decoded"));
+
+        RasterImage oversized = CreateRasterImage(513, 1, new byte[513 * 4]);
+        object decoded = DecodedValue(oversized);
+        InvalidDataException dimensionError = Assert.Throws<InvalidDataException>(() => FromDecoded(decoded))!;
+        Assert.That(dimensionError.Message, Is.EqualTo("The decoded image dimensions are outside the supported bounds."));
+    }
+
+    private static object DecodeOnePixel()
+    {
+        using var stream = new MemoryStream(OnePixelPng, writable: false);
+        RasterImage image = RasterImage.LoadPng(stream);
+        return DecodedValue(image);
+    }
+
+    private static object DecodedValue(RasterImage image)
+    {
+        PropertyInfo property = typeof(RasterImage).GetProperty("Decoded", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        return property.GetValue(image)!;
+    }
+
+    private static RasterImage CreateRasterImage(int width, int height, byte[] rgbaPixels)
+    {
+        ConstructorInfo constructor = typeof(RasterImage).GetConstructor(BindingFlags.Instance | BindingFlags.NonPublic,
+            binder: null, types: [typeof(int), typeof(int), typeof(byte[])], modifiers: null)!;
+        try
+        {
+            return (RasterImage)constructor.Invoke([width, height, rgbaPixels]);
+        }
+        catch (TargetInvocationException exception) when (exception.InnerException is not null)
+        {
+            ExceptionDispatchInfo.Capture(exception.InnerException).Throw();
+            throw;
+        }
+    }
+
+    private static RasterImage FromDecoded(object? decoded)
+    {
+        MethodInfo method = typeof(RasterImage).GetMethod("FromDecoded", BindingFlags.Static | BindingFlags.NonPublic)!;
+        try
+        {
+            return (RasterImage)method.Invoke(null, [decoded])!;
+        }
+        catch (TargetInvocationException exception) when (exception.InnerException is not null)
+        {
+            ExceptionDispatchInfo.Capture(exception.InnerException).Throw();
+            throw;
+        }
     }
 
     private static uint PngChunkCrc(ReadOnlySpan<byte> data)

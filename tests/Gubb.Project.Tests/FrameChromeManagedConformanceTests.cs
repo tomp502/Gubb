@@ -571,6 +571,68 @@ public sealed class FrameChromeManagedConformanceTests
     }
 
     [Test]
+    public void Failed_frame_candidate_does_not_poison_repeated_or_later_sampling()
+    {
+        const double width = 1000, height = 300, border = 1, titleHeight = 32;
+        using var sampler = new FrameThemeSampler();
+        IReadOnlyList<StyleSheet> initialThemes = [SuppliedThemes.WindowsXpBlue];
+        FrameThemePalette initial = sampler.Sample(initialThemes, UiNativeTargetKind.Win32, active: true,
+            hovered: 0, pressed: 0, contentWidth: width, contentHeight: height);
+
+        StyleSheet invalidFrame = CompileStyleSheet("""
+            .gubb-frame-button.gubb-frame-minimise {
+              background-image: linear-gradient(to bottom, #000000 0%, #ffffff 100%);
+            }
+            """);
+        IReadOnlyList<StyleSheet> invalidThemes = [invalidFrame];
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            Assert.Throws<NotSupportedException>(() => sampler.Sample(invalidThemes, UiNativeTargetKind.Win32,
+                active: true, hovered: 0, pressed: 0, contentWidth: width, contentHeight: height));
+        }
+        FrameThemePalette initialAfterInvalid = sampler.Sample(initialThemes, UiNativeTargetKind.Win32, active: true,
+            hovered: 0, pressed: 0, contentWidth: width, contentHeight: height);
+
+        IReadOnlyList<StyleSheet> finalThemes = [SuppliedThemes.Windows7];
+        FrameThemePalette final = sampler.Sample(finalThemes, UiNativeTargetKind.Win32, active: true,
+            hovered: 0, pressed: 0, contentWidth: width, contentHeight: height);
+
+        Assert.That(initial.CaptionLayout, Is.EqualTo(CaptionLayout.Ordinary));
+        Assert.That(initial.Treatment, Is.EqualTo(FrameThemeTreatment.WindowsXpBlue));
+        Assert.That(final.CaptionLayout, Is.EqualTo(CaptionLayout.Grouped));
+        Assert.That(final.Treatment, Is.EqualTo(FrameThemeTreatment.Windows7));
+        Assert.That(UiFrameChromeLayout.ButtonBounds(3, width, border, titleHeight, initial.CaptionLayout),
+            Is.EqualTo(new LogicalBounds(967, 1, 32, 31)));
+        Assert.That(UiFrameChromeLayout.ButtonBounds(1, width, border, titleHeight, final.CaptionLayout),
+            Is.EqualTo(new LogicalBounds(904, 0, 26, 19)));
+        Assert.That(UiFrameChromeLayout.ButtonBounds(2, width, border, titleHeight, final.CaptionLayout),
+            Is.EqualTo(new LogicalBounds(930, 0, 24, 19)));
+        Assert.That(UiFrameChromeLayout.ButtonBounds(3, width, border, titleHeight, final.CaptionLayout),
+            Is.EqualTo(new LogicalBounds(954, 0, 43, 19)));
+
+        VulkanFill[] Paint(FrameThemePalette palette)
+        {
+            UiGeometrySnapshot geometry = FrameGeometry(width, height, 1, border, titleHeight, palette, maximised: false);
+            using var drawing = new VulkanDrawingContext(1, 0, 0, new LogicalBounds(0, 0, width, height));
+            UiFrameDrawing.DrawFrame(drawing, geometry, geometry.Frame!);
+            return drawing.Operations.OfType<VulkanFill>().ToArray();
+        }
+
+        Assert.That(initialAfterInvalid, Is.EqualTo(initial),
+            "Repeated rejection must leave the previous valid palette observable.");
+        Assert.That(Paint(initialAfterInvalid), Is.EqualTo(Paint(initial)),
+            "Repeated rejection must preserve the previous valid frame paint.");
+
+        using var freshSampler = new FrameThemeSampler();
+        FrameThemePalette freshFinal = freshSampler.Sample(finalThemes, UiNativeTargetKind.Win32, active: true,
+            hovered: 0, pressed: 0, contentWidth: width, contentHeight: height);
+        Assert.That(final, Is.EqualTo(freshFinal),
+            "The accepted candidate must match a fresh sampler's palette.");
+        Assert.That(Paint(final), Is.EqualTo(Paint(freshFinal)),
+            "The accepted candidate must match a fresh sampler's frame paint.");
+    }
+
+    [Test]
     public void Managed_frame_theme_sampler_captures_explicit_side_colours_and_widths()
     {
         var top = new RgbColor(11, 21, 31);

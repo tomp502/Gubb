@@ -194,6 +194,12 @@ public static class StyleProperties
     internal static StyleProperty<RgbColor?> MenuCheckColor { get; } = new("-gubb-menu-check-color", null, false, StyleEffect.Paint);
     internal static StyleProperty<bool> TextEditorScrollBarFace { get; } = new("-gubb-text-editor-scrollbar-face", false, false, StyleEffect.Paint);
     internal static StyleProperty<CssVerticalGradient?> TextEditorScrollBarThumbImage { get; } = new("-gubb-text-editor-scrollbar-thumb-image", null, false, StyleEffect.Paint);
+    internal static StyleProperty<double?> ScrollBarThumbWidth { get; } = new("-gubb-scrollbar-thumb-width", null, false, StyleEffect.Paint,
+        value => value is null || double.IsFinite(value.Value) && value.Value >= 0);
+    internal static StyleProperty<double?> ScrollBarThumbRadius { get; } = new("-gubb-scrollbar-thumb-radius", null, false, StyleEffect.Paint,
+        value => value is null || double.IsFinite(value.Value) && value.Value >= 0);
+    internal static StyleProperty<RgbColor?> ScrollBarThumbColor { get; } = new("-gubb-scrollbar-thumb-color", null, false, StyleEffect.Paint);
+    internal static StyleProperty<RgbaColor?> ScrollBarTrackColor { get; } = new("-gubb-scrollbar-track-color", null, false, StyleEffect.Paint);
     public static StyleProperty<RgbColor> TextEditorFrameColor { get; } = StyleProperty<RgbColor>.WithInitialValueFactory("-gubb-text-editor-frame-color", () => FrameworkStyleDefaults.TextEditorFrameColorValue, false, StyleEffect.Paint);
     public static StyleProperty<RgbColor> TextEditorFocusFrameColor { get; } = StyleProperty<RgbColor>.WithInitialValueFactory("-gubb-text-editor-focus-frame-color", () => FrameworkStyleDefaults.TextEditorFocusFrameColorValue, false, StyleEffect.Paint);
     internal static StyleProperty<RgbColor?> TextEditorFarEdgeColor { get; } = new("-gubb-text-editor-far-edge-color", null, false, StyleEffect.Paint);
@@ -535,13 +541,17 @@ public sealed class LocalStyle
 {
     private readonly Dictionary<IStyleProperty, (object? Value, long Order)> _values = new(ReferenceEqualityComparer.Instance);
     private long _declarationOrder;
+    private long _revision;
     private Action? _changed;
     private Action? _verify;
     private Action<IStyleProperty, bool, object?, bool, object?>? _valueChanged;
+    private Action<LocalStyleMutation, bool>? _mutationChanged;
     private bool _allowsLegacyLabelFontFamily;
     internal void SetOwner(Action? changed, Action? verify,
-        Action<IStyleProperty, bool, object?, bool, object?>? valueChanged = null, bool allowsLegacyLabelFontFamily = false)
-    { _changed = changed; _verify = verify; _valueChanged = valueChanged; _allowsLegacyLabelFontFamily = allowsLegacyLabelFontFamily; }
+        Action<IStyleProperty, bool, object?, bool, object?>? valueChanged = null, bool allowsLegacyLabelFontFamily = false,
+        Action<LocalStyleMutation, bool>? mutationChanged = null)
+    { _changed = changed; _verify = verify; _valueChanged = valueChanged; _allowsLegacyLabelFontFamily = allowsLegacyLabelFontFamily; _mutationChanged = mutationChanged; }
+    internal long Revision { get { _verify?.Invoke(); return _revision; } }
     internal IEnumerable<(IStyleProperty Key, object? Value, long Order)> Entries
     {
         get
@@ -556,12 +566,24 @@ public sealed class LocalStyle
         if (_values.TryGetValue(property, out var entry)) { value = (T)entry.Value!; return true; }
         value = default!; return false;
     }
+    internal bool TryGetUntyped(IStyleProperty property, out object? value)
+    {
+        _verify?.Invoke();
+        if (_values.TryGetValue(property, out var entry)) { value = entry.Value; return true; }
+        value = null; return false;
+    }
+    internal bool TryGetEntry(IStyleProperty property, out object? value, out long order)
+    {
+        _verify?.Invoke();
+        if (_values.TryGetValue(property, out var entry)) { value = entry.Value; order = entry.Order; return true; }
+        value = null; order = 0; return false;
+    }
     public void Set<T>(StyleProperty<T> property, T value)
     {
         _verify?.Invoke();
         ArgumentNullException.ThrowIfNull(property);
         if (!((IStyleProperty)property).IsValidBoxed(value)) throw new ArgumentOutOfRangeException(nameof(value), $"Invalid value for {property.Name}.");
-        SetValue(property, value);
+        SetValue(property, value, notify: true);
     }
 
     internal void SetLegacyLabelFontFamily(StyleProperty<string?> property, string value)
@@ -571,24 +593,30 @@ public sealed class LocalStyle
         ArgumentNullException.ThrowIfNull(value);
         if (!_allowsLegacyLabelFontFamily || !ReferenceEquals(property, StyleProperties.FontFamily))
             throw new ArgumentException("The legacy Label font-family operation only accepts the shared font-family property.", nameof(property));
-        SetValue(property, value);
+        SetValue(property, value, notify: true);
     }
 
-    private void SetValue<T>(StyleProperty<T> property, T value)
+    private void SetValue<T>(StyleProperty<T> property, T value, bool notify)
     {
+        long beforeRevision = _revision;
+        _revision = unchecked(beforeRevision + 1);
         bool hadOldValue = _values.TryGetValue(property, out var oldEntry);
         _values[property] = (value, ++_declarationOrder);
         _valueChanged?.Invoke(property, hadOldValue, oldEntry.Value, true, value);
-        _changed?.Invoke();
+        _mutationChanged?.Invoke(new(property, hadOldValue, oldEntry.Value, true, value, beforeRevision, _revision), notify);
+        if (notify) _changed?.Invoke();
     }
     internal void SetWithoutNotification<T>(StyleProperty<T> property, T value)
     {
         _verify?.Invoke();
         ArgumentNullException.ThrowIfNull(property);
         if (!((IStyleProperty)property).IsValidBoxed(value)) throw new ArgumentOutOfRangeException(nameof(value), $"Invalid value for {property.Name}.");
+        long beforeRevision = _revision;
+        _revision = unchecked(beforeRevision + 1);
         bool hadOldValue = _values.TryGetValue(property, out var oldEntry);
         _values[property] = (value, ++_declarationOrder);
         _valueChanged?.Invoke(property, hadOldValue, oldEntry.Value, true, value);
+        _mutationChanged?.Invoke(new(property, hadOldValue, oldEntry.Value, true, value, beforeRevision, _revision), false);
     }
     public bool Clear<T>(StyleProperty<T> property)
     {
@@ -597,9 +625,15 @@ public sealed class LocalStyle
         bool removed = _values.Remove(property, out var oldEntry);
         if (removed)
         {
+            long beforeRevision = _revision;
+            _revision = unchecked(beforeRevision + 1);
             _valueChanged?.Invoke(property, true, oldEntry.Value, false, null);
+            _mutationChanged?.Invoke(new(property, true, oldEntry.Value, false, null, beforeRevision, _revision), true);
             _changed?.Invoke();
         }
         return removed;
     }
 }
+
+internal readonly record struct LocalStyleMutation(IStyleProperty Property, bool HadOldValue, object? OldValue,
+    bool HasNewValue, object? NewValue, long BeforeRevision, long AfterRevision);

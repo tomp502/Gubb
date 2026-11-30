@@ -280,6 +280,206 @@ public sealed class ListViewRetainedBehaviourTests
     }
 
     [Test]
+    public void Wrong_cell_count_is_rejected_without_changing_items_or_tree()
+    {
+        var view = new ListView([new ListViewColumn("Name", 80), new ListViewColumn("Value", 70)]);
+        var existing = new ListViewItem(["existing", "value"]);
+        view.AddItem(existing);
+        IReadOnlyList<ListViewItem> itemsBefore = view.Items;
+        UiElement[] treeBefore = UiNode.EnumerateAllElements(view).ToArray();
+        var wrongCount = new ListViewItem(["one cell"]);
+
+        Assert.Throws<ArgumentException>(() => view.AddItem(wrongCount));
+
+        Assert.That(wrongCount.ListView, Is.Null);
+        Assert.That(view.Items, Is.EqualTo(new[] { existing }));
+        Assert.That(itemsBefore, Is.EqualTo(new[] { existing }));
+        Assert.That(UiNode.EnumerateAllElements(view), Is.EqualTo(treeBefore));
+    }
+
+    [Test]
+    public void Public_item_and_cell_snapshots_survive_later_append_and_edit()
+    {
+        var view = new ListView([new ListViewColumn("Name", 80), new ListViewColumn("Value", 70)]);
+        var first = new ListViewItem(["before", "one"]);
+        view.AddItem(first);
+        IReadOnlyList<ListViewItem> savedItems = view.Items;
+        IReadOnlyList<string> savedCells = first.Cells;
+
+        first.SetCellText(0, "after");
+        var second = new ListViewItem(["second", "two"]);
+        view.AddItem(second);
+
+        Assert.That(savedItems, Is.EqualTo(new[] { first }));
+        Assert.That(savedCells, Is.EqualTo(new[] { "before", "one" }));
+        Assert.That(view.Items, Is.EqualTo(new[] { first, second }));
+        Assert.That(first.Cells, Is.EqualTo(new[] { "after", "one" }));
+    }
+
+    [TestCase(ListViewSelectionMode.Single)]
+    [TestCase(ListViewSelectionMode.Extended)]
+    public void Tab_stop_candidate_is_selected_or_first_and_disables_as_a_set(ListViewSelectionMode mode)
+    {
+        var (view, items) = MakeView();
+        view.SelectionMode = mode;
+        ListViewRow[] rows = items.Select(item => view.Row(item)!).ToArray();
+        void AssertOnlyTabStop(ListViewRow? expected)
+        {
+            ListViewRow[] actual = UiNode.EnumerateAllElements(view).OfType<ListViewRow>().Where(row => row.IsTabStop).ToArray();
+            if (expected is null) Assert.That(actual, Is.Empty);
+            else Assert.That(actual, Is.EqualTo(new[] { expected }));
+        }
+
+        Assert.That(view.TabCandidate, Is.SameAs(rows[0]));
+        AssertOnlyTabStop(rows[0]);
+        view.SelectedItem = items[2];
+        Assert.That(view.TabCandidate, Is.SameAs(rows[2]));
+        AssertOnlyTabStop(rows[2]);
+        view.IsTabStop = false;
+        Assert.That(view.TabCandidate, Is.SameAs(rows[2]));
+        AssertOnlyTabStop(null);
+        view.IsTabStop = true;
+        AssertOnlyTabStop(rows[2]);
+        view.ClearItems();
+        Assert.That(view.TabCandidate, Is.SameAs(view.EmptyRow));
+        AssertOnlyTabStop(view.EmptyRow);
+    }
+
+    [Test]
+    public void Tab_pass_stops_after_callback_selects_and_focuses_a_new_successor()
+    {
+        var (view, items) = MakeView();
+        var successor = new ListViewItem(["successor"]);
+        ListViewItem? logicalFocus = items[0];
+        List<ListViewItem?> focusRequests = [];
+        view.HasLogicalFocus = static _ => true;
+        view.GetLogicalFocusedControl = _ => view.Row(logicalFocus!)!;
+        view.FocusRequested = (_, item, _, _) => focusRequests.Add(item);
+        bool changed = false;
+
+        view.SelectFromInput(items[2], phase =>
+        {
+            if (phase != 1 || changed) return;
+            changed = true;
+            view.AddItem(successor);
+            logicalFocus = successor;
+            view.SelectedItem = successor;
+        });
+
+        Assert.That(changed, Is.True);
+        Assert.That(view.Items, Is.EqualTo(items.Append(successor)));
+        Assert.That(view.SelectedItem, Is.SameAs(successor));
+        Assert.That(items.Any(view.IsSelected), Is.False);
+        Assert.That(view.IsSelected(successor), Is.True);
+        Assert.That(view.TabCandidate, Is.SameAs(view.Row(successor)));
+        Assert.That(items.Select(item => view.Row(item)!).Append(view.Row(successor)!).Where(row => row.IsTabStop),
+            Is.EqualTo(new[] { view.Row(successor) }));
+        Assert.That(focusRequests, Is.EqualTo(new ListViewItem?[] { successor }));
+    }
+
+    [Test]
+    public void Clear_continues_after_row_notification_failure_and_preserves_adopted_row_and_successor()
+    {
+        var (view, items) = MakeView("first", "second");
+        ListViewRow firstRow = view.Row(items[0])!;
+        ListViewRow secondRow = view.Row(items[1])!;
+        var adopter = new UiElement();
+        var successor = new ListViewItem(["successor"]);
+        var later = new ListViewItem(["later"]);
+        var primary = new InvalidOperationException("row unlink notification failed");
+        int firstDisposals = 0, secondDisposals = 0;
+        _ = firstRow.RegisterBeforeDispose(() => firstDisposals++);
+        _ = secondRow.RegisterBeforeDispose(() => secondDisposals++);
+        bool injected = false;
+        view.AttachTreeClassified((node, kind) =>
+        {
+            if (injected || kind != UiChangeKind.Structure || firstRow.Parent is not null) return;
+            injected = true;
+            adopter.Add(firstRow);
+            view.AddItem(successor);
+            throw primary;
+        });
+
+        Assert.That(Assert.Throws<InvalidOperationException>(() => view.ClearItems()), Is.SameAs(primary));
+
+        Assert.That(injected, Is.True);
+        Assert.That(view.Items, Is.EqualTo(new[] { successor }));
+        Assert.That(view.Owns(successor), Is.True);
+        Assert.That(view.Row(successor)!.IsDisposed, Is.False);
+        Assert.That(view.Row(items[0]), Is.Null);
+        Assert.That(view.Row(items[1]), Is.Null);
+        Assert.That(firstRow.Parent, Is.SameAs(adopter));
+        Assert.That(firstRow.IsDisposed, Is.False);
+        Assert.That(firstDisposals, Is.Zero);
+        Assert.That(secondRow.IsDisposed, Is.True);
+        Assert.That(secondDisposals, Is.EqualTo(1));
+
+        Assert.DoesNotThrow(() => view.AddItem(later));
+        Assert.That(view.Items, Is.EqualTo(new[] { successor, later }));
+        Assert.That(view.Owns(later), Is.True);
+        view.DetachTree();
+        adopter.Dispose();
+        view.Dispose();
+    }
+
+    [TestCase("placeholder-insert")]
+    [TestCase("old-row-unlink")]
+    public void Clear_completes_original_rows_after_one_shot_notification_failure(string failurePoint)
+    {
+        var (view, items) = MakeView("first", "second");
+        view.SelectionMode = ListViewSelectionMode.Extended;
+        view.SetSelectedItems(items);
+        ListViewRow[] rows = items.Select(item => view.Row(item)!).ToArray();
+        int[] disposalCounts = new int[rows.Length];
+        for (int i = 0; i < rows.Length; i++)
+        {
+            int captured = i;
+            _ = rows[i].RegisterBeforeDispose(() => disposalCounts[captured]++);
+        }
+        var primary = new InvalidOperationException($"{failurePoint} notification failed");
+        bool injected = false;
+        view.AttachTreeClassified((node, kind) =>
+        {
+            if (injected || kind != UiChangeKind.Structure) return;
+            bool reachedPoint = failurePoint == "placeholder-insert"
+                ? view.EmptyRow.Parent is not null
+                : rows[0].Parent is null;
+            if (!reachedPoint) return;
+            injected = true;
+            throw primary;
+        });
+
+        Assert.That(Assert.Throws<InvalidOperationException>(() => view.ClearItems()), Is.SameAs(primary));
+
+        Assert.That(injected, Is.True);
+        Assert.That(view.Items, Is.Empty);
+        Assert.That(view.SelectedItems, Is.Empty);
+        for (int i = 0; i < items.Length; i++)
+        {
+            Assert.That(view.Row(items[i]), Is.Null);
+            Assert.That(rows[i].IsDisposed, Is.True);
+            Assert.That(UiNode.EnumerateAllElements(view), Does.Not.Contain(rows[i]));
+            Assert.That(disposalCounts[i], Is.EqualTo(1));
+        }
+        Assert.That(view.EmptyRow.IsDisposed, Is.False);
+        Assert.That(view.EmptyRow.Parent, Is.Not.Null);
+        Assert.That(view.TabCandidate, Is.SameAs(view.EmptyRow));
+        Assert.That(view.EmptyRow.IsTabStop, Is.True);
+        Assert.That(view.Header.IsTabStop, Is.False);
+
+        Assert.DoesNotThrow(() => view.ClearItems());
+        var successor = new ListViewItem(["successor"]);
+        Assert.DoesNotThrow(() => view.AddItem(successor));
+        view.SelectedItem = successor;
+        Assert.That(view.Items, Is.EqualTo(new[] { successor }));
+        Assert.That(view.SelectedItem, Is.SameAs(successor));
+        Assert.That(view.TabCandidate, Is.SameAs(view.Row(successor)));
+        Assert.That(view.Row(successor)!.IsDisposed, Is.False);
+        view.DetachTree();
+        view.Dispose();
+    }
+
+    [Test]
     public void Check_toggle_is_independent_of_extended_selection_membership()
     {
         var (view, items) = MakeView();
@@ -443,6 +643,51 @@ public sealed class ListBoxRetainedBehaviourTests
         Assert.That(staged.All(item => item.RawListBox is null), Is.True);
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Mutable_remove_or_clear_preserves_a_row_adopted_during_unlink(bool clear)
+    {
+        var (list, items) = MakeList();
+        ListItem selected = items[0];
+        list.SelectedItem = selected;
+        Button removedRow = list.Row(selected)!;
+        var adopter = new UiElement();
+        var successor = new ListItem("successor");
+        var changes = new List<ListBoxSelectionChangedEventArgs>();
+        list.SelectionChanged += (_, args) => changes.Add(args);
+        bool adopted = false;
+        list.AttachTreeClassified((_, kind) =>
+        {
+            if (adopted || kind != UiChangeKind.Structure || removedRow.Parent is not null) return;
+            adopted = true;
+            adopter.Add(removedRow);
+            list.AddItem(successor);
+        });
+
+        if (clear) list.ClearItems();
+        else Assert.That(list.RemoveItem(selected), Is.True);
+
+        ListItem[] expectedItems = clear ? [successor] : items.Skip(1).Append(successor).ToArray();
+        ListItem[] expectedSelection = clear ? [] : [items[1]];
+        Assert.That(adopted, Is.True);
+        Assert.That(removedRow.IsDisposed, Is.False);
+        Assert.That(removedRow.Parent, Is.SameAs(adopter));
+        Assert.That(list.Items, Is.EqualTo(expectedItems));
+        Assert.That(list.SelectedItem, Is.EqualTo(clear ? null : items[1]));
+        Assert.That(changes, Has.Count.EqualTo(1));
+        Assert.That(changes[0].OldItems, Is.EqualTo(new[] { selected }));
+        Assert.That(changes[0].NewItems, Is.EqualTo(expectedSelection));
+        Assert.That(list.TabCandidate, Is.SameAs(clear ? list.Row(successor) : list.Row(items[1])));
+
+        list.ClearItems();
+        Assert.That(list.Items, Is.Empty);
+        Assert.That(list.TabCandidate, Is.SameAs(list.EmptyRow));
+        Assert.That(list.EmptyRow.IsTabStop, Is.True);
+        Assert.That(removedRow.Parent, Is.SameAs(adopter));
+        adopter.Dispose();
+        list.Dispose();
+    }
+
     [Test]
     public void Shift_navigation_selects_anchor_range_and_control_navigation_preserves_set()
     {
@@ -466,6 +711,20 @@ public sealed class ListBoxRetainedBehaviourTests
         Assert.That(list.SelectedItems, Is.EqualTo(items));
         list.ToggleFocusedSelection();
         Assert.That(list.SelectedItems, Is.EqualTo(new[] { items[0], items[1], items[2] }));
+    }
+
+    [Test]
+    public void Ctrl_shift_navigation_unions_the_anchor_range_with_a_disjoint_selection()
+    {
+        var (list, items) = MakeList();
+        list.SelectionMode = ListBoxSelectionMode.Extended;
+        list.FocusAndSelect(items[0], shift: false, control: false);
+        list.FocusAndSelect(items[3], shift: false, control: true);
+
+        Assert.That(list.SelectedItems, Is.EqualTo(new[] { items[0], items[3] }));
+        Assert.That(list.Navigate(EditorKey.Up, shift: true, control: true), Is.True);
+
+        Assert.That(list.SelectedItems, Is.EqualTo(new[] { items[0], items[2], items[3] }));
     }
 
     [Test]

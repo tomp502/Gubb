@@ -2,10 +2,13 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using Gubb.Compilation;
+using Gubb.Contracts.Hosting;
 using Gubb.Controls;
 using Gubb.Designer;
 using Gubb.Drawing;
+using Gubb.Hosting;
 using Gubb.Html;
+using Gubb.Layout;
 using Gubb.Styling;
 using Gubb.Themes;
 using Gubb.Ui;
@@ -96,6 +99,121 @@ public sealed class DesignerManagedConformanceTests
         Assert.That(Ids(updated), Is.EqualTo(new[] { null, "tools", "two", "one", null }));
         Assert.That(edited, Does.Contain("<button id=\"two\" class=\"second\">Two</button>\n  <button id=\"one\" class=\"first\">One</button>"));
         Assert.That(edited, Does.Contain("<p>keep</p>"));
+    }
+
+    [TestCase("before")]
+    [TestCase("between")]
+    [TestCase("after")]
+    public void Insert_subtree_preserves_every_existing_source_span_and_parent_index(string position)
+    {
+        const string source = "<div id=\"outer\">\r\n  <div id=\"parent\">\r\n    <p id=\"first\">First</p>\r\n    <p id=\"last\">Last</p>\r\n  </div>\r\n  <footer>Outside</footer>\r\n</div>";
+        CompiledUiDescription original = HtmlUiCompiler.Compile(source, "form.html");
+        CompiledUiDescription addition = HtmlUiCompiler.Compile("<div id=\"outer\"><div id=\"parent\"><button id=\"new\">New</button></div></div>", "new.html");
+        int parent = IndexOf(original, "parent");
+        int first = IndexOf(original, "first");
+        int newNode = IndexOf(addition, "new");
+        string inserted = position switch
+        {
+            "before" => DesignerSourceEdits.InsertSubtree(source, original, parent, null, addition, newNode, originalBeforeIndex: first),
+            "between" => DesignerSourceEdits.InsertSubtree(source, original, parent, first, addition, newNode),
+            _ => DesignerSourceEdits.InsertSubtree(source, original, parent, null, addition, newNode)
+        };
+        string[] spans = ["<div id=\"outer\">", "<div id=\"parent\">", "<p id=\"first\">First</p>",
+            "<p id=\"last\">Last</p>", "</div>\r\n  <footer>Outside</footer>", "<footer>Outside</footer>", "</div>"];
+        int previous = -1;
+        foreach (string span in spans)
+        {
+            int current = inserted.IndexOf(span, previous + 1, StringComparison.Ordinal);
+            Assert.That(current, Is.GreaterThan(previous), $"Existing source span moved or changed: {span}");
+            previous = current;
+        }
+        CompiledUiDescription result = HtmlUiCompiler.Compile(inserted, "form.html");
+        int resultParent = IndexOf(result, "parent");
+        string[] childIds = result.Nodes[resultParent].Content.OfType<CompiledContent.Node>()
+            .Select(child => result.Nodes[child.Index].Id ?? "").ToArray();
+        Assert.That(childIds, Is.EqualTo(position switch
+        {
+            "before" => new[] { "new", "first", "last" },
+            "between" => new[] { "first", "new", "last" },
+            _ => new[] { "first", "last", "new" }
+        }));
+        Assert.That(result.Nodes.Single(node => node.Id == "first").Content.OfType<CompiledContent.Text>().Single().Value, Is.EqualTo("First"));
+        Assert.That(result.Nodes.Single(node => node.Id == "last").Content.OfType<CompiledContent.Text>().Single().Value, Is.EqualTo("Last"));
+    }
+
+    [Test]
+    public void Insert_subtree_rejects_conflicting_non_direct_stale_and_menu_anchors()
+    {
+        const string source = "<div id=\"parent\"><section id=\"nested\"><p id=\"child\">Child</p></section><p id=\"sibling\">Sibling</p></div>";
+        CompiledUiDescription original = HtmlUiCompiler.Compile(source, "form.html");
+        CompiledUiDescription addition = HtmlUiCompiler.Compile("<div id=\"parent\"><button id=\"new\">New</button></div>", "new.html");
+        int parent = IndexOf(original, "parent"), child = IndexOf(original, "child"), sibling = IndexOf(original, "sibling"), newNode = IndexOf(addition, "new");
+        Assert.Throws<InvalidDataException>(() => DesignerSourceEdits.InsertSubtree(source, original, parent, sibling, addition, newNode, originalBeforeIndex: child));
+        Assert.Throws<InvalidDataException>(() => DesignerSourceEdits.InsertSubtree(source, original, parent, child, addition, newNode));
+        Assert.Throws<InvalidDataException>(() => DesignerSourceEdits.InsertSubtree(source.Replace("id=\"sibling\"", "id=\"changed\"", StringComparison.Ordinal), original, parent, sibling, addition, newNode));
+
+        const string validMenu = "<div id=\"parent\"><ul id=\"menu\" data-gubb-menubar=\"true\" role=\"menubar\" aria-label=\"Application\"><li role=\"none\"><button type=\"button\" id=\"head\" role=\"menuitem\" aria-haspopup=\"menu\" aria-expanded=\"false\">Menu</button><ul role=\"menu\" aria-labelledby=\"head\" hidden><li role=\"none\"><button type=\"button\" role=\"menuitem\" data-gubb-command=\"run\">Run</button></li></ul></li></ul></div>";
+        const string menuAdditionSource = "<div id=\"parent\"><button id=\"new\">New</button></div>";
+        CompiledUiDescription menuModel = HtmlUiCompiler.Compile(validMenu, "menu.html");
+        CompiledUiDescription menuAddition = HtmlUiCompiler.Compile(menuAdditionSource, "new.html");
+        InvalidDataException menuError = Assert.Throws<InvalidDataException>(() =>
+            DesignerSourceEdits.InsertSubtree(validMenu, menuModel, IndexOf(menuModel, "parent"),
+                IndexOf(menuModel, "menu"), menuAddition, IndexOf(menuAddition, "new")))!;
+        Assert.That(menuError.Message, Does.Contain("Authored menu structure"));
+    }
+
+    [Test]
+    public void Designer_frame_configuration_compiles_css_and_rejects_important_declarations()
+    {
+        var (description, sheet) = DesignerFrameConfiguration.CompileCss(".caption { color: #123456; }", "frame.css");
+        Assert.That(description.Rules, Has.Count.EqualTo(1));
+        Assert.That(sheet, Is.Not.Null);
+        InvalidDataException error = Assert.Throws<InvalidDataException>(() =>
+            DesignerFrameConfiguration.CompileCss(".caption { color: red !important; }", "frame.css"))!;
+        Assert.That(error.Message, Does.Contain("!important"));
+        Assert.Throws<InvalidDataException>(() => DesignerFrameConfiguration.CompileCss(new string('x', 1_048_577), "large.css"));
+    }
+
+    [TestCase(UiFrameMode.Native)]
+    [TestCase(UiFrameMode.Frameless)]
+    [TestCase(UiFrameMode.GubbDrawn)]
+    public void Designer_frame_preview_publishes_exact_fractional_client_pixels(UiFrameMode mode)
+    {
+        using var preview = new DesignerFramePreview();
+        var prepared = preview.PrepareConfigurationWithClientPixels(mode, [SuppliedThemes.Gubb], null,
+            101, 77, 1.25, "Preview", active: true, hoveredButton: 0, pressedButton: 0);
+        preview.PublishConfiguration(prepared);
+
+        Assert.That(preview.Mode, Is.EqualTo(mode));
+        Assert.That(preview.ClientBounds.Width * 1.25, Is.EqualTo(101).Within(1e-10));
+        Assert.That(preview.ClientBounds.Height * 1.25, Is.EqualTo(77).Within(1e-10));
+        if (mode == UiFrameMode.GubbDrawn)
+        {
+            Assert.That(prepared.Geometry!.ContentPixelWidth, Is.EqualTo(101));
+            Assert.That(prepared.Geometry.ContentPixelHeight, Is.EqualTo(77));
+        }
+        else Assert.That(prepared.Geometry, Is.Null);
+    }
+
+    [Test]
+    public void Designer_frame_preview_rejects_foreign_or_invalid_candidates_without_replacing_current_state()
+    {
+        using var first = new DesignerFramePreview();
+        using var second = new DesignerFramePreview();
+        var accepted = first.PrepareConfiguration(UiFrameMode.GubbDrawn, [SuppliedThemes.Gubb], null,
+            new LogicalBounds(0, 0, 320, 240), 1.25, "Original", true, 0, 0);
+        first.PublishConfiguration(accepted);
+        LogicalBounds oldSurface = first.SurfaceBounds;
+        var foreign = second.PrepareConfiguration(UiFrameMode.Frameless, [SuppliedThemes.Gubb], null,
+            new LogicalBounds(0, 0, 120, 90), 1, "Foreign", true, 0, 0);
+        Assert.Throws<ArgumentException>(() => first.PublishConfiguration(foreign));
+        Assert.Throws<ArgumentOutOfRangeException>(() => first.PrepareConfiguration(UiFrameMode.Native, [SuppliedThemes.Gubb], null,
+            new LogicalBounds(0, 0, 1, 1), double.NaN, "Invalid", true, 0, 0));
+        Assert.That(first.Mode, Is.EqualTo(UiFrameMode.GubbDrawn));
+        Assert.That(first.SurfaceBounds, Is.EqualTo(oldSurface));
+        Assert.Throws<InvalidOperationException>(() => Task.Run(() => _ = first.Mode).GetAwaiter().GetResult());
+        first.Dispose();
+        Assert.Throws<ObjectDisposedException>(() => _ = first.Mode);
     }
 
     [Test]

@@ -76,6 +76,26 @@ public sealed class TextPreparationTests
     }
 
     [Test]
+    public void EditorSelectionLineRangeIsHalfOpenAtEmptyWrapCrLfAndEofBoundaries()
+    {
+        using var preparation = Create();
+        var wrapped = preparation.PrepareEditor("abc", 10, 1, wrap: true);
+        var hardBreaks = preparation.PrepareEditor("ab\r\ncd", 10, 0, wrap: false);
+
+        Assert.That(wrapped.GetLineRange(0, 0), Is.EqualTo((0, 0)));
+        Assert.That(wrapped.GetLineRange(0, 1), Is.EqualTo((0, 1)));
+        Assert.That(wrapped.GetLineRange(1, 2), Is.EqualTo((1, 2)));
+        Assert.That(wrapped.GetLineRange(1, 1), Is.EqualTo((1, 1)));
+        Assert.That(wrapped.GetLineRange(3, 3), Is.EqualTo((3, 3)));
+
+        Assert.That(hardBreaks.GetLineRange(0, 2), Is.EqualTo((0, 1)));
+        Assert.That(hardBreaks.GetLineRange(2, 4), Is.EqualTo((0, 1)));
+        Assert.That(hardBreaks.GetLineRange(4, 6), Is.EqualTo((1, 2)));
+        Assert.That(hardBreaks.GetLineRange(0, 6), Is.EqualTo((0, 2)));
+        Assert.That(hardBreaks.GetLineRange(6, 6), Is.EqualTo((2, 2)));
+    }
+
+    [Test]
     public void EditorAppliesBoldRunsAndUsesTheirLargerLineMetrics()
     {
         using var preparation = Create();

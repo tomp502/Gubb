@@ -1,6 +1,8 @@
 using Gubb.Controls;
 using Gubb.Drawing;
+using Gubb.Layout;
 using Gubb.Styling;
+using Gubb.Ui;
 using NUnit.Framework;
 
 namespace Gubb.Tests;
@@ -28,7 +30,11 @@ public sealed class TextEditorScrollInputCoverageTests
         return new TextEditorGeometry(fontSize, lineHeight, cell, lines);
     }
 
-    private static (TextEditor Editor, ControlCoordinator Coordinator) CreateEditor(string text, bool wrap = false)
+    private static TextEditorGeometry PrepareTextBox(string text, string? fontFamily, double fontSize,
+        bool isPassword, FontWeight weight) => Prepare(text, fontSize, 120, wrap: false, weight: weight);
+
+    private static (TextEditor Editor, ControlCoordinator Coordinator) CreateEditor(string text, bool wrap = false,
+        bool seedPointerClick = true, Action? changed = null, bool blockLayout = false)
     {
         var editor = new TextEditor
         {
@@ -37,13 +43,34 @@ public sealed class TextEditorScrollInputCoverageTests
             ShowVerticalScrollBar = true,
             ShowHorizontalScrollBar = true
         };
-        var coordinator = new ControlCoordinator(
-            [new ControlPlacement(editor, new LogicalBounds(0, 0, 120, 100))], null, () => { },
-            prepareEditor: Prepare);
+        Action onChanged = changed ?? (() => { });
+        ControlCoordinator coordinator;
+        if (blockLayout)
+        {
+            editor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            editor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+            editor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(100));
+            var root = new UiRoot();
+            root.Add(editor);
+            coordinator = new ControlCoordinator(root, onChanged, prepareEditor: Prepare);
+        }
+        else
+        {
+            coordinator = new ControlCoordinator(
+                [new ControlPlacement(editor, new LogicalBounds(0, 0, 120, 100))], null, onChanged,
+                prepareEditor: Prepare);
+        }
         coordinator.Update(new LogicalBounds(0, 0, 120, 100));
         coordinator.SetKeyboardFocus(true);
-        Assert.That(coordinator.PointerPressed(10, 10), Is.True);
-        coordinator.PointerReleased(10, 10);
+        if (seedPointerClick)
+        {
+            Assert.That(coordinator.PointerPressed(10, 10), Is.True);
+            coordinator.PointerReleased(10, 10);
+        }
+        else
+        {
+            Assert.That(coordinator.SetKeyboardTarget(editor), Is.True);
+        }
         return (editor, coordinator);
     }
 
@@ -283,5 +310,108 @@ public sealed class TextEditorScrollInputCoverageTests
             Assert.That(editor.SelectionLength, Is.Zero);
             coordinator.PointerReleased(18, 10);
         }
+    }
+
+    [Test]
+    public void Held_selection_motion_notifies_only_when_the_caret_boundary_changes()
+    {
+        int invalidations = 0;
+        var (editor, coordinator) = CreateEditor("abcdefghijkl", wrap: false, seedPointerClick: false,
+            changed: () => invalidations++, blockLayout: true);
+        using (coordinator)
+        {
+            Assert.That(coordinator.TryGetDisplayPlacement(editor, out LogicalBounds placement, out _), Is.True);
+            LogicalBounds textBounds = editor.GetTextBounds(placement);
+            Assert.That(placement.Width, Is.EqualTo(120));
+            Assert.That(placement.Height, Is.EqualTo(100));
+            double downX = textBounds.X + 2;
+            double y = textBounds.Y + 2;
+            Assert.That(coordinator.PointerPressed(downX, y), Is.True);
+            Assert.That(coordinator.HasEditorMouseInteraction, Is.True);
+            int anchorStart = editor.SelectionStart;
+            int anchorLength = editor.SelectionLength;
+            double horizontalScroll = editor.AccessibilityHorizontalScroll;
+            double verticalScroll = editor.AccessibilityVerticalScroll;
+
+            coordinator.PointerMoved(textBounds.X + 3, y);
+            invalidations = 0;
+            coordinator.PointerMoved(textBounds.X + 3, y);
+            coordinator.PointerMoved(textBounds.X + 3.5, y);
+
+            Assert.That(invalidations, Is.Zero);
+            Assert.That(editor.SelectionStart, Is.EqualTo(anchorStart));
+            Assert.That(editor.SelectionLength, Is.EqualTo(anchorLength));
+            Assert.That(editor.AccessibilityHorizontalScroll, Is.EqualTo(horizontalScroll));
+            Assert.That(editor.AccessibilityVerticalScroll, Is.EqualTo(verticalScroll));
+            Assert.That(coordinator.HasEditorMouseInteraction, Is.True);
+
+            coordinator.PointerMoved(textBounds.X + 7, y);
+
+            Assert.That(invalidations, Is.GreaterThan(0));
+            Assert.That(editor.SelectionStart != anchorStart || editor.SelectionLength != anchorLength, Is.True);
+            Assert.That(editor.SelectionLength, Is.GreaterThan(0));
+            Assert.That(editor.AccessibilityHorizontalScroll, Is.EqualTo(horizontalScroll));
+            Assert.That(editor.AccessibilityVerticalScroll, Is.EqualTo(verticalScroll));
+            Assert.That(coordinator.HasEditorMouseInteraction, Is.True);
+
+            coordinator.PointerReleased(textBounds.X + 7, y);
+            Assert.That(coordinator.HasEditorMouseInteraction, Is.False);
+            Assert.That(editor.SelectionLength, Is.GreaterThan(0));
+        }
+    }
+
+    [Test]
+    public void Held_text_box_selection_motion_suppresses_stable_glyph_invalidation()
+    {
+        int invalidations = 0;
+        var textBox = new TextBox { Text = "abcdefghijkl" };
+        textBox.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        textBox.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        textBox.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        var root = new UiRoot();
+        root.Add(textBox);
+        using var coordinator = new ControlCoordinator(root, () => invalidations++, prepareTextBox: PrepareTextBox);
+        coordinator.Update(new LogicalBounds(0, 0, 120, 32));
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(textBox), Is.True);
+        Assert.That(coordinator.TryGetDisplayPlacement(textBox, out LogicalBounds placement, out _), Is.True);
+        Assert.That(placement.Width, Is.EqualTo(120));
+        Assert.That(placement.Height, Is.EqualTo(32));
+
+        double downX = placement.X + textBox.TextInsetFor(placement.Width) + 2;
+        double y = placement.Y + 12;
+        Assert.That(coordinator.PointerPressed(downX, y), Is.True);
+        Assert.That(coordinator.HasMouseInteraction, Is.True);
+        int anchorStart = textBox.SelectionStart;
+        int anchorLength = textBox.SelectionLength;
+        long inputRevision = textBox.InputRevision;
+        double horizontalScroll = textBox.HorizontalScroll;
+
+        coordinator.PointerMoved(downX + 1, y);
+        invalidations = 0;
+        long settledRevision = textBox.InputRevision;
+        coordinator.PointerMoved(downX + 1, y);
+        coordinator.PointerMoved(downX + 1.5, y);
+
+        Assert.That(invalidations, Is.Zero);
+        Assert.That(textBox.SelectionStart, Is.EqualTo(anchorStart));
+        Assert.That(textBox.SelectionLength, Is.EqualTo(anchorLength));
+        Assert.That(textBox.HorizontalScroll, Is.EqualTo(horizontalScroll));
+        Assert.That(textBox.InputRevision, Is.EqualTo(settledRevision + 2),
+            "TextBox tracks each accepted pointer move even when its visible selection is unchanged.");
+        Assert.That(settledRevision, Is.GreaterThan(inputRevision));
+        Assert.That(coordinator.HasMouseInteraction, Is.True);
+
+        coordinator.PointerMoved(downX + 7, y);
+
+        Assert.That(invalidations, Is.GreaterThan(0));
+        Assert.That(textBox.SelectionStart != anchorStart || textBox.SelectionLength != anchorLength, Is.True);
+        Assert.That(textBox.SelectionLength, Is.GreaterThan(0));
+        Assert.That(textBox.HorizontalScroll, Is.EqualTo(horizontalScroll));
+        Assert.That(coordinator.HasMouseInteraction, Is.True);
+
+        coordinator.PointerReleased(downX + 7, y);
+        Assert.That(coordinator.HasMouseInteraction, Is.False);
+        Assert.That(textBox.SelectionLength, Is.GreaterThan(0));
     }
 }

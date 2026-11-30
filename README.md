@@ -24,9 +24,9 @@ The Calculator cycles through six appearances. Each frame pairs GDI on the left 
 - **Themes and frames** — supplied themes, application CSS, and native, Gubb-drawn or frameless window options.
 - **Selectable rendering** — choose GDI or Vulkan on Windows while keeping the same forms and application behaviour. Linux/Wayland uses Vulkan. Gubb UI can also share a window with custom Vulkan content.
 
-![Calculator open in the Gubb Designer](docs/assets/designer-workspace.png)
+![Calculator open in the Gubb Designer with Toolbox and Files tabs, HTML source, preview, document tree and properties](docs/assets/designer-workspace.png)
 
-The Designer workspace shows the selected display label, source, preview and inspector.
+The Calculator preview is framed by Gubb; the source, selected display label and properties are visible alongside it.
 
 ![WinForms Dark Calculator in native, Gubb-drawn and frameless Vulkan windows](docs/assets/calculator-frames-vulkan.png)
 

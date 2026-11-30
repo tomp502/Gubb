@@ -45,6 +45,76 @@ internal sealed class ManagedGubbTestSessionCoverageTests
         session.VerifyScriptComplete();
     }
 
+    [TestCase(true, false)]
+    [TestCase(false, true)]
+    [TestCase(true, true)]
+    [TestCase(false, false)]
+    public async Task TextEditorScrollObservationAcceptsIndependentlyPresentTrackAndThumb(bool hasTrack, bool hasThumb)
+    {
+        TestingGeometry geometry = new(10, 20, 8, 90, 10, 20, 8, 90);
+        var snapshot = new TestingTextEditorScrollState(0, 0, 160, 100, 0, 0, 160, 100,
+            0, 40, 5, 6, 3, 4, 0, 0, string.Empty)
+        {
+            VerticalBarVisible = true,
+            VerticalTrack = hasTrack ? geometry : null,
+            VerticalThumb = hasThumb ? geometry with { Top = 30, Height = 20 } : null
+        };
+        var observation = new TestingObservation("ok", Window("owner", 41, "Owner"),
+            new TestingElement("editor", "TextEditor", null, true, true, false, null, false,
+                null, null, 0, 0, 160, 100))
+        {
+            TextEditorScrollProtocol = TestingProtocol.TextEditorScrollDriverProtocolName,
+            TextEditorScroll = snapshot
+        };
+        var session = new ScriptedSession(observation);
+
+        GubbTestTextEditorScrollState state = await new GubbTestWindow(session).ById("editor")
+            .ReadTextEditorScrollAsync(NoCancellation);
+
+        Assert.That(state.VerticalBarVisible, Is.True);
+        Assert.That(state.VerticalBar, Is.EqualTo(hasTrack && hasThumb
+            ? new GubbTestTextEditorScrollBar(
+                new GubbTestGeometry(10, 20, 8, 90, 10, 20, 8, 90),
+                new GubbTestGeometry(10, 30, 8, 20, 10, 20, 8, 90))
+            : null));
+        Assert.That(session.Requests.Single().TextEditorScrollProtocol,
+            Is.EqualTo(TestingProtocol.TextEditorScrollDriverProtocolName));
+        Assert.That(session.Steps().Single().AttemptedInputEvents, Is.Zero);
+        Assert.That(session.Steps().Single().InsertedInputEvents, Is.Zero);
+        session.VerifyScriptComplete();
+    }
+
+    [TestCase("track")]
+    [TestCase("thumb")]
+    public async Task TextEditorScrollObservationRejectsMalformedPresentBarWithoutInput(string part)
+    {
+        TestingGeometry valid = new(10, 20, 8, 90, 10, 20, 8, 90);
+        TestingGeometry malformed = valid with { Width = 0 };
+        var snapshot = new TestingTextEditorScrollState(0, 0, 160, 100, 0, 0, 160, 100,
+            0, 40, 5, 6, 3, 4, 0, 0, string.Empty)
+        {
+            VerticalBarVisible = true,
+            VerticalTrack = part == "track" ? malformed : null,
+            VerticalThumb = part == "thumb" ? malformed : null
+        };
+        var observation = new TestingObservation("ok", Window("owner", 41, "Owner"),
+            new TestingElement("editor", "TextEditor", null, true, true, false, null, false,
+                null, null, 0, 0, 160, 100))
+        {
+            TextEditorScrollProtocol = TestingProtocol.TextEditorScrollDriverProtocolName,
+            TextEditorScroll = snapshot
+        };
+        var session = new ScriptedSession(observation);
+
+        await Assert.ThrowsAsync<InvalidDataException>(async () =>
+            await new GubbTestWindow(session).ById("editor").ReadTextEditorScrollAsync(NoCancellation));
+
+        Assert.That(session.Steps().Single().Error, Does.Contain("invalid TextEditor scrollbar geometry"));
+        Assert.That(session.Steps().Single().AttemptedInputEvents, Is.Zero);
+        Assert.That(session.Steps().Single().InsertedInputEvents, Is.Zero);
+        Assert.Throws<InvalidDataException>(() => session.VerifyScriptComplete());
+    }
+
     [Test]
     public async Task CalendarDateLocatorChecksExactTargetAndRejectsForeignWrapperLocally()
     {

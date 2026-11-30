@@ -56,7 +56,13 @@
     background-color: #13191d;
     -gubb-text-editor-frame-color: #71858a;
     -gubb-text-editor-selection-background-color: #285c55;
+    -gubb-scrollbar-thumb-width: 6px;
+    -gubb-scrollbar-thumb-radius: 999px;
+    -gubb-scrollbar-thumb-color: #71858a;
+    -gubb-scrollbar-track-color: #13191d;
   }
+  textarea:hover, textarea:focus { -gubb-scrollbar-thumb-width: 10px; -gubb-scrollbar-thumb-color: #b4c1c0; }
+  textarea:active { -gubb-scrollbar-thumb-width: 10px; -gubb-scrollbar-thumb-color: #65dac4; }
   textarea:focus { -gubb-text-editor-focus-frame-color: #f1c66d; }
   textarea:disabled {
     color: #92a3a4;
@@ -64,6 +70,9 @@
     -gubb-text-editor-frame-color: #3a494f;
     -gubb-text-editor-focus-frame-color: #3a494f;
     -gubb-text-editor-selection-background-color: #3a494f;
+    -gubb-scrollbar-thumb-width: 6px;
+    -gubb-scrollbar-thumb-color: #3a494f;
+    -gubb-scrollbar-track-color: #222a30;
   }
 
   .gubb-choice { color: #71858a; background-color: #13191d; }
@@ -80,10 +89,12 @@
   .gubb-slider:disabled { color: #92a3a4; -gubb-slider-track-color: #3a494f; }
   .gubb-progress { background-color: #3a494f; color: #65dac4; border: 1px solid #71858a; }
   .gubb-progress:disabled { background-color: #222a30; color: #71858a; border-color: #3a494f; }
-  .gubb-scrollbar { background-color: #13191d; color: #71858a; }
-  .gubb-scrollbar:hover { background-color: #222a30; color: #b4c1c0; }
-  .gubb-scrollbar:active { background-color: #222a30; color: #65dac4; }
-  .gubb-scrollbar:disabled { background-color: #222a30; color: #3a494f; }
+  .gubb-scrollbar { background-color: #13191d; color: #71858a; -gubb-scrollbar-thumb-width: 6px; -gubb-scrollbar-thumb-radius: 999px; }
+  .gubb-scrollbar:hover { background-color: #13191d; color: #b4c1c0; }
+  .gubb-scrollbar:focus { color: #b4c1c0; }
+  .gubb-scrollbar:active { background-color: #13191d; color: #65dac4; }
+  .gubb-scrollbar:hover, .gubb-scrollbar:focus, .gubb-scrollbar:active { -gubb-scrollbar-thumb-width: 10px; }
+  .gubb-scrollbar:disabled { background-color: #222a30; color: #3a494f; -gubb-scrollbar-thumb-width: 6px; }
   .gubb-splitter { background-color: #3a494f; }
   .gubb-splitter:hover, .gubb-splitter:active { background-color: #71858a; }
   .gubb-link { color: #65dac4; }

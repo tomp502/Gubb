@@ -22,6 +22,9 @@ internal enum UiPaintOutcome
     Terminal
 }
 
+internal enum DesignerInsertionAxis { Horizontal, Vertical }
+internal enum DesignerInsertionPosition { Before, After, Append }
+
 public sealed class UiRendering
 {
     internal UiRendering(IUiRenderFactory factory) => Factory = factory;
@@ -105,8 +108,10 @@ public sealed class UiPreview : Control, IControlPointerGestureTarget
     private readonly IUiPreviewRenderSession _renderSession;
     private UiRoot _contentRoot;
     private LogicalBounds _viewport;
+    private CachedPreviewFrame? _cachedFrame;
     private UiElement? _highlightedElement;
     private UiElement? _insertionParent, _insertionAfter;
+    private DesignerInsertionHint? _designerInsertionHint;
     private ControlCoordinator? _coordinator;
     private EventHandler<UiPreviewElementClickedEventArgs>? _elementClicked;
     private bool _disposing;
@@ -114,6 +119,8 @@ public sealed class UiPreview : Control, IControlPointerGestureTarget
     private PreviewClickGesture? _clickGesture;
     private int _operationDepth;
     private bool _rootRegistered;
+    private readonly record struct DesignerInsertionHint(UiElement Parent, int ChildIndex, UiElement? Reference,
+        PreviewInsertionPosition Position, PreviewInsertionAxis Axis, bool Reverse);
 
     internal UiPreview(UiRendering rendering, UiRoot root, LogicalBounds viewport)
     {
@@ -185,8 +192,9 @@ public sealed class UiPreview : Control, IControlPointerGestureTarget
         ThrowIfPreviewDisposed();
         if (parent is null)
         {
-            if (_insertionParent is null) return;
+            if (_insertionParent is null && _designerInsertionHint is null) return;
             _insertionParent = _insertionAfter = null;
+            _designerInsertionHint = null;
         }
         else
         {
@@ -194,10 +202,48 @@ public sealed class UiPreview : Control, IControlPointerGestureTarget
                 throw new ArgumentException("The insertion parent must be a live member of the current preview content.", nameof(parent));
             if (after is not null && (!IsCurrentMember(after) || after.IsDisposed || !ReferenceEquals(after.Parent, parent)))
                 throw new ArgumentException("The insertion sibling must be a live direct child of the insertion parent.", nameof(after));
-            if (ReferenceEquals(_insertionParent, parent) && ReferenceEquals(_insertionAfter, after)) return;
+            if (_designerInsertionHint is null && ReferenceEquals(_insertionParent, parent) && ReferenceEquals(_insertionAfter, after)) return;
             _insertionParent = parent;
             _insertionAfter = after;
+            _designerInsertionHint = null;
         }
+        NotifyChanged(UiChangeKind.Paint);
+    }
+
+    internal void SetDesignerInsertionHint(UiElement parent, int childIndex, UiElement? reference,
+        DesignerInsertionPosition position, DesignerInsertionAxis axis, bool reverse)
+    {
+        VerifyOwnerThread();
+        ThrowIfPreviewDisposed();
+        ArgumentNullException.ThrowIfNull(parent);
+        if (!IsCurrentMember(parent) || parent.IsDisposed || childIndex < 0 || !Enum.IsDefined(position) || !Enum.IsDefined(axis))
+            throw new ArgumentException("The Designer insertion slot must belong to the current preview content.");
+        IReadOnlyList<UiNode> children = parent.Children;
+        bool valid = position == DesignerInsertionPosition.Append
+            ? reference is null && childIndex == children.Count
+            : reference is not null && childIndex < children.Count && !reference.IsDisposed &&
+                ReferenceEquals(children[childIndex], reference) && ReferenceEquals(reference.Parent, parent);
+        if (!valid) throw new ArgumentException("The Designer insertion reference is no longer at its validated child index.");
+        var next = new DesignerInsertionHint(parent, childIndex, reference,
+            position switch
+            {
+                DesignerInsertionPosition.Before => PreviewInsertionPosition.Before,
+                DesignerInsertionPosition.After => PreviewInsertionPosition.After,
+                _ => PreviewInsertionPosition.Append
+            },
+            axis == DesignerInsertionAxis.Horizontal ? PreviewInsertionAxis.Horizontal : PreviewInsertionAxis.Vertical, reverse);
+        if (_designerInsertionHint == next && _insertionParent is null) return;
+        _insertionParent = _insertionAfter = null;
+        _designerInsertionHint = next;
+        NotifyChanged(UiChangeKind.Paint);
+    }
+
+    internal void ClearDesignerInsertionHint()
+    {
+        VerifyOwnerThread();
+        ThrowIfPreviewDisposed();
+        if (_designerInsertionHint is null) return;
+        _designerInsertionHint = null;
         NotifyChanged(UiChangeKind.Paint);
     }
 
@@ -224,6 +270,7 @@ public sealed class UiPreview : Control, IControlPointerGestureTarget
         ValidateViewport(viewport);
         if (_viewport == viewport) return 0;
         SuppressClickGesture();
+        InvalidateCachedFrame();
         LogicalBounds previous = _viewport;
         _viewport = viewport;
         try
@@ -261,6 +308,7 @@ public sealed class UiPreview : Control, IControlPointerGestureTarget
         UiRoot previousRoot = _contentRoot;
         UiElement? previousInsertionParent = _insertionParent;
         UiElement? previousInsertionAfter = _insertionAfter;
+        DesignerInsertionHint? previousDesignerInsertionHint = _designerInsertionHint;
         bool insertionHintCleared = false;
         try
         {
@@ -268,7 +316,7 @@ public sealed class UiPreview : Control, IControlPointerGestureTarget
             replacement.Update(_viewport);
             using (replacement.Capture()) { }
             if (_disposePending) throw new ObjectDisposedException(nameof(UiPreview));
-            if (beforePreviousRetirement is not null && _insertionParent is not null)
+            if (beforePreviousRetirement is not null && (_insertionParent is not null || _designerInsertionHint is not null))
             {
                 insertionHintCleared = true;
                 SetInsertionHint(null);
@@ -292,8 +340,10 @@ public sealed class UiPreview : Control, IControlPointerGestureTarget
         SuppressClickGesture();
         ControlCoordinator? previousCoordinator = _coordinator;
         Exception? retirementFailure = null;
-        try { previousCoordinator?.Dispose(); }
+        try { InvalidateCachedFrame(); }
         catch (Exception error) { retirementFailure = error; }
+        try { previousCoordinator?.Dispose(); }
+        catch (Exception error) { retirementFailure = Combine(retirementFailure, error); }
         if (previousRoot.OwnerThreadId.HasValue)
         {
             Exception? candidateCleanup = null;
@@ -319,6 +369,7 @@ public sealed class UiPreview : Control, IControlPointerGestureTarget
         _contentRoot = candidate;
         _coordinator = replacement;
         _insertionParent = _insertionAfter = null;
+        _designerInsertionHint = null;
         PreviewRootRegistry.Unregister(previousRoot, _rendering);
         if (_highlightedElement is not null && !IsCurrentMember(_highlightedElement)) _highlightedElement = null;
         NotifyChanged(UiChangeKind.Paint);
@@ -328,8 +379,23 @@ public sealed class UiPreview : Control, IControlPointerGestureTarget
         void RestoreInsertionHintIfCurrent()
         {
             if (!insertionHintCleared || IsDisposed || _disposing || _disposePending ||
-                !ReferenceEquals(_contentRoot, previousRoot) || previousRoot.IsDisposed || previousInsertionParent is null ||
-                !IsCurrentMember(previousInsertionParent) || previousInsertionParent.IsDisposed ||
+                !ReferenceEquals(_contentRoot, previousRoot) || previousRoot.IsDisposed) return;
+            if (previousDesignerInsertionHint is { } designerHint)
+            {
+                if (!IsCurrentMember(designerHint.Parent) || designerHint.Parent.IsDisposed) return;
+                SetDesignerInsertionHint(designerHint.Parent, designerHint.ChildIndex, designerHint.Reference,
+                    designerHint.Position switch
+                    {
+                        PreviewInsertionPosition.Before => DesignerInsertionPosition.Before,
+                        PreviewInsertionPosition.After => DesignerInsertionPosition.After,
+                        _ => DesignerInsertionPosition.Append
+                    },
+                    designerHint.Axis == PreviewInsertionAxis.Horizontal
+                        ? DesignerInsertionAxis.Horizontal : DesignerInsertionAxis.Vertical,
+                    designerHint.Reverse);
+                return;
+            }
+            if (previousInsertionParent is null || !IsCurrentMember(previousInsertionParent) || previousInsertionParent.IsDisposed ||
                 previousInsertionAfter is not null &&
                     (!IsCurrentMember(previousInsertionAfter) || previousInsertionAfter.IsDisposed ||
                      !ReferenceEquals(previousInsertionAfter.Parent, previousInsertionParent))) return;
@@ -357,33 +423,230 @@ public sealed class UiPreview : Control, IControlPointerGestureTarget
         VerifyOwnerThread();
         ThrowIfPreviewDisposed();
         ControlCoordinator coordinator = _coordinator ?? throw new InvalidOperationException("The preview is not attached to a host.");
-        ControlFrame frame = coordinator.Capture();
+        UiRoot capturedRoot = _contentRoot;
+        long capturedRootAttachment = capturedRoot.AttachmentVersion;
+        LogicalBounds capturedViewport = _viewport;
+        CachedPreviewFrame? cached = _cachedFrame;
+        if (cached is not null && ReferenceEquals(_cachedFrame, cached) &&
+            cached.Matches(coordinator, capturedRoot, capturedViewport, capturedRootAttachment))
+        {
+            bool cachedFrameCurrent = coordinator.IsPreviewFrameCurrent(cached.Frame);
+            VerifyCaptureIdentity(coordinator, capturedRoot, capturedRootAttachment, capturedViewport);
+            if (cachedFrameCurrent && ReferenceEquals(_cachedFrame, cached) &&
+                cached.Matches(coordinator, capturedRoot, capturedViewport, capturedRootAttachment) &&
+                cached.Frame.CanReuseForPreview())
+            {
+                CapturePreviewOverlays(coordinator, out PreviewSelectionOutline? cachedSelected,
+                    out PreviewInsertionMarker? cachedInsertion, out PreviewDesignerInsertionMarker? cachedDesignerInsertion);
+                VerifyCaptureIdentity(coordinator, capturedRoot, capturedRootAttachment, capturedViewport);
+                cachedFrameCurrent = coordinator.IsPreviewFrameCurrent(cached.Frame);
+                VerifyCaptureIdentity(coordinator, capturedRoot, capturedRootAttachment, capturedViewport);
+                if (cachedFrameCurrent && ReferenceEquals(_cachedFrame, cached) &&
+                    cached.Matches(coordinator, capturedRoot, capturedViewport, capturedRootAttachment) &&
+                    cached.Frame.CanReuseForPreview())
+                    return CreateCachedPreviewDrawing(cached, cachedSelected, cachedInsertion, cachedDesignerInsertion);
+            }
+        }
+        if (_cachedFrame is not null) InvalidateCachedFrame();
+
+        ControlFrame? frame = coordinator.Capture();
+        CachedPreviewFrame? publishedOwner = null;
         try
         {
-            PreviewSelectionOutline? selected = _highlightedElement is { } element && IsCurrentMember(element) &&
-                !element.IsDisposed && coordinator.TryGetPreviewBounds(element, out LogicalBounds bounds, out LogicalBounds selectionClip)
-                ? new PreviewSelectionOutline(bounds, selectionClip) : null;
-            PreviewInsertionMarker? insertion = null;
-            if (_insertionParent is { } parent)
+            VerifyCaptureIdentity(coordinator, capturedRoot, capturedRootAttachment, capturedViewport);
+            CapturePreviewOverlays(coordinator, out PreviewSelectionOutline? selected,
+                out PreviewInsertionMarker? insertion, out PreviewDesignerInsertionMarker? designerInsertion);
+            VerifyCaptureIdentity(coordinator, capturedRoot, capturedRootAttachment, capturedViewport);
+            bool frameCurrent = coordinator.IsPreviewFrameCurrent(frame);
+            VerifyCaptureIdentity(coordinator, capturedRoot, capturedRootAttachment, capturedViewport);
+            if (frameCurrent && frame.CanReuseForPreview())
             {
-                bool validParent = IsCurrentMember(parent) && !parent.IsDisposed;
-                bool validAfter = _insertionAfter is null || IsCurrentMember(_insertionAfter) &&
-                    !_insertionAfter.IsDisposed && ReferenceEquals(_insertionAfter.Parent, parent);
-                if (!validParent || !validAfter) _insertionParent = _insertionAfter = null;
-                else
-                {
-                    UiElement target = _insertionAfter ?? parent;
-                    if (coordinator.TryGetPreviewBounds(target, out LogicalBounds targetBounds, out LogicalBounds clip))
-                        insertion = new PreviewInsertionMarker(targetBounds, clip);
-                }
+                var owner = new CachedPreviewFrame(coordinator, capturedRoot, capturedRootAttachment,
+                    capturedViewport, frame, _renderSession.AcquireCaptureLease());
+                _cachedFrame = owner;
+                publishedOwner = owner;
+                frame = null;
+                return CreateCachedPreviewDrawing(owner, selected, insertion, designerInsertion);
             }
-            return new PreviewDrawing(frame, _viewport, selected, insertion, _renderSession.AcquireCaptureLease());
+
+            IDisposable lease = _renderSession.AcquireCaptureLease();
+            try
+            {
+                var drawing = new PreviewDrawing(frame, capturedViewport, selected, insertion, designerInsertion, lease);
+                frame = null;
+                return drawing;
+            }
+            catch (Exception error)
+            {
+                try { lease.Dispose(); }
+                catch (Exception cleanupError) { throw new AggregateException("Preview drawing creation and lease cleanup both failed.", error, cleanupError); }
+                throw;
+            }
         }
         catch (Exception captureError)
         {
-            try { frame.Dispose(); }
-            catch (Exception cleanupError) { throw new AggregateException("Preview capture and resource cleanup both failed.", captureError, cleanupError); }
+            if (frame is not null)
+                try { frame.Dispose(); }
+                catch (Exception cleanupError) { throw new AggregateException("Preview capture and resource cleanup both failed.", captureError, cleanupError); }
+            if (publishedOwner is not null && ReferenceEquals(_cachedFrame, publishedOwner))
+                try { InvalidateCachedFrame(); }
+                catch (Exception cleanupError) { throw new AggregateException("Preview capture and cached-frame cleanup both failed.", captureError, cleanupError); }
             throw;
+        }
+    }
+
+    private void VerifyCaptureIdentity(ControlCoordinator coordinator, UiRoot root, long rootAttachment,
+        LogicalBounds viewport)
+    {
+        ThrowIfPreviewDisposed();
+        if (!ReferenceEquals(_coordinator, coordinator) || !ReferenceEquals(_contentRoot, root) ||
+            root.AttachmentVersion != rootAttachment || _viewport != viewport)
+            throw new InvalidOperationException("The preview changed during drawing capture; retry the paint.");
+    }
+
+    private PreviewDrawing CreateCachedPreviewDrawing(CachedPreviewFrame owner, PreviewSelectionOutline? selected,
+        PreviewInsertionMarker? insertion, PreviewDesignerInsertionMarker? designerInsertion)
+    {
+        IDisposable lease = _renderSession.AcquireCaptureLease();
+        IDisposable? frameLease = null;
+        try
+        {
+            frameLease = owner.Borrow();
+            var drawing = new PreviewDrawing(owner.Frame, _viewport, selected, insertion, designerInsertion, lease)
+            { FrameLease = frameLease };
+            frameLease = null;
+            return drawing;
+        }
+        catch (Exception error)
+        {
+            Exception? cleanupFailure = null;
+            try { frameLease?.Dispose(); } catch (Exception cleanupError) { cleanupFailure = cleanupError; }
+            try { lease.Dispose(); } catch (Exception cleanupError) { cleanupFailure = cleanupFailure is null ? cleanupError : new AggregateException(cleanupFailure, cleanupError); }
+            if (cleanupFailure is not null) throw new AggregateException("Preview drawing creation and lease cleanup both failed.", error, cleanupFailure);
+            throw;
+        }
+    }
+
+    private void CapturePreviewOverlays(ControlCoordinator coordinator, out PreviewSelectionOutline? selected,
+        out PreviewInsertionMarker? insertion, out PreviewDesignerInsertionMarker? designerInsertion)
+    {
+        selected = _highlightedElement is { } element && IsCurrentMember(element) &&
+            !element.IsDisposed && coordinator.TryGetPreviewBounds(element, out LogicalBounds bounds, out LogicalBounds selectionClip)
+            ? new PreviewSelectionOutline(bounds, selectionClip) : null;
+        insertion = null;
+        designerInsertion = null;
+        if (_insertionParent is { } parent)
+        {
+            bool validParent = IsCurrentMember(parent) && !parent.IsDisposed;
+            bool validAfter = _insertionAfter is null || IsCurrentMember(_insertionAfter) &&
+                !_insertionAfter.IsDisposed && ReferenceEquals(_insertionAfter.Parent, parent);
+            if (!validParent || !validAfter) _insertionParent = _insertionAfter = null;
+            else
+            {
+                UiElement target = _insertionAfter ?? parent;
+                if (coordinator.TryGetPreviewBounds(target, out LogicalBounds targetBounds, out LogicalBounds clip))
+                    insertion = new PreviewInsertionMarker(targetBounds, clip);
+            }
+        }
+        if (_designerInsertionHint is { } designerHint)
+        {
+            if (!IsDesignerInsertionCurrent(designerHint) ||
+                !coordinator.TryGetPreviewBounds(designerHint.Parent, out LogicalBounds parentBounds, out LogicalBounds parentClip))
+                _designerInsertionHint = null;
+            else if (TryGetDesignerInsertionLine(designerHint, parentBounds, out LogicalBounds line))
+                designerInsertion = new PreviewDesignerInsertionMarker(parentBounds, line, parentClip,
+                    designerHint.Axis, designerHint.Position);
+            else _designerInsertionHint = null;
+        }
+    }
+
+    private void InvalidateCachedFrame()
+    {
+        CachedPreviewFrame? cached = _cachedFrame;
+        _cachedFrame = null;
+        cached?.ReleaseCacheReference();
+    }
+
+    private sealed class CachedPreviewFrame
+    {
+        private readonly int _ownerThread = Environment.CurrentManagedThreadId;
+        private readonly ControlCoordinator _coordinator;
+        private readonly UiRoot _root;
+        private readonly long _rootAttachment;
+        private readonly LogicalBounds _viewport;
+        private readonly IDisposable _renderLease;
+        private int _references = 1;
+        private bool _cacheReference = true, _released;
+
+        internal CachedPreviewFrame(ControlCoordinator coordinator, UiRoot root, long rootAttachment,
+            LogicalBounds viewport, ControlFrame frame, IDisposable renderLease)
+        {
+            _coordinator = coordinator;
+            _root = root;
+            _rootAttachment = rootAttachment;
+            _viewport = viewport;
+            Frame = frame;
+            _renderLease = renderLease;
+        }
+
+        internal ControlFrame Frame { get; }
+
+        internal bool Matches(ControlCoordinator coordinator, UiRoot root, LogicalBounds viewport, long rootAttachment) =>
+            !_released && ReferenceEquals(_coordinator, coordinator) && ReferenceEquals(_root, root) &&
+            _rootAttachment == rootAttachment && _rootAttachment == root.AttachmentVersion && _viewport == viewport;
+
+        internal IDisposable Borrow()
+        {
+            VerifyOwnerThread();
+            if (_released) throw new ObjectDisposedException(nameof(CachedPreviewFrame));
+            var lease = new BorrowedFrameLease(this);
+            checked { _references++; }
+            return lease;
+        }
+
+        internal void ReleaseCacheReference()
+        {
+            VerifyOwnerThread();
+            if (!_cacheReference) return;
+            _cacheReference = false;
+            ReleaseReference();
+        }
+
+        private void ReleaseBorrow()
+        {
+            VerifyOwnerThread();
+            ReleaseReference();
+        }
+
+        private void ReleaseReference()
+        {
+            if (_references <= 0) throw new InvalidOperationException("The cached preview frame reference count is invalid.");
+            if (--_references != 0) return;
+            _released = true;
+            Exception? failure = null;
+            try { Frame.Dispose(); }
+            catch (Exception error) { failure = error; }
+            try { _renderLease.Dispose(); }
+            catch (Exception error) { failure = failure is null ? error : new AggregateException(failure, error); }
+            if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
+        }
+
+        private void VerifyOwnerThread()
+        {
+            if (_ownerThread != Environment.CurrentManagedThreadId)
+                throw new InvalidOperationException("A cached preview frame must be released on its owning thread.");
+        }
+
+        private sealed class BorrowedFrameLease(CachedPreviewFrame owner) : IDisposable
+        {
+            private bool _disposed;
+            public void Dispose()
+            {
+                owner.VerifyOwnerThread();
+                if (_disposed) return;
+                _disposed = true;
+                owner.ReleaseBorrow();
+            }
         }
     }
 
@@ -410,9 +673,12 @@ public sealed class UiPreview : Control, IControlPointerGestureTarget
     protected override void DisposeCore()
     {
         _insertionParent = _insertionAfter = null;
+        _designerInsertionHint = null;
         Exception? failure = null;
-        try { _coordinator?.Dispose(); }
+        try { InvalidateCachedFrame(); }
         catch (Exception error) { failure = error; }
+        try { _coordinator?.Dispose(); }
+        catch (Exception error) { failure = Combine(failure, error); }
         if (_contentRoot.OwnerThreadId.HasValue)
         {
             try { _contentRoot.Detach(); }
@@ -453,11 +719,18 @@ public sealed class UiPreview : Control, IControlPointerGestureTarget
 
     private void OnContentChanged(UiRoot root)
     {
-        if (_suppressContentNotifications || !ReferenceEquals(_contentRoot, root) || _disposing) return;
-        SuppressClickGesture();
+        if (!ReferenceEquals(_contentRoot, root)) return;
         Exception? failure = null;
-        try { NotifyChanged(UiChangeKind.Paint); }
+        try { InvalidateCachedFrame(); }
         catch (Exception error) { failure = error; }
+        if (_suppressContentNotifications || _disposing)
+        {
+            if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
+            return;
+        }
+        SuppressClickGesture();
+        try { NotifyChanged(UiChangeKind.Paint); }
+        catch (Exception error) { failure = Combine(failure, error); }
         if (_disposePending && _operationDepth == 0 && !root.HasDetachingSubtree())
         {
             _disposePending = false;
@@ -474,6 +747,50 @@ public sealed class UiPreview : Control, IControlPointerGestureTarget
         for (UiNode? current = element; current is not null; current = current.Parent)
             if (ReferenceEquals(current, _contentRoot)) return true;
         return false;
+    }
+
+    private bool IsDesignerInsertionCurrent(DesignerInsertionHint hint)
+    {
+        if (!IsCurrentMember(hint.Parent) || hint.Parent.IsDisposed || hint.ChildIndex < 0) return false;
+        IReadOnlyList<UiNode> children = hint.Parent.Children;
+        if (hint.Position == PreviewInsertionPosition.Append)
+            return hint.Reference is null && hint.ChildIndex == children.Count;
+        return hint.Reference is not null && hint.ChildIndex < children.Count && !hint.Reference.IsDisposed &&
+            ReferenceEquals(children[hint.ChildIndex], hint.Reference) && ReferenceEquals(hint.Reference.Parent, hint.Parent);
+    }
+
+    private bool TryGetDesignerInsertionLine(DesignerInsertionHint hint, LogicalBounds parentBounds,
+        out LogicalBounds line)
+    {
+        const double thickness = 6;
+        line = default;
+        if (parentBounds.Width <= 0 || parentBounds.Height <= 0) return false;
+        IReadOnlyList<UiNode> children = hint.Parent.Children;
+        UiElement? target = hint.Reference;
+        bool sourceAfter = hint.Position is PreviewInsertionPosition.After or PreviewInsertionPosition.Append;
+        if (hint.Position == PreviewInsertionPosition.Append && children.Count > 0)
+            target = children[^1] as UiElement;
+
+        bool physicalAfter = sourceAfter != hint.Reverse;
+        double edge;
+        if (target is null)
+            edge = hint.Axis == PreviewInsertionAxis.Horizontal
+                ? physicalAfter ? parentBounds.Right : parentBounds.X
+                : physicalAfter ? parentBounds.Bottom : parentBounds.Y;
+        else
+        {
+            if (target.IsDisposed || !ReferenceEquals(target.Parent, hint.Parent) ||
+                _coordinator is not { } coordinator ||
+                !coordinator.TryGetPreviewBounds(target, out LogicalBounds targetBounds, out _)) return false;
+            edge = hint.Axis == PreviewInsertionAxis.Horizontal
+                ? physicalAfter ? targetBounds.Right : targetBounds.X
+                : physicalAfter ? targetBounds.Bottom : targetBounds.Y;
+        }
+
+        line = hint.Axis == PreviewInsertionAxis.Horizontal
+            ? new LogicalBounds(edge - thickness / 2, parentBounds.Y, thickness, parentBounds.Height)
+            : new LogicalBounds(parentBounds.X, edge - thickness / 2, parentBounds.Width, thickness);
+        return true;
     }
 
     bool IControlPointerGestureTarget.HasPointerPressedHandler => _elementClicked is not null;

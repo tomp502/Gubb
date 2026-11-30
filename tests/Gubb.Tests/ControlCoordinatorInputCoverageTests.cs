@@ -206,6 +206,121 @@ public sealed class SplitContainerInputCoverageTests
         Assert.That(coordinator.SplitterKeyPressed(EditorKey.Up, false, false, false), Is.False);
     }
 
+    [TestCase("disable")]
+    [TestCase("detach")]
+    public void Splitter_active_publication_retires_initial_press_when_disabled_or_detached(string mutation)
+    {
+        var root = new UiRoot();
+        var split = Split();
+        root.Add(split);
+        bool mutated = false;
+        var sizes = new List<double>();
+        split.PreferredFirstSizeChanged += (_, args) => sizes.Add(args.NewValue);
+        SplitterControl divider = Divider(split);
+        using var coordinator = CreateCoordinator(root, 300, 100, (node, kind) =>
+        {
+            if (mutated || !ReferenceEquals(node, divider) || kind != UiChangeKind.State || !divider.IsActive)
+                return;
+
+            mutated = true;
+            if (mutation == "disable")
+            {
+                split.IsResizingEnabled = false;
+            }
+            else
+            {
+                Assert.That(root.Remove(split), Is.True);
+            }
+        });
+        Assert.That(coordinator.TryGetDisplayPlacement(divider, out LogicalBounds initial, out _), Is.True);
+        Assert.That(initial, Is.EqualTo(new LogicalBounds(100, 0, 8, 100)));
+        double y = initial.Y + initial.Height / 2;
+
+        Assert.That(coordinator.PointerPressed(initial.X + initial.Width / 2, y), Is.True);
+        Assert.That(mutated, Is.True);
+        if (mutation == "detach") Assert.That(split.Parent, Is.Null);
+        else Assert.That(split.IsResizingEnabled, Is.False);
+        Assert.That(coordinator.HasInputOwner, Is.False);
+        Assert.That(coordinator.HasMouseInteraction, Is.False);
+        Assert.That(divider.IsActive, Is.False);
+        Assert.That(split.PreferredFirstSize, Is.EqualTo(100));
+        Assert.That(sizes, Is.Empty);
+
+        coordinator.PointerReleased(initial.X + 140, y);
+
+        Assert.That(coordinator.HasInputOwner, Is.False);
+        Assert.That(coordinator.HasMouseInteraction, Is.False);
+        Assert.That(split.PreferredFirstSize, Is.EqualTo(100),
+            "The retired press must not publish a later value from its release position.");
+        Assert.That(sizes, Is.Empty);
+
+        if (split.Parent is null) root.Add(split);
+        split.IsResizingEnabled = true;
+        coordinator.Update(new LogicalBounds(0, 0, 300, 100));
+        Assert.That(coordinator.TryGetDisplayPlacement(divider, out LogicalBounds current, out _), Is.True);
+        double currentY = current.Y + current.Height / 2;
+        Assert.That(coordinator.PointerPressed(current.X + current.Width / 2, currentY), Is.True);
+        coordinator.PointerMoved(current.X + 30, currentY);
+        coordinator.PointerReleased(current.X + 30, currentY);
+
+        Assert.That(split.PreferredFirstSize, Is.Not.EqualTo(100));
+        Assert.That(sizes, Has.Count.EqualTo(1));
+        Assert.That(split.Orientation, Is.EqualTo(SplitOrientation.LeftRight));
+        Assert.That(split.FirstPaneMinimum, Is.EqualTo(40));
+        Assert.That(split.SecondPaneMinimum, Is.EqualTo(80));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Splitter_callback_can_start_a_new_capture_without_retiring_it(bool duringInitialPress)
+    {
+        var root = new UiRoot();
+        var first = Split();
+        var second = Split();
+        root.Add(first);
+        root.Add(second);
+        SplitterControl firstDivider = Divider(first);
+        SplitterControl secondDivider = Divider(second);
+        ControlCoordinator? coordinator = null;
+        bool startSecondCapture = false;
+        bool startedSecondCapture = false;
+        coordinator = new ControlCoordinator(root, () => { }, classifiedChanged: (node, kind) =>
+        {
+            if (!startSecondCapture || startedSecondCapture || !ReferenceEquals(node, firstDivider) ||
+                kind != UiChangeKind.State || firstDivider.IsActive != duringInitialPress) return;
+
+            startedSecondCapture = true;
+            if (duringInitialPress) coordinator!.CancelInput();
+            Assert.That(coordinator!.PointerPressed(104, 150), Is.True);
+        });
+        coordinator.Update(new LogicalBounds(0, 0, 300, 200));
+        Assert.That(coordinator.TryGetDisplayPlacement(firstDivider, out LogicalBounds firstBounds, out _), Is.True);
+        Assert.That(coordinator.TryGetDisplayPlacement(secondDivider, out LogicalBounds secondBounds, out _), Is.True);
+        Assert.That(secondBounds.Y, Is.EqualTo(100));
+
+        if (duringInitialPress) startSecondCapture = true;
+        Assert.That(coordinator.PointerPressed(firstBounds.X + firstBounds.Width / 2, firstBounds.Y + 50), Is.True);
+        if (!duringInitialPress)
+        {
+            startSecondCapture = true;
+            coordinator.PointerReleased(firstBounds.X + firstBounds.Width / 2, firstBounds.Y + 50);
+        }
+
+        Assert.That(startedSecondCapture, Is.True);
+        Assert.That(coordinator.HasInputOwner, Is.True,
+            "The original release must not clear a capture installed re-entrantly by the retirement callback.");
+        Assert.That(coordinator.HasMouseInteraction, Is.True);
+        Assert.That(first.PreferredFirstSize, Is.EqualTo(100));
+        Assert.That(second.PreferredFirstSize, Is.EqualTo(100));
+
+        coordinator.PointerMoved(secondBounds.X + 34, secondBounds.Y + 50);
+        Assert.That(second.PreferredFirstSize, Is.EqualTo(130));
+        Assert.That(first.PreferredFirstSize, Is.EqualTo(100));
+        coordinator.PointerReleased(secondBounds.X + 34, secondBounds.Y + 50);
+        Assert.That(coordinator.HasInputOwner, Is.False);
+        coordinator.Dispose();
+    }
+
     [Test]
     public void SplitterEscapeCancelsPointerCaptureAndFurtherMovesDoNotResize()
     {
@@ -243,11 +358,123 @@ public sealed class SplitContainerInputCoverageTests
         Assert.That(split.PreferredFirstSize, Is.EqualTo(before));
     }
 
-    private static SplitContainer Split()
+    [Test]
+    public void SplitterDragPublishesHoverAgainstResultingGeometryAndMatchesFullResolve()
     {
-        var split = new SplitContainer { PreferredFirstSize = 100, FirstPaneMinimum = 40, SecondPaneMinimum = 80, DividerThickness = 8 };
-        split.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(300));
-        split.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(100));
+        var root = new UiRoot();
+        var split = Split();
+        root.Add(split);
+        SplitterControl divider = Divider(split);
+        using var coordinator = CreateCoordinator(root, 300, 100);
+        Assert.That(coordinator.TryGetDisplayPlacement(divider, out LogicalBounds initial, out _), Is.True);
+        double y = initial.Y + initial.Height / 2;
+        Assert.That(coordinator.PointerPressed(initial.X + 4, y), Is.True);
+        coordinator.PointerMoved(170, y);
+
+        Assert.That(coordinator.TryGetDisplayPlacement(divider, out LogicalBounds afterMove, out _), Is.True);
+        Assert.That(afterMove.X, Is.EqualTo(split.PreferredFirstSize));
+        Assert.That(afterMove.X, Is.LessThanOrEqualTo(170));
+        Assert.That(170, Is.LessThanOrEqualTo(afterMove.Right));
+        Assert.That(divider.IsHovered, Is.True);
+
+        var referenceRoot = new UiRoot();
+        var referenceSplit = Split();
+        referenceSplit.PreferredFirstSize = split.PreferredFirstSize;
+        referenceRoot.Add(referenceSplit);
+        using var reference = CreateCoordinator(referenceRoot, 300, 100);
+        Assert.That(reference.TryGetDisplayPlacement(Divider(referenceSplit), out LogicalBounds fullResolved, out _), Is.True);
+        Assert.That(afterMove, Is.EqualTo(fullResolved));
+        Assert.That(root.TryGetLayout(split.FirstPane, out LayoutBox draggedPane), Is.True);
+        Assert.That(referenceRoot.TryGetLayout(referenceSplit.FirstPane, out LayoutBox fullPane), Is.True);
+        Assert.That(draggedPane.BorderBox, Is.EqualTo(fullPane.BorderBox));
+        Assert.That(split.FirstHostForCoordinator.TryGetEffective(LayoutProperties.FlexBasis,
+            out EffectiveStyle<LayoutLength> draggedBasis), Is.True);
+        Assert.That(referenceSplit.FirstHostForCoordinator.TryGetEffective(LayoutProperties.FlexBasis,
+            out EffectiveStyle<LayoutLength> fullBasis), Is.True);
+        Assert.That(draggedBasis, Is.EqualTo(fullBasis));
+
+        coordinator.PointerReleased(170, y);
+        Assert.That(coordinator.HasInputOwner, Is.False);
+        Assert.That(coordinator.HasMouseInteraction, Is.False);
+        Assert.That(divider.IsActive, Is.False);
+        Assert.That(split.PreferredFirstSize, Is.EqualTo(referenceSplit.PreferredFirstSize));
+    }
+
+    [Test]
+    public void SplitterDragFromAuthoredBasisPublishesLocalPreferenceWithCorrectProvenance()
+    {
+        var root = new UiRoot();
+        var split = Split();
+        Assert.That(split.FirstHostForCoordinator.LocalStyle.Clear(LayoutProperties.FlexBasis), Is.True,
+            "Clear the constructor-owned local basis so the author declaration is effective in this fixture.");
+        split.FirstHostForCoordinator.AddClass("authored-first-host");
+        root.SetStyleSheets([new StyleSheet([
+            new StyleRule(".authored-first-host",
+                new StyleDeclaration<LayoutLength>(LayoutProperties.FlexBasis,
+                    StyleValue<LayoutLength>.From(LayoutLength.Pixels(120)), important: true))
+        ])]);
+        root.Add(split);
+        using var coordinator = CreateCoordinator(root, 300, 100);
+        SplitterControl divider = Divider(split);
+
+        Assert.That(coordinator.TryGetDisplayPlacement(divider, out LogicalBounds initial, out _), Is.True);
+        Assert.That(initial.X, Is.EqualTo(120));
+        Assert.That(split.FirstHostForCoordinator.TryGetEffective(LayoutProperties.FlexBasis,
+            out EffectiveStyle<LayoutLength> authored), Is.True);
+        Assert.That(authored.Value, Is.EqualTo(LayoutLength.Pixels(120)));
+        Assert.That(authored.Source.Origin, Is.EqualTo(StyleOrigin.Author));
+
+        double y = initial.Y + initial.Height / 2;
+        Assert.That(coordinator.PointerPressed(initial.X + 4, y), Is.True);
+        coordinator.PointerMoved(180, y);
+        Assert.That(split.PreferredFirstSize, Is.EqualTo(176));
+        Assert.That(split.FirstHostForCoordinator.LocalStyle.TryGet(LayoutProperties.FlexBasis, out LayoutLength movedBasis), Is.True);
+        Assert.That(movedBasis, Is.EqualTo(LayoutLength.Pixels(176)));
+        Assert.That(split.FirstHostForCoordinator.TryGetEffective(LayoutProperties.FlexBasis,
+            out EffectiveStyle<LayoutLength> moved), Is.True);
+        Assert.That(moved.Value, Is.EqualTo(LayoutLength.Pixels(176)));
+        Assert.That(moved.Source.Origin, Is.EqualTo(StyleOrigin.Local));
+
+        coordinator.PointerReleased(180, y);
+        Assert.That(coordinator.HasInputOwner, Is.False);
+        Assert.That(coordinator.TryGetDisplayPlacement(divider, out LogicalBounds committed, out _), Is.True);
+        Assert.That(committed.X, Is.EqualTo(split.PreferredFirstSize));
+        root.SetStyleSheets([]);
+        coordinator.Update(new LogicalBounds(0, 0, 300, 100));
+        Assert.That(coordinator.TryGetDisplayPlacement(divider, out LogicalBounds fallback, out _), Is.True);
+        Assert.That(fallback.X, Is.EqualTo(split.PreferredFirstSize));
+        Assert.That(split.FirstHostForCoordinator.TryGetEffective(LayoutProperties.FlexBasis,
+            out EffectiveStyle<LayoutLength> fallbackBasis), Is.True);
+        Assert.That(fallbackBasis.Source.Origin, Is.EqualTo(StyleOrigin.Local));
+    }
+
+    [TestCase(0, 0)]
+    [TestCase(3, 2)]
+    public void SplitterZeroAndSmallerThanDividerViewportsKeepFiniteNonnegativePlacements(double width, double height)
+    {
+        var root = new UiRoot();
+        var split = Split(width, height, firstMinimum: 0, secondMinimum: 0);
+        root.Add(split);
+        using var coordinator = CreateCoordinator(root, width, height);
+
+        foreach (UiElement element in new UiElement[] { split, split.FirstPane, split.SecondPane, Divider(split) })
+        {
+            Assert.That(root.TryGetLayout(element, out LayoutBox layout), Is.True,
+                $"The {element.GetType().Name} remains represented in the completed zero/tiny layout.");
+            LogicalBounds bounds = layout.BorderBox;
+            Assert.That(double.IsFinite(bounds.X) && double.IsFinite(bounds.Y) &&
+                double.IsFinite(bounds.Width) && double.IsFinite(bounds.Height), Is.True);
+            Assert.That(bounds.Width, Is.GreaterThanOrEqualTo(0));
+            Assert.That(bounds.Height, Is.GreaterThanOrEqualTo(0));
+        }
+    }
+
+    private static SplitContainer Split(double width = 300, double height = 100,
+        double firstMinimum = 40, double secondMinimum = 80)
+    {
+        var split = new SplitContainer { PreferredFirstSize = 100, FirstPaneMinimum = firstMinimum, SecondPaneMinimum = secondMinimum, DividerThickness = 8 };
+        split.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(width));
+        split.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(height));
         foreach (UiElement child in split.Children)
         {
             child.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
@@ -261,9 +488,10 @@ public sealed class SplitContainerInputCoverageTests
 
     private static SplitterControl Divider(SplitContainer split) => (SplitterControl)split.Children[1];
 
-    private static ControlCoordinator CreateCoordinator(UiRoot root, double width, double height)
+    private static ControlCoordinator CreateCoordinator(UiRoot root, double width, double height,
+        Action<UiNode, UiChangeKind>? classifiedChanged = null)
     {
-        var coordinator = new ControlCoordinator(root, () => { });
+        var coordinator = new ControlCoordinator(root, () => { }, classifiedChanged: classifiedChanged);
         coordinator.Update(new LogicalBounds(0, 0, width, height));
         return coordinator;
     }
@@ -272,6 +500,56 @@ public sealed class SplitContainerInputCoverageTests
 [TestFixture]
 public sealed class NumericRepeatInputCoverageTests
 {
+    [TestCase("disable-next")]
+    [TestCase("remove-next")]
+    [TestCase("redirect-focus")]
+    public void TabCommitsDirtyNumericBeforeRevalidatingCallbackChangedNextTarget(string callbackChange)
+    {
+        var root = new UiRoot();
+        var numeric = Numeric();
+        var next = TabButton("Next");
+        var third = TabButton("Third");
+        root.Add(numeric);
+        root.Add(next);
+        root.Add(third);
+        using var coordinator = CreateCoordinator(root, 600, 120);
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(numeric.Editor), Is.True);
+        numeric.Editor.Text = "4";
+
+        var changes = new List<(decimal OldValue, decimal NewValue)>();
+        numeric.ValueChanged += (_, change) =>
+        {
+            changes.Add((change.OldValue, change.NewValue));
+            if (callbackChange == "disable-next") next.IsTabStop = false;
+            else if (callbackChange == "remove-next") Assert.That(root.Remove(next), Is.True);
+            else Assert.That(coordinator.SetKeyboardTarget(third), Is.True);
+        };
+
+        Assert.That(coordinator.KeyboardNavigationKeyPressed(EditorKey.Tab, false, false, false, false, false), Is.True);
+
+        Assert.That(numeric.Value, Is.EqualTo(4m));
+        Assert.That(numeric.Editor.Text, Is.EqualTo("4"));
+        Assert.That(changes, Is.EqualTo(new[] { (0m, 4m) }));
+        Assert.That(coordinator.TestingFocusedControl, Is.Not.SameAs(next));
+        if (callbackChange == "disable-next")
+        {
+            Assert.That(next.IsTabStop, Is.False);
+            Assert.That(coordinator.SetKeyboardTarget(next), Is.True,
+                "explicit focus requests remain valid for an enabled, placed non-tab-stop target");
+            Assert.That(coordinator.TestingFocusedControl, Is.SameAs(next));
+        }
+        else if (callbackChange == "remove-next")
+        {
+            Assert.That(next.Parent, Is.Null);
+        }
+        else
+        {
+            Assert.That(coordinator.TestingFocusedControl, Is.SameAs(third),
+                "the callback's newer explicit focus request must win over the stale Tab candidate");
+        }
+    }
+
     [Test]
     public void RepeatTickAdvancesOnceAndPointerReleaseDoesNotAddAnotherStep()
     {
@@ -294,6 +572,201 @@ public sealed class NumericRepeatInputCoverageTests
         Assert.That(numeric.Value, Is.EqualTo(numeric.Increment));
         Assert.That(coordinator.RunNumericRepeatTick(press!), Is.False);
         Assert.That(numeric.Value, Is.EqualTo(numeric.Increment));
+    }
+
+    [Test]
+    public void RepeatTickUsesValidDraftInsteadOfThePreviouslyCommittedValue()
+    {
+        var root = new UiRoot();
+        var numeric = Numeric(); root.Add(numeric);
+        using var coordinator = CreateCoordinator(root, 220, 40);
+        NumericRepeatPress? press = null;
+        var changes = new List<NumericValueChangedEventArgs>();
+        numeric.ValueChanged += (_, change) => changes.Add(change);
+        coordinator.BindNumericRepeat((value, active) => { if (active) press = value; });
+        coordinator.SetKeyboardFocus(true);
+        coordinator.SetKeyboardTarget(numeric.Editor);
+        numeric.Editor.Text = "2";
+        Button increment = (Button)numeric.Children[1];
+        Assert.That(coordinator.TryGetDisplayPlacement(increment, out var bounds, out _), Is.True);
+
+        Assert.That(coordinator.PointerPressed(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2), Is.True);
+        Assert.That(numeric.Value, Is.Zero);
+        Assert.That(coordinator.RunNumericRepeatTick(press!), Is.True);
+
+        Assert.That(numeric.Value, Is.EqualTo(3m));
+        Assert.That(numeric.Editor.Text, Is.EqualTo("3"));
+        Assert.That(changes.Select(change => (change.OldValue, change.NewValue)), Is.EqualTo(new[] { (0m, 3m) }));
+        coordinator.PointerReleased(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
+        Assert.That(numeric.Value, Is.EqualTo(3m));
+        Assert.That(changes, Has.Count.EqualTo(1));
+    }
+
+    [TestCase("draft")]
+    [TestCase("value")]
+    public void RepeatTickRetiresAfterReentrantDraftOrValuePublication(string callbackPoint)
+    {
+        var root = new UiRoot();
+        var numeric = Numeric();
+        numeric.SetRange(0m, 10m);
+        numeric.MaxDecimalPlaces = 1;
+        numeric.Value = 4m;
+        numeric.Editor.Text = "4";
+        root.Add(numeric);
+        using var coordinator = CreateCoordinator(root, 220, 40);
+        NumericRepeatPress? press = null;
+        var changes = new List<(decimal OldValue, decimal NewValue)>();
+        numeric.ValueChanged += (_, change) =>
+        {
+            changes.Add((change.OldValue, change.NewValue));
+            if (callbackPoint == "value" && changes.Count == 1) numeric.Value = 9m;
+        };
+        if (callbackPoint == "draft")
+        {
+            EventHandler replaceDuringNormalisation = null!;
+            replaceDuringNormalisation = (_, _) =>
+            {
+                numeric.Editor.TextChanged -= replaceDuringNormalisation;
+                numeric.Value = 9m;
+            };
+            numeric.Editor.TextChanged += replaceDuringNormalisation;
+        }
+        coordinator.BindNumericRepeat((value, active) => { if (active) press = value; });
+        coordinator.SetKeyboardFocus(true);
+        coordinator.SetKeyboardTarget(numeric.Editor);
+        Button increment = (Button)numeric.Children[1];
+        Assert.That(coordinator.TryGetDisplayPlacement(increment, out var bounds, out _), Is.True);
+        double x = bounds.X + bounds.Width / 2;
+        double y = bounds.Y + bounds.Height / 2;
+        Assert.That(coordinator.PointerPressed(x, y), Is.True);
+        Assert.That(press, Is.Not.Null);
+
+        Assert.That(coordinator.RunNumericRepeatTick(press!), Is.False);
+        (decimal OldValue, decimal NewValue)[] expected = callbackPoint == "draft"
+            ? [(5m, 9m)]
+            : [(4m, 5m), (5m, 9m)];
+        Assert.That(numeric.Value, Is.EqualTo(9m));
+        Assert.That(numeric.Editor.Text, Is.EqualTo("9"));
+        Assert.That(changes, Is.EqualTo(expected));
+
+        Assert.That(coordinator.RunNumericRepeatTick(press!), Is.False);
+        coordinator.PointerReleased(x, y);
+        Assert.That(numeric.Value, Is.EqualTo(9m));
+        Assert.That(numeric.Editor.Text, Is.EqualTo("9"));
+        Assert.That(changes, Is.EqualTo(expected));
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void RepeatTickSaturatesAtDecimalEndpointWithoutTerminalEventOrReleaseStep(bool increment)
+    {
+        var root = new UiRoot();
+        var numeric = Numeric();
+        numeric.SetRange(decimal.MinValue, decimal.MaxValue);
+        numeric.Increment = 2m;
+        numeric.Value = increment ? decimal.MaxValue - 1m : decimal.MinValue + 1m;
+        root.Add(numeric);
+        using var coordinator = CreateCoordinator(root, 220, 40);
+        NumericRepeatPress? press = null;
+        var changes = new List<NumericValueChangedEventArgs>();
+        numeric.ValueChanged += (_, change) => changes.Add(change);
+        coordinator.BindNumericRepeat((value, active) => { if (active) press = value; });
+        coordinator.SetKeyboardFocus(true);
+        coordinator.SetKeyboardTarget(numeric.Editor);
+        Button spinner = (Button)numeric.Children[increment ? 1 : 2];
+        Assert.That(coordinator.TryGetDisplayPlacement(spinner, out var bounds, out _), Is.True);
+
+        Assert.That(coordinator.PointerPressed(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2), Is.True);
+        decimal endpoint = increment ? decimal.MaxValue : decimal.MinValue;
+        Assert.That(coordinator.RunNumericRepeatTick(press!), Is.True);
+        Assert.That(numeric.Value, Is.EqualTo(endpoint));
+        Assert.That(coordinator.RunNumericRepeatTick(press!), Is.False);
+        coordinator.PointerReleased(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
+
+        Assert.That(numeric.Value, Is.EqualTo(endpoint));
+        Assert.That(changes.Select(change => (change.OldValue, change.NewValue)),
+            Is.EqualTo(new[] { (increment ? endpoint - 1m : endpoint + 1m, endpoint) }));
+    }
+
+    [TestCase("keyboard", "bad", NumericCommitRejectionReason.InvalidFormat)]
+    [TestCase("keyboard", "10.01", NumericCommitRejectionReason.OutOfRange)]
+    [TestCase("keyboard", "1.23", NumericCommitRejectionReason.TooManyDecimalPlaces)]
+    [TestCase("click", "bad", NumericCommitRejectionReason.InvalidFormat)]
+    [TestCase("click", "10.01", NumericCommitRejectionReason.OutOfRange)]
+    [TestCase("click", "1.23", NumericCommitRejectionReason.TooManyDecimalPlaces)]
+    [TestCase("repeat", "bad", NumericCommitRejectionReason.InvalidFormat)]
+    [TestCase("repeat", "10.01", NumericCommitRejectionReason.OutOfRange)]
+    [TestCase("repeat", "1.23", NumericCommitRejectionReason.TooManyDecimalPlaces)]
+    public void NumericInputPathsPreserveInvalidDraftRejectionAndDoNotCommit(string route, string draft,
+        NumericCommitRejectionReason expectedReason)
+    {
+        var root = new UiRoot();
+        var numeric = Numeric();
+        numeric.SetRange(0m, 10m);
+        numeric.MaxDecimalPlaces = 1;
+        numeric.Value = 4m;
+        root.Add(numeric);
+        using var coordinator = CreateCoordinator(root, 220, 40);
+        NumericRepeatPress? press = null;
+        var rejected = new List<NumericCommitRejectedEventArgs>();
+        var changed = new List<NumericValueChangedEventArgs>();
+        numeric.CommitRejected += (_, args) => rejected.Add(args);
+        numeric.ValueChanged += (_, args) => changed.Add(args);
+        coordinator.BindNumericRepeat((value, active) => { if (active) press = value; });
+        coordinator.SetKeyboardFocus(true);
+        coordinator.SetKeyboardTarget(numeric.Editor);
+        numeric.Editor.Text = draft;
+
+        if (route == "keyboard")
+        {
+            Assert.That(coordinator.NumericKeyPressed(NumericKey.Up, false, false, false, false), Is.True);
+        }
+        else
+        {
+            Button increment = (Button)numeric.Children[1];
+            Assert.That(coordinator.TryGetDisplayPlacement(increment, out var bounds, out _), Is.True);
+            double x = bounds.X + bounds.Width / 2;
+            double y = bounds.Y + bounds.Height / 2;
+            Assert.That(coordinator.PointerPressed(x, y), Is.True);
+            if (route == "repeat")
+            {
+                Assert.That(press, Is.Not.Null);
+                Assert.That(coordinator.RunNumericRepeatTick(press!), Is.False);
+            }
+            coordinator.PointerReleased(x, y);
+        }
+
+        Assert.That(rejected, Has.Count.EqualTo(1));
+        Assert.That(rejected[0].AttemptedText, Is.EqualTo(draft));
+        Assert.That(rejected[0].Reason, Is.EqualTo(expectedReason));
+        Assert.That(numeric.Value, Is.EqualTo(4m));
+        Assert.That(numeric.Editor.Text, Is.EqualTo("4"));
+        Assert.That(changed, Is.Empty);
+    }
+
+    [Test]
+    public void QueuedRepeatTickAndPointerReleaseAreInertAfterOwnerDisposal()
+    {
+        var root = new UiRoot();
+        var numeric = Numeric(); root.Add(numeric);
+        using var coordinator = CreateCoordinator(root, 220, 40);
+        NumericRepeatPress? press = null;
+        coordinator.BindNumericRepeat((value, active) => { if (active) press = value; });
+        coordinator.SetKeyboardFocus(true);
+        coordinator.SetKeyboardTarget(numeric.Editor);
+        Button increment = (Button)numeric.Children[1];
+        Assert.That(coordinator.TryGetDisplayPlacement(increment, out var bounds, out _), Is.True);
+        Assert.That(coordinator.PointerPressed(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2), Is.True);
+        Assert.That(press, Is.Not.Null);
+
+        numeric.Dispose();
+        var replacement = Numeric();
+        root.Add(replacement);
+
+        Assert.That(coordinator.RunNumericRepeatTick(press!), Is.False);
+        Assert.That(() => coordinator.PointerReleased(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2), Throws.Nothing);
+        Assert.That(numeric.IsDisposed, Is.True);
+        Assert.That(replacement.Value, Is.Zero);
     }
 
     [Test]
@@ -381,6 +854,70 @@ public sealed class NumericRepeatInputCoverageTests
         numeric.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(220));
         numeric.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
         return numeric;
+    }
+
+    private static Button TabButton(string caption)
+    {
+        var button = new Button(caption);
+        button.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        button.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        button.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        return button;
+    }
+
+    private static ControlCoordinator CreateCoordinator(UiRoot root, double width, double height)
+    {
+        TextContentMeasurer measure = (text, family, size, wrap, weight, identity) => new TextContentMetrics(8, 8, 12);
+        var coordinator = new ControlCoordinator(root, () => { }, measureText: measure);
+        coordinator.Update(new LogicalBounds(0, 0, width, height));
+        return coordinator;
+    }
+}
+
+[TestFixture]
+public sealed class DomainUpDownInputCoverageTests
+{
+    [Test]
+    public void NewHigherOverlappingSiblingCancelsHeldSpinnerReleaseAndNextCleanPressWorks()
+    {
+        var root = new UiRoot();
+        var domain = new DomainUpDown(["one", "two"]);
+        domain.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(220));
+        domain.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        root.Add(domain);
+        using var coordinator = CreateCoordinator(root, 220, 80);
+        coordinator.SetKeyboardFocus(true);
+        coordinator.SetKeyboardTarget(domain.Editor);
+        Button next = (Button)domain.Children[2];
+        Assert.That(coordinator.TryGetDisplayPlacement(next, out var spinnerBounds, out _), Is.True);
+        double x = spinnerBounds.X + spinnerBounds.Width / 2;
+        double y = spinnerBounds.Y + spinnerBounds.Height / 2;
+        Assert.That(coordinator.PointerPressed(x, y), Is.True);
+
+        var cover = new Button("cover");
+        cover.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        cover.LocalStyle.Set(LayoutProperties.Position, PositionMode.Absolute);
+        cover.LocalStyle.Set(LayoutProperties.Left, LayoutInset.Pixels(spinnerBounds.X));
+        cover.LocalStyle.Set(LayoutProperties.Top, LayoutInset.Pixels(spinnerBounds.Y));
+        cover.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(spinnerBounds.Width));
+        cover.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(spinnerBounds.Height));
+        cover.LocalStyle.Set(LayoutProperties.ZIndex, 100);
+        int coverClicks = 0;
+        cover.Click += (_, _) => coverClicks++;
+        root.Add(cover);
+        coordinator.Update(new LogicalBounds(0, 0, 220, 80));
+        coordinator.PointerReleased(x, y);
+
+        Assert.That(domain.SelectedIndex, Is.EqualTo(-1));
+        Assert.That(coverClicks, Is.Zero);
+
+        Assert.That(root.Remove(cover), Is.True);
+        coordinator.Update(new LogicalBounds(0, 0, 220, 80));
+        Assert.That(coordinator.PointerPressed(x, y), Is.True);
+        coordinator.PointerReleased(x, y);
+
+        Assert.That(domain.SelectedIndex, Is.EqualTo(0));
+        Assert.That(domain.SelectedItem, Is.EqualTo("one"));
     }
 
     private static ControlCoordinator CreateCoordinator(UiRoot root, double width, double height)
