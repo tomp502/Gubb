@@ -6157,11 +6157,11 @@ internal sealed class ControlCoordinator : IDisposable
     {
         InvalidateTextWordClickCandidate();
         using var trace = UiBenchmarkTrace.Begin(_traceIdentity, "input.wheel");
-        VerifyOwnerThread(); ThrowIfDisposed(); EnsureCurrent();
+        VerifyOwnerThread(); ThrowIfDisposed();
+        if (!PreparePointerWheelCurrent(offerPublic)) return;
         CancelOwnedPointerOperationForCompetingInput();
         if (_disposed || SuppressFocusTraversalAndPointerWheel) return;
-        EnsureCurrent();
-        if (_disposed || SuppressFocusTraversalAndPointerWheel) return;
+        if (!PreparePointerWheelCurrent(offerPublic) || _disposed || SuppressFocusTraversalAndPointerWheel) return;
         if (offerPublic && nativeEligibility?.Invoke() == false) return;
 
         UiElement? hit = GetPointerWheelHit(x, y, out Control? stockTarget);
@@ -6177,8 +6177,7 @@ internal sealed class ControlCoordinator : IDisposable
             if (publicOwner.RaisePointerWheel(args)) return;
 
             if (_disposed || nativeEligibility?.Invoke() == false) return;
-            EnsureCurrent();
-            if (_disposed || nativeEligibility?.Invoke() == false ||
+            if (!PreparePointerWheelCurrent(offerPublic) || _disposed || nativeEligibility?.Invoke() == false ||
                 !IsCurrentPointerWheelTarget(originalHit, hitAttachment, publicOwner, ownerAttachment,
                 stockTarget, x, y)) return;
         }
@@ -6188,16 +6187,62 @@ internal sealed class ControlCoordinator : IDisposable
         double dx = unit == PointerWheelDeltaUnit.Detents ? -horizontal * ScrollBar.WheelStep : horizontal;
         double dy = unit == PointerWheelDeltaUnit.Detents ? -vertical * ScrollBar.WheelStep : vertical;
         if (shift && horizontal == 0) { dx = dy; dy = 0; }
-        ScrollViewportWheel(x, y, dx, dy);
+        ScrollViewportWheel(hit, x, y, dx, dy);
     }
+
+    private bool PreparePointerWheelCurrent(bool offerPublic)
+    {
+        if (!CanUseCompletedPointerWheelLayout(offerPublic))
+        {
+            EnsureCurrent();
+            return !_disposed && (!_usesBlockLayout || !NeedsHostedPointerRefresh());
+        }
+
+        BlockLayoutResult completed = _completedBlockLayout!;
+        RootMembershipIndex membership = GetRootMembershipIndex()!;
+        LogicalBounds viewport = _viewport;
+        long rootAttachment = _root.AttachmentVersion;
+        ProcessEnsureCurrentTail();
+        if (!_disposed && (_stateChanged || NeedsHostedPointerRefresh())) EnsureCurrent();
+        return !_disposed && !_updating && !_stateChanged && !NeedsHostedPointerRefresh() &&
+            _hasViewport && _hasHostViewport && _viewport == viewport &&
+            _root.AttachmentVersion == rootAttachment && ReferenceEquals(_completedBlockLayout, completed) &&
+            ReferenceEquals(GetRootMembershipIndex(), membership);
+    }
+
+    private bool CanUseCompletedPointerWheelLayout(bool offerPublic) =>
+        offerPublic && !_disposed && !_updating && !_stateChanged && !_processingTreeContinuations &&
+        !_processingClassifiedChange && !_semanticInvocation && _activeLayoutPreparationOwner is null &&
+        _usesBlockLayout && _hasViewport && _hasHostViewport && !NeedsHostedPointerRefresh() &&
+        _modelDirty &&
+        _completedBlockLayout is not null && GetRootMembershipIndex() is not null &&
+        _pendingInputOwners.Length == 0 && _pendingStyleStateElements is not { Count: > 0 } &&
+        _inputOwner == InputOwner.None && _activeControl is null &&
+        _activePhysicalPointerOwner is null && _activePhysicalPointerToken is null &&
+        _dragDrop?.HasInputOperation != true && _dragDrop?.IsDispatchingTerminal != true;
 
     private UiElement? GetPointerWheelHit(double x, double y, out Control? stockTarget)
     {
-        stockTarget = HitTest(x, y);
-        if (stockTarget is not null) return stockTarget;
-        if (_hasHostViewport && !_viewport.Contains(x, y) ||
-            !_usesBlockLayout || _completedBlockLayout is not { } layout) return null;
-        return FindHoverTarget(layout, x, y);
+        if (!_usesBlockLayout)
+        {
+            stockTarget = HitTest(x, y);
+            return stockTarget;
+        }
+
+        stockTarget = null;
+        if (_completedBlockLayout is not { } layout) return null;
+        if (_hasHostViewport && !_viewport.Contains(x, y)) return null;
+        UiElement? hit = FindHoverTarget(layout, x, y);
+        for (UiElement? current = hit; current is not null; current = current.Parent as UiElement)
+        {
+            if (current is Control control && ContainsCurrentControl(control) && HasPlacement(control) &&
+                IsPlacementHit(control, x, y))
+            {
+                stockTarget = control;
+                break;
+            }
+        }
+        return hit;
     }
 
     private bool TryGetPointerWheelOwner(UiElement hit, out UiElement owner, out LogicalBounds contentBounds)
@@ -6223,7 +6268,7 @@ internal sealed class ControlCoordinator : IDisposable
     private bool IsCurrentPointerWheelTarget(UiElement hit, long hitAttachment, UiElement owner,
         long ownerAttachment, Control? stockTarget, double x, double y)
     {
-        if (_disposed || _updating || _modelDirty || _stateChanged ||
+        if (!IsPointerWheelGeometryCurrent() ||
             _hasHostViewport && !_viewport.Contains(x, y) || SuppressFocusTraversalAndPointerWheel ||
             hit.IsDisposed || hit.IsDetaching || owner.IsDisposed || owner.IsDetaching ||
             hit.AttachmentVersion != hitAttachment || owner.AttachmentVersion != ownerAttachment ||
@@ -6242,54 +6287,34 @@ internal sealed class ControlCoordinator : IDisposable
         return ReferenceEquals(currentOwner, owner);
     }
 
+    private bool IsPointerWheelGeometryCurrent() =>
+        !_disposed && !_updating && !_stateChanged &&
+        (_usesBlockLayout
+            ? _hasViewport && _hasHostViewport && _completedBlockLayout is not null &&
+                GetRootMembershipIndex() is not null && (_modelDirty || _blockInvalidation == UiChangeKind.None) &&
+                !NeedsHostedPointerRefresh()
+            : !_modelDirty);
+
     private bool IsPointerWheelElementEnabled(UiElement element) => element is Control control
         ? IsEnabled(control)
         : ControlEnabledState.IsEnabled(element);
 
-    private void ScrollViewportWheel(double x, double y, double dx, double dy)
+    private void ScrollViewportWheel(UiElement? hit, double x, double y, double dx, double dy)
     {
-        if (!double.IsFinite(dx) || !double.IsFinite(dy) || dx == 0 && dy == 0 || !_usesBlockLayout || _completedBlockLayout is not { } layout) return;
-        HashSet<UiElement>? visibleAtPointer = null;
-        IReadOnlyList<UiElement> drawOrder = layout.DrawOrder;
-        UiElement? deepest = null;
-        for (int index = drawOrder.Count - 1; index >= 0; index--)
+        if (!double.IsFinite(dx) || !double.IsFinite(dy) || dx == 0 && dy == 0 || hit is null ||
+            !_usesBlockLayout || _completedBlockLayout is not { } layout || GetRootMembershipIndex() is null) return;
+        for (UiElement? current = hit; current is not null; current = current.Parent as UiElement)
         {
-            UiElement element = drawOrder[index];
-            if (!layout.TryGetScrollState(element, out var state) || state.ModeX != OverflowMode.Auto && state.ModeY != OverflowMode.Auto ||
-                !layout.TryGetDisplayBounds(element, out var box) || !layout.TryGetClip(element, out var clip) ||
-                !clip.Contains(x, y) || !box.ContentBox.Contains(x, y)) continue;
-            if (!IsVisible(element))
-            {
-                visibleAtPointer ??= CollectVisibleWheelAncestors(layout, x, y);
-                if (!visibleAtPointer.Contains(element)) continue;
-            }
-            if (!element.IsScrollInputEnabled(this)) continue;
-            deepest = element;
-            break;
-        }
-        if (deepest is null) return;
-        for (UiElement? current = deepest; current is not null; current = current.Parent as UiElement)
-        {
-            if (!layout.TryGetScrollState(current, out var state) || state.ModeX != OverflowMode.Auto && state.ModeY != OverflowMode.Auto ||
-                !current.IsScrollInputEnabled(this) || !current.CanScroll(dx, dy)) continue;
+            if (current.IsDisposed || current.IsDetaching || current.OwnerThreadId != _ownerThreadId ||
+                !ContainsCurrentElement(current) || !IsInRoot(current) ||
+                !layout.TryGetScrollState(current, out var state) ||
+                state.ModeX != OverflowMode.Auto && state.ModeY != OverflowMode.Auto ||
+                !layout.TryGetDisplayBounds(current, out LayoutBox box) ||
+                !layout.TryGetClip(current, out LogicalBounds clip) || !clip.Contains(x, y) ||
+                !box.ContentBox.Contains(x, y) || !current.IsScrollInputEnabled(this) || !current.CanScroll(dx, dy)) continue;
             current.ScrollBy(dx, dy);
             return;
         }
-    }
-
-    private HashSet<UiElement> CollectVisibleWheelAncestors(BlockLayoutResult layout, double x, double y)
-    {
-        var visibleAtPointer = new HashSet<UiElement>(ReferenceEqualityComparer.Instance);
-        foreach (UiElement element in _elements)
-        {
-            if (!layout.TryGetDisplayBounds(element, out LayoutBox visibleBox) ||
-                !layout.TryGetClip(element, out LogicalBounds visibleClip) || !IsVisible(element) ||
-                !visibleClip.Contains(x, y) ||
-                !visibleBox.BorderBox.Contains(x, y)) continue;
-            for (UiElement? current = element; current is not null; current = current.Parent as UiElement)
-                visibleAtPointer.Add(current);
-        }
-        return visibleAtPointer;
     }
 
     internal bool IsInputEnabled(Control control) => IsEnabled(control);
@@ -7176,15 +7201,17 @@ internal sealed class ControlCoordinator : IDisposable
             else UpdateLegacy(_viewport, _layout);
         }
         ThrowIfDisposed();
-        if (!_updating)
-        {
-            ProcessTreeContinuations();
-            if (_activePhysicalPointerOwner is { } owner && _activePhysicalPointerToken is { } token &&
-                owner.OwnsPointerOperationLifecycleToken(token) &&
-                !owner.ReconcileOwnedPointerOperation(token, candidate: null, afterLayout: false,
-                    validatePointerOwnerGeometry: true, root: this)) CancelInput(reconciliation: true);
-            _dragDrop?.DrainPending();
-        }
+        if (!_updating) ProcessEnsureCurrentTail();
+    }
+
+    private void ProcessEnsureCurrentTail()
+    {
+        ProcessTreeContinuations();
+        if (_activePhysicalPointerOwner is { } owner && _activePhysicalPointerToken is { } token &&
+            owner.OwnsPointerOperationLifecycleToken(token) &&
+            !owner.ReconcileOwnedPointerOperation(token, candidate: null, afterLayout: false,
+                validatePointerOwnerGeometry: true, root: this)) CancelInput(reconciliation: true);
+        _dragDrop?.DrainPending();
     }
 
     private void ProcessTreeContinuations()

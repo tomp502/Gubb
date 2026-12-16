@@ -149,6 +149,7 @@ public sealed class UiDragDrop
 
     internal bool HasInteraction => _session is not null;
     internal bool HasInputOperation => _session is not null || _terminatingSession is not null;
+    internal bool IsDispatchingTerminal => _dispatchingTerminal;
     internal long SessionId => _session?.Id ?? _terminatingSession?.Id ?? 0;
 
     internal void Bind(Gubb.Controls.ControlCoordinator coordinator, TextContentMeasurer? measureText,
