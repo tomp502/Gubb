@@ -43,34 +43,44 @@ internal sealed class RootPresentationTransitions
     {
         ArgumentNullException.ThrowIfNull(beforeSnapshot);
         var candidates = new Dictionary<UiElement, TransitionCandidatePair>(ReferenceEqualityComparer.Instance);
-        foreach (UiElement element in UiNode.EnumerateAllElements(_root))
+        void Visit(UiNode node)
         {
-            TransitionBeforeValues before = beforeSnapshot.Values.TryGetValue(element, out var existing) ? existing : default;
-            double beforeRadius = before.HasBorderRadius ? before.BorderRadius :
-                element.TryGetBorderRadiusTarget(out var oldRadiusTarget) ? oldRadiusTarget.Value : 0;
-            RgbaColor? beforeBackground = before.HasBackgroundColor ? before.BackgroundColor :
-                element.TryGetBackgroundColorTarget(out var oldBackgroundTarget) ? oldBackgroundTarget.Value : null;
-            double? inheritedRadius = null;
-            EffectiveStyle<RgbaColor?>? inheritedBackground = null;
-            if (element.TryGetBorderRadiusTarget(out var currentRadiusTarget) && currentRadiusTarget.Source.Origin == StyleOrigin.Inherited &&
-                currentRadiusTarget.Source.InheritedFrom is UiElement radiusParent)
-                inheritedRadius = candidates.TryGetValue(radiusParent, out var radiusParentCandidate)
-                    ? radiusParentCandidate.BorderRadius.Presentation?.Value
-                    : SampleCommittedTransitions(radiusParent, timestamp,
-                        new Dictionary<UiElement, TransitionCandidatePair>(ReferenceEqualityComparer.Instance)).BorderRadius.Presentation?.Value;
-            if (element.TryGetBackgroundColorTarget(out var currentBackgroundTarget) && currentBackgroundTarget.Source.Origin == StyleOrigin.Inherited &&
-                currentBackgroundTarget.Source.InheritedFrom is UiElement backgroundParent)
-                inheritedBackground = candidates.TryGetValue(backgroundParent, out var backgroundParentCandidate)
-                    ? backgroundParentCandidate.BackgroundColor.Presentation
-                    : SampleCommittedTransitions(backgroundParent, timestamp,
-                        new Dictionary<UiElement, TransitionCandidatePair>(ReferenceEqualityComparer.Instance)).BackgroundColor.Presentation;
-            bool rendered = true;
-            for (UiElement? ancestor = element; ancestor is not null; ancestor = ancestor.Parent)
-                if (ancestor.TryGetEffectiveStyle(LayoutProperties.Display, out var display) && display.Value == LayoutDisplay.None)
-                { rendered = false; break; }
-            candidates[element] = new TransitionCandidatePair(
-                element.BuildBorderRadiusUpdate(beforeRadius, timestamp, rendered, inheritedRadius),
-                element.BuildBackgroundColorUpdate(beforeBackground, timestamp, rendered, inheritedBackground));
+            if (node is UiElement omitted && omitted.StoredDisplay == LayoutDisplay.None) return;
+            if (node is UiElement element)
+            {
+                TransitionBeforeValues before = beforeSnapshot.Values.TryGetValue(element, out var existing) ? existing : default;
+                double beforeRadius = before.HasBorderRadius ? before.BorderRadius :
+                    element.TryGetBorderRadiusTarget(out var oldRadiusTarget) ? oldRadiusTarget.Value : 0;
+                RgbaColor? beforeBackground = before.HasBackgroundColor ? before.BackgroundColor :
+                    element.TryGetBackgroundColorTarget(out var oldBackgroundTarget) ? oldBackgroundTarget.Value : null;
+                double? inheritedRadius = null;
+                EffectiveStyle<RgbaColor?>? inheritedBackground = null;
+                if (element.TryGetBorderRadiusTarget(out var currentRadiusTarget) &&
+                    currentRadiusTarget.Source.Origin == StyleOrigin.Inherited &&
+                    currentRadiusTarget.Source.InheritedFrom is UiElement radiusParent)
+                    inheritedRadius = candidates.TryGetValue(radiusParent, out var radiusParentCandidate)
+                        ? radiusParentCandidate.BorderRadius.Presentation?.Value
+                        : SampleCommittedTransitions(radiusParent, timestamp,
+                            new Dictionary<UiElement, TransitionCandidatePair>(ReferenceEqualityComparer.Instance)).BorderRadius.Presentation?.Value;
+                if (element.TryGetBackgroundColorTarget(out var currentBackgroundTarget) &&
+                    currentBackgroundTarget.Source.Origin == StyleOrigin.Inherited &&
+                    currentBackgroundTarget.Source.InheritedFrom is UiElement backgroundParent)
+                    inheritedBackground = candidates.TryGetValue(backgroundParent, out var backgroundParentCandidate)
+                        ? backgroundParentCandidate.BackgroundColor.Presentation
+                        : SampleCommittedTransitions(backgroundParent, timestamp,
+                            new Dictionary<UiElement, TransitionCandidatePair>(ReferenceEqualityComparer.Instance)).BackgroundColor.Presentation;
+                candidates[element] = new TransitionCandidatePair(
+                    element.BuildBorderRadiusUpdate(beforeRadius, timestamp, rendered: true, inheritedPresentation: inheritedRadius),
+                    element.BuildBackgroundColorUpdate(beforeBackground, timestamp, rendered: true, inheritedPresentation: inheritedBackground));
+            }
+            foreach (UiNode child in node.InternalChildren) Visit(child);
+        }
+        Visit(_root);
+        bool IsRootedInThisRoot(UiElement element)
+        {
+            for (UiNode? current = element; current is not null; current = current.Parent)
+                if (ReferenceEquals(current, _root)) return true;
+            return false;
         }
         bool hasActiveTransitions = false;
         foreach (var pair in candidates)
@@ -79,6 +89,8 @@ internal sealed class RootPresentationTransitions
             pair.Key.CommitBackgroundColorUpdate(pair.Value.BackgroundColor);
             hasActiveTransitions |= pair.Key.HasActiveBorderRadiusTransition || pair.Key.HasActiveBackgroundColorTransition;
         }
+        foreach (UiElement element in beforeSnapshot.Values.Keys)
+            if (!candidates.ContainsKey(element) && IsRootedInThisRoot(element)) element.ClearStyleTransitionState();
         _hasActiveTransitions = hasActiveTransitions;
     }
 
@@ -87,7 +99,8 @@ internal sealed class RootPresentationTransitions
         if (!_hasActiveTransitions) return;
         var sampled = new Dictionary<UiElement, TransitionCandidatePair>(ReferenceEqualityComparer.Instance);
         foreach (UiElement element in UiNode.EnumerateAllElements(_root))
-            _ = SampleCommittedTransitions(element, timestamp, sampled);
+            if (element.HasCommittedBorderRadius || element.HasCommittedBackgroundColor)
+                _ = SampleCommittedTransitions(element, timestamp, sampled);
         bool hasActiveTransitions = false;
         foreach (var pair in sampled)
         {

@@ -3379,8 +3379,9 @@ internal sealed class ControlCoordinator : IDisposable
                 _blockInvalidation = UiChangeKind.None;
                 _modelDirty = false;
             }
+            HashSet<Control> committedVisibleControls = _candidateVisibleControls ?? CaptureVisibleControls();
             _presentationTransitions.Commit(transitionBeforeValues, radiusTimestamp);
-            _committedVisibleControls = _candidateVisibleControls ?? CaptureVisibleControls();
+            _committedVisibleControls = committedVisibleControls;
         }
         catch (Exception error) { updateFailure = error; throw; }
         finally
@@ -7724,9 +7725,9 @@ internal sealed class ControlCoordinator : IDisposable
                 EnsureLayoutPreparationOwnerIsCurrent(participant.Key, participant.Value);
             if (_prepareInline is not null) BlockLayout.ValidateInlineStyles(_root);
             candidateBeingPublished = candidate;
-            candidate.CommitScrollState();
-            _presentationTransitions.Commit(transitionBeforeValues, radiusTimestamp);
             HashSet<Control> committedVisibleControls = _candidateVisibleControls ?? CaptureVisibleControls();
+            _presentationTransitions.Commit(transitionBeforeValues, radiusTimestamp);
+            candidate.CommitScrollState();
             _completedBlockLayout = candidate;
             _committedVisibleControls = committedVisibleControls;
             _root.PublishSharedLayout(candidate);
