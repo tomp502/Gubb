@@ -7028,7 +7028,7 @@ internal sealed class ControlCoordinator : IDisposable
             _activeLayoutPreparationOwner is not null ||
             _completedBlockLayout is not { } completed || GetRootMembershipIndex() is not { } membership ||
             !membership.Members.Contains(element) || element.IsDisposed || element.IsDetaching ||
-            !element.IsAttached || element.OwnerThreadId != _ownerThreadId ||
+            element.OwnerThreadId != _ownerThreadId ||
             element.InternalChildren.Any(child => child is UiElement) ||
             !element.HasCommittedBackgroundColor || !completed.TryGetDisplayBounds(element, out _))
             return false;
