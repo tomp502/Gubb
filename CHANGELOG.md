@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Performance
+
+- Live Dashboard does less work while prices update and flash. In one 30-second benchmark, estimated allocation rate fell from 463 to 42 MiB/s and the 95th-percentile gap between successful draws fell from 40 to 33 ms. [See the measured settings and results](https://tomp502.github.io/Gubb/dashboard-benchmark.html).
+
 ### Styling and controls
 
 - A control directly under the form root can use `display: inherit` to take the root's display value.

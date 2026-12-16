@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <script src="theme.js"></script>
+  <title>Live Dashboard benchmark</title>
+  <link rel="stylesheet" href="docs.css">
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header class="site-header"><a class="brand" href="index.html">Gubb documentation</a></header>
+  <div class="docs-layout">
+    <nav class="docs-nav" aria-label="Documentation">
+      <a href="index.html">Docs home</a>
+      <a href="api/index.html">API reference</a>
+      <a href="dashboard-benchmark.html" aria-current="page">Live Dashboard benchmark</a>
+    </nav>
+    <main id="content" tabindex="-1"><article>
+      <h1>Live Dashboard benchmark</h1>
+      <p class="lede">One 30-second Release run before and after a performance change, using the Live Dashboard benchmark panel.</p>
+
+      <h2 id="results">Results</h2>
+      <div class="table-scroll" role="region" aria-label="Benchmark results" tabindex="0">
+        <table>
+          <caption>Before and after results from one run of each build</caption>
+          <thead>
+            <tr>
+              <th scope="col">Measurement</th>
+              <th scope="col">Before</th>
+              <th scope="col">After</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">Estimated managed allocation</th><td>13.58 GiB</td><td>1.22 GiB</td></tr>
+            <tr><th scope="row">Estimated allocation rate</th><td>463.43 MiB/s</td><td>41.81 MiB/s</td></tr>
+            <tr><th scope="row">Total GC suspension</th><td>2,227.2 ms</td><td>77.9 ms</td></tr>
+            <tr><th scope="row">Longest GC pause</th><td>20.79 ms</td><td>18.06 ms</td></tr>
+            <tr><th scope="row">GC pauses counted</th><td>888</td><td>85</td></tr>
+            <tr><th scope="row">Successful host draws</th><td>40.9/s</td><td>80.0/s</td></tr>
+            <tr><th scope="row">Gap between successful draws, 95th percentile</th><td>40.22 ms</td><td>33.01 ms</td></tr>
+            <tr><th scope="row">Gap between successful draws, maximum</th><td>106.54 ms</td><td>88.02 ms</td></tr>
+            <tr><th scope="row">Feed updates applied</th><td>796</td><td>796</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="settings">Benchmark settings</h2>
+      <ul>
+        <li>64 rows and 3 price columns.</li>
+        <li>A seeded feed at 24 updates per second, with 24 extra arrivals around 15 seconds.</li>
+        <li>30 seconds, one post per update, motion on and price flashes on.</li>
+        <li>960 × 600 logical pixels at 1× scale, with no resize.</li>
+        <li>Windows Release build, Win32 Vulkan with FIFO presentation on an NVIDIA GeForce RTX 5070 Ti using driver 617.14.</li>
+      </ul>
+
+      <h2 id="limits">How to read these results</h2>
+      <p>Each build has one run. Allocation estimates come from Windows tracing of the whole Dashboard process, including the Benchmark panel, over the 30 seconds ending at the receipt write. The runs had different quiet-feed warm-up lengths, and manual scroll timing was not recorded.</p>
+      <p>Draw gaps are intervals between successful host draws.</p>
+    </article></main>
+    <footer>Gubb documentation</footer>
+  </div>
+</body>
+</html>
