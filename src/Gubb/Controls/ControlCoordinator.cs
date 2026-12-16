@@ -6892,6 +6892,7 @@ internal sealed class ControlCoordinator : IDisposable
     {
         LocalStyleMutation? backgroundReplacement = origin is UiElement backgroundElement
             ? backgroundElement.TakeNotifyingBackgroundColorReplacement() : null;
+        _root.ProtectDeferredPresentationSampleBeforeChange();
         if (kind == UiChangeKind.Style && backgroundReplacement is { } mutation &&
             origin is UiElement changedElement && TryApplyLocalBackgroundColorReplacement(changedElement, mutation))
             kind = UiChangeKind.Paint;
@@ -7297,11 +7298,29 @@ internal sealed class ControlCoordinator : IDisposable
         if (_updating) throw new InvalidOperationException("Control updates cannot be reentered.");
         if (!forceLayout && !needsInitialHostedStylePass && _hasViewport && _viewport == viewport && _blockInvalidation == UiChangeKind.None && !_stateChanged)
             return;
+        UiChangeKind deferredStartInvalidation = _blockInvalidation;
+        RootMembershipIndex? deferredStartMembership = GetRootMembershipIndex();
+        bool deferTransitionCapture = _usesBlockLayout && !forceLayout && !needsInitialHostedStylePass &&
+            _hasViewport && _hasHostViewport && _viewport == viewport && _completedBlockLayout is not null &&
+            deferredStartInvalidation != UiChangeKind.None &&
+            (deferredStartInvalidation & ~(UiChangeKind.Paint | UiChangeKind.Caret)) == UiChangeKind.None &&
+            _modelDirty && !_stateChanged && !_root.ResolveAllStyles && _root.HasParticipatingStyles &&
+            !_root.PresentationInputsUnsettled && !_presentationTransitions.HasActiveTransitions &&
+            !_presentationTransitions.HasDeferredCapture && _inputOwner == InputOwner.None && _activeControl is null &&
+            _activePhysicalPointerOwner is null && _activePhysicalPointerToken is null &&
+            _dragDrop?.HasInputOperation != true && _dragDrop?.IsDispatchingTerminal != true &&
+            !_processingTreeContinuations && !_processingClassifiedChange && !_semanticInvocation &&
+            _activeLayoutPreparationOwner is null && _pendingStyleStateElements is not { Count: > 0 } &&
+            _pendingLocalGeometryBatches is null && _pendingSplitLocalGeometry is null &&
+            _pendingLocalLabelChange is null && deferredStartMembership is { LayoutPreparationOwners.Length: 0,
+                PendingInputOwners.Length: 0 };
+        long deferredStartChangeVersion = _blockChangeVersion;
+        long deferredStartModelRevision = _modelRevision;
         _updating = true;
         _candidateVisibleControls = _committedVisibleControls;
         long initiatingRootAttachment = _root.AttachmentVersion;
         long radiusTimestamp = 0;
-        RootPresentationTransitions.BeforeSnapshot transitionBeforeValues = null!;
+        RootPresentationTransitions.BeforeSnapshot? transitionBeforeValues = null;
         List<ControlPlacement>? previousPlacements = null;
         var previousLayout = _completedBlockLayout;
         List<(UiElement Owner, object Token)>? stagedLayoutCandidateAdjustments = null;
@@ -7535,7 +7554,8 @@ internal sealed class ControlCoordinator : IDisposable
         try
         {
             radiusTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
-            transitionBeforeValues = _presentationTransitions.CaptureBefore(radiusTimestamp);
+            if (deferTransitionCapture) _presentationTransitions.BeginDeferredCapture(radiusTimestamp);
+            else transitionBeforeValues = _presentationTransitions.CaptureBefore(radiusTimestamp);
             bool viewportChanged = !_hasViewport || _viewport != viewport;
             _viewport = viewport;
             _hasViewport = true;
@@ -7871,7 +7891,34 @@ internal sealed class ControlCoordinator : IDisposable
             if (_prepareInline is not null) BlockLayout.ValidateInlineStyles(_root);
             candidateBeingPublished = candidate;
             HashSet<Control> committedVisibleControls = _candidateVisibleControls ?? CaptureVisibleControls();
-            _presentationTransitions.Commit(transitionBeforeValues, radiusTimestamp);
+            bool canSkipTransitionPublication = deferTransitionCapture &&
+                _presentationTransitions.HasDeferredCapture && !_presentationTransitions.HasMaterializedDeferredCapture &&
+                !_root.PresentationInputsUnsettled && !_presentationTransitions.HasActiveTransitions &&
+                _blockChangeVersion == deferredStartChangeVersion && _modelRevision == deferredStartModelRevision &&
+                _root.AttachmentVersion == initiatingRootAttachment && _viewport == viewport &&
+                ReferenceEquals(_completedBlockLayout, previousLayout) && ReferenceEquals(candidate, previousLayout) &&
+                ReferenceEquals(GetRootMembershipIndex(), deferredStartMembership) &&
+                _blockInvalidation == deferredStartInvalidation && invalidation == deferredStartInvalidation &&
+                !resolveStyles && !styleLayoutChanged && !needsLayout && !preparationsChanged &&
+                !layoutPreparationsChanged && preparedLayoutOwners.Count == 0 &&
+                stagedLayoutCandidateAdjustments is null && !_stateChanged &&
+                _pendingStyleStateElements is not { Count: > 0 } && _inputOwner == InputOwner.None &&
+                _activeControl is null && _activePhysicalPointerOwner is null && _activePhysicalPointerToken is null &&
+                _dragDrop?.HasInputOperation != true && _dragDrop?.IsDispatchingTerminal != true;
+            if (canSkipTransitionPublication)
+                _ = _presentationTransitions.EndDeferredCapture();
+            else
+            {
+                if (deferTransitionCapture)
+                {
+                    transitionBeforeValues = _presentationTransitions.GetOrMaterializeDeferredCapture()
+                        ?? throw new InvalidOperationException("The deferred transition snapshot was not available for publication.");
+                    transitionBeforeValues = _presentationTransitions.EndDeferredCapture() ?? transitionBeforeValues;
+                }
+                if (transitionBeforeValues is null)
+                    throw new InvalidOperationException("The transition snapshot was not captured before style preparation.");
+                _presentationTransitions.Commit(transitionBeforeValues, radiusTimestamp);
+            }
             candidate.CommitScrollState();
             _completedBlockLayout = candidate;
             _committedVisibleControls = committedVisibleControls;
@@ -7890,11 +7937,13 @@ internal sealed class ControlCoordinator : IDisposable
         catch (Exception error)
         {
             updateFailure = error;
+            _ = _presentationTransitions.EndDeferredCapture();
             RestoreAbandonedLayoutAttempt(force: true);
             throw;
         }
         finally
         {
+            _ = _presentationTransitions.EndDeferredCapture();
             Exception? cleanupFailure = null;
             if (!completedFieldsPublished)
             {

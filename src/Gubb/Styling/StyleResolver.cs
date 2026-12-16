@@ -570,6 +570,7 @@ public sealed class StyleResolver
         _previousSuccessfulSnapshot = null;
         ArgumentNullException.ThrowIfNull(root);
         root.VerifyOwnerThread();
+        root.MarkPresentationInputsUnsettled();
         bool previousWasParticipating = hostedInput?.PreviousWasParticipating ?? root.HasParticipatingStyles;
         root.HasParticipatingStyles = false;
         using var passTiming = UiBenchmarkTrace.BeginStylePassTiming();

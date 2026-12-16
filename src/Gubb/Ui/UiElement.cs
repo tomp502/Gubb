@@ -1304,6 +1304,9 @@ public class UiElement : UiNode
     private void OnLocalStyleValueChanged(IStyleProperty property, bool hadOldValue, object? oldValue,
         bool hasNewValue, object? newValue)
     {
+        if (ReferenceEquals(property, StyleProperties.BorderRadius) && _hasCommittedRadiusTarget ||
+            ReferenceEquals(property, StyleProperties.BackgroundColor) && _hasCommittedBackgroundTarget)
+            FindOwnerRootForStyle(this)?.ProtectDeferredPresentationSampleBeforeChange();
         OnOwnedLocalStyleValueChanged(property, hadOldValue, oldValue, hasNewValue, newValue);
 
         if (hasNewValue && ReferenceEquals(property, StyleProperties.BorderRadius) &&
@@ -1536,6 +1539,8 @@ public class UiElement : UiNode
     internal void OnOwnerDetaching()
     {
         Exception? failure = null;
+        if (_hasCommittedRadiusTarget || _hasCommittedBackgroundTarget)
+            FindOwnerRootForStyle(this)?.ProtectDeferredPresentationSampleBeforeChange();
         ClearStyleTransitionState();
         try { SetInteractionState(hovered: false, active: false, focused: false); }
         catch (Exception error) { failure = error; }
@@ -1841,6 +1846,8 @@ public class UiElement : UiNode
 /// <remarks>A root has no parent. A host attaches it as the top-level element for layout and input.</remarks>
 public sealed class UiRoot : UiElement
 {
+    private RootPresentationTransitions? _deferredPresentationOwner;
+    private bool _presentationInputsUnsettled;
     private StyleSheet[] _styleSheets = [];
     private StyleSheet[] _themeStyleSheets = [SuppliedThemes.GubbLight];
     private long _themeStyleSheetWriteVersion;
@@ -1857,6 +1864,36 @@ public sealed class UiRoot : UiElement
     private bool _styleDiagnosticsTruncated;
     internal bool ResolveAllStyles { get; set; }
     internal bool HasParticipatingStyles { get; set; }
+    internal bool PresentationInputsUnsettled => _presentationInputsUnsettled;
+    internal void BeginDeferredPresentationSample(RootPresentationTransitions owner)
+    {
+        VerifyOwnerThread();
+        if (_deferredPresentationOwner is not null && !ReferenceEquals(_deferredPresentationOwner, owner))
+            throw new InvalidOperationException("A presentation sample is already deferred for this root.");
+        _deferredPresentationOwner = owner;
+    }
+    internal void EndDeferredPresentationSample(RootPresentationTransitions owner)
+    {
+        if (ReferenceEquals(_deferredPresentationOwner, owner)) _deferredPresentationOwner = null;
+    }
+    internal void ProtectDeferredPresentationSampleBeforeChange()
+    {
+        RootPresentationTransitions? owner = _deferredPresentationOwner;
+        if (owner is null) return;
+        VerifyOwnerThread();
+        owner.ProtectDeferredSampleBeforeChange();
+    }
+    internal void ClearPresentationInputsUnsettled()
+    {
+        VerifyOwnerThread();
+        _presentationInputsUnsettled = false;
+    }
+    internal void MarkPresentationInputsUnsettled()
+    {
+        VerifyOwnerThread();
+        _deferredPresentationOwner?.ProtectDeferredSampleBeforeChange();
+        _presentationInputsUnsettled = true;
+    }
     /// <summary>Gets a read-only snapshot of application style sheets assigned to this root.</summary>
     public IReadOnlyList<StyleSheet> StyleSheets { get { VerifyOwnerThread(); return Array.AsReadOnly(_styleSheets); } }
     /// <summary>Gets a read-only snapshot of framework theme style sheets assigned to this root.</summary>

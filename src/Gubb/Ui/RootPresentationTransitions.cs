@@ -7,6 +7,9 @@ internal sealed class RootPresentationTransitions
 {
     private readonly UiRoot _root;
     private bool _hasActiveTransitions;
+    private bool _deferredCaptureActive;
+    private long _deferredCaptureTimestamp;
+    private BeforeSnapshot? _deferredBeforeSnapshot;
 
     private readonly record struct TransitionCandidatePair(UiElement.RadiusPresentationCandidate BorderRadius,
         UiElement.BackgroundColorPresentationCandidate BackgroundColor);
@@ -21,6 +24,53 @@ internal sealed class RootPresentationTransitions
     internal RootPresentationTransitions(UiRoot root) => _root = root ?? throw new ArgumentNullException(nameof(root));
 
     internal bool HasActiveTransitions => _hasActiveTransitions;
+    internal bool HasDeferredCapture => _deferredCaptureActive;
+    internal bool HasMaterializedDeferredCapture => _deferredBeforeSnapshot is not null;
+
+    internal void BeginDeferredCapture(long timestamp)
+    {
+        _root.VerifyOwnerThread();
+        if (_deferredCaptureActive) throw new InvalidOperationException("A transition snapshot is already deferred.");
+        _root.BeginDeferredPresentationSample(this);
+        _deferredCaptureActive = true;
+        _deferredCaptureTimestamp = timestamp;
+        _deferredBeforeSnapshot = null;
+    }
+
+    internal BeforeSnapshot? GetOrMaterializeDeferredCapture()
+    {
+        _root.VerifyOwnerThread();
+        if (!_deferredCaptureActive) return null;
+        if (_deferredBeforeSnapshot is null)
+        {
+            _deferredBeforeSnapshot = CaptureBefore(_deferredCaptureTimestamp);
+            _root.EndDeferredPresentationSample(this);
+        }
+        return _deferredBeforeSnapshot;
+    }
+
+    internal BeforeSnapshot? EndDeferredCapture()
+    {
+        if (!_deferredCaptureActive) return null;
+        BeforeSnapshot? snapshot = _deferredBeforeSnapshot;
+        ClearDeferredCapture();
+        _root.EndDeferredPresentationSample(this);
+        return snapshot;
+    }
+
+    internal void ProtectDeferredSampleBeforeChange()
+    {
+        _root.VerifyOwnerThread();
+        if (!_deferredCaptureActive) return;
+        _ = GetOrMaterializeDeferredCapture();
+    }
+
+    private void ClearDeferredCapture()
+    {
+        _deferredCaptureActive = false;
+        _deferredCaptureTimestamp = 0;
+        _deferredBeforeSnapshot = null;
+    }
 
     internal BeforeSnapshot CaptureBefore(long timestamp)
     {
@@ -98,6 +148,7 @@ internal sealed class RootPresentationTransitions
         foreach (UiElement element in beforeSnapshot.Values.Keys)
             if (!candidates.ContainsKey(element) && IsRootedInThisRoot(element)) element.ClearStyleTransitionState();
         _hasActiveTransitions = hasActiveTransitions;
+        _root.ClearPresentationInputsUnsettled();
     }
 
     internal void Advance(long timestamp)
@@ -119,6 +170,7 @@ internal sealed class RootPresentationTransitions
 
     internal void Cancel()
     {
+        _root.MarkPresentationInputsUnsettled();
         foreach (UiElement element in UiNode.EnumerateAllElements(_root)) element.ClearStyleTransitionState();
         _hasActiveTransitions = false;
     }
