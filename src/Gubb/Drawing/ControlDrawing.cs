@@ -862,6 +862,11 @@ internal sealed record TextEditorDrawing(string Text, int Anchor, int Caret, boo
         }
         var outerBounds = new LogicalBounds(0, 0, width, height);
         var textBounds = TextBounds(outerBounds, ShowVerticalScrollBar, ShowHorizontalScrollBar, metrics, FrameWidth);
+        double documentCaretWidth = CaretWidth;
+        if (HasFocus && CaretWidth > 0 &&
+            (!Geometry.TryLocate(Caret, out _, out double caretX, out _, out _, CaretVisualLine) ||
+             caretX < ScrollX || caretX > ScrollX + textBounds.Width))
+            documentCaretWidth = 0;
         using (IDisposable? textClip = RoundedContentClip is { } rounded ? context.BeginRoundedClip(rounded) : null)
         {
             if (Text.Length == 0 && Placeholder.Length != 0 && PlaceholderGeometry is { } placeholderGeometry)
@@ -870,7 +875,7 @@ internal sealed record TextEditorDrawing(string Text, int Anchor, int Caret, boo
                     selectedForeground: SelectionForegroundColor,
                     caretColour: CaretColor ?? Foreground, caretWidth: CaretWidth);
             context.DrawTextEditor(Geometry, Text, Anchor, Caret, ScrollX, ScrollY, Foreground, SelectionBackgroundColor,
-                textBounds, HasFocus, HighlightingSnapshot, CaretVisualLine, SelectionForegroundColor, CaretColor ?? Foreground, CaretWidth);
+                textBounds, HasFocus, HighlightingSnapshot, CaretVisualLine, SelectionForegroundColor, CaretColor ?? Foreground, documentCaretWidth);
         }
         if (ShowVerticalScrollBar)
             DrawScrollBar(context, GetVerticalScrollBarLayout(outerBounds, enabled: true,
