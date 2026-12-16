@@ -76,17 +76,16 @@ internal static class MessageBoxCase
         GubbTestWindow window = app.MainWindow;
         await RequireCaptionSurfaceAsync(window, expectedRenderer, token).ConfigureAwait(false);
         await window.ById(StatusId).ExpectTextAsync(
-            "Ready. F6 changes theme; F7 opens the Layout expander.", token).ConfigureAwait(false);
+            "Ready. Choose a control to interact with its live preview.", token).ConfigureAwait(false);
 
-        await window.PressAsync(GubbTestKey.F6, token).ConfigureAwait(false);
-        await window.PressAsync(GubbTestKey.F6, token).ConfigureAwait(false);
+        await CombinedGalleryCase.SelectThemeAsync(window, "Windows XP Blue", 1, 2, token).ConfigureAwait(false);
         await window.ById(StatusId).ExpectTextAsync(
-            "Theme: Windows XP Blue. Values, focus and editor undo history are retained.", token).ConfigureAwait(false);
+            "Theme: Windows XP Blue. Control values and selections are retained.", token).ConfigureAwait(false);
         await CloseDialogCaptionAsync(window, token).ConfigureAwait(false);
 
-        await window.PressAsync(GubbTestKey.F6, token).ConfigureAwait(false);
+        await CombinedGalleryCase.SelectThemeAsync(window, "Windows 7", 2, 3, token).ConfigureAwait(false);
         await window.ById(StatusId).ExpectTextAsync(
-            "Theme: Windows 7. Values, focus and editor undo history are retained.", token).ConfigureAwait(false);
+            "Theme: Windows 7. Control values and selections are retained.", token).ConfigureAwait(false);
         await CloseDialogCaptionAsync(window, token).ConfigureAwait(false);
     }
 
@@ -94,10 +93,9 @@ internal static class MessageBoxCase
     {
         GubbTestWindow window = app.MainWindow;
         await RequireCaptionSurfaceAsync(window, expectedRenderer, token).ConfigureAwait(false);
-        await window.PressAsync(GubbTestKey.F6, token).ConfigureAwait(false);
-        await window.PressAsync(GubbTestKey.F6, token).ConfigureAwait(false);
+        await CombinedGalleryCase.SelectThemeAsync(window, "Windows XP Blue", 1, 2, token).ConfigureAwait(false);
         await window.ById(StatusId).ExpectTextAsync(
-            "Theme: Windows XP Blue. Values, focus and editor undo history are retained.", token).ConfigureAwait(false);
+            "Theme: Windows XP Blue. Control values and selections are retained.", token).ConfigureAwait(false);
         GubbTestDialog original = await OpenConfirmationAsync(window, token).ConfigureAwait(false);
         GubbTestOwnedDialogInputFacts originalFacts = await original.ReadNativeInputFactsAsync(token).ConfigureAwait(false);
         AssertCaptionOwnedDialogFacts(originalFacts);
@@ -106,9 +104,9 @@ internal static class MessageBoxCase
         await window.ById(StatusId).ExpectTextAsync(ExpectedOwnerStatus, token).ConfigureAwait(false);
         await window.ById(FieldId).ExpectFocusedAsync(token).ConfigureAwait(false);
 
-        await window.PressAsync(GubbTestKey.F6, token).ConfigureAwait(false);
+        await CombinedGalleryCase.SelectThemeAsync(window, "Windows 7", 2, 3, token).ConfigureAwait(false);
         await window.ById(StatusId).ExpectTextAsync(
-            "Theme: Windows 7. Values, focus and editor undo history are retained.", token).ConfigureAwait(false);
+            "Theme: Windows 7. Control values and selections are retained.", token).ConfigureAwait(false);
         GubbTestDialog successor = await OpenConfirmationAsync(window, token).ConfigureAwait(false);
         GubbTestOwnedDialogInputFacts successorFacts = await successor.ReadNativeInputFactsAsync(token).ConfigureAwait(false);
         AssertCaptionOwnedDialogFacts(successorFacts);
@@ -241,7 +239,7 @@ internal static class MessageBoxCase
 
     private static async Task<GubbTestDialog> OpenConfirmationAsync(GubbTestWindow window, CancellationToken token)
     {
-        await window.ById("gallery-nav-text").ClickAsync(token).ConfigureAwait(false);
+        await CombinedGalleryCase.SelectControlAsync(window, "text-box", token).ConfigureAwait(false);
         GubbTestElement field = window.ById(FieldId);
         await field.ClickAsync(token).ConfigureAwait(false);
         await field.ExpectFocusedAsync(token).ConfigureAwait(false);

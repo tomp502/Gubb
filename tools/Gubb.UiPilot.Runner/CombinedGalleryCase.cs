@@ -132,10 +132,10 @@ internal static class CombinedGalleryCase
         await RequireTextBoxAsync(text, "From model", token);
         await readout.ExpectTextAsync("From model | On", token);
 
-        await SelectPreviewThemeAsync(window, "Gubb Light", 1, 0, token);
+        await SelectThemeAsync(window, "Gubb Light", 1, 0, token);
         await RequireTextBoxAsync(text, "From model", token);
         await readout.ExpectTextAsync("From model | On", token);
-        await SelectPreviewThemeAsync(window, "Gubb Dark", 0, 1, token);
+        await SelectThemeAsync(window, "Gubb Dark", 0, 1, token);
         await RequireTextBoxAsync(text, "From model", token);
         await readout.ExpectTextAsync("From model | On", token);
         await SelectControlAsync(window, "tab-view", token);
@@ -194,7 +194,7 @@ internal static class CombinedGalleryCase
         await window.ById("combined-status").ExpectTextAsync("Gallery LinkLabel activated.", token);
     }
 
-    private static async Task SelectControlAsync(GubbTestWindow window, string key, CancellationToken token)
+    internal static async Task SelectControlAsync(GubbTestWindow window, string key, CancellationToken token)
     {
         ControlEntry entry = Controls.SingleOrDefault(control => control.Key == key)
             ?? throw new ArgumentOutOfRangeException(nameof(key), key, "The combined gallery has no control with that key.");
@@ -209,18 +209,38 @@ internal static class CombinedGalleryCase
         await window.ById("gallery-preview-title").ExpectTextAsync(entry.Name, token);
     }
 
-    private static async Task SelectPreviewThemeAsync(GubbTestWindow window, string expectedTheme, int currentIndex,
+    internal static async Task SelectThemeAsync(GubbTestWindow window, string expectedTheme, int currentIndex,
         int targetIndex, CancellationToken token)
     {
         if ((uint)currentIndex >= (uint)PreviewThemes.Length || (uint)targetIndex >= (uint)PreviewThemes.Length ||
             PreviewThemes[targetIndex] != expectedTheme)
             throw new ArgumentOutOfRangeException(nameof(targetIndex), "The requested theme does not match the supplied preview-theme order.");
+        await window.ById("combined-theme-readout").ExpectTextAsync($"Theme: {PreviewThemes[currentIndex]}", token);
+
+        GubbTestElement search = window.ById("gallery-control-search");
         GubbTestElement chooser = window.ById("gallery-theme-select");
-        await chooser.ClickAsync(token);
+        await search.ClickAsync(token);
+        await search.ExpectFocusedAsync(token);
+        const int maximumTabSteps = 12;
+        bool chooserFocused = false;
+        for (int step = 0; step < maximumTabSteps; step++)
+        {
+            await window.PressAsync(GubbTestKey.Tab, token);
+            if ((await chooser.ReadStateAsync(token)).Focused == true)
+            {
+                chooserFocused = true;
+                break;
+            }
+        }
+        if (!chooserFocused)
+            throw new InvalidOperationException($"Normal Tab navigation did not focus gallery-theme-select within {maximumTabSteps} presses.");
+
         GubbTestKey direction = targetIndex >= currentIndex ? GubbTestKey.Down : GubbTestKey.Up;
         for (int step = 0; step < Math.Abs(targetIndex - currentIndex); step++)
+        {
+            await chooser.ExpectFocusedAsync(token);
             await window.PressAsync(direction, token);
-        await window.PressAsync(GubbTestKey.Enter, token);
+        }
         await window.ById("combined-theme-readout").ExpectTextAsync($"Theme: {expectedTheme}", token);
     }
 

@@ -248,7 +248,6 @@ else if (runnerArguments is [_, "--app", var executable])
         var options = new GubbTestOptions
         {
             Arguments = childArguments,
-            Win32PointerRouteTraceElementId = "theme-switch-button",
             AllowInitialCaptionClick = true
         };
         run = async token =>
@@ -322,7 +321,6 @@ else if (runnerArguments is [_, "--app", var executable])
         var options = new GubbTestOptions
         {
             Arguments = childArguments,
-            Win32PointerRouteTraceElementId = "theme-switch-button",
             PlaceInPrimaryLeftThird = placeInPrimaryLeftThird,
             AllowInitialCaptionClick = true
         };
@@ -375,7 +373,6 @@ else if (runnerArguments is [_, "--app", var executable])
         var options = new GubbTestOptions
         {
             Arguments = childArguments,
-            Win32PointerRouteTraceElementId = "theme-switch-button",
             AllowInitialCaptionClick = true
         };
         run = async token =>
@@ -758,8 +755,8 @@ static async Task RunCalculatorThemeAsync(GubbTestApp app, CancellationToken tok
     await equals.ClickAsync(token);
     await display.ExpectTextAsync("19", token);
 
-    // The cycle has six stops and returns to the same startup composition.
-    for (int i = 0; i < 5; i++)
+    // Five F6 presses return to the startup composition.
+    for (int i = 0; i < 4; i++)
     {
         await window.PressAsync(GubbTestKey.F6, token);
         await display.ExpectTextAsync("19", token);

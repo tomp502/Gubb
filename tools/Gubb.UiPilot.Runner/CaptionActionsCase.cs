@@ -93,7 +93,7 @@ internal static class CaptionActionsCase
             !proof.CaptureRetired || proof.AttemptedInputEvents != 2 || proof.InsertedInputEvents != 2)
             throw new InvalidOperationException($"The held XP-to-Windows 7 caption proof was incomplete (window={proof.WindowId}/{proof.WindowHandle}, expected={initial.Id}/{initial.Handle}, hits={proof.XpRightEdgeHitAfterSwitch}/{proof.StillMaximiseHitAtPressPoint}, revisions={proof.XpLayoutRevision}/{proof.Windows7LayoutRevision}, maximised={proof.MaximisedAfterRelease}, capture={proof.CaptureRetired}, input={proof.AttemptedInputEvents}/{proof.InsertedInputEvents}).");
         await window.ById("combined-status").ExpectTextAsync(
-            "Theme: Windows 7. Values, focus and editor undo history are retained.", token);
+            "Theme: Windows 7. Control values and selections are retained.", token);
         GubbTestWindowGeometry final = await window.ReadGeometryAsync(token);
         if (final.Id != initial.Id || final.Handle != initial.Handle || final.Revision <= initial.Revision ||
             final.ContentWidth != initial.ContentWidth || final.ContentHeight != initial.ContentHeight ||
@@ -161,14 +161,11 @@ internal static class CaptionActionsCase
     {
         if (windows7)
             await window.ById("combined-status").ExpectTextAsync(
-                "Ready. F6 changes theme; F7 opens the Layout expander.", token);
-        string[] themes = windows7 ? ["Gubb Dark", "Windows XP Blue", "Windows 7"] : ["Gubb Dark", "Windows XP Blue"];
-        foreach (string theme in themes)
-        {
-            await window.ById("theme-switch-button").ClickAsync(token);
-            await window.ById("combined-status").ExpectTextAsync(
-                $"Theme: {theme}. Values, focus and editor undo history are retained.", token);
-        }
+                "Ready. Choose a control to interact with its live preview.", token);
+        await window.ById("combined-theme-readout").ExpectTextAsync("Theme: Gubb Dark", token);
+        await CombinedGalleryCase.SelectThemeAsync(window, "Windows XP Blue", 1, 2, token);
+        if (windows7)
+            await CombinedGalleryCase.SelectThemeAsync(window, "Windows 7", 2, 3, token);
     }
 
     private static void ValidateHitGeometry(GubbTestCaptionButtonReceipt[] hits, GubbTestWindowGeometry geometry)

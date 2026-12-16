@@ -275,7 +275,7 @@ internal static class DesignerWorkspaceCase
                 await RequireTextAsync(search, "button", caseToken, "Returning to Toolbox discarded the search draft.");
 
                 GubbTestTreeViewLeafLocator button = await window.ReadTreeViewLeafLocatorAsync(
-                    "designer-toolbox-tree", ["Display", "▭  Button"], caseToken);
+                    "designer-toolbox-tree", ["Display", "Button"], caseToken);
                 await window.ClickTreeViewLeafAsync("designer-toolbox-tree", button, caseToken);
                 string beforeAdd = (await source.ReadTextStateAsync(caseToken)).Text ??
                     throw new InvalidDataException("The workspace source text was unavailable before Toolbox Add.");
@@ -308,7 +308,7 @@ internal static class DesignerWorkspaceCase
                 GubbTestControlState addWithTextBoxSelection = await window.ById("designer-toolbox-add").ReadStateAsync(caseToken);
                 if (addWithTextBoxSelection is not { Status: GubbTestControlStateStatus.Present, Enabled: true })
                     throw new InvalidDataException("Selecting the first Inputs child did not enable the Toolbox Add action.");
-                _ = await window.ReadTreeViewLeafLocatorAsync("designer-toolbox-tree", ["Inputs", "▤  TextBox"], caseToken);
+                _ = await window.ReadTreeViewLeafLocatorAsync("designer-toolbox-tree", ["Inputs", "TextBox"], caseToken);
 
                 if (controlsMode)
                 {
