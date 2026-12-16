@@ -88,6 +88,7 @@ internal sealed class TextEditorThemesFormSample : IDisposable
             }
             if (verticalScrollBarProof)
             {
+                _editor.LocalStyle.Set(StyleProperties.TextEditorCaretColor, new RgbColor(255, 0, 255));
                 _wrapLongLinesButton = new ToggleButton("Wrap long lines") { Id = "text-editor-proof-wrap", Tag = "button" };
                 _proofBufferButton = new Button("Use short buffer") { Id = "text-editor-proof-buffer", Tag = "button" };
                 _proofBufferIsLong = true;

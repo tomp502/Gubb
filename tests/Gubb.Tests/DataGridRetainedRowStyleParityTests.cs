@@ -69,6 +69,79 @@ public sealed class DataGridRetainedRowStyleParityTests
     }
 
     [Test]
+    public void FocusedRetainedRowKeepsAuthoredFocusColourAcrossAlignedScroll()
+    {
+        using var root = new UiRoot();
+        var grid = new DataGrid([new DataGridColumn("Value", 120)],
+            Enumerable.Range(0, 20).Select(index => (IReadOnlyList<string>)[$"row {index}"]));
+        var focusColour = new RgbColor(18, 92, 164);
+        root.AddChild(grid);
+        root.SetStyleSheets([new StyleSheet([
+            new StyleRule("input:focus", new StyleDeclaration<RgbColor>(StyleProperties.Color,
+                StyleValue<RgbColor>.From(focusColour)))
+        ])]);
+
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            prepareText: MeasureText, measureText: MeasureMetrics);
+        var viewport = new LogicalBounds(0, 0, 600, 320);
+        coordinator.Update(viewport);
+        grid.TestingRowsViewport.ScrollTo(96);
+        coordinator.Update(viewport);
+
+        const int targetRow = 5;
+        Assert.That(grid.TryGetTestingRowElement(targetRow, out UiElement? originalRow, out _), Is.True);
+        Assert.That(grid.TryGetTestingCell(targetRow, 0, out Control? originalCell, out long originalIdentity), Is.True);
+        Assert.That(grid.SelectCell(targetRow, 0), Is.True);
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(originalCell!), Is.True);
+        Assert.That(grid.SelectedCell, Is.EqualTo((targetRow, 0)));
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(originalCell));
+        coordinator.Update(viewport);
+
+        Assert.That(originalCell!.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> focusedStyle), Is.True);
+        Assert.That(focusedStyle.Value, Is.EqualTo(focusColour));
+        Assert.That(focusedStyle.Source.Origin, Is.EqualTo(StyleOrigin.Author));
+        Assert.That(focusedStyle.Source.Selector, Is.EqualTo("input:focus"));
+        long attachment = originalCell.AttachmentVersion;
+        AssertRowVisibleAt(96);
+
+        grid.TestingRowsViewport.ScrollTo(120);
+        coordinator.Update(viewport);
+        AssertRowVisibleAt(120);
+
+        Assert.That(grid.SelectedCell, Is.EqualTo((targetRow, 0)));
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(originalCell));
+        Assert.That(grid.TryGetTestingRowElement(targetRow, out UiElement? retainedRow, out _), Is.True);
+        Assert.That(retainedRow, Is.SameAs(originalRow));
+        Assert.That(grid.TryGetTestingCell(targetRow, 0, out Control? retainedCell, out long retainedIdentity), Is.True);
+        Assert.That(retainedCell, Is.SameAs(originalCell));
+        Assert.That(retainedIdentity, Is.EqualTo(originalIdentity));
+        Assert.That(retainedCell!.AttachmentVersion, Is.EqualTo(attachment));
+        Assert.That(retainedCell.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> retainedStyle), Is.True);
+        Assert.That(retainedStyle.Value, Is.EqualTo(focusColour));
+        Assert.That(retainedStyle.Source.Origin, Is.EqualTo(StyleOrigin.Author));
+        Assert.That(retainedStyle.Source.Selector, Is.EqualTo("input:focus"));
+
+        _ = new StyleResolver().Update(root, viewport.Width, viewport.Height);
+
+        Assert.That(grid.TryGetTestingCell(targetRow, 0, out Control? afterFullResolve, out long afterFullResolveIdentity), Is.True);
+        Assert.That(afterFullResolve, Is.SameAs(originalCell));
+        Assert.That(afterFullResolveIdentity, Is.EqualTo(originalIdentity));
+        Assert.That(afterFullResolve!.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> fullResolveStyle), Is.True);
+        Assert.That(fullResolveStyle, Is.EqualTo(retainedStyle),
+            "retained focus styling must match a forced full resolve after the aligned scroll");
+
+        void AssertRowVisibleAt(double expectedOffset)
+        {
+            Assert.That(grid.TestingVerticalOffset, Is.EqualTo(expectedOffset).Within(0.01));
+            Assert.That(root.TryGetLayoutBounds(grid.TestingRowsViewport, out LayoutBox rowsBox), Is.True);
+            Assert.That(root.TryGetLayoutBounds(originalRow!, out LayoutBox rowBox), Is.True);
+            Assert.That(rowBox.BorderBox.Intersects(rowsBox.ContentBox), Is.True,
+                "the focused retained row must remain within the rows viewport at each measured offset");
+        }
+    }
+
+    [Test]
     public void Keyed_reorder_retains_rows_in_model_order_and_recomputes_position_sensitive_style()
     {
         using var root = new UiRoot();

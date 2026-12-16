@@ -1,3 +1,4 @@
+using Gubb.Controls;
 using Gubb.Compilation;
 using Gubb.Drawing;
 using Gubb.Layout;
@@ -466,6 +467,75 @@ public sealed class CssExtendedSelectorCoverageTests
 [TestFixture]
 public sealed class StyleReuseParityCoverageTests
 {
+    [Test]
+    public void Hosted_hidden_read_resolves_changed_custom_property_without_publishing_styles_or_layout()
+    {
+        using var root = new UiRoot();
+        var parent = new UiElement();
+        parent.AddClass("parent");
+        var target = new UiElement();
+        target.AddClass("target");
+        target.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        target.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(40));
+        target.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(20));
+        parent.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        parent.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+        parent.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+        parent.AddChild(target);
+        root.AddChild(parent);
+
+        object Custom(string key, string value) => CompiledUiRegistry.CreateDefault().MakeDeclaration(
+            new CompiledStyleValue(key, StyleKeyword.Value, CompiledValue.From(value),
+                DeclarationKind: CompiledStyleDeclarationKind.CustomProperty));
+
+        // Keep the parent variable in the ordinary authored cascade; changing sheets is the same
+        // tree-level operation the shared host observes while the branch is omitted from layout.
+        StyleSheet current = new([
+            new StyleRule(".parent", Custom("--accent", "#203040")),
+            new StyleRule(".target", Deferred("color", "var(--accent)", CompiledStyleDeclarationKind.DeferredLonghand))
+        ]);
+        root.SetStyleSheets([current]);
+
+        var viewport = new LogicalBounds(0, 0, 160, 100);
+        using var coordinator = new ControlCoordinator(root, static () => { }, styleViewport: viewport);
+        coordinator.Update(viewport);
+        Assert.That(root.TryGetLayoutBounds(target, out _), Is.True);
+        Assert.That(target.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> initial), Is.True);
+        Assert.That(initial.Value, Is.EqualTo(new RgbColor(32, 48, 64)));
+
+        parent.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
+        coordinator.Update(viewport);
+        Assert.That(root.TryGetLayoutBounds(target, out _), Is.False,
+            "The shared layout commit omits descendants under display:none.");
+        Assert.That(target.TryGetUnanimatedStyleBoxed(StyleProperties.Color, out _), Is.False,
+            "The ordinary hidden-layout commit retires the descendant's stored style output.");
+
+        StyleSheet changed = new([
+            new StyleRule(".parent", Custom("--accent", "#506070")),
+            new StyleRule(".target", Deferred("color", "var(--accent)", CompiledStyleDeclarationKind.DeferredLonghand))
+        ]);
+        root.SetStyleSheets([changed]);
+        coordinator.Update(viewport);
+
+        Assert.That(target.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> hidden), Is.True);
+        Assert.That(hidden.Value, Is.EqualTo(new RgbColor(80, 96, 112)));
+        Assert.That(hidden.Source.Origin, Is.EqualTo(StyleOrigin.Author));
+        Assert.That(hidden.Source.Selector, Is.EqualTo(".target"));
+        Assert.That(root.TryGetLayoutBounds(target, out _), Is.False,
+            "The hidden read must not publish layout for the omitted branch.");
+        Assert.That(target.TryGetUnanimatedStyleBoxed(StyleProperties.Color, out _), Is.False,
+            "The explicit hidden read does not publish its returned value into the element.");
+
+        parent.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        coordinator.Update(viewport);
+        Assert.That(root.TryGetLayoutBounds(target, out LayoutBox revealed), Is.True);
+        Assert.That(revealed.BorderBox.Width, Is.EqualTo(40));
+        Assert.That(target.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> published), Is.True);
+        Assert.That(published.Value, Is.EqualTo(new RgbColor(80, 96, 112)));
+        Assert.That(published.Source.Origin, Is.EqualTo(StyleOrigin.Author));
+        Assert.That(published.Source.Selector, Is.EqualTo(".target"));
+    }
+
     [Test]
     public void TypedReuseRetainsSourceAndChangedCascadeInputsMatchFreshResolution()
     {

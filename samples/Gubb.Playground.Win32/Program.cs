@@ -1191,7 +1191,11 @@ if (args.Contains("--text-editor-themes", StringComparer.Ordinal))
             return 1;
         }
     }
-    bool verticalScrollBarProof = args is ["--text-editor-themes", "--vertical-scrollbar-proof"];
+    bool verticalScrollBarProof = args is ["--text-editor-themes", "--vertical-scrollbar-proof"] or
+        ["--text-editor-themes", "--vertical-scrollbar-proof", "--renderer", "gdi"] or
+        ["--text-editor-themes", "--vertical-scrollbar-proof", "--renderer", "vulkan"];
+    bool useGdiForVerticalScrollBarProof = args is
+        ["--text-editor-themes", "--vertical-scrollbar-proof", "--renderer", "gdi"];
     bool sharedPickerProof = args is ["--text-editor-themes", "--shared-picker-proof"] or
         ["--text-editor-themes", "--shared-picker-proof", "--shared-picker-start-folder", _];
     string? sharedPickerStartFolder = null;
@@ -1206,7 +1210,7 @@ if (args.Contains("--text-editor-themes", StringComparer.Ordinal))
     }
     if (!verticalScrollBarProof && !sharedPickerProof && args is not ["--text-editor-themes"] && sharedPickerStartFolder is null)
     {
-        Console.Error.WriteLine("Use --text-editor-themes [--vertical-scrollbar-proof | --shared-picker-proof [--shared-picker-start-folder <absolute-directory>]].");
+        Console.Error.WriteLine("Use --text-editor-themes [--vertical-scrollbar-proof [--renderer gdi|vulkan] | --shared-picker-proof [--shared-picker-start-folder <absolute-directory>]].");
         return 2;
     }
     try
@@ -1214,6 +1218,7 @@ if (args.Contains("--text-editor-themes", StringComparer.Ordinal))
         var sample = new TextEditorThemesFormSample(verticalScrollBarProof, sharedPickerProof, sharedPickerStartFolder);
         Console.WriteLine("F6 or the button cycles Gubb Light, Gubb Dark, Custom editor, Windows XP Blue and Windows 7. Try blocking error, nonblocking and multi-action confirmation prompts while editing. F8 posts a nonblocking confirmation and Shift+F8 posts a blocking confirmation. Blocking prompts use Tab/Shift+Tab, Enter and Escape, and scroll when needed. Select text, use editor navigation, Enter and clipboard shortcuts, disable the editor, set and clear local colours, and close. Keyboard text entry is printable ASCII.");
         return HostedPlayground.RunAutomatic(sample.Root, title: "Gubb TextEditor themes", frame: UiFrameMode.GubbDrawn,
+            useGdi: useGdiForVerticalScrollBarProof,
             opened: window =>
             {
                 sample.AttachWindow(window);

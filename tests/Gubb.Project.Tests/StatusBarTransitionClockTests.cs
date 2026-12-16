@@ -419,6 +419,65 @@ public sealed class StatusBarTransitionClockTests
     }
 
     [Test]
+    public void Hidden_main_content_retires_its_transition_while_a_visible_sibling_runs_to_its_deadline()
+    {
+        using var fixture = new ManagedWindowFixture();
+        fixture.Root.SetStyleSheets([TransitionSheet()]);
+        fixture.MainTarget.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(120));
+        var parent = new UiElement { Tag = "div" };
+        parent.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        parent.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+        var hiddenChild = new UiElement { Tag = "div" };
+        hiddenChild.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        hiddenChild.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(20));
+        SetFromTransitionState(hiddenChild);
+        parent.AddChild(hiddenChild);
+        var visibleSibling = new UiElement { Tag = "div" };
+        visibleSibling.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        visibleSibling.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(20));
+        SetFromTransitionState(visibleSibling);
+        fixture.MainTarget.AddChild(parent);
+        fixture.MainTarget.AddChild(visibleSibling);
+        fixture.Window.Paint();
+        Assert.That(fixture.Root.TryGetLayoutBounds(hiddenChild, out _), Is.True);
+        Assert.That(fixture.Root.TryGetLayoutBounds(visibleSibling, out _), Is.True);
+
+        SetToTransitionState(hiddenChild);
+        SetToTransitionState(visibleSibling);
+        fixture.Window.Paint();
+        Assert.That(hiddenChild.HasActiveBackgroundColorTransition, Is.True);
+        Assert.That(visibleSibling.HasActiveBackgroundColorTransition, Is.True);
+        Assert.That(fixture.Window.Coordinator!.HasActiveTransitions, Is.True);
+        long siblingStart = ReadBackgroundAnimationStart(visibleSibling);
+
+        parent.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
+        fixture.Window.Paint();
+        Assert.That(fixture.Root.TryGetLayoutBounds(hiddenChild, out _), Is.False);
+        Assert.That(hiddenChild.HasActiveBackgroundColorTransition, Is.False,
+            "Omitting a subtree from the committed layout retires its old presentation transition.");
+        Assert.That(visibleSibling.HasActiveBackgroundColorTransition, Is.True,
+            "Hiding a sibling branch must not stop an independently visible transition.");
+        Assert.That(fixture.Window.Coordinator!.HasActiveTransitions, Is.True);
+
+        parent.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        fixture.Window.Paint();
+        Assert.That(fixture.Root.TryGetLayoutBounds(hiddenChild, out _), Is.True);
+        Assert.That(hiddenChild.HasActiveBackgroundColorTransition, Is.False,
+            "Revealing the branch publishes its current target without reviving the retired transition.");
+        Assert.That(hiddenChild.TryGetEffectiveStyle(StyleProperties.BackgroundColor,
+            out EffectiveStyle<RgbaColor?> revealed), Is.True);
+        Assert.That(revealed.Value, Is.EqualTo(new RgbaColor(112, 74, 38, 255)));
+        Assert.That(visibleSibling.HasActiveBackgroundColorTransition, Is.True);
+
+        fixture.Window.Coordinator!.AdvanceTransitions(siblingStart + Stopwatch.Frequency * 11L);
+        Assert.That(visibleSibling.HasActiveBackgroundColorTransition, Is.False,
+            "The visible sibling stops at the existing finite transition deadline.");
+        Assert.That(fixture.Window.Coordinator!.HasActiveTransitions, Is.False);
+        fixture.Window.Paint();
+        Assert.That(fixture.Native.LastContinuousRendering, Is.False);
+    }
+
+    [Test]
     public void Main_and_status_bar_transitions_both_keep_the_same_paint_loop_active()
     {
         using var fixture = new ManagedWindowFixture();

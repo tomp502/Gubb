@@ -2700,6 +2700,39 @@ public sealed class ControlDrawingReplayTests
         }
     }
 
+    [Test]
+    public void FocusedTextEditorDrawKeepsCaretWidthAtBothViewportBoundaries()
+    {
+        const string text = "abcdefghijklmnop";
+        const int anchor = 3;
+        const int caret = 5;
+        const double caretWidth = 2;
+        const double viewportWidth = 40;
+        var positions = new[] { (ScrollX: 51d, Width: 0d), (ScrollX: 50d, Width: caretWidth),
+            (ScrollX: 30d, Width: caretWidth), (ScrollX: 10d, Width: caretWidth), (ScrollX: 9d, Width: 0d) };
+
+        foreach ((double drawingScrollX, double expectedCaretWidth) in positions)
+        {
+            var boundaries = Enumerable.Range(0, text.Length + 1).ToArray();
+            double[] logicalPositions = Enumerable.Range(0, text.Length + 1).Select(index => index * 10d).ToArray();
+            var line = new TextEditorLineGeometry(0, text.Length, text.Length, 10, 160,
+                boundaries, logicalPositions, []);
+            var geometry = new TextEditorGeometry(14, 18, 8, [line]);
+            var drawing = new TextEditorDrawing(text, anchor, caret, true, Ink, null, Ink, Track,
+                drawingScrollX, 0, geometry, string.Empty, null, CaretWidth: caretWidth, FrameWidth: 0);
+            var context = new RecordingContext(allowTextEditor: true);
+
+            drawing.Draw(context, viewportWidth, 20);
+
+            var call = context.TextEditorCalls.Single();
+            Assert.That(call.Text, Is.EqualTo(text));
+            Assert.That(call.Anchor, Is.EqualTo(anchor));
+            Assert.That(call.Caret, Is.EqualTo(caret));
+            Assert.That(call.CaretWidth, Is.EqualTo(expectedCaretWidth),
+                $"unexpected caret width with horizontal scroll={drawingScrollX}");
+        }
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public void TabCloseCaptureKeepsThemeStateWinnersAndOldIdleSnapshot(bool selected)
