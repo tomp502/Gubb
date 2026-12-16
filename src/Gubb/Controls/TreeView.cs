@@ -821,10 +821,8 @@ public partial class TreeView : UiElement
         {
             if (current.IsDisposed || current.IsDetaching || current is not UiElement item || !item.IsEnabled)
                 return false;
-            if (item.TryGetEffectiveStyle(StyleProperties.Visibility, out EffectiveStyle<VisibilityMode> visibility) &&
-                visibility.Value == VisibilityMode.Hidden) return false;
-            if (item.TryGetEffectiveStyle(LayoutProperties.Display, out EffectiveStyle<LayoutDisplay> display) &&
-                display.Value == LayoutDisplay.None) return false;
+            if (item.StoredDisplay == LayoutDisplay.None) return false;
+            if (item.StoredVisibility != VisibilityMode.Visible) return false;
             if (ReferenceEquals(item, this)) foundTree = true;
             if (item is UiRoot) return foundTree;
             current = current.Parent;
@@ -842,10 +840,7 @@ public partial class TreeView : UiElement
                 stamps = [];
                 return false;
             }
-            bool hidden = item.TryGetEffectiveStyle(StyleProperties.Visibility, out EffectiveStyle<VisibilityMode> visibility) &&
-                visibility.Value == VisibilityMode.Hidden;
-            if (!hidden && item.TryGetEffectiveStyle(LayoutProperties.Display, out EffectiveStyle<LayoutDisplay> display))
-                hidden = display.Value == LayoutDisplay.None;
+            bool hidden = item.StoredDisplay == LayoutDisplay.None || item.StoredVisibility != VisibilityMode.Visible;
             if (hidden)
             {
                 stamps = [];

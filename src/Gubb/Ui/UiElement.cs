@@ -957,6 +957,9 @@ public class UiElement : UiNode
     internal LayoutDisplay StoredDisplay => TryGetUnanimatedStyleBoxed(LayoutProperties.Display, out IEffectiveStyle display)
         ? (LayoutDisplay)display.ValueUntyped!
         : LayoutProperties.Display.InitialValue;
+    internal VisibilityMode StoredVisibility => TryGetUnanimatedStyleBoxed(StyleProperties.Visibility, out IEffectiveStyle visibility)
+        ? (VisibilityMode)visibility.ValueUntyped!
+        : StyleProperties.Visibility.InitialValue;
     internal void SetEffectiveStyleUntyped(IStyleProperty property, IEffectiveStyle value)
     {
         bool hadPrevious = _effective.TryGetValue(property, out IEffectiveStyle? previous);

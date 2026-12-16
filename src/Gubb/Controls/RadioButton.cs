@@ -80,7 +80,7 @@ public sealed class RadioButtonGroup : IDisposable
         VerifyOwnerThread();
         ArgumentNullException.ThrowIfNull(current);
         ArgumentNullException.ThrowIfNull(isAdmitted);
-        RadioButton[] members = EnumerateButtons().Where(button => IsEligible(button) && isAdmitted(button)).ToArray();
+        RadioButton[] members = EnumerateButtons().Where(button => isAdmitted(button) && IsEligible(button)).ToArray();
         if (members.Length == 0) return null;
         int currentIndex = Array.FindIndex(members, button => ReferenceEquals(button, current));
         if (currentIndex < 0) currentIndex = 0;
@@ -107,7 +107,7 @@ public sealed class RadioButtonGroup : IDisposable
     internal object CaptureTabTraversalSnapshot(ControlCoordinator root, HashSet<Control> placed)
     {
         RadioButton[] eligible = IsRetired ? [] : EnumerateButtons()
-            .Where(button => IsEligible(button) && placed.Contains(button) && root.IsVisibleForInputForOwner(button)).ToArray();
+            .Where(button => placed.Contains(button) && root.IsVisibleForInputForOwner(button) && IsEligible(button)).ToArray();
         RadioButton? selected = _selectedButton;
         RadioButton? candidate = selected is not null && eligible.Contains(selected, ReferenceEqualityComparer.Instance) && selected.IsTabStop
             ? selected : eligible.FirstOrDefault(button => button.IsTabStop);

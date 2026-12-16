@@ -1140,8 +1140,9 @@ internal sealed class ControlCoordinator : IDisposable
 
     private bool IsCompositeOwnerEligible(UiElement owner) => owner.OwnerThreadId == _ownerThreadId &&
         ContainsCurrentElement(owner) && IsInRoot(owner) &&
+        IsDisplayParticipant(owner) &&
         GetEffective(owner, StyleProperties.Visibility) == VisibilityMode.Visible &&
-        GetEffective(owner, LayoutProperties.Display) != LayoutDisplay.None && owner.IsCompositeFocusOwnerEnabled();
+        owner.IsCompositeFocusOwnerEnabled();
 
     private CompositeFocusPart? TryResolveCompositeFocusPart(UiElement owner, Control? current, Func<Control, bool> eligible)
     {
@@ -1772,19 +1773,24 @@ internal sealed class ControlCoordinator : IDisposable
         if (_disposed || completedLayoutOnly && !HasCompletedObservationLayout) return false;
         if (!completedLayoutOnly) EnsureCurrent();
         if (_disposed || control.IsDisposed || !IsInRoot(control) || !_controls.Contains(control, ReferenceEqualityComparer.Instance) ||
-            requireEnabled && !IsEnabled(control) || !HasPlacement(control)) return false;
+            requireEnabled && !IsEnabled(control)) return false;
+        LogicalBounds foundBounds, foundClip;
         if (_usesBlockLayout)
         {
             if (_completedBlockLayout is not { } layout || !layout.TryGetDisplayBounds(control, out LayoutBox box) ||
-                !layout.TryGetClip(control, out clip)) return false;
-            bounds = box.BorderBox;
+                !layout.TryGetClip(control, out foundClip)) return false;
+            foundBounds = box.BorderBox;
         }
         else
         {
             int index = _placements.FindIndex(item => ReferenceEquals(item.Control, control));
             if (index < 0) return false;
-            bounds = _placements[index].Bounds; clip = _placements[index].Clip;
+            foundBounds = _placements[index].Bounds;
+            foundClip = _placements[index].Clip;
         }
+        if (!HasPlacement(control)) return false;
+        bounds = foundBounds;
+        clip = foundClip;
         double left = Math.Max(bounds.X, Math.Max(clip.X, _viewport.X));
         double top = Math.Max(bounds.Y, Math.Max(clip.Y, _viewport.Y));
         double right = Math.Min(bounds.Right, Math.Min(clip.Right, _viewport.Right));
@@ -2674,8 +2680,8 @@ internal sealed class ControlCoordinator : IDisposable
                 bool TryGetPartSpan(UiElement part, out double partLeft, out double partRight)
                 {
                     partLeft = partRight = 0;
-                    if (!IsVisible(part) || !layout.TryGetDisplayBounds(part, out LayoutBox partBox) ||
-                        !layout.TryGetClip(part, out LogicalBounds partClip) ||
+                    if (!layout.TryGetDisplayBounds(part, out LayoutBox partBox) ||
+                        !layout.TryGetClip(part, out LogicalBounds partClip) || !IsVisible(part) ||
                         Math.Abs(partBox.BorderBox.Bottom - pageTop) > 1e-6 ||
                         Math.Min(partClip.Bottom, viewportClip.Bottom) < pageTop ||
                         Math.Max(Math.Max(partClip.Y, viewportClip.Y), pageClip.Y) > pageTop ||
@@ -3075,8 +3081,8 @@ internal sealed class ControlCoordinator : IDisposable
         if (_disposed || completedLayoutOnly && !HasCompletedObservationLayout) return false;
         if (!completedLayoutOnly) EnsureCurrent();
         if (_disposed || element.IsDisposed || element.OwnerThreadId != _ownerThreadId || !IsInRoot(element) ||
-            !IsVisible(element) || _completedBlockLayout is not { } layout ||
-            !layout.TryGetDisplayBounds(element, out LayoutBox box) || !layout.TryGetClip(element, out clip))
+            _completedBlockLayout is not { } layout || !layout.TryGetDisplayBounds(element, out LayoutBox box) ||
+            !layout.TryGetClip(element, out clip) || !IsVisible(element))
         { bounds = clip = default; return false; }
         bounds = box.BorderBox;
         clip = clip.Intersect(_viewport);
@@ -3090,10 +3096,15 @@ internal sealed class ControlCoordinator : IDisposable
         clip = default;
         if (_disposed || element.IsDisposed || element.OwnerThreadId != _ownerThreadId ||
             element.HasDetachingNodeInSubtree() || !IsInRoot(element) ||
-            !_elements.Contains(element, ReferenceEqualityComparer.Instance) || !IsVisible(element) ||
-            candidate is not null && element is Control control && !IsPointerOperationTargetVisibleInCandidate(control)) return false;
+            !_elements.Contains(element, ReferenceEqualityComparer.Instance)) return false;
         BlockLayoutResult? layout = candidate ?? _completedBlockLayout;
-        return layout is not null && layout.TryGetDisplayBounds(element, out box) && layout.TryGetClip(element, out clip);
+        if (layout is null || !layout.TryGetDisplayBounds(element, out LayoutBox foundBox) ||
+            !layout.TryGetClip(element, out LogicalBounds foundClip) || !IsVisible(element) ||
+            candidate is not null && element is Control control && !IsPointerOperationTargetVisibleInCandidate(control))
+            return false;
+        box = foundBox;
+        clip = foundClip;
+        return true;
     }
 
     internal bool IsPointerOperationOwnerEligible(UiElement owner, Control target) => !_disposed &&
@@ -3123,9 +3134,9 @@ internal sealed class ControlCoordinator : IDisposable
 
     private bool TryGetCurrentPreviewBounds(UiElement element, out LogicalBounds bounds, out LogicalBounds clip)
     {
-        if (element.IsDisposed || element.OwnerThreadId != _ownerThreadId || !IsInRoot(element) || !IsVisible(element) ||
+        if (element.IsDisposed || element.OwnerThreadId != _ownerThreadId || !IsInRoot(element) ||
             _completedBlockLayout is not { } layout || !layout.TryGetDisplayBounds(element, out LayoutBox box) ||
-            !layout.TryGetClip(element, out clip))
+            !layout.TryGetClip(element, out clip) || !IsVisible(element))
         {
             bounds = clip = default;
             return false;
@@ -3155,8 +3166,20 @@ internal sealed class ControlCoordinator : IDisposable
     internal static bool IsVisible(UiElement element) =>
         GetEffective(element, StyleProperties.Visibility) == VisibilityMode.Visible;
 
-    private HashSet<Control> CaptureVisibleControls() =>
-        new(_controls.Where(IsVisible), ReferenceEqualityComparer.Instance);
+    private HashSet<Control> CaptureVisibleControls()
+    {
+        if (_usesBlockLayout && _blockPlacementMembers is { } placed)
+            return new(placed.Where(IsVisible), ReferenceEqualityComparer.Instance);
+        return new(_controls.Where(control =>
+            (!_usesBlockLayout || IsDisplayParticipant(control)) && IsVisible(control)), ReferenceEqualityComparer.Instance);
+    }
+
+    private static bool IsDisplayParticipant(UiElement element)
+    {
+        for (UiNode? current = element; current is not null; current = current.Parent)
+            if (current is UiElement styled && styled.StoredDisplay == LayoutDisplay.None) return false;
+        return true;
+    }
 
     private void RefreshVisibilityCandidate()
     {
@@ -3218,9 +3241,9 @@ internal sealed class ControlCoordinator : IDisposable
             !_hasViewport || _completedBlockLayout is null ||
             _blockInvalidation is not (UiChangeKind.None or UiChangeKind.Layout)) return false;
         UiElement? owner = GetSoleLayoutPreparationOwner();
-        return owner is not null && (_blockInvalidation == UiChangeKind.None || owner.HasPendingLayoutStyleReuse) &&
-            !owner.IsDisposed && !owner.IsDetaching && owner.OwnerThreadId == _ownerThreadId &&
-            IsInRoot(owner) && ContainsCurrentElement(owner);
+        return owner is not null && !owner.IsDisposed && !owner.IsDetaching && owner.OwnerThreadId == _ownerThreadId &&
+            IsInRoot(owner) && ContainsCurrentElement(owner) && IsDisplayParticipant(owner) &&
+            (_blockInvalidation == UiChangeKind.None || owner.HasPendingLayoutStyleReuse);
     }
 
     private void ObserveLayoutPreparationChanges(UiNode? origin, UiChangeKind kind,
@@ -5650,8 +5673,7 @@ internal sealed class ControlCoordinator : IDisposable
         !stamp.Element.IsDisposed && ReferenceEquals(stamp.Element.Parent, stamp.Parent) &&
         stamp.Element.AttachmentVersion == stamp.AttachmentVersion && stamp.Element.DisableRevision == stamp.DisableRevision &&
         stamp.Element.DragEligibilityRevision == stamp.DragEligibilityRevision && stamp.Element.IsEnabled &&
-        GetEffective(stamp.Element, StyleProperties.Visibility) == VisibilityMode.Visible &&
-        GetEffective(stamp.Element, LayoutProperties.Display) != LayoutDisplay.None);
+        stamp.Element.StoredDisplay != LayoutDisplay.None && stamp.Element.StoredVisibility == VisibilityMode.Visible);
 
     internal TypeAheadAncestorStamp[] CaptureInputFocusAncestry(UiNode node) => CaptureTypeAheadAncestry(node);
     internal bool IsInputFocusAncestryCurrent(TypeAheadAncestorStamp[] stamps) => IsTypeAheadAncestryCurrent(stamps);
@@ -5664,8 +5686,7 @@ internal sealed class ControlCoordinator : IDisposable
     {
         for (UiNode? current = node; current is not null; current = current.Parent)
             if (current is UiElement element && (element.IsDisposed || !element.IsEnabled ||
-                GetEffective(element, StyleProperties.Visibility) != VisibilityMode.Visible ||
-                GetEffective(element, LayoutProperties.Display) == LayoutDisplay.None)) return false;
+                element.StoredDisplay == LayoutDisplay.None || element.StoredVisibility != VisibilityMode.Visible)) return false;
         return true;
     }
 
@@ -6243,8 +6264,9 @@ internal sealed class ControlCoordinator : IDisposable
         var visibleAtPointer = new HashSet<UiElement>(ReferenceEqualityComparer.Instance);
         foreach (UiElement element in _elements)
         {
-            if (!IsVisible(element) || !layout.TryGetDisplayBounds(element, out LayoutBox visibleBox) ||
-                !layout.TryGetClip(element, out LogicalBounds visibleClip) || !visibleClip.Contains(x, y) ||
+            if (!layout.TryGetDisplayBounds(element, out LayoutBox visibleBox) ||
+                !layout.TryGetClip(element, out LogicalBounds visibleClip) || !IsVisible(element) ||
+                !visibleClip.Contains(x, y) ||
                 !visibleBox.BorderBox.Contains(x, y)) continue;
             for (UiElement? current = element; current is not null; current = current.Parent as UiElement)
                 visibleAtPointer.Add(current);
@@ -7219,10 +7241,12 @@ internal sealed class ControlCoordinator : IDisposable
             preparedReuseStyles = default;
             if (!HasLayoutPreparationReuseRootState()) return;
             UiElement? owner = GetSoleLayoutPreparationOwner();
-            if (owner is null || !IsLayoutPreparationOwnerCurrent(owner, owner.AttachmentVersion)) return;
+            if (owner is null || !IsLayoutPreparationOwnerCurrent(owner, owner.AttachmentVersion) ||
+                !IsDisplayParticipant(owner)) return;
             LayoutPreparationStyles styles = owner.GetPreparedLayoutStyles();
             if (!styles.OwnerReuseEligible || styles.Region.IsDisposed || styles.Region.IsDetaching ||
-                styles.Region.OwnerThreadId != _ownerThreadId || !IsInRoot(styles.Region)) return;
+                styles.Region.OwnerThreadId != _ownerThreadId || !IsInRoot(styles.Region) ||
+                !IsDisplayParticipant(styles.Region)) return;
             preparedReuseOwner = owner;
             preparedReuseStyles = styles;
             preparedReuseOwnerAttachment = owner.AttachmentVersion;
@@ -7245,6 +7269,7 @@ internal sealed class ControlCoordinator : IDisposable
                 _viewport != preparedReuseViewport || !ReferenceEquals(_completedBlockLayout, preparedReuseCompletedLayout) ||
                 preparedReuseStyles.Region.IsDisposed || preparedReuseStyles.Region.IsDetaching ||
                 preparedReuseStyles.Region.OwnerThreadId != _ownerThreadId || !IsInRoot(preparedReuseStyles.Region) ||
+                !IsDisplayParticipant(owner) || !IsDisplayParticipant(preparedReuseStyles.Region) ||
                 preparedReuseStyles.Region.AttachmentVersion != preparedReuseRegionAttachment) return false;
             LayoutPreparationStyles current = owner.GetPreparedLayoutStyles();
             return current.OwnerReuseEligible && ReferenceEquals(current.Region, preparedReuseStyles.Region) &&
@@ -7272,6 +7297,8 @@ internal sealed class ControlCoordinator : IDisposable
                     preparedLayoutOwners.Add(owner, attachment);
                 }
                 else EnsureLayoutPreparationOwnerIsCurrent(owner, attachment);
+
+                if (!IsDisplayParticipant(owner)) continue;
 
                 bool allowStyleReuse = owner.HasPendingLayoutStyleReuse && _blockInvalidation == UiChangeKind.Layout &&
                     HasLayoutPreparationReuseRootState() && ReferenceEquals(GetSoleLayoutPreparationOwner(), owner);
@@ -7782,8 +7809,7 @@ internal sealed class ControlCoordinator : IDisposable
                 !IsLocalLabelAncestorPathCurrent(label) ||
                 !ReferenceEquals(text.Parent, label) ||
                 label.InternalChildren.Count != 1 || !ReferenceEquals(label.InternalChildren[0], text) ||
-                label.HasIcon ||
-                !HasLocalLabelStaticBlockPath(label) || !previous.CanReplacePreparedText(label))
+                label.HasIcon || !previous.CanReplacePreparedText(label))
                 return false;
 
             if (!previous.TryGetBounds(label, out LayoutBox oldBox) ||
@@ -7792,6 +7818,7 @@ internal sealed class ControlCoordinator : IDisposable
                 return false;
             if (!previous.TryGetPreparedText(label, out PreparedTextLayout oldText) || oldText.Lines.Count == 0)
                 return false;
+            if (!HasLocalLabelStaticBlockPath(label)) return false;
 
             countAsFallback = false;
             PreparedTextLayout? prepared = label.PrepareLayoutContent(
@@ -7857,11 +7884,17 @@ internal sealed class ControlCoordinator : IDisposable
         return false;
     }
 
-    private bool IsLocalLabelChangeTrackable(Label label, UiText text) =>
-        !label.IsDisposed && !text.IsDisposed && !label.IsDetaching && !text.IsDetaching &&
-        label.IsAttached && text.OwnerThreadId.HasValue && ReferenceEquals(text.Parent, label) &&
-        label.InternalChildren.Count == 1 && ReferenceEquals(label.InternalChildren[0], text) && !label.HasIcon &&
-        HasLocalLabelStaticBlockPath(label) && IsLocalLabelAncestorPathCurrent(label);
+    private bool IsLocalLabelChangeTrackable(Label label, UiText text)
+    {
+        if (label.IsDisposed || text.IsDisposed || label.IsDetaching || text.IsDetaching ||
+            !label.IsAttached || !text.OwnerThreadId.HasValue || !ReferenceEquals(text.Parent, label) ||
+            label.InternalChildren.Count != 1 || !ReferenceEquals(label.InternalChildren[0], text) || label.HasIcon ||
+            _completedBlockLayout is not { } layout || !layout.TryGetBounds(label, out LayoutBox box) ||
+            box.BorderBox.Width <= 0 || box.BorderBox.Height <= 0 || box.ContentBox.Width <= 0 || box.ContentBox.Height <= 0 ||
+            !layout.TryGetPreparedText(label, out PreparedTextLayout preparedText) || preparedText.Lines.Count == 0)
+            return false;
+        return HasLocalLabelStaticBlockPath(label) && IsLocalLabelAncestorPathCurrent(label);
+    }
 
     private bool IsLocalLabelAncestorPathCurrent(Label label)
     {
@@ -8239,10 +8272,15 @@ internal sealed class ControlCoordinator : IDisposable
             !ReconcileOrdinaryFocusIntent(ordinaryOwner, sourceAtStart, sourceAttachmentAtStart,
                 afterLayout, ordinaryCancellationCompleted, out preserveOrdinaryFocus)) return false;
         preserveExactFocus |= preserveOrdinaryFocus;
-        if (!preserveExactFocus && _focusedControl is not null && (_focusedControl.AttachmentVersion != _focusedAttachmentVersion ||
-            !_controls.Contains(_focusedControl, ReferenceEqualityComparer.Instance) || !IsEnabled(_focusedControl) || !HasPlacement(_focusedControl)))
+        if (!preserveExactFocus && _focusedControl is { } focused &&
+            (focused.AttachmentVersion != _focusedAttachmentVersion ||
+             !_controls.Contains(focused, ReferenceEqualityComparer.Instance) || !IsEnabled(focused) || !HasPlacement(focused)))
         {
-            SetFocusedControl(null, NumericFocusDisposition.Cancel);
+            bool preserveNumericFocus = !focused.IsDisposed && !focused.IsDetaching && focused.AttachmentVersion == _focusedAttachmentVersion &&
+                focused.IsAttached && ContainsCurrentControl(focused) && IsInRoot(focused) && IsEnabled(focused) &&
+                !HasPlacement(focused) && !IsDisplayParticipant(focused);
+            SetFocusedControl(null, preserveNumericFocus
+                ? NumericFocusDisposition.Preserve : NumericFocusDisposition.Cancel);
         }
         if (afterLayout && !ReconcileFocusStage(FocusReconciliationStage.PublishAfterPlacement, out _, afterLayout)) return false;
         return true;
@@ -8938,7 +8976,7 @@ internal sealed class ControlCoordinator : IDisposable
     {
         if (_disposed || target.IsDisposed || target.IsDetaching ||
             target.OwnerThreadId != _ownerThreadId || target.AttachmentVersion != attachment ||
-            !IsInRoot(target) ||
+            !IsInRoot(target) || !IsDisplayParticipant(target) ||
             !IsVisible(target) || disableStamp is { IsCurrent: false } ||
             TabView.TryGetHiddenPageOwner(this, target, out _)) return false;
 

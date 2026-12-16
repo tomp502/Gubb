@@ -1689,14 +1689,14 @@ public partial class TabView : UiElement
                             !header.IsDisposed && header.AttachmentVersion == headerAttachmentVersion &&
                             root.IsTabViewInRoot(this) && root.IsTabHeaderFocusTargetCurrent(header) &&
                             !TabView.TryGetHiddenPageOwner(root, header, out _),
-                        ControlCoordinator.NumericFocusDisposition.Cancel, targetAuthority: authority));
+                        ControlCoordinator.NumericFocusDisposition.Preserve, targetAuthority: authority));
             else
                 root.TrySetFocusedControlFromOwner(selectedHeader, static () => true,
                     () => !IsDisposed && AttachmentVersion == ownerAttachmentVersion &&
                         !selectedHeader.IsDisposed && selectedHeader.AttachmentVersion == headerAttachmentVersion &&
                         root.IsTabViewInRoot(this) && root.IsTabHeaderFocusTargetCurrent(selectedHeader) &&
                         !TabView.TryGetHiddenPageOwner(root, selectedHeader, out _),
-                    ControlCoordinator.NumericFocusDisposition.Cancel);
+                    ControlCoordinator.NumericFocusDisposition.Preserve);
             if (root.IsDisposedForOwner) return false;
             if (ReferenceEquals(root.FocusedControlForOwner, selectedHeader) &&
                 (selectedHeader.IsDisposed || selectedHeader.AttachmentVersion != headerAttachmentVersion ||
