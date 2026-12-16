@@ -6919,9 +6919,13 @@ internal sealed class ControlCoordinator : IDisposable
             if (kind == UiChangeKind.LabelContent)
             {
                 bool cleanStart = _blockInvalidation == UiChangeKind.None && !_modelDirty && !_stateChanged;
+                bool pendingPaintStart = _blockInvalidation == UiChangeKind.Paint && _modelDirty && !_stateChanged;
+                bool samePendingLabel = _localLabelChangeEligible && _pendingLocalLabelChange is { } pending &&
+                    pending.BlockChangeVersion == _blockChangeVersion && ReferenceEquals(pending.Label, origin is UiText pendingText ? pendingText.Parent : null) &&
+                    ReferenceEquals(pending.Text, origin);
                 if (origin is UiText text && text.Parent is Label label &&
-                    (cleanStart || _localLabelChangeEligible) &&
-                    (_pendingLocalLabelChange is null || ReferenceEquals(_pendingLocalLabelChange.Value.Label, label)) &&
+                    (cleanStart || pendingPaintStart || samePendingLabel) &&
+                    (_pendingLocalLabelChange is null || samePendingLabel) &&
                     IsLocalLabelChangeTrackable(label, text))
                 {
                     _pendingLocalLabelChange = (label, text, label.AttachmentVersion, text.AttachmentVersion,
@@ -6933,6 +6937,12 @@ internal sealed class ControlCoordinator : IDisposable
                     _pendingLocalLabelChange = null;
                     _localLabelChangeEligible = false;
                 }
+            }
+            else if (kind == UiChangeKind.Paint && !_updating && _localLabelChangeEligible &&
+                _pendingLocalLabelChange is { } pending && pending.BlockChangeVersion == _blockChangeVersion &&
+                IsLocalLabelChangeTrackable(pending.Label, pending.Text))
+            {
+                _pendingLocalLabelChange = pending with { BlockChangeVersion = unchecked(_blockChangeVersion + 1) };
             }
             else
             {
@@ -6973,25 +6983,39 @@ internal sealed class ControlCoordinator : IDisposable
 
     private bool TryApplyLocalBackgroundColorReplacement(UiElement element, LocalStyleMutation mutation)
     {
+        bool trackedLabelPending = IsCurrentPendingLocalLabelChange();
         bool pendingPaintOnly = _blockInvalidation == UiChangeKind.Paint && _pendingLocalLabelChange is null;
+        bool trackedLabelAndPaint = _blockInvalidation == (UiChangeKind.LabelContent | UiChangeKind.Paint) && trackedLabelPending;
+        bool trackedLabelOnly = _blockInvalidation == UiChangeKind.LabelContent && trackedLabelPending;
         if (_disposed || !_usesBlockLayout || _updating || _processingClassifiedChange || _stateChanged || _stateMutation ||
             _modelDirty != (_blockInvalidation != UiChangeKind.None) ||
-            _blockInvalidation != UiChangeKind.None && !pendingPaintOnly ||
-            _pendingStyleStateElements is not null ||
+            _blockInvalidation != UiChangeKind.None && !pendingPaintOnly && !trackedLabelOnly && !trackedLabelAndPaint ||
+            _pendingStyleStateElements is { Count: > 0 } ||
             _pendingLocalGeometryBatches is not null || _pendingSplitLocalGeometry is not null ||
-            _pendingLocalLabelChange is not null ||
+            _pendingLocalLabelChange is not null && !trackedLabelPending ||
             _activeLayoutPreparationOwner is not null ||
-            _completedBlockLayout is not { } completed || _rootMembershipIndex is not { } membership ||
+            _completedBlockLayout is not { } completed || GetRootMembershipIndex() is not { } membership ||
             !membership.Members.Contains(element) || element.IsDisposed || element.IsDetaching ||
             !element.IsAttached || element.OwnerThreadId != _ownerThreadId ||
             element.InternalChildren.Any(child => child is UiElement) ||
-            !completed.TryGetDisplayBounds(element, out _))
+            !element.HasCommittedBackgroundColor || !completed.TryGetDisplayBounds(element, out _))
             return false;
 
         double? viewportWidth = _styleViewport?.Width ?? (_hasHostViewport ? _viewport.Width : null);
         double? viewportHeight = _styleViewport?.Height ?? (_hasHostViewport ? _viewport.Height : null);
         return _styleResolver.TryUpdateLocalBackgroundColorReplacement(_root, element, mutation,
             viewportWidth, viewportHeight);
+    }
+
+    private bool IsCurrentPendingLocalLabelChange()
+    {
+        if (!_localLabelChangeEligible || _pendingLocalLabelChange is not { } change ||
+            change.BlockChangeVersion != _blockChangeVersion ||
+            change.RootAttachment != _root.AttachmentVersion ||
+            change.Label.IsDisposed || change.Text.IsDisposed || change.Label.IsDetaching || change.Text.IsDetaching ||
+            change.Label.AttachmentVersion != change.LabelAttachment || change.Text.AttachmentVersion != change.TextAttachment ||
+            !ReferenceEquals(change.Text.Parent, change.Label)) return false;
+        return IsLocalLabelChangeTrackable(change.Label, change.Text);
     }
 
     private static bool TryGetLocalGeometryNotificationShape(UiNode origin, UiChangeKind kind,
@@ -7660,8 +7684,9 @@ internal sealed class ControlCoordinator : IDisposable
             if (needsLayout)
             {
                 BlockLayoutResult localLayout = previousLayout!;
-                bool localLabelLayout = !forceLayout && !viewportChanged && !styleLayoutChanged && invalidation == UiChangeKind.LabelContent &&
-                    _blockInvalidation == UiChangeKind.LabelContent && TryCalculateLocalLabelLayout(previousLayout!, revision, out localLayout);
+                bool localLabelLayout = !forceLayout && !viewportChanged && !styleLayoutChanged &&
+                    IsLocalLabelContentInvalidation(invalidation) && IsLocalLabelContentInvalidation(_blockInvalidation) &&
+                    TryCalculateLocalLabelLayout(previousLayout!, revision, out localLayout);
                 candidate = localLabelLayout ? localLayout : CalculateCandidateWithLayoutAdjustments();
                 if (_modelRevision != revision)
                     throw new InvalidOperationException("The UI tree changed during layout preparation; the completed layout was retained and must be retried.");
@@ -7859,7 +7884,8 @@ internal sealed class ControlCoordinator : IDisposable
     private bool TryCalculateLocalLabelLayout(BlockLayoutResult previous, long revision, out BlockLayoutResult result)
     {
         result = previous;
-        if (_pendingLocalLabelChange is not { } change || !_localLabelChangeEligible || _prepareText is null)
+        if (!IsLocalLabelContentInvalidation(_blockInvalidation) ||
+            _pendingLocalLabelChange is not { } change || !_localLabelChangeEligible || _prepareText is null)
             return false;
 
         long started = Stopwatch.GetTimestamp();
@@ -7869,13 +7895,7 @@ internal sealed class ControlCoordinator : IDisposable
         {
             Label label = change.Label;
             UiText text = change.Text;
-            if (label.IsDisposed || text.IsDisposed || label.IsDetaching || text.IsDetaching ||
-                !label.IsAttached || !text.OwnerThreadId.HasValue ||
-                label.AttachmentVersion != change.LabelAttachment || text.AttachmentVersion != change.TextAttachment ||
-                _root.AttachmentVersion != change.RootAttachment || _blockChangeVersion != change.BlockChangeVersion ||
-                !IsLocalLabelAncestorPathCurrent(label) ||
-                !ReferenceEquals(text.Parent, label) ||
-                label.InternalChildren.Count != 1 || !ReferenceEquals(label.InternalChildren[0], text) ||
+            if (!IsLocalLabelPreparationCurrent(change, label, text, revision) ||
                 label.HasIcon || !previous.CanReplacePreparedText(label))
                 return false;
 
@@ -7885,21 +7905,38 @@ internal sealed class ControlCoordinator : IDisposable
                 return false;
             if (!previous.TryGetPreparedText(label, out PreparedTextLayout oldText) || oldText.Lines.Count == 0)
                 return false;
-            if (!HasLocalLabelStaticBlockPath(label)) return false;
+            bool staticBlockPath = HasLocalLabelStaticBlockPath(label);
+            bool autoWidthFlexLabelPath = !staticBlockPath && HasLocalLabelAutoWidthFlexPath(label);
+            if (!staticBlockPath && !autoWidthFlexLabelPath) return false;
+            if (autoWidthFlexLabelPath && oldText.Lines.Count != 1) return false;
+
+            countAsFallback = false;
+            if (autoWidthFlexLabelPath)
+            {
+                if (_measureText is null) return false;
+                ContentMeasurementContext measurementContext = new(_prepareText, _measureText,
+                    _measureInlineMaxContent, _measureInlineIntrinsic, _prepareTextBox, _prepareInline,
+                    _prepareEditor, IsIntrinsicWidthRequest: true);
+                ContentMeasurement widths = label.MeasureContent(measurementContext, 0);
+                if (!IsLocalLabelPreparationCurrent(change, label, text, revision))
+                    throw new InvalidOperationException("The UI tree changed during layout preparation; the completed layout was retained and must be retried.");
+                countAsFallback = true;
+                if (widths.MinContentWidth != oldBox.ContentBox.Width ||
+                    widths.MaxContentWidth != oldBox.ContentBox.Width)
+                    return false;
+            }
 
             countAsFallback = false;
             PreparedTextLayout? prepared = label.PrepareLayoutContent(
                 new ContentMeasurementContext(_prepareText, _measureText, _measureInlineMaxContent, _measureInlineIntrinsic,
                     _prepareTextBox, _prepareInline, _prepareEditor),
                 oldBox.ContentBox.Width);
-            if (_modelRevision != revision || _blockChangeVersion != change.BlockChangeVersion ||
-                label.AttachmentVersion != change.LabelAttachment || text.AttachmentVersion != change.TextAttachment ||
-                label.IsDetaching || text.IsDetaching || _root.AttachmentVersion != change.RootAttachment ||
-                !IsLocalLabelAncestorPathCurrent(label))
+            if (!IsLocalLabelPreparationCurrent(change, label, text, revision))
                 throw new InvalidOperationException("The UI tree changed during layout preparation; the completed layout was retained and must be retried.");
             countAsFallback = true;
             if (prepared is null || !IsContainedLabelText(prepared, oldBox.ContentBox) ||
                 prepared.Lines.Count == 0 || prepared.Lines[0].Baseline != oldText.Lines[0].Baseline ||
+                autoWidthFlexLabelPath && (prepared.Lines.Count != 1 || prepared.Height != oldText.Height) ||
                 !previous.TryGetBounds(label, out LayoutBox currentBox) || currentBox != oldBox ||
                 label.AttachmentVersion != change.LabelAttachment || text.AttachmentVersion != change.TextAttachment ||
                 text.IsDetaching || label.IsDetaching || _root.AttachmentVersion != change.RootAttachment ||
@@ -7951,6 +7988,77 @@ internal sealed class ControlCoordinator : IDisposable
         return false;
     }
 
+    private bool HasLocalLabelAutoWidthFlexPath(Label label)
+    {
+        if (_measureText is null || label.HasCustomContentMeasurement || label.HasIcon ||
+            label.InternalChildren.Count != 1 || label.InternalChildren[0] is not UiText ||
+            !EffectiveEquals(label, LayoutProperties.Display, LayoutDisplay.Block) ||
+            !HasPositivePixelDimension(label, LayoutProperties.Height) ||
+            !HasAutoConstraint(label, LayoutProperties.Width) ||
+            !HasAutoConstraint(label, LayoutProperties.FlexBasis) ||
+            !EffectiveEquals(label, LayoutProperties.FlexGrow, 0d) ||
+            !HasAutoConstraint(label, LayoutProperties.MinWidth) || !HasNoMaximum(label, LayoutProperties.MaxWidth) ||
+            !HasAutoConstraint(label, LayoutProperties.MinHeight) || !HasNoMaximum(label, LayoutProperties.MaxHeight) ||
+            !EffectiveEquals(label, StyleProperties.WhiteSpace, WhiteSpaceMode.Normal) ||
+            !EffectiveEquals(label, StyleProperties.OverflowWrap, OverflowWrapMode.Normal) ||
+            !EffectiveEquals(label, LayoutProperties.Position, PositionMode.Static))
+            return false;
+
+        if (label.Parent is not UiElement cell ||
+            cell.InternalChildren.Count != 1 || !ReferenceEquals(cell.InternalChildren[0], label) ||
+            cell.HasCustomContentMeasurement ||
+            !EffectiveEquals(cell, LayoutProperties.Display, LayoutDisplay.Flex) ||
+            !EffectiveEquals(cell, LayoutProperties.Direction, FlexDirection.Row) ||
+            !EffectiveEquals(cell, LayoutProperties.Wrap, FlexWrap.NoWrap) ||
+            !EffectiveEquals(cell, LayoutProperties.JustifyContent, FlexJustifyContent.FlexEnd) ||
+            !HasPositivePixelDimension(cell, LayoutProperties.Width) ||
+            !HasPositivePixelDimension(cell, LayoutProperties.Height) ||
+            !cell.TryGetEffectiveStyle(LayoutProperties.MinWidth, out EffectiveStyle<LayoutLength> minimumWidth) ||
+            minimumWidth.Value.Kind != LayoutLengthKind.Pixels || minimumWidth.Value.Value != 0 ||
+            minimumWidth.Source.Origin == StyleOrigin.Initial ||
+            !EffectiveEquals(cell, LayoutProperties.Position, PositionMode.Static))
+            return false;
+
+        for (UiElement? current = label; current is not null; current = current.Parent)
+        {
+            if (current.HasCustomContentMeasurement ||
+                !EffectiveEquals(current, LayoutProperties.Position, PositionMode.Static)) return false;
+            bool hostRoot = ReferenceEquals(current, _root);
+            if (!hostRoot)
+            {
+                LayoutDisplay display = GetEffectiveOrInitial(current, LayoutProperties.Display);
+                if (display is LayoutDisplay.Inline or LayoutDisplay.ListItem) return false;
+            }
+            if (current is ScrollViewport)
+            {
+                if (!EffectiveEquals(current, LayoutProperties.OverflowX, OverflowMode.Visible) ||
+                    !EffectiveEquals(current, LayoutProperties.OverflowY, OverflowMode.Auto)) return false;
+            }
+            else if (!EffectiveEquals(current, LayoutProperties.OverflowX, OverflowMode.Visible) ||
+                !EffectiveEquals(current, LayoutProperties.OverflowY, OverflowMode.Visible)) return false;
+            if (hostRoot) return true;
+        }
+        return false;
+    }
+
+    private bool IsLocalLabelPreparationCurrent(
+        (Label Label, UiText Text, long LabelAttachment, long TextAttachment, long RootAttachment, long BlockChangeVersion) change,
+        Label label, UiText text, long revision) =>
+        _modelRevision == revision && _blockChangeVersion == change.BlockChangeVersion &&
+        _pendingLocalLabelChange is { } pending && pending.BlockChangeVersion == change.BlockChangeVersion &&
+        ReferenceEquals(pending.Label, label) && ReferenceEquals(pending.Text, text) && _localLabelChangeEligible &&
+        ReferenceEquals(change.Label, label) && ReferenceEquals(change.Text, text) &&
+        !label.IsDisposed && !text.IsDisposed && !label.IsDetaching && !text.IsDetaching &&
+        label.IsAttached && label.OwnerThreadId == _ownerThreadId && text.OwnerThreadId == _ownerThreadId &&
+        label.AttachmentVersion == change.LabelAttachment && text.AttachmentVersion == change.TextAttachment &&
+        _root.AttachmentVersion == change.RootAttachment && ReferenceEquals(text.Parent, label) &&
+        label.InternalChildren.Count == 1 && ReferenceEquals(label.InternalChildren[0], text) &&
+        IsLocalLabelAncestorPathCurrent(label);
+
+    private static bool IsLocalLabelContentInvalidation(UiChangeKind invalidation) =>
+        (invalidation & UiChangeKind.LabelContent) != 0 &&
+        (invalidation & ~(UiChangeKind.LabelContent | UiChangeKind.Paint)) == UiChangeKind.None;
+
     private bool IsLocalLabelChangeTrackable(Label label, UiText text)
     {
         if (label.IsDisposed || text.IsDisposed || label.IsDetaching || text.IsDetaching ||
@@ -7960,7 +8068,8 @@ internal sealed class ControlCoordinator : IDisposable
             box.BorderBox.Width <= 0 || box.BorderBox.Height <= 0 || box.ContentBox.Width <= 0 || box.ContentBox.Height <= 0 ||
             !layout.TryGetPreparedText(label, out PreparedTextLayout preparedText) || preparedText.Lines.Count == 0)
             return false;
-        return HasLocalLabelStaticBlockPath(label) && IsLocalLabelAncestorPathCurrent(label);
+        return (HasLocalLabelStaticBlockPath(label) || HasLocalLabelAutoWidthFlexPath(label)) &&
+            IsLocalLabelAncestorPathCurrent(label);
     }
 
     private bool IsLocalLabelAncestorPathCurrent(Label label)
