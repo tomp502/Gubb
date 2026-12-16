@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.1 — 2026-12-16
 
 ### Designer
 
@@ -24,16 +24,16 @@
 - Added an owned Win32 modal operation for application dialogs such as print setup; Gubb keeps ownership of the native window lifetime while the application supplies the modal operation.
 - Added compact GDI Gubb-drawn tool windows, switching an open menu-bar popup by pointer hover, and a final frame edge over caption artwork.
 - Windows 11 Gubb-drawn frames use system corner preferences for standard 0px, 4px and 8px radii, while keeping the CSS border as their only visible stroke. Other radii and older Windows versions use a custom window region.
-- Updated the Gubb theme's scrollbars with a quieter rail and clearer hover and drag states. Scrollbars hide when scrolling is unnecessary.
+- Updated the Gubb Light and Gubb Dark scrollbars with a quieter rail and clearer hover and drag states. Scrollbars hide when scrolling is unnecessary.
 - Corrected scrollbar behaviour for bound TreeView controls and fixed Combined Themes gallery paint and nested slider layout errors.
-- Built-in CSS highlighting now uses bounded lexical matching. HTML highlighting still uses regex matching; custom highlighting profiles also retain regex matching.
+- Built-in CSS and HTML highlighting now use bounded lexical matching. Custom highlighting profiles retain regex matching.
 
 - Renamed the optional Windows test-driver package and namespace to `Gubb.UiPilot`, and the case runner to `Gubb.UiPilot.Runner`. Update package references, namespaces and runner paths when upgrading.
 
 ### Documentation
 
-- Removed the standalone Gubb sheet from the supplied themes. Gubb Light, Gubb Dark, Windows XP Blue and Windows 7 remain; Calculator's Dark Instrument is an application stylesheet over Gubb Dark.
-- Updated theme galleries, Designer guidance and the public still selector to use the current theme names and available captures.
+- Removed the standalone Gubb theme. The four supplied themes are Gubb Light, Gubb Dark, Windows XP Blue and Windows 7. Calculator's Dark Instrument is an application stylesheet over Gubb Dark. Updated the theme galleries and public media to show these themes.
+- Added the version-matched Gubb 0.8.1 SDK ZIP with the starter template and local NuGet packages.
 - Added the source-first Shipping/Billing binding route and documented its separate package-only project configuration.
 - Updated the Designer guide and Calculator workspace screenshot.
 - Removed the supplied WinForms Light and Dark themes and the dedicated sample. Replace `SuppliedThemes.WinFormsLight` with `SuppliedThemes.GubbLight`, and `SuppliedThemes.WinFormsDark` with `SuppliedThemes.GubbDark`; hosted contexts keep light/dark appearance following with Gubb's palette.

@@ -1,0 +1,88 @@
+# Gubb SDK 0.8.1
+
+This SDK contains four matched local NuGet packages and one HTML/CSS starter:
+
+- `Gubb.Windows` for Windows x64 applications.
+- `Gubb.Wayland` for Linux x64 applications using Wayland.
+- `Gubb.Build` for optional explicit HTML compilation.
+- `Gubb.UiPilot` for applications that use the Windows test driver.
+
+The packages share the same source revision. The SDK does not include the .NET
+runtime, Vulkan driver or third-party NuGet dependencies. Restore those
+dependencies from NuGet.org. Development requires the .NET 10 SDK. Linux
+Wayland applications also require the system Wayland and Vulkan libraries,
+including `libwayland-cursor` and `libxkbcommon`; a working graphics driver is
+needed for Vulkan rendering.
+
+## Restore the local packages
+
+Extract the archive, then configure its `packages` directory as a NuGet source.
+Use the absolute path in Visual Studio's NuGet package-source settings, and
+leave NuGet.org enabled. For command-line restores, set the environment
+variable to the same directory:
+
+```powershell
+$env:GUBB_PACKAGE_FEED = 'C:\path\to\Gubb-SDK-0.8.1\packages'
+```
+
+Keep NuGet.org enabled for dependencies which are not included in the local
+feed. A local source does not make this an offline SDK.
+
+## Create a project
+
+Copy `starter` to a working directory or install it as a `dotnet new` template:
+
+```powershell
+dotnet new install C:\path\to\Gubb-SDK-0.8.1\starter
+dotnet new gubb-starter --name HelloGubb --output C:\work\HelloGubb
+```
+
+The default project targets Windows. To create a Linux Wayland project, select
+the template platform:
+
+```powershell
+dotnet new gubb-starter --name HelloWayland --platform Wayland --output C:\work\HelloWayland
+```
+
+The project references exactly `Gubb.Windows` or `Gubb.Wayland` at version
+`0.8.1`. The included local tool manifest also pins `Gubb.Build` to `0.8.1`.
+Changing either pin requires a matching package source.
+
+## Build and publish
+
+The package-owned MSBuild targets compile the declared HTML and CSS forms during
+ordinary builds and embed the result. No separate `dotnet tool restore` is
+needed for Build, Visual Studio Build/F5 or publish:
+
+```powershell
+Set-Location C:\work\HelloGubb
+dotnet restore
+dotnet build -c Release
+dotnet publish -c Release -r win-x64 --self-contained false -o .\publish\win-x64
+```
+
+For a Wayland project, select the Wayland target and Linux runtime identifier:
+
+```powershell
+dotnet restore -p:GubbStarterPlatform=Wayland -r linux-x64
+dotnet build -c Release -p:GubbStarterPlatform=Wayland -r linux-x64 --no-restore
+dotnet publish -c Release -p:GubbStarterPlatform=Wayland -r linux-x64 --no-restore --self-contained false -o .\publish\linux-x64
+```
+
+Cross-publishing on Windows creates Linux output; it does not run or validate
+the application on Linux. Run a Wayland build on a suitable Linux system to
+check its native libraries, compositor and graphics driver.
+
+## Optional tools
+
+Ordinary form builds use the compiler included by the runtime package's build
+targets. To invoke the standalone HTML compiler, restore the starter's local
+tool manifest from the same feed and run `gubb-build`:
+
+```powershell
+dotnet tool restore --add-source $env:GUBB_PACKAGE_FEED
+dotnet tool run gubb-build compile-html Form.html Form.gubb --project-root .
+```
+
+`Gubb.UiPilot` is a separate Windows-only package for test projects. It depends
+on the matching `Gubb.Windows` package and is not required by applications.

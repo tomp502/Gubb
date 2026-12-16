@@ -106,7 +106,7 @@
 <h1>Build and distribute</h1>
 <p class="lede">Publish the starter as an application folder, or build one of the samples from the Gubb source tree. Each route compiles forms during the normal project build.</p>
 <h2 id="starter-heading">Publish a Windows app from the SDK starter</h2>
-<p>After <a href="first-application.html#create-heading">creating HelloGubb</a> from the matching SDK, run this in the generated Win32 project directory. The 0.8.1 archive is pending.</p>
+<p>Download the <a href="https://github.com/tomp502/Gubb/releases/download/v0.8.1/Gubb-SDK-0.8.1.zip">Gubb 0.8.1 SDK ZIP</a>, then follow the <a href="first-application.html#create-heading">starter setup</a>. Run this in the generated Win32 project directory.</p>
 <pre><code class="language-powershell">dotnet publish HelloGubb.csproj -c Release -r win-x64 --self-contained true -o ../HelloGubb-win-x64</code></pre>
 <p>Copy the whole <code>HelloGubb-win-x64</code> directory, including the native libraries, and start <code>HelloGubb.exe</code> on 64-bit Windows. A self-contained publish includes the .NET runtime. With <code>--self-contained false</code> the folder is smaller and the destination needs the .NET 10 runtime. Both versions of this starter need a working Vulkan driver.</p>
 <p>For the Wayland template on x64 Linux, change the runtime identifier to <code>linux-x64</code> and choose a different output directory. Start <code>./HelloGubb</code> there inside the Wayland session. Publishing does not install the compositor, system libraries or graphics driver.</p>
