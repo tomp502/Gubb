@@ -205,6 +205,17 @@ public sealed class StyleResolver
         IReadOnlySet<UiElement> pendingElements) =>
         UpdateCore(root, viewportWidth, viewportHeight, null, null, pendingElements);
 
+    internal bool HasCurrentParticipatingSnapshot(UiRoot root, double? viewportWidth, double? viewportHeight)
+    {
+        root.VerifyOwnerThread();
+        StyleReuseSnapshot? snapshot = _previousSuccessfulSnapshot;
+        return snapshot is { Participating: true } && root.HasParticipatingStyles &&
+            ReferenceEquals(snapshot.Root, root) && snapshot.RootOwnerThreadId == root.OwnerThreadId &&
+            snapshot.RootAttachment == root.AttachmentVersion && snapshot.ViewportWidth == viewportWidth &&
+            snapshot.ViewportHeight == viewportHeight &&
+            root.HasStyleSheetReferences(snapshot.AuthorSheets, snapshot.ThemeSheets) && !root.HasOrdinaryStyleDiagnostics;
+    }
+
     internal bool UpdateHosted(UiRoot root, double? viewportWidth, double? viewportHeight,
         IReadOnlySet<UiElement>? pendingElements = null)
     {
@@ -721,11 +732,11 @@ public sealed class StyleResolver
                     else if (node is UiText previousText && previousText.TryGetEffectiveStyleBoxed(property, out var oldText)) previous = oldText;
                 }
                 var hadPrevious = previous is not null;
-                var previousValue = previous?.ValueUntyped;
                 IEffectiveStyle reusedStyle = default!;
                 bool reused = nodeCanReuse && fixedEffect.HasValue &&
                     TryReuseEffective(node, property, currentCandidate, hasCandidate, previousNode!,
                         out reusedStyle);
+                object? previousValue = reused ? null : previous?.ValueUntyped;
                 IEffectiveStyle resolved;
                 if (reused) resolved = reusedStyle;
                 else if (hostedWork?.StagedDisplay is { } stagedDisplay && ReferenceEquals(property, LayoutProperties.Display))
@@ -754,9 +765,9 @@ public sealed class StyleResolver
                     if (node is UiElement targetElement) targetElement.SetEffectiveStyleUntyped(property, resolved);
                     else ((UiText)node).SetEffectiveStyleUntyped(property, resolved);
                 }
-                if (resolvePendingElements && (!hadPrevious || !IsSafeReuseValue(previous!.ValueUntyped) ||
+                if (resolvePendingElements && (!hadPrevious || !reused && (!IsSafeReuseValue(previous!.ValueUntyped) ||
                     !IsSafeReuseValue(resolved.ValueUntyped) || !Equals(previous.ValueUntyped, resolved.ValueUntyped) ||
-                    previous.Source != resolved.Source)) effectiveStyleChanged = true;
+                    previous.Source != resolved.Source))) effectiveStyleChanged = true;
                 if (cacheEligible && !reused)
                 {
                     bool canStore = IsReuseValue(resolved.ValueUntyped) &&
@@ -778,7 +789,8 @@ public sealed class StyleResolver
                         else stagedProperties.Remove(property);
                     }
                 }
-                if ((fixedEffect ?? property.Effect) == StyleEffect.Layout && (!hadPrevious || !Equals(previousValue, resolved.ValueUntyped)))
+                if ((fixedEffect ?? property.Effect) == StyleEffect.Layout &&
+                    (!hadPrevious || !reused && !Equals(previousValue, resolved.ValueUntyped)))
                     layoutChanged = true;
             }
             passTiming?.SetStage(UiBenchmarkTrace.StylePassStage.SnapshotProof);

@@ -154,6 +154,22 @@ public sealed class BlockLayoutResult
     internal bool TryGetClip(UiElement element, out LogicalBounds clip) => _clips.TryGetValue(element, out clip);
     internal bool TryGetScrollState(UiElement viewport, out (OverflowMode ModeX, double ExtentX, double Width, double OffsetX, OverflowMode ModeY, double ExtentY, double Height, double OffsetY) state) =>
         _scrollStates.TryGetValue(viewport, out state);
+    internal bool HasOnlyScrollOffsetChangesFrom(BlockLayoutResult candidate)
+    {
+        if (_scrollStates.Count != candidate._scrollStates.Count) return false;
+        bool changed = false;
+        foreach (var pair in _scrollStates)
+        {
+            if (!candidate._scrollStates.TryGetValue(pair.Key, out var next)) return false;
+            var previous = pair.Value;
+            if (previous.ModeX != next.ModeX || previous.ExtentX != next.ExtentX || previous.Width != next.Width ||
+                previous.ModeY != next.ModeY || previous.ExtentY != next.ExtentY || previous.Height != next.Height) return false;
+            if (previous.OffsetX == next.OffsetX && previous.OffsetY == next.OffsetY) continue;
+            if (changed) return false;
+            changed = true;
+        }
+        return changed;
+    }
     internal void CommitScrollState()
     {
         foreach (var pair in _scrollStates) pair.Key.CommitScrollState(pair.Value.ModeX, pair.Value.ExtentX, pair.Value.Width, pair.Value.OffsetX, pair.Value.ModeY, pair.Value.ExtentY, pair.Value.Height, pair.Value.OffsetY);

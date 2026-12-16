@@ -3194,7 +3194,8 @@ internal sealed class ControlCoordinator : IDisposable
     private bool ResolveStyles()
         => ResolveStyles("style.resolve");
 
-    private bool ResolveStyles(string traceLabel, bool allowPendingStateChanges = false)
+    private bool ResolveStyles(string traceLabel, bool allowPendingStateChanges = false,
+        bool allowPendingLayoutChanges = false)
     {
         using var trace = UiBenchmarkTrace.Begin(_traceIdentity, traceLabel);
         HashSet<UiElement>? recordedStateElements = _usesBlockLayout ? _pendingStyleStateElements : null;
@@ -3210,8 +3211,13 @@ internal sealed class ControlCoordinator : IDisposable
         }
         else if (_usesBlockLayout)
         {
+            UiChangeKind pendingStateReasons = allowPendingLayoutChanges
+                ? UiChangeKind.Layout | UiChangeKind.State | UiChangeKind.Paint
+                : UiChangeKind.State | UiChangeKind.Paint;
+            bool pendingStateInvalidation = (_blockInvalidation & ~pendingStateReasons) == UiChangeKind.None &&
+                (!allowPendingLayoutChanges || (_blockInvalidation & UiChangeKind.Layout) != 0);
             IReadOnlySet<UiElement>? pending = allowPendingStateChanges && recordedStateElements is { Count: > 0 } &&
-                (_blockInvalidation & ~(UiChangeKind.State | UiChangeKind.Paint)) == UiChangeKind.None
+                pendingStateInvalidation
                 ? recordedStateElements
                 : null;
             layoutChanged = _styleResolver.UpdateHosted(_root, styleViewport?.Width, styleViewport?.Height, pending);
@@ -7730,6 +7736,19 @@ internal sealed class ControlCoordinator : IDisposable
                     RefreshVisibilityCandidate();
                 }
             }
+            RootMembershipIndex? membershipBeforeHover = GetRootMembershipIndex();
+            bool offsetOnlyLayoutBeforeHover = !forceLayout && !needsInitialHostedStylePass &&
+                previousLayout is not null && !viewportChanged && invalidation == UiChangeKind.Layout &&
+                _blockInvalidation == UiChangeKind.Layout && !resolveStyles && !styleLayoutChanged &&
+                !preparationsChanged && !_stateChanged && !_root.ResolveAllStyles && _root.HasParticipatingStyles &&
+                _root.AttachmentVersion == initiatingRootAttachment &&
+                membershipBeforeHover is not null &&
+                _pendingStyleStateElements is not { Count: > 0 } &&
+                _styleResolver.HasCurrentParticipatingSnapshot(_root,
+                    _styleViewport?.Width ?? _viewport.Width, _styleViewport?.Height ?? _viewport.Height) &&
+                previousLayout.HasOnlyScrollOffsetChangesFrom(candidate);
+            if (offsetOnlyLayoutBeforeHover && _pendingStyleStateElements is null)
+                _pendingStyleStateElements = new HashSet<UiElement>(ReferenceEqualityComparer.Instance);
             UiChangeKind invalidationBeforeHover = _blockInvalidation;
             long changeVersionBeforeHover = _blockChangeVersion;
             bool canAcknowledgeFirstHover = changeVersionBeforeHover == changeVersion &&
@@ -7739,8 +7758,16 @@ internal sealed class ControlCoordinator : IDisposable
                 bool hoverStateChanged = _stateChanged;
                 UiChangeKind invalidationAfterHover = _blockInvalidation;
                 long changeVersionAfterHover = _blockChangeVersion;
+                bool canResolveOffsetHoverState = offsetOnlyLayoutBeforeHover && canAcknowledgeFirstHover &&
+                    invalidationBeforeHover == UiChangeKind.Layout && hoverStateChanged &&
+                    _modelRevision == revision && _root.AttachmentVersion == initiatingRootAttachment &&
+                    ReferenceEquals(GetRootMembershipIndex(), membershipBeforeHover) &&
+                    changeVersionAfterHover != changeVersionBeforeHover &&
+                    invalidationAfterHover == (invalidationBeforeHover | UiChangeKind.State) &&
+                    _pendingStyleStateElements is { Count: > 0 };
                 _stateChanged = false;
-                bool hoverLayoutChanged = ResolveStyles("layout.style.first-hover", allowPendingStateChanges: true);
+                bool hoverLayoutChanged = ResolveStyles("layout.style.first-hover", allowPendingStateChanges: true,
+                    allowPendingLayoutChanges: canResolveOffsetHoverState);
                 if (PrepareLayoutOwners() &&
                     !ReconcileChangedLayoutPreparationOwners(ref hoverLayoutChanged, ref revision, ref changeVersion, ref invalidation)) return;
                 BlockLayout.ValidateTableHeaderStyles(_root);
