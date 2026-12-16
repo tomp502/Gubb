@@ -310,12 +310,12 @@ public sealed class StyleResolver
             var shorthandResults = new Dictionary<AuthoredCssDeclaration, ShorthandResolution>(ReferenceEqualityComparer.Instance);
             var displayDiagnostics = new List<StyleResolutionDiagnostic>();
             bool displayDiagnosticsTruncated = false;
-            IEffectiveStyle? ParentDisplay(UiElement child, IStyleProperty property)
+            IEffectiveStyle? ParentDisplay(UiElement parent, IStyleProperty property)
             {
-                if (!ReferenceEquals(property, LayoutProperties.Display) || child.Parent is not UiElement parentElement)
+                if (!ReferenceEquals(property, LayoutProperties.Display))
                     return null;
-                if (stagedDisplayByElement.TryGetValue(child, out IEffectiveStyle? staged)) return staged;
-                return TryGetUnderlying(child, LayoutProperties.Display, out IEffectiveStyle stored) ? stored : null;
+                if (stagedDisplayByElement.TryGetValue(parent, out IEffectiveStyle? staged)) return staged;
+                return TryGetUnderlying(parent, LayoutProperties.Display, out IEffectiveStyle stored) ? stored : null;
             }
             IEffectiveStyle stagedDisplay = ResolveWithDeferred(element, LayoutProperties.Display, true,
                 winners, custom, budgets, ref shorthandResults, displayDiagnostics,
