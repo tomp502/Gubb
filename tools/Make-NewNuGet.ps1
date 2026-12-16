@@ -182,6 +182,7 @@ function Invoke-DotNetPack {
     $arguments = @('pack', $Project, '--configuration', 'Release',
         "-p:RestoreConfigFile=$nugetConfigPath", "-p:PackageVersion=$Version", "-p:RepositoryCommit=$sourceCommit", "-p:SourceRevisionId=$sourceCommit",
         '--output', $candidateFeed) + $AdditionalArguments
+    if ($isStableSdk) { $arguments += '-p:ContinuousIntegrationBuild=true' }
     Write-Host "Packing $([System.IO.Path]::GetFileName($Project))"
     Push-Location $worktreePath
     try {
