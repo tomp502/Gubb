@@ -1080,11 +1080,20 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
             throw new ArgumentException("A TreeView leaf locator requires 1 to 16 exact, non-empty labels of at most 512 characters.", nameof(exactPath));
         return StartValueActionAsync(new GubbTestStep("read exact TreeView leaf locator", clean(id)), async (attempt, deadline) =>
         {
-            TestingObservation observation = await ObserveAsync(new TestingRequest(id)
+            var request = new TestingRequest(id)
             {
                 TreeViewActionProtocol = TestingProtocol.TreeViewActionProtocolName,
                 TreeViewActionTarget = new TestingTreeViewActionTarget(0, 0, 0, path, 0, 0, null, null, null)
-            }, attempt, deadline, allowUnsupported: true, allowAmbiguous: true, recordText: false).ConfigureAwait(false);
+            };
+            TestingObservation observation;
+            while (true)
+            {
+                observation = await ObserveAsync(request, attempt, deadline, allowUnsupported: true,
+                    allowAmbiguous: true, recordText: false).ConfigureAwait(false);
+                if (observation != new TestingObservation("not-ready", Detail: observation.Detail))
+                    break;
+                await Task.Delay(ObservationInterval, deadline).ConfigureAwait(false);
+            }
             if (observation.TreeViewActionProtocol != TestingProtocol.TreeViewActionProtocolName)
                 throw new NotSupportedException("The application host does not support exact TreeView row protocol 'gubb-tree-row-actions-v1'.");
             if (observation.Status != "ok" || observation.Window is not { Host: "Win32" } window ||
