@@ -1714,8 +1714,14 @@ internal static class Program
             PlaceChrome(_preview, frameX + frameClient.X, frameY + frameClient.Y,
                 Math.Max(1, frameClient.Width), Math.Max(1, frameClient.Height));
             SetIfChanged(_previewHeading.LocalStyle, LayoutProperties.Display, showPreview ? LayoutDisplay.Block : LayoutDisplay.None);
+            IReadOnlyList<StyleResolutionDiagnostic> previousStyleDiagnostics = _preview.ContentRoot.StyleDiagnostics;
+            bool previousStyleDiagnosticsTruncated = _preview.ContentRoot.StyleDiagnosticsTruncated;
             using (ResizeTrace("designer.preview.viewport"))
                 _preview.SetViewport(new LogicalBounds(0, 0, Math.Max(1, frameClient.Width), Math.Max(1, frameClient.Height)));
+            UiRoot previewRoot = _preview.ContentRoot;
+            if (previousStyleDiagnosticsTruncated != previewRoot.StyleDiagnosticsTruncated ||
+                !previousStyleDiagnostics.SequenceEqual(previewRoot.StyleDiagnostics))
+                RefreshStatusLines();
             using (ResizeTrace("designer.preview.measure")) RefreshMeasuredSize();
 
             SetIfChanged(_inlineStyleHeading.LocalStyle, LayoutProperties.Display, inlineHeight > 0 ? LayoutDisplay.Block : LayoutDisplay.None);
@@ -3080,6 +3086,7 @@ internal static class Program
             ApplicationDocument candidate = ApplicationDocument.Create(description, InertHandlers(description), CreateFileBrowserPreview);
             try
             {
+                candidate.Root.ResolveAllStyles = true;
                 candidate.Root.SetThemeStyleSheets(themeSheets ?? _appliedAppThemeStyleSheets);
                 return candidate;
             }

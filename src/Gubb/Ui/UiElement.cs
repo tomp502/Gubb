@@ -916,22 +916,44 @@ public class UiElement : UiNode
     /// <param name="property">The style property to look up.</param>
     /// <param name="style">Receives the resolved value and source when found.</param>
     /// <returns><see langword="true"/> when an effective value is available.</returns>
+    /// <remarks>A host that defers hidden branches may resolve a missing value from the current cascade. That read does not publish styles or layout.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="property"/> is <see langword="null"/>.</exception>
     public bool TryGetEffectiveStyle<T>(StyleProperty<T> property, out EffectiveStyle<T> style)
     {
         VerifyOwnerThread(); ArgumentNullException.ThrowIfNull(property);
         if (ReferenceEquals(property, StyleProperties.BorderRadius) && LocalStyle.TryGet(StyleProperties.BorderRadius, out double localRadius))
         { style = new EffectiveStyle<T>((T)(object)localRadius, new StyleSource(StyleOrigin.Local)); return true; }
-        if (ReferenceEquals(property, StyleProperties.BorderRadius) && _radiusPresentation is { } radius)
+        if (ReferenceEquals(property, StyleProperties.BorderRadius) && _effective.ContainsKey(LayoutProperties.Display) &&
+            _radiusPresentation is { } radius)
         { style = new EffectiveStyle<T>((T)(object)radius.Value, radius.Source); return true; }
         if (ReferenceEquals(property, StyleProperties.BackgroundColor) && LocalStyle.TryGet(StyleProperties.BackgroundColor, out RgbaColor? localBackground))
         { style = new EffectiveStyle<T>((T)(object?)localBackground!, new StyleSource(StyleOrigin.Local)); return true; }
-        if (ReferenceEquals(property, StyleProperties.BackgroundColor) && _backgroundPresentation is { } background)
+        if (ReferenceEquals(property, StyleProperties.BackgroundColor) && _effective.ContainsKey(LayoutProperties.Display) &&
+            _backgroundPresentation is { } background)
         { style = new EffectiveStyle<T>((T)(object?)background.Value!, background.Source); return true; }
         if (_effective.TryGetValue(property, out var value))
         {
             if (value is EffectiveStyle<T> typedStyle) { style = typedStyle; return true; }
             style = new EffectiveStyle<T>((T)value.ValueUntyped!, value.Source);
+            return true;
+        }
+        if (FindOwnerRootForStyle(this) is { } root && root.TryResolveHiddenStyle(this, property, out IEffectiveStyle hidden))
+        {
+            style = hidden is EffectiveStyle<T> typedHidden ? typedHidden :
+                new EffectiveStyle<T>((T)hidden.ValueUntyped!, hidden.Source);
+            return true;
+        }
+        if (_effective.ContainsKey(LayoutProperties.Display))
+        {
+            if (property.Inherited && Parent is { } parent)
+            {
+                T inheritedValue = parent.TryGetNearestStoredStyle(property, out IEffectiveStyle stored)
+                    ? (T)stored.ValueUntyped!
+                    : property.InitialValue;
+                style = new EffectiveStyle<T>(inheritedValue, new StyleSource(StyleOrigin.Inherited, InheritedFrom: parent));
+                return true;
+            }
+            style = new EffectiveStyle<T>(property.InitialValue, new StyleSource(StyleOrigin.Initial));
             return true;
         }
         style = default; return false;
@@ -954,6 +976,14 @@ public class UiElement : UiNode
         if (_effective.TryGetValue(property, out var boxed)) { value = boxed; return true; }
         value = default!; return false;
     }
+
+    internal bool TryGetNearestStoredStyle(object property, out IEffectiveStyle value)
+    {
+        for (UiElement? current = this; current is not null; current = current.Parent)
+            if (current.TryGetUnanimatedStyleBoxed(property, out value)) return true;
+        value = default!;
+        return false;
+    }
     internal LayoutDisplay StoredDisplay => TryGetUnanimatedStyleBoxed(LayoutProperties.Display, out IEffectiveStyle display)
         ? (LayoutDisplay)display.ValueUntyped!
         : LayoutProperties.Display.InitialValue;
@@ -972,6 +1002,20 @@ public class UiElement : UiNode
     internal bool TryGetEffectiveStyleUntyped(object property, out IEffectiveStyle result)
     {
         return TryGetEffectiveStyleBoxed(property, out result);
+    }
+
+    internal override void ClearStoredStyleOutput()
+    {
+        _effective.Clear();
+    }
+
+    internal override bool HasStoredStyleOutput => _effective.Count != 0;
+
+    internal static UiRoot? FindOwnerRootForStyle(UiElement element)
+    {
+        for (UiElement? current = element; current is not null; current = current.Parent)
+            if (current is UiRoot root) return root;
+        return null;
     }
 
     internal bool TryGetBorderRadiusTarget(out EffectiveStyle<double> value)
@@ -1780,21 +1824,82 @@ public sealed class UiRoot : UiElement
     internal Action? ThemeStyleSheetsAssigned { get; set; }
     private BlockLayoutResult? _completedLayout;
     private Action? _updateLayout;
+    private StyleResolver? _styleResolver;
+    private LogicalBounds? _styleViewport;
+    private IReadOnlyList<StyleResolutionDiagnostic> _ordinaryStyleDiagnostics = Array.Empty<StyleResolutionDiagnostic>();
+    private bool _ordinaryStyleDiagnosticsTruncated;
     private IReadOnlyList<StyleResolutionDiagnostic> _styleDiagnostics = Array.Empty<StyleResolutionDiagnostic>();
     private bool _styleDiagnosticsTruncated;
+    internal bool ResolveAllStyles { get; set; }
+    internal bool HasParticipatingStyles { get; set; }
     /// <summary>Gets a read-only snapshot of application style sheets assigned to this root.</summary>
     public IReadOnlyList<StyleSheet> StyleSheets { get { VerifyOwnerThread(); return Array.AsReadOnly(_styleSheets); } }
     /// <summary>Gets a read-only snapshot of framework theme style sheets assigned to this root.</summary>
     public IReadOnlyList<StyleSheet> ThemeStyleSheets { get { VerifyOwnerThread(); return Array.AsReadOnly(_themeStyleSheets); } }
-    /// <summary>Failed effective deferred CSS declarations from the last completed style update.</summary>
+    /// <summary>Failed effective deferred CSS declarations from the last completed style update or eligible hidden-style read.</summary>
     public IReadOnlyList<StyleResolutionDiagnostic> StyleDiagnostics { get { VerifyOwnerThread(); return _styleDiagnostics; } }
     /// <summary>Whether the last style update contained more than 256 failed effective declarations.</summary>
     public bool StyleDiagnosticsTruncated { get { VerifyOwnerThread(); return _styleDiagnosticsTruncated; } }
 
     internal void PublishStyleDiagnostics(IReadOnlyList<StyleResolutionDiagnostic> diagnostics, bool truncated)
     {
-        _styleDiagnostics = Array.AsReadOnly(diagnostics.ToArray());
+        _ordinaryStyleDiagnostics = Array.AsReadOnly(diagnostics.ToArray());
+        _ordinaryStyleDiagnosticsTruncated = truncated;
+        _styleDiagnostics = _ordinaryStyleDiagnostics;
         _styleDiagnosticsTruncated = truncated;
+    }
+
+    internal bool HasOrdinaryStyleDiagnostics => _ordinaryStyleDiagnostics.Count != 0 || _ordinaryStyleDiagnosticsTruncated;
+
+    internal void PublishHiddenStyleDiagnostics(IReadOnlyList<StyleResolutionDiagnostic> diagnostics, bool truncated)
+    {
+        ArgumentNullException.ThrowIfNull(diagnostics);
+        VerifyOwnerThread();
+        const int maximum = 256;
+        var combined = new List<StyleResolutionDiagnostic>(Math.Min(maximum, _ordinaryStyleDiagnostics.Count + diagnostics.Count));
+        var seen = new HashSet<StyleResolutionDiagnostic>();
+        bool wasTruncated = _ordinaryStyleDiagnosticsTruncated || truncated;
+        foreach (StyleResolutionDiagnostic diagnostic in _ordinaryStyleDiagnostics)
+        {
+            if (!seen.Add(diagnostic)) continue;
+            if (combined.Count == maximum) { wasTruncated = true; break; }
+            combined.Add(diagnostic);
+        }
+        foreach (StyleResolutionDiagnostic diagnostic in diagnostics)
+        {
+            if (!seen.Add(diagnostic)) continue;
+            if (combined.Count == maximum) { wasTruncated = true; break; }
+            combined.Add(diagnostic);
+        }
+        _styleDiagnostics = Array.AsReadOnly(combined.ToArray());
+        _styleDiagnosticsTruncated = wasTruncated;
+    }
+
+    internal bool TryResolveHiddenStyle(UiNode node, IStyleProperty property, out IEffectiveStyle value)
+    {
+        ArgumentNullException.ThrowIfNull(node);
+        ArgumentNullException.ThrowIfNull(property);
+        value = default!;
+        if (ResolveAllStyles || !HasParticipatingStyles || _styleResolver is null ||
+            OwnerThreadId != Environment.CurrentManagedThreadId || node.IsDisposed || node.IsDetaching ||
+            node.OwnerThreadId != OwnerThreadId)
+            return false;
+
+        UiElement? parent = node is UiElement element ? element.Parent : node.Parent;
+        bool beneathStoredNone = false;
+        bool belongsToThisRoot = false;
+        for (UiElement? current = parent; current is not null; current = current.Parent)
+        {
+            if (current.IsDisposed || current.IsDetaching || current.OwnerThreadId != OwnerThreadId) return false;
+            if (current.StoredDisplay == LayoutDisplay.None) beneathStoredNone = true;
+            if (ReferenceEquals(current, this)) { belongsToThisRoot = true; break; }
+        }
+        if (!belongsToThisRoot || !beneathStoredNone ||
+            _styleViewport is null && StyleResolver.HasViewportConditions(StyleSheets, ThemeStyleSheets)) return false;
+        IEffectiveStyle? resolved = _styleResolver.ResolveHiddenStyle(this, node, property, _styleViewport);
+        if (resolved is null) return false;
+        value = resolved;
+        return true;
     }
 
     /// <summary>Gets the element's bounds from the most recently completed shared layout.</summary>
@@ -1977,20 +2082,31 @@ public sealed class UiRoot : UiElement
         DetachTree();
     }
 
-    internal void BindSharedLayout(Action update)
+    internal void BindSharedLayout(Action update, StyleResolver resolver, LogicalBounds? styleViewport)
     {
         ArgumentNullException.ThrowIfNull(update);
+        ArgumentNullException.ThrowIfNull(resolver);
         if (_updateLayout is not null) throw new InvalidOperationException("The UI root already has a shared-layout host.");
         _updateLayout = update;
+        _styleResolver = resolver;
+        _styleViewport = styleViewport;
+        HasParticipatingStyles = false;
     }
 
-    internal void UnbindSharedLayout(Action update)
+    internal void UnbindSharedLayout(Action update, StyleResolver resolver)
     {
-        if (ReferenceEquals(_updateLayout, update)) _updateLayout = null;
+        if (ReferenceEquals(_updateLayout, update) && ReferenceEquals(_styleResolver, resolver))
+        {
+            _updateLayout = null;
+            _styleResolver = null;
+            _styleViewport = null;
+            HasParticipatingStyles = false;
+        }
     }
 
-    internal void PublishSharedLayout(BlockLayoutResult result)
+    internal void PublishSharedLayout(BlockLayoutResult result, LogicalBounds styleViewport)
     {
         _completedLayout = result;
+        _styleViewport = styleViewport;
     }
 }

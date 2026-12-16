@@ -1,5 +1,6 @@
 using Gubb.Styling;
 using Gubb.Controls;
+using Gubb.Layout;
 
 namespace Gubb.Ui;
 
@@ -56,6 +57,8 @@ public abstract class UiNode : IDisposable
     internal long ParentLinkRevision => _parentLinkRevision;
     internal long ChildStructureRevision => _childStructureRevision;
     internal bool IsDetaching => _detaching;
+    internal virtual bool HasStoredStyleOutput => false;
+    internal virtual void ClearStoredStyleOutput() { }
     internal bool IsInDisposeDrain
     {
         get
@@ -99,6 +102,7 @@ public abstract class UiNode : IDisposable
         ValidateInsertionScopes(parent, child);
         if (_ownerThreadId is int insertionThreadId) ValidateSubtreeForAttachment(child, insertionThreadId);
         _children.Insert(index, child); child._parent = parent; child._parentLinkRevision++; ++_childStructureRevision;
+        if (_ownerThreadId.HasValue) ClearImportedStylesWhenHidden(parent, child);
         long parentLinkRevision = child._parentLinkRevision;
         long attachmentVersion = child._attachmentVersion;
         if (_ownerThreadId is int threadId)
@@ -212,6 +216,7 @@ public abstract class UiNode : IDisposable
         expected._parentLinkRevision++;
         replacement._parent = parent;
         replacement._parentLinkRevision++;
+        ClearImportedStylesWhenHidden(parent, replacement);
         commitMetadata();
 
         List<Exception>? errors = null;
@@ -392,6 +397,8 @@ public abstract class UiNode : IDisposable
             moves[i].Node._parent = moves[i].DestinationParent;
             moves[i].Node._parentLinkRevision = parentLinkRevisions[i];
         }
+        foreach (RetainedTransferNodeMove move in moves)
+            ClearImportedStylesWhenHidden(move.DestinationParent, move.Node);
         List<Exception>? errors = null;
         try { commitMetadataAndStyles(); } catch (Exception error) { (errors ??= []).Add(error); }
         finally { foreach (UiNode node in deferredStyleNodes) node._deferChangeNotifications = false; }
@@ -767,6 +774,40 @@ public abstract class UiNode : IDisposable
         return null;
     }
 
+    private static void ClearImportedStylesWhenHidden(UiElement parent, UiNode imported)
+    {
+        UiRoot? root = FindOwnerRoot(parent);
+        if (root is null || !root.HasParticipatingStyles || !HasStoredNoneAncestor(parent)) return;
+        imported.ClearStoredStyleSubtree();
+    }
+
+    private static bool HasStoredNoneAncestor(UiElement element)
+    {
+        for (UiElement? current = element; current is not null; current = current.Parent)
+            if (current.StoredDisplay == LayoutDisplay.None) return true;
+        return false;
+    }
+
+    internal void ClearStoredStylesBelow()
+    {
+        VerifyOwnerThread();
+        foreach (UiNode child in _children) child.ClearStoredStyleBranch();
+    }
+
+    private void ClearStoredStyleBranch()
+    {
+        if (!HasStoredStyleOutput) return;
+        ClearStoredStyleOutput();
+        foreach (UiNode child in _children) child.ClearStoredStyleBranch();
+    }
+
+    private void ClearStoredStyleSubtree()
+    {
+        if (this is UiElement element) element.ClearStoredStyleOutput();
+        else if (this is UiText text) text.ClearStoredStyleOutput();
+        foreach (UiNode child in _children) child.ClearStoredStyleSubtree();
+    }
+
     private static UiElement? FindScopeRoot(UiElement element)
     {
         if (element is UiInstance) return element;
@@ -849,6 +890,7 @@ public sealed class UiText : UiNode
     /// <param name="property">The property to look up.</param>
     /// <param name="style">Receives the effective value and its source when one has been resolved.</param>
     /// <returns><see langword="true"/> when the run has a resolved value for the property.</returns>
+    /// <remarks>A host that defers hidden branches may resolve a missing value from the current cascade. That read does not publish styles or layout.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="property"/> is <see langword="null"/>.</exception>
     public bool TryGetEffectiveStyle<T>(StyleProperty<T> property, out EffectiveStyle<T> style)
     {
@@ -857,6 +899,26 @@ public sealed class UiText : UiNode
         {
             if (value is EffectiveStyle<T> typedStyle) { style = typedStyle; return true; }
             style = new EffectiveStyle<T>((T)value.ValueUntyped!, value.Source);
+            return true;
+        }
+        if (Parent is { } parent && UiElement.FindOwnerRootForStyle(parent) is { } root &&
+            root.TryResolveHiddenStyle(this, property, out IEffectiveStyle hidden))
+        {
+            style = hidden is EffectiveStyle<T> typedHidden ? typedHidden :
+                new EffectiveStyle<T>((T)hidden.ValueUntyped!, hidden.Source);
+            return true;
+        }
+        if (_effective.ContainsKey(StyleProperties.Color))
+        {
+            if (property.Inherited && Parent is { } styleParent)
+            {
+                T inheritedValue = styleParent.TryGetNearestStoredStyle(property, out IEffectiveStyle inherited)
+                    ? (T)inherited.ValueUntyped!
+                    : property.InitialValue;
+                style = new EffectiveStyle<T>(inheritedValue, new StyleSource(StyleOrigin.Inherited, InheritedFrom: styleParent));
+                return true;
+            }
+            style = new EffectiveStyle<T>(property.InitialValue, new StyleSource(StyleOrigin.Initial));
             return true;
         }
         style = default; return false;
@@ -874,5 +936,7 @@ public sealed class UiText : UiNode
         if (_effective.TryGetValue(property, out var boxed)) { value = boxed; return true; }
         value = default!; return false;
     }
+    internal override void ClearStoredStyleOutput() => _effective.Clear();
+    internal override bool HasStoredStyleOutput => _effective.Count != 0;
     internal void SetEffectiveStyleUntyped(IStyleProperty property, IEffectiveStyle value) => _effective[property] = value;
 }

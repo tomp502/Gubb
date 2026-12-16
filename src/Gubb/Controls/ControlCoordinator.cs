@@ -385,13 +385,14 @@ internal sealed class ControlCoordinator : IDisposable
         {
             _root.AttachWithChangeDetails(OnRootChangedFromOrigin);
             RefreshTree();
+            _root.BindSharedLayout(_freshBlockUpdate, _styleResolver, _styleViewport);
             ResolveStyles();
             _committedVisibleControls = CaptureVisibleControls();
             _modelDirty = true;
-            _root.BindSharedLayout(_freshBlockUpdate);
         }
         catch
         {
+            _root.UnbindSharedLayout(_freshBlockUpdate, _styleResolver);
             if (_root.OwnerThreadId.HasValue) _root.Detach();
             throw;
         }
@@ -3207,11 +3208,13 @@ internal sealed class ControlCoordinator : IDisposable
             stylesResolved = false;
             layoutChanged = false;
         }
-        else if (allowPendingStateChanges && recordedStateElements is { Count: > 0 } &&
-            (_blockInvalidation & ~(UiChangeKind.State | UiChangeKind.Paint)) == UiChangeKind.None)
+        else if (_usesBlockLayout)
         {
-            layoutChanged = _styleResolver.UpdateForStateChanges(_root, styleViewport?.Width,
-                styleViewport?.Height, recordedStateElements);
+            IReadOnlySet<UiElement>? pending = allowPendingStateChanges && recordedStateElements is { Count: > 0 } &&
+                (_blockInvalidation & ~(UiChangeKind.State | UiChangeKind.Paint)) == UiChangeKind.None
+                ? recordedStateElements
+                : null;
+            layoutChanged = _styleResolver.UpdateHosted(_root, styleViewport?.Width, styleViewport?.Height, pending);
         }
         else
         {
@@ -6824,7 +6827,7 @@ internal sealed class ControlCoordinator : IDisposable
             }
             catch (Exception error) { (errors ??= []).Add(error); }
         if (_usesBlockLayout)
-            try { _root.UnbindSharedLayout(_freshBlockUpdate); } catch (Exception error) { (errors ??= []).Add(error); }
+            try { _root.UnbindSharedLayout(_freshBlockUpdate, _styleResolver); } catch (Exception error) { (errors ??= []).Add(error); }
         try { _root.Detach(); } catch (Exception error) { (errors ??= []).Add(error); }
         if (!_root.OwnerThreadId.HasValue)
             try { _changed(); } catch (Exception error) { (errors ??= []).Add(error); }
@@ -7189,9 +7192,10 @@ internal sealed class ControlCoordinator : IDisposable
     private void UpdateBlockLayout(LogicalBounds viewport, bool forceLayout)
     {
         using var trace = UiBenchmarkTrace.Begin(_traceIdentity, "layout.block.update");
+        bool needsInitialHostedStylePass = _usesBlockLayout && !_root.ResolveAllStyles && !_root.HasParticipatingStyles;
         if (IsTabPageMutationInProgress()) return;
         if (_updating) throw new InvalidOperationException("Control updates cannot be reentered.");
-        if (!forceLayout && _hasViewport && _viewport == viewport && _blockInvalidation == UiChangeKind.None && !_stateChanged)
+        if (!forceLayout && !needsInitialHostedStylePass && _hasViewport && _viewport == viewport && _blockInvalidation == UiChangeKind.None && !_stateChanged)
             return;
         _updating = true;
         _candidateVisibleControls = _committedVisibleControls;
@@ -7301,7 +7305,7 @@ internal sealed class ControlCoordinator : IDisposable
 
                 if (!IsDisplayParticipant(owner)) continue;
 
-                bool allowStyleReuse = owner.HasPendingLayoutStyleReuse && _blockInvalidation == UiChangeKind.Layout &&
+                bool allowStyleReuse = !needsInitialHostedStylePass && owner.HasPendingLayoutStyleReuse && _blockInvalidation == UiChangeKind.Layout &&
                     HasLayoutPreparationReuseRootState() && ReferenceEquals(GetSoleLayoutPreparationOwner(), owner);
                 bool ownerChanged;
                 UiElement? priorActiveOwner = _activeLayoutPreparationOwner;
@@ -7427,10 +7431,10 @@ internal sealed class ControlCoordinator : IDisposable
             _hasHostViewport = true;
             if (viewportChanged) _blockInvalidation |= UiChangeKind.Viewport;
             UiChangeKind invalidation = _blockInvalidation;
-            bool viewportStylesReusable = previousLayout is not null && viewportChanged &&
+            bool viewportStylesReusable = !needsInitialHostedStylePass && previousLayout is not null && viewportChanged &&
                 invalidation == UiChangeKind.Viewport && !_stateChanged &&
                 !StyleResolver.HasViewportConditions(_root.StyleSheets, _root.ThemeStyleSheets);
-            bool resolveStyles = !viewportStylesReusable &&
+            bool resolveStyles = needsInitialHostedStylePass || !viewportStylesReusable &&
                 (invalidation & (UiChangeKind.Structure | UiChangeKind.Style | UiChangeKind.State | UiChangeKind.Viewport | UiChangeKind.Unknown)) != 0;
             bool styleLayoutChanged = false;
             bool stylesResolvedBeforeRows = false;
@@ -7465,7 +7469,12 @@ internal sealed class ControlCoordinator : IDisposable
                 RefreshMembershipIfNeeded();
                 if (!ReconcileDetachedState()) { _modelDirty = true; _blockInvalidation |= UiChangeKind.Unknown; return; }
                 RefreshActivePath();
-                if (!TryApplyLocalGeometryBatch(invalidation))
+                if (needsInitialHostedStylePass)
+                {
+                    styleLayoutChanged |= ResolveStyles("layout.style.initial", allowPendingStateChanges: true);
+                    if (_root.HasParticipatingStyles) ClearPendingLocalGeometryBatch();
+                }
+                else if (!TryApplyLocalGeometryBatch(invalidation))
                     styleLayoutChanged |= ResolveStyles("layout.style.initial", allowPendingStateChanges: true);
                 stylesResolvedBeforeRows = true;
             }
@@ -7508,7 +7517,7 @@ internal sealed class ControlCoordinator : IDisposable
             bool forceFullStyleResolve = viewportStylesReusable &&
                 (preparationsChanged || invalidation != UiChangeKind.Viewport || _stateChanged);
             if (forceFullStyleResolve) viewportStylesReusable = false;
-            CapturePreparedLayoutReuseProof();
+            if (!needsInitialHostedStylePass) CapturePreparedLayoutReuseProof();
             long revision = _modelRevision;
             long changeVersion = _blockChangeVersion;
             UiBenchmarkTrace.InitialInvalidationMarker(_traceIdentity, (int)invalidation);
@@ -7544,7 +7553,12 @@ internal sealed class ControlCoordinator : IDisposable
                 else
                 {
                     bool hadLocalGeometryCandidate = _pendingLocalGeometryBatches is not null;
-                    if (preparedReuseOwner is { } reuseOwner && IsPreparedLayoutReuseProofCurrent(reuseOwner) && hadLocalGeometryCandidate)
+                    if (needsInitialHostedStylePass)
+                    {
+                        styleLayoutChanged |= ResolveStyles("layout.style.initial", allowPendingStateChanges: true);
+                        if (_root.HasParticipatingStyles) ClearPendingLocalGeometryBatch();
+                    }
+                    else if (preparedReuseOwner is { } reuseOwner && IsPreparedLayoutReuseProofCurrent(reuseOwner) && hadLocalGeometryCandidate)
                         styleLayoutChanged |= ResolveStyles("layout.style.initial", allowPendingStateChanges: true);
                     else if (preparedReuseOwner is { } eligibleReuseOwner && IsPreparedLayoutReuseProofCurrent(eligibleReuseOwner))
                         styleLayoutChanged |= ResolveLayoutPreparationStyles(eligibleReuseOwner);
@@ -7730,7 +7744,7 @@ internal sealed class ControlCoordinator : IDisposable
             candidate.CommitScrollState();
             _completedBlockLayout = candidate;
             _committedVisibleControls = committedVisibleControls;
-            _root.PublishSharedLayout(candidate);
+            _root.PublishSharedLayout(candidate, _styleViewport ?? viewport);
             foreach (UiElement owner in preparedLayoutOwners.Keys) owner.AcceptPreparedLayout();
             _pendingLocalLabelChange = null;
             _localLabelChangeEligible = false;
