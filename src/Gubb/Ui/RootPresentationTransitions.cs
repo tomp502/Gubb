@@ -78,8 +78,14 @@ internal sealed class RootPresentationTransitions
         Visit(_root);
         bool IsRootedInThisRoot(UiElement element)
         {
-            for (UiNode? current = element; current is not null; current = current.Parent)
+            int? ownerThreadId = _root.OwnerThreadId;
+            if (!ownerThreadId.HasValue) return false;
+            for (UiNode? current = element; current is not null;)
+            {
+                if (current.IsDisposed || current.IsDetaching || current.OwnerThreadId != ownerThreadId) return false;
                 if (ReferenceEquals(current, _root)) return true;
+                current = current.Parent;
+            }
             return false;
         }
         bool hasActiveTransitions = false;
