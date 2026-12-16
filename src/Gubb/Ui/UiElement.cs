@@ -1334,11 +1334,17 @@ public class UiElement : UiNode
     private void OnLocalStyleMutation(LocalStyleMutation mutation, bool notifies)
     {
         _localStyleMutationCapture?.Add(mutation);
-        _pendingNotifyingLocalStyleMutation = notifies && IsLocalGeometryReplacement(mutation) ? mutation : null;
+        _pendingNotifyingLocalStyleMutation = notifies &&
+            (IsLocalGeometryReplacement(mutation) || IsLocalBackgroundColorReplacement(mutation)) ? mutation : null;
     }
 
     private static bool IsLocalGeometryReplacement(LocalStyleMutation mutation) =>
         StyleResolver.IsRawLocalGeometryWrite(mutation) && !Equals(mutation.OldValue, mutation.NewValue);
+
+    private static bool IsLocalBackgroundColorReplacement(LocalStyleMutation mutation) =>
+        mutation.HadOldValue && mutation.HasNewValue &&
+        ReferenceEquals(mutation.Property, StyleProperties.BackgroundColor) &&
+        mutation.AfterRevision == unchecked(mutation.BeforeRevision + 1);
 
     internal void BeginRecordingLocalStyleChanges()
     {
@@ -1372,6 +1378,14 @@ public class UiElement : UiNode
         _activeLocalGeometryStyleNotification = null;
         _activeLocalGeometryStyleNotificationPoisoned = false;
         return result;
+    }
+
+    internal LocalStyleMutation? TakeNotifyingBackgroundColorReplacement()
+    {
+        LocalStyleMutation? mutation = _pendingNotifyingLocalStyleMutation;
+        if (mutation is not { } value || !ReferenceEquals(value.Property, StyleProperties.BackgroundColor)) return null;
+        _pendingNotifyingLocalStyleMutation = null;
+        return mutation;
     }
 
     internal void NotifyChangedWithLocalGeometryDetails(UiChangeKind kind, LocalGeometryStyleNotification notification)
@@ -1793,12 +1807,23 @@ public class UiElement : UiNode
         VerifyOwnerThread();
         if (_pendingNotifyingLocalStyleMutation is { } mutation)
         {
-            _pendingNotifyingLocalStyleMutation = null;
-            var batch = new LocalStyleMutationBatch(this, OwnerThreadId, AttachmentVersion, Parent, ParentLinkRevision,
-                OwnerThreadId, AttachmentVersion, Parent, ParentLinkRevision, mutation.BeforeRevision, mutation.AfterRevision,
-                Array.AsReadOnly(new[] { mutation }), 1);
-            NotifyChangedWithLocalGeometryDetails(UiChangeKind.Style,
-                new LocalGeometryStyleNotification(this, Array.AsReadOnly(new[] { batch })));
+            if (IsLocalGeometryReplacement(mutation))
+            {
+                _pendingNotifyingLocalStyleMutation = null;
+                var batch = new LocalStyleMutationBatch(this, OwnerThreadId, AttachmentVersion, Parent, ParentLinkRevision,
+                    OwnerThreadId, AttachmentVersion, Parent, ParentLinkRevision, mutation.BeforeRevision, mutation.AfterRevision,
+                    Array.AsReadOnly(new[] { mutation }), 1);
+                NotifyChangedWithLocalGeometryDetails(UiChangeKind.Style,
+                    new LocalGeometryStyleNotification(this, Array.AsReadOnly(new[] { batch })));
+            }
+            else
+            {
+                try { NotifyChanged(UiChangeKind.Style); }
+                finally
+                {
+                    if (_pendingNotifyingLocalStyleMutation == mutation) _pendingNotifyingLocalStyleMutation = null;
+                }
+            }
             return;
         }
         NotifyChanged(UiChangeKind.Style);
@@ -1836,6 +1861,19 @@ public sealed class UiRoot : UiElement
     public IReadOnlyList<StyleSheet> StyleSheets { get { VerifyOwnerThread(); return Array.AsReadOnly(_styleSheets); } }
     /// <summary>Gets a read-only snapshot of framework theme style sheets assigned to this root.</summary>
     public IReadOnlyList<StyleSheet> ThemeStyleSheets { get { VerifyOwnerThread(); return Array.AsReadOnly(_themeStyleSheets); } }
+    internal bool HasStyleSheetReferences(StyleSheet[] authorSheets, StyleSheet[] themeSheets)
+    {
+        VerifyOwnerThread();
+        return SameReferences(_styleSheets, authorSheets) && SameReferences(_themeStyleSheets, themeSheets);
+    }
+
+    private static bool SameReferences(StyleSheet[] current, StyleSheet[] expected)
+    {
+        if (current.Length != expected.Length) return false;
+        for (int index = 0; index < current.Length; index++)
+            if (!ReferenceEquals(current[index], expected[index])) return false;
+        return true;
+    }
     /// <summary>Failed effective deferred CSS declarations from the last completed style update or eligible hidden-style read.</summary>
     public IReadOnlyList<StyleResolutionDiagnostic> StyleDiagnostics { get { VerifyOwnerThread(); return _styleDiagnostics; } }
     /// <summary>Whether the last style update contained more than 256 failed effective declarations.</summary>

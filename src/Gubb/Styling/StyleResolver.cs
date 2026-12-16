@@ -377,6 +377,61 @@ public sealed class StyleResolver
         }
     }
 
+    internal bool TryUpdateLocalBackgroundColorReplacement(UiRoot root, UiElement element,
+        LocalStyleMutation mutation, double? viewportWidth, double? viewportHeight)
+    {
+        ArgumentNullException.ThrowIfNull(root);
+        ArgumentNullException.ThrowIfNull(element);
+        root.VerifyOwnerThread();
+        if (!mutation.HadOldValue || !mutation.HasNewValue ||
+            !ReferenceEquals(mutation.Property, StyleProperties.BackgroundColor) ||
+            mutation.AfterRevision != unchecked(mutation.BeforeRevision + 1) ||
+            element.LocalStyle.Revision != mutation.AfterRevision ||
+            !element.LocalStyle.TryGetEntry(StyleProperties.BackgroundColor, out object? currentValue, out long currentOrder) ||
+            !Equals(currentValue, mutation.NewValue) || currentOrder != mutation.AfterRevision ||
+            !element.TryGetUnanimatedStyleBoxed(StyleProperties.BackgroundColor, out IEffectiveStyle currentEffective) ||
+            currentEffective.Source.Origin != StyleOrigin.Local || !Equals(currentEffective.ValueUntyped, mutation.OldValue))
+            return false;
+
+        IStyleProperty backgroundProperty = StyleProperties.BackgroundColor;
+        IEffectiveStyle effective = backgroundProperty.MakeEffective(mutation.NewValue,
+            new StyleSource(StyleOrigin.Local));
+        StyleReuseSnapshot? snapshot = _previousSuccessfulSnapshot;
+        NodeStyleSnapshot? refreshedNode = null;
+        PropertyStyleSnapshot? refreshedProperty = null;
+        if (snapshot is not null && ReferenceEquals(snapshot.Root, root) &&
+            snapshot.RootOwnerThreadId == root.OwnerThreadId && snapshot.RootAttachment == root.AttachmentVersion &&
+            snapshot.Participating == root.HasParticipatingStyles &&
+            root.HasStyleSheetReferences(snapshot.AuthorSheets, snapshot.ThemeSheets) && !root.HasOrdinaryStyleDiagnostics &&
+            ViewportDimensionsCompatible(snapshot.AuthorSheets, snapshot.ThemeSheets,
+                snapshot.ViewportWidth, snapshot.ViewportHeight, viewportWidth, viewportHeight) &&
+            snapshot.Nodes.TryGetValue(element, out NodeStyleSnapshot? nodeSnapshot) && nodeSnapshot is not null &&
+            HasSameNodeStamp(element, nodeSnapshot) && nodeSnapshot.LocalStyleRevision == mutation.BeforeRevision &&
+            nodeSnapshot.Properties.TryGetValue(backgroundProperty, out PropertyStyleSnapshot? propertySnapshot) &&
+            propertySnapshot is { HasCandidate: true } && propertySnapshot.Candidate.Authored is null &&
+            propertySnapshot.Candidate.Rank == 7 && propertySnapshot.Candidate.Source.Origin == StyleOrigin.Local &&
+            Equals(propertySnapshot.Candidate.Value, mutation.OldValue) && propertySnapshot.ParentInput is null &&
+            propertySnapshot.ParentOutput is null && propertySnapshot.Output.Source.Origin == StyleOrigin.Local &&
+            Equals(propertySnapshot.Output.ValueUntyped, mutation.OldValue) &&
+            ReferenceEquals(propertySnapshot.Output, currentEffective))
+        {
+            Candidate candidate = propertySnapshot.Candidate with
+            { Value = currentValue, DeclarationOrder = currentOrder };
+            refreshedNode = nodeSnapshot;
+            refreshedProperty = propertySnapshot with
+            { Candidate = candidate, Output = effective, ParentInput = null, ParentOutput = null };
+        }
+
+        element.SetEffectiveStyleUntyped(StyleProperties.BackgroundColor, effective);
+        if (refreshedNode is not null && refreshedProperty is not null && snapshot is not null)
+        {
+            refreshedNode.Properties[backgroundProperty] = refreshedProperty;
+            snapshot.Nodes[element] = refreshedNode with
+            { LocalStyleRevision = mutation.AfterRevision, Properties = refreshedNode.Properties };
+        }
+        return true;
+    }
+
     private bool TryUpdateLocalGeometryCore(UiRoot root, double? viewportWidth, double? viewportHeight,
         IReadOnlyList<UiElement.LocalStyleMutationBatch> batches,
         UiElement.LocalGeometryStyleNotification? splitNotification, out bool layoutChanged)

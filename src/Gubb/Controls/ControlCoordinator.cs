@@ -6859,6 +6859,12 @@ internal sealed class ControlCoordinator : IDisposable
     private long _inputTreeChangeRevision;
     private void OnRootChangedFromOrigin(UiNode origin, UiChangeKind kind)
     {
+        LocalStyleMutation? backgroundReplacement = origin is UiElement backgroundElement
+            ? backgroundElement.TakeNotifyingBackgroundColorReplacement() : null;
+        if (kind == UiChangeKind.Style && backgroundReplacement is { } mutation &&
+            origin is UiElement changedElement && TryApplyLocalBackgroundColorReplacement(changedElement, mutation))
+            kind = UiChangeKind.Paint;
+
         if (_pendingStyleStateElements is { } pendingStateElements && _stateMutation &&
             kind == UiChangeKind.State && origin is UiElement stateElement)
             pendingStateElements.Add(stateElement);
@@ -6963,6 +6969,29 @@ internal sealed class ControlCoordinator : IDisposable
             finally { _stateMutation = wasStateMutation; }
         }
         finally { _processingClassifiedChange = previous; }
+    }
+
+    private bool TryApplyLocalBackgroundColorReplacement(UiElement element, LocalStyleMutation mutation)
+    {
+        bool pendingPaintOnly = _blockInvalidation == UiChangeKind.Paint && _pendingLocalLabelChange is null;
+        if (_disposed || !_usesBlockLayout || _updating || _processingClassifiedChange || _stateChanged || _stateMutation ||
+            _modelDirty != (_blockInvalidation != UiChangeKind.None) ||
+            _blockInvalidation != UiChangeKind.None && !pendingPaintOnly ||
+            _pendingStyleStateElements is not null ||
+            _pendingLocalGeometryBatches is not null || _pendingSplitLocalGeometry is not null ||
+            _pendingLocalLabelChange is not null ||
+            _activeLayoutPreparationOwner is not null ||
+            _completedBlockLayout is not { } completed || _rootMembershipIndex is not { } membership ||
+            !membership.Members.Contains(element) || element.IsDisposed || element.IsDetaching ||
+            !element.IsAttached || element.OwnerThreadId != _ownerThreadId ||
+            element.InternalChildren.Any(child => child is UiElement) ||
+            !completed.TryGetDisplayBounds(element, out _))
+            return false;
+
+        double? viewportWidth = _styleViewport?.Width ?? (_hasHostViewport ? _viewport.Width : null);
+        double? viewportHeight = _styleViewport?.Height ?? (_hasHostViewport ? _viewport.Height : null);
+        return _styleResolver.TryUpdateLocalBackgroundColorReplacement(_root, element, mutation,
+            viewportWidth, viewportHeight);
     }
 
     private static bool TryGetLocalGeometryNotificationShape(UiNode origin, UiChangeKind kind,
