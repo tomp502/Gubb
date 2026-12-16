@@ -3240,7 +3240,7 @@ internal sealed class ControlCoordinator : IDisposable
     private bool CanEstablishPendingLayoutStyleReuse()
     {
         if (!_usesBlockLayout || _disposed || _updating || _processingClassifiedChange || _stateChanged ||
-            _focusedControl is not null || _inputOwner != InputOwner.None || _dragDrop?.HasInputOperation == true ||
+            !CanReuseLayoutStylesWithSettledFocus() || _inputOwner != InputOwner.None || _dragDrop?.HasInputOperation == true ||
             !_hasViewport || _completedBlockLayout is null ||
             _blockInvalidation is not (UiChangeKind.None or UiChangeKind.Layout)) return false;
         UiElement? owner = GetSoleLayoutPreparationOwner();
@@ -3248,6 +3248,20 @@ internal sealed class ControlCoordinator : IDisposable
             IsInRoot(owner) && ContainsCurrentElement(owner) && IsDisplayParticipant(owner) &&
             (_blockInvalidation == UiChangeKind.None || owner.HasPendingLayoutStyleReuse);
     }
+
+    private bool CanReuseLayoutStylesWithSettledFocus()
+    {
+        Control? focused = _focusedControl;
+        return focused is null || !focused.IsDisposed && !focused.IsDetaching && focused.IsAttached &&
+            focused.OwnerThreadId == _ownerThreadId && focused.AttachmentVersion == _focusedAttachmentVersion &&
+            IsInRoot(focused) && ContainsCurrentElement(focused);
+    }
+
+    private bool IsTrackedLayoutFocusStateCurrent(Control? focused, long attachmentVersion, long focusRevision,
+        UiElement? logicalFocusOwner, bool keyboardFocused) =>
+        ReferenceEquals(_focusedControl, focused) && _focusedAttachmentVersion == attachmentVersion &&
+        _keyboardFocusRevision == focusRevision && ReferenceEquals(_logicalFocusOwner, logicalFocusOwner) &&
+        _keyboardFocused == keyboardFocused;
 
     private void ObserveLayoutPreparationChanges(UiNode? origin, UiChangeKind kind,
         bool classifiedReentry, bool rootAllowsPendingReuse)
@@ -7219,6 +7233,10 @@ internal sealed class ControlCoordinator : IDisposable
         long preparedReuseOwnerAttachment = 0, preparedReuseRegionAttachment = 0;
         long preparedReuseRootAttachment = 0, preparedReuseModelRevision = 0, preparedReuseChangeVersion = 0;
         long preparedReuseHoverRevision = 0;
+        Control? preparedReuseFocus = null;
+        long preparedReuseFocusAttachment = 0, preparedReuseFocusRevision = 0;
+        UiElement? preparedReuseLogicalFocusOwner = null;
+        bool preparedReuseKeyboardFocused = false;
         LogicalBounds preparedReuseViewport = default;
         BlockLayoutResult? preparedReuseCompletedLayout = null;
         bool detachedStateReconciled = false;
@@ -7236,7 +7254,7 @@ internal sealed class ControlCoordinator : IDisposable
             ContainsCurrentElement(owner);
 
         bool HasLayoutPreparationReuseRootState() =>
-            !_disposed && _focusedControl is null && _inputOwner == InputOwner.None &&
+            !_disposed && CanReuseLayoutStylesWithSettledFocus() && _inputOwner == InputOwner.None &&
             _dragDrop?.HasInputOperation != true && !_stateChanged && _hasViewport &&
             _completedBlockLayout is not null;
 
@@ -7260,6 +7278,11 @@ internal sealed class ControlCoordinator : IDisposable
             preparedReuseModelRevision = _modelRevision;
             preparedReuseChangeVersion = _blockChangeVersion;
             preparedReuseHoverRevision = _hoverRevision;
+            preparedReuseFocus = _focusedControl;
+            preparedReuseFocusAttachment = _focusedAttachmentVersion;
+            preparedReuseFocusRevision = _keyboardFocusRevision;
+            preparedReuseLogicalFocusOwner = _logicalFocusOwner;
+            preparedReuseKeyboardFocused = _keyboardFocused;
             preparedReuseViewport = _viewport;
             preparedReuseCompletedLayout = _completedBlockLayout;
         }
@@ -7271,6 +7294,8 @@ internal sealed class ControlCoordinator : IDisposable
                 !IsLayoutPreparationOwnerCurrent(owner, preparedReuseOwnerAttachment) ||
                 _root.AttachmentVersion != preparedReuseRootAttachment || _modelRevision != preparedReuseModelRevision ||
                 _blockChangeVersion != preparedReuseChangeVersion || _hoverRevision != preparedReuseHoverRevision ||
+                !IsTrackedLayoutFocusStateCurrent(preparedReuseFocus, preparedReuseFocusAttachment,
+                    preparedReuseFocusRevision, preparedReuseLogicalFocusOwner, preparedReuseKeyboardFocused) ||
                 _viewport != preparedReuseViewport || !ReferenceEquals(_completedBlockLayout, preparedReuseCompletedLayout) ||
                 preparedReuseStyles.Region.IsDisposed || preparedReuseStyles.Region.IsDetaching ||
                 preparedReuseStyles.Region.OwnerThreadId != _ownerThreadId || !IsInRoot(preparedReuseStyles.Region) ||
@@ -7576,11 +7601,9 @@ internal sealed class ControlCoordinator : IDisposable
                 _modelRevision == modelRevisionBeforeFirstPreparation &&
                 _blockChangeVersion == blockChangeVersionBeforeFirstPreparation &&
                 _blockInvalidation == blockInvalidationBeforeFirstPreparation &&
-                _focusedControl == focusedControlBeforeFirstPreparation &&
-                _focusedAttachmentVersion == focusedAttachmentBeforeFirstPreparation &&
-                _keyboardFocusRevision == keyboardFocusRevisionBeforeFirstPreparation &&
-                ReferenceEquals(_logicalFocusOwner, logicalFocusOwnerBeforeFirstPreparation) &&
-                _keyboardFocused == keyboardFocusedBeforeFirstPreparation &&
+                IsTrackedLayoutFocusStateCurrent(focusedControlBeforeFirstPreparation,
+                    focusedAttachmentBeforeFirstPreparation, keyboardFocusRevisionBeforeFirstPreparation,
+                    logicalFocusOwnerBeforeFirstPreparation, keyboardFocusedBeforeFirstPreparation) &&
                 preparedLayoutOwners.All(pair => pair.Key.AttachmentVersion == pair.Value &&
                     !pair.Key.IsDisposed && !pair.Key.IsDetaching);
             if (resolveStyles && !skipRepeatedPreparation)

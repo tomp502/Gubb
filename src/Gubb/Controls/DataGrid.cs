@@ -668,7 +668,7 @@ public partial class DataGrid : UiElement
         _pendingRowStyleReuse = CapturePendingRowStyleReuse();
     }
 
-    private bool CanCaptureRowStyleReuse() => !IsDisposed && !HasPendingEdit && !HasDetachingNodeInSubtree() &&
+    private bool CanCaptureRowStyleReuse() => !IsDisposed && !HasPendingEdit && _draftFocusHandoff is null && !HasDetachingNodeInSubtree() &&
         _rowsContainer is { IsDisposed: false, IsDetaching: false } &&
         _rowsViewport is { IsDisposed: false, IsDetaching: false } &&
         ReferenceEquals(_rowsContainer.Parent, _rowsViewport) &&
