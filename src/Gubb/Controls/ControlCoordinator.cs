@@ -6242,7 +6242,8 @@ internal sealed class ControlCoordinator : IDisposable
         for (UiElement? current = hit; current is not null; current = current.Parent as UiElement)
         {
             if (current is Control control && ContainsCurrentControl(control) && HasPlacement(control) &&
-                IsPlacementHit(control, x, y))
+                layout.TryGetDisplayBounds(control, out LayoutBox box) && box.BorderBox.Contains(x, y) &&
+                layout.TryGetClip(control, out LogicalBounds clip) && clip.Contains(x, y))
             {
                 stockTarget = control;
                 break;
@@ -6258,10 +6259,10 @@ internal sealed class ControlCoordinator : IDisposable
             : hit;
         contentBounds = default;
         if (owner.IsDisposed || owner.IsDetaching || !IsPointerWheelElementEnabled(owner) || !IsVisible(owner) ||
-            owner.OwnerThreadId != _ownerThreadId || !IsInRoot(owner) || !_elements.Contains(owner, ReferenceEqualityComparer.Instance)) return false;
+            owner.OwnerThreadId != _ownerThreadId || !IsInRoot(owner) || !ContainsCurrentElement(owner)) return false;
         if (owner is Control ownerControl)
         {
-            if (!_controls.Contains(ownerControl, ReferenceEqualityComparer.Instance) || !HasPlacement(ownerControl)) return false;
+            if (!ContainsCurrentControl(ownerControl) || !HasPlacement(ownerControl)) return false;
             contentBounds = GetContentBounds(ownerControl);
             return true;
         }
@@ -6279,8 +6280,7 @@ internal sealed class ControlCoordinator : IDisposable
             hit.IsDisposed || hit.IsDetaching || owner.IsDisposed || owner.IsDetaching ||
             hit.AttachmentVersion != hitAttachment || owner.AttachmentVersion != ownerAttachment ||
             hit.OwnerThreadId != _ownerThreadId || owner.OwnerThreadId != _ownerThreadId ||
-            !IsInRoot(hit) || !IsInRoot(owner) || !_elements.Contains(hit, ReferenceEqualityComparer.Instance) ||
-            !_elements.Contains(owner, ReferenceEqualityComparer.Instance) ||
+            !IsInRoot(hit) || !IsInRoot(owner) || !ContainsCurrentElement(hit) || !ContainsCurrentElement(owner) ||
             !IsPointerWheelElementEnabled(hit) || !IsPointerWheelElementEnabled(owner) ||
             !IsVisible(hit) || !IsVisible(owner)) return false;
 
