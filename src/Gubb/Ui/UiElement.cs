@@ -954,6 +954,9 @@ public class UiElement : UiNode
         if (_effective.TryGetValue(property, out var boxed)) { value = boxed; return true; }
         value = default!; return false;
     }
+    internal LayoutDisplay StoredDisplay => TryGetUnanimatedStyleBoxed(LayoutProperties.Display, out IEffectiveStyle display)
+        ? (LayoutDisplay)display.ValueUntyped!
+        : LayoutProperties.Display.InitialValue;
     internal void SetEffectiveStyleUntyped(IStyleProperty property, IEffectiveStyle value)
     {
         bool hadPrevious = _effective.TryGetValue(property, out IEffectiveStyle? previous);

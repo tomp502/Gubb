@@ -254,30 +254,37 @@ public static class BlockLayout
         void Check(UiNode node, int depth, bool ancestorOmitted)
         {
             if (depth > MaximumDepth || ++count > MaximumElements) throw new InvalidOperationException("The UI tree exceeds the layout resource limits.");
-            bool omitted = ancestorOmitted;
+            if (node is UiElement structural && IsBreak(structural) && structural.InternalChildren.Count != 0)
+                throw Error(structural, "children", "A br element must be empty.");
+            if (ancestorOmitted)
+            {
+                foreach (UiNode child in node.InternalChildren) Check(child, depth + 1, ancestorOmitted: true);
+                return;
+            }
+
+            LayoutDisplay display = node is UiElement styled ? styled.StoredDisplay : default;
+            bool omitted = false;
             if (node is UiElement positioned)
             {
-                omitted = Get(positioned, LayoutProperties.Display) == LayoutDisplay.None || ancestorOmitted ||
+                omitted = display == LayoutDisplay.None ||
                     (depth == 0 && positioned.Parent is UiElement rootParent && IsOmittedByDisplayNone(rootParent));
-                if (!omitted && IsTableLayoutRole(Get(positioned, LayoutProperties.Display)) &&
-                    positioned.Parent is UiElement tableParent && Get(tableParent, LayoutProperties.Display) is LayoutDisplay.Flex or LayoutDisplay.Grid &&
-                    IsActualInFlowItem(positioned, tableParent))
-                    throw Error(positioned, "display", "A table structure cannot be a direct flex or grid item.");
                 PositionMode position = Get(positioned, LayoutProperties.Position);
+                if (!omitted && IsTableLayoutRole(display) &&
+                    positioned.Parent is UiElement tableParent &&
+                    IsActualInFlowItem(positioned, display, tableParent.StoredDisplay, position))
+                    throw Error(positioned, "display", "A table structure cannot be a direct flex or grid item.");
                 if (!omitted && Get(positioned, LayoutProperties.ZIndex) is not null &&
                     position == PositionMode.Static && positioned.Parent is UiElement itemParent &&
-                    Get(itemParent, LayoutProperties.Display) is LayoutDisplay.Flex or LayoutDisplay.Grid &&
-                    IsActualInFlowItem(positioned, itemParent))
+                    IsActualInFlowItem(positioned, display, itemParent.StoredDisplay, position))
                     throw Error(positioned, "z-index", "A numeric z-index is unsupported on a static in-flow flex or grid item.");
                 if (position != PositionMode.Static)
                 {
                     if (positioned is UiRoot) throw Error(positioned, "position", "The host root cannot be positioned.");
                     if (Get(positioned, LayoutProperties.OverflowX) == OverflowMode.Auto || Get(positioned, LayoutProperties.OverflowY) == OverflowMode.Auto)
                         throw Error(positioned, "position", "An overflow area cannot be positioned.");
-                    LayoutDisplay display = Get(positioned, LayoutProperties.Display);
                     if (positioned is not Control && display is LayoutDisplay.Inline or LayoutDisplay.ListItem or LayoutDisplay.Flex or LayoutDisplay.Grid)
                         throw Error(positioned, "position", "Positioned ordinary elements must use block display.");
-                    if (position == PositionMode.Relative && positioned.Parent is UiElement layoutParent && Get(layoutParent, LayoutProperties.Display) is LayoutDisplay.Flex or LayoutDisplay.Grid)
+                    if (position == PositionMode.Relative && positioned.Parent is UiElement layoutParent && layoutParent.StoredDisplay is LayoutDisplay.Flex or LayoutDisplay.Grid)
                         throw Error(positioned, "position", "Relative positioning of in-flow flex or grid items is unsupported.");
                     if (position == PositionMode.Absolute)
                     {
@@ -290,10 +297,9 @@ public static class BlockLayout
                     }
                 }
             }
-            if (node is UiElement element && element is not Control && string.Equals(element.Tag, "br", StringComparison.OrdinalIgnoreCase))
+            if (node is UiElement element && IsBreak(element))
             {
-                if (element.InternalChildren.Count != 0) throw Error(element, "children", "A br element must be empty.");
-                if (Get(element, LayoutProperties.Display) is not (LayoutDisplay.Inline or LayoutDisplay.None))
+                if (display is not (LayoutDisplay.Inline or LayoutDisplay.None))
                     throw Error(element, "display", "Block-displayed br elements are unsupported.");
             }
             if (node is UiElement clipScroll)
@@ -317,7 +323,7 @@ public static class BlockLayout
                             if (clipScroll is Control) throw Error(clipScroll, "overflow", "Controls cannot be overflow clipping containers.");
                             if (clipScroll.GetType() != typeof(UiElement) && clipScroll is not UiInstance)
                                 throw Error(clipScroll, "overflow", "Overflow clipping is supported only on ordinary UiElement and UiInstance containers.");
-                            if (Get(clipScroll, LayoutProperties.Display) is not (LayoutDisplay.Block or LayoutDisplay.Flex or LayoutDisplay.Grid))
+                            if (display is not (LayoutDisplay.Block or LayoutDisplay.Flex or LayoutDisplay.Grid))
                                 throw Error(clipScroll, "display", "Paired overflow:clip is supported on ordinary block, flex and grid elements.");
                         }
                         if (Get(clipScroll, StyleProperties.BorderRadius) != 0)
@@ -332,67 +338,65 @@ public static class BlockLayout
                     throw Error(scroll, "overflow-y", "Horizontal overflow currently requires vertical overflow auto.");
                 if (scroll is UiRoot)
                     throw Error(scroll, horizontal ? "overflow-x" : "overflow-y", "The host root cannot be an overflow area; apply overflow to an ordinary child element.");
-                if (omitted)
+                if (!omitted)
                 {
-                    foreach (var child in node.InternalChildren) Check(child, depth + 1, omitted);
-                    return;
-                }
-                if (scroll is Control) throw Error(scroll, horizontal ? "overflow-x" : "overflow-y", "Controls cannot be overflow areas.");
-                bool flexRow = Get(scroll, LayoutProperties.Display) == LayoutDisplay.Flex && horizontal &&
-                    Get(scroll, LayoutProperties.Direction) == FlexDirection.Row && Get(scroll, LayoutProperties.Wrap) == FlexWrap.NoWrap &&
-                    Get(scroll, LayoutProperties.Height).Kind == LayoutLengthKind.Pixels && Padding(scroll) == default &&
-                    Get(scroll, StyleProperties.BorderRadius) == 0;
-                bool autoHeightFlexRow = Get(scroll, LayoutProperties.Display) == LayoutDisplay.Flex && horizontal &&
-                    Get(scroll, LayoutProperties.OverflowY) == OverflowMode.Auto &&
-                    Get(scroll, LayoutProperties.Direction) == FlexDirection.Row && Get(scroll, LayoutProperties.Wrap) == FlexWrap.NoWrap &&
-                    Get(scroll, LayoutProperties.Height).IsAuto && Padding(scroll) == default &&
-                    Get(scroll, StyleProperties.BorderRadius) == 0 && IsBoundedNoWrapFlexRowTree(scroll, ChargeLayoutWork);
-                bool autoHeightColumnViewport = IsAutoHeightVerticalOverflow(scroll);
-                bool ownerAllocatedViewportHeight = scroll.Parent is UiElement owner && owner.AllowsAllocatedViewportHeight(scroll) &&
-                    Get(scroll, LayoutProperties.Height) == LayoutLength.Percentage(100);
-                if (flexRow)
-                {
-                    if (scroll.InternalChildren.Any(child => child is UiText text && !Whitespace(text.Text)))
-                        throw Error(scroll, "children", "A scrolling flex row cannot contain non-whitespace UiText siblings.");
-                }
-                else if (autoHeightFlexRow)
-                {
-                    // Natural cross sizing is limited to a bounded, nonwrapping row of measured controls, empty leaves and rows.
-                }
-                else
-                {
-                    UiElement[] children = scroll.InternalChildren.OfType<UiElement>().ToArray();
-                    if (children.Length != 1 || children[0] is Control or UiRoot ||
-                        autoHeightColumnViewport && children[0].GetType() != typeof(UiElement) ||
-                        scroll.InternalChildren.Any(child => child is UiText text && !Whitespace(text.Text)))
+                    if (scroll is Control) throw Error(scroll, horizontal ? "overflow-x" : "overflow-y", "Controls cannot be overflow areas.");
+                    bool flexRow = display == LayoutDisplay.Flex && horizontal &&
+                        Get(scroll, LayoutProperties.Direction) == FlexDirection.Row && Get(scroll, LayoutProperties.Wrap) == FlexWrap.NoWrap &&
+                        Get(scroll, LayoutProperties.Height).Kind == LayoutLengthKind.Pixels && Padding(scroll) == default &&
+                        Get(scroll, StyleProperties.BorderRadius) == 0;
+                    bool autoHeightFlexRow = display == LayoutDisplay.Flex && horizontal &&
+                        Get(scroll, LayoutProperties.OverflowY) == OverflowMode.Auto &&
+                        Get(scroll, LayoutProperties.Direction) == FlexDirection.Row && Get(scroll, LayoutProperties.Wrap) == FlexWrap.NoWrap &&
+                        Get(scroll, LayoutProperties.Height).IsAuto && Padding(scroll) == default &&
+                        Get(scroll, StyleProperties.BorderRadius) == 0 && IsBoundedNoWrapFlexRowTree(scroll, ChargeLayoutWork);
+                    bool autoHeightColumnViewport = IsAutoHeightVerticalOverflow(scroll);
+                    bool ownerAllocatedViewportHeight = scroll.Parent is UiElement owner && owner.AllowsAllocatedViewportHeight(scroll) &&
+                        Get(scroll, LayoutProperties.Height) == LayoutLength.Percentage(100);
+                    if (flexRow)
                     {
-                        if (autoHeightColumnViewport)
-                            throw Error(scroll, "children", "An auto-height overflow pane requires one ordinary block content element and no UiText siblings.");
-                        throw new InvalidOperationException("An overflow area requires one ordinary block content element and no UiText siblings.");
+                        if (scroll.InternalChildren.Any(child => child is UiText text && !Whitespace(text.Text)))
+                            throw Error(scroll, "children", "A scrolling flex row cannot contain non-whitespace UiText siblings.");
                     }
-                    if (autoHeightColumnViewport)
+                    else if (autoHeightFlexRow)
                     {
-                        if (AutoHeightVerticalOverflowShapeError(scroll) is { } shapeError)
-                            throw Error(scroll, shapeError.Property, shapeError.Message);
+                        // Natural cross sizing is limited to a bounded, nonwrapping row of measured controls, empty leaves and rows.
                     }
-                    else if (Get(scroll, LayoutProperties.Height).IsAuto)
-                        throw Error(scroll, horizontal ? "overflow-x" : "height", "Auto-height overflow is supported only for a vertical pane allocated by a definite nowrap flex column.");
-                    else if (Get(scroll, LayoutProperties.Display) != LayoutDisplay.Block || !Get(scroll, LayoutProperties.Width).IsAuto ||
-                        (Get(scroll, LayoutProperties.Height).Kind != LayoutLengthKind.Pixels && !ownerAllocatedViewportHeight) || !Get(scroll, LayoutProperties.MinWidth).IsAuto ||
-                        Get(scroll, LayoutProperties.MaxWidth).Kind != LayoutLengthKind.None || !Get(scroll, LayoutProperties.MinHeight).IsAuto ||
-                        Get(scroll, LayoutProperties.MaxHeight).Kind != LayoutLengthKind.None ||
-                        Get(scroll, StyleProperties.BorderRadius) != 0)
-                        throw new InvalidOperationException("An overflow area requires display:block, auto width, fixed pixel height, no min/max size and no rounded clip.");
-                    UiElement content = children[0];
-                    LayoutLength contentWidth = Get(content, LayoutProperties.Width);
-                    bool allowedWidth = contentWidth.IsAuto || horizontal && (contentWidth.Kind == LayoutLengthKind.MaxContent || contentWidth.Kind == LayoutLengthKind.Pixels && contentWidth.Value > 0);
-                    if (!allowedWidth || !Get(content, LayoutProperties.Height).IsAuto || Get(content, LayoutProperties.Display) != LayoutDisplay.Block ||
-                        !Get(content, LayoutProperties.MinWidth).IsAuto || !Get(content, LayoutProperties.MinHeight).IsAuto ||
-                        Get(content, LayoutProperties.MaxWidth).Kind != LayoutLengthKind.None || Get(content, LayoutProperties.MaxHeight).Kind != LayoutLengthKind.None)
+                    else
                     {
+                        UiElement[] children = scroll.InternalChildren.OfType<UiElement>().ToArray();
+                        if (children.Length != 1 || children[0] is Control or UiRoot ||
+                            autoHeightColumnViewport && children[0].GetType() != typeof(UiElement) ||
+                            scroll.InternalChildren.Any(child => child is UiText text && !Whitespace(text.Text)))
+                        {
+                            if (autoHeightColumnViewport)
+                                throw Error(scroll, "children", "An auto-height overflow pane requires one ordinary block content element and no UiText siblings.");
+                            throw new InvalidOperationException("An overflow area requires one ordinary block content element and no UiText siblings.");
+                        }
                         if (autoHeightColumnViewport)
-                            throw Error(scroll, "children", "Allocated vertical overflow content must be an auto-height block with no min/max size.");
-                        throw new InvalidOperationException("Overflow content must be an auto-height block with no min/max size; horizontal overflow also allows positive pixel or max-content width.");
+                        {
+                            if (AutoHeightVerticalOverflowShapeError(scroll) is { } shapeError)
+                                throw Error(scroll, shapeError.Property, shapeError.Message);
+                        }
+                        else if (Get(scroll, LayoutProperties.Height).IsAuto)
+                            throw Error(scroll, horizontal ? "overflow-x" : "height", "Auto-height overflow is supported only for a vertical pane allocated by a definite nowrap flex column.");
+                        else if (display != LayoutDisplay.Block || !Get(scroll, LayoutProperties.Width).IsAuto ||
+                            (Get(scroll, LayoutProperties.Height).Kind != LayoutLengthKind.Pixels && !ownerAllocatedViewportHeight) || !Get(scroll, LayoutProperties.MinWidth).IsAuto ||
+                            Get(scroll, LayoutProperties.MaxWidth).Kind != LayoutLengthKind.None || !Get(scroll, LayoutProperties.MinHeight).IsAuto ||
+                            Get(scroll, LayoutProperties.MaxHeight).Kind != LayoutLengthKind.None ||
+                            Get(scroll, StyleProperties.BorderRadius) != 0)
+                            throw new InvalidOperationException("An overflow area requires display:block, auto width, fixed pixel height, no min/max size and no rounded clip.");
+                        UiElement content = children[0];
+                        LayoutLength contentWidth = Get(content, LayoutProperties.Width);
+                        bool allowedWidth = contentWidth.IsAuto || horizontal && (contentWidth.Kind == LayoutLengthKind.MaxContent || contentWidth.Kind == LayoutLengthKind.Pixels && contentWidth.Value > 0);
+                        if (!allowedWidth || !Get(content, LayoutProperties.Height).IsAuto || content.StoredDisplay != LayoutDisplay.Block ||
+                            !Get(content, LayoutProperties.MinWidth).IsAuto || !Get(content, LayoutProperties.MinHeight).IsAuto ||
+                            Get(content, LayoutProperties.MaxWidth).Kind != LayoutLengthKind.None || Get(content, LayoutProperties.MaxHeight).Kind != LayoutLengthKind.None)
+                        {
+                            if (autoHeightColumnViewport)
+                                throw Error(scroll, "children", "Allocated vertical overflow content must be an auto-height block with no min/max size.");
+                            throw new InvalidOperationException("Overflow content must be an auto-height block with no min/max size; horizontal overflow also allows positive pixel or max-content width.");
+                        }
                     }
                 }
             }
@@ -405,8 +409,9 @@ public static class BlockLayout
     {
         void Walk(UiElement element)
         {
-            if (Get(element, LayoutProperties.Display) == LayoutDisplay.None) return;
-            if (element is not Control && Get(element, LayoutProperties.Display) is not (LayoutDisplay.Flex or LayoutDisplay.Grid) && GetMixedFlowParts(element) is { } parts)
+            LayoutDisplay display = element.StoredDisplay;
+            if (display == LayoutDisplay.None) return;
+            if (element is not Control && display is not (LayoutDisplay.Flex or LayoutDisplay.Grid) && GetMixedFlowParts(element) is { } parts)
             {
                 foreach (var part in parts)
                 {
@@ -415,7 +420,7 @@ public static class BlockLayout
                 }
                 return;
             }
-            if (element is not Control && Get(element, LayoutProperties.Display) is not (LayoutDisplay.Flex or LayoutDisplay.Grid) && IsParagraph(element)) { _ = CollectInline(element); return; }
+            if (element is not Control && display is not (LayoutDisplay.Flex or LayoutDisplay.Grid) && IsParagraph(element)) { _ = CollectInline(element); return; }
             foreach (var child in element.InternalChildren.OfType<UiElement>()) Walk(child);
         }
         Walk(root);
@@ -428,7 +433,7 @@ public static class BlockLayout
         foreach (UiElement owner in owners)
         {
             if (index++ < skip) continue;
-            if (Get(owner, LayoutProperties.Display) == LayoutDisplay.None ||
+            if (owner.StoredDisplay == LayoutDisplay.None ||
                 Get(owner, StyleProperties.Visibility) == VisibilityMode.Hidden) continue;
             if (owner.TryGetEffectiveStyle(StyleProperties.BackgroundImage, out EffectiveStyle<CssVerticalGradient?> image) &&
                 image.Value is not null)
@@ -448,8 +453,9 @@ public static class BlockLayout
         {
             if (depth > MaximumDepth || ++count > MaximumElements)
                 throw new InvalidOperationException("The UI tree exceeds the layout resource limits.");
-            if (node is not UiElement element || Get(element, LayoutProperties.Display) == LayoutDisplay.None) return;
-            LayoutDisplay display = Get(element, LayoutProperties.Display);
+            if (node is not UiElement element) return;
+            LayoutDisplay display = element.StoredDisplay;
+            if (display == LayoutDisplay.None) return;
             if (Get(element, StyleProperties.Visibility) != VisibilityMode.Hidden &&
                 (display is LayoutDisplay.TableHeaderGroup or LayoutDisplay.TableRowGroup or LayoutDisplay.TableFooterGroup or
                     LayoutDisplay.TableRow or LayoutDisplay.TableColumnGroup or LayoutDisplay.TableColumn) &&
@@ -610,16 +616,16 @@ public static class BlockLayout
             AssignVisualOrder(root);
             AssignListOrdinals(root);
             int sourceIndex = 0;
-            foreach (UiElement element in UiNode.EnumerateAllElements(root))
+            foreach (UiElement element in ParticipatingElements(root))
             {
                 _sourceOrder[element] = sourceIndex++;
-                // An old Auto axis can need a reset even when display:none skips Build.
+                // A reached pane changing from Auto to paired Visible or Clip needs a committed zero reset.
                 if (!element.HasCommittedAutoOverflow) continue;
                 OverflowMode modeX = Get(element, LayoutProperties.OverflowX), modeY = Get(element, LayoutProperties.OverflowY);
                 if (modeX == OverflowMode.Visible && modeY == OverflowMode.Visible || modeX == OverflowMode.Clip && modeY == OverflowMode.Clip)
                     _scrollStates[element] = (modeX, 0, 0, 0, modeY, 0, 0, 0);
             }
-            if (Get(root, LayoutProperties.Display) != LayoutDisplay.None)
+            if (root.StoredDisplay != LayoutDisplay.None)
             {
                 // UiRoot is the host's initial containing block, not an authored auto-height div.
                 Node node = Build(root, viewport.Width, viewport.Height, viewport.Width, viewport.Height, true);
@@ -636,7 +642,7 @@ public static class BlockLayout
                 {
                     UiElement element = pair.Key; Node scrollNode = pair.Value;
                     var old = _scrollStates[element];
-                    bool flexRow = Get(element, LayoutProperties.Display) == LayoutDisplay.Flex;
+                    bool flexRow = element.StoredDisplay == LayoutDisplay.Flex;
                     Node? content = scrollNode.ScrollContent;
                     double positionedRight = flexRow
                         ? scrollNode.Children.Aggregate(0d, (extent, child) => Math.Max(extent, MaxRightPositioned(child)))
@@ -668,26 +674,28 @@ public static class BlockLayout
                 foreach (Node positioned in positionedInSourceOrder)
                     if (positioned.PaintBucket is { } bucket) Append(bucket);
                     else throw Error(positioned.Element, "position", "A positioned paint bucket was not prepared.");
-                ApplyStackingOrder();
+                ApplyStackingOrder(positionedInSourceOrder);
             }
             return new(_boxes, _placements, _text, _fragments, _inline, _drawOrder, _paintOrder, _displayBoxes, _clips, _scrollStates);
 
             void AssignVisualOrder(UiElement parent)
             {
+                if (parent.StoredDisplay == LayoutDisplay.None) return;
                 _visualOrder[parent] = visualIndex++;
                 IReadOnlyList<UiNode> siblings = parent.InternalChildren;
-                IEnumerable<UiElement> children = siblings.OfType<UiElement>();
-                LayoutDisplay display = Get(parent, LayoutProperties.Display);
+                UiElement[] participatingChildren = siblings.OfType<UiElement>()
+                    .Where(child => child.StoredDisplay != LayoutDisplay.None).ToArray();
+                IEnumerable<UiElement> children = participatingChildren;
+                LayoutDisplay display = parent.StoredDisplay;
                 if (display == LayoutDisplay.Flex)
                 {
                     int previousOrder = int.MinValue;
-                    for (int index = 0; index < siblings.Count; index++)
+                    foreach (UiElement child in participatingChildren)
                     {
-                        if (siblings[index] is not UiElement child) continue;
                         int order = FlexVisualOrder(child);
                         if (order < previousOrder)
                         {
-                            children = children.OrderBy(FlexVisualOrder);
+                            children = participatingChildren.OrderBy(FlexVisualOrder);
                             break;
                         }
                         previousOrder = order;
@@ -695,7 +703,7 @@ public static class BlockLayout
                 }
                 else if (display == LayoutDisplay.Grid)
                 {
-                    children = children.Select((child, index) => (Child: child, Index: index, Order: Get(child, LayoutProperties.Order)))
+                    children = participatingChildren.Select((child, index) => (Child: child, Index: index, Order: Get(child, LayoutProperties.Order)))
                         .OrderBy(item => item.Order).ThenBy(item => item.Index).Select(item => item.Child);
                 }
                 foreach (UiElement child in children) AssignVisualOrder(child);
@@ -721,12 +729,13 @@ public static class BlockLayout
             else foreach (Node child in node.Children) CollectRelativeNodes(child);
             foreach (Node child in node.PositionedChildren) CollectRelativeNodes(child);
         }
-        private void ApplyStackingOrder()
+        private void ApplyStackingOrder(IReadOnlyList<Node> positionedInSourceOrder)
         {
             UiElement root = _root!;
-            var contexts = UiNode.EnumerateAllElements(root)
+            UiElement[] positionedElements = positionedInSourceOrder.Select(node => node.Element).ToArray();
+            var contexts = positionedElements
                 .Where(element => element is not UiRoot && Get(element, LayoutProperties.Position) != PositionMode.Static &&
-                    Get(element, LayoutProperties.ZIndex).HasValue && !IsOmittedByDisplayNone(element))
+                    Get(element, LayoutProperties.ZIndex).HasValue)
                 .ToArray();
             var contextSet = new HashSet<UiElement>(contexts, ReferenceEqualityComparer.Instance);
             bool IsContext(UiElement element) => contextSet.Contains(element);
@@ -744,9 +753,9 @@ public static class BlockLayout
                 children.Add(child);
             }
             var autoGroupsByContext = new Dictionary<UiElement, List<UiElement>>(ReferenceEqualityComparer.Instance);
-            foreach (UiElement element in UiNode.EnumerateAllElements(root)
+            foreach (UiElement element in positionedElements
                 .Where(element => element is not UiRoot && Get(element, LayoutProperties.Position) != PositionMode.Static &&
-                    !Get(element, LayoutProperties.ZIndex).HasValue && !IsOmittedByDisplayNone(element)))
+                    !Get(element, LayoutProperties.ZIndex).HasValue))
             {
                 UiElement context = NearestContext(element.Parent as UiElement ?? root);
                 if (!autoGroupsByContext.TryGetValue(context, out var groups)) autoGroupsByContext[context] = groups = [];
@@ -858,7 +867,7 @@ public static class BlockLayout
         {
             void Visit(UiElement element)
             {
-                LayoutDisplay display = Get(element, LayoutProperties.Display);
+                LayoutDisplay display = element.StoredDisplay;
                 if (display == LayoutDisplay.None) return;
                 bool list = element is not ListBox && (IsListTag(element, "ul") || IsListTag(element, "ol"));
                 if (list && element is Control)
@@ -875,11 +884,15 @@ public static class BlockLayout
                             if (!Whitespace(text.Text)) throw Error(element, "children", "A list accepts only li items and formatting whitespace.");
                             continue;
                         }
-                        if (child is not UiElement item || item is Control || !IsListTag(item, "li"))
+                        if (child is not UiElement item)
                             throw Error(element, "children", "A list accepts only li items and formatting whitespace.");
-                        if (Get(item, LayoutProperties.Display) == LayoutDisplay.ListItem && display != LayoutDisplay.Block)
+                        LayoutDisplay itemDisplay = item.StoredDisplay;
+                        if (itemDisplay == LayoutDisplay.None) continue;
+                        if (item is Control || !IsListTag(item, "li"))
+                            throw Error(element, "children", "A list accepts only li items and formatting whitespace.");
+                        if (itemDisplay == LayoutDisplay.ListItem && display != LayoutDisplay.Block)
                             throw Error(item, "display", "An active list item requires its ul or ol parent to have block display.");
-                        if (Get(item, LayoutProperties.Display) == LayoutDisplay.ListItem) _listOrdinals[item] = ++ordinal;
+                        if (itemDisplay == LayoutDisplay.ListItem) _listOrdinals[item] = ++ordinal;
                         Visit(item);
                     }
                     return;
@@ -887,10 +900,11 @@ public static class BlockLayout
                 if (display == LayoutDisplay.ListItem)
                 {
                     if (element is Control || !IsListTag(element, "li") || element.Parent is not UiElement parent || parent is Control || parent is ListBox || !(IsListTag(parent, "ul") || IsListTag(parent, "ol")) ||
-                        Get(parent, LayoutProperties.Display) == LayoutDisplay.None)
+                        parent.StoredDisplay == LayoutDisplay.None)
                         throw Error(element, "display", "An active list item must be an li directly inside a visible ul or ol.");
                 }
-                foreach (UiElement child in element.InternalChildren.OfType<UiElement>()) Visit(child);
+                foreach (UiElement child in element.InternalChildren.OfType<UiElement>())
+                    if (child.StoredDisplay != LayoutDisplay.None) Visit(child);
             }
             Visit(root);
         }
@@ -1035,7 +1049,7 @@ public static class BlockLayout
         private bool HasUnsupportedIntrinsicWidthFlex(UiElement element)
         {
             ChargeIntrinsicWork();
-            LayoutDisplay display = Get(element, LayoutProperties.Display);
+            LayoutDisplay display = element.StoredDisplay;
             if (display == LayoutDisplay.None) return false;
             if (display is LayoutDisplay.Flex or LayoutDisplay.Grid or LayoutDisplay.Table or LayoutDisplay.TableColumnGroup or LayoutDisplay.TableColumn) return true;
             IReadOnlyList<UiNode> children = element.InternalChildren;
@@ -1043,7 +1057,7 @@ public static class BlockLayout
             {
                 if (children[index] is not UiElement child) continue;
                 ChargeIntrinsicWork();
-                LayoutDisplay childDisplay = Get(child, LayoutProperties.Display);
+                LayoutDisplay childDisplay = child.StoredDisplay;
                 if (childDisplay == LayoutDisplay.None || Get(child, LayoutProperties.Position) == PositionMode.Absolute ||
                     child.HasCustomContentMeasurement || HasDefiniteIntrinsicWidth(child)) continue;
                 if (HasUnsupportedIntrinsicWidthFlex(child)) return true;
@@ -1125,7 +1139,7 @@ public static class BlockLayout
             {
                 if (part.Inline is { } inline) { BuildInline(inline); continue; }
                 UiElement item = part.Block!;
-                LayoutDisplay display = Get(item, LayoutProperties.Display);
+                LayoutDisplay display = item.StoredDisplay;
                 if (display == LayoutDisplay.Inline && item is Control)
                     throw Error(item, "display", "Inline controls are unsupported in normal flow.");
                 var next = BuildOwnedHeightChild(owner, item, node.Width, fixedHeight, fixedHeight, heightOwner); next.X = next.Margin.Left;
@@ -1240,7 +1254,7 @@ public static class BlockLayout
             bool definiteColumnAllocation = false, UiElement? inheritedHeightOwner = null, bool hasOwnedHeightAssignment = false)
         {
             ChargeLayoutWork();
-            var display = Get(element, LayoutProperties.Display);
+            var display = element.StoredDisplay;
             bool activeListItem = display == LayoutDisplay.ListItem && _listOrdinals.ContainsKey(element);
             if (display == LayoutDisplay.Inline && !boundary) throw Error(element, "display", "Inline elements must belong to a text paragraph or participate as flex items.");
             if (display is LayoutDisplay.Flex or LayoutDisplay.Grid or LayoutDisplay.Table && element is Control) throw Error(element, "display", "A control cannot be a layout container.");
@@ -1285,7 +1299,7 @@ public static class BlockLayout
                     if (!definiteColumnAllocation || !fixedHeight.HasValue)
                         throw Error(element, "height", "An auto-height vertical overflow pane requires a final allocation from a definite nowrap flex column.");
                 }
-                bool flexRow = Get(element, LayoutProperties.Display) == LayoutDisplay.Flex;
+                bool flexRow = element.StoredDisplay == LayoutDisplay.Flex;
                 if (flexRow)
                 {
                     if (Get(element, LayoutProperties.OverflowX) != OverflowMode.Auto || Get(element, LayoutProperties.OverflowY) != OverflowMode.Auto)
@@ -1443,7 +1457,7 @@ public static class BlockLayout
         {
             Node candidate = Get(node.Element, LayoutProperties.Position) == PositionMode.Static ? containingBlock : node;
             foreach (UiElement child in node.Element.InternalChildren.OfType<UiElement>())
-                if (Get(child, LayoutProperties.Display) != LayoutDisplay.None && Get(child, LayoutProperties.Position) == PositionMode.Absolute)
+                if (child.StoredDisplay != LayoutDisplay.None && Get(child, LayoutProperties.Position) == PositionMode.Absolute)
                     _absoluteRequests.Add((child, candidate));
             if (node.Flow.Count != 0)
             {
@@ -1457,7 +1471,7 @@ public static class BlockLayout
             bool rootViewport = ReferenceEquals(containingBlock.Element, _root);
             double cbWidth = rootViewport ? _viewport.Width : Finite(containingBlock.Width + containingBlock.Padding.Horizontal);
             double cbHeight = rootViewport ? _viewport.Height : Finite(containingBlock.Height + containingBlock.Padding.Vertical);
-            LayoutDisplay display = Get(element, LayoutProperties.Display);
+            LayoutDisplay display = element.StoredDisplay;
             bool ordinaryBlock = element is not Control && display == LayoutDisplay.Block;
             LayoutLength width = Get(element, LayoutProperties.Width);
             foreach (var property in new[] { LayoutProperties.MinWidth, LayoutProperties.MinHeight, LayoutProperties.MaxWidth, LayoutProperties.MaxHeight })
@@ -1543,7 +1557,7 @@ public static class BlockLayout
                 if (node.HasActiveItemFallbackLine) return BaselineSearch.At(node.ActiveItemFallbackBaseline);
                 if (node.Marker is { Lines.Count: > 0 }) return BaselineSearch.At(node.MarkerBaseline);
             }
-            bool opaque = node.Element is Control || Get(node.Element, LayoutProperties.Display) is LayoutDisplay.Flex or LayoutDisplay.Grid or LayoutDisplay.Table or LayoutDisplay.TableHeaderGroup or LayoutDisplay.TableRowGroup or LayoutDisplay.TableFooterGroup or LayoutDisplay.TableRow or LayoutDisplay.TableCell or LayoutDisplay.TableColumnGroup or LayoutDisplay.TableColumn ||
+            bool opaque = node.Element is Control || node.Element.StoredDisplay is LayoutDisplay.Flex or LayoutDisplay.Grid or LayoutDisplay.Table or LayoutDisplay.TableHeaderGroup or LayoutDisplay.TableRowGroup or LayoutDisplay.TableFooterGroup or LayoutDisplay.TableRow or LayoutDisplay.TableCell or LayoutDisplay.TableColumnGroup or LayoutDisplay.TableColumn ||
                 Get(node.Element, LayoutProperties.OverflowY) == OverflowMode.Auto || Get(node.Element, LayoutProperties.OverflowX) == OverflowMode.Auto;
             if (opaque)
             {
@@ -1914,8 +1928,8 @@ public static class BlockLayout
                     continue;
                 }
                 if (childNode is not UiElement child) throw Error(table, "children", "A table accepts only column groups, rows, row groups and formatting whitespace.");
-                if (Get(child, LayoutProperties.Display) == LayoutDisplay.None) continue;
-                LayoutDisplay display = Get(child, LayoutProperties.Display);
+                LayoutDisplay display = child.StoredDisplay;
+                if (display == LayoutDisplay.None) continue;
                 if (display == LayoutDisplay.TableColumnGroup)
                 {
                     if (sawDirectRows || sawGroups)
@@ -1934,8 +1948,9 @@ public static class BlockLayout
                             continue;
                         }
                         if (columnNode is not UiElement column) throw Error(child, "children", "A column group accepts only columns and formatting whitespace.");
-                        if (Get(column, LayoutProperties.Display) == LayoutDisplay.None) continue;
-                        if (Get(column, LayoutProperties.Display) != LayoutDisplay.TableColumn)
+                        LayoutDisplay columnDisplay = column.StoredDisplay;
+                        if (columnDisplay == LayoutDisplay.None) continue;
+                        if (columnDisplay != LayoutDisplay.TableColumn)
                             throw Error(column, "display", "Column groups may contain only table columns.");
                         ValidateTableSurface(column, allowWidthHint: true);
                         foreach (UiNode content in column.InternalChildren)
@@ -2538,8 +2553,9 @@ public static class BlockLayout
                         continue;
                     }
                     if (rowNode is not UiElement row) throw Error(parent, "children", "A table row group accepts only rows and formatting whitespace.");
-                    if (Get(row, LayoutProperties.Display) == LayoutDisplay.None) continue;
-                    if (Get(row, LayoutProperties.Display) != LayoutDisplay.TableRow)
+                    LayoutDisplay rowDisplay = row.StoredDisplay;
+                    if (rowDisplay == LayoutDisplay.None) continue;
+                    if (rowDisplay != LayoutDisplay.TableRow)
                         throw Error(row, "display", "Table row groups may contain only table rows.");
                     rows.Add(ReadTableRow(row));
                 }
@@ -2559,8 +2575,9 @@ public static class BlockLayout
                         continue;
                     }
                     if (cellNode is not UiElement cell) throw Error(row, "children", "A table row accepts only cells and formatting whitespace.");
-                    if (Get(cell, LayoutProperties.Display) == LayoutDisplay.None) continue;
-                    if (cell is Control || Get(cell, LayoutProperties.Display) != LayoutDisplay.TableCell)
+                    LayoutDisplay cellDisplay = cell.StoredDisplay;
+                    if (cellDisplay == LayoutDisplay.None) continue;
+                    if (cell is Control || cellDisplay != LayoutDisplay.TableCell)
                         throw Error(cell, "display", "A table row may contain only ordinary table cells.");
                     ValidateTableSurface(cell, allowBoxDecoration: true, allowEdges: true, allowWidthHint: true);
                     LayoutLength widthHint = Get(cell, LayoutProperties.Width);
@@ -2626,12 +2643,12 @@ public static class BlockLayout
             void Visit(UiElement element, bool root)
             {
                 ChargeLayoutWork();
-                if (Get(element, LayoutProperties.Display) == LayoutDisplay.None) return;
+                LayoutDisplay display = element.StoredDisplay;
+                if (display == LayoutDisplay.None) return;
                 if (Get(element, LayoutProperties.Position) != PositionMode.Static)
                     throw Error(element, "position", "Positioned descendants are unsupported inside table cells.");
                 if (Get(element, LayoutProperties.OverflowX) == OverflowMode.Auto || Get(element, LayoutProperties.OverflowY) == OverflowMode.Auto)
                     throw Error(element, "overflow-y", "Overflow areas are unsupported inside table cells.");
-                LayoutDisplay display = Get(element, LayoutProperties.Display);
                 if (!root && display is LayoutDisplay.Table or LayoutDisplay.Flex or LayoutDisplay.Grid or LayoutDisplay.TableHeaderGroup or LayoutDisplay.TableRowGroup or LayoutDisplay.TableFooterGroup or LayoutDisplay.TableRow or LayoutDisplay.TableCell or LayoutDisplay.TableColumnGroup or LayoutDisplay.TableColumn)
                     throw Error(element, "display", "Nested tables, flex containers and grids are unsupported inside table cells.");
                 foreach (UiElement child in element.InternalChildren.OfType<UiElement>()) Visit(child, false);
@@ -2690,10 +2707,10 @@ public static class BlockLayout
                     continue;
                 }
                 if (childNode is not UiElement child) throw Error(element, "children", "Grid children must be elements and formatting whitespace.");
-                if (Get(child, LayoutProperties.Display) == LayoutDisplay.None) continue;
+                LayoutDisplay childDisplay = child.StoredDisplay;
+                if (childDisplay == LayoutDisplay.None) continue;
                 if (Get(child, LayoutProperties.Position) != PositionMode.Static)
                     throw Error(child, "position", "Grid does not support positioned direct children.");
-                LayoutDisplay childDisplay = Get(child, LayoutProperties.Display);
                 if (child is not Control && (childDisplay is LayoutDisplay.Inline or LayoutDisplay.ListItem))
                     throw Error(child, "display", "Grid items must be ordinary blocks, controls, grids or supported flex action groups; inline/list items are unsupported.");
                 if (childDisplay == LayoutDisplay.Flex && child is Control)
@@ -2924,7 +2941,7 @@ public static class BlockLayout
                     if (maximumValue.Kind != LayoutLengthKind.None && !NumericMainSize(maximumValue))
                         throw Error(child, maxProperty.Name, "A shrinking auto-height column item requires no maximum or a definite pixel or font-relative maximum.");
                 }
-                bool gridFlexItem = Get(child, LayoutProperties.Display) == LayoutDisplay.Grid;
+                bool gridFlexItem = child.StoredDisplay == LayoutDisplay.Grid;
                 static bool NumericFlexWidth(LayoutLength value) => value.Kind is
                     LayoutLengthKind.Pixels or LayoutLengthKind.Percentage or LayoutLengthKind.Em or LayoutLengthKind.Rem;
                 bool definiteGridMainSize = NumericFlexWidth(basisValue) || basisValue.IsAuto && NumericFlexWidth(mainValue);
@@ -2933,7 +2950,7 @@ public static class BlockLayout
                     Get(child, LayoutProperties.Position) == PositionMode.Static && definiteGridMainSize && explicitGridMinimum;
                 if (gridFlexItem && !allocatedGridRowItem)
                     throw Error(child, "display", "A grid container cannot be a flex item.");
-                bool nestedFlex = Get(child, LayoutProperties.Display) == LayoutDisplay.Flex;
+                bool nestedFlex = child.StoredDisplay == LayoutDisplay.Flex;
                 bool naturalRowInColumn = nestedFlex && definiteHeightColumn && CanMeasureNaturalRowInColumn(child, container.Width, Alignment(child, element));
                 bool naturalStaticColumnInColumn = nestedFlex && !row && !wrap &&
                     direction == FlexDirection.Column && CanMeasureNaturalStaticColumnInColumn(child, element, container.Width);
@@ -3278,9 +3295,8 @@ public static class BlockLayout
                 foreach (UiElement child in element.InternalChildren.OfType<UiElement>())
                 {
                     ChargeLayoutWork();
-                    if (Get(child, LayoutProperties.Display) == LayoutDisplay.None) continue;
-
-                    LayoutDisplay display = Get(child, LayoutProperties.Display);
+                    LayoutDisplay display = child.StoredDisplay;
+                    if (display == LayoutDisplay.None) continue;
                     if (Get(child, LayoutProperties.OverflowX) == OverflowMode.Auto ||
                         Get(child, LayoutProperties.OverflowY) == OverflowMode.Auto)
                         throw Error(child, "overflow", "Auto-scroll descendants are unsupported in a natural-height static column.");
@@ -3311,7 +3327,7 @@ public static class BlockLayout
         {
             intrinsic = default;
             if (!double.IsFinite(availableWidth) || availableWidth < 0 || parent is Control ||
-                Get(parent, LayoutProperties.Display) != LayoutDisplay.Flex ||
+                parent.StoredDisplay != LayoutDisplay.Flex ||
                 Get(parent, LayoutProperties.Direction) is not (FlexDirection.Row or FlexDirection.RowReverse or FlexDirection.Column or FlexDirection.ColumnReverse) ||
                 Get(parent, LayoutProperties.Wrap) != FlexWrap.NoWrap || !MeasureRow(row, availableWidth, out intrinsic))
                 return false;
@@ -3337,7 +3353,7 @@ public static class BlockLayout
                         continue;
                     }
                     if (node is not UiElement child) return false;
-                    if (Get(child, LayoutProperties.Display) == LayoutDisplay.None || Get(child, LayoutProperties.Position) == PositionMode.Absolute) continue;
+                    if (child.StoredDisplay == LayoutDisplay.None || Get(child, LayoutProperties.Position) == PositionMode.Absolute) continue;
 
                     if (!TryGetBoundedFlexRowChildShape(child, ChargeLayoutWork, out bool nestedRow)) return false;
                     LayoutLength childWidth = Get(child, LayoutProperties.Width);
@@ -3488,7 +3504,7 @@ public static class BlockLayout
                 {
                     if (entry.Child is { } child)
                     {
-                        IReadOnlyList<UiElement>? childGroups = Get(node.Element, LayoutProperties.Display) is LayoutDisplay.Flex or LayoutDisplay.Grid
+                        IReadOnlyList<UiElement>? childGroups = node.Element.StoredDisplay is LayoutDisplay.Flex or LayoutDisplay.Grid
                             ? atomicGroups is null ? [child.Element] : atomicGroups.Append(child.Element).ToArray()
                             : atomicGroups;
                         Emit(child, content.X, content.Y, childTranslateX, childTranslateY, childClip, paint, childGroups); continue;
@@ -3527,7 +3543,7 @@ public static class BlockLayout
             }
             else foreach (var child in node.Children)
             {
-                IReadOnlyList<UiElement>? childGroups = Get(node.Element, LayoutProperties.Display) is LayoutDisplay.Flex or LayoutDisplay.Grid
+                IReadOnlyList<UiElement>? childGroups = node.Element.StoredDisplay is LayoutDisplay.Flex or LayoutDisplay.Grid
                     ? atomicGroups is null ? [child.Element] : atomicGroups.Append(child.Element).ToArray()
                     : atomicGroups;
                 Emit(child, content.X, content.Y, childTranslateX, childTranslateY, childClip, paint, childGroups);
@@ -3565,35 +3581,57 @@ public static class BlockLayout
             return bottom;
         }
     }
+    private static IEnumerable<UiElement> ParticipatingElements(UiElement root)
+    {
+        if (root.StoredDisplay == LayoutDisplay.None) yield break;
+        yield return root;
+        foreach (UiElement child in root.InternalChildren.OfType<UiElement>())
+            foreach (UiElement descendant in ParticipatingElements(child)) yield return descendant;
+    }
+    private static bool IsBreak(UiElement element) => element is not Control &&
+        string.Equals(element.Tag, "br", StringComparison.OrdinalIgnoreCase);
     private static bool IsOmittedByDisplayNone(UiElement element)
     {
         for (UiElement? current = element; current is not null; current = current.Parent)
-            if (Get(current, LayoutProperties.Display) == LayoutDisplay.None) return true;
+            if (current.StoredDisplay == LayoutDisplay.None) return true;
         return false;
     }
     private static bool IsClippingOverflow(UiElement element) =>
         Get(element, LayoutProperties.OverflowX) == Get(element, LayoutProperties.OverflowY) &&
         Get(element, LayoutProperties.OverflowX) is OverflowMode.Clip or OverflowMode.Hidden;
-    private static bool IsActualInFlowItem(UiElement child, UiElement parent)
+    private static bool IsActualInFlowItem(UiElement child, LayoutDisplay display, LayoutDisplay parentDisplay, PositionMode position)
     {
-        LayoutDisplay display = Get(child, LayoutProperties.Display);
-        if (display == LayoutDisplay.None || Get(child, LayoutProperties.Position) == PositionMode.Absolute) return false;
-        if (Get(parent, LayoutProperties.Display) == LayoutDisplay.Flex)
-            return display != LayoutDisplay.None;
+        if (display == LayoutDisplay.None || position == PositionMode.Absolute) return false;
+        if (parentDisplay == LayoutDisplay.Flex) return true;
+        if (parentDisplay != LayoutDisplay.Grid) return false;
         // Invalid flex or Grid children are diagnosed by their container during layout.
         return (child is Control || display is not (LayoutDisplay.Inline or LayoutDisplay.ListItem)) &&
             !(display == LayoutDisplay.Flex && child is Control);
     }
-    private static bool ContainsVisibleIntrinsicContainer(UiElement element)
+    private static bool ContainsVisibleIntrinsicContainer(UiElement element) =>
+        ContainsVisibleIntrinsicContainer(element, element.StoredDisplay);
+    private static bool ContainsVisibleIntrinsicContainer(UiElement element, LayoutDisplay display)
     {
-        var display = Get(element, LayoutProperties.Display);
         if (display == LayoutDisplay.None) return false;
         if (display is LayoutDisplay.Flex or LayoutDisplay.Grid or LayoutDisplay.Table or LayoutDisplay.TableColumnGroup or LayoutDisplay.TableColumn) return true;
-        return element.InternalChildren.OfType<UiElement>().Any(child => Get(child, LayoutProperties.Position) != PositionMode.Absolute && ContainsVisibleIntrinsicContainer(child));
+        foreach (UiElement child in element.InternalChildren.OfType<UiElement>())
+        {
+            LayoutDisplay childDisplay = child.StoredDisplay;
+            if (childDisplay != LayoutDisplay.None && Get(child, LayoutProperties.Position) != PositionMode.Absolute &&
+                ContainsVisibleIntrinsicContainer(child, childDisplay)) return true;
+        }
+        return false;
     }
-    private static bool ContainsVisibleIntrinsicDescendantContainer(UiElement element) =>
-        element.InternalChildren.OfType<UiElement>().Any(child =>
-            Get(child, LayoutProperties.Position) != PositionMode.Absolute && ContainsVisibleIntrinsicContainer(child));
+    private static bool ContainsVisibleIntrinsicDescendantContainer(UiElement element)
+    {
+        foreach (UiElement child in element.InternalChildren.OfType<UiElement>())
+        {
+            LayoutDisplay childDisplay = child.StoredDisplay;
+            if (childDisplay != LayoutDisplay.None && Get(child, LayoutProperties.Position) != PositionMode.Absolute &&
+                ContainsVisibleIntrinsicContainer(child, childDisplay)) return true;
+        }
+        return false;
+    }
     private static bool HasDefiniteIntrinsicWidth(UiElement element)
     {
         var width = Get(element, LayoutProperties.Width).Kind;
@@ -3633,16 +3671,16 @@ public static class BlockLayout
     private static bool IsStrictInlineContainer(UiElement element) => element.Tag is string tag &&
         (tag.Equals("p", StringComparison.OrdinalIgnoreCase) || tag.Equals("span", StringComparison.OrdinalIgnoreCase) ||
          tag.Equals("pre", StringComparison.OrdinalIgnoreCase) || tag.Equals("code", StringComparison.OrdinalIgnoreCase));
-    private static IEnumerable<UiNode> InlineChildren(UiElement element) => IsStrictInlineContainer(element)
-        ? element.InternalChildren
-        : element.InternalChildren.Where(node => node is not UiElement child || Get(child, LayoutProperties.Position) != PositionMode.Absolute);
+    private static IEnumerable<UiNode> InlineChildren(UiElement element) => element.InternalChildren.Where(node =>
+        node is not UiElement child || child.StoredDisplay != LayoutDisplay.None &&
+        (IsStrictInlineContainer(element) || Get(child, LayoutProperties.Position) != PositionMode.Absolute));
     private static bool IsParagraph(UiElement element)
     {
         UiNode[] children = InlineChildren(element).ToArray();
         return string.Equals(element.Tag, "pre", StringComparison.OrdinalIgnoreCase) ||
         string.Equals(element.Tag, "code", StringComparison.OrdinalIgnoreCase) ||
         (Get(element, StyleProperties.WhiteSpace) is WhiteSpaceMode.Pre or WhiteSpaceMode.PreWrap && children.Any(n => n is UiText)) || children.Any(n => n is UiText text && !Whitespace(text.Text) ||
-        n is UiElement e && e is not Control && Get(e, LayoutProperties.Display) == LayoutDisplay.Inline) ||
+        n is UiElement e && e is not Control && e.StoredDisplay == LayoutDisplay.Inline) ||
         children.Length > 0 && children.All(n => n is UiText);
     }
     private static IReadOnlyList<MixedFlowPart>? GetMixedFlowParts(UiElement element)
@@ -3654,7 +3692,7 @@ public static class BlockLayout
         {
             if (child is UiText) { (inline ??= []).Add(child); continue; }
             if (child is not UiElement item) throw Error(element, "display", "Normal flow admits only text and elements.");
-            LayoutDisplay display = Get(item, LayoutProperties.Display);
+            LayoutDisplay display = item.StoredDisplay;
             if (display == LayoutDisplay.None) continue;
             if (Get(item, LayoutProperties.Position) == PositionMode.Absolute) continue;
             if (display == LayoutDisplay.Inline && item is not Control) { (inline ??= []).Add(item); continue; }
@@ -3672,7 +3710,7 @@ public static class BlockLayout
         {
             if (child is UiText text && Whitespace(text.Text)) continue;
             if (child is not UiElement item) throw Error(element, "display", "Non-whitespace text requires a paragraph or a control item.");
-            if (Get(item, LayoutProperties.Display) != LayoutDisplay.None && Get(item, LayoutProperties.Position) != PositionMode.Absolute) yield return item;
+            if (item.StoredDisplay != LayoutDisplay.None && Get(item, LayoutProperties.Position) != PositionMode.Absolute) yield return item;
         }
     }
     private static (IReadOnlyList<InlineTextRun> Runs, IReadOnlyList<UiElement> Owners) CollectInline(UiElement paragraph) => CollectInline(paragraph, InlineChildren(paragraph));
@@ -3693,7 +3731,7 @@ public static class BlockLayout
                     continue;
                 }
                 if (child is not UiElement span) throw Error(paragraph, "display", "Inline paragraphs admit only text and noninteractive spans.");
-                if (Get(span, LayoutProperties.Display) == LayoutDisplay.None) continue;
+                if (span.StoredDisplay == LayoutDisplay.None) continue;
                 ValidateInlineOwnerPaintStyles([span]);
                 if (span is Control) throw Error(paragraph, "display", "Inline paragraphs admit only text and noninteractive spans.");
                 if (Get(span, StyleProperties.WhiteSpace) != Get(paragraph, StyleProperties.WhiteSpace))
@@ -3701,14 +3739,14 @@ public static class BlockLayout
                 if (string.Equals(span.Tag, "br", StringComparison.OrdinalIgnoreCase))
                 {
                     if (span.InternalChildren.Any()) throw Error(span, "display", "A br element must be empty.");
-                    if (Get(span, LayoutProperties.Display) != LayoutDisplay.Inline) throw Error(span, "display", "A br element requires inline display.");
+                    if (span.StoredDisplay != LayoutDisplay.Inline) throw Error(span, "display", "A br element requires inline display.");
                     if (HasUnsupportedInlineRestrictions(span, paragraph, true))
                         throw Error(span, "display", "Inline br elements require shared font metrics and no explicit dimensions, background, radius, shadow or box edges.");
                     int breakSlot = owners.Count; owners.Add(span);
                     runs.Add(InlineTextRun.Break(breakSlot, Family(span), Size(span), ancestors, Weight(span)));
                     continue;
                 }
-                if (Get(span, LayoutProperties.Display) != LayoutDisplay.Inline || HasUnsupportedInlineRestrictions(span, paragraph, true))
+                if (span.StoredDisplay != LayoutDisplay.Inline || HasUnsupportedInlineRestrictions(span, paragraph, true))
                     throw Error(span, "display", "Inline spans require no explicit dimensions, radius, shadow or box edges.");
                 int next = owners.Count; owners.Add(span);
                 var childAncestors = ancestors.Append(next).ToArray();
@@ -3726,11 +3764,11 @@ public static class BlockLayout
         !Get(element, LayoutProperties.Width).IsAuto || !Get(element, LayoutProperties.Height).IsAuto ||
         !Get(element, LayoutProperties.MinWidth).IsAuto || !Get(element, LayoutProperties.MinHeight).IsAuto ||
         Get(element, LayoutProperties.MaxWidth).Kind != LayoutLengthKind.None || Get(element, LayoutProperties.MaxHeight).Kind != LayoutLengthKind.None ||
-        Get(element, LayoutProperties.Display) != LayoutDisplay.TableCell && Get(element, LayoutProperties.VerticalAlign) != TableVerticalAlign.Baseline ||
+        element.StoredDisplay != LayoutDisplay.TableCell && Get(element, LayoutProperties.VerticalAlign) != TableVerticalAlign.Baseline ||
         (element is Control || string.Equals(element.Tag, "br", StringComparison.OrdinalIgnoreCase)) && (Get(element, StyleProperties.BackgroundColor) is not null || Get(element, StyleProperties.BackgroundImage) is not null) ||
         Get(element, StyleProperties.BorderRadius) != 0 ||
         Get(element, StyleProperties.BoxShadow) is { Spread: > 0 } ||
-        Get(element, LayoutProperties.Display) != LayoutDisplay.TableCell && (Padding(element) != default || Border(element) != default) || Margin(element) != default;
+        element.StoredDisplay != LayoutDisplay.TableCell && (Padding(element) != default || Border(element) != default) || Margin(element) != default;
     private static Edges Padding(UiElement element) => new(Get(element, LayoutProperties.PaddingLeft), Get(element, LayoutProperties.PaddingTop), Get(element, LayoutProperties.PaddingRight), Get(element, LayoutProperties.PaddingBottom));
     private static Edges Margin(UiElement element) => new(Get(element, LayoutProperties.MarginLeft), Get(element, LayoutProperties.MarginTop), Get(element, LayoutProperties.MarginRight), Get(element, LayoutProperties.MarginBottom));
     private static Edges Border(UiElement element)
@@ -3763,7 +3801,7 @@ public static class BlockLayout
         static bool DefiniteOrAuto(LayoutLength value) => value.IsAuto || value.Kind is
             LayoutLengthKind.Pixels or LayoutLengthKind.Percentage or LayoutLengthKind.Em or LayoutLengthKind.Rem;
 
-        return row is not Control && Get(row, LayoutProperties.Display) == LayoutDisplay.Flex &&
+        return row is not Control && row.StoredDisplay == LayoutDisplay.Flex &&
             Get(row, LayoutProperties.Direction) is (FlexDirection.Row or FlexDirection.RowReverse) &&
             Get(row, LayoutProperties.Wrap) == FlexWrap.NoWrap &&
             DefiniteOrAuto(Get(row, LayoutProperties.Width)) &&
@@ -3777,27 +3815,27 @@ public static class BlockLayout
         static bool NaturalOrNumeric(LayoutLength value) => value.IsAuto || value.Kind is
             LayoutLengthKind.Pixels or LayoutLengthKind.Em or LayoutLengthKind.Rem;
 
-        nestedRow = Get(child, LayoutProperties.Display) == LayoutDisplay.Flex;
+        nestedRow = child.StoredDisplay == LayoutDisplay.Flex;
         if (nestedRow)
         {
             if (child is Control || !IsBoundedFlexRowContainer(child)) return false;
         }
         else if (child is Control control)
         {
-            if (Get(control, LayoutProperties.Display) is LayoutDisplay.Grid or LayoutDisplay.Table) return false;
+            if (control.StoredDisplay is LayoutDisplay.Grid or LayoutDisplay.Table) return false;
             foreach (UiNode descendant in control.InternalChildren)
             {
                 chargeWork(1);
                 if (descendant is UiText) continue;
                 if (descendant is UiElement descendantElement &&
-                    Get(descendantElement, LayoutProperties.Display) != LayoutDisplay.None &&
+                    descendantElement.StoredDisplay != LayoutDisplay.None &&
                     Get(descendantElement, LayoutProperties.Position) != PositionMode.Absolute)
                     return false;
             }
         }
         else
         {
-            if (Get(child, LayoutProperties.Display) != LayoutDisplay.Block || child.InternalChildren.Count != 0) return false;
+            if (child.StoredDisplay != LayoutDisplay.Block || child.InternalChildren.Count != 0) return false;
         }
 
         LayoutLength width = Get(child, LayoutProperties.Width);
@@ -3841,7 +3879,7 @@ public static class BlockLayout
                 continue;
             }
             if (node is not UiElement child) return false;
-            if (Get(child, LayoutProperties.Display) == LayoutDisplay.None || Get(child, LayoutProperties.Position) == PositionMode.Absolute) continue;
+            if (child.StoredDisplay == LayoutDisplay.None || Get(child, LayoutProperties.Position) == PositionMode.Absolute) continue;
             if (!TryGetBoundedFlexRowChildShape(child, chargeWork, out bool nestedRow) ||
                 nestedRow && !IsBoundedNoWrapFlexRowTree(child, chargeWork)) return false;
         }
@@ -3853,7 +3891,7 @@ public static class BlockLayout
     private static (string Property, string Message)? AutoHeightVerticalOverflowShapeError(UiElement element)
     {
         if (element.GetType() != typeof(UiElement)) return ("overflow-y", "Allocated vertical overflow is supported only on an ordinary UiElement pane.");
-        if (Get(element, LayoutProperties.Display) != LayoutDisplay.Block) return ("display", "An allocated vertical overflow pane requires display:block.");
+        if (element.StoredDisplay != LayoutDisplay.Block) return ("display", "An allocated vertical overflow pane requires display:block.");
         if (!Get(element, LayoutProperties.Width).IsAuto) return ("width", "An allocated vertical overflow pane requires auto width.");
         if (!Get(element, LayoutProperties.MinWidth).IsAuto) return ("min-width", "An allocated vertical overflow pane requires no minimum width.");
         if (Get(element, LayoutProperties.MaxWidth).Kind != LayoutLengthKind.None) return ("max-width", "An allocated vertical overflow pane requires no maximum width.");
