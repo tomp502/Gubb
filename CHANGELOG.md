@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Styling and controls
+
+- A control directly under the form root can use `display: inherit` to take the root's display value.
+- Controls in a `display: none` branch keep their values while Gubb skips work on hidden descendants.
+- TextEditor hides the caret when it moves outside the visible text as you scroll sideways.
+- DataGrid does less preparation while scrolling or moving between cells, including when keyboard focus stays on the grid.
+- Gubb ignores temporary size reports while a Windows window is minimised.
+- UiPilot waits for pending window layout before looking up a TreeView leaf.
+
 ## 0.8.1 — 2026-12-16
 
 ### Designer
