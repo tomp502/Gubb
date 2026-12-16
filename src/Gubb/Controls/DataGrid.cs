@@ -278,6 +278,9 @@ public partial class DataGrid : UiElement
         internal bool Valid = true;
     }
     private readonly record struct SelectionSnapshot(RowState? Row, int RowIndex, int Column, string? RowKey);
+    private readonly record struct RealisedRowRange(int Count, long RowGeneration, double Extent,
+        int VisibleFirst, int First, int End, long TabRowIdentity,
+        int TabColumn, RowState? PinnedRow);
     private sealed record DraftFocusHandoff(TextBox Source, long FocusAttachment, long DetachedAttachment, long RowIdentity,
         int Column, long RowGeneration, long EditGeneration, CellDisplay Target, long TargetAttachment)
     {
@@ -2202,6 +2205,33 @@ public partial class DataGrid : UiElement
         {
             return true;
         }
+        (RealisedRowRange Range, UiElement Row, long Attachment, UiElement Container,
+            CellDisplay OldDisplay, CellDisplay NewDisplay, int OldColumn)? lateralAdmission = null;
+        if (!beginEdit && _draftCell is null && _draftFocusHandoff is null && _layoutMetricsAllocationCurrent &&
+            _selected is { } lateralSelection && ReferenceEquals(lateralSelection.Row, target) && lateralSelection.Column != column &&
+            IsRowVisible(row))
+        {
+            RealisedRowRange range = CalculateRealisedRowRange(null, null);
+            UiElement? rowElement = target.Element;
+            CellDisplay? oldCell = CurrentCellControl(target, lateralSelection.Column) as CellDisplay;
+            CellDisplay? newCell = CurrentCellControl(target, column) as CellDisplay;
+            bool mountedRow = _realisedRows.Contains(target) && rowElement is { IsDisposed: false, IsDetaching: false } &&
+                ReferenceEquals(rowElement.Parent, _rowsContainer);
+            bool mountedCells = oldCell is { IsDisposed: false, IsDetaching: false } &&
+                newCell is { IsDisposed: false, IsDetaching: false } &&
+                ReferenceEquals(oldCell.Parent, rowElement) && ReferenceEquals(newCell.Parent, rowElement);
+            if (mountedRow && mountedCells &&
+                IsPublishedRealisedTopologyCurrent(range) && IsPublishedRealisedTabStateCurrent(range) &&
+                _lastEffectiveTabRowIdentity == target.Identity && _lastEffectiveTabColumn == lateralSelection.Column &&
+                oldCell!.IsTabStop && oldCell.HasClass("datagrid-cell-selected") &&
+                !oldCell.HasClass("datagrid-cell-draft") &&
+                !newCell!.IsTabStop && !newCell.HasClass("datagrid-cell-selected") &&
+                !newCell.HasClass("datagrid-cell-draft"))
+            {
+                lateralAdmission = (range, rowElement!, rowElement!.AttachmentVersion, _rowsContainer,
+                    oldCell!, newCell!, lateralSelection.Column);
+            }
+        }
         if (_selected is not { } current || !ReferenceEquals(current.Row, target) || current.Column != column)
             _draftFocusHandoff = null;
         SelectionSnapshot previousSelection = CaptureSelection();
@@ -2212,12 +2242,41 @@ public partial class DataGrid : UiElement
         bool IsSelectionCurrent() => _keyedMutationRevision == selectionRevision;
         if (previous is { } old) ApplyCellState(old.Row, old.Column, false, IsSelectionCurrent);
         if (!IsSelectionCurrent()) return false;
-        if (!IsRowVisible(row)) _rowsViewport.ScrollTo(row * LayoutMetrics.RowHeight);
-        if (!IsSelectionCurrent()) return false;
-        UpdateRealisedRows(refreshTabStops: false);
-        if (!IsSelectionCurrent()) return false;
-        RefreshTabStops(selectionRevision);
-        if (!IsSelectionCurrent()) return false;
+        bool lateralUpdated = false;
+        if (lateralAdmission is { } lateral)
+        {
+            bool IsLateralPlacementCurrent() => IsSelectionCurrent() && _layoutMetricsAllocationCurrent &&
+                IsRowVisible(row) && IsPublishedRealisedTopologyCurrent(lateral.Range) &&
+                IsPublishedRealisedTabStateCurrent(lateral.Range) && _realisedRows.Contains(target) &&
+                ReferenceEquals(target.Element, lateral.Row) && ReferenceEquals(_rowsContainer, lateral.Container) &&
+                !lateral.Row.IsDisposed && !lateral.Row.IsDetaching &&
+                lateral.Row.AttachmentVersion == lateral.Attachment && ReferenceEquals(lateral.Row.Parent, lateral.Container) &&
+                ReferenceEquals(CurrentCellControl(target, lateral.OldColumn), lateral.OldDisplay) &&
+                ReferenceEquals(CurrentCellControl(target, column), lateral.NewDisplay) &&
+                ReferenceEquals(lateral.OldDisplay.Parent, lateral.Row) && ReferenceEquals(lateral.NewDisplay.Parent, lateral.Row) &&
+                !lateral.OldDisplay.IsDisposed && !lateral.OldDisplay.IsDetaching &&
+                !lateral.NewDisplay.IsDisposed && !lateral.NewDisplay.IsDetaching;
+            if (IsLateralPlacementCurrent())
+            {
+                ApplyCellState(target, column, true, IsSelectionCurrent);
+                if (!IsSelectionCurrent()) return false;
+                if (IsLateralPlacementCurrent())
+                {
+                    _lastEffectiveTabRowIdentity = target.Identity;
+                    _lastEffectiveTabColumn = column;
+                    lateralUpdated = true;
+                }
+            }
+        }
+        if (!lateralUpdated)
+        {
+            if (!IsRowVisible(row)) _rowsViewport.ScrollTo(row * LayoutMetrics.RowHeight);
+            if (!IsSelectionCurrent()) return false;
+            UpdateRealisedRows(refreshTabStops: false);
+            if (!IsSelectionCurrent()) return false;
+            RefreshTabStops(selectionRevision);
+            if (!IsSelectionCurrent()) return false;
+        }
         long notificationRevision = selectionRevision;
         if (beginEdit && !target.ReadOnly[column])
         {
@@ -2592,8 +2651,12 @@ public partial class DataGrid : UiElement
     }
     private void SetValidationMessage(string message)
     {
+        string previous = _validationLabel.Text;
+        if (string.Equals(previous, message, StringComparison.Ordinal) && _layoutMetricsAllocationCurrent) return;
+        double previousHeight = Math.Min(string.IsNullOrEmpty(previous) ? 0 : LayoutMetrics.ValidationBandHeight, _allocatedHeight);
         _validationLabel.Text = message;
-        ReapplyAllocatedHeight();
+        double nextHeight = Math.Min(ValidationStatusHeight, _allocatedHeight);
+        if (!_layoutMetricsAllocationCurrent || previousHeight != nextHeight) ReapplyAllocatedHeight();
     }
     private int IndexOf(RowState row) => (uint)row.Index < (uint)_rows.Count && ReferenceEquals(_rows[row.Index], row) ? row.Index : -1;
     private UiElement BuildHeader()
@@ -2628,19 +2691,14 @@ public partial class DataGrid : UiElement
         bool allowStyleReuse)
     {
         PendingRowStyleReuse? pending = _pendingRowStyleReuse;
-        bool captureStyleReuseCandidates = allowStyleReuse && pending is not null && IsPendingRowStyleReuseCurrent(pending);
         if (pending is not null && ReferenceEquals(_pendingRowStyleReuse, pending)) _pendingRowStyleReuse = null;
 
         List<RowStyleReuseCandidate>? before = null;
-        RowStylePreparationAttempt? attempt = captureStyleReuseCandidates ? new(pending!) : null;
-        if (attempt is not null) _activeRowStylePreparation = attempt;
+        RowStylePreparationAttempt? attempt = null;
         bool hadDraftFocusHandoff;
         bool rowsUpdated;
         try
         {
-            if (captureStyleReuseCandidates)
-                foreach (RowState row in _realisedRows)
-                    if (CaptureRowStyleReuseCandidate(row) is { } candidate) (before ??= []).Add(candidate);
             hadDraftFocusHandoff = _draftFocusHandoff is not null;
             if (_draftFocusHandoff is { } handoff)
             {
@@ -2652,8 +2710,32 @@ public partial class DataGrid : UiElement
                 else _draftFocusHandoff = null;
             }
 
+            Control? pinnedControl = _preparedLayoutMetrics.HasValue ? focusedControl : null;
+            RealisedRowRange range = CalculateRealisedRowRange(_rowsViewport.ScrollOffsetForLayout, pinnedControl);
+            bool sameTopology = IsPublishedRealisedTopologyCurrent(range);
+            bool sameTabFacts = IsPublishedRealisedTabStateCurrent(range);
+            if (!hadDraftFocusHandoff && sameTopology && sameTabFacts)
+            {
+                _preparedRowStyleReuseCandidates = Array.Empty<StyleResolver.StructuralReuseCandidate>();
+                _preparedRowStyleReuseEligible = false;
+                rowsUpdated = false;
+                return true;
+            }
+
+            bool captureStyleReuseCandidates = !hadDraftFocusHandoff && allowStyleReuse && pending is not null &&
+                IsPendingRowStyleReuseCurrent(pending);
+            if (captureStyleReuseCandidates)
+            {
+                attempt = new(pending!);
+                _activeRowStylePreparation = attempt;
+            }
+            if (captureStyleReuseCandidates && !sameTopology)
+                foreach (RowState row in _realisedRows)
+                    if (CaptureRowStyleReuseCandidate(row) is { } candidate) (before ??= []).Add(candidate);
+
             rowsUpdated = UpdateRealisedRows(_rowsViewport.ScrollOffsetForLayout,
-                pinnedControl: _preparedLayoutMetrics.HasValue ? focusedControl : null);
+                pinnedControl: pinnedControl, precomputedRange: range,
+                allowVisibleFirstTabUpdate: !hadDraftFocusHandoff);
         }
         finally
         {
@@ -2696,6 +2778,42 @@ public partial class DataGrid : UiElement
         return new(row.Identity, element, element.AttachmentVersion, element.ChildStructureRevision);
     }
 
+    private RealisedRowRange CalculateRealisedRowRange(double? requestedOffset, Control? pinnedControl)
+    {
+        int count = _rows.Count;
+        double extent = count * LayoutMetrics.RowHeight;
+        double height = Math.Max(0, _rowsViewportHeight);
+        double offset = requestedOffset ?? _rowsViewport.ScrollOffsetForLayout;
+        if (!double.IsFinite(offset)) offset = 0;
+        offset = Math.Clamp(offset, 0, Math.Max(0, extent - height));
+        int visibleFirst = count == 0 || height <= 0 ? 0 :
+            Math.Clamp((int)Math.Floor(offset / LayoutMetrics.RowHeight), 0, count - 1);
+        int visibleEnd = count == 0 || height <= 0 ? 0 :
+            Math.Clamp((int)Math.Ceiling((offset + height) / LayoutMetrics.RowHeight), visibleFirst + 1, count);
+        (long tabRowIdentity, int tabColumn) = GetEffectiveTabEntry(count, height, offset, visibleFirst);
+        int first = height <= 0 ? 0 : Math.Max(0, visibleFirst - 2);
+        int end = height <= 0 ? 0 : Math.Min(count, visibleEnd + 2);
+        RowState? pinnedRow = _draftCell is { } activeDraft && IndexOf(activeDraft.Row) >= 0 &&
+            (activeDraft.Row.Index < first || activeDraft.Row.Index >= end) ? activeDraft.Row : null;
+        if (pinnedRow is null && _draftFocusHandoff is { } handoff && IndexOf(handoff.Target.Row) >= 0 &&
+            (handoff.Target.Row.Index < first || handoff.Target.Row.Index >= end))
+            pinnedRow = handoff.Target.Row;
+        if (pinnedRow is null && pinnedControl is not null && OwnsEditor(pinnedControl, out int focusedRow, out _) &&
+            (uint)focusedRow < (uint)_rows.Count && (_rows[focusedRow].Index < first || _rows[focusedRow].Index >= end))
+            pinnedRow = _rows[focusedRow];
+        return new(count, _rowGeneration, extent, visibleFirst, first, end, tabRowIdentity, tabColumn, pinnedRow);
+    }
+
+    private bool IsPublishedRealisedTopologyCurrent(RealisedRowRange range) =>
+        _lastRealisedFirst == range.First && _lastRealisedEnd == range.End &&
+        _lastRealisedModelCount == range.Count && _lastRealisedRowGeneration == range.RowGeneration &&
+        ReferenceEquals(_lastPinnedRealisedRow, range.PinnedRow) &&
+        _realisedRows.Count == range.End - range.First + (range.PinnedRow is null ? 0 : 1);
+
+    private bool IsPublishedRealisedTabStateCurrent(RealisedRowRange range) =>
+        _lastVisibleFirst == range.VisibleFirst && _lastEffectiveTabRowIdentity == range.TabRowIdentity &&
+        _lastEffectiveTabColumn == range.TabColumn;
+
     private bool IsCurrentRowStyleReuseCandidate(RowStyleReuseCandidate candidate)
     {
         if (!_rowStatesByElement.TryGetValue(candidate.Element, out RowState? row) || row.Identity != candidate.Identity ||
@@ -2708,7 +2826,8 @@ public partial class DataGrid : UiElement
     }
 
     private bool UpdateRealisedRows(double? requestedOffset = null, bool refreshTabStops = true,
-        long? expectedKeyedMutationRevision = null, Control? pinnedControl = null)
+        long? expectedKeyedMutationRevision = null, Control? pinnedControl = null,
+        RealisedRowRange? precomputedRange = null, bool allowVisibleFirstTabUpdate = false)
     {
         long expectedEditGeneration = _editGeneration;
         long expectedRowGeneration = _rowGeneration;
@@ -2719,30 +2838,81 @@ public partial class DataGrid : UiElement
                 _rowGeneration == expectedRowGeneration && AttachmentVersion == expectedAttachment &&
                 ReferenceEquals(_rowsContainer, expectedRowsContainer));
 
-        int count = _rows.Count;
-        double extent = count * LayoutMetrics.RowHeight;
-        double height = Math.Max(0, _rowsViewportHeight);
-        double offset = requestedOffset ?? _rowsViewport.ScrollOffsetForLayout;
-        if (!double.IsFinite(offset)) offset = 0;
-        offset = Math.Clamp(offset, 0, Math.Max(0, extent - height));
-        int visibleFirst = count == 0 || height <= 0 ? 0 : Math.Clamp((int)Math.Floor(offset / LayoutMetrics.RowHeight), 0, count - 1);
-        int visibleEnd = count == 0 || height <= 0 ? 0 : Math.Clamp((int)Math.Ceiling((offset + height) / LayoutMetrics.RowHeight), visibleFirst + 1, count);
-        (long tabRowIdentity, int tabColumn) = GetEffectiveTabEntry(count, height, offset, visibleFirst);
-        int first = height <= 0 ? 0 : Math.Max(0, visibleFirst - 2);
-        int end = height <= 0 ? 0 : Math.Min(count, visibleEnd + 2);
-        RowState? pinnedRow = _draftCell is { } activeDraft && IndexOf(activeDraft.Row) >= 0 &&
-            (activeDraft.Row.Index < first || activeDraft.Row.Index >= end) ? activeDraft.Row : null;
-        if (pinnedRow is null && _draftFocusHandoff is { } handoff && IndexOf(handoff.Target.Row) >= 0 &&
-            (handoff.Target.Row.Index < first || handoff.Target.Row.Index >= end))
-            pinnedRow = handoff.Target.Row;
-        if (pinnedRow is null && pinnedControl is not null && OwnsEditor(pinnedControl, out int focusedRow, out _) &&
-            (uint)focusedRow < (uint)_rows.Count && (_rows[focusedRow].Index < first || _rows[focusedRow].Index >= end))
-            pinnedRow = _rows[focusedRow];
-        int expectedCount = end - first + (pinnedRow is null ? 0 : 1);
-        if (_lastRealisedFirst == first && _lastRealisedEnd == end && _lastVisibleFirst == visibleFirst &&
-            _lastEffectiveTabRowIdentity == tabRowIdentity && _lastEffectiveTabColumn == tabColumn && _lastRealisedModelCount == count &&
-            _lastRealisedRowGeneration == _rowGeneration && ReferenceEquals(_lastPinnedRealisedRow, pinnedRow) &&
-            _realisedRows.Count == expectedCount) return false;
+        RealisedRowRange range = precomputedRange ?? CalculateRealisedRowRange(requestedOffset, pinnedControl);
+        int count = range.Count;
+        double extent = range.Extent;
+        int visibleFirst = range.VisibleFirst;
+        int first = range.First;
+        int end = range.End;
+        long tabRowIdentity = range.TabRowIdentity;
+        int tabColumn = range.TabColumn;
+        RowState? pinnedRow = range.PinnedRow;
+        if (IsPublishedRealisedTopologyCurrent(range))
+        {
+            if (IsPublishedRealisedTabStateCurrent(range)) return false;
+            if (precomputedRange.HasValue && allowVisibleFirstTabUpdate && refreshTabStops && _draftFocusHandoff is null)
+            {
+                int oldVisibleFirst = _lastVisibleFirst;
+                long oldTabRowIdentity = _lastEffectiveTabRowIdentity;
+                int oldTabColumn = _lastEffectiveTabColumn;
+                long mutationRevision = _keyedMutationRevision;
+                long rowsContainerAttachment = expectedRowsContainer.AttachmentVersion;
+                RowState? oldRow = (uint)oldVisibleFirst < (uint)_rows.Count ? _rows[oldVisibleFirst] : null;
+                RowState? newRow = (uint)visibleFirst < (uint)_rows.Count ? _rows[visibleFirst] : null;
+                (RowState Row, UiElement Element, Control Cell, long Identity, long RowAttachment, long CellAttachment)? Capture(RowState? row)
+                {
+                    if (row is null || row.Index != (ReferenceEquals(row, oldRow) ? oldVisibleFirst : visibleFirst) ||
+                        !_realisedRows.Contains(row) || row.Element is not { } element ||
+                        !ReferenceEquals(element.Parent, expectedRowsContainer) || element.IsDisposed || element.IsDetaching ||
+                        element.OwnerThreadId != OwnerThreadId ||
+                        row.Displays.Length == 0 || CurrentCellControl(row, 0) is not { } cell || cell.IsDisposed || cell.IsDetaching ||
+                        !ReferenceEquals(cell.Parent, element) || cell.OwnerThreadId != OwnerThreadId) return null;
+                    return (row, element, cell, row.Identity, element.AttachmentVersion, cell.AttachmentVersion);
+                }
+
+                var oldCell = Capture(oldRow);
+                var newCell = ReferenceEquals(oldRow, newRow) ? oldCell : Capture(newRow);
+                bool IsCurrentVisibleFirstCell((RowState Row, UiElement Element, Control Cell, long Identity,
+                    long RowAttachment, long CellAttachment)? snapshot)
+                {
+                    if (!IsCurrentKeyedUpdate() || IsDisposed || _keyedMutationRevision != mutationRevision ||
+                        _editGeneration != expectedEditGeneration || _rowGeneration != range.RowGeneration ||
+                        AttachmentVersion != expectedAttachment || !ReferenceEquals(_rowsContainer, expectedRowsContainer) ||
+                        _draftFocusHandoff is not null ||
+                        expectedRowsContainer.AttachmentVersion != rowsContainerAttachment ||
+                        !IsPublishedRealisedTopologyCurrent(range) ||
+                        _lastVisibleFirst != oldVisibleFirst || _lastEffectiveTabRowIdentity != oldTabRowIdentity ||
+                        _lastEffectiveTabColumn != oldTabColumn) return false;
+                    if (snapshot is not { } item) return true;
+                    int index = ReferenceEquals(item.Row, oldRow) ? oldVisibleFirst : visibleFirst;
+                    return (uint)index < (uint)_rows.Count && ReferenceEquals(_rows[index], item.Row) &&
+                        item.Row.Identity == item.Identity && item.Row.Index == index && _realisedRows.Contains(item.Row) &&
+                        ReferenceEquals(item.Row.Element, item.Element) && !item.Element.IsDisposed && !item.Element.IsDetaching &&
+                        item.Element.OwnerThreadId == OwnerThreadId && item.Element.AttachmentVersion == item.RowAttachment &&
+                        ReferenceEquals(item.Element.Parent, expectedRowsContainer) &&
+                        ReferenceEquals(CurrentCellControl(item.Row, 0), item.Cell) && !item.Cell.IsDisposed &&
+                        item.Cell.IsAttached && !item.Cell.IsDetaching &&
+                        item.Cell.AttachmentVersion == item.CellAttachment && item.Cell.OwnerThreadId == OwnerThreadId &&
+                        ReferenceEquals(item.Cell.Parent, item.Element);
+                }
+
+                bool IsCurrentVisibleFirstUpdate() => IsCurrentVisibleFirstCell(oldCell) && IsCurrentVisibleFirstCell(newCell);
+                if (oldCell is not null && newCell is not null && IsCurrentVisibleFirstUpdate())
+                {
+                    ApplyCellState(oldCell.Value.Row, 0, IsEffectiveTabCell(oldCell.Value.Row, 0), IsCurrentVisibleFirstUpdate);
+                    if (!IsCurrentVisibleFirstUpdate()) return true;
+                    if (!ReferenceEquals(oldCell.Value.Cell, newCell.Value.Cell))
+                    {
+                        ApplyCellState(newCell.Value.Row, 0, IsEffectiveTabCell(newCell.Value.Row, 0), IsCurrentVisibleFirstUpdate);
+                        if (!IsCurrentVisibleFirstUpdate()) return true;
+                    }
+                    _lastRealisedFirst = first; _lastRealisedEnd = end; _lastVisibleFirst = visibleFirst; _lastRealisedModelCount = count;
+                    _lastEffectiveTabRowIdentity = tabRowIdentity; _lastEffectiveTabColumn = tabColumn;
+                    _lastRealisedRowGeneration = range.RowGeneration; _lastPinnedRealisedRow = pinnedRow;
+                    return true;
+                }
+            }
+        }
         List<RowState> wanted = [];
         for (int index = first; index < end; index++) wanted.Add(_rows[index]);
         if (pinnedRow is { } draftRow)
