@@ -27,8 +27,8 @@ public sealed class ScrollBarCoordinatorTests
             var content = new UiElement();
             content.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
             content.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(350));
-            Panel.Content.Add(content);
-            Root.Add(Panel);
+            Panel.Content.AddChild(content);
+            Root.AddChild(Panel);
             Coordinator = new(Root, () => { });
             Coordinator.Update(ViewportBounds);
         }
@@ -93,6 +93,195 @@ public sealed class ScrollBarCoordinatorTests
     }
 
     [Test]
+    public void HorizontalThumbDragCommitsFinalOffsetAndRetiresCaptureOutsideTrack()
+    {
+        using var root = new UiRoot();
+        var panel = new ScrollPanel(80, horizontalScrollBar: true);
+        panel.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(200));
+        var content = new UiElement { Tag = "div" };
+        content.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        content.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(420));
+        content.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(60));
+        panel.Content.AddChild(content);
+        root.AddChild(panel);
+
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        var viewport = new LogicalBounds(0, 0, 200, 140);
+        coordinator.Update(viewport);
+        ScrollBar bar = panel.HorizontalScrollBar!;
+        Assert.That(bar.HasScrollableRange, Is.True);
+        panel.Viewport.ScrollTo(60, 0);
+        coordinator.Update(viewport);
+        Assert.That(coordinator.TryGetDisplayPlacement(bar, out LogicalBounds track, out _), Is.True);
+
+        LogicalBounds thumb = ScrollBar.ThumbBounds(track, bar.Extent, bar.ViewportLength, bar.Offset,
+            ScrollBarOrientation.Horizontal);
+        double pressX = thumb.X + thumb.Width / 2;
+        double pressY = thumb.Y + thumb.Height / 2;
+        Assert.That(coordinator.PointerPressed(pressX, pressY), Is.True);
+        Assert.That(coordinator.HasMouseInteraction, Is.True);
+
+        double releaseX = track.Right + 20;
+        coordinator.PointerMoved(releaseX, pressY);
+        coordinator.PointerReleased(releaseX, pressY);
+
+        Assert.That(bar.Offset, Is.EqualTo(bar.Extent - bar.ViewportLength).Within(0.001));
+        Assert.That(coordinator.HasMouseInteraction, Is.False);
+    }
+
+    [Test]
+    public void NarrowListViewHorizontalThumbCanReachEndAndDisableRetiresCaptureOnce()
+    {
+        using var root = new UiRoot();
+        var view = new ListView([new ListViewColumn("Name", 70), new ListViewColumn("Value", 100)]);
+        view.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(92));
+        view.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(72));
+        var item = new ListViewItem(["Alpha", "one"]);
+        view.AddItem(item);
+        root.AddChild(view);
+        root.SetStyleSheets([new StyleSheet([new StyleRule(".listview-viewport",
+            new StyleDeclaration<LayoutLength>(LayoutProperties.Height,
+                StyleValue<LayoutLength>.From(LayoutLength.Pixels(58))))])]);
+        int nativeReleases = 0;
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText,
+            releaseContentPointerCapture: () => nativeReleases++);
+        coordinator.Update(ViewportBounds);
+
+        ScrollBar bar = view.HorizontalScrollBar;
+        Assert.That(coordinator.TryGetDisplayPlacement(bar, out LogicalBounds track, out _), Is.True);
+        Assert.That(bar.Extent, Is.EqualTo(170));
+        Assert.That(bar.ViewportLength, Is.EqualTo(92));
+        Assert.That(bar.HasScrollableRange, Is.True);
+        ListViewRow header = view.Header;
+        ListViewRow row = view.Row(item) ?? throw new InvalidOperationException("The populated ListView row was not created.");
+
+        LogicalBounds thumb = ScrollBar.ThumbBounds(track, bar.Extent, bar.ViewportLength, bar.Offset,
+            ScrollBarOrientation.Horizontal);
+        Assert.That(coordinator.PointerPressed(thumb.X + thumb.Width / 2, thumb.Y + thumb.Height / 2), Is.True);
+        coordinator.PointerMoved(track.Right + 100, track.Y + track.Height / 2);
+        coordinator.PointerReleased(track.Right + 100, track.Y + track.Height / 2);
+
+        Assert.That(bar.Offset, Is.EqualTo(78));
+        Assert.That(nativeReleases, Is.EqualTo(1));
+        Assert.That(coordinator.HasInputOwner, Is.False);
+        Assert.That(coordinator.HasMouseInteraction, Is.False);
+        Assert.That(view.Items, Has.Count.EqualTo(1));
+        Assert.That(view.Items[0], Is.SameAs(item));
+        Assert.That(view.Header, Is.SameAs(header));
+        Assert.That(view.Row(item), Is.SameAs(row));
+
+        bar.Viewport.ScrollTo(0, 0);
+        coordinator.Update(ViewportBounds);
+        Assert.That(bar.Offset, Is.Zero, "The two-axis reset publishes the horizontal offset before a new gesture.");
+        Assert.That(coordinator.HasInputOwner, Is.False);
+        Assert.That(coordinator.TryGetDisplayPlacement(bar, out track, out _), Is.True);
+        thumb = ScrollBar.ThumbBounds(track, bar.Extent, bar.ViewportLength, bar.Offset,
+            ScrollBarOrientation.Horizontal);
+        Assert.That(coordinator.PointerPressed(thumb.X + thumb.Width / 2, thumb.Y + thumb.Height / 2), Is.True);
+        Assert.That(coordinator.HasInputOwner, Is.True);
+        Assert.That(coordinator.HasMouseInteraction, Is.True);
+        bar.IsEnabled = false;
+        coordinator.PointerMoved(track.Right + 100, track.Y + track.Height / 2);
+        coordinator.PointerReleased(track.Right + 100, track.Y + track.Height / 2);
+
+        Assert.That(bar.Offset, Is.Zero);
+        Assert.That(nativeReleases, Is.EqualTo(2));
+        Assert.That(coordinator.HasInputOwner, Is.False);
+        Assert.That(coordinator.HasMouseInteraction, Is.False);
+        Assert.That(view.Header, Is.SameAs(header));
+        Assert.That(view.Row(item), Is.SameAs(row));
+    }
+
+    [Test]
+    public void ScrollPanelReleaseCallbackSeesRetiredGestureBeforeStartingSuccessor()
+    {
+        var root = new UiRoot();
+        var panel = new ScrollPanel(100);
+        var content = new UiElement();
+        content.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        content.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(350));
+        panel.Content.AddChild(content);
+        root.AddChild(panel);
+
+        ControlCoordinator coordinator = null!;
+        int nativeReleases = 0;
+        bool inReleaseCallback = false;
+        bool callbackObservedRetirement = false;
+        bool successorStarted = false;
+        bool callbackQueuedOffset100 = false;
+        LogicalBounds viewport = new(0, 0, ViewportBounds.Width, ViewportBounds.Height);
+        coordinator = new ControlCoordinator(root, static () => { }, releaseContentPointerCapture: () =>
+        {
+            nativeReleases++;
+            if (inReleaseCallback || nativeReleases != 1) return;
+            inReleaseCallback = true;
+            try
+            {
+                callbackObservedRetirement = !coordinator.HasInputOwner && !coordinator.HasMouseInteraction;
+                Assert.That(callbackObservedRetirement, Is.True);
+                Assert.That(panel.Viewport.ScrollOffsetY, Is.EqualTo(250),
+                    "the captured thumb publishes its live offset before the release callback");
+                Assert.That(coordinator.TryGetDisplayPlacement(panel.VerticalScrollBar, out LogicalBounds currentTrack, out _), Is.True);
+                ScrollBar bar = panel.VerticalScrollBar;
+                Assert.That(bar.Offset, Is.EqualTo(250));
+                LogicalBounds currentThumb = ScrollBar.ThumbBounds(currentTrack, bar.Extent, bar.ViewportLength,
+                    bar.Offset, ScrollBarOrientation.Vertical);
+                successorStarted = coordinator.PointerPressed(currentThumb.X + currentThumb.Width / 2,
+                    currentThumb.Y + currentThumb.Height / 2);
+                Assert.That(successorStarted, Is.True);
+                Assert.That(coordinator.HasInputOwner, Is.True);
+                Assert.That(coordinator.HasMouseInteraction, Is.True);
+
+                panel.Viewport.ScrollTo(0, 100);
+                callbackQueuedOffset100 = true;
+            }
+            finally { inReleaseCallback = false; }
+        });
+
+        try
+        {
+            coordinator.Update(viewport);
+            ScrollBar bar = panel.VerticalScrollBar;
+            Assert.That(coordinator.TryGetDisplayPlacement(bar, out LogicalBounds track, out _), Is.True);
+            Assert.That(bar.Extent, Is.EqualTo(350));
+            Assert.That(bar.ViewportLength, Is.EqualTo(100));
+            Assert.That(bar.Offset, Is.Zero);
+            LogicalBounds thumb = ScrollBar.ThumbBounds(track, bar.Extent, bar.ViewportLength, bar.Offset,
+                ScrollBarOrientation.Vertical);
+
+            Assert.That(coordinator.PointerPressed(thumb.X + thumb.Width / 2, thumb.Y + thumb.Height / 2), Is.True);
+            coordinator.PointerMoved(track.X + track.Width / 2, track.Bottom - 1);
+            coordinator.PointerReleased(track.X + track.Width / 2, track.Bottom - 1);
+
+            Assert.That(callbackObservedRetirement, Is.True);
+            Assert.That(successorStarted, Is.True);
+            Assert.That(callbackQueuedOffset100, Is.True);
+            Assert.That(panel.Viewport.ScrollOffsetY, Is.EqualTo(250),
+                "the callback's scroll request remains a candidate until the next ordinary layout");
+            Assert.That(coordinator.HasInputOwner, Is.True);
+            Assert.That(coordinator.HasMouseInteraction, Is.True);
+            Assert.That(nativeReleases, Is.EqualTo(1));
+
+            coordinator.Update(viewport);
+            Assert.That(panel.Viewport.ScrollOffsetY, Is.EqualTo(100),
+                "the next ordinary layout publishes the callback's requested offset");
+            Assert.That(coordinator.TryGetDisplayPlacement(bar, out track, out _), Is.True);
+            coordinator.PointerMoved(track.X + track.Width / 2, track.Bottom - 1);
+            coordinator.PointerReleased(track.X + track.Width / 2, track.Bottom - 1);
+
+            Assert.That(panel.Viewport.ScrollOffsetY, Is.EqualTo(250));
+            Assert.That(coordinator.HasInputOwner, Is.False);
+            Assert.That(coordinator.HasMouseInteraction, Is.False);
+            Assert.That(nativeReleases, Is.EqualTo(2));
+        }
+        finally
+        {
+            coordinator.Dispose();
+            root.Dispose();
+        }
+    }
+
+    [Test]
     public void DisablingBarDuringThumbCaptureCancelsPendingPointerMovement()
     {
         using var fixture = new Harness();
@@ -117,40 +306,40 @@ public sealed class ScrollBarCoordinatorTests
         fixture.Root.SetThemeStyleSheets([SuppliedThemes.GubbLight]);
         fixture.Coordinator.Update(ViewportBounds);
         ScrollBar bar = fixture.Panel.VerticalScrollBar;
-        Assert.That(bar.TryGetEffective(StyleProperties.ScrollBarThumbWidth, out EffectiveStyle<double?> idleWidth), Is.True);
+        Assert.That(bar.TryGetEffectiveStyle(StyleProperties.ScrollBarThumbWidth, out EffectiveStyle<double?> idleWidth), Is.True);
         Assert.That(idleWidth.Value, Is.EqualTo(6));
         Assert.That(idleWidth.Source.Origin, Is.EqualTo(StyleOrigin.Theme));
 
         LogicalBounds track = fixture.Track;
         fixture.Coordinator.PointerMoved(track.X + track.Width / 2, track.Y + 4);
         fixture.Coordinator.Update(ViewportBounds);
-        Assert.That(bar.TryGetEffective(StyleProperties.ScrollBarThumbWidth, out EffectiveStyle<double?> hoverWidth), Is.True);
+        Assert.That(bar.TryGetEffectiveStyle(StyleProperties.ScrollBarThumbWidth, out EffectiveStyle<double?> hoverWidth), Is.True);
         Assert.That(hoverWidth.Value, Is.EqualTo(10));
         Assert.That(hoverWidth.Source.Origin, Is.EqualTo(StyleOrigin.Theme));
-        Assert.That(bar.TryGetEffective(StyleProperties.Color, out EffectiveStyle<RgbColor> hoverColour), Is.True);
+        Assert.That(bar.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> hoverColour), Is.True);
         Assert.That(hoverColour.Value, Is.EqualTo(new RgbColor(80, 107, 141)));
 
         LogicalBounds thumb = ScrollBar.ThumbBounds(track, 350, 100, fixture.Panel.Viewport.ScrollOffsetY,
             ScrollBarOrientation.Vertical);
         Assert.That(fixture.Coordinator.PointerPressed(thumb.X + thumb.Width / 2, thumb.Y + thumb.Height / 2), Is.True);
         fixture.Coordinator.Update(ViewportBounds);
-        Assert.That(bar.TryGetEffective(StyleProperties.ScrollBarThumbWidth, out EffectiveStyle<double?> activeWidth), Is.True);
+        Assert.That(bar.TryGetEffectiveStyle(StyleProperties.ScrollBarThumbWidth, out EffectiveStyle<double?> activeWidth), Is.True);
         Assert.That(activeWidth.Value, Is.EqualTo(10));
-        Assert.That(bar.TryGetEffective(StyleProperties.Color, out EffectiveStyle<RgbColor> activeColour), Is.True);
+        Assert.That(bar.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> activeColour), Is.True);
         Assert.That(activeColour.Value, Is.EqualTo(new RgbColor(56, 87, 121)));
         fixture.Coordinator.PointerReleased(thumb.X + thumb.Width / 2, thumb.Y + thumb.Height / 2);
 
         bar.IsEnabled = false;
         fixture.Coordinator.Update(ViewportBounds);
-        Assert.That(bar.TryGetEffective(StyleProperties.ScrollBarThumbWidth, out EffectiveStyle<double?> disabledWidth), Is.True);
+        Assert.That(bar.TryGetEffectiveStyle(StyleProperties.ScrollBarThumbWidth, out EffectiveStyle<double?> disabledWidth), Is.True);
         Assert.That(disabledWidth.Value, Is.EqualTo(6));
-        Assert.That(bar.TryGetEffective(StyleProperties.Color, out EffectiveStyle<RgbColor> disabledColour), Is.True);
+        Assert.That(bar.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> disabledColour), Is.True);
         Assert.That(disabledColour.Value, Is.EqualTo(new RgbColor(183, 190, 200)));
 
         fixture.Root.SetStyleSheets([new StyleSheet([new StyleRule(".gubb-scrollbar",
             new StyleDeclaration<double?>(StyleProperties.ScrollBarThumbWidth, StyleValue<double?>.From(4)))])]);
         fixture.Coordinator.Update(ViewportBounds);
-        Assert.That(bar.TryGetEffective(StyleProperties.ScrollBarThumbWidth, out EffectiveStyle<double?> authoredWidth), Is.True);
+        Assert.That(bar.TryGetEffectiveStyle(StyleProperties.ScrollBarThumbWidth, out EffectiveStyle<double?> authoredWidth), Is.True);
         Assert.That(authoredWidth.Value, Is.EqualTo(4));
         Assert.That(authoredWidth.Source.Origin, Is.EqualTo(StyleOrigin.Author));
     }
@@ -166,19 +355,26 @@ public sealed class ScrollBarCoordinatorTests
         bar.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         bar.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(12));
         bar.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(240));
-        root.Add(tree);
-        root.Add(bar);
+        root.AddChild(tree);
+        root.AddChild(bar);
         using var coordinator = new ControlCoordinator(root, () => { }, measureText: MeasureText);
         var bounds = new LogicalBounds(0, 0, 220, 500);
         coordinator.Update(bounds);
 
         Assert.That(bar.Viewport, Is.SameAs(tree.ScrollViewport));
-        Assert.That(root.TryGetLayout(tree.ScrollViewport, out LayoutBox treeViewport), Is.True);
+        Assert.That(root.TryGetLayoutBounds(tree.ScrollViewport, out LayoutBox treeViewport), Is.True);
         Assert.That(bar.Extent, Is.GreaterThan(treeViewport.ContentBox.Height));
         Assert.That(bar.HasScrollableRange, Is.True);
         Assert.That(coordinator.TryGetDisplayPlacement(bar, out LogicalBounds track, out _), Is.True);
         Assert.That(coordinator.HasInputOwner, Is.False);
         Assert.That(coordinator.HasMouseInteraction, Is.False);
+        using (ControlFrame populated = coordinator.Capture())
+        {
+            Assert.That(populated.Controls.Any(control => ReferenceEquals(control.Origin, bar) &&
+                control.Drawing is ScrollBarDrawing), Is.True);
+            Assert.That(populated.DrawOrder.Any(control => ReferenceEquals(control.Origin, bar) &&
+                control.Drawing is ScrollBarDrawing), Is.True);
+        }
 
         LogicalBounds thumb = ScrollBar.ThumbBounds(track, bar.Extent, bar.ViewportLength, bar.Offset,
             ScrollBarOrientation.Vertical);
@@ -192,6 +388,11 @@ public sealed class ScrollBarCoordinatorTests
         coordinator.Update(bounds);
         Assert.That(bar.HasScrollableRange, Is.False);
         Assert.That(bar.Offset, Is.Zero);
+        using (ControlFrame empty = coordinator.Capture())
+        {
+            Assert.That(empty.Controls.Any(control => ReferenceEquals(control.Origin, bar)), Is.False);
+            Assert.That(empty.DrawOrder.Any(control => ReferenceEquals(control.Origin, bar)), Is.False);
+        }
         double settledOffset = bar.Offset;
         coordinator.PointerPressed(track.X + track.Width / 2, track.Bottom - 1);
         Assert.That(coordinator.HasInputOwner, Is.False);
@@ -201,5 +402,125 @@ public sealed class ScrollBarCoordinatorTests
         Assert.That(bar.Offset, Is.EqualTo(settledOffset));
         Assert.That(coordinator.HasInputOwner, Is.False);
         Assert.That(coordinator.HasMouseInteraction, Is.False);
+    }
+
+    [Test]
+    public void AuthoredEmAndRemGuttersReserveTheirOuterExtentsAcrossResizeAndStyleReset()
+    {
+        AssertStyledScrollPanelGutters(borderBox: false);
+    }
+
+    [Test]
+    public void AuthoredBorderBoxGuttersReserveTheirDeclaredOuterExtentsAndResetToDefaults()
+    {
+        AssertStyledScrollPanelGutters(borderBox: true);
+    }
+
+    private static void AssertStyledScrollPanelGutters(bool borderBox)
+    {
+        const double initialWidth = 200;
+        const double initialViewportHeight = 100;
+        using var root = new UiRoot();
+        root.AddClass("scroll-panel-font-root");
+        var panel = new ScrollPanel(initialViewportHeight, horizontalScrollBar: true);
+        panel.AddClass("scroll-panel-gutter-sample");
+        panel.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(initialWidth));
+        var content = new UiElement { Tag = "div" };
+        content.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        content.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(400));
+        content.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(350));
+        panel.Content.AddChild(content);
+        var sibling = new UiElement { Tag = "div" };
+        sibling.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        sibling.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(20));
+        root.AddChild(panel);
+        root.AddChild(sibling);
+
+        StyleSheet authored = new(
+        [
+            new StyleRule(".scroll-panel-font-root",
+                new StyleDeclaration<double>(StyleProperties.FontSize, StyleValue<double>.From(20))),
+            new StyleRule(".scroll-panel-gutter-sample > .gubb-scrollbar",
+                new StyleDeclaration<LayoutLength>(LayoutProperties.Width,
+                    StyleValue<LayoutLength>.From(borderBox ? LayoutLength.Pixels(24) : LayoutLength.Rem(1))),
+                new StyleDeclaration<LayoutLength>(LayoutProperties.BorderLeftWidth, StyleValue<LayoutLength>.From(LayoutLength.Pixels(1))),
+                new StyleDeclaration<LayoutLength>(LayoutProperties.BorderRightWidth, StyleValue<LayoutLength>.From(LayoutLength.Pixels(1))),
+                new StyleDeclaration<LayoutBorderStyle>(LayoutProperties.BorderLeftStyle, StyleValue<LayoutBorderStyle>.From(LayoutBorderStyle.Solid)),
+                new StyleDeclaration<LayoutBorderStyle>(LayoutProperties.BorderRightStyle, StyleValue<LayoutBorderStyle>.From(LayoutBorderStyle.Solid)),
+                new StyleDeclaration<double>(LayoutProperties.PaddingLeft, StyleValue<double>.From(2)),
+                new StyleDeclaration<double>(LayoutProperties.PaddingRight, StyleValue<double>.From(2)),
+                new StyleDeclaration<LayoutBoxSizing>(LayoutProperties.BoxSizing, StyleValue<LayoutBoxSizing>.From(
+                    borderBox ? LayoutBoxSizing.BorderBox : LayoutBoxSizing.ContentBox))),
+            new StyleRule(".scroll-panel-gutter-sample > div > .gubb-scrollbar",
+                new StyleDeclaration<double>(StyleProperties.FontSize, StyleValue<double>.From(16)),
+                new StyleDeclaration<LayoutLength>(LayoutProperties.Height,
+                    StyleValue<LayoutLength>.From(borderBox ? LayoutLength.Pixels(32) : LayoutLength.Em(2))),
+                new StyleDeclaration<LayoutLength>(LayoutProperties.BorderTopWidth, StyleValue<LayoutLength>.From(LayoutLength.Pixels(1))),
+                new StyleDeclaration<LayoutLength>(LayoutProperties.BorderBottomWidth, StyleValue<LayoutLength>.From(LayoutLength.Pixels(1))),
+                new StyleDeclaration<LayoutBorderStyle>(LayoutProperties.BorderTopStyle, StyleValue<LayoutBorderStyle>.From(LayoutBorderStyle.Solid)),
+                new StyleDeclaration<LayoutBorderStyle>(LayoutProperties.BorderBottomStyle, StyleValue<LayoutBorderStyle>.From(LayoutBorderStyle.Solid)),
+                new StyleDeclaration<double>(LayoutProperties.PaddingTop, StyleValue<double>.From(2)),
+                new StyleDeclaration<double>(LayoutProperties.PaddingBottom, StyleValue<double>.From(2)),
+                new StyleDeclaration<LayoutBoxSizing>(LayoutProperties.BoxSizing, StyleValue<LayoutBoxSizing>.From(
+                    borderBox ? LayoutBoxSizing.BorderBox : LayoutBoxSizing.ContentBox)))
+        ]);
+        root.SetStyleSheets([authored]);
+
+        using var coordinator = new ControlCoordinator(root, () => { }, measureText: MeasureText);
+        var bounds = new LogicalBounds(0, 0, initialWidth, 500);
+        coordinator.Update(bounds);
+
+        void AssertLayout(double expectedWidth, double expectedViewportWidth, double expectedViewportHeight,
+            double expectedPanelHeight, double expectedSiblingY, double expectedHorizontalGutter,
+            double expectedVerticalGutter)
+        {
+            Assert.That(root.TryGetLayoutBounds(panel, out LayoutBox panelBox), Is.True);
+            Assert.That(root.TryGetLayoutBounds(panel.Viewport, out LayoutBox viewportBox), Is.True);
+            Assert.That(root.TryGetLayoutBounds(panel.HorizontalScrollBar!, out LayoutBox horizontalBarBox), Is.True);
+            Assert.That(root.TryGetLayoutBounds(panel.VerticalScrollBar, out LayoutBox verticalBarBox), Is.True);
+            Assert.That(root.TryGetLayoutBounds(sibling, out LayoutBox siblingBox), Is.True);
+            Assert.That(panelBox.BorderBox.Width, Is.EqualTo(expectedWidth).Within(0.001));
+            Assert.That(panelBox.BorderBox.Height, Is.EqualTo(expectedPanelHeight).Within(0.001));
+            Assert.That(viewportBox.BorderBox.Width, Is.EqualTo(expectedViewportWidth).Within(0.001));
+            Assert.That(viewportBox.BorderBox.Height, Is.EqualTo(expectedViewportHeight).Within(0.001));
+            Assert.That(siblingBox.BorderBox.Y, Is.EqualTo(expectedSiblingY).Within(0.001));
+            Assert.That(horizontalBarBox.BorderBox.Height, Is.EqualTo(expectedHorizontalGutter).Within(0.001));
+            Assert.That(verticalBarBox.BorderBox.Width, Is.EqualTo(expectedVerticalGutter).Within(0.001));
+            Assert.That(panel.HorizontalScrollBar!.HasScrollableRange, Is.True);
+            Assert.That(panel.VerticalScrollBar.HasScrollableRange, Is.True);
+        }
+
+        double firstHorizontal = borderBox ? 32 : 38;
+        double firstVertical = borderBox ? 24 : 26;
+        double firstViewport = initialWidth - firstVertical;
+        AssertLayout(initialWidth, firstViewport, initialViewportHeight,
+            initialViewportHeight + firstHorizontal, initialViewportHeight + firstHorizontal,
+            firstHorizontal, firstVertical);
+
+        panel.Viewport.ScrollTo(double.MaxValue, double.MaxValue);
+        coordinator.Update(bounds);
+        Assert.That(panel.Viewport.ScrollOffsetX,
+            Is.EqualTo(panel.HorizontalScrollBar!.Extent - panel.HorizontalScrollBar.ViewportLength).Within(0.001));
+        Assert.That(panel.Viewport.ScrollOffsetY,
+            Is.EqualTo(panel.VerticalScrollBar.Extent - panel.VerticalScrollBar.ViewportLength).Within(0.001));
+
+        panel.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(240));
+        panel.ViewportHeight = 120;
+        coordinator.Update(new LogicalBounds(0, 0, 240, 500));
+        if (borderBox)
+        {
+            AssertLayout(240, 216, 120, 152, 152, 32, 24);
+        }
+        else
+        {
+            AssertLayout(240, 214, 120, 158, 158, 38, 26);
+        }
+
+        root.SetStyleSheets([]);
+        coordinator.Update(new LogicalBounds(0, 0, 240, 500));
+        double defaultGutter = 14;
+        AssertLayout(240, 226, 120, 134, 134, defaultGutter, defaultGutter);
+        Assert.That(panel.HorizontalScrollBar!.HasScrollableRange, Is.True);
+        Assert.That(panel.VerticalScrollBar.HasScrollableRange, Is.True);
     }
 }

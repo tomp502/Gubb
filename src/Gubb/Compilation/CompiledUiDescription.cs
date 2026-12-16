@@ -1,4 +1,8 @@
 using System.Globalization;
+using System.Collections.ObjectModel;
+using System.Text;
+using System.Text.Json;
+using Gubb.Assets;
 using Calendar = Gubb.Controls.Calendar;
 using Gubb.Controls;
 using Gubb.Hosting;
@@ -8,69 +12,208 @@ using Gubb.Ui;
 
 namespace Gubb.Compilation;
 
-public enum CompiledValueKind : byte { String = 1, Boolean = 2, Number = 3, RgbColor = 4, NullableRgbColor = 5, LayoutLength = 6, NullableRgbaColor = 7, Decimal = 8 }
+/// <summary>The storage type used for a compiled property or style value.</summary>
+public enum CompiledValueKind : byte
+{
+    /// <summary>A UTF-8 string.</summary>
+    String = 1,
+    /// <summary>A Boolean value.</summary>
+    Boolean = 2,
+    /// <summary>A double-precision number.</summary>
+    Number = 3,
+    /// <summary>An opaque RGB colour.</summary>
+    RgbColor = 4,
+    /// <summary>An optional opaque RGB colour.</summary>
+    NullableRgbColor = 5,
+    /// <summary>A logical layout length, including its unit.</summary>
+    LayoutLength = 6,
+    /// <summary>An optional RGBA colour.</summary>
+    NullableRgbaColor = 7,
+    /// <summary>A decimal value.</summary>
+    Decimal = 8
+}
 
 /// <summary>A value in the compiler's small, explicit property type system.</summary>
+/// <param name="Kind">The encoded value type.</param>
+/// <param name="Value">The boxed value matching <paramref name="Kind"/>.</param>
 public readonly record struct CompiledValue(CompiledValueKind Kind, object? Value)
 {
+    /// <summary>Wraps a non-null string as a compiled string value.</summary>
+    /// <param name="value">The string to encode.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="value"/> is <see langword="null"/>.</exception>
     public static CompiledValue From(string value) => new(CompiledValueKind.String, value ?? throw new ArgumentNullException(nameof(value)));
+    /// <summary>Wraps a Boolean as a compiled Boolean value.</summary>
     public static CompiledValue From(bool value) => new(CompiledValueKind.Boolean, value);
+    /// <summary>Wraps a double as a compiled numeric value.</summary>
+    /// <remarks>Property- or style-specific validation runs when the value is applied.</remarks>
     public static CompiledValue From(double value) => new(CompiledValueKind.Number, value);
+    /// <summary>Wraps a decimal as a compiled decimal value.</summary>
     public static CompiledValue FromDecimal(decimal value) => new(CompiledValueKind.Decimal, value);
+    /// <summary>Wraps an opaque RGB colour.</summary>
     public static CompiledValue From(RgbColor value) => new(CompiledValueKind.RgbColor, value);
+    /// <summary>Wraps an optional opaque RGB colour.</summary>
+    /// <remarks>A null colour is encoded as a value, distinct from omitting the property.</remarks>
     public static CompiledValue From(RgbColor? value) => new(CompiledValueKind.NullableRgbColor, value);
+    /// <summary>Wraps an optional RGBA colour.</summary>
     public static CompiledValue From(RgbaColor? value) => new(CompiledValueKind.NullableRgbaColor, value);
+    /// <summary>Wraps a logical layout length.</summary>
     public static CompiledValue From(LayoutLength value) => new(CompiledValueKind.LayoutLength, value);
 }
 
 /// <summary>A kind-specific initial value, encoded using CompiledValue's fixed types.</summary>
+/// <param name="Key">The registered property key.</param>
+/// <param name="Value">The property's typed value.</param>
 public sealed record CompiledPropertyValue(string Key, CompiledValue Value)
 {
+    /// <summary>Gets the non-blank property key used by the element-kind registry.</summary>
     public string Key { get; } = string.IsNullOrWhiteSpace(Key) ? throw new ArgumentException("A property key is required.", nameof(Key)) : Key;
 }
 
-/// <summary>A CSS-like style declaration. The property key is resolved by the explicit registry.</summary>
-public enum CompiledStyleDeclarationKind : byte { Typed = 1, CustomProperty = 2, DeferredLonghand = 3, DeferredShorthand = 4 }
+/// <summary>How the loader resolves a compiled style declaration.</summary>
+public enum CompiledStyleDeclarationKind : byte
+{
+    /// <summary>A typed property registered for an element kind.</summary>
+    Typed = 1,
+    /// <summary>An authored custom property retained for cascade resolution.</summary>
+    CustomProperty = 2,
+    /// <summary>A longhand property resolved when loading the description.</summary>
+    DeferredLonghand = 3,
+    /// <summary>A shorthand expanded when loading the description.</summary>
+    DeferredShorthand = 4
+}
 
+/// <summary>A CSS-like style declaration. The property key is resolved by the explicit registry.</summary>
+/// <param name="Key">The registered property or custom-property name.</param>
+/// <param name="Keyword">The CSS-wide keyword, or the ordinary-value marker.</param>
+/// <param name="Value">The typed value; ignored when the keyword supplies the value.</param>
+/// <param name="Important">Whether the declaration is important in the cascade.</param>
+/// <param name="DeclarationKind">How the loader resolves the key and value.</param>
 public sealed record CompiledStyleValue(string Key, StyleKeyword Keyword, CompiledValue Value, bool Important = false,
     CompiledStyleDeclarationKind DeclarationKind = CompiledStyleDeclarationKind.Typed)
 {
+    /// <summary>Gets the non-blank property or custom-property key.</summary>
     public string Key { get; } = string.IsNullOrWhiteSpace(Key) ? throw new ArgumentException("A style property key is required.", nameof(Key)) : Key;
 }
 
+/// <summary>A child reference or literal text run in a compiled node's ordered content.</summary>
 public abstract record CompiledContent
 {
     private CompiledContent() { }
+    /// <summary>References another node by its index in <see cref="CompiledUiDescription.Nodes"/>.</summary>
+    /// <param name="Index">The child node index.</param>
     public sealed record Node(int Index) : CompiledContent;
+    /// <summary>Stores literal text within the parent's content sequence.</summary>
+    /// <param name="Value">The non-null text to retain.</param>
     public sealed record Text(string Value) : CompiledContent
     {
+        /// <summary>Gets the literal text to emit between child nodes.</summary>
         public string Value { get; } = Value ?? throw new ArgumentNullException(nameof(Value));
     }
+    /// <summary>Creates a child-node content entry.</summary>
+    /// <param name="nodeIndex">The child's index in the description's node list.</param>
     public static CompiledContent Child(int nodeIndex) => new Node(nodeIndex);
+    /// <summary>Creates a literal text content entry.</summary>
+    /// <param name="text">The text to retain.</param>
     public static CompiledContent TextRun(string text) => new Text(text);
 }
 
+/// <summary>Maps an event registered for an element kind to a named application handler.</summary>
+/// <param name="EventKey">The registered event key.</param>
+/// <param name="HandlerKey">The handler key supplied to the loader.</param>
 public sealed record CompiledEventBinding(string EventKey, string HandlerKey)
 {
+    /// <summary>Gets the registered event key.</summary>
     public string EventKey { get; } = string.IsNullOrWhiteSpace(EventKey) ? throw new ArgumentException("An event key is required.", nameof(EventKey)) : EventKey;
+    /// <summary>Gets the application handler key supplied to the loader.</summary>
     public string HandlerKey { get; } = string.IsNullOrWhiteSpace(HandlerKey) ? throw new ArgumentException("A handler key is required.", nameof(HandlerKey)) : HandlerKey;
 }
 
+/// <summary>Kind identity and framework constructor data supplied to an existing-kind factory.</summary>
+/// <remarks>
+/// Applications can inspect <see cref="Kind"/> and <see cref="Id"/>. The token is also passed to protected
+/// compiled constructors on supplied controls that need parsed constructor facts. Those facts remain framework-owned.
+/// </remarks>
+public sealed class CompiledControlConstruction
+{
+    private readonly object? _data;
+
+    /// <summary>Gets the compiled kind being created.</summary>
+    public string Kind { get; }
+    /// <summary>Gets the authored id, if the node has one.</summary>
+    public string? Id { get; }
+
+    internal CompiledControlConstruction(string kind, string? id, object? data = null) =>
+        (Kind, Id, _data) = (kind, id, data);
+
+    internal T GetData<T>() where T : class => _data as T ??
+        throw new InvalidOperationException($"Compiled kind '{Kind}' does not provide {typeof(T).Name} construction data.");
+}
+
+internal static class CompiledControlConstructionData
+{
+    internal sealed record RadioButton(RadioButtonGroup Group, string Key);
+    internal sealed record ComboBox(string[] Items, string Text, bool SuggestionsEnabled);
+    internal sealed record ScrollPanel(double ViewportHeight);
+    internal sealed record DatePicker(DateOnly SelectedDate, bool Masked);
+    internal sealed record TimePicker(TimeOnly SelectedTime, bool Masked);
+    internal sealed record ScrollBar(ScrollViewport Viewport, ScrollBarOrientation Orientation);
+}
+
+/// <summary>Describes a component factory, parameter defaults and component-local style sheets.</summary>
 public sealed class CompiledComponentRegistration
 {
+    /// <summary>Gets the component key used by compiled component references.</summary>
     public string Key { get; }
+    /// <summary>Gets the factory that creates a fresh component tree.</summary>
     public Func<UiElement> Factory { get; }
+    /// <summary>Gets the style sheets applied inside the component's style scope.</summary>
     public IReadOnlyList<StyleSheet> DefaultStyleSheets { get; }
+    internal IReadOnlyDictionary<string, string> ParameterDefaults { get; }
+    internal Func<IReadOnlyDictionary<string, string>, UiElement>? ParameterizedFactory { get; }
 
+    /// <summary>Registers a component factory without string parameters.</summary>
+    /// <param name="key">A dotted lowercase key such as <c>example.search-field</c>.</param>
+    /// <param name="factory">Creates a new component root for each instance.</param>
+    /// <param name="defaultStyleSheets">Style sheets applied inside the component; defaults to none.</param>
+    /// <exception cref="ArgumentException">The key is invalid or a style sheet is null.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="factory"/> is null.</exception>
     public CompiledComponentRegistration(string key, Func<UiElement> factory, IReadOnlyList<StyleSheet>? defaultStyleSheets = null)
     {
         if (!IsValidKey(key)) throw new ArgumentException("A component key must be a namespaced lowercase key such as 'example.search-field'.", nameof(key));
         Key = key;
         Factory = factory ?? throw new ArgumentNullException(nameof(factory));
+        ParameterDefaults = CompiledComponentParameters.Empty;
         DefaultStyleSheets = Array.AsReadOnly(defaultStyleSheets?.ToArray() ?? []);
         if (DefaultStyleSheets.Any(sheet => sheet is null)) throw new ArgumentException("Component default style sheets cannot contain null.", nameof(defaultStyleSheets));
     }
 
+    /// <summary>Registers a component factory that receives copied string parameters.</summary>
+    /// <param name="key">A dotted lowercase component key.</param>
+    /// <param name="parameterDefaults">The defaults for declared component parameters.</param>
+    /// <param name="factory">Creates a fresh component root from the resolved parameter map.</param>
+    /// <param name="defaultStyleSheets">Style sheets applied inside the component; defaults to none.</param>
+    /// <exception cref="ArgumentException">The key, parameter map or style sheets are invalid.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="parameterDefaults"/> or <paramref name="factory"/> is null.</exception>
+    public CompiledComponentRegistration(string key, IReadOnlyDictionary<string, string> parameterDefaults,
+        Func<IReadOnlyDictionary<string, string>, UiElement> factory, IReadOnlyList<StyleSheet>? defaultStyleSheets = null)
+    {
+        if (!IsValidKey(key)) throw new ArgumentException("A component key must be a namespaced lowercase key such as 'example.search-field'.", nameof(key));
+        ArgumentNullException.ThrowIfNull(parameterDefaults);
+        ArgumentNullException.ThrowIfNull(factory);
+        Key = key;
+        ParameterDefaults = CompiledComponentParameters.CopyAndValidate(parameterDefaults);
+        ParameterizedFactory = factory;
+        Factory = () => factory(CompiledComponentParameters.CopyAndValidate(ParameterDefaults));
+        DefaultStyleSheets = Array.AsReadOnly(defaultStyleSheets?.ToArray() ?? []);
+        if (DefaultStyleSheets.Any(sheet => sheet is null)) throw new ArgumentException("Component default style sheets cannot contain null.", nameof(defaultStyleSheets));
+    }
+
+    internal IReadOnlyDictionary<string, string> ResolveParameters(IReadOnlyDictionary<string, string>? overrides) =>
+        CompiledComponentParameters.Merge(ParameterDefaults, overrides);
+
+    /// <summary>Checks whether a component key has two or more dot-separated lowercase segments.</summary>
+    /// <param name="key">A key of at most 128 characters; each segment starts with a lowercase letter and may continue with lowercase letters, digits or hyphens.</param>
+    /// <returns><see langword="true"/> when the complete key matches that form.</returns>
     public static bool IsValidKey(string? key)
     {
         if (string.IsNullOrEmpty(key) || key.Length > 128) return false;
@@ -94,18 +237,157 @@ public sealed class CompiledComponentRegistration
     }
 }
 
+internal static class CompiledComponentParameters
+{
+    internal const int MaximumCount = 32;
+    private const int MaximumStringBytes = 1024 * 1024;
+    private static readonly UTF8Encoding StrictUtf8 = new(false, true);
+    internal static IReadOnlyDictionary<string, string> Empty => new ReadOnlyDictionary<string, string>(new Dictionary<string, string>(StringComparer.Ordinal));
+
+    internal static bool IsValidName(string? name)
+    {
+        if (string.IsNullOrEmpty(name) || name.Length > 128 || name[0] is < 'a' or > 'z' || name[^1] == '-') return false;
+        foreach (char character in name)
+            if (character is not (>= 'a' and <= 'z' or >= '0' and <= '9' or '-')) return false;
+        return true;
+    }
+
+    internal static IReadOnlyDictionary<string, string> CopyAndValidate(IReadOnlyDictionary<string, string> source)
+    {
+        if (source.Count > MaximumCount) throw new ArgumentException($"A component supports at most {MaximumCount} parameters.", nameof(source));
+        var copy = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach ((string name, string value) in source)
+        {
+            if (copy.Count == MaximumCount) throw new ArgumentException($"A component supports at most {MaximumCount} parameters.", nameof(source));
+            if (!IsValidName(name)) throw new ArgumentException($"'{name}' is not a valid component parameter name.", nameof(source));
+            if (value is null) throw new ArgumentException($"Component parameter '{name}' cannot be null.", nameof(source));
+            try
+            {
+                if (StrictUtf8.GetByteCount(value) > MaximumStringBytes)
+                    throw new ArgumentException($"Component parameter '{name}' exceeds the compiled string limit.", nameof(source));
+            }
+            catch (EncoderFallbackException error)
+            {
+                throw new ArgumentException($"Component parameter '{name}' must contain well-formed UTF-16.", nameof(source), error);
+            }
+            if (!copy.TryAdd(name, value)) throw new ArgumentException($"Component parameter '{name}' is repeated.", nameof(source));
+        }
+        return new ReadOnlyDictionary<string, string>(copy);
+    }
+
+    internal static IReadOnlyDictionary<string, string> Merge(IReadOnlyDictionary<string, string> defaults,
+        IReadOnlyDictionary<string, string>? overrides)
+    {
+        var values = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach ((string name, string value) in defaults) values.Add(name, value);
+        if (overrides is not null)
+        {
+            if (overrides.Count > MaximumCount) throw new InvalidDataException($"A component reference has more than {MaximumCount} parameters.");
+            foreach ((string name, string value) in overrides)
+            {
+                if (!IsValidName(name)) throw new InvalidDataException($"'{name}' is not a valid component parameter name.");
+                if (value is null) throw new InvalidDataException($"Component parameter '{name}' cannot be null.");
+                try
+                {
+                    if (StrictUtf8.GetByteCount(value) > MaximumStringBytes)
+                        throw new InvalidDataException($"Component parameter '{name}' exceeds the compiled string limit.");
+                }
+                catch (EncoderFallbackException error)
+                {
+                    throw new InvalidDataException($"Component parameter '{name}' must contain well-formed UTF-16.", error);
+                }
+                values[name] = value;
+            }
+        }
+        return new ReadOnlyDictionary<string, string>(values);
+    }
+
+    internal static string Serialize(IReadOnlyDictionary<string, string> values)
+    {
+        IReadOnlyDictionary<string, string> checkedValues = CopyAndValidate(values);
+        string json = JsonSerializer.Serialize(checkedValues);
+        try
+        {
+            if (StrictUtf8.GetByteCount(json) > MaximumStringBytes)
+                throw new InvalidDataException("The compiled component parameter map exceeds the compiled string limit.");
+        }
+        catch (EncoderFallbackException error)
+        {
+            throw new InvalidDataException("The compiled component parameter map contains malformed UTF-16.", error);
+        }
+        return json;
+    }
+
+    internal static bool IsValidSerialized(string? json)
+    {
+        if (json is null) return false;
+        try
+        {
+            if (StrictUtf8.GetByteCount(json) > MaximumStringBytes) return false;
+            using JsonDocument document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 2 });
+            if (document.RootElement.ValueKind != JsonValueKind.Object) return false;
+            var values = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (JsonProperty property in document.RootElement.EnumerateObject())
+            {
+                if (values.Count == MaximumCount || !IsValidName(property.Name) || property.Value.ValueKind != JsonValueKind.String) return false;
+                string value;
+                try { value = property.Value.GetString()!; }
+                catch (InvalidOperationException) { return false; }
+                try { if (StrictUtf8.GetByteCount(value) > MaximumStringBytes) return false; }
+                catch (EncoderFallbackException) { return false; }
+                if (!values.TryAdd(property.Name, value)) return false;
+            }
+            return true;
+        }
+        catch (Exception error) when (error is JsonException or EncoderFallbackException or InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
+    internal static IReadOnlyDictionary<string, string> Deserialize(string json)
+    {
+        if (!IsValidSerialized(json)) throw new InvalidDataException("A compiled component parameter map is malformed.");
+        using JsonDocument document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 2 });
+        var values = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (JsonProperty property in document.RootElement.EnumerateObject()) values.Add(property.Name, property.Value.GetString()!);
+        return new ReadOnlyDictionary<string, string>(values);
+    }
+}
+
+/// <summary>Stores one copied element description for a compiled UI tree.</summary>
 public sealed class CompiledNodeDefinition
 {
+    /// <summary>Gets the registered element kind to construct.</summary>
     public string Kind { get; }
+    /// <summary>Gets the optional authored identifier.</summary>
     public string? Id { get; }
+    /// <summary>Gets the optional source tag name.</summary>
     public string? Tag { get; }
+    /// <summary>Gets the copied CSS class names.</summary>
     public IReadOnlyList<string> Classes { get; }
+    /// <summary>Gets the copied initial property values.</summary>
     public IReadOnlyList<CompiledPropertyValue> Properties { get; }
+    /// <summary>Gets the copied inline style declarations in source order.</summary>
     public IReadOnlyList<CompiledStyleValue> InlineStyle { get; }
+    /// <summary>Gets child references and literal text runs in source order.</summary>
     public IReadOnlyList<CompiledContent> Content { get; }
+    /// <summary>Gets the copied event-to-handler bindings.</summary>
     public IReadOnlyList<CompiledEventBinding> Events { get; }
+    /// <summary>Gets whether this node is the root of a component instance.</summary>
     public bool IsInstanceBoundary { get; }
 
+    /// <summary>Creates one semantic node definition and copies its supplied lists.</summary>
+    /// <param name="kind">The non-blank key registered for the element factory.</param>
+    /// <param name="id">The optional authored identifier.</param>
+    /// <param name="tag">The optional source tag name.</param>
+    /// <param name="classes">CSS classes in authored order.</param>
+    /// <param name="properties">Typed initial properties.</param>
+    /// <param name="inlineStyle">Typed or deferred inline style declarations.</param>
+    /// <param name="content">Child references and text in authored order.</param>
+    /// <param name="events">Registered event and application-handler keys.</param>
+    /// <param name="isInstanceBoundary">Whether this node begins a component instance.</param>
+    /// <exception cref="ArgumentException"><paramref name="kind"/> is null, empty or whitespace.</exception>
     public CompiledNodeDefinition(string kind, string? id = null, string? tag = null,
         IReadOnlyList<string>? classes = null, IReadOnlyList<CompiledPropertyValue>? properties = null,
         IReadOnlyList<CompiledStyleValue>? inlineStyle = null, IReadOnlyList<CompiledContent>? content = null,
@@ -120,13 +402,26 @@ public sealed class CompiledNodeDefinition
     private static IReadOnlyList<T> Copy<T>(IReadOnlyList<T>? source) => Array.AsReadOnly(source?.ToArray() ?? []);
 }
 
+/// <summary>Stores a parsed selector and its declarations, optionally limited to viewport ranges.</summary>
 public sealed class CompiledStyleRule
 {
+    /// <summary>Gets the parsed selector used for matching.</summary>
     public Selector Selector { get; }
+    /// <summary>Gets the authored selector text retained for diagnostics, when provided.</summary>
     public string? DiagnosticSelectorText { get; }
+    /// <summary>Gets the style declarations in cascade order.</summary>
     public IReadOnlyList<CompiledStyleValue> Declarations { get; }
+    /// <summary>Gets the optional minimum viewport width in logical units.</summary>
     public double? MinWidth { get; }
+    /// <summary>Gets the optional viewport ranges that gate this rule.</summary>
     public IReadOnlyList<ViewportRange>? ViewportRanges { get; }
+    /// <summary>Creates a rule with an optional minimum logical viewport width.</summary>
+    /// <param name="selector">The parsed selector.</param>
+    /// <param name="declarations">The ordered declarations, copied on construction.</param>
+    /// <param name="diagnosticSelectorText">The original selector text for diagnostics.</param>
+    /// <param name="minWidth">An optional finite, non-negative minimum viewport width.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="selector"/> or <paramref name="declarations"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="minWidth"/> is negative or non-finite.</exception>
     public CompiledStyleRule(Selector selector, IReadOnlyList<CompiledStyleValue> declarations, string? diagnosticSelectorText = null, double? minWidth = null)
     {
         Selector = selector ?? throw new ArgumentNullException(nameof(selector));
@@ -144,27 +439,68 @@ public sealed class CompiledStyleRule
         ViewportRanges = ViewportRange.CopyAlternatives(ranges);
     }
 
+    /// <summary>Creates a style rule that applies only when the viewport matches one of its ranges.</summary>
+    /// <param name="selector">The parsed selector.</param>
+    /// <param name="declarations">The declarations to apply.</param>
+    /// <param name="ranges">The viewport alternatives, copied and validated.</param>
+    /// <param name="diagnosticSelectorText">The source selector text retained for diagnostics.</param>
     public static CompiledStyleRule ForViewport(Selector selector, IReadOnlyList<CompiledStyleValue> declarations,
         IReadOnlyList<ViewportRange> ranges, string? diagnosticSelectorText = null) =>
         new(selector, declarations, diagnosticSelectorText, ranges);
 }
 
-public enum CompiledSourceRecordKind : byte { Node = 1, Rule = 2, InlineDeclaration = 3, RuleDeclaration = 4, EventBinding = 5 }
+/// <summary>The source construct identified by a compiled source-map location.</summary>
+public enum CompiledSourceRecordKind : byte
+{
+    /// <summary>An element node.</summary>
+    Node = 1,
+    /// <summary>A style rule.</summary>
+    Rule = 2,
+    /// <summary>An inline style declaration.</summary>
+    InlineDeclaration = 3,
+    /// <summary>A declaration within a style rule.</summary>
+    RuleDeclaration = 4,
+    /// <summary>An event binding.</summary>
+    EventBinding = 5
+}
+/// <summary>Maps a compiled node, rule or declaration to its source location.</summary>
+/// <param name="Kind">The source construct.</param>
+/// <param name="OwnerIndex">The node or rule index that owns the record.</param>
+/// <param name="ItemIndex">The item index within that owner.</param>
+/// <param name="File">The source file name.</param>
+/// <param name="Line">The one-based source line.</param>
+/// <param name="Column">The one-based source column.</param>
 public sealed record CompiledSourceLocation(CompiledSourceRecordKind Kind, int OwnerIndex, int ItemIndex, string File, int Line, int Column);
+/// <summary>Source locations for records retained by a compiled UI description.</summary>
 public sealed class CompiledSourceMap
 {
+    /// <summary>Gets the copied source locations.</summary>
     public IReadOnlyList<CompiledSourceLocation> Locations { get; }
+    /// <summary>Copies the source locations into this map.</summary>
+    /// <param name="locations">The source locations.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="locations"/> is null.</exception>
     public CompiledSourceMap(IReadOnlyList<CompiledSourceLocation> locations) =>
         Locations = Array.AsReadOnly((locations ?? throw new ArgumentNullException(nameof(locations))).ToArray());
 }
 
 /// <summary>Semantic authoring input for the compact compiled UI format, not a snapshot of live controls.</summary>
+/// <remarks>The node and rule lists are copied on construction; the objects within those lists remain the supplied values.</remarks>
 public sealed class CompiledUiDescription
 {
+    /// <summary>Gets the copied node definitions. <see cref="RootNodeIndex"/> identifies the root.</summary>
     public IReadOnlyList<CompiledNodeDefinition> Nodes { get; }
+    /// <summary>Gets the copied style rules in authored order.</summary>
     public IReadOnlyList<CompiledStyleRule> Rules { get; }
+    /// <summary>Gets the node-list index of the root element.</summary>
     public int RootNodeIndex { get; }
+    /// <summary>Gets optional source locations retained for diagnostics.</summary>
     public CompiledSourceMap? SourceMap { get; }
+    /// <summary>Creates a compiled description from node definitions and optional style/source metadata.</summary>
+    /// <param name="nodes">The node definitions, including the root.</param>
+    /// <param name="rules">Style rules, or none.</param>
+    /// <param name="rootNodeIndex">The root node index; validity is checked when the description is loaded or encoded.</param>
+    /// <param name="sourceMap">Optional source locations retained for diagnostics.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="nodes"/> is null.</exception>
     public CompiledUiDescription(IReadOnlyList<CompiledNodeDefinition> nodes, IReadOnlyList<CompiledStyleRule>? rules = null,
         int rootNodeIndex = 0, CompiledSourceMap? sourceMap = null)
     {
@@ -179,10 +515,15 @@ public sealed class CompiledUiRegistry
 {
     internal sealed record KindDefinition(Func<UiElement> Factory, Func<UiElement, bool> Matches,
         bool IsBuiltInComboBox = false, bool BuiltInListView = false, bool BuiltInScrollPanel = false,
-        bool BuiltInDatePicker = false, bool BuiltInBarChart = false, bool BuiltInCalendar = false,
+        bool BuiltInDatePicker = false, bool BuiltInTimePicker = false, bool BuiltInBarChart = false, bool BuiltInCalendar = false,
         bool BuiltInPropertyGrid = false, bool BuiltInDataGrid = false, bool BuiltInStatusBar = false,
         bool BuiltInRadioButton = false, bool BuiltInScrollBar = false, bool BuiltInSlider = false,
-        bool BuiltInTextEditor = false, bool BuiltInComponent = false);
+        bool BuiltInTextEditor = false, bool BuiltInComponent = false,
+        Type? ElementType = null, Func<CompiledControlConstruction, UiElement>? DerivedFactory = null, Type? DerivedType = null)
+    {
+        internal UiElement Create(CompiledControlConstruction construction) =>
+            DerivedFactory is { } derived ? derived(construction) : Factory();
+    }
     internal sealed record PropertyDefinition(CompiledValueKind Kind, Action<UiElement, CompiledValue> Set,
         Func<CompiledValue, bool> IsValid, bool IsAutofocusMarker = false);
     internal sealed record EventDefinition(Action<UiElement, EventHandler> Subscribe);
@@ -240,16 +581,59 @@ public sealed class CompiledUiRegistry
             declaration.Keyword, sourceLocation, identity, target?.Property, target?.DecodeValue, shorthandTargets);
     }
 
+    /// <summary>Registers a compiled element kind and its factory.</summary>
+    /// <typeparam name="TElement">The element type returned by the factory.</typeparam>
+    /// <param name="key">The kind name used by compiled nodes.</param>
+    /// <param name="factory">Creates a fresh element for each compiled node.</param>
+    /// <returns>This registry, for chaining registrations.</returns>
+    /// <exception cref="ArgumentException"><paramref name="key"/> is blank or already registered.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="factory"/> is null.</exception>
     public CompiledUiRegistry RegisterKind<TElement>(string key, Func<TElement> factory) where TElement : UiElement
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key); ArgumentNullException.ThrowIfNull(factory);
-        if (!Kinds.TryAdd(key, new KindDefinition(() => factory(), static element => element is TElement))) throw new ArgumentException($"Kind '{key}' is already registered.", nameof(key));
+        if (!Kinds.TryAdd(key, new KindDefinition(() => factory(), static element => element is TElement, ElementType: typeof(TElement)))) throw new ArgumentException($"Kind '{key}' is already registered.", nameof(key));
         return this;
+    }
+
+    /// <summary>Uses an application-defined factory for an existing compiled control kind.</summary>
+    /// <param name="existingKind">The registered compiled kind to replace, such as <c>button</c>.</param>
+    /// <param name="factory">Creates a fresh compatible control for each authored node of that kind.</param>
+    /// <remarks>
+    /// This replaces that kind's factory while retaining its property, event, style, and built-in loading rules.
+    /// Calling this method again replaces the earlier factory. The loader checks each returned instance against the
+    /// original kind and its normal ownership and construction requirements.
+    /// </remarks>
+    /// <returns>This registry.</returns>
+    public CompiledUiRegistry UseControlFactory<TElement>(string existingKind,
+        Func<CompiledControlConstruction, TElement> factory) where TElement : UiElement
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(existingKind);
+        ArgumentNullException.ThrowIfNull(factory);
+        if (!Kinds.TryGetValue(existingKind, out KindDefinition? kind) || kind.BuiltInComponent)
+            throw new ArgumentException($"Compiled control kind '{existingKind}' is not registered for control replacement.", nameof(existingKind));
+        if (kind.ElementType is not { } elementType || !elementType.IsAssignableFrom(typeof(TElement)))
+            throw new ArgumentException($"Factory type '{typeof(TElement).Name}' must derive from the registered '{existingKind}' control type.", nameof(factory));
+
+        Kinds[existingKind] = kind with
+        {
+            DerivedFactory = construction => factory(construction),
+            DerivedType = typeof(TElement)
+        };
+        return this;
+    }
+
+    internal void ValidateControlFactoryType(string kindKey, Type requiredBaseType)
+    {
+        ArgumentNullException.ThrowIfNull(requiredBaseType);
+        if (!Kinds.TryGetValue(kindKey, out KindDefinition? kind))
+            throw new ArgumentException($"Compiled control kind '{kindKey}' is not registered.", nameof(kindKey));
+        if (kind.DerivedType is { } replacementType && !requiredBaseType.IsAssignableFrom(replacementType))
+            throw new InvalidOperationException($"Factory for compiled kind '{kindKey}' must create '{requiredBaseType.Name}' or a subclass.");
     }
 
     private CompiledUiRegistry RegisterBuiltInComboBox()
     {
-        if (!Kinds.TryAdd("combobox", new KindDefinition(static () => new ComboBox(Array.Empty<string>()), static element => element is ComboBox, IsBuiltInComboBox: true)))
+        if (!Kinds.TryAdd("combobox", new KindDefinition(static () => new ComboBox(Array.Empty<string>()), static element => element is ComboBox, IsBuiltInComboBox: true, ElementType: typeof(ComboBox))))
             throw new ArgumentException("Kind 'combobox' is already registered.");
         return this;
     }
@@ -257,7 +641,7 @@ public sealed class CompiledUiRegistry
     private CompiledUiRegistry RegisterBuiltInListViewKind()
     {
         if (!Kinds.TryAdd("listview", new KindDefinition(static () => throw new InvalidOperationException("The built-in ListView is constructed from its compiled model."),
-            static element => element is ListView, BuiltInListView: true)))
+            static element => element is ListView, BuiltInListView: true, ElementType: typeof(ListView))))
             throw new InvalidOperationException("The built-in ListView kind is already registered.");
         return this;
     }
@@ -265,28 +649,28 @@ public sealed class CompiledUiRegistry
     private CompiledUiRegistry RegisterBuiltInBarChartKind()
     {
         if (!Kinds.TryAdd("barchart", new KindDefinition(static () => throw new InvalidOperationException("The built-in BarChart is constructed from its compiled model."),
-            static element => element is BarChart, BuiltInBarChart: true)))
+            static element => element is BarChart, BuiltInBarChart: true, ElementType: typeof(BarChart))))
             throw new InvalidOperationException("The built-in BarChart kind is already registered.");
         return this;
     }
 
     private CompiledUiRegistry RegisterBuiltInPropertyGridKind()
     {
-        if (!Kinds.TryAdd("propertygrid", new KindDefinition(static () => throw new InvalidOperationException("PropertyGrid is constructed from its compiled model."), static e => e is PropertyGrid, BuiltInPropertyGrid: true)))
+        if (!Kinds.TryAdd("propertygrid", new KindDefinition(static () => throw new InvalidOperationException("PropertyGrid is constructed from its compiled model."), static e => e is PropertyGrid, BuiltInPropertyGrid: true, ElementType: typeof(PropertyGrid))))
             throw new InvalidOperationException("The built-in PropertyGrid kind is already registered.");
         return this;
     }
 
     private CompiledUiRegistry RegisterBuiltInDataGridKind()
     {
-        if (!Kinds.TryAdd("datagrid", new KindDefinition(static () => throw new InvalidOperationException("DataGrid is constructed from its compiled model."), static e => e is DataGrid, BuiltInDataGrid: true)))
+        if (!Kinds.TryAdd("datagrid", new KindDefinition(static () => throw new InvalidOperationException("DataGrid is constructed from its compiled model."), static e => e is DataGrid, BuiltInDataGrid: true, ElementType: typeof(DataGrid))))
             throw new InvalidOperationException("The built-in DataGrid kind is already registered.");
         return this;
     }
 
     private CompiledUiRegistry RegisterBuiltInStatusBarKind()
     {
-        if (!Kinds.TryAdd("statusbar", new KindDefinition(static () => throw new InvalidOperationException("StatusBar is constructed from its compiled model."), static e => e is StatusBar, BuiltInStatusBar: true)))
+        if (!Kinds.TryAdd("statusbar", new KindDefinition(static () => throw new InvalidOperationException("StatusBar is constructed from its compiled model."), static e => e is StatusBar, BuiltInStatusBar: true, ElementType: typeof(StatusBar))))
             throw new InvalidOperationException("The built-in StatusBar kind is already registered.");
         return this;
     }
@@ -294,16 +678,16 @@ public sealed class CompiledUiRegistry
     private CompiledUiRegistry RegisterBuiltInScrollPanelKind()
     {
         if (!Kinds.TryAdd("scrollpanel", new KindDefinition(static () => throw new InvalidOperationException("The built-in ScrollPanel is constructed from its compiled viewport height."),
-            static element => element is ScrollPanel, BuiltInScrollPanel: true)))
+            static element => element is ScrollPanel, BuiltInScrollPanel: true, ElementType: typeof(ScrollPanel))))
             throw new InvalidOperationException("Kind 'scrollpanel' is already registered.");
         return this;
     }
 
     private void RegisterBuiltInAuthoredScrollKinds()
     {
-        Kinds.Add("scrollviewport", new KindDefinition(static () => new ScrollViewport(), static element => element is ScrollViewport));
+        Kinds.Add("scrollviewport", new KindDefinition(static () => new ScrollViewport(), static element => element is ScrollViewport, ElementType: typeof(ScrollViewport)));
         Kinds.Add("scrollbar", new KindDefinition(static () => throw new InvalidOperationException("The built-in ScrollBar is constructed from its compiled viewport reference."),
-            static element => element is ScrollBar, BuiltInScrollBar: true));
+            static element => element is ScrollBar, BuiltInScrollBar: true, ElementType: typeof(ScrollBar)));
         RegisterProperty("scrollbar", "viewport-id", CompiledValueKind.String,
             static (element, value) => { if (element is not ScrollBar bar || bar.Viewport.Id != (string)value.Value!) throw new InvalidDataException("The ScrollBar target does not match its compiled viewport id."); },
             static value => value.Kind == CompiledValueKind.String && value.Value is string id && !string.IsNullOrWhiteSpace(id));
@@ -315,15 +699,23 @@ public sealed class CompiledUiRegistry
     private CompiledUiRegistry RegisterBuiltInDatePickerKind()
     {
         if (!Kinds.TryAdd("datepicker", new KindDefinition(static () => throw new InvalidOperationException("The built-in DatePicker is constructed from its compiled selected date."),
-            static element => element is DatePicker, BuiltInDatePicker: true)))
+            static element => element is DatePicker, BuiltInDatePicker: true, ElementType: typeof(DatePicker))))
             throw new InvalidOperationException("Kind 'datepicker' is already registered.");
+        return this;
+    }
+
+    private CompiledUiRegistry RegisterBuiltInTimePickerKind()
+    {
+        if (!Kinds.TryAdd("timepicker", new KindDefinition(static () => new TimePicker(TimeOnly.MinValue),
+            static element => element is TimePicker, BuiltInTimePicker: true, ElementType: typeof(TimePicker))))
+            throw new InvalidOperationException("Kind 'timepicker' is already registered.");
         return this;
     }
 
     private CompiledUiRegistry RegisterBuiltInCalendarKind()
     {
         if (!Kinds.TryAdd("calendar", new KindDefinition(static () => throw new InvalidOperationException("The built-in Calendar is constructed from its compiled model."),
-            static element => element is Calendar, BuiltInCalendar: true)))
+            static element => element is Calendar, BuiltInCalendar: true, ElementType: typeof(Calendar))))
             throw new InvalidOperationException("The built-in Calendar kind is already registered.");
         return this;
     }
@@ -331,21 +723,21 @@ public sealed class CompiledUiRegistry
     private CompiledUiRegistry RegisterBuiltInRadioButtonKind()
     {
         if (!Kinds.TryAdd("radiobutton", new KindDefinition(static () => throw new InvalidOperationException("RadioButton is constructed from its compiled group."),
-            static element => element is RadioButton, BuiltInRadioButton: true)))
+            static element => element is RadioButton, BuiltInRadioButton: true, ElementType: typeof(RadioButton))))
             throw new InvalidOperationException("The built-in RadioButton kind is already registered.");
         return this;
     }
 
     private CompiledUiRegistry RegisterBuiltInSliderKind()
     {
-        if (!Kinds.TryAdd("slider", new KindDefinition(static () => new Slider(), static e => e is Slider, BuiltInSlider: true)))
+        if (!Kinds.TryAdd("slider", new KindDefinition(static () => new Slider(), static e => e is Slider, BuiltInSlider: true, ElementType: typeof(Slider))))
             throw new ArgumentException("Kind 'slider' is already registered.");
         return this;
     }
 
     private CompiledUiRegistry RegisterBuiltInTextEditorKind()
     {
-        if (!Kinds.TryAdd("textarea", new KindDefinition(static () => new TextEditor(), static e => e is TextEditor, BuiltInTextEditor: true)))
+        if (!Kinds.TryAdd("textarea", new KindDefinition(static () => new TextEditor(), static e => e is TextEditor, BuiltInTextEditor: true, ElementType: typeof(TextEditor))))
             throw new ArgumentException("Kind 'textarea' is already registered.");
         return this;
     }
@@ -353,13 +745,20 @@ public sealed class CompiledUiRegistry
     private CompiledUiRegistry RegisterBuiltInComponentKind()
     {
         if (!Kinds.TryAdd("component", new KindDefinition(static () => throw new InvalidOperationException("Compiled components require an explicit form registration."),
-            static element => element is not null, BuiltInComponent: true)))
+            static element => element is not null, BuiltInComponent: true, ElementType: typeof(UiElement))))
             throw new InvalidOperationException("The built-in component kind is already registered.");
         RegisterProperty("component", "component-key", CompiledValueKind.String, static (_, _) => { },
             static value => value.Kind == CompiledValueKind.String && value.Value is string key && CompiledComponentRegistration.IsValidKey(key));
+        RegisterProperty("component", "component-parameters", CompiledValueKind.String, static (_, _) => { },
+            static value => value.Kind == CompiledValueKind.String && value.Value is string json && CompiledComponentParameters.IsValidSerialized(json));
         return this;
     }
 
+    /// <summary>Registers a component definition for compiled component references.</summary>
+    /// <param name="registration">The component key, factory, parameters and local style sheets.</param>
+    /// <returns>This registry, for chaining registrations.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="registration"/> is null.</exception>
+    /// <exception cref="ArgumentException">The component key is already registered.</exception>
     public CompiledUiRegistry RegisterComponent(CompiledComponentRegistration registration)
     {
         ArgumentNullException.ThrowIfNull(registration);
@@ -370,6 +769,16 @@ public sealed class CompiledUiRegistry
         return this;
     }
 
+    /// <summary>Registers a compiled property setter and optional value validator for an element kind.</summary>
+    /// <param name="kind">The previously registered element kind.</param>
+    /// <param name="key">The property key stored in compiled nodes.</param>
+    /// <param name="valueKind">The required compiled value type.</param>
+    /// <param name="set">Applies a validated value to the element.</param>
+    /// <param name="isValid">Rejects values before <paramref name="set"/> runs; defaults to accepting values of the required type.</param>
+    /// <returns>This registry, for chaining registrations.</returns>
+    /// <exception cref="ArgumentException">The kind or key is blank, the kind is unknown, or the property is already registered.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="set"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="valueKind"/> is not defined.</exception>
     public CompiledUiRegistry RegisterProperty(string kind, string key, CompiledValueKind valueKind,
         Action<UiElement, CompiledValue> set, Func<CompiledValue, bool>? isValid = null)
     {
@@ -392,6 +801,13 @@ public sealed class CompiledUiRegistry
         return this;
     }
 
+    /// <summary>Registers an event binding that subscribes an application handler to an element.</summary>
+    /// <param name="kind">The previously registered element kind.</param>
+    /// <param name="key">The event key stored in compiled nodes.</param>
+    /// <param name="subscribe">Attaches the supplied handler to the element.</param>
+    /// <returns>This registry, for chaining registrations.</returns>
+    /// <exception cref="ArgumentException">The kind or key is blank, the kind is unknown, or the event is already registered.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="subscribe"/> is null.</exception>
     public CompiledUiRegistry RegisterEvent(string kind, string key, Action<UiElement, EventHandler> subscribe)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(kind); ArgumentException.ThrowIfNullOrWhiteSpace(key); ArgumentNullException.ThrowIfNull(subscribe);
@@ -400,6 +816,16 @@ public sealed class CompiledUiRegistry
         return this;
     }
 
+    /// <summary>Registers a typed style property for values in compiled style declarations.</summary>
+    /// <typeparam name="T">The value type used by the style property.</typeparam>
+    /// <param name="key">The style key retained in compiled declarations.</param>
+    /// <param name="property">The typed style property to update.</param>
+    /// <param name="valueKind">The required compiled value type.</param>
+    /// <param name="decode">Converts a compiled value into the style property's value.</param>
+    /// <returns>This registry, for chaining registrations.</returns>
+    /// <exception cref="ArgumentException"><paramref name="key"/> is blank or already registered.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="property"/> or <paramref name="decode"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="valueKind"/> is not defined.</exception>
     public CompiledUiRegistry RegisterStyleProperty<T>(string key, StyleProperty<T> property, CompiledValueKind valueKind,
         Func<CompiledValue, T> decode)
     {
@@ -432,8 +858,35 @@ public sealed class CompiledUiRegistry
         catch (InvalidDataException) { return false; }
     }
 
+    private static IconImage DecodeCompiledIconImage(string payload)
+    {
+        if (payload.StartsWith("svg:", StringComparison.Ordinal))
+            return CanonicalSvgPayload.DecodeImage(payload[4..]);
+        return CanonicalPngPayload.DecodeImage(payload);
+    }
+
+    private static IconImage? DecodeCompiledIconImageOrNone(string payload) =>
+        payload == "none" ? null : DecodeCompiledIconImage(payload);
+
+    private static CssArtworkImage? DecodeCompiledCssArtwork(string payload, string role)
+    {
+        if (payload == "none") return null;
+        bool tintWithCurrentColor = payload.StartsWith("mask:", StringComparison.Ordinal);
+        if (tintWithCurrentColor) payload = payload[5..];
+        try { return new CssArtworkImage(DecodeCompiledIconImage(payload), tintWithCurrentColor); }
+        catch (Exception error) when (error is not OutOfMemoryException and not StackOverflowException)
+        { throw new InvalidDataException($"The compiled {role} artwork image is invalid.", error); }
+    }
+
+    /// <summary>Creates a registry containing Gubb's built-in element kinds, properties, events and style properties.</summary>
+    /// <returns>A new registry that applications may extend before loading compiled descriptions.</returns>
     public static CompiledUiRegistry CreateDefault()
     {
+        static TextEditorHighlightRoleColour DecodeHighlightRoleColour(CompiledValue value) =>
+            value.Value is RgbColor colour
+                ? TextEditorHighlightRoleColour.Fixed(colour)
+                : TextEditorHighlightRoleColour.CurrentColor;
+
         var registry = new CompiledUiRegistry();
         registry.RegisterKind("element", static () => new UiElement());
         registry.RegisterBuiltInComponentKind();
@@ -468,10 +921,13 @@ public sealed class CompiledUiRegistry
             static (element, value) => ((Image)element).Source = CanonicalPngPayload.DecodeImage((string)value.Value!),
             static value => value.Kind == CompiledValueKind.String && value.Value is string payload && CanonicalPngPayload.IsValid(payload));
         registry.RegisterKind<UiElement>("filebrowser", static () => throw new InvalidOperationException("The authored FileBrowser requires an ordinary hosted UiForm."));
-        registry.RegisterKind("timepicker", static () => new TimePicker(TimeOnly.MinValue));
+        registry.RegisterBuiltInTimePickerKind();
         registry.RegisterProperty("timepicker", "selected-time", CompiledValueKind.String,
             static (element, value) => ((TimePicker)element).SelectedTime = TimeOnly.ParseExact((string)value.Value!, "HH:mm:ss", CultureInfo.InvariantCulture),
             static value => value.Kind == CompiledValueKind.String && value.Value is string text && CompiledUiCodec.TryParseCanonicalTime(text, out _));
+        registry.RegisterProperty("timepicker", "picker-mode", CompiledValueKind.String,
+            static (element, value) => ((TimePicker)element).VerifyCompiledMode((string)value.Value! == "masked"),
+            static value => value.Kind == CompiledValueKind.String && value.Value is "masked");
         registry.RegisterKind("colourpicker", static () => new ColourPicker(new RgbColor(0, 0, 0)));
         registry.RegisterProperty("colourpicker", "selected-colour", CompiledValueKind.RgbColor,
             static (element, value) => ((ColourPicker)element).SelectedColour = (RgbColor)value.Value!,
@@ -480,6 +936,9 @@ public sealed class CompiledUiRegistry
         registry.RegisterProperty("datepicker", "selected-date", CompiledValueKind.String,
             static (element, value) => ((DatePicker)element).SelectedDate = DateOnly.ParseExact((string)value.Value!, "yyyy-MM-dd", CultureInfo.InvariantCulture),
             static value => value.Kind == CompiledValueKind.String && value.Value is string date && CompiledUiCodec.TryParseCanonicalDate(date, out _));
+        registry.RegisterProperty("datepicker", "picker-mode", CompiledValueKind.String,
+            static (element, value) => ((DatePicker)element).VerifyCompiledMode((string)value.Value! == "masked"),
+            static value => value.Kind == CompiledValueKind.String && value.Value is "masked");
         registry.RegisterBuiltInCalendarKind();
         registry.RegisterProperty("calendar", "model", CompiledValueKind.String,
             static (element, value) =>
@@ -678,6 +1137,30 @@ public sealed class CompiledUiRegistry
         registry.RegisterProperty("checkbox", "is-checked", CompiledValueKind.Boolean,
             static (e, v) => ((CheckBox)e).IsChecked = (bool)v.Value!,
             static v => v.Kind == CompiledValueKind.Boolean && v.Value is bool);
+        registry.RegisterProperty("checkbox", "check-mode", CompiledValueKind.String,
+            static (e, v) =>
+            {
+                CheckBox checkBox = (CheckBox)e;
+                switch ((string)v.Value!)
+                {
+                    case "three-state": checkBox.ThreeState = true; break;
+                    case "three-state-indeterminate":
+                        checkBox.ThreeState = true;
+                        checkBox.CheckState = CheckBoxCheckState.Indeterminate;
+                        break;
+                    case "switch-three-state":
+                        checkBox.Appearance = CheckBoxAppearance.Switch;
+                        checkBox.ThreeState = true;
+                        break;
+                    case "switch-three-state-indeterminate":
+                        checkBox.Appearance = CheckBoxAppearance.Switch;
+                        checkBox.ThreeState = true;
+                        checkBox.CheckState = CheckBoxCheckState.Indeterminate;
+                        break;
+                    case "switch": checkBox.Appearance = CheckBoxAppearance.Switch; break;
+                }
+            },
+            static v => v.Kind == CompiledValueKind.String && (v.Value is "three-state" or "three-state-indeterminate" or "switch" or "switch-three-state" or "switch-three-state-indeterminate"));
         registry.RegisterProperty("textbox", "is-enabled", CompiledValueKind.Boolean,
             static (e, v) => e.IsEnabled = (bool)v.Value!,
             static v => v.Kind == CompiledValueKind.Boolean && v.Value is bool);
@@ -708,6 +1191,12 @@ public sealed class CompiledUiRegistry
         registry.RegisterProperty("label", "icon-png", CompiledValueKind.String,
             static (element, value) => ((Label)element).Icon = CanonicalPngPayload.DecodeImage((string)value.Value!),
             static value => value.Kind == CompiledValueKind.String && value.Value is string payload && CanonicalPngPayload.IsValid(payload));
+        registry.RegisterProperty("button", "icon-svg", CompiledValueKind.String,
+            static (element, value) => ((Button)element).Icon = CanonicalSvgPayload.DecodeImage((string)value.Value!),
+            static value => value.Kind == CompiledValueKind.String && value.Value is string payload && CanonicalSvgPayload.IsValid(payload));
+        registry.RegisterProperty("label", "icon-svg", CompiledValueKind.String,
+            static (element, value) => ((Label)element).Icon = CanonicalSvgPayload.DecodeImage((string)value.Value!),
+            static value => value.Kind == CompiledValueKind.String && value.Value is string payload && CanonicalSvgPayload.IsValid(payload));
         registry.RegisterProperty("checkbox", "is-tab-stop", CompiledValueKind.Boolean,
             static (e, v) => ((CheckBox)e).IsTabStop = (bool)v.Value!,
             static v => v.Kind == CompiledValueKind.Boolean && v.Value is bool);
@@ -786,6 +1275,32 @@ public sealed class CompiledUiRegistry
             static v => (RgbColor)v.Value!);
         registry.RegisterStyleProperty(StyleProperties.SliderFocusOutlineColor.Name, StyleProperties.SliderFocusOutlineColor, CompiledValueKind.RgbColor,
             static v => (RgbColor)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.SplitterGripInk.Name, StyleProperties.SplitterGripInk, CompiledValueKind.RgbColor,
+            static v => (RgbColor)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.SplitterGripVisible.Name, StyleProperties.SplitterGripVisible, CompiledValueKind.Boolean,
+            static v => (bool)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.SplitterGripMarkLength.Name, StyleProperties.SplitterGripMarkLength, CompiledValueKind.Number,
+            static v => (double)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.SplitterGripMarkThickness.Name, StyleProperties.SplitterGripMarkThickness, CompiledValueKind.Number,
+            static v => (double)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.SplitterGripMarkGap.Name, StyleProperties.SplitterGripMarkGap, CompiledValueKind.Number,
+            static v => (double)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.BarChartAxisInk.Name, StyleProperties.BarChartAxisInk, CompiledValueKind.RgbColor,
+            static v => (RgbColor)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.BarChartLabelInk.Name, StyleProperties.BarChartLabelInk, CompiledValueKind.NullableRgbColor,
+            static v => (RgbColor?)v.Value);
+        registry.RegisterStyleProperty(StyleProperties.BarChartSeriesInk.Name, StyleProperties.BarChartSeriesInk, CompiledValueKind.NullableRgbColor,
+            static v => (RgbColor?)v.Value);
+        registry.RegisterStyleProperty(StyleProperties.BarChartAxisThickness.Name, StyleProperties.BarChartAxisThickness, CompiledValueKind.Number,
+            static v => (double)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.BarChartValueBand.Name, StyleProperties.BarChartValueBand, CompiledValueKind.Number,
+            static v => (double)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.BarChartLabelBand.Name, StyleProperties.BarChartLabelBand, CompiledValueKind.Number,
+            static v => (double)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.BarChartBandGap.Name, StyleProperties.BarChartBandGap, CompiledValueKind.Number,
+            static v => (double)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.BarChartBarInset.Name, StyleProperties.BarChartBarInset, CompiledValueKind.Number,
+            static v => (double)v.Value!);
         registry.RegisterStyleProperty(StyleProperties.ChoiceFaceColor.Name, StyleProperties.ChoiceFaceColor, CompiledValueKind.NullableRgbColor,
             static v => (RgbColor?)v.Value);
         registry.RegisterStyleProperty(StyleProperties.ChoiceEdgeColor.Name, StyleProperties.ChoiceEdgeColor, CompiledValueKind.NullableRgbColor,
@@ -794,6 +1309,63 @@ public sealed class CompiledUiRegistry
             static v => (RgbColor?)v.Value);
         registry.RegisterStyleProperty(StyleProperties.ChoiceMarkColor.Name, StyleProperties.ChoiceMarkColor, CompiledValueKind.NullableRgbColor,
             static v => (RgbColor?)v.Value);
+        registry.RegisterStyleProperty(StyleProperties.ChoiceMarkImage.Name, StyleProperties.ChoiceMarkImage, CompiledValueKind.String,
+            static v => DecodeCompiledIconImageOrNone((string)v.Value!));
+        registry.RegisterStyleProperty(StyleProperties.ListBoxFileImage.Name, StyleProperties.ListBoxFileImage, CompiledValueKind.String,
+            static v => DecodeCompiledIconImageOrNone((string)v.Value!));
+        registry.RegisterStyleProperty(StyleProperties.ListBoxFolderImage.Name, StyleProperties.ListBoxFolderImage, CompiledValueKind.String,
+            static v => DecodeCompiledIconImageOrNone((string)v.Value!));
+        registry.RegisterStyleProperty(StyleProperties.ListBoxRowIconLeading.Name, StyleProperties.ListBoxRowIconLeading, CompiledValueKind.Number,
+            static v => (double)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.ListBoxRowIconSize.Name, StyleProperties.ListBoxRowIconSize, CompiledValueKind.Number,
+            static v => (double)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.ListBoxRowTextOffset.Name, StyleProperties.ListBoxRowTextOffset, CompiledValueKind.Number,
+            static v => (double)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.ControlFocusMarkColor.Name, StyleProperties.ControlFocusMarkColor, CompiledValueKind.NullableRgbColor,
+            static v => (RgbColor?)v.Value);
+        registry.RegisterStyleProperty(StyleProperties.CheckBoxFocusFallbackColor.Name, StyleProperties.CheckBoxFocusFallbackColor, CompiledValueKind.RgbColor, static v => (RgbColor)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.RadioButtonFocusFallbackColor.Name, StyleProperties.RadioButtonFocusFallbackColor, CompiledValueKind.RgbColor, static v => (RgbColor)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.ChoiceMarkerSize.Name, StyleProperties.ChoiceMarkerSize, CompiledValueKind.Number, static v => (double)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.ChoiceMarkerInset.Name, StyleProperties.ChoiceMarkerInset, CompiledValueKind.Number, static v => (double)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.ChoiceMarkerEdge.Name, StyleProperties.ChoiceMarkerEdge, CompiledValueKind.Number, static v => (double)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.CheckBoxMarkExtent.Name, StyleProperties.CheckBoxMarkExtent, CompiledValueKind.Number, static v => (double)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.CheckBoxFocusEdge.Name, StyleProperties.CheckBoxFocusEdge, CompiledValueKind.Number, static v => (double)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.RadioButtonMarkExtent.Name, StyleProperties.RadioButtonMarkExtent, CompiledValueKind.Number, static v => (double)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.RadioButtonFocusInset.Name, StyleProperties.RadioButtonFocusInset, CompiledValueKind.Number, static v => (double)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.RadioButtonFocusEdge.Name, StyleProperties.RadioButtonFocusEdge, CompiledValueKind.Number, static v => (double)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.TogglePressedStripThickness.Name, StyleProperties.TogglePressedStripThickness, CompiledValueKind.Number, static v => (double)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.ToggleFocusInset.Name, StyleProperties.ToggleFocusInset, CompiledValueKind.Number, static v => (double)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.ToggleFocusEdge.Name, StyleProperties.ToggleFocusEdge, CompiledValueKind.Number, static v => (double)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.LinkFocusInset.Name, StyleProperties.LinkFocusInset, CompiledValueKind.Number, static v => (double)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.LinkFocusEdge.Name, StyleProperties.LinkFocusEdge, CompiledValueKind.Number, static v => (double)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.DropDownArrowWidth.Name, StyleProperties.DropDownArrowWidth, CompiledValueKind.Number, static v => (double)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.DropDownTextLeadingInset.Name, StyleProperties.DropDownTextLeadingInset, CompiledValueKind.Number, static v => (double)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.DropDownTextTrailingReserve.Name, StyleProperties.DropDownTextTrailingReserve, CompiledValueKind.Number, static v => (double)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.SliderThumbSize.Name, StyleProperties.SliderThumbSize, CompiledValueKind.Number, static v => (double)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.SliderTrackThickness.Name, StyleProperties.SliderTrackThickness, CompiledValueKind.Number, static v => (double)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.SliderFocusEdge.Name, StyleProperties.SliderFocusEdge, CompiledValueKind.Number, static v => (double)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.ToggleCheckedDarkMarkInk.Name, StyleProperties.ToggleCheckedDarkMarkInk, CompiledValueKind.RgbColor,
+            static v => (RgbColor)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.ToggleCheckedLightMarkInk.Name, StyleProperties.ToggleCheckedLightMarkInk, CompiledValueKind.RgbColor,
+            static v => (RgbColor)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.ToggleCheckedMarkHeight.Name, StyleProperties.ToggleCheckedMarkHeight, CompiledValueKind.Number,
+            static v => (double)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.TogglePressedMarkFactor.Name, StyleProperties.TogglePressedMarkFactor, CompiledValueKind.Number,
+            static v => (double)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.LinkLabelIdleUnderlineThickness.Name, StyleProperties.LinkLabelIdleUnderlineThickness, CompiledValueKind.Number,
+            static v => (double)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.LinkLabelPressedUnderlineThickness.Name, StyleProperties.LinkLabelPressedUnderlineThickness, CompiledValueKind.Number,
+            static v => (double)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.IconSlotWidth.Name, StyleProperties.IconSlotWidth, CompiledValueKind.Number,
+            static v => (double)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.IconSlotHeight.Name, StyleProperties.IconSlotHeight, CompiledValueKind.Number,
+            static v => (double)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.ProgressFillColor.Name, StyleProperties.ProgressFillColor, CompiledValueKind.NullableRgbColor,
+            static v => (RgbColor?)v.Value);
+        registry.RegisterStyleProperty(StyleProperties.DropDownListFrameColor.Name, StyleProperties.DropDownListFrameColor, CompiledValueKind.RgbColor,
+            static v => (RgbColor)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.DropDownListPressedFrameColor.Name, StyleProperties.DropDownListPressedFrameColor, CompiledValueKind.RgbColor,
+            static v => (RgbColor)v.Value!);
         registry.RegisterStyleProperty(StyleProperties.MenuCheckColor.Name, StyleProperties.MenuCheckColor, CompiledValueKind.NullableRgbColor,
             static v => (RgbColor?)v.Value);
         registry.RegisterStyleProperty(StyleProperties.CompiledRangeFace.Name, StyleProperties.CompiledRangeFace,
@@ -818,6 +1390,22 @@ public sealed class CompiledUiRegistry
             });
         registry.RegisterStyleProperty(StyleProperties.ScrollBarThumbWidth.Name, StyleProperties.ScrollBarThumbWidth,
             CompiledValueKind.Number, static v => (double?) (double)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.ScrollBarMinimumThumbLength.Name, StyleProperties.ScrollBarMinimumThumbLength,
+            CompiledValueKind.Number, static v => (double)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.DataGridRowHeight.Name, StyleProperties.DataGridRowHeight,
+            CompiledValueKind.LayoutLength, static v => (LayoutLength)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.DataGridHeaderHeight.Name, StyleProperties.DataGridHeaderHeight,
+            CompiledValueKind.LayoutLength, static v => (LayoutLength)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.DataGridScrollBarThickness.Name, StyleProperties.DataGridScrollBarThickness,
+            CompiledValueKind.LayoutLength, static v => (LayoutLength)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.DataGridBaselineRowsViewportHeight.Name, StyleProperties.DataGridBaselineRowsViewportHeight,
+            CompiledValueKind.LayoutLength, static v => (LayoutLength)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.DataGridValidationBandHeight.Name, StyleProperties.DataGridValidationBandHeight,
+            CompiledValueKind.LayoutLength, static v => (LayoutLength)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.TextEditorScrollBarGutterWidth.Name, StyleProperties.TextEditorScrollBarGutterWidth,
+            CompiledValueKind.Number, static v => (double)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.TextEditorScrollBarSeparatorWidth.Name, StyleProperties.TextEditorScrollBarSeparatorWidth,
+            CompiledValueKind.Number, static v => (double)v.Value!);
         registry.RegisterStyleProperty(StyleProperties.ScrollBarThumbRadius.Name, StyleProperties.ScrollBarThumbRadius,
             CompiledValueKind.Number, static v => (double?) (double)v.Value!);
         registry.RegisterStyleProperty(StyleProperties.ScrollBarThumbColor.Name, StyleProperties.ScrollBarThumbColor,
@@ -828,6 +1416,37 @@ public sealed class CompiledUiRegistry
             static v => (RgbColor)v.Value!);
         registry.RegisterStyleProperty(StyleProperties.TextEditorFocusFrameColor.Name, StyleProperties.TextEditorFocusFrameColor, CompiledValueKind.RgbColor,
             static v => (RgbColor)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.TextEditorFrameWidth.Name, StyleProperties.TextEditorFrameWidth, CompiledValueKind.Number,
+            static v => (double)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.TextEditorCaretColor.Name, StyleProperties.TextEditorCaretColor, CompiledValueKind.NullableRgbColor,
+            static v => (RgbColor?)v.Value);
+        registry.RegisterStyleProperty(StyleProperties.TextEditorCaretWidth.Name, StyleProperties.TextEditorCaretWidth, CompiledValueKind.Number,
+            static v => (double)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.TextEditorPlaceholderColor.Name, StyleProperties.TextEditorPlaceholderColor, CompiledValueKind.NullableRgbColor,
+            static v => (RgbColor?)v.Value);
+        registry.RegisterStyleProperty(StyleProperties.TextBoxPlaceholderItalic.Name, StyleProperties.TextBoxPlaceholderItalic, CompiledValueKind.Boolean,
+            static v => (bool)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.TextEditorSelectionColor.Name, StyleProperties.TextEditorSelectionColor, CompiledValueKind.NullableRgbColor,
+            static v => (RgbColor?)v.Value);
+        registry.RegisterStyleProperty(StyleProperties.TextEditorHighlightCommentColor.Name, StyleProperties.TextEditorHighlightCommentColor, CompiledValueKind.NullableRgbColor, DecodeHighlightRoleColour);
+        registry.RegisterStyleProperty(StyleProperties.TextEditorHighlightStringColor.Name, StyleProperties.TextEditorHighlightStringColor, CompiledValueKind.NullableRgbColor, DecodeHighlightRoleColour);
+        registry.RegisterStyleProperty(StyleProperties.TextEditorHighlightKeywordColor.Name, StyleProperties.TextEditorHighlightKeywordColor, CompiledValueKind.NullableRgbColor, DecodeHighlightRoleColour);
+        registry.RegisterStyleProperty(StyleProperties.TextEditorHighlightNumberColor.Name, StyleProperties.TextEditorHighlightNumberColor, CompiledValueKind.NullableRgbColor, DecodeHighlightRoleColour);
+        registry.RegisterStyleProperty(StyleProperties.TextEditorHighlightTagColor.Name, StyleProperties.TextEditorHighlightTagColor, CompiledValueKind.NullableRgbColor, DecodeHighlightRoleColour);
+        registry.RegisterStyleProperty(StyleProperties.TextEditorHighlightEntityColor.Name, StyleProperties.TextEditorHighlightEntityColor, CompiledValueKind.NullableRgbColor, DecodeHighlightRoleColour);
+        registry.RegisterStyleProperty(StyleProperties.TextEditorHighlightPropertyColor.Name, StyleProperties.TextEditorHighlightPropertyColor, CompiledValueKind.NullableRgbColor, DecodeHighlightRoleColour);
+        registry.RegisterStyleProperty(StyleProperties.TextEditorHighlightLengthColor.Name, StyleProperties.TextEditorHighlightLengthColor, CompiledValueKind.NullableRgbColor, DecodeHighlightRoleColour);
+        registry.RegisterStyleProperty(StyleProperties.TextEditorHighlightPunctuationColor.Name, StyleProperties.TextEditorHighlightPunctuationColor, CompiledValueKind.NullableRgbColor, DecodeHighlightRoleColour);
+        registry.RegisterStyleProperty(StyleProperties.TextEditorHighlightAttributeColor.Name, StyleProperties.TextEditorHighlightAttributeColor, CompiledValueKind.NullableRgbColor, DecodeHighlightRoleColour);
+        registry.RegisterStyleProperty(StyleProperties.TextEditorHighlightValueColor.Name, StyleProperties.TextEditorHighlightValueColor, CompiledValueKind.NullableRgbColor, DecodeHighlightRoleColour);
+        registry.RegisterStyleProperty(StyleProperties.TextBoxFrameColor.Name, StyleProperties.TextBoxFrameColor, CompiledValueKind.RgbColor,
+            static v => (RgbColor)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.TextBoxFocusFrameColor.Name, StyleProperties.TextBoxFocusFrameColor, CompiledValueKind.RgbColor,
+            static v => (RgbColor)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.TextBoxFrameWidth.Name, StyleProperties.TextBoxFrameWidth, CompiledValueKind.Number,
+            static v => (double)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.TextBoxTextInset.Name, StyleProperties.TextBoxTextInset, CompiledValueKind.Number,
+            static v => (double)v.Value!);
         registry.RegisterStyleProperty(StyleProperties.TextEditorFarEdgeColor.Name, StyleProperties.TextEditorFarEdgeColor, CompiledValueKind.NullableRgbColor,
             static v => (RgbColor?)v.Value);
         registry.RegisterStyleProperty(StyleProperties.FileChooserRowFarEdgeColor.Name, StyleProperties.FileChooserRowFarEdgeColor, CompiledValueKind.NullableRgbColor,
@@ -840,6 +1459,16 @@ public sealed class CompiledUiRegistry
             static v => (double)v.Value!);
         registry.RegisterStyleProperty(StyleProperties.TreeViewBranchHaloColor.Name, StyleProperties.TreeViewBranchHaloColor, CompiledValueKind.NullableRgbColor,
             static v => (RgbColor?)v.Value);
+        registry.RegisterStyleProperty(StyleProperties.TreeViewBranchHaloExtraWidth.Name, StyleProperties.TreeViewBranchHaloExtraWidth, CompiledValueKind.Number,
+            static v => (double)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.ListViewCellInsetLeft.Name, StyleProperties.ListViewCellInsetLeft, CompiledValueKind.Number,
+            static v => (double)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.ListViewCellInsetRight.Name, StyleProperties.ListViewCellInsetRight, CompiledValueKind.Number,
+            static v => (double)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.ListViewCellInsetTop.Name, StyleProperties.ListViewCellInsetTop, CompiledValueKind.Number,
+            static v => (double)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.ListViewCellInsetBottom.Name, StyleProperties.ListViewCellInsetBottom, CompiledValueKind.Number,
+            static v => (double)v.Value!);
         registry.RegisterStyleProperty("background-color", StyleProperties.BackgroundColor, CompiledValueKind.NullableRgbaColor,
             static v => (RgbaColor?)v.Value);
         registry.RegisterStyleProperty("background-image", StyleProperties.BackgroundImage, CompiledValueKind.String,
@@ -862,6 +1491,30 @@ public sealed class CompiledUiRegistry
                 "none" or "xp-blue" => (string)v.Value!,
                 _ => throw new InvalidDataException("The compiled caption frame artwork is unsupported.")
             });
+        registry.RegisterStyleProperty(StyleProperties.CaptionArtworkImage.Name, StyleProperties.CaptionArtworkImage, CompiledValueKind.String,
+            static v => DecodeCompiledCssArtwork((string)v.Value!, "caption"));
+        registry.RegisterStyleProperty(StyleProperties.ButtonArtworkImage.Name, StyleProperties.ButtonArtworkImage, CompiledValueKind.String,
+            static v => DecodeCompiledCssArtwork((string)v.Value!, "button"));
+        registry.RegisterStyleProperty(StyleProperties.PreviewSelectionColor.Name, StyleProperties.PreviewSelectionColor,
+            CompiledValueKind.RgbColor, static v => (RgbColor)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.PreviewSelectionThickness.Name, StyleProperties.PreviewSelectionThickness,
+            CompiledValueKind.Number, static v => (double)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.PreviewInsertionColor.Name, StyleProperties.PreviewInsertionColor,
+            CompiledValueKind.RgbColor, static v => (RgbColor)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.PreviewInsertionThickness.Name, StyleProperties.PreviewInsertionThickness,
+            CompiledValueKind.Number, static v => (double)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.PreviewInsertionArmLength.Name, StyleProperties.PreviewInsertionArmLength,
+            CompiledValueKind.Number, static v => (double)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.PreviewInsertionBracketHeight.Name, StyleProperties.PreviewInsertionBracketHeight,
+            CompiledValueKind.Number, static v => (double)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.PreviewDesignerContrastColor.Name, StyleProperties.PreviewDesignerContrastColor,
+            CompiledValueKind.RgbColor, static v => (RgbColor)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.PreviewDesignerOutlineThickness.Name, StyleProperties.PreviewDesignerOutlineThickness,
+            CompiledValueKind.Number, static v => (double)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.PreviewDesignerInset.Name, StyleProperties.PreviewDesignerInset,
+            CompiledValueKind.Number, static v => (double)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.PreviewDesignerLineInset.Name, StyleProperties.PreviewDesignerLineInset,
+            CompiledValueKind.Number, static v => (double)v.Value!);
         registry.RegisterStyleProperty("border-radius", StyleProperties.BorderRadius, CompiledValueKind.Number,
             static v => (double)v.Value!);
         registry.RegisterStyleProperty("transition", StyleProperties.Transition, CompiledValueKind.String,
@@ -913,6 +1566,12 @@ public sealed class CompiledUiRegistry
                 "normal" => WhiteSpaceMode.Normal, "nowrap" => WhiteSpaceMode.NoWrap,
                 "pre" => WhiteSpaceMode.Pre, "pre-wrap" => WhiteSpaceMode.PreWrap,
                 _ => throw new InvalidDataException("The white-space value is unsupported.")
+            });
+        registry.RegisterStyleProperty("text-overflow", StyleProperties.TextOverflow, CompiledValueKind.String,
+            static v => (string)v.Value! switch
+            {
+                "clip" => TextOverflowMode.Clip, "ellipsis" => TextOverflowMode.Ellipsis,
+                _ => throw new InvalidDataException("The text-overflow value is unsupported.")
             });
         registry.RegisterStyleProperty("visibility", StyleProperties.Visibility, CompiledValueKind.String,
             static v => (string)v.Value! switch
@@ -1002,12 +1661,13 @@ public sealed class CompiledUiRegistry
                 "visible" => OverflowMode.Visible,
                 "auto" => OverflowMode.Auto,
                 "clip" => OverflowMode.Clip,
+                "hidden" => OverflowMode.Hidden,
                 _ => throw new InvalidDataException("The overflow-y value is unsupported.")
             });
         registry.RegisterStyleProperty("overflow-x", LayoutProperties.OverflowX, CompiledValueKind.String,
             static value => (string)value.Value! switch
             {
-                "visible" => OverflowMode.Visible, "auto" => OverflowMode.Auto, "clip" => OverflowMode.Clip,
+                "visible" => OverflowMode.Visible, "auto" => OverflowMode.Auto, "clip" => OverflowMode.Clip, "hidden" => OverflowMode.Hidden,
                 _ => throw new InvalidDataException("The overflow-x value is unsupported.")
             });
         registry.RegisterStyleProperty("box-sizing", LayoutProperties.BoxSizing, CompiledValueKind.String,

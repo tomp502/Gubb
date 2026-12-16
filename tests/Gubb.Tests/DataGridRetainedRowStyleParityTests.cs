@@ -27,7 +27,7 @@ public sealed class DataGridRetainedRowStyleParityTests
         var initialColour = new RgbColor(24, 48, 72);
         var changedColour = new RgbColor(72, 48, 24);
         root.LocalStyle.Set(StyleProperties.Color, initialColour);
-        root.Add(grid);
+        root.AddChild(grid);
         root.SetStyleSheets([new StyleSheet([
             new StyleRule("input", new StyleDeclaration<FontWeight>(StyleProperties.FontWeight,
                 StyleValue<FontWeight>.From(FontWeight.Bold)))
@@ -68,12 +68,68 @@ public sealed class DataGridRetainedRowStyleParityTests
             "inherited value or provenance differs from a forced full resolve after the same row remains realised");
     }
 
+    [Test]
+    public void Keyed_reorder_retains_rows_in_model_order_and_recomputes_position_sensitive_style()
+    {
+        using var root = new UiRoot();
+        var grid = new DataGrid([new DataGridColumn("Value", 120)], []);
+        grid.TrySetKeyedRows([
+            new DataGridKeyedRow("first", ["one"]),
+            new DataGridKeyedRow("moving", ["two"]),
+            new DataGridKeyedRow("last", ["three"])
+        ]);
+        var secondColour = new RgbColor(190, 30, 40);
+        var thirdColour = new RgbColor(30, 50, 190);
+        root.AddChild(grid);
+        root.SetStyleSheets([new StyleSheet([
+            new StyleRule("div > div:nth-child(2) input",
+                new StyleDeclaration<RgbColor>(StyleProperties.Color, StyleValue<RgbColor>.From(secondColour))),
+            new StyleRule("div > div:nth-child(3) input",
+                new StyleDeclaration<RgbColor>(StyleProperties.Color, StyleValue<RgbColor>.From(thirdColour)))
+        ])]);
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            prepareText: MeasureText, measureText: MeasureMetrics);
+        var viewport = new LogicalBounds(0, 0, 600, 320);
+        coordinator.Update(viewport);
+
+        Assert.That(grid.TryGetTestingRowElement(0, out UiElement? firstRow, out _), Is.True);
+        Assert.That(grid.TryGetTestingRowElement(1, out UiElement? movingRow, out _), Is.True);
+        Assert.That(grid.TryGetTestingRowElement(2, out UiElement? lastRow, out _), Is.True);
+        Assert.That(grid.TryGetTestingCell(1, 0, out Control? movingCell, out long movingIdentity), Is.True);
+        Assert.That(Snapshot((UiElement)movingCell!).Colour.Value, Is.EqualTo(secondColour));
+
+        Assert.That(grid.TrySetKeyedRows([
+            new DataGridKeyedRow("last", ["three"]),
+            new DataGridKeyedRow("first", ["one"]),
+            new DataGridKeyedRow("moving", ["two"])
+        ]), Is.True);
+        coordinator.Update(viewport);
+
+        Assert.That(grid.RowsContainerForStyleResolution.Children,
+            Is.EqualTo(new UiNode[] { lastRow!, firstRow!, movingRow! }));
+        Assert.That(grid.TryGetTestingRowElement(2, out UiElement? retainedMovingRow, out _), Is.True);
+        Assert.That(retainedMovingRow, Is.SameAs(movingRow));
+        Assert.That(grid.TryGetTestingCell(2, 0, out Control? retainedMovingCell, out long retainedIdentity), Is.True);
+        Assert.That(retainedMovingCell, Is.SameAs(movingCell));
+        Assert.That(retainedIdentity, Is.EqualTo(movingIdentity));
+        var retainedStyle = Snapshot((UiElement)retainedMovingCell!);
+        Assert.That(retainedStyle.Colour.Value, Is.EqualTo(thirdColour));
+        Assert.That(retainedStyle.Colour.Source.Origin, Is.EqualTo(StyleOrigin.Author));
+
+        _ = new StyleResolver().Update(root, viewport.Width, viewport.Height);
+        Assert.That(grid.TryGetTestingCell(2, 0, out Control? afterFullResolve, out long afterFullResolveIdentity), Is.True);
+        Assert.That(afterFullResolve, Is.SameAs(movingCell));
+        Assert.That(afterFullResolveIdentity, Is.EqualTo(movingIdentity));
+        Assert.That(Snapshot((UiElement)afterFullResolve!), Is.EqualTo(retainedStyle),
+            "the retained row's position-sensitive style must match a full resolve after reordering");
+    }
+
     private static void RetainedRowMatchesFullResolve(bool positionSensitive)
     {
         using var root = new UiRoot();
         var grid = new DataGrid([new DataGridColumn("Value", 120)],
             Enumerable.Range(0, 20).Select(index => (IReadOnlyList<string>)[$"row {index}"]));
-        root.Add(grid);
+        root.AddChild(grid);
         string selector = positionSensitive ? "div > div:nth-child(5) input" : "input";
         root.SetStyleSheets([new StyleSheet([
             new StyleRule(selector,
@@ -122,9 +178,9 @@ public sealed class DataGridRetainedRowStyleParityTests
     private static (EffectiveStyle<RgbColor> Colour, EffectiveStyle<FontWeight> Weight,
         EffectiveStyle<RgbaColor?> Background) Snapshot(UiElement element)
     {
-        Assert.That(element.TryGetEffective(StyleProperties.Color, out EffectiveStyle<RgbColor> colour), Is.True);
-        Assert.That(element.TryGetEffective(StyleProperties.FontWeight, out EffectiveStyle<FontWeight> weight), Is.True);
-        Assert.That(element.TryGetEffective(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> background), Is.True);
+        Assert.That(element.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> colour), Is.True);
+        Assert.That(element.TryGetEffectiveStyle(StyleProperties.FontWeight, out EffectiveStyle<FontWeight> weight), Is.True);
+        Assert.That(element.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> background), Is.True);
         return (colour, weight, background);
     }
 

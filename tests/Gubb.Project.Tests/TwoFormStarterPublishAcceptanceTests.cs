@@ -96,7 +96,7 @@ public sealed class TwoFormStarterPublishAcceptanceTests
     private static void SetFormMetadata(string projectFile, string identity, string name, string value)
     {
         XDocument document = XDocument.Load(projectFile);
-        XElement form = document.Descendants("GubbStarterForm").Single(item => (string?)item.Attribute("Include") == identity);
+        XElement form = document.Descendants("GubbForm").Single(item => (string?)item.Attribute("Include") == identity);
         form.SetAttributeValue(name, value);
         document.Save(projectFile);
     }

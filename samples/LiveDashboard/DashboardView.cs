@@ -43,9 +43,9 @@ internal sealed class DashboardView : IDisposable
             };
             prepared = CompiledUiLoader.PrepareForRoot(_root, description, handlers);
             _prepared = prepared;
-            _root.SetThemeStyleSheets([SuppliedThemes.WinFormsLight]);
+            _root.SetThemeStyleSheets([SuppliedThemes.GubbLight]);
             _root.SetStyleSheets([prepared.StyleSheet]);
-            _root.Add(prepared.Instance);
+            _root.AddChild(prepared.Instance);
 
             UiInstance ui = prepared.Instance;
             _typing = ui.Find<TextBox>("typing")
@@ -104,7 +104,7 @@ internal sealed class DashboardView : IDisposable
     internal void SetPriceFlash(int row, int column, RgbaColor? tint) => _table.SetPriceFlash(row, column, tint);
     internal void MeasureViewportHeight()
     {
-        if (_root.TryGetLayout(_table.BodySlot, out LayoutBox bodyBox))
+        if (_root.TryGetLayoutBounds(_table.BodySlot, out LayoutBox bodyBox))
             _table.SetViewportHeight(bodyBox.ContentBox.Height);
     }
     internal void SetStatus(string text) => _status.Text = text;
@@ -134,7 +134,7 @@ internal sealed class DashboardView : IDisposable
         for (int i = 0; i < children.Count; i++)
             if (ReferenceEquals(children[i], slot)) { index = i; break; }
         if (index < 0) throw new InvalidOperationException("An authored insertion point is not in its parent.");
-        parent.Insert(index, replacement);
+        parent.InsertChild(index, replacement);
         slot.Dispose();
     }
 

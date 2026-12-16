@@ -165,9 +165,9 @@ internal sealed class ProjectWorkbenchView : IDisposable
         });
         try
         {
-            _root.SetThemeStyleSheets([SuppliedThemes.WinFormsLight]);
+            _root.SetThemeStyleSheets([SuppliedThemes.GubbLight]);
             _root.SetStyleSheets([_prepared.StyleSheet]);
-            _root.Add(_prepared.Instance);
+            _root.AddChild(_prepared.Instance);
             UiInstance ui = _prepared.Instance;
             _tree = ui.Find<TreeView>("tree")
                 ?? throw new InvalidOperationException("The authored TreeView is missing.");
@@ -195,10 +195,6 @@ internal sealed class ProjectWorkbenchView : IDisposable
 
             _fixture.Text = project is null ? "Project: sample unavailable" : $"Project: sample · {project.RootPath}";
             _split.PreferredFirstSize = preferences.ExplorerWidth;
-            _split.FirstPane.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Percentage(100));
-            _split.FirstPane.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
-            _split.SecondPane.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Percentage(100));
-            _split.SecondPane.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
             _editor.IsReadOnly = true;
             _tree.SelectionChanged += TreeSelectionChanged;
             _editor.TextChanged += (_, _) =>
@@ -279,7 +275,7 @@ internal sealed class ProjectWorkbenchView : IDisposable
 
     private void UpdateTreeViewportHeight()
     {
-        if (!_root.TryGetLayout(_tree, out LayoutBox box)) return;
+        if (!_root.TryGetLayoutBounds(_tree, out LayoutBox box)) return;
         LayoutLength height = LayoutLength.Pixels(box.ContentBox.Height);
         if (_tree.ViewportStyle.TryGet(LayoutProperties.Height, out LayoutLength current) && current == height) return;
         _tree.ViewportStyle.Set(LayoutProperties.Height, height);
@@ -571,15 +567,13 @@ internal sealed class ProjectWorkbenchView : IDisposable
 
     private PromptReceipt CreateReceipt(PromptIntent intent, TreeNode? targetNode = null, string? targetPath = null) => new(
         intent, _baseline, _draftRevision, _documentGeneration, _window,
-        _folderSnapshot, _sampleProject, _sampleProject?.RelativeFiles, targetNode, targetPath);
+        _folderSnapshot, targetNode, targetPath);
 
     private bool IsCurrentReceipt(PromptReceipt receipt) =>
         ReferenceEquals(_pendingPrompt, receipt) && IsLiveWindow() &&
         ReferenceEquals(_window, receipt.Window) && ReferenceEquals(_baseline, receipt.Baseline) &&
         _draftRevision == receipt.DraftRevision && _documentGeneration == receipt.DocumentGeneration &&
         ReferenceEquals(_folderSnapshot, receipt.FolderSnapshot) &&
-        ReferenceEquals(_sampleProject, receipt.SampleProject) &&
-        ReferenceEquals(_sampleProject?.RelativeFiles, receipt.SampleFiles) &&
         (receipt.Intent != PromptIntent.FileSelection ||
             receipt.TargetNode is { } targetNode && receipt.TargetPath is { } targetPath &&
             _filePaths.TryGetValue(targetNode, out string? mappedPath) &&
@@ -797,7 +791,7 @@ internal sealed class ProjectWorkbenchView : IDisposable
     private void CompleteDirtyFileSelection(PromptReceipt receipt)
     {
         string targetPath = receipt.TargetPath!;
-        if (!TryPrepareRead(targetPath, receipt.FolderSnapshot, receipt.SampleProject,
+        if (!TryPrepareRead(targetPath, receipt.FolderSnapshot, _sampleProject,
                 out ActiveDocument? document, out string? sampleFile, out Exception? failure))
         {
             if (!IsCurrentReceipt(receipt))
@@ -1082,8 +1076,6 @@ internal sealed class ProjectWorkbenchView : IDisposable
         long documentGeneration,
         UiWindow? window,
         ReadOnlyProjectFolderSnapshot? folderSnapshot,
-        SampleProject? sampleProject,
-        IReadOnlyList<string>? sampleFiles,
         TreeNode? targetNode,
         string? targetPath)
     {
@@ -1093,8 +1085,6 @@ internal sealed class ProjectWorkbenchView : IDisposable
         internal long DocumentGeneration { get; } = documentGeneration;
         internal UiWindow? Window { get; } = window;
         internal ReadOnlyProjectFolderSnapshot? FolderSnapshot { get; } = folderSnapshot;
-        internal SampleProject? SampleProject { get; } = sampleProject;
-        internal IReadOnlyList<string>? SampleFiles { get; } = sampleFiles;
         internal TreeNode? TargetNode { get; } = targetNode;
         internal string? TargetPath { get; } = targetPath;
     }

@@ -155,9 +155,9 @@
             for (var j = 0; j < Forms.Length; j++)
             {
                 if (inputPaths[j].Length != 0 && comparer.Equals(outputPaths[i], inputPaths[j]))
-                    errors.Add("GubbStarterForm output aliases a declared HTML input at '" + outputPaths[i] + "': output declaration { " + declarations[i] + " }, input declaration { " + declarations[j] + " }.");
+                    errors.Add("GubbStarterForm output aliases a declared authoring input at '" + outputPaths[i] + "': output declaration { " + declarations[i] + " }, input declaration { " + declarations[j] + " }.");
                 if (bindingPaths[i].Length != 0 && inputPaths[j].Length != 0 && comparer.Equals(bindingPaths[i], inputPaths[j]))
-                    errors.Add("GubbStarterForm binding output aliases a declared HTML input at '" + bindingPaths[i] + "': output declaration { " + declarations[i] + " }, input declaration { " + declarations[j] + " }.");
+                    errors.Add("GubbStarterForm binding output aliases a declared authoring input at '" + bindingPaths[i] + "': output declaration { " + declarations[i] + " }, input declaration { " + declarations[j] + " }.");
             }
         }
 

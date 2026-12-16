@@ -26,7 +26,7 @@ internal sealed class FrameCaptionLayoutResolver : IDisposable
         StyleSheet[] candidateThemes = themes.ToArray();
         _root.SetThemeStyleSheets(candidateThemes.Select(StableRules).ToArray());
         _resolver.Update(_root);
-        CaptionLayout candidateLayout = _root.TryGetEffective(StyleProperties.CaptionLayout,
+        CaptionLayout candidateLayout = _root.TryGetEffectiveStyle(StyleProperties.CaptionLayout,
             out EffectiveStyle<CaptionLayout> policy) ? policy.Value : CaptionLayout.Ordinary;
         _themes = candidateThemes;
         _layout = candidateLayout;

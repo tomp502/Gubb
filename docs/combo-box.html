@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <script src="theme.js"></script>
+  <title>Suggest destinations while the user types — Gubb 0.8.1</title>
+  <link rel="stylesheet" href="docs.css">
+  <link rel="stylesheet" href="code.css">
+  <script src="code.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8.1</a></header>
+  <div class="docs-layout">
+    <nav class="docs-nav" aria-label="Documentation">
+      <a href="index.html">Docs home</a>
+      <a href="api/index.html">API reference</a>
+      <details class="guide-menu" open>
+        <summary>Guides</summary>
+        <details class="guide-group">
+          <summary>Get started</summary>
+          <a href="first-application.html">Your first Gubb app</a>
+          <a href="form-authoring.html">Three ways to build a form</a>
+          <a href="layout.html">Let the form resize</a>
+          <a href="settings-form.html">Settings form</a>
+          <a href="calculator.html">Calculator</a>
+          <a href="build-and-distribute.html">Build and distribute</a>
+        </details>
+        <details class="guide-group">
+          <summary>Basics</summary>
+          <a href="button.html">Button</a>
+          <a href="label.html">Label</a>
+          <a href="link-label.html">LinkLabel</a>
+          <a href="check-box.html">CheckBox</a>
+          <a href="radio-button.html">RadioButton</a>
+          <a href="toggle-button.html">ToggleButton</a>
+        </details>
+        <details class="guide-group" open>
+          <summary>Text &amp; input</summary>
+          <a href="text-box.html">TextBox</a>
+          <a href="text-editor.html">TextEditor</a>
+          <a href="numeric-up-down.html">NumericUpDown</a>
+          <a href="domain-up-down.html">DomainUpDown</a>
+          <a href="combo-box.html" aria-current="page">ComboBox</a>
+          <a href="drop-down-list.html">DropDownList</a>
+          <a href="date-picker.html">DatePicker</a>
+          <a href="calendar.html">Calendar</a>
+          <a href="time-picker.html">TimePicker</a>
+          <a href="colour-field.html">ColourField</a>
+          <a href="colour-picker.html">ColourPicker</a>
+          <a href="slider.html">Slider</a>
+        </details>
+        <details class="guide-group">
+          <summary>Lists &amp; data</summary>
+          <a href="list-box.html">ListBox</a>
+          <a href="list-view.html">ListView</a>
+          <a href="tree-view.html">TreeView</a>
+          <a href="data-grid.html">DataGrid</a>
+          <a href="property-grid.html">PropertyGrid</a>
+        </details>
+        <details class="guide-group">
+          <summary>Display &amp; commands</summary>
+          <a href="progress-bar.html">ProgressBar</a>
+          <a href="image.html">Image</a>
+          <a href="rectangle.html">Rectangle</a>
+          <a href="rich-text-view.html">RichTextView</a>
+          <a href="tool-bar.html">ToolBar</a>
+          <a href="status-bar.html">StatusBar</a>
+          <a href="bar-chart.html">BarChart</a>
+        </details>
+        <details class="guide-group">
+          <summary>Containers &amp; custom views</summary>
+          <a href="tab-view.html">TabView</a>
+          <a href="group-box.html">GroupBox</a>
+          <a href="expander.html">Expander</a>
+          <a href="split-container.html">SplitContainer</a>
+          <a href="scroll-panel.html">ScrollPanel</a>
+          <a href="scroll-bar.html">ScrollBar</a>
+          <a href="scroll-viewport.html">ScrollViewport</a>
+          <a href="custom-control.html">CustomControl</a>
+          <a href="ui-file-browser.html">UiFileBrowser</a>
+          <a href="ui-preview.html">UiPreview</a>
+          <a href="vulkan-canvas-control.html">VulkanCanvasControl</a>
+          <a href="hosted-vulkan-control.html">HostedVulkanControl</a>
+        </details>
+        <details class="guide-group">
+          <summary>Application guides</summary>
+          <a href="components.html">Components</a>
+          <a href="events.html">Events</a>
+          <a href="binding.html">Binding</a>
+          <a href="styling.html">Styling</a>
+          <a href="themes-and-frames.html">Themes and frames</a>
+          <a href="windows.html">Windows</a>
+          <a href="designer.html">Designer</a>
+          <a href="testing.html">Testing with UiPilot</a>
+          <a href="recipes.html">Application recipes</a>
+          <a href="compiled-format.html">Compiled form format</a>
+          <a href="reference.html">Quick reference</a>
+        </details>
+      </details>
+    </nav>
+    <main id="content" tabindex="-1"><article>
+<h1>Suggest destinations while the user types</h1>
+<p class="lede">Offer familiar destinations but accept a place that is missing from the list. A ComboBox keeps the current text even when no item is selected.</p>
+
+<section aria-labelledby="place">
+  <h2 id="place">Place the ComboBox</h2>
+  <p>In the <a href="first-application.html">starter project</a>, replace <code>Form.html</code> and <code>Form.css</code> with the following. Enable prefix suggestions on the field and give each option a caption. Size the closed field as one control. Gubb places the list when it opens.</p>
+  <pre><code class="language-html">&lt;link rel="stylesheet" href="Form.css"&gt;
+&lt;div class="form"&gt;
+  &lt;label id="heading"&gt;Destination&lt;/label&gt;
+  &lt;div id="destination" data-gubb-combobox="true" data-gubb-suggestions="true"&gt;
+    &lt;option&gt;Leeds&lt;/option&gt;&lt;option&gt;Leicester&lt;/option&gt;&lt;option&gt;York&lt;/option&gt;
+  &lt;/div&gt;
+  &lt;label id="status"&gt;Type a destination&lt;/label&gt;
+&lt;/div&gt;</code></pre>
+  <pre><code class="language-css">.form {
+  display: flex; flex-direction: column; gap: 8px;
+  box-sizing: border-box; width: 100%; height: 100%; padding: 16px;
+}
+#heading, #status { height: 24px; }
+#destination { width: 280px; height: 36px; }</code></pre>
+</section>
+
+<section aria-labelledby="use">
+  <h2 id="use">Distinguish a suggestion from free text</h2>
+  <p>In <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.Starter/StarterForm.cs">StarterForm.cs</a>, remove <code>_count</code> and replace the body of <code>OnLoad</code> with this code.</p>
+  <pre><code class="language-csharp">var destination = GetControl&lt;ComboBox&gt;("destination");
+var status = GetControl&lt;Label&gt;("status");
+destination.ValueChanged += (_, e) =&gt;
+{
+    status.Text = e.NewSelectedIndex == -1
+        ? $"Typed: {e.NewText}"
+        : $"Listed: {e.NewText}";
+};</code></pre>
+  <p>Type “Le” and choose Leeds. The status reads “Listed: Leeds”. Replace the text with Durham and it reads “Typed: Durham”. An exact typed match can also select an item. Use a <a href="drop-down-list.html">DropDownList</a> when only listed choices are valid.</p>
+  <figure><img src="assets/37-starter-combo-box.png" alt="the starter app with “Le” in Destination and the Leeds and Leicester suggestions open"><figcaption>the starter app with “Le” in Destination and the Leeds and Leicester suggestions open</figcaption></figure>
+</section>
+
+<section aria-labelledby="construct">
+  <h2 id="construct">Build it in C#</h2>
+  <p>Create <code>new ComboBox(new[] { "Leeds", "Leicester", "York" }, text: "") { SuggestionsEnabled = true }</code>. Leave suggestions off for an editable field that only opens the list on request.</p>
+  <p class="note-box"><strong>N.B.</strong> Gubb XAML has no <code>ComboBox</code> element. Use the HTML above or the <a href="form-authoring.html">C# form setup</a>.</p>
+  <p>See <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/ComboBoxForm/combo-box-form.html">the sample markup</a> and the <a href="api/Gubb.Controls.ComboBox.html">ComboBox API reference</a>.</p>
+</section>
+    </article></main>
+    <footer>Gubb 0.8.1 · APIs and compiled form formats may change.</footer>
+  </div>
+</body>
+</html>

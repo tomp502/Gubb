@@ -12,10 +12,10 @@ internal sealed unsafe partial class VulkanRenderer
     {
         uint count = 0;
         Check(_vk.EnumerateInstanceExtensionProperties((byte*)null, &count, null), "count instance extensions");
-        var extensions = new ExtensionProperties[count];
-        fixed (ExtensionProperties* data = extensions)
-            Check(_vk.EnumerateInstanceExtensionProperties((byte*)null, &count, data), "enumerate instance extensions");
-        Array.Resize(ref extensions, (int)Math.Min(count, (uint)extensions.Length));
+        ExtensionProperties[] extensions = ReadEnumeration(count,
+            (uint* actualCount, ExtensionProperties* values) =>
+                _vk.EnumerateInstanceExtensionProperties((byte*)null, actualCount, values),
+            "enumerate instance extensions");
         HashSet<string> available = ExtensionNames(extensions);
         var required = new List<string> { KhrSurface.ExtensionName, platformSurfaceExtension };
         foreach (string name in required)
@@ -66,10 +66,9 @@ internal sealed unsafe partial class VulkanRenderer
         Check(_vk.EnumeratePhysicalDevices(_instance, &count, null), "count physical devices");
         if (count == 0)
             throw new InvalidOperationException("No installed Vulkan physical device is exposed by the loader.");
-        var devices = new PhysicalDevice[count];
-        fixed (PhysicalDevice* data = devices)
-            Check(_vk.EnumeratePhysicalDevices(_instance, &count, data), "enumerate physical devices");
-        Array.Resize(ref devices, (int)Math.Min(count, (uint)devices.Length));
+        PhysicalDevice[] devices = ReadEnumeration(count,
+            (uint* actualCount, PhysicalDevice* values) => _vk.EnumeratePhysicalDevices(_instance, actualCount, values),
+            "enumerate physical devices");
         _candidates = devices.OrderBy(device =>
         {
             _vk.GetPhysicalDeviceProperties(device, out PhysicalDeviceProperties properties);
@@ -165,10 +164,10 @@ internal sealed unsafe partial class VulkanRenderer
         _presentFenceSupported = false;
         uint extensionCount = 0;
         Check(_vk.EnumerateDeviceExtensionProperties(_physicalDevice, (byte*)null, &extensionCount, null), "count device extensions");
-        var extensions = new ExtensionProperties[extensionCount];
-        fixed (ExtensionProperties* data = extensions)
-            Check(_vk.EnumerateDeviceExtensionProperties(_physicalDevice, (byte*)null, &extensionCount, data), "enumerate device extensions");
-        Array.Resize(ref extensions, (int)Math.Min(extensionCount, (uint)extensions.Length));
+        ExtensionProperties[] extensions = ReadEnumeration(extensionCount,
+            (uint* actualCount, ExtensionProperties* values) =>
+                _vk.EnumerateDeviceExtensionProperties(_physicalDevice, (byte*)null, actualCount, values),
+            "enumerate device extensions");
         HashSet<string> available = ExtensionNames(extensions);
         if (!available.Contains(KhrSwapchain.ExtensionName))
             throw new InvalidOperationException("The device does not support VK_KHR_swapchain.");
@@ -298,6 +297,18 @@ internal sealed unsafe partial class VulkanRenderer
     }
 
     private static string VersionText(uint version) => $"{version >> 22}.{(version >> 12) & 0x3FF}.{version & 0xFFF}";
+
+    internal unsafe delegate Result Enumeration<T>(uint* count, T* values) where T : unmanaged;
+
+    internal static T[] ReadEnumeration<T>(uint capacity, Enumeration<T> enumerate, string operation) where T : unmanaged
+    {
+        var values = new T[capacity];
+        uint count = capacity;
+        fixed (T* data = values)
+            Check(enumerate(&count, data), operation);
+        Array.Resize(ref values, (int)Math.Min(count, capacity));
+        return values;
+    }
 
     private sealed class HostedPresentationFenceUnavailableException(string message)
         : NotSupportedException(message) { }

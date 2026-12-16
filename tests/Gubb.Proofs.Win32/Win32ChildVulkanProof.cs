@@ -178,8 +178,8 @@ internal sealed class Win32ChildVulkanSample
     internal Win32ChildVulkanSample()
     {
         _pause.Click += (_, _) => TogglePause();
-        Root.Add(_pause);
-        Root.Add(_status);
+        Root.AddChild(_pause);
+        Root.AddChild(_status);
     }
 
     internal void TogglePause()

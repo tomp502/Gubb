@@ -46,7 +46,7 @@ internal static partial class DesignerSourceEdits
     {
         CompiledPropertyValue? iconProperty = null;
         foreach (CompiledPropertyValue? property in node.Properties)
-            if (property?.Key == "icon-png")
+            if (property?.Key is "icon-png" or "icon-svg")
             {
                 if (iconProperty is not null) throw Unsupported("The compiled node repeats icon metadata.");
                 iconProperty = property;
@@ -66,11 +66,12 @@ internal static partial class DesignerSourceEdits
         foreach (var (name, attribute) in image.Attributes)
             if (name is not ("src" or "alt" or "width" or "height"))
                 throw Unsupported($"Unsupported authored icon attribute '{name}'.");
+        string prefix = iconProperty.Key == "icon-svg" ? "data:image/svg+xml;base64," : "data:image/png;base64,";
         if (!image.Attributes.TryGetValue("src", out var sourceAttribute) ||
-            !sourceAttribute.Value.StartsWith("data:image/png;base64,", StringComparison.Ordinal) ||
-            !string.Equals(sourceAttribute.Value["data:image/png;base64,".Length..], expectedPayload, StringComparison.Ordinal) ||
+            !sourceAttribute.Value.StartsWith(prefix, StringComparison.Ordinal) ||
+            !string.Equals(sourceAttribute.Value[prefix.Length..], expectedPayload, StringComparison.Ordinal) ||
             !image.Attributes.TryGetValue("alt", out var altAttribute) || altAttribute.Value.Length != 0)
-            throw Unsupported("The authored icon no longer matches the compiled PNG and empty alt text.");
+            throw Unsupported("The authored icon no longer matches the compiled image and empty alt text.");
         bool hasWidth = image.Attributes.TryGetValue("width", out var width);
         bool hasHeight = image.Attributes.TryGetValue("height", out var height);
         if (hasWidth != hasHeight || hasWidth && (width!.Value != "16" || height!.Value != "16"))
@@ -78,8 +79,8 @@ internal static partial class DesignerSourceEdits
 
         int iconIndex = element.Content.IndexOf(image);
         for (int partIndex = 0; partIndex < iconIndex; partIndex++)
-            if (element.Content[partIndex] is not HtmlUiCompiler.TextPart prefix ||
-                prefix.Value.Any(character => character is not (' ' or '\t' or '\r' or '\n' or '\f')))
+            if (element.Content[partIndex] is not HtmlUiCompiler.TextPart whitespace ||
+                whitespace.Value.Any(character => character is not (' ' or '\t' or '\r' or '\n' or '\f')))
                 throw Unsupported("The authored icon is no longer the leading child.");
         var captionSpans = new List<HtmlUiCompiler.TextPart>();
         for (int partIndex = iconIndex + 1; partIndex < element.Content.Count; partIndex++)

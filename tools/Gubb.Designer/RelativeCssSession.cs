@@ -82,9 +82,8 @@ internal sealed class RelativeCssFile
 
 /// <summary>
 /// Holds linked stylesheet editors and the CSS inputs consumed by the last successful apply.
-/// The Designer view owns editor attachment and disposal; keep tracked editors attached while
-/// hidden because detaching a TextEditor clears its undo history. The view must detach and
-/// dispose files returned as removed, and dispose all remaining editors when the session closes.
+/// The Designer view owns editor attachment and disposal. It must detach and dispose files
+/// returned as removed, and dispose all remaining editors when the session closes.
 /// </summary>
 internal sealed class RelativeCssSession
 {

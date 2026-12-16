@@ -17,12 +17,12 @@ public sealed class FixedLeafFlexRowCoverageTests
         UiElement toolbar = FlexRow(gap: 9);
         Button first = Leaf("Build", 50);
         Button second = Leaf("Ship", 70);
-        toolbar.Add(first);
-        toolbar.Add(second);
+        toolbar.AddChild(first);
+        toolbar.AddChild(second);
         UiElement trailing = Block(width: 40);
-        outer.Add(toolbar);
-        outer.Add(trailing);
-        root.Add(outer);
+        outer.AddChild(toolbar);
+        outer.AddChild(trailing);
+        root.AddChild(outer);
 
         BlockLayoutResult layout = Calculate(root, 240);
         AssertBounds(layout, toolbar, new LogicalBounds(0, 0, 129, 40));
@@ -40,10 +40,10 @@ public sealed class FixedLeafFlexRowCoverageTests
         Button capped = Leaf("Wide", 80);
         capped.LocalStyle.Set(LayoutProperties.MaxWidth, LayoutLength.Pixels(55));
         Button fixedLeaf = Leaf("Fixed", 30);
-        toolbar.Add(capped);
-        toolbar.Add(fixedLeaf);
-        outer.Add(toolbar);
-        root.Add(outer);
+        toolbar.AddChild(capped);
+        toolbar.AddChild(fixedLeaf);
+        outer.AddChild(toolbar);
+        root.AddChild(outer);
 
         BlockLayoutResult layout = Calculate(root, 240);
         AssertBounds(layout, toolbar, new LogicalBounds(0, 0, 90, 40));
@@ -62,11 +62,11 @@ public sealed class FixedLeafFlexRowCoverageTests
         Button second = Leaf("Ship", 60, shrink: 1);
         UiElement trailing = Block(width: 60);
         trailing.LocalStyle.Set(LayoutProperties.FlexShrink, 0d);
-        toolbar.Add(first);
-        toolbar.Add(second);
-        outer.Add(toolbar);
-        outer.Add(trailing);
-        root.Add(outer);
+        toolbar.AddChild(first);
+        toolbar.AddChild(second);
+        outer.AddChild(toolbar);
+        outer.AddChild(trailing);
+        root.AddChild(outer);
 
         BlockLayoutResult layout = Calculate(root, 140);
         LogicalBounds toolbarBounds = Bounds(layout, toolbar);
@@ -82,18 +82,47 @@ public sealed class FixedLeafFlexRowCoverageTests
     }
 
     [Test]
-    public void Fixed_leaf_intrinsic_row_rejects_a_non_control_child()
+    public void Fixed_leaf_intrinsic_row_admits_a_non_control_child()
     {
         var root = new UiRoot();
         UiElement outer = FlexRow(width: 200);
         UiElement toolbar = FlexRow();
-        toolbar.Add(Leaf("Run", 50));
-        toolbar.Add(Block(width: 20));
-        outer.Add(toolbar);
-        root.Add(outer);
+        Button button = Leaf("Run", 50);
+        UiElement block = Block(width: 20);
+        toolbar.AddChild(button);
+        toolbar.AddChild(block);
+        outer.AddChild(toolbar);
+        root.AddChild(outer);
 
-        FlexRowLayoutException error = Assert.Throws<FlexRowLayoutException>(() => Calculate(root, 200))!;
-        Assert.That(error.Message, Does.Contain("A nested flex item requires a definite basis/main size and an explicit numeric main minimum."));
+        BlockLayoutResult layout = Calculate(root, 200);
+        AssertBounds(layout, toolbar, new LogicalBounds(0, 0, 70, 40));
+        AssertBounds(layout, button, new LogicalBounds(0, 0, 50, 24));
+        AssertBounds(layout, block, new LogicalBounds(50, 0, 20, 40));
+        Assert.That(Bounds(layout, button).Right, Is.EqualTo(Bounds(layout, block).X));
+    }
+
+    [Test]
+    public void Nonempty_auto_width_growing_leaf_contributes_its_intrinsic_caption_width()
+    {
+        var root = new UiRoot();
+        UiElement outer = FlexRow(width: 200);
+        UiElement toolbar = FlexRow();
+        var button = new Button("Run");
+        button.LocalStyle.Set(LayoutProperties.FlexGrow, 1d);
+        button.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(0));
+        button.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(0));
+        button.LocalStyle.Set(StyleProperties.FontSize, 20d);
+        button.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        SetZeroEdges(button);
+        toolbar.AddChild(button);
+        outer.AddChild(toolbar);
+        root.AddChild(outer);
+
+        BlockLayoutResult layout = Calculate(root, 200);
+
+        // The fixture measurer returns three characters × 20px × 0.5 = 30px.
+        AssertBounds(layout, toolbar, new LogicalBounds(0, 0, 30, 40));
+        AssertBounds(layout, button, new LogicalBounds(0, 0, 30, 24));
     }
 
     private static UiElement FlexRow(double width, double gap = 0)

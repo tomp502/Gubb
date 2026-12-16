@@ -1,4 +1,5 @@
 using Gubb.Controls;
+using Gubb.Drawing;
 using Gubb.Ui;
 using NUnit.Framework;
 
@@ -28,7 +29,7 @@ public sealed class DropDownSessionTests
             Assert.That(Coordinator.SetKeyboardTarget(Owner), Is.True);
             Coordinator.SetKeyboardFocus(true);
             Assert.That(Coordinator.TryGetDisplayPlacement(Owner, out LogicalBounds actualBounds, out LogicalBounds actualClip), Is.True);
-            Request = new(Owner, Coordinator, DropDownInvocation.Pointer, actualBounds, actualClip,
+            Request = new(Owner, Owner, Coordinator, DropDownInvocation.Pointer, actualBounds, actualClip,
                 Coordinator.KeyboardFocusRevision);
             Assert.That(Coordinator.IsDropDownRequestCurrent(Request), Is.True);
             Session = new(Request, null, null, () => { });
@@ -88,7 +89,9 @@ public sealed class DropDownSessionTests
     {
         using var fixture = new Harness();
         fixture.Open();
-        Assert.That(fixture.Session.RouteText(fixture.Context(), "ga"), Is.True);
+        Assert.That(fixture.Session.RouteText(fixture.Context(), "ga", repeat: false,
+                control: false, alt: false, super: false).Route,
+            Is.EqualTo(DropDownRoute.Consumed));
         Assert.That(fixture.Session.TestingTentativeIndex, Is.EqualTo(2));
         DropDownRouteResult commit = fixture.Session.RouteKey(fixture.Context(), DropDownKey.Enter, false);
         Assert.That(commit.Route, Is.EqualTo(DropDownRoute.Commit));
@@ -106,5 +109,32 @@ public sealed class DropDownSessionTests
         Assert.That(commit.Route, Is.EqualTo(DropDownRoute.Commit));
         Assert.That(fixture.Session.Commit(fixture.Context(), commit.Index, commit.SessionVersion + 1), Is.False);
         Assert.That(fixture.Owner.SelectedIndex, Is.Zero);
+    }
+
+    [Test]
+    public void DropdownCaptureDiscardsFrameWhenCurrentnessCallbackRetiresSession()
+    {
+        using var fixture = new Harness();
+        fixture.Open();
+        Assert.That(fixture.Session.Observe(fixture.Context()), Is.True);
+
+        int currentnessChecks = 0;
+        ControlFrame? retiredFrame = fixture.Session.Capture(() =>
+        {
+            currentnessChecks++;
+            if (currentnessChecks == 2)
+                Assert.That(fixture.Session.Dismiss(fixture.Context(), restoreFocus: false), Is.True);
+            return true;
+        });
+
+        Assert.That(currentnessChecks, Is.GreaterThanOrEqualTo(2));
+        Assert.That(retiredFrame, Is.Null);
+        Assert.That(fixture.Session.IsOpen, Is.False);
+
+        using var fresh = new Harness();
+        fresh.Open();
+        Assert.That(fresh.Session.Observe(fresh.Context()), Is.True);
+        using ControlFrame frame = fresh.Session.Capture(static () => true)!;
+        Assert.That(frame.DrawOrder.Any(item => item.Drawing is not null), Is.True);
     }
 }

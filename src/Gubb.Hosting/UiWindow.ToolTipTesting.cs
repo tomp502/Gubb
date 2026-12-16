@@ -1,6 +1,6 @@
 using Gubb.Controls;
 using Gubb.Layout;
-using Gubb.Testing.Protocol;
+using Gubb.UiPilot.Protocol;
 using Gubb.Ui;
 
 namespace Gubb.Hosting;
@@ -98,5 +98,5 @@ public sealed partial class UiWindow
         ReferenceEquals(registration, overlay.Registration) && !overlay.Target.IsDisposed && overlay.Target.IsEnabled &&
         overlay.Target.AttachmentVersion == overlay.AttachmentVersion && BelongsToContent(overlay.Target) &&
         ReferenceEquals(_toolTipOverlay, overlay) && _toolTipGeneration == overlay.Generation &&
-        overlay.MainCoordinator.IsCurrentActualHit(overlay.Target, _toolTipPointerX, _toolTipPointerY, overlay.ContentRevision);
+        IsCurrentDrawableToolTipOverlay(overlay, overlay.Generation);
 }

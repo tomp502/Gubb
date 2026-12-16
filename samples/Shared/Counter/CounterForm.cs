@@ -8,9 +8,22 @@ internal sealed class CounterForm : UiForm
     private int _count;
 
     internal CounterForm(UiFrameMode? frame = null)
-        : base("Gubb.Counter.CounterForm.gubb", Options(frame))
+        : this(frame, CounterAuthoring.Html)
     {
     }
+
+    internal CounterForm(UiFrameMode? frame, CounterAuthoring authoring)
+        : base(ResourceName(authoring), Options(frame))
+    {
+    }
+
+    private static string ResourceName(CounterAuthoring authoring) => authoring switch
+    {
+        CounterAuthoring.Html => "Gubb.Counter.CounterForm.gubb",
+        CounterAuthoring.Xaml => "Gubb.Counter.CounterForm.Xaml.gubb",
+        CounterAuthoring.Mixed => "Gubb.Counter.CounterForm.Mixed.gubb",
+        _ => throw new ArgumentOutOfRangeException(nameof(authoring))
+    };
 
     private static UiWindowOptions Options(UiFrameMode? frame) =>
         new("Counter", 360, 180, Frame: frame ?? UiFrameMode.GubbDrawn);
@@ -24,4 +37,11 @@ internal sealed class CounterForm : UiForm
         increment.Click += (_, _) => count.Text = $"Count: {++_count}";
         _ = GubbTestHost.ConnectIfRequested(window);
     }
+}
+
+internal enum CounterAuthoring
+{
+    Html,
+    Xaml,
+    Mixed
 }

@@ -1,0 +1,18 @@
+<style>
+.gallery-dialog-root { display:block; width:100%; height:100%; min-width:0px; min-height:0px; }
+.gallery-dialog-surface { display:flex; flex-direction:column; box-sizing:border-box; width:100%; height:100%; min-width:0px; min-height:0px; padding:18px; gap:10px; }
+.gallery-dialog-hint { display:block; height:42px; }
+.gallery-dialog-text { display:block; box-sizing:border-box; width:100%; }
+.gallery-dialog-actions { display:flex; flex-direction:row; flex-grow:1; flex-basis:36px; min-height:36px; align-items:flex-end; justify-content:center; gap:8px; }
+.gallery-dialog-button { display:block; box-sizing:border-box; width:160px; }
+</style>
+<div id="gallery-dialog-root" class="gallery-dialog-root gubb-surface">
+  <div id="gallery-dialog-surface" class="gallery-dialog-surface gubb-surface">
+    <label id="gallery-dialog-hint" class="gallery-dialog-hint">Edit the value, then choose Accept or Cancel.</label>
+    <input id="gallery-dialog-text" type="text" value="A copied dialog result" class="gallery-dialog-text">
+    <div id="gallery-dialog-actions" class="gallery-dialog-actions">
+      <button id="gallery-dialog-accept" class="gallery-dialog-button">Accept</button>
+      <button id="gallery-dialog-cancel" class="gallery-dialog-button">Cancel</button>
+    </div>
+  </div>
+</div>

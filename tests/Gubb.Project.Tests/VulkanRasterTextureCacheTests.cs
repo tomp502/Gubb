@@ -23,7 +23,7 @@ public sealed class VulkanRasterTextureCacheTests
         Assert.That(cache.PendingUploads, Is.EqualTo(new[] { texture }));
         Submit(cache);
         cache.RetireStaging(texture, 8);
-        Acknowledge(cache, cache.TrimSpares());
+        Handoff(cache, cache.TrimSpares());
 
         var totals = cache.GetTotals();
         Assert.That((totals.LiveEntries, totals.LiveBytes, totals.SpareEntries, totals.SpareBytes),
@@ -46,7 +46,7 @@ public sealed class VulkanRasterTextureCacheTests
         object first = new();
         Prepare(cache, 20, first);
         object firstTexture = GetTexture(cache, first);
-        Assert.That(Acknowledge(cache, cache.DiscardRecording()), Is.Empty);
+        Assert.That(Handoff(cache, cache.DiscardRecording()), Is.Empty);
         var totals = cache.GetTotals();
         Assert.That((totals.LiveEntries, totals.SpareEntries, totals.SpareBytes,
             totals.UnsubmittedStagingEntries), Is.EqualTo((0, 1, 20L, 0)));
@@ -78,7 +78,7 @@ public sealed class VulkanRasterTextureCacheTests
         Assert.That(cache.Count, Is.EqualTo(1));
         Assert.That(cache.GetTotals().LiveBytes, Is.EqualTo(40));
 
-        Assert.That(Acknowledge(cache, cache.DiscardRecording()), Is.EqualTo(new[] { texture }));
+        Assert.That(Handoff(cache, cache.DiscardRecording()), Is.EqualTo(new[] { texture }));
         Assert.That(cache.Count, Is.Zero);
     }
 
@@ -122,11 +122,11 @@ public sealed class VulkanRasterTextureCacheTests
         totals = cache.GetTotals();
         Assert.That((totals.LiveEntries, totals.PendingRetirementEntries, totals.PendingRetirementBytes,
             totals.SpareEntries), Is.EqualTo((0, 1, 40L, 0)));
-        Assert.That(Acknowledge(cache, cache.TrimSpares()), Is.Empty, "Staging-owning non-live textures are not eligible spares.");
+        Assert.That(Handoff(cache, cache.TrimSpares()), Is.Empty, "Staging-owning non-live textures are not eligible spares.");
 
         cache.RetireStaging(texture, 8);
         cache.RetireStaging(texture, 8);
-        Acknowledge(cache, cache.TrimSpares());
+        Handoff(cache, cache.TrimSpares());
         totals = cache.GetTotals();
         Assert.That((totals.LiveEntries, totals.PendingRetirementEntries, totals.SpareEntries, totals.SpareBytes),
             Is.EqualTo((0, 0, 1, 32L)));
@@ -197,33 +197,38 @@ public sealed class VulkanRasterTextureCacheTests
             cache.Add(new object(), texture, decodedPixelBytes: 1, nativeImageAllocationBytes: 0, stagingAllocationBytes: 0);
         }
 
-        List<object> evicted = Acknowledge(cache, cache.TrimSpares());
+        List<object> evicted = Handoff(cache, cache.TrimSpares());
         Assert.That(evicted, Is.EqualTo(textures.Take(8)));
         Assert.That(cache.Count, Is.EqualTo(32));
         Assert.That(cache.GetTotals().SpareEntries, Is.EqualTo(32));
     }
 
     [Test]
-    public void EvictionHandoffRetainsOrderedSuffixUntilEachTextureIsAcknowledged()
+    public void SelectedEvictionsRemainOwnedUntilOneBatchHandoff()
     {
         var cache = new VulkanRasterTextureCache<object, object>(spareByteLimit: 0, spareEntryLimit: 0);
+        var sources = new List<object>();
         var textures = new List<object>();
         for (int index = 0; index < 3; index++)
         {
+            object source = new();
             object texture = new();
+            sources.Add(source);
             textures.Add(texture);
-            cache.Add(new object(), texture, decodedPixelBytes: 1, nativeImageAllocationBytes: 0, stagingAllocationBytes: 0);
+            cache.Add(source, texture, decodedPixelBytes: 1, nativeImageAllocationBytes: 0, stagingAllocationBytes: 0);
         }
 
         List<object> batch = cache.TrimSpares();
         Assert.That(batch, Is.EqualTo(textures));
-        cache.AcknowledgeEviction(batch[0]);
-        Assert.Throws<InvalidOperationException>(() => cache.AcknowledgeEviction(batch[0]),
-            "A completed resource cannot be acknowledged twice.");
+        Assert.That(cache.Count, Is.EqualTo(3));
+        for (int index = 0; index < sources.Count; index++)
+        {
+            Assert.That(cache.TryGet(sources[index], out object retained), Is.True);
+            Assert.That(retained, Is.SameAs(textures[index]));
+        }
 
-        List<object> retry = cache.TrimSpares();
-        Assert.That(retry, Is.EqualTo(textures.Skip(1)));
-        foreach (object texture in retry) cache.AcknowledgeEviction(texture);
+        Assert.That(Handoff(cache, batch), Is.SameAs(batch));
+        Assert.That(cache.Count, Is.Zero);
         Assert.That(cache.TrimSpares(), Is.Empty);
     }
 
@@ -245,7 +250,12 @@ public sealed class VulkanRasterTextureCacheTests
             failOnce = false;
             throw new InvalidOperationException("Injected pre-handoff failure.");
         };
-        Assert.Throws<InvalidOperationException>(() => cache.DiscardRecording());
+        List<object> pending = cache.DiscardRecording();
+        Assert.That(pending, Is.EqualTo(new[] { firstTexture }));
+        Assert.That(cache.TryGet(source, out object retainedFirst), Is.True);
+        Assert.That(retainedFirst, Is.SameAs(firstTexture));
+        Assert.Throws<InvalidOperationException>(() => Handoff(cache, pending));
+        Assert.That(cache.TryGet(source, out retainedFirst), Is.True);
         cache.BeforeEvictionHandoffForTesting = null;
 
         object laterTexture = new();
@@ -254,7 +264,8 @@ public sealed class VulkanRasterTextureCacheTests
         List<object> retry = cache.FinishCandidate();
         Assert.That(retry, Is.EqualTo(new[] { firstTexture, laterTexture }),
             "The same empty candidate must retry the failed trim and include entries added while retry was pending.");
-        foreach (object texture in retry) cache.AcknowledgeEviction(texture);
+        Handoff(cache, retry);
+        Assert.That(cache.Count, Is.Zero);
         Assert.That(cache.TrimSpares(), Is.Empty);
     }
 
@@ -284,14 +295,19 @@ public sealed class VulkanRasterTextureCacheTests
             failOnce = false;
             throw new InvalidOperationException("Injected direct-trim pre-handoff failure.");
         };
-        Assert.Throws<InvalidOperationException>(() => cache.TrimSpares());
+        List<object> pending = cache.TrimSpares();
+        Assert.That(pending, Is.EqualTo(new[] { texture }));
+        Assert.That(cache.TryGet(source, out object retained), Is.True);
+        Assert.That(retained, Is.SameAs(texture));
+        Assert.Throws<InvalidOperationException>(() => Handoff(cache, pending));
+        Assert.That(cache.TryGet(source, out retained), Is.True);
         cache.BeforeEvictionHandoffForTesting = null;
 
         cache.BeginCandidate();
         List<object> retry = cache.FinishCandidate();
         Assert.That(retry, Is.EqualTo(new[] { texture }),
             "An unchanged candidate retries a failed direct trim after staging made the spare eligible.");
-        foreach (object evicted in retry) cache.AcknowledgeEviction(evicted);
+        Handoff(cache, retry);
         Assert.That(cache.Count, Is.Zero);
     }
 
@@ -307,7 +323,7 @@ public sealed class VulkanRasterTextureCacheTests
         Assert.That(currentOnlyUploads, Is.EqualTo(new[] { texture }));
 
         cache.BeginCandidate();
-        List<object> evicted = Acknowledge(cache, cache.DiscardRecording());
+        List<object> evicted = Handoff(cache, cache.DiscardRecording());
         cache.CopyPendingUploadsTo(currentOnlyUploads);
         Assert.That(evicted, Is.EqualTo(new[] { texture }));
         Assert.That(currentOnlyUploads, Is.Empty);
@@ -333,19 +349,19 @@ public sealed class VulkanRasterTextureCacheTests
                 cache.Add(source, new object(), byteCost, 0, 0);
             cache.TouchCandidate(source);
         }
-        return Acknowledge(cache, cache.FinishCandidate());
+        return Handoff(cache, cache.FinishCandidate());
     }
 
     private static List<object> Submit(VulkanRasterTextureCache<object, object> cache)
     {
         foreach (object texture in cache.PendingUploads)
             cache.MarkRecorded(texture);
-        return Acknowledge(cache, cache.SubmitRecorded());
+        return Handoff(cache, cache.SubmitRecorded());
     }
 
-    private static List<object> Acknowledge(VulkanRasterTextureCache<object, object> cache, List<object> evicted)
+    private static List<object> Handoff(VulkanRasterTextureCache<object, object> cache, List<object> evicted)
     {
-        foreach (object texture in evicted) cache.AcknowledgeEviction(texture);
+        cache.RemoveEvictions(evicted);
         return evicted;
     }
 

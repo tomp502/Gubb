@@ -4,10 +4,18 @@ using System.Runtime.ExceptionServices;
 
 namespace Gubb.Controls;
 
-/// <summary>Creates explicit two-way bindings between ordinary controls and notifying C# models.</summary>
+/// <summary>Creates explicit bindings between controls and notifying C# models.</summary>
+/// <remarks>Connection performs its initial model read and subscribes on the target's owner thread. A returned token removes the subscriptions when disposed. If setup fails, the binding attempts cleanup before throwing or invoking <c>onFault</c>. Later scalar or draft transfer failures do not disconnect an established binding automatically. The callback receives the original exception; it is rethrown when reporting and cleanup succeed, or aggregated with any cleanup or callback exception.</remarks>
 public static class UiBinding
 {
     /// <summary>Projects collection structure into ListBox rows. Item property changes are not observed.</summary>
+    /// <remarks>The source must also implement <see cref="INotifyCollectionChanged"/>. Add and Replace create new rows, Move reuses the existing rows, and Remove drops the removed rows. Disposing the token removes the subscription and binding reservation but leaves the rows currently displayed in the ListBox.</remarks>
+    /// <param name="target">The ListBox whose rows are replaced.</param>
+    /// <param name="source">The ordered collection to observe.</param>
+    /// <param name="createItem">Creates a row for one item occurrence.</param>
+    /// <returns>A token that removes the collection subscription and binding reservation. The current rows remain displayed after disposal.</returns>
+    /// <exception cref="ArgumentNullException">A required argument is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="source"/> does not implement <see cref="INotifyCollectionChanged"/>.</exception>
     public static IDisposable BindItems<TItem>(ListBox target, IReadOnlyList<TItem> source,
         Func<TItem, ListItem> createItem)
     {
@@ -21,7 +29,27 @@ public static class UiBinding
         return Start(binding, binding.Connect);
     }
 
-    /// <summary>Binds <see cref="TextBox.Text"/> to a notifying string property.</summary>
+    /// <summary>Projects notifying item text into one row per collection occurrence.</summary>
+    /// <remarks>Add and Replace create new rows, Move reuses existing rows, and Remove drops the removed rows. Matching item property changes update each occurrence of that item. Disposing the token removes subscriptions and the binding reservation but leaves the current rows displayed.</remarks>
+    public static IDisposable BindItemText<TItem>(ListBox target, IReadOnlyList<TItem> source,
+        string propertyName, Func<TItem, string> getText)
+        where TItem : class, INotifyPropertyChanged
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentException.ThrowIfNullOrEmpty(propertyName);
+        ArgumentNullException.ThrowIfNull(getText);
+        target.VerifyOwnerThread();
+        if (source is not INotifyCollectionChanged notifications)
+            throw new ArgumentException("The source must implement INotifyCollectionChanged.", nameof(source));
+        var binding = new ListBoxCollectionBinding<TItem>(target, source, notifications,
+            item => new ListItem(getText(item) ?? throw new InvalidOperationException("The item text getter returned null.")),
+            propertyName, getText);
+        return Start(binding, binding.Connect);
+    }
+
+    /// <summary>Binds <see cref="TextBox.Text"/> to a notifying string property in both directions.</summary>
+    /// <remarks>Connection reads the model value before returning. Later model notifications update the TextBox; user edits call the setter. Dispose the returned token to detach both directions.</remarks>
     public static IDisposable BindText<TSource>(TextBox target, TSource source, string propertyName,
         Func<TSource, string> getValue, Action<TSource, string> setValue)
         where TSource : class, INotifyPropertyChanged
@@ -34,6 +62,102 @@ public static class UiBinding
         target.VerifyOwnerThread();
         var binding = new TextBinding<TSource>(target, source, propertyName, getValue, setValue);
         return Start(binding, binding.Connect);
+    }
+
+    /// <summary>Creates a text binding whose source can be explicitly replaced and reports binding faults.</summary>
+    public static UiBindingAttachment<TSource> BindTextAttachment<TSource>(TextBox target, TSource source,
+        string propertyName, Func<TSource, string> getValue, Action<TSource, string> setValue,
+        Action<UiBindingFault> onFault)
+        where TSource : class, INotifyPropertyChanged =>
+        new(source, (model, current) => BindTextOwned(target, model, propertyName, getValue, setValue, current,
+            onFault ?? throw new ArgumentNullException(nameof(onFault))));
+
+    /// <summary>Creates a text binding whose source can be explicitly replaced.</summary>
+    public static UiBindingAttachment<TSource> BindTextAttachment<TSource>(TextBox target, TSource source,
+        string propertyName, Func<TSource, string> getValue, Action<TSource, string> setValue)
+        where TSource : class, INotifyPropertyChanged =>
+        new(source, (model, current) => BindTextOwned(target, model, propertyName, getValue, setValue, current, null));
+
+    /// <summary>Creates an attachment-managed text binding guarded by the current replacement generation.</summary>
+    [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+    public static IDisposable BindTextOwned<TSource>(TextBox target, TSource source, string propertyName,
+        Func<TSource, string> getValue, Action<TSource, string> setValue, Func<bool> ownerCurrent)
+        where TSource : class, INotifyPropertyChanged
+    {
+        return BindTextOwned(target, source, propertyName, getValue, setValue, ownerCurrent, null);
+    }
+
+    /// <summary>Creates an attachment-managed text binding with an optional operational fault callback.</summary>
+    [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+    public static IDisposable BindTextOwned<TSource>(TextBox target, TSource source, string propertyName,
+        Func<TSource, string> getValue, Action<TSource, string> setValue, Func<bool> ownerCurrent,
+        Action<UiBindingFault>? onFault)
+        where TSource : class, INotifyPropertyChanged
+    {
+        ArgumentNullException.ThrowIfNull(target); ArgumentNullException.ThrowIfNull(source);
+        ArgumentException.ThrowIfNullOrEmpty(propertyName); ArgumentNullException.ThrowIfNull(getValue);
+        ArgumentNullException.ThrowIfNull(setValue); ArgumentNullException.ThrowIfNull(ownerCurrent); target.VerifyOwnerThread();
+        var reporter = onFault is null ? null : new UiBindingFaultReporter(target, propertyName, onFault);
+        var binding = new TextBinding<TSource>(target, source, propertyName, getValue, setValue, ownerCurrent, reporter);
+        return Start(binding, binding.Connect, reporter);
+    }
+
+    /// <summary>Creates an opt-in staged text binding. User edits remain local until the returned token commits them.</summary>
+    /// <remarks>The model is updated only by <see cref="UiTextDraftBinding.TryCommit"/>. A dirty draft refuses source replacement until committed or cancelled.</remarks>
+    public static UiTextDraftBinding BindDraftText<TSource>(TextBox target, TSource source, string propertyName,
+        Func<TSource, string> getValue, Action<TSource, string> setValue, UiTextDraftPolicy? policy = null)
+        where TSource : class, INotifyPropertyChanged
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentException.ThrowIfNullOrEmpty(propertyName);
+        ArgumentNullException.ThrowIfNull(getValue);
+        ArgumentNullException.ThrowIfNull(setValue);
+        target.VerifyOwnerThread();
+        var binding = new UiTextDraftBinding(target, source, propertyName,
+            () => getValue(source), value => setValue(source, value), policy ?? UiTextDraftPolicy.Identity);
+        return (UiTextDraftBinding)Start(binding, binding.Connect);
+    }
+
+    /// <summary>Creates a staged text binding whose source can be explicitly replaced.</summary>
+    public static UiBindingAttachment<TSource> BindDraftTextAttachment<TSource>(TextBox target, TSource source,
+        string propertyName, Func<TSource, string> getValue, Action<TSource, string> setValue, UiTextDraftPolicy? policy = null)
+        where TSource : class, INotifyPropertyChanged =>
+        new(source, (model, current) => BindDraftTextOwned(target, model, propertyName, getValue, setValue, policy, current, null),
+            static binding => binding is UiTextDraftBinding draft && draft.IsDirty);
+
+    /// <summary>Creates a replaceable staged text binding with fault reporting.</summary>
+    public static UiBindingAttachment<TSource> BindDraftTextAttachment<TSource>(TextBox target, TSource source,
+        string propertyName, Func<TSource, string> getValue, Action<TSource, string> setValue,
+        UiTextDraftPolicy? policy, Action<UiBindingFault> onFault)
+        where TSource : class, INotifyPropertyChanged =>
+        new(source, (model, current) => BindDraftTextOwned(target, model, propertyName, getValue, setValue, policy, current,
+                onFault ?? throw new ArgumentNullException(nameof(onFault))),
+            static binding => binding is UiTextDraftBinding draft && draft.IsDirty);
+
+    /// <summary>Creates an attachment-managed draft text binding guarded by its replacement generation.</summary>
+    [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+    public static UiTextDraftBinding BindDraftTextOwned<TSource>(TextBox target, TSource source, string propertyName,
+        Func<TSource, string> getValue, Action<TSource, string> setValue, UiTextDraftPolicy? policy, Func<bool> ownerCurrent)
+        where TSource : class, INotifyPropertyChanged
+    {
+        return BindDraftTextOwned(target, source, propertyName, getValue, setValue, policy, ownerCurrent, null);
+    }
+
+    /// <summary>Creates an attachment-managed draft binding with an optional operational fault callback.</summary>
+    [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+    public static UiTextDraftBinding BindDraftTextOwned<TSource>(TextBox target, TSource source, string propertyName,
+        Func<TSource, string> getValue, Action<TSource, string> setValue, UiTextDraftPolicy? policy,
+        Func<bool> ownerCurrent, Action<UiBindingFault>? onFault)
+        where TSource : class, INotifyPropertyChanged
+    {
+        ArgumentNullException.ThrowIfNull(target); ArgumentNullException.ThrowIfNull(source);
+        ArgumentException.ThrowIfNullOrEmpty(propertyName); ArgumentNullException.ThrowIfNull(getValue);
+        ArgumentNullException.ThrowIfNull(setValue); ArgumentNullException.ThrowIfNull(ownerCurrent); target.VerifyOwnerThread();
+        var reporter = onFault is null ? null : new UiBindingFaultReporter(target, propertyName, onFault);
+        var binding = new UiTextDraftBinding(target, source, propertyName,
+            () => getValue(source), value => setValue(source, value), policy ?? UiTextDraftPolicy.Identity, ownerCurrent, reporter);
+        return (UiTextDraftBinding)Start(binding, binding.Connect, reporter);
     }
 
     /// <summary>Binds <see cref="CheckBox.IsChecked"/> to a notifying Boolean property.</summary>
@@ -49,6 +173,44 @@ public static class UiBinding
         target.VerifyOwnerThread();
         var binding = new CheckBoxBinding<TSource>(target, source, propertyName, getValue, setValue);
         return Start(binding, binding.Connect);
+    }
+
+    /// <summary>Creates a checked-state binding whose source can be explicitly replaced.</summary>
+    public static UiBindingAttachment<TSource> BindCheckedAttachment<TSource>(CheckBox target, TSource source,
+        string propertyName, Func<TSource, bool> getValue, Action<TSource, bool> setValue,
+        Action<UiBindingFault> onFault)
+        where TSource : class, INotifyPropertyChanged =>
+        new(source, (model, current) => BindCheckedOwned(target, model, propertyName, getValue, setValue, current,
+            onFault ?? throw new ArgumentNullException(nameof(onFault))));
+
+    /// <summary>Creates a replaceable checked-state binding with fault reporting.</summary>
+    public static UiBindingAttachment<TSource> BindCheckedAttachment<TSource>(CheckBox target, TSource source,
+        string propertyName, Func<TSource, bool> getValue, Action<TSource, bool> setValue)
+        where TSource : class, INotifyPropertyChanged =>
+        new(source, (model, current) => BindCheckedOwned(target, model, propertyName, getValue, setValue, current, null));
+
+    /// <summary>Creates a checked-state binding guarded by its owning attachment generation.</summary>
+    [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+    public static IDisposable BindCheckedOwned<TSource>(CheckBox target, TSource source, string propertyName,
+        Func<TSource, bool> getValue, Action<TSource, bool> setValue, Func<bool> ownerCurrent)
+        where TSource : class, INotifyPropertyChanged
+    {
+        return BindCheckedOwned(target, source, propertyName, getValue, setValue, ownerCurrent, null);
+    }
+
+    /// <summary>Creates an attachment-managed checked-state binding with an optional operational fault callback.</summary>
+    [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+    public static IDisposable BindCheckedOwned<TSource>(CheckBox target, TSource source, string propertyName,
+        Func<TSource, bool> getValue, Action<TSource, bool> setValue, Func<bool> ownerCurrent,
+        Action<UiBindingFault>? onFault)
+        where TSource : class, INotifyPropertyChanged
+    {
+        ArgumentNullException.ThrowIfNull(target); ArgumentNullException.ThrowIfNull(source);
+        ArgumentException.ThrowIfNullOrEmpty(propertyName); ArgumentNullException.ThrowIfNull(getValue);
+        ArgumentNullException.ThrowIfNull(setValue); ArgumentNullException.ThrowIfNull(ownerCurrent); target.VerifyOwnerThread();
+        var reporter = onFault is null ? null : new UiBindingFaultReporter(target, propertyName, onFault);
+        var binding = new CheckBoxBinding<TSource>(target, source, propertyName, getValue, setValue, ownerCurrent, reporter);
+        return Start(binding, binding.Connect, reporter);
     }
 
     /// <summary>Binds one typed UI element property to a notifying model property in both directions.</summary>
@@ -67,6 +229,48 @@ public static class UiBinding
         var binding = new DescriptorBinding<TSource, TValue, TTarget>(target, targetProperty, source, propertyName, getValue, setValue);
         return Start(binding, binding.Connect);
     }
+
+    /// <summary>Creates a typed two-way binding whose source can be explicitly replaced and reports operational failures.</summary>
+    public static UiBindingAttachment<TSource> BindTwoWayAttachment<TTarget, TValue, TSource>(TTarget target,
+        UiBindingProperty<TTarget, TValue> targetProperty, TSource source, string propertyName,
+        Func<TSource, TValue> getValue, Action<TSource, TValue> setValue, Action<UiBindingFault> onFault)
+        where TTarget : Gubb.Ui.UiElement where TSource : class, INotifyPropertyChanged =>
+        new(source, (model, current) => BindTwoWayOwned(target, targetProperty, model, propertyName, getValue, setValue, current,
+            onFault ?? throw new ArgumentNullException(nameof(onFault))));
+
+    /// <summary>Creates a replaceable typed two-way binding without fault reporting.</summary>
+    public static UiBindingAttachment<TSource> BindTwoWayAttachment<TTarget, TValue, TSource>(TTarget target,
+        UiBindingProperty<TTarget, TValue> targetProperty, TSource source, string propertyName,
+        Func<TSource, TValue> getValue, Action<TSource, TValue> setValue)
+        where TTarget : Gubb.Ui.UiElement where TSource : class, INotifyPropertyChanged =>
+        new(source, (model, current) => BindTwoWayOwned(target, targetProperty, model, propertyName, getValue, setValue, current, null));
+
+    /// <summary>Creates a typed two-way binding guarded by its owning attachment generation.</summary>
+    [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+    public static IDisposable BindTwoWayOwned<TTarget, TValue, TSource>(TTarget target,
+        UiBindingProperty<TTarget, TValue> targetProperty, TSource source, string propertyName,
+        Func<TSource, TValue> getValue, Action<TSource, TValue> setValue, Func<bool> ownerCurrent)
+        where TTarget : Gubb.Ui.UiElement where TSource : class, INotifyPropertyChanged
+    {
+        return BindTwoWayOwned(target, targetProperty, source, propertyName, getValue, setValue, ownerCurrent, null);
+    }
+
+    /// <summary>Creates an attachment-managed typed two-way binding with an optional operational fault callback.</summary>
+    [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+    public static IDisposable BindTwoWayOwned<TTarget, TValue, TSource>(TTarget target,
+        UiBindingProperty<TTarget, TValue> targetProperty, TSource source, string propertyName,
+        Func<TSource, TValue> getValue, Action<TSource, TValue> setValue, Func<bool> ownerCurrent,
+        Action<UiBindingFault>? onFault)
+        where TTarget : Gubb.Ui.UiElement where TSource : class, INotifyPropertyChanged
+    {
+        ArgumentNullException.ThrowIfNull(target); ArgumentNullException.ThrowIfNull(targetProperty);
+        ArgumentNullException.ThrowIfNull(source); ArgumentException.ThrowIfNullOrEmpty(propertyName);
+        ArgumentNullException.ThrowIfNull(getValue); ArgumentNullException.ThrowIfNull(setValue);
+        ArgumentNullException.ThrowIfNull(ownerCurrent); target.VerifyOwnerThread();
+        var reporter = onFault is null ? null : new UiBindingFaultReporter(target, propertyName, onFault);
+        var binding = new DescriptorBinding<TSource, TValue, TTarget>(target, targetProperty, source, propertyName, getValue, setValue, ownerCurrent, reporter);
+        return Start(binding, binding.Connect, reporter);
+    }
     /// <summary>Binds a notifying model property to a typed UI element property.</summary>
     public static IDisposable BindOneWay<TTarget, TValue, TSource>(TTarget target, TSource source,
         string propertyName, Func<TSource, TValue> getValue, Action<TTarget, TValue> setValue)
@@ -80,7 +284,44 @@ public static class UiBinding
         target.VerifyOwnerThread();
         return new OneWayElementBinding<TTarget, TValue, TSource>(target, source, propertyName, getValue, setValue);
     }
-    private static IDisposable Start(IDisposable binding, Action connect)
+
+    /// <summary>Creates a typed one-way binding whose source can be explicitly replaced and reports operational failures.</summary>
+    public static UiBindingAttachment<TSource> BindOneWayAttachment<TTarget, TValue, TSource>(TTarget target,
+        TSource source, string propertyName, Func<TSource, TValue> getValue, Action<TTarget, TValue> setValue,
+        Action<UiBindingFault> onFault)
+        where TTarget : Gubb.Ui.UiElement where TSource : class, INotifyPropertyChanged =>
+        new(source, (model, current) => BindOneWayOwned(target, model, propertyName, getValue, setValue, current,
+            onFault ?? throw new ArgumentNullException(nameof(onFault))));
+
+    /// <summary>Creates a replaceable typed one-way binding without fault reporting.</summary>
+    public static UiBindingAttachment<TSource> BindOneWayAttachment<TTarget, TValue, TSource>(TTarget target,
+        TSource source, string propertyName, Func<TSource, TValue> getValue, Action<TTarget, TValue> setValue)
+        where TTarget : Gubb.Ui.UiElement where TSource : class, INotifyPropertyChanged =>
+        new(source, (model, current) => BindOneWayOwned(target, model, propertyName, getValue, setValue, current, null));
+
+    /// <summary>Creates a typed one-way binding guarded by its owning attachment generation.</summary>
+    [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+    public static IDisposable BindOneWayOwned<TTarget, TValue, TSource>(TTarget target, TSource source,
+        string propertyName, Func<TSource, TValue> getValue, Action<TTarget, TValue> setValue, Func<bool> ownerCurrent)
+        where TTarget : Gubb.Ui.UiElement where TSource : class, INotifyPropertyChanged
+    {
+        return BindOneWayOwned(target, source, propertyName, getValue, setValue, ownerCurrent, null);
+    }
+
+    /// <summary>Creates an attachment-managed typed one-way binding with an optional operational fault callback.</summary>
+    [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+    public static IDisposable BindOneWayOwned<TTarget, TValue, TSource>(TTarget target, TSource source,
+        string propertyName, Func<TSource, TValue> getValue, Action<TTarget, TValue> setValue,
+        Func<bool> ownerCurrent, Action<UiBindingFault>? onFault)
+        where TTarget : Gubb.Ui.UiElement where TSource : class, INotifyPropertyChanged
+    {
+        ArgumentNullException.ThrowIfNull(target); ArgumentNullException.ThrowIfNull(source);
+        ArgumentException.ThrowIfNullOrEmpty(propertyName); ArgumentNullException.ThrowIfNull(getValue);
+        ArgumentNullException.ThrowIfNull(setValue); ArgumentNullException.ThrowIfNull(ownerCurrent); target.VerifyOwnerThread();
+        var reporter = onFault is null ? null : new UiBindingFaultReporter(target, propertyName, onFault);
+        return new OneWayElementBinding<TTarget, TValue, TSource>(target, source, propertyName, getValue, setValue, ownerCurrent, reporter);
+    }
+    private static IDisposable Start(IDisposable binding, Action connect, UiBindingFaultReporter? reporter = null)
     {
         try
         {
@@ -89,11 +330,19 @@ public static class UiBinding
         }
         catch (Exception setupError)
         {
-            try { binding.Dispose(); }
-            catch (Exception cleanupError)
+            Exception original = setupError;
+            List<Exception> cleanupErrors = [];
+            if (setupError is UiBindingSetupFailure combinedFailure)
             {
-                throw new AggregateException("Binding setup and cleanup both failed.", setupError, cleanupError);
+                original = combinedFailure.Error;
+                cleanupErrors.Add(combinedFailure.CleanupError);
             }
+            Exception? cleanupError = null;
+            try { binding.Dispose(); }
+            catch (Exception error) { cleanupError = error; }
+            if (cleanupError is not null) cleanupErrors.Add(cleanupError);
+            if (reporter is not null) reporter.Rethrow(original, UiBindingFaultDirection.Setup, cleanupErrors);
+            if (cleanupError is not null) throw new AggregateException("Binding setup and cleanup both failed.", setupError, cleanupError);
             ExceptionDispatchInfo.Capture(setupError).Throw();
             throw;
         }
@@ -107,6 +356,8 @@ public static class UiBinding
     {
         private readonly int _threadId = Environment.CurrentManagedThreadId;
         private readonly string _propertyName;
+        private UiBindingFaultReporter? _faultReporter;
+        private Func<bool>? _ownerCurrent;
         private Func<TSource, TValue>? _getValue;
         private Action<TSource, TValue>? _setValue;
         private TSource? _source;
@@ -125,25 +376,31 @@ public static class UiBinding
         private bool _transferring;
         private bool _writingModel;
         private bool _writingTarget;
+        private bool _faultReportingEnabled;
 
         protected TwoWayBinding(TTarget target, TSource source, string propertyName,
-            Func<TSource, TValue> getValue, Action<TSource, TValue> setValue)
+            Func<TSource, TValue> getValue, Action<TSource, TValue> setValue, Func<bool>? ownerCurrent = null,
+            UiBindingFaultReporter? faultReporter = null)
         {
             _target = target;
             _source = source;
             _propertyName = propertyName;
             _getValue = getValue;
             _setValue = setValue;
+            _ownerCurrent = ownerCurrent;
+            _faultReporter = faultReporter;
         }
+
+        private bool OwnerCurrent => _ownerCurrent?.Invoke() ?? true;
 
         internal void Connect()
         {
             TTarget target = _target!;
             ReserveTarget(target, this);
             _reserved = true;
-            _targetDisposalRegistration = target.RegisterBeforeDispose(Disconnect);
+            _targetDisposalRegistration = target.RegisterBeforeDisposeCallback(Disconnect);
             _lastTargetRevision = TargetRevision(target);
-            if (!_active || !ReferenceEquals(_target, target)) throw new ObjectDisposedException(target.GetType().Name);
+            if (!_active || !ReferenceEquals(_target, target) || !OwnerCurrent) { Disconnect(); throw new ObjectDisposedException(target.GetType().Name); }
 
             _initializingTargetSubscription = true;
             _targetSubscriptionAttempted = true;
@@ -153,16 +410,22 @@ public static class UiBinding
                 UnsubscribeTarget(target);
                 throw new ObjectDisposedException(target.GetType().Name);
             }
-            _lastTargetRevision = TargetRevision(target);
-            if (!_active || !ReferenceEquals(_target, target))
+            if (!OwnerCurrent)
             {
-                UnsubscribeTarget(target);
+                Disconnect();
+                throw new ObjectDisposedException(target.GetType().Name);
+            }
+            _lastTargetRevision = TargetRevision(target);
+            if (!_active || !ReferenceEquals(_target, target) || !OwnerCurrent)
+            {
+                Disconnect();
                 throw new ObjectDisposedException(target.GetType().Name);
             }
             _initializingTargetSubscription = false;
             _sourceChanged = OnSourceChanged;
             _sourceSubscriptionAttempted = true;
             TSource source = _source!;
+            bool diagnosticsEnabled = _faultReporter is not null;
             PropertyChangedEventHandler sourceChanged = _sourceChanged;
             Exception? addError = null;
             Exception? deferredRemovalError = null;
@@ -181,13 +444,17 @@ public static class UiBinding
                 }
             }
             if (addError is not null && deferredRemovalError is not null)
+            {
+                if (diagnosticsEnabled) throw new UiBindingSetupFailure(addError, deferredRemovalError);
                 throw new AggregateException("Binding subscription and cleanup both failed.", addError, deferredRemovalError);
+            }
             if (deferredRemovalError is not null) ExceptionDispatchInfo.Capture(deferredRemovalError).Throw();
             if (addError is not null) ExceptionDispatchInfo.Capture(addError).Throw();
-            if (!_active) throw new ObjectDisposedException(target.GetType().Name);
+            if (!_active || !OwnerCurrent) { Disconnect(); throw new ObjectDisposedException(target.GetType().Name); }
 
             Drain(Direction.ModelToTarget);
             if (!_active) throw new ObjectDisposedException(target.GetType().Name);
+            _faultReportingEnabled = true;
         }
 
         protected abstract void ReserveTarget(TTarget target, object binding);
@@ -208,15 +475,7 @@ public static class UiBinding
             try { revision = TargetRevision(target); }
             catch (Exception error)
             {
-                if (_active)
-                {
-                    try { Disconnect(); }
-                    catch (Exception cleanupError)
-                    {
-                        throw new AggregateException("Binding update and cleanup both failed.", error, cleanupError);
-                    }
-                }
-                ExceptionDispatchInfo.Capture(error).Throw();
+                if (_faultReportingEnabled && !_transferring) _faultReporter?.Rethrow(error, UiBindingFaultDirection.TargetToModel);
                 throw;
             }
             if (!_active || !ReferenceEquals(_target, target) || revision == _lastTargetRevision) return;
@@ -264,10 +523,13 @@ public static class UiBinding
             }
 
             _transferring = true;
+            Direction failingDirection = direction;
+            Exception? failure = null;
             try
             {
                 for (int pass = 0; pass < 32; pass++)
                 {
+                    failingDirection = direction;
                     _pendingDirection = Direction.None;
                     if (!_active) return;
                     if (direction == Direction.ModelToTarget) TransferModelToTarget();
@@ -277,23 +539,17 @@ public static class UiBinding
                 }
                 throw new InvalidOperationException("The two-way binding did not settle within 32 reconciliation passes.");
             }
-            catch (Exception error)
-            {
-                if (_active)
-                {
-                    try { Disconnect(); }
-                    catch (Exception cleanupError)
-                    {
-                        throw new AggregateException("Binding update and cleanup both failed.", error, cleanupError);
-                    }
-                }
-                ExceptionDispatchInfo.Capture(error).Throw();
-                throw;
-            }
+            catch (Exception error) { failure = error; }
             finally
             {
                 _transferring = false;
                 _pendingDirection = Direction.None;
+            }
+            if (failure is not null)
+            {
+                if (_faultReportingEnabled) _faultReporter?.Rethrow(failure,
+                    failingDirection == Direction.ModelToTarget ? UiBindingFaultDirection.ModelToTarget : UiBindingFaultDirection.TargetToModel);
+                ExceptionDispatchInfo.Capture(failure).Throw();
             }
         }
 
@@ -301,6 +557,7 @@ public static class UiBinding
         {
             TSource source = _source!;
             TTarget target = _target!;
+            if (!IsCurrent(source, target)) return;
             TValue modelValue = _getValue!(source);
             if (!IsCurrent(source, target) || _pendingDirection != Direction.None) return;
             ApplyModelValue(target, modelValue);
@@ -310,6 +567,7 @@ public static class UiBinding
         {
             TSource source = _source!;
             TTarget target = _target!;
+            if (!IsCurrent(source, target)) return;
             TValue previousModelValue = _getValue!(source);
             if (!IsCurrent(source, target) || _pendingDirection != Direction.None) return;
 
@@ -345,7 +603,7 @@ public static class UiBinding
             if (!IsCurrent(source, target)) return;
         }
 
-        private bool IsCurrent(TSource source, TTarget target) => _active &&
+        private bool IsCurrent(TSource source, TTarget target) => _active && OwnerCurrent &&
             ReferenceEquals(_source, source) && ReferenceEquals(_target, target) && !target.IsDisposed;
 
         private void VerifyThread()
@@ -375,6 +633,8 @@ public static class UiBinding
             _setValue = null;
             _sourceChanged = null;
             _targetDisposalRegistration = null;
+            _ownerCurrent = null;
+            _faultReporter = null;
             _reserved = false;
             _targetSubscriptionAttempted = false;
             _sourceSubscriptionAttempted = false;
@@ -404,8 +664,9 @@ public static class UiBinding
         private IDisposable? _subscription;
 
         internal DescriptorBinding(TTarget target, UiBindingProperty<TTarget, TValue> property, TSource source,
-            string propertyName, Func<TSource, TValue> getValue, Action<TSource, TValue> setValue)
-            : base(target, source, propertyName, getValue, setValue) => _property = property;
+            string propertyName, Func<TSource, TValue> getValue, Action<TSource, TValue> setValue, Func<bool>? ownerCurrent = null,
+            UiBindingFaultReporter? faultReporter = null)
+            : base(target, source, propertyName, getValue, setValue, ownerCurrent, faultReporter) => _property = property;
 
         protected override void ReserveTarget(TTarget target, object binding) => BindingReservations.Reserve(target, _property.TargetPropertyName, binding);
         protected override void ReleaseTarget(TTarget target, object binding) => BindingReservations.Release(target, _property.TargetPropertyName, binding);
@@ -428,8 +689,9 @@ public static class UiBinding
         private EventHandler? _textChanged;
 
         internal TextBinding(TextBox target, TSource source, string propertyName,
-            Func<TSource, string> getValue, Action<TSource, string> setValue)
-            : base(target, source, propertyName, getValue, setValue) { }
+            Func<TSource, string> getValue, Action<TSource, string> setValue, Func<bool>? ownerCurrent = null,
+            UiBindingFaultReporter? faultReporter = null)
+            : base(target, source, propertyName, getValue, setValue, ownerCurrent, faultReporter) { }
 
         protected override void ReserveTarget(TextBox target, object binding) => BindingReservations.Reserve(target, nameof(TextBox.Text), binding);
         protected override void ReleaseTarget(TextBox target, object binding) => BindingReservations.Release(target, nameof(TextBox.Text), binding);
@@ -456,8 +718,9 @@ public static class UiBinding
         private EventHandler<CheckBoxCheckedChangedEventArgs>? _checkedChanged;
 
         internal CheckBoxBinding(CheckBox target, TSource source, string propertyName,
-            Func<TSource, bool> getValue, Action<TSource, bool> setValue)
-            : base(target, source, propertyName, getValue, setValue) { }
+            Func<TSource, bool> getValue, Action<TSource, bool> setValue, Func<bool>? ownerCurrent = null,
+            UiBindingFaultReporter? faultReporter = null)
+            : base(target, source, propertyName, getValue, setValue, ownerCurrent, faultReporter) { }
 
         protected override void ReserveTarget(CheckBox target, object binding) => BindingReservations.Reserve(target, nameof(CheckBox.IsChecked), binding);
         protected override void ReleaseTarget(CheckBox target, object binding) => BindingReservations.Release(target, nameof(CheckBox.IsChecked), binding);
@@ -480,28 +743,40 @@ public static class UiBinding
 
     private sealed class ListBoxCollectionBinding<TItem> : IDisposable
     {
-        private sealed record Entry(TItem Value, ListItem Item);
+        private sealed class Entry(TItem value, ListItem item)
+        {
+            internal TItem Value { get; } = value;
+            internal ListItem Item { get; } = item;
+            internal PropertyChangedEventHandler? Changed;
+            internal bool Active = true, SubscriptionAttempted, SubscriptionInProgress, DeferredUnsubscribe;
+        }
         private readonly int _threadId = Environment.CurrentManagedThreadId;
         private IReadOnlyList<TItem>? _source;
         private INotifyCollectionChanged? _notifications;
         private Func<TItem, ListItem>? _createItem;
+        private readonly string? _itemTextProperty;
+        private Func<TItem, string>? _getText;
         private ListBox? _target;
         private NotifyCollectionChangedEventHandler? _changed;
         private IDisposable? _targetDisposal;
         private List<Entry> _entries = [];
-        private bool _active = true, _reserved, _transferring, _pending;
+        private bool _active = true, _reserved, _transferring, _pending, _pendingText;
         private bool _subscriptionAttempted, _subscriptionInProgress, _deferredUnsubscribe;
 
         internal ListBoxCollectionBinding(ListBox target, IReadOnlyList<TItem> source,
-            INotifyCollectionChanged notifications, Func<TItem, ListItem> createItem)
-        { _target = target; _source = source; _notifications = notifications; _createItem = createItem; }
+            INotifyCollectionChanged notifications, Func<TItem, ListItem> createItem,
+            string? itemTextProperty = null, Func<TItem, string>? getText = null)
+        {
+            _target = target; _source = source; _notifications = notifications; _createItem = createItem;
+            _itemTextProperty = itemTextProperty; _getText = getText;
+        }
 
         internal void Connect()
         {
             ListBox target = _target!;
             INotifyCollectionChanged notifications = _notifications!;
             target.ReserveCollectionBinding(this); _reserved = true;
-            _targetDisposal = target.RegisterBeforeDispose(Disconnect);
+            _targetDisposal = target.RegisterBeforeDisposeCallback(Disconnect);
             _changed = OnCollectionChanged;
             NotifyCollectionChangedEventHandler changed = _changed;
             Exception? addError = null;
@@ -534,7 +809,7 @@ public static class UiBinding
                     _pending = false;
                     ReconcileSnapshot();
                     if (!_active) throw new ObjectDisposedException(target.GetType().Name);
-                    if (!_pending) return;
+                    if (!_pending && !_pendingText) return;
                 }
                 throw new InvalidOperationException("The collection binding did not settle within 32 initial reconciliation passes.");
             }
@@ -556,7 +831,9 @@ public static class UiBinding
                 {
                     _pending = false;
                     if (next is null || !TryApplyNotification(next)) ReconcileSnapshot();
-                    if (!_active || !_pending) return;
+                    if (!_active) return;
+                    if (_pendingText) RefreshCurrentTexts();
+                    if (!_pending && !_pendingText) return;
                     next = null;
                 }
                 throw new InvalidOperationException("The collection binding did not settle within 32 reconciliation passes.");
@@ -582,6 +859,7 @@ public static class UiBinding
             int count = source.Count;
             if (!IsCurrent(target)) return false;
             List<Entry> next = [.. _entries];
+            bool membershipUnchanged = false;
             switch (args.Action)
             {
                 case NotifyCollectionChangedAction.Add when args.NewItems is not null && PayloadMatches(args.NewItems) && ValidInsert(args.NewStartingIndex, args.NewItems.Count, next.Count, count):
@@ -591,13 +869,14 @@ public static class UiBinding
                 case NotifyCollectionChangedAction.Replace when args.NewItems is not null && PayloadMatches(args.NewItems) && args.OldItems is not null && args.NewStartingIndex == args.OldStartingIndex && ValidRange(args.OldStartingIndex, args.OldItems.Count, next.Count) && count == next.Count - args.OldItems.Count + args.NewItems.Count:
                     next.RemoveRange(args.OldStartingIndex, args.OldItems.Count); next.InsertRange(args.NewStartingIndex, CreateEntries(args.NewItems)); break;
                 case NotifyCollectionChangedAction.Move when args.OldItems is not null && args.NewItems is not null && PayloadMatches(args.NewItems) && args.OldItems.Count == args.NewItems.Count && ValidRange(args.OldStartingIndex, args.OldItems.Count, next.Count) && ValidInsert(args.NewStartingIndex, args.NewItems.Count, next.Count - args.OldItems.Count, count):
-                    List<Entry> moved = next.GetRange(args.OldStartingIndex, args.OldItems.Count); next.RemoveRange(args.OldStartingIndex, args.OldItems.Count); next.InsertRange(args.NewStartingIndex, moved); break;
+                    List<Entry> moved = next.GetRange(args.OldStartingIndex, args.OldItems.Count); next.RemoveRange(args.OldStartingIndex, args.OldItems.Count); next.InsertRange(args.NewStartingIndex, moved);
+                    membershipUnchanged = true;
+                    break;
                 default: return false;
             }
             if (count != next.Count || !SnapshotMatches(next)) return false;
             if (!IsCurrent(target)) return false;
-            Apply(next);
-            return true;
+            return TryPublishCandidate(next, membershipUnchanged);
         }
 
         private bool PayloadMatches(System.Collections.IList values)
@@ -621,11 +900,13 @@ public static class UiBinding
                 }
                 else if (value is TItem typed) item = typed;
                 else throw new InvalidOperationException("The collection notification contains an item of the wrong type.");
+                if (_itemTextProperty is not null && item is null)
+                    throw new InvalidOperationException("The item-text binding does not accept null items.");
                 Func<TItem, ListItem> createItem = _createItem;
                 ListItem? listItem = createItem(item);
                 if (!_active) break;
                 if (listItem is null) throw new InvalidOperationException("The collection item factory returned null.");
-                created.Add(new(item, listItem));
+                created.Add(new Entry(item, listItem));
             }
             return created;
         }
@@ -652,6 +933,8 @@ public static class UiBinding
             foreach (TItem value in values)
             {
                 if (!IsCurrent(target) || _createItem is null) return;
+                if (_itemTextProperty is not null && value is null)
+                    throw new InvalidOperationException("The item-text binding does not accept null items.");
                 if (queues.TryGetValue(new ItemIdentity(value), out Queue<Entry>? queue) && queue.Count != 0) next.Add(queue.Dequeue());
                 else
                 {
@@ -659,21 +942,187 @@ public static class UiBinding
                     ListItem? item = createItem(value);
                     if (!IsCurrent(target)) return;
                     if (item is null) throw new InvalidOperationException("The collection item factory returned null.");
-                    next.Add(new(value, item));
+                    next.Add(new Entry(value, item));
                 }
             }
             if (!IsCurrent(target)) return;
             if (!SnapshotMatches(next)) { _pending = true; return; }
-            Apply(next);
+            TryPublishCandidate(next, membershipUnchanged: false);
         }
 
-        private void Apply(List<Entry> next)
+        private bool TryPublishCandidate(List<Entry> next, bool membershipUnchanged)
         {
+            Entry[] staged = membershipUnchanged
+                ? Array.Empty<Entry>()
+                : next.Where(entry => !_entries.Contains(entry)).ToArray();
+            if (!PrepareNewEntries(staged)) return false;
+
             ListBox? target = _target;
-            if (target is null || !IsCurrent(target)) return;
-            target.ApplyBoundItems(this, next.Select(entry => entry.Item).ToArray());
-            if (!IsCurrent(target)) return;
+            if (target is null || !IsCurrent(target) || _pending || !SnapshotMatches(next))
+            {
+                ThrowCleanupErrors(RetireEntries(staged), "Staged item subscription cleanup failed.");
+                _pending = true;
+                return false;
+            }
+
+            target = _target;
+            if (target is null || !IsCurrent(target)) return true;
+
+            Entry[] removed = membershipUnchanged
+                ? Array.Empty<Entry>()
+                : _entries.Where(entry => !next.Contains(entry)).ToArray();
             _entries = next;
+            List<Exception>? errors = RetireEntries(removed);
+            if (errors is { Count: 1 }) ExceptionDispatchInfo.Capture(errors[0]).Throw();
+            if (errors is { Count: > 1 }) throw new AggregateException("Item subscription retirement failed.", errors);
+            if (!IsCurrent(target)) return true;
+            if (_pending || !SnapshotMatches(next)) { _pending = true; return true; }
+            if (_pendingText) RefreshCurrentTexts();
+            if (!IsCurrent(target)) return true;
+            if (_pending || _pendingText || !SnapshotMatches(next)) { _pending = true; return true; }
+            target.ApplyBoundItems(this, next.Select(entry => entry.Item).ToArray());
+            if (!IsCurrent(target)) return true;
+            if (_pendingText) RefreshCurrentTexts();
+            return true;
+        }
+
+        private bool PrepareNewEntries(Entry[] staged)
+        {
+            if (_itemTextProperty is null) return true;
+            try
+            {
+                foreach (Entry entry in staged)
+                {
+                    if (_target is not { } target || !IsCurrent(target)) break;
+                    SubscribeItem(entry);
+                    if (!_active) break;
+                    if (_pending) break;
+                }
+            }
+            catch (Exception error)
+            {
+                List<Exception>? cleanup = RetireEntries(staged);
+                if (cleanup is { Count: > 0 }) throw new AggregateException("Item subscription and cleanup both failed.", [error, .. cleanup]);
+                ExceptionDispatchInfo.Capture(error).Throw();
+            }
+            if (_pending || !_active || _target is not { } currentTarget || !IsCurrent(currentTarget))
+            {
+                ThrowCleanupErrors(RetireEntries(staged), "Staged item subscription cleanup failed.");
+                return false;
+            }
+            return true;
+        }
+
+        private void SubscribeItem(Entry entry)
+        {
+            if (entry.Value is not INotifyPropertyChanged item || _itemTextProperty is null) return;
+            PropertyChangedEventHandler changed = (sender, args) => OnItemChanged(entry, sender, args);
+            entry.Changed = changed;
+            entry.SubscriptionAttempted = true;
+            entry.SubscriptionInProgress = true;
+            Exception? addError = null, removeError = null;
+            try { item.PropertyChanged += changed; }
+            catch (Exception error) { addError = error; }
+            finally
+            {
+                entry.SubscriptionInProgress = false;
+                if (entry.DeferredUnsubscribe)
+                {
+                    entry.DeferredUnsubscribe = false;
+                    entry.SubscriptionAttempted = false;
+                    try { item.PropertyChanged -= changed; }
+                    catch (Exception error) { removeError = error; }
+                }
+            }
+            if (addError is not null && removeError is not null)
+                throw new AggregateException("Item subscription and deferred cleanup both failed.", addError, removeError);
+            if (removeError is not null) ExceptionDispatchInfo.Capture(removeError).Throw();
+            if (addError is not null) ExceptionDispatchInfo.Capture(addError).Throw();
+        }
+
+        private void OnItemChanged(Entry entry, object? sender, PropertyChangedEventArgs args)
+        {
+            if (!_active || !entry.Active || !ReferenceEquals(sender, entry.Value)) return;
+            VerifyThread();
+            string? changedName = args.PropertyName;
+            if (!string.IsNullOrEmpty(changedName) && !StringComparer.Ordinal.Equals(changedName, _itemTextProperty)) return;
+            if (entry.SubscriptionInProgress || !IsEntryCurrent(entry))
+            {
+                if (_transferring) _pendingText = true;
+                return;
+            }
+            if (_transferring) { _pendingText = true; return; }
+            _transferring = true;
+            try
+            {
+                _pendingText = false;
+                RefreshText(entry);
+                for (int pass = 0; pass < 32 && _active && (_pending || _pendingText); pass++)
+                {
+                    bool reconcile = _pending;
+                    _pending = false;
+                    if (reconcile) ReconcileSnapshot();
+                    if (_pendingText) RefreshCurrentTexts();
+                }
+                if (_active && (_pending || _pendingText))
+                    throw new InvalidOperationException("The collection binding did not settle within 32 item-text reconciliation passes.");
+            }
+            catch (Exception error)
+            {
+                if (_active)
+                {
+                    try { Disconnect(); }
+                    catch (Exception cleanupError) { throw new AggregateException("Item text update and cleanup both failed.", error, cleanupError); }
+                }
+                ExceptionDispatchInfo.Capture(error).Throw();
+            }
+            finally { _transferring = false; _pending = false; _pendingText = false; }
+        }
+
+        private bool IsEntryCurrent(Entry entry) => _active && entry.Active && _entries.Contains(entry) &&
+            _target is { IsDisposed: false } target && target.IsCollectionBindingCurrent(this);
+
+        private void RefreshText(Entry entry)
+        {
+            if (!IsEntryCurrent(entry) || _getText is null) return;
+            TItem value = entry.Value;
+            Func<TItem, string> getText = _getText;
+            string text = getText(value) ?? throw new InvalidOperationException("The item text getter returned null.");
+            if (!IsEntryCurrent(entry) || _pending) return;
+            entry.Item.Text = text;
+        }
+
+        private void RefreshCurrentTexts()
+        {
+            _pendingText = false;
+            foreach (Entry entry in _entries.ToArray())
+            {
+                if (!_active) return;
+                RefreshText(entry);
+                if (_pending) return;
+            }
+        }
+
+        private List<Exception>? RetireEntries(IReadOnlyList<Entry> entries)
+        {
+            foreach (Entry entry in entries) entry.Active = false;
+            List<Exception>? errors = null;
+            foreach (Entry entry in entries)
+            {
+                if (entry.Value is not INotifyPropertyChanged item || entry.Changed is not { } handler || !entry.SubscriptionAttempted) continue;
+                if (entry.SubscriptionInProgress) { entry.DeferredUnsubscribe = true; continue; }
+                entry.SubscriptionAttempted = false;
+                try { item.PropertyChanged -= handler; }
+                catch (Exception error) { (errors ??= []).Add(error); }
+                entry.Changed = null;
+            }
+            return errors;
+        }
+
+        private static void ThrowCleanupErrors(List<Exception>? errors, string message)
+        {
+            if (errors is { Count: 1 }) ExceptionDispatchInfo.Capture(errors[0]).Throw();
+            if (errors is { Count: > 1 }) throw new AggregateException(message, errors);
         }
 
         private bool IsCurrent(ListBox target) => _active && ReferenceEquals(_target, target) && target.IsCollectionBindingCurrent(this);
@@ -704,12 +1153,14 @@ public static class UiBinding
             bool deferUnsubscribe = _subscriptionAttempted && _subscriptionInProgress;
             if (deferUnsubscribe) _deferredUnsubscribe = true;
             bool unsubscribe = _subscriptionAttempted && !deferUnsubscribe;
-            _target = null; _notifications = null; _changed = null; _targetDisposal = null; _createItem = null;
-            _reserved = false; _subscriptionAttempted = false; _source = null; _entries.Clear();
+            _target = null; _notifications = null; _changed = null; _targetDisposal = null; _createItem = null; _getText = null;
+            _reserved = false; _subscriptionAttempted = false; _source = null;
+            Entry[] entries = [.. _entries]; _entries = [];
             List<Exception>? errors = null;
             try { disposal?.Dispose(); } catch (Exception error) { (errors ??= []).Add(error); }
             if (unsubscribe && notifications is not null && changed is not null)
                 try { notifications.CollectionChanged -= changed; } catch (Exception error) { (errors ??= []).Add(error); }
+            if (RetireEntries(entries) is { } itemErrors) errors = errors is null ? itemErrors : [.. errors, .. itemErrors];
             if (target is not null && release)
                 try { target.ReleaseCollectionBinding(this); } catch (Exception error) { (errors ??= []).Add(error); }
             if (errors is { Count: 1 }) ExceptionDispatchInfo.Capture(errors[0]).Throw();
@@ -732,5 +1183,117 @@ public static class UiBinding
                 ? left is null && right is null
                 : typeof(TItem).IsValueType ? EqualityComparer<TItem>.Default.Equals(left, right) : ReferenceEquals(left, right);
         }
+    }
+}
+
+/// <summary>Owns one typed binding and supports explicit source replacement.</summary>
+/// <remarks>All operations run on the creating thread. A refused replacement leaves the current draft binding in place; after an accepted replacement starts, the old binding is retired first, and a failed new setup is left disconnected rather than restoring the old source.</remarks>
+public sealed class UiBindingAttachment<TSource> : IDisposable where TSource : class
+{
+    private readonly int _threadId = Environment.CurrentManagedThreadId;
+    private Func<TSource, Func<bool>, IDisposable>? _connect;
+    private readonly Func<IDisposable, bool>? _refuseReplacement;
+    private TSource? _source;
+    private IDisposable? _current;
+    private long _generation;
+    private bool _disposed, _replacing;
+
+    internal UiBindingAttachment(TSource source, Func<TSource, Func<bool>, IDisposable> connect,
+        Func<IDisposable, bool>? refuseReplacement = null)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        _connect = connect ?? throw new ArgumentNullException(nameof(connect));
+        _refuseReplacement = refuseReplacement;
+        _source = source;
+        long generation = _generation;
+        _current = _connect(source, () => IsCurrent(generation));
+    }
+
+    /// <summary>Gets the current draft token when this attachment owns a staged text binding.</summary>
+    public UiTextDraftBinding? Draft
+    {
+        get
+        {
+            VerifyUsable();
+            return _current as UiTextDraftBinding;
+        }
+    }
+
+    /// <summary>Replaces the bound source, refusing a dirty staged draft before retiring the current binding.</summary>
+    /// <param name="source">The source to bind after the current binding is retired.</param>
+    /// <returns>False when a dirty draft refuses replacement or a replacement is already in progress; true when the supplied source is current.</returns>
+    /// <remarks>Once replacement begins, the old binding is disposed first. If the new binding's setup fails, the exception propagates and the old source is not restored.</remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">Called from a thread other than the creating thread.</exception>
+    /// <exception cref="ObjectDisposedException">The attachment has been disposed.</exception>
+    public bool TryReplaceSource(TSource source)
+    {
+        VerifyUsable();
+        ArgumentNullException.ThrowIfNull(source);
+        if (_replacing) return false;
+        if (_current is not null && ReferenceEquals(_source, source)) return true;
+        if (_current is { } current && _refuseReplacement?.Invoke(current) == true) return false;
+
+        long generation = unchecked(++_generation);
+        _replacing = true;
+        IDisposable? old = _current;
+        _current = null;
+        _source = source;
+        try
+        {
+            old?.Dispose();
+            EnsureCurrent(generation);
+            IDisposable next = (_connect ?? throw new ObjectDisposedException(nameof(UiBindingAttachment<TSource>)))(source, () => IsCurrent(generation));
+            if (!IsCurrent(generation))
+            {
+                try { next.Dispose(); }
+                catch (Exception cleanupError)
+                {
+                    throw new AggregateException("Binding replacement was cancelled and cleanup failed.",
+                        new ObjectDisposedException(nameof(UiBindingAttachment<TSource>)), cleanupError);
+                }
+                EnsureCurrent(generation);
+            }
+            _current = next;
+            return true;
+        }
+        finally
+        {
+            if (_generation == generation) _replacing = false;
+        }
+    }
+
+    /// <summary>Disposes the current binding and prevents later source replacement.</summary>
+    /// <exception cref="InvalidOperationException">Called from a thread other than the creating thread.</exception>
+    public void Dispose()
+    {
+        VerifyThread();
+        if (_disposed) return;
+        _disposed = true;
+        unchecked { _generation++; }
+        _source = null;
+        _connect = null;
+        IDisposable? current = _current;
+        _current = null;
+        current?.Dispose();
+    }
+
+    private bool IsCurrent(long generation) => !_disposed && generation == _generation;
+
+    private void EnsureCurrent(long generation)
+    {
+        if (!IsCurrent(generation)) throw new ObjectDisposedException(nameof(UiBindingAttachment<TSource>));
+    }
+
+    private void VerifyUsable()
+    {
+        VerifyThread();
+        if (_disposed) throw new ObjectDisposedException(nameof(UiBindingAttachment<TSource>));
+    }
+
+    private void VerifyThread()
+    {
+        if (Environment.CurrentManagedThreadId != _threadId)
+            throw new InvalidOperationException("A binding attachment can only be accessed from its creating UI thread.");
     }
 }

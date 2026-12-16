@@ -29,7 +29,7 @@ public sealed class CoreCssSelectorTests
 
         var root = new UiRoot();
         var target = Element("div", "target");
-        root.Add(target);
+        root.AddChild(target);
         Assert.That(where.TryMatch(target, out _), Is.True);
         root.SetStyleSheets([
             new StyleSheet([
@@ -68,9 +68,9 @@ public sealed class CoreCssSelectorTests
         var section = Element("section", "panel");
         var wrapper = Element("div", "inner");
         var target = Element("button", "target");
-        wrapper.Add(target);
-        section.Add(wrapper);
-        root.Add(section);
+        wrapper.AddChild(target);
+        section.AddChild(wrapper);
+        root.AddChild(section);
 
         Assert.That(Selector.Parse("section.panel > .inner").TryMatch(wrapper, out _), Is.True);
         Assert.That(Selector.Parse(".panel button.target").TryMatch(target, out _), Is.True);
@@ -85,10 +85,10 @@ public sealed class CoreCssSelectorTests
         var first = Element("button", "first");
         var middle = Element("span", "middle");
         var last = Element("button", "last");
-        list.Add(first);
-        list.Add(middle);
-        list.Add(last);
-        root.Add(list);
+        list.AddChild(first);
+        list.AddChild(middle);
+        list.AddChild(last);
+        root.AddChild(list);
 
         Assert.That(Selector.Parse(".first + .middle").TryMatch(middle, out _), Is.True);
         Assert.That(Selector.Parse(".first + .last").TryMatch(last, out _), Is.False);

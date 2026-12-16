@@ -3,8 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light">
-  <title>Build and distribute — Gubb 0.8</title>
+  <meta name="color-scheme" content="dark light">
+  <script src="theme.js"></script>
+  <title>Build and distribute — Gubb 0.8.1</title>
   <link rel="stylesheet" href="docs.css">
   <link rel="stylesheet" href="code.css">
   
@@ -12,42 +13,123 @@
 </head>
 <body>
   <a class="skip-link" href="#content">Skip to content</a>
-  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8</a></header>
+  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8.1</a></header>
   <div class="docs-layout">
     <nav class="docs-nav" aria-label="Documentation">
-        <a href="index.html">Gubb documentation</a>
-        <a href="first-application.html">Your first Gubb app</a>
-        <a href="layout.html">Let the form resize</a>
-        <a href="events.html">Events</a>
-        <a href="binding.html">Binding</a>
-        <a href="styling.html">Styling</a>
-        <a href="windows.html">Windows</a>
-        <a href="designer.html">Designer</a>
-        <a href="testing.html">Testing</a>
-        <a href="components.html">Components</a>
-        <a href="build-and-distribute.html" aria-current="page">Build and distribute</a>
-        <a href="compiled-format.html">Compiled form format</a>
-        <a href="reference.html">Quick reference</a>
-        <a href="recipes.html">Application recipes</a>
-        <a href="themes-and-frames.html">Themes and frames</a>
+      <a href="index.html">Docs home</a>
+      <a href="api/index.html">API reference</a>
+      <details class="guide-menu" open>
+        <summary>Guides</summary>
+        <details class="guide-group" open>
+          <summary>Get started</summary>
+          <a href="first-application.html">Your first Gubb app</a>
+          <a href="form-authoring.html">Three ways to build a form</a>
+          <a href="layout.html">Let the form resize</a>
+          <a href="settings-form.html">Settings form</a>
+          <a href="calculator.html">Calculator</a>
+          <a href="build-and-distribute.html" aria-current="page">Build and distribute</a>
+        </details>
+        <details class="guide-group">
+          <summary>Basics</summary>
+          <a href="button.html">Button</a>
+          <a href="label.html">Label</a>
+          <a href="link-label.html">LinkLabel</a>
+          <a href="check-box.html">CheckBox</a>
+          <a href="radio-button.html">RadioButton</a>
+          <a href="toggle-button.html">ToggleButton</a>
+        </details>
+        <details class="guide-group">
+          <summary>Text &amp; input</summary>
+          <a href="text-box.html">TextBox</a>
+          <a href="text-editor.html">TextEditor</a>
+          <a href="numeric-up-down.html">NumericUpDown</a>
+          <a href="domain-up-down.html">DomainUpDown</a>
+          <a href="combo-box.html">ComboBox</a>
+          <a href="drop-down-list.html">DropDownList</a>
+          <a href="date-picker.html">DatePicker</a>
+          <a href="calendar.html">Calendar</a>
+          <a href="time-picker.html">TimePicker</a>
+          <a href="colour-field.html">ColourField</a>
+          <a href="colour-picker.html">ColourPicker</a>
+          <a href="slider.html">Slider</a>
+        </details>
+        <details class="guide-group">
+          <summary>Lists &amp; data</summary>
+          <a href="list-box.html">ListBox</a>
+          <a href="list-view.html">ListView</a>
+          <a href="tree-view.html">TreeView</a>
+          <a href="data-grid.html">DataGrid</a>
+          <a href="property-grid.html">PropertyGrid</a>
+        </details>
+        <details class="guide-group">
+          <summary>Display &amp; commands</summary>
+          <a href="progress-bar.html">ProgressBar</a>
+          <a href="image.html">Image</a>
+          <a href="rectangle.html">Rectangle</a>
+          <a href="rich-text-view.html">RichTextView</a>
+          <a href="tool-bar.html">ToolBar</a>
+          <a href="status-bar.html">StatusBar</a>
+          <a href="bar-chart.html">BarChart</a>
+        </details>
+        <details class="guide-group">
+          <summary>Containers &amp; custom views</summary>
+          <a href="tab-view.html">TabView</a>
+          <a href="group-box.html">GroupBox</a>
+          <a href="expander.html">Expander</a>
+          <a href="split-container.html">SplitContainer</a>
+          <a href="scroll-panel.html">ScrollPanel</a>
+          <a href="scroll-bar.html">ScrollBar</a>
+          <a href="scroll-viewport.html">ScrollViewport</a>
+          <a href="custom-control.html">CustomControl</a>
+          <a href="ui-file-browser.html">UiFileBrowser</a>
+          <a href="ui-preview.html">UiPreview</a>
+          <a href="vulkan-canvas-control.html">VulkanCanvasControl</a>
+          <a href="hosted-vulkan-control.html">HostedVulkanControl</a>
+        </details>
+        <details class="guide-group">
+          <summary>Application guides</summary>
+          <a href="components.html">Components</a>
+          <a href="events.html">Events</a>
+          <a href="binding.html">Binding</a>
+          <a href="styling.html">Styling</a>
+          <a href="themes-and-frames.html">Themes and frames</a>
+          <a href="windows.html">Windows</a>
+          <a href="designer.html">Designer</a>
+          <a href="testing.html">Testing with UiPilot</a>
+          <a href="recipes.html">Application recipes</a>
+          <a href="compiled-format.html">Compiled form format</a>
+          <a href="reference.html">Quick reference</a>
+        </details>
+      </details>
     </nav>
     <main id="content" tabindex="-1"><article>
 <h1>Build and distribute</h1>
-<p class="lede">The current development route builds from the source checkout with the repository’s .NET SDK. Starter package references describe a separate consumer route; version 0.8.0 is declared in source but is not published.</p>
-<h2>Build from source</h2>
-<p>Install the .NET 10 SDK and Visual Studio with the .NET desktop development workload. Open <code>Gubb.slnx</code> in Visual Studio. For the blank HelloWorld sample on Windows, select <code>Gubb.HelloWorld</code>, the <code>Project</code> launch profile and <code>Debug</code>, then press F5. The default renderer is Vulkan and needs a compatible driver. Source builds compile Vulkan shaders through <code>glslc</code>, located through <code>VULKAN_SDK</code> or <code>PATH</code>. For a configured WSL environment, select the <code>WaylandDebug</code> build configuration and the <code>Wayland (WSL)</code> launch profile. <code>WaylandDebug</code> selects the Wayland/Linux target; it needs a Wayland session. Linux/Wayland has only been tested through WSLg so far; testing on native Linux desktops is planned.</p>
-<h2>Compile authored forms during the build</h2>
-<p>HelloWorld source uses <code>GubbStarterForm</code> through <code>samples/Shared/Gubb.SourceForms.targets</code>; package consumers use <code>GubbForm</code> and the package-supplied compiler. Both routes compile the form, linked CSS and HTML partials during a normal build. The compiled <code>.gubb</code> resource and any generated binding C# are build outputs. Edit HTML/CSS and rebuild; do not hand-edit generated files. See <a href="binding.html">Binding</a> for matching source and package item examples.</p>
-<p>The source target invokes Gubb.Build through MSBuild; the package target uses the compiler supplied by the package. Supported HTML/CSS constructs keep their HTML/CSS meanings. The compiled resource is a compact native runtime form, not a browser page or JavaScript application. See <a href="compiled-format.html">Compiled format</a>, <a href="styling.html">Styling</a> and <a href="binding.html">Binding</a>.</p>
-<h2>Publish an application</h2>
-<p>For example, publish the Windows Counter as a self-contained folder:</p>
-<pre><code>dotnet publish samples/Gubb.Counter.Win32/Gubb.Counter.Win32.csproj -c Release -r win-x64 --self-contained true</code></pre>
-<p>Distribute the whole publish directory so its application files and native assets stay together. Self-contained output is larger because it includes the .NET runtime. A framework-dependent publish is smaller but requires the .NET 10 runtime on the target machine. Either route still needs its platform dependencies; a Vulkan-rendered application needs a working Vulkan driver.</p>
-<h2>Package status and notices</h2>
-<p>Starter projects declare <code>Gubb.Windows</code> or <code>Gubb.Wayland</code> version <code>0.8.0</code> for package-owned form builds. That version is not published, so this is not a usable package installation route today. Use the source solution and samples until a matching release is available; do not substitute an older package and treat it as equivalent.</p>
+<p class="lede">Publish the starter as an application folder, or build one of the samples from the Gubb source tree. Each route compiles forms during the normal project build.</p>
+<h2 id="starter-heading">Publish a Windows app from the SDK starter</h2>
+<p>After <a href="first-application.html#create-heading">creating HelloGubb</a> from the matching SDK, run this in the generated Win32 project directory. The 0.8.1 archive is pending.</p>
+<pre><code class="language-powershell">dotnet publish HelloGubb.csproj -c Release -r win-x64 --self-contained true -o ../HelloGubb-win-x64</code></pre>
+<p>Copy the whole <code>HelloGubb-win-x64</code> directory, including the native libraries, and start <code>HelloGubb.exe</code> on 64-bit Windows. A self-contained publish includes the .NET runtime. With <code>--self-contained false</code> the folder is smaller and the destination needs the .NET 10 runtime. Both versions of this starter need a working Vulkan driver.</p>
+<p>For the Wayland template on x64 Linux, change the runtime identifier to <code>linux-x64</code> and choose a different output directory. Start <code>./HelloGubb</code> there inside the Wayland session. Publishing does not install the compositor, system libraries or graphics driver.</p>
+
+<h2 id="compile-heading">Match the form item to your project</h2>
+<p>Keep the platform package and version selected by the starter. Its build targets compile this project item:</p>
+<pre><code class="language-xml">&lt;ItemGroup&gt;
+  &lt;GubbForm Include="Form.html" OutputFile="Form.gubb"
+            ResourceName="GubbStarter.Form.gubb" /&gt;
+&lt;/ItemGroup&gt;</code></pre>
+<p><code>Include</code> names the input. The HTML links to CSS relative to the form file. <code>OutputFile</code> names the compiled file and <code>ResourceName</code> is the name passed to <code>UiForm</code>. If a form cannot load, compare that name with the constructor, including case. Change the input and rebuild to replace the embedded form.</p>
+<p>If restore cannot find the specified package version, check <code>dotnet nuget list source</code>. It should show the matching extracted <code>packages/</code> folder and NuGet.org. A package-only sample can pin a different version. Use the kit matching that project, or start with the kit’s own starter.</p>
+
+<h2 id="source-heading">Build from a source checkout</h2>
+<p>For the <a href="first-application.html#source-heading">Counter source build</a>, install the .NET 10 SDK and the Vulkan SDK. The shader compiler <code>glslc</code> must be available through <code>VULKAN_SDK</code> or <code>PATH</code>, even for a GDI run. Package consumers already have the compiled shaders.</p>
+<p>The <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.Counter.Win32/Gubb.Counter.Win32.csproj">Counter project</a> imports <code>samples/Shared/Gubb.SourceForms.targets</code> and uses <code>GubbStarterForm</code> for its shared HTML and XAML files. Leave its source references in place. From the repository root:</p>
+<pre><code class="language-powershell">dotnet publish samples/Gubb.Counter.Win32/Gubb.Counter.Win32.csproj -c Release -r win-x64 --self-contained true -o ./out/counter
+./out/counter/Gubb.Counter.Win32.exe --renderer gdi</code></pre>
+<p><a href="binding.html">Shipping and billing</a> uses source references by default. Its optional <code>GubbUsePackages=true</code> route switches to the platform package and <code>GubbForm</code>. Keep the compiler and runtime together when upgrading. A <a href="compiled-format.html">compiled form</a> stores control definitions and rules, but receives model objects and handlers from C# at run time.</p>
+<h2>Distribution and notices</h2>
 <p>Gubb’s original work is licensed under GNU GPL version 3 only. GPLv3 permits commercial use under its terms. For proprietary/closed-source distribution under non-GPL terms, a separate commercial licence can be agreed in writing with Gubb’s copyright holders. Bundled third-party code, data and fonts retain their own licences and notices. When redistributing, include the project licence and preserve applicable third-party notice files. Consult <code>LICENSE</code> and <code>THIRD-PARTY-NOTICES.txt</code>; this summary is not a replacement for those files. The project is under construction and makes no API or binary compatibility guarantee.</p>
     </article></main>
-    <footer>Gubb 0.8.0 is under construction. APIs and compiled form formats may change; no compatibility guarantee is made.</footer>
+    <footer>Gubb 0.8.1 · APIs and compiled form formats may change.</footer>
   </div>
 </body>
 </html>

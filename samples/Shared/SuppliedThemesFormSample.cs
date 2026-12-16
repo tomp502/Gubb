@@ -23,7 +23,7 @@ internal sealed class SuppliedThemesFormSample : IDisposable
     private readonly Button _clickButton;
     private readonly Button _appProbeButton;
     private readonly (string Name, StyleSheet Sheet)[] _themes;
-    private int _themeIndex = 2;
+    private int _themeIndex = 0;
     private int _clicks;
     private bool _controlsEnabled = true;
     private bool _sliderColoursSet;
@@ -63,7 +63,7 @@ internal sealed class SuppliedThemesFormSample : IDisposable
             _appProbeButton.Click += (_, _) => _status.Text = "The lower-specificity author CSS rule wins over the themed hover rule.";
             _root.SetStyleSheets([_prepared.StyleSheet]);
             SelectTheme();
-            _root.Add(_prepared.Instance);
+            _root.AddChild(_prepared.Instance);
         }
         catch
         {
@@ -153,7 +153,6 @@ internal sealed class SuppliedThemesFormSample : IDisposable
         return [
             ("Gubb Light", SuppliedThemes.GubbLight),
             ("Gubb Dark", SuppliedThemes.GubbDark),
-            ("WinForms Light", SuppliedThemes.WinFormsLight),
             ("Custom replacement", customTheme)
         ];
     }

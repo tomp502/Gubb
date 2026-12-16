@@ -5,7 +5,7 @@ using Gubb.Ui;
 
 namespace Gubb.Controls;
 
-public sealed partial class ColourField
+public partial class ColourField
 {
     internal readonly record struct CompiledCapture(TextBox? Editor, Label? Swatch);
 
@@ -76,7 +76,7 @@ public sealed partial class ColourField
             UiNode[] children;
             try { children = InternalChildren.ToArray(); } catch { return [this]; }
             foreach (UiNode child in children)
-                try { Remove(child); } catch { }
+                try { RemoveChild(child); } catch { }
 
             try
             {
@@ -123,7 +123,7 @@ public sealed partial class ColourField
         catch { return [this]; }
         foreach (UiNode child in outerChildren)
             if (!ReferenceEquals(child, editor) && !ReferenceEquals(child, swatch))
-                try { Remove(child); } catch { }
+                try { RemoveChild(child); } catch { }
 
         foreach (UiElement part in knownParts)
         {
@@ -142,7 +142,7 @@ public sealed partial class ColourField
             try { children = part.InternalChildren.ToArray(); }
             catch { preserved.Add(part); continue; }
             foreach (UiNode child in children)
-                try { part.Remove(child); } catch { }
+                try { part.RemoveChild(child); } catch { }
             try
             {
                 if (part.InternalChildren.Count != 0) preserved.Add(part);
@@ -158,7 +158,7 @@ public sealed partial class ColourField
             {
                 UiElement? parent = part.Parent;
                 if (ReferenceEquals(parent, this) || knownParts.Any(known => ReferenceEquals(known, parent)))
-                    parent!.Remove(part);
+                    parent!.RemoveChild(part);
                 else if (parent is not null && !createdSet.Contains(parent))
                     if (!preserved.Contains(part, ReferenceEqualityComparer.Instance)) preserved.Add(part);
             }

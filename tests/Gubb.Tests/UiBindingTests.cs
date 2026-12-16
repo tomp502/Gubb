@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using Gubb.Controls;
 using Gubb.Ui;
@@ -50,6 +51,493 @@ public sealed class UiBindingTests
         model.SetWithoutNotification("three");
         model.Raise(string.Empty);
         Assert.That(target.Text, Is.EqualTo("three"));
+    }
+
+    [Test]
+    public void Text_attachment_replaces_source_and_retires_only_the_old_subscription()
+    {
+        var first = new TextModel("first");
+        var second = new TextModel("second");
+        var target = new TextBox();
+        using UiBindingAttachment<TextModel> attachment = UiBinding.BindTextAttachment(target, first,
+            nameof(TextModel.Value), model => model.Value, (model, value) => model.Value = value);
+
+        Assert.That(target.Text, Is.EqualTo("first"));
+        int readsBeforeSameSource = first.ReadCount;
+        Assert.That(attachment.TryReplaceSource(first), Is.True);
+        Assert.That(first.ReadCount, Is.EqualTo(readsBeforeSameSource));
+        Assert.That(first.ListenerCount, Is.EqualTo(1), "Replacing with the current source is a no-op.");
+        Assert.That(attachment.TryReplaceSource(second), Is.True);
+        Assert.That(target.Text, Is.EqualTo("second"));
+        Assert.That(first.ListenerCount, Is.Zero);
+        Assert.That(second.ListenerCount, Is.EqualTo(1));
+
+        first.Value = "retired";
+        Assert.That(target.Text, Is.EqualTo("second"));
+        target.Text = "edited replacement";
+        Assert.That(second.Value, Is.EqualTo("edited replacement"));
+        Assert.That(first.Value, Is.EqualTo("retired"));
+        attachment.Dispose();
+        Assert.That(second.ListenerCount, Is.Zero);
+        Assert.That(first.DisposeCount, Is.Zero);
+        Assert.That(second.DisposeCount, Is.Zero);
+    }
+
+    [Test]
+    public void Attachment_reports_setup_failure_after_cleanup_with_target_metadata()
+    {
+        var target = new TextBox { Id = "name-editor" };
+        var model = new TextModel("initial");
+        var faults = new List<UiBindingFault>();
+        var expected = new InvalidOperationException("model getter failed");
+        model.ReadFailure = expected;
+        int listenersWhenReported = -1;
+
+        InvalidOperationException thrown = Assert.Throws<InvalidOperationException>(() =>
+            UiBinding.BindTextAttachment(target, model, nameof(model.Value),
+                source => source.Value, (source, value) => source.Value = value,
+                fault => { listenersWhenReported = model.ListenerCount; faults.Add(fault); }))!;
+
+        Assert.That(thrown, Is.SameAs(expected));
+        Assert.That(model.ListenerCount, Is.Zero, "Setup cleanup must unsubscribe before reporting.");
+        Assert.That(listenersWhenReported, Is.Zero);
+        Assert.That(faults, Has.Count.EqualTo(1));
+        Assert.That(faults[0].Error, Is.SameAs(expected));
+        Assert.That(faults[0].TargetId, Is.EqualTo("name-editor"));
+        Assert.That(faults[0].TargetType, Is.EqualTo(typeof(TextBox)));
+        Assert.That(faults[0].MemberName, Is.EqualTo(nameof(model.Value)));
+        Assert.That(faults[0].Direction, Is.EqualTo(UiBindingFaultDirection.Setup));
+    }
+
+    [Test]
+    public void Attachment_reports_established_transfer_once_and_stays_connected()
+    {
+        var target = new TextBox { Id = "name-editor" };
+        var model = new TextModel("initial");
+        var faults = new List<UiBindingFault>();
+        var expected = new InvalidOperationException("setter failed");
+        using UiBindingAttachment<TextModel> attachment = UiBinding.BindTextAttachment(target, model,
+            nameof(model.Value), source => source.Value, (source, value) => throw expected, faults.Add);
+
+        Assert.That(Assert.Throws<InvalidOperationException>(() => target.Text = "edited"), Is.SameAs(expected));
+        Assert.That(faults, Has.Count.EqualTo(1));
+        Assert.That(faults[0].Error, Is.SameAs(expected));
+        Assert.That(faults[0].Direction, Is.EqualTo(UiBindingFaultDirection.TargetToModel));
+        Assert.That(model.ListenerCount, Is.EqualTo(1));
+
+        model.Value = "replacement";
+        Assert.That(target.Text, Is.EqualTo("replacement"));
+        Assert.That(faults, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public void Attachment_reports_model_refresh_and_aggregates_reporter_failure_after_original()
+    {
+        var target = new TextBox();
+        var model = new TextModel("initial");
+        var expected = new InvalidOperationException("getter failed");
+        var callbackError = new ApplicationException("reporter failed");
+        using UiBindingAttachment<TextModel> attachment = UiBinding.BindTextAttachment(target, model,
+            nameof(model.Value), source => source.Value, (source, value) => source.Value = value,
+            _ => throw callbackError);
+
+        model.ReadFailure = expected;
+        AggregateException thrown = Assert.Throws<AggregateException>(() => model.Raise(nameof(model.Value)))!;
+        Assert.That(thrown.InnerExceptions, Is.EqualTo(new Exception[] { expected, callbackError }));
+        Assert.That(model.ListenerCount, Is.EqualTo(1));
+        model.ReadFailure = null;
+        model.Value = "recovered";
+        Assert.That(target.Text, Is.EqualTo("recovered"));
+    }
+
+    [Test]
+    public void One_way_attachment_reports_refresh_failure_without_detaching()
+    {
+        var target = new Label();
+        var model = new TextModel("initial");
+        var faults = new List<UiBindingFault>();
+        var expected = new InvalidOperationException("target update failed");
+        bool fail = false;
+        using UiBindingAttachment<TextModel> attachment = UiBinding.BindOneWayAttachment(target, model,
+            nameof(model.Value), source => source.Value, (label, value) =>
+            {
+                if (fail) throw expected;
+                label.Text = value;
+            }, faults.Add);
+
+        model.Value = "first";
+        fail = true;
+        Assert.That(Assert.Throws<InvalidOperationException>(() => model.Value = "failed"), Is.SameAs(expected));
+        Assert.That(faults, Has.Count.EqualTo(1));
+        Assert.That(faults[0].Direction, Is.EqualTo(UiBindingFaultDirection.ModelToTarget));
+        fail = false;
+        model.Value = "recovered";
+        Assert.That(target.Text, Is.EqualTo("recovered"));
+        Assert.That(faults, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public void Generic_attachment_reports_target_revision_failure_once()
+    {
+        var target = new DualPropertyElement();
+        var model = new IntModel(1);
+        var faults = new List<UiBindingFault>();
+        using UiBindingAttachment<IntModel> attachment = UiBinding.BindTwoWayAttachment(target,
+            DualPropertyElement.FirstProperty, model, nameof(model.Value), source => source.Value,
+            (source, value) => source.Value = value, faults.Add);
+        var expected = new InvalidOperationException("revision failed");
+        target.FirstRevisionFailure = expected;
+
+        Assert.That(Assert.Throws<InvalidOperationException>(() => target.First = 2), Is.SameAs(expected));
+        Assert.That(faults, Has.Count.EqualTo(1));
+        Assert.That(faults[0].Error, Is.SameAs(expected));
+        Assert.That(faults[0].Direction, Is.EqualTo(UiBindingFaultDirection.TargetToModel));
+
+        target.FirstRevisionFailure = null;
+        model.Value = 3;
+        Assert.That(target.First, Is.EqualTo(3));
+        Assert.That(faults, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public void Draft_attachment_reports_commit_errors_but_not_validation_rejection()
+    {
+        var target = new TextBox { Id = "draft-editor" };
+        var model = new TextModel("initial");
+        var faults = new List<UiBindingFault>();
+        var policy = new UiTextDraftPolicy(parseAndValidate: value => UiTextDraftResult.Reject("not accepted"));
+        using UiBindingAttachment<TextModel> attachment = UiBinding.BindDraftTextAttachment(target, model,
+            nameof(model.Value), source => source.Value, (source, value) => source.Value = value, policy, faults.Add);
+        target.Text = "draft";
+        Assert.That(attachment.Draft!.Validate(), Is.False);
+        Assert.That(attachment.Draft.TryCommit(), Is.False);
+        Assert.That(faults, Is.Empty);
+
+        var throwingPolicy = new UiTextDraftPolicy();
+        attachment.Draft!.Cancel();
+        attachment.Dispose();
+        using UiBindingAttachment<TextModel> throwingAttachment = UiBinding.BindDraftTextAttachment(target, model,
+            nameof(model.Value), source => source.Value, (source, value) => throw new InvalidOperationException("draft setter failed"), throwingPolicy, faults.Add);
+        target.Text = "commit";
+        InvalidOperationException expected = Assert.Throws<InvalidOperationException>(() => throwingAttachment.Draft!.TryCommit())!;
+        Assert.That(faults, Has.Count.EqualTo(1));
+        Assert.That(faults[0].Error, Is.SameAs(expected));
+        Assert.That(faults[0].Direction, Is.EqualTo(UiBindingFaultDirection.TargetToModel));
+    }
+
+    [Test]
+    public void Attachment_keeps_fault_callback_for_source_replacement_and_recovery()
+    {
+        var first = new TextModel("first");
+        var failed = new TextModel("failed");
+        var successor = new TextModel("successor");
+        var target = new TextBox();
+        var faults = new List<UiBindingFault>();
+        using UiBindingAttachment<TextModel> attachment = UiBinding.BindTextAttachment(target, first,
+            nameof(TextModel.Value), source => source.Value, (source, value) => source.Value = value, faults.Add);
+        var setupError = new InvalidOperationException("replacement getter failed");
+        failed.ReadFailure = setupError;
+
+        Assert.That(Assert.Throws<InvalidOperationException>(() => attachment.TryReplaceSource(failed)), Is.SameAs(setupError));
+        Assert.That(faults, Has.Count.EqualTo(1));
+        Assert.That(faults[0].Direction, Is.EqualTo(UiBindingFaultDirection.Setup));
+        Assert.That(first.ListenerCount, Is.Zero);
+        Assert.That(failed.ListenerCount, Is.Zero);
+
+        Assert.That(attachment.TryReplaceSource(successor), Is.True);
+        Assert.That(target.Text, Is.EqualTo("successor"));
+        successor.ReadFailure = new InvalidOperationException("successor refresh failed");
+        Assert.Throws<InvalidOperationException>(() => successor.Raise(nameof(TextModel.Value)));
+        Assert.That(faults, Has.Count.EqualTo(2));
+        Assert.That(faults[1].Direction, Is.EqualTo(UiBindingFaultDirection.ModelToTarget));
+    }
+
+    [Test]
+    public void Attachment_setup_reports_original_before_unsubscribe_and_reporter_errors()
+    {
+        var target = new TextBox();
+        var setupError = new InvalidOperationException("subscription failed");
+        var cleanupError = new ApplicationException("unsubscribe failed");
+        var reporterError = new FormatException("reporter failed");
+        var source = new ReentrantFailingNotification(target, setupError, cleanupError);
+
+        AggregateException thrown = Assert.Throws<AggregateException>(() =>
+            UiBinding.BindTextAttachment(target, source, "Value", model => model.Value,
+                (model, value) => model.Value = value, _ => throw reporterError))!;
+
+        Assert.That(thrown.InnerExceptions, Is.EqualTo(new Exception[] { setupError, cleanupError, reporterError }));
+        Assert.That(target.IsDisposed, Is.True);
+    }
+
+    [Test]
+    public void Draft_attachment_refuses_dirty_replacement_until_cancel_then_commits_to_current_source()
+    {
+        var first = new TextModel("first");
+        var second = new TextModel("second");
+        var target = new TextBox();
+        using UiBindingAttachment<TextModel> attachment = UiBinding.BindDraftTextAttachment(target, first,
+            nameof(TextModel.Value), model => model.Value, (model, value) => model.Value = value);
+
+        target.Text = "uncommitted";
+        Assert.That(attachment.TryReplaceSource(second), Is.False);
+        Assert.That(target.Text, Is.EqualTo("uncommitted"));
+        Assert.That(first.ListenerCount, Is.EqualTo(1));
+        Assert.That(second.ListenerCount, Is.Zero);
+        Assert.That(first.SetCount, Is.Zero);
+        Assert.That(second.SetCount, Is.Zero);
+
+        attachment.Draft!.Cancel();
+        Assert.That(target.Text, Is.EqualTo("first"));
+        Assert.That(attachment.TryReplaceSource(second), Is.True);
+        Assert.That(target.Text, Is.EqualTo("second"));
+        Assert.That(first.ListenerCount, Is.Zero);
+        Assert.That(second.ListenerCount, Is.EqualTo(1));
+
+        target.Text = "committed to second";
+        Assert.That(attachment.Draft!.TryCommit(), Is.True);
+        Assert.That(first.Value, Is.EqualTo("first"));
+        Assert.That(first.SetCount, Is.Zero);
+        Assert.That(second.Value, Is.EqualTo("committed to second"));
+        Assert.That(second.SetCount, Is.EqualTo(1));
+        attachment.Dispose();
+        Assert.That(second.ListenerCount, Is.Zero);
+        Assert.That(first.DisposeCount, Is.Zero);
+        Assert.That(second.DisposeCount, Is.Zero);
+    }
+
+    [Test]
+    public void Draft_text_binding_formats_and_stages_edits_until_cancel_or_commit()
+    {
+        var model = new TextModel("007");
+        var target = new TextBox();
+        var policy = new UiTextDraftPolicy(format: value => int.Parse(value, CultureInfo.InvariantCulture)
+            .ToString(CultureInfo.InvariantCulture));
+        using UiTextDraftBinding binding = BindDraftText(target, model, policy);
+        int stateChanges = 0;
+        binding.StateChanged += (_, _) => stateChanges++;
+
+        Assert.That(target.Text, Is.EqualTo("7"));
+        Assert.That(binding.Draft, Is.EqualTo("7"));
+        Assert.That(binding.IsDirty, Is.False);
+        Assert.That(binding.TryCommit(), Is.True);
+        Assert.That(model.SetCount, Is.Zero);
+        Assert.That(stateChanges, Is.Zero);
+
+        target.Text = "local edit";
+        Assert.That(binding.Draft, Is.EqualTo("local edit"));
+        Assert.That(binding.IsDirty, Is.True);
+        Assert.That(model.Value, Is.EqualTo("007"));
+        Assert.That(model.SetCount, Is.Zero);
+        binding.Cancel();
+        Assert.That(target.Text, Is.EqualTo("7"));
+        Assert.That(binding.IsDirty, Is.False);
+        Assert.That(binding.HasConflict, Is.False);
+        Assert.That(binding.ValidationError, Is.Null);
+        Assert.That(model.SetCount, Is.Zero);
+    }
+
+    [Test]
+    public void Draft_text_validation_rejects_then_commits_canonical_readback_once()
+    {
+        var model = new TextModel("5");
+        var target = new TextBox();
+        var policy = new UiTextDraftPolicy(parseAndValidate: draft =>
+            int.TryParse(draft, NumberStyles.None, CultureInfo.InvariantCulture, out int value)
+                ? UiTextDraftResult.Accept(value.ToString(CultureInfo.InvariantCulture))
+                : UiTextDraftResult.Reject("Enter a whole number."));
+        using UiTextDraftBinding binding = BindDraftText(target, model, policy,
+            (source, value) => source.SetCanonical(value));
+
+        target.Text = "not a number";
+        Assert.That(binding.Validate(), Is.False);
+        Assert.That(binding.ValidationError, Is.EqualTo("Enter a whole number."));
+        Assert.That(binding.Draft, Is.EqualTo("not a number"));
+        Assert.That(model.Value, Is.EqualTo("5"));
+        Assert.That(model.SetCount, Is.Zero);
+        Assert.That(binding.TryCommit(), Is.False);
+        Assert.That(model.SetCount, Is.Zero);
+
+        target.Text = "007";
+        Assert.That(binding.ValidationError, Is.Null);
+        Assert.That(binding.TryCommit(), Is.True);
+        Assert.That(model.Value, Is.EqualTo("7"));
+        Assert.That(target.Text, Is.EqualTo("7"));
+        Assert.That(binding.IsDirty, Is.False);
+        Assert.That(model.SetCount, Is.EqualTo(1));
+        Assert.That(binding.TryCommit(), Is.True);
+        Assert.That(model.SetCount, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void Draft_text_conflicts_compare_raw_model_values_and_cancel_reloads_latest_value()
+    {
+        var model = new TextModel("01");
+        var target = new TextBox();
+        var policy = new UiTextDraftPolicy(format: value => int.Parse(value, CultureInfo.InvariantCulture)
+            .ToString(CultureInfo.InvariantCulture));
+        using UiTextDraftBinding binding = BindDraftText(target, model, policy);
+
+        Assert.That(target.Text, Is.EqualTo("1"));
+        target.Text = "2";
+        int stateChanges = 0;
+        binding.StateChanged += (_, _) => stateChanges++;
+        model.SetWithoutNotification("1");
+        model.Raise(nameof(model.Value));
+
+        Assert.That(binding.HasConflict, Is.True,
+            "A raw change from 01 to 1 conflicts even though both format as 1.");
+        Assert.That(binding.Draft, Is.EqualTo("2"));
+        Assert.That(target.Text, Is.EqualTo("2"));
+        Assert.That(binding.TryCommit(), Is.False);
+        Assert.That(model.SetCount, Is.Zero);
+        Assert.That(stateChanges, Is.EqualTo(1));
+
+        binding.Cancel();
+        Assert.That(binding.Draft, Is.EqualTo("1"));
+        Assert.That(target.Text, Is.EqualTo("1"));
+        Assert.That(binding.IsDirty, Is.False);
+        Assert.That(binding.HasConflict, Is.False);
+        Assert.That(binding.ValidationError, Is.Null);
+
+        model.SetWithoutNotification("3");
+        model.Raise(nameof(model.Value));
+        Assert.That(target.Text, Is.EqualTo("3"));
+        Assert.That(binding.IsDirty, Is.False);
+    }
+
+    [Test]
+    public void Draft_text_ignores_same_raw_notifications_during_dirty_edit_and_commit()
+    {
+        var model = new TextModel("1");
+        var target = new TextBox();
+        int stateChanges = 0;
+        var policy = new UiTextDraftPolicy(parseAndValidate: draft =>
+        {
+            model.Raise(null);
+            return UiTextDraftResult.Accept(draft);
+        });
+        UiTextDraftBinding binding = BindDraftText(target, model, policy);
+        using (binding)
+        {
+            binding.StateChanged += (_, _) => stateChanges++;
+            target.Text = "2";
+            int afterEdit = stateChanges;
+            model.Raise(nameof(model.Value));
+            model.Raise(null);
+            model.Raise(string.Empty);
+            Assert.That(binding.HasConflict, Is.False);
+            Assert.That(binding.Draft, Is.EqualTo("2"));
+            Assert.That(stateChanges, Is.EqualTo(afterEdit));
+
+            Assert.That(binding.TryCommit(), Is.True);
+            Assert.That(model.Value, Is.EqualTo("2"));
+            Assert.That(model.SetCount, Is.EqualTo(1));
+            Assert.That(binding.HasConflict, Is.False);
+        }
+    }
+
+    [TestCase("token")]
+    [TestCase("target")]
+    public void Draft_text_disposal_never_commits_and_releases_owned_subscriptions(string retirement)
+    {
+        var model = new TextModel("start");
+        var target = new TextBox();
+        UiTextDraftBinding binding = BindDraftText(target, model);
+        target.Text = "uncommitted";
+        Assert.That(model.ListenerCount, Is.EqualTo(1));
+        Assert.Throws<InvalidOperationException>(() => BindText(target, model));
+        Assert.That(model.ListenerCount, Is.EqualTo(1));
+
+        if (retirement == "token") binding.Dispose();
+        else target.Dispose();
+
+        Assert.That(model.ListenerCount, Is.Zero);
+        Assert.That(model.SetCount, Is.Zero);
+        model.Value = "later";
+        Assert.That(model.SetCount, Is.EqualTo(1));
+        Assert.That(model.DisposeCount, Is.Zero, "The binding borrows its model.");
+
+        if (retirement == "token")
+        {
+            using IDisposable immediate = BindText(target, model);
+            Assert.That(target.Text, Is.EqualTo("later"));
+        }
+    }
+
+    [TestCase("formatter")]
+    [TestCase("parser")]
+    [TestCase("getter")]
+    [TestCase("setter")]
+    public void Draft_text_delegate_exceptions_preserve_the_error_and_keep_established_bindings_attached(string fault)
+    {
+        var model = new TextModel("start");
+        var target = new TextBox();
+        var expected = new InvalidOperationException(fault);
+        bool failOnce = true;
+        var policy = new UiTextDraftPolicy(
+            format: value => fault == "formatter" && failOnce ? ThrowOnce() : value,
+            parseAndValidate: value => fault == "parser" && failOnce ? ThrowOnceResult() : UiTextDraftResult.Accept(value));
+
+        string ThrowOnce()
+        {
+            failOnce = false;
+            throw expected;
+        }
+
+        UiTextDraftResult ThrowOnceResult()
+        {
+            failOnce = false;
+            throw expected;
+        }
+
+        if (fault == "formatter")
+        {
+            Assert.That(Assert.Throws<InvalidOperationException>(() => BindDraftText(target, model, policy)),
+                Is.SameAs(expected));
+        }
+        else
+        {
+            UiTextDraftBinding binding = BindDraftText(target, model,
+                fault == "parser" ? policy : UiTextDraftPolicy.Identity,
+                fault == "setter" ? (source, value) =>
+                {
+                    if (failOnce) { failOnce = false; throw expected; }
+                    source.Value = value;
+                } : null);
+            if (fault == "parser")
+                Assert.That(Assert.Throws<InvalidOperationException>(() => binding.Validate()), Is.SameAs(expected));
+            else if (fault == "getter")
+            {
+                model.ReadFailure = expected;
+                Assert.That(Assert.Throws<InvalidOperationException>(() => model.Raise(nameof(model.Value))),
+                    Is.SameAs(expected));
+                model.ReadFailure = null;
+                model.Value = "later";
+                Assert.That(target.Text, Is.EqualTo("later"));
+            }
+            else
+            {
+                target.Text = "edited";
+                Assert.That(Assert.Throws<InvalidOperationException>(() => binding.TryCommit()), Is.SameAs(expected));
+                Assert.That(binding.TryCommit(), Is.True);
+                Assert.That(model.Value, Is.EqualTo("edited"));
+            }
+
+            if (fault == "parser") Assert.That(binding.Validate(), Is.True);
+            Assert.That(model.ListenerCount, Is.EqualTo(1));
+            Assert.Throws<InvalidOperationException>(() => BindText(target, new TextModel("other")));
+            binding.Dispose();
+            Assert.That(model.ListenerCount, Is.Zero);
+            using IDisposable recovered = BindText(target, new TextModel("recovered"));
+            Assert.That(target.Text, Is.EqualTo("recovered"));
+        }
+
+        if (fault == "formatter")
+        {
+            Assert.That(model.ListenerCount, Is.Zero);
+            using IDisposable recovered = BindText(target, new TextModel("recovered"));
+            Assert.That(target.Text, Is.EqualTo("recovered"));
+        }
     }
 
     [Test]
@@ -116,15 +604,22 @@ public sealed class UiBindingTests
     }
 
     [Test]
-    public void Escaping_model_setter_exception_disconnects_binding()
+    public void Escaping_model_setter_exception_keeps_binding_attached_for_later_updates()
     {
         var model = new TextModel("initial"); var target = new TextBox();
+        bool failOnce = true;
+        var expected = new InvalidOperationException("setter");
         using IDisposable binding = UiBinding.BindText(target, model, nameof(model.Value), source => source.Value,
-            (_, _) => throw new InvalidOperationException("setter"));
-        Assert.Throws<InvalidOperationException>(() => target.Text = "edit");
-        Assert.That(model.ListenerCount, Is.Zero);
-        model.Value = "later";
-        Assert.That(target.Text, Is.EqualTo("edit"));
+            (source, value) =>
+            {
+                if (failOnce) { failOnce = false; throw expected; }
+                source.Value = value;
+            });
+        Assert.That(Assert.Throws<InvalidOperationException>(() => target.Text = "edit"), Is.SameAs(expected));
+        Assert.That(model.ListenerCount, Is.EqualTo(1));
+        target.Text = "later";
+        Assert.That(model.Value, Is.EqualTo("later"));
+        Assert.That(model.ListenerCount, Is.EqualTo(1));
     }
 
     [Test]
@@ -171,38 +666,42 @@ public sealed class UiBindingTests
     }
 
     [Test]
-    public void One_way_getter_exception_is_reported_and_subscription_is_removed()
+    public void One_way_getter_exception_is_reported_and_later_updates_use_the_same_binding()
     {
-        var model = new TextModel("start"); var label = new Label(); int reads = 0;
-        using var binding = new OneWayLabelBinding<TextModel>(label, model, nameof(model.Value), _ =>
+        var model = new TextModel("start"); var label = new Label(); bool failNextRead = false;
+        var expected = new InvalidOperationException("getter");
+        using var binding = new OneWayLabelBinding<TextModel>(label, model, nameof(model.Value), source =>
         {
-            reads++;
-            if (reads > 1) throw new InvalidOperationException("getter");
-            return "initial";
+            if (failNextRead) { failNextRead = false; throw expected; }
+            return source.Value;
         }, (target, value) => target.Text = value);
-        Assert.Throws<InvalidOperationException>(() => model.Value = "boom");
-        Assert.That(model.ListenerCount, Is.Zero);
+        failNextRead = true;
+        Assert.That(Assert.Throws<InvalidOperationException>(() => model.Value = "boom"), Is.SameAs(expected));
+        Assert.That(model.ListenerCount, Is.EqualTo(1));
         model.Value = "later";
-        Assert.That(reads, Is.EqualTo(2));
-        Assert.That(label.Text, Is.EqualTo("initial"));
+        Assert.That(model.ListenerCount, Is.EqualTo(1));
+        Assert.That(label.Text, Is.EqualTo("later"));
     }
 
     [Test]
-    public void One_way_setter_exception_is_reported_and_subscription_is_removed()
+    public void One_way_setter_exception_is_reported_and_later_updates_use_the_same_binding()
     {
         var model = new TextModel("start");
         var label = new Label();
-        int writes = 0;
+        bool failNextWrite = false;
+        var expected = new InvalidOperationException("setter");
         using var binding = new OneWayLabelBinding<TextModel>(label, model, nameof(model.Value), source => source.Value,
             (target, value) =>
             {
-                if (++writes > 1) throw new InvalidOperationException("setter");
+                if (failNextWrite) { failNextWrite = false; throw expected; }
                 target.Text = value;
             });
-        Assert.Throws<InvalidOperationException>(() => model.Value = "boom");
-        Assert.That(model.ListenerCount, Is.Zero);
+        failNextWrite = true;
+        Assert.That(Assert.Throws<InvalidOperationException>(() => model.Value = "boom"), Is.SameAs(expected));
+        Assert.That(model.ListenerCount, Is.EqualTo(1));
         model.Value = "later";
-        Assert.That(model.ListenerCount, Is.Zero);
+        Assert.That(model.ListenerCount, Is.EqualTo(1));
+        Assert.That(label.Text, Is.EqualTo("later"));
     }
 
     [Test]
@@ -392,7 +891,7 @@ public sealed class UiBindingTests
     }
 
     [Test]
-    public void Generic_revision_failure_disconnects_and_releases_the_property_reservation()
+    public void Generic_revision_failure_preserves_binding_and_property_reservation_for_later_updates()
     {
         var model = new TextModel("initial");
         var target = new TextBox();
@@ -412,10 +911,15 @@ public sealed class UiBindingTests
 
         Assert.That(() => target.Text = "edited", Throws.InvalidOperationException.With.Message.EqualTo("revision"));
 
-        Assert.That(model.ListenerCount, Is.Zero);
+        Assert.That(model.ListenerCount, Is.EqualTo(1));
+        Assert.Throws<InvalidOperationException>(() => BindText(target, new TextModel("other")));
         throwRevision = false;
+        target.Text = "later";
+        Assert.That(model.Value, Is.EqualTo("later"));
+        Assert.That(model.ListenerCount, Is.EqualTo(1));
+        binding.Dispose();
+        Assert.That(model.ListenerCount, Is.Zero);
         using IDisposable recovered = BindText(target, new TextModel("recovered"));
-        model.Value = "stale";
         Assert.That(target.Text, Is.EqualTo("recovered"));
     }
 
@@ -554,7 +1058,7 @@ public sealed class UiBindingTests
         Button firstRow = target.Row(firstItem)!, secondRow = target.Row(secondItem)!;
         target.SelectedItem = secondItem;
         bool disconnected = false;
-        target.AttachTreeClassified((node, kind) =>
+        target.AttachTreeWithChangeDetails((node, kind) =>
         {
             if (disconnected || kind != UiChangeKind.Structure || firstRow.Parent is not null) return;
             if (clearSource ? target.Items.Count != 0 : target.Items.Count != 2 || target.Items[0].RawText != replacement.ToString()) return;
@@ -629,7 +1133,7 @@ public sealed class UiBindingTests
         bool entered = false;
         ListItem? candidateItem = null;
         Button? candidateRow = null;
-        target.AttachTreeClassified((node, kind) =>
+        target.AttachTreeWithChangeDetails((node, kind) =>
         {
             if (entered || kind != UiChangeKind.Structure || firstRow.Parent is not null ||
                 target.Items.Count != 2 || target.Items[0].RawText != replacement.ToString()) return;
@@ -637,7 +1141,7 @@ public sealed class UiBindingTests
             candidateItem = target.Items[0];
             candidateRow = target.Row(candidateItem)!;
             if (mutation == "clear-then-add-and-throw")
-                _ = candidateRow.RegisterBeforeDispose(() => staleCandidateDisposals++);
+                _ = candidateRow.RegisterBeforeDisposeCallback(() => staleCandidateDisposals++);
             binding.Dispose();
             switch (mutation)
             {
@@ -741,12 +1245,12 @@ public sealed class UiBindingTests
         var successor = new ListItem("successor");
         var originalFailure = new InvalidOperationException("adopted-row callback failed");
         int firstDisposals = 0, secondDisposals = 0;
-        _ = firstRow.RegisterBeforeDispose(() => firstDisposals++);
-        _ = secondRow.RegisterBeforeDispose(() => secondDisposals++);
+        _ = firstRow.RegisterBeforeDisposeCallback(() => firstDisposals++);
+        _ = secondRow.RegisterBeforeDisposeCallback(() => secondDisposals++);
         bool entered = false;
         ListItem? stagedItem = null;
         Button? stagedRow = null;
-        target.AttachTreeClassified((node, kind) =>
+        target.AttachTreeWithChangeDetails((node, kind) =>
         {
             if (entered || kind != UiChangeKind.Structure || firstRow.Parent is not null ||
                 target.Items.Count != 2 || target.Items[0].RawText != replacement.ToString()) return;
@@ -755,7 +1259,7 @@ public sealed class UiBindingTests
             stagedRow = target.Row(stagedItem)!;
             Assert.That(stagedRow.Parent, Is.Null);
             binding.Dispose();
-            adopter.Add(stagedRow);
+            adopter.AddChild(stagedRow);
             target.ClearItems();
             target.AddItem(successor);
             throw originalFailure;
@@ -801,6 +1305,152 @@ public sealed class UiBindingTests
         Assert.That(target.Items, Is.EqualTo(new[] { second, first, third }));
         source[2] = null;
         Assert.That(target.Items[2], Is.Not.SameAs(third));
+    }
+
+    [Test]
+    public void Item_text_binding_tracks_duplicate_occurrences_and_retires_subscriptions()
+    {
+        var repeated = new TextModel("repeat");
+        var other = new TextModel("other");
+        var source = new ObservableCollection<TextModel> { repeated, repeated, other };
+        var target = new ListBox();
+        using IDisposable binding = UiBinding.BindItemText(target, source, nameof(TextModel.Value), item => item.Value);
+        ListItem firstRepeat = target.Items[0];
+        ListItem secondRepeat = target.Items[1];
+        ListItem otherRow = target.Items[2];
+
+        Assert.That(firstRepeat, Is.Not.SameAs(secondRepeat));
+        Assert.That(target.Items.Select(item => item.RawText), Is.EqualTo(new[] { "repeat", "repeat", "other" }));
+        Assert.That(repeated.ListenerCount, Is.EqualTo(2));
+        Assert.That(other.ListenerCount, Is.EqualTo(1));
+
+        repeated.SetWithoutNotification("named");
+        repeated.Raise(nameof(TextModel.Value));
+        Assert.That(target.Items.Take(2).Select(item => item.RawText), Is.EqualTo(new[] { "named", "named" }));
+        repeated.SetWithoutNotification("all properties");
+        repeated.Raise(null);
+        Assert.That(target.Items.Take(2).Select(item => item.RawText), Is.EqualTo(new[] { "all properties", "all properties" }));
+        repeated.SetWithoutNotification("empty name");
+        repeated.Raise(string.Empty);
+        Assert.That(target.Items.Take(2).Select(item => item.RawText), Is.EqualTo(new[] { "empty name", "empty name" }));
+        repeated.SetWithoutNotification("ignored property");
+        repeated.Raise("Other");
+        Assert.That(target.Items.Take(2).Select(item => item.RawText), Is.EqualTo(new[] { "empty name", "empty name" }));
+
+        target.SelectedItem = secondRepeat;
+        source.Move(2, 0);
+        Assert.That(target.Items, Is.EqualTo(new[] { otherRow, firstRepeat, secondRepeat }));
+        Assert.That(target.SelectedItem, Is.SameAs(secondRepeat));
+        source.RemoveAt(2);
+        Assert.That(target.Items, Is.EqualTo(new[] { otherRow, firstRepeat }));
+        Assert.That(target.SelectedItem, Is.Null);
+        Assert.That(repeated.ListenerCount, Is.EqualTo(1));
+        repeated.Value = "surviving occurrence";
+        Assert.That(target.Items[1], Is.SameAs(firstRepeat));
+        Assert.That(firstRepeat.RawText, Is.EqualTo("surviving occurrence"));
+        Assert.That(otherRow.RawText, Is.EqualTo("other"));
+
+        binding.Dispose();
+        Assert.That(repeated.ListenerCount, Is.Zero);
+        Assert.That(other.ListenerCount, Is.Zero);
+        string[] retiredRows = target.Items.Select(item => item.RawText).ToArray();
+        Assert.That(repeated.DisposeCount, Is.Zero);
+        Assert.That(other.DisposeCount, Is.Zero);
+        repeated.Value = "after disposal";
+        other.Value = "after disposal";
+        Assert.That(target.Items.Select(item => item.RawText), Is.EqualTo(retiredRows));
+        Assert.That(repeated.DisposeCount, Is.Zero);
+        Assert.That(other.DisposeCount, Is.Zero);
+    }
+
+    [Test]
+    public void Item_text_binding_retires_reset_rows_and_reconnects_readded_items()
+    {
+        var first = new TextModel("first");
+        var second = new TextModel("second");
+        var source = new ObservableCollection<TextModel> { first, second };
+        var target = new ListBox();
+        using IDisposable binding = UiBinding.BindItemText(target, source, nameof(TextModel.Value), item => item.Value);
+
+        ListItem firstRow = target.Items[0];
+        ListItem secondRow = target.Items[1];
+        source.Clear();
+
+        Assert.That(target.Items, Is.Empty);
+        Assert.That(first.ListenerCount, Is.Zero);
+        Assert.That(second.ListenerCount, Is.Zero);
+        first.Value = "retired";
+        Assert.That(target.Items, Is.Empty);
+
+        source.Add(first);
+        Assert.That(target.Items, Has.Count.EqualTo(1));
+        Assert.That(target.Items[0], Is.Not.SameAs(firstRow));
+        Assert.That(target.Items[0].RawText, Is.EqualTo("retired"));
+        Assert.That(first.ListenerCount, Is.EqualTo(1));
+        first.Value = "reattached";
+        Assert.That(target.Items[0].RawText, Is.EqualTo("reattached"));
+        Assert.That(firstRow.ListBox, Is.Null);
+        Assert.That(secondRow.ListBox, Is.Null);
+
+        target.Dispose();
+        Assert.That(first.ListenerCount, Is.Zero);
+        Assert.That(first.DisposeCount, Is.Zero);
+        Assert.That(second.DisposeCount, Is.Zero);
+    }
+
+    [Test]
+    public void Item_text_binding_disconnects_all_subscriptions_when_a_getter_throws()
+    {
+        var failing = new TextModel("failing");
+        var other = new TextModel("other");
+        var source = new ObservableCollection<TextModel> { failing, other };
+        var target = new ListBox();
+        using IDisposable binding = UiBinding.BindItemText(target, source, nameof(TextModel.Value), item => item.Value);
+        string[] rowsBeforeFailure = target.Items.Select(item => item.RawText).ToArray();
+        var expected = new InvalidOperationException("item getter failed");
+        failing.ReadFailure = expected;
+
+        InvalidOperationException actual = Assert.Throws<InvalidOperationException>(() => failing.Raise(nameof(TextModel.Value)))!;
+
+        Assert.That(actual, Is.SameAs(expected));
+        Assert.That(failing.ListenerCount, Is.Zero);
+        Assert.That(other.ListenerCount, Is.Zero);
+        failing.ReadFailure = null;
+        failing.Value = "after failure";
+        other.Value = "after failure";
+        var added = new TextModel("added after disconnect");
+        source.Add(added);
+        Assert.That(target.Items.Select(item => item.RawText), Is.EqualTo(rowsBeforeFailure));
+        Assert.That(added.ListenerCount, Is.Zero);
+        Assert.That(failing.DisposeCount, Is.Zero);
+        Assert.That(other.DisposeCount, Is.Zero);
+        Assert.That(added.DisposeCount, Is.Zero);
+    }
+
+    [Test]
+    public void Item_text_binding_target_disposal_during_getter_retires_borrowed_item_and_collection()
+    {
+        var item = new TextModel("before");
+        var source = new ObservableCollection<TextModel> { item };
+        var target = new ListBox();
+        bool disposeTargetDuringRead = false;
+        using IDisposable binding = UiBinding.BindItemText(target, source, nameof(TextModel.Value), model =>
+        {
+            if (disposeTargetDuringRead) target.Dispose();
+            return model.Value;
+        });
+        Assert.That(item.ListenerCount, Is.EqualTo(1));
+
+        disposeTargetDuringRead = true;
+        item.Raise(nameof(TextModel.Value));
+
+        Assert.That(target.IsDisposed, Is.True);
+        Assert.That(item.ListenerCount, Is.Zero);
+        var added = new TextModel("after target disposal");
+        source.Add(added);
+        Assert.That(added.ListenerCount, Is.Zero);
+        Assert.That(item.DisposeCount, Is.Zero);
+        Assert.That(added.DisposeCount, Is.Zero);
     }
 
     [Test]
@@ -972,6 +1622,11 @@ public sealed class UiBindingTests
     private static IDisposable BindText(TextBox target, TextModel model) =>
         UiBinding.BindText(target, model, nameof(model.Value), source => source.Value, (source, value) => source.Value = value);
 
+    private static UiTextDraftBinding BindDraftText(TextBox target, TextModel model,
+        UiTextDraftPolicy? policy = null, Action<TextModel, string>? setValue = null) =>
+        UiBinding.BindDraftText(target, model, nameof(model.Value), source => source.Value,
+            setValue ?? ((source, value) => source.Value = value), policy);
+
     private static Exception? RunOnWorker(Action action)
     {
         Exception? error = null;
@@ -985,13 +1640,15 @@ public sealed class UiBindingTests
         return error;
     }
 
-    private sealed class TextModel(string value) : INotifyPropertyChanged
+    private sealed class TextModel(string value) : INotifyPropertyChanged, IDisposable
     {
         private string _value = value;
         private PropertyChangedEventHandler? _propertyChanged;
         public int SetCount { get; private set; }
         public int ReadCount { get; private set; }
         public int ListenerCount { get; private set; }
+        public int DisposeCount { get; private set; }
+        public Exception? ReadFailure { get; set; }
         public event PropertyChangedEventHandler? PropertyChanged
         {
             add { _propertyChanged += value; ListenerCount++; }
@@ -999,7 +1656,7 @@ public sealed class UiBindingTests
         }
         public string Value
         {
-            get { ReadCount++; return _value; }
+            get { ReadCount++; if (ReadFailure is { } error) throw error; return _value; }
             set { SetCount++; _value = value; Raise(nameof(Value)); }
         }
         public void SetCanonical(string value)
@@ -1010,6 +1667,19 @@ public sealed class UiBindingTests
         }
         public void SetWithoutNotification(string value) => _value = value;
         public void Raise(string? propertyName) => _propertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+        public void Dispose() => DisposeCount++;
+    }
+
+    private sealed class ReentrantFailingNotification(TextBox target, Exception setupError, Exception cleanupError)
+        : INotifyPropertyChanged
+    {
+        private PropertyChangedEventHandler? _changed;
+        public string Value { get; set; } = "value";
+        public event PropertyChangedEventHandler? PropertyChanged
+        {
+            add { _changed += value; target.Dispose(); throw setupError; }
+            remove { _changed -= value; throw cleanupError; }
+        }
     }
 
     [Test]
@@ -1035,13 +1705,14 @@ public sealed class UiBindingTests
         private int _first, _second;
         private long _firstRevision, _secondRevision;
         public static UiBindingProperty<DualPropertyElement, int> FirstProperty { get; } = new("First",
-            element => element.First, (element, value) => element.First = value, element => element._firstRevision,
+            element => element.First, (element, value) => element.First = value, element => element.FirstRevisionFailure is { } error ? throw error : element._firstRevision,
             (element, changed) => { EventHandler handler = (_, _) => changed(); element.FirstChanged += handler; return new ActionRemoval(() => element.FirstChanged -= handler); });
         public static UiBindingProperty<DualPropertyElement, int> SecondProperty { get; } = new("Second",
             element => element.Second, (element, value) => element.Second = value, element => element._secondRevision,
             (element, changed) => { EventHandler handler = (_, _) => changed(); element.SecondChanged += handler; return new ActionRemoval(() => element.SecondChanged -= handler); });
         public event EventHandler? FirstChanged;
         public event EventHandler? SecondChanged;
+        public Exception? FirstRevisionFailure { get; set; }
         public int First { get => _first; set { if (_first == value) return; _first = value; _firstRevision++; FirstChanged?.Invoke(this, EventArgs.Empty); } }
         public int Second { get => _second; set { if (_second == value) return; _second = value; _secondRevision++; SecondChanged?.Invoke(this, EventArgs.Empty); } }
     }

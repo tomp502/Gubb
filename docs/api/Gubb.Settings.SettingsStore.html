@@ -1,0 +1,454 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark light">
+    <script src="../theme.js"></script>
+    <title>Class SettingsStore — Gubb API</title>
+    <link rel="stylesheet" href="styles/docfx.css">
+    <link rel="stylesheet" href="../docs.css">
+    <link rel="stylesheet" href="../code.css">
+    <link rel="stylesheet" href="styles/gubb-api.css">
+    <meta property="docfx:navrel" content="toc.html">
+    <meta property="docfx:tocrel" content="toc.html">
+  <meta property="docfx:rel" content="">
+  
+  </head>
+  <body class="api-reference" data-spy="scroll" data-target="#affix" data-offset="120">
+    <a class="skip-link" href="#content">Skip to content</a>
+    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.1</a></header>
+    <div class="docs-layout">
+      <div class="api-sidebar">
+        <div class="api-search">
+          <form role="search" id="search">
+            <label for="search-query">Search API</label>
+            <input type="search" id="search-query" autocomplete="off" placeholder="Search API">
+          </form>
+          <div id="search-results" class="api-search-results" aria-label="API search results">
+            <div class="search-list">Search Results for <span></span></div>
+            <div class="sr-items" role="region" aria-label="Search results" aria-live="polite" tabindex="0"><p class="api-search-loading">Loading search index…</p></div>
+            <ul id="pagination" data-first="First" data-prev="Previous" data-next="Next" data-last="Last"></ul>
+          </div>
+        </div>
+        <nav class="docs-nav" aria-label="Documentation">
+          <a href="../index.html">Docs home</a>
+          <a href="index.html" aria-current="page">API reference</a>
+          <details class="api-type-menu">
+            <summary>Browse API types</summary>
+            <div class="sidenav hide-when-search" id="sidetoggle">
+              <div id="sidetoc"></div>
+            </div>
+          </details>
+          <details class="guide-menu" open>
+            <summary>Guides</summary>
+            <details class="guide-group">
+              <summary>Get started</summary>
+              <a href="../first-application.html">Your first Gubb app</a>
+              <a href="../form-authoring.html">Three ways to build a form</a>
+              <a href="../layout.html">Let the form resize</a>
+              <a href="../settings-form.html">Settings form</a>
+              <a href="../calculator.html">Calculator</a>
+              <a href="../build-and-distribute.html">Build and distribute</a>
+            </details>
+            <details class="guide-group">
+              <summary>Basics</summary>
+              <a href="../button.html">Button</a>
+              <a href="../label.html">Label</a>
+              <a href="../link-label.html">LinkLabel</a>
+              <a href="../check-box.html">CheckBox</a>
+              <a href="../radio-button.html">RadioButton</a>
+              <a href="../toggle-button.html">ToggleButton</a>
+            </details>
+            <details class="guide-group">
+              <summary>Text &amp; input</summary>
+              <a href="../text-box.html">TextBox</a>
+              <a href="../text-editor.html">TextEditor</a>
+              <a href="../numeric-up-down.html">NumericUpDown</a>
+              <a href="../domain-up-down.html">DomainUpDown</a>
+              <a href="../combo-box.html">ComboBox</a>
+              <a href="../drop-down-list.html">DropDownList</a>
+              <a href="../date-picker.html">DatePicker</a>
+              <a href="../calendar.html">Calendar</a>
+              <a href="../time-picker.html">TimePicker</a>
+              <a href="../colour-field.html">ColourField</a>
+              <a href="../colour-picker.html">ColourPicker</a>
+              <a href="../slider.html">Slider</a>
+            </details>
+            <details class="guide-group">
+              <summary>Lists &amp; data</summary>
+              <a href="../list-box.html">ListBox</a>
+              <a href="../list-view.html">ListView</a>
+              <a href="../tree-view.html">TreeView</a>
+              <a href="../data-grid.html">DataGrid</a>
+              <a href="../property-grid.html">PropertyGrid</a>
+            </details>
+            <details class="guide-group">
+              <summary>Display &amp; commands</summary>
+              <a href="../progress-bar.html">ProgressBar</a>
+              <a href="../image.html">Image</a>
+              <a href="../rectangle.html">Rectangle</a>
+              <a href="../rich-text-view.html">RichTextView</a>
+              <a href="../tool-bar.html">ToolBar</a>
+              <a href="../status-bar.html">StatusBar</a>
+              <a href="../bar-chart.html">BarChart</a>
+            </details>
+            <details class="guide-group">
+              <summary>Containers &amp; custom views</summary>
+              <a href="../tab-view.html">TabView</a>
+              <a href="../group-box.html">GroupBox</a>
+              <a href="../expander.html">Expander</a>
+              <a href="../split-container.html">SplitContainer</a>
+              <a href="../scroll-panel.html">ScrollPanel</a>
+              <a href="../scroll-bar.html">ScrollBar</a>
+              <a href="../scroll-viewport.html">ScrollViewport</a>
+              <a href="../custom-control.html">CustomControl</a>
+              <a href="../ui-file-browser.html">UiFileBrowser</a>
+              <a href="../ui-preview.html">UiPreview</a>
+              <a href="../vulkan-canvas-control.html">VulkanCanvasControl</a>
+              <a href="../hosted-vulkan-control.html">HostedVulkanControl</a>
+            </details>
+            <details class="guide-group">
+              <summary>Application guides</summary>
+              <a href="../components.html">Components</a>
+              <a href="../events.html">Events</a>
+              <a href="../binding.html">Binding</a>
+              <a href="../styling.html">Styling</a>
+              <a href="../themes-and-frames.html">Themes and frames</a>
+              <a href="../windows.html">Windows</a>
+              <a href="../designer.html">Designer</a>
+              <a href="../testing.html">Testing with UiPilot</a>
+              <a href="../recipes.html">Application recipes</a>
+              <a href="../compiled-format.html">Compiled form format</a>
+              <a href="../reference.html">Quick reference</a>
+            </details>
+          </details>
+          <a href="third-party-notices.html">Third-party notices</a>
+          <div id="navbar" class="docfx-navbar-contract" aria-hidden="true" style="display:none"><ul></ul></div>
+        </nav>
+      </div>
+      <main id="content" tabindex="-1" role="main">
+        <div class="api-page">
+          <div class="api-content-layout">
+            <details class="api-member-menu">
+              <summary>On this page</summary>
+              <nav class="bs-docs-sidebar" id="affix" aria-label="Members on this page">
+                <h5>In this article</h5>
+                <div></div>
+              </nav>
+            </details>
+            <div class="article"><article class="content wrap" id="_content" data-uid="Gubb.Settings.SettingsStore">
+
+
+
+  <h1 id="Gubb_Settings_SettingsStore" data-uid="Gubb.Settings.SettingsStore" class="text-break">Class SettingsStore</h1>
+  <div class="markdown level0 summary"><p>Loads and saves a bounded set of application-owned scalar settings in a JSON file.</p>
+</div>
+  <div class="markdown level0 conceptual"></div>
+  <div class="inheritance">
+    <h5>Inheritance</h5>
+    <div class="level0"><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object">object</a></div>
+    <div class="level1"><span class="xref">SettingsStore</span></div>
+  </div>
+  <div class="inheritedMembers">
+    <h5>Inherited Members</h5>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals(system-object)">object.Equals(object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals(system-object-system-object)">object.Equals(object, object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.gethashcode">object.GetHashCode()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.gettype">object.GetType()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.referenceequals">object.ReferenceEquals(object, object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.tostring">object.ToString()</a>
+    </div>
+  </div>
+  <h6><strong>Namespace</strong>: <span class="xref">Gubb</span>.<a class="xref" href="Gubb.Settings.html">Settings</a></h6>
+  <h6><strong>Assembly</strong>: Gubb.Settings.dll</h6>
+  <h5 id="Gubb_Settings_SettingsStore_syntax">Syntax</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public sealed class SettingsStore</code></pre>
+  </div>
+  <h5 id="Gubb_Settings_SettingsStore_remarks"><strong>Remarks</strong></h5>
+  <div class="markdown level0 remarks"><p>The store copies the supplied defaults and resolves the selected path during construction. It does not load automatically;
+callers choose when to call <a class="xref" href="Gubb.Settings.SettingsStore.html#Gubb_Settings_SettingsStore_Load">Load()</a> and <a class="xref" href="Gubb.Settings.SettingsStore.html#Gubb_Settings_SettingsStore_Save_System_Collections_Generic_IReadOnlyDictionary_System_String_Gubb_Settings_SettingsValue__">Save(IReadOnlyDictionary&lt;string, SettingsValue&gt;)</a>.</p>
+</div>
+  <h3 id="constructors">Constructors
+</h3>
+  <a id="Gubb_Settings_SettingsStore__ctor_" data-uid="Gubb.Settings.SettingsStore.#ctor*"></a>
+  <h4 id="Gubb_Settings_SettingsStore__ctor_System_String_Gubb_Settings_SettingsLocation_System_Collections_Generic_IReadOnlyDictionary_System_String_Gubb_Settings_SettingsValue__" data-uid="Gubb.Settings.SettingsStore.#ctor(System.String,Gubb.Settings.SettingsLocation,System.Collections.Generic.IReadOnlyDictionary{System.String,Gubb.Settings.SettingsValue})">SettingsStore(string, SettingsLocation, IReadOnlyDictionary&lt;string, SettingsValue&gt;)</h4>
+  <div class="markdown level1 summary"><p>Creates a store for one application ID and location.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public SettingsStore(string applicationId, SettingsLocation location, IReadOnlyDictionary&lt;string, SettingsValue&gt; defaults)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">applicationId</span></td>
+        <td><p>A 1–128 character lower-case ASCII ID using letters, digits, dots, hyphens and underscores; it must start and end with a letter or digit, have no empty dot-separated parts, and not start with a reserved Windows filename stem.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="Gubb.Settings.SettingsLocation.html">SettingsLocation</a></td>
+        <td><span class="parametername">location</span></td>
+        <td><p>The file location to use.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2">IReadOnlyDictionary</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a>, <a class="xref" href="Gubb.Settings.SettingsValue.html">SettingsValue</a>&gt;</td>
+        <td><span class="parametername">defaults</span></td>
+        <td><p>Values returned when no saved override exists. The store copies and validates this map.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Settings_SettingsStore__ctor_System_String_Gubb_Settings_SettingsLocation_System_Collections_Generic_IReadOnlyDictionary_System_String_Gubb_Settings_SettingsValue___remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>An environmental path that cannot be resolved is retained as a location error and reported by later calls as <a class="xref" href="Gubb.Settings.SettingsOutcome.html#Gubb_Settings_SettingsOutcome_LocationUnavailable">LocationUnavailable</a>.</p>
+</div>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p><code class="paramref">applicationId</code>, <code class="paramref">location</code> or <code class="paramref">defaults</code> is null.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentexception">ArgumentException</a></td>
+        <td><p>The ID, location argument, or a default key/value is invalid.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h3 id="fields">Fields
+</h3>
+  <h4 id="Gubb_Settings_SettingsStore_MaximumEntries" data-uid="Gubb.Settings.SettingsStore.MaximumEntries">MaximumEntries</h4>
+  <div class="markdown level1 summary"><p>Maximum number of defaults or saved overrides.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public const int MaximumEntries = 128</code></pre>
+  </div>
+  <h5 class="fieldValue">Field Value</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int32">int</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h4 id="Gubb_Settings_SettingsStore_MaximumFileBytes" data-uid="Gubb.Settings.SettingsStore.MaximumFileBytes">MaximumFileBytes</h4>
+  <div class="markdown level1 summary"><p>Maximum encoded file size, including the JSON envelope.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public const int MaximumFileBytes = 65536</code></pre>
+  </div>
+  <h5 class="fieldValue">Field Value</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int32">int</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h4 id="Gubb_Settings_SettingsStore_MaximumKeyLength" data-uid="Gubb.Settings.SettingsStore.MaximumKeyLength">MaximumKeyLength</h4>
+  <div class="markdown level1 summary"><p>Maximum number of UTF-16 code units in a setting key.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public const int MaximumKeyLength = 128</code></pre>
+  </div>
+  <h5 class="fieldValue">Field Value</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int32">int</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h4 id="Gubb_Settings_SettingsStore_MaximumStringLength" data-uid="Gubb.Settings.SettingsStore.MaximumStringLength">MaximumStringLength</h4>
+  <div class="markdown level1 summary"><p>Maximum number of UTF-16 code units in a string setting.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public const int MaximumStringLength = 4096</code></pre>
+  </div>
+  <h5 class="fieldValue">Field Value</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int32">int</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h3 id="methods">Methods
+</h3>
+  <a id="Gubb_Settings_SettingsStore_Load_" data-uid="Gubb.Settings.SettingsStore.Load*"></a>
+  <h4 id="Gubb_Settings_SettingsStore_Load" data-uid="Gubb.Settings.SettingsStore.Load">Load()</h4>
+  <div class="markdown level1 summary"><p>Reads and validates the settings file, returning defaults when the file is missing.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public SettingsLoadResult Load()</code></pre>
+  </div>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Settings.SettingsLoadResult.html">SettingsLoadResult</a></td>
+        <td><p>A detached snapshot of saved overrides and effective values. Failures return an outcome and diagnostic without partially applying saved values.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Settings_SettingsStore_Load_remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>A missing file is not created. Files larger than <a class="xref" href="Gubb.Settings.SettingsStore.html#Gubb_Settings_SettingsStore_MaximumFileBytes">MaximumFileBytes</a> are rejected; the read may consume one additional buffer before detecting that limit. Outcomes distinguish invalid data, unsupported format, identity mismatch, unavailable location and I/O failure.</p>
+</div>
+  <a id="Gubb_Settings_SettingsStore_Save_" data-uid="Gubb.Settings.SettingsStore.Save*"></a>
+  <h4 id="Gubb_Settings_SettingsStore_Save_System_Collections_Generic_IReadOnlyDictionary_System_String_Gubb_Settings_SettingsValue__" data-uid="Gubb.Settings.SettingsStore.Save(System.Collections.Generic.IReadOnlyDictionary{System.String,Gubb.Settings.SettingsValue})">Save(IReadOnlyDictionary&lt;string, SettingsValue&gt;)</h4>
+  <div class="markdown level1 summary"><p>Replaces the saved override map with the supplied values.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public SettingsSaveResult Save(IReadOnlyDictionary&lt;string, SettingsValue&gt; overrides)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2">IReadOnlyDictionary</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a>, <a class="xref" href="Gubb.Settings.SettingsValue.html">SettingsValue</a>&gt;</td>
+        <td><span class="parametername">overrides</span></td>
+        <td><p>The complete set of values to persist. Omit a key to make it follow its default again.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Settings.SettingsSaveResult.html">SettingsSaveResult</a></td>
+        <td><p>A result describing success or the reason the file was not replaced.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Settings_SettingsStore_Save_System_Collections_Generic_IReadOnlyDictionary_System_String_Gubb_Settings_SettingsValue___remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>The store creates parent directories only for this operation. It writes and flushes an exclusive temporary file in the target directory,
+then moves it over the target. If the existing file is invalid, incompatible or belongs to another application ID, it is left in place and
+the result reports the corresponding outcome. Temporary-file cleanup is best-effort after a failed write or move. Calls are synchronous;
+applications should serialise writers to the same target. The store does not coordinate other processes or promise power-loss durability.</p>
+</div>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p><code class="paramref">overrides</code> is null.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentexception">ArgumentException</a></td>
+        <td><p>The map exceeds a limit, contains an invalid key/value, or gives a known default key a different value kind.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+
+</article></div>
+          </div>
+        </div>
+        <footer>Gubb 0.8.1 · APIs and compiled form formats may change.</footer>
+      </main>
+    </div>
+    <script src="styles/docfx.vendor.min.js"></script>
+    <script src="styles/main.js"></script>
+    <script src="styles/docfx.js"></script>
+  </body>
+</html>

@@ -3,8 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light">
-  <title>Styling — Gubb 0.8</title>
+  <meta name="color-scheme" content="dark light">
+  <script src="theme.js"></script>
+  <title>Styling — Gubb 0.8.1</title>
   <link rel="stylesheet" href="docs.css">
   <link rel="stylesheet" href="code.css">
   
@@ -12,30 +13,117 @@
 </head>
 <body>
   <a class="skip-link" href="#content">Skip to content</a>
-  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8</a></header>
+  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8.1</a></header>
   <div class="docs-layout">
     <nav class="docs-nav" aria-label="Documentation">
-        <a href="index.html">Gubb documentation</a>
-        <a href="first-application.html">Your first Gubb app</a>
-        <a href="layout.html">Let the form resize</a>
-        <a href="events.html">Events</a>
-        <a href="binding.html">Binding</a>
-        <a href="styling.html" aria-current="page">Styling</a>
-        <a href="windows.html">Windows</a>
-        <a href="designer.html">Designer</a>
-        <a href="testing.html">Testing</a>
-        <a href="components.html">Components</a>
-        <a href="build-and-distribute.html">Build and distribute</a>
-        <a href="compiled-format.html">Compiled form format</a>
-        <a href="reference.html">Quick reference</a>
-        <a href="recipes.html">Application recipes</a>
-        <a href="themes-and-frames.html">Themes and frames</a>
+      <a href="index.html">Docs home</a>
+      <a href="api/index.html">API reference</a>
+      <details class="guide-menu" open>
+        <summary>Guides</summary>
+        <details class="guide-group">
+          <summary>Get started</summary>
+          <a href="first-application.html">Your first Gubb app</a>
+          <a href="form-authoring.html">Three ways to build a form</a>
+          <a href="layout.html">Let the form resize</a>
+          <a href="settings-form.html">Settings form</a>
+          <a href="calculator.html">Calculator</a>
+          <a href="build-and-distribute.html">Build and distribute</a>
+        </details>
+        <details class="guide-group">
+          <summary>Basics</summary>
+          <a href="button.html">Button</a>
+          <a href="label.html">Label</a>
+          <a href="link-label.html">LinkLabel</a>
+          <a href="check-box.html">CheckBox</a>
+          <a href="radio-button.html">RadioButton</a>
+          <a href="toggle-button.html">ToggleButton</a>
+        </details>
+        <details class="guide-group">
+          <summary>Text &amp; input</summary>
+          <a href="text-box.html">TextBox</a>
+          <a href="text-editor.html">TextEditor</a>
+          <a href="numeric-up-down.html">NumericUpDown</a>
+          <a href="domain-up-down.html">DomainUpDown</a>
+          <a href="combo-box.html">ComboBox</a>
+          <a href="drop-down-list.html">DropDownList</a>
+          <a href="date-picker.html">DatePicker</a>
+          <a href="calendar.html">Calendar</a>
+          <a href="time-picker.html">TimePicker</a>
+          <a href="colour-field.html">ColourField</a>
+          <a href="colour-picker.html">ColourPicker</a>
+          <a href="slider.html">Slider</a>
+        </details>
+        <details class="guide-group">
+          <summary>Lists &amp; data</summary>
+          <a href="list-box.html">ListBox</a>
+          <a href="list-view.html">ListView</a>
+          <a href="tree-view.html">TreeView</a>
+          <a href="data-grid.html">DataGrid</a>
+          <a href="property-grid.html">PropertyGrid</a>
+        </details>
+        <details class="guide-group">
+          <summary>Display &amp; commands</summary>
+          <a href="progress-bar.html">ProgressBar</a>
+          <a href="image.html">Image</a>
+          <a href="rectangle.html">Rectangle</a>
+          <a href="rich-text-view.html">RichTextView</a>
+          <a href="tool-bar.html">ToolBar</a>
+          <a href="status-bar.html">StatusBar</a>
+          <a href="bar-chart.html">BarChart</a>
+        </details>
+        <details class="guide-group">
+          <summary>Containers &amp; custom views</summary>
+          <a href="tab-view.html">TabView</a>
+          <a href="group-box.html">GroupBox</a>
+          <a href="expander.html">Expander</a>
+          <a href="split-container.html">SplitContainer</a>
+          <a href="scroll-panel.html">ScrollPanel</a>
+          <a href="scroll-bar.html">ScrollBar</a>
+          <a href="scroll-viewport.html">ScrollViewport</a>
+          <a href="custom-control.html">CustomControl</a>
+          <a href="ui-file-browser.html">UiFileBrowser</a>
+          <a href="ui-preview.html">UiPreview</a>
+          <a href="vulkan-canvas-control.html">VulkanCanvasControl</a>
+          <a href="hosted-vulkan-control.html">HostedVulkanControl</a>
+        </details>
+        <details class="guide-group" open>
+          <summary>Application guides</summary>
+          <a href="components.html">Components</a>
+          <a href="events.html">Events</a>
+          <a href="binding.html">Binding</a>
+          <a href="styling.html" aria-current="page">Styling</a>
+          <a href="themes-and-frames.html">Themes and frames</a>
+          <a href="windows.html">Windows</a>
+          <a href="designer.html">Designer</a>
+          <a href="testing.html">Testing with UiPilot</a>
+          <a href="recipes.html">Application recipes</a>
+          <a href="compiled-format.html">Compiled form format</a>
+          <a href="reference.html">Quick reference</a>
+        </details>
+      </details>
     </nav>
     <main id="content" tabindex="-1"><article>
 <h1>Style forms with CSS and themes</h1>
 
-<p>HTML-authored and C#-constructed forms use the same compiled CSS rules and style resolver. A stylesheet remains useful when controls are created in code: it can target their tags and classes after the elements are attached to the root. The root stores framework theme sheets separately from ordinary author sheets.</p>
-
+<p class="lede">Give the Increment button a class, change its background on hover and leave the rest of the form to the selected theme.</p>
+<p>In the <a href="button.html">Button example</a>, keep the label and handler. Use this button inside the form, then add the rules to its linked CSS.</p>
+<pre><code class="language-html">&lt;button id="increment" class="counter-increment"&gt;Increment&lt;/button&gt;</code></pre>
+<pre><code class="language-css">.counter-increment {
+  --ink: #183354;
+  width: 140px;
+  height: 38px;
+  padding: 4px 12px;
+  color: var(--ink, #183354);
+  background-color: #f1f6fc;
+  transition: background-color 0.25s linear;
+}
+.counter-increment:hover { background-color: #d8e8ff; }</code></pre>
+<p>Move the pointer onto Increment. The hover selector is more specific, so its background wins while the pointer stays over the button. The text keeps the same colour. The second argument to <code>var()</code> supplies a fallback if the custom property is missing.</p>
+<figure><img src="assets/28-counter-hover.png" alt="Counter showing Count: 8 with the pointer over the pale blue Increment button"><figcaption>Counter showing Count: 8 with the pointer over the pale blue Increment button</figcaption></figure>
+<h2>Change the theme behind the form</h2>
+<p>In <code>OnLoad</code>, with <code>using Gubb.Themes;</code>, call <code>window.Content.Root.SetThemeStyleSheets([SuppliedThemes.GubbDark])</code>. The label follows the new theme unless your own rules set its colours. Increment keeps the explicit colours above. To let it follow the theme too, remove the colour and background declarations, including the hover rule.</p>
+<h2>Use a compiled sheet in a C# layout</h2>
+<p>HTML forms load their compiled CSS automatically. If you build the control tree in C#, read the sheet from the same embedded resource and give it to the root.</p>
 <pre><code class="language-csharp">using System.Reflection;
 using Gubb.Compilation;
 using Gubb.Hosting;
@@ -59,31 +147,140 @@ var options = new UiContextOptions
 </code></pre>
 <p>Replace <code>MyApp.Form.gubb</code> with the manifest resource name produced by the app's HTML build item. This reads the compiled CSS from that form resource and applies it to a C#-constructed root. Pass <code>options</code> to the context factory; with no explicit root theme sheet, the root receives the context-selected theme.</p>
 
-<p><code>SuppliedThemes</code> exposes Gubb Light and Dark, WinForms Light and Dark, Windows XP Blue and Windows 7 sheets. Select one for a fixed application appearance, or leave the context's theme mode at its default <code>FollowSystem</code> so the host chooses the light or dark sheet from system appearance. A root that explicitly pins its own theme sheets with <code>SetThemeStyleSheets</code> uses that explicit choice; following system appearance does not override a pinned root choice.</p>
+<p><code>SuppliedThemes</code> exposes Gubb Light, Gubb Dark, Windows XP Blue and Windows 7 sheets. A new root and fixed context start with Gubb Light. Hosted contexts default to <code>FollowSystem</code>, which selects Gubb Light or Gubb Dark from the host appearance when available. Both Gubb sheets style <code>:root</code> and <code>.gubb-surface</code>. A root that explicitly pins its own theme sheets with <code>SetThemeStyleSheets</code> uses that choice; following system appearance does not override a pinned root choice.</p>
 
-<pre><code class="language-csharp">root.SetThemeStyleSheets([SuppliedThemes.WinFormsDark]);</code></pre>
+<pre><code class="language-csharp">root.SetThemeStyleSheets([SuppliedThemes.GubbDark]);</code></pre>
 
 
 <p>For each property, the normal priority is framework fallback, theme CSS, author CSS, inline CSS, then an explicit <code>LocalStyle</code> value. Within a CSS origin, specificity and source order decide which matching rule wins. Inherited values are used only for properties that define inheritance; a child does not inherit every parent style.</p>
 
 <p><code>!important</code> changes the ordering. Author-important declarations outrank ordinary inline declarations; inline-important declarations outrank author-important declarations. A local C# value still has the highest priority. Theme declarations cannot be marked important. This gives CSS an explicit escape from ordinary inline style while retaining a direct application override for imperative state. Use it sparingly: important rules are harder to override predictably than a deliberate selector or a local value.</p>
 
-<p><code>InlineStyle</code> is attached to one element and is often appropriate for a value emitted with that element. <code>LocalStyle</code> is also per element, but is the explicit highest-priority C# override. To return a property to CSS resolution, clear it:</p>
-
-<pre><code class="language-csharp">static void ClearColourOverride(UiElement button) =&gt;
+<h2>Temporarily override a colour</h2>
+<p>In the form, use <code>Gubb.Styling</code> to set a local value. Inspect the effective value after style resolution, for example in the button’s click handler.</p>
+<pre><code class="language-csharp">var button = GetControl&lt;Button&gt;("increment");
+button.LocalStyle.Set(StyleProperties.Color, new RgbColor(110, 36, 48));
+button.Click += (_, _) =&gt;
+{
+    if (button.TryGetEffectiveStyle(StyleProperties.Color, out var ink))
+        System.Diagnostics.Debug.WriteLine($"{ink.Value} from {ink.Source}");
     button.LocalStyle.Clear(StyleProperties.Color);
-</code></pre>
+};</code></pre>
+<p>The first click reports the local value. The next click sees the CSS colour again. By contrast, <code>foreground: red</code> is rejected as an unsupported CSS property. A compiler collecting warnings skips the declaration and reports its source location. A strict compilation stops there. Use <code>color</code> in CSS, even though XAML uses <code>Foreground</code>.</p>
 
-<p>Clearing removes only the local declaration; the next style resolution can select the current stylesheet value. It does not delete CSS or inline declarations. Use this when an application temporarily owns a style value and later hands control back to the stylesheet.</p>
-
+<p>Clearing a local value leaves any <code>InlineStyle</code> declaration on the element intact.</p>
 <p>Component default sheets are ordinary author CSS. In a hosted form, Gubb places component sheets before the compiled form stylesheet. Therefore a later form rule wins a tie in specificity, while a more specific component selector can still win. A stylesheet created in C# has the same author priority; construction language does not create a new cascade origin. See <a href="components.html">Components</a>, <a href="themes-and-frames.html">Themes and frames</a> and <a href="reference.html">Reference</a>.</p>
+
+<h2 id="css-lookup">Choose a selector and a property</h2>
+<p>Start with a class you own. Use a part class when the drawing belongs to a specific part, such as the close button in a tab. See the <a href="reference.html#css-heading">CSS quick reference</a> and the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/Counter/CounterForm.css">Counter stylesheet</a>.</p>
+<div class="table-scroll" role="region" aria-label="Selector examples" tabindex="0">
+<table><thead><tr><th>Target</th><th>Examples</th><th>When it matches</th></tr></thead><tbody>
+<tr><td>Control</td><td><code>button</code>, <code>.primary</code>, <code>#save</code>, <code>button.primary</code></td><td>Tag, class, ID or the same element meeting both conditions.</td></tr>
+<tr><td>Position</td><td><code>.form .field</code>, <code>.row &gt; button</code>, <code>:first-child</code>, <code>:last-child</code></td><td>Descendant, direct child or position among siblings.</td></tr>
+<tr><td>Siblings</td><td><code>label + input</code>, <code>label ~ input</code>, <code>:nth-child(odd)</code>, <code>:first-of-type</code></td><td>The next element, any later sibling, an odd position or the first sibling of its type.</td></tr>
+<tr><td>Group or exclude</td><td><code>:is(button, label)</code>, <code>:where(.row)</code>, <code>input:not(.gubb-choice)</code></td><td>Any listed selector, a match with no added specificity, or a field excluding choice markers.</td></tr>
+<tr><td>Source attributes</td><td><code>[id^="save"]</code>, <code>[class~="primary"]</code></td><td>An ID prefix or a class token. Use a class for application state instead of an arbitrary data attribute.</td></tr>
+<tr><td>Input</td><td><code>:hover</code>, <code>:active</code>, <code>:focus</code>, <code>:focus-within</code></td><td>Pointer over, pressed, focused or containing focus.</td></tr>
+<tr><td>State</td><td><code>:enabled</code>, <code>:disabled</code>, <code>:checked</code>, <code>:placeholder-shown</code>, <code>:read-only</code>, <code>:read-write</code></td><td>Use on the relevant field or choice. Text editability and enabled state are separate.</td></tr>
+<tr><td>Theme parts</td><td><code>.gubb-choice</code>, <code>.gubb-slider</code>, <code>.gubb-progress</code>, <code>.gubb-toolbar</code>, <code>.tab-close-button</code></td><td>Scope these to a form or control ID to change one instance.</td></tr>
+</tbody></table></div>
+<p>Initial values below are the property defaults before a control, theme or author supplies a value. For example, an editor’s theme may set a different size from the initial 16px. Use <code>initial</code> for the property default, <code>inherit</code> for the parent value or <code>unset</code> for the property’s normal inheritance rule.</p>
+<div class="table-scroll" role="region" aria-label="CSS properties and values" tabindex="0">
+<table><thead><tr><th>Task</th><th>Properties</th><th>Values and limits</th></tr></thead><tbody>
+<tr><td>Text</td><td><code>color</code>, <code>font-family</code>, <code>font-size</code>, <code>font-weight</code>, <code>text-align</code>, <code>white-space</code>, <code>overflow-wrap</code></td><td>Inherited. Initially black, no named family, 16px, normal weight, left aligned, normal whitespace. Use a supported family or keep the renderer default.</td></tr>
+<tr><td>Outer size</td><td><code>width</code>, <code>height</code>, <code>min-width</code>, <code>min-height</code>, <code>max-width</code>, <code>max-height</code>, <code>box-sizing</code></td><td>Width and height start at <code>auto</code>. Use <code>px</code> for logical pixels, <code>em</code> for the element’s font size, <code>rem</code> for the root’s or a percentage where the parent supplies a definite size. <code>border-box</code> includes padding and border.</td></tr>
+<tr><td>Spacing</td><td><code>margin</code>, <code>padding</code>, <code>gap</code>, <code>row-gap</code>, <code>column-gap</code></td><td>Margin and padding start at zero. One value sets all sides, two set vertical then horizontal, four run clockwise from the top. Use <code>padding-left</code> for a single side.</td></tr>
+<tr><td>Arrangement</td><td><code>display</code>, <code>flex</code>, <code>flex-flow</code>, <code>align-items</code>, <code>align-self</code>, <code>align-content</code>, <code>justify-content</code>, <code>order</code></td><td>Choose block or flex for ordinary forms. <code>flex: 1 1 0px</code> sets grow, shrink and basis on a child. <code>flex-flow: row wrap</code> sets direction and wrapping on its parent.</td></tr>
+<tr><td>Grid and table</td><td><code>grid-template-columns</code>, <code>grid-column</code>, <code>justify-items</code>, <code>justify-self</code>, <code>table-layout</code>, <code>border-collapse</code>, <code>border-spacing</code>, <code>vertical-align</code></td><td>Column placement and alignment belong to the appropriate grid or table layout. They do not resize a DataGrid’s model columns.</td></tr>
+<tr><td>Clipping and position</td><td><code>overflow</code>, <code>overflow-x</code>, <code>overflow-y</code>, <code>position</code>, <code>top</code>, <code>right</code>, <code>bottom</code>, <code>left</code>, <code>z-index</code>, <code>visibility</code></td><td>Give scrolling content a bounded viewport. See the <a href="scroll-bar.html">ScrollBar layout</a> for <code>overflow-y: auto</code>.</td></tr>
+<tr><td>Surface</td><td><code>background</code>, <code>background-color</code>, <code>background-image</code>, <code>border</code>, <code>border-radius</code>, <code>box-shadow</code>, <code>outline</code>, <code>outline-offset</code>, <code>appearance</code></td><td>Background starts transparent. <code>border: 1px solid #808080</code> sets width, style and colour. Each edge can be set separately. These box properties do not inherit.</td></tr>
+<tr><td>Transition</td><td><code>transition</code></td><td>Use a supported target, <code>background-color</code> or <code>border-radius</code>, with a duration and timing such as <code>0.25s linear</code>. See the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CssTransitions/css-transitions.html">transition sample</a>.</td></tr>
+</tbody></table></div>
+<p>For a TextEditor font picker, populate it from <a href="api/Gubb.Hosting.UiWindow.html">UiWindow.GetSupportedTextEditorFontFamilies()</a>. Call <code>window.TrySetTextEditorFontFamily(editor, family, out var error)</code> and show the error on refusal. The previous local family remains in place.</p>
+<h2>Style text fields and choice markers separately</h2>
+<p>Checkboxes and radio buttons are Gubb-drawn choice controls. Keep text-field decoration off them by excluding <code>.gubb-choice</code> from broad input rules; the choice marker keeps its own size and theme colours. The supplied themes use this separation so text-field padding does not squeeze the marker.</p>
+<pre><code class="language-css">input:not(.gubb-choice) {
+  padding: 4px 8px;
+  border: 1px solid #808080;
+}
+input:not(.gubb-choice):focus {
+  border-color: #2563eb;
+}</code></pre>
+<p>Shared input typography still applies to both. If you set a disabled input text colour, keep that colour rule separate from disabled border and background rules so the choice control retains the disabled foreground without receiving text-field decoration.</p>
+
+<h2>Use CSS with a C# control tree or XAML</h2>
+<p>The <a href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator/Program.cs">Calculator sample</a> has two UI routes selected with <code>--ui html</code> and <code>--ui csharp</code>. Both load the same compiled Calculator stylesheet. The C# route constructs controls, then adds them to a <code>UiRoot</code> before applying that sheet:</p>
+<pre><code class="language-csharp">using Gubb.Controls;
+using Gubb.Compilation;
+using Gubb.Styling;
+using Gubb.Ui;
+
+// In Calculator's --ui csharp route; the description was read from calculator.gubb.
+StyleSheet calculatorStyleSheet = CompiledUiLoader.LoadStyleSheet(description);
+var root = new UiRoot();
+var calculator = new UiInstance { Tag = "div" };
+calculator.AddClass("calculator");
+var display = new Label { Id = "display", Text = "0" };
+display.AddClass("display");
+var equals = new Button("=") { Id = "equals" };
+calculator.AddChild(display);
+calculator.AddChild(equals);
+root.AddChild(calculator);
+root.SetStyleSheets([calculatorStyleSheet]);</code></pre>
+<p>The sample's full C# route creates all controls and handlers; this excerpt shows the shared <code>display</code> class and <code>equals</code> ID from <code>calculator.css</code>. CSS styles controls that the C# code creates; it does not create missing controls. The sample reads <code>calculator.gubb</code> and calls <code>CompiledUiLoader.LoadStyleSheet</code>. Its build compiles that asset from <code>samples/Calculator/calculator.html</code>; the runtime does not load the CSS file from disk.</p>
+<p>The XAML example at <code>samples/Shared/Counter/CounterForm.Mixed.xaml</code> names controls with <code>x:Name</code>, links <code>CounterForm.css</code> on its root and uses resource setters for simple property defaults. It compiles through the same <code>GubbStarterForm</code> build item. Run the Win32 sample with <code>--ui mixed</code>: its form starts at <code>Count: 7</code>, and the first click changes it to <code>Count: 8</code>. See <a href="build-and-distribute.html">Build and distribute</a> for the source route.</p>
+
+<h2>Write a small Gubb XAML form</h2>
+<p>The current XAML compiler accepts one <code>urn:gubb</code> <code>View</code> containing <code>Panel</code>, <code>Label</code> and <code>Button</code>. The root may link a relative CSS file and set a class. Use the XAML resources block for one implicit style per supported target type:</p>
+<pre><code class="language-xml">&lt;View xmlns="urn:gubb"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      Css="CounterForm.css" Class="counter-form"&gt;
+  &lt;View.Resources&gt;
+    &lt;Style TargetType="Button"&gt;
+      &lt;Setter Property="Height" Value="36" /&gt;
+      &lt;Setter Property="Foreground" Value="#334455" /&gt;
+    &lt;/Style&gt;
+  &lt;/View.Resources&gt;
+  &lt;Label x:Name="count" Class="counter-value" Text="Count: 0" /&gt;
+  &lt;Button x:Name="increment" Text="Increment" /&gt;
+&lt;/View&gt;</code></pre>
+<p><code>x:Name</code> becomes the control ID. The available aliases are <code>Width</code>, <code>Height</code>, <code>FontSize</code>, <code>Background</code> and <code>Foreground</code>; a resource setter targets only <code>Label</code> or <code>Button</code>. Put layout and selectors in the linked CSS. This does not implement WPF/Avalonia markup extensions, data binding, control templates or their resource systems.</p>
+<p>For example, <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/Counter/CounterForm.Mixed.xaml">CounterForm.Mixed.xaml</a> uses the same <code>.counter-form</code>, <code>.counter-value</code> and <code>.counter-increment</code> classes as the HTML Counter form. CSS controls layout in both routes; inline XAML attributes become declarations for that element, and implicit setters are added to the compiled style rules. Run <code>Gubb.Counter.Win32 --ui mixed</code> to see <code>Count: 7</code>; clicking Increment shows <code>Count: 8</code>. Follow the build rules in <a href="build-and-distribute.html">Build and distribute</a>.</p>
+
+<h2>Use PNG or SVG control artwork</h2>
+<p><code>Button.Icon</code>, <code>Label.Icon</code> and <code>TreeNode.Icon</code> each hold one <code>IconImage</code>. Assigning a new image replaces the old one; assigning <code>null</code> clears it. Existing PNG code still loads through <code>RasterImage.LoadPng</code>, while SVG uses <code>SvgImage.LoadSvg</code>:</p>
+<pre><code class="language-csharp">using System.Reflection;
+using Gubb.Assets;
+using Gubb.Controls;
+
+using Stream source = Assembly.GetExecutingAssembly()
+    .GetManifestResourceStream("MyApp.Assets.save.svg")
+    ?? throw new InvalidOperationException("Missing save icon.");
+SvgImage saveIcon = SvgImage.LoadSvg(source);
+var save = new Button("Save") { Icon = saveIcon };</code></pre>
+<p>The stream must be readable and is left open. <code>SvgImage</code> copies and validates its source bytes, so the loaded icon does not depend on the stream remaining available. Rebuild every consumer against this version: the <code>Icon</code> properties and artwork-factory parameter types changed from <code>RasterImage</code> to <code>IconImage</code>. Code that reads <code>Icon</code> as <code>RasterImage</code> or reads <code>Icon.Width</code>/<code>Icon.Height</code> must inspect the value's image type instead. <code>RasterImage.Width</code> and <code>Height</code> remain PNG pixel dimensions; an SVG has no fixed raster size.</p>
+
+<p>HTML icon markup and the existing artwork properties accept a relative <code>.svg</code> file or a <code>data:image/svg+xml;base64,...</code> value. The path must stay inside the project root. The compiler reads the file during the build and embeds its source, so the application can run after the source SVG is unavailable. For example, an HTML icon keeps a separate caption:</p>
+<pre><code class="language-html">&lt;button id="save" type="button"&gt;
+  &lt;img src="icons/save.svg" alt=""&gt;Save
+&lt;/button&gt;</code></pre>
+<p><code>-gubb-button-artwork-image</code> replaces the button's caption artwork within its content. The existing button face, border and hit area remain; use this form to put an image in place of the caption:</p>
+<pre><code class="language-html">&lt;button id="save" class="save-button" type="button"&gt;Save&lt;/button&gt;</code></pre>
+<pre><code class="language-css">#save {
+  -gubb-button-artwork-image: url("icons/save.svg") currentColor;
+}
+</code></pre>
+<p>Relative image paths must stay inside the project root and are compiled into the form resource; changing an SVG triggers the normal source-form build. Linked XAML CSS uses the same route. The artwork properties retain their existing names: <code>-gubb-caption-artwork-image</code>, <code>-gubb-button-artwork-image</code>, <code>-gubb-choice-mark-image</code>, <code>-gubb-listbox-file-image</code> and <code>-gubb-listbox-folder-image</code>. <code>none</code> still suppresses inherited artwork. An explicit <code>currentColor</code> tint uses the control's effective text colour; otherwise an SVG's authored solid colours are kept.</p>
+<p>For a C# override, see <a href="themes-and-frames.html#artwork-heading">replace supplied artwork</a>. Clearing the override lets the current theme win again. A background image decorates the box independently of the caption and its icon.</p>
+<p>SVG paths using their own <code>fill="currentColor"</code> or <code>stroke="currentColor"</code> follow the effective foreground colour. The trailing CSS <code>currentColor</code> option on caption/button artwork instead tints the whole image as a monochrome mask; it is not a general SVG colour rewrite. PNGs remain untinted unless that mask option is requested.</p>
+<p>The supported file is a static icon SVG with a <code>viewBox</code>, <code>svg</code> and <code>path</code> elements, ordinary path curves/arcs, solid colours, strokes and opacity. Source is limited to 786,432 bytes; oversized raster output is capped at 512 pixels per side and 1 MiB of RGBA pixels, then scaled into the control's normal slot. External files/references, text, images, gradients, filters, masks, scripts, animation and general SVG documents are not supported. Standalone HTML <code>&lt;img src&gt;</code> and the C# <code>Image.Source</code> remain PNG-only in this release.</p>
 
 
 
 
 
     </article></main>
-    <footer>Gubb 0.8.0 is under construction. APIs and compiled form formats may change; no compatibility guarantee is made.</footer>
+    <footer>Gubb 0.8.1 · APIs and compiled form formats may change.</footer>
   </div>
 </body>
 </html>

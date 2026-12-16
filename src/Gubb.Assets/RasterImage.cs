@@ -2,8 +2,9 @@ using StbImageSharp;
 
 namespace Gubb.Assets;
 
-/// <summary>A decoded, immutable RGBA8 PNG image.</summary>
-public sealed class RasterImage
+/// <summary>A decoded, immutable RGBA8 PNG image used as control artwork.</summary>
+/// <remarks>Loading is bounded to 1 MiB of encoded data and 512 pixels per dimension. The source stream remains open and is read from its current position.</remarks>
+public sealed class RasterImage : IconImage
 {
     private const int MaximumEncodedLength = 1024 * 1024;
     private const int MaximumDimension = 512;
@@ -18,9 +19,29 @@ public sealed class RasterImage
 
     private RasterImage(DecodedRasterImage decoded) => _decoded = decoded;
 
+    /// <summary>Gets the decoded image width in pixels.</summary>
     public int Width => _decoded.Width;
+    /// <summary>Gets the decoded image height in pixels.</summary>
     public int Height => _decoded.Height;
     internal DecodedRasterImage Decoded => _decoded;
+    internal override double AspectRatio => (double)Width / Height;
+
+    internal override DecodedRasterImage Resolve(int pixelWidth, int pixelHeight,
+        Gubb.Styling.RgbColor foreground, bool tintWithCurrentColor) => _decoded;
+
+    internal override CapturedIcon Capture(Gubb.Styling.RgbColor foreground, bool tintWithCurrentColor = false)
+    {
+        if (!tintWithCurrentColor) return new CapturedIcon(this, foreground);
+        byte[] pixels = _decoded.RgbaPixels.ToArray();
+        for (int offset = 0; offset < pixels.Length; offset += 4)
+        {
+            pixels[offset] = foreground.R;
+            pixels[offset + 1] = foreground.G;
+            pixels[offset + 2] = foreground.B;
+        }
+        RasterImage tinted = FromDecoded(new DecodedRasterImage(Width, Height, pixels));
+        return new CapturedIcon(tinted, foreground);
+    }
 
     internal static RasterImage FromDecoded(DecodedRasterImage decoded)
     {
@@ -34,29 +55,43 @@ public sealed class RasterImage
     }
 
     /// <summary>Decodes one bounded PNG from the stream's current position without taking ownership of it.</summary>
+    /// <param name="source">A readable stream positioned at the PNG data.</param>
+    /// <returns>The decoded image with RGBA8 pixels.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">The stream cannot be read.</exception>
+    /// <exception cref="InvalidDataException">The input is not a valid PNG or exceeds the supported encoded, decoded or dimension limits.</exception>
     public static RasterImage LoadPng(Stream source)
     {
         ArgumentNullException.ThrowIfNull(source);
-        if (!source.CanRead || !source.CanSeek)
-            throw new ArgumentException("The PNG source must be readable and seekable.", nameof(source));
+        if (!source.CanRead)
+            throw new ArgumentException("The PNG source must be readable.", nameof(source));
 
-        long start = source.Position;
-        long remaining = source.Length - start;
-        if (remaining < PngSignature.Length || remaining > MaximumEncodedLength)
+        using var imageStream = new MemoryStream();
+        byte[] buffer = new byte[8192];
+        while (true)
+        {
+            int remaining = MaximumEncodedLength - (int)imageStream.Length;
+            int count = source.Read(buffer, 0, Math.Min(buffer.Length, remaining));
+            if (count == 0) break;
+            imageStream.Write(buffer, 0, count);
+
+            if (imageStream.Length == MaximumEncodedLength)
+            {
+                if (source.ReadByte() != -1)
+                    throw new InvalidDataException("The PNG encoded length is outside the supported bounds.");
+                break;
+            }
+        }
+
+        if (imageStream.Length < PngSignature.Length)
             throw new InvalidDataException("The PNG encoded length is outside the supported bounds.");
 
-        byte[] encoded = new byte[(int)remaining];
-        int read = 0;
-        while (read < encoded.Length)
-        {
-            int count = source.Read(encoded, read, encoded.Length - read);
-            if (count == 0) throw new EndOfStreamException("The PNG source ended before its declared length.");
-            read += count;
-        }
-        if (!encoded.AsSpan(0, PngSignature.Length).SequenceEqual(PngSignature))
+        imageStream.Position = 0;
+        Span<byte> signature = stackalloc byte[PngSignature.Length];
+        if (imageStream.Read(signature) != signature.Length || !signature.SequenceEqual(PngSignature))
             throw new InvalidDataException("The image does not have a PNG signature.");
 
-        using var imageStream = new MemoryStream(encoded, writable: false);
+        imageStream.Position = 0;
         ImageInfo? info = ImageInfo.FromStream(imageStream);
         if (info is null || info.Value.Width <= 0 || info.Value.Height <= 0 ||
             info.Value.Width > MaximumDimension || info.Value.Height > MaximumDimension)

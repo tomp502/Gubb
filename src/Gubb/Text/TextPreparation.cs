@@ -20,7 +20,8 @@ internal class TextPreparation : IDisposable
         TextProvider = textProvider ?? throw new ArgumentNullException(nameof(textProvider));
 
     internal TextEditorGeometry PrepareEditor(string text, double fontSize, double availableWidth, bool wrap,
-        FontWeight weight = FontWeight.Normal, IReadOnlyList<(int Start, int Length)>? boldRuns = null)
+        FontWeight weight = FontWeight.Normal, IReadOnlyList<(int Start, int Length)>? boldRuns = null,
+        string? fontFamily = "JetBrains Mono")
     {
         VerifyAccess();
         ArgumentNullException.ThrowIfNull(text);
@@ -31,12 +32,12 @@ internal class TextPreparation : IDisposable
         double size26 = Math.Round(fontSize * 64d, MidpointRounding.AwayFromZero);
         if (size26 < 1 || size26 > int.MaxValue) throw new NotSupportedException("The editor font size is outside the shaping range.");
         int size = (int)size26;
-        ShapedText metrics = TextProvider.ShapeLeftToRight(" ", size, "JetBrains Mono", weight);
+        ShapedText metrics = TextProvider.ShapeLeftToRight(" ", size, fontFamily, weight);
         double spaceAdvance = metrics.Glyphs.Sum(glyph => glyph.XAdvance);
         double ascender = metrics.Ascender, descender = metrics.Descender, lineGap = metrics.LineGap;
         if (boldRuns is { Count: > 0 })
         {
-            ShapedText boldMetrics = TextProvider.ShapeLeftToRight(" ", size, "JetBrains Mono", FontWeight.Bold);
+            ShapedText boldMetrics = TextProvider.ShapeLeftToRight(" ", size, fontFamily, FontWeight.Bold);
             ascender = Math.Max(ascender, boldMetrics.Ascender);
             descender = Math.Min(descender, boldMetrics.Descender);
             lineGap = Math.Max(lineGap, boldMetrics.LineGap);
@@ -57,6 +58,7 @@ internal class TextPreparation : IDisposable
 
         var lines = new List<TextEditorLineGeometry>();
         int start = 0;
+        int logicalLineIndex = 0;
         while (true)
         {
             int end = start;
@@ -82,7 +84,7 @@ internal class TextPreparation : IDisposable
                         int columns = spaceAdvance > 0 ? (int)Math.Round(x / spaceAdvance, MidpointRounding.AwayFromZero) : 0;
                         shapedElement = new string(' ', 4 - columns % 4);
                     }
-                    ShapedText measured = TextProvider.ShapeLeftToRight(shapedElement, size, "JetBrains Mono", elementWeight);
+                    ShapedText measured = TextProvider.ShapeLeftToRight(shapedElement, size, fontFamily, elementWeight);
                     foreach (ShapedGlyph glyph in measured.Glyphs)
                     {
                         glyphs.Add(new PreparedGlyph(glyph.Index, glyph.XAdvance, glyph.YAdvance,
@@ -92,7 +94,8 @@ internal class TextPreparation : IDisposable
                     offset += elementLength;
                     boundaries.Add(start + offset); positions.Add(x);
                 }
-                lines.Add(new TextEditorLineGeometry(start, end, breakEnd, baseline, x, boundaries, positions, glyphs));
+                lines.Add(new TextEditorLineGeometry(start, end, breakEnd, baseline, x, boundaries, positions,
+                    glyphs, logicalLineIndex));
             }
             else
             {
@@ -102,7 +105,7 @@ internal class TextPreparation : IDisposable
                     int elementLength = System.Globalization.StringInfo.GetNextTextElementLength(text, offset);
                     string element = text.Substring(offset, elementLength);
                     FontWeight elementWeight = IsBoldAt(offset) ? FontWeight.Bold : weight;
-                    ShapedText measured = TextProvider.ShapeLeftToRight(element == "\t" ? " " : element, size, "JetBrains Mono", elementWeight);
+                    ShapedText measured = TextProvider.ShapeLeftToRight(element == "\t" ? " " : element, size, fontFamily, elementWeight);
                     PreparedGlyph[] shaped = measured.Glyphs.Select(glyph => new PreparedGlyph(glyph.Index, glyph.XAdvance,
                         glyph.YAdvance, glyph.XOffset, glyph.YOffset, SourceCluster: offset, FaceId: glyph.FaceId,
                         LogicalFontSize: fontSize)).ToArray();
@@ -162,12 +165,14 @@ internal class TextPreparation : IDisposable
                     int rowEnd = tokenEnd > tokenStart ? tokens[tokenEnd - 1].End : end;
                     // The final row of a hard line owns its logical newline; soft rows share their boundary.
                     int rowBreakEnd = tokenEnd == tokens.Count ? breakEnd : rowEnd;
-                    lines.Add(new TextEditorLineGeometry(rowStart, rowEnd, rowBreakEnd, baseline, x, boundaries, positions, glyphs));
+                    lines.Add(new TextEditorLineGeometry(rowStart, rowEnd, rowBreakEnd, baseline, x, boundaries,
+                        positions, glyphs, logicalLineIndex));
                     tokenStart = tokenEnd;
                 } while (tokenStart < tokens.Count);
             }
             if (end == text.Length) break;
             start = breakEnd;
+            logicalLineIndex++;
         }
         return new TextEditorGeometry(fontSize, lineHeight, spaceAdvance, lines);
     }

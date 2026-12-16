@@ -17,13 +17,13 @@
 }
 
 .search-field--shipping .search-field {
-  background-color: #dceeff;
-  border-color: #315b86;
+  background-color: #253746;
+  border-color: #52738e;
 }
 
 .search-field--orders .search-field {
-  background-color: #f8e8d4;
-  border-color: #805528;
+  background-color: #3d342a;
+  border-color: #826f55;
 }
 
 .indicator-row {
@@ -46,4 +46,7 @@
   min-height: 28px;
   flex-basis: 28px;
   flex-shrink: 0;
+  background-color: #29343e;
+  border-color: #506073;
+  color: #56d395;
 }

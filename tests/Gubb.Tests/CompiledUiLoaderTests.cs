@@ -44,6 +44,29 @@ public sealed class CompiledUiLoaderTests
         Assert.That(error.Message, Does.Contain("model"));
     }
 
+    [TestCase("nul", "NUL")]
+    [TestCase("surrogate", "well-formed UTF-16")]
+    public void Prepare_rejects_invalid_compiled_label_text_with_node_context(string invalidKind, string diagnostic)
+    {
+        string text = invalidKind switch
+        {
+            "nul" => "before\0after",
+            "surrogate" => new string((char)0xD800, 1),
+            _ => throw new ArgumentOutOfRangeException(nameof(invalidKind))
+        };
+        Assert.That(text.Length, Is.EqualTo(invalidKind == "nul" ? 12 : 1));
+        Assert.That(invalidKind == "nul" ? text[6] == (char)0 : text[0] == (char)0xD800, Is.True);
+        var description = new CompiledUiDescription([
+            new("element", content: [CompiledContent.Child(1)]),
+            new("label", id: "bad-label", tag: "label", content: [CompiledContent.TextRun(text)])]);
+
+        InvalidDataException error = Assert.Throws<InvalidDataException>(() => CompiledUiLoader.Prepare(description))!;
+        Assert.That(error.Message, Does.Contain("Compiled Label node 1 has invalid text"));
+        Assert.That(error.Message, Does.Contain(diagnostic));
+        Assert.That(error.InnerException, Is.TypeOf<ArgumentException>());
+        Assert.That(((ArgumentException)error.InnerException!).ParamName, Is.EqualTo("compiled label text"));
+    }
+
     [Test]
     public void Prepare_resolves_event_keys_and_keeps_handler_on_loaded_button()
     {

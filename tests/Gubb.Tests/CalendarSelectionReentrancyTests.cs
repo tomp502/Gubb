@@ -7,7 +7,7 @@ namespace Gubb.Tests;
 public sealed class CalendarSelectionReentrancyTests
 {
     [Test]
-    public void ReentrantSelectionSetterSuppressesTheObsoleteOuterNotification()
+    public void ReentrantSelectionSetterDeliversNestedThenOuterNotifications()
     {
         using var calendar = new Calendar(new DateOnly(2026, 11, 1))
         {
@@ -30,12 +30,13 @@ public sealed class CalendarSelectionReentrancyTests
         Assert.That(calendar.SelectedDate, Is.EqualTo(new DateOnly(2026, 11, 3)));
         Assert.That(observed, Is.EqualTo(new[]
         {
-            ((DateOnly?)new DateOnly(2026, 11, 2), (DateOnly?)new DateOnly(2026, 11, 3))
+            ((DateOnly?)new DateOnly(2026, 11, 2), (DateOnly?)new DateOnly(2026, 11, 3)),
+            ((DateOnly?)new DateOnly(2026, 11, 1), (DateOnly?)new DateOnly(2026, 11, 2))
         }));
     }
 
     [Test]
-    public void ReentrantRangeChangeSuppressesTheObsoleteClearNotification()
+    public void ReentrantRangeChangeDeliversNestedThenOuterNotifications()
     {
         using var calendar = new Calendar(new DateOnly(2026, 11, 15))
         {
@@ -60,7 +61,8 @@ public sealed class CalendarSelectionReentrancyTests
         Assert.That(calendar.SelectedDate, Is.EqualTo(new DateOnly(2026, 12, 10)));
         Assert.That(observed, Is.EqualTo(new[]
         {
-            ((DateOnly?)null, (DateOnly?)new DateOnly(2026, 12, 10))
+            ((DateOnly?)null, (DateOnly?)new DateOnly(2026, 12, 10)),
+            ((DateOnly?)new DateOnly(2026, 11, 15), (DateOnly?)null)
         }));
     }
 }

@@ -24,8 +24,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Gubb.Windows" Version="[0.8.0]" Condition="'$(GubbStarterPlatform)' == 'Win32'" />
-    <PackageReference Include="Gubb.Wayland" Version="[0.8.0]" Condition="'$(GubbStarterPlatform)' == 'Wayland'" />
+    <PackageReference Include="Gubb.Windows" Version="[0.8.1]" Condition="'$(GubbStarterPlatform)' == 'Win32'" />
+    <PackageReference Include="Gubb.Wayland" Version="[0.8.1]" Condition="'$(GubbStarterPlatform)' == 'Wayland'" />
     <GubbForm Include="Forms/Counter/Form.html" OutputFile="CounterForm.gubb" ResourceName="GubbStarter.TwoForm.Counter.gubb" />
     <GubbForm Include="Forms/Status/Form.html" OutputFile="StatusForm.gubb" ResourceName="GubbStarter.TwoForm.Status.gubb" />
   </ItemGroup>

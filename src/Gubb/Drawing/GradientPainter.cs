@@ -62,6 +62,34 @@ internal static class GradientPainter
         }
     }
 
+    internal static void DrawVertical(IControlDrawingContext context, CssVerticalGradient gradient,
+        RoundedBoxContour contour)
+    {
+        LogicalBounds bounds = contour.Bounds;
+        double height = bounds.Height;
+        if (contour.IsEmpty || height <= 0) return;
+        double boundedHeight = Math.Min(height, MaximumBands);
+        int bands = Math.Min(MaximumBands, Math.Max(1, (int)Math.Ceiling(boundedHeight)));
+        int stopIndex = 1;
+        for (int band = 0; band < bands; band++)
+        {
+            double bandTop = height * band / bands, bandBottom = height * (band + 1) / bands;
+            double top = bandTop;
+            while (top < bandBottom)
+            {
+                while (stopIndex < gradient.Stops.Count && gradient.Stops[stopIndex].Offset * height <= top) stopIndex++;
+                double next = stopIndex < gradient.Stops.Count
+                    ? Math.Min(bandBottom, gradient.Stops[stopIndex].Offset * height) : bandBottom;
+                if (next <= top) { top = Math.BitIncrement(top); continue; }
+                double centre = (top + next) * .5;
+                if (contour.TryGetHorizontalSpan(bounds.Y + centre, out double left, out double right))
+                    context.FillRectangle(new LogicalBounds(left, bounds.Y + top, right - left, next - top),
+                        Sample(gradient.Stops, centre / height));
+                top = next;
+            }
+        }
+    }
+
     private static void FillClipped(IControlDrawingContext context, LogicalBounds bounds, RgbColor colour,
         LogicalBounds? clip)
     {

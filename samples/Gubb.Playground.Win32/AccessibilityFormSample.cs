@@ -83,18 +83,18 @@ internal sealed class AccessibilityFormSample : IDisposable
             _status.Text = "Form saved.";
         };
         clear.Click += (_, _) => { _notes.Text = string.Empty; _status.Text = "Notes cleared."; };
-        actions.Add(save);
-        actions.Add(clear);
-        content.Add(actions);
+        actions.AddChild(save);
+        actions.AddChild(clear);
+        content.AddChild(actions);
         _status.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
         _status.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(24));
         _status.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(24));
         _status.LocalStyle.Set(LayoutProperties.FlexShrink, 0d);
-        content.Add(_status);
+        content.AddChild(_status);
         var scrollPanel = new ScrollPanel(660);
         scrollPanel.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(400));
-        scrollPanel.Content.Add(content);
-        Root.Add(scrollPanel);
+        scrollPanel.Content.AddChild(content);
+        Root.AddChild(scrollPanel);
 
         Name(_account, "Account name");
         Name(_email, "Email address");
@@ -120,16 +120,16 @@ internal sealed class AccessibilityFormSample : IDisposable
             ListBox => 76,
             _ => 36
         };
-        AddFieldRow(content, labelText, height, row => row.Add(field));
+        AddFieldRow(content, labelText, height, row => row.AddChild(field));
     }
 
     private void AddChoiceField(UiElement content, string labelText) =>
         AddFieldRow(content, labelText, 36, row =>
         {
-            row.Add(new Label { Text = "Standard" });
-            row.Add(_standard);
-            row.Add(new Label { Text = "Express" });
-            row.Add(_express);
+            row.AddChild(new Label { Text = "Standard" });
+            row.AddChild(_standard);
+            row.AddChild(new Label { Text = "Express" });
+            row.AddChild(_express);
         });
 
     private void AddFieldRow(UiElement content, string labelText, double height, Action<UiElement> addFields)
@@ -146,9 +146,9 @@ internal sealed class AccessibilityFormSample : IDisposable
         var label = new Label { Text = labelText };
         label.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(138));
         label.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(138));
-        row.Add(label);
+        row.AddChild(label);
         addFields(row);
-        content.Add(row);
+        content.AddChild(row);
     }
 
     private void Name(UiElement element, string name) => _names.Add(element, name);

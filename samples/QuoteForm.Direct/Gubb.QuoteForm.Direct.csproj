@@ -16,7 +16,7 @@
     <GubbQuoteFormEntry>QuoteForm.Direct.html</GubbQuoteFormEntry>
     <GubbQuoteFormDirectory Condition="Exists('$(MSBuildThisFileDirectory)..\Shared\QuoteForm\QuoteForm.Direct.html')">$(MSBuildThisFileDirectory)..\Shared\QuoteForm\</GubbQuoteFormDirectory>
     <GubbQuoteFormDirectory Condition="'$(GubbQuoteFormDirectory)' == ''">$(MSBuildThisFileDirectory)Forms\</GubbQuoteFormDirectory>
-    <GubbPackageVersion Condition="'$(GubbPackageVersion)' == '' and !Exists('$(MSBuildThisFileDirectory)..\Shared\QuoteForm\QuoteForm.Direct.html')">0.8.0</GubbPackageVersion>
+    <GubbPackageVersion Condition="'$(GubbPackageVersion)' == '' and !Exists('$(MSBuildThisFileDirectory)..\Shared\QuoteForm\QuoteForm.Direct.html')">0.8.1</GubbPackageVersion>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)' == 'WaylandDebug'">
     <DebugSymbols>true</DebugSymbols>

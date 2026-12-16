@@ -2,13 +2,19 @@ using System.Text.Json;
 
 namespace Gubb.Settings;
 
+/// <summary>Selects the file path used by a <see cref="SettingsStore"/>.</summary>
 public enum SettingsLocationKind
 {
+    /// <summary>Uses the platform user-configuration directory for the application ID.</summary>
     UserConfiguration,
+    /// <summary>Uses a file named for the application ID below <see cref="AppContext.BaseDirectory"/>.</summary>
     ApplicationBaseDirectory,
+    /// <summary>Uses the fully qualified path supplied to <see cref="SettingsLocation.Custom(string)"/>.</summary>
     CustomFile
 }
 
+/// <summary>Describes where a settings store reads and writes its JSON file.</summary>
+/// <remarks>The selected path is resolved by <see cref="SettingsStore"/> construction. Environmental resolution failures are reported by load and save results.</remarks>
 public sealed record SettingsLocation
 {
     private SettingsLocation(SettingsLocationKind kind, string? path)
@@ -17,18 +23,44 @@ public sealed record SettingsLocation
         Path = path;
     }
 
+    /// <summary>Gets the kind of location.</summary>
     public SettingsLocationKind Kind { get; }
+
+    /// <summary>Gets the custom file path, or <see langword="null"/> for a predefined location.</summary>
     public string? Path { get; }
+
+    /// <summary>Uses the current user's configuration directory.</summary>
+    /// <remarks>On Windows this is below LocalApplicationData. On Linux the store uses an absolute <c>XDG_CONFIG_HOME</c>, or falls back to <c>$HOME/.config</c>.</remarks>
     public static SettingsLocation UserConfiguration { get; } = new(SettingsLocationKind.UserConfiguration, null);
+
+    /// <summary>Uses <see cref="AppContext.BaseDirectory"/> and the file name <c>&lt;applicationId&gt;.settings.json</c>.</summary>
     public static SettingsLocation ApplicationBaseDirectory { get; } = new(SettingsLocationKind.ApplicationBaseDirectory, null);
+
+    /// <summary>Uses a caller-selected settings file.</summary>
+    /// <param name="filePath">A fully qualified file path.</param>
+    /// <returns>A location that retains <paramref name="filePath"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="filePath"/> is null.</exception>
+    /// <remarks>The path is checked for qualification when passed to <see cref="SettingsStore"/>.</remarks>
     public static SettingsLocation Custom(string filePath) => new(SettingsLocationKind.CustomFile, filePath ?? throw new ArgumentNullException(nameof(filePath)));
 }
 
+/// <summary>Loads and saves a bounded set of application-owned scalar settings in a JSON file.</summary>
+/// <remarks>
+/// The store copies the supplied defaults and resolves the selected path during construction. It does not load automatically;
+/// callers choose when to call <see cref="Load"/> and <see cref="Save(IReadOnlyDictionary{string, SettingsValue})"/>.
+/// </remarks>
 public sealed class SettingsStore
 {
+    /// <summary>Maximum encoded file size, including the JSON envelope.</summary>
     public const int MaximumFileBytes = 64 * 1024;
+
+    /// <summary>Maximum number of defaults or saved overrides.</summary>
     public const int MaximumEntries = 128;
+
+    /// <summary>Maximum number of UTF-16 code units in a setting key.</summary>
     public const int MaximumKeyLength = 128;
+
+    /// <summary>Maximum number of UTF-16 code units in a string setting.</summary>
     public const int MaximumStringLength = 4096;
 
     private readonly string _applicationId;
@@ -36,6 +68,13 @@ public sealed class SettingsStore
     private readonly string? _path;
     private readonly string? _locationError;
 
+    /// <summary>Creates a store for one application ID and location.</summary>
+    /// <param name="applicationId">A 1–128 character lower-case ASCII ID using letters, digits, dots, hyphens and underscores; it must start and end with a letter or digit, have no empty dot-separated parts, and not start with a reserved Windows filename stem.</param>
+    /// <param name="location">The file location to use.</param>
+    /// <param name="defaults">Values returned when no saved override exists. The store copies and validates this map.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="applicationId"/>, <paramref name="location"/> or <paramref name="defaults"/> is null.</exception>
+    /// <exception cref="ArgumentException">The ID, location argument, or a default key/value is invalid.</exception>
+    /// <remarks>An environmental path that cannot be resolved is retained as a location error and reported by later calls as <see cref="SettingsOutcome.LocationUnavailable"/>.</remarks>
     public SettingsStore(string applicationId, SettingsLocation location, IReadOnlyDictionary<string, SettingsValue> defaults)
     {
         _applicationId = ValidateApplicationId(applicationId);
@@ -53,6 +92,9 @@ public sealed class SettingsStore
         }
     }
 
+    /// <summary>Reads and validates the settings file, returning defaults when the file is missing.</summary>
+    /// <returns>A detached snapshot of saved overrides and effective values. Failures return an outcome and diagnostic without partially applying saved values.</returns>
+    /// <remarks>A missing file is not created. Files larger than <see cref="MaximumFileBytes"/> are rejected; the read may consume one additional buffer before detecting that limit. Outcomes distinguish invalid data, unsupported format, identity mismatch, unavailable location and I/O failure.</remarks>
     public SettingsLoadResult Load()
     {
         if (_path is null) return LoadFailure(SettingsOutcome.LocationUnavailable, _locationError);
@@ -94,6 +136,17 @@ public sealed class SettingsStore
         }
     }
 
+    /// <summary>Replaces the saved override map with the supplied values.</summary>
+    /// <param name="overrides">The complete set of values to persist. Omit a key to make it follow its default again.</param>
+    /// <returns>A result describing success or the reason the file was not replaced.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="overrides"/> is null.</exception>
+    /// <exception cref="ArgumentException">The map exceeds a limit, contains an invalid key/value, or gives a known default key a different value kind.</exception>
+    /// <remarks>
+    /// The store creates parent directories only for this operation. It writes and flushes an exclusive temporary file in the target directory,
+    /// then moves it over the target. If the existing file is invalid, incompatible or belongs to another application ID, it is left in place and
+    /// the result reports the corresponding outcome. Temporary-file cleanup is best-effort after a failed write or move. Calls are synchronous;
+    /// applications should serialise writers to the same target. The store does not coordinate other processes or promise power-loss durability.
+    /// </remarks>
     public SettingsSaveResult Save(IReadOnlyDictionary<string, SettingsValue> overrides)
     {
         ArgumentNullException.ThrowIfNull(overrides);

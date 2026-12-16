@@ -22,11 +22,11 @@ public sealed class GroupedCaptionPaintTests
         StyleSheet stock = SuppliedThemes.Windows7;
         StyleSheet copy = new(stock.Rules, ThemeAppearance.Light);
 
-        FrameThemePalette Sample(StyleSheet sheet)
+        FrameThemePalette Sample(StyleSheet sheet, bool maximised = false)
         {
             using var sampler = new FrameThemeSampler();
             return sampler.Sample([sheet], UiNativeTargetKind.Win32, active: true, hovered: 0,
-                pressed: 0, contentWidth: width, contentHeight: height);
+                pressed: 0, contentWidth: width, contentHeight: height, maximised: maximised);
         }
 
         FrameThemePalette stockPalette = Sample(stock);
@@ -39,38 +39,55 @@ public sealed class GroupedCaptionPaintTests
         Assert.That(stockPalette.Close.Radius, Is.GreaterThan(0));
         Assert.That(stockPalette.Close.Border?.Top, Is.Not.Null);
 
-        VulkanFill[] Render(FrameThemePalette palette)
+        (VulkanFill[] Fills, VulkanImageDraw[] Images) Render(FrameThemePalette palette, bool maximised = false)
         {
-            UiGeometrySnapshot geometry = Geometry(width, height, border, titleHeight, palette,
-                UiFrameCaptionPolicy.Standard);
+            UiGeometrySnapshot geometry = Geometry(width, height, maximised ? 0 : border, titleHeight, palette,
+                UiFrameCaptionPolicy.Standard, maximised);
             using var drawing = new VulkanDrawingContext(1, 0, 0, new LogicalBounds(0, 0, width, height));
             UiFrameDrawing.DrawFrame(drawing, geometry, geometry.Frame!);
-            return drawing.Operations.OfType<VulkanFill>().ToArray();
+            return (drawing.Operations.OfType<VulkanFill>().ToArray(),
+                drawing.Operations.OfType<VulkanImageDraw>().ToArray());
         }
 
-        VulkanFill[] stockPaint = Render(stockPalette);
-        VulkanFill[] copiedPaint = Render(copiedPalette);
-        Assert.That(copiedPaint, Is.EqualTo(stockPaint),
-            "Frame shape and colours come from the copied compiled sheet, not theme identity.");
+        var stockPaint = Render(stockPalette);
+        var copiedPaint = Render(copiedPalette);
+        Assert.That(copiedPaint.Fills, Is.EqualTo(stockPaint.Fills),
+            "Frame fills come from the copied compiled sheet, not theme identity.");
+        Assert.That(stockPaint.Images, Has.Length.EqualTo(3));
+        Assert.That(copiedPaint.Images, Has.Length.EqualTo(3));
+        CapturedIcon[] stockArtwork =
+            [stockPalette.Minimise.GlyphImage!.Value, stockPalette.Maximise.GlyphImage!.Value, stockPalette.Close.GlyphImage!.Value];
+        RgbColor[] stockTints = [stockPalette.Minimise.Glyph, stockPalette.Maximise.Glyph, stockPalette.Close.Glyph];
+        CapturedIcon[] copiedArtwork =
+            [copiedPalette.Minimise.GlyphImage!.Value, copiedPalette.Maximise.GlyphImage!.Value, copiedPalette.Close.GlyphImage!.Value];
+        RgbColor[] copiedTints = [copiedPalette.Minimise.Glyph, copiedPalette.Maximise.Glyph, copiedPalette.Close.Glyph];
+        for (int index = 0; index < stockPaint.Images.Length; index++)
+        {
+            AssertArtwork(stockPaint.Images[index], stockArtwork[index], stockTints[index]);
+            AssertArtwork(copiedPaint.Images[index], copiedArtwork[index], copiedTints[index]);
+            Assert.That(copiedPaint.Images[index].Source.RgbaPixels.ToArray(),
+                Is.EqualTo(stockPaint.Images[index].Source.RgbaPixels.ToArray()),
+                "Stock and copied sheets should emit the same caption artwork content.");
+        }
+        Assert.That(AlphaMask(stockPaint.Images[0]), Is.Not.EqualTo(AlphaMask(stockPaint.Images[1])));
+        Assert.That(AlphaMask(stockPaint.Images[1]), Is.Not.EqualTo(AlphaMask(stockPaint.Images[2])));
+        Assert.That(AlphaMask(stockPaint.Images[0]), Is.Not.EqualTo(AlphaMask(stockPaint.Images[2])));
 
         LogicalBounds maximise = UiFrameChromeLayout.ButtonBounds(2, width, border, titleHeight, CaptionLayout.Grouped);
         PixelBounds seam = new((int)maximise.X, (int)maximise.Y, 1, (int)maximise.Height);
         RgbColor winningSeam = stockPalette.Maximise.Border!.Value.Left!.Value.Color;
-        Assert.That(stockPaint.Count(fill => fill.Area == seam && Matches(fill, winningSeam)), Is.EqualTo(1),
+        Assert.That(stockPaint.Fills.Count(fill => fill.Area == seam && Matches(fill, winningSeam)), Is.EqualTo(1),
             "The right-hand slot owns the shared vertical seam for the full straight slot height.");
 
-        UiGeometrySnapshot restoreGeometry = Geometry(width, height, 0, titleHeight, stockPalette,
-            UiFrameCaptionPolicy.Standard, maximised: true);
-        using var restoreDrawing = new VulkanDrawingContext(1, 0, 0, new LogicalBounds(0, 0, width, height));
-        UiFrameDrawing.DrawFrame(restoreDrawing, restoreGeometry, restoreGeometry.Frame!);
+        FrameThemePalette restorePalette = Sample(stock, maximised: true);
+        var restorePaint = Render(restorePalette, maximised: true);
         LogicalBounds normalMaximise = UiFrameChromeLayout.ButtonBounds(2, width, border, titleHeight, CaptionLayout.Grouped);
         LogicalBounds restoreMaximise = UiFrameChromeLayout.ButtonBounds(2, width, 0, titleHeight, CaptionLayout.Grouped);
-        int GlyphFills(IEnumerable<VulkanFill> fills, LogicalBounds slot) => fills.Count(fill =>
-            Matches(fill, stockPalette.Maximise.Glyph) && fill.Area.X >= slot.X && fill.Area.Y >= slot.Y &&
-            fill.Area.X + fill.Area.Width <= slot.Right && fill.Area.Y + fill.Area.Height <= slot.Bottom);
-        Assert.That(GlyphFills(restoreDrawing.Operations.OfType<VulkanFill>(), restoreMaximise),
-            Is.GreaterThan(GlyphFills(stockPaint, normalMaximise)),
-            "The maximised state uses the authored Restore glyph with its rear and front window outlines.");
+        VulkanImageDraw normalMaximiseArtwork = ImagesWithin(stockPaint.Images, normalMaximise).Single();
+        VulkanImageDraw restoreArtwork = ImagesWithin(restorePaint.Images, restoreMaximise).Single();
+        AssertArtwork(restoreArtwork, restorePalette.Maximise.GlyphImage!.Value, restorePalette.Maximise.Glyph);
+        Assert.That(AlphaMask(restoreArtwork), Is.Not.EqualTo(AlphaMask(normalMaximiseArtwork)),
+            "The maximised state selects the authored Restore silhouette rather than Maximise.");
     }
 
     [Test]
@@ -209,6 +226,33 @@ public sealed class GroupedCaptionPaintTests
     private static bool Matches(VulkanFill fill, RgbColor colour) =>
         Math.Abs(fill.R - colour.R / 255f) < 1e-6f && Math.Abs(fill.G - colour.G / 255f) < 1e-6f &&
         Math.Abs(fill.B - colour.B / 255f) < 1e-6f;
+
+    private static VulkanImageDraw[] ImagesWithin(IEnumerable<VulkanImageDraw> images, LogicalBounds bounds) =>
+        images.Where(image => image.Area.X >= bounds.X - 1 && image.Area.Y >= bounds.Y - 1 &&
+            image.Area.X + image.Area.Width <= bounds.Right + 1 &&
+            image.Area.Y + image.Area.Height <= bounds.Bottom + 1).ToArray();
+
+    private static void AssertArtwork(VulkanImageDraw actual, CapturedIcon expected, RgbColor tint)
+    {
+        byte[] pixels = actual.Source.RgbaPixels.ToArray();
+        int width = Math.Max(1, (int)Math.Ceiling(actual.Area.Width));
+        int height = Math.Max(1, (int)Math.Ceiling(actual.Area.Height));
+        DecodedRasterImage expectedPixels = expected.Resolve(width, height);
+        Assert.That(actual.Source.Width, Is.EqualTo(expectedPixels.Width));
+        Assert.That(actual.Source.Height, Is.EqualTo(expectedPixels.Height));
+        Assert.That(pixels, Is.EqualTo(expectedPixels.RgbaPixels.ToArray()),
+            "DrawImage should carry the resolved CaptionArtworkImage pixels.");
+        int[] visible = Enumerable.Range(0, pixels.Length / 4).Where(index => pixels[index * 4 + 3] != 0).ToArray();
+        Assert.That(visible, Is.Not.Empty, "Caption artwork must contain visible pixels.");
+        Assert.That(visible.All(index => pixels[index * 4] == tint.R && pixels[index * 4 + 1] == tint.G &&
+            pixels[index * 4 + 2] == tint.B), Is.True, "Caption artwork should use the selected current-colour tint.");
+    }
+
+    private static byte[] AlphaMask(VulkanImageDraw image)
+    {
+        byte[] pixels = image.Source.RgbaPixels.ToArray();
+        return Enumerable.Range(0, pixels.Length / 4).Select(index => pixels[index * 4 + 3]).ToArray();
+    }
 
     private static bool HasButtonFillAt(VulkanDrawingContext drawing, LogicalBounds slot, int x, int y, double frameWidth) =>
         drawing.Operations.OfType<VulkanFill>().Any(fill => fill.Area.Width < frameWidth &&

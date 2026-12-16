@@ -8,11 +8,12 @@
     <GubbBindingPlatform Condition="'$(GubbBindingPlatform)' == ''">Wayland</GubbBindingPlatform>
     <TargetFramework Condition="'$(GubbBindingPlatform)' == 'Win32'">net10.0-windows</TargetFramework>
     <TargetFramework Condition="'$(GubbBindingPlatform)' == 'Wayland'">net10.0</TargetFramework>
+    <GubbUsePackages Condition="'$(GubbUsePackages)' == ''">false</GubbUsePackages>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
     <DisableFastUpToDateCheck>true</DisableFastUpToDateCheck>
-    <GubbPackageVersion Condition="'$(GubbPackageVersion)' == ''">0.8.0</GubbPackageVersion>
+    <GubbPackageVersion Condition="'$(GubbPackageVersion)' == ''">0.8.1</GubbPackageVersion>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(Configuration)' == 'WaylandDebug'">
@@ -21,16 +22,30 @@
     <Optimize>false</Optimize>
     <DefineConstants>$(DefineConstants);DEBUG;TRACE</DefineConstants>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(GubbUsePackages)' != 'true'">
+    <DefineConstants>$(DefineConstants);GUBB_SOURCE_SAMPLE</DefineConstants>
+  </PropertyGroup>
   <PropertyGroup Condition="'$(GUBB_PACKAGE_FEED)' != ''">
     <RestoreAdditionalProjectSources>$(RestoreAdditionalProjectSources);$(GUBB_PACKAGE_FEED)</RestoreAdditionalProjectSources>
   </PropertyGroup>
 
-  <ItemGroup>
+  <ItemGroup Condition="'$(GubbUsePackages)' == 'true' and '$(GubbBindingPlatform)' == 'Win32'">
     <PackageReference Include="Gubb.Windows" Version="[$(GubbPackageVersion)]" Condition="'$(GubbBindingPlatform)' == 'Win32'" />
-    <PackageReference Include="Gubb.Wayland" Version="[$(GubbPackageVersion)]" Condition="'$(GubbBindingPlatform)' == 'Wayland'" />
-  </ItemGroup>
-
-  <ItemGroup>
     <GubbForm Include="Form.html" OutputFile="Form.gubb" ResourceName="ShippingBilling.Binding.Form.gubb" BindingClass="ShippingBilling.Binding.FormBindings" />
   </ItemGroup>
+  <ItemGroup Condition="'$(GubbUsePackages)' == 'true' and '$(GubbBindingPlatform)' == 'Wayland'">
+    <PackageReference Include="Gubb.Wayland" Version="[$(GubbPackageVersion)]" Condition="'$(GubbBindingPlatform)' == 'Wayland'" />
+    <GubbForm Include="Form.html" OutputFile="Form.gubb" ResourceName="ShippingBilling.Binding.Form.gubb" BindingClass="ShippingBilling.Binding.FormBindings" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(GubbUsePackages)' != 'true' and '$(GubbBindingPlatform)' == 'Win32'">
+    <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Win32/Gubb.Hosting.Desktop.Win32.csproj" />
+    <GubbStarterForm Include="Form.html" OutputFile="Form.gubb" ResourceName="ShippingBilling.Binding.Form.gubb" BindingClass="ShippingBilling.Binding.FormBindings" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(GubbUsePackages)' != 'true' and '$(GubbBindingPlatform)' == 'Wayland'">
+    <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Wayland/Gubb.Hosting.Desktop.Wayland.csproj" />
+    <GubbStarterForm Include="Form.html" OutputFile="Form.gubb" ResourceName="ShippingBilling.Binding.Form.gubb" BindingClass="ShippingBilling.Binding.FormBindings" />
+  </ItemGroup>
+
+  <Import Project="../Shared/Gubb.SourceForms.targets" Condition="'$(GubbUsePackages)' != 'true'" />
 </Project>

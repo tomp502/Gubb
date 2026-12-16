@@ -54,9 +54,9 @@ internal sealed class RichTextEditorFormSample
         Style(toolbar, 36, 13);
         toolbar.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
         toolbar.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Row);
-        toolbar.Add(toggleBold);
-        toolbar.Add(capture);
-        toolbar.Add(reload);
+        toolbar.AddChild(toggleBold);
+        toolbar.AddChild(capture);
+        toolbar.AddChild(reload);
         Style(toggleBold, 32, 13);
         Style(capture, 32, 13);
         Style(reload, 32, 13);
@@ -67,12 +67,12 @@ internal sealed class RichTextEditorFormSample
         Style(_status, 30, 12);
 
         Root.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Column);
-        Root.Add(title);
-        Root.Add(toolbar);
-        Root.Add(_editor);
-        Root.Add(plainLabel);
-        Root.Add(plain);
-        Root.Add(_status);
+        Root.AddChild(title);
+        Root.AddChild(toolbar);
+        Root.AddChild(_editor);
+        Root.AddChild(plainLabel);
+        Root.AddChild(plain);
+        Root.AddChild(_status);
     }
 
     private void UpdateStatus(string? prefix = null)

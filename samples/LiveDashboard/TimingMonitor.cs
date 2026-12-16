@@ -329,9 +329,9 @@ internal sealed class TimingMonitorView
                 ?? throw new InvalidOperationException("The embedded timing monitor UI resource is missing.");
             CompiledUiDescription description = CompiledUiCodec.Read(stream);
             prepared = CompiledUiLoader.PrepareForRoot(_root, description);
-            _root.SetThemeStyleSheets([SuppliedThemes.WinFormsLight]);
+            _root.SetThemeStyleSheets([SuppliedThemes.GubbLight]);
             _root.SetStyleSheets([prepared.StyleSheet]);
-            _root.Add(prepared.Instance);
+            _root.AddChild(prepared.Instance);
 
             UiInstance ui = prepared.Instance;
             _status = ui.Find<Label>("status")

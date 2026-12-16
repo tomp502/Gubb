@@ -1,0 +1,471 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark light">
+    <script src="../theme.js"></script>
+    <title>Class Win32Hosting — Gubb API</title>
+    <link rel="stylesheet" href="styles/docfx.css">
+    <link rel="stylesheet" href="../docs.css">
+    <link rel="stylesheet" href="../code.css">
+    <link rel="stylesheet" href="styles/gubb-api.css">
+    <meta property="docfx:navrel" content="toc.html">
+    <meta property="docfx:tocrel" content="toc.html">
+  <meta property="docfx:rel" content="">
+  
+  </head>
+  <body class="api-reference" data-spy="scroll" data-target="#affix" data-offset="120">
+    <a class="skip-link" href="#content">Skip to content</a>
+    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.1</a></header>
+    <div class="docs-layout">
+      <div class="api-sidebar">
+        <div class="api-search">
+          <form role="search" id="search">
+            <label for="search-query">Search API</label>
+            <input type="search" id="search-query" autocomplete="off" placeholder="Search API">
+          </form>
+          <div id="search-results" class="api-search-results" aria-label="API search results">
+            <div class="search-list">Search Results for <span></span></div>
+            <div class="sr-items" role="region" aria-label="Search results" aria-live="polite" tabindex="0"><p class="api-search-loading">Loading search index…</p></div>
+            <ul id="pagination" data-first="First" data-prev="Previous" data-next="Next" data-last="Last"></ul>
+          </div>
+        </div>
+        <nav class="docs-nav" aria-label="Documentation">
+          <a href="../index.html">Docs home</a>
+          <a href="index.html" aria-current="page">API reference</a>
+          <details class="api-type-menu">
+            <summary>Browse API types</summary>
+            <div class="sidenav hide-when-search" id="sidetoggle">
+              <div id="sidetoc"></div>
+            </div>
+          </details>
+          <details class="guide-menu" open>
+            <summary>Guides</summary>
+            <details class="guide-group">
+              <summary>Get started</summary>
+              <a href="../first-application.html">Your first Gubb app</a>
+              <a href="../form-authoring.html">Three ways to build a form</a>
+              <a href="../layout.html">Let the form resize</a>
+              <a href="../settings-form.html">Settings form</a>
+              <a href="../calculator.html">Calculator</a>
+              <a href="../build-and-distribute.html">Build and distribute</a>
+            </details>
+            <details class="guide-group">
+              <summary>Basics</summary>
+              <a href="../button.html">Button</a>
+              <a href="../label.html">Label</a>
+              <a href="../link-label.html">LinkLabel</a>
+              <a href="../check-box.html">CheckBox</a>
+              <a href="../radio-button.html">RadioButton</a>
+              <a href="../toggle-button.html">ToggleButton</a>
+            </details>
+            <details class="guide-group">
+              <summary>Text &amp; input</summary>
+              <a href="../text-box.html">TextBox</a>
+              <a href="../text-editor.html">TextEditor</a>
+              <a href="../numeric-up-down.html">NumericUpDown</a>
+              <a href="../domain-up-down.html">DomainUpDown</a>
+              <a href="../combo-box.html">ComboBox</a>
+              <a href="../drop-down-list.html">DropDownList</a>
+              <a href="../date-picker.html">DatePicker</a>
+              <a href="../calendar.html">Calendar</a>
+              <a href="../time-picker.html">TimePicker</a>
+              <a href="../colour-field.html">ColourField</a>
+              <a href="../colour-picker.html">ColourPicker</a>
+              <a href="../slider.html">Slider</a>
+            </details>
+            <details class="guide-group">
+              <summary>Lists &amp; data</summary>
+              <a href="../list-box.html">ListBox</a>
+              <a href="../list-view.html">ListView</a>
+              <a href="../tree-view.html">TreeView</a>
+              <a href="../data-grid.html">DataGrid</a>
+              <a href="../property-grid.html">PropertyGrid</a>
+            </details>
+            <details class="guide-group">
+              <summary>Display &amp; commands</summary>
+              <a href="../progress-bar.html">ProgressBar</a>
+              <a href="../image.html">Image</a>
+              <a href="../rectangle.html">Rectangle</a>
+              <a href="../rich-text-view.html">RichTextView</a>
+              <a href="../tool-bar.html">ToolBar</a>
+              <a href="../status-bar.html">StatusBar</a>
+              <a href="../bar-chart.html">BarChart</a>
+            </details>
+            <details class="guide-group">
+              <summary>Containers &amp; custom views</summary>
+              <a href="../tab-view.html">TabView</a>
+              <a href="../group-box.html">GroupBox</a>
+              <a href="../expander.html">Expander</a>
+              <a href="../split-container.html">SplitContainer</a>
+              <a href="../scroll-panel.html">ScrollPanel</a>
+              <a href="../scroll-bar.html">ScrollBar</a>
+              <a href="../scroll-viewport.html">ScrollViewport</a>
+              <a href="../custom-control.html">CustomControl</a>
+              <a href="../ui-file-browser.html">UiFileBrowser</a>
+              <a href="../ui-preview.html">UiPreview</a>
+              <a href="../vulkan-canvas-control.html">VulkanCanvasControl</a>
+              <a href="../hosted-vulkan-control.html">HostedVulkanControl</a>
+            </details>
+            <details class="guide-group">
+              <summary>Application guides</summary>
+              <a href="../components.html">Components</a>
+              <a href="../events.html">Events</a>
+              <a href="../binding.html">Binding</a>
+              <a href="../styling.html">Styling</a>
+              <a href="../themes-and-frames.html">Themes and frames</a>
+              <a href="../windows.html">Windows</a>
+              <a href="../designer.html">Designer</a>
+              <a href="../testing.html">Testing with UiPilot</a>
+              <a href="../recipes.html">Application recipes</a>
+              <a href="../compiled-format.html">Compiled form format</a>
+              <a href="../reference.html">Quick reference</a>
+            </details>
+          </details>
+          <a href="third-party-notices.html">Third-party notices</a>
+          <div id="navbar" class="docfx-navbar-contract" aria-hidden="true" style="display:none"><ul></ul></div>
+        </nav>
+      </div>
+      <main id="content" tabindex="-1" role="main">
+        <div class="api-page">
+          <div class="api-content-layout">
+            <details class="api-member-menu">
+              <summary>On this page</summary>
+              <nav class="bs-docs-sidebar" id="affix" aria-label="Members on this page">
+                <h5>In this article</h5>
+                <div></div>
+              </nav>
+            </details>
+            <div class="article"><article class="content wrap" id="_content" data-uid="Gubb.Hosting.Win32.Win32Hosting">
+
+
+
+  <h1 id="Gubb_Hosting_Win32_Win32Hosting" data-uid="Gubb.Hosting.Win32.Win32Hosting" class="text-break">Class Win32Hosting</h1>
+  <div class="markdown level0 summary"><p>Creates the Win32 UI context and exposes Win32-specific UI operations.</p>
+</div>
+  <div class="markdown level0 conceptual"></div>
+  <div class="inheritance">
+    <h5>Inheritance</h5>
+    <div class="level0"><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object">object</a></div>
+    <div class="level1"><span class="xref">Win32Hosting</span></div>
+  </div>
+  <div class="inheritedMembers">
+    <h5>Inherited Members</h5>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals(system-object)">object.Equals(object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals(system-object-system-object)">object.Equals(object, object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.gethashcode">object.GetHashCode()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.gettype">object.GetType()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.memberwiseclone">object.MemberwiseClone()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.referenceequals">object.ReferenceEquals(object, object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.tostring">object.ToString()</a>
+    </div>
+  </div>
+  <h6><strong>Namespace</strong>: <span class="xref">Gubb</span>.<a class="xref" href="Gubb.Hosting.html">Hosting</a>.<a class="xref" href="Gubb.Hosting.Win32.html">Win32</a></h6>
+  <h6><strong>Assembly</strong>: Gubb.Hosting.Win32.dll</h6>
+  <h5 id="Gubb_Hosting_Win32_Win32Hosting_syntax">Syntax</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static class Win32Hosting</code></pre>
+  </div>
+  <h3 id="methods">Methods
+</h3>
+  <a id="Gubb_Hosting_Win32_Win32Hosting_CreateContext_" data-uid="Gubb.Hosting.Win32.Win32Hosting.CreateContext*"></a>
+  <h4 id="Gubb_Hosting_Win32_Win32Hosting_CreateContext_Gubb_Hosting_UiRendering_Gubb_Hosting_UiContextOptions_" data-uid="Gubb.Hosting.Win32.Win32Hosting.CreateContext(Gubb.Hosting.UiRendering,Gubb.Hosting.UiContextOptions)">CreateContext(UiRendering, UiContextOptions)</h4>
+  <div class="markdown level1 summary"><p>Creates a Gubb context backed by the Win32 window and message-loop implementation.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static UiContext CreateContext(UiRendering rendering, UiContextOptions options)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Hosting.UiRendering.html">UiRendering</a></td>
+        <td><span class="parametername">rendering</span></td>
+        <td><p>The renderer used for Gubb content.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="Gubb.Hosting.UiContextOptions.html">UiContextOptions</a></td>
+        <td><span class="parametername">options</span></td>
+        <td><p>Context-wide exit and theme settings. Wayland-specific settings are ignored by this host.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Hosting.UiContext.html">UiContext</a></td>
+        <td><p>A context whose windows are created and serviced on the calling thread.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Hosting_Win32_Win32Hosting_CreateContext_Gubb_Hosting_UiRendering_Gubb_Hosting_UiContextOptions__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>This does not require the calling thread to be STA unless a Win32 operation, such as UI Automation or an owned modal, requires it.</p>
+</div>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p><code class="paramref">rendering</code> or <code class="paramref">options</code> is null.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentexception">ArgumentException</a></td>
+        <td><p>The context options are invalid.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Hosting_Win32_Win32Hosting_CreateGdiRendering_" data-uid="Gubb.Hosting.Win32.Win32Hosting.CreateGdiRendering*"></a>
+  <h4 id="Gubb_Hosting_Win32_Win32Hosting_CreateGdiRendering" data-uid="Gubb.Hosting.Win32.Win32Hosting.CreateGdiRendering">CreateGdiRendering()</h4>
+  <div class="markdown level1 summary"><p>Creates the GDI renderer used for ordinary Win32 Gubb UI windows.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static UiRendering CreateGdiRendering()</code></pre>
+  </div>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Hosting.UiRendering.html">UiRendering</a></td>
+        <td><p>A renderer that draws Gubb controls with GDI.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Hosting_Win32_Win32Hosting_CreateGdiRendering_remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Ordinary Gubb UI supports Native, GubbDrawn and Frameless frames. GDI rejects UI previews, and direct GDI rendering requires the Native system frame.</p>
+</div>
+  <a id="Gubb_Hosting_Win32_Win32Hosting_EnableAccessibility_" data-uid="Gubb.Hosting.Win32.Win32Hosting.EnableAccessibility*"></a>
+  <h4 id="Gubb_Hosting_Win32_Win32Hosting_EnableAccessibility_Gubb_Hosting_UiWindow_Gubb_Hosting_Win32_Win32AccessibilityOptions_" data-uid="Gubb.Hosting.Win32.Win32Hosting.EnableAccessibility(Gubb.Hosting.UiWindow,Gubb.Hosting.Win32.Win32AccessibilityOptions)">EnableAccessibility(UiWindow, Win32AccessibilityOptions)</h4>
+  <div class="markdown level1 summary"><p>Projects a Gubb window and selected controls into Windows UI Automation.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static void EnableAccessibility(UiWindow window, Win32AccessibilityOptions options)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Hosting.UiWindow.html">UiWindow</a></td>
+        <td><span class="parametername">window</span></td>
+        <td><p>An open window owned by a Win32 context.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="Gubb.Hosting.Win32.Win32AccessibilityOptions.html">Win32AccessibilityOptions</a></td>
+        <td><span class="parametername">options</span></td>
+        <td><p>The control names, optional status label, and document-generation source.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p><code class="paramref">window</code> or <code class="paramref">options</code> is null.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.invalidoperationexception">InvalidOperationException</a></td>
+        <td><p>The window has no open Win32 native window, or the call is not made on its STA owner thread.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Hosting_Win32_Win32Hosting_PickFolder_" data-uid="Gubb.Hosting.Win32.Win32Hosting.PickFolder*"></a>
+  <h4 id="Gubb_Hosting_Win32_Win32Hosting_PickFolder_Gubb_Hosting_UiWindow_" data-uid="Gubb.Hosting.Win32.Win32Hosting.PickFolder(Gubb.Hosting.UiWindow)">PickFolder(UiWindow)</h4>
+  <div class="markdown level1 summary"><p>Shows the Win32 folder picker owned by an open Gubb window.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static string? PickFolder(UiWindow owner)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Hosting.UiWindow.html">UiWindow</a></td>
+        <td><span class="parametername">owner</span></td>
+        <td><p>The open window that owns the picker.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><p>The selected folder path, or null when the user cancels.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Hosting_Win32_Win32Hosting_PickFolder_Gubb_Hosting_UiWindow__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>The picker is a native modal operation; Gubb suspends owner input until it returns.</p>
+</div>
+  <a id="Gubb_Hosting_Win32_Win32Hosting_RunOwnedModal_" data-uid="Gubb.Hosting.Win32.Win32Hosting.RunOwnedModal*"></a>
+  <h4 id="Gubb_Hosting_Win32_Win32Hosting_RunOwnedModal__1_Gubb_Hosting_UiWindow_System_Func_System_IntPtr___0__System_Action_" data-uid="Gubb.Hosting.Win32.Win32Hosting.RunOwnedModal``1(Gubb.Hosting.UiWindow,System.Func{System.IntPtr,``0},System.Action)">RunOwnedModal&lt;TResult&gt;(UiWindow, Func&lt;nint, TResult&gt;, Action)</h4>
+  <div class="markdown level1 summary"><p>Runs a synchronous native modal operation owned by this open Win32 window.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static TResult RunOwnedModal&lt;TResult&gt;(UiWindow owner, Func&lt;nint, TResult&gt; show, Action cancel)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Hosting.UiWindow.html">UiWindow</a></td>
+        <td><span class="parametername">owner</span></td>
+        <td><p>The open Win32 window that owns the native modal operation.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-2">Func</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.intptr">nint</a>, TResult&gt;</td>
+        <td><span class="parametername">show</span></td>
+        <td><p>Shows the native operation with the owner's borrowed HWND.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.action">Action</a></td>
+        <td><span class="parametername">cancel</span></td>
+        <td><p>Cancels the active native operation when the owner is approved to close.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="xref">TResult</span></td>
+        <td><p>The value returned by <code class="paramref">show</code>.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="typeParameters">Type Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="parametername">TResult</span></td>
+        <td><p>The application-owned result returned by the native operation.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Hosting_Win32_Win32Hosting_RunOwnedModal__1_Gubb_Hosting_UiWindow_System_Func_System_IntPtr___0__System_Action__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Call on the owner's STA thread. The HWND is valid for use only while <code class="paramref">show</code> is running.</p>
+</div>
+
+</article></div>
+          </div>
+        </div>
+        <footer>Gubb 0.8.1 · APIs and compiled form formats may change.</footer>
+      </main>
+    </div>
+    <script src="styles/docfx.vendor.min.js"></script>
+    <script src="styles/main.js"></script>
+    <script src="styles/docfx.js"></script>
+  </body>
+</html>

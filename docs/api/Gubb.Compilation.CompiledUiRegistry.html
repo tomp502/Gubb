@@ -1,0 +1,709 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark light">
+    <script src="../theme.js"></script>
+    <title>Class CompiledUiRegistry — Gubb API</title>
+    <link rel="stylesheet" href="styles/docfx.css">
+    <link rel="stylesheet" href="../docs.css">
+    <link rel="stylesheet" href="../code.css">
+    <link rel="stylesheet" href="styles/gubb-api.css">
+    <meta property="docfx:navrel" content="toc.html">
+    <meta property="docfx:tocrel" content="toc.html">
+  <meta property="docfx:rel" content="">
+  
+  </head>
+  <body class="api-reference" data-spy="scroll" data-target="#affix" data-offset="120">
+    <a class="skip-link" href="#content">Skip to content</a>
+    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.1</a></header>
+    <div class="docs-layout">
+      <div class="api-sidebar">
+        <div class="api-search">
+          <form role="search" id="search">
+            <label for="search-query">Search API</label>
+            <input type="search" id="search-query" autocomplete="off" placeholder="Search API">
+          </form>
+          <div id="search-results" class="api-search-results" aria-label="API search results">
+            <div class="search-list">Search Results for <span></span></div>
+            <div class="sr-items" role="region" aria-label="Search results" aria-live="polite" tabindex="0"><p class="api-search-loading">Loading search index…</p></div>
+            <ul id="pagination" data-first="First" data-prev="Previous" data-next="Next" data-last="Last"></ul>
+          </div>
+        </div>
+        <nav class="docs-nav" aria-label="Documentation">
+          <a href="../index.html">Docs home</a>
+          <a href="index.html" aria-current="page">API reference</a>
+          <details class="api-type-menu">
+            <summary>Browse API types</summary>
+            <div class="sidenav hide-when-search" id="sidetoggle">
+              <div id="sidetoc"></div>
+            </div>
+          </details>
+          <details class="guide-menu" open>
+            <summary>Guides</summary>
+            <details class="guide-group">
+              <summary>Get started</summary>
+              <a href="../first-application.html">Your first Gubb app</a>
+              <a href="../form-authoring.html">Three ways to build a form</a>
+              <a href="../layout.html">Let the form resize</a>
+              <a href="../settings-form.html">Settings form</a>
+              <a href="../calculator.html">Calculator</a>
+              <a href="../build-and-distribute.html">Build and distribute</a>
+            </details>
+            <details class="guide-group">
+              <summary>Basics</summary>
+              <a href="../button.html">Button</a>
+              <a href="../label.html">Label</a>
+              <a href="../link-label.html">LinkLabel</a>
+              <a href="../check-box.html">CheckBox</a>
+              <a href="../radio-button.html">RadioButton</a>
+              <a href="../toggle-button.html">ToggleButton</a>
+            </details>
+            <details class="guide-group">
+              <summary>Text &amp; input</summary>
+              <a href="../text-box.html">TextBox</a>
+              <a href="../text-editor.html">TextEditor</a>
+              <a href="../numeric-up-down.html">NumericUpDown</a>
+              <a href="../domain-up-down.html">DomainUpDown</a>
+              <a href="../combo-box.html">ComboBox</a>
+              <a href="../drop-down-list.html">DropDownList</a>
+              <a href="../date-picker.html">DatePicker</a>
+              <a href="../calendar.html">Calendar</a>
+              <a href="../time-picker.html">TimePicker</a>
+              <a href="../colour-field.html">ColourField</a>
+              <a href="../colour-picker.html">ColourPicker</a>
+              <a href="../slider.html">Slider</a>
+            </details>
+            <details class="guide-group">
+              <summary>Lists &amp; data</summary>
+              <a href="../list-box.html">ListBox</a>
+              <a href="../list-view.html">ListView</a>
+              <a href="../tree-view.html">TreeView</a>
+              <a href="../data-grid.html">DataGrid</a>
+              <a href="../property-grid.html">PropertyGrid</a>
+            </details>
+            <details class="guide-group">
+              <summary>Display &amp; commands</summary>
+              <a href="../progress-bar.html">ProgressBar</a>
+              <a href="../image.html">Image</a>
+              <a href="../rectangle.html">Rectangle</a>
+              <a href="../rich-text-view.html">RichTextView</a>
+              <a href="../tool-bar.html">ToolBar</a>
+              <a href="../status-bar.html">StatusBar</a>
+              <a href="../bar-chart.html">BarChart</a>
+            </details>
+            <details class="guide-group">
+              <summary>Containers &amp; custom views</summary>
+              <a href="../tab-view.html">TabView</a>
+              <a href="../group-box.html">GroupBox</a>
+              <a href="../expander.html">Expander</a>
+              <a href="../split-container.html">SplitContainer</a>
+              <a href="../scroll-panel.html">ScrollPanel</a>
+              <a href="../scroll-bar.html">ScrollBar</a>
+              <a href="../scroll-viewport.html">ScrollViewport</a>
+              <a href="../custom-control.html">CustomControl</a>
+              <a href="../ui-file-browser.html">UiFileBrowser</a>
+              <a href="../ui-preview.html">UiPreview</a>
+              <a href="../vulkan-canvas-control.html">VulkanCanvasControl</a>
+              <a href="../hosted-vulkan-control.html">HostedVulkanControl</a>
+            </details>
+            <details class="guide-group">
+              <summary>Application guides</summary>
+              <a href="../components.html">Components</a>
+              <a href="../events.html">Events</a>
+              <a href="../binding.html">Binding</a>
+              <a href="../styling.html">Styling</a>
+              <a href="../themes-and-frames.html">Themes and frames</a>
+              <a href="../windows.html">Windows</a>
+              <a href="../designer.html">Designer</a>
+              <a href="../testing.html">Testing with UiPilot</a>
+              <a href="../recipes.html">Application recipes</a>
+              <a href="../compiled-format.html">Compiled form format</a>
+              <a href="../reference.html">Quick reference</a>
+            </details>
+          </details>
+          <a href="third-party-notices.html">Third-party notices</a>
+          <div id="navbar" class="docfx-navbar-contract" aria-hidden="true" style="display:none"><ul></ul></div>
+        </nav>
+      </div>
+      <main id="content" tabindex="-1" role="main">
+        <div class="api-page">
+          <div class="api-content-layout">
+            <details class="api-member-menu">
+              <summary>On this page</summary>
+              <nav class="bs-docs-sidebar" id="affix" aria-label="Members on this page">
+                <h5>In this article</h5>
+                <div></div>
+              </nav>
+            </details>
+            <div class="article"><article class="content wrap" id="_content" data-uid="Gubb.Compilation.CompiledUiRegistry">
+
+
+
+  <h1 id="Gubb_Compilation_CompiledUiRegistry" data-uid="Gubb.Compilation.CompiledUiRegistry" class="text-break">Class CompiledUiRegistry</h1>
+  <div class="markdown level0 summary"><p>Explicit property, element-kind, and event registrations used by the binary reader and loader.</p>
+</div>
+  <div class="markdown level0 conceptual"></div>
+  <div class="inheritance">
+    <h5>Inheritance</h5>
+    <div class="level0"><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object">object</a></div>
+    <div class="level1"><span class="xref">CompiledUiRegistry</span></div>
+  </div>
+  <div class="inheritedMembers">
+    <h5>Inherited Members</h5>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals(system-object)">object.Equals(object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals(system-object-system-object)">object.Equals(object, object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.gethashcode">object.GetHashCode()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.gettype">object.GetType()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.referenceequals">object.ReferenceEquals(object, object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.tostring">object.ToString()</a>
+    </div>
+  </div>
+  <h6><strong>Namespace</strong>: <span class="xref">Gubb</span>.<a class="xref" href="Gubb.Compilation.html">Compilation</a></h6>
+  <h6><strong>Assembly</strong>: Gubb.dll</h6>
+  <h5 id="Gubb_Compilation_CompiledUiRegistry_syntax">Syntax</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public sealed class CompiledUiRegistry</code></pre>
+  </div>
+  <h3 id="methods">Methods
+</h3>
+  <a id="Gubb_Compilation_CompiledUiRegistry_CreateDefault_" data-uid="Gubb.Compilation.CompiledUiRegistry.CreateDefault*"></a>
+  <h4 id="Gubb_Compilation_CompiledUiRegistry_CreateDefault" data-uid="Gubb.Compilation.CompiledUiRegistry.CreateDefault">CreateDefault()</h4>
+  <div class="markdown level1 summary"><p>Creates a registry containing Gubb's built-in element kinds, properties, events and style properties.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static CompiledUiRegistry CreateDefault()</code></pre>
+  </div>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Compilation.CompiledUiRegistry.html">CompiledUiRegistry</a></td>
+        <td><p>A new registry that applications may extend before loading compiled descriptions.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Compilation_CompiledUiRegistry_RegisterComponent_" data-uid="Gubb.Compilation.CompiledUiRegistry.RegisterComponent*"></a>
+  <h4 id="Gubb_Compilation_CompiledUiRegistry_RegisterComponent_Gubb_Compilation_CompiledComponentRegistration_" data-uid="Gubb.Compilation.CompiledUiRegistry.RegisterComponent(Gubb.Compilation.CompiledComponentRegistration)">RegisterComponent(CompiledComponentRegistration)</h4>
+  <div class="markdown level1 summary"><p>Registers a component definition for compiled component references.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public CompiledUiRegistry RegisterComponent(CompiledComponentRegistration registration)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Compilation.CompiledComponentRegistration.html">CompiledComponentRegistration</a></td>
+        <td><span class="parametername">registration</span></td>
+        <td><p>The component key, factory, parameters and local style sheets.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Compilation.CompiledUiRegistry.html">CompiledUiRegistry</a></td>
+        <td><p>This registry, for chaining registrations.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p><code class="paramref">registration</code> is null.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentexception">ArgumentException</a></td>
+        <td><p>The component key is already registered.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Compilation_CompiledUiRegistry_RegisterEvent_" data-uid="Gubb.Compilation.CompiledUiRegistry.RegisterEvent*"></a>
+  <h4 id="Gubb_Compilation_CompiledUiRegistry_RegisterEvent_System_String_System_String_System_Action_Gubb_Ui_UiElement_System_EventHandler__" data-uid="Gubb.Compilation.CompiledUiRegistry.RegisterEvent(System.String,System.String,System.Action{Gubb.Ui.UiElement,System.EventHandler})">RegisterEvent(string, string, Action&lt;UiElement, EventHandler&gt;)</h4>
+  <div class="markdown level1 summary"><p>Registers an event binding that subscribes an application handler to an element.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public CompiledUiRegistry RegisterEvent(string kind, string key, Action&lt;UiElement, EventHandler&gt; subscribe)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">kind</span></td>
+        <td><p>The previously registered element kind.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">key</span></td>
+        <td><p>The event key stored in compiled nodes.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.action-2">Action</a>&lt;<a class="xref" href="Gubb.Ui.UiElement.html">UiElement</a>, <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.eventhandler">EventHandler</a>&gt;</td>
+        <td><span class="parametername">subscribe</span></td>
+        <td><p>Attaches the supplied handler to the element.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Compilation.CompiledUiRegistry.html">CompiledUiRegistry</a></td>
+        <td><p>This registry, for chaining registrations.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentexception">ArgumentException</a></td>
+        <td><p>The kind or key is blank, the kind is unknown, or the event is already registered.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p><code class="paramref">subscribe</code> is null.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Compilation_CompiledUiRegistry_RegisterKind_" data-uid="Gubb.Compilation.CompiledUiRegistry.RegisterKind*"></a>
+  <h4 id="Gubb_Compilation_CompiledUiRegistry_RegisterKind__1_System_String_System_Func___0__" data-uid="Gubb.Compilation.CompiledUiRegistry.RegisterKind``1(System.String,System.Func{``0})">RegisterKind&lt;TElement&gt;(string, Func&lt;TElement&gt;)</h4>
+  <div class="markdown level1 summary"><p>Registers a compiled element kind and its factory.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public CompiledUiRegistry RegisterKind&lt;TElement&gt;(string key, Func&lt;TElement&gt; factory) where TElement : UiElement</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">key</span></td>
+        <td><p>The kind name used by compiled nodes.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-1">Func</a>&lt;TElement&gt;</td>
+        <td><span class="parametername">factory</span></td>
+        <td><p>Creates a fresh element for each compiled node.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Compilation.CompiledUiRegistry.html">CompiledUiRegistry</a></td>
+        <td><p>This registry, for chaining registrations.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="typeParameters">Type Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="parametername">TElement</span></td>
+        <td><p>The element type returned by the factory.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentexception">ArgumentException</a></td>
+        <td><p><code class="paramref">key</code> is blank or already registered.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p><code class="paramref">factory</code> is null.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Compilation_CompiledUiRegistry_RegisterProperty_" data-uid="Gubb.Compilation.CompiledUiRegistry.RegisterProperty*"></a>
+  <h4 id="Gubb_Compilation_CompiledUiRegistry_RegisterProperty_System_String_System_String_Gubb_Compilation_CompiledValueKind_System_Action_Gubb_Ui_UiElement_Gubb_Compilation_CompiledValue__System_Func_Gubb_Compilation_CompiledValue_System_Boolean__" data-uid="Gubb.Compilation.CompiledUiRegistry.RegisterProperty(System.String,System.String,Gubb.Compilation.CompiledValueKind,System.Action{Gubb.Ui.UiElement,Gubb.Compilation.CompiledValue},System.Func{Gubb.Compilation.CompiledValue,System.Boolean})">RegisterProperty(string, string, CompiledValueKind, Action&lt;UiElement, CompiledValue&gt;, Func&lt;CompiledValue, bool&gt;?)</h4>
+  <div class="markdown level1 summary"><p>Registers a compiled property setter and optional value validator for an element kind.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public CompiledUiRegistry RegisterProperty(string kind, string key, CompiledValueKind valueKind, Action&lt;UiElement, CompiledValue&gt; set, Func&lt;CompiledValue, bool&gt;? isValid = null)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">kind</span></td>
+        <td><p>The previously registered element kind.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">key</span></td>
+        <td><p>The property key stored in compiled nodes.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="Gubb.Compilation.CompiledValueKind.html">CompiledValueKind</a></td>
+        <td><span class="parametername">valueKind</span></td>
+        <td><p>The required compiled value type.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.action-2">Action</a>&lt;<a class="xref" href="Gubb.Ui.UiElement.html">UiElement</a>, <a class="xref" href="Gubb.Compilation.CompiledValue.html">CompiledValue</a>&gt;</td>
+        <td><span class="parametername">set</span></td>
+        <td><p>Applies a validated value to the element.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-2">Func</a>&lt;<a class="xref" href="Gubb.Compilation.CompiledValue.html">CompiledValue</a>, <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a>&gt;</td>
+        <td><span class="parametername">isValid</span></td>
+        <td><p>Rejects values before <code class="paramref">set</code> runs; defaults to accepting values of the required type.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Compilation.CompiledUiRegistry.html">CompiledUiRegistry</a></td>
+        <td><p>This registry, for chaining registrations.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentexception">ArgumentException</a></td>
+        <td><p>The kind or key is blank, the kind is unknown, or the property is already registered.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p><code class="paramref">set</code> is null.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentoutofrangeexception">ArgumentOutOfRangeException</a></td>
+        <td><p><code class="paramref">valueKind</code> is not defined.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Compilation_CompiledUiRegistry_RegisterStyleProperty_" data-uid="Gubb.Compilation.CompiledUiRegistry.RegisterStyleProperty*"></a>
+  <h4 id="Gubb_Compilation_CompiledUiRegistry_RegisterStyleProperty__1_System_String_Gubb_Styling_StyleProperty___0__Gubb_Compilation_CompiledValueKind_System_Func_Gubb_Compilation_CompiledValue___0__" data-uid="Gubb.Compilation.CompiledUiRegistry.RegisterStyleProperty``1(System.String,Gubb.Styling.StyleProperty{``0},Gubb.Compilation.CompiledValueKind,System.Func{Gubb.Compilation.CompiledValue,``0})">RegisterStyleProperty&lt;T&gt;(string, StyleProperty&lt;T&gt;, CompiledValueKind, Func&lt;CompiledValue, T&gt;)</h4>
+  <div class="markdown level1 summary"><p>Registers a typed style property for values in compiled style declarations.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public CompiledUiRegistry RegisterStyleProperty&lt;T&gt;(string key, StyleProperty&lt;T&gt; property, CompiledValueKind valueKind, Func&lt;CompiledValue, T&gt; decode)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">key</span></td>
+        <td><p>The style key retained in compiled declarations.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="Gubb.Styling.StyleProperty-1.html">StyleProperty</a>&lt;T&gt;</td>
+        <td><span class="parametername">property</span></td>
+        <td><p>The typed style property to update.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="Gubb.Compilation.CompiledValueKind.html">CompiledValueKind</a></td>
+        <td><span class="parametername">valueKind</span></td>
+        <td><p>The required compiled value type.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-2">Func</a>&lt;<a class="xref" href="Gubb.Compilation.CompiledValue.html">CompiledValue</a>, T&gt;</td>
+        <td><span class="parametername">decode</span></td>
+        <td><p>Converts a compiled value into the style property's value.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Compilation.CompiledUiRegistry.html">CompiledUiRegistry</a></td>
+        <td><p>This registry, for chaining registrations.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="typeParameters">Type Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="parametername">T</span></td>
+        <td><p>The value type used by the style property.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentexception">ArgumentException</a></td>
+        <td><p><code class="paramref">key</code> is blank or already registered.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p><code class="paramref">property</code> or <code class="paramref">decode</code> is null.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentoutofrangeexception">ArgumentOutOfRangeException</a></td>
+        <td><p><code class="paramref">valueKind</code> is not defined.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Compilation_CompiledUiRegistry_UseControlFactory_" data-uid="Gubb.Compilation.CompiledUiRegistry.UseControlFactory*"></a>
+  <h4 id="Gubb_Compilation_CompiledUiRegistry_UseControlFactory__1_System_String_System_Func_Gubb_Compilation_CompiledControlConstruction___0__" data-uid="Gubb.Compilation.CompiledUiRegistry.UseControlFactory``1(System.String,System.Func{Gubb.Compilation.CompiledControlConstruction,``0})">UseControlFactory&lt;TElement&gt;(string, Func&lt;CompiledControlConstruction, TElement&gt;)</h4>
+  <div class="markdown level1 summary"><p>Uses an application-defined factory for an existing compiled control kind.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public CompiledUiRegistry UseControlFactory&lt;TElement&gt;(string existingKind, Func&lt;CompiledControlConstruction, TElement&gt; factory) where TElement : UiElement</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">existingKind</span></td>
+        <td><p>The registered compiled kind to replace, such as <code>button</code>.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-2">Func</a>&lt;<a class="xref" href="Gubb.Compilation.CompiledControlConstruction.html">CompiledControlConstruction</a>, TElement&gt;</td>
+        <td><span class="parametername">factory</span></td>
+        <td><p>Creates a fresh compatible control for each authored node of that kind.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Compilation.CompiledUiRegistry.html">CompiledUiRegistry</a></td>
+        <td><p>This registry.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="typeParameters">Type Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="parametername">TElement</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Compilation_CompiledUiRegistry_UseControlFactory__1_System_String_System_Func_Gubb_Compilation_CompiledControlConstruction___0___remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>This replaces that kind's factory while retaining its property, event, style, and built-in loading rules.
+Calling this method again replaces the earlier factory. The loader checks each returned instance against the
+original kind and its normal ownership and construction requirements.</p>
+</div>
+
+</article></div>
+          </div>
+        </div>
+        <footer>Gubb 0.8.1 · APIs and compiled form formats may change.</footer>
+      </main>
+    </div>
+    <script src="styles/docfx.vendor.min.js"></script>
+    <script src="styles/main.js"></script>
+    <script src="styles/docfx.js"></script>
+  </body>
+</html>

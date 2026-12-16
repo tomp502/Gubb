@@ -3,7 +3,8 @@ using Gubb.Styling;
 namespace Gubb.Drawing;
 
 internal delegate TextEditorGeometry TextEditorGeometryPreparer(string text, double fontSize, double availableWidth, bool wrap,
-    FontWeight weight = FontWeight.Normal, IReadOnlyList<(int Start, int Length)>? boldRuns = null);
+    FontWeight weight = FontWeight.Normal, IReadOnlyList<(int Start, int Length)>? boldRuns = null,
+    string? fontFamily = "JetBrains Mono");
 internal delegate TextEditorGeometry TextBoxGeometryPreparer(string text, string? fontFamily, double fontSize, bool isPassword, FontWeight weight = FontWeight.Normal);
 internal sealed class TextEditorGeometry
 {
@@ -76,15 +77,19 @@ internal sealed class TextEditorGeometry
 
 internal sealed class TextEditorLineGeometry
 {
-    internal TextEditorLineGeometry(int start, int end, int breakEnd, double baseline, double width, IReadOnlyList<int> boundaries, IReadOnlyList<double> positions, IReadOnlyList<PreparedGlyph> glyphs)
+    internal TextEditorLineGeometry(int start, int end, int breakEnd, double baseline, double width,
+        IReadOnlyList<int> boundaries, IReadOnlyList<double> positions, IReadOnlyList<PreparedGlyph> glyphs,
+        int logicalLineIndex = 0)
     {
         Start = start; End = end; BreakEnd = breakEnd; Baseline = baseline; Width = width;
+        LogicalLineIndex = logicalLineIndex;
         Boundaries = Array.AsReadOnly(boundaries.ToArray()); Positions = Array.AsReadOnly(positions.ToArray());
         Glyphs = Array.AsReadOnly(glyphs.ToArray());
     }
     internal int Start { get; }
     internal int End { get; }
     internal int BreakEnd { get; }
+    internal int LogicalLineIndex { get; }
     internal double Baseline { get; }
     internal double Width { get; }
     internal IReadOnlyList<int> Boundaries { get; }

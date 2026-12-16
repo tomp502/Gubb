@@ -1,14 +1,18 @@
 using Gubb.Assets;
 using Gubb.Drawing;
+using Gubb.Layout;
 using Gubb.Ui;
 
 namespace Gubb.Controls;
 
-/// <summary>Displays a raster image within its explicitly assigned bounds.</summary>
-public sealed class Image : Control
+/// <summary>Displays a raster image using its natural dimensions when layout does not assign other bounds.</summary>
+public class Image : Control
 {
+    internal override string TestingControlKind => "Image";
     private RasterImage? _source;
 
+    /// <summary>Gets or sets the raster image drawn inside the control's assigned bounds.</summary>
+    /// <remarks>Set this to <see langword="null"/> to clear the image. Changing the source updates intrinsic layout when its dimensions change and otherwise requests a repaint.</remarks>
     public RasterImage? Source
     {
         get { VerifyOwnerThread(); return _source; }
@@ -16,14 +20,30 @@ public sealed class Image : Control
         {
             VerifyOwnerThread();
             if (ReferenceEquals(_source, value)) return;
+            bool dimensionsChanged = (_source?.Width ?? 0) != (value?.Width ?? 0) ||
+                (_source?.Height ?? 0) != (value?.Height ?? 0);
             _source = value;
-            NotifyChanged(UiChangeKind.Paint);
+            NotifyChanged(dimensionsChanged ? UiChangeKind.Layout : UiChangeKind.Paint);
         }
+    }
+
+    internal override ContentMeasurement MeasureContent(ContentMeasurementContext context, double availableWidth)
+    {
+        VerifyOwnerThread();
+        RasterImage? source = _source;
+        if (source is null) return new ContentMeasurement(0, 0, 0);
+
+        double width = source.Width;
+        double height = source.Height;
+        double measuredHeight = double.IsFinite(availableWidth) && availableWidth >= 0 && availableWidth < width
+            ? height * (availableWidth / width)
+            : height;
+        return new ContentMeasurement(0, width, measuredHeight);
     }
 
     internal override ControlDrawing CaptureDrawing(ControlDrawingCaptureContext context = default)
     {
         VerifyOwnerThread();
-        return new ImageDrawing(_source);
+        return new ImageDrawing(_source?.Capture(default));
     }
 }

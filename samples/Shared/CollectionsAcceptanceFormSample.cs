@@ -102,10 +102,10 @@ internal sealed class CollectionsAcceptanceFormSample : IDisposable
         var renameListView = new Button("Rename selected ListView row") { Id = "rename-listview-item" };
         renameListView.Click += (_, _) => { listView.SelectedItem?.SetCellText(0, "Selected row renamed"); listViewReadout.Text = $"ListView renamed: {listView.SelectedItem?.Cells[0] ?? "none"}"; };
 
-        Root.Add(treeReadout); Root.Add(tree); Root.Add(appendTree);
-        Root.Add(statusReadout); Root.Add(status); Root.Add(changeStatus); Root.Add(clearStatus); Root.Add(reuseStatus);
-        Root.Add(listReadout); Root.Add(_authoredList.Instance); Root.Add(appendList); Root.Add(renameList);
-        Root.Add(listViewReadout); Root.Add(listView); Root.Add(renameListView);
+        Root.AddChild(treeReadout); Root.AddChild(tree); Root.AddChild(appendTree);
+        Root.AddChild(statusReadout); Root.AddChild(status); Root.AddChild(changeStatus); Root.AddChild(clearStatus); Root.AddChild(reuseStatus);
+        Root.AddChild(listReadout); Root.AddChild(_authoredList.Instance); Root.AddChild(appendList); Root.AddChild(renameList);
+        Root.AddChild(listViewReadout); Root.AddChild(listView); Root.AddChild(renameListView);
     }
 
     public void Dispose() => _authoredList.Dispose();

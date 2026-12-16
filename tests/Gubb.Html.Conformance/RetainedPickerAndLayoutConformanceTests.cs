@@ -1,6 +1,8 @@
+using System.Text;
 using System.Text.Json;
 using Gubb.Compilation;
 using Gubb.Controls;
+using Gubb.Layout;
 using Gubb.Styling;
 using Gubb.Html;
 using Gubb.Ui;
@@ -12,7 +14,7 @@ namespace Gubb.Html.Conformance;
 [TestFixture]
 public sealed class RetainedPickerAndLayoutConformanceTests
 {
-    private const string OnePixelPng = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/sXcAAAAASUVORK5CYII=";
+    internal const string OnePixelPng = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/sXcAAAAASUVORK5CYII=";
 
     [Test]
     public void AuthoredPickerSelectionsRoundTripIntoTypedRetainedControls()
@@ -63,6 +65,190 @@ public sealed class RetainedPickerAndLayoutConformanceTests
         Assert.That((timeChange!.OldTime, timeChange.NewTime), Is.EqualTo((new TimeOnly(9, 30, 45), new TimeOnly(10, 31, 46))));
         Assert.That((colourChange!.OldColour, colourChange.NewColour), Is.EqualTo((new RgbColor(0xAB, 0xCD, 0xEF), new RgbColor(1, 2, 3))));
         Assert.That((calendarChange!.OldDate, calendarChange.NewDate), Is.EqualTo(((DateOnly?)new DateOnly(2024, 2, 29), (DateOnly?)new DateOnly(2024, 2, 28))));
+    }
+
+    [Test]
+    public void Compiled_components_copy_defaults_merge_empty_overrides_and_reject_undeclared_parameters_before_factory()
+    {
+        const string key = "sample.caption";
+        const string source = """
+            <div>
+              <div id="caption-only" data-gubb-component="sample.caption" data-gubb-param-caption="First"></div>
+              <div id="empty-values" data-gubb-component="sample.caption" data-gubb-param-caption="" data-gubb-param-hint=""></div>
+            </div>
+            """;
+        var defaults = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["caption"] = "Default",
+            ["hint"] = "Hint"
+        };
+        var factoryMaps = new List<IReadOnlyDictionary<string, string>>();
+        static UiElement CreateComponentRoot(string text)
+        {
+            var componentRoot = new UiElement();
+            var privateScope = new UiInstance();
+            privateScope.AddChild(new Label { Id = "value", Text = text });
+            componentRoot.AddChild(privateScope);
+            return componentRoot;
+        }
+        var registration = new CompiledComponentRegistration(key, defaults, parameters =>
+        {
+            factoryMaps.Add(parameters);
+            return CreateComponentRoot($"{parameters["caption"]}|{parameters["hint"]}");
+        });
+        defaults["caption"] = "Changed after registration";
+        defaults["hint"] = "Changed too";
+        CompiledUiDescription decoded = RoundTrip(HtmlUiCompiler.Compile(source));
+        var registry = CompiledUiRegistry.CreateDefault().RegisterComponent(registration);
+
+        using (PreparedUi prepared = CompiledUiLoader.Prepare(decoded, registry: registry))
+        {
+            UiElement captionOnlyRoot = prepared.Instance.Find<UiElement>("caption-only")!;
+            UiElement emptyValuesRoot = prepared.Instance.Find<UiElement>("empty-values")!;
+            Label captionOnly = captionOnlyRoot.Children.OfType<UiInstance>().Single().Find<Label>("value")!;
+            Label emptyValues = emptyValuesRoot.Children.OfType<UiInstance>().Single().Find<Label>("value")!;
+            Assert.That(captionOnly.Text, Is.EqualTo("First|Hint"));
+            Assert.That(emptyValues.Text, Is.EqualTo("|"));
+            Assert.That(captionOnly, Is.Not.SameAs(emptyValues));
+            Assert.That(factoryMaps, Has.Count.EqualTo(2));
+            Assert.That(factoryMaps[0], Is.Not.SameAs(factoryMaps[1]));
+            Assert.That(factoryMaps[0], Is.EquivalentTo(new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["caption"] = "First", ["hint"] = "Hint"
+            }));
+            Assert.That(factoryMaps[1], Is.EquivalentTo(new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["caption"] = "", ["hint"] = ""
+            }));
+            Assert.Throws<NotSupportedException>(() => ((IDictionary<string, string>)factoryMaps[0])["caption"] = "mutated");
+        }
+
+        UiElement directFactoryResult = registration.Factory();
+        try
+        {
+            Label directFactoryLabel = directFactoryResult.Children.OfType<UiInstance>().Single().Find<Label>("value")!;
+            Assert.That(directFactoryLabel.Text, Is.EqualTo("Default|Hint"));
+            Assert.That(factoryMaps, Has.Count.EqualTo(3));
+            Assert.That(factoryMaps[2], Is.Not.SameAs(factoryMaps[0]));
+            Assert.That(factoryMaps[2], Is.Not.SameAs(factoryMaps[1]));
+            Assert.That(factoryMaps[2], Is.EquivalentTo(new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["caption"] = "Default", ["hint"] = "Hint"
+            }));
+        }
+        finally { directFactoryResult.Dispose(); }
+    }
+
+    [Test]
+    public void Compiled_component_unknown_parameter_round_trips_but_fails_before_factory_invocation()
+    {
+        const string key = "sample.caption";
+        const string source = """
+            <div>
+              <div id="valid-first" data-gubb-component="sample.caption" data-gubb-param-caption="Valid"></div>
+              <div id="invalid-second" data-gubb-component="sample.caption" data-gubb-param-caption="Also valid" data-gubb-param-undeclared="Rejected"></div>
+            </div>
+            """;
+        int factoryCalls = 0;
+        static UiElement CreateComponentRoot()
+        {
+            var componentRoot = new UiElement();
+            var privateScope = new UiInstance();
+            privateScope.AddChild(new Label { Id = "value", Text = "Unexpected" });
+            componentRoot.AddChild(privateScope);
+            return componentRoot;
+        }
+        var registration = new CompiledComponentRegistration(key,
+            new Dictionary<string, string>(StringComparer.Ordinal) { ["caption"] = "Default" },
+            _ => { factoryCalls++; return CreateComponentRoot(); });
+        CompiledUiDescription decoded = RoundTrip(HtmlUiCompiler.Compile(source));
+        var registry = CompiledUiRegistry.CreateDefault().RegisterComponent(registration);
+        InvalidDataException error = Assert.Throws<InvalidDataException>(() => CompiledUiLoader.Prepare(decoded, registry: registry))!;
+
+        Assert.That(error.Message, Does.Contain("undeclared"));
+        Assert.That(factoryCalls, Is.Zero);
+    }
+
+    [Test]
+    public void Compiled_component_registration_accepts_parameter_name_and_default_count_boundaries()
+    {
+        string longestName = new('a', 128);
+        var defaults = new Dictionary<string, string>(StringComparer.Ordinal) { [longestName] = "boundary" };
+        for (int index = 0; index < 31; index++) defaults[$"p{index}"] = $"value-{index}";
+
+        int observedCount = 0;
+        string? observedBoundary = null;
+        var accepted = new CompiledComponentRegistration("sample.bounds", defaults, parameters =>
+        {
+            observedCount = parameters.Count;
+            observedBoundary = parameters[longestName];
+            return new UiElement();
+        });
+        using (UiElement created = accepted.Factory()) { }
+        Assert.That(observedCount, Is.EqualTo(32));
+        Assert.That(observedBoundary, Is.EqualTo("boundary"));
+
+        var overlongName = new Dictionary<string, string>(StringComparer.Ordinal) { [new string('a', 129)] = "x" };
+        ArgumentException nameLengthError = Assert.Throws<ArgumentException>(() =>
+            new CompiledComponentRegistration("sample.bounds", overlongName, _ => new UiElement()))!;
+        Assert.That(nameLengthError.Message, Does.Contain("valid component parameter name"));
+
+        var invalidGrammar = new Dictionary<string, string>(StringComparer.Ordinal) { ["Bad-name"] = "x" };
+        ArgumentException grammarError = Assert.Throws<ArgumentException>(() =>
+            new CompiledComponentRegistration("sample.bounds", invalidGrammar, _ => new UiElement()))!;
+        Assert.That(grammarError.Message, Does.Contain("valid component parameter name"));
+
+        defaults["p31"] = "too many";
+        ArgumentException countError = Assert.Throws<ArgumentException>(() =>
+            new CompiledComponentRegistration("sample.bounds", defaults, _ => new UiElement()))!;
+        Assert.That(countError.Message, Does.Contain("at most 32 parameters"));
+    }
+
+    [Test]
+    public void Compiled_component_parameter_values_accept_exact_utf8_limit_and_reject_overflow_or_invalid_utf16()
+    {
+        string acceptedValue = string.Create(349526, 0, static (characters, _) =>
+        {
+            for (int index = 0; index < 349525; index++) characters[index] = '€';
+            characters[^1] = 'a';
+        });
+        Assert.That(Encoding.UTF8.GetByteCount(acceptedValue), Is.EqualTo(1024 * 1024));
+
+        (int Length, char Last) observed = default;
+        var accepted = new CompiledComponentRegistration("sample.bounds",
+            new Dictionary<string, string>(StringComparer.Ordinal) { ["payload"] = acceptedValue }, parameters =>
+            {
+                string value = parameters["payload"];
+                observed = (value.Length, value[^1]);
+                return new UiElement();
+            });
+        using (UiElement created = accepted.Factory()) { }
+        Assert.That(observed, Is.EqualTo((acceptedValue.Length, 'a')));
+
+        string overLimitValue = acceptedValue + "b";
+        ArgumentException sizeError = Assert.Throws<ArgumentException>(() =>
+            new CompiledComponentRegistration("sample.bounds",
+                new Dictionary<string, string>(StringComparer.Ordinal) { ["payload"] = overLimitValue }, _ => new UiElement()))!;
+        Assert.That(sizeError.Message, Does.Contain("payload").And.Contain("compiled string limit"));
+
+        ArgumentException utf16Error = Assert.Throws<ArgumentException>(() =>
+            new CompiledComponentRegistration("sample.bounds",
+                new Dictionary<string, string>(StringComparer.Ordinal) { ["payload"] = "bad\uD800value" }, _ => new UiElement()))!;
+        Assert.That(utf16Error.Message, Does.Contain("payload").And.Contain("well-formed UTF-16"));
+    }
+
+    [Test]
+    public void Authored_component_parameter_attributes_reject_duplicate_names_and_more_than_32_parameters()
+    {
+        const string duplicate = "<div><div id=\"duplicate\" data-gubb-component=\"sample.bounds\" data-gubb-param-name=\"first\" data-gubb-param-name=\"second\"></div></div>";
+        HtmlCompilationException duplicateError = Assert.Throws<HtmlCompilationException>(() => HtmlUiCompiler.Compile(duplicate))!;
+        Assert.That(duplicateError.Message, Does.Contain("duplicate").IgnoreCase);
+        Assert.That(duplicateError.Message, Does.Contain("data-gubb-param-name"));
+
+        string parameters = string.Join(" ", Enumerable.Range(0, 33).Select(index => $"data-gubb-param-p{index}=\"v\""));
+        string excessive = $"<div><div id=\"excessive\" data-gubb-component=\"sample.bounds\" {parameters}></div></div>";
+        HtmlCompilationException countError = Assert.Throws<HtmlCompilationException>(() => HtmlUiCompiler.Compile(excessive))!;
+        Assert.That(countError.Message, Does.Contain("32"));
     }
 
     [TestCase("<div><div id=\"time\" data-gubb-timepicker=\"true\" data-gubb-selected-time=\"9:30:00\"></div></div>", "data-gubb-selected-time must use exact 24-hour HH:mm:ss form")]
@@ -201,6 +387,131 @@ public sealed class RetainedPickerAndLayoutConformanceTests
         Assert.That(button.Icon, Is.Not.Null);
         Assert.That(label.Text, Is.EqualTo("Caption"));
         Assert.That(label.Icon, Is.Not.Null);
+    }
+
+    [Test]
+    public void AuthoredNaturalColumnMatchesEquivalentCSharpTreeAcrossWidthAndFontChanges()
+    {
+        const string html = """
+            <style>
+              #form { display: flex; flex-direction: column; width: 100%; }
+              #fields { display: flex; flex-direction: column; flex-grow: 0; flex-shrink: 0; flex-basis: auto; white-space: nowrap; }
+              #first { display: block; height: 1.5em; flex-shrink: 0; }
+              #second { display: block; height: 2.4em; flex-shrink: 0; }
+            </style>
+            <div id="form"><div id="fields"><div id="first"></div><div id="second"></div></div></div>
+            """;
+        using PreparedUi authored = CompiledUiLoader.Prepare(RoundTrip(HtmlUiCompiler.Compile(html, "natural-field-column.html")));
+        using var authoredRoot = new UiRoot();
+        authoredRoot.AddChild(authored.Instance);
+        authoredRoot.SetStyleSheets([authored.StyleSheet]);
+        UiElement authoredForm = authored.Instance.Find<UiElement>("form")!;
+        UiElement authoredFields = authored.Instance.Find<UiElement>("fields")!;
+        UiElement authoredFirst = authored.Instance.Find<UiElement>("first")!;
+        UiElement authoredSecond = authored.Instance.Find<UiElement>("second")!;
+
+        using var csharpRoot = new UiRoot();
+        var csharpForm = new UiElement { Id = "form" };
+        csharpForm.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+        csharpForm.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Column);
+        csharpForm.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Percentage(100));
+        var csharpFields = new UiElement { Id = "fields" };
+        csharpFields.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+        csharpFields.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Column);
+        csharpFields.LocalStyle.Set(LayoutProperties.FlexGrow, 0d);
+        csharpFields.LocalStyle.Set(LayoutProperties.FlexShrink, 0d);
+        csharpFields.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Auto);
+        csharpFields.LocalStyle.Set(StyleProperties.WhiteSpace, WhiteSpaceMode.NoWrap);
+        var csharpFirst = NaturalField("first", 1.5);
+        var csharpSecond = NaturalField("second", 2.4);
+        csharpRoot.AddChild(csharpForm);
+        csharpForm.AddChild(csharpFields);
+        csharpFields.AddChild(csharpFirst);
+        csharpFields.AddChild(csharpSecond);
+
+        static UiElement NaturalField(string id, double emHeight)
+        {
+            var field = new UiElement { Id = id };
+            field.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            field.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Em(emHeight));
+            field.LocalStyle.Set(LayoutProperties.FlexShrink, 0d);
+            return field;
+        }
+
+        static (LayoutBox Fields, LayoutBox First, LayoutBox Second) Place(UiRoot root, UiElement form,
+            UiElement fields, UiElement first, UiElement second, double width, double fontSize)
+        {
+            form.LocalStyle.Set(StyleProperties.FontSize, fontSize);
+            new StyleResolver().Update(root);
+            BlockLayoutResult layout = BlockLayout.Calculate(root, new LogicalBounds(0, 0, width, 200));
+            Assert.That(layout.TryGetBounds(fields, out LayoutBox fieldsBox), Is.True);
+            Assert.That(layout.TryGetBounds(first, out LayoutBox firstBox), Is.True);
+            Assert.That(layout.TryGetBounds(second, out LayoutBox secondBox), Is.True);
+            return (fieldsBox, firstBox, secondBox);
+        }
+
+        foreach ((double Width, double FontSize) sample in new[] { (120d, 10d), (60d, 10d), (60d, 16d) })
+        {
+            var authoredLayout = Place(authoredRoot, authoredForm, authoredFields, authoredFirst, authoredSecond,
+                sample.Width, sample.FontSize);
+            var csharpLayout = Place(csharpRoot, csharpForm, csharpFields, csharpFirst, csharpSecond,
+                sample.Width, sample.FontSize);
+            double expectedHeight = (1.5 + 2.4) * sample.FontSize;
+
+            Assert.That(authoredLayout.Fields.BorderBox.Width, Is.EqualTo(sample.Width).Within(0.0001));
+            Assert.That(authoredLayout.Fields.BorderBox.Height, Is.EqualTo(expectedHeight).Within(0.0001));
+            Assert.That(authoredLayout.First.BorderBox.Height, Is.EqualTo(1.5 * sample.FontSize).Within(0.0001));
+            Assert.That(authoredLayout.Second.BorderBox.Y - authoredLayout.Fields.BorderBox.Y,
+                Is.EqualTo(1.5 * sample.FontSize).Within(0.0001));
+            Assert.That(csharpLayout.Fields.BorderBox, Is.EqualTo(authoredLayout.Fields.BorderBox));
+            Assert.That(csharpLayout.First.BorderBox, Is.EqualTo(authoredLayout.First.BorderBox));
+            Assert.That(csharpLayout.Second.BorderBox, Is.EqualTo(authoredLayout.Second.BorderBox));
+        }
+    }
+
+    [Test]
+    public void AuthoredLabelOverflowDeclarationsRoundTripResolveAndRestoreAfterLocalClear()
+    {
+        const string html = """
+            <style>
+              #group { text-overflow: ellipsis; }
+              #caption { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+            </style>
+            <div id="group">
+              <label id="caption">alpha beta</label>
+              <label id="ordinary">one two</label>
+            </div>
+            """;
+        CompiledUiDescription decoded = RoundTrip(HtmlUiCompiler.Compile(html, "label-overflow.html"));
+        using PreparedUi prepared = CompiledUiLoader.Prepare(decoded);
+        using var root = new UiRoot();
+        root.AddChild(prepared.Instance);
+        root.SetStyleSheets([prepared.StyleSheet]);
+        var resolver = new StyleResolver();
+        resolver.Update(root);
+
+        Label caption = prepared.Instance.Find<Label>("caption")!;
+        Label ordinary = prepared.Instance.Find<Label>("ordinary")!;
+        Assert.That(caption.Text, Is.EqualTo("alpha beta"));
+        Assert.That(ordinary.Text, Is.EqualTo("one two"));
+        Assert.That(resolver.GetEffective(caption, StyleProperties.WhiteSpace), Is.EqualTo(WhiteSpaceMode.NoWrap));
+        Assert.That(resolver.GetEffective(caption, LayoutProperties.OverflowX), Is.EqualTo(OverflowMode.Hidden));
+        Assert.That(resolver.GetEffective(caption, LayoutProperties.OverflowY), Is.EqualTo(OverflowMode.Hidden));
+        Assert.That(resolver.GetEffective(caption, StyleProperties.TextOverflow), Is.EqualTo(TextOverflowMode.Ellipsis));
+
+        Assert.That(resolver.GetEffective(ordinary, StyleProperties.WhiteSpace), Is.EqualTo(WhiteSpaceMode.Normal));
+        Assert.That(resolver.GetEffective(ordinary, LayoutProperties.OverflowX), Is.EqualTo(OverflowMode.Visible));
+        Assert.That(resolver.GetEffective(ordinary, LayoutProperties.OverflowY), Is.EqualTo(OverflowMode.Visible));
+        Assert.That(resolver.GetEffective(ordinary, StyleProperties.TextOverflow), Is.EqualTo(TextOverflowMode.Clip),
+            "The group text-overflow declaration is not inherited by its sibling Label.");
+
+        caption.LocalStyle.Set(StyleProperties.TextOverflow, TextOverflowMode.Clip);
+        resolver.Update(root);
+        Assert.That(resolver.GetEffective(caption, StyleProperties.TextOverflow), Is.EqualTo(TextOverflowMode.Clip));
+        Assert.That(caption.LocalStyle.Clear(StyleProperties.TextOverflow), Is.True);
+        resolver.Update(root);
+        Assert.That(resolver.GetEffective(caption, StyleProperties.TextOverflow), Is.EqualTo(TextOverflowMode.Ellipsis));
+        Assert.That(caption.Text, Is.EqualTo("alpha beta"));
     }
 
     [Test]

@@ -1,16 +1,20 @@
 using Gubb.Layout;
+using Gubb.Styling;
 
 namespace Gubb.Controls;
 
 internal static class CheckMarkerGeometry
 {
-    internal static LogicalBounds FirstCellContentSlot(LogicalBounds rowContentBounds, double firstCellWidth)
+    internal static LogicalBounds FirstCellContentSlot(LogicalBounds rowContentBounds, double firstCellWidth,
+        ListViewCellInsets insets)
     {
         double cellWidth = Math.Min(Math.Max(0, rowContentBounds.Width), Math.Max(0, firstCellWidth));
-        double left = Math.Min(cellWidth, 4);
-        double right = Math.Min(Math.Max(0, cellWidth - left), 4);
-        return new LogicalBounds(rowContentBounds.X + left, rowContentBounds.Y + 4,
-            Math.Max(0, cellWidth - left - right), Math.Max(0, rowContentBounds.Height - 8));
+        double left = Math.Min(cellWidth, insets.Left);
+        double right = Math.Min(Math.Max(0, cellWidth - left), insets.Right);
+        double top = Math.Min(rowContentBounds.Height, insets.Top);
+        double bottom = Math.Min(Math.Max(0, rowContentBounds.Height - top), insets.Bottom);
+        return new LogicalBounds(rowContentBounds.X + left, rowContentBounds.Y + top,
+            Math.Max(0, cellWidth - left - right), Math.Max(0, rowContentBounds.Height - top - bottom));
     }
 
     internal static LogicalBounds Bounds(LogicalBounds contentBounds)

@@ -33,7 +33,7 @@ internal sealed class WrappingLabelSample : IDisposable
         _instance = _prepared.Instance;
         eventInstance = _instance;
         Root.SetStyleSheets([_prepared.StyleSheet]);
-        Root.Add(_instance);
+        Root.AddChild(_instance);
         _sample = _instance.Find<UiElement>("sample")!;
         _status = _instance.Find<Label>("status")!;
         Console.WriteLine($"Wrapping label: {path} ({bytes} bytes); prepared one instance from one file read.");

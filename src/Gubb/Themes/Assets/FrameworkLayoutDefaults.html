@@ -1,9 +1,27 @@
 <style>
-.data-grid-row-height { height: 32px; }
-.data-grid-header-height { height: 32px; }
-.data-grid-scrollbar-thickness { width: 14px; }
-.data-grid-baseline-rows-viewport-height { height: 208px; }
+.splitter-grip-mark-length { -gubb-splitter-grip-mark-length: 2px; }
+.splitter-grip-mark-thickness { -gubb-splitter-grip-mark-thickness: 2px; }
+.splitter-grip-mark-gap { -gubb-splitter-grip-mark-gap: 2px; }
+.splitter-divider-thickness { flex-basis: 8px; }
+.splitter-min-width { min-width: 0px; }
+.splitter-min-height { min-height: 0px; }
+.bar-chart-axis-thickness { -gubb-bar-chart-axis-thickness-px: 1px; }
+.bar-chart-value-band { -gubb-bar-chart-value-band-px: 18px; }
+.bar-chart-label-band { -gubb-bar-chart-label-band-px: 20px; }
+.bar-chart-band-gap { -gubb-bar-chart-band-gap-px: 4px; }
+.bar-chart-bar-inset { -gubb-bar-chart-bar-inset-px: 3px; }
+.data-grid-width { width: 600px; }
+.data-grid-row-height { -gubb-data-grid-row-height: 32px; }
+.data-grid-header-height { -gubb-data-grid-header-height: 32px; }
+.data-grid-scrollbar-thickness { -gubb-data-grid-scrollbar-thickness: 14px; }
+.data-grid-baseline-rows-viewport-height { -gubb-data-grid-baseline-rows-viewport-height: 208px; }
+.data-grid-validation-band-height { -gubb-data-grid-validation-band-height: 22px; }
+.scrollbar-default-track-width { width: 8px; }
+.scrollbar-min-thumb-length { -gubb-scrollbar-min-thumb-length-px: 24px; }
+.text-editor-scrollbar-gutter-width { -gubb-text-editor-scrollbar-gutter-width-px: 14px; }
+.text-editor-scrollbar-separator-width { -gubb-text-editor-scrollbar-separator-width-px: 1px; }
 .scroll-panel-vertical-gutter-width { width: 14px; }
+.scroll-panel-vertical-bar-min-width { min-width: 0px; }
 .scroll-panel-horizontal-gutter-height { height: 14px; }
 .scroll-panel-root-display { display: flex; }
 .scroll-panel-root-direction { flex-direction: row; }
@@ -32,6 +50,9 @@
 .scroll-panel-horizontal-bar-flex-shrink { flex-shrink: 0; }
 .tab-close-button-width { width: 28px; }
 .tab-close-button-height { height: 42px; }
+.tab-transfer-cue-border-bottom-width { border-bottom-width: 2px; }
+.tab-transfer-cue-border-bottom-style { border-bottom-style: solid; }
+.tab-transfer-cue-border-bottom-color { border-bottom-color: #e6a817; }
 .groupbox-frame-padding-top { padding-top: 8px; }
 .groupbox-frame-padding-right { padding-right: 8px; }
 .groupbox-frame-padding-bottom { padding-bottom: 8px; }
@@ -83,13 +104,10 @@
 .date-picker-direction { flex-direction: row; }
 .stepper-display { display: flex; }
 .stepper-direction { flex-direction: row; }
-.stepper-editor-flex-grow { flex-grow: 1; }
-.stepper-editor-flex-shrink { flex-shrink: 1; }
-.stepper-editor-min-width { min-width: 0px; }
-.stepper-button-width { width: 28px; }
-.stepper-button-min-width { min-width: 28px; }
-.stepper-button-flex-grow { flex-grow: 0; }
-.stepper-button-flex-shrink { flex-shrink: 0; }
+.stepper-increment-artwork { -gubb-button-artwork-image: url("Tabler/chevron-up.svg") currentColor; }
+.stepper-decrement-artwork { -gubb-button-artwork-image: url("Tabler/chevron-down.svg") currentColor; }
+.stepper-previous-artwork { -gubb-button-artwork-image: url("Tabler/chevron-left.svg") currentColor; }
+.stepper-next-artwork { -gubb-button-artwork-image: url("Tabler/chevron-right.svg") currentColor; }
 .time-picker-display { display: flex; }
 .time-picker-direction { flex-direction: row; }
 .time-picker-width { width: 536px; }
@@ -163,10 +181,10 @@
 .listview-viewport-zero-padding-bottom { padding-bottom: 0px; }
 .listview-viewport-zero-padding-left { padding-left: 0px; }
 .listview-scrollbar-height { height: 14px; }
-.listview-cell-inset-top { padding-top: 4px; }
-.listview-cell-inset-right { padding-right: 4px; }
-.listview-cell-inset-bottom { padding-bottom: 4px; }
-.listview-cell-inset-left { padding-left: 4px; }
+.listview-cell-inset-top { -gubb-listview-cell-inset-top: 4px; }
+.listview-cell-inset-right { -gubb-listview-cell-inset-right: 4px; }
+.listview-cell-inset-bottom { -gubb-listview-cell-inset-bottom: 4px; }
+.listview-cell-inset-left { -gubb-listview-cell-inset-left: 4px; }
 .tab-overflow-button-width { width: 24px; }
 .tab-overflow-button-basis { flex-basis: 24px; }
 .tab-page-wrapper-flex-grow { flex-grow: 1; }
@@ -231,4 +249,6 @@
 .tool-tip-padding-right { padding-right: 8px; }
 .tool-tip-padding-top { padding-top: 8px; }
 .tool-tip-padding-bottom { padding-bottom: 8px; }
+.pressed-button-inset { box-shadow: inset 0px 0px 0px 1px #202124; }
+.disabled-checked-toggle-inset { box-shadow: inset 0px 0px 0px 1px #777b83; }
 </style><div></div>

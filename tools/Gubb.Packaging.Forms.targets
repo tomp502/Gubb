@@ -8,8 +8,8 @@
 
   <ItemGroup Condition="'@(GubbForm)' != ''">
     <UpToDateCheckInput Include="@(GubbForm)" />
-    <!-- Track project HTML/CSS conservatively so linked sheets and partials wake VS F5 builds. -->
-    <UpToDateCheckInput Include="**/*.html;**/*.css"
+    <!-- Track authored form, stylesheet and image inputs so source edits wake VS F5 builds. -->
+    <UpToDateCheckInput Include="**/*.html;**/*.xaml;**/*.css;**/*.png;**/*.svg"
                         Exclude="bin/**;obj/**;**/bin/**;**/obj/**;**/.git/**;**/.vs/**" />
   </ItemGroup>
 

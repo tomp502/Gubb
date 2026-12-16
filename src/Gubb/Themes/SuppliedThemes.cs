@@ -6,30 +6,25 @@ namespace Gubb.Themes;
 /// <summary>Reusable built-in theme style sheets. Selection and ownership remain with each application root.</summary>
 public static class SuppliedThemes
 {
-    private static readonly Lazy<StyleSheet> GubbSheet = Create("Gubb.Themes.Gubb.gubb", ThemeAppearance.Dark);
     private static readonly Lazy<StyleSheet> GubbLightSheet = Create("Gubb.Themes.GubbLight.gubb", ThemeAppearance.Light);
     private static readonly Lazy<StyleSheet> GubbDarkSheet = Create("Gubb.Themes.GubbDark.gubb", ThemeAppearance.Dark);
-    private static readonly Lazy<StyleSheet> WinFormsLightSheet = Create("Gubb.Themes.WinFormsLight.gubb", ThemeAppearance.Light);
-    private static readonly Lazy<StyleSheet> WinFormsDarkSheet = Create("Gubb.Themes.WinFormsDark.gubb", ThemeAppearance.Dark);
     private static readonly Lazy<StyleSheet> WindowsXpBlueSheet = Create("Gubb.Themes.WindowsXpBlue.gubb", ThemeAppearance.Light);
     private static readonly Lazy<StyleSheet> Windows7Sheet = Create("Gubb.Themes.Windows7.gubb", ThemeAppearance.Light);
     private static readonly (Lazy<StyleSheet> Sheet, SuppliedThemeKind Kind, string Name)[] Identities =
     [
-        (GubbSheet, SuppliedThemeKind.Gubb, "Gubb"),
         (GubbLightSheet, SuppliedThemeKind.GubbLight, "Gubb Light"),
         (GubbDarkSheet, SuppliedThemeKind.GubbDark, "Gubb Dark"),
-        (WinFormsLightSheet, SuppliedThemeKind.WinFormsLight, "WinForms Light"),
-        (WinFormsDarkSheet, SuppliedThemeKind.WinFormsDark, "WinForms Dark"),
         (WindowsXpBlueSheet, SuppliedThemeKind.WindowsXpBlue, "Windows XP Blue"),
         (Windows7Sheet, SuppliedThemeKind.Windows7, "Windows 7")
     ];
 
-    public static StyleSheet Gubb => GubbSheet.Value;
+    /// <summary>Gets the light Gubb control theme.</summary>
     public static StyleSheet GubbLight => GubbLightSheet.Value;
+    /// <summary>Gets the dark Gubb control theme.</summary>
     public static StyleSheet GubbDark => GubbDarkSheet.Value;
-    public static StyleSheet WinFormsLight => WinFormsLightSheet.Value;
-    public static StyleSheet WinFormsDark => WinFormsDarkSheet.Value;
+    /// <summary>Gets the Windows XP Blue control theme.</summary>
     public static StyleSheet WindowsXpBlue => WindowsXpBlueSheet.Value;
+    /// <summary>Gets the Windows 7 control theme.</summary>
     public static StyleSheet Windows7 => Windows7Sheet.Value;
 
     internal static SuppliedThemeKind ResolveIdentity(IEnumerable<StyleSheet> sheets) =>
@@ -81,4 +76,4 @@ public static class SuppliedThemes
     }
 }
 
-internal enum SuppliedThemeKind { None, GubbLight, GubbDark, WinFormsLight, WinFormsDark, WindowsXpBlue, Windows7, Gubb }
+internal enum SuppliedThemeKind { None, GubbLight, GubbDark, WindowsXpBlue, Windows7 }

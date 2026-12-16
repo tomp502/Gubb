@@ -12,6 +12,56 @@ internal sealed class GdiFontFamilyResolver
     private readonly ConditionalWeakTable<object, Resolution> _resolutions = new();
     private readonly HashSet<string> _reportedFallbacks = new(StringComparer.OrdinalIgnoreCase);
 
+    internal IReadOnlyList<string> EnumerateRepresentableFamilies(nint deviceContext)
+    {
+        var families = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+        var query = new NativeMethods.LogFont { FaceName = string.Empty, CharacterSet = 1 };
+        Exception? callbackFailure = null;
+        NativeMethods.EnumFontFamExProc callback = (ref NativeMethods.LogFont actual, nint textMetric, uint fontType, nint parameter) =>
+        {
+            try
+            {
+                string name = actual.FaceName.Trim();
+                if (IsRepresentableSingleFamily(name)) families.Add(name);
+                return 1;
+            }
+            catch (Exception error)
+            {
+                callbackFailure = error;
+                return 0;
+            }
+        };
+        NativeMethods.EnumFontFamiliesExW(deviceContext, ref query, callback, 0, 0);
+        GC.KeepAlive(callback);
+        if (callbackFailure is not null)
+            throw new InvalidOperationException("Font-family enumeration failed inside its callback.", callbackFailure);
+        return Array.AsReadOnly(families.ToArray());
+    }
+
+    internal bool IsFamilyAvailable(nint deviceContext, string family) => IsAvailable(deviceContext, family);
+
+    internal static bool IsRepresentableSingleFamily(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name) || name.Any(c => !char.IsLetterOrDigit(c) && c is not (' ' or '-' or '_')))
+            return false;
+        string quoted = $"\"{name}\"";
+        try
+        {
+            string[] parsed = FontFamilyList.Parse(quoted);
+            if (parsed.Length != 1 || !string.Equals(parsed[0], name, StringComparison.Ordinal)) return false;
+        }
+        catch (FormatException) { return false; }
+        return !IsGenericFamily(name);
+    }
+
+    private static bool IsGenericFamily(string name) => name.Equals("serif", StringComparison.OrdinalIgnoreCase) ||
+        name.Equals("sans-serif", StringComparison.OrdinalIgnoreCase) || name.Equals("monospace", StringComparison.OrdinalIgnoreCase) ||
+        name.Equals("cursive", StringComparison.OrdinalIgnoreCase) || name.Equals("fantasy", StringComparison.OrdinalIgnoreCase) ||
+        name.Equals("system-ui", StringComparison.OrdinalIgnoreCase) || name.Equals("ui-serif", StringComparison.OrdinalIgnoreCase) ||
+        name.Equals("ui-sans-serif", StringComparison.OrdinalIgnoreCase) || name.Equals("ui-monospace", StringComparison.OrdinalIgnoreCase) ||
+        name.Equals("ui-rounded", StringComparison.OrdinalIgnoreCase) || name.Equals("math", StringComparison.OrdinalIgnoreCase) ||
+        name.Equals("emoji", StringComparison.OrdinalIgnoreCase) || name.Equals("fangsong", StringComparison.OrdinalIgnoreCase);
+
     internal string? Resolve(nint deviceContext, string? requestedFamily, object? requestIdentity)
     {
         if (requestedFamily is null) return null;

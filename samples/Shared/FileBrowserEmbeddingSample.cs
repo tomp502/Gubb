@@ -59,14 +59,14 @@ internal sealed class FileBrowserEmbeddingSample : IDisposable
         _split.LocalStyle.Set(LayoutProperties.FlexShrink, 1d);
         _split.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(0));
         _split.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(0));
-        _root.Add(_split);
+        _root.AddChild(_split);
 
         _browser.Location.Text = _fixturePath;
         _browser.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Percentage(100));
         _browser.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Percentage(100));
         _browser.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(0));
         _browser.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(0));
-        _split.FirstPane.Add(_browser);
+        _split.FirstPane.AddChild(_browser);
 
         var right = new UiElement { Tag = "div" };
         right.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
@@ -80,15 +80,15 @@ internal sealed class FileBrowserEmbeddingSample : IDisposable
         right.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Percentage(100));
         right.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Percentage(100));
         right.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(0));
-        _split.SecondPane.Add(right);
-        right.Add(new Label { Text = "Application pane" });
+        _split.SecondPane.AddChild(right);
+        right.AddChild(new Label { Text = "Application pane" });
         _browserStatus = new Label { Text = "Browser status: starting" };
-        right.Add(_browserStatus);
+        right.AddChild(_browserStatus);
         _selectedPath = new Label { Text = "Selected path: (none)" };
         _selectedPath.LocalStyle.Set(LayoutProperties.MaxWidth, LayoutLength.Percentage(100));
-        right.Add(_selectedPath);
+        right.AddChild(_selectedPath);
         _activationCount = new Label { Text = "File activations: 0" };
-        right.Add(_activationCount);
+        right.AddChild(_activationCount);
         int siblingClicks = 0;
         var sibling = new Button("Sibling button (0)");
         sibling.Click += (_, _) =>
@@ -96,11 +96,11 @@ internal sealed class FileBrowserEmbeddingSample : IDisposable
             siblingClicks++;
             sibling.Caption = $"Sibling button ({siblingClicks})";
         };
-        right.Add(sibling);
+        right.AddChild(sibling);
         var siblingText = new TextBox { Placeholder = "Type, then press Enter" };
-        right.Add(siblingText);
+        right.AddChild(siblingText);
         _siblingResult = new Label { Text = "Sibling Enter submissions: 0" };
-        right.Add(_siblingResult);
+        right.AddChild(_siblingResult);
         int siblingSubmissions = 0;
         siblingText.Submitted += (_, _) =>
         {
@@ -109,14 +109,14 @@ internal sealed class FileBrowserEmbeddingSample : IDisposable
         };
         _mountButton = new Button("Detach browser");
         _mountButton.Click += (_, _) => ToggleMount();
-        right.Add(_mountButton);
+        right.AddChild(_mountButton);
         var veto = new Button("Allow close");
         veto.Click += (_, _) =>
         {
             _vetoClose = !_vetoClose;
             veto.Caption = _vetoClose ? "Veto close" : "Allow close";
         };
-        right.Add(veto);
+        right.AddChild(veto);
 
         _browser.SelectionChangedInternal += entry => _selectedPath.Text = $"Selected path: {entry?.FullPath ?? "(none)"}";
         _browser.StatusChanged += message => _browserStatus.Text = $"Browser status: {message}";
@@ -146,13 +146,13 @@ internal sealed class FileBrowserEmbeddingSample : IDisposable
         if (window is null || window.State != UiWindowState.Open) return;
         if (_mount is not null)
         {
-            if (!_split.FirstPane.Remove(_browser)) throw new InvalidOperationException("The browser could not be detached.");
+            if (!_split.FirstPane.RemoveChild(_browser)) throw new InvalidOperationException("The browser could not be detached.");
             _retiredMount = _mount;
             _mount = null;
             _mountButton.Caption = "Remount browser";
             return;
         }
-        _split.FirstPane.Add(_browser);
+        _split.FirstPane.AddChild(_browser);
         try
         {
             _mount = window.MountFileBrowser(_browser);
@@ -161,7 +161,7 @@ internal sealed class FileBrowserEmbeddingSample : IDisposable
         }
         catch
         {
-            _split.FirstPane.Remove(_browser);
+            _split.FirstPane.RemoveChild(_browser);
             throw;
         }
         _mountButton.Caption = "Detach browser";

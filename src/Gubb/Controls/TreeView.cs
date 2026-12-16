@@ -8,9 +8,62 @@ using System.Text;
 
 namespace Gubb.Controls;
 
-/// <summary>A retained, single-selection tree built from Gubb controls.</summary>
-public sealed partial class TreeView : UiElement
+/// <summary>Displays a single-selection hierarchy of <see cref="TreeNode"/> values.</summary>
+/// <remarks>Access members on the owning UI thread. Nodes are model objects rather than child controls. Inserting a detached subtree gives its nodes this tree's UI-thread ownership; removing a subtree releases it. The internal viewport scrolls when visible rows exceed its allocated space.</remarks>
+public partial class TreeView : UiElement
 {
+    internal override string TestingControlKind => "TreeView";
+    internal override bool AddFrameworkStyleContribution(UiElement element, StyleResolver.FrameworkStyleContribution contribution)
+    {
+        if (ReferenceEquals(element, this))
+        {
+            contribution.DiscoverLayoutProperties();
+            contribution.Add(FrameworkStyleDefaults.TreeViewBranchLineColor);
+            contribution.Add(FrameworkStyleDefaults.TreeViewBranchHaloExtraWidth);
+        }
+        if (ReferenceEquals(element, _viewport))
+        {
+            contribution.Add(FrameworkStyleDefaults.TreeViewViewportHeight);
+            contribution.Add(FrameworkStyleDefaults.TreeViewViewportPaddingTop);
+            contribution.Add(FrameworkStyleDefaults.TreeViewViewportPaddingRight);
+            contribution.Add(FrameworkStyleDefaults.TreeViewViewportPaddingBottom);
+            contribution.Add(FrameworkStyleDefaults.TreeViewViewportPaddingLeft);
+        }
+        if (TryGetOwnedGroup(element, out TreeView groupOwner) && ReferenceEquals(groupOwner, this))
+            contribution.Add(FrameworkStyleDefaults.TreeNodeIndent);
+        if (element is Button button && TryGetOwnedButtonFrameworkStateDefaults(button, out FrameworkStateDefaults defaults))
+        {
+            contribution.AddState(defaults);
+            if (TryGetOwnedButton(button, out TreeNode? disclosureNode, out bool disclosure) && disclosure)
+            {
+                contribution.Discover(StyleProperties.ButtonArtworkImage);
+                contribution.Add(disclosureNode?.RawExpanded == true
+                    ? FrameworkStyleDefaults.TreeDisclosureExpandedImage : FrameworkStyleDefaults.TreeDisclosureImage);
+                contribution.Add(FrameworkStyleDefaults.TreeDisclosureWidth);
+                contribution.Add(FrameworkStyleDefaults.TreeDisclosureHeight);
+            }
+            return true;
+        }
+        return false;
+    }
+
+    internal override bool AllowsDescendantScrollBarKeyboardFocus => false;
+
+    internal override bool TryCollectScrollBarDisableDependencies(ScrollBar bar, Action<UiElement> add)
+    {
+        add(this);
+        return true;
+    }
+    internal override bool TryGetScrollInputEnabled(UiElement scrollPart, ControlCoordinator coordinator, out bool enabled)
+    {
+        bool owns = ReferenceEquals(scrollPart, this) || ReferenceEquals(scrollPart, _viewport) ||
+            scrollPart is ScrollBar bar && ReferenceEquals(bar.Viewport, _viewport);
+        enabled = owns && coordinator.IsScrollOwnerEnabled(this);
+        return owns;
+    }
+    private sealed record PointerCapture(long PressIdentity, Button Row, TreeNode? Node, bool Disclosure, bool Pointer, long Revision,
+        long OwnerAttachment, long RowAttachment, TreeNode? Selection, bool CheckBoxes, bool Checked, bool ToggleIntent);
+    internal override bool? EnabledSelectorState => IsEnabledForSelector;
     private readonly List<TreeNode> _nodes = [];
     private readonly UiElement _content = new();
     private readonly ScrollViewport _viewport = new();
@@ -26,12 +79,16 @@ public sealed partial class TreeView : UiElement
     private long _typeAheadDisableRevision;
     private bool _isTabStop = true;
     private bool _checkBoxes;
+    private PointerCapture? _pointerCapture;
     private int _iconNodeCount;
     private long _revision;
+    private long _revealGeneration;
     private long _selectionRevision;
     private bool _isSortingNodes;
-    private bool _sortInvalidated;
     private bool _revealRequested;
+    private bool _hasLogicalFocus;
+    private TreeNode? _logicalFocusedNode;
+    private Button? _logicalFocusedControl;
     private EventHandler<TreeViewSelectionChangedEventArgs>? _selectionChanged;
     private EventHandler<TreeViewExpansionChangedEventArgs>? _expansionChanged;
     private EventHandler<TreeViewNodeCheckedChangedEventArgs>? _nodeCheckedChanged;
@@ -42,13 +99,12 @@ public sealed partial class TreeView : UiElement
     private long _focusIntentAttachment;
     private long _focusIntentKeyboardRevision;
     private bool _focusIntentRequiresTreeFocus;
-    internal Action<TreeView, TreeNode?>? FocusRequested { get; set; }
-    internal Func<TreeView, bool>? HasLogicalFocus { get; set; }
-    internal Func<TreeView, TreeNode?>? GetLogicalFocusedNode { get; set; }
-    internal Func<TreeView, Button?>? GetLogicalFocusedControl { get; set; }
+    private ControlCoordinator? _inputCoordinator;
+    private long _inputCoordinatorAttachment;
     internal void SetActivationHandler(Action<TreeView, TreeNode?>? callback)
     { VerifyTreeThread(); _activationRequested = callback; }
 
+    /// <summary>Creates an empty tree with tab navigation enabled and check boxes hidden.</summary>
     public TreeView()
     {
         Tag = "tree-view";
@@ -56,26 +112,28 @@ public sealed partial class TreeView : UiElement
         _viewport.AddClass("tree-viewport");
         _viewport.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         _viewport.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Auto);
-        _viewport.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(240));
         _viewport.LocalStyle.Set(LayoutProperties.OverflowX, OverflowMode.Visible);
         _viewport.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
-        _viewport.LocalStyle.Set(LayoutProperties.PaddingTop, 0d);
-        _viewport.LocalStyle.Set(LayoutProperties.PaddingRight, 0d);
-        _viewport.LocalStyle.Set(LayoutProperties.PaddingBottom, 0d);
-        _viewport.LocalStyle.Set(LayoutProperties.PaddingLeft, 0d);
         _content.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         _emptyCaption.SetFrameworkThemeFace(false);
+        _emptyCaption.CollectionOwner = this;
         _emptyCaption.AddClass("tree-empty");
         _emptyCaption.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         _emptyCaption.IsTabStop = true;
         _emptyCaption.SetSemanticNameOverride("Empty tree");
-        _content.Add(_emptyCaption);
-        _viewport.Add(_content);
-        Add(_viewport);
+        _content.AddChild(_emptyCaption);
+        _viewport.AddChild(_content);
+        AddChild(_viewport);
         RefreshEmptyState();
     }
 
+    /// <summary>Gets a read-only snapshot of the root nodes in display order.</summary>
     public IReadOnlyList<TreeNode> Nodes { get { VerifyModelReady(); return Array.AsReadOnly(_nodes.ToArray()); } }
+    /// <summary>Finds a node by its key using ordinal comparison.</summary>
+    /// <param name="key">The non-blank key to find.</param>
+    /// <returns>The matching node, or <see langword="null"/> when no node has that key.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="key"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="key"/> is blank or contains invalid key characters.</exception>
     public TreeNode? FindNode(string key)
     {
         ArgumentNullException.ThrowIfNull(key);
@@ -95,6 +153,9 @@ public sealed partial class TreeView : UiElement
             return null;
         }
     }
+    /// <summary>Gets or sets the selected node.</summary>
+    /// <remarks>Setting a descendant expands its collapsed ancestors, from the root down, before raising the selection event. A selected node is revealed when layout permits.</remarks>
+    /// <exception cref="ArgumentException">The assigned node is not owned by this tree.</exception>
     public TreeNode? SelectedNode
     {
         get { VerifyModelReady(); return _selectedNode; }
@@ -120,11 +181,14 @@ public sealed partial class TreeView : UiElement
         caption = null!;
         return false;
     }
+    /// <summary>Gets or sets whether the tree participates in keyboard tab navigation.</summary>
     public bool IsTabStop
     {
         get { VerifyTreeThread(); return _isTabStop; }
         set { VerifyTreeThread(); if (_isTabStop == value) return; ++_revision; _isTabStop = value; UpdateTabCandidate(); }
     }
+    /// <summary>Gets or sets whether rows display check boxes.</summary>
+    /// <remarks>Hiding the check boxes retains each node's <see cref="TreeNode.IsChecked"/> value.</remarks>
     public bool CheckBoxes
     {
         get { VerifyTreeThread(); return _checkBoxes; }
@@ -138,24 +202,90 @@ public sealed partial class TreeView : UiElement
             NotifyChanged(UiChangeKind.Layout);
         }
     }
+    /// <summary>Gets the local style of the internal scrolling viewport.</summary>
     public LocalStyle ViewportStyle { get { VerifyTreeThread(); return _viewport.LocalStyle; } }
 
+    internal bool OwnsViewport(ScrollViewport viewport) => ReferenceEquals(_viewport, viewport) &&
+        ReferenceEquals(viewport.Parent, this) && InternalChildren.Count == 1 &&
+        ReferenceEquals(InternalChildren[0], viewport) && viewport.InternalChildren.Count == 1 &&
+        ReferenceEquals(viewport.InternalChildren[0], _content) && ReferenceEquals(_content.Parent, viewport);
+
+    private bool OwnsFlexAssignedViewport => OwnsViewport(_viewport) &&
+        _viewport.LocalStyle.TryGet(LayoutProperties.Height, out LayoutLength height) && height == LayoutLength.Percentage(100);
+
+    internal override bool AllowsAllocatedViewportHeight(UiElement child) =>
+        ReferenceEquals(child, _viewport) && OwnsFlexAssignedViewport;
+
+    internal override UiElement? GetLayoutChildHeightOwner(double? definiteContentHeight) =>
+        OwnsFlexAssignedViewport && definiteContentHeight is double height && double.IsFinite(height) && height >= 0
+            ? this
+            : null;
+
+    internal override bool TryGetOwnedChildContentHeight(UiElement parent, UiElement child,
+        double parentContentHeight, double childVerticalEdges, double childVerticalMargins, out double contentHeight)
+    {
+        contentHeight = 0;
+        if (!ReferenceEquals(parent, this) || !ReferenceEquals(child, _viewport) || !OwnsFlexAssignedViewport ||
+            !double.IsFinite(parentContentHeight) || parentContentHeight < 0 ||
+            !double.IsFinite(childVerticalEdges) || childVerticalEdges < 0 ||
+            !double.IsFinite(childVerticalMargins)) return false;
+
+        contentHeight = Math.Max(0, parentContentHeight - childVerticalEdges - childVerticalMargins);
+        return true;
+    }
+
+    /// <summary>Raised synchronously after the selected node changes.</summary>
+    /// <remarks>Its arguments retain the previous and new node references for that change. No event is raised when the selected node is unchanged.</remarks>
     public event EventHandler<TreeViewSelectionChangedEventArgs>? SelectionChanged
     {
         add { VerifyTreeThread(); _selectionChanged += value; }
         remove { VerifyTreeThread(); _selectionChanged -= value; }
     }
+    /// <summary>Raised synchronously after a node's expanded state changes.</summary>
     public event EventHandler<TreeViewExpansionChangedEventArgs>? ExpansionChanged
     {
         add { VerifyTreeThread(); _expansionChanged += value; }
         remove { VerifyTreeThread(); _expansionChanged -= value; }
     }
+    /// <summary>Raised synchronously after an owned node's check state changes.</summary>
     public event EventHandler<TreeViewNodeCheckedChangedEventArgs>? NodeCheckedChanged
     {
         add { VerifyTreeThread(); _nodeCheckedChanged += value; }
         remove { VerifyTreeThread(); _nodeCheckedChanged -= value; }
     }
 
+    /// <summary>Raises <see cref="SelectionChanged"/>.</summary>
+    /// <param name="args">The old and new selected nodes.</param>
+    /// <remarks>Override to add behaviour; call <c>base.OnSelectionChanged(args)</c> to deliver the public event.</remarks>
+    protected virtual void OnSelectionChanged(TreeViewSelectionChangedEventArgs args)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        _selectionChanged?.Invoke(this, args);
+    }
+
+    /// <summary>Raises <see cref="ExpansionChanged"/>.</summary>
+    /// <param name="args">The node and its new expanded state.</param>
+    /// <remarks>Override to add behaviour; call <c>base.OnExpansionChanged(args)</c> to deliver the public event.</remarks>
+    protected virtual void OnExpansionChanged(TreeViewExpansionChangedEventArgs args)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        _expansionChanged?.Invoke(this, args);
+    }
+
+    /// <summary>Raises <see cref="NodeCheckedChanged"/>.</summary>
+    /// <param name="args">The node and its old and new check states.</param>
+    /// <remarks>Override to add behaviour; call <c>base.OnNodeCheckedChanged(args)</c> to deliver the public event.</remarks>
+    protected virtual void OnNodeCheckedChanged(TreeViewNodeCheckedChangedEventArgs args)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        if (!TryDeliverEvent(args)) _nodeCheckedChanged?.Invoke(this, args);
+    }
+
+    /// <summary>Appends a detached root node.</summary>
+    /// <param name="node">The root of the subtree to add.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="node"/> is <see langword="null"/>.</exception>
+    /// <exception cref="InvalidOperationException">The node is already attached or has a parent.</exception>
+    /// <exception cref="ArgumentException">A key in the incoming subtree duplicates a key already in this tree.</exception>
     public void AddNode(TreeNode node)
     {
         VerifyModelReady();
@@ -163,47 +293,74 @@ public sealed partial class TreeView : UiElement
     }
 
     /// <summary>Sorts the roots or the immediate children of <paramref name="parent"/>.</summary>
+    /// <remarks>The comparison runs on this tree's UI thread. LINQ ordering preserves the original order for equal comparisons. The operation fails if the comparison changes the siblings being sorted or their retained rows.</remarks>
+    /// <param name="parent">The parent whose immediate children to sort, or <see langword="null"/> to sort roots.</param>
+    /// <param name="comparison">The comparison used to order sibling nodes.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="comparison"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="parent"/> is not owned by this tree.</exception>
+    /// <exception cref="InvalidOperationException">Sorting is already in progress, or a comparison changes the siblings being sorted or their retained rows.</exception>
     public void SortNodes(TreeNode? parent, Comparison<TreeNode> comparison)
     {
         ArgumentNullException.ThrowIfNull(comparison);
         VerifyModelReady();
-        if (_isSortingNodes)
-        {
-            _sortInvalidated = true;
-            throw new InvalidOperationException("Tree nodes cannot be sorted from within a sort comparison.");
-        }
+        if (_isSortingNodes) throw new InvalidOperationException("Tree nodes cannot be sorted from within a sort comparison.");
         if (parent is not null && !Owns(parent))
             throw new ArgumentException("The parent must belong to this tree.", nameof(parent));
 
         List<TreeNode> siblings = parent?.MutableNodes ?? _nodes;
         if (siblings.Count < 2) return;
-        ValidateOwnedTreeStructure();
-        UiElement visualParent = parent is null ? _content : _visuals[parent].Group;
         TreeNode[] original = siblings.ToArray();
-        long revision = _revision;
-        long attachment = AttachmentVersion;
-        VisualStructureStamp[] structure = CaptureVisualStructure();
         _isSortingNodes = true;
-        _sortInvalidated = false;
-
-        void EnsureCurrent()
-        {
-            bool current = !_sortInvalidated && !IsDisposed && !IsDetaching && _revision == revision &&
-                AttachmentVersion == attachment && (parent is null || Owns(parent)) &&
-                siblings.SequenceEqual(original, ReferenceEqualityComparer.Instance) &&
-                VisualStructureMatches(structure);
-            if (!current) throw new InvalidOperationException("The tree changed while the sort comparison was running.");
-        }
 
         try
         {
-            TreeNode[] ordered = original
-                .OrderBy(node => node, Comparer<TreeNode>.Create(Compare))
-                .ToArray();
+            TreeNode[] ordered = original.OrderBy(node => node, Comparer<TreeNode>.Create(comparison)).ToArray();
+            VerifyModelReady();
+            if (IsDisposed || IsDetaching || (parent is not null && !Owns(parent)) ||
+                !siblings.SequenceEqual(original, ReferenceEqualityComparer.Instance))
+                throw new InvalidOperationException("The requested tree siblings changed while the sort comparison was running.");
+            if (_viewport.IsDisposed || _viewport.IsDetaching || _content.IsDisposed || _content.IsDetaching ||
+                InternalChildren.Count != 1 || !ReferenceEquals(InternalChildren[0], _viewport) || !ReferenceEquals(_viewport.Parent, this) ||
+                _viewport.InternalChildren.Count != 1 || !ReferenceEquals(_viewport.InternalChildren[0], _content) ||
+                !ReferenceEquals(_content.Parent, _viewport))
+                throw new InvalidOperationException("The TreeView owned rows changed while the sort comparison was running.");
 
-            EnsureCurrent();
+            UiElement visualParent;
+            if (parent is null)
+            {
+                visualParent = _content;
+            }
+            else
+            {
+                if (!_visuals.TryGetValue(parent, out NodeVisuals? parentVisual) || !IsCurrentSortVisual(parent, parentVisual))
+                    throw new InvalidOperationException("The TreeView parent row changed while the sort comparison was running.");
 
-            var rows = ordered.Select(node => (UiNode)_visuals[node].Row).ToArray();
+                TreeNode? logicalParent = parent.RawParent;
+                UiElement owner;
+                if (logicalParent is null) owner = _content;
+                else if (_visuals.TryGetValue(logicalParent, out NodeVisuals? ownerVisual) &&
+                    IsCurrentSortVisual(logicalParent, ownerVisual) &&
+                    ownerVisual.Group is TreeGroup ownerGroup && ReferenceEquals(ownerGroup.Owner, this) &&
+                    ReferenceEquals(ownerGroup.Node, logicalParent)) owner = ownerGroup;
+                else throw new InvalidOperationException("The TreeView parent row changed while the sort comparison was running.");
+
+                int parentIndex = logicalParent is null ? _nodes.IndexOf(parent) : logicalParent.MutableNodes.IndexOf(parent);
+                if (parentIndex < 0 || parentIndex >= owner.InternalChildren.Count ||
+                    !ReferenceEquals(owner.InternalChildren[parentIndex], parentVisual.Row) || !ReferenceEquals(parentVisual.Row.Parent, owner))
+                    throw new InvalidOperationException("The TreeView parent row changed while the sort comparison was running.");
+                visualParent = parentVisual.Group;
+            }
+
+            for (int i = 0; i < original.Length; i++)
+            {
+                TreeNode node = original[i];
+                if (!ReferenceEquals(node.RawTreeView, this) || !ReferenceEquals(node.RawParent, parent) ||
+                    !_visuals.TryGetValue(node, out NodeVisuals? visual) || !IsCurrentSortVisual(node, visual) ||
+                    !ReferenceEquals(visual.Row.Parent, visualParent) || i >= visualParent.InternalChildren.Count ||
+                    !ReferenceEquals(visualParent.InternalChildren[i], visual.Row))
+                    throw new InvalidOperationException("The TreeView sibling rows changed while the sort comparison was running.");
+            }
+            UiNode[] rows = ordered.Select(node => (UiNode)_visuals[node].Row).ToArray();
             visualParent.ValidateChildPermutation(rows);
             bool unchanged = original.SequenceEqual(ordered, ReferenceEqualityComparer.Instance);
             if (unchanged) return;
@@ -215,96 +372,21 @@ public sealed partial class TreeView : UiElement
             try { visualParent.CommitChildPermutation(rows); }
             finally { UpdateTabCandidate(); }
         }
-        finally { _isSortingNodes = false; _sortInvalidated = false; }
-
-        int Compare(TreeNode left, TreeNode right)
-        {
-            EnsureCurrent();
-            int result = comparison(left, right);
-            EnsureCurrent();
-            return result;
-        }
+        finally { _isSortingNodes = false; }
     }
 
-    private VisualStructureStamp[] CaptureVisualStructure()
-    {
-        var stamps = new List<VisualStructureStamp>();
-        void Visit(UiNode node)
-        {
-            stamps.Add(new(node, node.Parent, node.AttachmentVersion, node.ChildStructureRevision));
-            foreach (UiNode child in node.InternalChildren) Visit(child);
-        }
-        Visit(this);
-        return stamps.ToArray();
-    }
-
-    private bool VisualStructureMatches(VisualStructureStamp[] expected)
-    {
-        foreach (VisualStructureStamp stamp in expected)
-            if (stamp.Node.IsDisposed || stamp.Node.IsDetaching ||
-                !ReferenceEquals(stamp.Node.Parent, stamp.Parent) ||
-                stamp.Node.AttachmentVersion != stamp.AttachmentVersion ||
-                stamp.Node.ChildStructureRevision != stamp.ChildStructureRevision) return false;
-        return true;
-    }
-
-    private void ValidateOwnedTreeStructure()
-    {
-        static void Require(bool condition)
-        {
-            if (!condition) throw new InvalidOperationException("The TreeView retained hierarchy is not in a sortable state.");
-        }
-
-        static bool Live(UiNode node) => !node.IsDisposed && !node.IsDetaching;
-        Require(Live(this) && Live(_viewport) && Live(_content) && Live(_emptyCaption));
-        Require(InternalChildren.Count == 1 && ReferenceEquals(InternalChildren[0], _viewport) &&
-            ReferenceEquals(_viewport.Parent, this));
-        Require(_viewport.InternalChildren.Count == 1 && ReferenceEquals(_viewport.InternalChildren[0], _content) &&
-            ReferenceEquals(_content.Parent, _viewport));
-        Require(_visuals.Count == CountNodes(_nodes));
-        Require(_nodesByButton.Count == _visuals.Count * 2);
-        if (_nodes.Count == 0)
-            Require(_content.InternalChildren.Count == 1 && ReferenceEquals(_content.InternalChildren[0], _emptyCaption) &&
-                ReferenceEquals(_emptyCaption.Parent, _content));
-        else
-        {
-            Require(_emptyCaption.Parent is null && _content.InternalChildren.Count == _nodes.Count);
-            ValidateRows(_nodes, _content);
-        }
-
-        int CountNodes(IEnumerable<TreeNode> nodes)
-        {
-            int count = 0;
-            foreach (TreeNode node in nodes) count += 1 + CountNodes(node.MutableNodes);
-            return count;
-        }
-
-        void ValidateRows(IReadOnlyList<TreeNode> nodes, UiElement owner)
-        {
-            Require(owner.InternalChildren.Count == nodes.Count);
-            for (int i = 0; i < nodes.Count; i++)
-            {
-                TreeNode node = nodes[i];
-                if (!_visuals.TryGetValue(node, out NodeVisuals? visual))
-                    throw new InvalidOperationException("The TreeView retained hierarchy is not in a sortable state.");
-                Require(Live(visual.Row) && Live(visual.Buttons) && Live(visual.Disclosure) &&
-                    Live(visual.Caption) && Live(visual.Group));
-                Require(_nodesByButton.TryGetValue(visual.Disclosure, out NodeButton disclosure) &&
-                    ReferenceEquals(disclosure.Node, node) && disclosure.IsDisclosure);
-                Require(_nodesByButton.TryGetValue(visual.Caption, out NodeButton caption) &&
-                    ReferenceEquals(caption.Node, node) && !caption.IsDisclosure);
-                Require(ReferenceEquals(owner.InternalChildren[i], visual.Row) && ReferenceEquals(visual.Row.Parent, owner));
-                Require(visual.Row.InternalChildren.Count == 2 && ReferenceEquals(visual.Row.InternalChildren[0], visual.Buttons) &&
-                    ReferenceEquals(visual.Row.InternalChildren[1], visual.Group) && ReferenceEquals(visual.Buttons.Parent, visual.Row) &&
-                    ReferenceEquals(visual.Group.Parent, visual.Row));
-                Require(visual.Buttons.InternalChildren.Count == 2 &&
-                    ReferenceEquals(visual.Buttons.InternalChildren[0], visual.Disclosure) &&
-                    ReferenceEquals(visual.Buttons.InternalChildren[1], visual.Caption) &&
-                    ReferenceEquals(visual.Disclosure.Parent, visual.Buttons) && ReferenceEquals(visual.Caption.Parent, visual.Buttons));
-                ValidateRows(node.MutableNodes, visual.Group);
-            }
-        }
-    }
+    private static bool IsCurrentSortVisual(TreeNode node, NodeVisuals visual) =>
+        !visual.Row.IsDisposed && !visual.Row.IsDetaching && !visual.Group.IsDisposed && !visual.Group.IsDetaching &&
+        visual.Group is TreeGroup group && ReferenceEquals(group.Owner, node.RawTreeView) && ReferenceEquals(group.Node, node) &&
+        visual.Row.InternalChildren.Count == 2 && ReferenceEquals(visual.Row.InternalChildren[1], visual.Group) &&
+        ReferenceEquals(visual.Group.Parent, visual.Row);
+    /// <summary>Inserts a detached subtree among the root nodes.</summary>
+    /// <param name="index">The zero-based insertion index, from zero through <see cref="Nodes"/> count.</param>
+    /// <param name="node">The detached root of the subtree to insert.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="node"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="index"/> is outside the insertion range.</exception>
+    /// <exception cref="InvalidOperationException"><paramref name="node"/> is attached already or has a parent.</exception>
+    /// <exception cref="ArgumentException">A key in the incoming subtree duplicates a key in this tree.</exception>
     public void InsertNode(int index, TreeNode node)
     {
         ArgumentNullException.ThrowIfNull(node);
@@ -326,6 +408,10 @@ public sealed partial class TreeView : UiElement
         RefreshEmptyState();
         if (moveEmptyFocus) RequestFocus(node);
     }
+    /// <summary>Removes and detaches a root subtree.</summary>
+    /// <param name="node">The root node to remove.</param>
+    /// <returns><see langword="true"/> if <paramref name="node"/> was a root of this tree; otherwise <see langword="false"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="node"/> is <see langword="null"/>.</exception>
     public bool RemoveNode(TreeNode node)
     {
         ArgumentNullException.ThrowIfNull(node);
@@ -334,6 +420,8 @@ public sealed partial class TreeView : UiElement
         RemoveRoot(node);
         return true;
     }
+    /// <summary>Removes and detaches every root subtree.</summary>
+    /// <remarks>If a node was selected, the selection is cleared and a selection-change event is raised after the tree is updated.</remarks>
     public void ClearNodes()
     {
         VerifyModelReady();
@@ -344,7 +432,7 @@ public sealed partial class TreeView : UiElement
         foreach (TreeNode node in _nodes.ToArray())
         {
             if (_visuals.TryGetValue(node, out var visual) && visual.Row.Parent is UiElement parent)
-            { parent.Remove(visual.Row); visual.Row.Dispose(); }
+            { parent.RemoveChild(visual.Row); visual.Row.Dispose(); }
             RemoveVisualMappings(node);
             node.RawParent = null;
             PropagateOwnership(node, null);
@@ -352,16 +440,18 @@ public sealed partial class TreeView : UiElement
         _nodes.Clear();
         CancelFocusIntentIfTargetReleased();
         SetSelectionIdentity(null);
-        _revealRequested = false;
+        SetRevealRequest(false);
         RefreshEmptyState();
         if (focusAffected) FocusSurvivor(null);
         if (previous is not null) RaiseSelection(previous, null);
     }
+    /// <summary>Requests that the selected node be brought into the visible viewport.</summary>
+    /// <remarks>The request is applied when current layout is available. It has no effect when there is no selected node.</remarks>
     public void RevealSelectedNode()
     {
         VerifyModelReady();
         if (_selectedNode is null) return;
-        _revealRequested = true;
+        SetRevealRequest(true);
         ++_revision;
         NotifyChanged(UiChangeKind.Layout);
     }
@@ -378,6 +468,186 @@ public sealed partial class TreeView : UiElement
         return true;
     }
     internal long Revision => _revision;
+    internal override long FocusModelRevision => Revision;
+    internal override bool IsFocusModelCurrent(long modelRevision, long lifecycleRevision) => Revision == modelRevision;
+    internal override bool IsCompositeFocusOwnerEnabled() => !IsDisposed && IsEnabled;
+    internal override bool IsLogicalFocusOwnerEnabled(bool isCurrentRootMember) =>
+        isCurrentRootMember && !IsDisposed && IsEnabled;
+    internal override void BindInputCoordinator(ControlCoordinator root)
+    {
+        if (ReferenceEquals(_inputCoordinator, root) && _inputCoordinatorAttachment == AttachmentVersion) return;
+        if (_inputCoordinator is not null)
+            throw new InvalidOperationException("The TreeView is already bound to another control coordinator.");
+        _inputCoordinator = root;
+        _inputCoordinatorAttachment = AttachmentVersion;
+    }
+
+    internal override void UnbindInputCoordinator(ControlCoordinator root, long attachmentVersion)
+    {
+        if (!ReferenceEquals(_inputCoordinator, root) || _inputCoordinatorAttachment != attachmentVersion) return;
+        _inputCoordinator = null;
+        _inputCoordinatorAttachment = 0;
+        if (_focusIntentPending) CancelFocusIntent();
+    }
+
+    internal override bool ParticipatesInPendingInputProcessing => true;
+    internal override void ApplyPendingInputFocus(ControlCoordinator root)
+    {
+        if (!_focusIntentPending) return;
+        if (root.CanApplyImmediateInputFocus) _ = ReconcileFocusIntent(root, afterLayout: false);
+    }
+
+    internal override FocusReconciliationResult ReconcileOrdinaryFocusIntent(ControlCoordinator root, Control source,
+        long sourceAttachment, ControlCoordinator.MenuInputState passAuthority, bool afterLayout,
+        bool inputCancellationCompleted)
+    {
+        if (!ReferenceEquals(root.FocusedControlForOwner, source) || root.FocusedAttachmentVersion != sourceAttachment ||
+            !root.IsMenuInputStateCurrent(passAuthority)) return FocusReconciliationResult.Superseded;
+        return ReconcileFocusIntent(root, afterLayout, source, sourceAttachment, passAuthority);
+    }
+
+    private FocusReconciliationResult ReconcileFocusIntent(ControlCoordinator root, bool afterLayout,
+        Control? source = null, long sourceAttachment = 0, ControlCoordinator.MenuInputState passAuthority = default)
+    {
+        if (!_focusIntentPending) return FocusReconciliationResult.Continue;
+        TreeNode? node = _focusIntentNode;
+        long generation = _focusIntentGeneration, attachment = _focusIntentAttachment;
+        long keyboardRevision = _focusIntentKeyboardRevision;
+        bool requiresTreeFocus = _focusIntentRequiresTreeFocus;
+        if (IsDisposed || AttachmentVersion != attachment || !IsFocusIntentTargetValid(node) ||
+            !requiresTreeFocus || !root.IsCurrentInputFocusOwner(this, keyboardRevision) || !root.IsInputFocusOwnerEligible(this))
+        {
+            ClearFocusIntent(generation, attachment);
+            return FocusReconciliationResult.Continue;
+        }
+
+        Button? target = node is null ? _emptyCaption : Caption(node);
+        if (target is null || target.IsDisposed || !IsCurrentFocusCaption(target, node))
+        {
+            ClearFocusIntent(generation, attachment);
+            return FocusReconciliationResult.Continue;
+        }
+
+        if (!root.IsInputFocusTargetEligible(this, target))
+        {
+            if (!afterLayout) return FocusReconciliationResult.PreserveExactFocus;
+            ClearFocusIntent(generation, attachment);
+            return FocusReconciliationResult.Continue;
+        }
+
+        if (!root.HasInputFocusPlacement(target))
+        {
+            if (!afterLayout) return FocusReconciliationResult.PreserveExactFocus;
+            ClearFocusIntent(generation, attachment);
+            return FocusReconciliationResult.Continue;
+        }
+
+        long targetAttachment = target.AttachmentVersion;
+        if (source is not null && (!root.IsMenuInputStateCurrent(passAuthority) ||
+            !ReferenceEquals(root.FocusedControlForOwner, source) || root.FocusedAttachmentVersion != sourceAttachment))
+            return FocusReconciliationResult.Superseded;
+        bool IntentCurrent() => !IsDisposed && AttachmentVersion == attachment &&
+            _focusIntentPending && _focusIntentGeneration == generation && _focusIntentAttachment == attachment &&
+            _focusIntentKeyboardRevision == keyboardRevision && _focusIntentRequiresTreeFocus &&
+            ReferenceEquals(_focusIntentNode, node) && IsFocusIntentTargetValid(node) &&
+            target.AttachmentVersion == targetAttachment && !target.IsDisposed && IsCurrentFocusCaption(target, node);
+        bool focused = root.TryApplyInputOwnerFocus(target, IntentCurrent);
+        if (IntentCurrent() && root.IsInputFocusTarget(target)) ClearFocusIntent(generation, attachment);
+        if (!afterLayout && root.IsMenuInputStateCurrent(passAuthority) && source is not null &&
+            ReferenceEquals(root.FocusedControlForOwner, source) && root.FocusedAttachmentVersion == sourceAttachment)
+            return FocusReconciliationResult.PreserveExactFocus;
+        return focused || root.IsInputFocusTarget(target) || source is null ||
+            ReferenceEquals(root.FocusedControlForOwner, source) && root.FocusedAttachmentVersion == sourceAttachment
+            ? FocusReconciliationResult.Continue : FocusReconciliationResult.Superseded;
+    }
+
+    internal override void RevealPendingInputTarget(ControlCoordinator root)
+    {
+        if (!_revealRequested || !root.CanProcessInputReveal || _selectedNode is not { } node) return;
+        if (!Owns(node)) { SetRevealRequest(false); return; }
+        Button? target = Caption(node);
+        if (target is null || target.IsDisposed || !root.IsInputFocusTargetEligible(this, target) ||
+            !root.HasInputFocusPlacement(target) || !root.HasCompletedInputPlacement(target)) return;
+
+        long generation = _revealGeneration, revision = _revision, attachment = AttachmentVersion, targetAttachment = target.AttachmentVersion;
+        if (!TakeRevealRequest(generation, revision, attachment, node)) return;
+        bool IsCurrent() => !IsDisposed && IsEnabled && AttachmentVersion == attachment && _revision == revision &&
+            _revealGeneration == generation && ReferenceEquals(_selectedNode, node) && Owns(node) &&
+            target.AttachmentVersion == targetAttachment && !target.IsDisposed &&
+            IsCurrentFocusCaption(target, node) && root.IsInputFocusTargetEligible(this, target);
+        root.BringControlIntoView(target, IsCurrent);
+    }
+
+    private void SetRevealRequest(bool requested)
+    {
+        _revealRequested = requested;
+        unchecked { _revealGeneration++; }
+    }
+
+    private bool TakeRevealRequest(long generation, long revision, long attachment, TreeNode node)
+    {
+        if (!_revealRequested || _revealGeneration != generation || _revision != revision ||
+            AttachmentVersion != attachment || !ReferenceEquals(_selectedNode, node) || !Owns(node)) return false;
+        _revealRequested = false;
+        return true;
+    }
+
+    internal KeyboardState? CaptureKeyboardState(Button button) =>
+        TryGetOwnedButton(button, out TreeNode? node, out bool disclosure)
+            ? new(this, button, node, disclosure, _selectedNode, _revision, AttachmentVersion, button.AttachmentVersion)
+            : null;
+    internal bool IsCurrentKeyboardState(KeyboardState state) => ReferenceEquals(state.Owner, this) &&
+        !IsDisposed && !state.Button.IsDisposed && _revision == state.Revision && AttachmentVersion == state.AttachmentVersion &&
+        state.Button.AttachmentVersion == state.ButtonAttachment && ReferenceEquals(_selectedNode, state.SelectedNode) &&
+        TryGetOwnedButton(state.Button, out TreeNode? node, out bool disclosure) && ReferenceEquals(node, state.Node) && disclosure == state.Disclosure;
+    internal bool HandleKeyboardNavigation(Button button, EditorKey key) =>
+        TryGetOwnedButton(button, out _, out _) && Navigate(key);
+    internal bool SupportsPageNavigation(KeyboardState state, bool shift, bool control) =>
+        IsCurrentKeyboardState(state) && !shift && !control;
+    internal void PageNavigate(KeyboardState state, bool forward, BlockLayoutResult? layout)
+    { if (IsCurrentKeyboardState(state)) PageNavigate(forward, layout, state.SelectedNode); }
+    internal bool SupportsActivation(KeyboardState state) => IsCurrentKeyboardState(state) && HasActivationHandler;
+    internal void RequestActivation(KeyboardState state) { if (SupportsActivation(state)) RequestActivation(state.Node); }
+    internal override bool HandleFocusedKey(ControlCoordinator root, Control focusedPart, EditorKey key, bool repeat,
+        bool shift, bool control, bool alt, bool super, bool shortcut)
+    {
+        if (focusedPart is not Button button || !TryGetOwnedButton(button, out _, out _)) return false;
+        if ((key is EditorKey.Up or EditorKey.Down or EditorKey.Home or EditorKey.End or EditorKey.Left or EditorKey.Right) &&
+            !root.IsCollectionNavigationEntryAvailableForOwner(button)) return false;
+        if (key is not (EditorKey.Up or EditorKey.Down or EditorKey.Home or EditorKey.End or EditorKey.Left or EditorKey.Right) ||
+            shift || control || alt) return false;
+        root.EnsureCurrentForOwner();
+        if (!root.IsTreeInputCurrent(this, button)) return true;
+        HandleKeyboardNavigation(button, key);
+        return true;
+    }
+    internal override bool HandleCollectionPageNavigation(ControlCoordinator root, Control focused, bool forward,
+        bool shift, bool control)
+    {
+        if (!root.IsCollectionNavigationEntryAvailableForOwner(focused) || !root.IsInputFocusOwnerEligible(this) ||
+            focused is not Button button || CaptureKeyboardState(button) is not { } state ||
+            !SupportsPageNavigation(state, shift, control)) return false;
+        ControlCoordinator.CollectionPageNavigationStamp stamp =
+            root.CaptureCollectionPageNavigationStampForOwner(this, button);
+        root.EnsureCurrentForOwner();
+        if (!IsCurrentKeyboardState(state) || !root.IsInputFocusOwnerEligible(this) ||
+            !root.TryReserveCollectionPageNavigationForOwner(stamp, this, button, out BlockLayoutResult? layout)) return true;
+        PageNavigate(state, forward, layout);
+        return true;
+    }
+    internal override bool HandleCollectionActivationKey(Control focused, bool repeat, bool noModifiers,
+        Func<bool> rootContinuation, Action reserveInputRevision)
+    {
+        if (!noModifiers || focused is not Button button || CaptureKeyboardState(button) is not { } state ||
+            !SupportsActivation(state)) return false;
+        if (!rootContinuation() || !SupportsActivation(state)) return true;
+        if (repeat) return true;
+        reserveInputRevision();
+        RequestActivation(state);
+        return true;
+    }
+    internal readonly record struct KeyboardState(TreeView Owner, Button Button, TreeNode? Node, bool Disclosure,
+        TreeNode? SelectedNode, long Revision, long AttachmentVersion, long ButtonAttachment);
     internal Button? Caption(TreeNode node) => _visuals.TryGetValue(node, out var visual) ? visual.Caption : null;
     internal bool HasActivationHandler => _activationRequested is not null;
     internal void RequestActivation(TreeNode? node)
@@ -387,30 +657,10 @@ public sealed partial class TreeView : UiElement
         _activationRequested?.Invoke(this, node);
     }
     internal Button EmptyCaption => _emptyCaption;
-    internal bool TryGetFocusIntent(out TreeNode? node, out long generation, out long attachment,
-        out long keyboardRevision, out bool requiresTreeFocus)
-    {
-        node = _focusIntentNode; generation = _focusIntentGeneration; attachment = _focusIntentAttachment;
-        keyboardRevision = _focusIntentKeyboardRevision; requiresTreeFocus = _focusIntentRequiresTreeFocus;
-        return _focusIntentPending;
-    }
-    internal void SetFocusIntentGuard(long keyboardRevision, bool requiresTreeFocus)
-    {
-        if (!_focusIntentPending) return;
-        _focusIntentKeyboardRevision = keyboardRevision;
-        _focusIntentRequiresTreeFocus = requiresTreeFocus;
-    }
     internal void ClearFocusIntent(long generation, long attachment)
     {
         if (_focusIntentPending && _focusIntentGeneration == generation && _focusIntentAttachment == attachment)
         { _focusIntentPending = false; _focusIntentNode = null; }
-    }
-    internal bool HasCurrentFocusIntent(out TreeNode? node, out long generation, out long attachment,
-        out long keyboardRevision)
-    {
-        node = _focusIntentNode; generation = _focusIntentGeneration; attachment = _focusIntentAttachment;
-        keyboardRevision = _focusIntentKeyboardRevision;
-        return _focusIntentPending && _focusIntentRequiresTreeFocus;
     }
     internal bool IsSelected(TreeNode node) => ReferenceEquals(_selectedNode, node);
     internal bool IsCurrentFocusCaption(Button caption, TreeNode? node)
@@ -437,15 +687,60 @@ public sealed partial class TreeView : UiElement
             ? parentVisual.Group : _content;
         return expectedRowOwner.OwnerThreadId == OwnerThreadId && ReferenceEquals(visual.Row.Parent, expectedRowOwner);
     }
+    internal override bool TryChooseFocusPart(Control? current, Func<Control, Func<bool>, bool> choose)
+    {
+        static bool IsCaption(Control control, TreeNode? node, TreeView tree)
+        {
+            if (control is not Button button) return false;
+            return node is null ? tree.IsCurrentFocusCaption(button, null) :
+                ReferenceEquals(node.RawTreeView, tree) && tree.IsCurrentFocusCaption(button, node);
+        }
+        if (current is Button currentButton && !currentButton.IsDisposed && currentButton.OwnerThreadId == OwnerThreadId && currentButton.IsAttached &&
+            TryGetOwnedButton(currentButton, out TreeView currentOwner, out TreeNode? currentNode, out bool currentDisclosure) &&
+            ReferenceEquals(currentOwner, this) && !currentDisclosure && IsCaption(current, currentNode, this) &&
+            choose(current, () => IsCaption(current, currentNode, this))) return true;
+        TreeNode? selected = SelectedNode;
+        if (selected is not null && IsFocusIntentTargetValid(selected))
+        {
+            Button? caption = Caption(selected);
+            if (caption is not null && !caption.IsDisposed && caption.OwnerThreadId == OwnerThreadId && caption.IsAttached &&
+                choose(caption, () => IsCaption(caption, selected, this))) return true;
+        }
+        foreach (TreeNode node in VisibleNodes())
+        {
+            Button? caption = Caption(node);
+            if (caption is not null && !caption.IsDisposed && caption.OwnerThreadId == OwnerThreadId && caption.IsAttached &&
+                choose(caption, () => IsCaption(caption, node, this))) return true;
+        }
+        if (Nodes.Count == 0)
+        {
+            Button empty = EmptyCaption;
+            if (choose(empty, () => IsCurrentFocusCaption(empty, null) && ReferenceEquals(EmptyCaption, empty))) return true;
+        }
+        return true;
+    }
     internal Button TabCandidate
     {
         get
         {
-            var visible = VisibleNodes();
-            TreeNode? selected = _selectedNode is not null && visible.Contains(_selectedNode, ReferenceEqualityComparer.Instance)
-                ? _selectedNode : visible.FirstOrDefault();
-            return selected is null ? _emptyCaption : _visuals[selected].Caption;
+            TreeNode? candidate = GetTabCandidateNode();
+            return candidate is null ? _emptyCaption : _visuals[candidate].Caption;
         }
+    }
+    private TreeNode? GetTabCandidateNode()
+    {
+        if (_selectedNode is { } selected && Owns(selected))
+        {
+            bool ancestorsExpanded = true;
+            for (TreeNode? parent = selected.RawParent; parent is not null; parent = parent.RawParent)
+            {
+                if (parent.RawExpanded) continue;
+                ancestorsExpanded = false;
+                break;
+            }
+            if (ancestorsExpanded) return selected;
+        }
+        return _nodes.FirstOrDefault();
     }
     internal void ResetTypeAhead()
     {
@@ -474,7 +769,17 @@ public sealed partial class TreeView : UiElement
         }
         List<TreeNode> visible = VisibleNodes();
         ancestorStamp = CaptureVisibleCaptionStamps(visible, ancestorStamp);
-        TreeNode[] candidates = visible.Where(IsTypeAheadCandidateEligible).ToArray();
+        int selectedIndex = visible.FindIndex(node => ReferenceEquals(node, _selectedNode));
+        var eligibleCandidates = new List<TreeNode>();
+        int start = 0;
+        for (int index = 0; index < visible.Count; index++)
+        {
+            TreeNode node = visible[index];
+            if (!IsTypeAheadCandidateEligible(node)) continue;
+            eligibleCandidates.Add(node);
+            if (index <= selectedIndex) start++;
+        }
+        TreeNode[] candidates = eligibleCandidates.ToArray();
         bool continuing = _typeAheadPrefix.Length != 0 &&
             now - _typeAheadTimestamp < Stopwatch.Frequency &&
             _typeAheadAttachment == AttachmentVersion &&
@@ -483,13 +788,10 @@ public sealed partial class TreeView : UiElement
             _typeAheadCandidates.SequenceEqual(candidates, ReferenceEqualityComparer.Instance);
         string nextPrefix = TypeAheadText.NextPrefix(_typeAheadPrefix, text, continuing);
 
-        int selectedIndex = visible.FindIndex(node => ReferenceEquals(node, _selectedNode));
-        int start = selectedIndex < 0 ? 0 : selectedIndex + 1;
         TreeNode? match = null;
-        for (int offset = 0; offset < visible.Count; offset++)
+        for (int offset = 0; offset < candidates.Length; offset++)
         {
-            TreeNode candidate = visible[(start + offset) % visible.Count];
-            if (!IsTypeAheadCandidateEligible(candidate)) continue;
+            TreeNode candidate = candidates[(start + offset) % candidates.Length];
             if (candidate.RawText.StartsWith(nextPrefix, StringComparison.OrdinalIgnoreCase))
             {
                 match = candidate;
@@ -519,9 +821,9 @@ public sealed partial class TreeView : UiElement
         {
             if (current.IsDisposed || current.IsDetaching || current is not UiElement item || !item.IsEnabled)
                 return false;
-            if (item.TryGetEffective(StyleProperties.Visibility, out EffectiveStyle<VisibilityMode> visibility) &&
+            if (item.TryGetEffectiveStyle(StyleProperties.Visibility, out EffectiveStyle<VisibilityMode> visibility) &&
                 visibility.Value == VisibilityMode.Hidden) return false;
-            if (item.TryGetEffective(LayoutProperties.Display, out EffectiveStyle<LayoutDisplay> display) &&
+            if (item.TryGetEffectiveStyle(LayoutProperties.Display, out EffectiveStyle<LayoutDisplay> display) &&
                 display.Value == LayoutDisplay.None) return false;
             if (ReferenceEquals(item, this)) foundTree = true;
             if (item is UiRoot) return foundTree;
@@ -540,9 +842,9 @@ public sealed partial class TreeView : UiElement
                 stamps = [];
                 return false;
             }
-            bool hidden = item.TryGetEffective(StyleProperties.Visibility, out EffectiveStyle<VisibilityMode> visibility) &&
+            bool hidden = item.TryGetEffectiveStyle(StyleProperties.Visibility, out EffectiveStyle<VisibilityMode> visibility) &&
                 visibility.Value == VisibilityMode.Hidden;
-            if (!hidden && item.TryGetEffective(LayoutProperties.Display, out EffectiveStyle<LayoutDisplay> display))
+            if (!hidden && item.TryGetEffectiveStyle(LayoutProperties.Display, out EffectiveStyle<LayoutDisplay> display))
                 hidden = display.Value == LayoutDisplay.None;
             if (hidden)
             {
@@ -701,13 +1003,165 @@ public sealed partial class TreeView : UiElement
         }
         node = null; disclosure = false; return false;
     }
+    internal bool TryGetOwnedButton(Button button, out TreeNode? node, out bool disclosure)
+    {
+        if (button.IsDisposed || !ReferenceEquals(button.CollectionOwner, this))
+        { node = null; disclosure = false; return false; }
+        for (UiNode? current = button; current is not null; current = current.Parent)
+            if (ReferenceEquals(current, this)) return TryGetNode(button, out node, out disclosure);
+        node = null; disclosure = false; return false;
+    }
+    internal override void RecordLogicalFocus(Control control)
+    {
+        VerifyTreeThread();
+        if (control is not Button button || !TryGetNode(button, out TreeNode? node, out _)) return;
+        _hasLogicalFocus = true;
+        _logicalFocusedNode = node;
+        _logicalFocusedControl = button;
+    }
+    internal override void ClearLogicalFocus()
+    {
+        VerifyTreeThread();
+        _hasLogicalFocus = false;
+        _logicalFocusedNode = null;
+        _logicalFocusedControl = null;
+    }
+    internal override void ResetLogicalFocusTypeAhead() => ResetTypeAhead();
+    internal override bool IsTypeAheadFocusCandidate(Control focused, bool rootEligible)
+    {
+        bool eligible = rootEligible && focused is Button button && TryGetOwnedButton(button, out _, out _);
+        if (!eligible) ResetTypeAhead();
+        return eligible;
+    }
+    internal override void RouteTypeAheadText(Control focused, string text)
+    {
+        if (focused is Button button && TryGetOwnedButton(button, out _, out _)) TypeAhead(text);
+    }
     internal static bool TryGetOwnedButton(Button button, out TreeView tree, out TreeNode? node, out bool disclosure)
     {
-        if (button.IsDisposed) { tree = null!; node = null; disclosure = false; return false; }
-        for (UiNode? current = button; current is not null; current = current.Parent)
-            if (current is TreeView candidate && candidate.TryGetNode(button, out node, out disclosure))
-            { tree = candidate; return true; }
+        if (button.CollectionOwner is TreeView owner && owner.TryGetOwnedButton(button, out node, out disclosure))
+        { tree = owner; return true; }
         tree = null!; node = null; disclosure = false; return false;
+    }
+    private void BeginPointerCapture(long identity, Button button, OwnedButtonPressStart start)
+    {
+        if (!TryGetOwnedButton(button, out TreeNode? node, out bool disclosure)) return;
+        bool toggleIntent = _checkBoxes && (!start.Pointer || start.CheckMarkerPressed);
+        _pointerCapture = new(identity, button, node, disclosure, start.Pointer, _revision, AttachmentVersion,
+            button.AttachmentVersion, _selectedNode, _checkBoxes, node?.IsChecked ?? false, toggleIntent);
+    }
+    private void ClearPointerCapture() => _pointerCapture = null;
+    private void RetirePointerCapture(long identity, PointerCapture capture)
+    {
+        if (capture.PressIdentity == identity && ReferenceEquals(_pointerCapture, capture)) _pointerCapture = null;
+    }
+    private bool IsCurrentPointerCapture(PointerCapture capture, Button? button, bool ownerInRoot, bool ownerEnabled)
+    {
+        if (IsDisposed || button is null || !ReferenceEquals(button, capture.Row) || button.IsDisposed ||
+            AttachmentVersion != capture.OwnerAttachment || _revision != capture.Revision || !ownerInRoot || !ownerEnabled ||
+            !TryGetOwnedButton(button, out TreeNode? node, out bool disclosure) ||
+            !ReferenceEquals(node, capture.Node) || disclosure != capture.Disclosure) return false;
+        return capture.Node is null || capture.Disclosure ||
+            button.AttachmentVersion == capture.RowAttachment && _checkBoxes == capture.CheckBoxes &&
+            capture.Node.IsChecked == capture.Checked;
+    }
+    private bool IsPointerCheckAdmissionCurrent(PointerCapture capture, Button row) =>
+        ReferenceEquals(row, capture.Row) && capture.Node is { } node && !capture.Disclosure &&
+        !IsDisposed && !row.IsDisposed && AttachmentVersion == capture.OwnerAttachment &&
+        _revision == capture.Revision && _checkBoxes == capture.CheckBoxes &&
+        ReferenceEquals(_selectedNode, capture.Selection) && Owns(node) && node.IsChecked == capture.Checked &&
+        row.AttachmentVersion == capture.RowAttachment && TryGetOwnedButton(row, out TreeNode? mapped, out bool disclosure) &&
+        ReferenceEquals(mapped, node) && !disclosure;
+    private bool CompletePointerCheckAfterSelection(PointerCapture capture)
+    {
+        if (capture.Node is not { } node || capture.Disclosure || IsDisposed || capture.Row.IsDisposed ||
+            AttachmentVersion != capture.OwnerAttachment ||
+            _revision != unchecked(capture.Revision + (ReferenceEquals(capture.Selection, node) ? 0 : 1)) ||
+            !_checkBoxes || !ReferenceEquals(_selectedNode, node) || !Owns(node) || node.IsChecked != capture.Checked ||
+            capture.Row.AttachmentVersion != capture.RowAttachment ||
+            !TryGetOwnedButton(capture.Row, out TreeNode? mapped, out bool disclosure) ||
+            !ReferenceEquals(mapped, node) || disclosure) return false;
+        node.IsChecked = !capture.Checked;
+        return true;
+    }
+    internal override object? BeginOwnedButtonPress(Button button, long identity, OwnedButtonPressStart start)
+    {
+        if (!TryGetOwnedButton(button, out _, out _)) return null;
+        BeginPointerCapture(identity, button, start);
+        return _pointerCapture;
+    }
+    internal override object? CaptureOwnedButtonReleaseState(Button button, long identity, object receipt) =>
+        receipt is PointerCapture original && original.PressIdentity == identity && ReferenceEquals(original.Row, button) &&
+        _pointerCapture is { } current && ReferenceEquals(current, original) && current.PressIdentity == identity && ReferenceEquals(current.Row, button)
+            ? current : null;
+    internal override bool IsOwnedButtonPressCurrent(Button button, long identity, object receipt) =>
+        receipt is PointerCapture original && original.PressIdentity == identity && ReferenceEquals(original.Row, button) &&
+        _pointerCapture is { } current && ReferenceEquals(current, original) && current.PressIdentity == identity && ReferenceEquals(current.Row, button) &&
+        IsCurrentPointerCapture(current, button, ownerInRoot: true, ownerEnabled: IsEnabled);
+    internal override bool IsOwnedButtonCheckMarkerHit(Button button, long identity, object receipt,
+        LogicalBounds contentBounds, double x, double y) =>
+        receipt is PointerCapture capture && capture.PressIdentity == identity && ReferenceEquals(capture.Row, button) &&
+        capture.ToggleIntent && capture.CheckBoxes && !capture.Disclosure &&
+        capture.Node is not null && CheckMarkerGeometry.Bounds(contentBounds).Contains(x, y);
+    internal override void ClearOwnedButtonPress(Button button, long identity, object receipt)
+    {
+        if (receipt is PointerCapture original && ReferenceEquals(original.Row, button))
+            RetirePointerCapture(identity, original);
+    }
+    internal override void CompleteOwnedButtonPress(ControlCoordinator root, Button button, long identity,
+        object releaseSnapshot, object? releaseEligibility, bool activate, Func<bool> activationCurrent,
+        ControlCoordinator.InputOwner owner, long attachment, long focusRevision, long retiredInput,
+        long retiredInteraction, ControlCoordinator.DisableRevisionStamp? disableStamp,
+        double? releaseX, double? releaseY, bool checkMarkerReleased)
+    {
+        if (releaseSnapshot is not PointerCapture capture || capture.PressIdentity != identity || !ReferenceEquals(capture.Row, button)) return;
+
+        bool dispatch = activate && activationCurrent();
+        bool checkAdmitted = dispatch && capture.ToggleIntent && capture.CheckBoxes && !capture.Disclosure && capture.Node is not null &&
+            (!capture.Pointer || checkMarkerReleased) && IsPointerCheckAdmissionCurrent(capture, button);
+        RetirePointerCapture(identity, capture);
+        if (!dispatch) return;
+
+        button.DispatchClick();
+        if (checkAdmitted && root.RefreshOwnedButtonCheckboxCompletion(disableStamp) &&
+            root.IsOwnedButtonRetiredInputCurrent(owner, button, attachment, retiredInteraction, retiredInput,
+                focusRevision, disableStamp) && button.CollectionOwner is { IsDisposed: false } &&
+            root.IsOwnedButtonControlEnabled(button) && root.IsOwnedButtonSettledRowCurrent(button))
+            CompletePointerCheckAfterSelection(capture);
+    }
+    internal override UiElement? ResolveOwnedButtonLogicalFocusTarget(Button button) =>
+        TryGetOwnedButton(button, out _, out _) ? this : null;
+    internal override bool OwnsInputPart(Control part) => part is Button button && TryGetOwnedButton(button, out _, out _);
+    internal override UiElement? ResolveOwnedButtonInputFocusTarget(Button button) =>
+        TryGetOwnedButton(button, out TreeNode? node, out bool disclosure) && disclosure && node is not null
+            ? Caption(node)
+            : button;
+    internal override bool CanFocusOwnedButton(Button button) =>
+        !TryGetOwnedButton(button, out _, out bool disclosure) || !disclosure;
+    internal override Control ResolveOwnedButtonTabTarget(Button button) =>
+        TryGetOwnedButton(button, out _, out _) ? TabCandidate : button;
+    internal override bool IsOwnedButtonMenuBarHeaderCandidate(Button button) =>
+        !TryGetOwnedButton(button, out _, out _);
+    internal override bool IsOwnedButtonSemanticallyActivatable(Button button) =>
+        TryGetOwnedButton(button, out TreeNode? node, out _) && node is not null;
+    internal override bool IsOwnedButtonEnabled(Button button) => TryGetOwnedButton(button, out _, out _) && IsEnabled;
+    private bool TryGetOwnedButtonFrameworkStateDefaults(Button button, out FrameworkStateDefaults defaults)
+    {
+        if (TryGetOwnedButton(button, out TreeNode? node, out bool disclosure))
+        {
+            bool selected = node is not null && IsSelected(node);
+            defaults = new FrameworkStateDefaults(
+                disclosure ? null : FrameworkStyleDefaults.TreeCaptionMinWidth,
+                !ControlEnabledState.IsEnabled(button) || !IsEnabled ? FrameworkStyleDefaults.TreeDisabledForeground
+                : disclosure ? FrameworkStyleDefaults.TreeDisclosureForeground
+                : selected ? FrameworkStyleDefaults.TreeSelectedForeground : FrameworkStyleDefaults.TreeCaptionForeground,
+                !ControlEnabledState.IsEnabled(button) || !IsEnabled ? FrameworkStyleDefaults.TreeDisabledBackground
+                : disclosure ? FrameworkStyleDefaults.TreeDisclosureBackground
+                : selected ? FrameworkStyleDefaults.TreeSelectedBackground : FrameworkStyleDefaults.TreeCaptionBackground);
+            return true;
+        }
+        defaults = default;
+        return false;
     }
     internal static bool TryGetOwnedGroup(UiElement group, out TreeView tree)
     {
@@ -716,8 +1170,6 @@ public sealed partial class TreeView : UiElement
         { tree = owned.Owner; return true; }
         tree = null!; return false;
     }
-    internal bool RevealPending => _revealRequested && _selectedNode is not null;
-    internal void ClearRevealRequest() => _revealRequested = false;
     internal void OnNodeTextChanged(TreeNode node)
     {
         if (!Owns(node)) return;
@@ -739,7 +1191,7 @@ public sealed partial class TreeView : UiElement
         ++_revision;
         if (_checkBoxes && _visuals.TryGetValue(node, out var visual)) visual.Caption.CheckState = newValue;
         NotifyChanged(UiChangeKind.State);
-        handler?.Invoke(this, args);
+        DispatchEvent(args, OnNodeCheckedChanged, () => handler?.Invoke(this, args));
     }
     internal void SetExpanded(TreeNode node, bool expanded)
     {
@@ -808,7 +1260,7 @@ public sealed partial class TreeView : UiElement
         foreach (TreeNode child in parent.MutableNodes.ToArray())
         {
             if (_visuals.TryGetValue(child, out var visual) && visual.Row.Parent is UiElement rowParent)
-            { rowParent.Remove(visual.Row); visual.Row.Dispose(); }
+            { rowParent.RemoveChild(visual.Row); visual.Row.Dispose(); }
             RemoveVisualMappings(child);
             child.RawParent = null;
             PropagateOwnership(child, null);
@@ -818,7 +1270,7 @@ public sealed partial class TreeView : UiElement
         if (selectedRemoved)
         {
             SetSelectionIdentity(parent);
-            _revealRequested = true;
+            SetRevealRequest(true);
         }
         CancelFocusIntentIfTargetReleased();
         UpdateTabCandidate();
@@ -843,7 +1295,7 @@ public sealed partial class TreeView : UiElement
         siblings.Remove(node);
         node.RawParent = null;
         if (_visuals.TryGetValue(node, out var visual) && visual.Row.Parent is UiElement rowParent)
-        { rowParent.Remove(visual.Row); visual.Row.Dispose(); }
+        { rowParent.RemoveChild(visual.Row); visual.Row.Dispose(); }
         RemoveVisualMappings(node);
         PropagateOwnership(node, null);
         if (oldParent is not null && _visuals.TryGetValue(oldParent, out var parentVisual)) ApplyExpansionClass(parentVisual, oldParent.RawExpanded);
@@ -851,7 +1303,7 @@ public sealed partial class TreeView : UiElement
         if (selectedInSubtree)
         {
             SetSelectionIdentity(survivor);
-            _revealRequested = survivor is not null;
+            SetRevealRequest(survivor is not null);
         }
         CancelFocusIntentIfTargetReleased();
         UpdateTabCandidate();
@@ -867,31 +1319,33 @@ public sealed partial class TreeView : UiElement
         buttons.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
         var disclosure = new Button(node.MutableNodes.Count == 0 ? "" : node.RawExpanded ? "▾" : "▸")
         { IsTreeDisclosure = true };
+        disclosure.AddClass(Button.ButtonArtworkRoleClassName);
+        disclosure.CollectionOwner = this;
         disclosure.SetFrameworkThemeFace(false);
         disclosure.AddClass("tree-disclosure"); disclosure.IsTabStop = false;
         disclosure.LocalStyle.Set(LayoutProperties.Display, node.MutableNodes.Count == 0 ? LayoutDisplay.None : LayoutDisplay.Block);
-        var caption = new Button(node.RawText); caption.SetFrameworkThemeFace(false); caption.AddClass("tree-caption"); caption.IsTabStop = false;
+        var caption = new Button(node.RawText); caption.CollectionOwner = this; caption.SetFrameworkThemeFace(false); caption.AddClass("tree-caption"); caption.IsTabStop = false;
         caption.ReserveIconSlot = _iconNodeCount != 0;
         caption.Icon = node.RawIcon;
         caption.CheckState = _checkBoxes ? node.RawIsChecked : null;
         var group = new TreeGroup(this, node); group.AddClass("tree-group");
-        disclosure.Click += (_, _) => SetExpanded(node, !node.RawExpanded);
-        caption.Click += (_, _) => { if (Owns(node)) SelectedNode = node; };
-        buttons.Add(disclosure); buttons.Add(caption); row.Add(buttons); row.Add(group);
+        disclosure.OwnerClick += (_, _) => SetExpanded(node, !node.RawExpanded);
+        caption.OwnerClick += (_, _) => { if (Owns(node)) SelectedNode = node; };
+        buttons.AddChild(disclosure); buttons.AddChild(caption); row.AddChild(buttons); row.AddChild(group);
         var visual = new NodeVisuals(row, buttons, disclosure, caption, group);
         try
         {
             _visuals.Add(node, visual);
             _nodesByButton.Add(disclosure, new NodeButton(node, IsDisclosure: true));
             _nodesByButton.Add(caption, new NodeButton(node, IsDisclosure: false));
-            parent.Insert(Math.Min(index, parent.InternalChildren.Count), row);
+            parent.InsertChild(Math.Min(index, parent.InternalChildren.Count), row);
             for (int i = 0; i < node.MutableNodes.Count; i++) CreateVisuals(node.MutableNodes[i], group, i);
             ApplyExpansionClass(visual, node.RawExpanded);
         }
         catch
         {
             RemoveVisualMappings(node);
-            if (row.Parent is UiElement rowParent) rowParent.Remove(row);
+            if (row.Parent is UiElement rowParent) rowParent.RemoveChild(row);
             row.Dispose();
             throw;
         }
@@ -925,6 +1379,12 @@ public sealed partial class TreeView : UiElement
         visual.Disclosure.LocalStyle.Set(LayoutProperties.Display, hasChildren ? LayoutDisplay.Block : LayoutDisplay.None);
         bool currently = visual.Row.Classes.Contains("tree-expanded", StringComparer.Ordinal);
         if (expanded != currently) { if (expanded) visual.Row.AddClass("tree-expanded"); else visual.Row.RemoveClass("tree-expanded"); }
+        bool disclosureExpanded = visual.Disclosure.Classes.Contains("tree-disclosure-expanded", StringComparer.Ordinal);
+        if (expanded != disclosureExpanded)
+        {
+            if (expanded) visual.Disclosure.AddClass("tree-disclosure-expanded");
+            else visual.Disclosure.RemoveClass("tree-disclosure-expanded");
+        }
         visual.Group.LocalStyle.Set(LayoutProperties.Display, hasChildren && expanded ? LayoutDisplay.Block : LayoutDisplay.None);
     }
 
@@ -932,17 +1392,15 @@ public sealed partial class TreeView : UiElement
     {
         bool empty = _nodes.Count == 0;
         var already = _emptyCaption.Parent is not null;
-        if (empty && !already) _content.Insert(0, _emptyCaption);
-        else if (!empty && already) _content.Remove(_emptyCaption);
+        if (empty && !already) _content.InsertChild(0, _emptyCaption);
+        else if (!empty && already) _content.RemoveChild(_emptyCaption);
         UpdateTabCandidate();
     }
 
     private void UpdateTabCandidate()
     {
         if (_emptyCaption.IsDisposed || _content.IsDisposed) return;
-        var visible = VisibleNodes();
-        TreeNode? candidateNode = _selectedNode is not null && visible.Contains(_selectedNode, ReferenceEqualityComparer.Instance)
-            ? _selectedNode : visible.FirstOrDefault();
+        TreeNode? candidateNode = GetTabCandidateNode();
         _emptyCaption.IsTabStop = _isTabStop && _nodes.Count == 0;
         foreach (var pair in _visuals)
         {
@@ -975,7 +1433,7 @@ public sealed partial class TreeView : UiElement
         }
         SetSelectionIdentity(next);
         long selectionRevision = _selectionRevision;
-        _revealRequested = next is not null;
+        SetRevealRequest(next is not null);
         UpdateTabCandidate();
         if (HasTreeFocusWithin() && next is not null) RequestFocus(next);
         foreach (TreeNode ancestor in changed)
@@ -1001,12 +1459,11 @@ public sealed partial class TreeView : UiElement
 
     private void RaiseExpansion(TreeNode node, bool expanded)
     {
-        _expansionChanged?.Invoke(this, new(node, expanded));
+        OnExpansionChanged(new TreeViewExpansionChangedEventArgs(node, expanded));
     }
     private void RaiseSelection(TreeNode? oldNode, TreeNode? newNode)
     {
-        long revision = _revision;
-        _selectionChanged?.Invoke(this, new(oldNode, newNode));
+        OnSelectionChanged(new TreeViewSelectionChangedEventArgs(oldNode, newNode));
     }
 
     internal List<TreeNode> VisibleNodes()
@@ -1033,7 +1490,12 @@ public sealed partial class TreeView : UiElement
         _focusIntentNode = node;
         _focusIntentGeneration++;
         _focusIntentAttachment = AttachmentVersion;
-        FocusRequested?.Invoke(this, node);
+        if (_inputCoordinator is { } root)
+        {
+            _focusIntentKeyboardRevision = root.InputFocusRevision;
+            _focusIntentRequiresTreeFocus = root.IsCurrentInputFocusOwner(this, _focusIntentKeyboardRevision);
+            ApplyPendingInputFocus(root);
+        }
     }
     private void CancelFocusIntent()
     {
@@ -1047,16 +1509,18 @@ public sealed partial class TreeView : UiElement
     }
     private TreeNode? FocusedNode()
     {
-        if (GetLogicalFocusedNode is { } getLogical) return getLogical(this);
+        if (_inputCoordinator is not null) return _hasLogicalFocus ? _logicalFocusedNode : null;
         foreach (var pair in _visuals)
             if (pair.Value.Caption.IsFocused || pair.Value.Disclosure.IsFocused) return pair.Key;
         return null;
     }
-    private Button? LogicalFocusedControl() => GetLogicalFocusedControl?.Invoke(this) ??
-        (_emptyCaption.IsFocused ? _emptyCaption : _visuals.Values.FirstOrDefault(visual =>
-            visual.Caption.IsFocused || visual.Disclosure.IsFocused)?.Caption);
-    private bool HasTreeFocusWithin() => HasLogicalFocus?.Invoke(this) ??
-        (_emptyCaption.IsFocused || _visuals.Values.Any(visual => visual.Caption.IsFocused || visual.Disclosure.IsFocused));
+    private Button? LogicalFocusedControl() => _inputCoordinator is not null
+        ? _hasLogicalFocus && _logicalFocusedControl is { IsDisposed: false } ? _logicalFocusedControl : null
+        : _emptyCaption.IsFocused ? _emptyCaption : _visuals.Values.FirstOrDefault(visual =>
+            visual.Caption.IsFocused || visual.Disclosure.IsFocused)?.Caption;
+    private bool HasTreeFocusWithin() => _inputCoordinator is not null
+        ? _hasLogicalFocus
+        : _emptyCaption.IsFocused || _visuals.Values.Any(visual => visual.Caption.IsFocused || visual.Disclosure.IsFocused);
     private void ValidateDetachedRoot(TreeNode node)
     {
         if (node.RawParent is not null || node.RawTreeView is not null)
@@ -1080,31 +1544,32 @@ public sealed partial class TreeView : UiElement
 
     internal override void OnDetaching()
     {
-        ResetTypeAhead();
-        _revealRequested = false;
-        CancelFocusIntent();
+        ResetTypeAhead(); SetRevealRequest(false);
+        if (_inputCoordinator is { } root)
+            UnbindInputCoordinator(root, _inputCoordinatorAttachment);
+        else if (_focusIntentPending)
+            CancelFocusIntent();
         ++_revision;
-        FocusRequested = null;
-        HasLogicalFocus = null;
-        GetLogicalFocusedNode = null;
-        GetLogicalFocusedControl = null;
+        _hasLogicalFocus = false; _logicalFocusedNode = null; _logicalFocusedControl = null;
+        ClearPointerCapture();
         base.OnDetaching();
     }
 
-    protected override void DisposeCore()
+    internal override void ReleaseOwnedResources()
     {
         ResetTypeAhead();
-        _revealRequested = false;
-        CancelFocusIntent();
+        SetRevealRequest(false);
+        if (_inputCoordinator is { } root)
+            UnbindInputCoordinator(root, _inputCoordinatorAttachment);
+        else if (_focusIntentPending)
+            CancelFocusIntent();
         _selectionChanged = null; _expansionChanged = null; _nodeCheckedChanged = null;
-        FocusRequested = null;
-        HasLogicalFocus = null;
-        GetLogicalFocusedNode = null;
-        GetLogicalFocusedControl = null;
+        _hasLogicalFocus = false; _logicalFocusedNode = null; _logicalFocusedControl = null;
+        ClearPointerCapture();
         foreach (TreeNode node in _nodes) PropagateOwnership(node, null);
         if (!_compiledCleanupAdjudicated && !_emptyCaption.IsDisposed) _emptyCaption.Dispose();
         _nodesByButton.Clear(); _visuals.Clear(); _nodes.Clear(); SetSelectionIdentity(null);
-        base.DisposeCore();
+        base.ReleaseOwnedResources();
     }
 
     private readonly record struct TypeAheadAncestorStamp(UiElement Element, long AttachmentVersion, long DisableRevision, long DragEligibilityRevision, bool IsPathEnd);
@@ -1115,5 +1580,4 @@ public sealed partial class TreeView : UiElement
         internal TreeNode Node { get; } = node;
     }
     private readonly record struct NodeButton(TreeNode Node, bool IsDisclosure);
-    private readonly record struct VisualStructureStamp(UiNode Node, UiElement? Parent, long AttachmentVersion, long ChildStructureRevision);
 }

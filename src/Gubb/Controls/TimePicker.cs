@@ -1,25 +1,105 @@
 using System.Globalization;
 using Gubb.Layout;
+using Gubb.Styling;
 using Gubb.Ui;
 
 namespace Gubb.Controls;
 
 /// <summary>A drawn time editor with separate hour, minute and second fields.</summary>
-public sealed class TimePicker : UiElement
+/// <remarks>Values have whole-second precision. Committing a field value that changes the time raises one selection event; editing uncommitted field text does not. Assigning a different <see cref="SelectedTime"/> updates all fields as one change.</remarks>
+public class TimePicker : UiElement
 {
+    internal override string TestingControlKind => "TimePicker";
+    internal override bool AddFrameworkStyleContribution(UiElement element, StyleResolver.FrameworkStyleContribution contribution)
+    {
+        if (ReferenceEquals(element, this))
+        {
+            contribution.DiscoverLayoutProperties();
+            contribution.Add(FrameworkStyleDefaults.TimePickerDisplay);
+            contribution.Add(FrameworkStyleDefaults.TimePickerDirection);
+            if (!IsMasked)
+            {
+                contribution.Add(FrameworkStyleDefaults.TimePickerWidth);
+                contribution.Add(FrameworkStyleDefaults.TimePickerHeight);
+                contribution.Add(FrameworkStyleDefaults.TimePickerMinWidth);
+                contribution.Add(FrameworkStyleDefaults.TimePickerMinHeight);
+            }
+        }
+        else if (OwnsStyleColumn(element))
+        {
+            contribution.DiscoverLayoutProperties();
+            contribution.Add(FrameworkStyleDefaults.TimePickerColumnDisplay);
+            contribution.Add(FrameworkStyleDefaults.TimePickerColumnDirection);
+            contribution.Add(FrameworkStyleDefaults.TimePickerColumnWidth);
+            contribution.Add(FrameworkStyleDefaults.TimePickerColumnHeight);
+            contribution.Add(FrameworkStyleDefaults.TimePickerColumnMinWidth);
+            contribution.Add(FrameworkStyleDefaults.TimePickerColumnMinHeight);
+        }
+        else if (element is Label label && OwnsStyleLabel(label))
+        {
+            contribution.DiscoverLayoutProperties();
+            contribution.Add(FrameworkStyleDefaults.TimePickerLabelWidth);
+            contribution.Add(FrameworkStyleDefaults.TimePickerLabelHeight);
+            contribution.Add(FrameworkStyleDefaults.TimePickerLabelMinHeight);
+        }
+        else if (element is NumericUpDown field && OwnsStyleField(field))
+        {
+            contribution.Add(FrameworkStyleDefaults.TimePickerFieldWidth);
+            contribution.Add(FrameworkStyleDefaults.TimePickerFieldHeight);
+            contribution.Add(FrameworkStyleDefaults.TimePickerFieldMinWidth);
+            contribution.Add(FrameworkStyleDefaults.TimePickerFieldMinHeight);
+        }
+        else if (element is TextBox editor && OwnsStyleEditor(editor))
+            contribution.Add(FrameworkStyleDefaults.TimePickerEditorHeight);
+        else if (element is Button spinner && spinner.Parent is NumericUpDown numericField && OwnsStyleField(numericField) && numericField.IsSpinner(spinner))
+            contribution.Add(FrameworkStyleDefaults.TimePickerFieldHeight);
+        return false;
+    }
+
     private readonly UiElement[] _columns;
     private readonly Label[] _labels;
     private readonly NumericUpDown[] _fields;
+    private readonly TextBox? _maskedEditor;
+    private readonly FixedDigitMask? _mask;
     private EventHandler<TimePickerSelectionChangedEventArgs>? _selectionChanged;
     private TimeOnly _selectedTime;
     private long _operation;
     private int _syncDepth;
 
+    /// <summary>Creates a time editor with the specified initial time.</summary>
+    /// <param name="initialTime">The initial time, which must have whole-second precision.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="initialTime"/> contains fractional seconds.</exception>
     public TimePicker(TimeOnly initialTime)
+        : this(initialTime, masked: false) { }
+
+    /// <summary>Creates a time picker with an explicitly selected input presentation.</summary>
+    /// <param name="initialTime">Initial time at whole-second precision.</param>
+    /// <param name="mode">Three numeric fields or fixed HH:mm:ss text input.</param>
+    public TimePicker(TimeOnly initialTime, PickerInputMode mode)
+        : this(initialTime, mode switch
+        {
+            PickerInputMode.Standard => false,
+            PickerInputMode.Masked => true,
+            _ => throw new ArgumentOutOfRangeException(nameof(mode))
+        }) { }
+
+    internal TimePicker(TimeOnly initialTime, bool masked)
     {
         ValidateWholeSeconds(initialTime, nameof(initialTime));
         _selectedTime = initialTime;
         Tag = "time-picker";
+        if (masked)
+        {
+            _columns = [];
+            _labels = [];
+            _fields = [];
+            _mask = new FixedDigitMask("00:00:00");
+            _maskedEditor = new TextBox();
+            _maskedEditor.AddClass("time-picker-editor");
+            _maskedEditor.SetFixedDigitMask(_mask, initialTime.ToString("HH:mm:ss", CultureInfo.InvariantCulture));
+            AddChild(_maskedEditor);
+            return;
+        }
 
         string[] names = ["Hours", "Minutes", "Seconds"];
         int[] maxima = [23, 59, 59];
@@ -46,15 +126,23 @@ public sealed class TimePicker : UiElement
             NumericUpDown field = _fields[index];
             field.AddClass("time-picker-field");
             field.Editor.AddClass("time-picker-editor");
-            column.Add(label);
-            column.Add(field);
-            Add(column);
+            column.AddChild(label);
+            column.AddChild(field);
+            AddChild(column);
             _columns[index] = column;
             _labels[index] = label;
-            field.ValueChanged += OnFieldValueChanged;
+            field.OwnerValueChanged += OnFieldValueChanged;
         }
     }
 
+    /// <summary>Initialises a derived time picker from typed compiled time and input-mode data.</summary>
+    /// <param name="construction">Compiled construction context supplied by the UI loader.</param>
+    protected TimePicker(Gubb.Compilation.CompiledControlConstruction construction)
+        : this(construction.GetData<Gubb.Compilation.CompiledControlConstructionData.TimePicker>().SelectedTime,
+            construction.GetData<Gubb.Compilation.CompiledControlConstructionData.TimePicker>().Masked) { }
+
+    /// <summary>Gets or sets the selected time at whole-second precision.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">A value with fractional seconds is assigned.</exception>
     public TimeOnly SelectedTime
     {
         get { VerifyUsable(); return _selectedTime; }
@@ -65,6 +153,12 @@ public sealed class TimePicker : UiElement
             long operation = unchecked(++_operation);
             TimeOnly old = _selectedTime;
             _selectedTime = value;
+            if (_maskedEditor is not null)
+            {
+                _maskedEditor.Text = value.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
+                if (Current(operation) && old != value) PublishSelection(old, value, operation);
+                return;
+            }
             unchecked { _syncDepth++; }
             try
             {
@@ -79,10 +173,44 @@ public sealed class TimePicker : UiElement
         }
     }
 
+    /// <summary>Occurs after a committed field value or assignment changes the selected time.</summary>
     public event EventHandler<TimePickerSelectionChangedEventArgs> SelectionChanged
     {
         add { VerifyUsable(); _selectionChanged += value; }
         remove { VerifyUsable(); _selectionChanged -= value; }
+    }
+
+    internal bool IsMasked => _maskedEditor is not null;
+    internal void VerifyCompiledMode(bool masked)
+    {
+        if (IsMasked != masked) throw new InvalidDataException("The TimePicker factory did not preserve its compiled picker mode.");
+    }
+
+    internal override bool HandleOwnedPartFocusLeaving(Control part, ControlCoordinator.NumericFocusDisposition disposition,
+        Control? nextFocusTarget)
+    {
+        if (_maskedEditor is null || !ReferenceEquals(part, _maskedEditor) || !OwnsInputPart(part)) return false;
+        if (ReferenceEquals(nextFocusTarget, _maskedEditor) || disposition == ControlCoordinator.NumericFocusDisposition.Preserve) return true;
+        if (disposition == ControlCoordinator.NumericFocusDisposition.Cancel || !CommitMaskedDraft()) RestoreMaskedDraft();
+        return true;
+    }
+
+    internal override bool HandleFocusedKey(ControlCoordinator root, Control focusedPart, EditorKey key, bool repeat,
+        bool shift, bool control, bool alt, bool super, bool shortcut)
+    {
+        if (_maskedEditor is null || !ReferenceEquals(focusedPart, _maskedEditor) || !OwnsInputPart(focusedPart) ||
+            repeat || shift || control || alt || super || shortcut) return false;
+        if (key == EditorKey.Enter) { CommitMaskedDraft(); return true; }
+        if (key == EditorKey.Escape) { RestoreMaskedDraft(); return true; }
+        return false;
+    }
+
+    /// <summary>Raises <see cref="SelectionChanged"/> after the selected time changes.</summary>
+    /// <param name="args">The previous and new selected times.</param>
+    protected virtual void OnSelectionChanged(TimePickerSelectionChangedEventArgs args)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        if (!TryDeliverEvent(args)) _selectionChanged?.Invoke(this, args);
     }
 
     internal NumericUpDown TestingMinuteField
@@ -90,6 +218,7 @@ public sealed class TimePicker : UiElement
         get
         {
             VerifyUsable();
+            if (_maskedEditor is not null) throw new NotSupportedException("A masked TimePicker has no numeric minute field.");
             return _fields[1];
         }
     }
@@ -99,12 +228,19 @@ public sealed class TimePicker : UiElement
         get
         {
             VerifyUsable();
+            if (_maskedEditor is not null) throw new NotSupportedException("A masked TimePicker has no numeric minute spinner.");
             return _fields[1].TestingIncrementButton;
         }
     }
 
     internal override void OnEnabledChanged(bool previous, bool current)
     {
+        if (_maskedEditor is not null)
+        {
+            if (PartsAlive) _maskedEditor.IsEnabled = current;
+            base.OnEnabledChanged(previous, current);
+            return;
+        }
         if (CanSetFieldEnabled(0, current) && _fields[0].IsEnabled != current)
             _fields[0].IsEnabled = current;
         if (CanSetFieldEnabled(1, current) && _fields[1].IsEnabled != current)
@@ -114,12 +250,13 @@ public sealed class TimePicker : UiElement
         base.OnEnabledChanged(previous, current);
     }
 
-    protected override void DisposeCore()
+    internal override void ReleaseOwnedResources()
     {
         unchecked { _operation++; }
         _selectionChanged = null;
-        foreach (UiElement column in _columns) UiElement.ReleaseOwnedPart(this, column);
-        base.DisposeCore();
+        if (_maskedEditor is not null) UiElement.DisposeOwnedPart(this, _maskedEditor);
+        foreach (UiElement column in _columns) UiElement.DisposeOwnedPart(this, column);
+        base.ReleaseOwnedResources();
     }
 
     private void OnFieldValueChanged(object? sender, NumericValueChangedEventArgs args)
@@ -145,31 +282,76 @@ public sealed class TimePicker : UiElement
     private void PublishSelection(TimeOnly old, TimeOnly next, long operation)
     {
         NotifyChanged(UiChangeKind.State);
-        if (!Current(operation) || _selectionChanged is not { } handlers) return;
+        if (!Current(operation)) return;
+        EventHandler<TimePickerSelectionChangedEventArgs>? handlers = _selectionChanged;
         var args = new TimePickerSelectionChangedEventArgs(old, next);
-        foreach (EventHandler<TimePickerSelectionChangedEventArgs> handler in handlers.GetInvocationList())
-        {
-            if (!Current(operation)) return;
-            handler(this, args);
-            if (!Current(operation)) return;
-        }
+        DispatchEvent(args, OnSelectionChanged, () => handlers?.Invoke(this, args));
     }
 
-    private bool Current(long operation) => !IsDisposed && operation == _operation && PartsAlive && !HasDetachingSubtree();
-    internal bool OwnsStylePart(UiElement part) =>
+    private bool Current(long operation) => !IsDisposed && operation == _operation && PartsAlive && !HasDetachingNodeInSubtree();
+    internal bool OwnsStylePart(UiElement part) => _maskedEditor is not null
+        ? ReferenceEquals(part, _maskedEditor)
+        :
         ReferenceEquals(part, _columns[0]) || ReferenceEquals(part, _columns[1]) || ReferenceEquals(part, _columns[2]) ||
         ReferenceEquals(part, _labels[0]) || ReferenceEquals(part, _labels[1]) || ReferenceEquals(part, _labels[2]) ||
         ReferenceEquals(part, _fields[0]) || ReferenceEquals(part, _fields[1]) || ReferenceEquals(part, _fields[2]) ||
         part is TextBox editor && (_fields[0].IsEditor(editor) || _fields[1].IsEditor(editor) || _fields[2].IsEditor(editor));
+
+    internal bool OwnsStyleColumn(UiElement part) =>
+        part.HasClass("time-picker-column") && ReferenceEquals(part.Parent, this) && OwnsStylePart(part);
+
+    internal bool OwnsStyleLabel(Label part) =>
+        part.HasClass("time-picker-label") && IsStyleColumn(part.Parent) && OwnsStylePart(part);
+
+    internal bool OwnsStyleField(NumericUpDown part) =>
+        part.HasClass("time-picker-field") && IsStyleColumn(part.Parent) && OwnsStylePart(part);
+
+    internal bool OwnsStyleEditor(TextBox editor) => editor.HasClass("time-picker-editor") &&
+        (_maskedEditor is not null && ReferenceEquals(editor, _maskedEditor) && ReferenceEquals(editor.Parent, this) ||
+         editor.Parent is NumericUpDown field && field.IsEditor(editor) && IsStyleColumn(field.Parent)) && OwnsStylePart(editor);
+
+    private bool IsStyleColumn(UiNode? column) => column is UiElement element && element.HasClass("time-picker-column") &&
+        ReferenceEquals(element.Parent, this);
     private bool CanSetFieldEnabled(int index, bool enabled) =>
         !IsDisposed && IsEnabled == enabled && PartsAlive && !_labels[index].IsDisposed &&
         ReferenceEquals(_labels[index].Parent, _columns[index]) && !_fields[index].IsDisposed &&
         ReferenceEquals(_fields[index].Parent, _columns[index]);
-    private bool PartsAlive => InternalChildren.Count == 3 && Enumerable.Range(0, _columns.Length).All(index =>
+    internal bool PartsAlive => _maskedEditor is not null
+        ? InternalChildren.Count == 1 && _maskedEditor is { IsDisposed: false } && ReferenceEquals(_maskedEditor.Parent, this) &&
+            ReferenceEquals(InternalChildren[0], _maskedEditor)
+        : InternalChildren.Count == 3 && Enumerable.Range(0, _columns.Length).All(index =>
         ReferenceEquals(InternalChildren[index], _columns[index]) && !_columns[index].IsDisposed && _columns[index].Parent == this &&
         _fields[index].PartsAlive && _fields[index].Parent == _columns[index] &&
             _columns[index].InternalChildren.Count == 2 && ReferenceEquals(_columns[index].InternalChildren[0], _labels[index]) &&
             ReferenceEquals(_columns[index].InternalChildren[1], _fields[index]) && _labels[index].Parent == _columns[index]);
+
+    internal bool HasCompiledInitialTimeState(TimeOnly expected, bool masked, bool requireFresh) =>
+        !IsDisposed && !OwnerThreadId.HasValue && IsEnabled && _selectedTime == expected && IsMasked == masked && PartsAlive &&
+        (!requireFresh || Parent is null && Tag == "time-picker" && Id is null && Classes.Count == 0 && InlineStyle.Declarations.Count == 0) &&
+        (_maskedEditor is { } editor
+            ? editor.Text == expected.ToString("HH:mm:ss", CultureInfo.InvariantCulture) && editor.IsEnabled && editor.IsTabStop &&
+              !editor.IsFocused && !editor.IsActive && !editor.IsHovered &&
+              (!requireFresh || editor.Id is null && editor.Classes.Count == 1 && editor.HasClass("time-picker-editor") &&
+                  editor.InlineStyle.Declarations.Count == 0)
+            : _fields.Length == 3 && _fields[0].Value == expected.Hour && _fields[1].Value == expected.Minute && _fields[2].Value == expected.Second);
+
+    internal override bool OwnsInputPart(Control part) => !IsDisposed && PartsAlive && ReferenceEquals(part, _maskedEditor) &&
+        ReferenceEquals(part.Parent, this);
+
+    private bool CommitMaskedDraft()
+    {
+        if (_maskedEditor is null || _mask is null) return false;
+        string text = _maskedEditor.Text;
+        if (!_mask.IsComplete(text) || !TimeOnly.TryParseExact(text, "HH:mm:ss", CultureInfo.InvariantCulture,
+                DateTimeStyles.None, out TimeOnly value)) return false;
+        SelectedTime = value;
+        return true;
+    }
+
+    private void RestoreMaskedDraft()
+    {
+        if (_maskedEditor is not null) _maskedEditor.Text = _selectedTime.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
+    }
 
     private void VerifyUsable()
     {
@@ -186,8 +368,12 @@ public sealed class TimePicker : UiElement
 }
 
 /// <summary>Immutable values for one effective time selection change.</summary>
+/// <param name="oldTime">The selected time before the change.</param>
+/// <param name="newTime">The selected time after the change.</param>
 public sealed class TimePickerSelectionChangedEventArgs(TimeOnly oldTime, TimeOnly newTime) : EventArgs
 {
+    /// <summary>Gets the selected time before the change.</summary>
     public TimeOnly OldTime { get; } = oldTime;
+    /// <summary>Gets the selected time after the change.</summary>
     public TimeOnly NewTime { get; } = newTime;
 }

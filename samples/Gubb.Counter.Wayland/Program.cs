@@ -2,6 +2,8 @@ using Gubb.Counter;
 using Gubb.Hosting;
 
 UiFrameMode? frame = null;
+CounterAuthoring authoring = CounterAuthoring.Html;
+bool authoringSpecified = false;
 bool rendererSpecified = false;
 string? optionError = null;
 for (int i = 0; i < args.Length; i++)
@@ -30,18 +32,32 @@ for (int i = 0; i < args.Length; i++)
         };
         continue;
     }
+    if (args[i] == "--ui")
+    {
+        if (authoringSpecified) { optionError = "--ui may be specified once."; break; }
+        authoringSpecified = true;
+        if (i + 1 >= args.Length || args[i + 1] is not ("html" or "xaml" or "mixed"))
+        { optionError = "Choose --ui html, --ui xaml or --ui mixed."; break; }
+        authoring = args[++i] switch
+        {
+            "xaml" => CounterAuthoring.Xaml,
+            "mixed" => CounterAuthoring.Mixed,
+            _ => CounterAuthoring.Html
+        };
+        continue;
+    }
     optionError = $"Unexpected option '{args[i]}'.";
     break;
 }
 if (optionError is not null)
 {
-    Console.Error.WriteLine($"{optionError} Usage: Gubb.Counter.Wayland [--renderer vulkan] [--frame native|gubb|frameless].");
+    Console.Error.WriteLine($"{optionError} Usage: Gubb.Counter.Wayland [--renderer vulkan] [--frame native|gubb|frameless] [--ui html|xaml|mixed].");
     return 2;
 }
 
 try
 {
-    GubbApplication.Run(new CounterForm(frame));
+    GubbApplication.Run(new CounterForm(frame, authoring));
     return 0;
 }
 catch (Exception error)

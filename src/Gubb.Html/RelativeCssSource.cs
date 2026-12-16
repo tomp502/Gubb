@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Text;
+using Gubb.Compilation;
 
 namespace Gubb.Html;
 
@@ -8,13 +9,15 @@ internal sealed record RelativeCssDraft(string Text, bool HasUtf8Bom);
 internal sealed record RelativeCssInput(string Identity, string Path, string Text, byte[]? BaselineSha256,
     bool IsValidUtf8, bool HasUtf8Bom, bool IsSuppliedDraft);
 internal sealed record RelativeHtmlPartialInput(string Identity, string Path, string Text);
+internal enum RelativeImageFormat { Png, Svg }
+internal sealed record RelativeImageInput(string Identity, string Path, string Payload, int SourceByteCount, RelativeImageFormat Format);
 
 internal sealed class RelativeCssSource
 {
     internal const string InputByteLimitMessage = "HTML and relative CSS inputs exceed the 4 MiB total input limit.";
     private const int MaximumCssInputs = 32;
     private const int MaximumHtmlPartials = 32;
-    private const int MaximumSourceCharacters = 256_000;
+    private const int MaximumSourceCharacters = HtmlUiCompiler.MaximumSourceCharacters;
     private const int MaximumTotalCharacters = 1_024_000;
 
     private readonly string _rootPath;
@@ -27,6 +30,9 @@ internal sealed class RelativeCssSource
     private Dictionary<string, RelativeHtmlPartialInput>? _partialsByIdentity;
     private List<RelativeHtmlPartialInput>? _partials;
     private ReadOnlyCollection<RelativeHtmlPartialInput>? _partialView;
+    private readonly Dictionary<string, RelativeImageInput> _imageByIdentity;
+    private readonly List<RelativeImageInput> _images = [];
+    private readonly ReadOnlyCollection<RelativeImageInput> _imageView;
     private readonly CssCatalogueFileReader _reader;
     private readonly bool _captureProvenance;
     private long _totalCharacters;
@@ -62,7 +68,9 @@ internal sealed class RelativeCssSource
         _reader = reader ?? new CssCatalogueFileReader(Encoding.UTF8.GetByteCount(source), InputByteLimitMessage);
         _captureProvenance = captureProvenance;
         _byIdentity = new Dictionary<string, RelativeCssInput>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        _imageByIdentity = new Dictionary<string, RelativeImageInput>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
         _inputView = _inputs.AsReadOnly();
+        _imageView = _images.AsReadOnly();
     }
 
     internal string HtmlPath { get; }
@@ -70,6 +78,44 @@ internal sealed class RelativeCssSource
 
     internal IReadOnlyList<RelativeCssInput> Inputs => _inputView;
     internal IReadOnlyList<RelativeHtmlPartialInput> HtmlPartials => _partialView is { } view ? view : Array.Empty<RelativeHtmlPartialInput>();
+    internal IReadOnlyList<RelativeImageInput> Images => _imageView;
+
+    internal RelativeImageInput ReadImageReference(string containingFile, string requested)
+    {
+        if (_projectRoot is null) throw new InvalidDataException("Relative image sources require an explicit project root.");
+        string path = ResolveProjectReference(containingFile, requested, "image input");
+        if (!IsContained(_projectRoot, path)) throw new InvalidDataException($"Image input '{requested}' escapes the project root.");
+        if (_imageByIdentity.TryGetValue(path, out RelativeImageInput? cached)) return cached;
+        RejectProjectDependency(path, requested, allowMissingFinalSegment: false, role: "image input");
+        if (string.Equals(path, HtmlPath, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+            throw new InvalidDataException($"Image input '{requested}' resolves to the HTML file.");
+
+        RelativeImageFormat format = Path.GetExtension(path).Equals(".svg", StringComparison.OrdinalIgnoreCase)
+            ? RelativeImageFormat.Svg : RelativeImageFormat.Png;
+        ArraySegment<byte> bytes = _reader.ReadBinary(path, $"Image input '{requested}'",
+            format == RelativeImageFormat.Png ? CanonicalPngPayload.MaximumDecodedBytes : CanonicalSvgPayload.MaximumDecodedBytes);
+        string payload = Convert.ToBase64String(bytes.Array!, bytes.Offset, bytes.Count);
+        try
+        {
+            if (format == RelativeImageFormat.Png)
+            {
+                if (!CanonicalPngPayload.IsValid(payload))
+                    throw new InvalidDataException("The image is not a canonical PNG within the supported size.");
+                _ = CanonicalPngPayload.DecodeImage(payload);
+            }
+            else
+            {
+                _ = Gubb.Assets.SvgImage.LoadSvg(bytes.AsSpan());
+            }
+        }
+        catch (Exception error) when (error is not OutOfMemoryException and not StackOverflowException)
+        { throw new InvalidDataException($"Image input '{requested}' is not supported: {error.Message}", error); }
+
+        var input = new RelativeImageInput(path, path, payload, bytes.Count, format);
+        _imageByIdentity.Add(path, input);
+        _images.Add(input);
+        return input;
+    }
 
     internal static string ValidateProjectRootAndHtml(string projectRoot, string htmlPath)
         => ValidateProjectRootPath(projectRoot, htmlPath, allowMissingFinalFile: false);

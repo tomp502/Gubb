@@ -44,6 +44,18 @@ internal sealed partial class GdiDrawingContext
         if (failure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
     }
 
+    public void DrawImage(CapturedIcon source, LogicalBounds bounds)
+    {
+        VerifyDrawing();
+        if (_emptyClip || bounds.Width <= 0 || bounds.Height <= 0) return;
+        NativeMethods.Rect destination = ToLocalPixels(bounds);
+        if (!Intersects(destination, _activeClip)) return;
+        long width = (long)destination.Right - destination.Left;
+        long height = (long)destination.Bottom - destination.Top;
+        if (width <= 0 || height <= 0 || width > int.MaxValue || height > int.MaxValue) return;
+        DrawImage(source.Resolve((int)width, (int)height), bounds);
+    }
+
     private void Blend(nint sourceDc, NativeMethods.Rect destination, int sourceWidth, int sourceHeight, byte sourceConstantAlpha)
     {
         long wide = (long)destination.Right - destination.Left, high = (long)destination.Bottom - destination.Top;
@@ -112,23 +124,25 @@ internal sealed partial class GdiDrawingContext
     internal sealed partial class GdiAlphaSurface : IDisposable
     {
         private nint _dc, _bitmap, _original, _bits;
-        private GdiAlphaSurface(nint dc, nint bitmap, nint original, nint bits) => (_dc, _bitmap, _original, _bits) = (dc, bitmap, original, bits);
+        private readonly GdiAlphaNativeOperations _native;
+        private GdiAlphaSurface(nint dc, nint bitmap, nint original, nint bits, GdiAlphaNativeOperations native) =>
+            (_dc, _bitmap, _original, _bits, _native) = (dc, bitmap, original, bits, native);
         internal nint DeviceContext => _dc;
         internal bool IsReleased => _dc == 0 && _bitmap == 0;
 
         internal static GdiAlphaSurface CreateImage(nint compatibleDc, DecodedRasterImage image, GdiRenderSession retirementOwner)
         {
+            GdiAlphaNativeOperations native = retirementOwner.AlphaNative;
             nint dc = 0, bitmap = 0, original = 0, bits = 0;
             try
             {
-                dc = NativeMethods.CreateCompatibleDC(compatibleDc);
+                dc = native.CreateCompatibleDC(compatibleDc);
                 if (dc == 0) throw new Win32Exception(Marshal.GetLastPInvokeError(), "CreateCompatibleDC failed for an alpha image.");
-                var info = BitmapInfo(image.Width, image.Height);
-                bitmap = NativeMethods.CreateDIBSection(compatibleDc, in info, NativeMethods.DibRgbColors, out bits, 0, 0);
+                bitmap = native.CreateAlphaDibSection(compatibleDc, image.Width, image.Height, out bits);
                 if (bitmap == 0 || bits == 0) throw new Win32Exception(Marshal.GetLastPInvokeError(), "CreateDIBSection failed for an alpha image.");
-                original = NativeMethods.SelectObject(dc, bitmap);
+                original = native.SelectObject(dc, bitmap);
                 if (original == 0 || original == -1) throw new Win32Exception(Marshal.GetLastPInvokeError(), "SelectObject failed for an alpha image.");
-                if (!NativeMethods.GdiFlush()) throw new Win32Exception(Marshal.GetLastPInvokeError(), "GdiFlush failed before staging alpha image pixels.");
+                if (!native.GdiFlush()) throw new Win32Exception(Marshal.GetLastPInvokeError(), "GdiFlush failed before staging alpha image pixels.");
                 ReadOnlySpan<byte> rgba = image.RgbaPixels;
                 unsafe
                 {
@@ -145,11 +159,11 @@ internal sealed partial class GdiDrawingContext
                         }
                     }
                 }
-                return new GdiAlphaSurface(dc, bitmap, original, bits);
+                return new GdiAlphaSurface(dc, bitmap, original, bits, native);
             }
             catch (Exception error)
             {
-                var surface = new GdiAlphaSurface(dc, bitmap, original, bits);
+                var surface = new GdiAlphaSurface(dc, bitmap, original, bits, native);
                 Exception? cleanupError = null;
                 try { surface.Dispose(); }
                 catch (Exception failure) { cleanupError = failure; }
@@ -169,6 +183,12 @@ internal sealed partial class GdiDrawingContext
             }
         };
 
+        internal static nint CreateAlphaDibSection(nint compatibleDc, int width, int height, out nint bits)
+        {
+            NativeMethods.BitmapInfo info = BitmapInfo(width, height);
+            return NativeMethods.CreateDIBSection(compatibleDc, in info, NativeMethods.DibRgbColors, out bits, 0, 0);
+        }
+
         public void Dispose()
         {
             List<Exception>? failures = null;
@@ -179,18 +199,18 @@ internal sealed partial class GdiDrawingContext
 
             if (_dc != 0 && _original != 0 && _original != -1)
             {
-                if (NativeMethods.SelectObject(_dc, _original) is 0 or -1)
+                if (_native.SelectObject(_dc, _original) is 0 or -1)
                     RecordFailure("SelectObject failed while restoring the original bitmap of an alpha surface.");
                 else _original = 0;
             }
             if (_dc != 0)
             {
-                if (!NativeMethods.DeleteDC(_dc)) RecordFailure("DeleteDC failed for an alpha surface.");
+                if (!_native.DeleteDC(_dc)) RecordFailure("DeleteDC failed for an alpha surface.");
                 else { _dc = 0; _original = 0; }
             }
             if (_bitmap != 0 && _dc == 0)
             {
-                if (!NativeMethods.DeleteObject(_bitmap)) RecordFailure("DeleteObject failed for an alpha bitmap.");
+                if (!_native.DeleteObject(_bitmap)) RecordFailure("DeleteObject failed for an alpha bitmap.");
                 else _bitmap = 0;
             }
             if (failures is { Count: 1 }) throw failures[0];

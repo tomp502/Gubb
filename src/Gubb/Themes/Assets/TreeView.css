@@ -1,0 +1,42 @@
+button.tree-caption,
+button.tree-empty,
+button.tree-disclosure {
+  box-sizing: border-box;
+  border-width: 0;
+  border-style: none;
+  border-radius: 0;
+  box-shadow: none;
+  outline: none;
+  background-image: none;
+  background-color: transparent;
+}
+
+button.tree-caption {
+  min-width: 16px;
+  height: 23px;
+  margin: 0;
+  padding: 1px 4px 3px;
+  text-align: left;
+}
+
+button.tree-empty {
+  min-width: 16px;
+  height: 23px;
+  margin: 0;
+  padding: 1px 4px 3px;
+  text-align: left;
+}
+
+button.tree-disclosure {
+  width: 16px;
+  height: 23px;
+  margin: 0;
+  padding: 0;
+  text-align: center;
+}
+
+button.tree-caption:focus:enabled,
+button.tree-empty:focus:enabled,
+button.tree-disclosure:focus:enabled {
+  outline-offset: -1px;
+}

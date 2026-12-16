@@ -4,7 +4,7 @@ using Gubb.Ui;
 
 namespace Gubb.Controls;
 
-public sealed partial class DataGrid
+public partial class DataGrid
 {
     private double _allocatedHeight;
     private double _rowsViewportHeight;
@@ -22,20 +22,29 @@ public sealed partial class DataGrid
     private UiElement _header = null!;
 
     private readonly record struct DataGridLayoutMetrics(double RowHeight, double HeaderHeight,
-        double ScrollBarThickness, double BaselineRowsViewportHeight, double DefaultAllocatedHeight)
+        double ScrollBarThickness, double BaselineRowsViewportHeight, double ValidationBandHeight,
+        double DefaultAllocatedHeight)
     {
-        internal static DataGridLayoutMetrics Capture()
+        internal static DataGridLayoutMetrics Capture(DataGrid? owner = null)
         {
-            double rowHeight = PositivePixels(FrameworkStyleDefaults.DataGridRowHeight.Value.Value, "row height");
-            double headerHeight = PositivePixels(FrameworkStyleDefaults.DataGridHeaderHeight.Value.Value, "header height");
-            double scrollBarThickness = PositivePixels(FrameworkStyleDefaults.DataGridScrollBarThickness.Value.Value, "scrollbar thickness");
-            double rowsViewportHeight = PositivePixels(FrameworkStyleDefaults.DataGridBaselineRowsViewportHeight.Value.Value,
-                "baseline rows viewport height");
+            double rowHeight = PositivePixels(Read(owner, StyleProperties.DataGridRowHeight,
+                FrameworkStyleDefaults.DataGridRowHeight.Value.Value), "row height");
+            double headerHeight = PositivePixels(Read(owner, StyleProperties.DataGridHeaderHeight,
+                FrameworkStyleDefaults.DataGridHeaderHeight.Value.Value), "header height");
+            double scrollBarThickness = PositivePixels(Read(owner, StyleProperties.DataGridScrollBarThickness,
+                FrameworkStyleDefaults.DataGridScrollBarThickness.Value.Value), "scrollbar thickness");
+            double rowsViewportHeight = PositivePixels(Read(owner, StyleProperties.DataGridBaselineRowsViewportHeight,
+                FrameworkStyleDefaults.DataGridBaselineRowsViewportHeight.Value.Value), "baseline rows viewport height");
+            double validationBandHeight = PositivePixels(Read(owner, StyleProperties.DataGridValidationBandHeight,
+                FrameworkStyleDefaults.DataGridValidationBandHeight.Value.Value), "validation band height");
             double allocatedHeight = headerHeight + rowsViewportHeight + scrollBarThickness;
             if (!double.IsFinite(allocatedHeight) || allocatedHeight <= headerHeight || allocatedHeight <= rowsViewportHeight)
                 throw new InvalidDataException("The compiled DataGrid baseline dimensions do not form a finite positive allocation.");
-            return new(rowHeight, headerHeight, scrollBarThickness, rowsViewportHeight, allocatedHeight);
+            return new(rowHeight, headerHeight, scrollBarThickness, rowsViewportHeight, validationBandHeight, allocatedHeight);
         }
+
+        private static LayoutLength Read(DataGrid? owner, StyleProperty<LayoutLength> property, LayoutLength fallback) =>
+            owner is not null && owner.TryGetEffectiveStyle(property, out EffectiveStyle<LayoutLength> style) ? style.Value : fallback;
 
         private static double PositivePixels(LayoutLength value, string name)
         {
@@ -47,8 +56,8 @@ public sealed partial class DataGrid
 
     private void InitialiseLayoutParts()
     {
-        _allocatedHeight = _metrics.DefaultAllocatedHeight;
-        _rowsViewportHeight = _metrics.BaselineRowsViewportHeight;
+        _allocatedHeight = LayoutMetrics.DefaultAllocatedHeight;
+        _rowsViewportHeight = LayoutMetrics.BaselineRowsViewportHeight;
         _horizontalViewport = new ScrollViewport();
         _rowsViewport = new ScrollViewport();
         _scrollContent = new UiElement { Tag = "div" };
@@ -76,29 +85,29 @@ public sealed partial class DataGrid
 
         _scrollContent.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         _scrollContent.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(_contentWidth));
-        _scrollContent.Add(_header);
+        _scrollContent.AddChild(_header);
 
         _rowsViewport.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
-        _rowsViewport.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(_metrics.BaselineRowsViewportHeight));
+        _rowsViewport.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(LayoutMetrics.BaselineRowsViewportHeight));
         _rowsViewport.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
-        _rowsViewport.Add(rows);
-        _scrollContent.Add(_rowsViewport);
+        _rowsViewport.AddChild(rows);
+        _scrollContent.AddChild(_rowsViewport);
 
-        _verticalScrollBar.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(_metrics.ScrollBarThickness));
-        _verticalScrollBar.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(_metrics.ScrollBarThickness));
+        _verticalScrollBar.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(LayoutMetrics.ScrollBarThickness));
+        _verticalScrollBar.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(LayoutMetrics.ScrollBarThickness));
         _verticalScrollBar.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(0));
-        _verticalScrollBar.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(_metrics.BaselineRowsViewportHeight));
+        _verticalScrollBar.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(LayoutMetrics.BaselineRowsViewportHeight));
         _verticalScrollBar.LocalStyle.Set(LayoutProperties.FlexShrink, 0);
 
         _verticalColumn.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
         _verticalColumn.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Column);
-        _verticalColumn.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(_metrics.ScrollBarThickness));
-        _verticalColumn.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(_metrics.ScrollBarThickness));
+        _verticalColumn.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(LayoutMetrics.ScrollBarThickness));
+        _verticalColumn.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(LayoutMetrics.ScrollBarThickness));
         _verticalColumn.LocalStyle.Set(LayoutProperties.FlexShrink, 0);
-        _headerGutter.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(_metrics.HeaderHeight));
+        _headerGutter.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(LayoutMetrics.HeaderHeight));
         _headerGutter.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(0));
-        _verticalColumn.Add(_headerGutter);
-        _verticalColumn.Add(_verticalScrollBar);
+        _verticalColumn.AddChild(_headerGutter);
+        _verticalColumn.AddChild(_verticalScrollBar);
 
         _viewportFrame.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
         _viewportFrame.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Row);
@@ -107,10 +116,10 @@ public sealed partial class DataGrid
         _horizontalViewportFrame.LocalStyle.Set(LayoutProperties.FlexGrow, 1d);
         _horizontalViewportFrame.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(0));
         _horizontalViewportFrame.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(0));
-        _horizontalViewportFrame.Add(_horizontalViewport);
-        _viewportFrame.Add(_horizontalViewportFrame);
-        _viewportFrame.Add(_verticalColumn);
-        _horizontalViewport.Add(_scrollContent);
+        _horizontalViewportFrame.AddChild(_horizontalViewport);
+        _viewportFrame.AddChild(_horizontalViewportFrame);
+        _viewportFrame.AddChild(_verticalColumn);
+        _horizontalViewport.AddChild(_scrollContent);
 
         _horizontalBarFrame.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
         _horizontalBarFrame.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Row);
@@ -119,34 +128,129 @@ public sealed partial class DataGrid
         _horizontalScrollBar.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(0));
         _horizontalScrollBar.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(0));
         _horizontalScrollBar.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
-        _horizontalScrollBar.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(_metrics.ScrollBarThickness));
+        _horizontalScrollBar.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(LayoutMetrics.ScrollBarThickness));
         _horizontalScrollBar.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(0));
-        _horizontalBarGutter.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(_metrics.ScrollBarThickness));
-        _horizontalBarGutter.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(_metrics.ScrollBarThickness));
+        _horizontalBarGutter.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(LayoutMetrics.ScrollBarThickness));
+        _horizontalBarGutter.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(LayoutMetrics.ScrollBarThickness));
         _horizontalBarGutter.LocalStyle.Set(LayoutProperties.FlexShrink, 0);
-        _horizontalBarFrame.Add(_horizontalScrollBar);
-        _horizontalBarFrame.Add(_horizontalBarGutter);
+        _horizontalBarFrame.AddChild(_horizontalScrollBar);
+        _horizontalBarFrame.AddChild(_horizontalBarGutter);
 
-        Add(_viewportFrame);
-        Add(_horizontalBarFrame);
-        SetAllocatedHeight(_metrics.DefaultAllocatedHeight);
+        AddChild(_viewportFrame);
+        AddChild(_horizontalBarFrame);
+        ApplyAllocatedHeight(LayoutMetrics.DefaultAllocatedHeight, ValidationStatusHeight);
     }
 
-    /// <summary>Sets the grid's total allocated height in logical pixels. The header and horizontal scrollbar are included.</summary>
-    /// <remarks>The remaining height is assigned to the vertically scrolling rows area. The compiled default allocation preserves the baseline header and rows viewport.</remarks>
+    /// <summary>Sets the grid's total allocated height in logical pixels.</summary>
+    /// <remarks>The allocation includes the visible validation band, header and horizontal scrollbar; the remaining height is assigned to the vertically scrolling rows area. The compiled default preserves the baseline header and rows viewport.</remarks>
+    /// <param name="height">The finite non-negative total height in logical pixels.</param>
     /// <exception cref="ArgumentOutOfRangeException">The height is negative or not finite.</exception>
     public void SetAllocatedHeight(double height)
     {
         VerifyOwnerThread();
         if (!double.IsFinite(height) || height < 0)
             throw new ArgumentOutOfRangeException(nameof(height), "The allocated height must be finite and non-negative.");
+        _allocatedHeightExplicit = true;
         _allocatedHeight = height;
         ApplyAllocatedHeight(height, ValidationStatusHeight);
     }
 
+    internal override bool ParticipatesInLayoutPreparation => true;
+
+    internal override bool PrepareLayout(Control? focusedControl, long focusedAttachment, bool allowStyleReuse)
+    {
+        VerifyOwnerThread();
+        DataGridLayoutMetrics next = DataGridLayoutMetrics.Capture(this);
+        bool metricsChanged = next != LayoutMetrics || !_layoutMetricsAllocationCurrent;
+        _preparedRowStyleReuseCandidates = Array.Empty<StyleResolver.StructuralReuseCandidate>();
+        _preparedRowStyleReuseEligible = false;
+        if (metricsChanged)
+        {
+            _preparedMetricStyleRegionRequired = true;
+            _preparedLayoutMetrics = next == _metrics ? null : next;
+            if (!_allocatedHeightExplicit) _allocatedHeight = next.DefaultAllocatedHeight;
+            _lastRealisedRowGeneration = -1;
+            ApplyMetricDerivedLayout(next, focusedControl);
+            if (!_layoutMetricsAllocationCurrent)
+                throw new InvalidOperationException("DataGrid metrics are not current after layout preparation.");
+        }
+
+        bool exactRowsNoOp = PrepareRealisedRowsForLayout(focusedControl, focusedAttachment,
+            allowStyleReuse && !metricsChanged);
+        return metricsChanged || !exactRowsNoOp;
+    }
+
+    internal override bool HasPendingLayoutStyleReuse => _pendingRowStyleReuse is not null;
+
+    internal override LayoutPreparationStyles GetPreparedLayoutStyles() =>
+        new(_preparedMetricStyleRegionRequired ? this : _rowsContainer,
+            _preparedRowStyleReuseCandidates, _preparedRowStyleReuseEligible);
+
+    private void ApplyMetricDerivedLayout(DataGridLayoutMetrics metrics, Control? focusedControl)
+    {
+        _layoutMetricsAllocationCurrent = false;
+        LayoutLength headerHeight = LayoutLength.Pixels(metrics.HeaderHeight);
+        SetLayoutValue(_header, LayoutProperties.Height, headerHeight);
+        SetLayoutValue(_header, LayoutProperties.MinHeight, headerHeight);
+        foreach (UiNode child in _header.InternalChildren)
+        {
+            if (child is not UiElement cell) continue;
+            SetLayoutValue(cell, LayoutProperties.Height, headerHeight);
+            SetLayoutValue(cell, LayoutProperties.MinHeight, headerHeight);
+        }
+        LayoutLength rowHeight = LayoutLength.Pixels(metrics.RowHeight);
+        foreach (RowState row in _realisedRows)
+        {
+            if (row.Element is not { } element) continue;
+            SetLayoutValue(element, LayoutProperties.Height, rowHeight);
+            SetLayoutValue(element, LayoutProperties.MinHeight, rowHeight);
+            foreach (CellDisplay display in row.Displays)
+            {
+                SetLayoutValue(display, LayoutProperties.Height, rowHeight);
+                SetLayoutValue(display, LayoutProperties.MinHeight, rowHeight);
+            }
+            if (row.DraftEditor is { } editor)
+            {
+                SetLayoutValue(editor, LayoutProperties.Height, rowHeight);
+                SetLayoutValue(editor, LayoutProperties.MinHeight, rowHeight);
+            }
+        }
+        ApplyAllocatedHeight(_allocatedHeight, ValidationStatusHeight, focusedControl);
+        _layoutMetricsAllocationCurrent = true;
+    }
+
+    internal override void AcceptPreparedLayout()
+    {
+        if (_preparedLayoutMetrics is { } prepared)
+        {
+            _metrics = prepared;
+            _preparedLayoutMetrics = null;
+        }
+        ClearPreparedRowStyleReuse();
+    }
+
+    internal override void DiscardPreparedLayout()
+    {
+        _pendingRowStyleReuse = null;
+        _activeRowStylePreparation = null;
+        ClearPreparedRowStyleReuse();
+        if (!_preparedLayoutMetrics.HasValue && _layoutMetricsAllocationCurrent) return;
+        _preparedLayoutMetrics = null;
+        if (!_allocatedHeightExplicit) _allocatedHeight = LayoutMetrics.DefaultAllocatedHeight;
+        _lastRealisedRowGeneration = -1;
+        if (!IsDisposed) ApplyMetricDerivedLayout(_metrics, null);
+    }
+
+    private void ClearPreparedRowStyleReuse()
+    {
+        _preparedRowStyleReuseCandidates = Array.Empty<StyleResolver.StructuralReuseCandidate>();
+        _preparedRowStyleReuseEligible = false;
+        _preparedMetricStyleRegionRequired = false;
+    }
+
     private void ReapplyAllocatedHeight() => ApplyAllocatedHeight(_allocatedHeight, ValidationStatusHeight);
 
-    private void ApplyAllocatedHeight(double allocatedHeight, double statusHeight)
+    private void ApplyAllocatedHeight(double allocatedHeight, double statusHeight, Control? focusedControl = null)
     {
         double actualStatusHeight = Math.Min(statusHeight, allocatedHeight);
         LayoutLength statusLength = LayoutLength.Pixels(actualStatusHeight);
@@ -155,10 +259,16 @@ public sealed partial class DataGrid
         SetLayoutValue(_validationLabel, LayoutProperties.MinHeight, statusLength);
 
         double layoutHeight = allocatedHeight - actualStatusHeight;
-        double horizontalBarHeight = Math.Min(_metrics.ScrollBarThickness, layoutHeight);
+        SetLayoutValue(_verticalScrollBar, LayoutProperties.Width, LayoutLength.Pixels(LayoutMetrics.ScrollBarThickness));
+        SetLayoutValue(_verticalScrollBar, LayoutProperties.MinWidth, LayoutLength.Pixels(LayoutMetrics.ScrollBarThickness));
+        SetLayoutValue(_verticalColumn, LayoutProperties.Width, LayoutLength.Pixels(LayoutMetrics.ScrollBarThickness));
+        SetLayoutValue(_verticalColumn, LayoutProperties.MinWidth, LayoutLength.Pixels(LayoutMetrics.ScrollBarThickness));
+        SetLayoutValue(_horizontalBarGutter, LayoutProperties.Width, LayoutLength.Pixels(LayoutMetrics.ScrollBarThickness));
+        SetLayoutValue(_horizontalBarGutter, LayoutProperties.MinWidth, LayoutLength.Pixels(LayoutMetrics.ScrollBarThickness));
+        double horizontalBarHeight = Math.Min(LayoutMetrics.ScrollBarThickness, layoutHeight);
         double viewportHeight = layoutHeight - horizontalBarHeight;
-        bool showHeader = viewportHeight >= _metrics.HeaderHeight;
-        double headerHeight = showHeader ? _metrics.HeaderHeight : 0;
+        bool showHeader = viewportHeight >= LayoutMetrics.HeaderHeight;
+        double headerHeight = showHeader ? LayoutMetrics.HeaderHeight : 0;
         double rowsHeight = Math.Max(0, viewportHeight - headerHeight);
 
         SetLayoutValue(this, LayoutProperties.Height, LayoutLength.Pixels(allocatedHeight));
@@ -176,7 +286,7 @@ public sealed partial class DataGrid
         SetLayoutValue(_verticalScrollBar, LayoutProperties.Height, LayoutLength.Pixels(rowsHeight));
         SetLayoutValue(_horizontalBarFrame, LayoutProperties.Height, LayoutLength.Pixels(horizontalBarHeight));
         _rowsViewportHeight = rowsHeight;
-        UpdateRealisedRows();
+        UpdateRealisedRows(pinnedControl: focusedControl);
     }
 
     private static void SetLayoutValue<T>(UiElement element, StyleProperty<T> property, T value)
@@ -187,8 +297,8 @@ public sealed partial class DataGrid
 
     private void ReplaceRows(UiElement oldRows, UiElement newRows)
     {
-        _rowsViewport.Remove(oldRows);
-        _rowsViewport.Add(newRows);
+        _rowsViewport.RemoveChild(oldRows);
+        _rowsViewport.AddChild(newRows);
     }
 
 }

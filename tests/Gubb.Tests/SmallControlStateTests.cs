@@ -56,7 +56,7 @@ public sealed class SmallControlStateTests
         var firstA = new RadioButton(firstGroup);
         var firstB = new RadioButton(firstGroup);
         var second = new RadioButton(secondGroup);
-        root.Add(firstA); root.Add(firstB); root.Add(second);
+        root.AddChild(firstA); root.AddChild(firstB); root.AddChild(second);
         var changes = new List<(RadioButton? Old, RadioButton? New)>();
         firstGroup.SelectionChanged += (_, args) => changes.Add((args.OldButton, args.NewButton));
 
@@ -78,7 +78,7 @@ public sealed class SmallControlStateTests
         using var group = new RadioButtonGroup(root);
         var enabled = new RadioButton(group);
         var disabled = new RadioButton(group) { IsEnabled = false };
-        root.Add(enabled); root.Add(disabled);
+        root.AddChild(enabled); root.AddChild(disabled);
         group.SelectedButton = enabled;
 
         disabled.SelectFromInput();
@@ -95,7 +95,7 @@ public sealed class SmallControlStateTests
         var root = new UiRoot();
         using var group = new RadioButtonGroup(root);
         var button = new RadioButton(group);
-        root.Add(button);
+        root.AddChild(button);
         var changes = new List<(RadioButton? Old, RadioButton? New)>();
         group.SelectionChanged += (_, args) => changes.Add((args.OldButton, args.NewButton));
         group.SelectedButton = button;
@@ -111,13 +111,14 @@ public sealed class SmallControlStateTests
     {
         var expander = new Expander("Details");
         var content = new Label { Text = "retained" };
-        expander.Content.Add(content);
+        expander.Content.AddChild(content);
         var body = (UiElement)expander.InternalChildren[1];
         ExpanderExpandedChangedEventArgs? change = null;
         expander.ExpandedChanged += (_, args) =>
         {
             Assert.That(expander.IsExpanded, Is.EqualTo(args.NewValue));
-            Assert.That(expander.HeaderButton.Caption, Is.EqualTo("[+] Details"));
+            Assert.That(expander.HeaderButton.Caption, Is.EqualTo("Details"));
+            AssertExpanderMarker(expander, expanded: false);
             Assert.That(body.LocalStyle.TryGet(LayoutProperties.Display, out LayoutDisplay display), Is.True);
             Assert.That(display, Is.EqualTo(LayoutDisplay.None));
             change = args;
@@ -143,7 +144,8 @@ public sealed class SmallControlStateTests
         expander.Caption = "Renamed";
 
         Assert.That(changes, Is.Zero);
-        Assert.That(expander.HeaderButton.Caption, Is.EqualTo("[-] Renamed"));
+        Assert.That(expander.HeaderButton.Caption, Is.EqualTo("Renamed"));
+        AssertExpanderMarker(expander, expanded: true);
     }
 
     [Test]
@@ -160,8 +162,18 @@ public sealed class SmallControlStateTests
         expander.IsExpanded = false;
 
         Assert.That(expander.IsExpanded, Is.True);
-        Assert.That(expander.HeaderButton.Caption, Is.EqualTo("[-] Nested"));
+        Assert.That(expander.HeaderButton.Caption, Is.EqualTo("Nested"));
+        AssertExpanderMarker(expander, expanded: true);
         Assert.That(changes, Is.EqualTo([(true, false), (false, true)]));
+    }
+
+    private static void AssertExpanderMarker(Expander expander, bool expanded)
+    {
+        var header = expander.InternalChildren[0];
+        var marker = (UiElement)header.InternalChildren[1];
+        Assert.That(marker.HasClass(expanded ? "expander-marker-expanded" : "expander-marker-collapsed"), Is.True);
+        Assert.That(marker.HasClass(expanded ? "expander-marker-collapsed" : "expander-marker-expanded"), Is.False);
+        Assert.That(marker, Is.Not.InstanceOf<Control>());
     }
 
     [Test]

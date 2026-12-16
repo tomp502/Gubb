@@ -6,10 +6,27 @@ using Gubb.Ui;
 namespace Gubb.Controls;
 
 /// <summary>A passive horizontal display of determinate progress from zero to one hundred.</summary>
-public sealed class ProgressBar : Control
+/// <remarks>Assigning <see cref="Value"/> clamps it to 0–100 and redraws only when the clamped value changes. The control does not advance progress itself.</remarks>
+public class ProgressBar : Control
 {
+    internal override string TestingControlKind => "ProgressBar";
+    internal override bool AddFrameworkStyleContribution(UiElement element, StyleResolver.FrameworkStyleContribution contribution)
+    {
+        if (!ReferenceEquals(element, this)) return false;
+        contribution.Discover(StyleProperties.BorderRadius);
+        contribution.Discover(StyleProperties.ProgressFillColor);
+        contribution.Add(FrameworkStyleDefaults.ProgressBarRadius);
+        contribution.Add(FrameworkStyleDefaults.ProgressBarFillColor);
+        return false;
+    }
+
+    internal override bool? EnabledSelectorState => IsEnabledForSelector;
+    internal override FrameworkStateDefaults GetFrameworkStateDefaults() =>
+        base.GetFrameworkStateDefaults() is { First: not null } inputFallback
+            ? inputFallback : new FrameworkStateDefaults(FrameworkStyleDefaults.ProgressBarBackground);
     private int _value;
 
+    /// <summary>Creates a progress display at zero.</summary>
     public ProgressBar() => AddClass("gubb-progress");
 
     /// <summary>Gets or sets progress from zero to one hundred. Values outside that range are clamped.</summary>
@@ -35,22 +52,31 @@ public sealed class ProgressBar : Control
     internal override ControlDrawing CaptureDrawing(ControlDrawingCaptureContext context = default)
     {
         VerifyOwnerThread();
-        RgbaColor? track = TryGetEffective(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> background)
-            ? background.Value : FrameworkStyleDefaults.BackgroundFor(this);
-        RgbColor fill = TryGetEffective(StyleProperties.Color, out EffectiveStyle<RgbColor> foreground)
-            ? foreground.Value : new RgbColor(37, 99, 235);
-        return new ProgressBarDrawing(_value, track, fill);
+        RgbaColor? track = TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> background)
+            ? background.Value : GetUnresolvedFrameworkBackground();
+        RgbColor fill = TryGetEffectiveStyle(StyleProperties.ProgressFillColor, out EffectiveStyle<RgbColor?> fillStyle) && fillStyle.Value is { } selectedFill
+            ? selectedFill
+            : TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> colour)
+                ? colour.Value : FrameworkStyleDefaults.ProgressBarUnresolvedFillColorValue;
+        double radius = TryGetEffectiveStyle(StyleProperties.BorderRadius, out EffectiveStyle<double> borderRadius)
+            ? borderRadius.Value : FrameworkStyleDefaults.ProgressBarRadius.Value.Value;
+        RgbColor highlight = new((byte)Math.Min(255, fill.R + 16), (byte)Math.Min(255, fill.G + 16), (byte)Math.Min(255, fill.B + 16));
+        var gradient = new CssVerticalGradient([new CssGradientStop(0, highlight), new CssGradientStop(1, fill)]);
+        return new ProgressBarDrawing(_value, context.SeparateBlockDecoration ? null : track, radius, gradient);
     }
 }
 
-internal sealed record ProgressBarDrawing(int Value, RgbaColor? TrackColour, RgbColor FillColour) : ControlDrawing
+internal sealed record ProgressBarDrawing(int Value, RgbaColor? TrackColour, double Radius,
+    CssVerticalGradient FillGradient) : ControlDrawing
 {
     internal override void Draw(IControlDrawingContext context, double width, double height)
     {
         if (!double.IsFinite(width) || !double.IsFinite(height) || width <= 0 || height <= 0) return;
+        double radius = double.IsFinite(Radius) ? Math.Clamp(Radius, 0, Math.Min(width, height) / 2) : 0;
         if (TrackColour is { } trackColour)
-            context.FillRectangle(new LogicalBounds(0, 0, width, height), trackColour);
+            context.DrawRoundedBox(new LogicalBounds(0, 0, width, height), radius, trackColour, 0, null, null);
         double fillWidth = width * (Math.Clamp(Value, 0, 100) / 100d);
-        if (fillWidth > 0) context.FillRectangle(new LogicalBounds(0, 0, fillWidth, height), FillColour);
+        if (fillWidth <= 0) return;
+        GradientPainter.DrawVertical(context, FillGradient, 0, 0, fillWidth, height, radius);
     }
 }

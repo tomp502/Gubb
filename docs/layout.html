@@ -3,61 +3,125 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light">
-  <title>Let the form resize — Gubb 0.8</title>
+  <meta name="color-scheme" content="dark light">
+  <script src="theme.js"></script>
+  <title>Let the form resize — Gubb 0.8.1</title>
   <link rel="stylesheet" href="docs.css">
   <link rel="stylesheet" href="code.css">
-  
   <script src="code.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#content">Skip to content</a>
-  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8</a></header>
+  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8.1</a></header>
   <div class="docs-layout">
     <nav class="docs-nav" aria-label="Documentation">
-        <a href="index.html">Gubb documentation</a>
-        <a href="first-application.html">Your first Gubb app</a>
-        <a href="layout.html" aria-current="page">Let the form resize</a>
-        <a href="events.html">Events</a>
-        <a href="binding.html">Binding</a>
-        <a href="styling.html">Styling</a>
-        <a href="windows.html">Windows</a>
-        <a href="designer.html">Designer</a>
-        <a href="testing.html">Testing</a>
-        <a href="components.html">Components</a>
-        <a href="build-and-distribute.html">Build and distribute</a>
-        <a href="compiled-format.html">Compiled form format</a>
-        <a href="reference.html">Quick reference</a>
-        <a href="recipes.html">Application recipes</a>
-        <a href="themes-and-frames.html">Themes and frames</a>
+      <a href="index.html">Docs home</a>
+      <a href="api/index.html">API reference</a>
+      <details class="guide-menu" open>
+        <summary>Guides</summary>
+        <details class="guide-group" open>
+          <summary>Get started</summary>
+          <a href="first-application.html">Your first Gubb app</a>
+          <a href="form-authoring.html">Three ways to build a form</a>
+          <a href="layout.html" aria-current="page">Let the form resize</a>
+          <a href="settings-form.html">Settings form</a>
+          <a href="calculator.html">Calculator</a>
+          <a href="build-and-distribute.html">Build and distribute</a>
+        </details>
+        <details class="guide-group">
+          <summary>Basics</summary>
+          <a href="button.html">Button</a>
+          <a href="label.html">Label</a>
+          <a href="link-label.html">LinkLabel</a>
+          <a href="check-box.html">CheckBox</a>
+          <a href="radio-button.html">RadioButton</a>
+          <a href="toggle-button.html">ToggleButton</a>
+        </details>
+        <details class="guide-group">
+          <summary>Text &amp; input</summary>
+          <a href="text-box.html">TextBox</a>
+          <a href="text-editor.html">TextEditor</a>
+          <a href="numeric-up-down.html">NumericUpDown</a>
+          <a href="domain-up-down.html">DomainUpDown</a>
+          <a href="combo-box.html">ComboBox</a>
+          <a href="drop-down-list.html">DropDownList</a>
+          <a href="date-picker.html">DatePicker</a>
+          <a href="calendar.html">Calendar</a>
+          <a href="time-picker.html">TimePicker</a>
+          <a href="colour-field.html">ColourField</a>
+          <a href="colour-picker.html">ColourPicker</a>
+          <a href="slider.html">Slider</a>
+        </details>
+        <details class="guide-group">
+          <summary>Lists &amp; data</summary>
+          <a href="list-box.html">ListBox</a>
+          <a href="list-view.html">ListView</a>
+          <a href="tree-view.html">TreeView</a>
+          <a href="data-grid.html">DataGrid</a>
+          <a href="property-grid.html">PropertyGrid</a>
+        </details>
+        <details class="guide-group">
+          <summary>Display &amp; commands</summary>
+          <a href="progress-bar.html">ProgressBar</a>
+          <a href="image.html">Image</a>
+          <a href="rectangle.html">Rectangle</a>
+          <a href="rich-text-view.html">RichTextView</a>
+          <a href="tool-bar.html">ToolBar</a>
+          <a href="status-bar.html">StatusBar</a>
+          <a href="bar-chart.html">BarChart</a>
+        </details>
+        <details class="guide-group">
+          <summary>Containers &amp; custom views</summary>
+          <a href="tab-view.html">TabView</a>
+          <a href="group-box.html">GroupBox</a>
+          <a href="expander.html">Expander</a>
+          <a href="split-container.html">SplitContainer</a>
+          <a href="scroll-panel.html">ScrollPanel</a>
+          <a href="scroll-bar.html">ScrollBar</a>
+          <a href="scroll-viewport.html">ScrollViewport</a>
+          <a href="custom-control.html">CustomControl</a>
+          <a href="ui-file-browser.html">UiFileBrowser</a>
+          <a href="ui-preview.html">UiPreview</a>
+          <a href="vulkan-canvas-control.html">VulkanCanvasControl</a>
+          <a href="hosted-vulkan-control.html">HostedVulkanControl</a>
+        </details>
+        <details class="guide-group">
+          <summary>Application guides</summary>
+          <a href="components.html">Components</a>
+          <a href="events.html">Events</a>
+          <a href="binding.html">Binding</a>
+          <a href="styling.html">Styling</a>
+          <a href="themes-and-frames.html">Themes and frames</a>
+          <a href="windows.html">Windows</a>
+          <a href="designer.html">Designer</a>
+          <a href="testing.html">Testing with UiPilot</a>
+          <a href="recipes.html">Application recipes</a>
+          <a href="compiled-format.html">Compiled form format</a>
+          <a href="reference.html">Quick reference</a>
+        </details>
+      </details>
     </nav>
     <main id="content" tabindex="-1"><article>
 <h1>Let the form resize</h1>
-<p class="lede">The window size is a host request. CSS arranges the retained controls inside the content box that the host supplies; it does not measure the outer frame.</p>
+<p class="lede">Give the form root the space supplied by its window, then use a column for the main content and a row for related actions.</p>
 
 <section aria-labelledby="model-heading">
-  <h2 id="model-heading">Size against the parent</h2>
-  <p>The Counter root, <code>.counter-form</code>, fills its available parent with <code>width: 100%</code> and <code>height: 100%</code>. Its <code>box-sizing: border-box</code> keeps the 20 CSS-pixel padding inside those declared dimensions. The two children form a centred column with a 12-pixel gap.</p>
-  <figure>
-    <div class="layout-figure" role="img" aria-label="Explanatory layout diagram: a root fills the available content box; twenty pixels of padding surround a centred label and button, separated by twelve pixels. This is not a captured Gubb window.">
-      <p class="figure-title">Counter content box · CSS pixels</p>
-      <div class="layout-root">
-        <span class="layout-root-label">.counter-form</span>
-        <div class="layout-controls">
-          <div class="layout-label">Count: 0</div>
-          <div class="layout-button">Increment</div>
-        </div>
-      </div>
-      <p class="figure-legend">Label: 32 px high · Button: 140 × 38 px · Gap: 12 px.</p>
-      <p class="figure-note">20 px padding is inside the root. The host’s outer frame is not part of this box.</p>
-    </div>
-    <figcaption>Conceptual diagram only; display scaling maps CSS pixels to physical pixels.</figcaption>
-  </figure>
+  <h2 id="model-heading">Set the root against the available area</h2>
+  <p>A form is laid out inside the window's content area, not its outer frame. The root below fills that area. <code>box-sizing: border-box</code> keeps its padding inside the declared width and height; without it, padding is added outside a content-box size.</p>
+  <pre><code class="language-html">&lt;link rel="stylesheet" href="CounterForm.css"&gt;
+&lt;div class="counter-form"&gt;
+  &lt;label id="count" class="counter-value"&gt;Count: 0&lt;/label&gt;
+  &lt;div class="counter-actions"&gt;
+    &lt;button id="increment" class="counter-increment"&gt;Increment&lt;/button&gt;
+    &lt;button id="reset" class="counter-reset"&gt;Reset&lt;/button&gt;
+  &lt;/div&gt;
+&lt;/div&gt;</code></pre>
+  <p>Replace <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/Counter/CounterForm.html"><code>samples/Shared/Counter/CounterForm.html</code></a> with this form. The top-level <code>counter-form</code> is a column: the count sits above the action row. The extra Reset button is a small variation on the shared sample.</p>
 </section>
 
 <section aria-labelledby="rules-heading">
-  <h2 id="rules-heading">Keep the controls’ sizes explicit</h2>
-  <p>The label remains 32 CSS pixels high and uses a 24-pixel font. The button remains 140 by 38 CSS pixels. These sizes do not expand just because the window is wider.</p>
+  <h2 id="rules-heading">Use a column and a small row</h2>
+  <p>The column centres the count and row with a 12-pixel gap. The nested row keeps its buttons side by side with an 8-pixel gap. The button sizes stay useful instead of expanding to fill the row.</p>
   <pre><code class="language-css">.counter-form {
   display: flex;
   flex-direction: column;
@@ -72,26 +136,102 @@
   padding: 20px;
 }
 .counter-value { height: 32px; font-size: 24px; }
-.counter-increment { width: 140px; height: 38px; font-size: 16px; }</code></pre>
-  <p>The zero minimums let the root shrink below its children’s natural minimum. They do not add scrolling or guarantee that the controls fit in an arbitrarily small window.</p>
+.counter-actions {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+.counter-increment, .counter-reset { width: 120px; height: 38px; }</code></pre>
+  <p>Use these root and row rules in <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/Counter/CounterForm.css"><code>CounterForm.css</code></a>, adding <code>.counter-actions</code> and <code>.counter-reset</code> while retaining any other sample-specific rules. The <code>100%</code> root size is meaningful because the window supplies a definite content size. The root's zero minimums let it fit that supplied area; they do not add scrolling. Leave enough width for both buttons and their gap.</p>
+  <p>CSS lengths are logical layout units. The host maps them to physical pixels for the display scale.</p>
 </section>
 
 <section aria-labelledby="resize-heading">
-  <h2 id="resize-heading">Try it in the running sample</h2>
-  <p>For this independent Counter example, open <code>Gubb.slnx</code> in the repository root, select <code>Gubb.Counter.Win32</code> as the startup project, choose its <strong>GDI renderer</strong> profile and press F5. Widen the window: the label and button should stay centred in the available content area with their 12-pixel gap. The padding stays within the root’s declared size. The <code>count</code> and <code>increment</code> IDs and C# click handler remain unchanged.</p>
+  <h2 id="resize-heading">Keep the C# actions attached to the same controls</h2>
+  <p>In <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/Counter/CounterForm.cs"><code>CounterForm.cs</code></a>, <code>_count</code> is already a field. Add the Reset lookup and handler to its <code>OnLoad</code> method as shown; the handlers update the same Label rather than rebuilding the form.</p>
+  <pre><code class="language-csharp">protected override void OnLoad(UiWindow window)
+{
+    Label count = GetControl&lt;Label&gt;("count");
+    Button increment = GetControl&lt;Button&gt;("increment");
+    Button reset = GetControl&lt;Button&gt;("reset");
+
+    _count = 7;
+    count.Text = $"Count: {_count}";
+    increment.Click += (_, _) =&gt; count.Text = $"Count: {++_count}";
+    reset.Click += (_, _) =&gt;
+    {
+        _count = 0;
+        count.Text = $"Count: {_count}";
+    };
+    _ = GubbTestHost.ConnectIfRequested(window);
+}</code></pre>
+  <p>Run the HTML version for this change. The shared handler now requires <code>reset</code>, so add that ID to each other version you intend to run, including the mixed version. Its <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/Counter/CounterForm.css">CSS</a> and <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/Counter/CounterForm.html">HTML</a> are built into the form resource by the project. See <a href="first-application.html">Your first Gubb app</a> for the package starter and build steps.</p>
+  <figure><img src="assets/27-counter-layout.png" alt="the wider Counter window after pressing Reset, showing Count: 0 above the two centred buttons"><figcaption>the wider Counter window after pressing Reset, showing Count: 0 above the two centred buttons</figcaption></figure>
 </section>
 
-<section aria-labelledby="mistakes-heading">
-  <h2 id="mistakes-heading">Three common layout mistakes</h2>
-  <ul>
-    <li><strong>An unresolved percentage.</strong> Percentage dimensions need a definite, non-cyclic parent size.</li>
-    <li><strong>Padding outside the box.</strong> A 100% content-box plus padding extends beyond the available parent size.</li>
-    <li><strong>Too little room for fixed controls.</strong> A fixed height does not grow when text wraps or a theme uses larger fonts; allow enough room for the contents.</li>
-  </ul>
-  <p>These examples use the current bounded layout behaviour. They do not imply browser-equivalent CSS or that every nested flex arrangement is supported.</p>
+<section aria-labelledby="xaml-heading">
+  <h2 id="xaml-heading">Use the supported XAML subset</h2>
+  <p>The current XAML compiler accepts a <code>View</code> root with nested <code>Panel</code>, <code>Label</code> and <code>Button</code> elements. It uses the same CSS classes, so the layout and C# event lookups stay the same:</p>
+  <pre><code class="language-xml">&lt;View xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      Css="CounterForm.css" Class="counter-form"&gt;
+  &lt;Label x:Name="count" Class="counter-value" Text="Count: 0" /&gt;
+  &lt;Panel Class="counter-actions"&gt;
+    &lt;Button x:Name="increment" Class="counter-increment" Text="Increment" /&gt;
+    &lt;Button x:Name="reset" Class="counter-reset" Text="Reset" /&gt;
+  &lt;/Panel&gt;
+&lt;/View&gt;</code></pre>
+  <p>This is the nested-layout variation for <code>samples/Shared/Counter/CounterForm.xaml</code>; keep the <code>CounterForm.css</code> resource name. It is a bounded Gubb subset, not WPF XAML. See <a href="styling.html">Styling</a> for the supported XAML and shared-CSS route.</p>
+</section>
+
+<section aria-labelledby="allocation-heading">
+  <h2 id="allocation-heading">Give the body the spare space</h2>
+  <p>For a form with actions at the bottom, keep the HTML above and append these rules. They use the same approach as the editor area in <a href="https://github.com/tomp502/Gubb/blob/main/samples/ProjectWorkbench/workbench.css">Project Workbench</a>. The label becomes the flexible body and the row keeps 44 logical pixels.</p>
+  <pre><code class="language-css">.counter-form { align-items: stretch; justify-content: flex-start; }
+.counter-value {
+  box-sizing: border-box;
+  height: auto;
+  min-height: 32px;
+  flex-basis: 0px;
+  flex-grow: 1;
+}
+.counter-actions {
+  box-sizing: border-box;
+  height: 44px;
+  min-height: 44px;
+  flex-shrink: 0;
+}
+.counter-actions &gt; button { box-sizing: border-box; }</code></pre>
+  <p>For a 360 × 180 <em>content area</em>, the 20px padding on each side leaves a 320 × 140 inner box. The 44px row and 12px gap leave 84px for the label. The row starts at y = 116. At 600 × 300 the row is 560px wide, starts at y = 236 and the label gets 204px. These figures assume the supplied rules and no additional margins or borders on the containers.</p>
+  <p>A block normally stacks children down the page. Flex distributes space along the chosen axis. In a column <code>justify-content</code> acts vertically and <code>align-items</code> horizontally. Swap those directions for a row. A gap separates siblings, a margin sits outside an individual box, and padding separates its content from its border.</p>
+  <p>An automatic size depends on context. A button can use its text and padding for its natural width, while an ordinary block can fill its parent’s width. Use <code>min-width</code> and <code>max-width</code> to limit a flexible size. A percentage height needs a definite parent height. In a column sized by its children, use their natural or explicit heights instead.</p>
+  <p>Below 128px of content height the padding, minimum label, gap and row no longer fit together. To keep everything reachable, give the window a useful minimum or put the growing content in a <a href="scroll-panel.html">ScrollPanel</a>. Clipping alone hides overflow. For an ordinary vertical CSS scrolling pane use a fixed-height block with <code>overflow-y: auto</code> and one block content child. Keep the action row outside it.</p>
+  <p>For a draggable division use a <a href="split-container.html">SplitContainer</a>. For C# construction see <a href="form-authoring.html">the Counter example</a>.</p>
+</section>
+
+<section aria-labelledby="bounds-heading">
+  <h2 id="bounds-heading">Read the last completed layout</h2>
+  <p>A width rule such as <code>100%</code> and the resulting box answer different questions. In code with <code>using Gubb.Ui;</code> and <code>using Gubb.Layout;</code>, inspect the effective rule and the child’s position relative to its parent:</p>
+  <pre><code class="language-csharp">static void Describe(UiRoot root, UiElement parent, UiElement child)
+{
+    if (child.TryGetEffectiveStyle(LayoutProperties.Width, out var width))
+        System.Console.WriteLine($"{width.Value} from {width.Source}");
+    if (root.TryGetLayoutBounds(child, parent, out var box))
+        System.Console.WriteLine(box.BorderBox);
+}</code></pre>
+  <p>The relative origin is the top left of the parent’s border box. A lookup can return false before layout or show the previous completed position while a change is pending. A requested <a href="scroll-viewport.html">scroll offset</a> can also differ from the displayed position until the next update. Read the result after layout instead of forcing an update on every input event.</p>
+  <p>See <a href="api/Gubb.Ui.UiRoot.html">UiRoot</a> for individual fragments and <a href="api/Gubb.Layout.LayoutProperties.html">LayoutProperties</a> for the typed sizing and spacing rules.</p>
+</section>
+
+<section aria-labelledby="next-heading">
+  <h2 id="next-heading">Continue with the controls</h2>
+  <p><a href="button.html">Place and use a Button</a>, <a href="label.html">display and update a Label</a>, or <a href="text-box.html">validate a TextBox</a>. The <a href="api/index.html">API reference</a> has member details.</p>
 </section>
     </article></main>
-    <footer>Gubb 0.8.0 is under construction. APIs and compiled form formats may change; no compatibility guarantee is made.</footer>
+    <footer>Gubb 0.8.1 · APIs and compiled form formats may change.</footer>
   </div>
 </body>
 </html>

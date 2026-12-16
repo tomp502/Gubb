@@ -42,7 +42,7 @@ internal sealed class CssTransitionsFormSample : IDisposable
             }
         });
         Root.SetStyleSheets([_prepared.StyleSheet]);
-        Root.Add(_prepared.Instance);
+        Root.AddChild(_prepared.Instance);
     }
 
     public void Dispose() => _prepared.Dispose();

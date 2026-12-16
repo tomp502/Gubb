@@ -8,6 +8,62 @@ namespace Gubb.Tests;
 public sealed class CompiledUiFactoryRollbackCoverageTests
 {
     [Test]
+    public void Derived_listview_selection_callback_cannot_reparent_the_factory_candidate_during_model_load()
+    {
+        var externalParent = new UiElement();
+        ReparentingListView.ExternalParent = externalParent;
+        try
+        {
+            CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault()
+                .UseControlFactory<ReparentingListView>("listview",
+                    construction => new ReparentingListView(construction));
+            var description = new CompiledUiDescription(
+            [
+                new CompiledNodeDefinition("element", tag: "form", content: [CompiledContent.Child(1)]),
+                new CompiledNodeDefinition("listview", id: "factory-list", tag: "div", properties:
+                    [new CompiledPropertyValue("model", CompiledValue.From(
+                        "{\"columns\":[{\"caption\":\"Name\",\"width\":100}],\"rows\":[[\"Alpha\"]],\"selectedIndex\":0}"))])
+            ]);
+
+            Exception error = Assert.Catch<Exception>(() => CompiledUiLoader.Prepare(description, registry: registry))!;
+
+            Assert.That(error, Is.TypeOf<InvalidOperationException>().Or.TypeOf<AggregateException>());
+            Assert.That(ReparentingListView.LastCreated, Is.Not.Null);
+            Assert.That(ReparentingListView.LastCreated!.IsDisposed, Is.False);
+            Assert.That(ReparentingListView.LastCreated.Parent, Is.SameAs(externalParent));
+            Assert.That(externalParent.Children, Does.Contain(ReparentingListView.LastCreated));
+        }
+        finally
+        {
+            ReparentingListView.ExternalParent = null;
+            externalParent.Dispose();
+        }
+    }
+
+    [Test]
+    public void Incompatible_registered_toggle_factory_is_rejected_and_retires_its_fresh_result()
+    {
+        UiElement? invalidCandidate = null;
+        CompiledUiRegistry registry = new CompiledUiRegistry()
+            .RegisterKind("element", static () => new UiElement())
+            .RegisterKind("togglebutton", () => invalidCandidate = new UiElement());
+        var description = new CompiledUiDescription(
+        [
+            new CompiledNodeDefinition("element", tag: "form", content: [CompiledContent.Child(1)]),
+            new CompiledNodeDefinition("togglebutton", id: "factory-toggle", tag: "button",
+                content: [new CompiledContent.Text("Pin")])
+        ]);
+
+        InvalidOperationException error = Assert.Throws<InvalidOperationException>(
+            () => CompiledUiLoader.Prepare(description, registry: registry))!;
+
+        Assert.That(error.Message, Does.Contain("ToggleButton or subclass"));
+        Assert.That(invalidCandidate, Is.Not.Null);
+        Assert.That(invalidCandidate!.IsDisposed, Is.True,
+            "The loader owns a fresh result returned by the selected factory, including when its type is invalid.");
+    }
+
+    [Test]
     public void Failed_component_load_preserves_adopted_component_and_private_subtree()
     {
         UiElement? component = null;
@@ -21,19 +77,19 @@ public sealed class CompiledUiFactoryRollbackCoverageTests
             {
                 component = new UiElement();
                 privateChild = new UiInstance();
-                component.Add(privateChild);
+                component.AddChild(privateChild);
                 return component;
             }))
             .RegisterComponent(new CompiledComponentRegistration("test.second", () =>
             {
                 successorOwner = new UiElement();
-                successorOwner.Add(component!);
+                successorOwner.AddChild(component!);
                 throw primary;
             }));
         registry.RegisterKind("tracked", () =>
         {
             independent = new UiElement();
-            _ = independent.RegisterBeforeDispose(() => independentCleanupCount++);
+            _ = independent.RegisterBeforeDisposeCallback(() => independentCleanupCount++);
             return independent;
         });
 
@@ -65,7 +121,7 @@ public sealed class CompiledUiFactoryRollbackCoverageTests
             {
                 component = new UiElement();
                 privateChild = new UiInstance();
-                component.Add(privateChild);
+                component.AddChild(privateChild);
                 return component;
             }))
             .RegisterComponent(new CompiledComponentRegistration("test.second", () => throw primary));
@@ -79,7 +135,7 @@ public sealed class CompiledUiFactoryRollbackCoverageTests
     }
 
     [Test]
-    public void Failed_component_load_preserves_foreign_child_grafted_into_captured_component()
+    public void Failed_component_load_disposes_child_grafted_into_captured_component()
     {
         UiElement? component = null;
         UiElement? foreignChild = null;
@@ -90,7 +146,7 @@ public sealed class CompiledUiFactoryRollbackCoverageTests
             .RegisterComponent(new CompiledComponentRegistration("test.second", () =>
             {
                 foreignChild = new UiElement();
-                component!.Add(foreignChild);
+                component!.AddChild(foreignChild);
                 throw primary;
             }));
         registry.RegisterKind("tracked", () => independent = new UiElement());
@@ -100,15 +156,14 @@ public sealed class CompiledUiFactoryRollbackCoverageTests
 
         Assert.That(ContainsExceptionIdentity(error, primary), Is.True);
         Assert.That(component, Is.Not.Null);
-        Assert.That(component!.IsDisposed, Is.False);
+        Assert.That(component!.IsDisposed, Is.True);
         Assert.That(foreignChild, Is.Not.Null);
-        Assert.That(foreignChild!.IsDisposed, Is.False);
-        Assert.That(foreignChild.Parent, Is.SameAs(component));
+        Assert.That(foreignChild!.IsDisposed, Is.True);
         Assert.That(independent!.IsDisposed, Is.True);
     }
 
     [Test]
-    public void Failed_component_load_rejects_detach_and_reinsert_of_captured_child()
+    public void Failed_component_load_disposes_same_parent_reinserted_component_descendants()
     {
         UiElement? component = null;
         UiElement? privateScope = null;
@@ -123,15 +178,15 @@ public sealed class CompiledUiFactoryRollbackCoverageTests
                 privateScope = new UiInstance();
                 originalParent = new UiElement();
                 privateChild = new UiElement();
-                privateScope.Add(originalParent);
-                originalParent.Add(privateChild);
-                component.Add(privateScope);
+                privateScope.AddChild(originalParent);
+                originalParent.AddChild(privateChild);
+                component.AddChild(privateScope);
                 return component;
             }))
             .RegisterComponent(new CompiledComponentRegistration("test.second", () =>
             {
-                originalParent!.Remove(privateChild!);
-                originalParent.Add(privateChild!);
+                originalParent!.RemoveChild(privateChild!);
+                originalParent.AddChild(privateChild!);
                 throw primary;
             }));
         registry.RegisterKind("tracked", () => independent = new UiElement());
@@ -141,12 +196,13 @@ public sealed class CompiledUiFactoryRollbackCoverageTests
 
         Assert.That(ContainsExceptionIdentity(error, primary), Is.True);
         Assert.That(component, Is.Not.Null);
-        Assert.That(component!.IsDisposed, Is.False);
+        Assert.That(component!.IsDisposed, Is.True);
         Assert.That(originalParent, Is.Not.Null);
-        Assert.That(originalParent!.IsDisposed, Is.False);
+        Assert.That(originalParent!.IsDisposed, Is.True);
+        Assert.That(privateScope, Is.Not.Null);
+        Assert.That(privateScope!.IsDisposed, Is.True);
         Assert.That(privateChild, Is.Not.Null);
-        Assert.That(privateChild!.IsDisposed, Is.False);
-        Assert.That(privateChild.Parent, Is.SameAs(originalParent));
+        Assert.That(privateChild!.IsDisposed, Is.True);
         Assert.That(independent!.IsDisposed, Is.True);
     }
 
@@ -166,10 +222,10 @@ public sealed class CompiledUiFactoryRollbackCoverageTests
         registry.RegisterKind("callback", () =>
         {
             callbackNode = new UiElement();
-            _ = callbackNode.RegisterBeforeDispose(() =>
+            _ = callbackNode.RegisterBeforeDisposeCallback(() =>
             {
                 successorOwner = new UiElement();
-                successorOwner.Add(laterComponent!);
+                successorOwner.AddChild(laterComponent!);
                 throw cleanup;
             });
             return callbackNode;
@@ -177,7 +233,7 @@ public sealed class CompiledUiFactoryRollbackCoverageTests
         registry.RegisterKind("tracked", () =>
         {
             independent = new UiElement();
-            _ = independent.RegisterBeforeDispose(() => independentCleanupCount++);
+            _ = independent.RegisterBeforeDisposeCallback(() => independentCleanupCount++);
             return independent;
         });
         registry.RegisterKind<UiElement>("failure", () => throw primary);
@@ -213,9 +269,9 @@ public sealed class CompiledUiFactoryRollbackCoverageTests
                     ?? throw new AssertionException("The compiled TreeView must expose its constructor viewport.");
                 adoptedPart = viewport.InternalChildren[0] as UiElement
                     ?? throw new AssertionException("The viewport must contain its constructor content root.");
-                ((UiElement)tree.InternalChildren[0]).Remove(adoptedPart);
+                ((UiElement)tree.InternalChildren[0]).RemoveChild(adoptedPart);
                 adoptedOwner = new UiElement();
-                adoptedOwner.Add(adoptedPart);
+                adoptedOwner.AddChild(adoptedPart);
             }
             return new UiElement();
         }));
@@ -305,8 +361,8 @@ public sealed class CompiledUiFactoryRollbackCoverageTests
                 swatch = activeField.Swatch;
                 editor = activeField.Editor;
                 foreign = new UiElement();
-                activeField.Remove(editor);
-                foreign.Add(editor);
+                activeField.RemoveChild(editor);
+                foreign.AddChild(editor);
                 return new UiElement();
             });
         var description = new CompiledUiDescription(
@@ -348,7 +404,7 @@ public sealed class CompiledUiFactoryRollbackCoverageTests
             {
                 ColourField activeField = field ?? throw new AssertionException("The colour field factory must run before the mutator.");
                 external = new UiElement();
-                activeField.Add(external);
+                activeField.AddChild(external);
                 return new UiElement();
             });
         var description = new CompiledUiDescription(
@@ -369,5 +425,22 @@ public sealed class CompiledUiFactoryRollbackCoverageTests
         Assert.That(external, Is.Not.Null);
         Assert.That(external!.IsDisposed, Is.False);
         Assert.That(external.Parent, Is.Null);
+    }
+
+    private sealed class ReparentingListView : ListView
+    {
+        internal static UiElement? ExternalParent { get; set; }
+        internal static ReparentingListView? LastCreated { get; private set; }
+
+        internal ReparentingListView(CompiledControlConstruction construction) : base(construction)
+        {
+            LastCreated = this;
+        }
+
+        protected override void OnSelectionChanged(ListViewSelectionChangedEventArgs args)
+        {
+            base.OnSelectionChanged(args);
+            if (args.NewItem is not null) ExternalParent!.AddChild(this);
+        }
     }
 }

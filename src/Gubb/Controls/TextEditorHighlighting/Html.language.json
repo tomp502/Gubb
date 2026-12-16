@@ -1,8 +1,0 @@
-{
-  "id": "html-lexical-v1",
-  "rules": [
-    { "pattern": "<!--[\\s\\S]*?-->", "style": "comment" },
-    { "pattern": "<\\/?[A-Za-z][A-Za-z0-9:-]*(?:\\s+[A-Za-z_:][A-Za-z0-9:._-]*(?:\\s*=\\s*(?:\"[^\"]*\"|'[^']*'|[^\\s'\"=<>`]+))?)*\\s*/?>", "style": "tag" },
-    { "pattern": "&(?:#[0-9]+|#x[0-9A-Fa-f]+|[A-Za-z][A-Za-z0-9]{0,31});", "style": "entity" }
-  ]
-}

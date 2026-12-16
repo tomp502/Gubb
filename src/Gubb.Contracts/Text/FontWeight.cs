@@ -1,3 +1,10 @@
 namespace Gubb.Styling;
 
-public enum FontWeight { Normal = 400, Bold = 700 }
+/// <summary>The supported text weight used by prepared and drawn text.</summary>
+public enum FontWeight
+{
+    /// <summary>Normal weight, corresponding to CSS weight 400.</summary>
+    Normal = 400,
+    /// <summary>Bold weight, corresponding to CSS weight 700.</summary>
+    Bold = 700
+}

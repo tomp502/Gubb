@@ -2,9 +2,9 @@ using Gubb.TextLayout;
 
 namespace Gubb.Rendering.Vulkan;
 
-internal readonly record struct TextKey(string Text, int Size, string? FontFamily = null, Gubb.Styling.FontWeight Weight = Gubb.Styling.FontWeight.Normal)
+internal readonly record struct TextKey(string Text, int Size, string? FontFamily = null, Gubb.Styling.FontWeight Weight = Gubb.Styling.FontWeight.Normal, bool Italic = false)
 {
-    internal static TextKey From(VulkanText text) => new(text.Text, PhysicalSize(text.FontSize), text.FontFamily, text.Weight);
+    internal static TextKey From(VulkanText text) => new(text.Text, PhysicalSize(text.FontSize), text.FontFamily, text.Weight, text.Italic);
     internal static TextKey From(VulkanEditableLine line) => new(line.Text, PhysicalSize(line.FontSize), line.FontFamily, line.Weight);
 
     private static int PhysicalSize(double size)
@@ -16,7 +16,7 @@ internal readonly record struct TextKey(string Text, int Size, string? FontFamil
     }
 }
 
-internal readonly record struct GlyphKey(int FaceId, uint Index, int Size);
+internal readonly record struct GlyphKey(int FaceId, uint Index, int Size, bool Italic = false);
 internal sealed record AtlasGlyph(GlyphBitmap Bitmap, int X, int Y);
 
 // Bitmap coverage and atlas placement stay together; shaped text runs live in the renderer.
@@ -102,7 +102,7 @@ internal sealed class TextAtlas
                 previous.Glyphs.TryGetValue(key, out AtlasGlyph? glyph))
                 bitmaps.Add(key, glyph.Bitmap);
             else
-                bitmaps.Add(key, (HarfBuzzFreeTypeTextProvider.IsJetBrainsMonoFaceId(key.FaceId) ? editorProvider : provider)?.Rasterize(key.Index, key.Size, key.FaceId)
+                bitmaps.Add(key, (HarfBuzzFreeTypeTextProvider.IsJetBrainsMonoFaceId(key.FaceId) ? editorProvider : provider)?.Rasterize(key.Index, key.Size, key.FaceId, key.Italic)
                     ?? throw new NotSupportedException($"Text font face {key.FaceId} is unavailable."));
         }
         return bitmaps;

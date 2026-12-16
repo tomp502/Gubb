@@ -1,5 +1,5 @@
 <style>
-  * { display: block; box-sizing: content-box; width: auto; height: auto; }
+  :where(#app), :where(#app) * { display: block; box-sizing: content-box; width: auto; height: auto; }
   #app { padding-left: 8px; padding-right: 8px; padding-top: 8px; padding-bottom: 8px; }
   #heading { font-size: 22px; height: 30px; margin-bottom: 8px; }
   #layout { display: flex; flex-direction: column; height: 430px; width: 100%; max-width: 960px; box-sizing: border-box; gap: 8px; padding-left: 8px; padding-right: 8px; padding-top: 8px; padding-bottom: 8px; border-left-width: 1px; border-right-width: 1px; border-top-width: 1px; border-bottom-width: 1px; border-left-style: solid; border-right-style: solid; border-top-style: solid; border-bottom-style: solid; }
@@ -17,13 +17,14 @@
   .choice { font-size: 14px; height: 34px; width: 100%; flex-basis: 34px; flex-shrink: 0; min-width: 0px; min-height: 34px; }
   .read { font-size: 15px; padding-left: 6px; padding-right: 6px; padding-top: 3px; padding-bottom: 3px; }
   .echo { font-size: 12px; min-height: 0px; }
+  .natural-column-demo { display: flex; flex-direction: column; width: 100%; height: auto; flex-basis: auto; flex-grow: 0; flex-shrink: 0; min-width: 0px; gap: 2px; }
   #paragraph { font-size: 14px; min-height: 0px; text-align: center; }
   .warm { display: inline; color: #ffbf40; }
   .cool { display: inline; color: #70d6ff; }
   #change { font-size: 14px; height: 28px; flex-basis: 28px; flex-shrink: 0; min-height: 0px; }
   #status { font-size: 11px; height: 48px; flex-basis: 48px; flex-shrink: 0; min-height: 0px; }
   .margin-note { font-size: 11px; height: 16px; margin-top: 10px; margin-bottom: 14px; }
-  #second-note { margin-top: 6px; margin-bottom: 0px; }
+  #second-note { margin-top: 6px; margin-bottom: 0px; width: 220px; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #transition-box { display: block; width: 240px; height: 96px; background-color: #315d92; border-radius: 0px; transition: border-radius 1s linear; }
   #transition-box:hover { border-radius: 40px; }
   #transition-hit { display: block; width: 240px; height: 96px; background-color: transparent; color: #ffffff; }
@@ -57,7 +58,10 @@
           <option value="ember">Ember</option>
         </select>
         <label id="selection-echo" class="echo">Selection changes appear here.</label>
-        <label id="echo" class="echo">Read keeps this instance's value separate.</label>
+        <div id="natural-column-demo" class="natural-column-demo">
+          <label id="echo" class="echo">Read keeps this instance's value separate.</label>
+          <label id="natural-column-detail" class="echo">This column keeps its children's natural height.</label>
+        </div>
       </div>
       <div id="right" class="panel" data-gubb-instance="true">
         <label id="title" class="panel-title">Second instance</label>
@@ -95,5 +99,5 @@
     <label id="status">Read either field to report its scoped geometry, then change the font, width and paragraph alignment.</label>
   </div>
   <label id="first-note" class="margin-note">These ordinary block margins collapse.</label>
-  <label id="second-note" class="margin-note">The adjoining gap uses the larger margin.</label>
+  <label id="second-note" class="margin-note">The adjoining gap uses the larger margin, while this longer note stays on one line and shows its clipped ending.</label>
 </div>

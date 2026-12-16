@@ -1,11 +1,5 @@
 {
   "profiles": {
-    "Capture - Calculator designer": {
-      "commandName": "Executable",
-      "executablePath": "$(TargetDir)$(TargetName).exe",
-      "workingDirectory": "$(TargetDir)",
-      "commandLineArgs": "\"$(ProjectDir)..\\..\\samples\\Calculator\\calculator.html\""
-    },
     "Gubb.Designer": {
       "commandName": "Executable",
       "executablePath": "$(TargetDir)$(TargetName).exe",

@@ -1,0 +1,8 @@
+{
+  "profiles": {
+    "Gubb.UiPilot.Runner": {
+      "commandName": "Project",
+      "commandLineArgs": "--help"
+    }
+  }
+}

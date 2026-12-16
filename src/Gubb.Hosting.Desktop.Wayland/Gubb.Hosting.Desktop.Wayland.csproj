@@ -4,6 +4,7 @@
     <AssemblyName>Gubb.Hosting.Desktop</AssemblyName>
     <RootNamespace>Gubb.Hosting</RootNamespace>
     <DefineConstants>$(DefineConstants);GUBB_DESKTOP_WAYLAND</DefineConstants>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../Gubb.Hosting.Desktop/GubbApplication.cs" Link="GubbApplication.cs" />

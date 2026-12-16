@@ -33,7 +33,7 @@ public sealed class IndicatorButton : CustomControl
     protected override CustomContentMeasurement MeasureIntrinsicContent(CustomControlMeasureInput input) =>
         new(20, 20, 20);
 
-    protected override void CaptureContent(CustomControlPaintInput input, CustomDrawingBuilder drawing)
+    protected override void BuildContentDrawing(CustomControlPaintInput input, CustomDrawingBuilder drawing)
     {
         double side = Math.Min(14, Math.Min(input.ContentBounds.Width, input.ContentBounds.Height));
         if (side <= 0) return;

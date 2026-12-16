@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <script src="theme.js"></script>
+  <title>Fit a PNG inside an Image — Gubb 0.8.1</title>
+  <link rel="stylesheet" href="docs.css">
+  <link rel="stylesheet" href="code.css">
+  <script src="code.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8.1</a></header>
+  <div class="docs-layout">
+    <nav class="docs-nav" aria-label="Documentation">
+      <a href="index.html">Docs home</a>
+      <a href="api/index.html">API reference</a>
+      <details class="guide-menu" open>
+        <summary>Guides</summary>
+        <details class="guide-group">
+          <summary>Get started</summary>
+          <a href="first-application.html">Your first Gubb app</a>
+          <a href="form-authoring.html">Three ways to build a form</a>
+          <a href="layout.html">Let the form resize</a>
+          <a href="settings-form.html">Settings form</a>
+          <a href="calculator.html">Calculator</a>
+          <a href="build-and-distribute.html">Build and distribute</a>
+        </details>
+        <details class="guide-group">
+          <summary>Basics</summary>
+          <a href="button.html">Button</a>
+          <a href="label.html">Label</a>
+          <a href="link-label.html">LinkLabel</a>
+          <a href="check-box.html">CheckBox</a>
+          <a href="radio-button.html">RadioButton</a>
+          <a href="toggle-button.html">ToggleButton</a>
+        </details>
+        <details class="guide-group">
+          <summary>Text &amp; input</summary>
+          <a href="text-box.html">TextBox</a>
+          <a href="text-editor.html">TextEditor</a>
+          <a href="numeric-up-down.html">NumericUpDown</a>
+          <a href="domain-up-down.html">DomainUpDown</a>
+          <a href="combo-box.html">ComboBox</a>
+          <a href="drop-down-list.html">DropDownList</a>
+          <a href="date-picker.html">DatePicker</a>
+          <a href="calendar.html">Calendar</a>
+          <a href="time-picker.html">TimePicker</a>
+          <a href="colour-field.html">ColourField</a>
+          <a href="colour-picker.html">ColourPicker</a>
+          <a href="slider.html">Slider</a>
+        </details>
+        <details class="guide-group">
+          <summary>Lists &amp; data</summary>
+          <a href="list-box.html">ListBox</a>
+          <a href="list-view.html">ListView</a>
+          <a href="tree-view.html">TreeView</a>
+          <a href="data-grid.html">DataGrid</a>
+          <a href="property-grid.html">PropertyGrid</a>
+        </details>
+        <details class="guide-group" open>
+          <summary>Display &amp; commands</summary>
+          <a href="progress-bar.html">ProgressBar</a>
+          <a href="image.html" aria-current="page">Image</a>
+          <a href="rectangle.html">Rectangle</a>
+          <a href="rich-text-view.html">RichTextView</a>
+          <a href="tool-bar.html">ToolBar</a>
+          <a href="status-bar.html">StatusBar</a>
+          <a href="bar-chart.html">BarChart</a>
+        </details>
+        <details class="guide-group">
+          <summary>Containers &amp; custom views</summary>
+          <a href="tab-view.html">TabView</a>
+          <a href="group-box.html">GroupBox</a>
+          <a href="expander.html">Expander</a>
+          <a href="split-container.html">SplitContainer</a>
+          <a href="scroll-panel.html">ScrollPanel</a>
+          <a href="scroll-bar.html">ScrollBar</a>
+          <a href="scroll-viewport.html">ScrollViewport</a>
+          <a href="custom-control.html">CustomControl</a>
+          <a href="ui-file-browser.html">UiFileBrowser</a>
+          <a href="ui-preview.html">UiPreview</a>
+          <a href="vulkan-canvas-control.html">VulkanCanvasControl</a>
+          <a href="hosted-vulkan-control.html">HostedVulkanControl</a>
+        </details>
+        <details class="guide-group">
+          <summary>Application guides</summary>
+          <a href="components.html">Components</a>
+          <a href="events.html">Events</a>
+          <a href="binding.html">Binding</a>
+          <a href="styling.html">Styling</a>
+          <a href="themes-and-frames.html">Themes and frames</a>
+          <a href="windows.html">Windows</a>
+          <a href="designer.html">Designer</a>
+          <a href="testing.html">Testing with UiPilot</a>
+          <a href="recipes.html">Application recipes</a>
+          <a href="compiled-format.html">Compiled form format</a>
+          <a href="reference.html">Quick reference</a>
+        </details>
+      </details>
+    </nav>
+    <main id="content" tabindex="-1"><article>
+<h1>Fit a PNG inside an Image</h1>
+<p class="lede">Display a logo in a fixed box while keeping its aspect ratio. Gubb centres the scaled image, leaving spare space on either side or above and below.</p>
+
+<h2>Place the Image</h2>
+<p>In the <a href="first-application.html">starter project</a>, replace <code>Form.html</code> with this markup. Copy <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/Assets/RasterA.png">RasterA.png</a> beside the form. The build reads the relative path and embeds the PNG in the compiled form.</p>
+<pre><code class="language-html">&lt;style&gt;
+  .result { display: block; height: 26px; }
+  .logo { display: block; width: 160px; height: 110px; }
+&lt;/style&gt;
+&lt;div&gt;
+  &lt;label id="result" class="result"&gt;Ready&lt;/label&gt;
+  &lt;img id="logo" class="logo" src="RasterA.png"&gt;
+&lt;/div&gt;</code></pre>
+
+<h2>Read the original dimensions</h2>
+<p>Replace <code>StarterForm.OnLoad</code> and remove the unused <code>_count</code> field.</p>
+<pre><code class="language-csharp">protected override void OnLoad(UiWindow window)
+{
+    Label result = GetControl&lt;Label&gt;("result");
+    Image logo = GetControl&lt;Image&gt;("logo");
+    if (logo.Source is { } image)
+        result.Text = $"Source: {image.Width} × {image.Height} pixels";
+}</code></pre>
+<p>The readout gives the dimensions of the source PNG. Change the CSS width and rebuild to change the display size without changing those numbers.</p>
+<figure><img src="assets/48-starter-image.png" alt="the Gubb starter with RasterA.png fitted in the logo box and its pixel dimensions above"><figcaption>the Gubb starter with RasterA.png fitted in the logo box and its pixel dimensions above</figcaption></figure>
+
+<h2>Build it in C#</h2>
+<p>To load a file at runtime instead, add <code>using Gubb.Assets;</code> and <code>using Gubb.Layout;</code>. Pass the actual path to RasterA.png. This version reads the file when called, so it must still be available.</p>
+<pre><code class="language-csharp">static Image MakeLogo(string pngPath)
+{
+    using var stream = System.IO.File.OpenRead(pngPath);
+    var logo = new Image { Source = RasterImage.LoadPng(stream) };
+    logo.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(160));
+    logo.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(110));
+    return logo;
+}</code></pre>
+<p>Call <code>parent.AddChild(MakeLogo(pngPath))</code> in your layout. <code>LoadPng</code> reads the image before the stream closes. Standalone Image accepts raster content. For an SVG on a button, see <a href="styling.html">control artwork</a>.</p>
+<p class="note-box"><strong>N.B.</strong> Gubb XAML has no <code>Image</code> element. Use the HTML or C# route above.</p>
+<p>See the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/AuthoredImage/authored-image.html">authored-image.html</a> and <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/RasterImageSample.cs">RasterImageSample.cs</a> examples and the <a href="api/Gubb.Controls.Image.html">Image API</a>.</p>
+    </article></main>
+    <footer>Gubb 0.8.1 · APIs and compiled form formats may change.</footer>
+  </div>
+</body>
+</html>

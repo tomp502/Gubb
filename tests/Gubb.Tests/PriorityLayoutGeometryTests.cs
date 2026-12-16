@@ -16,7 +16,7 @@ public sealed class PriorityLayoutGeometryTests
         var root = new UiRoot();
         var target = new UiElement();
         target.AddClass("target");
-        root.Add(target);
+        root.AddChild(target);
         root.SetStyleSheets([
             new StyleSheet([
                 new StyleRule(".target", new StyleDeclaration<LayoutDisplay>(LayoutProperties.Display, StyleValue<LayoutDisplay>.From(LayoutDisplay.None))),
@@ -61,9 +61,9 @@ public sealed class PriorityLayoutGeometryTests
         var fixedItem = new UiElement();
         fixedItem.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         fixedItem.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(60));
-        container.Add(growing);
-        container.Add(fixedItem);
-        root.Add(container);
+        container.AddChild(growing);
+        container.AddChild(fixedItem);
+        root.AddChild(container);
 
         new StyleResolver().Update(root);
         InlineTextPreparer measureEmptyInline = (_, _, fontSize, width, _, _, _) =>

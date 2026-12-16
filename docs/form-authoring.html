@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <script src="theme.js"></script>
+  <title>Build the same counter in HTML, XAML or C# — Gubb 0.8.1</title>
+  <link rel="stylesheet" href="docs.css">
+  <link rel="stylesheet" href="code.css">
+  <script src="code.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8.1</a></header>
+  <div class="docs-layout">
+    <nav class="docs-nav" aria-label="Documentation">
+      <a href="index.html">Docs home</a>
+      <a href="api/index.html">API reference</a>
+      <details class="guide-menu" open>
+        <summary>Guides</summary>
+        <details class="guide-group" open>
+          <summary>Get started</summary>
+          <a href="first-application.html">Your first Gubb app</a>
+          <a href="form-authoring.html" aria-current="page">Three ways to build a form</a>
+          <a href="layout.html">Let the form resize</a>
+          <a href="settings-form.html">Settings form</a>
+          <a href="calculator.html">Calculator</a>
+          <a href="build-and-distribute.html">Build and distribute</a>
+        </details>
+        <details class="guide-group">
+          <summary>Basics</summary>
+          <a href="button.html">Button</a>
+          <a href="label.html">Label</a>
+          <a href="link-label.html">LinkLabel</a>
+          <a href="check-box.html">CheckBox</a>
+          <a href="radio-button.html">RadioButton</a>
+          <a href="toggle-button.html">ToggleButton</a>
+        </details>
+        <details class="guide-group">
+          <summary>Text &amp; input</summary>
+          <a href="text-box.html">TextBox</a>
+          <a href="text-editor.html">TextEditor</a>
+          <a href="numeric-up-down.html">NumericUpDown</a>
+          <a href="domain-up-down.html">DomainUpDown</a>
+          <a href="combo-box.html">ComboBox</a>
+          <a href="drop-down-list.html">DropDownList</a>
+          <a href="date-picker.html">DatePicker</a>
+          <a href="calendar.html">Calendar</a>
+          <a href="time-picker.html">TimePicker</a>
+          <a href="colour-field.html">ColourField</a>
+          <a href="colour-picker.html">ColourPicker</a>
+          <a href="slider.html">Slider</a>
+        </details>
+        <details class="guide-group">
+          <summary>Lists &amp; data</summary>
+          <a href="list-box.html">ListBox</a>
+          <a href="list-view.html">ListView</a>
+          <a href="tree-view.html">TreeView</a>
+          <a href="data-grid.html">DataGrid</a>
+          <a href="property-grid.html">PropertyGrid</a>
+        </details>
+        <details class="guide-group">
+          <summary>Display &amp; commands</summary>
+          <a href="progress-bar.html">ProgressBar</a>
+          <a href="image.html">Image</a>
+          <a href="rectangle.html">Rectangle</a>
+          <a href="rich-text-view.html">RichTextView</a>
+          <a href="tool-bar.html">ToolBar</a>
+          <a href="status-bar.html">StatusBar</a>
+          <a href="bar-chart.html">BarChart</a>
+        </details>
+        <details class="guide-group">
+          <summary>Containers &amp; custom views</summary>
+          <a href="tab-view.html">TabView</a>
+          <a href="group-box.html">GroupBox</a>
+          <a href="expander.html">Expander</a>
+          <a href="split-container.html">SplitContainer</a>
+          <a href="scroll-panel.html">ScrollPanel</a>
+          <a href="scroll-bar.html">ScrollBar</a>
+          <a href="scroll-viewport.html">ScrollViewport</a>
+          <a href="custom-control.html">CustomControl</a>
+          <a href="ui-file-browser.html">UiFileBrowser</a>
+          <a href="ui-preview.html">UiPreview</a>
+          <a href="vulkan-canvas-control.html">VulkanCanvasControl</a>
+          <a href="hosted-vulkan-control.html">HostedVulkanControl</a>
+        </details>
+        <details class="guide-group">
+          <summary>Application guides</summary>
+          <a href="components.html">Components</a>
+          <a href="events.html">Events</a>
+          <a href="binding.html">Binding</a>
+          <a href="styling.html">Styling</a>
+          <a href="themes-and-frames.html">Themes and frames</a>
+          <a href="windows.html">Windows</a>
+          <a href="designer.html">Designer</a>
+          <a href="testing.html">Testing with UiPilot</a>
+          <a href="recipes.html">Application recipes</a>
+          <a href="compiled-format.html">Compiled form format</a>
+          <a href="reference.html">Quick reference</a>
+        </details>
+      </details>
+    </nav>
+    <main id="content" tabindex="-1"><article>
+<h1>Build the same counter in HTML, XAML or C#</h1>
+<p class="lede">Three ways to put a Label and a Button on screen, with one C# action. Each starts at 7. Press Increment and the label changes to Count: 8.</p>
+
+<section aria-labelledby="choose">
+  <h2 id="choose">Choose where to describe the form</h2>
+  <p>Use HTML and CSS for the widest range of authored controls. Use Gubb XAML for a small layout of panels, labels and buttons. Build the tree in C# when the controls depend on data you only have at run time. All three routes create Gubb controls and use the same layout and input code.</p>
+  <p>To try the compiled versions from a source checkout, run one of these commands at the repository root. Replace <code>html</code> with <code>xaml</code> or <code>mixed</code> to compare them. The Windows example uses GDI. The Wayland one requires a Wayland session and Vulkan.</p>
+  <pre><code class="language-powershell">dotnet run --project samples/Gubb.Counter.Win32 -- --gdi --ui html
+dotnet run --project samples/Gubb.Counter.Wayland -- --ui xaml</code></pre>
+  <p>For your own copy, start from <a href="first-application.html">the starter project</a>. Put this shared behaviour in <code>CounterLogic.cs</code>. The <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/Counter/CounterForm.cs">source sample</a> keeps the equivalent code in the form.</p>
+  <pre><code class="language-csharp">using Gubb.Controls;
+
+internal static class CounterLogic
+{
+    public static void Connect(Label count, Button increment)
+    {
+        int value = 7;
+        count.Text = $"Count: {value}";
+        increment.Click += (_, _) =&gt; count.Text = $"Count: {++value}";
+    }
+}</code></pre>
+  <figure><img src="assets/25-counter-count-8.png" alt="the Counter app after one press of Increment, with Count: 8 visible"><figcaption>the Counter app after one press of Increment, with Count: 8 visible</figcaption></figure>
+</section>
+
+<section aria-labelledby="html">
+  <h2 id="html">Name the controls in HTML</h2>
+  <p>Save this as <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/Counter/CounterForm.html">CounterForm.html</a> in a <code>Forms</code> folder. The outer <code>div</code> groups the controls. The IDs are for C# lookup, while the classes select layout rules.</p>
+  <pre><code class="language-html">&lt;link rel="stylesheet" href="CounterForm.css"&gt;
+&lt;div class="counter-form"&gt;
+  &lt;label id="count" class="counter-value"&gt;Count: 0&lt;/label&gt;
+  &lt;button id="increment" class="counter-increment"&gt;Increment&lt;/button&gt;
+&lt;/div&gt;</code></pre>
+  <p>Put <code>CounterForm.css</code> beside it. These rules centre the pair and keep a 12-pixel gap when the window grows. The <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/Counter/CounterForm.css">complete stylesheet</a> also includes hover and mixed-style rules.</p>
+  <pre><code class="language-css">.counter-form {
+  display: flex; flex-direction: column; box-sizing: border-box;
+  width: 100%; height: 100%; min-width: 0; min-height: 0;
+  align-items: center; justify-content: center; gap: 12px; padding: 20px;
+}
+.counter-value { height: 32px; font-size: 24px; }
+.counter-increment { width: 140px; height: 38px; font-size: 16px; }</code></pre>
+  <p>HTML supports control-specific markup too. For example, <code>input type="text"</code> creates a <a href="text-box.html">TextBox</a> and <code>textarea</code> creates a <a href="text-editor.html">TextEditor</a>. See the <a href="reference.html">quick reference</a> for mappings and <a href="components.html">components</a> for reusable parts and scoped IDs.</p>
+</section>
+
+<section aria-labelledby="xaml">
+  <h2 id="xaml">Reuse the CSS in Gubb XAML</h2>
+  <p>Save <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/Counter/CounterForm.xaml">CounterForm.xaml</a> next to the same stylesheet. <code>x:Name</code> supplies the same lookup key as the HTML ID. A <code>Panel</code> can group controls inside the root <code>View</code>.</p>
+  <pre><code class="language-xml">&lt;View xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Css="CounterForm.css" Class="counter-form"&gt;
+  &lt;Label x:Name="count" Class="counter-value" Text="Count: 0" /&gt;
+  &lt;Button x:Name="increment" Class="counter-increment" Text="Increment" /&gt;
+&lt;/View&gt;</code></pre>
+  <p>In the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/Counter/CounterForm.Mixed.xaml">mixed example</a>, an implicit Button style in <code>View.Resources</code> supplies a width of 130. The class rule sets 140 and a literal <code>Width="160"</code> on the Button overrides it. The extra <code>counter-mixed</code> class activates this important rule in the complete stylesheet, so the final width is 150 pixels.</p>
+  <pre><code class="language-css">.counter-mixed .counter-increment { width: 150px !important; }</code></pre>
+  <p>Both HTML <code>onclick</code> and XAML Button <code>Click</code> can name a handler supplied by the form. Here <code>Connect</code> already subscribes in C#, so leave those attributes out to avoid a second invocation. See <a href="events.html">events</a> for named handlers.</p>
+  <p class="note-box"><strong>N.B.</strong> Gubb XAML supports View, Panel, Label and Button. It has no general WPF templates or binding expressions. For form fields, use HTML or C#.</p>
+</section>
+
+<section aria-labelledby="compiled">
+  <h2 id="compiled">Open an embedded form</h2>
+  <p>For a package-based starter with both files, replace the existing <code>GubbForm</code> item with the following group’s two items. Use one item if you only created one file. The build resolves linked CSS relative to each file. The in-memory <a href="api/Gubb.Xaml.XamlUiCompiler.html">XAML compiler</a> takes a diagnostic name but does not load a linked file from it.</p>
+  <pre><code class="language-xml">&lt;ItemGroup&gt;
+  &lt;GubbForm Include="Forms/CounterForm.html" OutputFile="CounterForm.gubb"
+            ResourceName="Gubb.Counter.CounterForm.gubb" /&gt;
+  &lt;GubbForm Include="Forms/CounterForm.xaml" OutputFile="CounterForm.Xaml.gubb"
+            ResourceName="Gubb.Counter.CounterForm.Xaml.gubb" /&gt;
+&lt;/ItemGroup&gt;</code></pre>
+  <p>Keep the starter’s <code>Program.cs</code>. Replace <code>StarterForm.cs</code> with the code below, keeping the namespace generated for your project (<code>HelloGubb</code> in this example). To open the XAML form, change just the resource name to <code>Gubb.Counter.CounterForm.Xaml.gubb</code>.</p>
+  <pre><code class="language-csharp">using Gubb.Controls;
+using Gubb.Hosting;
+
+namespace HelloGubb;
+
+internal sealed class StarterForm : UiForm
+{
+    internal StarterForm()
+        : base("Gubb.Counter.CounterForm.gubb", new UiWindowOptions("Counter", 360, 180))
+    {
+    }
+
+    protected override void OnLoad(UiWindow window) =&gt;
+        CounterLogic.Connect(GetControl&lt;Label&gt;("count"), GetControl&lt;Button&gt;("increment"));
+}</code></pre>
+  <p>The <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.Counter.Win32/Gubb.Counter.Win32.csproj">Windows</a> and <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.Counter.Wayland/Gubb.Counter.Wayland.csproj">Wayland</a> source projects use <code>GubbStarterForm</code> for the shared files. They also compile <code>Gubb.Counter.CounterForm.Mixed.gubb</code>. See <a href="compiled-format.html">how the build embeds the form</a> and the <a href="api/Gubb.Hosting.UiForm.html">UiForm reference</a>.</p>
+</section>
+
+<section aria-labelledby="direct">
+  <h2 id="direct">Construct the tree directly in C#</h2>
+  <p>For this Windows alternative use the same <code>CounterLogic.cs</code> and replace the starter’s <code>Program.cs</code>. Remove the unused <code>GubbForm</code> item and <code>StarterForm.cs</code>. The local layout properties centre the controls without a CSS file.</p>
+  <pre><code class="language-csharp">using Gubb.Controls;
+using Gubb.Hosting;
+using Gubb.Hosting.Win32;
+using Gubb.Layout;
+using Gubb.Ui;
+
+internal static class Program
+{
+    [STAThread]
+    private static void Main()
+    {
+        using var root = new UiRoot();
+        var panel = new UiElement();
+        panel.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+        panel.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Column);
+        panel.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Percentage(100));
+        panel.LocalStyle.Set(LayoutProperties.AlignItems, FlexAlignItems.Center);
+        panel.LocalStyle.Set(LayoutProperties.JustifyContent, FlexJustifyContent.Center);
+        panel.LocalStyle.Set(LayoutProperties.Gap, 12d);
+        root.AddChild(panel);
+
+        var count = new Label { Id = "count" };
+        var increment = new Button("Increment") { Id = "increment" };
+        increment.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(140));
+        increment.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(38));
+        panel.AddChild(count);
+        panel.AddChild(increment);
+        CounterLogic.Connect(count, increment);
+
+        using var context = Win32Hosting.CreateContext(
+            Win32Hosting.CreateGdiRendering(), new UiContextOptions());
+        context.OpenWindow(UiContent.Automatic(root), new UiWindowOptions("Counter", 360, 180));
+        context.Run();
+    }
+}</code></pre>
+  <p>The <a href="api/Gubb.Hosting.UiContext.html">context</a> runs the window loop. When the last window closes, the context is disposed first, then the caller’s root and its children. For a larger C# tree using a compiled stylesheet, see <a href="https://github.com/tomp502/Gubb/blob/main/samples/Calculator/Program.cs">Calculator</a> and <a href="styling.html">styling</a>.</p>
+</section>
+    </article></main>
+    <footer>Gubb 0.8.1 · APIs and compiled form formats may change.</footer>
+  </div>
+</body>
+</html>

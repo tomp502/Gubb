@@ -1,8 +1,8 @@
 using Gubb.Hosting;
 using Gubb.Contracts.Hosting;
 using Gubb.Controls;
-using Gubb.Testing;
-using Gubb.Testing.Protocol;
+using Gubb.UiPilot;
+using Gubb.UiPilot.Protocol;
 using NUnit.Framework;
 
 namespace Gubb.Project.Tests;

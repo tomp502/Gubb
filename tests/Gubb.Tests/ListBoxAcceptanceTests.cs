@@ -127,8 +127,8 @@ public sealed class ListBoxAcceptanceTests
         {
             Button row = value.Rows[0];
             adoptedText = (UiText)row.InternalChildren.Single();
-            Assert.That(row.Parent!.Remove(row), Is.True);
-            adoptedParent.Add(row);
+            Assert.That(row.Parent!.RemoveChild(row), Is.True);
+            adoptedParent.AddChild(row);
             throw new InvalidOperationException("Acceptance failure after ListBox model construction.");
         }, value => capture = value);
 
@@ -188,7 +188,7 @@ public sealed class ListBoxAcceptanceTests
         var attachedRoot = new UiRoot();
         attachedRoot.SetThemeStyleSheets([]);
         var attached = new ListBox();
-        attachedRoot.Add(attached);
+        attachedRoot.AddChild(attached);
         using var coordinator = new ControlCoordinator(attachedRoot, static () => { }, measureText: Measure);
         coordinator.Update(new LogicalBounds(0, 0, 220, 160));
         var firstAttachedItem = new ListItem("attached first");
@@ -216,7 +216,7 @@ public sealed class ListBoxAcceptanceTests
         var second = new ListItem("Alpine");
         var third = new ListItem("Beta");
         list.AddItem(first); list.AddItem(second); list.AddItem(third);
-        root.Add(list);
+        root.AddChild(list);
         var coordinator = new ControlCoordinator(root, static () => { }, measureText: Measure);
         coordinator.Update(new LogicalBounds(0, 0, 260, 180));
         list.SelectedItem = first;
@@ -264,7 +264,7 @@ public sealed class ListBoxAcceptanceTests
         var survivor = new ListItem("Survivor") { IsChecked = true };
         list.AddItem(removed);
         list.AddItem(survivor);
-        root.Add(list);
+        root.AddChild(list);
         using var coordinator = new ControlCoordinator(root, static () => { }, measureText: Measure);
         var viewport = new LogicalBounds(0, 0, 260, 180);
         coordinator.Update(viewport);
@@ -302,7 +302,7 @@ public sealed class ListBoxAcceptanceTests
         Button row = list.Row(item)!;
         UiText run = (UiText)row.InternalChildren.Single();
         var changes = new List<UiChangeKind>();
-        list.AttachTreeClassified(Environment.CurrentManagedThreadId, changes.Add);
+        list.AttachTreeWithChangeDetails((_, kind) => changes.Add(kind));
 
         item.Text = "after";
         Assert.That(row.Caption, Is.EqualTo("after"));

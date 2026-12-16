@@ -70,7 +70,7 @@ public sealed class CssColourAndDeclarationCoverageTests
     {
         var root = new UiRoot();
         var target = Element("target");
-        root.Add(target);
+        root.AddChild(target);
         var registry = CompiledUiRegistry.CreateDefault();
         BorderRadiusTransition parsedTransition = CssSelectedValueParser.ParseBorderRadiusTransition("background-color 0.25s linear");
         object outline = Deferred(registry, "outline", "2px solid #123456");
@@ -115,7 +115,7 @@ public sealed class CssCustomPropertyCoverageTests
         var root = new UiRoot();
         var parent = Element("parent");
         var child = Element("child");
-        parent.Add(child); root.Add(parent);
+        parent.AddChild(child); root.AddChild(parent);
         root.SetStyleSheets([new StyleSheet([
             Rule(".parent", Custom("--accent", "hwb(240 0% 0%)")),
             Rule(".child", Deferred("color", "var(--accent)"))
@@ -132,12 +132,12 @@ public sealed class CssCustomPropertyCoverageTests
     public void MissingVariableUsesFallbackAndReportsNoDiagnostic()
     {
         var root = new UiRoot();
-        var child = Element("target"); root.Add(child);
+        var child = Element("target"); root.AddChild(child);
         root.SetStyleSheets([new StyleSheet([Rule(".target", Deferred("color", "var(--missing, #123456)"))])]);
 
         new StyleResolver().Update(root);
 
-        Assert.That(child.TryGetEffective(StyleProperties.Color, out var style), Is.True);
+        Assert.That(child.TryGetEffectiveStyle(StyleProperties.Color, out var style), Is.True);
         Assert.That(style.Value, Is.EqualTo(new RgbColor(18, 52, 86)));
         Assert.That(root.StyleDiagnostics, Is.Empty);
     }
@@ -148,7 +148,7 @@ public sealed class CssCustomPropertyCoverageTests
         var root = new UiRoot();
         var target = Element("target");
         target.Id = "target";
-        root.Add(target);
+        root.AddChild(target);
         root.SetStyleSheets([new StyleSheet([
             Rule(".target", new StyleDeclaration<RgbColor>(StyleProperties.Color,
                 StyleValue<RgbColor>.From(new RgbColor(170, 0, 1)))),
@@ -157,7 +157,7 @@ public sealed class CssCustomPropertyCoverageTests
 
         new StyleResolver().Update(root);
 
-        Assert.That(target.TryGetEffective(StyleProperties.Color, out EffectiveStyle<RgbColor> effective), Is.True);
+        Assert.That(target.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> effective), Is.True);
         Assert.That(effective.Value, Is.EqualTo(new RgbColor(18, 52, 86)));
         Assert.That(effective.Source.Origin, Is.EqualTo(StyleOrigin.Author));
         Assert.That(root.StyleDiagnostics, Is.Empty);
@@ -174,7 +174,7 @@ public sealed class CssCustomPropertyCoverageTests
         root.LocalStyle.Set(StyleProperties.Color, new RgbColor(18, 52, 86));
         var target = Element("target");
         target.Id = "target";
-        root.Add(target);
+        root.AddChild(target);
         root.SetStyleSheets([new StyleSheet([
             Rule(".target", new StyleDeclaration<RgbColor>(StyleProperties.Color,
                 StyleValue<RgbColor>.From(new RgbColor(1, 2, 3)))),
@@ -183,7 +183,7 @@ public sealed class CssCustomPropertyCoverageTests
 
         new StyleResolver().Update(root);
 
-        Assert.That(target.TryGetEffective(StyleProperties.Color, out EffectiveStyle<RgbColor> effective), Is.True);
+        Assert.That(target.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> effective), Is.True);
         Assert.That(effective.Value, Is.EqualTo(new RgbColor(18, 52, 86)),
             "An unsupported winning reset must not restore the lower declaration.");
         Assert.That(effective.Source, Is.EqualTo(new StyleSource(StyleOrigin.Inherited, "#target", 1, 1, root)));
@@ -201,8 +201,8 @@ public sealed class CssCustomPropertyCoverageTests
         var parent = Element("parent");
         var target = Element("target");
         target.Id = "target";
-        parent.Add(target);
-        root.Add(parent);
+        parent.AddChild(target);
+        root.AddChild(parent);
         root.SetStyleSheets([new StyleSheet([
             Rule(".parent", new StyleDeclaration<RgbColor>(StyleProperties.Color,
                 StyleValue<RgbColor>.From(new RgbColor(18, 52, 86)))),
@@ -213,7 +213,7 @@ public sealed class CssCustomPropertyCoverageTests
 
         new StyleResolver().Update(root);
 
-        Assert.That(target.TryGetEffective(StyleProperties.Color, out EffectiveStyle<RgbColor> effective), Is.True);
+        Assert.That(target.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> effective), Is.True);
         Assert.That(effective.Value, Is.EqualTo(new RgbColor(18, 52, 86)));
         Assert.That(effective.Source.Origin, Is.EqualTo(StyleOrigin.Inherited));
         Assert.That(effective.Source.InheritedFrom, Is.SameAs(parent));
@@ -227,7 +227,7 @@ public sealed class CssCustomPropertyCoverageTests
     public void VariableCycleCanUseAPropertyFallback()
     {
         var root = new UiRoot();
-        var child = Element("target"); root.Add(child);
+        var child = Element("target"); root.AddChild(child);
         root.SetStyleSheets([new StyleSheet([
             Rule(".target", Custom("--a", "var(--b)"), Custom("--b", "var(--a)"), Deferred("color", "var(--a, red)"))
         ])]);
@@ -249,12 +249,12 @@ public sealed class CssCustomPropertyCoverageTests
         var fromC = Element("from-c");
         var fromSelf = Element("from-self");
         var fromSafe = Element("from-safe");
-        root.Add(variables);
-        variables.Add(fromA);
-        variables.Add(fromB);
-        variables.Add(fromC);
-        variables.Add(fromSelf);
-        variables.Add(fromSafe);
+        root.AddChild(variables);
+        variables.AddChild(fromA);
+        variables.AddChild(fromB);
+        variables.AddChild(fromC);
+        variables.AddChild(fromSelf);
+        variables.AddChild(fromSafe);
         root.SetStyleSheets([new StyleSheet([
             Rule(".outer", Custom("--outside", "#123456")),
             Rule(".variables",
@@ -286,7 +286,7 @@ public sealed class CssCustomPropertyCoverageTests
     {
         var root = new UiRoot();
         var parent = Element("parent");
-        var child = Element("child"); parent.Add(child); root.Add(parent);
+        var child = Element("child"); parent.AddChild(child); root.AddChild(parent);
         root.SetStyleSheets([new StyleSheet([
             Rule(".parent", new StyleDeclaration<RgbColor>(StyleProperties.Color, StyleValue<RgbColor>.From(new RgbColor(20, 40, 60))), Custom("--bad", "14px")),
             Rule(".child", Deferred("color", "var(--bad)"))
@@ -304,7 +304,7 @@ public sealed class CssCustomPropertyCoverageTests
     public void DeferredGapShorthandSubstitutesBothTypedLonghands()
     {
         var root = new UiRoot();
-        var child = Element("target"); root.Add(child);
+        var child = Element("target"); root.AddChild(child);
         root.SetStyleSheets([new StyleSheet([
             Rule(".target", Custom("--space", "3px 9px"), DeferredShorthand("gap", "var(--space)"))
         ])]);
@@ -321,7 +321,7 @@ public sealed class CssCustomPropertyCoverageTests
     public void InvalidDeferredShorthandDoesNotPartiallyApplyItsComponents()
     {
         var root = new UiRoot();
-        var child = Element("target"); root.Add(child);
+        var child = Element("target"); root.AddChild(child);
         root.SetStyleSheets([new StyleSheet([
             Rule(".target", Custom("--space", "3px nonsense"), DeferredShorthand("gap", "var(--space)"))
         ])]);
@@ -338,7 +338,7 @@ public sealed class CssCustomPropertyCoverageTests
     public void MoreSpecificCustomPropertyWinsAndCarriesItsCascadeSource()
     {
         var root = new UiRoot();
-        var child = Element("target"); child.Id = "chosen"; root.Add(child);
+        var child = Element("target"); child.Id = "chosen"; root.AddChild(child);
         root.SetStyleSheets([new StyleSheet([
             Rule(".target", Custom("--accent", "red")),
             Rule("#chosen", Custom("--accent", "blue"), Deferred("color", "var(--accent)"))
@@ -347,7 +347,7 @@ public sealed class CssCustomPropertyCoverageTests
 
         resolver.Update(root);
 
-        Assert.That(child.TryGetEffective(StyleProperties.Color, out var effective), Is.True);
+        Assert.That(child.TryGetEffectiveStyle(StyleProperties.Color, out var effective), Is.True);
         Assert.That(effective.Value, Is.EqualTo(new RgbColor(0, 0, 255)));
         Assert.That(effective.Source.Selector, Is.EqualTo("#chosen"));
         Assert.That(effective.Source.Origin, Is.EqualTo(StyleOrigin.Author));
@@ -411,7 +411,7 @@ public sealed class CssExtendedSelectorCoverageTests
         var first = Element("item");
         var other = Element("other");
         var second = Element("item");
-        list.Add(ignored); list.Add(first); list.Add(other); list.Add(second); root.Add(list);
+        list.AddChild(ignored); list.AddChild(first); list.AddChild(other); list.AddChild(second); root.AddChild(list);
         var selector = Selector.Parse(".item:nth-child(3 of .item, .other)");
 
         Assert.That(selector.TryMatch(second, out var specificity), Is.True);
@@ -425,7 +425,7 @@ public sealed class CssExtendedSelectorCoverageTests
         var root = new UiRoot();
         var list = new UiElement();
         var first = Element("item"); var middle = Element("ignored"); var last = Element("item");
-        list.Add(first); list.Add(middle); list.Add(last); root.Add(list);
+        list.AddChild(first); list.AddChild(middle); list.AddChild(last); root.AddChild(list);
 
         Assert.That(Selector.Parse(":nth-last-child(1 of .item)").TryMatch(last, out _), Is.True);
         Assert.That(Selector.Parse(":nth-last-child(2 of .item)").TryMatch(first, out _), Is.True);
@@ -436,7 +436,7 @@ public sealed class CssExtendedSelectorCoverageTests
     {
         var root = new UiRoot();
         var list = new UiElement();
-        var first = Element("item"); var second = Element("item"); list.Add(first); list.Add(second); root.Add(list);
+        var first = Element("item"); var second = Element("item"); list.AddChild(first); list.AddChild(second); root.AddChild(list);
         root.SetStyleSheets([new StyleSheet([
             new StyleRule(".item", new StyleDeclaration<LayoutLength>(LayoutProperties.Width, StyleValue<LayoutLength>.From(LayoutLength.Pixels(10)))),
             new StyleRule(":nth-child(2 of .item)", new StyleDeclaration<LayoutLength>(LayoutProperties.Width, StyleValue<LayoutLength>.From(LayoutLength.Pixels(25))))
@@ -452,7 +452,7 @@ public sealed class CssExtendedSelectorCoverageTests
     [TestCase(":nth-child(2 of .item,)")]
     [TestCase(":nth-child(2 of :unsupported)")]
     public void NthChildOfListRejectsInvalidFilterAlternatives(string selector) =>
-        Assert.Catch<Exception>(() => Selector.Parse(selector));
+        Assert.Catch<FormatException>(() => Selector.Parse(selector));
 
     private static UiElement Element(string className)
     {
@@ -474,25 +474,25 @@ public sealed class StyleReuseParityCoverageTests
         var target = new UiElement();
         target.AddClass("target");
         parent.LocalStyle.Set(StyleProperties.Color, new RgbColor(20, 40, 60));
-        parent.Add(target);
-        root.Add(parent);
+        parent.AddChild(target);
+        root.AddChild(parent);
         var resolver = new StyleResolver();
 
         resolver.Update(root, 320, 200);
-        Assert.That(target.TryGetEffective(StyleProperties.Color, out EffectiveStyle<RgbColor> first), Is.True);
+        Assert.That(target.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> first), Is.True);
         Assert.That(first, Is.EqualTo(new EffectiveStyle<RgbColor>(new RgbColor(20, 40, 60),
             new StyleSource(StyleOrigin.Inherited, InheritedFrom: parent))));
-        Assert.That(target.TryGetUnderlyingEffectiveBoxed(StyleProperties.Color, out var firstBoxed), Is.True);
+        Assert.That(target.TryGetUnanimatedStyleBoxed(StyleProperties.Color, out var firstBoxed), Is.True);
 
         resolver.Update(root, 320, 200);
-        Assert.That(target.TryGetEffective(StyleProperties.Color, out EffectiveStyle<RgbColor> repeated), Is.True);
+        Assert.That(target.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> repeated), Is.True);
         Assert.That(repeated, Is.EqualTo(first));
-        Assert.That(target.TryGetUnderlyingEffectiveBoxed(StyleProperties.Color, out var repeatedBoxed), Is.True);
+        Assert.That(target.TryGetUnanimatedStyleBoxed(StyleProperties.Color, out var repeatedBoxed), Is.True);
         Assert.That(repeatedBoxed, Is.SameAs(firstBoxed), "An unchanged typed cascade keeps its effective-style snapshot.");
 
         parent.LocalStyle.Set(StyleProperties.Color, new RgbColor(30, 50, 70));
         resolver.Update(root, 320, 200);
-        Assert.That(target.TryGetEffective(StyleProperties.Color, out EffectiveStyle<RgbColor> inherited), Is.True);
+        Assert.That(target.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> inherited), Is.True);
         Assert.That(inherited.Value, Is.EqualTo(new RgbColor(30, 50, 70)));
         Assert.That(inherited.Source, Is.EqualTo(new StyleSource(StyleOrigin.Inherited, InheritedFrom: parent)));
         AssertMatchesFreshResolver(root, target, inherited);
@@ -501,7 +501,7 @@ public sealed class StyleReuseParityCoverageTests
             new StyleDeclaration<RgbColor>(StyleProperties.Color, StyleValue<RgbColor>.From(new RgbColor(1, 2, 3))))]);
         root.SetThemeStyleSheets([theme]);
         resolver.Update(root, 320, 200);
-        Assert.That(target.TryGetEffective(StyleProperties.Color, out EffectiveStyle<RgbColor> themed), Is.True);
+        Assert.That(target.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> themed), Is.True);
         Assert.That(themed.Value, Is.EqualTo(new RgbColor(1, 2, 3)));
         Assert.That(themed.Source.Origin, Is.EqualTo(StyleOrigin.Theme));
         AssertMatchesFreshResolver(root, target, themed);
@@ -510,7 +510,7 @@ public sealed class StyleReuseParityCoverageTests
             Deferred("--accent", "#405060", CompiledStyleDeclarationKind.CustomProperty),
             Deferred("color", "var(--accent)", CompiledStyleDeclarationKind.DeferredLonghand))])]);
         resolver.Update(root, 320, 200);
-        Assert.That(target.TryGetEffective(StyleProperties.Color, out EffectiveStyle<RgbColor> authored), Is.True);
+        Assert.That(target.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> authored), Is.True);
         Assert.That(authored.Value, Is.EqualTo(new RgbColor(64, 80, 96)));
         Assert.That(authored.Source.Origin, Is.EqualTo(StyleOrigin.Author));
         AssertMatchesFreshResolver(root, target, authored);
@@ -519,7 +519,7 @@ public sealed class StyleReuseParityCoverageTests
             Deferred("--accent", "#506070", CompiledStyleDeclarationKind.CustomProperty),
             Deferred("color", "var(--accent)", CompiledStyleDeclarationKind.DeferredLonghand))])]);
         resolver.Update(root, 320, 200);
-        Assert.That(target.TryGetEffective(StyleProperties.Color, out EffectiveStyle<RgbColor> changed), Is.True);
+        Assert.That(target.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> changed), Is.True);
         Assert.That(changed.Value, Is.EqualTo(new RgbColor(80, 96, 112)));
         Assert.That(changed.Source.Origin, Is.EqualTo(StyleOrigin.Author));
         AssertMatchesFreshResolver(root, target, changed);
@@ -533,7 +533,7 @@ public sealed class StyleReuseParityCoverageTests
     {
         var fresh = new StyleResolver();
         fresh.Update(root, 320, 200);
-        Assert.That(target.TryGetEffective(StyleProperties.Color, out EffectiveStyle<RgbColor> expected), Is.True);
+        Assert.That(target.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> expected), Is.True);
         Assert.That(actual.Value, Is.EqualTo(expected.Value));
         Assert.That(actual.Source, Is.EqualTo(expected.Source));
     }

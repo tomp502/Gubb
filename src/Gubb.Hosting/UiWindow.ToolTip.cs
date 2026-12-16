@@ -2,7 +2,7 @@ using Gubb.Controls;
 using Gubb.Drawing;
 using Gubb.Layout;
 using Gubb.Styling;
-using Gubb.Testing.Protocol;
+using Gubb.UiPilot.Protocol;
 using Gubb.Ui;
 
 namespace Gubb.Hosting;
@@ -22,6 +22,10 @@ public sealed partial class UiWindow
     private double _toolTipPointerX, _toolTipPointerY;
     private string? _toolTipTestingDiagnostic;
 
+    /// <summary>Registers a tooltip for a live control in this window.</summary>
+    /// <param name="target">The control whose visible placement triggers the tooltip.</param>
+    /// <param name="text">The tooltip text.</param>
+    /// <returns>A token that removes the tooltip when disposed.</returns>
     public IDisposable RegisterToolTip(Control target, string text)
     {
         ArgumentNullException.ThrowIfNull(target);
@@ -107,7 +111,7 @@ public sealed partial class UiWindow
     }
 
     private sealed class ToolTipAttempt(long generation, ToolTipRegistration registration,
-        ControlCoordinator coordinator, long attachmentVersion, long contentRevision, long geometryRevision,
+        ControlCoordinator coordinator, long attachmentVersion, long geometryRevision,
         double pointerX, double pointerY, CancellationTokenSource cancellation)
     {
         internal long Generation { get; } = generation;
@@ -115,7 +119,6 @@ public sealed partial class UiWindow
         internal Control Target { get; } = registration.Target;
         internal ControlCoordinator Coordinator { get; } = coordinator;
         internal long AttachmentVersion { get; } = attachmentVersion;
-        internal long ContentRevision { get; } = contentRevision;
         internal long GeometryRevision { get; } = geometryRevision;
         internal double PointerX { get; set; } = pointerX;
         internal double PointerY { get; set; } = pointerY;
@@ -213,7 +216,7 @@ public sealed partial class UiWindow
         var cancellation = new CancellationTokenSource();
         long attemptGeneration = ++_toolTipGeneration;
         var attempt = new ToolTipAttempt(attemptGeneration, registration, coordinator, hit.AttachmentVersion,
-            topmostRevision, _interactionGeometryRevision, x, y, cancellation);
+            _interactionGeometryRevision, x, y, cancellation);
         _toolTipAttempt = attempt;
         RecordToolTipTestingDiagnostic(hit, "delay-pending-or-missed");
         UiPostHandle posts = _posts!;
@@ -246,22 +249,23 @@ public sealed partial class UiWindow
         if (!IsCurrentToolTipAttempt(attempt))
         {
             RecordToolTipTestingDiagnostic(attempt.Target, "delay-rejected:attempt-not-current");
+            RetireToolTipAttemptIfCurrent(attempt, dismissCurrentTarget: true);
             return;
         }
         if (!attempt.Coordinator.TryGetActualHitPlacement(attempt.PointerX, attempt.PointerY, out Control? hit,
-            out LogicalBounds bounds, out LogicalBounds clip, out long contentRevision) ||
-            !ReferenceEquals(hit, attempt.Target) || contentRevision != attempt.ContentRevision ||
+            out LogicalBounds bounds, out LogicalBounds clip, out _) ||
+            !ReferenceEquals(hit, attempt.Target) ||
             !IsCurrentToolTipAttempt(attempt))
         {
-            RecordToolTipTestingDiagnostic(attempt.Target, "delay-rejected:target-hit-or-content-changed");
-            if (IsCurrentToolTipAttempt(attempt)) RetireToolTipAttempt(dismissCurrentTarget: true);
+            RecordToolTipTestingDiagnostic(attempt.Target, "delay-rejected:target-hit-or-placement-changed");
+            RetireToolTipAttemptIfCurrent(attempt, dismissCurrentTarget: true);
             return;
         }
         LogicalBounds content = _geometry!.Public.ContentBounds;
         StyleSheet[] ownerThemes = Content.Root.ThemeStyleSheets.ToArray();
         StyleSheet[] ownerAuthorSheets = Content.Root.StyleSheets.ToArray();
         ToolTipOverlaySession? candidate = ToolTipOverlaySession.TryCreate(attempt.Registration, attempt.Coordinator,
-            attempt.Generation, attempt.GeometryRevision, attempt.ContentRevision, attempt.Registration.Text,
+            attempt.Generation, attempt.GeometryRevision, attempt.Registration.Text,
             content, bounds, clip, ownerThemes, ownerAuthorSheets, _renderSession!,
             () => IsCurrentToolTipAttemptAtPlacement(attempt, bounds, clip, ownerThemes, ownerAuthorSheets), out _);
         if (!IsCurrentToolTipAttempt(attempt) || candidate is null)
@@ -270,7 +274,7 @@ public sealed partial class UiWindow
                 ? "overlay-rejected:placement-or-style-preparation"
                 : "overlay-rejected:attempt-retired");
             candidate?.Dispose();
-            if (IsCurrentToolTipAttempt(attempt)) RetireToolTipAttempt(dismissCurrentTarget: true);
+            RetireToolTipAttemptIfCurrent(attempt, dismissCurrentTarget: true);
             return;
         }
         _toolTipOverlay = candidate;
@@ -320,10 +324,20 @@ public sealed partial class UiWindow
         if (!IsCurrentToolTipAttempt(attempt) || !SameStyleSheets(Content.Root.ThemeStyleSheets, ownerThemes) ||
             !SameStyleSheets(Content.Root.StyleSheets, ownerAuthorSheets)) return false;
         bool actualHit = attempt.Coordinator.TryGetActualHitPlacement(attempt.PointerX, attempt.PointerY,
-            out Control? hit, out LogicalBounds currentBounds, out LogicalBounds currentClip, out long contentRevision);
+            out Control? hit, out LogicalBounds currentBounds, out LogicalBounds currentClip, out _);
         return actualHit && ReferenceEquals(hit, attempt.Target) &&
-            currentBounds == targetBounds && currentClip == targetClip && contentRevision == attempt.ContentRevision &&
+            currentBounds == targetBounds && currentClip == targetClip &&
+            SameStyleSheets(Content.Root.ThemeStyleSheets, ownerThemes) &&
+            SameStyleSheets(Content.Root.StyleSheets, ownerAuthorSheets) &&
             IsCurrentToolTipAttempt(attempt);
+    }
+
+    private bool IsCurrentToolTipAttemptReference(ToolTipAttempt attempt) =>
+        _toolTipGeneration == attempt.Generation && ReferenceEquals(_toolTipAttempt, attempt);
+
+    private void RetireToolTipAttemptIfCurrent(ToolTipAttempt attempt, bool dismissCurrentTarget = false)
+    {
+        if (IsCurrentToolTipAttemptReference(attempt)) RetireToolTipAttempt(dismissCurrentTarget);
     }
 
     internal void RetireToolTipForInput() => RetireToolTipAttempt(dismissCurrentTarget: true,
@@ -400,7 +414,7 @@ public sealed partial class UiWindow
     }
 
     private bool HasWindowInputOverlayPriority => _menuSession?.IsModal == true || _menuBarSession?.IsModal == true ||
-        _dropDownSession?.IsModal == true || IsDatePickerInputBlocked || _pendingMenuBarOpen is not null || _menuBarMode || _menuKeyDebt is not null ||
+        _dropDownSession?.IsModal == true || IsDatePickerInputBlocked || _pendingMenuBarOpen is not null || IsMenuBarModeActive || _menuKeyDebt is not null ||
         _dropDownActivationInProgress || _dropDownSession?.HasConsumedReleases == true ||
         _dropDownKeyReleaseDebt.Count != 0 ||
         _menuSession?.HasConsumedReleases == true || _menuBarSession?.HasConsumedReleases == true;
@@ -410,43 +424,31 @@ public sealed partial class UiWindow
         if (ReferenceEquals(_toolTipTestingTarget, target)) _toolTipTestingDiagnostic = stage;
     }
 
-    private sealed record ToolTipOverlayCapture(ToolTipOverlaySession Session, long Generation, ControlFrame Frame);
-
-    private bool CanRefreshVisibleToolTipForRootStyleChange(UiNode origin, UiChangeKind kind)
-    {
-        ToolTipOverlaySession? overlay = _toolTipOverlay;
-        return ReferenceEquals(origin, Content.Root) && kind == UiChangeKind.Style && overlay is not null &&
-            _state == UiWindowState.Open && !_interactionsStopped && !_context.IsRetained && _geometry is not null &&
-            ReferenceEquals(_coordinator, overlay.MainCoordinator) && overlay.GeometryRevision == _interactionGeometryRevision &&
-            IsToolTipEnvironmentEligible(overlay.MainCoordinator) &&
-            _toolTipRegistrations.TryGetValue(overlay.Target, out ToolTipRegistration? registration) &&
-            ReferenceEquals(registration, overlay.Registration) && !overlay.Target.IsDisposed && overlay.Target.IsEnabled &&
-            overlay.Target.AttachmentVersion == overlay.AttachmentVersion && BelongsToContent(overlay.Target) &&
-            overlay.HasDrawablePlacement && !overlay.HasStyles(Content.Root.ThemeStyleSheets, Content.Root.StyleSheets);
-    }
+    private sealed record ToolTipOverlayCapture(ToolTipOverlaySession Session, long Generation,
+        long ContentRevision, ControlFrame Frame);
 
     private ToolTipOverlayCapture? CaptureToolTipOverlay(long transitionTimestamp)
     {
         ToolTipOverlaySession? overlay = _toolTipOverlay;
         long generation = _toolTipGeneration;
         if (overlay is null) return null;
-        if (_coordinator is not { } coordinator || !IsToolTipEnvironmentEligible(coordinator) || _geometry is null ||
-            overlay.GeometryRevision != _interactionGeometryRevision ||
-            !_toolTipRegistrations.TryGetValue(overlay.Target, out ToolTipRegistration? registration) ||
-            !ReferenceEquals(registration, overlay.Registration) || overlay.Target.IsDisposed ||
-            overlay.Target.AttachmentVersion != overlay.AttachmentVersion || !BelongsToContent(overlay.Target))
+        if (!IsCurrentToolTipSession(overlay, generation))
         {
-            if (ReferenceEquals(_toolTipOverlay, overlay) && _toolTipGeneration == generation)
-                RetireToolTipAttempt(dismissCurrentTarget: true);
+            RetireToolTipOverlayIfCurrent(overlay, generation, dismissCurrentTarget: true);
             return null;
         }
 
         bool actualHit = overlay.MainCoordinator.TryGetActualHitPlacement(_toolTipPointerX, _toolTipPointerY,
-            out Control? hit, out LogicalBounds targetBounds, out LogicalBounds targetClip, out long contentRevision);
-        if (!ReferenceEquals(_toolTipOverlay, overlay) || _toolTipGeneration != generation) return null;
-        if (!actualHit || !ReferenceEquals(hit, overlay.Target) || !IsToolTipEnvironmentEligible(overlay.MainCoordinator))
+            out Control? hit, out LogicalBounds targetBounds, out LogicalBounds targetClip, out _);
+        if (!IsCurrentToolTipSession(overlay, generation))
         {
-            RetireToolTipAttempt(dismissCurrentTarget: true);
+            RetireToolTipOverlayIfCurrent(overlay, generation, dismissCurrentTarget: true);
+            return null;
+        }
+        if (!actualHit || !ReferenceEquals(hit, overlay.Target) || targetBounds != overlay.TargetBounds ||
+            targetClip != overlay.TargetClip)
+        {
+            RetireToolTipOverlayIfCurrent(overlay, generation, dismissCurrentTarget: true);
             return null;
         }
         IReadOnlyList<StyleSheet> currentThemes = Content.Root.ThemeStyleSheets;
@@ -456,22 +458,16 @@ public sealed partial class UiWindow
         {
             StyleSheet[] ownerThemes = currentThemes.ToArray();
             StyleSheet[] ownerAuthorSheets = currentAuthorSheets.ToArray();
-            if (!TryRefreshToolTipOverlay(overlay, contentRevision, targetBounds, targetClip, ownerThemes, ownerAuthorSheets))
+            if (!TryRefreshToolTipOverlay(overlay, targetBounds, targetClip, ownerThemes, ownerAuthorSheets))
             {
-                if (ReferenceEquals(_toolTipOverlay, overlay) && _toolTipGeneration == generation)
-                    RetireToolTipAttempt(dismissCurrentTarget: true);
+                RetireToolTipOverlayIfCurrent(overlay, generation, dismissCurrentTarget: true);
                 return null;
             }
-            if (_toolTipGeneration != generation || _toolTipOverlay is null) return null;
-            overlay = _toolTipOverlay!;
-        }
-        else if (contentRevision != overlay.ContentRevision)
-        {
-            if (ReferenceEquals(_toolTipOverlay, overlay) && _toolTipGeneration == generation)
-                RetireToolTipAttempt(dismissCurrentTarget: true);
-            return null;
+            if (_toolTipGeneration != generation || _toolTipOverlay is not { } replacement) return null;
+            overlay = replacement;
         }
 
+        long frameContentRevision = overlay.MainCoordinator.ContentRevision;
         ControlFrame frame;
         _toolTipOverlayCaptureDepth++;
         try
@@ -490,30 +486,29 @@ public sealed partial class UiWindow
             _toolTipOverlayCaptureDepth--;
             if (_toolTipOverlayCaptureDepth == 0) DisposeDeferredToolTipOverlays();
         }
-        var capture = new ToolTipOverlayCapture(overlay, generation, frame);
+        var capture = new ToolTipOverlayCapture(overlay, generation, frameContentRevision, frame);
         if (!IsCurrentToolTipCapture(capture))
         {
             frame.Dispose();
-            if (ReferenceEquals(_toolTipOverlay, overlay) && _toolTipGeneration == generation)
-                RetireToolTipAttempt(dismissCurrentTarget: true);
+            RetireInvalidToolTipAfterCapture(capture);
             return null;
         }
         RecordToolTipTestingDiagnostic(overlay.Target, "overlay-captured");
         return capture;
     }
 
-    private bool TryRefreshToolTipOverlay(ToolTipOverlaySession previous, long contentRevision,
-        LogicalBounds targetBounds, LogicalBounds targetClip, StyleSheet[] ownerThemes, StyleSheet[] ownerAuthorSheets)
+    private bool TryRefreshToolTipOverlay(ToolTipOverlaySession previous, LogicalBounds targetBounds,
+        LogicalBounds targetClip, StyleSheet[] ownerThemes, StyleSheet[] ownerAuthorSheets)
     {
         if (_geometry is null || _renderSession is null ||
-            !IsCurrentToolTipStyleRefresh(previous, contentRevision, targetBounds, targetClip, ownerThemes, ownerAuthorSheets)) return false;
+            !IsCurrentToolTipStyleRefresh(previous, targetBounds, targetClip, ownerThemes, ownerAuthorSheets)) return false;
         LogicalBounds content = _geometry.Public.ContentBounds;
         ToolTipOverlaySession? replacement = ToolTipOverlaySession.TryCreate(previous.Registration, previous.MainCoordinator,
-            previous.Generation, previous.GeometryRevision, contentRevision, previous.Registration.Text,
+            previous.Generation, previous.GeometryRevision, previous.Registration.Text,
             content, targetBounds, targetClip, ownerThemes, ownerAuthorSheets, _renderSession,
-            () => IsCurrentToolTipStyleRefresh(previous, contentRevision, targetBounds, targetClip, ownerThemes, ownerAuthorSheets),
+            () => IsCurrentToolTipStyleRefresh(previous, targetBounds, targetClip, ownerThemes, ownerAuthorSheets),
             out _);
-        if (replacement is null || !IsCurrentToolTipStyleRefresh(previous, contentRevision, targetBounds, targetClip,
+        if (replacement is null || !IsCurrentToolTipStyleRefresh(previous, targetBounds, targetClip,
             ownerThemes, ownerAuthorSheets))
         {
             replacement?.Dispose();
@@ -532,41 +527,53 @@ public sealed partial class UiWindow
     private bool IsCurrentToolTipCapture(ToolTipOverlayCapture capture)
     {
         ToolTipOverlaySession overlay = capture.Session;
-        return ReferenceEquals(_toolTipOverlay, overlay) && _toolTipGeneration == capture.Generation &&
-            overlay.Generation == capture.Generation &&
-            ReferenceEquals(_coordinator, overlay.MainCoordinator) && overlay.GeometryRevision == _interactionGeometryRevision &&
-            overlay.ContentRevision == overlay.MainCoordinator.ContentRevision &&
-            _toolTipRegistrations.TryGetValue(overlay.Target, out ToolTipRegistration? registration) &&
-            ReferenceEquals(registration, overlay.Registration) && !overlay.Target.IsDisposed && overlay.Target.IsEnabled &&
-            overlay.Target.AttachmentVersion == overlay.AttachmentVersion && BelongsToContent(overlay.Target) &&
-            IsToolTipEnvironmentEligible(overlay.MainCoordinator) &&
-            overlay.MainCoordinator.IsCurrentActualHit(overlay.Target, _toolTipPointerX, _toolTipPointerY, overlay.ContentRevision);
+        return capture.ContentRevision == overlay.MainCoordinator.ContentRevision &&
+            IsCurrentDrawableToolTipOverlay(overlay, capture.Generation);
     }
 
     private bool IsCurrentDrawableToolTipOverlay(ToolTipOverlaySession overlay, long generation)
     {
-        ControlCoordinator? coordinator = _coordinator;
-        UiGeometrySnapshot? geometry = _geometry;
-        if (_state != UiWindowState.Open || _interactionsStopped || _context.IsRetained ||
-            !ReferenceEquals(_toolTipOverlay, overlay) || _toolTipGeneration != generation || overlay.Generation != generation ||
-            coordinator is null || !ReferenceEquals(coordinator, overlay.MainCoordinator) || geometry is null ||
-            overlay.GeometryRevision != _interactionGeometryRevision || overlay.ContentRevision != coordinator.ContentRevision ||
-            !_toolTipRegistrations.TryGetValue(overlay.Target, out ToolTipRegistration? registration) ||
-            !ReferenceEquals(registration, overlay.Registration) || overlay.Target.IsDisposed || !overlay.Target.IsEnabled ||
-            overlay.Target.AttachmentVersion != overlay.AttachmentVersion || !BelongsToContent(overlay.Target) ||
-            !IsToolTipEnvironmentEligible(coordinator) || !overlay.HasDrawablePlacement)
-            return false;
+        if (!IsCurrentToolTipSession(overlay, generation) || !overlay.HasDrawablePlacement) return false;
+        return IsCurrentToolTipAnchor(overlay, completedLayoutOnly: true) && IsCurrentToolTipSession(overlay, generation);
+    }
 
-        bool actualHit = coordinator.TryGetActualHitPlacement(_toolTipPointerX, _toolTipPointerY,
-            out Control? hit, out _, out _, out long contentRevision, completedLayoutOnly: true);
-        return actualHit && ReferenceEquals(hit, overlay.Target) && contentRevision == overlay.ContentRevision &&
-            _state == UiWindowState.Open && ReferenceEquals(_toolTipOverlay, overlay) && _toolTipGeneration == generation &&
-            ReferenceEquals(_coordinator, coordinator) && ReferenceEquals(_geometry, geometry) &&
-            overlay.GeometryRevision == _interactionGeometryRevision && overlay.ContentRevision == coordinator.ContentRevision &&
-            !overlay.Target.IsDisposed && overlay.Target.IsEnabled &&
-            overlay.Target.AttachmentVersion == overlay.AttachmentVersion && BelongsToContent(overlay.Target) &&
-            _toolTipRegistrations.TryGetValue(overlay.Target, out registration) && ReferenceEquals(registration, overlay.Registration) &&
-            IsToolTipEnvironmentEligible(coordinator);
+    private bool IsCurrentToolTipSession(ToolTipOverlaySession overlay, long generation) =>
+        _state == UiWindowState.Open && !_interactionsStopped && !_context.IsRetained && _geometry is not null &&
+        ReferenceEquals(_toolTipOverlay, overlay) && _toolTipGeneration == generation && overlay.Generation == generation &&
+        ReferenceEquals(_coordinator, overlay.MainCoordinator) && overlay.GeometryRevision == _interactionGeometryRevision &&
+        _toolTipRegistrations.TryGetValue(overlay.Target, out ToolTipRegistration? registration) &&
+        ReferenceEquals(registration, overlay.Registration) && !overlay.Target.IsDisposed && overlay.Target.IsEnabled &&
+        overlay.Target.AttachmentVersion == overlay.AttachmentVersion && BelongsToContent(overlay.Target) &&
+        IsToolTipEnvironmentEligible(overlay.MainCoordinator);
+
+    private bool IsCurrentToolTipAnchor(ToolTipOverlaySession overlay, bool completedLayoutOnly)
+    {
+        bool actualHit = overlay.MainCoordinator.TryGetActualHitPlacement(_toolTipPointerX, _toolTipPointerY,
+            out Control? hit, out LogicalBounds bounds, out LogicalBounds clip, out _, completedLayoutOnly);
+        return actualHit && ReferenceEquals(hit, overlay.Target) &&
+            bounds == overlay.TargetBounds && clip == overlay.TargetClip;
+    }
+
+    private void RetireToolTipOverlayIfCurrent(ToolTipOverlaySession overlay, long generation,
+        bool dismissCurrentTarget = false)
+    {
+        if (ReferenceEquals(_toolTipOverlay, overlay) && _toolTipGeneration == generation)
+            RetireToolTipAttempt(dismissCurrentTarget);
+    }
+
+    private void RetireInvalidToolTipAfterCapture(ToolTipOverlayCapture capture)
+    {
+        ToolTipOverlaySession overlay = capture.Session;
+        if (!ReferenceEquals(_toolTipOverlay, overlay) || _toolTipGeneration != capture.Generation) return;
+        if (!IsCurrentToolTipSession(overlay, capture.Generation))
+        {
+            RetireToolTipOverlayIfCurrent(overlay, capture.Generation, dismissCurrentTarget: true);
+            return;
+        }
+        if (capture.ContentRevision != overlay.MainCoordinator.ContentRevision) return;
+        if (overlay.MainCoordinator.HasCompletedObservationLayout &&
+            !IsCurrentToolTipAnchor(overlay, completedLayoutOnly: true))
+            RetireToolTipOverlayIfCurrent(overlay, capture.Generation, dismissCurrentTarget: true);
     }
 
     private bool HasDrawableToolTipTransitionDemand()
@@ -577,8 +584,8 @@ public sealed partial class UiWindow
             IsCurrentDrawableToolTipOverlay(overlay, generation) && overlay.HasActiveTransitions;
     }
 
-    private bool IsCurrentToolTipStyleRefresh(ToolTipOverlaySession previous, long contentRevision,
-        LogicalBounds targetBounds, LogicalBounds targetClip, StyleSheet[] ownerThemes, StyleSheet[] ownerAuthorSheets)
+    private bool IsCurrentToolTipStyleRefresh(ToolTipOverlaySession previous, LogicalBounds targetBounds,
+        LogicalBounds targetClip, StyleSheet[] ownerThemes, StyleSheet[] ownerAuthorSheets)
     {
         if (!ReferenceEquals(_toolTipOverlay, previous) || _toolTipGeneration != previous.Generation ||
             !ReferenceEquals(_coordinator, previous.MainCoordinator) || _interactionGeometryRevision != previous.GeometryRevision ||
@@ -589,10 +596,12 @@ public sealed partial class UiWindow
         if (!SameStyleSheets(Content.Root.ThemeStyleSheets, ownerThemes) ||
             !SameStyleSheets(Content.Root.StyleSheets, ownerAuthorSheets)) return false;
         bool actualHit = previous.MainCoordinator.TryGetActualHitPlacement(_toolTipPointerX, _toolTipPointerY,
-            out Control? hit, out LogicalBounds currentBounds, out LogicalBounds currentClip, out long currentRevision);
-        if (!actualHit || !ReferenceEquals(hit, previous.Target) || currentRevision != contentRevision ||
+            out Control? hit, out LogicalBounds currentBounds, out LogicalBounds currentClip, out _);
+        if (!actualHit || !ReferenceEquals(hit, previous.Target) ||
             currentBounds != targetBounds || currentClip != targetClip) return false;
         return IsToolTipEnvironmentEligible(previous.MainCoordinator) &&
+            SameStyleSheets(Content.Root.ThemeStyleSheets, ownerThemes) &&
+            SameStyleSheets(Content.Root.StyleSheets, ownerAuthorSheets) &&
             _toolTipRegistrations.TryGetValue(previous.Target, out registration) && ReferenceEquals(registration, previous.Registration) &&
             !previous.Target.IsDisposed && previous.Target.IsEnabled && previous.Target.AttachmentVersion == previous.AttachmentVersion &&
             BelongsToContent(previous.Target) && ReferenceEquals(_toolTipOverlay, previous) && _toolTipGeneration == previous.Generation;
@@ -624,8 +633,8 @@ public sealed partial class UiWindow
 
         private ToolTipOverlaySession(ToolTipRegistration registration, ControlCoordinator mainCoordinator,
             UiRoot root, ControlCoordinator coordinator, LogicalBounds placement,
-            long generation, long contentRevision, long geometryRevision, StyleSheet[] ownerThemes, StyleSheet[] ownerAuthorSheets,
-            Label label)
+            long generation, long geometryRevision, LogicalBounds targetBounds, LogicalBounds targetClip,
+            StyleSheet[] ownerThemes, StyleSheet[] ownerAuthorSheets, Label label)
         {
             Registration = registration;
             MainCoordinator = mainCoordinator;
@@ -635,8 +644,9 @@ public sealed partial class UiWindow
             _coordinator = coordinator;
             Placement = placement;
             Generation = generation;
-            ContentRevision = contentRevision;
             GeometryRevision = geometryRevision;
+            TargetBounds = targetBounds;
+            TargetClip = targetClip;
             _ownerThemes = ownerThemes;
             _ownerAuthorSheets = ownerAuthorSheets;
             _label = label;
@@ -647,9 +657,10 @@ public sealed partial class UiWindow
         internal ControlCoordinator MainCoordinator { get; }
         internal long AttachmentVersion { get; }
         internal long Generation { get; }
-        internal long ContentRevision { get; }
         internal long GeometryRevision { get; }
         internal LogicalBounds Placement { get; }
+        internal LogicalBounds TargetBounds { get; }
+        internal LogicalBounds TargetClip { get; }
         internal bool HasActiveTransitions => !_disposed && _coordinator.HasActiveTransitions;
         internal bool HasDrawablePlacement => !_disposed &&
             _coordinator.TryGetDisplayPlacement(_label, out LogicalBounds bounds, out LogicalBounds clip,
@@ -658,8 +669,8 @@ public sealed partial class UiWindow
 
         internal TestingToolTipAppearance? ReadAppearance()
         {
-            if (_disposed || !_label.TryGetEffective(StyleProperties.Color, out EffectiveStyle<RgbColor> foreground) ||
-                !_label.TryGetEffective(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> background) ||
+            if (_disposed || !_label.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> foreground) ||
+                !_label.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> background) ||
                 background.Value is not { } fill) return null;
             string foregroundText = $"#{foreground.Value.R:X2}{foreground.Value.G:X2}{foreground.Value.B:X2}";
             string backgroundText = fill.A == byte.MaxValue
@@ -680,7 +691,7 @@ public sealed partial class UiWindow
         }
 
         internal static ToolTipOverlaySession? TryCreate(ToolTipRegistration registration,
-            ControlCoordinator mainCoordinator, long generation, long geometryRevision, long contentRevision, string text, LogicalBounds content,
+            ControlCoordinator mainCoordinator, long generation, long geometryRevision, string text, LogicalBounds content,
             LogicalBounds targetBounds, LogicalBounds targetClip, StyleSheet[] ownerThemes, StyleSheet[] ownerAuthorSheets,
             IUiRenderSession renderSession, Func<bool> stillCurrent,
             out LogicalBounds placement)
@@ -698,15 +709,20 @@ public sealed partial class UiWindow
                 root.SetStyleSheets(ownerAuthorSheets);
                 var label = new Label { Text = text };
                 label.AddClass("gubb-tooltip");
-                root.Add(label);
+                label.InstallFrameworkStyleDefaults(
+                    [FrameworkStyleDefaults.ToolTipDisplay, FrameworkStyleDefaults.ToolTipMaxWidth,
+                        FrameworkStyleDefaults.ToolTipBoxSizing, FrameworkStyleDefaults.ToolTipPaddingLeft,
+                        FrameworkStyleDefaults.ToolTipPaddingRight, FrameworkStyleDefaults.ToolTipPaddingTop,
+                        FrameworkStyleDefaults.ToolTipPaddingBottom], discoverLayoutProperties: true);
+                root.AddChild(label);
                 coordinator = new ControlCoordinator(root, static () => { }, renderSession.PrepareText,
                     renderSession.PrepareInline, renderSession.PrepareEditor, renderSession.MeasureText,
                     renderSession.MeasureInlineMaxContent, renderSession.MeasureInlineIntrinsic, renderSession.PrepareTextBox);
                 coordinator.Update(new LogicalBounds(content.X, content.Y, content.Width, content.Height));
                 if (!stillCurrent()) return null;
-                if (!label.TryGetEffective(LayoutProperties.MaxWidth, out EffectiveStyle<LayoutLength> preferredWidthStyle) ||
-                    !label.TryGetEffective(LayoutProperties.PaddingLeft, out EffectiveStyle<double> paddingLeftStyle) ||
-                    !label.TryGetEffective(LayoutProperties.PaddingRight, out EffectiveStyle<double> paddingRightStyle)) return null;
+                if (!label.TryGetEffectiveStyle(LayoutProperties.MaxWidth, out EffectiveStyle<LayoutLength> preferredWidthStyle) ||
+                    !label.TryGetEffectiveStyle(LayoutProperties.PaddingLeft, out EffectiveStyle<double> paddingLeftStyle) ||
+                    !label.TryGetEffectiveStyle(LayoutProperties.PaddingRight, out EffectiveStyle<double> paddingRightStyle)) return null;
                 LayoutLength preferredWidth = preferredWidthStyle.Value;
                 double preferredBubbleWidth = preferredWidth.Kind == LayoutLengthKind.Pixels && double.IsFinite(preferredWidth.Value)
                     ? Math.Min(preferredWidth.Value, content.Width) : content.Width;
@@ -736,7 +752,7 @@ public sealed partial class UiWindow
                     finalPlacement.Y < content.Y || finalPlacement.Bottom > content.Bottom) return null;
                 placement = finalPlacement;
                 var session = new ToolTipOverlaySession(registration, mainCoordinator, root, coordinator,
-                    finalPlacement, generation, contentRevision, geometryRevision, ownerThemes, ownerAuthorSheets, label);
+                    finalPlacement, generation, geometryRevision, targetBounds, targetClip, ownerThemes, ownerAuthorSheets, label);
                 transferred = true;
                 return session;
             }

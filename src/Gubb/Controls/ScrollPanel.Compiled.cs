@@ -4,8 +4,63 @@ using Gubb.Ui;
 
 namespace Gubb.Controls;
 
-public sealed partial class ScrollPanel
+public partial class ScrollPanel
 {
+    internal override bool AddFrameworkStyleContribution(UiElement element, StyleResolver.FrameworkStyleContribution contribution)
+    {
+        if (ReferenceEquals(element, this))
+        {
+            contribution.DiscoverLayoutProperties();
+            contribution.Add(FrameworkStyleDefaults.ScrollPanelRootDisplay);
+            contribution.Add(FrameworkStyleDefaults.ScrollPanelRootDirection);
+        }
+        else if (OwnsWrapper(element))
+        {
+            contribution.Add(FrameworkStyleDefaults.ScrollPanelWrapperDisplay);
+            contribution.Add(FrameworkStyleDefaults.ScrollPanelWrapperFlexGrow);
+            contribution.Add(FrameworkStyleDefaults.ScrollPanelWrapperFlexBasis);
+            contribution.Add(FrameworkStyleDefaults.ScrollPanelWrapperMinWidth);
+        }
+        else if (OwnsViewport(element) && ReferenceEquals(element.Parent, _wrapper))
+        {
+            contribution.Add(FrameworkStyleDefaults.ScrollPanelViewportDisplay);
+            contribution.Add(FrameworkStyleDefaults.ScrollPanelViewportWidth);
+            contribution.Add(FrameworkStyleDefaults.ScrollPanelViewportMinWidth);
+            contribution.Add(FrameworkStyleDefaults.ScrollPanelViewportMinHeight);
+            contribution.Add(FrameworkStyleDefaults.ScrollPanelViewportMaxWidth);
+            contribution.Add(FrameworkStyleDefaults.ScrollPanelViewportMaxHeight);
+            contribution.Add(FrameworkStyleDefaults.ScrollPanelViewportPaddingTop);
+            contribution.Add(FrameworkStyleDefaults.ScrollPanelViewportPaddingRight);
+            contribution.Add(FrameworkStyleDefaults.ScrollPanelViewportPaddingBottom);
+            contribution.Add(FrameworkStyleDefaults.ScrollPanelViewportPaddingLeft);
+            contribution.Add(FrameworkStyleDefaults.ScrollPanelViewportBorderRadius);
+            contribution.Add(FrameworkStyleDefaults.ScrollPanelViewportOverflowY);
+        }
+        else if (OwnsContent(element) && element.Parent is ScrollViewport viewport &&
+            ReferenceEquals(viewport.Parent, _wrapper) && ReferenceEquals(_wrapper.Parent, this))
+        {
+            contribution.Add(FrameworkStyleDefaults.ScrollPanelContentDisplay);
+            contribution.Add(FrameworkStyleDefaults.ScrollPanelContentWidth);
+            contribution.Add(FrameworkStyleDefaults.ScrollPanelContentHeight);
+        }
+        else if (element is ScrollBar verticalBar && OwnsVerticalBar(element) &&
+            ReferenceEquals(element.Parent, this) && verticalBar.Orientation == ScrollBarOrientation.Vertical)
+        {
+            contribution.Add(FrameworkStyleDefaults.ScrollPanelVerticalGutterWidth);
+            contribution.Add(FrameworkStyleDefaults.ScrollPanelVerticalBarMinWidth);
+            contribution.Add(FrameworkStyleDefaults.ScrollPanelVerticalBarFlexShrink);
+        }
+        else if (element is ScrollBar horizontalBar && OwnsHorizontalBar(element) &&
+            ReferenceEquals(element.Parent, _wrapper) && horizontalBar.Orientation == ScrollBarOrientation.Horizontal)
+        {
+            contribution.Add(FrameworkStyleDefaults.ScrollPanelHorizontalBarDisplay);
+            contribution.Add(FrameworkStyleDefaults.ScrollPanelHorizontalBarWidth);
+            contribution.Add(FrameworkStyleDefaults.ScrollPanelHorizontalGutterHeight);
+            contribution.Add(FrameworkStyleDefaults.ScrollPanelHorizontalBarFlexShrink);
+        }
+        return false;
+    }
+
     internal struct CompiledCapture
     {
         internal UiElement? Content { get; private set; }
@@ -42,6 +97,7 @@ public sealed partial class ScrollPanel
         double outerHeight;
         try { outerHeight = CalculateOuterHeight(height); }
         catch (ArgumentOutOfRangeException) { return false; }
+        LayoutLength expectedOuterHeight = LayoutLength.Pixels(outerHeight);
 
         var children = InternalChildren;
         return ReferenceEquals(Content, content) && ReferenceEquals(Viewport, viewport) && ReferenceEquals(VerticalScrollBar, verticalBar) &&
@@ -54,16 +110,15 @@ public sealed partial class ScrollPanel
             !content.IsDisposed && !viewport.IsDisposed && !wrapper.IsDisposed && !verticalBar.IsDisposed &&
             !content.OwnerThreadId.HasValue && !viewport.OwnerThreadId.HasValue && !wrapper.OwnerThreadId.HasValue && !verticalBar.OwnerThreadId.HasValue &&
             Tag == "div" && wrapper.Tag == "div" && viewport.Tag == "div" && content.Tag == "div" && verticalBar.Tag is null &&
-            LocalStyle.Entries.Count() == 2 &&
-            LocalStyle.TryGet(LayoutProperties.Height, out LayoutLength rootHeight) && rootHeight == LayoutLength.Pixels(outerHeight) &&
-            LocalStyle.TryGet(LayoutProperties.MinHeight, out LayoutLength rootMinHeight) && rootMinHeight == LayoutLength.Pixels(outerHeight) &&
-            wrapper.LocalStyle.Entries.Count() == 1 && wrapper.LocalStyle.TryGet(LayoutProperties.Height, out LayoutLength wrapperHeight) && wrapperHeight == LayoutLength.Pixels(outerHeight) &&
+            LocalStyle.Entries.Count() == 0 &&
+            wrapper.LocalStyle.Entries.Count() == 0 &&
+            ViewportHeight == height &&
+            TryGetAllocatedLength(LayoutProperties.Height, out LayoutLength allocatedHeight) && allocatedHeight == expectedOuterHeight &&
+            TryGetAllocatedLength(LayoutProperties.MinHeight, out LayoutLength allocatedMinHeight) && allocatedMinHeight == expectedOuterHeight &&
             viewport.LocalStyle.Entries.Count() == 2 && viewport.LocalStyle.TryGet(LayoutProperties.Height, out LayoutLength viewportHeight) && viewportHeight == LayoutLength.Pixels(height) &&
             viewport.LocalStyle.TryGet(LayoutProperties.OverflowX, out OverflowMode overflowX) && overflowX == OverflowMode.Visible &&
             content.LocalStyle.Entries.Count() == 0 &&
-            verticalBar.LocalStyle.Entries.Count() == 3 &&
-            verticalBar.LocalStyle.TryGet(LayoutProperties.Width, out LayoutLength barWidth) && barWidth == LayoutLength.Pixels(metrics.VerticalWidth) &&
-            verticalBar.LocalStyle.TryGet(LayoutProperties.MinWidth, out LayoutLength barMinWidth) && barMinWidth == LayoutLength.Pixels(metrics.VerticalWidth) &&
+            verticalBar.LocalStyle.Entries.Count() == 1 &&
             verticalBar.LocalStyle.TryGet(LayoutProperties.Height, out LayoutLength barHeight) && barHeight == LayoutLength.Pixels(height) &&
             (!requireFresh || Id is null && Classes.Count == 0 && InlineStyle.Declarations.Count == 0) &&
             wrapper.Id is null && viewport.Id is null && content.Id is null && verticalBar.Id is null &&
@@ -81,14 +136,14 @@ public sealed partial class ScrollPanel
         double outerHeight;
         try { outerHeight = CalculateOuterHeight(expected); }
         catch (ArgumentOutOfRangeException error) { throw new InvalidDataException("The ScrollPanel fixed viewport and gutter heights are invalid.", error); }
-        if (!double.IsFinite(expected) || expected <= 0 ||
-            !LocalStyle.TryGet(LayoutProperties.Height, out LayoutLength height) || height != LayoutLength.Pixels(outerHeight) ||
-            !LocalStyle.TryGet(LayoutProperties.MinHeight, out LayoutLength minimumHeight) || minimumHeight != LayoutLength.Pixels(outerHeight) ||
+        LayoutLength expectedOuterHeight = LayoutLength.Pixels(outerHeight);
+        if (!double.IsFinite(expected) || expected <= 0 || ViewportHeight != expected ||
+            LocalStyle.Entries.Count() != 0 ||
             Viewport.Parent is not UiElement wrapper ||
-            !wrapper.LocalStyle.TryGet(LayoutProperties.Height, out LayoutLength wrapperHeight) || wrapperHeight != LayoutLength.Pixels(outerHeight) ||
+            wrapper.LocalStyle.Entries.Count() != 0 ||
+            !TryGetAllocatedLength(LayoutProperties.Height, out LayoutLength allocatedHeight) || allocatedHeight != expectedOuterHeight ||
+            !TryGetAllocatedLength(LayoutProperties.MinHeight, out LayoutLength allocatedMinHeight) || allocatedMinHeight != expectedOuterHeight ||
             !Viewport.LocalStyle.TryGet(LayoutProperties.Height, out LayoutLength viewportHeight) || viewportHeight != LayoutLength.Pixels(expected) ||
-            !VerticalScrollBar.LocalStyle.TryGet(LayoutProperties.Width, out LayoutLength barWidth) || barWidth != LayoutLength.Pixels(GutterMetrics.VerticalWidth) ||
-            !VerticalScrollBar.LocalStyle.TryGet(LayoutProperties.MinWidth, out LayoutLength barMinWidth) || barMinWidth != LayoutLength.Pixels(GutterMetrics.VerticalWidth) ||
             !VerticalScrollBar.LocalStyle.TryGet(LayoutProperties.Height, out LayoutLength barHeight) || barHeight != LayoutLength.Pixels(expected))
             throw new InvalidDataException("The ScrollPanel fixed viewport height does not match the compiled value.");
     }

@@ -72,34 +72,34 @@ internal sealed class StyleFormSample : IDisposable
 
         _groupA.LocalStyle.Set(StyleProperties.Color, new RgbColor(110, 225, 150));
         _groupB.LocalStyle.Set(StyleProperties.Color, Purple);
-        _movingPanel.Add(_movingLabel);
-        _movingPanel.Add(_nestedLabel);
-        _movingPanel.Add(new UiText("This text node inherits the same computed color."));
-        _groupA.Add(_movingPanel);
-        _groupA.Add(_childDeclaration);
+        _movingPanel.AddChild(_movingLabel);
+        _movingPanel.AddChild(_nestedLabel);
+        _movingPanel.AddChild(new UiText("This text node inherits the same computed color."));
+        _groupA.AddChild(_movingPanel);
+        _groupA.AddChild(_childDeclaration);
 
-        _fieldPanel.Add(_textBox);
-        _fieldPanel.Add(_readButton);
-        _fieldPanel.Add(_echo);
+        _fieldPanel.AddChild(_textBox);
+        _fieldPanel.AddChild(_readButton);
+        _fieldPanel.AddChild(_echo);
 
         var examples = new UiElement();
         foreach (var control in new Control[] { _inlineNormal, _authorImportant, _inlineImportant, _localImportant, _matchingList, _sourceOrder })
-            examples.Add(control);
+            examples.AddChild(control);
 
         var actions = new UiElement();
         foreach (var button in new[] { _equalLocalButton, _clearLocalButton, _changeAuthorButton, _toggleClassButton, _moveButton,
                      _fontButton, _targetEnabledButton, _textEnabledButton, _fieldTreeButton, _resetCountButton })
-            actions.Add(button);
+            actions.AddChild(button);
 
-        _root.Add(_groupA);
-        _root.Add(_groupB);
-        _root.Add(_target);
-        _root.Add(_clickCount);
-        _root.Add(_title);
-        _root.Add(_fieldPanel);
-        _root.Add(_examplesTitle);
-        _root.Add(examples);
-        _root.Add(actions);
+        _root.AddChild(_groupA);
+        _root.AddChild(_groupB);
+        _root.AddChild(_target);
+        _root.AddChild(_clickCount);
+        _root.AddChild(_title);
+        _root.AddChild(_fieldPanel);
+        _root.AddChild(_examplesTitle);
+        _root.AddChild(examples);
+        _root.AddChild(actions);
 
         _inlineNormal.InlineStyle.Set(StyleProperties.Color, StyleValue<RgbColor>.From(Blue));
         _authorImportant.InlineStyle.Set(StyleProperties.Color, StyleValue<RgbColor>.From(Blue));
@@ -110,7 +110,7 @@ internal sealed class StyleFormSample : IDisposable
         _readButton.Click += (_, _) => _echo.Text = $"Field value: {_textBox.Text}";
         _equalLocalButton.Click += (_, _) =>
         {
-            if (_target.TryGetEffective(StyleProperties.Color, out EffectiveStyle<RgbColor> visible))
+            if (_target.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> visible))
                 _target.LocalStyle.Set(StyleProperties.Color, visible.Value);
         };
         _clearLocalButton.Click += (_, _) => _target.LocalStyle.Clear(StyleProperties.Color);
@@ -123,8 +123,8 @@ internal sealed class StyleFormSample : IDisposable
         _moveButton.Click += (_, _) =>
         {
             UiElement next = ReferenceEquals(_movingPanel.Parent, _groupA) ? _groupB : _groupA;
-            _movingPanel.Parent!.Remove(_movingPanel);
-            next.Add(_movingPanel);
+            _movingPanel.Parent!.RemoveChild(_movingPanel);
+            next.AddChild(_movingPanel);
         };
         _fontButton.Click += (_, _) => { _largeTargetFont = !_largeTargetFont; SetStyleSheet(); };
         _targetEnabledButton.Click += (_, _) => _target.IsEnabled = !_target.IsEnabled;
@@ -134,12 +134,12 @@ internal sealed class StyleFormSample : IDisposable
             _fieldDetached = !_fieldDetached;
             if (_fieldDetached)
             {
-                _root.Remove(_fieldPanel);
+                _root.RemoveChild(_fieldPanel);
                 _echo.Text = "Field subtree detached; its text and handlers are retained.";
             }
             else
             {
-                _root.Add(_fieldPanel);
+                _root.AddChild(_fieldPanel);
                 _echo.Text = "Field subtree restored with its previous text and handler.";
             }
         };

@@ -78,11 +78,11 @@ internal sealed class BarChartFormSample : IDisposable
             _resizeChart.Caption = _wideChart ? "Narrow chart" : "Widen chart";
         };
 
-        actions.Add(_replaceData);
-        actions.Add(_resizeChart);
-        _root.Add(heading);
-        _root.Add(_chart);
-        _root.Add(actions);
+        actions.AddChild(_replaceData);
+        actions.AddChild(_resizeChart);
+        _root.AddChild(heading);
+        _root.AddChild(_chart);
+        _root.AddChild(actions);
     }
 
     private static void SetFixedHeight(UiElement element, double height)

@@ -14,7 +14,7 @@ internal sealed class GeneratedNotificationSample : IDisposable
     private readonly Button _assignEqual = new("Assign the same value");
     private readonly Button _setNull = new("Set null");
     private readonly Button _reenter = new("Trigger nested change");
-    private readonly SampleLabelBinding<GeneratedNameModel> _binding;
+    private readonly IDisposable _binding;
     private int _changeNumber;
     private int _reenterNumber;
     private bool _reenterNext;
@@ -34,13 +34,13 @@ internal sealed class GeneratedNotificationSample : IDisposable
                 _model.Trigger = !_model.Trigger;
             }
         };
-        _root.Add(_value);
-        _root.Add(_status);
-        _root.Add(_change);
-        _root.Add(_assignEqual);
-        _root.Add(_setNull);
-        _root.Add(_reenter);
-        _binding = new SampleLabelBinding<GeneratedNameModel>(_value, _model, nameof(GeneratedNameModel.FullName),
+        _root.AddChild(_value);
+        _root.AddChild(_status);
+        _root.AddChild(_change);
+        _root.AddChild(_assignEqual);
+        _root.AddChild(_setNull);
+        _root.AddChild(_reenter);
+        _binding = UiBinding.BindOneWay(_value, _model, nameof(GeneratedNameModel.FullName),
             model => model.FullName ?? string.Empty,
             (target, value) => target.Text = value);
         try

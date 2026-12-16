@@ -26,7 +26,7 @@ internal sealed class ButtonSemanticsFormSample
     internal ButtonSemanticsFormSample()
     {
         _description.FontSize = 14;
-        foreach (ControlPlacement placement in CreatePlacements()) Root.Add(placement.Control);
+        foreach (ControlPlacement placement in CreatePlacements()) Root.AddChild(placement.Control);
         _target.Click += (_, _) => { _clicks++; _count.Text = $"Clicks: {_clicks}"; };
         _inspect.Click += (_, _) => Inspect();
         _override.Click += (_, _) => { _target.SetSemanticNameOverride("Application supplied name"); Inspect(); };

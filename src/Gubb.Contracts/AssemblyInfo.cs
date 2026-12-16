@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 
 [assembly: InternalsVisibleTo("Gubb")]
 [assembly: InternalsVisibleTo("Gubb.Assets")]
+[assembly: InternalsVisibleTo("Gubb.Assets.Tests")]
 [assembly: InternalsVisibleTo("Gubb.Rendering.Vulkan")]
 [assembly: InternalsVisibleTo("Gubb.Hosting")]
 [assembly: InternalsVisibleTo("Gubb.Project.Tests")]
@@ -9,8 +10,8 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo("Gubb.Hosting.Wayland")]
 [assembly: InternalsVisibleTo("Gubb.Hosting.Vulkan")]
 [assembly: InternalsVisibleTo("Gubb.Shortcuts")]
-[assembly: InternalsVisibleTo("Gubb.Testing")]
-[assembly: InternalsVisibleTo("Gubb.TestScripter")]
+[assembly: InternalsVisibleTo("Gubb.UiPilot")]
+[assembly: InternalsVisibleTo("Gubb.UiPilot.Runner")]
 [assembly: InternalsVisibleTo("Gubb.Tests")]
 [assembly: InternalsVisibleTo("Gubb.PlatformHarness")]
 [assembly: InternalsVisibleTo("Gubb.Project.Tests")]

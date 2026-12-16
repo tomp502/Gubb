@@ -14,7 +14,7 @@
     <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)' == 'PackageDebug' or '$(Configuration)' == 'WaylandPackageDebug'">
-    <GubbPackageVersion Condition="'$(GubbPackageVersion)' == ''">0.8.0</GubbPackageVersion>
+    <GubbPackageVersion Condition="'$(GubbPackageVersion)' == ''">0.8.1</GubbPackageVersion>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)' == 'PackageDebug' or '$(Configuration)' == 'WaylandDebug' or '$(Configuration)' == 'WaylandPackageDebug'">
     <DebugSymbols>true</DebugSymbols>
@@ -32,7 +32,7 @@
     <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Wayland/Gubb.Hosting.Desktop.Wayland.csproj" Condition="'$(GubbSearchFieldPlatform)' == 'Wayland' and '$(GubbPackageVersion)' == ''" />
     <PackageReference Include="Gubb.Windows" Version="[$(GubbPackageVersion)]" Condition="'$(GubbSearchFieldPlatform)' == 'Win32' and '$(GubbPackageVersion)' != ''" />
     <PackageReference Include="Gubb.Wayland" Version="[$(GubbPackageVersion)]" Condition="'$(GubbSearchFieldPlatform)' == 'Wayland' and '$(GubbPackageVersion)' != ''" />
-    <ProjectReference Include="../../tools/Gubb.Build/Gubb.Build.csproj" ReferenceOutputAssembly="false" Condition="'$(GubbPackageVersion)' == ''" />
+    <ProjectReference Include="../../tools/Gubb.Build/Gubb.Build.csproj" ReferenceOutputAssembly="false" GlobalPropertiesToRemove="RuntimeIdentifier;RuntimeIdentifiers" Condition="'$(GubbPackageVersion)' == ''" />
     <GubbForm Include="SearchFieldForm.html" OutputFile="SearchFieldForm.gubb" ResourceName="Gubb.SearchField.Consumer.SearchFieldForm.gubb" Condition="'$(GubbPackageVersion)' != ''" />
   </ItemGroup>
   <Import Project="SearchField.Consumer.Build.targets" Condition="'$(GubbPackageVersion)' == ''" />

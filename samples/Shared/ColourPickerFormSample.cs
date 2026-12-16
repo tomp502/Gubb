@@ -103,14 +103,14 @@ internal sealed class ColourPickerFormSample : IDisposable
         };
 
         UpdateReadout(_picker.SelectedColour);
-        actions.Add(_assignColour);
-        actions.Add(_toggleEnabled);
-        _root.Add(heading);
-        _root.Add(_readout);
-        _root.Add(_picker);
-        _root.Add(fieldLabel);
-        _root.Add(_authoredField.Instance);
-        _root.Add(actions);
+        actions.AddChild(_assignColour);
+        actions.AddChild(_toggleEnabled);
+        _root.AddChild(heading);
+        _root.AddChild(_readout);
+        _root.AddChild(_picker);
+        _root.AddChild(fieldLabel);
+        _root.AddChild(_authoredField.Instance);
+        _root.AddChild(actions);
         fieldLabel.Target = field.Editor;
     }
 

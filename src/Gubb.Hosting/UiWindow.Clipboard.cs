@@ -47,14 +47,13 @@ public sealed partial class UiWindow
                     ? $"Clipboard write failed with status {result.Status}." : result.Detail;
         }
 
-        if (expectedEditor is null && key == EditorKey.Copy &&
-            coordinator.DataGridCopyKeyPressed(WriteClipboard,
-                stillAdmissible ?? (() => CanAdmitNativeEditorClipboardCommand(coordinator))))
-            return true;
+        Func<bool>? ordinaryAdmissible = stillAdmissible;
+        if (expectedEditor is null && key == EditorKey.Copy && !coordinator.HasTextFocus)
+            ordinaryAdmissible ??= () => CanAdmitNativeEditorClipboardCommand(coordinator);
 
         return coordinator.ClipboardKeyPressed(key,
             key == EditorKey.Paste ? ReadClipboard : null,
-            key is EditorKey.Copy or EditorKey.Cut ? WriteClipboard : null, expectedEditor, stillAdmissible);
+            key is EditorKey.Copy or EditorKey.Cut ? WriteClipboard : null, expectedEditor, ordinaryAdmissible);
     }
 
     internal bool CanExecuteTextClipboardCommand(TextEditor editor, TextClipboardCommand command)
@@ -248,7 +247,16 @@ public sealed partial class UiWindow
         {
             _completion?.TrySetResult(result);
             if (!_window._context.IsRetained && _managedCompletion is { } completed)
-                _window.Invoke(() => completed(result));
+                _window.Invoke(() =>
+                {
+                    ControlCoordinator? coordinator = _window._coordinator;
+                    Control? focusedAtCompletionStart = coordinator?.FocusedControlForOwner;
+                    long focusRevision = coordinator?.KeyboardFocusRevision ?? 0;
+                    completed(result);
+                    if (result.Status == ClipboardStatus.Success && coordinator is not null)
+                        _window.CompletePendingDropDownRequest(coordinator, focusedAtCompletionStart,
+                            focusRevision);
+                });
         }
 
         private void CancellationRequested()

@@ -12,22 +12,70 @@ namespace Gubb.Tests;
 public sealed class TransitionPresentationCoverageTests
 {
     [Test]
+    public void SettledManualPlacementSkipsLayoutUntilStyleOrVisibilityChanges()
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        var button = new Button("Ready");
+        root.AddChild(button);
+        var bounds = new LogicalBounds(0, 0, 100, 24);
+        int layoutCalls = 0;
+        Func<LogicalBounds, IReadOnlyList<ControlPlacement>> layout = _ =>
+        {
+            layoutCalls++;
+            return [new ControlPlacement(button, bounds)];
+        };
+
+        using var coordinator = new ControlCoordinator(root, layout, static () => { });
+        var viewport = new LogicalBounds(0, 0, 120, 40);
+        coordinator.Update(viewport, layout);
+        Assert.That(layoutCalls, Is.EqualTo(1));
+        using ControlFrame initial = coordinator.Capture();
+        using ControlFrame repeated = coordinator.Capture();
+        coordinator.Update(viewport, layout);
+        Assert.That(layoutCalls, Is.EqualTo(1));
+        Assert.That(repeated.VisualSerial, Is.EqualTo(initial.VisualSerial));
+
+        RgbColor authored = new(32, 119, 181);
+        root.SetStyleSheets([new StyleSheet([new StyleRule("button",
+            new StyleDeclaration<RgbColor>(StyleProperties.Color, StyleValue<RgbColor>.From(authored)))])]);
+        coordinator.Update(viewport, layout);
+        Assert.That(layoutCalls, Is.EqualTo(2));
+        using ControlFrame styled = coordinator.Capture();
+        ButtonDrawing styledDrawing = (ButtonDrawing)styled.DrawOrder.Single(entry =>
+            ReferenceEquals(entry.Origin, button)).Drawing!;
+        Assert.That(styledDrawing.Foreground, Is.EqualTo(authored));
+        Assert.That(styled.VisualSerial, Is.GreaterThan(repeated.VisualSerial));
+
+        root.SetStyleSheets([new StyleSheet([new StyleRule("button",
+            new StyleDeclaration<RgbColor>(StyleProperties.Color, StyleValue<RgbColor>.From(authored)),
+            new StyleDeclaration<VisibilityMode>(StyleProperties.Visibility,
+                StyleValue<VisibilityMode>.From(VisibilityMode.Hidden)))])]);
+        coordinator.Update(viewport, layout);
+        Assert.That(layoutCalls, Is.EqualTo(3));
+        using ControlFrame hidden = coordinator.Capture();
+        Assert.That(hidden.DrawOrder.Single(entry => ReferenceEquals(entry.Origin, button)).Drawing, Is.Null);
+        Assert.That(hidden.VisualSerial, Is.GreaterThan(styled.VisualSerial));
+        Assert.That(styledDrawing.Foreground, Is.EqualTo(authored), "Published frames remain immutable after visibility changes.");
+    }
+
+    [Test]
     public void BorderRadiusTransitionSamplesMidpointThenRestoresAuthorSourceAtEnd()
     {
         var (root, element, resolver) = RadiusFixture();
         element.AddClass("from");
-        root.Add(element); resolver.Update(root);
-        element.CommitBorderRadiusCandidate(element.BuildBorderRadiusCandidate(0, At(0), rendered: true, null));
+        root.AddChild(element); resolver.Update(root);
+        element.CommitBorderRadiusUpdate(element.BuildBorderRadiusUpdate(0, At(0), rendered: true, null));
         element.SetClasses(["to"]); resolver.Update(root);
 
-        var start = element.BuildBorderRadiusCandidate(0, At(0), rendered: true, null);
-        element.CommitBorderRadiusCandidate(start);
+        var start = element.BuildBorderRadiusUpdate(0, At(0), rendered: true, null);
+        element.CommitBorderRadiusUpdate(start);
         AssertRadius(element, 0, StyleOrigin.Transition);
-        var middle = element.BuildBorderRadiusAdvance(At(0.5), null);
-        element.CommitBorderRadiusAdvance(middle);
+        var middle = element.BuildBorderRadiusFrame(At(0.5), null);
+        element.CommitBorderRadiusFrame(middle);
         AssertRadius(element, 5, StyleOrigin.Transition);
-        var end = element.BuildBorderRadiusAdvance(At(1), null);
-        element.CommitBorderRadiusAdvance(end);
+        var end = element.BuildBorderRadiusFrame(At(1), null);
+        element.CommitBorderRadiusFrame(end);
         AssertRadius(element, 10, StyleOrigin.Author);
         Assert.That(element.HasActiveBorderRadiusTransition, Is.False);
     }
@@ -36,20 +84,20 @@ public sealed class TransitionPresentationCoverageTests
     public void BorderRadiusReversalShortensDurationAndReturnsToOriginalTarget()
     {
         var (root, element, resolver) = RadiusFixture();
-        element.AddClass("from"); root.Add(element); resolver.Update(root);
-        element.CommitBorderRadiusCandidate(element.BuildBorderRadiusCandidate(0, At(0), true, null));
+        element.AddClass("from"); root.AddChild(element); resolver.Update(root);
+        element.CommitBorderRadiusUpdate(element.BuildBorderRadiusUpdate(0, At(0), true, null));
         element.SetClasses(["to"]); resolver.Update(root);
-        element.CommitBorderRadiusCandidate(element.BuildBorderRadiusCandidate(0, At(0), true, null));
-        element.CommitBorderRadiusAdvance(element.BuildBorderRadiusAdvance(At(0.4), null));
+        element.CommitBorderRadiusUpdate(element.BuildBorderRadiusUpdate(0, At(0), true, null));
+        element.CommitBorderRadiusFrame(element.BuildBorderRadiusFrame(At(0.4), null));
         AssertRadius(element, 4, StyleOrigin.Transition);
 
         element.SetClasses(["from"]); resolver.Update(root);
-        var reverse = element.BuildBorderRadiusCandidate(4, At(0.4), true, null);
-        element.CommitBorderRadiusCandidate(reverse);
+        var reverse = element.BuildBorderRadiusUpdate(4, At(0.4), true, null);
+        element.CommitBorderRadiusUpdate(reverse);
         Assert.That(reverse.Transition.DurationSeconds, Is.EqualTo(0.4).Within(1e-9));
-        element.CommitBorderRadiusAdvance(element.BuildBorderRadiusAdvance(At(0.6), null));
+        element.CommitBorderRadiusFrame(element.BuildBorderRadiusFrame(At(0.6), null));
         AssertRadius(element, 2, StyleOrigin.Transition);
-        element.CommitBorderRadiusAdvance(element.BuildBorderRadiusAdvance(At(0.8), null));
+        element.CommitBorderRadiusFrame(element.BuildBorderRadiusFrame(At(0.8), null));
         AssertRadius(element, 0, StyleOrigin.Author);
         Assert.That(element.HasActiveBorderRadiusTransition, Is.False);
     }
@@ -58,18 +106,18 @@ public sealed class TransitionPresentationCoverageTests
     public void BorderRadiusMidFlightRetargetStartsFromPresentedValue()
     {
         var (root, element, resolver) = RadiusFixture();
-        element.AddClass("from"); root.Add(element); resolver.Update(root);
-        element.CommitBorderRadiusCandidate(element.BuildBorderRadiusCandidate(0, At(0), true, null));
+        element.AddClass("from"); root.AddChild(element); resolver.Update(root);
+        element.CommitBorderRadiusUpdate(element.BuildBorderRadiusUpdate(0, At(0), true, null));
         element.SetClasses(["to"]); resolver.Update(root);
-        element.CommitBorderRadiusCandidate(element.BuildBorderRadiusCandidate(0, At(0), true, null));
-        element.CommitBorderRadiusAdvance(element.BuildBorderRadiusAdvance(At(0.3), null));
+        element.CommitBorderRadiusUpdate(element.BuildBorderRadiusUpdate(0, At(0), true, null));
+        element.CommitBorderRadiusFrame(element.BuildBorderRadiusFrame(At(0.3), null));
         AssertRadius(element, 3, StyleOrigin.Transition);
 
         element.SetClasses(["third"]); resolver.Update(root);
-        var retarget = element.BuildBorderRadiusCandidate(3, At(0.3), true, null);
-        element.CommitBorderRadiusCandidate(retarget);
+        var retarget = element.BuildBorderRadiusUpdate(3, At(0.3), true, null);
+        element.CommitBorderRadiusUpdate(retarget);
         Assert.That(retarget.Presentation!.Value.Value, Is.EqualTo(3).Within(1e-9));
-        element.CommitBorderRadiusAdvance(element.BuildBorderRadiusAdvance(At(0.8), null));
+        element.CommitBorderRadiusFrame(element.BuildBorderRadiusFrame(At(0.8), null));
         AssertRadius(element, 11.5, StyleOrigin.Transition);
     }
 
@@ -78,7 +126,7 @@ public sealed class TransitionPresentationCoverageTests
     {
         var root = new UiRoot(); root.SetThemeStyleSheets([]);
         var element = new UiElement { Tag = "div" };
-        root.Add(element);
+        root.AddChild(element);
         root.SetStyleSheets([new StyleSheet([
             Rule(".from", StyleProperties.BorderRadius, 0d),
             Rule(".to", StyleProperties.BorderRadius, 12d),
@@ -87,10 +135,10 @@ public sealed class TransitionPresentationCoverageTests
         ])]);
         var resolver = new StyleResolver();
         element.AddClass("from"); resolver.Update(root);
-        element.CommitBorderRadiusCandidate(element.BuildBorderRadiusCandidate(0, At(0), true, null));
+        element.CommitBorderRadiusUpdate(element.BuildBorderRadiusUpdate(0, At(0), true, null));
         element.SetClasses(["to"]); resolver.Update(root);
-        var candidate = element.BuildBorderRadiusCandidate(0, At(0.5), true, null);
-        element.CommitBorderRadiusCandidate(candidate);
+        var candidate = element.BuildBorderRadiusUpdate(0, At(0.5), true, null);
+        element.CommitBorderRadiusUpdate(candidate);
 
         AssertRadius(element, 12, StyleOrigin.Author);
         Assert.That(element.HasActiveBorderRadiusTransition, Is.False);
@@ -100,17 +148,17 @@ public sealed class TransitionPresentationCoverageTests
     public void BackgroundTransitionInterpolatesTransparentToOpaqueInPremultipliedSrgb()
     {
         var (root, element, resolver) = BackgroundFixture();
-        element.AddClass("transparent"); root.Add(element); resolver.Update(root);
-        element.CommitBackgroundColorCandidate(element.BuildBackgroundColorCandidate(null, At(0), true, null));
+        element.AddClass("transparent"); root.AddChild(element); resolver.Update(root);
+        element.CommitBackgroundColorUpdate(element.BuildBackgroundColorUpdate(null, At(0), true, null));
         element.SetClasses(["opaque"]); resolver.Update(root);
-        element.CommitBackgroundColorCandidate(element.BuildBackgroundColorCandidate(new RgbaColor(0, 0, 255, 0), At(0), true, null));
+        element.CommitBackgroundColorUpdate(element.BuildBackgroundColorUpdate(new RgbaColor(0, 0, 255, 0), At(0), true, null));
 
-        var middle = element.BuildBackgroundColorAdvance(At(0.5), null);
-        element.CommitBackgroundColorAdvance(middle);
+        var middle = element.BuildBackgroundColorFrame(At(0.5), null);
+        element.CommitBackgroundColorFrame(middle);
         Assert.That(middle.Presentation!.Value.Value, Is.EqualTo(new RgbaColor(255, 0, 0, 128)));
         Assert.That(middle.Presentation.Value.Source.Origin, Is.EqualTo(StyleOrigin.Transition));
-        element.CommitBackgroundColorAdvance(element.BuildBackgroundColorAdvance(At(1), null));
-        Assert.That(element.TryGetEffective(StyleProperties.BackgroundColor, out var settled), Is.True);
+        element.CommitBackgroundColorFrame(element.BuildBackgroundColorFrame(At(1), null));
+        Assert.That(element.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out var settled), Is.True);
         Assert.That(settled.Value, Is.EqualTo(new RgbaColor(255, 0, 0, 255)));
         Assert.That(settled.Source.Origin, Is.EqualTo(StyleOrigin.Author));
     }
@@ -119,23 +167,23 @@ public sealed class TransitionPresentationCoverageTests
     public void BackgroundTransitionRetargetTowardTransparentRemainsSmooth()
     {
         var (root, element, resolver) = BackgroundFixture();
-        element.AddClass("transparent"); root.Add(element); resolver.Update(root);
-        element.CommitBackgroundColorCandidate(element.BuildBackgroundColorCandidate(null, At(0), true, null));
+        element.AddClass("transparent"); root.AddChild(element); resolver.Update(root);
+        element.CommitBackgroundColorUpdate(element.BuildBackgroundColorUpdate(null, At(0), true, null));
         element.SetClasses(["opaque"]); resolver.Update(root);
-        element.CommitBackgroundColorCandidate(element.BuildBackgroundColorCandidate(new RgbaColor(0, 0, 255, 0), At(0), true, null));
-        element.CommitBackgroundColorAdvance(element.BuildBackgroundColorAdvance(At(0.4), null));
-        Assert.That(element.TryGetEffective(StyleProperties.BackgroundColor, out var beforeReverse), Is.True);
+        element.CommitBackgroundColorUpdate(element.BuildBackgroundColorUpdate(new RgbaColor(0, 0, 255, 0), At(0), true, null));
+        element.CommitBackgroundColorFrame(element.BuildBackgroundColorFrame(At(0.4), null));
+        Assert.That(element.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out var beforeReverse), Is.True);
         Assert.That(beforeReverse.Value, Is.EqualTo(new RgbaColor(255, 0, 0, 102)));
 
         element.SetClasses(["transparent"]); resolver.Update(root);
-        var reverse = element.BuildBackgroundColorCandidate(beforeReverse.Value, At(0.4), true, null);
-        element.CommitBackgroundColorCandidate(reverse);
+        var reverse = element.BuildBackgroundColorUpdate(beforeReverse.Value, At(0.4), true, null);
+        element.CommitBackgroundColorUpdate(reverse);
         Assert.That(reverse.Transition.DurationSeconds, Is.EqualTo(1).Within(1e-9));
-        element.CommitBackgroundColorAdvance(element.BuildBackgroundColorAdvance(At(0.9), null));
-        Assert.That(element.TryGetEffective(StyleProperties.BackgroundColor, out var middle), Is.True);
+        element.CommitBackgroundColorFrame(element.BuildBackgroundColorFrame(At(0.9), null));
+        Assert.That(element.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out var middle), Is.True);
         Assert.That(middle.Value, Is.EqualTo(new RgbaColor(255, 0, 0, 51)));
-        element.CommitBackgroundColorAdvance(element.BuildBackgroundColorAdvance(At(1.5), null));
-        Assert.That(element.TryGetEffective(StyleProperties.BackgroundColor, out var end), Is.True);
+        element.CommitBackgroundColorFrame(element.BuildBackgroundColorFrame(At(1.5), null));
+        Assert.That(element.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out var end), Is.True);
         Assert.That(end.Value, Is.EqualTo(new RgbaColor(0, 0, 255, 0)));
         Assert.That(end.Source.Origin, Is.EqualTo(StyleOrigin.Author));
         Assert.That(element.HasActiveBackgroundColorTransition, Is.False);
@@ -147,32 +195,32 @@ public sealed class TransitionPresentationCoverageTests
         RgbaColor colour = new(20, 80, 140, 255);
         RgbaColor changedBase = new(180, 40, 60, 255);
         var (root, element, resolver) = BackgroundKeyframeFixture(colour, changedBase);
-        element.AddClass("equal"); root.Add(element); resolver.Update(root);
+        element.AddClass("equal"); root.AddChild(element); resolver.Update(root);
 
-        var start = element.BuildBackgroundColorCandidate(null, At(0), rendered: true, null);
-        element.CommitBackgroundColorCandidate(start);
+        var start = element.BuildBackgroundColorUpdate(null, At(0), rendered: true, null);
+        element.CommitBackgroundColorUpdate(start);
         Assert.That(start.Presentation!.Value.Value, Is.EqualTo(colour));
         Assert.That(start.Presentation.Value.Source.Origin, Is.EqualTo(StyleOrigin.Transition));
         Assert.That(element.HasActiveBackgroundColorTransition, Is.True);
 
-        var middle = element.BuildBackgroundColorAdvance(At(0.4), null);
-        element.CommitBackgroundColorAdvance(middle);
+        var middle = element.BuildBackgroundColorFrame(At(0.4), null);
+        element.CommitBackgroundColorFrame(middle);
         Assert.That(middle.Presentation!.Value.Value, Is.EqualTo(colour));
         element.SetClasses(["changed"]); resolver.Update(root);
-        var changedBaseCandidate = element.BuildBackgroundColorCandidate(colour, At(0.6), rendered: true, null);
-        element.CommitBackgroundColorCandidate(changedBaseCandidate);
+        var changedBaseCandidate = element.BuildBackgroundColorUpdate(colour, At(0.6), rendered: true, null);
+        element.CommitBackgroundColorUpdate(changedBaseCandidate);
         Assert.That(changedBaseCandidate.Target, Is.EqualTo(changedBase));
         Assert.That(changedBaseCandidate.Presentation!.Value.Value, Is.EqualTo(colour));
         Assert.That(changedBaseCandidate.Presentation.Value.Source.Origin, Is.EqualTo(StyleOrigin.Transition));
 
-        var end = element.BuildBackgroundColorAdvance(At(1), null);
-        element.CommitBackgroundColorAdvance(end);
+        var end = element.BuildBackgroundColorFrame(At(1), null);
+        element.CommitBackgroundColorFrame(end);
         Assert.That(end.Presentation!.Value.Value, Is.EqualTo(changedBase));
         Assert.That(end.Presentation.Value.Source.Origin, Is.EqualTo(StyleOrigin.Author));
         Assert.That(element.HasActiveBackgroundColorTransition, Is.False);
 
-        var settled = element.BuildBackgroundColorCandidate(changedBase, At(1.5), rendered: true, null);
-        element.CommitBackgroundColorCandidate(settled);
+        var settled = element.BuildBackgroundColorUpdate(changedBase, At(1.5), rendered: true, null);
+        element.CommitBackgroundColorUpdate(settled);
         Assert.That(settled.Presentation!.Value.Value, Is.EqualTo(changedBase));
         Assert.That(settled.Presentation.Value.Source.Origin, Is.EqualTo(StyleOrigin.Author));
         Assert.That(settled.Transition.Completed, Is.True);
@@ -186,39 +234,39 @@ public sealed class TransitionPresentationCoverageTests
         RgbaColor keyframeColour = new(100, 150, 200, 255);
         RgbaColor localColour = new(210, 180, 40, 255);
         var (root, element, resolver) = BackgroundKeyframeFixture(keyframeColour, baseColour);
-        root.Add(element); resolver.Update(root);
+        root.AddChild(element); resolver.Update(root);
 
-        var start = element.BuildBackgroundColorCandidate(null, At(0), rendered: true, null);
-        element.CommitBackgroundColorCandidate(start);
+        var start = element.BuildBackgroundColorUpdate(null, At(0), rendered: true, null);
+        element.CommitBackgroundColorUpdate(start);
         Assert.That(start.Presentation!.Value.Value, Is.EqualTo(keyframeColour));
         Assert.That(element.HasActiveBackgroundColorTransition, Is.True);
 
         element.LocalStyle.Set(StyleProperties.BackgroundColor, (RgbaColor?)localColour);
-        var local = element.BuildBackgroundColorCandidate(keyframeColour, At(0.3), rendered: true, null);
-        element.CommitBackgroundColorCandidate(local);
+        var local = element.BuildBackgroundColorUpdate(keyframeColour, At(0.3), rendered: true, null);
+        element.CommitBackgroundColorUpdate(local);
         Assert.That(local.Presentation!.Value.Value, Is.EqualTo(localColour));
         Assert.That(local.Presentation.Value.Source.Origin, Is.EqualTo(StyleOrigin.Local));
         Assert.That(element.HasActiveBackgroundColorTransition, Is.False);
 
         Assert.That(element.LocalStyle.Clear(StyleProperties.BackgroundColor), Is.True);
-        var restarted = element.BuildBackgroundColorCandidate(localColour, At(0.4), rendered: true, null);
-        element.CommitBackgroundColorCandidate(restarted);
+        var restarted = element.BuildBackgroundColorUpdate(localColour, At(0.4), rendered: true, null);
+        element.CommitBackgroundColorUpdate(restarted);
         Assert.That(restarted.Presentation!.Value.Value, Is.EqualTo(keyframeColour));
         Assert.That(restarted.Presentation.Value.Source.Origin, Is.EqualTo(StyleOrigin.Transition));
         Assert.That(restarted.Transition.StartTimestamp, Is.EqualTo(At(0.4)));
         Assert.That(element.HasActiveBackgroundColorTransition, Is.True);
 
-        var middle = element.BuildBackgroundColorAdvance(At(0.9), null);
-        element.CommitBackgroundColorAdvance(middle);
+        var middle = element.BuildBackgroundColorFrame(At(0.9), null);
+        element.CommitBackgroundColorFrame(middle);
         Assert.That(middle.Presentation!.Value.Value, Is.EqualTo(keyframeColour));
-        var end = element.BuildBackgroundColorAdvance(At(1.5), null);
-        element.CommitBackgroundColorAdvance(end);
+        var end = element.BuildBackgroundColorFrame(At(1.5), null);
+        element.CommitBackgroundColorFrame(end);
         Assert.That(end.Presentation!.Value.Value, Is.EqualTo(baseColour));
         Assert.That(end.Presentation.Value.Source.Origin, Is.EqualTo(StyleOrigin.Author));
         Assert.That(element.HasActiveBackgroundColorTransition, Is.False);
 
-        var settled = element.BuildBackgroundColorCandidate(baseColour, At(2.1), rendered: true, null);
-        element.CommitBackgroundColorCandidate(settled);
+        var settled = element.BuildBackgroundColorUpdate(baseColour, At(2.1), rendered: true, null);
+        element.CommitBackgroundColorUpdate(settled);
         Assert.That(settled.Presentation!.Value.Value, Is.EqualTo(baseColour));
         Assert.That(settled.Presentation.Value.Source.Origin, Is.EqualTo(StyleOrigin.Author));
         Assert.That(settled.Transition.Completed, Is.True);
@@ -254,18 +302,18 @@ public sealed class TransitionPresentationCoverageTests
                 StyleValue<RgbaColor?>.From(importantColour), important: true);
         else
             element.AddClass("important");
-        root.Add(element);
+        root.AddChild(element);
         var resolver = new StyleResolver();
         resolver.Update(root);
 
-        var start = element.BuildBackgroundColorCandidate(null, At(0), rendered: true, null);
-        element.CommitBackgroundColorCandidate(start);
+        var start = element.BuildBackgroundColorUpdate(null, At(0), rendered: true, null);
+        element.CommitBackgroundColorUpdate(start);
         Assert.That(start.Presentation!.Value.Value, Is.EqualTo(importantColour));
         Assert.That(start.Presentation.Value.Source.Origin, Is.EqualTo(importantOrigin));
         Assert.That(element.HasActiveBackgroundColorTransition, Is.True);
 
-        var maskedAdvance = element.BuildBackgroundColorAdvance(At(0.4), null);
-        element.CommitBackgroundColorAdvance(maskedAdvance);
+        var maskedAdvance = element.BuildBackgroundColorFrame(At(0.4), null);
+        element.CommitBackgroundColorFrame(maskedAdvance);
         Assert.That(maskedAdvance.Presentation!.Value.Value, Is.EqualTo(importantColour));
         Assert.That(maskedAdvance.Presentation.Value.Source.Origin, Is.EqualTo(importantOrigin));
         Assert.That(element.HasActiveBackgroundColorTransition, Is.True);
@@ -275,14 +323,14 @@ public sealed class TransitionPresentationCoverageTests
         else
             element.SetClasses([]);
         resolver.Update(root);
-        var progressed = element.BuildBackgroundColorCandidate(importantColour, At(0.5), rendered: true, null);
-        element.CommitBackgroundColorCandidate(progressed);
+        var progressed = element.BuildBackgroundColorUpdate(importantColour, At(0.5), rendered: true, null);
+        element.CommitBackgroundColorUpdate(progressed);
         Assert.That(progressed.Presentation!.Value.Value, Is.EqualTo(new RgbaColor(128, 128, 128, 255)));
         Assert.That(progressed.Presentation.Value.Source.Origin, Is.EqualTo(StyleOrigin.Transition));
         Assert.That(element.HasActiveBackgroundColorTransition, Is.True);
 
-        var settled = element.BuildBackgroundColorAdvance(At(1.1), null);
-        element.CommitBackgroundColorAdvance(settled);
+        var settled = element.BuildBackgroundColorFrame(At(1.1), null);
+        element.CommitBackgroundColorFrame(settled);
         Assert.That(settled.Presentation!.Value.Value, Is.EqualTo(baseColour));
         Assert.That(settled.Presentation.Value.Source.Origin, Is.EqualTo(StyleOrigin.Author));
         Assert.That(element.HasActiveBackgroundColorTransition, Is.False);
@@ -348,7 +396,7 @@ public sealed class TransitionPresentationCoverageTests
 
     private static void AssertRadius(UiElement element, double expected, StyleOrigin source)
     {
-        Assert.That(element.TryGetEffective(StyleProperties.BorderRadius, out var effective), Is.True);
+        Assert.That(element.TryGetEffectiveStyle(StyleProperties.BorderRadius, out var effective), Is.True);
         Assert.That(effective.Value, Is.EqualTo(expected).Within(1e-9));
         Assert.That(effective.Source.Origin, Is.EqualTo(source));
     }
@@ -362,7 +410,7 @@ public sealed class EditingStateSelectorCoverageTests
     {
         var root = new UiRoot(); root.SetThemeStyleSheets([]);
         var box = new TextBox { Placeholder = "name", Tag = "input" };
-        root.Add(box);
+        root.AddChild(box);
         root.SetStyleSheets([new StyleSheet([
             WidthRule("input:placeholder-shown", LayoutProperties.Width, 10),
             WidthRule("input:read-write", LayoutProperties.Height, 20),
@@ -391,17 +439,17 @@ public sealed class EditingStateSelectorCoverageTests
         var root = new UiRoot(); root.SetThemeStyleSheets([]);
         var panel = new UiElement { Tag = "section" };
         var box = new TextBox { Tag = "input", IsTabStop = true };
-        panel.Add(box); root.Add(panel);
+        panel.AddChild(box); root.AddChild(panel);
         root.SetStyleSheets([new StyleSheet([WidthRule("section:focus-within", LayoutProperties.Width, 40)])]);
         var resolver = new StyleResolver();
 
         resolver.Update(root);
-        Assert.That(panel.TryGetEffective(LayoutProperties.Width, out var initial), Is.True);
+        Assert.That(panel.TryGetEffectiveStyle(LayoutProperties.Width, out var initial), Is.True);
         Assert.That(initial.Value, Is.EqualTo(LayoutLength.Auto));
-        box.SetState(focused: true); resolver.Update(root);
+        box.SetInteractionState(focused: true); resolver.Update(root);
         AssertWidth(resolver, panel, 40);
-        box.SetState(focused: false); resolver.Update(root);
-        Assert.That(panel.TryGetEffective(LayoutProperties.Width, out var final), Is.True);
+        box.SetInteractionState(focused: false); resolver.Update(root);
+        Assert.That(panel.TryGetEffectiveStyle(LayoutProperties.Width, out var final), Is.True);
         Assert.That(final.Value, Is.EqualTo(LayoutLength.Auto));
     }
 

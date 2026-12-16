@@ -7,9 +7,68 @@ namespace Gubb.Controls;
 
 /// <summary>A three-channel RGB colour picker.</summary>
 /// <remarks>The picker owns its channel rows, sliders, labels and swatch. Treat its inherited
-/// children as implementation details: do not add, remove, reorder, reparent or dispose them.</remarks>
-public sealed class ColourPicker : UiElement
+/// children as implementation details: do not add, remove, reorder, reparent or dispose them. Each channel
+/// ranges from 0 to 255; the selected colour is also available as an <see cref="RgbColor"/> value.</remarks>
+public class ColourPicker : UiElement
 {
+    internal override string TestingControlKind => "ColourPicker";
+    internal override bool AddFrameworkStyleContribution(UiElement element, StyleResolver.FrameworkStyleContribution contribution)
+    {
+        if (ReferenceEquals(element, this))
+        {
+            contribution.DiscoverLayoutProperties();
+            contribution.Add(FrameworkStyleDefaults.ColourPickerDisplay);
+            contribution.Add(FrameworkStyleDefaults.ColourPickerDirection);
+            contribution.AddProperty(FrameworkStyleDefaults.ColourPickerGap);
+            contribution.Add(FrameworkStyleDefaults.ColourPickerWidth);
+            contribution.Add(FrameworkStyleDefaults.ColourPickerMinWidth);
+        }
+        else if (OwnsStyleRow(element))
+        {
+            contribution.DiscoverLayoutProperties();
+            contribution.Add(FrameworkStyleDefaults.ColourPickerRowDisplay);
+            contribution.Add(FrameworkStyleDefaults.ColourPickerRowDirection);
+            contribution.Add(FrameworkStyleDefaults.ColourPickerRowAlignItems);
+            contribution.AddProperty(FrameworkStyleDefaults.ColourPickerRowGap);
+            contribution.Add(FrameworkStyleDefaults.ColourPickerRowWidth);
+            contribution.Add(FrameworkStyleDefaults.ColourPickerRowMinWidth);
+            contribution.Add(FrameworkStyleDefaults.ColourPickerRowHeight);
+            contribution.Add(FrameworkStyleDefaults.ColourPickerRowMinHeight);
+        }
+        else if (element is Slider slider && OwnsStyleSlider(slider))
+        {
+            contribution.DiscoverLayoutProperties();
+            contribution.Add(FrameworkStyleDefaults.ColourPickerSliderDisplay);
+            contribution.Add(FrameworkStyleDefaults.ColourPickerSliderFlexGrow);
+            contribution.Add(FrameworkStyleDefaults.ColourPickerSliderFlexShrink);
+            contribution.Add(FrameworkStyleDefaults.ColourPickerSliderFlexBasis);
+            contribution.Add(FrameworkStyleDefaults.ColourPickerSliderMinWidth);
+            contribution.Add(FrameworkStyleDefaults.ColourPickerSliderHeight);
+        }
+        else if (element is Label label && TryGetStyleLabelRole(label, out bool isName))
+        {
+            contribution.DiscoverLayoutProperties();
+            contribution.Add(FrameworkStyleDefaults.ColourPickerLabelDisplay);
+            contribution.Add(isName ? FrameworkStyleDefaults.ColourPickerNameWidth : FrameworkStyleDefaults.ColourPickerValueWidth);
+            contribution.Add(isName ? FrameworkStyleDefaults.ColourPickerNameMinWidth : FrameworkStyleDefaults.ColourPickerValueMinWidth);
+            contribution.Add(FrameworkStyleDefaults.ColourPickerLabelHeight);
+            contribution.Add(FrameworkStyleDefaults.ColourPickerLabelFlexGrow);
+            contribution.Add(FrameworkStyleDefaults.ColourPickerLabelFlexShrink);
+        }
+        else if (element is Rectangle swatch && OwnsStyleSwatch(swatch))
+        {
+            contribution.DiscoverLayoutProperties();
+            contribution.Add(FrameworkStyleDefaults.ColourPickerSwatchDisplay);
+            contribution.Add(FrameworkStyleDefaults.ColourPickerSwatchWidth);
+            contribution.Add(FrameworkStyleDefaults.ColourPickerSwatchMinWidth);
+            contribution.Add(FrameworkStyleDefaults.ColourPickerSwatchHeight);
+            contribution.Add(FrameworkStyleDefaults.ColourPickerSwatchMinHeight);
+            contribution.Add(FrameworkStyleDefaults.ColourPickerSwatchFlexGrow);
+            contribution.Add(FrameworkStyleDefaults.ColourPickerSwatchFlexShrink);
+        }
+        return false;
+    }
+
     private readonly UiElement _redRow;
     private readonly UiElement _greenRow;
     private readonly UiElement _blueRow;
@@ -29,6 +88,8 @@ public sealed class ColourPicker : UiElement
     private int _synchronisationDepth;
     private bool _partsReleased;
 
+    /// <summary>Creates a picker with the supplied RGB channel values.</summary>
+    /// <param name="initialColour">Initial red, green and blue values, each in the range 0–255.</param>
     public ColourPicker(RgbColor initialColour)
     {
         Tag = "div";
@@ -39,10 +100,10 @@ public sealed class ColourPicker : UiElement
         _swatch = new Rectangle();
         _swatch.AddClass("colour-picker-swatch");
 
-        base.Add(_redRow);
-        base.Add(_greenRow);
-        base.Add(_blueRow);
-        base.Add(_swatch);
+        base.AddChild(_redRow);
+        base.AddChild(_greenRow);
+        base.AddChild(_blueRow);
+        base.AddChild(_swatch);
 
         _selectedColour = initialColour;
         _redSlider.SetRange(0, byte.MaxValue);
@@ -52,12 +113,14 @@ public sealed class ColourPicker : UiElement
         _redSlider.LargeChange = _greenSlider.LargeChange = _blueSlider.LargeChange = 16;
         SetPartValues(initialColour, expectedRevision: null);
 
-        _redSlider.ValueChanged += OnChannelValueChanged;
-        _greenSlider.ValueChanged += OnChannelValueChanged;
-        _blueSlider.ValueChanged += OnChannelValueChanged;
-        RegisterBeforeDispose(ReleaseParts);
+        _redSlider.OwnerValueChanged += OnChannelValueChanged;
+        _greenSlider.OwnerValueChanged += OnChannelValueChanged;
+        _blueSlider.OwnerValueChanged += OnChannelValueChanged;
+        RegisterBeforeDisposeCallback(ReleaseParts);
     }
 
+    /// <summary>Gets or sets the current RGB colour.</summary>
+    /// <remarks>Setting a different colour updates all three channel sliders and raises <see cref="SelectedColourChanged"/>.</remarks>
     public RgbColor SelectedColour
     {
         get { VerifyPartsAvailable(); return _selectedColour; }
@@ -71,18 +134,25 @@ public sealed class ColourPicker : UiElement
             ColourPickerSelectedColourChangedEventArgs args = new(oldColour, value);
             _selectedColour = value;
             long revision = unchecked(++_revision);
-            try { handler?.Invoke(this, args); }
-            finally
-            {
-                if (IsCurrentRevision(revision)) SetPartValues(value, revision);
-            }
+            SetPartValues(value, revision);
+            if (!IsCurrentRevision(revision) || !IsPartsCurrent(revision)) return;
+            DispatchEvent(args, OnSelectedColourChanged, () => handler?.Invoke(this, args));
         }
     }
 
+    /// <summary>Occurs when the effective RGB colour changes through a slider or the <see cref="SelectedColour"/> property.</summary>
     public event EventHandler<ColourPickerSelectedColourChangedEventArgs>? SelectedColourChanged
     {
         add { VerifyPartsAvailable(); _selectedColourChanged += value; }
         remove { VerifyPartsAvailable(); _selectedColourChanged -= value; }
+    }
+
+    /// <summary>Raises <see cref="SelectedColourChanged"/> after the channel values have been updated.</summary>
+    /// <param name="args">The previous and new RGB colours.</param>
+    protected virtual void OnSelectedColourChanged(ColourPickerSelectedColourChangedEventArgs args)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        if (!TryDeliverEvent(args)) _selectedColourChanged?.Invoke(this, args);
     }
 
     internal Slider TestingRedChannel
@@ -100,6 +170,23 @@ public sealed class ColourPicker : UiElement
         ReferenceEquals(part, _redSlider) || ReferenceEquals(part, _greenSlider) || ReferenceEquals(part, _blueSlider) ||
         ReferenceEquals(part, _redValue) || ReferenceEquals(part, _greenValue) || ReferenceEquals(part, _blueValue) ||
         ReferenceEquals(part, _swatch);
+
+    internal bool OwnsStyleRow(UiElement part) => part.HasClass("colour-picker-row") && ReferenceEquals(part.Parent, this) && OwnsStylePart(part);
+
+    internal bool OwnsStyleSlider(Slider part) => part.HasClass("colour-picker-slider") &&
+        IsStyleRow(part.Parent) && OwnsStylePart(part);
+
+    internal bool TryGetStyleLabelRole(Label part, out bool isName)
+    {
+        isName = part.HasClass("colour-picker-name");
+        return IsStyleRow(part.Parent) && (isName || part.HasClass("colour-picker-value")) && OwnsStylePart(part);
+    }
+
+    internal bool OwnsStyleSwatch(Rectangle part) => ReferenceEquals(part, _swatch) && part.HasClass("colour-picker-swatch") &&
+        ReferenceEquals(part.Parent, this) && OwnsStylePart(part);
+
+    private bool IsStyleRow(UiNode? row) => row is UiElement element && element.HasClass("colour-picker-row") &&
+        ReferenceEquals(element.Parent, this);
 
     internal override void OnEnabledChanged(bool previous, bool current)
     {
@@ -124,9 +211,9 @@ public sealed class ColourPicker : UiElement
         var value = new Label { Text = "0", Target = null, IsTabStop = false };
         value.AddClass("colour-picker-value");
 
-        row.Add(label);
-        row.Add(slider);
-        row.Add(value);
+        row.AddChild(label);
+        row.AddChild(slider);
+        row.AddChild(value);
         return (row, label, slider, value);
     }
 
@@ -195,22 +282,25 @@ public sealed class ColourPicker : UiElement
         _selectedColourChanged = null;
         int currentThread = Environment.CurrentManagedThreadId;
         if (!_redSlider.IsDisposed && (_redSlider.OwnerThreadId is not int redThread || redThread == currentThread))
-            _redSlider.ValueChanged -= OnChannelValueChanged;
+            _redSlider.OwnerValueChanged -= OnChannelValueChanged;
         if (!_greenSlider.IsDisposed && (_greenSlider.OwnerThreadId is not int greenThread || greenThread == currentThread))
-            _greenSlider.ValueChanged -= OnChannelValueChanged;
+            _greenSlider.OwnerValueChanged -= OnChannelValueChanged;
         if (!_blueSlider.IsDisposed && (_blueSlider.OwnerThreadId is not int blueThread || blueThread == currentThread))
-            _blueSlider.ValueChanged -= OnChannelValueChanged;
+            _blueSlider.OwnerValueChanged -= OnChannelValueChanged;
     }
 
-    protected override void DisposeCore()
+    internal override void ReleaseOwnedResources()
     {
         ReleaseParts();
-        base.DisposeCore();
+        base.ReleaseOwnedResources();
     }
 }
 
+/// <summary>Describes an effective colour change in a <see cref="ColourPicker"/>.</summary>
 public sealed class ColourPickerSelectedColourChangedEventArgs(RgbColor oldColour, RgbColor newColour) : EventArgs
 {
+    /// <summary>Gets the colour before the change.</summary>
     public RgbColor OldColour { get; } = oldColour;
+    /// <summary>Gets the colour after the change.</summary>
     public RgbColor NewColour { get; } = newColour;
 }

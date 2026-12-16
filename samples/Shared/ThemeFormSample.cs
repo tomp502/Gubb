@@ -27,11 +27,11 @@ internal sealed class ThemeFormSample
 
     internal ThemeFormSample()
     {
-        _root.Add(_label);
-        _root.Add(_themeButton);
-        _root.Add(_clearOverrideButton);
-        _root.Add(_clickButton);
-        _root.Add(_textBox);
+        _root.AddChild(_label);
+        _root.AddChild(_themeButton);
+        _root.AddChild(_clearOverrideButton);
+        _root.AddChild(_clickButton);
+        _root.AddChild(_textBox);
         _label.Foreground = new RgbColor(240, 90, 130);
         _themeButton.Click += (_, _) => SelectNextTheme();
         _clearOverrideButton.Click += (_, _) => ClearLabelOverride();

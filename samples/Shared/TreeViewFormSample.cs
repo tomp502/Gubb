@@ -24,7 +24,7 @@ internal sealed class TreeViewFormSample : IDisposable
         try
         {
             Root.SetStyleSheets([_prepared.StyleSheet]);
-            Root.Add(_prepared.Instance);
+            Root.AddChild(_prepared.Instance);
 
             var tree = Find<TreeView>("tree-view-control");
             tree.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(210));

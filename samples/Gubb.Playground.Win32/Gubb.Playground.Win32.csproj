@@ -16,6 +16,8 @@
     <Compile Include="..\Shared\ContextMenuFormSample.cs" Link="ContextMenuFormSample.cs" />
     <Compile Include="..\Shared\CombinedThemesFormSample.cs" Link="CombinedThemesFormSample.cs" />
     <GubbStarterForm Include="CombinedThemes/CustomCombined.html" OutputFile="Forms/CombinedThemes/CustomCombined.gubb" ResourceName="Gubb.Playground.CombinedThemes.CustomCombined.gubb" />
+    <GubbStarterForm Include="CombinedThemes/GalleryDialog.html" OutputFile="Forms/CombinedThemes/GalleryDialog.gubb" ResourceName="Gubb.Playground.CombinedThemes.GalleryDialog.gubb" />
+    <GubbStarterForm Include="OutlineResize/outline-resize-child.html" OutputFile="Forms/OutlineResize/outline-resize-child.gubb" ResourceName="Gubb.Playground.OutlineResize.Child.gubb" />
     <Compile Include="..\Shared\ThreeControlSample.cs" Link="ThreeControlSample.cs" />
     <Compile Include="..\Shared\RasterImageSample.cs" Link="RasterImageSample.cs" />
     <Compile Include="..\Shared\VerifiedSampleResource.cs" Link="VerifiedSampleResource.cs" />
@@ -76,11 +78,9 @@
     <EmbeddedResource Include="..\Shared\CssTransitions\css-transitions.html" LogicalName="Gubb.Playground.CssTransitions.css-transitions.html" />
     <GubbStarterForm Include="TextArea/text-area.html" OutputFile="Forms/TextArea/text-area.gubb" ResourceName="Gubb.Playground.TextArea.text-area.gubb" />
     <Compile Include="..\Shared\OneWayBindingSample.cs" Link="OneWayBindingSample.cs" />
-    <Compile Include="..\Shared\SampleLabelBinding.cs" Link="SampleLabelBinding.cs" />
     <Compile Include="..\Shared\GeneratedNotificationSample.cs" Link="GeneratedNotificationSample.cs" />
     <Compile Include="..\Shared\QuoteCalculatorSample.cs" Link="QuoteCalculatorSample.cs" />
     <GubbStarterForm Include="QuoteCalculator/quote-calculator.html" OutputFile="Forms/QuoteCalculator/quote-calculator.gubb" ResourceName="Gubb.Playground.QuoteCalculator.quote-calculator.gubb" />
-    <Compile Include="..\Shared\WinFormsThemeSample.cs" Link="WinFormsThemeSample.cs" />
     <Compile Include="..\Shared\HostedVulkanSample.cs" Link="HostedVulkanSample.cs" />
     <Compile Include="..\Shared\VulkanCanvasSample.cs" Link="VulkanCanvasSample.cs" />
     <Compile Include="..\Shared\PlaygroundProofEventListener.cs" Link="PlaygroundProofEventListener.cs" />

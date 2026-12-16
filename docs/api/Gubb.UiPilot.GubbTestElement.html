@@ -1,0 +1,1843 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark light">
+    <script src="../theme.js"></script>
+    <title>Class GubbTestElement — Gubb API</title>
+    <link rel="stylesheet" href="styles/docfx.css">
+    <link rel="stylesheet" href="../docs.css">
+    <link rel="stylesheet" href="../code.css">
+    <link rel="stylesheet" href="styles/gubb-api.css">
+    <meta property="docfx:navrel" content="toc.html">
+    <meta property="docfx:tocrel" content="toc.html">
+  <meta property="docfx:rel" content="">
+  
+  </head>
+  <body class="api-reference" data-spy="scroll" data-target="#affix" data-offset="120">
+    <a class="skip-link" href="#content">Skip to content</a>
+    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.1</a></header>
+    <div class="docs-layout">
+      <div class="api-sidebar">
+        <div class="api-search">
+          <form role="search" id="search">
+            <label for="search-query">Search API</label>
+            <input type="search" id="search-query" autocomplete="off" placeholder="Search API">
+          </form>
+          <div id="search-results" class="api-search-results" aria-label="API search results">
+            <div class="search-list">Search Results for <span></span></div>
+            <div class="sr-items" role="region" aria-label="Search results" aria-live="polite" tabindex="0"><p class="api-search-loading">Loading search index…</p></div>
+            <ul id="pagination" data-first="First" data-prev="Previous" data-next="Next" data-last="Last"></ul>
+          </div>
+        </div>
+        <nav class="docs-nav" aria-label="Documentation">
+          <a href="../index.html">Docs home</a>
+          <a href="index.html" aria-current="page">API reference</a>
+          <details class="api-type-menu">
+            <summary>Browse API types</summary>
+            <div class="sidenav hide-when-search" id="sidetoggle">
+              <div id="sidetoc"></div>
+            </div>
+          </details>
+          <details class="guide-menu" open>
+            <summary>Guides</summary>
+            <details class="guide-group">
+              <summary>Get started</summary>
+              <a href="../first-application.html">Your first Gubb app</a>
+              <a href="../form-authoring.html">Three ways to build a form</a>
+              <a href="../layout.html">Let the form resize</a>
+              <a href="../settings-form.html">Settings form</a>
+              <a href="../calculator.html">Calculator</a>
+              <a href="../build-and-distribute.html">Build and distribute</a>
+            </details>
+            <details class="guide-group">
+              <summary>Basics</summary>
+              <a href="../button.html">Button</a>
+              <a href="../label.html">Label</a>
+              <a href="../link-label.html">LinkLabel</a>
+              <a href="../check-box.html">CheckBox</a>
+              <a href="../radio-button.html">RadioButton</a>
+              <a href="../toggle-button.html">ToggleButton</a>
+            </details>
+            <details class="guide-group">
+              <summary>Text &amp; input</summary>
+              <a href="../text-box.html">TextBox</a>
+              <a href="../text-editor.html">TextEditor</a>
+              <a href="../numeric-up-down.html">NumericUpDown</a>
+              <a href="../domain-up-down.html">DomainUpDown</a>
+              <a href="../combo-box.html">ComboBox</a>
+              <a href="../drop-down-list.html">DropDownList</a>
+              <a href="../date-picker.html">DatePicker</a>
+              <a href="../calendar.html">Calendar</a>
+              <a href="../time-picker.html">TimePicker</a>
+              <a href="../colour-field.html">ColourField</a>
+              <a href="../colour-picker.html">ColourPicker</a>
+              <a href="../slider.html">Slider</a>
+            </details>
+            <details class="guide-group">
+              <summary>Lists &amp; data</summary>
+              <a href="../list-box.html">ListBox</a>
+              <a href="../list-view.html">ListView</a>
+              <a href="../tree-view.html">TreeView</a>
+              <a href="../data-grid.html">DataGrid</a>
+              <a href="../property-grid.html">PropertyGrid</a>
+            </details>
+            <details class="guide-group">
+              <summary>Display &amp; commands</summary>
+              <a href="../progress-bar.html">ProgressBar</a>
+              <a href="../image.html">Image</a>
+              <a href="../rectangle.html">Rectangle</a>
+              <a href="../rich-text-view.html">RichTextView</a>
+              <a href="../tool-bar.html">ToolBar</a>
+              <a href="../status-bar.html">StatusBar</a>
+              <a href="../bar-chart.html">BarChart</a>
+            </details>
+            <details class="guide-group">
+              <summary>Containers &amp; custom views</summary>
+              <a href="../tab-view.html">TabView</a>
+              <a href="../group-box.html">GroupBox</a>
+              <a href="../expander.html">Expander</a>
+              <a href="../split-container.html">SplitContainer</a>
+              <a href="../scroll-panel.html">ScrollPanel</a>
+              <a href="../scroll-bar.html">ScrollBar</a>
+              <a href="../scroll-viewport.html">ScrollViewport</a>
+              <a href="../custom-control.html">CustomControl</a>
+              <a href="../ui-file-browser.html">UiFileBrowser</a>
+              <a href="../ui-preview.html">UiPreview</a>
+              <a href="../vulkan-canvas-control.html">VulkanCanvasControl</a>
+              <a href="../hosted-vulkan-control.html">HostedVulkanControl</a>
+            </details>
+            <details class="guide-group">
+              <summary>Application guides</summary>
+              <a href="../components.html">Components</a>
+              <a href="../events.html">Events</a>
+              <a href="../binding.html">Binding</a>
+              <a href="../styling.html">Styling</a>
+              <a href="../themes-and-frames.html">Themes and frames</a>
+              <a href="../windows.html">Windows</a>
+              <a href="../designer.html">Designer</a>
+              <a href="../testing.html">Testing with UiPilot</a>
+              <a href="../recipes.html">Application recipes</a>
+              <a href="../compiled-format.html">Compiled form format</a>
+              <a href="../reference.html">Quick reference</a>
+            </details>
+          </details>
+          <a href="third-party-notices.html">Third-party notices</a>
+          <div id="navbar" class="docfx-navbar-contract" aria-hidden="true" style="display:none"><ul></ul></div>
+        </nav>
+      </div>
+      <main id="content" tabindex="-1" role="main">
+        <div class="api-page">
+          <div class="api-content-layout">
+            <details class="api-member-menu">
+              <summary>On this page</summary>
+              <nav class="bs-docs-sidebar" id="affix" aria-label="Members on this page">
+                <h5>In this article</h5>
+                <div></div>
+              </nav>
+            </details>
+            <div class="article"><article class="content wrap" id="_content" data-uid="Gubb.UiPilot.GubbTestElement">
+
+
+
+  <h1 id="Gubb_UiPilot_GubbTestElement" data-uid="Gubb.UiPilot.GubbTestElement" class="text-break">Class GubbTestElement</h1>
+  <div class="markdown level0 summary"><p>Actions and typed observations for one runtime ID or scoped native-dialog part.</p>
+</div>
+  <div class="markdown level0 conceptual"></div>
+  <div class="inheritance">
+    <h5>Inheritance</h5>
+    <div class="level0"><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object">object</a></div>
+    <div class="level1"><span class="xref">GubbTestElement</span></div>
+  </div>
+  <div class="inheritedMembers">
+    <h5>Inherited Members</h5>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals(system-object)">object.Equals(object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals(system-object-system-object)">object.Equals(object, object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.gethashcode">object.GetHashCode()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.gettype">object.GetType()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.referenceequals">object.ReferenceEquals(object, object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.tostring">object.ToString()</a>
+    </div>
+  </div>
+  <h6><strong>Namespace</strong>: <span class="xref">Gubb</span>.<a class="xref" href="Gubb.UiPilot.html">UiPilot</a></h6>
+  <h6><strong>Assembly</strong>: Gubb.UiPilot.dll</h6>
+  <h5 id="Gubb_UiPilot_GubbTestElement_syntax">Syntax</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public sealed class GubbTestElement</code></pre>
+  </div>
+  <h3 id="methods">Methods
+</h3>
+  <a id="Gubb_UiPilot_GubbTestElement_ActivateMenuRowAsync_" data-uid="Gubb.UiPilot.GubbTestElement.ActivateMenuRowAsync*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestElement_ActivateMenuRowAsync_Gubb_UiPilot_GubbTestMenuRow_System_Threading_CancellationToken_" data-uid="Gubb.UiPilot.GubbTestElement.ActivateMenuRowAsync(Gubb.UiPilot.GubbTestMenuRow,System.Threading.CancellationToken)">ActivateMenuRowAsync(GubbTestMenuRow, CancellationToken)</h4>
+  <div class="markdown level1 summary"><p>Activates a row from a current menu snapshot.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public Task&lt;GubbTestMenuActionResult&gt; ActivateMenuRowAsync(GubbTestMenuRow row, CancellationToken cancellationToken = default)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.UiPilot.GubbTestMenuRow.html">GubbTestMenuRow</a></td>
+        <td><span class="parametername">row</span></td>
+        <td><p>The observed row, including its ordinal and popup level.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken">CancellationToken</a></td>
+        <td><span class="parametername">cancellationToken</span></td>
+        <td><p>Cancels the bounded action.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1">Task</a>&lt;<a class="xref" href="Gubb.UiPilot.GubbTestMenuActionResult.html">GubbTestMenuActionResult</a>&gt;</td>
+        <td><p>The observed menu outcome and native input counts.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_UiPilot_GubbTestElement_ActivateMenuRowAsync_" data-uid="Gubb.UiPilot.GubbTestElement.ActivateMenuRowAsync*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestElement_ActivateMenuRowAsync_System_String_System_Threading_CancellationToken_" data-uid="Gubb.UiPilot.GubbTestElement.ActivateMenuRowAsync(System.String,System.Threading.CancellationToken)">ActivateMenuRowAsync(string, CancellationToken)</h4>
+  <div class="markdown level1 summary"><p>Activates the unique current menu row with this exact visible label.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public Task&lt;GubbTestMenuActionResult&gt; ActivateMenuRowAsync(string exactVisibleLabel, CancellationToken cancellationToken = default)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">exactVisibleLabel</span></td>
+        <td><p>The row caption, matched ordinally.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken">CancellationToken</a></td>
+        <td><span class="parametername">cancellationToken</span></td>
+        <td><p>Cancels the bounded action.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1">Task</a>&lt;<a class="xref" href="Gubb.UiPilot.GubbTestMenuActionResult.html">GubbTestMenuActionResult</a>&gt;</td>
+        <td><p>The observed menu outcome and native input counts.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_UiPilot_GubbTestElement_AsComboBox_" data-uid="Gubb.UiPilot.GubbTestElement.AsComboBox*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestElement_AsComboBox" data-uid="Gubb.UiPilot.GubbTestElement.AsComboBox">AsComboBox()</h4>
+  <div class="markdown level1 summary"><p>Creates an owner-scoped tester for an ordinary editable ComboBox.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public GubbTestComboBox AsComboBox()</code></pre>
+  </div>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.UiPilot.GubbTestComboBox.html">GubbTestComboBox</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_UiPilot_GubbTestElement_AsTabView_" data-uid="Gubb.UiPilot.GubbTestElement.AsTabView*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestElement_AsTabView" data-uid="Gubb.UiPilot.GubbTestElement.AsTabView">AsTabView()</h4>
+  <div class="markdown level1 summary"><p>Creates a typed view for this runtime TabView ID.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public GubbTestTabView AsTabView()</code></pre>
+  </div>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.UiPilot.GubbTestTabView.html">GubbTestTabView</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_UiPilot_GubbTestElement_AsTabView_remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>TabView action observation and input are currently supported only by the Win32 driver.</p>
+</div>
+  <a id="Gubb_UiPilot_GubbTestElement_ClickAsync_" data-uid="Gubb.UiPilot.GubbTestElement.ClickAsync*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestElement_ClickAsync_System_Threading_CancellationToken_" data-uid="Gubb.UiPilot.GubbTestElement.ClickAsync(System.Threading.CancellationToken)">ClickAsync(CancellationToken)</h4>
+  <div class="markdown level1 summary"><p>Clicks the current admitted hit for this element.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public Task ClickAsync(CancellationToken cancellationToken = default)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken">CancellationToken</a></td>
+        <td><span class="parametername">cancellationToken</span></td>
+        <td><p>Cancels the bounded action. A native down can already have been sent when cancellation is observed.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.tasks.task">Task</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_UiPilot_GubbTestElement_ClickAsync_System_Threading_CancellationToken__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>The driver resolves and rechecks the target, window and foreground before input. The returned task completes after the action's release and observation path.</p>
+</div>
+  <a id="Gubb_UiPilot_GubbTestElement_ClickTextEditorScrollTrackAsync_" data-uid="Gubb.UiPilot.GubbTestElement.ClickTextEditorScrollTrackAsync*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestElement_ClickTextEditorScrollTrackAsync_Gubb_UiPilot_GubbTestScrollOrientation_System_Double_System_Double_System_Threading_CancellationToken_" data-uid="Gubb.UiPilot.GubbTestElement.ClickTextEditorScrollTrackAsync(Gubb.UiPilot.GubbTestScrollOrientation,System.Double,System.Double,System.Threading.CancellationToken)">ClickTextEditorScrollTrackAsync(GubbTestScrollOrientation, double, double, CancellationToken)</h4>
+  <div class="markdown level1 summary"><p>Clicks the page track of an existing visible editor scrollbar at a logical point relative to the window content origin.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public Task ClickTextEditorScrollTrackAsync(GubbTestScrollOrientation orientation, double x, double y, CancellationToken cancellationToken = default)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.UiPilot.GubbTestScrollOrientation.html">GubbTestScrollOrientation</a></td>
+        <td><span class="parametername">orientation</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.double">double</a></td>
+        <td><span class="parametername">x</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.double">double</a></td>
+        <td><span class="parametername">y</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken">CancellationToken</a></td>
+        <td><span class="parametername">cancellationToken</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.tasks.task">Task</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_UiPilot_GubbTestElement_DismissMenuAsync_" data-uid="Gubb.UiPilot.GubbTestElement.DismissMenuAsync*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestElement_DismissMenuAsync_System_Threading_CancellationToken_" data-uid="Gubb.UiPilot.GubbTestElement.DismissMenuAsync(System.Threading.CancellationToken)">DismissMenuAsync(CancellationToken)</h4>
+  <div class="markdown level1 summary"><p>Dismisses the current menu through its supported keyboard dismissal route.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public Task DismissMenuAsync(CancellationToken cancellationToken = default)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken">CancellationToken</a></td>
+        <td><span class="parametername">cancellationToken</span></td>
+        <td><p>Cancels the bounded action.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.tasks.task">Task</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_UiPilot_GubbTestElement_DoubleClickTextEditorAsync_" data-uid="Gubb.UiPilot.GubbTestElement.DoubleClickTextEditorAsync*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestElement_DoubleClickTextEditorAsync_System_Double_System_Double_System_Threading_CancellationToken_" data-uid="Gubb.UiPilot.GubbTestElement.DoubleClickTextEditorAsync(System.Double,System.Double,System.Threading.CancellationToken)">DoubleClickTextEditorAsync(double, double, CancellationToken)</h4>
+  <div class="markdown level1 summary"><p>Double-clicks an exact point inside this editor's visible text viewport.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public Task DoubleClickTextEditorAsync(double x, double y, CancellationToken cancellationToken = default)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.double">double</a></td>
+        <td><span class="parametername">x</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.double">double</a></td>
+        <td><span class="parametername">y</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken">CancellationToken</a></td>
+        <td><span class="parametername">cancellationToken</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.tasks.task">Task</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_UiPilot_GubbTestElement_DoubleClickTextEditorAsync_System_Double_System_Double_System_Threading_CancellationToken__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>The point uses logical coordinates relative to the editor text viewport's top-left corner.</p>
+</div>
+  <a id="Gubb_UiPilot_GubbTestElement_DragSliderToAsync_" data-uid="Gubb.UiPilot.GubbTestElement.DragSliderToAsync*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestElement_DragSliderToAsync_System_Int32_System_Threading_CancellationToken_" data-uid="Gubb.UiPilot.GubbTestElement.DragSliderToAsync(System.Int32,System.Threading.CancellationToken)">DragSliderToAsync(int, CancellationToken)</h4>
+  <div class="markdown level1 summary"><p>Drags the current thumb to an in-range value after the host admits both exact track points.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public Task DragSliderToAsync(int value, CancellationToken cancellationToken = default)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int32">int</a></td>
+        <td><span class="parametername">value</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken">CancellationToken</a></td>
+        <td><span class="parametername">cancellationToken</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.tasks.task">Task</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_UiPilot_GubbTestElement_DragTextEditorScrollThumbAsync_" data-uid="Gubb.UiPilot.GubbTestElement.DragTextEditorScrollThumbAsync*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestElement_DragTextEditorScrollThumbAsync_Gubb_UiPilot_GubbTestScrollOrientation_System_Double_System_Double_System_Double_System_Double_System_Threading_CancellationToken_" data-uid="Gubb.UiPilot.GubbTestElement.DragTextEditorScrollThumbAsync(Gubb.UiPilot.GubbTestScrollOrientation,System.Double,System.Double,System.Double,System.Double,System.Threading.CancellationToken)">DragTextEditorScrollThumbAsync(GubbTestScrollOrientation, double, double, double, double, CancellationToken)</h4>
+  <div class="markdown level1 summary"><p>Drags an existing visible editor scrollbar thumb between logical points relative to the window content origin.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public Task DragTextEditorScrollThumbAsync(GubbTestScrollOrientation orientation, double startX, double startY, double endX, double endY, CancellationToken cancellationToken = default)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.UiPilot.GubbTestScrollOrientation.html">GubbTestScrollOrientation</a></td>
+        <td><span class="parametername">orientation</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.double">double</a></td>
+        <td><span class="parametername">startX</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.double">double</a></td>
+        <td><span class="parametername">startY</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.double">double</a></td>
+        <td><span class="parametername">endX</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.double">double</a></td>
+        <td><span class="parametername">endY</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken">CancellationToken</a></td>
+        <td><span class="parametername">cancellationToken</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.tasks.task">Task</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_UiPilot_GubbTestElement_DragTextEditorSelectionAsync_" data-uid="Gubb.UiPilot.GubbTestElement.DragTextEditorSelectionAsync*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestElement_DragTextEditorSelectionAsync_System_Double_System_Double_System_Double_System_Double_System_Threading_CancellationToken_" data-uid="Gubb.UiPilot.GubbTestElement.DragTextEditorSelectionAsync(System.Double,System.Double,System.Double,System.Double,System.Threading.CancellationToken)">DragTextEditorSelectionAsync(double, double, double, double, CancellationToken)</h4>
+  <div class="markdown level1 summary"><p>Drags a selection between two points inside this editor's visible text viewport.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public Task DragTextEditorSelectionAsync(double startX, double startY, double endX, double endY, CancellationToken cancellationToken = default)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.double">double</a></td>
+        <td><span class="parametername">startX</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.double">double</a></td>
+        <td><span class="parametername">startY</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.double">double</a></td>
+        <td><span class="parametername">endX</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.double">double</a></td>
+        <td><span class="parametername">endY</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken">CancellationToken</a></td>
+        <td><span class="parametername">cancellationToken</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.tasks.task">Task</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_UiPilot_GubbTestElement_DragTextEditorSelectionAsync_System_Double_System_Double_System_Double_System_Double_System_Threading_CancellationToken__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Both points use logical coordinates relative to the editor text viewport's top-left corner.</p>
+</div>
+  <a id="Gubb_UiPilot_GubbTestElement_ExpectFocusedAsync_" data-uid="Gubb.UiPilot.GubbTestElement.ExpectFocusedAsync*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestElement_ExpectFocusedAsync_System_Threading_CancellationToken_" data-uid="Gubb.UiPilot.GubbTestElement.ExpectFocusedAsync(System.Threading.CancellationToken)">ExpectFocusedAsync(CancellationToken)</h4>
+  <div class="markdown level1 summary"><p>Waits for this exact element to own keyboard focus.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public Task ExpectFocusedAsync(CancellationToken cancellationToken = default)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken">CancellationToken</a></td>
+        <td><span class="parametername">cancellationToken</span></td>
+        <td><p>Cancels the bounded wait.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.tasks.task">Task</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_UiPilot_GubbTestElement_ExpectStateAsync_" data-uid="Gubb.UiPilot.GubbTestElement.ExpectStateAsync*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestElement_ExpectStateAsync_Gubb_UiPilot_GubbTestControlStateExpectation_System_Threading_CancellationToken_" data-uid="Gubb.UiPilot.GubbTestElement.ExpectStateAsync(Gubb.UiPilot.GubbTestControlStateExpectation,System.Threading.CancellationToken)">ExpectStateAsync(GubbTestControlStateExpectation, CancellationToken)</h4>
+  <div class="markdown level1 summary"><p>Waits for read-only state facts from the exact-ID control. The wait sends no input.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public Task ExpectStateAsync(GubbTestControlStateExpectation expected, CancellationToken cancellationToken = default)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.UiPilot.GubbTestControlStateExpectation.html">GubbTestControlStateExpectation</a></td>
+        <td><span class="parametername">expected</span></td>
+        <td><p>The exact facts to match, including optional appearance waiting.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken">CancellationToken</a></td>
+        <td><span class="parametername">cancellationToken</span></td>
+        <td><p>Cancels the bounded wait.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.tasks.task">Task</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_UiPilot_GubbTestElement_ExpectStateAsync_Gubb_UiPilot_GubbTestControlStateExpectation_System_Threading_CancellationToken__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Not-ready observations are retried. A missing ID is retried only with <a class="xref" href="Gubb.UiPilot.GubbTestControlStateExpectation.html#Gubb_UiPilot_GubbTestControlStateExpectation_WaitForAppearance">WaitForAppearance</a>; without it, an absence expectation completes and other expectations fail.</p>
+</div>
+  <a id="Gubb_UiPilot_GubbTestElement_ExpectTextAsync_" data-uid="Gubb.UiPilot.GubbTestElement.ExpectTextAsync*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestElement_ExpectTextAsync_System_String_System_Threading_CancellationToken_" data-uid="Gubb.UiPilot.GubbTestElement.ExpectTextAsync(System.String,System.Threading.CancellationToken)">ExpectTextAsync(string, CancellationToken)</h4>
+  <div class="markdown level1 summary"><p>Waits until the host reports the exact text for this element.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public Task ExpectTextAsync(string expected, CancellationToken cancellationToken = default)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">expected</span></td>
+        <td><p>The exact expected string.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken">CancellationToken</a></td>
+        <td><span class="parametername">cancellationToken</span></td>
+        <td><p>Cancels the bounded wait.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.tasks.task">Task</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_UiPilot_GubbTestElement_ExpectTextAsync_System_String_System_Threading_CancellationToken__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>This is an observation, not a text-entry operation. Password contents are not exposed by the host.</p>
+</div>
+  <a id="Gubb_UiPilot_GubbTestElement_MiddleClickTextEditorAsync_" data-uid="Gubb.UiPilot.GubbTestElement.MiddleClickTextEditorAsync*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestElement_MiddleClickTextEditorAsync_System_Double_System_Double_System_Threading_CancellationToken_" data-uid="Gubb.UiPilot.GubbTestElement.MiddleClickTextEditorAsync(System.Double,System.Double,System.Threading.CancellationToken)">MiddleClickTextEditorAsync(double, double, CancellationToken)</h4>
+  <div class="markdown level1 summary"><p>Moves to a point inside the editor's visible text viewport and sends a native middle click.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public Task MiddleClickTextEditorAsync(double x, double y, CancellationToken cancellationToken = default)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.double">double</a></td>
+        <td><span class="parametername">x</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.double">double</a></td>
+        <td><span class="parametername">y</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken">CancellationToken</a></td>
+        <td><span class="parametername">cancellationToken</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.tasks.task">Task</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_UiPilot_GubbTestElement_MiddleClickTextEditorAsync_System_Double_System_Double_System_Threading_CancellationToken__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>The point uses logical coordinates relative to the editor text viewport's top-left corner.</p>
+</div>
+  <a id="Gubb_UiPilot_GubbTestElement_MovePointerWithinTextEditorAsync_" data-uid="Gubb.UiPilot.GubbTestElement.MovePointerWithinTextEditorAsync*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestElement_MovePointerWithinTextEditorAsync_System_Double_System_Double_System_Threading_CancellationToken_" data-uid="Gubb.UiPilot.GubbTestElement.MovePointerWithinTextEditorAsync(System.Double,System.Double,System.Threading.CancellationToken)">MovePointerWithinTextEditorAsync(double, double, CancellationToken)</h4>
+  <div class="markdown level1 summary"><p>Moves the native pointer to a point inside the editor's visible text viewport.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public Task MovePointerWithinTextEditorAsync(double x, double y, CancellationToken cancellationToken = default)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.double">double</a></td>
+        <td><span class="parametername">x</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.double">double</a></td>
+        <td><span class="parametername">y</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken">CancellationToken</a></td>
+        <td><span class="parametername">cancellationToken</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.tasks.task">Task</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_UiPilot_GubbTestElement_MovePointerWithinTextEditorAsync_System_Double_System_Double_System_Threading_CancellationToken__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>The point uses logical coordinates relative to the editor text viewport's top-left corner.</p>
+</div>
+  <a id="Gubb_UiPilot_GubbTestElement_OpenMenuAsync_" data-uid="Gubb.UiPilot.GubbTestElement.OpenMenuAsync*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestElement_OpenMenuAsync_System_Threading_CancellationToken_" data-uid="Gubb.UiPilot.GubbTestElement.OpenMenuAsync(System.Threading.CancellationToken)">OpenMenuAsync(CancellationToken)</h4>
+  <div class="markdown level1 summary"><p>Opens this element's registered menu and reads the resulting rows.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public Task&lt;GubbTestMenuSnapshot&gt; OpenMenuAsync(CancellationToken cancellationToken = default)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken">CancellationToken</a></td>
+        <td><span class="parametername">cancellationToken</span></td>
+        <td><p>Cancels the bounded action and observation.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1">Task</a>&lt;<a class="xref" href="Gubb.UiPilot.GubbTestMenuSnapshot.html">GubbTestMenuSnapshot</a>&gt;</td>
+        <td><p>The committed menu snapshot after the opening action.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_UiPilot_GubbTestElement_PressSliderArrowAsync_" data-uid="Gubb.UiPilot.GubbTestElement.PressSliderArrowAsync*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestElement_PressSliderArrowAsync_Gubb_UiPilot_GubbTestKey_System_Threading_CancellationToken_" data-uid="Gubb.UiPilot.GubbTestElement.PressSliderArrowAsync(Gubb.UiPilot.GubbTestKey,System.Threading.CancellationToken)">PressSliderArrowAsync(GubbTestKey, CancellationToken)</h4>
+  <div class="markdown level1 summary"><p>Sends a left or right arrow only while this exact Slider remains the focused, enabled target.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public Task PressSliderArrowAsync(GubbTestKey key, CancellationToken cancellationToken = default)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.UiPilot.GubbTestKey.html">GubbTestKey</a></td>
+        <td><span class="parametername">key</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken">CancellationToken</a></td>
+        <td><span class="parametername">cancellationToken</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.tasks.task">Task</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_UiPilot_GubbTestElement_ReadCheckedStateAsync_" data-uid="Gubb.UiPilot.GubbTestElement.ReadCheckedStateAsync*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestElement_ReadCheckedStateAsync_System_Threading_CancellationToken_" data-uid="Gubb.UiPilot.GubbTestElement.ReadCheckedStateAsync(System.Threading.CancellationToken)">ReadCheckedStateAsync(CancellationToken)</h4>
+  <div class="markdown level1 summary"><p>Reads one supported toggle or selection state without returning text.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public Task&lt;bool&gt; ReadCheckedStateAsync(CancellationToken cancellationToken = default)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken">CancellationToken</a></td>
+        <td><span class="parametername">cancellationToken</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1">Task</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a>&gt;</td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_UiPilot_GubbTestElement_ReadDialogPartStateAsync_" data-uid="Gubb.UiPilot.GubbTestElement.ReadDialogPartStateAsync*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestElement_ReadDialogPartStateAsync_System_Threading_CancellationToken_" data-uid="Gubb.UiPilot.GubbTestElement.ReadDialogPartStateAsync(System.Threading.CancellationToken)">ReadDialogPartStateAsync(CancellationToken)</h4>
+  <div class="markdown level1 summary"><p>Reads current state for one generated picker row or dialog button.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public Task&lt;GubbTestDialogPartState&gt; ReadDialogPartStateAsync(CancellationToken cancellationToken = default)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken">CancellationToken</a></td>
+        <td><span class="parametername">cancellationToken</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1">Task</a>&lt;<a class="xref" href="Gubb.UiPilot.GubbTestDialogPartState.html">GubbTestDialogPartState</a>&gt;</td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.notsupportedexception">NotSupportedException</a></td>
+        <td><p>This element is not a generated part in a scoped dialog.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_UiPilot_GubbTestElement_ReadDomainUpDownStateAsync_" data-uid="Gubb.UiPilot.GubbTestElement.ReadDomainUpDownStateAsync*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestElement_ReadDomainUpDownStateAsync_System_Threading_CancellationToken_" data-uid="Gubb.UiPilot.GubbTestElement.ReadDomainUpDownStateAsync(System.Threading.CancellationToken)">ReadDomainUpDownStateAsync(CancellationToken)</h4>
+  <div class="markdown level1 summary"><p>Reads the selected item and bounded item-list facts of an ordinary DomainUpDown.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public Task&lt;GubbTestDomainUpDownState&gt; ReadDomainUpDownStateAsync(CancellationToken cancellationToken = default)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken">CancellationToken</a></td>
+        <td><span class="parametername">cancellationToken</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1">Task</a>&lt;<a class="xref" href="Gubb.UiPilot.GubbTestDomainUpDownState.html">GubbTestDomainUpDownState</a>&gt;</td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_UiPilot_GubbTestElement_ReadNumericUpDownStateAsync_" data-uid="Gubb.UiPilot.GubbTestElement.ReadNumericUpDownStateAsync*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestElement_ReadNumericUpDownStateAsync_System_Threading_CancellationToken_" data-uid="Gubb.UiPilot.GubbTestElement.ReadNumericUpDownStateAsync(System.Threading.CancellationToken)">ReadNumericUpDownStateAsync(CancellationToken)</h4>
+  <div class="markdown level1 summary"><p>Reads the current value and bounds of an ordinary NumericUpDown.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public Task&lt;GubbTestNumericUpDownState&gt; ReadNumericUpDownStateAsync(CancellationToken cancellationToken = default)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken">CancellationToken</a></td>
+        <td><span class="parametername">cancellationToken</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1">Task</a>&lt;<a class="xref" href="Gubb.UiPilot.GubbTestNumericUpDownState.html">GubbTestNumericUpDownState</a>&gt;</td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_UiPilot_GubbTestElement_ReadProgressBarValueAsync_" data-uid="Gubb.UiPilot.GubbTestElement.ReadProgressBarValueAsync*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestElement_ReadProgressBarValueAsync_System_Threading_CancellationToken_" data-uid="Gubb.UiPilot.GubbTestElement.ReadProgressBarValueAsync(System.Threading.CancellationToken)">ReadProgressBarValueAsync(CancellationToken)</h4>
+  <div class="markdown level1 summary"><p>Reads the current determinate value of an ordinary ProgressBar.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public Task&lt;int&gt; ReadProgressBarValueAsync(CancellationToken cancellationToken = default)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken">CancellationToken</a></td>
+        <td><span class="parametername">cancellationToken</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1">Task</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int32">int</a>&gt;</td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_UiPilot_GubbTestElement_ReadSliderStateAsync_" data-uid="Gubb.UiPilot.GubbTestElement.ReadSliderStateAsync*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestElement_ReadSliderStateAsync_System_Threading_CancellationToken_" data-uid="Gubb.UiPilot.GubbTestElement.ReadSliderStateAsync(System.Threading.CancellationToken)">ReadSliderStateAsync(CancellationToken)</h4>
+  <div class="markdown level1 summary"><p>Reads the current range and value of an ordinary Slider with this runtime ID.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public Task&lt;GubbTestSliderState&gt; ReadSliderStateAsync(CancellationToken cancellationToken = default)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken">CancellationToken</a></td>
+        <td><span class="parametername">cancellationToken</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1">Task</a>&lt;<a class="xref" href="Gubb.UiPilot.GubbTestSliderState.html">GubbTestSliderState</a>&gt;</td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_UiPilot_GubbTestElement_ReadSplitContainerStateAsync_" data-uid="Gubb.UiPilot.GubbTestElement.ReadSplitContainerStateAsync*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestElement_ReadSplitContainerStateAsync_System_Threading_CancellationToken_" data-uid="Gubb.UiPilot.GubbTestElement.ReadSplitContainerStateAsync(System.Threading.CancellationToken)">ReadSplitContainerStateAsync(CancellationToken)</h4>
+  <div class="markdown level1 summary"><p>Reads committed pane geometry, exact divider identity and current capture for this SplitContainer.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public Task&lt;GubbTestSplitContainerState&gt; ReadSplitContainerStateAsync(CancellationToken cancellationToken = default)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken">CancellationToken</a></td>
+        <td><span class="parametername">cancellationToken</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1">Task</a>&lt;<a class="xref" href="Gubb.UiPilot.GubbTestSplitContainerState.html">GubbTestSplitContainerState</a>&gt;</td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_UiPilot_GubbTestElement_ReadStateAsync_" data-uid="Gubb.UiPilot.GubbTestElement.ReadStateAsync*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestElement_ReadStateAsync_System_Threading_CancellationToken_" data-uid="Gubb.UiPilot.GubbTestElement.ReadStateAsync(System.Threading.CancellationToken)">ReadStateAsync(CancellationToken)</h4>
+  <div class="markdown level1 summary"><p>Reads exact-ID control state without returning text or authorising native input.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public Task&lt;GubbTestControlState&gt; ReadStateAsync(CancellationToken cancellationToken = default)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken">CancellationToken</a></td>
+        <td><span class="parametername">cancellationToken</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1">Task</a>&lt;<a class="xref" href="Gubb.UiPilot.GubbTestControlState.html">GubbTestControlState</a>&gt;</td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_UiPilot_GubbTestElement_ReadStateAsync_System_Threading_CancellationToken__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>A not-ready reply is reported as <a class="xref" href="Gubb.UiPilot.GubbTestControlStateStatus.html#Gubb_UiPilot_GubbTestControlStateStatus_NotReady">NotReady</a>, not treated as absence. Use <a class="xref" href="Gubb.UiPilot.GubbTestElement.html#Gubb_UiPilot_GubbTestElement_ExpectStateAsync_Gubb_UiPilot_GubbTestControlStateExpectation_System_Threading_CancellationToken_">ExpectStateAsync(GubbTestControlStateExpectation, CancellationToken)</a> to wait for selected facts.</p>
+</div>
+  <a id="Gubb_UiPilot_GubbTestElement_ReadTabStateAsync_" data-uid="Gubb.UiPilot.GubbTestElement.ReadTabStateAsync*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestElement_ReadTabStateAsync_System_Threading_CancellationToken_" data-uid="Gubb.UiPilot.GubbTestElement.ReadTabStateAsync(System.Threading.CancellationToken)">ReadTabStateAsync(CancellationToken)</h4>
+  <div class="markdown level1 summary"><p>Reads the ordered pages and selected page from a live TabView identified by this element ID.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public Task&lt;GubbTestTabState&gt; ReadTabStateAsync(CancellationToken cancellationToken = default)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken">CancellationToken</a></td>
+        <td><span class="parametername">cancellationToken</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1">Task</a>&lt;<a class="xref" href="Gubb.UiPilot.GubbTestTabState.html">GubbTestTabState</a>&gt;</td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_UiPilot_GubbTestElement_ReadTabStateAsync_System_Threading_CancellationToken__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Page titles are exact display captions and duplicate titles are preserved. Snapshots over 256 pages or 4096 combined UTF-16 title and ID units fail without returning partial data.</p>
+</div>
+  <a id="Gubb_UiPilot_GubbTestElement_ReadTextEditorHighlightingAsync_" data-uid="Gubb.UiPilot.GubbTestElement.ReadTextEditorHighlightingAsync*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestElement_ReadTextEditorHighlightingAsync_System_Collections_Generic_IReadOnlyList_System_Int32__System_Threading_CancellationToken_" data-uid="Gubb.UiPilot.GubbTestElement.ReadTextEditorHighlightingAsync(System.Collections.Generic.IReadOnlyList{System.Int32},System.Threading.CancellationToken)">ReadTextEditorHighlightingAsync(IReadOnlyList&lt;int&gt;, CancellationToken)</h4>
+  <div class="markdown level1 summary"><p>Reads the stored highlighting state and up to 32 foreground samples from an ordinary TextEditor by runtime ID.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public Task&lt;GubbTestTextEditorHighlightingState&gt; ReadTextEditorHighlightingAsync(IReadOnlyList&lt;int&gt; utf16Positions, CancellationToken cancellationToken = default)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1">IReadOnlyList</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int32">int</a>&gt;</td>
+        <td><span class="parametername">utf16Positions</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken">CancellationToken</a></td>
+        <td><span class="parametername">cancellationToken</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1">Task</a>&lt;<a class="xref" href="Gubb.UiPilot.GubbTestTextEditorHighlightingState.html">GubbTestTextEditorHighlightingState</a>&gt;</td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_UiPilot_GubbTestElement_ReadTextEditorHighlightingAsync_System_Collections_Generic_IReadOnlyList_System_Int32__System_Threading_CancellationToken__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Positions are UTF-16 offsets and may include the end offset. A null foreground means no highlighting span covers that position. This reads the current stored snapshot; it does not force highlighting or drawing.</p>
+</div>
+  <a id="Gubb_UiPilot_GubbTestElement_ReadTextEditorScrollAsync_" data-uid="Gubb.UiPilot.GubbTestElement.ReadTextEditorScrollAsync*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestElement_ReadTextEditorScrollAsync_System_Threading_CancellationToken_" data-uid="Gubb.UiPilot.GubbTestElement.ReadTextEditorScrollAsync(System.Threading.CancellationToken)">ReadTextEditorScrollAsync(CancellationToken)</h4>
+  <div class="markdown level1 summary"><p>Reads bounded layout and scroll state for this ordinary TextEditor.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public Task&lt;GubbTestTextEditorScrollState&gt; ReadTextEditorScrollAsync(CancellationToken cancellationToken = default)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken">CancellationToken</a></td>
+        <td><span class="parametername">cancellationToken</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1">Task</a>&lt;<a class="xref" href="Gubb.UiPilot.GubbTestTextEditorScrollState.html">GubbTestTextEditorScrollState</a>&gt;</td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_UiPilot_GubbTestElement_ReadTextEditorScrollAsync_System_Threading_CancellationToken__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Bounds use logical coordinates relative to the window content origin; clip bounds show the visible part.</p>
+</div>
+  <a id="Gubb_UiPilot_GubbTestElement_ReadTextStateAsync_" data-uid="Gubb.UiPilot.GubbTestElement.ReadTextStateAsync*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestElement_ReadTextStateAsync_System_Threading_CancellationToken_" data-uid="Gubb.UiPilot.GubbTestElement.ReadTextStateAsync(System.Threading.CancellationToken)">ReadTextStateAsync(CancellationToken)</h4>
+  <div class="markdown level1 summary"><p>Reads bounded text, caret and selection state from a live TextBox or TextEditor identified by this element ID.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public Task&lt;GubbTestTextState&gt; ReadTextStateAsync(CancellationToken cancellationToken = default)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken">CancellationToken</a></td>
+        <td><span class="parametername">cancellationToken</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1">Task</a>&lt;<a class="xref" href="Gubb.UiPilot.GubbTestTextState.html">GubbTestTextState</a>&gt;</td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_UiPilot_GubbTestElement_ReadTextStateAsync_System_Threading_CancellationToken__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Password TextBox content and positions are masked. Text longer than 4096 UTF-16 code units is omitted whole; its length and positions remain available.</p>
+</div>
+  <a id="Gubb_UiPilot_GubbTestElement_ResizeSplitContainerDividerToAsync_" data-uid="Gubb.UiPilot.GubbTestElement.ResizeSplitContainerDividerToAsync*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestElement_ResizeSplitContainerDividerToAsync_System_Double_System_Threading_CancellationToken_" data-uid="Gubb.UiPilot.GubbTestElement.ResizeSplitContainerDividerToAsync(System.Double,System.Threading.CancellationToken)">ResizeSplitContainerDividerToAsync(double, CancellationToken)</h4>
+  <div class="markdown level1 summary"><p>Drags this exact SplitContainer divider towards a bounded first-pane size and returns committed post-release state.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public Task&lt;GubbTestSplitContainerState&gt; ResizeSplitContainerDividerToAsync(double firstSize, CancellationToken cancellationToken = default)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.double">double</a></td>
+        <td><span class="parametername">firstSize</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken">CancellationToken</a></td>
+        <td><span class="parametername">cancellationToken</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1">Task</a>&lt;<a class="xref" href="Gubb.UiPilot.GubbTestSplitContainerState.html">GubbTestSplitContainerState</a>&gt;</td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_UiPilot_GubbTestElement_ResizeSplitContainerDividerToAsync_System_Double_System_Threading_CancellationToken__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>The native endpoint is projected through the current window scale; the returned size records any clamping or pixel rounding.</p>
+</div>
+  <a id="Gubb_UiPilot_GubbTestElement_StepDomainUpDownAsync_" data-uid="Gubb.UiPilot.GubbTestElement.StepDomainUpDownAsync*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestElement_StepDomainUpDownAsync_Gubb_UiPilot_GubbTestDomainDirection_System_Threading_CancellationToken_" data-uid="Gubb.UiPilot.GubbTestElement.StepDomainUpDownAsync(Gubb.UiPilot.GubbTestDomainDirection,System.Threading.CancellationToken)">StepDomainUpDownAsync(GubbTestDomainDirection, CancellationToken)</h4>
+  <div class="markdown level1 summary"><p>Sends Up or Down only while this exact DomainUpDown editor remains focused and enabled.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public Task StepDomainUpDownAsync(GubbTestDomainDirection direction, CancellationToken cancellationToken = default)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.UiPilot.GubbTestDomainDirection.html">GubbTestDomainDirection</a></td>
+        <td><span class="parametername">direction</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken">CancellationToken</a></td>
+        <td><span class="parametername">cancellationToken</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.tasks.task">Task</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_UiPilot_GubbTestElement_StepNumericUpDownAsync_" data-uid="Gubb.UiPilot.GubbTestElement.StepNumericUpDownAsync*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestElement_StepNumericUpDownAsync_Gubb_UiPilot_GubbTestNumericDirection_System_Threading_CancellationToken_" data-uid="Gubb.UiPilot.GubbTestElement.StepNumericUpDownAsync(Gubb.UiPilot.GubbTestNumericDirection,System.Threading.CancellationToken)">StepNumericUpDownAsync(GubbTestNumericDirection, CancellationToken)</h4>
+  <div class="markdown level1 summary"><p>Sends Up or Down only while this exact NumericUpDown's editor remains the focused, enabled target.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public Task StepNumericUpDownAsync(GubbTestNumericDirection direction, CancellationToken cancellationToken = default)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.UiPilot.GubbTestNumericDirection.html">GubbTestNumericDirection</a></td>
+        <td><span class="parametername">direction</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken">CancellationToken</a></td>
+        <td><span class="parametername">cancellationToken</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.tasks.task">Task</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_UiPilot_GubbTestElement_TypeTextAsync_" data-uid="Gubb.UiPilot.GubbTestElement.TypeTextAsync*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestElement_TypeTextAsync_System_String_System_Threading_CancellationToken_" data-uid="Gubb.UiPilot.GubbTestElement.TypeTextAsync(System.String,System.Threading.CancellationToken)">TypeTextAsync(string, CancellationToken)</h4>
+  <div class="markdown level1 summary"><p>Types up to 2,048 printable ASCII or Latin-1 characters into this focused text control without using the clipboard.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public Task TypeTextAsync(string text, CancellationToken cancellationToken = default)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">text</span></td>
+        <td><p>Text containing printable ASCII or Latin-1 characters only.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken">CancellationToken</a></td>
+        <td><span class="parametername">cancellationToken</span></td>
+        <td><p>Cancels the bounded action.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.tasks.task">Task</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_UiPilot_GubbTestElement_TypeTextAsync_System_String_System_Threading_CancellationToken__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>The driver checks target identity and focus before each native batch. A later refusal or cancellation can leave a prefix inserted; inspect the receipt's attempted and inserted counts.</p>
+</div>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentoutofrangeexception">ArgumentOutOfRangeException</a></td>
+        <td><p>The text exceeds 2,048 characters.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentexception">ArgumentException</a></td>
+        <td><p>The text contains a control character or a character outside the supported range.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_UiPilot_GubbTestElement_WheelAsync_" data-uid="Gubb.UiPilot.GubbTestElement.WheelAsync*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestElement_WheelAsync_System_Int32_System_Threading_CancellationToken_" data-uid="Gubb.UiPilot.GubbTestElement.WheelAsync(System.Int32,System.Threading.CancellationToken)">WheelAsync(int, CancellationToken)</h4>
+  <div class="markdown level1 summary"><p>Scrolls the current visible file row's ListBox by a bounded number of vertical wheel detents.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public Task WheelAsync(int verticalDetents, CancellationToken cancellationToken = default)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int32">int</a></td>
+        <td><span class="parametername">verticalDetents</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken">CancellationToken</a></td>
+        <td><span class="parametername">cancellationToken</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.tasks.task">Task</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+
+</article></div>
+          </div>
+        </div>
+        <footer>Gubb 0.8.1 · APIs and compiled form formats may change.</footer>
+      </main>
+    </div>
+    <script src="styles/docfx.vendor.min.js"></script>
+    <script src="styles/main.js"></script>
+    <script src="styles/docfx.js"></script>
+  </body>
+</html>

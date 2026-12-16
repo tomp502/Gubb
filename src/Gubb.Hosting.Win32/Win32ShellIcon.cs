@@ -104,13 +104,22 @@ internal static class Win32ShellIcon
         return (byte)Math.Min(255, (component * 255 + alpha / 2) / alpha);
     }
 
-    private sealed class DibSurface : IDisposable
+    internal sealed class DibSurface : IDisposable
     {
         private nint _oldBitmap, _bits;
         private readonly int _byteCount;
+        private readonly Func<nint, nint, nint> _cleanupSelectObject;
+        private readonly Func<nint, bool> _cleanupDeleteDc;
+        private readonly Func<nint, bool> _cleanupDeleteObject;
         private bool _bitmapSelected;
-        internal DibSurface(int width, int height, byte fill)
+        internal DibSurface(int width, int height, byte fill,
+            Func<nint, nint, nint>? cleanupSelectObject = null,
+            Func<nint, bool>? cleanupDeleteDc = null,
+            Func<nint, bool>? cleanupDeleteObject = null)
         {
+            _cleanupSelectObject = cleanupSelectObject ?? SelectObject;
+            _cleanupDeleteDc = cleanupDeleteDc ?? DeleteDC;
+            _cleanupDeleteObject = cleanupDeleteObject ?? DeleteObject;
             _byteCount = checked(width * height * 4);
             Dc = CreateCompatibleDC(0);
             if (Dc == 0) return;
@@ -155,7 +164,7 @@ internal static class Win32ShellIcon
 
             if (Dc != 0 && _bitmapSelected)
             {
-                nint previous = SelectObject(Dc, _oldBitmap);
+                nint previous = _cleanupSelectObject(Dc, _oldBitmap);
                 if (previous == 0 || previous == new nint(-1))
                     RecordFailure("SelectObject failed while restoring the original bitmap of a shell icon surface.");
                 else
@@ -166,7 +175,7 @@ internal static class Win32ShellIcon
             }
             if (Dc != 0)
             {
-                if (!DeleteDC(Dc)) RecordFailure("DeleteDC failed for a shell icon surface.");
+                if (!_cleanupDeleteDc(Dc)) RecordFailure("DeleteDC failed for a shell icon surface.");
                 else
                 {
                     Dc = 0;
@@ -176,7 +185,7 @@ internal static class Win32ShellIcon
             }
             if (Handle != 0 && Dc == 0)
             {
-                if (!DeleteObject(Handle)) RecordFailure("DeleteObject failed for a shell icon bitmap.");
+                if (!_cleanupDeleteObject(Handle)) RecordFailure("DeleteObject failed for a shell icon bitmap.");
                 else
                 {
                     Handle = 0;
@@ -192,7 +201,7 @@ internal static class Win32ShellIcon
         }
     }
 
-    private static Exception? RetryPendingSurfaces()
+    internal static Exception? RetryPendingSurfaces()
     {
         lock (PendingSurfacesGate)
         {

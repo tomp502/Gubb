@@ -2,7 +2,11 @@ using System.Runtime.ExceptionServices;
 
 namespace Gubb.Controls;
 
-/// <summary>Optional, bounded text-edit history shared by participating controls.</summary>
+/// <summary>Stores bounded undo and redo history for participating text controls.</summary>
+/// <remarks>
+/// Text controls record edits here; pass one history to multiple <see cref="TextEditor"/> instances to share their undo and redo groups. The history keeps at most 100 groups and accounts for at most 8 MiB of retained removed and inserted UTF-16 text; older groups are evicted when either limit is reached. Groups refer weakly to their controls, so retaining a history does not keep an editor alive.
+/// All access must occur on the history's owning thread. <see cref="Clear"/> clears history for every control using this instance.
+/// </remarks>
 public sealed class UndoHistory
 {
     private const int MaximumGroups = 100;
@@ -16,6 +20,7 @@ public sealed class UndoHistory
 
     private EventHandler? _changed;
 
+    /// <summary>Creates an empty history owned by the current thread.</summary>
     public UndoHistory() { }
 
     internal UndoHistory(Control owner)
@@ -24,18 +29,34 @@ public sealed class UndoHistory
         _owner = owner;
     }
 
+    /// <summary>Occurs after an edit group is recorded, replayed or cleared.</summary>
+    /// <remarks>
+    /// Adding or removing a handler must be done on the history's owning thread. During undo or redo, this event is raised after the text replay and before any resulting selection-change event; an exception from a handler propagates and prevents that later selection notification.
+    /// </remarks>
     public event EventHandler? Changed
     {
         add { VerifyOwnerThread(); _changed += value; }
         remove { VerifyOwnerThread(); _changed -= value; }
     }
+
+    /// <summary>Gets whether an edit group can be undone.</summary>
     public bool CanUndo { get { VerifyOwnerThread(); return _undoCount != 0; } }
+
+    /// <summary>Gets whether an undone edit group can be redone.</summary>
     public bool CanRedo { get { VerifyOwnerThread(); return _undoCount < _groups.Count; } }
     internal long MutationGeneration { get { VerifyOwnerThread(); return _mutationGeneration; } }
 
+    /// <summary>Replays the most recent edit group in reverse on its live owning control.</summary>
+    /// <remarks>
+    /// If that control has been collected or disposed, the group is still removed from the undo position and no text is changed. This public method replays the edit even when its control is read-only; the keyboard undo command skips read-only controls.
+    /// </remarks>
     public void Undo()
         => Replay(undo: true, keyboard: false);
 
+    /// <summary>Replays the next edit group on its live owning control.</summary>
+    /// <remarks>
+    /// If that control has been collected or disposed, the group is still removed from the redo position and no text is changed. This public method replays the edit even when its control is read-only; the keyboard redo command skips read-only controls.
+    /// </remarks>
     public void Redo()
         => Replay(undo: false, keyboard: false);
 
@@ -60,7 +81,8 @@ public sealed class UndoHistory
         _undoCount += undo ? -1 : 1;
         long generation = AdvanceMutationGeneration();
         ExceptionDispatchInfo? firstFailure = null;
-        try { if (owner is not null) Apply(owner, group, undo); }
+        TextSelectionChangedEventArgs? selectionChange = null;
+        try { if (owner is not null) selectionChange = Apply(owner, group, undo); }
         catch (Exception error) { firstFailure = ExceptionDispatchInfo.Capture(error); }
         if (_mutationGeneration == generation)
         {
@@ -68,6 +90,11 @@ public sealed class UndoHistory
             catch (Exception error) { firstFailure ??= ExceptionDispatchInfo.Capture(error); }
         }
         firstFailure?.Throw();
+        if (selectionChange is not null)
+        {
+            if (owner is TextEditor editor) editor.PublishSelectionChanged(selectionChange);
+            else if (owner is TextBox textBox) textBox.PublishSelectionChanged(selectionChange);
+        }
     }
 
     internal void ValidateProspectiveOwnerThread(int ownerThreadId)
@@ -76,6 +103,8 @@ public sealed class UndoHistory
             throw new InvalidOperationException("A TextEditor with a supplied UndoHistory must be attached on the history's owning thread.");
     }
 
+    /// <summary>Removes every undo and redo group from this shared history.</summary>
+    /// <remarks>Raises <see cref="Changed"/> when at least one group was removed.</remarks>
     public void Clear()
     {
         VerifyOwnerThread();
@@ -136,10 +165,11 @@ public sealed class UndoHistory
         AdvanceMutationGeneration();
     }
 
-    private static void Apply(Control owner, EditGroup group, bool undo)
+    private static TextSelectionChangedEventArgs? Apply(Control owner, EditGroup group, bool undo)
     {
-        if (owner is TextEditor editor) editor.ApplyHistory(group, undo);
-        else if (owner is TextBox textBox) textBox.ApplyHistory(group, undo);
+        if (owner is TextEditor editor) return editor.ApplyHistory(group, undo);
+        if (owner is TextBox textBox) return textBox.ApplyHistory(group, undo);
+        return null;
     }
 
     internal void PublishChanged() { VerifyOwnerThread(); _changed?.Invoke(this, EventArgs.Empty); }

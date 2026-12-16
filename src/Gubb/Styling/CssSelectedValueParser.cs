@@ -169,8 +169,8 @@ internal static class CssSelectedValueParser
         {
             var components = SplitComponents(value);
             if (components.Count != 1) throw new FormatException("'overflow' accepts one supported value.");
-            string mode = NormalizeKeyword(components[0], "visible", "auto", "clip").ToLowerInvariant();
-            if (mode is not ("visible" or "auto" or "clip")) throw new FormatException("'overflow' accepts visible, auto or clip.");
+            string mode = NormalizeKeyword(components[0], "visible", "auto", "clip", "hidden").ToLowerInvariant();
+            if (mode is not ("visible" or "auto" or "clip" or "hidden")) throw new FormatException("'overflow' accepts visible, auto, clip or hidden.");
             return [("overflow-x", mode, keyword), ("overflow-y", mode, keyword)];
         }
         if (key == "background")
@@ -264,6 +264,7 @@ internal static class CssSelectedValueParser
         ArgumentNullException.ThrowIfNull(value);
         string lower = value.ToLowerInvariant();
         if (property == "overflow-wrap") lower = NormalizeEscapedKeyword(lower, "normal", "anywhere");
+        if (property == "text-overflow") lower = NormalizeEscapedKeyword(lower, "clip", "ellipsis");
         if (property == "position") lower = NormalizeEscapedKeyword(lower, "static", "relative", "absolute");
         if (property == "z-index") lower = NormalizeEscapedKeyword(lower, "auto");
         if (property == "visibility") lower = NormalizeEscapedKeyword(lower, "visible", "hidden");
@@ -275,18 +276,40 @@ internal static class CssSelectedValueParser
         return property switch
         {
             "color" or "-gubb-slider-track-color" or "-gubb-slider-focus-outline-color" or
+            "-gubb-checkbox-focus-fallback-color" or "-gubb-radiobutton-focus-fallback-color" or
+            "-gubb-toggle-checked-dark-mark-ink" or
+            "-gubb-toggle-checked-light-mark-ink" or
             "-gubb-slider-track-top-edge-color" or "-gubb-slider-track-bottom-edge-color" or
             "-gubb-text-editor-frame-color" or "-gubb-text-editor-focus-frame-color" or
-            "-gubb-text-editor-selection-background-color" => CompiledValue.From(Color(value)),
+            "-gubb-text-box-frame-color" or "-gubb-text-box-focus-frame-color" or
+            "-gubb-dropdown-list-frame-color" or "-gubb-dropdown-list-pressed-frame-color" or
+            "-gubb-text-editor-selection-background-color" or "-gubb-splitter-grip-ink" or
+            "-gubb-bar-chart-axis-ink" or "-gubb-preview-selection-color" or
+            "-gubb-preview-insertion-color" or "-gubb-preview-designer-contrast-color" => CompiledValue.From(Color(value)),
+            "-gubb-bar-chart-label-ink" or "-gubb-bar-chart-series-ink" =>
+                CompiledValue.From((RgbColor?)(lower == "none" ? null : Color(value))),
+            "-gubb-progress-fill-color" => CompiledValue.From((RgbColor?)(lower == "currentcolor" ? null : Color(value))),
+            "-gubb-control-focus-mark-color" => CompiledValue.From((RgbColor?)Color(value)),
+            "-gubb-text-editor-caret-color" or "-gubb-text-editor-placeholder-color" or "-gubb-text-editor-selection-color" =>
+                CompiledValue.From((RgbColor?)(lower is "none" or "currentcolor" ? null : Color(value))),
+            "-gubb-text-editor-highlight-comment-color" or "-gubb-text-editor-highlight-string-color" or
+            "-gubb-text-editor-highlight-keyword-color" or "-gubb-text-editor-highlight-number-color" or
+            "-gubb-text-editor-highlight-tag-color" or "-gubb-text-editor-highlight-entity-color" or
+            "-gubb-text-editor-highlight-property-color" or "-gubb-text-editor-highlight-length-color" or
+            "-gubb-text-editor-highlight-punctuation-color" or "-gubb-text-editor-highlight-attribute-color" or
+            "-gubb-text-editor-highlight-value-color" =>
+                CompiledValue.From((RgbColor?)(lower == "currentcolor" ? null : Color(value))),
             "-gubb-text-editor-far-edge-color" => CompiledValue.From((RgbColor?)(lower == "none" ? null : Color(value))),
             "-gubb-file-chooser-row-far-edge-color" => CompiledValue.From((RgbColor?)(lower == "none" ? null : Color(value))),
             "-gubb-scrollbar-thumb-color" => CompiledValue.From((RgbColor?)(lower == "none" ? null : Color(value))),
             "-gubb-scrollbar-track-color" => CompiledValue.From((RgbaColor?)(lower == "none" ? null : BackgroundColor(value))),
             "-gubb-compiled-range-face" when lower is "true" or "false" => CompiledValue.From(lower == "true"),
             "-gubb-text-editor-scrollbar-face" when lower is "true" or "false" => CompiledValue.From(lower == "true"),
+            "-gubb-text-box-placeholder-italic" when lower is "true" or "false" => CompiledValue.From(lower == "true"),
             "-gubb-choice-face-color" or "-gubb-choice-edge-color" or "-gubb-choice-far-edge-color" or "-gubb-choice-mark-color" or "-gubb-menu-check-color" or
             "-gubb-tree-view-branch-line-color" or "-gubb-tree-view-branch-halo-color" =>
                 CompiledValue.From((RgbColor?)(lower == "none" ? null : Color(value))),
+            "-gubb-splitter-grip-visible" when lower is "true" or "false" => CompiledValue.From(lower == "true"),
             "background-color" => CompiledValue.From(BackgroundColor(value)),
             "background-image" => CompiledValue.From(ParseBackgroundImage(value)),
             "-gubb-range-thumb-image" or "-gubb-text-editor-scrollbar-thumb-image" => CompiledValue.From(ParseBackgroundImage(value)),
@@ -304,11 +327,36 @@ internal static class CssSelectedValueParser
             "border-radius" => CompiledValue.From(Number(value, "px")),
             "outline-offset" => CompiledValue.From(ParseOutlineOffset(value)),
             "-gubb-tree-view-branch-line-width" => CompiledValue.From(Number(value, "px")),
-            "-gubb-scrollbar-thumb-width" or "-gubb-scrollbar-thumb-radius" => CompiledValue.From(Number(value, "px")),
+            "-gubb-tree-view-branch-halo-extra-width" => CompiledValue.From(Number(value, "px")),
+            "-gubb-listview-cell-inset-left" or "-gubb-listview-cell-inset-right" or
+            "-gubb-listview-cell-inset-top" or "-gubb-listview-cell-inset-bottom" => CompiledValue.From(Number(value, "px")),
+            "-gubb-listbox-row-icon-leading" or "-gubb-listbox-row-icon-size" or "-gubb-listbox-row-text-offset" => CompiledValue.From(Number(value, "px")),
+            "-gubb-toggle-checked-mark-height" or "-gubb-link-label-idle-underline-thickness" or "-gubb-link-label-pressed-underline-thickness" or
+            "-gubb-icon-slot-width" or "-gubb-icon-slot-height" => CompiledValue.From(Number(value, "px")),
+            "-gubb-toggle-pressed-mark-factor" => CompiledValue.From(Number(value, "")),
+            "-gubb-choice-marker-size" or "-gubb-choice-marker-inset" or "-gubb-choice-marker-edge" or
+            "-gubb-checkbox-mark-extent" or "-gubb-checkbox-focus-edge" or "-gubb-radiobutton-mark-extent" or
+            "-gubb-radiobutton-focus-inset" or "-gubb-radiobutton-focus-edge" or
+            "-gubb-toggle-pressed-strip-thickness" or "-gubb-toggle-focus-inset" or "-gubb-toggle-focus-edge" or
+            "-gubb-link-focus-inset" or "-gubb-link-focus-edge" or "-gubb-dropdown-arrow-width" or
+            "-gubb-dropdown-text-leading-inset" or "-gubb-dropdown-text-trailing-reserve" or
+            "-gubb-slider-thumb-size" or "-gubb-slider-track-thickness" or "-gubb-slider-focus-edge" => CompiledValue.From(Number(value, "px")),
+            "-gubb-scrollbar-thumb-width" or "-gubb-scrollbar-thumb-radius" or
+            "-gubb-scrollbar-min-thumb-length-px" or "-gubb-text-editor-scrollbar-gutter-width-px" or
+            "-gubb-text-editor-scrollbar-separator-width-px" or "-gubb-text-editor-frame-width-px" or
+            "-gubb-text-editor-caret-width-px" or "-gubb-text-box-frame-width-px" or "-gubb-text-box-text-inset-px" => CompiledValue.From(Number(value, "px")),
+            "-gubb-splitter-grip-mark-length" or "-gubb-splitter-grip-mark-thickness" or "-gubb-splitter-grip-mark-gap" or
+            "-gubb-bar-chart-axis-thickness-px" or "-gubb-bar-chart-value-band-px" or "-gubb-bar-chart-label-band-px" or
+            "-gubb-bar-chart-band-gap-px" or "-gubb-bar-chart-bar-inset-px" => CompiledValue.From(Number(value, "px")),
+            "-gubb-preview-selection-thickness" or "-gubb-preview-insertion-thickness" or
+            "-gubb-preview-insertion-arm-length" or "-gubb-preview-insertion-bracket-height" or
+            "-gubb-preview-designer-outline-thickness" or "-gubb-preview-designer-inset" or
+            "-gubb-preview-designer-line-inset" => CompiledValue.From(Number(value, "")),
             "font-family" => CompiledValue.From(ParseFontFamily(value)),
             "text-align" when lower is "left" or "center" or "right" => CompiledValue.From(lower),
             "overflow-wrap" when lower is "normal" or "anywhere" => CompiledValue.From(lower),
             "white-space" when lower is "normal" or "nowrap" or "pre" or "pre-wrap" => CompiledValue.From(lower),
+            "text-overflow" when lower is "clip" or "ellipsis" => CompiledValue.From(lower),
             "-gubb-caption-layout" when lower is "ordinary" or "grouped" => CompiledValue.From(lower),
             "appearance" when lower is "auto" or "none" => CompiledValue.From(lower),
             "box-shadow" => CompiledValue.From(InsetBoxShadow.Parse(value)?.ToString() ?? "none"),
@@ -324,8 +372,8 @@ internal static class CssSelectedValueParser
             "justify-items" when lower is "normal" or "stretch" or "start" or "end" or "center" => CompiledValue.From(lower),
             "justify-self" when lower is "auto" or "normal" or "stretch" or "start" or "end" or "center" => CompiledValue.From(lower),
             "list-style-type" when lower is "disc" or "decimal" or "none" => CompiledValue.From(lower),
-            "overflow-y" when lower is "visible" or "auto" or "clip" => CompiledValue.From(lower),
-            "overflow-x" when lower is "visible" or "auto" or "clip" => CompiledValue.From(lower),
+            "overflow-y" when lower is "visible" or "auto" or "clip" or "hidden" => CompiledValue.From(lower),
+            "overflow-x" when lower is "visible" or "auto" or "clip" or "hidden" => CompiledValue.From(lower),
             "box-sizing" when lower is "content-box" or "border-box" => CompiledValue.From(lower),
             "order" => CompiledValue.From(ParseOrder(value)),
             "position" when lower is "static" or "relative" or "absolute" => CompiledValue.From(lower),
@@ -342,7 +390,9 @@ internal static class CssSelectedValueParser
             "border-left-width" or "border-right-width" or "border-top-width" or "border-bottom-width" =>
                 CompiledValue.From(LayoutLength.Pixels(Number(value, "px"))),
             "border-left-style" or "border-right-style" or "border-top-style" or "border-bottom-style" when lower is "none" or "solid" => CompiledValue.From(lower),
-            "width" or "height" or "min-width" or "min-height" or "max-width" or "max-height" or "flex-basis" =>
+            "width" or "height" or "min-width" or "min-height" or "max-width" or "max-height" or "flex-basis" or
+            "-gubb-data-grid-row-height" or "-gubb-data-grid-header-height" or "-gubb-data-grid-scrollbar-thickness" or
+            "-gubb-data-grid-baseline-rows-viewport-height" or "-gubb-data-grid-validation-band-height" =>
                 CompiledValue.From(ParseLength(property, value)),
             _ => throw new FormatException($"Unsupported or invalid CSS value '{value}' for '{property}'.")
         };

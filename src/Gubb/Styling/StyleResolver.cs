@@ -6,15 +6,102 @@ using Gubb.Ui;
 
 namespace Gubb.Styling;
 
-/// <summary>Resolves the supported style cascade and stores completed effective values on each element.</summary>
+/// <summary>Resolves matching author and theme rules, inline declarations, local values and framework defaults into effective styles.</summary>
+/// <remarks>The resolver stores completed values on the supplied root and must be called on its owner thread. Viewport-aware overloads use logical-pixel dimensions when evaluating conditional rules; the resolver does not choose or attach theme sheets.</remarks>
 public sealed class StyleResolver
 {
     private const int AuthorImportantRank = 5;
     private const int InlineImportantRank = 6;
+    private static readonly HashSet<IStyleProperty> LocalGeometryProperties = new(
+        [LayoutProperties.Left, LayoutProperties.Top, LayoutProperties.Width, LayoutProperties.Height,
+         LayoutProperties.MinHeight, LayoutProperties.FlexBasis, LayoutProperties.MinWidth],
+        ReferenceEqualityComparer.Instance);
     private readonly record struct ActiveRule(StyleRule Rule, int Order);
-    private readonly record struct Candidate(object? Value, StyleKeyword Keyword, StyleSource Source,
+    internal readonly record struct StructuralReuseCandidate(UiElement Element, long Attachment,
+        long ChildStructureRevision);
+    internal readonly record struct Candidate(object? Value, StyleKeyword Keyword, StyleSource Source,
         int Rank, Specificity Specificity, int RuleOrder, long DeclarationOrder, AuthoredCssDeclaration? Authored = null,
         string? ProjectionKey = null, int ProjectionOrder = -1);
+    internal readonly struct FrameworkStyleContribution
+    {
+        private readonly HashSet<IStyleProperty>? _properties;
+        private readonly Dictionary<IStyleProperty, Candidate>? _winners;
+
+        internal FrameworkStyleContribution(HashSet<IStyleProperty>? properties, Dictionary<IStyleProperty, Candidate>? winners)
+        { _properties = properties; _winners = winners; }
+
+        internal void Add(IStyleDeclaration declaration)
+        {
+            Discover(declaration.PropertyUntyped);
+            if (_winners is { } winners)
+                AddWinner(winners, declaration.PropertyUntyped, MakeFrameworkCandidate(declaration));
+        }
+
+        internal void AddProperty(IStyleDeclaration declaration)
+        {
+            Add(declaration);
+            if (_winners is { } winners && ReferenceEquals(declaration.PropertyUntyped, LayoutProperties.Gap))
+            {
+                Candidate candidate = MakeFrameworkCandidate(declaration);
+                AddWinner(winners, LayoutProperties.RowGap, candidate);
+                AddWinner(winners, LayoutProperties.ColumnGap, candidate);
+            }
+            if (_properties is { } properties && ReferenceEquals(declaration.PropertyUntyped, LayoutProperties.Gap))
+            {
+                properties.Add(LayoutProperties.RowGap);
+                properties.Add(LayoutProperties.ColumnGap);
+            }
+        }
+
+        internal void Discover(IStyleProperty property) => _properties?.Add(property);
+
+        internal void AddState(FrameworkStateDefaults defaults)
+        {
+            if (defaults.First is { } first) Add(first);
+            if (defaults.Second is { } second) Add(second);
+            if (defaults.Third is { } third) Add(third);
+        }
+
+        internal void DiscoverLayoutProperties()
+        {
+            if (_properties is not { } properties) return;
+            properties.Add(LayoutProperties.Display);
+            properties.Add(LayoutProperties.Direction);
+            properties.Add(LayoutProperties.AlignItems);
+            properties.Add(LayoutProperties.JustifyContent);
+            properties.Add(LayoutProperties.Gap);
+            properties.Add(LayoutProperties.Width);
+            properties.Add(LayoutProperties.Height);
+            properties.Add(LayoutProperties.MinWidth);
+            properties.Add(LayoutProperties.MinHeight);
+            properties.Add(LayoutProperties.MaxWidth);
+            properties.Add(LayoutProperties.MaxHeight);
+            properties.Add(LayoutProperties.PaddingLeft);
+            properties.Add(LayoutProperties.PaddingRight);
+            properties.Add(LayoutProperties.PaddingTop);
+            properties.Add(LayoutProperties.PaddingBottom);
+            properties.Add(LayoutProperties.BoxSizing);
+            properties.Add(LayoutProperties.FlexBasis);
+            properties.Add(LayoutProperties.FlexGrow);
+            properties.Add(LayoutProperties.FlexShrink);
+            properties.Add(LayoutProperties.MarginBottom);
+            properties.Add(LayoutProperties.BorderTopWidth);
+            properties.Add(LayoutProperties.BorderRightWidth);
+            properties.Add(LayoutProperties.BorderBottomWidth);
+            properties.Add(LayoutProperties.BorderLeftWidth);
+            properties.Add(LayoutProperties.BorderTopStyle);
+            properties.Add(LayoutProperties.BorderRightStyle);
+            properties.Add(LayoutProperties.BorderBottomStyle);
+            properties.Add(LayoutProperties.BorderLeftStyle);
+            properties.Add(LayoutProperties.BorderTopColor);
+            properties.Add(LayoutProperties.BorderRightColor);
+            properties.Add(LayoutProperties.BorderBottomColor);
+            properties.Add(LayoutProperties.BorderLeftColor);
+            properties.Add(LayoutProperties.OverflowX);
+            properties.Add(LayoutProperties.OverflowY);
+            properties.Add(StyleProperties.BorderRadius);
+        }
+    }
     private sealed record StyleReuseSnapshot(UiRoot Root, int? RootOwnerThreadId, long RootAttachment,
         double? ViewportWidth, double? ViewportHeight, StyleSheet[] AuthorSheets, StyleSheet[] ThemeSheets,
         IStyleProperty[] Properties, Dictionary<UiNode, NodeStyleSnapshot> Nodes,
@@ -27,17 +114,7 @@ public sealed class StyleResolver
     private sealed record PropertyStyleSnapshot(bool HasCandidate, Candidate Candidate, IEffectiveStyle Output,
         UiElement? ParentInput, IEffectiveStyle? ParentOutput);
     private readonly record struct LocalGeometryReplacement(UiElement Element, IStyleProperty Property,
-        object? Value, IEffectiveStyle Effective, Candidate Candidate, PropertyStyleSnapshot PriorSnapshot);
-    private sealed class LocalGeometryKeyComparer : IEqualityComparer<(UiElement Element, IStyleProperty Property)>
-    {
-        internal static LocalGeometryKeyComparer Instance { get; } = new();
-        public bool Equals((UiElement Element, IStyleProperty Property) left,
-            (UiElement Element, IStyleProperty Property) right) =>
-            ReferenceEquals(left.Element, right.Element) && ReferenceEquals(left.Property, right.Property);
-        public int GetHashCode((UiElement Element, IStyleProperty Property) value) =>
-            HashCode.Combine(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(value.Element),
-                System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(value.Property));
-    }
+        IEffectiveStyle Effective);
     private StyleReuseSnapshot? _previousSuccessfulSnapshot;
     private sealed record ShorthandResolution(bool Valid, Dictionary<string, (StyleKeyword Keyword, object? Value)> Values, string? Reason);
     private sealed class CascadeWinners
@@ -63,15 +140,35 @@ public sealed class StyleResolver
     }
     private readonly record struct CssTokenView(string Source, IReadOnlyList<CssAuthoredToken> Tokens, int Start, int End);
 
+    /// <summary>Resolves styles for a root without viewport dimensions.</summary>
+    /// <param name="root">The root whose applied sheets and element tree are resolved.</param>
+    /// <returns>True when a layout-affecting value is first resolved or changes; paint-only changes may return false.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="root"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">Called from a thread other than the root's owner thread.</exception>
     public bool Update(UiRoot root)
         => UpdateCore(root, null);
 
+    /// <summary>Resolves styles using a viewport width for width-conditioned rules.</summary>
+    /// <param name="root">The root whose applied sheets and element tree are resolved.</param>
+    /// <param name="viewportWidth">Viewport width in logical pixels.</param>
+    /// <returns>True when a layout-affecting value is first resolved or changes; paint-only changes may return false.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="root"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="viewportWidth"/> is negative or non-finite.</exception>
+    /// <exception cref="InvalidOperationException">Called from a thread other than the root's owner thread.</exception>
     public bool Update(UiRoot root, double viewportWidth)
     {
         if (!double.IsFinite(viewportWidth) || viewportWidth < 0) throw new ArgumentOutOfRangeException(nameof(viewportWidth), "Viewport width must be finite and non-negative.");
         return UpdateCore(root, viewportWidth, null);
     }
 
+    /// <summary>Resolves styles using viewport dimensions for width- and height-conditioned rules.</summary>
+    /// <param name="root">The root whose applied sheets and element tree are resolved.</param>
+    /// <param name="viewportWidth">Viewport width in logical pixels.</param>
+    /// <param name="viewportHeight">Viewport height in logical pixels.</param>
+    /// <returns>True when a layout-affecting value is first resolved or changes; paint-only changes may return false.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="root"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A viewport dimension is negative or non-finite.</exception>
+    /// <exception cref="InvalidOperationException">Called from a thread other than the root's owner thread.</exception>
     public bool Update(UiRoot root, double viewportWidth, double viewportHeight)
     {
         if (!double.IsFinite(viewportWidth) || viewportWidth < 0) throw new ArgumentOutOfRangeException(nameof(viewportWidth), "Viewport width must be finite and non-negative.");
@@ -79,12 +176,23 @@ public sealed class StyleResolver
         return UpdateCore(root, viewportWidth, viewportHeight);
     }
 
+    internal bool UpdateForStateChanges(UiRoot root, double? viewportWidth, double? viewportHeight,
+        IReadOnlySet<UiElement> pendingElements) =>
+        UpdateCore(root, viewportWidth, viewportHeight, null, null, pendingElements);
+
+    internal static bool IsRawLocalGeometryWrite(LocalStyleMutation mutation) =>
+        mutation.HadOldValue && mutation.HasNewValue && LocalGeometryProperties.Contains(mutation.Property) &&
+        mutation.AfterRevision == unchecked(mutation.BeforeRevision + 1) &&
+        mutation.Property.IsValidBoxed(mutation.OldValue) && mutation.Property.IsValidBoxed(mutation.NewValue);
+
     internal bool TryUpdateLocalGeometry(UiRoot root, double? viewportWidth, double? viewportHeight,
-        IReadOnlyList<UiElement.LocalGeometryStyleNotification> notifications, out bool layoutChanged)
+        IReadOnlyList<UiElement.LocalStyleMutationBatch> batches,
+        UiElement.LocalGeometryStyleNotification? splitNotification, out bool layoutChanged)
     {
         try
         {
-            bool updated = TryUpdateLocalGeometryCore(root, viewportWidth, viewportHeight, notifications, out layoutChanged);
+            bool updated = TryUpdateLocalGeometryCore(root, viewportWidth, viewportHeight, batches,
+                splitNotification, out layoutChanged);
             if (!updated) _previousSuccessfulSnapshot = null;
             return updated;
         }
@@ -96,19 +204,22 @@ public sealed class StyleResolver
     }
 
     private bool TryUpdateLocalGeometryCore(UiRoot root, double? viewportWidth, double? viewportHeight,
-        IReadOnlyList<UiElement.LocalGeometryStyleNotification> notifications, out bool layoutChanged)
+        IReadOnlyList<UiElement.LocalStyleMutationBatch> batches,
+        UiElement.LocalGeometryStyleNotification? splitNotification, out bool layoutChanged)
     {
         ArgumentNullException.ThrowIfNull(root);
-        ArgumentNullException.ThrowIfNull(notifications);
+        ArgumentNullException.ThrowIfNull(batches);
         root.VerifyOwnerThread();
         layoutChanged = false;
         StyleReuseSnapshot? snapshot = _previousSuccessfulSnapshot;
         if (snapshot is null || snapshot.SafeLocalGeometryProperties.Count == 0 ||
             !ReferenceEquals(snapshot.Root, root) || snapshot.RootOwnerThreadId != root.OwnerThreadId ||
-            snapshot.RootAttachment != root.AttachmentVersion || snapshot.ViewportWidth != viewportWidth || snapshot.ViewportHeight != viewportHeight ||
+            snapshot.RootAttachment != root.AttachmentVersion ||
             !SameReferences(snapshot.AuthorSheets, root.StyleSheets.ToArray()) || !SameReferences(snapshot.ThemeSheets, root.ThemeStyleSheets.ToArray()) ||
-            root.StyleDiagnostics.Count != 0 || root.StyleDiagnosticsTruncated || notifications.Count == 0)
+            root.StyleDiagnostics.Count != 0 || root.StyleDiagnosticsTruncated || batches.Count == 0)
             return false;
+        if (!ViewportDimensionsCompatible(snapshot.AuthorSheets, snapshot.ThemeSheets,
+            snapshot.ViewportWidth, snapshot.ViewportHeight, viewportWidth, viewportHeight)) return false;
 
         UiNode[] nodes = Walk(root).ToArray();
         if (nodes.Length != snapshot.Nodes.Count) return false;
@@ -116,139 +227,92 @@ public sealed class StyleResolver
             if (!snapshot.Nodes.TryGetValue(nodes[i], out NodeStyleSnapshot? stamp) || stamp is null ||
                 !HasSameNodeStamp(nodes[i], stamp)) return false;
 
-        var changedRevisions = new Dictionary<UiElement, long>(ReferenceEqualityComparer.Instance);
-        var stagedValues = new Dictionary<(UiElement Element, IStyleProperty Property), object?>(LocalGeometryKeyComparer.Instance);
-        var priorStyles = new Dictionary<(UiElement Element, IStyleProperty Property), IEffectiveStyle>(LocalGeometryKeyComparer.Instance);
-        UiElement.LocalGeometryStyleNotification? splitNotification = null;
-        foreach (UiElement.LocalGeometryStyleNotification notification in notifications)
-        {
-            if (!notification.IsComplete || notification.Batches.Count == 0) return false;
-            if (notification.Split is { } split)
-            {
-                if (splitNotification is not null || !ReferenceEquals(notification.Origin, split) || notification.Batches.Count < 2 ||
-                    !notification.Batches.Any(batch => ReferenceEquals(batch.Element, split.FirstHostForCoordinator)) ||
-                    !notification.Batches.Any(batch => ReferenceEquals(batch.Element, split.SecondHostForCoordinator)) ||
-                    notification.OwnerThreadId != split.OwnerThreadId || notification.AttachmentVersion != split.AttachmentVersion ||
-                    !ReferenceEquals(notification.Parent, split.Parent) || notification.ParentLinkRevision != split.ParentLinkRevision ||
-                    notification.ConfigurationAfter != unchecked(notification.ConfigurationBefore + 1) ||
-                    split.ConfigurationRevision != notification.ConfigurationAfter || split.Orientation != notification.Orientation)
-                    return false;
-                splitNotification = notification;
-            }
+        var replacements = new List<LocalGeometryReplacement>();
+        var refreshedNodeSnapshots = new Dictionary<UiElement, NodeStyleSnapshot>(ReferenceEqualityComparer.Instance);
+        bool stagedLayoutChanged = false;
+        if (splitNotification is not null &&
+            (!splitNotification.IsComplete || splitNotification.Split is not { } splitOwner ||
+             !splitOwner.IsCurrentLocalGeometryNotification(splitNotification))) return false;
 
-            foreach (UiElement.LocalStyleMutationBatch batch in notification.Batches)
+        foreach (UiElement.LocalStyleMutationBatch batch in batches)
+        {
+            if (batch.EndRevision != unchecked(batch.StartRevision + batch.MutationCount) ||
+                batch.StartOwnerThreadId != batch.EndOwnerThreadId ||
+                batch.StartAttachmentVersion != batch.EndAttachmentVersion ||
+                !ReferenceEquals(batch.StartParent, batch.EndParent) ||
+                batch.StartParentLinkRevision != batch.EndParentLinkRevision ||
+                !snapshot.Nodes.TryGetValue(batch.Element, out NodeStyleSnapshot? nodeSnapshot) || nodeSnapshot is null ||
+                batch.StartOwnerThreadId != nodeSnapshot.OwnerThreadId || batch.StartAttachmentVersion != nodeSnapshot.Attachment ||
+                !ReferenceEquals(batch.StartParent, nodeSnapshot.Parent) || batch.StartParentLinkRevision != nodeSnapshot.ParentLinkRevision ||
+                batch.StartRevision != nodeSnapshot.LocalStyleRevision ||
+                batch.Mutations.Count == 0 && splitNotification is null) return false;
+
+            Dictionary<IStyleProperty, PropertyStyleSnapshot>? refreshedProperties = null;
+            foreach (LocalStyleMutation mutation in batch.Mutations)
             {
-                if (batch.StartOwnerThreadId != batch.EndOwnerThreadId || batch.StartAttachmentVersion != batch.EndAttachmentVersion ||
-                    !ReferenceEquals(batch.StartParent, batch.EndParent) || batch.StartParentLinkRevision != batch.EndParentLinkRevision ||
-                    !snapshot.Nodes.TryGetValue(batch.Element, out NodeStyleSnapshot? nodeSnapshot) || nodeSnapshot is null ||
-                    batch.StartOwnerThreadId != nodeSnapshot.OwnerThreadId || batch.StartAttachmentVersion != nodeSnapshot.Attachment ||
-                    !ReferenceEquals(batch.StartParent, nodeSnapshot.Parent) || batch.StartParentLinkRevision != nodeSnapshot.ParentLinkRevision ||
-                    batch.MutationCount < 0 || batch.Mutations.Count == 0 && batch.MutationCount != 0 ||
-                    batch.Mutations.Count != 0 && batch.MutationCount == 0 ||
-                    batch.EndRevision - batch.StartRevision != batch.MutationCount) return false;
-                long expectedRevision = changedRevisions.TryGetValue(batch.Element, out long previousEnd)
-                    ? previousEnd : nodeSnapshot.LocalStyleRevision;
-                if (batch.StartRevision != expectedRevision) return false;
-                var batchProperties = new HashSet<IStyleProperty>(ReferenceEqualityComparer.Instance);
-                foreach (LocalStyleMutation mutation in batch.Mutations)
-                {
-                    if (!IsLocalGeometryReplacement(mutation) || !snapshot.SafeLocalGeometryProperties.Contains(mutation.Property) ||
-                        mutation.BeforeRevision < batch.StartRevision || mutation.AfterRevision > batch.EndRevision ||
-                        mutation.AfterRevision <= mutation.BeforeRevision || !batchProperties.Add(mutation.Property) ||
-                        !mutation.Property.IsValidBoxed(mutation.NewValue)) return false;
-                    var key = (batch.Element, mutation.Property);
-                    if (stagedValues.TryGetValue(key, out object? priorNewValue))
-                    {
-                        if (!Equals(priorNewValue, mutation.OldValue)) return false;
-                    }
-                    else
-                    {
-                        if (!nodeSnapshot.Properties.TryGetValue(mutation.Property, out PropertyStyleSnapshot? propertySnapshot) ||
-                            propertySnapshot is null || !propertySnapshot.HasCandidate || propertySnapshot.Candidate.Authored is not null ||
-                            propertySnapshot.Candidate.Source.Origin != StyleOrigin.Local || propertySnapshot.Candidate.Rank != 7 ||
-                            propertySnapshot.ParentInput is not null || propertySnapshot.Output.Source.Origin != StyleOrigin.Local ||
-                            !Equals(propertySnapshot.Candidate.Value, mutation.OldValue) ||
-                            !snapshot.SafeLocalGeometryProperties.Contains(mutation.Property)) return false;
-                        IEffectiveStyle previousEffective = propertySnapshot.Output;
-                        if (
-                            previousEffective.Source.Origin != StyleOrigin.Local || !Equals(previousEffective.ValueUntyped, mutation.OldValue) ||
-                            !batch.Element.TryGetUnderlyingEffectiveBoxed(mutation.Property, out IEffectiveStyle currentEffective) ||
-                            !ReferenceEquals(previousEffective, currentEffective)) return false;
-                        priorStyles.Add(key, previousEffective);
-                    }
-                    stagedValues[key] = mutation.NewValue;
-                }
-                changedRevisions[batch.Element] = batch.EndRevision;
+                IStyleProperty property = mutation.Property;
+                if (!mutation.HadOldValue || !mutation.HasNewValue ||
+                    !snapshot.SafeLocalGeometryProperties.Contains(property) ||
+                    !property.IsValidBoxed(mutation.OldValue) || !property.IsValidBoxed(mutation.NewValue) ||
+                    !nodeSnapshot.Properties.TryGetValue(property, out PropertyStyleSnapshot? propertySnapshot) ||
+                    propertySnapshot is null || !propertySnapshot.HasCandidate || propertySnapshot.Candidate.Authored is not null ||
+                    propertySnapshot.Candidate.Source.Origin != StyleOrigin.Local || propertySnapshot.Candidate.Rank != 7 ||
+                    propertySnapshot.ParentInput is not null || propertySnapshot.ParentOutput is not null ||
+                    propertySnapshot.Output.Source.Origin != StyleOrigin.Local ||
+                    !Equals(propertySnapshot.Candidate.Value, mutation.OldValue) ||
+                    !Equals(propertySnapshot.Output.ValueUntyped, mutation.OldValue) ||
+                    !batch.Element.TryGetUnanimatedStyleBoxed(property, out IEffectiveStyle currentEffective) ||
+                    !ReferenceEquals(propertySnapshot.Output, currentEffective) ||
+                    !batch.Element.LocalStyle.TryGetEntry(property, out object? currentValue, out long currentOrder) ||
+                    !Equals(currentValue, mutation.NewValue) || currentOrder != mutation.AfterRevision)
+                    return false;
+
+                IEffectiveStyle effective = property.MakeEffective(currentValue, new StyleSource(StyleOrigin.Local));
+                Candidate candidate = propertySnapshot.Candidate with
+                { Value = currentValue, DeclarationOrder = currentOrder };
+                refreshedProperties ??= new Dictionary<IStyleProperty, PropertyStyleSnapshot>(nodeSnapshot.Properties,
+                    ReferenceEqualityComparer.Instance);
+                refreshedProperties[property] = propertySnapshot with
+                { Candidate = candidate, Output = effective, ParentInput = null, ParentOutput = null };
+                if (property.Effect == StyleEffect.Layout && !Equals(propertySnapshot.Output.ValueUntyped, currentValue))
+                    stagedLayoutChanged = true;
+                replacements.Add(new(batch.Element, property, effective));
             }
+            if (refreshedProperties is not null)
+                refreshedNodeSnapshots.Add(batch.Element, nodeSnapshot with
+                { LocalStyleRevision = batch.EndRevision, Properties = refreshedProperties });
         }
-        if (stagedValues.Count == 0) return false;
+        if (replacements.Count == 0) return false;
         foreach (UiNode node in nodes)
         {
             if (node is not UiElement element) continue;
-            long expectedRevision = changedRevisions.TryGetValue(element, out long changedRevision)
-                ? changedRevision : snapshot.Nodes[element].LocalStyleRevision;
+            long expectedRevision = refreshedNodeSnapshots.TryGetValue(element, out NodeStyleSnapshot? refreshed)
+                ? refreshed.LocalStyleRevision : snapshot.Nodes[element].LocalStyleRevision;
             if (element.LocalStyle.Revision != expectedRevision) return false;
         }
-        foreach (var pair in stagedValues)
-            if (!pair.Key.Element.LocalStyle.TryGetUntyped(pair.Key.Property, out object? current) || !Equals(current, pair.Value)) return false;
-        if (splitNotification is not null && !ValidateSplitMutationValues(splitNotification)) return false;
+        if (splitNotification is not null &&
+            (splitNotification.Split is not { } split ||
+                !split.ValidateLocalGeometryMutationValues(splitNotification))) return false;
 
-        var replacements = new LocalGeometryReplacement[stagedValues.Count];
-        var refreshedNodeSnapshots = new Dictionary<UiElement, NodeStyleSnapshot>(ReferenceEqualityComparer.Instance);
-        int index = 0;
-        foreach (var pair in stagedValues)
-        {
-            IStyleProperty property = pair.Key.Property;
-            NodeStyleSnapshot nodeSnapshot;
-            if (!refreshedNodeSnapshots.TryGetValue(pair.Key.Element, out nodeSnapshot!))
-            {
-                NodeStyleSnapshot priorNode = snapshot.Nodes[pair.Key.Element];
-                var refreshedProperties = new Dictionary<IStyleProperty, PropertyStyleSnapshot>(priorNode.Properties,
-                    ReferenceEqualityComparer.Instance);
-                nodeSnapshot = priorNode with { Properties = refreshedProperties };
-                refreshedNodeSnapshots[pair.Key.Element] = nodeSnapshot;
-            }
-            if (!pair.Key.Element.LocalStyle.TryGetEntry(property, out object? value, out long order) ||
-                !nodeSnapshot.Properties.TryGetValue(property, out PropertyStyleSnapshot? old) || old is null) return false;
-            IEffectiveStyle effective = property.MakeEffective(pair.Value, new StyleSource(StyleOrigin.Local));
-            Candidate candidate = old.Candidate with { Value = value, DeclarationOrder = order };
-            replacements[index++] = new(pair.Key.Element, property, pair.Value, effective, candidate, old);
-            nodeSnapshot.Properties[property] = old with
-            { Candidate = candidate, Output = effective, ParentInput = null, ParentOutput = null };
-            refreshedNodeSnapshots[pair.Key.Element] = nodeSnapshot with
-            { LocalStyleRevision = changedRevisions[pair.Key.Element] };
-        }
         foreach (LocalGeometryReplacement replacement in replacements)
-        {
-            IEffectiveStyle prior = priorStyles[(replacement.Element, replacement.Property)];
-            if (replacement.Property.Effect == StyleEffect.Layout && !Equals(prior.ValueUntyped, replacement.Value)) layoutChanged = true;
-        }
-        try
-        {
-            foreach (LocalGeometryReplacement replacement in replacements)
-                replacement.Element.SetEffectiveUntyped(replacement.Property, replacement.Effective);
-            foreach (var pair in refreshedNodeSnapshots) snapshot.Nodes[pair.Key] = pair.Value;
-        }
-        catch
-        {
-            _previousSuccessfulSnapshot = null;
-            throw;
-        }
+            replacement.Element.SetEffectiveStyleUntyped(replacement.Property, replacement.Effective);
+        foreach (var pair in refreshedNodeSnapshots) snapshot.Nodes[pair.Key] = pair.Value;
+        layoutChanged = stagedLayoutChanged;
         return true;
     }
 
-    internal bool UpdateGridRowsRegion(UiRoot root, double viewportWidth, double viewportHeight, UiElement rowsContainer,
-        IReadOnlyList<DataGrid.RowStyleReuseCandidate> reuseCandidates)
+    internal bool UpdateLayoutPreparationRegion(UiRoot root, double viewportWidth, double viewportHeight,
+        UiElement region, IReadOnlyList<StructuralReuseCandidate> reuseCandidates)
     {
-        ArgumentNullException.ThrowIfNull(rowsContainer);
+        ArgumentNullException.ThrowIfNull(region);
         ArgumentNullException.ThrowIfNull(reuseCandidates);
         if (!double.IsFinite(viewportWidth) || viewportWidth < 0) throw new ArgumentOutOfRangeException(nameof(viewportWidth));
         if (!double.IsFinite(viewportHeight) || viewportHeight < 0) throw new ArgumentOutOfRangeException(nameof(viewportHeight));
-        return UpdateCore(root, viewportWidth, viewportHeight, rowsContainer, reuseCandidates);
+        return UpdateCore(root, viewportWidth, viewportHeight, region, reuseCandidates);
     }
 
     private bool UpdateCore(UiRoot root, double? viewportWidth, double? viewportHeight = null, UiElement? requestedRegion = null,
-        IReadOnlyList<DataGrid.RowStyleReuseCandidate>? reuseCandidates = null)
+        IReadOnlyList<StructuralReuseCandidate>? reuseCandidates = null, IReadOnlySet<UiElement>? pendingElements = null)
     {
         StyleReuseSnapshot? previousSnapshot = _previousSuccessfulSnapshot;
         _previousSuccessfulSnapshot = null;
@@ -265,14 +329,13 @@ public sealed class StyleResolver
         var budgets = new ResolutionBudget();
         var customByElement = new Dictionary<UiElement, Dictionary<string, ComputedCustomValue>>(ReferenceEqualityComparer.Instance);
         var properties = new HashSet<IStyleProperty>(ReferenceEqualityComparer.Instance)
-        { StyleProperties.Color, StyleProperties.SliderTrackColor, StyleProperties.SliderFocusOutlineColor, StyleProperties.ChoiceFaceColor, StyleProperties.ChoiceEdgeColor, StyleProperties.ChoiceFarEdgeColor, StyleProperties.ChoiceMarkColor, StyleProperties.MenuCheckColor, StyleProperties.TextEditorFrameColor, StyleProperties.TextEditorFocusFrameColor, StyleProperties.TextEditorFarEdgeColor, StyleProperties.FileChooserRowFarEdgeColor, StyleProperties.TextEditorSelectionBackgroundColor, StyleProperties.FontSize, StyleProperties.FontWeight, StyleProperties.FontFamily, StyleProperties.TextAlign, StyleProperties.OverflowWrap, StyleProperties.WhiteSpace, StyleProperties.Visibility, StyleProperties.Appearance, StyleProperties.BackgroundColor, StyleProperties.BorderRadius, StyleProperties.Transition, StyleProperties.BackgroundAnimation, StyleProperties.BoxShadow, StyleProperties.Outline, StyleProperties.OutlineOffset, LayoutProperties.Display, LayoutProperties.BoxSizing, LayoutProperties.GridTemplateColumns, LayoutProperties.GridColumnStart, LayoutProperties.GridColumnEnd, LayoutProperties.JustifyItems, LayoutProperties.JustifySelf, LayoutProperties.Order, LayoutProperties.Position, LayoutProperties.ZIndex, LayoutProperties.Top, LayoutProperties.Bottom, LayoutProperties.Left, LayoutProperties.Right, LayoutProperties.ListStyleType, LayoutProperties.PaddingLeft, LayoutProperties.PaddingRight, LayoutProperties.PaddingTop, LayoutProperties.PaddingBottom, LayoutProperties.TableLayout, LayoutProperties.BorderCollapse, LayoutProperties.BorderSpacing, LayoutProperties.VerticalAlign, LayoutProperties.OverflowY, LayoutProperties.OverflowX };
+        { StyleProperties.Color, StyleProperties.SliderTrackColor, StyleProperties.SliderFocusOutlineColor, StyleProperties.ChoiceFaceColor, StyleProperties.ChoiceEdgeColor, StyleProperties.ChoiceFarEdgeColor, StyleProperties.ChoiceMarkColor, StyleProperties.CaptionArtworkImage, StyleProperties.ButtonArtworkImage, StyleProperties.MenuCheckColor, StyleProperties.TextEditorFrameColor, StyleProperties.TextEditorFocusFrameColor, StyleProperties.TextEditorFrameWidth, StyleProperties.TextEditorCaretColor, StyleProperties.TextEditorCaretWidth, StyleProperties.TextEditorPlaceholderColor, StyleProperties.TextEditorSelectionColor, StyleProperties.TextEditorHighlightCommentColor, StyleProperties.TextEditorHighlightStringColor, StyleProperties.TextEditorHighlightKeywordColor, StyleProperties.TextEditorHighlightNumberColor, StyleProperties.TextEditorHighlightTagColor, StyleProperties.TextEditorHighlightEntityColor, StyleProperties.TextEditorHighlightPropertyColor, StyleProperties.TextEditorHighlightLengthColor, StyleProperties.TextEditorHighlightPunctuationColor, StyleProperties.TextEditorHighlightAttributeColor, StyleProperties.TextEditorHighlightValueColor, StyleProperties.TextBoxFrameColor, StyleProperties.TextBoxFocusFrameColor, StyleProperties.TextBoxFrameWidth, StyleProperties.TextBoxTextInset, StyleProperties.TextEditorFarEdgeColor, StyleProperties.FileChooserRowFarEdgeColor, StyleProperties.TextEditorSelectionBackgroundColor, StyleProperties.FontSize, StyleProperties.FontWeight, StyleProperties.FontFamily, StyleProperties.TextAlign, StyleProperties.OverflowWrap, StyleProperties.WhiteSpace, StyleProperties.TextOverflow, StyleProperties.Visibility, StyleProperties.Appearance, StyleProperties.BackgroundColor, StyleProperties.BorderRadius, StyleProperties.Transition, StyleProperties.BackgroundAnimation, StyleProperties.BoxShadow, StyleProperties.Outline, StyleProperties.OutlineOffset, LayoutProperties.Display, LayoutProperties.BoxSizing, LayoutProperties.GridTemplateColumns, LayoutProperties.GridColumnStart, LayoutProperties.GridColumnEnd, LayoutProperties.JustifyItems, LayoutProperties.JustifySelf, LayoutProperties.Order, LayoutProperties.Position, LayoutProperties.ZIndex, LayoutProperties.Top, LayoutProperties.Bottom, LayoutProperties.Left, LayoutProperties.Right, LayoutProperties.ListStyleType, LayoutProperties.PaddingLeft, LayoutProperties.PaddingRight, LayoutProperties.PaddingTop, LayoutProperties.PaddingBottom, LayoutProperties.TableLayout, LayoutProperties.BorderCollapse, LayoutProperties.BorderSpacing, LayoutProperties.VerticalAlign, LayoutProperties.OverflowY, LayoutProperties.OverflowX };
         bool hasInlineAuthoredDeclarations = false;
         foreach (var node in nodes)
         {
             if (node is UiElement element)
             {
-                AddFrameworkDefaultProperties(element, properties);
-                AddStatusBarFrameworkProperties(element, properties);
+                AddFrameworkOwnerContributions(element, properties, null);
                 foreach (var property in element.EffectivePropertyKeys) properties.Add(property);
                 foreach (var declaration in element.InlineStyle.TypedDeclarations) properties.Add(declaration.PropertyUntyped);
                 foreach (var declaration in element.InlineStyle.AuthoredCssDeclarations)
@@ -284,22 +347,11 @@ public sealed class StyleResolver
                         foreach (var target in targets) properties.Add(target.Property);
                 }
                 foreach (var pair in element.LocalStyle.Entries) properties.Add(pair.Key);
-                if (element is StatusBar)
-                {
-                    properties.Add(LayoutProperties.BorderTopColor);
-                    properties.Add(LayoutProperties.BorderBottomColor);
-                    properties.Add(LayoutProperties.BorderLeftColor);
-                    properties.Add(LayoutProperties.BorderRightColor);
-                }
-                if (element is Button closeButton && Gubb.Controls.TabView.TryGetCloseButtonOwner(closeButton, out _, out _))
-                {
-                    properties.Add(LayoutProperties.Width);
-                    properties.Add(LayoutProperties.Height);
-                }
             }
             else if (node is UiText text)
                 foreach (var property in text.EffectivePropertyKeys) properties.Add(property);
         }
+        var frameworkRules = CollectRules([FrameworkStyleDefaults.ControlDefaults], properties, viewportWidth, viewportHeight);
         var authorRules = CollectRules(authorSheets, properties, viewportWidth, viewportHeight);
         var themeRules = CollectRules(themeSheets, properties, viewportWidth, viewportHeight);
         ThemeAppearance appearance = themeSheets.Count == 0 ? ThemeAppearance.Unspecified : themeSheets[^1].ThemeAppearance;
@@ -329,22 +381,26 @@ public sealed class StyleResolver
             !HasAuthoredDeclarations(authorSheetSnapshot) && !HasAuthoredDeclarations(themeSheetSnapshot);
         if (previousSnapshot is not null && !CanReuseSnapshot(previousSnapshot, root, viewportWidth, viewportHeight,
             authorSheetSnapshot, themeSheetSnapshot, propertySnapshot, cacheEligible)) previousSnapshot = null;
+        bool resolvePendingElements = pendingElements is { Count: > 0 } && requestedRegion is null &&
+            previousSnapshot is not null && CanResolvePendingElements(previousSnapshot, root, nodes,
+                viewportWidth, viewportHeight, pendingElements, frameworkRules);
         Dictionary<UiNode, NodeStyleSnapshot>? stagedNodeSnapshots = null;
         bool nodeSetChanged = previousSnapshot is null;
         UiNode[] resolutionNodes = nodes;
         HashSet<UiElement>? reusableRows = null;
         bool regionInputsStable = false;
         UiElement? skippedRow = null;
+        UiElement? changedSubtree = null;
         if (requestedRegion is { } region && CanResolveRegion(root, nodes, region, properties, resolutionProperties,
-            authorRules, themeRules, hasInlineAuthoredDeclarations))
+            authorRules, themeRules, frameworkRules, hasInlineAuthoredDeclarations))
         {
             resolutionNodes = Walk(region).ToArray();
             if (reuseCandidates is { Count: > 0 } &&
-                authorRules.Concat(themeRules).All(active => active.Rule.MinWidth is null && active.Rule.ViewportRanges is null &&
+                authorRules.Concat(themeRules).Concat(frameworkRules).All(active => active.Rule.MinWidth is null && active.Rule.ViewportRanges is null &&
                     active.Rule.Selector.IsStableForGridRows(resolutionNodes)))
             {
                 reusableRows = new HashSet<UiElement>(reuseCandidates.Count, ReferenceEqualityComparer.Instance);
-                foreach (DataGrid.RowStyleReuseCandidate candidate in reuseCandidates)
+                foreach (StructuralReuseCandidate candidate in reuseCandidates)
                     if (candidate.Element.OwnerThreadId == root.OwnerThreadId && !candidate.Element.IsDisposed &&
                         ReferenceEquals(candidate.Element.Parent, region) && candidate.Element.AttachmentVersion == candidate.Attachment &&
                         candidate.Element.ChildStructureRevision == candidate.ChildStructureRevision &&
@@ -356,6 +412,12 @@ public sealed class StyleResolver
         var layoutChanged = false;
         foreach (var node in resolutionNodes)
         {
+            if (resolvePendingElements)
+            {
+                if (changedSubtree is not null && !IsWithin(changedSubtree, node)) changedSubtree = null;
+                bool isPendingElement = node is UiElement pendingElement && pendingElements!.Contains(pendingElement);
+                if (!isPendingElement && changedSubtree is null) continue;
+            }
             if (skippedRow is { } previousRow)
             {
                 if (IsWithin(previousRow, node)) continue;
@@ -364,7 +426,7 @@ public sealed class StyleResolver
             if (node is UiElement currentElement && reusableRows is { Count: > 0 } && regionInputsStable && reusableRows.Contains(currentElement))
             { skippedRow = currentElement; continue; }
             passTiming?.SetStage(UiBenchmarkTrace.StylePassStage.Matching);
-            var winners = node is UiElement element ? BuildWinners(element, themeRules, authorRules) : null;
+            var winners = node is UiElement element ? BuildWinners(element, frameworkRules, themeRules, authorRules) : null;
             Dictionary<string, ComputedCustomValue>? customValues = null;
             if (node is UiElement customElement)
             {
@@ -379,6 +441,7 @@ public sealed class StyleResolver
             bool hasPreviousNode = cacheEligible && previousSnapshot is not null && previousSnapshot.Nodes.TryGetValue(node, out previousNode);
             if (cacheEligible && !hasPreviousNode) nodeSetChanged = true;
             bool nodeCanReuse = hasPreviousNode && HasSameNodeStamp(node, previousNode!);
+            bool effectiveStyleChanged = false;
             Dictionary<IStyleProperty, PropertyStyleSnapshot>? stagedProperties = null;
             passTiming?.SetStage(UiBenchmarkTrace.StylePassStage.ResolvePublish);
             foreach (var (property, fixedEffect) in resolutionProperties)
@@ -386,10 +449,10 @@ public sealed class StyleResolver
                 Candidate currentCandidate = default;
                 bool hasCandidate = winners is not null && winners.Typed.TryGetValue(property, out currentCandidate);
                 IEffectiveStyle? previous = null;
-                if (fixedEffect is null or StyleEffect.Layout)
+                if (fixedEffect is null or StyleEffect.Layout || resolvePendingElements)
                 {
                     if (node is UiElement previousElement && TryGetUnderlying(previousElement, property, out var oldElement)) previous = oldElement;
-                    else if (node is UiText previousText && previousText.TryGetEffectiveBoxed(property, out var oldText)) previous = oldText;
+                    else if (node is UiText previousText && previousText.TryGetEffectiveStyleBoxed(property, out var oldText)) previous = oldText;
                 }
                 var hadPrevious = previous is not null;
                 var previousValue = previous?.ValueUntyped;
@@ -417,9 +480,12 @@ public sealed class StyleResolver
                 }
                 if (!reused)
                 {
-                    if (node is UiElement targetElement) targetElement.SetEffectiveUntyped(property, resolved);
-                    else ((UiText)node).SetEffectiveUntyped(property, resolved);
+                    if (node is UiElement targetElement) targetElement.SetEffectiveStyleUntyped(property, resolved);
+                    else ((UiText)node).SetEffectiveStyleUntyped(property, resolved);
                 }
+                if (resolvePendingElements && (!hadPrevious || !IsSafeReuseValue(previous!.ValueUntyped) ||
+                    !IsSafeReuseValue(resolved.ValueUntyped) || !Equals(previous.ValueUntyped, resolved.ValueUntyped) ||
+                    previous.Source != resolved.Source)) effectiveStyleChanged = true;
                 if (cacheEligible && !reused)
                 {
                     bool canStore = IsReuseValue(resolved.ValueUntyped) &&
@@ -445,9 +511,11 @@ public sealed class StyleResolver
                     layoutChanged = true;
             }
             passTiming?.SetStage(UiBenchmarkTrace.StylePassStage.SnapshotProof);
-            if (node is TextEditor editor) editor.UpdateThemeAppearance(appearance);
+            if (node is UiElement appearanceOwner) appearanceOwner.OnThemeAppearanceResolved(appearance);
             if (node is UiElement styledElement)
                 styledElement.SetBackgroundColorCascadeImportant(IsBackgroundColorImportant(winners!));
+            if (effectiveStyleChanged && node is UiElement changedElement && changedSubtree is null)
+                changedSubtree = changedElement;
             bool localStyleRevisionChanged = node is UiElement localStyleElement && hasPreviousNode &&
                 localStyleElement.LocalStyle.Revision != previousNode!.LocalStyleRevision;
             if (cacheEligible && (stagedProperties is not null || !hasPreviousNode || !nodeCanReuse || localStyleRevisionChanged))
@@ -486,9 +554,7 @@ public sealed class StyleResolver
     private static HashSet<IStyleProperty> GetSafeLocalGeometryProperties(IReadOnlyList<StyleSheet> authorSheets,
         IReadOnlyList<StyleSheet> themeSheets, UiNode[] nodes)
     {
-        IStyleProperty[] geometry = [LayoutProperties.Left, LayoutProperties.Top, LayoutProperties.Width,
-            LayoutProperties.Height, LayoutProperties.MinHeight, LayoutProperties.FlexBasis, LayoutProperties.MinWidth];
-        var safe = new HashSet<IStyleProperty>(geometry, ReferenceEqualityComparer.Instance);
+        var safe = new HashSet<IStyleProperty>(LocalGeometryProperties, ReferenceEqualityComparer.Instance);
         foreach (StyleSheet sheet in authorSheets.Concat(themeSheets))
             foreach (object declaration in sheet.Rules.SelectMany(rule => rule.Declarations))
                 if (!RemoveInheritedGeometry(declaration, safe)) return new HashSet<IStyleProperty>(ReferenceEqualityComparer.Instance);
@@ -512,49 +578,53 @@ public sealed class StyleResolver
         }
     }
 
-    private static bool IsLocalGeometryReplacement(LocalStyleMutation mutation) => mutation.HadOldValue &&
-        mutation.HasNewValue && mutation.AfterRevision > mutation.BeforeRevision &&
-        (ReferenceEquals(mutation.Property, LayoutProperties.Left) || ReferenceEquals(mutation.Property, LayoutProperties.Top) ||
-         ReferenceEquals(mutation.Property, LayoutProperties.Width) || ReferenceEquals(mutation.Property, LayoutProperties.Height) ||
-         ReferenceEquals(mutation.Property, LayoutProperties.MinHeight) || ReferenceEquals(mutation.Property, LayoutProperties.FlexBasis) ||
-         ReferenceEquals(mutation.Property, LayoutProperties.MinWidth));
-
-    private static bool ValidateSplitMutationValues(UiElement.LocalGeometryStyleNotification notification)
-    {
-        SplitContainer split = notification.Split!;
-        if (notification.SplitBatches.Count != 2 ||
-            !notification.SplitBatches.Any(batch => ReferenceEquals(batch.Element, split.FirstHostForCoordinator)) ||
-            !notification.SplitBatches.Any(batch => ReferenceEquals(batch.Element, split.SecondHostForCoordinator))) return false;
-        bool horizontal = split.Orientation == SplitOrientation.LeftRight;
-        foreach (UiElement.LocalStyleMutationBatch batch in notification.SplitBatches)
-        {
-            bool first = ReferenceEquals(batch.Element, split.FirstHostForCoordinator);
-            bool second = ReferenceEquals(batch.Element, split.SecondHostForCoordinator);
-            if (!first && !second) continue;
-            foreach (LocalStyleMutation mutation in batch.Mutations)
-            {
-                object? expected = null;
-                if (ReferenceEquals(mutation.Property, LayoutProperties.FlexBasis))
-                    expected = LayoutLength.Pixels(first ? split.PreferredFirstSize : 0);
-                else if (ReferenceEquals(mutation.Property, horizontal ? LayoutProperties.MinWidth : LayoutProperties.MinHeight))
-                    expected = LayoutLength.Pixels(first ? split.FirstPaneMinimum : split.SecondPaneMinimum);
-                else if (ReferenceEquals(mutation.Property, horizontal ? LayoutProperties.MinHeight : LayoutProperties.MinWidth))
-                    expected = LayoutLength.Pixels(0);
-                else return false;
-                if (!Equals(expected, mutation.NewValue)) return false;
-            }
-        }
-        return notification.Batches.Any(batch => ReferenceEquals(batch.Element, split.FirstHostForCoordinator) &&
-            batch.Mutations.Any(mutation => ReferenceEquals(mutation.Property, LayoutProperties.FlexBasis)));
-    }
-
     private static bool CanReuseSnapshot(StyleReuseSnapshot snapshot, UiRoot root, double? viewportWidth,
         double? viewportHeight, StyleSheet[] authorSheets, StyleSheet[] themeSheets,
         IStyleProperty[] properties, bool eligible) => eligible && ReferenceEquals(snapshot.Root, root) &&
         snapshot.RootOwnerThreadId == root.OwnerThreadId && snapshot.RootAttachment == root.AttachmentVersion &&
-        snapshot.ViewportWidth == viewportWidth && snapshot.ViewportHeight == viewportHeight &&
         SameReferences(snapshot.AuthorSheets, authorSheets) && SameReferences(snapshot.ThemeSheets, themeSheets) &&
+        ViewportDimensionsCompatible(snapshot.AuthorSheets, snapshot.ThemeSheets,
+            snapshot.ViewportWidth, snapshot.ViewportHeight, viewportWidth, viewportHeight) &&
         SameReferences(snapshot.Properties, properties);
+
+    private static bool CanResolvePendingElements(StyleReuseSnapshot snapshot, UiRoot root, UiNode[] nodes,
+        double? viewportWidth, double? viewportHeight, IReadOnlySet<UiElement> pendingElements,
+        IReadOnlyList<ActiveRule> frameworkRules)
+    {
+        if (snapshot.ViewportWidth != viewportWidth || snapshot.ViewportHeight != viewportHeight ||
+            snapshot.Nodes.Count != nodes.Length || root.StyleSheets.Concat(root.ThemeStyleSheets).SelectMany(sheet => sheet.Rules)
+                .Any(rule => !rule.Selector.CanUseDirectStateFilter || rule.Declarations.Any(declaration =>
+                    !IsSupportedTypedDeclaration(declaration))) || frameworkRules.Any(active =>
+                !active.Rule.Selector.CanUseDirectStateFilter || active.Rule.Declarations.Any(declaration =>
+                    !IsSupportedTypedDeclaration(declaration)))) return false;
+
+        foreach (UiNode node in nodes)
+        {
+            if (!snapshot.Nodes.TryGetValue(node, out NodeStyleSnapshot? prior) || prior is null ||
+                !HasSameNodeStamp(node, prior) ||
+                node is UiElement element && element.LocalStyle.Revision != prior.LocalStyleRevision) return false;
+            if (node is UiElement styled && styled.InlineStyle.TypedDeclarations.Any(declaration =>
+                !IsSupportedTypedDeclaration(declaration))) return false;
+        }
+        foreach (UiElement element in pendingElements)
+            if (!snapshot.Nodes.ContainsKey(element) || element.IsDisposed || element.IsDetaching ||
+                element.OwnerThreadId != root.OwnerThreadId) return false;
+        return pendingElements.Count != 0;
+    }
+
+    private static bool IsSupportedTypedDeclaration(object declaration) =>
+        declaration.GetType().IsConstructedGenericType &&
+        declaration.GetType().GetGenericTypeDefinition() == typeof(StyleDeclaration<>);
+
+    internal static bool HasViewportConditions(IEnumerable<StyleSheet> authorSheets, IEnumerable<StyleSheet> themeSheets)
+    {
+        return authorSheets.Concat(themeSheets).Any(sheet => sheet.Rules.Any(rule =>
+            rule.MinWidth.HasValue || rule.ViewportRanges is not null));
+    }
+
+    private static bool ViewportDimensionsCompatible(IEnumerable<StyleSheet> authorSheets, IEnumerable<StyleSheet> themeSheets,
+        double? oldWidth, double? oldHeight, double? newWidth, double? newHeight) =>
+        oldWidth == newWidth && oldHeight == newHeight || !HasViewportConditions(authorSheets, themeSheets);
 
     private static bool SameReferences<T>(T[] left, T[] right) where T : class
     {
@@ -584,7 +654,7 @@ public sealed class StyleResolver
         IEffectiveStyle? current = node switch
         {
             UiElement element when TryGetUnderlying(element, property, out IEffectiveStyle value) => value,
-            UiText text when text.TryGetEffectiveBoxed(property, out IEffectiveStyle value) => value,
+            UiText text when text.TryGetEffectiveStyleBoxed(property, out IEffectiveStyle value) => value,
             _ => null
         };
         if (current is null || !ReferenceEquals(current, prior.Output)) return false;
@@ -652,8 +722,8 @@ public sealed class StyleResolver
             {
                 bool hasStyle = node switch
                 {
-                    UiElement element => element.TryGetEffectiveBoxed(item.Property, out _),
-                    UiText text => text.TryGetEffectiveBoxed(item.Property, out _),
+                    UiElement element => element.TryGetEffectiveStyleBoxed(item.Property, out _),
+                    UiText text => text.TryGetEffectiveStyleBoxed(item.Property, out _),
                     _ => false
                 };
                 if (!hasStyle) return false;
@@ -671,35 +741,50 @@ public sealed class StyleResolver
 
     private static bool CanResolveRegion(UiRoot root, UiNode[] nodes, UiElement region,
         HashSet<IStyleProperty> properties, (IStyleProperty Property, StyleEffect? FixedEffect)[] resolutionProperties,
-        List<ActiveRule> authorRules, List<ActiveRule> themeRules, bool hasInlineAuthoredDeclarations)
+        List<ActiveRule> authorRules, List<ActiveRule> themeRules, List<ActiveRule> frameworkRules,
+        bool hasInlineAuthoredDeclarations)
     {
         UiElement? parent = region.Parent;
         if (root.StyleDiagnostics.Count != 0 || root.StyleDiagnosticsTruncated ||
             root.OwnerThreadId is not int ownerThreadId || region.OwnerThreadId != ownerThreadId ||
-            root.HasDetachingSubtree() || region.IsDisposed || region.HasDetachingSubtree() || parent is null ||
+            root.HasDetachingNodeInSubtree() || region.IsDisposed || region.HasDetachingNodeInSubtree() || parent is null ||
             !nodes.Contains(region, ReferenceEqualityComparer.Instance) ||
             hasInlineAuthoredDeclarations || resolutionProperties.Any(item => item.FixedEffect is null))
             return false;
         foreach (IStyleProperty property in properties)
-            if (!parent.TryGetUnderlyingEffectiveBoxed(property, out _)) return false;
-        foreach (ActiveRule active in authorRules.Concat(themeRules))
+            if (!parent.TryGetUnanimatedStyleBoxed(property, out _)) return false;
+        foreach (ActiveRule active in authorRules.Concat(themeRules).Concat(frameworkRules))
             if (active.Rule.Declarations.Any(declaration => declaration is AuthoredCssDeclaration)) return false;
 
         return true;
     }
 
+    /// <summary>Reads an available resolved value currently stored on an element.</summary>
+    /// <typeparam name="T">The property's value type.</typeparam>
+    /// <param name="element">The styled element.</param>
+    /// <param name="property">The registered property.</param>
+    /// <returns>The current effective value, including the property's initial value when no override applies.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="element"/> or <paramref name="property"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">The property is not available on the resolved element, styles have not been computed, or access is from a non-owner thread.</exception>
     public T GetEffective<T>(UiElement element, StyleProperty<T> property)
     {
         ArgumentNullException.ThrowIfNull(element); ArgumentNullException.ThrowIfNull(property);
-        if (!element.TryGetEffective(property, out var effective))
+        if (!element.TryGetEffectiveStyle(property, out var effective))
             throw new InvalidOperationException("Effective styles are available after the root's first completed style update.");
         return effective.Value;
     }
 
+    /// <summary>Reads an available resolved value currently stored on a text node.</summary>
+    /// <typeparam name="T">The property's value type.</typeparam>
+    /// <param name="text">The styled text node.</param>
+    /// <param name="property">The registered property.</param>
+    /// <returns>The current effective value, including the property's initial value when no override applies.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="text"/> or <paramref name="property"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">The property is not available on the resolved text node, styles have not been computed, or access is from a non-owner thread.</exception>
     public T GetEffective<T>(UiText text, StyleProperty<T> property)
     {
         ArgumentNullException.ThrowIfNull(text); ArgumentNullException.ThrowIfNull(property);
-        if (!text.TryGetEffective(property, out var effective))
+        if (!text.TryGetEffectiveStyle(property, out var effective))
             throw new InvalidOperationException("Effective styles are available after the root's first completed style update.");
         return effective.Value;
     }
@@ -754,10 +839,13 @@ public sealed class StyleResolver
         return activeRules;
     }
 
-    private static CascadeWinners BuildWinners(UiElement element, List<ActiveRule> themeRules, List<ActiveRule> authorRules)
+    private static CascadeWinners BuildWinners(UiElement element, List<ActiveRule> frameworkRules,
+        List<ActiveRule> themeRules, List<ActiveRule> authorRules)
     {
         var winners = new CascadeWinners();
-        AddFrameworkDefaults(element, winners.Typed);
+        bool ownerAnsweredState = AddFrameworkOwnerContributions(element, null, winners.Typed);
+        AddFrameworkDefaults(element, winners.Typed, includeElementStateDefaults: !ownerAnsweredState);
+        AddRuleCandidates(element, winners, frameworkRules, StyleOrigin.Framework);
         AddRuleCandidates(element, winners, themeRules, StyleOrigin.Theme);
         AddRuleCandidates(element, winners, authorRules, StyleOrigin.Author);
         var inlineDeclarations = element.InlineStyle.Declarations;
@@ -772,6 +860,20 @@ public sealed class StyleResolver
             AddPropertyCandidate(winners.Typed, local.Key, new Candidate(local.Value, StyleKeyword.Value,
                 new StyleSource(StyleOrigin.Local), 7, default, int.MaxValue, local.Order));
         return winners;
+    }
+
+    private static bool AddFrameworkOwnerContributions(UiElement element, HashSet<IStyleProperty>? properties,
+        Dictionary<IStyleProperty, Candidate>? winners)
+    {
+        var contribution = new FrameworkStyleContribution(properties, winners);
+        element.AddInstalledFrameworkStyleContribution(contribution);
+        bool stateAnswered = false;
+        for (UiElement? owner = element; owner is not null; owner = owner.Parent)
+        {
+            bool ownerAnswered = owner.AddFrameworkStyleContribution(element, contribution);
+            if (ownerAnswered) stateAnswered = true;
+        }
+        return stateAnswered;
     }
 
     private static bool IsBackgroundColorImportant(CascadeWinners winners)
@@ -794,7 +896,12 @@ public sealed class StyleResolver
                 object declaration = rule.Declarations[declarationIndex];
                 bool important = isAuthor && (declaration switch { IStyleDeclaration typed => typed.Important, AuthoredCssDeclaration authored => authored.Important, _ => false });
                 AddCandidate(winners, declaration, origin, rule.SelectorText,
-                    isAuthor ? (important ? AuthorImportantRank : 2) : 1, specificity, ruleOrder, declarationIndex);
+                    origin switch
+                    {
+                        StyleOrigin.Framework => 0,
+                        StyleOrigin.Theme => 1,
+                        _ => important ? AuthorImportantRank : 2
+                    }, specificity, ruleOrder, declarationIndex);
             }
         }
     }
@@ -1300,318 +1407,14 @@ public sealed class StyleResolver
     }
 
     private static bool TryGetUnderlying(UiElement element, IStyleProperty property, out IEffectiveStyle value) =>
-        ReferenceEquals(property, StyleProperties.BorderRadius) || ReferenceEquals(property, StyleProperties.BackgroundColor) ||
-            ReferenceEquals(property, StyleProperties.Transition)
-            ? element.TryGetUnderlyingEffectiveBoxed(property, out value)
-            : element.TryGetEffectiveBoxed(property, out value);
+        ReferenceEquals(property, StyleProperties.BorderRadius) || ReferenceEquals(property, StyleProperties.BackgroundColor)
+            ? element.TryGetUnanimatedStyleBoxed(property, out value)
+            : element.TryGetEffectiveStyleBoxed(property, out value);
 
-    private static void AddFrameworkDefaults(UiElement element, Dictionary<IStyleProperty, Candidate> winners)
+    private static void AddFrameworkDefaults(UiElement element, Dictionary<IStyleProperty, Candidate> winners,
+        bool includeElementStateDefaults)
     {
-        if (element is ScrollPanel)
-        {
-            AddWinner(winners, LayoutProperties.Display, MakeFrameworkCandidate(FrameworkStyleDefaults.ScrollPanelRootDisplay));
-            AddWinner(winners, LayoutProperties.Direction, MakeFrameworkCandidate(FrameworkStyleDefaults.ScrollPanelRootDirection));
-        }
-        else if (element.Parent is ScrollPanel wrapperOwner && wrapperOwner.OwnsWrapper(element))
-        {
-            AddWinner(winners, LayoutProperties.Display, MakeFrameworkCandidate(FrameworkStyleDefaults.ScrollPanelWrapperDisplay));
-            AddWinner(winners, LayoutProperties.FlexGrow, MakeFrameworkCandidate(FrameworkStyleDefaults.ScrollPanelWrapperFlexGrow));
-            AddWinner(winners, LayoutProperties.FlexBasis, MakeFrameworkCandidate(FrameworkStyleDefaults.ScrollPanelWrapperFlexBasis));
-            AddWinner(winners, LayoutProperties.MinWidth, MakeFrameworkCandidate(FrameworkStyleDefaults.ScrollPanelWrapperMinWidth));
-        }
-        else if (element.Parent is UiElement viewportWrapper &&
-            viewportWrapper.Parent is ScrollPanel viewportOwner && viewportOwner.OwnsViewport(element))
-        {
-            AddWinner(winners, LayoutProperties.Display, MakeFrameworkCandidate(FrameworkStyleDefaults.ScrollPanelViewportDisplay));
-            AddWinner(winners, LayoutProperties.Width, MakeFrameworkCandidate(FrameworkStyleDefaults.ScrollPanelViewportWidth));
-            AddWinner(winners, LayoutProperties.MinWidth, MakeFrameworkCandidate(FrameworkStyleDefaults.ScrollPanelViewportMinWidth));
-            AddWinner(winners, LayoutProperties.MinHeight, MakeFrameworkCandidate(FrameworkStyleDefaults.ScrollPanelViewportMinHeight));
-            AddWinner(winners, LayoutProperties.MaxWidth, MakeFrameworkCandidate(FrameworkStyleDefaults.ScrollPanelViewportMaxWidth));
-            AddWinner(winners, LayoutProperties.MaxHeight, MakeFrameworkCandidate(FrameworkStyleDefaults.ScrollPanelViewportMaxHeight));
-            AddWinner(winners, LayoutProperties.PaddingTop, MakeFrameworkCandidate(FrameworkStyleDefaults.ScrollPanelViewportPaddingTop));
-            AddWinner(winners, LayoutProperties.PaddingRight, MakeFrameworkCandidate(FrameworkStyleDefaults.ScrollPanelViewportPaddingRight));
-            AddWinner(winners, LayoutProperties.PaddingBottom, MakeFrameworkCandidate(FrameworkStyleDefaults.ScrollPanelViewportPaddingBottom));
-            AddWinner(winners, LayoutProperties.PaddingLeft, MakeFrameworkCandidate(FrameworkStyleDefaults.ScrollPanelViewportPaddingLeft));
-            AddWinner(winners, StyleProperties.BorderRadius, MakeFrameworkCandidate(FrameworkStyleDefaults.ScrollPanelViewportBorderRadius));
-            AddWinner(winners, LayoutProperties.OverflowY, MakeFrameworkCandidate(FrameworkStyleDefaults.ScrollPanelViewportOverflowY));
-        }
-        else if (element.Parent is ScrollViewport contentViewport &&
-            contentViewport.Parent is UiElement contentWrapper && contentWrapper.Parent is ScrollPanel contentOwner && contentOwner.OwnsContent(element))
-        {
-            AddWinner(winners, LayoutProperties.Display, MakeFrameworkCandidate(FrameworkStyleDefaults.ScrollPanelContentDisplay));
-            AddWinner(winners, LayoutProperties.Width, MakeFrameworkCandidate(FrameworkStyleDefaults.ScrollPanelContentWidth));
-            AddWinner(winners, LayoutProperties.Height, MakeFrameworkCandidate(FrameworkStyleDefaults.ScrollPanelContentHeight));
-        }
-        else if (element is ScrollBar verticalBar &&
-            element.Parent is ScrollPanel verticalOwner && verticalOwner.OwnsVerticalBar(element) && verticalBar.Orientation == ScrollBarOrientation.Vertical)
-        {
-            AddWinner(winners, LayoutProperties.FlexShrink, MakeFrameworkCandidate(FrameworkStyleDefaults.ScrollPanelVerticalBarFlexShrink));
-        }
-        else if (element is ScrollBar horizontalBar &&
-            element.Parent is UiElement horizontalWrapper && horizontalWrapper.Parent is ScrollPanel horizontalOwner &&
-            horizontalOwner.OwnsWrapper(horizontalWrapper) && horizontalOwner.OwnsHorizontalBar(element) && horizontalBar.Orientation == ScrollBarOrientation.Horizontal)
-        {
-            AddWinner(winners, LayoutProperties.Display, MakeFrameworkCandidate(FrameworkStyleDefaults.ScrollPanelHorizontalBarDisplay));
-            AddWinner(winners, LayoutProperties.Width, MakeFrameworkCandidate(FrameworkStyleDefaults.ScrollPanelHorizontalBarWidth));
-            AddWinner(winners, LayoutProperties.FlexShrink, MakeFrameworkCandidate(FrameworkStyleDefaults.ScrollPanelHorizontalBarFlexShrink));
-        }
-        else if (element is Calendar)
-        {
-            AddWinner(winners, LayoutProperties.Display, MakeFrameworkCandidate(FrameworkStyleDefaults.CalendarRootDisplay));
-            AddWinner(winners, LayoutProperties.Direction, MakeFrameworkCandidate(FrameworkStyleDefaults.CalendarRootDirection));
-            AddPropertyCandidate(winners, LayoutProperties.Gap, MakeFrameworkCandidate(FrameworkStyleDefaults.CalendarRootGap));
-            AddWinner(winners, LayoutProperties.Height, MakeFrameworkCandidate(FrameworkStyleDefaults.CalendarRootHeight));
-            AddWinner(winners, LayoutProperties.FlexBasis, MakeFrameworkCandidate(FrameworkStyleDefaults.CalendarRootFlexBasis));
-            AddWinner(winners, LayoutProperties.MinHeight, MakeFrameworkCandidate(FrameworkStyleDefaults.CalendarRootMinHeight));
-            AddWinner(winners, LayoutProperties.FlexShrink, MakeFrameworkCandidate(FrameworkStyleDefaults.CalendarRootFlexShrink));
-        }
-        else if (element.HasClass("calendar-layout-row") && element.Parent is Calendar rowOwner && rowOwner.OwnsLayoutPart(element))
-        {
-            AddWinner(winners, LayoutProperties.Display, MakeFrameworkCandidate(FrameworkStyleDefaults.CalendarRowDisplay));
-            AddWinner(winners, LayoutProperties.Direction, MakeFrameworkCandidate(FrameworkStyleDefaults.CalendarRowDirection));
-            AddPropertyCandidate(winners, LayoutProperties.Gap, MakeFrameworkCandidate(FrameworkStyleDefaults.CalendarRowGap));
-            AddWinner(winners, LayoutProperties.Height, MakeFrameworkCandidate(FrameworkStyleDefaults.CalendarRowHeight));
-            AddWinner(winners, LayoutProperties.FlexBasis, MakeFrameworkCandidate(FrameworkStyleDefaults.CalendarRowFlexBasis));
-            AddWinner(winners, LayoutProperties.MinHeight, MakeFrameworkCandidate(FrameworkStyleDefaults.CalendarRowMinHeight));
-            AddWinner(winners, LayoutProperties.FlexShrink, MakeFrameworkCandidate(FrameworkStyleDefaults.CalendarRowFlexShrink));
-        }
-        else if (element.HasClass("calendar-layout-cell") && element.Parent is UiElement calendarRow &&
-            calendarRow.HasClass("calendar-layout-row") && calendarRow.Parent is Calendar cellOwner && cellOwner.OwnsLayoutPart(element))
-        {
-            AddWinner(winners, LayoutProperties.FlexGrow, MakeFrameworkCandidate(cellOwner.IsMonthLabel(element)
-                ? FrameworkStyleDefaults.CalendarMonthFlexGrow
-                : FrameworkStyleDefaults.CalendarCellFlexGrow));
-            AddWinner(winners, LayoutProperties.FlexBasis, MakeFrameworkCandidate(FrameworkStyleDefaults.CalendarCellFlexBasis));
-            AddWinner(winners, LayoutProperties.MinWidth, MakeFrameworkCandidate(FrameworkStyleDefaults.CalendarCellMinWidth));
-        }
-        else if (element is DatePicker)
-        {
-            AddWinner(winners, LayoutProperties.Display, MakeFrameworkCandidate(FrameworkStyleDefaults.DatePickerDisplay));
-            AddWinner(winners, LayoutProperties.Direction, MakeFrameworkCandidate(FrameworkStyleDefaults.DatePickerDirection));
-        }
-        else if (element is NumericUpDown || element is DomainUpDown || element is ComboBox)
-        {
-            AddWinner(winners, LayoutProperties.Display, MakeFrameworkCandidate(FrameworkStyleDefaults.StepperDisplay));
-            AddWinner(winners, LayoutProperties.Direction, MakeFrameworkCandidate(FrameworkStyleDefaults.StepperDirection));
-        }
-        else if (element is TextBox stepperEditor && stepperEditor.HasClass("stepper-editor") && IsStepperEditor(stepperEditor))
-        {
-            AddWinner(winners, LayoutProperties.FlexGrow, MakeFrameworkCandidate(FrameworkStyleDefaults.StepperEditorFlexGrow));
-            AddWinner(winners, LayoutProperties.FlexShrink, MakeFrameworkCandidate(FrameworkStyleDefaults.StepperEditorFlexShrink));
-            AddWinner(winners, LayoutProperties.MinWidth, MakeFrameworkCandidate(FrameworkStyleDefaults.StepperEditorMinWidth));
-        }
-        else if (element is Button stepperButton && stepperButton.HasClass("stepper-button") && IsStepperButton(stepperButton))
-        {
-            AddWinner(winners, LayoutProperties.Width, MakeFrameworkCandidate(FrameworkStyleDefaults.StepperButtonWidth));
-            AddWinner(winners, LayoutProperties.MinWidth, MakeFrameworkCandidate(FrameworkStyleDefaults.StepperButtonMinWidth));
-            AddWinner(winners, LayoutProperties.FlexGrow, MakeFrameworkCandidate(FrameworkStyleDefaults.StepperButtonFlexGrow));
-            AddWinner(winners, LayoutProperties.FlexShrink, MakeFrameworkCandidate(FrameworkStyleDefaults.StepperButtonFlexShrink));
-        }
-        else if (element is TimePicker)
-        {
-            AddWinner(winners, LayoutProperties.Display, MakeFrameworkCandidate(FrameworkStyleDefaults.TimePickerDisplay));
-            AddWinner(winners, LayoutProperties.Direction, MakeFrameworkCandidate(FrameworkStyleDefaults.TimePickerDirection));
-            AddWinner(winners, LayoutProperties.Width, MakeFrameworkCandidate(FrameworkStyleDefaults.TimePickerWidth));
-            AddWinner(winners, LayoutProperties.Height, MakeFrameworkCandidate(FrameworkStyleDefaults.TimePickerHeight));
-            AddWinner(winners, LayoutProperties.MinWidth, MakeFrameworkCandidate(FrameworkStyleDefaults.TimePickerMinWidth));
-            AddWinner(winners, LayoutProperties.MinHeight, MakeFrameworkCandidate(FrameworkStyleDefaults.TimePickerMinHeight));
-        }
-        else if (element.HasClass("time-picker-column") && element.Parent is TimePicker columnOwner && columnOwner.OwnsStylePart(element))
-        {
-            AddWinner(winners, LayoutProperties.Display, MakeFrameworkCandidate(FrameworkStyleDefaults.TimePickerColumnDisplay));
-            AddWinner(winners, LayoutProperties.Direction, MakeFrameworkCandidate(FrameworkStyleDefaults.TimePickerColumnDirection));
-            AddWinner(winners, LayoutProperties.Width, MakeFrameworkCandidate(FrameworkStyleDefaults.TimePickerColumnWidth));
-            AddWinner(winners, LayoutProperties.Height, MakeFrameworkCandidate(FrameworkStyleDefaults.TimePickerColumnHeight));
-            AddWinner(winners, LayoutProperties.MinWidth, MakeFrameworkCandidate(FrameworkStyleDefaults.TimePickerColumnMinWidth));
-            AddWinner(winners, LayoutProperties.MinHeight, MakeFrameworkCandidate(FrameworkStyleDefaults.TimePickerColumnMinHeight));
-        }
-        else if (element is Label && element.HasClass("time-picker-label") && IsTimePickerColumnPart(element))
-        {
-            AddWinner(winners, LayoutProperties.Width, MakeFrameworkCandidate(FrameworkStyleDefaults.TimePickerLabelWidth));
-            AddWinner(winners, LayoutProperties.Height, MakeFrameworkCandidate(FrameworkStyleDefaults.TimePickerLabelHeight));
-            AddWinner(winners, LayoutProperties.MinHeight, MakeFrameworkCandidate(FrameworkStyleDefaults.TimePickerLabelMinHeight));
-        }
-        else if (element is ColourPicker)
-        {
-            AddWinner(winners, LayoutProperties.Display, MakeFrameworkCandidate(FrameworkStyleDefaults.ColourPickerDisplay));
-            AddWinner(winners, LayoutProperties.Direction, MakeFrameworkCandidate(FrameworkStyleDefaults.ColourPickerDirection));
-            AddPropertyCandidate(winners, LayoutProperties.Gap, MakeFrameworkCandidate(FrameworkStyleDefaults.ColourPickerGap));
-            AddWinner(winners, LayoutProperties.Width, MakeFrameworkCandidate(FrameworkStyleDefaults.ColourPickerWidth));
-            AddWinner(winners, LayoutProperties.MinWidth, MakeFrameworkCandidate(FrameworkStyleDefaults.ColourPickerMinWidth));
-        }
-        else if (element.HasClass("colour-picker-row") && element.Parent is ColourPicker colourRowOwner && colourRowOwner.OwnsStylePart(element))
-        {
-            AddWinner(winners, LayoutProperties.Display, MakeFrameworkCandidate(FrameworkStyleDefaults.ColourPickerRowDisplay));
-            AddWinner(winners, LayoutProperties.Direction, MakeFrameworkCandidate(FrameworkStyleDefaults.ColourPickerRowDirection));
-            AddWinner(winners, LayoutProperties.AlignItems, MakeFrameworkCandidate(FrameworkStyleDefaults.ColourPickerRowAlignItems));
-            AddPropertyCandidate(winners, LayoutProperties.Gap, MakeFrameworkCandidate(FrameworkStyleDefaults.ColourPickerRowGap));
-            AddWinner(winners, LayoutProperties.Width, MakeFrameworkCandidate(FrameworkStyleDefaults.ColourPickerRowWidth));
-            AddWinner(winners, LayoutProperties.MinWidth, MakeFrameworkCandidate(FrameworkStyleDefaults.ColourPickerRowMinWidth));
-            AddWinner(winners, LayoutProperties.Height, MakeFrameworkCandidate(FrameworkStyleDefaults.ColourPickerRowHeight));
-            AddWinner(winners, LayoutProperties.MinHeight, MakeFrameworkCandidate(FrameworkStyleDefaults.ColourPickerRowMinHeight));
-        }
-        else if (element is Slider && element.HasClass("colour-picker-slider") && IsColourPickerRowPart(element))
-        {
-            AddWinner(winners, LayoutProperties.Display, MakeFrameworkCandidate(FrameworkStyleDefaults.ColourPickerSliderDisplay));
-            AddWinner(winners, LayoutProperties.FlexGrow, MakeFrameworkCandidate(FrameworkStyleDefaults.ColourPickerSliderFlexGrow));
-            AddWinner(winners, LayoutProperties.FlexShrink, MakeFrameworkCandidate(FrameworkStyleDefaults.ColourPickerSliderFlexShrink));
-            AddWinner(winners, LayoutProperties.FlexBasis, MakeFrameworkCandidate(FrameworkStyleDefaults.ColourPickerSliderFlexBasis));
-            AddWinner(winners, LayoutProperties.MinWidth, MakeFrameworkCandidate(FrameworkStyleDefaults.ColourPickerSliderMinWidth));
-            AddWinner(winners, LayoutProperties.Height, MakeFrameworkCandidate(FrameworkStyleDefaults.ColourPickerSliderHeight));
-        }
-        else if (element is Label colourLabel && IsColourPickerLabel(colourLabel))
-        {
-            AddWinner(winners, LayoutProperties.Display, MakeFrameworkCandidate(FrameworkStyleDefaults.ColourPickerLabelDisplay));
-            AddWinner(winners, LayoutProperties.Width, MakeFrameworkCandidate(colourLabel.HasClass("colour-picker-name")
-                ? FrameworkStyleDefaults.ColourPickerNameWidth : FrameworkStyleDefaults.ColourPickerValueWidth));
-            AddWinner(winners, LayoutProperties.MinWidth, MakeFrameworkCandidate(colourLabel.HasClass("colour-picker-name")
-                ? FrameworkStyleDefaults.ColourPickerNameMinWidth : FrameworkStyleDefaults.ColourPickerValueMinWidth));
-            AddWinner(winners, LayoutProperties.Height, MakeFrameworkCandidate(FrameworkStyleDefaults.ColourPickerLabelHeight));
-            AddWinner(winners, LayoutProperties.FlexGrow, MakeFrameworkCandidate(FrameworkStyleDefaults.ColourPickerLabelFlexGrow));
-            AddWinner(winners, LayoutProperties.FlexShrink, MakeFrameworkCandidate(FrameworkStyleDefaults.ColourPickerLabelFlexShrink));
-        }
-        else if (element is Rectangle swatch && swatch.HasClass("colour-picker-swatch") && IsColourPickerSwatch(swatch))
-        {
-            AddWinner(winners, LayoutProperties.Display, MakeFrameworkCandidate(FrameworkStyleDefaults.ColourPickerSwatchDisplay));
-            AddWinner(winners, LayoutProperties.Width, MakeFrameworkCandidate(FrameworkStyleDefaults.ColourPickerSwatchWidth));
-            AddWinner(winners, LayoutProperties.MinWidth, MakeFrameworkCandidate(FrameworkStyleDefaults.ColourPickerSwatchMinWidth));
-            AddWinner(winners, LayoutProperties.Height, MakeFrameworkCandidate(FrameworkStyleDefaults.ColourPickerSwatchHeight));
-            AddWinner(winners, LayoutProperties.MinHeight, MakeFrameworkCandidate(FrameworkStyleDefaults.ColourPickerSwatchMinHeight));
-            AddWinner(winners, LayoutProperties.FlexGrow, MakeFrameworkCandidate(FrameworkStyleDefaults.ColourPickerSwatchFlexGrow));
-            AddWinner(winners, LayoutProperties.FlexShrink, MakeFrameworkCandidate(FrameworkStyleDefaults.ColourPickerSwatchFlexShrink));
-        }
-        // These parts also carry the general stepper roles, so apply their more specific dimensions additively.
-        if (element is NumericUpDown timeField && timeField.HasClass("time-picker-field") && IsTimePickerColumnPart(timeField))
-        {
-            AddWinner(winners, LayoutProperties.Width, MakeFrameworkCandidate(FrameworkStyleDefaults.TimePickerFieldWidth));
-            AddWinner(winners, LayoutProperties.Height, MakeFrameworkCandidate(FrameworkStyleDefaults.TimePickerFieldHeight));
-            AddWinner(winners, LayoutProperties.MinWidth, MakeFrameworkCandidate(FrameworkStyleDefaults.TimePickerFieldMinWidth));
-            AddWinner(winners, LayoutProperties.MinHeight, MakeFrameworkCandidate(FrameworkStyleDefaults.TimePickerFieldMinHeight));
-        }
-        if (element is TextBox timeEditor && timeEditor.HasClass("time-picker-editor") && IsTimePickerEditor(timeEditor))
-            AddWinner(winners, LayoutProperties.Height, MakeFrameworkCandidate(FrameworkStyleDefaults.TimePickerEditorHeight));
-        if (element is Button calendarDay && calendarDay.CalendarOwner is { } calendarOwner &&
-            calendarDay.HasClass("calendar-day-selected") && calendarOwner.TryGetPartDate(calendarDay, out DateOnly calendarDate) &&
-            calendarOwner.SelectedDate == calendarDate)
-            AddWinner(winners, StyleProperties.BackgroundColor, MakeFrameworkCandidate(FrameworkStyleDefaults.CalendarDaySelectedBackground));
-        if (element is StatusBar)
-        {
-            AddWinner(winners, LayoutProperties.Display, MakeFrameworkCandidate(FrameworkStyleDefaults.StatusBarDisplay));
-            AddWinner(winners, LayoutProperties.Direction, MakeFrameworkCandidate(FrameworkStyleDefaults.StatusBarDirection));
-            AddWinner(winners, LayoutProperties.AlignItems, MakeFrameworkCandidate(FrameworkStyleDefaults.StatusBarAlignItems));
-            AddWinner(winners, LayoutProperties.FlexShrink, MakeFrameworkCandidate(FrameworkStyleDefaults.StatusBarFlexShrink));
-            AddWinner(winners, LayoutProperties.BoxSizing, MakeFrameworkCandidate(FrameworkStyleDefaults.StatusBarBoxSizing));
-            AddWinner(winners, LayoutProperties.Height, MakeFrameworkCandidate(FrameworkStyleDefaults.StatusBarHeight));
-            AddWinner(winners, LayoutProperties.MinHeight, MakeFrameworkCandidate(FrameworkStyleDefaults.StatusBarMinHeight));
-            AddWinner(winners, LayoutProperties.PaddingLeft, MakeFrameworkCandidate(FrameworkStyleDefaults.StatusBarPaddingLeft));
-            AddWinner(winners, LayoutProperties.PaddingRight, MakeFrameworkCandidate(FrameworkStyleDefaults.StatusBarPaddingRight));
-            AddWinner(winners, LayoutProperties.PaddingTop, MakeFrameworkCandidate(FrameworkStyleDefaults.StatusBarPaddingTop));
-            AddWinner(winners, LayoutProperties.PaddingBottom, MakeFrameworkCandidate(FrameworkStyleDefaults.StatusBarPaddingBottom));
-            AddPropertyCandidate(winners, LayoutProperties.Gap, MakeFrameworkCandidate(FrameworkStyleDefaults.StatusBarGap));
-            AddWinner(winners, LayoutProperties.BorderTopWidth, MakeFrameworkCandidate(FrameworkStyleDefaults.StatusBarTopBorderWidth));
-            AddWinner(winners, LayoutProperties.BorderTopStyle, MakeFrameworkCandidate(FrameworkStyleDefaults.StatusBarTopBorderStyle));
-            AddWinner(winners, LayoutProperties.BorderTopColor, MakeFrameworkCandidate(FrameworkStyleDefaults.StatusBarTopEdgeColor));
-            AddWinner(winners, LayoutProperties.BorderBottomColor, MakeFrameworkCandidate(FrameworkStyleDefaults.StatusBarBottomEdgeColor));
-            AddWinner(winners, LayoutProperties.BorderLeftColor, MakeFrameworkCandidate(FrameworkStyleDefaults.StatusBarLeftSeparatorColor));
-            AddWinner(winners, LayoutProperties.BorderRightColor, MakeFrameworkCandidate(FrameworkStyleDefaults.StatusBarRightSeparatorColor));
-        }
-        if (element.HasClass(StatusBar.PanelClassName))
-        {
-            AddWinner(winners, LayoutProperties.Display, MakeFrameworkCandidate(FrameworkStyleDefaults.StatusBarPanelDisplay));
-            AddWinner(winners, LayoutProperties.BoxSizing, MakeFrameworkCandidate(FrameworkStyleDefaults.StatusBarPanelBoxSizing));
-            AddWinner(winners, LayoutProperties.Height, MakeFrameworkCandidate(FrameworkStyleDefaults.StatusBarPanelHeight));
-            AddWinner(winners, LayoutProperties.MinHeight, MakeFrameworkCandidate(FrameworkStyleDefaults.StatusBarPanelMinHeight));
-            AddWinner(winners, StyleProperties.FontSize, MakeFrameworkCandidate(FrameworkStyleDefaults.StatusBarPanelFontSize));
-        }
-        if (element.Parent is GroupBox groupBox && groupBox.OwnsFrame(element))
-        {
-            AddWinner(winners, LayoutProperties.PaddingTop, MakeFrameworkCandidate(FrameworkStyleDefaults.GroupBoxFramePaddingTop));
-            AddWinner(winners, LayoutProperties.PaddingRight, MakeFrameworkCandidate(FrameworkStyleDefaults.GroupBoxFramePaddingRight));
-            AddWinner(winners, LayoutProperties.PaddingBottom, MakeFrameworkCandidate(FrameworkStyleDefaults.GroupBoxFramePaddingBottom));
-            AddWinner(winners, LayoutProperties.PaddingLeft, MakeFrameworkCandidate(FrameworkStyleDefaults.GroupBoxFramePaddingLeft));
-            AddWinner(winners, LayoutProperties.BorderTopWidth, MakeFrameworkCandidate(FrameworkStyleDefaults.GroupBoxFrameBorderTopWidth));
-            AddWinner(winners, LayoutProperties.BorderRightWidth, MakeFrameworkCandidate(FrameworkStyleDefaults.GroupBoxFrameBorderRightWidth));
-            AddWinner(winners, LayoutProperties.BorderBottomWidth, MakeFrameworkCandidate(FrameworkStyleDefaults.GroupBoxFrameBorderBottomWidth));
-            AddWinner(winners, LayoutProperties.BorderLeftWidth, MakeFrameworkCandidate(FrameworkStyleDefaults.GroupBoxFrameBorderLeftWidth));
-            AddWinner(winners, LayoutProperties.BorderTopStyle, MakeFrameworkCandidate(FrameworkStyleDefaults.GroupBoxFrameBorderTopStyle));
-            AddWinner(winners, LayoutProperties.BorderRightStyle, MakeFrameworkCandidate(FrameworkStyleDefaults.GroupBoxFrameBorderRightStyle));
-            AddWinner(winners, LayoutProperties.BorderBottomStyle, MakeFrameworkCandidate(FrameworkStyleDefaults.GroupBoxFrameBorderBottomStyle));
-            AddWinner(winners, LayoutProperties.BorderLeftStyle, MakeFrameworkCandidate(FrameworkStyleDefaults.GroupBoxFrameBorderLeftStyle));
-        }
-        else if (element.Parent is UiElement groupBoxFrame && groupBoxFrame.Parent is GroupBox captionOwner &&
-            captionOwner.OwnsFrame(groupBoxFrame) && captionOwner.OwnsCaption(element))
-            AddWinner(winners, LayoutProperties.MarginBottom, MakeFrameworkCandidate(FrameworkStyleDefaults.GroupBoxCaptionMarginBottom));
-        if (element is ToolBar)
-        {
-            AddWinner(winners, LayoutProperties.Display, MakeFrameworkCandidate(FrameworkStyleDefaults.ToolBarDisplay));
-            AddWinner(winners, LayoutProperties.Direction, MakeFrameworkCandidate(FrameworkStyleDefaults.ToolBarDirection));
-        }
-        if (element is RichTextView)
-        {
-            AddWinner(winners, LayoutProperties.Width, MakeFrameworkCandidate(FrameworkStyleDefaults.RichTextViewWidth));
-            AddWinner(winners, LayoutProperties.Height, MakeFrameworkCandidate(FrameworkStyleDefaults.RichTextViewHeight));
-            AddWinner(winners, LayoutProperties.MinHeight, MakeFrameworkCandidate(FrameworkStyleDefaults.RichTextViewMinHeight));
-        }
-        else if (element.Parent is RichTextView parentRichTextView && parentRichTextView.OwnsScrollPanel(element))
-            AddWinner(winners, LayoutProperties.Width, MakeFrameworkCandidate(FrameworkStyleDefaults.RichTextViewScrollWidth));
-
-        if (PropertyGrid.TryGetStylePart(element, out PropertyGridStylePart propertyGridPart))
-        {
-            switch (propertyGridPart)
-            {
-                case PropertyGridStylePart.Row:
-                    AddWinner(winners, LayoutProperties.Height, MakeFrameworkCandidate(FrameworkStyleDefaults.PropertyGridRowHeight));
-                    AddWinner(winners, LayoutProperties.MinHeight, MakeFrameworkCandidate(FrameworkStyleDefaults.PropertyGridRowMinHeight));
-                    AddPropertyCandidate(winners, LayoutProperties.Gap, MakeFrameworkCandidate(FrameworkStyleDefaults.PropertyGridRowGap));
-                    break;
-                case PropertyGridStylePart.Name:
-                    AddWinner(winners, LayoutProperties.Width, MakeFrameworkCandidate(FrameworkStyleDefaults.PropertyGridNameWidth));
-                    AddWinner(winners, LayoutProperties.MinWidth, MakeFrameworkCandidate(FrameworkStyleDefaults.PropertyGridNameMinWidth));
-                    AddWinner(winners, LayoutProperties.Height, MakeFrameworkCandidate(FrameworkStyleDefaults.PropertyGridRowHeight));
-                    AddWinner(winners, LayoutProperties.MinHeight, MakeFrameworkCandidate(FrameworkStyleDefaults.PropertyGridRowMinHeight));
-                    break;
-                case PropertyGridStylePart.Editor:
-                    AddWinner(winners, LayoutProperties.Height, MakeFrameworkCandidate(FrameworkStyleDefaults.PropertyGridEditorHeight));
-                    AddWinner(winners, LayoutProperties.MinHeight, MakeFrameworkCandidate(FrameworkStyleDefaults.PropertyGridEditorMinHeight));
-                    break;
-            }
-        }
-        if (element is ColourField)
-            AddPropertyCandidate(winners, LayoutProperties.Gap, MakeFrameworkCandidate(FrameworkStyleDefaults.ColourFieldGap));
-        else if (element.Parent is ColourField parentColourField && parentColourField.OwnsSwatch(element))
-        {
-            AddWinner(winners, LayoutProperties.Width, MakeFrameworkCandidate(FrameworkStyleDefaults.ColourFieldSwatchWidth));
-            AddWinner(winners, LayoutProperties.Height, MakeFrameworkCandidate(FrameworkStyleDefaults.ColourFieldSwatchHeight));
-        }
-        if (element is ScrollViewport && !Gubb.Controls.ListBox.TryGetOwnedViewport(element, out _) && !Gubb.Controls.ListView.TryGetOwnedViewport(element, out _))
-            AddWinner(winners, LayoutProperties.OverflowY, MakeFrameworkCandidate(new StyleDeclaration<OverflowMode>(LayoutProperties.OverflowY, StyleValue<OverflowMode>.From(OverflowMode.Auto))));
-        if (Gubb.Controls.ListBox.TryGetOwnedViewport(element, out _))
-        {
-            AddWinner(winners, LayoutProperties.Width, MakeFrameworkCandidate(FrameworkStyleDefaults.ListBoxViewportWidth));
-            AddWinner(winners, LayoutProperties.Height, MakeFrameworkCandidate(FrameworkStyleDefaults.ListBoxViewportHeight));
-            AddWinner(winners, LayoutProperties.OverflowX, MakeFrameworkCandidate(FrameworkStyleDefaults.ListBoxViewportOverflowX));
-            AddWinner(winners, LayoutProperties.OverflowY, MakeFrameworkCandidate(FrameworkStyleDefaults.ListBoxViewportOverflowY));
-            AddWinner(winners, LayoutProperties.PaddingTop, MakeFrameworkCandidate(FrameworkStyleDefaults.ListBoxViewportPaddingTop));
-            AddWinner(winners, LayoutProperties.PaddingRight, MakeFrameworkCandidate(FrameworkStyleDefaults.ListBoxViewportPaddingRight));
-            AddWinner(winners, LayoutProperties.PaddingBottom, MakeFrameworkCandidate(FrameworkStyleDefaults.ListBoxViewportPaddingBottom));
-            AddWinner(winners, LayoutProperties.PaddingLeft, MakeFrameworkCandidate(FrameworkStyleDefaults.ListBoxViewportPaddingLeft));
-        }
-        else if (Gubb.Controls.ListView.TryGetOwnedViewport(element, out _))
-        {
-            AddWinner(winners, LayoutProperties.Height, MakeFrameworkCandidate(FrameworkStyleDefaults.ListViewViewportHeight));
-            AddWinner(winners, LayoutProperties.OverflowX, MakeFrameworkCandidate(FrameworkStyleDefaults.ListViewViewportOverflowX));
-            AddWinner(winners, LayoutProperties.OverflowY, MakeFrameworkCandidate(FrameworkStyleDefaults.ListViewViewportOverflowY));
-            AddWinner(winners, LayoutProperties.PaddingTop, MakeFrameworkCandidate(FrameworkStyleDefaults.ListViewViewportPaddingTop));
-            AddWinner(winners, LayoutProperties.PaddingRight, MakeFrameworkCandidate(FrameworkStyleDefaults.ListViewViewportPaddingRight));
-            AddWinner(winners, LayoutProperties.PaddingBottom, MakeFrameworkCandidate(FrameworkStyleDefaults.ListViewViewportPaddingBottom));
-            AddWinner(winners, LayoutProperties.PaddingLeft, MakeFrameworkCandidate(FrameworkStyleDefaults.ListViewViewportPaddingLeft));
-        }
-        if (element is ScrollBar listViewBar && Gubb.Controls.ListView.TryGetOwnedHorizontalScrollBar(listViewBar, out _))
-            AddWinner(winners, LayoutProperties.Height, MakeFrameworkCandidate(FrameworkStyleDefaults.ListViewScrollBarHeight));
-        if (element is UiElement treeGroup && Gubb.Controls.TreeView.TryGetOwnedGroup(treeGroup, out _))
-            AddWinner(winners, LayoutProperties.PaddingLeft, MakeFrameworkCandidate(FrameworkStyleDefaults.TreeNodeIndent));
-        if (element is not ToolBar && element.Tag is string blockTag && IsFrameworkBlockTag(blockTag) &&
-            !HasFileBrowserFlexDisplayRole(element))
+        if (element.Tag is string blockTag && IsFrameworkBlockTag(blockTag))
             AddWinner(winners, LayoutProperties.Display, MakeFrameworkCandidate(FrameworkStyleDefaults.BlockDisplay));
         if (element.Tag is string tableTag)
         {
@@ -1688,349 +1491,15 @@ public sealed class StyleResolver
         }
         else if (element.AuthoredMenuLayoutRole == "item")
             AddWinner(winners, LayoutProperties.Display, MakeFrameworkCandidate(FrameworkStyleDefaults.BlockDisplay));
-        if (element is Control listViewRow && ListView.TryGetOwnedRow(listViewRow, out var listView, out ListViewItem? listViewItem, out bool listViewHeader))
-        {
-            bool selected = !listViewHeader && listViewItem is not null && listView.IsSelected(listViewItem);
-            AddWinner(winners, StyleProperties.Color, MakeFrameworkCandidate(!ControlEnabledState.IsEnabled(listViewRow)
-                ? FrameworkStyleDefaults.TreeDisabledForeground
-                : listViewHeader ? FrameworkStyleDefaults.TabHeaderForeground
-                : selected || listViewRow is ListViewRow foregroundRow && foregroundRow.IsPressed
-                    ? FrameworkStyleDefaults.TreeSelectedForeground : FrameworkStyleDefaults.TreeCaptionForeground));
-            AddWinner(winners, StyleProperties.BackgroundColor, MakeFrameworkCandidate(!ControlEnabledState.IsEnabled(listViewRow)
-                ? FrameworkStyleDefaults.TreeDisabledBackground
-                : listViewHeader ? FrameworkStyleDefaults.TabHeaderBackground
-                : selected || listViewRow is ListViewRow backgroundRow && backgroundRow.IsPressed
-                    ? FrameworkStyleDefaults.TreeSelectedBackground : FrameworkStyleDefaults.TreeCaptionBackground));
-        }
-        else if (element is Control dataGridCell && (dataGridCell.HasClass("datagrid-cell-selected") || dataGridCell.HasClass("datagrid-cell-draft")))
-        {
-            AddWinner(winners, StyleProperties.Color, MakeFrameworkCandidate(FrameworkStyleDefaults.TreeSelectedForeground));
-            AddWinner(winners, StyleProperties.BackgroundColor, MakeFrameworkCandidate(dataGridCell.HasClass("datagrid-cell-draft")
-                ? FrameworkStyleDefaults.DataGridDraftBackground : FrameworkStyleDefaults.TreeSelectedBackground));
-        }
-        else if (element is LinkLabel linkLabel)
-            AddWinner(winners, StyleProperties.Color, MakeFrameworkCandidate(!ControlEnabledState.IsEnabled(linkLabel)
-                ? FrameworkStyleDefaults.LinkLabelDisabledForeground
-                : linkLabel.IsPressed ? FrameworkStyleDefaults.LinkLabelPressedForeground : FrameworkStyleDefaults.LinkLabelNormalForeground));
-        else if (element is Button treeButton && TreeView.TryGetOwnedButton(treeButton, out var tree, out TreeNode? treeNode, out bool disclosure))
-        {
-            if (!disclosure) AddWinner(winners, LayoutProperties.MinWidth, MakeFrameworkCandidate(FrameworkStyleDefaults.TreeCaptionMinWidth));
-            bool selected = treeNode is null ? false : tree.IsSelected(treeNode);
-            AddWinner(winners, StyleProperties.Color, MakeFrameworkCandidate(!ControlEnabledState.IsEnabled(treeButton)
-                ? FrameworkStyleDefaults.TreeDisabledForeground : disclosure ? FrameworkStyleDefaults.TreeDisclosureForeground
-                : selected ? FrameworkStyleDefaults.TreeSelectedForeground : FrameworkStyleDefaults.TreeCaptionForeground));
-            AddWinner(winners, StyleProperties.BackgroundColor, MakeFrameworkCandidate(!ControlEnabledState.IsEnabled(treeButton)
-                ? FrameworkStyleDefaults.TreeDisabledBackground : disclosure ? FrameworkStyleDefaults.TreeDisclosureBackground
-                : selected ? FrameworkStyleDefaults.TreeSelectedBackground : FrameworkStyleDefaults.TreeCaptionBackground));
-        }
-        else if (element is Button listButton && ListBox.TryGetOwnedButton(listButton, out var list, out ListItem? listItem, out _))
-        {
-            AddWinner(winners, LayoutProperties.MinWidth, MakeFrameworkCandidate(FrameworkStyleDefaults.ListBoxRowMinWidth));
-            bool selected = listItem is not null && list.IsSelected(listItem);
-            AddWinner(winners, StyleProperties.Color, MakeFrameworkCandidate(!ControlEnabledState.IsEnabled(listButton)
-                ? FrameworkStyleDefaults.TreeDisabledForeground
-                : selected ? FrameworkStyleDefaults.TreeSelectedForeground : FrameworkStyleDefaults.TreeCaptionForeground));
-            AddWinner(winners, StyleProperties.BackgroundColor, MakeFrameworkCandidate(!ControlEnabledState.IsEnabled(listButton)
-                ? FrameworkStyleDefaults.TreeDisabledBackground
-                : selected ? FrameworkStyleDefaults.TreeSelectedBackground : FrameworkStyleDefaults.TreeCaptionBackground));
-        }
-        else if (Gubb.Controls.TabView.TryGetOwnedPageWrapper(element, out _))
-        {
-            AddWinner(winners, LayoutProperties.FlexGrow, MakeFrameworkCandidate(FrameworkStyleDefaults.TabPageWrapperFlexGrow));
-            AddWinner(winners, LayoutProperties.FlexBasis, MakeFrameworkCandidate(FrameworkStyleDefaults.TabPageWrapperFlexBasis));
-            AddWinner(winners, LayoutProperties.MinHeight, MakeFrameworkCandidate(FrameworkStyleDefaults.TabPageWrapperMinHeight));
-        }
-        else if (element is Button && Gubb.Controls.TabView.TryGetOwnedHeaderIndex(element, out var tabs, out int index))
-        {
-            bool selected = tabs.SelectedIndex == index;
-            bool enabled = tabs.IsEnabled && element.IsEnabled;
-            AddWinner(winners, StyleProperties.Color, MakeFrameworkCandidate(!enabled ? FrameworkStyleDefaults.TreeDisabledForeground : selected
-                ? FrameworkStyleDefaults.TabSelectedForeground : FrameworkStyleDefaults.TabHeaderForeground));
-            AddWinner(winners, StyleProperties.BackgroundColor, MakeFrameworkCandidate(!enabled ? FrameworkStyleDefaults.TreeDisabledBackground : selected
-                ? FrameworkStyleDefaults.TabSelectedBackground : FrameworkStyleDefaults.TabHeaderBackground));
-        }
-        else if (element is Button closeButton && Gubb.Controls.TabView.TryGetCloseButtonOwner(closeButton, out _, out _))
-        {
-            AddWinner(winners, StyleProperties.BackgroundColor, MakeFrameworkCandidate(closeButton.IsPressed
-                ? FrameworkStyleDefaults.ButtonPressedBackground : FrameworkStyleDefaults.ButtonNormalBackground));
-            AddWinner(winners, LayoutProperties.Width, MakeFrameworkCandidate(FrameworkStyleDefaults.TabCloseButtonWidth));
-            AddWinner(winners, LayoutProperties.Height, MakeFrameworkCandidate(FrameworkStyleDefaults.TabCloseButtonHeight));
-        }
-        else if (element is Button overflowButton && Gubb.Controls.TabView.TryGetOwnedOverflowButton(overflowButton, out _))
-        {
-            AddWinner(winners, LayoutProperties.Width, MakeFrameworkCandidate(FrameworkStyleDefaults.TabOverflowButtonWidth));
-            AddWinner(winners, LayoutProperties.FlexBasis, MakeFrameworkCandidate(FrameworkStyleDefaults.TabOverflowButtonBasis));
-        }
-        else if (element is Button button)
-            AddWinner(winners, StyleProperties.BackgroundColor, MakeFrameworkCandidate(button.IsPressed ? FrameworkStyleDefaults.ButtonPressedBackground : FrameworkStyleDefaults.ButtonNormalBackground));
-        else if (element is Gubb.Controls.ToggleButton toggle)
-            AddWinner(winners, StyleProperties.BackgroundColor, MakeFrameworkCandidate(toggle.IsPressed ? FrameworkStyleDefaults.ButtonPressedBackground : FrameworkStyleDefaults.ButtonNormalBackground));
-        else if (element is TextBox || element.Tag?.Equals("input", StringComparison.OrdinalIgnoreCase) == true)
-            AddWinner(winners, StyleProperties.BackgroundColor, MakeFrameworkCandidate(FrameworkStyleDefaults.TextBoxBackground));
-        else if (element is TextEditor)
-            AddWinner(winners, StyleProperties.BackgroundColor, MakeFrameworkCandidate(FrameworkStyleDefaults.TextEditorBackground));
-        else if (element is Gubb.Controls.DropDownList)
-            AddWinner(winners, StyleProperties.BackgroundColor, MakeFrameworkCandidate(FrameworkStyleDefaults.DropDownListBackground));
-        else if (element is Gubb.Controls.ProgressBar)
-            AddWinner(winners, StyleProperties.BackgroundColor, MakeFrameworkCandidate(FrameworkStyleDefaults.ProgressBarBackground));
-        if (element is Label && element.HasClass("datagrid-validation"))
-            AddWinner(winners, StyleProperties.Color, MakeFrameworkCandidate(FrameworkStyleDefaults.DataGridValidationForeground));
+        if (includeElementStateDefaults) AddFrameworkStateDefaults(winners, element.GetFrameworkStateDefaults());
         if (element is UiRoot)
             AddWinner(winners, StyleProperties.Color, MakeFrameworkCandidate(FrameworkStyleDefaults.RootColor));
         if (element is UiRoot)
             AddWinner(winners, StyleProperties.FontSize, MakeFrameworkCandidate(FrameworkStyleDefaults.RootFontSize));
-        else if (element is Label)
-            AddWinner(winners, StyleProperties.FontSize, MakeFrameworkCandidate(FrameworkStyleDefaults.LabelFontSize));
-        else if (element is Control)
-            AddWinner(winners, StyleProperties.FontSize, MakeFrameworkCandidate(FrameworkStyleDefaults.ControlFontSize));
+        else if (element is Control control)
+            AddWinner(winners, StyleProperties.FontSize, MakeFrameworkCandidate(control.FrameworkFontSizeDeclaration));
 
-        if (element.HasClass("gubb-file-browser"))
-        {
-            AddWinner(winners, LayoutProperties.Display, MakeFrameworkCandidate(FrameworkStyleDefaults.FileBrowserDisplay));
-            AddWinner(winners, LayoutProperties.Direction, MakeFrameworkCandidate(FrameworkStyleDefaults.FileBrowserDirection));
-            AddPropertyCandidate(winners, LayoutProperties.Gap, MakeFrameworkCandidate(FrameworkStyleDefaults.FileBrowserGap));
-            AddWinner(winners, LayoutProperties.FlexGrow, MakeFrameworkCandidate(FrameworkStyleDefaults.FileBrowserFlexGrow));
-            AddWinner(winners, LayoutProperties.FlexShrink, MakeFrameworkCandidate(FrameworkStyleDefaults.FileBrowserFlexShrink));
-            AddWinner(winners, LayoutProperties.FlexBasis, MakeFrameworkCandidate(FrameworkStyleDefaults.FileBrowserFlexBasis));
-        }
-        if (IsFileBrowserRow(element) || IsFilePickerRow(element))
-        {
-            bool pickerRow = IsFilePickerRow(element);
-            AddWinner(winners, LayoutProperties.Display, MakeFrameworkCandidate(pickerRow ? FrameworkStyleDefaults.FilePickerRowDisplay : FrameworkStyleDefaults.FileBrowserRowDisplay));
-            AddWinner(winners, LayoutProperties.Direction, MakeFrameworkCandidate(pickerRow ? FrameworkStyleDefaults.FilePickerRowDirection : FrameworkStyleDefaults.FileBrowserRowDirection));
-            AddWinner(winners, LayoutProperties.FlexShrink, MakeFrameworkCandidate(pickerRow ? FrameworkStyleDefaults.FilePickerRowFlexShrink : FrameworkStyleDefaults.FileBrowserRowFlexShrink));
-            AddPropertyCandidate(winners, LayoutProperties.Gap, MakeFrameworkCandidate(pickerRow ? FrameworkStyleDefaults.FilePickerRowGap : FrameworkStyleDefaults.FileBrowserRowGap));
-            AddWinner(winners, LayoutProperties.AlignItems, MakeFrameworkCandidate(pickerRow ? FrameworkStyleDefaults.FilePickerRowAlignItems : FrameworkStyleDefaults.FileBrowserRowAlignItems));
-        }
-        if (IsFileBrowserLocation(element))
-        {
-            AddWinner(winners, LayoutProperties.FlexGrow, MakeFrameworkCandidate(FrameworkStyleDefaults.FileBrowserLocationFlexGrow));
-            AddWinner(winners, LayoutProperties.MinWidth, MakeFrameworkCandidate(FrameworkStyleDefaults.FileBrowserLocationMinWidth));
-        }
-        if (IsFileBrowserStatus(element))
-        {
-            AddWinner(winners, LayoutProperties.Display, MakeFrameworkCandidate(FrameworkStyleDefaults.FileBrowserStatusDisplay));
-            AddWinner(winners, LayoutProperties.MinHeight, MakeFrameworkCandidate(FrameworkStyleDefaults.FileBrowserStatusMinHeight));
-            AddWinner(winners, LayoutProperties.MaxHeight, MakeFrameworkCandidate(FrameworkStyleDefaults.FileBrowserStatusMaxHeight));
-            AddWinner(winners, StyleProperties.OverflowWrap, MakeFrameworkCandidate(FrameworkStyleDefaults.FileBrowserStatusOverflowWrap));
-        }
-        if (element is UiRoot && element.HasClass("gubb-file-picker-root"))
-        {
-            AddWinner(winners, LayoutProperties.Width, MakeFrameworkCandidate(FrameworkStyleDefaults.FilePickerRootWidth));
-            AddWinner(winners, LayoutProperties.Height, MakeFrameworkCandidate(FrameworkStyleDefaults.FilePickerRootHeight));
-        }
-        if (IsFilePickerBrowserFit(element))
-            AddWinner(winners, LayoutProperties.MinHeight, MakeFrameworkCandidate(FrameworkStyleDefaults.FilePickerBrowserFitMinHeight));
-        if (IsFilePickerContent(element))
-        {
-            AddWinner(winners, LayoutProperties.Display, MakeFrameworkCandidate(FrameworkStyleDefaults.FilePickerContentDisplay));
-            AddWinner(winners, LayoutProperties.Direction, MakeFrameworkCandidate(FrameworkStyleDefaults.FilePickerContentDirection));
-            AddPropertyCandidate(winners, LayoutProperties.Gap, MakeFrameworkCandidate(FrameworkStyleDefaults.FilePickerContentGap));
-            AddWinner(winners, LayoutProperties.Width, MakeFrameworkCandidate(FrameworkStyleDefaults.FilePickerContentWidth));
-            AddWinner(winners, LayoutProperties.Height, MakeFrameworkCandidate(FrameworkStyleDefaults.FilePickerContentHeight));
-            AddWinner(winners, LayoutProperties.MinWidth, MakeFrameworkCandidate(FrameworkStyleDefaults.FilePickerContentMinWidth));
-            AddWinner(winners, LayoutProperties.BoxSizing, MakeFrameworkCandidate(FrameworkStyleDefaults.FilePickerContentBoxSizing));
-            AddWinner(winners, LayoutProperties.PaddingLeft, MakeFrameworkCandidate(FrameworkStyleDefaults.FilePickerContentPaddingLeft));
-            AddWinner(winners, LayoutProperties.PaddingRight, MakeFrameworkCandidate(FrameworkStyleDefaults.FilePickerContentPaddingRight));
-            AddWinner(winners, LayoutProperties.PaddingTop, MakeFrameworkCandidate(FrameworkStyleDefaults.FilePickerContentPaddingTop));
-            AddWinner(winners, LayoutProperties.PaddingBottom, MakeFrameworkCandidate(FrameworkStyleDefaults.FilePickerContentPaddingBottom));
-        }
-        if (IsFilePickerSubpart(element, "gubb-file-picker-edit"))
-        {
-            AddWinner(winners, LayoutProperties.FlexGrow, MakeFrameworkCandidate(FrameworkStyleDefaults.FilePickerEditFlexGrow));
-            AddWinner(winners, LayoutProperties.MinWidth, MakeFrameworkCandidate(FrameworkStyleDefaults.FilePickerEditMinWidth));
-        }
-        if (IsFilePickerSubpart(element, "gubb-file-picker-filter"))
-        {
-            AddWinner(winners, LayoutProperties.Width, MakeFrameworkCandidate(FrameworkStyleDefaults.FilePickerFilterWidth));
-            AddWinner(winners, LayoutProperties.MinWidth, MakeFrameworkCandidate(FrameworkStyleDefaults.FilePickerFilterMinWidth));
-            AddWinner(winners, LayoutProperties.FlexShrink, MakeFrameworkCandidate(FrameworkStyleDefaults.FilePickerFilterFlexShrink));
-        }
-        if (IsFilePickerContentPart(element, "gubb-file-picker-status"))
-        {
-            AddWinner(winners, LayoutProperties.Display, MakeFrameworkCandidate(FrameworkStyleDefaults.FilePickerStatusDisplay));
-            AddWinner(winners, LayoutProperties.MinHeight, MakeFrameworkCandidate(FrameworkStyleDefaults.FilePickerStatusMinHeight));
-            AddWinner(winners, LayoutProperties.MaxHeight, MakeFrameworkCandidate(FrameworkStyleDefaults.FilePickerStatusMaxHeight));
-            AddWinner(winners, StyleProperties.OverflowWrap, MakeFrameworkCandidate(FrameworkStyleDefaults.FilePickerStatusOverflowWrap));
-        }
-        if (IsFilePickerContentPart(element, "gubb-file-picker-actions"))
-            AddWinner(winners, LayoutProperties.JustifyContent, MakeFrameworkCandidate(FrameworkStyleDefaults.FilePickerActionsJustifyContent));
-        if (IsFilePickerContentPart(element, "gubb-file-picker-places"))
-        {
-            AddWinner(winners, LayoutProperties.Display, MakeFrameworkCandidate(FrameworkStyleDefaults.FilePickerPlacesDisplay));
-            AddWinner(winners, LayoutProperties.Direction, MakeFrameworkCandidate(FrameworkStyleDefaults.FilePickerPlacesDirection));
-            AddWinner(winners, LayoutProperties.FlexShrink, MakeFrameworkCandidate(FrameworkStyleDefaults.FilePickerPlacesFlexShrink));
-            AddPropertyCandidate(winners, LayoutProperties.Gap, MakeFrameworkCandidate(FrameworkStyleDefaults.FilePickerPlacesGap));
-            AddWinner(winners, LayoutProperties.AlignItems, MakeFrameworkCandidate(FrameworkStyleDefaults.FilePickerPlacesAlignItems));
-        }
-        if (element.HasClass("gubb-file-picker-place") && element.Parent is UiElement places &&
-            places.HasClass("gubb-file-picker-places") && IsFilePickerContentPart(places, "gubb-file-picker-places"))
-            AddWinner(winners, LayoutProperties.FlexShrink, MakeFrameworkCandidate(FrameworkStyleDefaults.FilePickerPlaceFlexShrink));
-        if (element.HasClass("gubb-tooltip") && element.Parent is UiRoot tooltipRoot && tooltipRoot.HasClass("gubb-tooltip-overlay"))
-        {
-            AddWinner(winners, LayoutProperties.Display, MakeFrameworkCandidate(FrameworkStyleDefaults.ToolTipDisplay));
-            AddWinner(winners, LayoutProperties.MaxWidth, MakeFrameworkCandidate(FrameworkStyleDefaults.ToolTipMaxWidth));
-            AddWinner(winners, LayoutProperties.BoxSizing, MakeFrameworkCandidate(FrameworkStyleDefaults.ToolTipBoxSizing));
-            AddWinner(winners, LayoutProperties.PaddingLeft, MakeFrameworkCandidate(FrameworkStyleDefaults.ToolTipPaddingLeft));
-            AddWinner(winners, LayoutProperties.PaddingRight, MakeFrameworkCandidate(FrameworkStyleDefaults.ToolTipPaddingRight));
-            AddWinner(winners, LayoutProperties.PaddingTop, MakeFrameworkCandidate(FrameworkStyleDefaults.ToolTipPaddingTop));
-            AddWinner(winners, LayoutProperties.PaddingBottom, MakeFrameworkCandidate(FrameworkStyleDefaults.ToolTipPaddingBottom));
-        }
     }
-
-    private static void AddFrameworkDefaultProperties(UiElement element, HashSet<IStyleProperty> properties)
-    {
-        bool isPickerPart = element is Calendar or DatePicker or NumericUpDown or DomainUpDown or ComboBox or TimePicker or ColourPicker ||
-            element.HasClass("calendar-layout-row") || element.HasClass("calendar-layout-cell") ||
-            element.HasClass("stepper-editor") || element.HasClass("stepper-button") ||
-            element.HasClass("time-picker-column") || element.HasClass("time-picker-label") ||
-            element.HasClass("time-picker-field") || element.HasClass("time-picker-editor") ||
-            element.HasClass("colour-picker-row") || element.HasClass("colour-picker-slider") || element.HasClass("colour-picker-name") ||
-            element.HasClass("colour-picker-value") || element.HasClass("colour-picker-swatch");
-        bool isFrameworkDefaultOwner = element is ScrollPanel or GroupBox or PropertyGrid or ToolBar or RichTextView or ColourField or
-            ListBox or ListView or TreeView or TabView;
-        bool isOwnedTabPageWrapper = Gubb.Controls.TabView.TryGetOwnedPageWrapper(element, out _);
-        bool isNewFrameworkPart =
-            element.HasClass("gubb-file-browser") || IsFileBrowserRow(element) || IsFileBrowserLocation(element) ||
-            IsFileBrowserStatus(element) || element is UiRoot && element.HasClass("gubb-file-picker-root") ||
-            IsFilePickerContent(element) || IsFilePickerBrowserFit(element) || IsFilePickerRow(element) ||
-            IsFilePickerSubpart(element, "gubb-file-picker-edit") || IsFilePickerSubpart(element, "gubb-file-picker-filter") ||
-            IsFilePickerContentPart(element, "gubb-file-picker-status") || IsFilePickerContentPart(element, "gubb-file-picker-actions") ||
-            IsFilePickerContentPart(element, "gubb-file-picker-places") ||
-            element.HasClass("gubb-file-picker-place") && element.Parent is UiElement parentPlaces &&
-                parentPlaces.HasClass("gubb-file-picker-places") && IsFilePickerContentPart(parentPlaces, "gubb-file-picker-places") ||
-            element.HasClass("gubb-tooltip") && element.Parent is UiRoot parentToolTip && parentToolTip.HasClass("gubb-tooltip-overlay");
-        if (!isPickerPart && !isFrameworkDefaultOwner && !isNewFrameworkPart && !isOwnedTabPageWrapper) return;
-        properties.Add(LayoutProperties.Display);
-        properties.Add(LayoutProperties.Direction);
-        properties.Add(LayoutProperties.AlignItems);
-        properties.Add(LayoutProperties.JustifyContent);
-        properties.Add(LayoutProperties.Gap);
-        properties.Add(LayoutProperties.Width);
-        properties.Add(LayoutProperties.Height);
-        properties.Add(LayoutProperties.MinWidth);
-        properties.Add(LayoutProperties.MinHeight);
-        properties.Add(LayoutProperties.MaxWidth);
-        properties.Add(LayoutProperties.MaxHeight);
-        properties.Add(LayoutProperties.PaddingLeft);
-        properties.Add(LayoutProperties.PaddingRight);
-        properties.Add(LayoutProperties.PaddingTop);
-        properties.Add(LayoutProperties.PaddingBottom);
-        properties.Add(LayoutProperties.BoxSizing);
-        properties.Add(LayoutProperties.FlexBasis);
-        properties.Add(LayoutProperties.FlexGrow);
-        properties.Add(LayoutProperties.FlexShrink);
-        properties.Add(LayoutProperties.MarginBottom);
-        properties.Add(LayoutProperties.BorderTopWidth);
-        properties.Add(LayoutProperties.BorderRightWidth);
-        properties.Add(LayoutProperties.BorderBottomWidth);
-        properties.Add(LayoutProperties.BorderLeftWidth);
-        properties.Add(LayoutProperties.BorderTopStyle);
-        properties.Add(LayoutProperties.BorderRightStyle);
-        properties.Add(LayoutProperties.BorderBottomStyle);
-        properties.Add(LayoutProperties.BorderLeftStyle);
-        properties.Add(LayoutProperties.BorderTopColor);
-        properties.Add(LayoutProperties.BorderRightColor);
-        properties.Add(LayoutProperties.BorderBottomColor);
-        properties.Add(LayoutProperties.BorderLeftColor);
-        properties.Add(LayoutProperties.OverflowX);
-        properties.Add(LayoutProperties.OverflowY);
-        properties.Add(StyleProperties.BorderRadius);
-    }
-
-    private static void AddStatusBarFrameworkProperties(UiElement element, HashSet<IStyleProperty> properties)
-    {
-        if (element is StatusBar)
-        {
-            properties.Add(LayoutProperties.Display);
-            properties.Add(LayoutProperties.Direction);
-            properties.Add(LayoutProperties.AlignItems);
-            properties.Add(LayoutProperties.FlexShrink);
-            properties.Add(LayoutProperties.BoxSizing);
-            properties.Add(LayoutProperties.Height);
-            properties.Add(LayoutProperties.MinHeight);
-            properties.Add(LayoutProperties.PaddingLeft);
-            properties.Add(LayoutProperties.PaddingRight);
-            properties.Add(LayoutProperties.PaddingTop);
-            properties.Add(LayoutProperties.PaddingBottom);
-            properties.Add(LayoutProperties.Gap);
-            properties.Add(LayoutProperties.BorderTopWidth);
-            properties.Add(LayoutProperties.BorderTopStyle);
-            properties.Add(LayoutProperties.BorderTopColor);
-            properties.Add(LayoutProperties.BorderBottomColor);
-            properties.Add(LayoutProperties.BorderLeftColor);
-            properties.Add(LayoutProperties.BorderRightColor);
-        }
-        else if (element.HasClass(StatusBar.PanelClassName))
-        {
-            properties.Add(LayoutProperties.Display);
-            properties.Add(LayoutProperties.BoxSizing);
-            properties.Add(LayoutProperties.Height);
-            properties.Add(LayoutProperties.MinHeight);
-            properties.Add(StyleProperties.FontSize);
-        }
-    }
-
-    private static bool IsFileBrowserRow(UiElement element) => element.HasClass("gubb-file-browser-row") &&
-        element.Parent is UiElement browser && browser.HasClass("gubb-file-browser");
-
-    private static bool IsFileBrowserLocation(UiElement element) => element.HasClass("gubb-file-browser-location") &&
-        element.Parent is UiElement row && IsFileBrowserRow(row);
-
-    private static bool IsFileBrowserStatus(UiElement element) => element.HasClass("gubb-file-browser-status") &&
-        element.Parent is UiElement browser && browser.HasClass("gubb-file-browser");
-
-    private static bool HasFileBrowserFlexDisplayRole(UiElement element) => element.HasClass("gubb-file-browser") ||
-        IsFileBrowserRow(element) || IsFilePickerRow(element) || IsFilePickerContent(element) ||
-        IsFilePickerContentPart(element, "gubb-file-picker-places");
-
-    private static bool IsFilePickerContent(UiElement element) => element.HasClass("gubb-file-picker-content") &&
-        element.Parent is UiRoot root && root.HasClass("gubb-file-picker-root");
-
-    private static bool IsFilePickerBrowserFit(UiElement element) => element.HasClass("gubb-file-picker-browser-fit") &&
-        element.HasClass("gubb-file-browser") && element.Parent is UiElement content && IsFilePickerContent(content);
-
-    private static bool IsFilePickerRow(UiElement element) => element.HasClass("gubb-file-picker-row") &&
-        element.Parent is UiElement content && IsFilePickerContent(content);
-
-    private static bool IsFilePickerContentPart(UiElement element, string role) => element.HasClass(role) &&
-        element.Parent is UiElement content && IsFilePickerContent(content);
-
-    private static bool IsFilePickerSubpart(UiElement element, string role) => element.HasClass(role) &&
-        element.Parent is UiElement row && IsFilePickerRow(row);
-
-    private static bool IsStepperEditor(TextBox editor) => editor.Parent switch
-    {
-        NumericUpDown numeric => numeric.IsEditor(editor),
-        DomainUpDown domain => domain.IsEditor(editor),
-        ComboBox combo => combo.IsEditor(editor),
-        _ => false
-    };
-
-    private static bool IsStepperButton(Button button) => button.Parent switch
-    {
-        NumericUpDown numeric => numeric.IsSpinner(button),
-        DomainUpDown domain => domain.IsSpinner(button),
-        ComboBox combo => combo.OwnsPart(button),
-        _ => false
-    };
-
-    private static bool IsTimePickerColumnPart(UiElement element) =>
-        element.Parent is UiElement column && column.HasClass("time-picker-column") &&
-        column.Parent is TimePicker owner && owner.OwnsStylePart(element);
-
-    private static bool IsTimePickerEditor(TextBox editor) => editor.Parent is NumericUpDown field &&
-        field.Parent is UiElement column && column.HasClass("time-picker-column") &&
-        column.Parent is TimePicker owner && owner.OwnsStylePart(editor) && field.IsEditor(editor);
-
-    private static bool IsColourPickerRowPart(UiElement element) =>
-        element.Parent is UiElement row && row.HasClass("colour-picker-row") &&
-        row.Parent is ColourPicker owner && owner.OwnsStylePart(element);
-
-    private static bool IsColourPickerLabel(Label label) =>
-        (label.HasClass("colour-picker-name") || label.HasClass("colour-picker-value")) && IsColourPickerRowPart(label);
-
-    private static bool IsColourPickerSwatch(Rectangle swatch) => swatch.Parent is ColourPicker owner && owner.OwnsStylePart(swatch);
 
     private static bool IsFrameworkBlockTag(string tag) =>
         tag.Equals("div", StringComparison.OrdinalIgnoreCase)
@@ -2059,6 +1528,13 @@ public sealed class StyleResolver
         || tag.Equals("h5", StringComparison.OrdinalIgnoreCase)
         || tag.Equals("h6", StringComparison.OrdinalIgnoreCase);
 
+    private static void AddFrameworkStateDefaults(Dictionary<IStyleProperty, Candidate> winners, FrameworkStateDefaults defaults)
+    {
+        if (defaults.First is { } first) AddWinner(winners, first.PropertyUntyped, MakeFrameworkCandidate(first));
+        if (defaults.Second is { } second) AddWinner(winners, second.PropertyUntyped, MakeFrameworkCandidate(second));
+        if (defaults.Third is { } third) AddWinner(winners, third.PropertyUntyped, MakeFrameworkCandidate(third));
+    }
+
     private static Candidate MakeFrameworkCandidate(IStyleDeclaration declaration) =>
         MakeCandidate(declaration, StyleOrigin.Framework, null, 0, default, 0, 0);
 
@@ -2080,9 +1556,7 @@ public sealed class StyleResolver
 
     private static Candidate MakeCandidate(IStyleDeclaration declaration, StyleOrigin origin, string? selector,
         int rank, Specificity specificity, int ruleOrder, int declarationOrder) =>
-        new(declaration.Keyword == StyleKeyword.Value
-                ? declaration is IRawStyleDeclaration raw ? raw.RawValueUntyped : declaration.ValueUntyped
-                : null,
+        new(declaration.Keyword == StyleKeyword.Value ? declaration.ValueUntyped : null,
             declaration.Keyword,
             new StyleSource(origin, selector, ruleOrder, declarationOrder), rank, specificity, ruleOrder, declarationOrder);
 

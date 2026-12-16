@@ -8,19 +8,36 @@ using Gubb.Styling;
 
 namespace Gubb.Html;
 
+/// <summary>Reports an HTML, CSS or Gubb XAML source error with its source location.</summary>
+/// <param name="file">The source label or path supplied to the compiler.</param>
+/// <param name="line">The one-based line containing the error.</param>
+/// <param name="column">The one-based column containing the error.</param>
+/// <param name="message">The diagnostic text.</param>
 public sealed class HtmlCompilationException(string file, int line, int column, string message)
     : FormatException($"{file}({line},{column}): {message}")
 {
+    /// <summary>Gets the source label or path associated with the diagnostic.</summary>
     public string File { get; } = file;
+
+    /// <summary>Gets the one-based source line containing the diagnostic.</summary>
     public int Line { get; } = line;
+
+    /// <summary>Gets the one-based source column containing the diagnostic.</summary>
     public int Column { get; } = column;
 }
 
+/// <summary>Describes a CSS declaration that the recovery compiler skipped.</summary>
+/// <param name="File">The source label or path containing the declaration.</param>
+/// <param name="Line">The one-based line containing the declaration.</param>
+/// <param name="Column">The one-based column containing the declaration.</param>
+/// <param name="Message">The reason the declaration was rejected.</param>
 public sealed record HtmlCompilationWarning(string File, int Line, int Column, string Message);
 
 internal sealed record HtmlPartialNodeMetadata(int NodeIndex, string SourcePath, int SourceOffset,
     string CallerPath, int IncludeOffset, string IncludeSite, int PlacementRootIndex);
 
+/// <summary>Contains a compiled UI description and warnings from CSS declaration recovery.</summary>
+/// <remarks>The warning collection is copied when the result is created; the description is the compiler's retained output.</remarks>
 public sealed class HtmlCompilationResult
 {
     internal HtmlCompilationResult(CompiledUiDescription description, IReadOnlyList<HtmlCompilationWarning> warnings)
@@ -29,13 +46,24 @@ public sealed class HtmlCompilationResult
         Warnings = Array.AsReadOnly(warnings.ToArray());
     }
 
+    /// <summary>Gets the compiled UI description produced after recoverable CSS declarations were skipped.</summary>
     public CompiledUiDescription Description { get; }
+
+    /// <summary>Gets the warnings for skipped declarations, in source order.</summary>
     public IReadOnlyList<HtmlCompilationWarning> Warnings { get; }
 }
 
-/// <summary>Compiles a bounded HTML fragment and CSS subset to the existing compiled UI model.</summary>
+/// <summary>Compiles the supported Gubb HTML and CSS subset into a retained UI description.</summary>
+/// <remarks>
+/// This is a source compiler, not a browser: unsupported markup, attributes, selectors and CSS values produce
+/// source-located errors. Input is limited to 256,000 UTF-16 code units, 512 elements and 32 nested elements.
+/// </remarks>
 public static class HtmlUiCompiler
 {
+    internal const int MaximumSourceCharacters = 256_000;
+    internal const int MaximumNodes = 512;
+    internal const int MaximumNestingDepth = 32;
+
     internal sealed record CssCatalogueEntry(string Identity, string Text);
 
     internal static int GetRangeInputDefaultValue(int minimum, int maximum)
@@ -44,17 +72,32 @@ public static class HtmlUiCompiler
         return (int)((long)minimum + span / 2 + span % 2);
     }
 
+    /// <summary>Compiles HTML and its supported inline or embedded CSS without skipping invalid declarations.</summary>
+    /// <param name="source">The complete source text to compile.</param>
+    /// <param name="file">The source label used in diagnostics and source locations; defaults to <c>&lt;input&gt;</c>.</param>
+    /// <param name="includeSourceMap">Whether to retain source locations in the result.</param>
+    /// <returns>The compiled UI description. Its source map is absent when <paramref name="includeSourceMap"/> is false.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/> is null.</exception>
+    /// <exception cref="HtmlCompilationException">The source exceeds the compiler limit or contains unsupported or invalid markup or CSS.</exception>
     public static CompiledUiDescription Compile(string source, string file = "<input>", bool includeSourceMap = true)
     {
         ArgumentNullException.ThrowIfNull(source);
-        if (source.Length > 256_000) throw new HtmlCompilationException(file, 1, 1, "Source exceeds 256,000 characters.");
+        if (source.Length > MaximumSourceCharacters) throw new HtmlCompilationException(file, 1, 1, "Source exceeds 256,000 characters.");
         return new Parser(source, file, includeSourceMap).Parse();
     }
 
+    /// <summary>Compiles HTML and CSS while skipping declarations that the CSS compiler rejects.</summary>
+    /// <param name="source">The complete source text to compile.</param>
+    /// <param name="file">The source label used in diagnostics and source locations; defaults to <c>&lt;input&gt;</c>.</param>
+    /// <param name="includeSourceMap">Whether to retain source locations in the compiled description.</param>
+    /// <returns>The compiled description and a snapshot of warnings for skipped CSS declarations.</returns>
+    /// <remarks>Recovery applies to CSS declarations only. Invalid HTML, selector or stylesheet structure, and other compilation errors still throw.</remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/> is null.</exception>
+    /// <exception cref="HtmlCompilationException">The source exceeds the compiler limit or contains a non-recoverable error.</exception>
     public static HtmlCompilationResult CompileWithCssDeclarationRecovery(string source, string file = "<input>", bool includeSourceMap = true)
     {
         ArgumentNullException.ThrowIfNull(source);
-        if (source.Length > 256_000) throw new HtmlCompilationException(file, 1, 1, "Source exceeds 256,000 characters.");
+        if (source.Length > MaximumSourceCharacters) throw new HtmlCompilationException(file, 1, 1, "Source exceeds 256,000 characters.");
         var warnings = new List<HtmlCompilationWarning>();
         var description = new Parser(source, file, includeSourceMap, warningCollector: warnings).Parse();
         return new HtmlCompilationResult(description, warnings);
@@ -65,8 +108,8 @@ public static class HtmlUiCompiler
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(entries);
-        if (documentIdentity is null || !Parser.ValidIdentity(documentIdentity)) throw new ArgumentException("Invalid logical document identity.", nameof(documentIdentity));
-        if (source.Length > 256_000) throw new HtmlCompilationException(documentIdentity, 1, 1, "Source exceeds 256,000 characters.");
+        if (documentIdentity is null || !CssCompiler.ValidIdentity(documentIdentity)) throw new ArgumentException("Invalid logical document identity.", nameof(documentIdentity));
+        if (source.Length > MaximumSourceCharacters) throw new HtmlCompilationException(documentIdentity, 1, 1, "Source exceeds 256,000 characters.");
         var snapshot = SnapshotCatalogue(source, documentIdentity, entries);
         return new Parser(source, documentIdentity, includeSourceMap, documentIdentity, snapshot, bindings: bindings).Parse();
     }
@@ -76,17 +119,19 @@ public static class HtmlUiCompiler
         string source, string htmlPath, bool includeSourceMap, Action? relativeCssReferenceObserved = null,
         IReadOnlyDictionary<string, RelativeCssDraft>? resolvedCssDrafts = null, bool requireResolvedCssDrafts = false,
         Action<IReadOnlyList<RelativeCssInput>>? relativeCssInputsReadOnFailure = null, string? projectRoot = null,
-        Action<HtmlBindingPlan>? bindings = null)
+        Action<HtmlBindingPlan>? bindings = null, Action<IReadOnlyList<RelativeImageInput>>? imageInputsRead = null)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(htmlPath);
         var cssSource = new RelativeCssSource(htmlPath, source, resolvedCssDrafts, requireResolvedCssDrafts, projectRoot);
         return CompileRelativeCss(source, cssSource, includeSourceMap, relativeCssReferenceObserved,
-            relativeCssInputsReadOnFailure, allowHtmlPartials: projectRoot is not null, capturePartialNodeMetadata: projectRoot is not null, bindings: bindings);
+            relativeCssInputsReadOnFailure, allowHtmlPartials: projectRoot is not null, capturePartialNodeMetadata: projectRoot is not null,
+            bindings: bindings, imageInputsRead: imageInputsRead);
     }
 
     internal static (CompiledUiDescription Description, IReadOnlyList<RelativeCssInput> Inputs, IReadOnlyList<RelativeHtmlPartialInput> HtmlPartials) CompileRelativeHtmlFile(
-        string htmlPath, string label, bool includeSourceMap, string? projectRoot, Action<HtmlBindingPlan>? bindings = null)
+        string htmlPath, string label, bool includeSourceMap, string? projectRoot, Action<HtmlBindingPlan>? bindings = null,
+        Action<IReadOnlyList<RelativeImageInput>>? imageInputsRead = null)
     {
         if (!File.Exists(htmlPath)) throw new FileNotFoundException("Input file was not found.", htmlPath);
         var reader = new CssCatalogueFileReader(totalLimitMessage: RelativeCssSource.InputByteLimitMessage);
@@ -94,6 +139,7 @@ public static class HtmlUiCompiler
         var cssSource = new RelativeCssSource(htmlPath, source, null, false, projectRoot, reader, captureProvenance: false);
         var description = new Parser(source, cssSource.HtmlPath, includeSourceMap, relativeCssSource: cssSource, bindings: bindings,
             allowHtmlPartials: true).Parse();
+        imageInputsRead?.Invoke(cssSource.Images);
         return (description, cssSource.Inputs, cssSource.HtmlPartials);
     }
 
@@ -101,7 +147,8 @@ public static class HtmlUiCompiler
         IReadOnlyList<RelativeHtmlPartialInput> HtmlPartials, IReadOnlyList<HtmlPartialNodeMetadata> PartialNodes) CompileRelativeCss(
         string source, RelativeCssSource cssSource, bool includeSourceMap, Action? relativeCssReferenceObserved = null,
         Action<IReadOnlyList<RelativeCssInput>>? relativeCssInputsReadOnFailure = null, bool allowHtmlPartials = false,
-        bool capturePartialNodeMetadata = false, Action<HtmlBindingPlan>? bindings = null)
+        bool capturePartialNodeMetadata = false, Action<HtmlBindingPlan>? bindings = null,
+        Action<IReadOnlyList<RelativeImageInput>>? imageInputsRead = null)
     {
         try
         {
@@ -109,6 +156,7 @@ public static class HtmlUiCompiler
                 relativeCssReferenceObserved: relativeCssReferenceObserved, allowHtmlPartials: allowHtmlPartials,
                 capturePartialNodeMetadata: capturePartialNodeMetadata, bindings: bindings);
             CompiledUiDescription description = parser.Parse();
+            imageInputsRead?.Invoke(cssSource.Images);
             return (description, cssSource.Inputs, cssSource.HtmlPartials, parser.HtmlPartialNodes);
         }
         catch
@@ -122,7 +170,7 @@ public static class HtmlUiCompiler
         Action<HtmlBindingPlan>? bindings)
     {
         ArgumentNullException.ThrowIfNull(source);
-        if (source.Length > 256_000) throw new HtmlCompilationException(file, 1, 1, "Source exceeds 256,000 characters.");
+        if (source.Length > MaximumSourceCharacters) throw new HtmlCompilationException(file, 1, 1, "Source exceeds 256,000 characters.");
         return new Parser(source, file, includeSourceMap, bindings: bindings).Parse();
     }
 
@@ -131,8 +179,8 @@ public static class HtmlUiCompiler
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(entries);
-        if (documentIdentity is null || !Parser.ValidIdentity(documentIdentity)) throw new ArgumentException("Invalid logical document identity.", nameof(documentIdentity));
-        if (source.Length > 256_000) throw new HtmlCompilationException(documentIdentity, 1, 1, "Source exceeds 256,000 characters.");
+        if (documentIdentity is null || !CssCompiler.ValidIdentity(documentIdentity)) throw new ArgumentException("Invalid logical document identity.", nameof(documentIdentity));
+        if (source.Length > MaximumSourceCharacters) throw new HtmlCompilationException(documentIdentity, 1, 1, "Source exceeds 256,000 characters.");
         var snapshot = SnapshotCatalogue(source, documentIdentity, entries);
         var warnings = new List<HtmlCompilationWarning>();
         var description = new Parser(source, documentIdentity, includeSourceMap, documentIdentity, snapshot, warnings).Parse();
@@ -145,7 +193,7 @@ public static class HtmlUiCompiler
         long total = source.Length;
         foreach (var entry in entries)
         {
-            if (entry is null || entry.Identity is null || entry.Text is null || !Parser.ValidIdentity(entry.Identity) || entry.Identity == documentIdentity)
+            if (entry is null || entry.Identity is null || entry.Text is null || !CssCompiler.ValidIdentity(entry.Identity) || entry.Identity == documentIdentity)
                 throw new ArgumentException("Invalid CSS catalogue entry.", nameof(entries));
             if (entry.Text.Length > 256_000) throw new HtmlCompilationException(entry.Identity, 1, 1, "CSS source exceeds 256,000 characters.");
             total = checked(total + entry.Text.Length);
@@ -160,9 +208,6 @@ public static class HtmlUiCompiler
         int RawValueOffset, int RawValueLength, char QuoteCharacter, bool HasEntities, bool WasQuoted, int[]? StyleSourceOffsets,
         SourceOrigin? Owner = null);
     internal sealed record TextPart(string Value, int Offset, int Length);
-    internal abstract record StyleSource;
-    internal sealed record InlineStyleSource(int ContentOffset, string Text) : StyleSource;
-    internal sealed record LinkedStyleSource(string Identity, int HrefOffset) : StyleSource;
     internal sealed record SourceOrigin(string Text, string File, string? Identity);
     internal sealed record HtmlPartialPlacement(string CallerPath, int IncludeOffset, string IncludeSite);
 
@@ -191,25 +236,20 @@ public static class HtmlUiCompiler
     private sealed class Parser
     {
         private sealed record DropDownOptionSource(string RawText, string? Value, bool Selected);
-        private sealed class CssDeclarationRejectionException(string message) : Exception(message);
 
         readonly string source, file;
-        readonly List<HtmlCompilationWarning>? warningCollector;
         readonly string? documentIdentity;
-        readonly Dictionary<string, string>? catalogue;
         readonly RelativeCssSource? relativeCssSource;
         readonly bool allowHtmlPartials;
         readonly Action<HtmlBindingPlan>? bindings;
         readonly Action? relativeCssReferenceObserved;
-        const int MaxNodes = 512, MaxDepth = 32, MaxRules = 256, MaxSourceRules = 256;
+        const int MaxNodes = MaximumNodes, MaxDepth = MaximumNestingDepth;
         readonly List<CompiledNodeDefinition> nodes = [];
         readonly List<(int Offset, string Source, string File, string? IncludeSite)> nodeSourceOffsets = [];
         readonly List<(int NodeIndex, int Offset, string Path, HtmlPartialPlacement Placement, bool IsRoot)>? partialNodeSources;
-        readonly List<CompiledStyleRule> rules = [];
         readonly List<CompiledSourceLocation>? locations;
-        readonly Dictionary<string, (RgbaColor From, RgbaColor To)> keyframes = new(StringComparer.Ordinal);
-        readonly Dictionary<CompiledStyleValue, AnimationUse> animationUses = new(ReferenceEqualityComparer.Instance);
         readonly Dictionary<string, int[]> sourceLineStarts = new(ReferenceEqualityComparer.Instance);
+        readonly CssCompiler css;
         readonly HashSet<Element> authoredMenuElements = new(ReferenceEqualityComparer.Instance);
         readonly HashSet<Element> authoredMenuBars = new(ReferenceEqualityComparer.Instance);
         readonly HashSet<Element> authoredMenuTopItems = new(ReferenceEqualityComparer.Instance);
@@ -218,49 +258,29 @@ public static class HtmlUiCompiler
         private sealed record TreeViewNode(string key, string text, bool expanded, TreeViewNode[] children);
         private sealed record TreeViewModel(TreeViewNode[] nodes, string? selected);
         private sealed record ListBoxModel(string[] items, int? selectedIndex);
-        private sealed record AnimationUse(AnimationRequest? Request, string File, int Line, int Column);
-        private sealed record AnimationRequest(string Name, double DurationSeconds, TransitionEasing Easing);
-
         string activeSource;
         string activeFile;
         string? activeIdentity;
-        readonly HashSet<string> activeImports = new(StringComparer.Ordinal);
-        readonly List<string> importChain = [];
-        int importOccurrences, linkedStyleOccurrences, importedDepth, expandedCssUnits;
-        int sourceRuleCount;
-        int mediaCount;
         int autofocusCount;
         int fileBrowserCount;
         (string File, string Source, int Offset, string? IncludeSite)? duplicateFileBrowserLocation;
-        int? activeInlineAttributeOffset;
-        int[]? activeInlineSourceOffsets;
-        int activeInlineRawLength;
         string? activeIncludeSite;
         Dictionary<string, Element>? htmlPartialTemplates;
         internal IReadOnlyList<HtmlPartialNodeMetadata> HtmlPartialNodes { get; private set; } = Array.Empty<HtmlPartialNodeMetadata>();
 
         public Parser(string source, string file, bool includeMap, string? documentIdentity = null, Dictionary<string, string>? catalogue = null, List<HtmlCompilationWarning>? warningCollector = null, RelativeCssSource? relativeCssSource = null, Action? relativeCssReferenceObserved = null, bool allowHtmlPartials = false, bool capturePartialNodeMetadata = false, Action<HtmlBindingPlan>? bindings = null)
         {
-            this.source = source; this.file = file; locations = includeMap ? [] : null;
-            this.documentIdentity = documentIdentity; this.catalogue = catalogue;
+            this.source = source; this.file = file; this.documentIdentity = documentIdentity; locations = includeMap ? [] : null;
             this.relativeCssSource = relativeCssSource;
+            int[] sourceStarts = SourceLineMap.BuildLineStarts(source);
+            sourceLineStarts.Add(source, sourceStarts);
+            css = new CssCompiler(source, documentIdentity ?? file, documentIdentity, catalogue,
+                warningCollector, relativeCssSource, locations, sourceStarts);
             this.allowHtmlPartials = allowHtmlPartials;
             this.bindings = bindings;
             if (capturePartialNodeMetadata) partialNodeSources = [];
             this.relativeCssReferenceObserved = relativeCssReferenceObserved;
-            this.warningCollector = warningCollector;
             activeSource = source; activeFile = documentIdentity ?? file; activeIdentity = documentIdentity;
-        }
-
-        internal static bool ValidIdentity(string value)
-        {
-            if (value.Length is < 1 or > 256 || value[0] == '/' || value[^1] == '/') return false;
-            foreach (var segment in value.Split('/'))
-            {
-                if (segment.Length == 0 || segment is "." or "..") return false;
-                foreach (char c in segment) if (!(c is >= 'a' and <= 'z' or >= 'A' and <= 'Z' or >= '0' and <= '9' or '_' or '.' or '-')) return false;
-            }
-            return true;
         }
 
         public CompiledUiDescription Parse()
@@ -277,26 +297,20 @@ public static class HtmlUiCompiler
                         "HTML partials require relative project-root compilation.");
                 ExpandHtmlPartials(document.Root);
             }
-            if (relativeCssSource is not null && document.Styles.Any(style => style is LinkedStyleSource))
-                relativeCssReferenceObserved?.Invoke();
-            long topLevelCssUnits = 0;
-            foreach (InlineStyleSource style in document.Styles.OfType<InlineStyleSource>()) topLevelCssUnits += style.Text.Length;
-            if (topLevelCssUnits > 2_048_000)
+            int observedReferences = relativeCssSource is not null &&
+                document.Styles.Any(style => style is CssCompiler.LinkedStyleSource) ? 1 : 0;
+            if (observedReferences != 0) relativeCssReferenceObserved?.Invoke();
+            int topLevelReferenceCount = observedReferences;
+            try { css.ParseStyleSources(document.Styles); }
+            finally
             {
-                long accumulatedCssUnits = 0;
-                foreach (InlineStyleSource style in document.Styles.OfType<InlineStyleSource>())
+                int totalReferences = topLevelReferenceCount + css.RelativeCssReferenceCount;
+                while (observedReferences < totalReferences)
                 {
-                    accumulatedCssUnits += style.Text.Length;
-                    if (accumulatedCssUnits > 2_048_000) Fail(style.ContentOffset, "Expanded CSS exceeds 2,048,000 characters.");
+                    observedReferences++;
+                    relativeCssReferenceObserved?.Invoke();
                 }
             }
-            expandedCssUnits = (int)topLevelCssUnits;
-            foreach (StyleSource style in document.Styles)
-            {
-                if (style is LinkedStyleSource linkedStyle) ParseLinkedStyle(linkedStyle);
-                else ParseStyle((InlineStyleSource)style);
-            }
-            ResolveRuleAnimations();
             if (document.Root is null) throw Error(0, "The root element must be div.");
             HtmlBindingPlan? bindingPlan = CreateBindingPlan(document.Root);
             ValidateTableStructure(document.Root);
@@ -318,14 +332,8 @@ public static class HtmlUiCompiler
                 if (duplicateFileBrowser.IncludeSite is { } includeSite) message += $" ({includeSite})";
                 throw SourceError(duplicateFileBrowser.File, duplicateFileBrowser.Source, duplicateFileBrowser.Offset, message);
             }
-            var retainedDeclarations = nodes.SelectMany(node => node.InlineStyle)
-                .Concat(rules.SelectMany(rule => rule.Declarations))
-                .Where(declaration => declaration.DeclarationKind != CompiledStyleDeclarationKind.Typed).ToArray();
-            if (retainedDeclarations.Length > 4_096) Fail(0, "The document exceeds 4,096 retained custom or deferred CSS declarations.");
-            if (retainedDeclarations.Where(declaration => declaration.DeclarationKind == CompiledStyleDeclarationKind.CustomProperty)
-                .Select(declaration => declaration.Key).Distinct(StringComparer.Ordinal).Take(257).Count() > 256)
-                Fail(0, "The document exceeds 256 distinct custom property names.");
-            var compiled = new CompiledUiDescription(nodes, rules, 0, locations is null ? null : new CompiledSourceMap(locations));
+            css.ValidateRetainedDeclarations(nodes.SelectMany(node => node.InlineStyle));
+            var compiled = new CompiledUiDescription(nodes, css.Rules, 0, locations is null ? null : new CompiledSourceMap(locations));
             if (bindingPlan is not null) bindings?.Invoke(bindingPlan);
             return compiled;
         }
@@ -496,14 +504,10 @@ public static class HtmlUiCompiler
         {
             if (!sourceLineStarts.TryGetValue(text, out int[]? starts))
             {
-                var values = new List<int> { 0 };
-                for (int i = 0; i < text.Length; i++) if (text[i] == '\n') values.Add(i + 1);
-                starts = values.ToArray();
+                starts = SourceLineMap.BuildLineStarts(text);
                 sourceLineStarts.Add(text, starts);
             }
-            int safe = Math.Clamp(offset, 0, text.Length), found = Array.BinarySearch(starts, safe);
-            int lineIndex = found >= 0 ? found : ~found - 1;
-            return (lineIndex + 1, safe - starts[lineIndex] + 1);
+            return SourceLineMap.Position(text, offset, starts);
         }
 
         static bool ContainsHtmlPartial(Element element) => element.Attributes.ContainsKey("data-gubb-include") ||
@@ -942,6 +946,7 @@ public static class HtmlUiCompiler
             bool hasGroupBoxMarker = e.Attributes.TryGetValue("data-gubb-groupbox", out var groupBoxAttribute);
             bool isFileBrowser = e.Attributes.TryGetValue("data-gubb-filebrowser", out var fileBrowserAttribute);
             bool isComponent = e.Attributes.TryGetValue("data-gubb-component", out var componentAttribute);
+            Dictionary<string, string>? componentParameters = null;
             if (isComponent)
             {
                 if (tag != "div" || depth == 0 || tabViewPage || e.Attributes.ContainsKey("data-gubb-instance"))
@@ -950,14 +955,30 @@ public static class HtmlUiCompiler
                     Fail(componentAttribute.Offset, "data-gubb-component must be a valid namespaced lowercase component key.");
                 if (string.IsNullOrWhiteSpace(GetNullable(e, "id")))
                     Fail(e.Attributes.GetValueOrDefault("id")?.Offset ?? componentAttribute.Offset, "A compiled component requires a non-blank id.");
+                foreach (var (name, attribute) in e.Attributes)
+                {
+                    if (!name.StartsWith("data-gubb-param-", StringComparison.OrdinalIgnoreCase)) continue;
+                    string parameterName = name["data-gubb-param-".Length..];
+                    if (!name.StartsWith("data-gubb-param-", StringComparison.Ordinal) || !CompiledComponentParameters.IsValidName(parameterName))
+                        Fail(attribute.Offset, "Component parameter attributes use data-gubb-param-{lowercase-name} with a valid name.");
+                    componentParameters ??= new Dictionary<string, string>(StringComparer.Ordinal);
+                    if (!componentParameters.TryAdd(parameterName, attribute.Value))
+                        Fail(attribute.Offset, $"Component parameter '{parameterName}' is repeated.");
+                }
+                if (componentParameters?.Count > CompiledComponentParameters.MaximumCount)
+                    Fail(componentAttribute.Offset, $"A component reference supports at most {CompiledComponentParameters.MaximumCount} parameters.");
                 if (e.Attributes.Keys.Any(name => name.StartsWith("data-gubb-", StringComparison.OrdinalIgnoreCase) &&
-                    name is not ("data-gubb-component" or "data-gubb-bind-text" or "data-gubb-bind-value" or "data-gubb-bind-checked" or "data-gubb-bind-mode")))
+                    name is not ("data-gubb-component" or "data-gubb-bind-text" or "data-gubb-bind-value" or "data-gubb-bind-checked" or "data-gubb-bind-mode") &&
+                    !name.StartsWith("data-gubb-param-", StringComparison.OrdinalIgnoreCase)))
                     Fail(componentAttribute.Offset, "A compiled component cannot also declare another compiled control marker.");
                 foreach (object part in e.Content)
                     if (part is not TextPart text || !IsHtmlWhitespaceOnly(text.Value))
                         Fail(part is TextPart textPart ? textPart.Offset : part is Element child ? child.Offset : e.Offset,
                             "A compiled component reference accepts formatting whitespace only and cannot contain authored children or comments.");
             }
+            else if (e.Attributes.Keys.Any(name => name.StartsWith("data-gubb-param-", StringComparison.OrdinalIgnoreCase)))
+                Fail(e.Attributes.First(pair => pair.Key.StartsWith("data-gubb-param-", StringComparison.OrdinalIgnoreCase)).Value.Offset,
+                    "data-gubb-param-* attributes are supported only on compiled component references.");
             if (isFileBrowser)
             {
                 if (tag != "div" || fileBrowserAttribute!.Value != "true")
@@ -984,6 +1005,10 @@ public static class HtmlUiCompiler
             bool isTimePicker = e.Attributes.TryGetValue("data-gubb-timepicker", out var timePickerAttribute);
             bool isColourPicker = e.Attributes.TryGetValue("data-gubb-colourpicker", out var colourPickerAttribute);
             bool isDatePicker = e.Attributes.TryGetValue("data-gubb-datepicker", out var datePickerAttribute);
+            Attribute? pickerModeAttribute = e.Attributes.GetValueOrDefault("data-gubb-picker-mode");
+            if (pickerModeAttribute is not null &&
+                (!(isDatePicker || isTimePicker) || pickerModeAttribute.Value != "masked"))
+                Fail(pickerModeAttribute.Offset, "data-gubb-picker-mode is supported only on DatePicker or TimePicker elements and must be exactly \"masked\".");
             bool isCalendar = e.Attributes.TryGetValue("data-gubb-calendar", out var calendarAttribute);
             bool isScrollViewport = e.Attributes.TryGetValue("data-gubb-scrollviewport", out var scrollViewportAttribute);
             bool isScrollBar = e.Attributes.TryGetValue("data-gubb-scrollbar", out var scrollBarAttribute);
@@ -996,16 +1021,8 @@ public static class HtmlUiCompiler
                     Fail(e.Attributes.GetValueOrDefault("id")?.Offset ?? e.Offset, "An authored Image must be nested and requires a non-blank id.");
                 if (tabViewPage || e.Attributes.ContainsKey("data-gubb-instance"))
                     Fail(e.Offset, "An Image cannot be a direct TabView page or an instance boundary.");
-                if (sourceAttribute is null) Fail(e.Offset, "An Image requires src with a canonical data:image/png;base64 URI.");
-                const string prefix = "data:image/png;base64,";
-                if (!sourceAttribute!.Value.StartsWith(prefix, StringComparison.Ordinal))
-                    Fail(sourceAttribute.Offset, "Image src must use the exact data:image/png;base64, prefix.");
-                imagePayload = sourceAttribute.Value[prefix.Length..];
-                if (!CanonicalPngPayload.IsValid(imagePayload))
-                    Fail(sourceAttribute.Offset + prefix.Length, "Image src must contain a non-empty canonical padded base64 PNG within the supported size.");
-                try { _ = CanonicalPngPayload.DecodeImage(imagePayload); }
-                catch (Exception error) when (error is InvalidDataException or ArgumentException or OverflowException or IOException or InvalidOperationException)
-                { Fail(sourceAttribute.Offset, $"Image src is not a supported PNG: {error.Message}"); }
+                if (sourceAttribute is null) Fail(e.Offset, "An Image requires src with a canonical PNG data URI or relative .png path.");
+                imagePayload = ParsePngSource(e, sourceAttribute!, "Image");
             }
             string? authoredModel = null;
             if (isPropertyGrid || isDataGrid || isRichTextView || isStatusBar)
@@ -1363,7 +1380,11 @@ public static class HtmlUiCompiler
             if (isTabView && (string.IsNullOrWhiteSpace(GetNullable(e, "id"))))
                 Fail(e.Attributes.GetValueOrDefault("id")?.Offset ?? e.Offset, "A TabView requires a non-blank id.");
             string kind = isComponent ? "component" : isFileBrowser ? "filebrowser" : isPropertyGrid ? "propertygrid" : isDataGrid ? "datagrid" : isRichTextView ? "richtextview" : isStatusBar ? "statusbar" : isColourField ? "colourfield" : isScrollPanel ? "scrollpanel" : isDomainUpDown ? "domainupdown" : isBarChart ? "barchart" : isListView ? "listview" : isLinkLabel ? "linklabel" : isComboBox ? "combobox" : isToolBar ? "toolbar" : isSplitContainer ? "splitcontainer" : isTreeView ? "treeview" : isListBox ? "listbox" : isNumericUpDown ? "numericupdown" : isTabView ? "tabview" : isExpander ? "expander" : isGroupBox ? "groupbox" : tag switch { "img" => "image", "div" or "section" or "article" or "main" or "header" or "footer" or "nav" or "aside" or "blockquote" or "ul" or "ol" or "li" or "p" or "pre" or "code" or "span" or "br" or "hr" or "kbd" or "samp" or "dl" or "dt" or "dd" or "figure" or "figcaption" or "table" or "colgroup" or "col" or "thead" or "tbody" or "tfoot" or "tr" or "td" or "th" => "element", "label" or "h1" or "h2" or "h3" or "h4" or "h5" or "h6" => "label", "input" => rangeInput ? "slider" : buttonInput ? "button" : checkboxInput ? "checkbox" : radioInput ? "radiobutton" : "textbox", "textarea" => "textarea", "button" => "button", "progress" => "progress", "select" => "select", _ => throw Error(e.Offset, $"Unsupported element <{tag}>.") };
-            var allowed = isComponent ? new[] { "id", "class", "style", "data-gubb-component" } : isFileBrowser ? new[] { "id", "class", "style", "data-gubb-filebrowser" } : (isPropertyGrid || isDataGrid || isRichTextView || isStatusBar) ? new[] { "id", "class", "style", isPropertyGrid ? "data-gubb-propertygrid" : isDataGrid ? "data-gubb-datagrid" : isRichTextView ? "data-gubb-richtextview" : "data-gubb-statusbar", (isPropertyGrid ? "data-gubb-propertygrid" : isDataGrid ? "data-gubb-datagrid" : isRichTextView ? "data-gubb-richtextview" : "data-gubb-statusbar") + "-model" } : isDomainUpDown ? new[] { "id", "class", "style", "data-gubb-domainupdown", "data-gubb-domainupdown-model" } : isBarChart ? new[] { "id", "class", "style", "data-gubb-barchart", "data-gubb-barchart-model" } : isColourField ? new[] { "id", "class", "style", "data-gubb-colourfield", "data-gubb-text" } : isScrollPanel ? new[] { "id", "class", "style", "data-gubb-scrollpanel", "data-gubb-viewport-height" } : isListView ? new[] { "id", "class", "style", "data-gubb-listview", "data-gubb-listview-model", "data-gubb-is-enabled", "data-gubb-is-tab-stop" } : isLinkLabel ? new[] { "id", "class", "style", "data-gubb-linklabel", "onclick", "data-gubb-on-click" } : isComboBox ? new[] { "id", "class", "style", "data-gubb-combobox", "data-gubb-text", "data-gubb-on-value-changed" } : isToolBar ? new[] { "id", "class", "style", "data-gubb-toolbar" } : tag switch { "input" when rangeInput => new[] { "id", "class", "type", "value", "min", "max", "step", "style", "disabled", "tabindex" }, "input" when buttonInput => new[] { "id", "class", "type", "value", "onclick", "data-gubb-on-click", "style", "disabled", "tabindex" }, "input" when checkboxInput => new[] { "id", "class", "type", "checked", "style", "disabled", "tabindex" }, "input" when radioInput => new[] { "id", "class", "type", "data-gubb-group", "checked", "style", "disabled", "tabindex" }, "input" => new[] { "id", "class", "type", "value", "placeholder", "maxlength", "size", "data-gubb-on-text-changed", "style", "disabled", "readonly", "tabindex" }, "textarea" => new[] { "id", "class", "wrap", "placeholder", "maxlength", "style", "disabled", "readonly", "tabindex" }, "button" => new[] { "id", "class", "type", "onclick", "data-gubb-on-click", "style", "disabled", "tabindex" }, "progress" => new[] { "id", "class", "value", "max", "style", "data-gubb-is-enabled" }, "select" => new[] { "id", "class", "style", "disabled", "tabindex", "data-gubb-on-selection-changed" }, "div" when isSplitContainer => new[] { "id", "class", "style", "data-gubb-splitcontainer", "data-gubb-orientation", "data-gubb-preferred-first-size", "data-gubb-first-pane-minimum", "data-gubb-second-pane-minimum", "data-gubb-divider-thickness" }, "ul" when isListBox => new[] { "id", "class", "style", "data-gubb-listbox", "data-gubb-selected-index", "data-gubb-is-enabled", "data-gubb-is-tab-stop" }, "div" when isTreeView => new[] { "id", "class", "style", "data-gubb-treeview", "data-gubb-selected-node", "data-gubb-is-enabled", "data-gubb-is-tab-stop" }, "div" when isNumericUpDown => new[] { "id", "class", "style", "data-gubb-numericupdown", "data-gubb-value", "data-gubb-minimum", "data-gubb-maximum", "data-gubb-increment", "data-gubb-is-enabled", "data-gubb-is-tab-stop", "data-gubb-on-value-changed" }, "div" when isTabView => new[] { "id", "class", "style", "data-gubb-tabview", "data-gubb-selected-index", "data-gubb-show-close-buttons", "data-gubb-allow-reordering" }, "div" when isExpander => new[] { "id", "class", "style", "data-gubb-expander", "data-gubb-caption", "data-gubb-is-expanded" }, "fieldset" when isFieldsetGroupBox => new[] { "id", "class", "style" }, "div" when isGroupBox => new[] { "id", "class", "style", "data-gubb-groupbox", "data-gubb-caption" }, "div" when tabViewPage => new[] { "id", "class", "style", "data-gubb-instance", "data-gubb-tab-title" }, "div" => new[] { "id", "class", "style", "data-gubb-instance" }, "label" => new[] { "id", "class", "style", "for", "data-gubb-is-enabled" }, "td" or "th" => new[] { "id", "class", "style", "colspan", "rowspan" }, "colgroup" or "col" => new[] { "id", "class", "style", "span" }, _ => new[] { "id", "class", "style" } };
+            var allowed = isComponent ? new[] { "id", "class", "style", "data-gubb-component" } : isFileBrowser ? new[] { "id", "class", "style", "data-gubb-filebrowser" } : (isPropertyGrid || isDataGrid || isRichTextView || isStatusBar) ? new[] { "id", "class", "style", isPropertyGrid ? "data-gubb-propertygrid" : isDataGrid ? "data-gubb-datagrid" : isRichTextView ? "data-gubb-richtextview" : "data-gubb-statusbar", (isPropertyGrid ? "data-gubb-propertygrid" : isDataGrid ? "data-gubb-datagrid" : isRichTextView ? "data-gubb-richtextview" : "data-gubb-statusbar") + "-model" } : isDomainUpDown ? new[] { "id", "class", "style", "data-gubb-domainupdown", "data-gubb-domainupdown-model" } : isBarChart ? new[] { "id", "class", "style", "data-gubb-barchart", "data-gubb-barchart-model" } : isColourField ? new[] { "id", "class", "style", "data-gubb-colourfield", "data-gubb-text" } : isScrollPanel ? new[] { "id", "class", "style", "data-gubb-scrollpanel", "data-gubb-viewport-height" } : isListView ? new[] { "id", "class", "style", "data-gubb-listview", "data-gubb-listview-model", "data-gubb-is-enabled", "data-gubb-is-tab-stop" } : isLinkLabel ? new[] { "id", "class", "style", "data-gubb-linklabel", "onclick", "data-gubb-on-click" } : isComboBox ? new[] { "id", "class", "style", "data-gubb-combobox", "data-gubb-text", "data-gubb-suggestions", "data-gubb-on-value-changed" } : isToolBar ? new[] { "id", "class", "style", "data-gubb-toolbar" } : tag switch { "input" when rangeInput => new[] { "id", "class", "type", "value", "min", "max", "step", "style", "disabled", "tabindex" }, "input" when buttonInput => new[] { "id", "class", "type", "value", "onclick", "data-gubb-on-click", "style", "disabled", "tabindex" }, "input" when checkboxInput => new[] { "id", "class", "type", "checked", "style", "disabled", "tabindex" }, "input" when radioInput => new[] { "id", "class", "type", "data-gubb-group", "checked", "style", "disabled", "tabindex" }, "input" => new[] { "id", "class", "type", "value", "placeholder", "maxlength", "size", "data-gubb-on-text-changed", "style", "disabled", "readonly", "tabindex" }, "textarea" => new[] { "id", "class", "wrap", "placeholder", "maxlength", "style", "disabled", "readonly", "tabindex" }, "button" => new[] { "id", "class", "type", "onclick", "data-gubb-on-click", "style", "disabled", "tabindex" }, "progress" => new[] { "id", "class", "value", "max", "style", "data-gubb-is-enabled" }, "select" => new[] { "id", "class", "style", "disabled", "tabindex", "data-gubb-on-selection-changed" }, "div" when isSplitContainer => new[] { "id", "class", "style", "data-gubb-splitcontainer", "data-gubb-orientation", "data-gubb-preferred-first-size", "data-gubb-first-pane-minimum", "data-gubb-second-pane-minimum", "data-gubb-divider-thickness" }, "ul" when isListBox => new[] { "id", "class", "style", "data-gubb-listbox", "data-gubb-selected-index", "data-gubb-is-enabled", "data-gubb-is-tab-stop" }, "div" when isTreeView => new[] { "id", "class", "style", "data-gubb-treeview", "data-gubb-selected-node", "data-gubb-is-enabled", "data-gubb-is-tab-stop" }, "div" when isNumericUpDown => new[] { "id", "class", "style", "data-gubb-numericupdown", "data-gubb-value", "data-gubb-minimum", "data-gubb-maximum", "data-gubb-increment", "data-gubb-is-enabled", "data-gubb-is-tab-stop", "data-gubb-on-value-changed" }, "div" when isTabView => new[] { "id", "class", "style", "data-gubb-tabview", "data-gubb-selected-index", "data-gubb-show-close-buttons", "data-gubb-allow-reordering" }, "div" when isExpander => new[] { "id", "class", "style", "data-gubb-expander", "data-gubb-caption", "data-gubb-is-expanded" }, "fieldset" when isFieldsetGroupBox => new[] { "id", "class", "style" }, "div" when isGroupBox => new[] { "id", "class", "style", "data-gubb-groupbox", "data-gubb-caption" }, "div" when tabViewPage => new[] { "id", "class", "style", "data-gubb-instance", "data-gubb-tab-title" }, "div" => new[] { "id", "class", "style", "data-gubb-instance" }, "label" => new[] { "id", "class", "style", "for", "data-gubb-is-enabled" }, "td" or "th" => new[] { "id", "class", "style", "colspan", "rowspan" }, "colgroup" or "col" => new[] { "id", "class", "style", "span" }, _ => new[] { "id", "class", "style" } };
+            if (isComponent && componentParameters is not null)
+                allowed = allowed.Concat(e.Attributes.Keys.Where(name => name.StartsWith("data-gubb-param-", StringComparison.Ordinal))).ToArray();
+            if (checkboxInput)
+                allowed = allowed.Concat(["data-gubb-three-state", "data-gubb-indeterminate", "data-gubb-appearance"]).ToArray();
             if (tag == "textarea") allowed = allowed.Concat(["data-gubb-on-text-changed", "data-gubb-highlight", "data-gubb-highlight-palette"]).ToArray();
             if (isScrollViewport) { kind = "scrollviewport"; allowed = ["id", "class", "style", "data-gubb-scrollviewport"]; }
             if (isScrollBar) { kind = "scrollbar"; allowed = ["id", "class", "style", "data-gubb-scrollbar", "data-gubb-viewport", "data-gubb-orientation"]; }
@@ -1372,7 +1393,7 @@ public static class HtmlUiCompiler
             if (isTimePicker)
             {
                 kind = "timepicker";
-                allowed = ["id", "class", "style", "data-gubb-timepicker", "data-gubb-selected-time"];
+                allowed = ["id", "class", "style", "data-gubb-timepicker", "data-gubb-selected-time", "data-gubb-picker-mode"];
             }
             if (isColourPicker)
             {
@@ -1382,7 +1403,7 @@ public static class HtmlUiCompiler
             if (isDatePicker)
             {
                 kind = "datepicker";
-                allowed = ["id", "class", "style", "data-gubb-datepicker", "data-gubb-selected-date"];
+                allowed = ["id", "class", "style", "data-gubb-datepicker", "data-gubb-selected-date", "data-gubb-picker-mode"];
             }
             if (isCalendar)
             {
@@ -1526,6 +1547,19 @@ public static class HtmlUiCompiler
                 if (checkedAttribute.Value.Length != 0 && !EqualsAsciiIgnoreCase(checkedAttribute.Value, "checked"))
                     Fail(checkedAttribute.Offset, "checked must be bare, empty, or exactly \"checked\".");
             }
+            bool checkBoxThreeState = checkboxInput && ParseBooleanAttribute(e, "data-gubb-three-state") == true;
+            bool checkBoxIndeterminate = checkboxInput && ParseBooleanAttribute(e, "data-gubb-indeterminate") == true;
+            bool checkBoxSwitch = false;
+            if (checkboxInput && e.Attributes.TryGetValue("data-gubb-appearance", out Attribute? checkBoxAppearanceAttribute))
+            {
+                if (checkBoxAppearanceAttribute.Value != "switch")
+                    Fail(checkBoxAppearanceAttribute.Offset, "data-gubb-appearance must be exactly \"switch\" when used on a checkbox.");
+                checkBoxSwitch = true;
+            }
+            if (checkBoxIndeterminate && !checkBoxThreeState)
+                Fail(e.Attributes["data-gubb-indeterminate"].Offset, "data-gubb-indeterminate=true requires data-gubb-three-state=true.");
+            if (checkBoxIndeterminate && isChecked)
+                Fail(e.Attributes["data-gubb-indeterminate"].Offset, "An indeterminate checkbox cannot also use checked.");
             bool isReadOnly = e.Attributes.TryGetValue("readonly", out var readOnlyAttribute);
             if (isReadOnly && readOnlyAttribute!.Value.Length != 0 && !EqualsAsciiIgnoreCase(readOnlyAttribute.Value, "readonly"))
                 Fail(readOnlyAttribute.Offset, "readonly must be bare, empty, or exactly \"readonly\".");
@@ -1607,10 +1641,12 @@ public static class HtmlUiCompiler
             DropDownOptionSource[]? dropDownOptions = null;
             string[]? comboBoxItems = null;
             string comboBoxText = "";
+            bool comboBoxSuggestionsEnabled = false;
             if (isComboBox)
             {
                 comboBoxItems = ParseComboBoxItems(e);
                 comboBoxText = e.Attributes.GetValueOrDefault("data-gubb-text")?.Value ?? "";
+                comboBoxSuggestionsEnabled = ParseBooleanAttribute(e, "data-gubb-suggestions") ?? false;
                 if (!IsValidTextBoxText(comboBoxText)) Fail(e.Attributes.GetValueOrDefault("data-gubb-text")?.Offset ?? e.Offset, "data-gubb-text must be well-formed single-line text without control characters or Unicode line separators.");
             }
             if (tag == "select")
@@ -1632,7 +1668,7 @@ public static class HtmlUiCompiler
             if (kind != "element" && string.IsNullOrWhiteSpace(id)) Fail(e.Offset, $"<{tag}> requires an id.");
             if (id is not null && !scopeIds.Add(id)) Fail(e.Attributes["id"].Offset, $"Duplicate id '{id}' within this UI instance.");
             Element? buttonIconElement = null;
-            string? buttonIconPng = null, buttonIconCaption = null;
+            string? buttonIconKey = null, buttonIconPayload = null, buttonIconCaption = null;
             if (kind == "button" && tag == "button" && !authoredMenuElements.Contains(e))
             {
                 foreach (object part in e.Content)
@@ -1646,12 +1682,12 @@ public static class HtmlUiCompiler
                 {
                     if (!e.Attributes.TryGetValue("type", out var explicitButtonType) || !EqualsAsciiIgnoreCase(explicitButtonType.Value, "button"))
                         Fail(buttonIconElement.Offset, "A Button icon requires an ordinary <button type=\"button\">.");
-                    buttonIconPng = ParseIconPng(buttonIconElement, "Button");
+                    (buttonIconKey, buttonIconPayload) = ParseIconImage(buttonIconElement, "Button");
                     buttonIconCaption = ParseIconCaption(e, buttonIconElement, "Button");
                 }
             }
             Element? labelIconElement = null;
-            string? labelIconPng = null, labelIconCaption = null;
+            string? labelIconKey = null, labelIconPayload = null, labelIconCaption = null;
             if (kind == "label" && tag == "label")
             {
                 foreach (object part in e.Content)
@@ -1662,7 +1698,7 @@ public static class HtmlUiCompiler
                     }
                 if (labelIconElement is not null)
                 {
-                    labelIconPng = ParseIconPng(labelIconElement, "Label");
+                    (labelIconKey, labelIconPayload) = ParseIconImage(labelIconElement, "Label");
                     labelIconCaption = ParseIconCaption(e, labelIconElement, "Label");
                     try { PlainLabelAdmission.ValidateText(labelIconCaption, "text"); }
                     catch (ArgumentException error) { FailAt(e, e.Offset, error.Message); }
@@ -1689,11 +1725,13 @@ public static class HtmlUiCompiler
                 partialNodeSources.Add((index, e.Offset, activeFile, placement, e.IsHtmlPartialPlacementRoot));
             var properties = new List<CompiledPropertyValue>(); var content = new List<CompiledContent>(); var events = new List<CompiledEventBinding>();
             if (isComponent) properties.Add(new("component-key", CompiledValue.From(componentAttribute!.Value)));
+            if (componentParameters is { Count: > 0 })
+                properties.Add(new("component-parameters", CompiledValue.From(CompiledComponentParameters.Serialize(componentParameters))));
             if (authoredAutofocus) properties.Add(new("autofocus", CompiledValue.From("autofocus")));
             List<int>? eventOffsets = locations is null ? null : [];
             if (imagePayload is not null) properties.Add(new("png-base64", CompiledValue.From(imagePayload)));
-            if (buttonIconPng is not null) properties.Add(new("icon-png", CompiledValue.From(buttonIconPng)));
-            if (labelIconPng is not null) properties.Add(new("icon-png", CompiledValue.From(labelIconPng)));
+            if (buttonIconKey is not null) properties.Add(new(buttonIconKey, CompiledValue.From(buttonIconPayload!)));
+            if (labelIconKey is not null) properties.Add(new(labelIconKey, CompiledValue.From(labelIconPayload!)));
             if (isScrollPanel) properties.Add(new("viewport-height", CompiledValue.From(scrollPanelHeight!.Value)));
             if (isScrollBar)
             {
@@ -1735,6 +1773,11 @@ public static class HtmlUiCompiler
                 properties.Add(new("authored-menu", CompiledValue.From(authoredMenu.ToCanonicalJson())));
             if (radioInput) properties.Add(new("group-key", CompiledValue.From(radioGroupKey!)));
             if (isChecked) properties.Add(new("is-checked", CompiledValue.From(true)));
+            if (checkBoxSwitch && checkBoxIndeterminate) properties.Add(new("check-mode", CompiledValue.From("switch-three-state-indeterminate")));
+            else if (checkBoxSwitch && checkBoxThreeState) properties.Add(new("check-mode", CompiledValue.From("switch-three-state")));
+            else if (checkBoxSwitch) properties.Add(new("check-mode", CompiledValue.From("switch")));
+            else if (checkBoxIndeterminate) properties.Add(new("check-mode", CompiledValue.From("three-state-indeterminate")));
+            else if (checkBoxThreeState) properties.Add(new("check-mode", CompiledValue.From("three-state")));
             if (passwordInput) properties.Add(new("is-password", CompiledValue.From(true)));
             if (isReadOnly) properties.Add(new("is-read-only", CompiledValue.From(true)));
             if (isTabStop is bool authoredTabStop) properties.Add(new("is-tab-stop", CompiledValue.From(authoredTabStop)));
@@ -1756,7 +1799,9 @@ public static class HtmlUiCompiler
                 properties.Add(new("options", CompiledValue.From(JsonSerializer.Serialize(dropDownOptions.Select(option => new { text = option.RawText, value = option.Value, selected = option.Selected })))));
             if (comboBoxItems is not null)
             {
-                string model = JsonSerializer.Serialize(new { items = comboBoxItems, text = comboBoxText });
+                string model = comboBoxSuggestionsEnabled
+                    ? JsonSerializer.Serialize(new { items = comboBoxItems, text = comboBoxText, suggestionsEnabled = true })
+                    : JsonSerializer.Serialize(new { items = comboBoxItems, text = comboBoxText });
                 if (System.Text.Encoding.UTF8.GetByteCount(model) > 1024 * 1024)
                     Fail(e.Offset, "ComboBox model exceeds the compiled String byte limit.");
                 properties.Add(new("model", CompiledValue.From(model)));
@@ -1806,6 +1851,7 @@ public static class HtmlUiCompiler
                 properties.Add(new("text", CompiledValue.From(colourFieldTextAttribute.Value)));
             }
             if (selectedTime is not null) properties.Add(new("selected-time", CompiledValue.From(selectedTime)));
+            if (pickerModeAttribute is not null) properties.Add(new("picker-mode", CompiledValue.From(pickerModeAttribute.Value)));
             if (selectedColour is RgbColor colourPickerValue)
                 properties.Add(new("selected-colour", CompiledValue.From(colourPickerValue)));
             if (selectedDate is DateOnly datePickerValue)
@@ -1908,7 +1954,10 @@ public static class HtmlUiCompiler
             }
             List<int>? inlineOffsets = null;
             List<CompiledStyleValue> inline = e.Attributes.TryGetValue("style", out var styleAttribute)
-                ? ParseInlineDeclarations(styleAttribute, out inlineOffsets)
+                ? css.ParseInlineDeclarations(styleAttribute.Value, styleAttribute.Offset, styleAttribute.RawValue.Length,
+                    styleAttribute.StyleSourceOffsets, styleAttribute.Owner?.Text ?? activeSource,
+                    styleAttribute.Owner?.File ?? activeFile, styleAttribute.Owner?.Identity ?? activeIdentity,
+                    activeIncludeSite, out inlineOffsets)
                 : [];
             if (isComponent)
             {
@@ -1945,8 +1994,6 @@ public static class HtmlUiCompiler
                         if (!IsHtmlWhitespaceOnly(text.Value))
                             Fail(text.Offset, "A FileBrowser accepts ASCII formatting whitespace only and cannot contain authored text.");
                     }
-                    else if (part is OwnedHtmlFragmentParser.CommentBoundary comment)
-                        Fail(comment.Offset, "A FileBrowser cannot contain comments.");
                     else if (part is Element child)
                         Fail(child.Offset, "A FileBrowser cannot contain authored child elements.");
                 }
@@ -2500,1816 +2547,6 @@ public static class HtmlUiCompiler
 
         static bool IsTechnicalPhrasingTag(string name) => name is "span" or "code" or "kbd" or "samp" or "br";
 
-        int CssCommentEnd(string text, int start, int end, int baseOffset)
-        {
-            int close = text.IndexOf("*/", start + 2, StringComparison.Ordinal);
-            if (close < 0 || close + 2 > end) Fail(baseOffset + start, "Unclosed CSS comment.");
-            return close + 2;
-        }
-
-        List<CompiledStyleValue> ParseInlineDeclarations(Attribute attribute, out List<int>? offsets)
-        {
-            int? previousAttributeOffset = activeInlineAttributeOffset;
-            int[]? previousSourceOffsets = activeInlineSourceOffsets;
-            int previousRawLength = activeInlineRawLength;
-            activeInlineAttributeOffset = attribute.Offset;
-            activeInlineSourceOffsets = attribute.StyleSourceOffsets;
-            activeInlineRawLength = attribute.RawValue.Length;
-            try
-            {
-                var result = ParseDeclarations(attribute.Value, 0, out offsets, resolveInlineDuplicates: true);
-                if (offsets is not null)
-                    for (int i = 0; i < offsets.Count; i++) offsets[i] = MapActiveOffset(offsets[i]);
-                if (animationUses.Count == 0) return result;
-                CompiledStyleValue[]? resolved = ResolveAnimationDeclarations(result);
-                return resolved is null ? result : resolved.ToList();
-            }
-            finally
-            {
-                activeInlineAttributeOffset = previousAttributeOffset;
-                activeInlineSourceOffsets = previousSourceOffsets;
-                activeInlineRawLength = previousRawLength;
-            }
-        }
-
-        static int ReadCssEscapedCodePoint(string text, int index, out int consumed)
-        {
-            int start = index;
-            static bool IsHex(char c) => c is >= '0' and <= '9' or >= 'a' and <= 'f' or >= 'A' and <= 'F';
-            static int Hex(char c) => c is >= '0' and <= '9' ? c - '0' : c is >= 'a' and <= 'f' ? c - 'a' + 10 : c - 'A' + 10;
-            if (IsHex(text[index]))
-            {
-                int codePoint = 0, digits = 0;
-                while (index < text.Length && digits < 6 && IsHex(text[index]))
-                {
-                    codePoint = codePoint * 16 + Hex(text[index++]); digits++;
-                }
-                if (index < text.Length && text[index] is ' ' or '\t' or '\n' or '\r' or '\f')
-                {
-                    char terminator = text[index++];
-                    if (terminator == '\r' && index < text.Length && text[index] == '\n') index++;
-                }
-                consumed = index - start;
-                return codePoint == 0 || codePoint is >= 0xD800 and <= 0xDFFF || codePoint > 0x10FFFF ? 0xFFFD : codePoint;
-            }
-            char first = text[index];
-            if (char.IsHighSurrogate(first) && index + 1 < text.Length && char.IsLowSurrogate(text[index + 1]))
-            {
-                consumed = 2;
-                return char.ConvertToUtf32(first, text[index + 1]);
-            }
-            consumed = 1;
-            return char.IsSurrogate(first) || first == '\0' ? 0xFFFD : first;
-        }
-
-        private static bool TryReadCssValueIdentifier(string text, int start, out int end, out string decoded)
-        {
-            end = start;
-            decoded = string.Empty;
-            if ((uint)start >= (uint)text.Length) return false;
-
-            static bool IsNameStart(int codePoint) => codePoint is >= 'A' and <= 'Z' or >= 'a' and <= 'z' or '_' or >= 0x80;
-            static bool IsName(int codePoint) => IsNameStart(codePoint) || codePoint is '-' or >= '0' and <= '9';
-            static bool IsValidEscape(string source, int index) => index + 1 < source.Length && source[index + 1] is not ('\r' or '\n' or '\f');
-            static int ReadRawCodePoint(string source, int index, out int length)
-            {
-                char first = source[index];
-                if (char.IsHighSurrogate(first) && index + 1 < source.Length && char.IsLowSurrogate(source[index + 1]))
-                {
-                    length = 2;
-                    return char.ConvertToUtf32(first, source[index + 1]);
-                }
-                length = 1;
-                return char.IsSurrogate(first) || first == '\0' ? 0xFFFD : first;
-            }
-
-            bool startsWithEscape = text[start] == '\\' && IsValidEscape(text, start);
-            int firstCodePoint = startsWithEscape ? 0 : ReadRawCodePoint(text, start, out _);
-            bool startsIdentifier = startsWithEscape || IsNameStart(firstCodePoint);
-            if (firstCodePoint == '-')
-            {
-                int next = start + 1;
-                if (next < text.Length)
-                {
-                    if (text[next] == '\\') startsIdentifier = IsValidEscape(text, next);
-                    else
-                    {
-                        int nextCodePoint = ReadRawCodePoint(text, next, out _);
-                        startsIdentifier = nextCodePoint == '-' || IsNameStart(nextCodePoint);
-                    }
-                }
-                else startsIdentifier = false;
-            }
-            if (!startsIdentifier) return false;
-
-            var result = new System.Text.StringBuilder();
-            int i = start;
-            while (i < text.Length)
-            {
-                if (text[i] == '\\')
-                {
-                    if (!IsValidEscape(text, i)) break;
-                    int codePoint = ReadCssEscapedCodePoint(text, i + 1, out int consumed);
-                    result.Append(char.ConvertFromUtf32(codePoint));
-                    i += consumed + 1;
-                }
-                else
-                {
-                    int codePoint = ReadRawCodePoint(text, i, out int consumed);
-                    if (!IsName(codePoint)) break;
-                    result.Append(char.ConvertFromUtf32(codePoint));
-                    i += consumed;
-                }
-            }
-            end = i;
-            decoded = result.ToString();
-            return i > start;
-        }
-
-        private static string NormalizeEscapedKeyword(string value, params string[] keywords)
-        {
-            if (!value.Contains('\\') || !TryReadCssValueIdentifier(value, 0, out int end, out string decoded) || end != value.Length)
-                return value;
-            foreach (string keyword in keywords)
-                if (EqualsAsciiIgnoreCase(decoded, keyword)) return keyword;
-            return value;
-        }
-
-        private static bool EqualsAsciiIgnoreCase(string value, string keyword)
-        {
-            if (value.Length != keyword.Length) return false;
-            for (int i = 0; i < value.Length; i++)
-            {
-                char c = value[i];
-                if (c is >= 'A' and <= 'Z') c = (char)(c + ('a' - 'A'));
-                if (c != keyword[i]) return false;
-            }
-            return true;
-        }
-
-        private static string NormalizeDirectValueKeyword(string key, string value)
-        {
-            string[]? keywords = key switch
-            {
-                "text-align" => ["left", "center", "right"],
-                "overflow-wrap" => ["normal", "anywhere"],
-                "white-space" => ["normal", "nowrap", "pre", "pre-wrap"],
-                "appearance" => ["auto", "none"],
-                "display" => ["inline", "block", "flex", "list-item", "none", "grid", "table", "table-header-group", "table-row-group", "table-footer-group", "table-row", "table-cell", "table-column-group", "table-column"],
-                "table-layout" => ["auto", "fixed"],
-                "border-collapse" => ["separate", "collapse"],
-                "vertical-align" => ["baseline", "top", "middle", "bottom"],
-                "visibility" => ["visible", "hidden"],
-                "list-style-type" => ["disc", "decimal", "none"],
-                "overflow-y" => ["visible", "auto", "clip"],
-                "overflow-x" => ["visible", "auto", "clip"],
-                "box-sizing" => ["content-box", "border-box"],
-                "position" => ["static", "relative", "absolute"],
-                "top" or "right" or "bottom" or "left" => ["auto"],
-                "justify-items" => ["normal", "stretch", "start", "end", "center"],
-                "justify-self" => ["auto", "normal", "stretch", "start", "end", "center"],
-                "align-items" => ["stretch", "center", "flex-start", "flex-end"],
-                "align-self" => ["auto", "stretch", "center", "flex-start", "flex-end"],
-                "flex-direction" => ["row", "column", "row-reverse", "column-reverse"],
-                "flex-wrap" => ["nowrap", "wrap"],
-                "justify-content" => ["flex-start", "flex-end", "center", "space-between", "space-around", "space-evenly"],
-                "align-content" => ["stretch", "flex-start", "flex-end", "center", "space-between", "space-around", "space-evenly"],
-                "border-left-style" or "border-right-style" or "border-top-style" or "border-bottom-style" => ["none", "solid"],
-                _ => null
-            };
-            return keywords is null ? value : NormalizeEscapedKeyword(value, keywords);
-        }
-
-        static bool TryDecodeEscapedWideKeyword(string value, out StyleKeyword keyword)
-        {
-            if (!value.Contains('\\')) { keyword = StyleKeyword.Value; return false; }
-            return CssSelectedValueParser.TryGetStyleKeyword(
-                CssSelectedValueParser.ClassifyCssWideKeyword(value), out keyword);
-        }
-
-        // One bounded lexical walk supplies original-source spans to CSS consumers.
-        // A requested boundary is returned before consuming it, so callers need not
-        // validate text beyond the boundary they actually use.
-        int ScanCss(string text, int start, int end, string delimiters, int baseOffset, Action<int, int, bool, bool>? visit = null)
-        {
-            Span<char> stack = stackalloc char[128]; int depth = 0;
-            int i = start;
-            while (i < end)
-            {
-                int spanStart = i; char c = text[i]; bool top = depth == 0, comment = false;
-                if (c == '/' && i + 1 < end && text[i + 1] == '*')
-                {
-                    i = CssCommentEnd(text, i, end, baseOffset); comment = true;
-                }
-                else if (c is '\'' or '"')
-                {
-                    char quote = c; i++;
-                    while (i < end && text[i] != quote)
-                    {
-                        if (text[i] is '\r' or '\n' or '\f') Fail(baseOffset + i, "Unescaped newline in CSS string.");
-                        if (text[i] == '\\')
-                        {
-                            int escapeOffset = i;
-                            int escapedAt = i + 1;
-                            if (escapedAt >= end) Fail(baseOffset + escapeOffset, "Trailing CSS escape.");
-                            if (text[escapedAt] is '\r' or '\n' or '\f')
-                            {
-                                if (text[escapedAt] == '\r' && escapedAt + 1 < end && text[escapedAt + 1] == '\n') escapedAt++;
-                                i = escapedAt + 1;
-                                continue;
-                            }
-                            _ = ReadCssEscapedCodePoint(text, escapedAt, out int consumed);
-                            i = escapedAt + consumed;
-                            continue;
-                        }
-                        i++;
-                    }
-                    if (i >= end) Fail(baseOffset + end, "Unclosed CSS string.");
-                    i++;
-                }
-                else if (c == '\\')
-                {
-                    if (i + 1 >= end) Fail(baseOffset + i, "Trailing CSS escape.");
-                    if (text[i + 1] is '\r' or '\n' or '\f') Fail(baseOffset + i, "Invalid CSS escape.");
-                    _ = ReadCssEscapedCodePoint(text, i + 1, out int consumed);
-                    i += consumed + 1;
-                }
-                else if (c == '!') i++;
-                else if (c is '(' or '[' or '{' or ')' or ']' or '}')
-                {
-                    if (top && delimiters.Contains(c)) return i;
-                    if (c is '(' or '[' or '{')
-                    {
-                        if (depth == stack.Length) Fail(baseOffset + i, "CSS nesting exceeds 128 levels.");
-                        stack[depth++] = c switch { '(' => ')', '[' => ']', _ => '}' };
-                    }
-                    else if (depth == 0) Fail(baseOffset + i, "Unexpected CSS closing delimiter.");
-                    else { if (stack[depth - 1] != c) Fail(baseOffset + i, "Mismatched CSS closing delimiter."); depth--; }
-                    i++;
-                }
-                else
-                {
-                    if (top && delimiters.Contains(c)) return i;
-                    i++;
-                    while (i < end && text[i] is not ('/' or '\\' or '\'' or '"' or '(' or '[' or '{' or ')' or ']' or '}' or '!') && !delimiters.Contains(text[i])) i++;
-                }
-                visit?.Invoke(spanStart, i - spanStart, top, comment);
-            }
-            if (depth != 0) Fail(baseOffset + end, "Unclosed CSS delimiter.");
-            return -1;
-        }
-
-        List<string> SplitCssValueComponents(string value, int declarationOffset)
-        {
-            const string whitespace = " \t\r\n\f";
-            var components = new List<string>();
-            int cursor = 0;
-            while (cursor < value.Length)
-            {
-                while (cursor < value.Length && whitespace.Contains(value[cursor])) cursor++;
-                if (cursor == value.Length) break;
-                int boundary = FindCssBoundary(value, cursor, whitespace, declarationOffset);
-                int componentEnd = boundary < 0 ? value.Length : boundary;
-                components.Add(value[cursor..componentEnd]);
-                cursor = componentEnd;
-            }
-            return components;
-        }
-
-        int FindCssBoundary(string text, int start, string delimiters, int baseOffset) => ScanCss(text, start, text.Length, delimiters, baseOffset);
-
-        private sealed record CssCommentGap(int Start, int End, int CleanedBoundary);
-        private enum CssRawAtomKind { Whitespace, String, Identifier, FunctionOpening, Number, Dimension, Percentage, Hash, AtKeyword, Punctuation, Cdo, Cdc, CommentOpening }
-        private readonly record struct CssRawAtomExtent(int OwnerId, int Start, int End, CssRawAtomKind Kind);
-        private readonly record struct CssEscapeExtent(int OwnerId, int Start, int End, bool IsHex, int TerminatorStart, int TerminatorEnd);
-        private sealed record CssTextView(string Text, string UnrepairedText, int[] OriginalOffsets, int[] OutputOwners,
-            IReadOnlyList<CssCommentGap> Comments, IReadOnlyList<CssRawAtomExtent> RawAtoms,
-            int? FirstLegacyFatalCommentOffset, bool HasNonCssWhitespace);
-
-        CssTextView CreateCssTextView(string text, int offset, bool declarationValue = false)
-        {
-            var comments = new List<CssCommentGap>();
-            bool[] removed = new bool[text.Length];
-            ScanCss(text, 0, text.Length, "", offset, (start, length, _, comment) =>
-            {
-                if (!comment) return;
-                for (int i = start; i < start + length; i++) removed[i] = true;
-                if (comments.Count > 0 && comments[^1].End == start)
-                    comments[^1] = comments[^1] with { End = start + length };
-                else comments.Add(new(start, start + length, 0));
-            });
-
-            List<CssEscapeExtent> escapes = [];
-            List<CssRawAtomExtent> rawAtoms = TokenizeCssAtoms(text, comments, escapes);
-            int[] rawOwners = Enumerable.Repeat(-1, text.Length).ToArray();
-            foreach (CssRawAtomExtent atom in rawAtoms)
-                for (int i = atom.Start; i < atom.End; i++) rawOwners[i] = atom.OwnerId;
-
-            var syntheticBefore = new Dictionary<int, CssEscapeExtent>();
-            var replaceTerminator = new Dictionary<int, CssEscapeExtent>();
-            var escapesAtEnd = escapes.GroupBy(escape => escape.End).ToDictionary(group => group.Key, group => group.First());
-            foreach (CssCommentGap gap in comments)
-            {
-                if (!escapesAtEnd.TryGetValue(gap.Start, out CssEscapeExtent escape) || !escape.IsHex) continue;
-                int after = gap.End;
-                if (after < text.Length && CssSelectedValueParser.IsCssWhitespace(text[after]) && escape.TerminatorStart < 0)
-                    syntheticBefore[after] = escape;
-                else if (escape.TerminatorStart >= 0 && escape.TerminatorEnd == gap.Start &&
-                    escape.TerminatorEnd == escape.TerminatorStart + 1 && text[escape.TerminatorStart] == '\r' &&
-                    after < text.Length && text[after] == '\n')
-                    replaceTerminator[escape.TerminatorStart] = escape;
-            }
-
-            var output = new System.Text.StringBuilder(text.Length);
-            var origins = new List<int>(text.Length + 1);
-            var outputOwners = new List<int>(text.Length + 1);
-            var syntheticCountByOwner = new int[rawAtoms.Count];
-            bool nonCssWhitespace = false;
-            for (int i = 0; i < text.Length; i++)
-            {
-                if (removed[i]) continue;
-                if (char.IsWhiteSpace(text[i]) && !CssSelectedValueParser.IsCssWhitespace(text[i])) nonCssWhitespace = true;
-                if (replaceTerminator.TryGetValue(i, out CssEscapeExtent replaced))
-                {
-                    output.Append(' '); origins.Add(replaced.Start); outputOwners.Add(replaced.OwnerId);
-                    continue;
-                }
-                if (syntheticBefore.TryGetValue(i, out CssEscapeExtent synthetic))
-                {
-                    output.Append(' '); origins.Add(synthetic.Start); outputOwners.Add(synthetic.OwnerId);
-                    syntheticCountByOwner[synthetic.OwnerId]++;
-                }
-                output.Append(text[i]); origins.Add(i); outputOwners.Add(rawOwners[i]);
-            }
-            origins.Add(text.Length);
-
-            for (int gapIndex = 0; gapIndex < comments.Count; gapIndex++)
-            {
-                CssCommentGap gap = comments[gapIndex];
-                int boundary = 0;
-                while (boundary < output.Length && origins[boundary] < gap.End) boundary++;
-                comments[gapIndex] = gap with { CleanedBoundary = boundary };
-            }
-
-            string cleanedWithoutRepair = new(text.Where((_, index) => !removed[index]).ToArray());
-            int? firstLegacyFatal = comments
-                .Where(gap => !CommentBoundary(gap.Start == 0 ? '\0' : text[gap.Start - 1]) &&
-                    !CommentBoundary(gap.End == text.Length ? '\0' : text[gap.End]))
-                .Select(gap => (int?)gap.Start).FirstOrDefault();
-            List<CssRawAtomExtent> cleanedAtoms = TokenizeCssAtoms(output.ToString(), [], []);
-            string? mismatch = ValidateAtomCorrespondence(rawAtoms, cleanedAtoms, outputOwners, syntheticCountByOwner, out int failureOffset);
-            if (mismatch is not null)
-            {
-                int reportOffset = FindBoundaryGap(rawAtoms, comments, cleanedAtoms, outputOwners, failureOffset) ?? failureOffset;
-                if (declarationValue && firstLegacyFatal is null) throw new CssDeclarationRejectionException(mismatch);
-                Fail(offset + (declarationValue ? firstLegacyFatal!.Value : reportOffset), mismatch);
-            }
-            return new(output.ToString(), cleanedWithoutRepair, origins.ToArray(), outputOwners.ToArray(), comments, rawAtoms, firstLegacyFatal, nonCssWhitespace);
-        }
-
-        static List<CssRawAtomExtent> TokenizeCssAtoms(string text, IReadOnlyList<CssCommentGap> comments, List<CssEscapeExtent> escapes)
-        {
-            var result = new List<CssRawAtomExtent>();
-            int start = 0;
-            int nextOwner = 0;
-            foreach (CssCommentGap gap in comments)
-            {
-                ScanRange(start, gap.Start);
-                start = gap.End;
-            }
-            ScanRange(start, text.Length);
-            return result;
-
-            void ScanRange(int start, int end)
-            {
-                int i = start;
-                while (i < end)
-                {
-                    int atomStart = i;
-                    char c = text[i];
-                    CssRawAtomKind kind;
-                    if (CssSelectedValueParser.IsCssWhitespace(c))
-                    {
-                        while (i < end && CssSelectedValueParser.IsCssWhitespace(text[i])) i++;
-                        kind = CssRawAtomKind.Whitespace;
-                    }
-                    else if (i + 4 <= end && StartsAt(text, i, "<!--")) { i += 4; kind = CssRawAtomKind.Cdo; }
-                    else if (i + 3 <= end && StartsAt(text, i, "-->")) { i += 3; kind = CssRawAtomKind.Cdc; }
-                    else if (i + 2 <= end && StartsAt(text, i, "/*")) { i += 2; kind = CssRawAtomKind.CommentOpening; }
-                    else if (c is '\'' or '"')
-                    {
-                        int close = i + 1;
-                        while (close < end && text[close] != c)
-                        {
-                            if (text[close] == '\\')
-                            {
-                                int escapedAt = close + 1;
-                                if (escapedAt >= end) { close = end; break; }
-                                if (text[escapedAt] is '\r' or '\n' or '\f')
-                                {
-                                    if (text[escapedAt] == '\r' && escapedAt + 1 < end && text[escapedAt + 1] == '\n') escapedAt++;
-                                    close = escapedAt + 1;
-                                    continue;
-                                }
-                                _ = ReadCssEscapedCodePoint(text, escapedAt, out int consumed);
-                                close = escapedAt + consumed;
-                            }
-                            else close++;
-                        }
-                        i = Math.Min(end, close + 1);
-                        kind = CssRawAtomKind.String;
-                    }
-                    else if (c == '#')
-                    {
-                        i++;
-                        if (i < end) i = ConsumeCssNameSequence(text, i, end);
-                        kind = i == atomStart + 1 ? CssRawAtomKind.Punctuation : CssRawAtomKind.Hash;
-                    }
-                    else if (c == '@' && i + 1 < end && TryReadCssValueIdentifier(text, i + 1, out int atNameEnd, out _) && atNameEnd <= end)
-                    {
-                        i = atNameEnd; kind = CssRawAtomKind.AtKeyword;
-                    }
-                    else if (TryReadCssNumberPrefix(text, i, out int numberEnd, out _) && numberEnd <= end)
-                    {
-                        i = numberEnd; kind = CssRawAtomKind.Number;
-                        if (i < end && text[i] == '%') { i++; kind = CssRawAtomKind.Percentage; }
-                        else if (i < end && TryReadCssValueIdentifier(text, i, out int unitEnd, out _) && unitEnd <= end)
-                        { i = unitEnd; kind = CssRawAtomKind.Dimension; }
-                    }
-                    else if (TryReadCssValueIdentifier(text, i, out int identifierEnd, out _) && identifierEnd <= end)
-                    {
-                        i = identifierEnd; kind = CssRawAtomKind.Identifier;
-                        if (i < end && text[i] == '(') { i++; kind = CssRawAtomKind.FunctionOpening; }
-                    }
-                    else
-                    {
-                        i++; kind = CssRawAtomKind.Punctuation;
-                    }
-                    int ownerId = nextOwner++;
-                    result.Add(new(ownerId, atomStart, i, kind));
-                    if (kind is CssRawAtomKind.Identifier or CssRawAtomKind.FunctionOpening or CssRawAtomKind.Dimension or CssRawAtomKind.Hash or CssRawAtomKind.AtKeyword)
-                        RecordEscapes(atomStart, i, ownerId);
-                }
-            }
-
-            void RecordEscapes(int atomStart, int atomEnd, int ownerId)
-            {
-                int i = atomStart;
-                while (i < atomEnd)
-                {
-                    if (text[i] != '\\') { i++; continue; }
-                    int start = i, next = i + 1;
-                    bool hex = next < atomEnd && Uri.IsHexDigit(text[next]);
-                    int terminatorStart = -1, terminatorEnd = -1;
-                    _ = ReadCssEscapedCodePoint(text, next, out int consumed);
-                    if (hex)
-                    {
-                        int digitsEnd = next;
-                        while (digitsEnd < atomEnd && digitsEnd - next < 6 && Uri.IsHexDigit(text[digitsEnd])) digitsEnd++;
-                        if (digitsEnd < atomEnd && CssSelectedValueParser.IsCssWhitespace(text[digitsEnd]))
-                        {
-                            terminatorStart = digitsEnd;
-                            terminatorEnd = digitsEnd + 1;
-                            if (text[digitsEnd] == '\r' && terminatorEnd < atomEnd && text[terminatorEnd] == '\n') terminatorEnd++;
-                        }
-                    }
-                    i = Math.Min(atomEnd, next + consumed);
-                    escapes.Add(new(ownerId, start, i, hex, terminatorStart, terminatorEnd));
-                }
-            }
-        }
-
-        static string? ValidateAtomCorrespondence(IReadOnlyList<CssRawAtomExtent> rawAtoms, IReadOnlyList<CssRawAtomExtent> cleanedAtoms,
-            IReadOnlyList<int> outputOwners, IReadOnlyList<int> syntheticCounts, out int failureOffset)
-        {
-            failureOffset = 0;
-            var rawByOwner = rawAtoms.ToDictionary(atom => atom.OwnerId);
-            var outputCharCounts = new int[rawAtoms.Count];
-            foreach (int owner in outputOwners) if ((uint)owner < (uint)outputCharCounts.Length) outputCharCounts[owner]++;
-            var cleanAtomCounts = new int[rawAtoms.Count];
-            var orderedOwners = new List<int>();
-            foreach (CssRawAtomExtent clean in cleanedAtoms)
-            {
-                var owners = new HashSet<int>();
-                for (int i = clean.Start; i < clean.End; i++)
-                {
-                    int owner = outputOwners[i];
-                    if (owner >= 0) owners.Add(owner);
-                }
-                if (clean.Kind == CssRawAtomKind.CommentOpening)
-                {
-                    failureOffset = clean.Start;
-                    return "CSS comment openings cannot be assembled across removed comment gaps.";
-                }
-                if (clean.Kind == CssRawAtomKind.Whitespace)
-                {
-                    foreach (int owner in owners)
-                    {
-                        if (!rawByOwner.TryGetValue(owner, out CssRawAtomExtent raw) || raw.Kind != CssRawAtomKind.Whitespace)
-                        { failureOffset = clean.Start; return "Comment removal would consume non-whitespace CSS token text."; }
-                    }
-                    continue;
-                }
-                if (owners.Count != 1)
-                { failureOffset = clean.Start; return "Comment removal would join separate CSS tokens."; }
-                int soleOwner = owners.Single();
-                if (!rawByOwner.TryGetValue(soleOwner, out CssRawAtomExtent source) || source.Kind == CssRawAtomKind.Whitespace || source.Kind != clean.Kind)
-                { failureOffset = clean.Start; return "Comment removal would change a CSS token boundary."; }
-                cleanAtomCounts[soleOwner]++;
-                orderedOwners.Add(soleOwner);
-            }
-            foreach (CssRawAtomExtent raw in rawAtoms)
-            {
-                int expected = raw.End - raw.Start + syntheticCounts[raw.OwnerId];
-                if (outputCharCounts[raw.OwnerId] != expected)
-                { failureOffset = raw.Start; return "Comment removal would lose or duplicate CSS token text."; }
-                if (raw.Kind != CssRawAtomKind.Whitespace && cleanAtomCounts[raw.OwnerId] != 1)
-                { failureOffset = raw.Start; return "Comment removal would split or lose a CSS token."; }
-            }
-            if (!orderedOwners.SequenceEqual(rawAtoms.Where(atom => atom.Kind != CssRawAtomKind.Whitespace).Select(atom => atom.OwnerId)))
-            { failureOffset = 0; return "Comment removal would reorder CSS tokens."; }
-            return null;
-        }
-
-        static int? FindBoundaryGap(IReadOnlyList<CssRawAtomExtent> rawAtoms, IReadOnlyList<CssCommentGap> comments,
-            IReadOnlyList<CssRawAtomExtent> cleanedAtoms, IReadOnlyList<int> outputOwners, int cleanedOffset)
-        {
-            CssRawAtomExtent? affected = cleanedAtoms.FirstOrDefault(atom => atom.Start <= cleanedOffset && cleanedOffset < atom.End) is CssRawAtomExtent found && found.End > found.Start ? found : null;
-            if (affected is not CssRawAtomExtent atom) return comments.FirstOrDefault()?.Start;
-            int[] owners = outputOwners.Skip(atom.Start).Take(atom.End - atom.Start).Where(owner => owner >= 0).Distinct().Order().ToArray();
-            for (int i = 1; i < owners.Length; i++)
-            {
-                CssRawAtomExtent left = rawAtoms[owners[i - 1]], right = rawAtoms[owners[i]];
-                CssCommentGap? gap = comments.FirstOrDefault(candidate => candidate.Start >= left.End && candidate.End <= right.Start);
-                if (gap is not null) return gap.Start;
-            }
-            return comments.FirstOrDefault()?.Start;
-        }
-
-        static int ConsumeCssNameSequence(string text, int start, int end)
-        {
-            int i = start;
-            while (i < end)
-            {
-                if (text[i] == '\\')
-                {
-                    if (i + 1 >= end || text[i + 1] is '\r' or '\n' or '\f') break;
-                    _ = ReadCssEscapedCodePoint(text, i + 1, out int consumed);
-                    i += consumed + 1;
-                    continue;
-                }
-                char c = text[i];
-                if (!(char.IsAsciiLetterOrDigit(c) || c is '_' or '-' || c >= '\u0080')) break;
-                i++;
-            }
-            return i;
-        }
-
-        static bool StartsAt(string text, int index, string value) =>
-            index + value.Length <= text.Length && text.AsSpan(index, value.Length).SequenceEqual(value);
-
-        string CleanCss(string text, int offset)
-            => CleanCss(text, offset, out _);
-
-        string CleanCss(string text, int offset, out int topLevelBang)
-            => CleanCss(text, offset, out topLevelBang, out _);
-
-        string CleanCss(string text, int offset, out int topLevelBang, out int rawTopLevelBang, int initialCapacity = -1, int appendStart = 0, int appendEnd = -1, bool declarationValue = false, CssTextView? existingView = null)
-        {
-            if (appendEnd < 0) appendEnd = text.Length;
-            CssTextView view = existingView ?? CreateCssTextView(text, offset, declarationValue);
-            var result = new System.Text.StringBuilder(initialCapacity < 0 ? text.Length : initialCapacity);
-            int[] cleanIndex = new int[view.Text.Length];
-            Array.Fill(cleanIndex, -1);
-            int bang = -1;
-            int rawBang = -1;
-            for (int i = 0; i < view.Text.Length; i++)
-            {
-                int source = view.OriginalOffsets[i];
-                bool insertedTerminator = i > 0 && source == view.OriginalOffsets[i - 1] && view.Text[i] == ' ';
-                if (source >= appendStart && source < appendEnd || insertedTerminator && source >= appendStart && source < appendEnd)
-                { cleanIndex[i] = result.Length; result.Append(view.Text[i]); }
-            }
-            ScanCss(view.Text, 0, view.Text.Length, "", offset, (spanStart, spanLength, top, comment) =>
-            {
-                if (!comment && top && spanLength == 1 && view.Text[spanStart] == '!')
-                {
-                    int source = view.OriginalOffsets[spanStart];
-                    if (cleanIndex[spanStart] >= 0) { bang = cleanIndex[spanStart]; rawBang = source; }
-                }
-            });
-            topLevelBang = bang;
-            rawTopLevelBang = rawBang;
-            return result.ToString();
-        }
-        int SkipLeadingCssTrivia(string text, int start, int end, int offset)
-        {
-            int i = start;
-            while (i < end)
-            {
-                if (char.IsWhiteSpace(text[i])) { i++; continue; }
-                if (text[i] == '/' && i + 1 < end && text[i + 1] == '*')
-                {
-                    i = CssCommentEnd(text, i, end, offset); continue;
-                }
-                break;
-            }
-            return i;
-        }
-        int SkipImportTrivia(string text, int start, int end, int offset)
-        {
-            int i = start;
-            while (i < end)
-            {
-                if (text[i] is ' ' or '\t' or '\r' or '\n' or '\f') { i++; continue; }
-                if (text[i] == '/' && i + 1 < end && text[i + 1] == '*') { i = CssCommentEnd(text, i, end, offset); continue; }
-                break;
-            }
-            return i;
-        }
-        static bool CommentBoundary(char c) => c == '\0' || char.IsWhiteSpace(c) || c is ':' or ';' or '{' or '}' or ',' or '>' or '!';
-
-        void ParseStyle(InlineStyleSource style) => ParseStyleRange(style.Text, 0, style.Text.Length, style.ContentOffset, null, false);
-
-        void ParseLinkedStyle(LinkedStyleSource style)
-        {
-            if (relativeCssSource is not null)
-            {
-                if (++linkedStyleOccurrences > 64) Fail(style.HrefOffset, "Linked stylesheets exceed 64 occurrences.");
-                string requested = relativeCssSource.ProjectRootMode
-                    ? ResolveProjectRootImport(style.Identity, style.HrefOffset, "CSS link")
-                    : ResolveImport(null, style.Identity, style.HrefOffset, "CSS link");
-                ParseRelativeStyleSheet(requested, style.HrefOffset, "CSS link");
-                return;
-            }
-            if (documentIdentity is null || catalogue is null)
-                Fail(style.HrefOffset, "Linked stylesheets require an explicit CSS catalogue.");
-            if (++linkedStyleOccurrences > 64) Fail(style.HrefOffset, "Linked stylesheets exceed 64 occurrences.");
-            string resolved = ResolveImport(documentIdentity!, style.Identity, style.HrefOffset, "CSS link");
-            if (!catalogue!.ContainsKey(resolved)) Fail(style.HrefOffset, $"CSS link '{resolved}' is not in the supplied catalogue.");
-            ParseCataloguedStyleSheet(resolved, style.HrefOffset);
-        }
-
-        void ParseStyleRange(string text, int start, int end, int baseOffset, IReadOnlyList<ViewportRange>? ranges, bool insideMedia)
-        {
-            int q = start;
-            bool sawRule = false;
-            while (q < end)
-            {
-                while (q < end)
-                {
-                    int trivia = SkipImportTrivia(text, q, end, baseOffset);
-                    if (trivia < end && text[trivia] == ';') trivia++;
-                    if (trivia == q) break;
-                    q = trivia;
-                }
-                if (q >= end) break;
-                if (text[q] == '@')
-                {
-                    if (IsKeyframesAtRule(text, q, end, out int keyframesNameEnd))
-                    {
-                        if (insideMedia) Fail(baseOffset + q, "CSS keyframes are supported only at the top level.");
-                        q = ParseKeyframesRule(text, q, keyframesNameEnd, end, baseOffset);
-                        sawRule = true;
-                        continue;
-                    }
-                    if (IsMediaAtRule(text, q, end, out int mediaNameEnd))
-                    {
-                        if (insideMedia) Fail(baseOffset + q, "Nested CSS media groups are unsupported.");
-                        int mediaEnd = ParseMediaGroup(text, q, mediaNameEnd, end, baseOffset);
-                        sawRule = true;
-                        q = mediaEnd;
-                        continue;
-                    }
-                    if (insideMedia) Fail(baseOffset + q, "At-rules inside CSS media groups are unsupported.");
-                    if (sawRule || (relativeCssSource is null && (documentIdentity is null || catalogue is null)))
-                        Fail(baseOffset + q, "CSS imports must precede rules and require an explicit catalogue.");
-                    int importEnd = ParseImport(text, q, baseOffset, activeIdentity);
-                    q = importEnd;
-                    continue;
-                }
-                int brace = insideMedia ? ScanCss(text, q, end, "{}", baseOffset) : FindCssBoundary(text, q, "{}", baseOffset);
-                if (brace < 0 || text[brace] != '{') Fail(baseOffset + q, "Expected '{' after selector.");
-                // Preserve the flat parser's raw selector validation before body framing.
-                string rawSelector = text[q..brace];
-                ValidateCssComments(rawSelector, baseOffset + q);
-                int bodyEnd = insideMedia ? ScanCss(text, brace + 1, end, "}", baseOffset) : FindCssBoundary(text, brace + 1, "}", baseOffset); if (bodyEnd < 0) Fail(baseOffset + brace, "Unclosed CSS rule.");
-                ParseQualifiedRule(text, q, brace, bodyEnd, baseOffset, 0, null, false, ranges);
-                q = bodyEnd + 1;
-                sawRule = true;
-            }
-        }
-
-        static bool IsKeyframesAtRule(string text, int at, int end, out int nameEnd)
-        {
-            nameEnd = at + 1;
-            return TryReadCssValueIdentifier(text, at + 1, out nameEnd, out string name) &&
-                name.Equals("keyframes", StringComparison.OrdinalIgnoreCase) && nameEnd <= end;
-        }
-
-        int ParseKeyframesRule(string text, int at, int atRuleNameEnd, int end, int baseOffset)
-        {
-            if (++sourceRuleCount > MaxSourceRules) Fail(baseOffset + at, "The document exceeds 256 CSS source rules.");
-            int nameStart = SkipLeadingCssTrivia(text, atRuleNameEnd, end, baseOffset);
-            if (!TryReadCssValueIdentifier(text, nameStart, out int keyframesNameEnd, out string name))
-            { Fail(baseOffset + nameStart, "@keyframes requires one supported name."); return end; }
-            if (keyframesNameEnd > end || !IsSupportedKeyframesName(name))
-            { Fail(baseOffset + nameStart, "@keyframes requires one supported name."); return end; }
-            int brace = ScanCss(text, keyframesNameEnd, end, "{}", baseOffset);
-            if (brace < 0 || text[brace] != '{' || SkipLeadingCssTrivia(text, keyframesNameEnd, brace, baseOffset) != brace)
-                Fail(baseOffset + keyframesNameEnd, "@keyframes requires one name followed by a block.");
-            int bodyEnd = ScanCss(text, brace + 1, end, "}", baseOffset);
-            if (bodyEnd < 0 || text[bodyEnd] != '}') Fail(baseOffset + brace, "Unclosed @keyframes block.");
-
-            RgbaColor? from = null, to = null;
-            bool percentageStops = false, namedStops = false;
-            int cursor = brace + 1;
-            while (cursor < bodyEnd)
-            {
-                int stopStart = SkipLeadingCssTrivia(text, cursor, bodyEnd, baseOffset);
-                while (stopStart < bodyEnd && text[stopStart] == ';') stopStart = SkipLeadingCssTrivia(text, stopStart + 1, bodyEnd, baseOffset);
-                if (stopStart >= bodyEnd) break;
-                int stopBrace = ScanCss(text, stopStart, bodyEnd, "{}", baseOffset);
-                if (stopBrace < 0 || text[stopBrace] != '{') Fail(baseOffset + stopStart, "Expected a keyframe endpoint block.");
-                int stopEnd = ScanCss(text, stopBrace + 1, bodyEnd, "}", baseOffset);
-                if (stopEnd < 0 || stopEnd > bodyEnd) Fail(baseOffset + stopBrace, "Unclosed keyframe endpoint block.");
-                string stop = CleanCss(text[stopStart..stopBrace], baseOffset + stopStart).Trim();
-                string normalizedStop = stop.ToLowerInvariant();
-                bool isFrom = false, named = false;
-                if (normalizedStop == "from" || normalizedStop == "to")
-                {
-                    named = true; isFrom = normalizedStop == "from";
-                }
-                else if (stop == "0%" || stop == "100%")
-                {
-                    named = false; isFrom = stop == "0%";
-                }
-                else Fail(baseOffset + stopStart, "Keyframes support only from/to or 0%/100% endpoints.");
-                if (named && percentageStops || !named && namedStops)
-                    Fail(baseOffset + stopStart, "Keyframe endpoints must use either from/to or 0%/100%.");
-                namedStops |= named; percentageStops |= !named;
-                var declarations = ParseDeclarations(text[(stopBrace + 1)..stopEnd], baseOffset + stopBrace + 1,
-                    out _, allowImportant: false);
-                if (declarations.Count != 1) Fail(baseOffset + stopBrace + 1,
-                    "Each keyframe endpoint must declare exactly one supported background-color value.");
-                CompiledStyleValue colourDeclaration = declarations[0];
-                if (colourDeclaration is not { Key: "background-color", Keyword: StyleKeyword.Value,
-                    Value: { Kind: CompiledValueKind.NullableRgbaColor, Value: RgbaColor } })
-                    Fail(baseOffset + stopBrace + 1, "Each keyframe endpoint must declare exactly one supported background-color value.");
-                RgbaColor colour = (RgbaColor)colourDeclaration.Value.Value!;
-                if (isFrom)
-                {
-                    if (from is not null) Fail(baseOffset + stopStart, "The starting keyframe endpoint is duplicated.");
-                    from = colour;
-                }
-                else
-                {
-                    if (to is not null) Fail(baseOffset + stopStart, "The ending keyframe endpoint is duplicated.");
-                    to = colour;
-                }
-                cursor = stopEnd + 1;
-            }
-            if (from is not RgbaColor fromColour || to is not RgbaColor toColour)
-            { Fail(baseOffset + at, "@keyframes requires both supported endpoints."); return bodyEnd + 1; }
-            keyframes[name] = (fromColour, toColour);
-            return bodyEnd + 1;
-        }
-
-        void ResolveRuleAnimations()
-        {
-            if (animationUses.Count == 0) return;
-            for (int i = 0; i < rules.Count; i++)
-            {
-                CompiledStyleRule rule = rules[i];
-                if (!rule.Declarations.Any(declaration => animationUses.ContainsKey(declaration))) continue;
-                CompiledStyleValue[] declarations = ResolveAnimationDeclarations(rule.Declarations)!;
-                rules[i] = rule.ViewportRanges is { } ranges
-                    ? CompiledStyleRule.ForViewport(rule.Selector, declarations, ranges, rule.DiagnosticSelectorText)
-                    : new CompiledStyleRule(rule.Selector, declarations, rule.DiagnosticSelectorText, rule.MinWidth);
-            }
-        }
-
-        CompiledStyleValue[]? ResolveAnimationDeclarations(IReadOnlyList<CompiledStyleValue> declarations)
-        {
-            if (!declarations.Any(declaration => animationUses.ContainsKey(declaration))) return null;
-            var resolved = new CompiledStyleValue[declarations.Count];
-            for (int i = 0; i < declarations.Count; i++)
-            {
-                CompiledStyleValue declaration = declarations[i];
-                if (declaration.Key != "animation" || !animationUses.TryGetValue(declaration, out AnimationUse? use))
-                { resolved[i] = declaration; continue; }
-                CompiledValue value = default;
-                if (declaration.Keyword == StyleKeyword.Value && use.Request is { } request)
-                {
-                    if (!keyframes.TryGetValue(request.Name, out var endpoints))
-                        throw new HtmlCompilationException(use.File, use.Line, use.Column, $"Animation keyframes '{request.Name}' are not defined.");
-                    value = CompiledValue.From(new BackgroundColorKeyframeAnimation(request.Name, request.DurationSeconds,
-                        request.Easing, endpoints.From, endpoints.To).ToCanonicalString());
-                }
-                else if (declaration.Keyword == StyleKeyword.Value)
-                    value = CompiledValue.From(string.Empty); // animation:none
-                resolved[i] = new CompiledStyleValue(StyleProperties.BackgroundAnimation.Name, declaration.Keyword, value,
-                    declaration.Important);
-            }
-            return resolved;
-        }
-
-        static bool IsSupportedKeyframesName(string name) => name.Length is >= 1 and <= 128 &&
-            !name.Equals("none", StringComparison.OrdinalIgnoreCase) &&
-            name.All(character => !char.IsWhiteSpace(character) && !char.IsControl(character) && character != '|');
-
-        static AnimationRequest? ParseAnimationRequest(string value)
-        {
-            CssAuthoredToken[] tokens = CssAuthoredTokens.Create(value, maximumTokens: 8, maximumCharacters: 256).Tokens
-                .Where(token => token.Kind != CssAuthoredTokenKind.Whitespace).ToArray();
-            if (tokens.Length == 1 && tokens[0].Kind == CssAuthoredTokenKind.Identifier &&
-                string.Equals(tokens[0].Decoded ?? tokens[0].Text, "none", StringComparison.OrdinalIgnoreCase))
-                return null;
-            if (tokens.Length != 3 || tokens[0].Kind != CssAuthoredTokenKind.Identifier || tokens[1].Kind != CssAuthoredTokenKind.Dimension ||
-                tokens[2].Kind != CssAuthoredTokenKind.Identifier)
-                throw new FormatException("animation supports one keyframes name, one positive duration, and one linear, ease or ease-out timing function.");
-            string name = tokens[0].Decoded ?? tokens[0].Text;
-            if (!IsSupportedKeyframesName(name))
-                throw new FormatException("animation requires a supported case-sensitive keyframes name.");
-            if (!CssAuthoredTokens.TryReadDimension(tokens[1], out string number, out string unit) ||
-                !double.TryParse(number, NumberStyles.Float, CultureInfo.InvariantCulture, out double duration) ||
-                !double.IsFinite(duration) || duration <= 0 ||
-                !(unit.Equals("s", StringComparison.OrdinalIgnoreCase) || unit.Equals("ms", StringComparison.OrdinalIgnoreCase)))
-                throw new FormatException("animation duration must be finite, positive, and use s or ms.");
-            if (unit.Equals("ms", StringComparison.OrdinalIgnoreCase)) duration /= 1000d;
-            if (!double.IsFinite(duration) || duration <= 0) throw new FormatException("animation duration must be finite and positive.");
-            string timing = tokens[2].Decoded ?? tokens[2].Text;
-            TransitionEasing easing = timing.ToLowerInvariant() switch
-            {
-                "linear" => TransitionEasing.Linear, "ease" => TransitionEasing.Ease, "ease-out" => TransitionEasing.EaseOut,
-                _ => throw new FormatException("animation timing supports only linear, ease or ease-out.")
-            };
-            return new AnimationRequest(name, duration, easing);
-        }
-
-        static bool IsMediaAtRule(string text, int at, int end, out int nameEnd)
-        {
-            nameEnd = at + 1;
-            return TryReadCssValueIdentifier(text, at + 1, out nameEnd, out string name) &&
-                name.Equals("media", StringComparison.OrdinalIgnoreCase) && nameEnd <= end;
-        }
-
-        int ParseMediaGroup(string text, int at, int nameEnd, int end, int baseOffset)
-        {
-            if (++mediaCount > 256) Fail(baseOffset + at, "The document exceeds 256 CSS media groups.");
-            int queryStart = SkipImportTrivia(text, nameEnd, end, baseOffset);
-            if (queryStart >= end || text[queryStart] != '(') Fail(baseOffset + at, "Only width and height pixel range conditions are supported in @media.");
-            int headerEnd = ScanCss(text, queryStart, end, "{}", baseOffset);
-            if (headerEnd < 0 || text[headerEnd] != '{') Fail(baseOffset + queryStart, "Expected '{' after the CSS media condition.");
-            string query = text[queryStart..headerEnd];
-            var alternatives = new List<ViewportRange>();
-            int queryCursor = 0;
-            int totalTerms = 0;
-            while (queryCursor < query.Length)
-            {
-                queryCursor = SkipImportTrivia(query, queryCursor, query.Length, baseOffset + queryStart);
-                ViewportRange combined = default;
-                bool hasTerm = false;
-                while (queryCursor < query.Length)
-                {
-                    if (query[queryCursor] != '(') Fail(baseOffset + queryStart + queryCursor, "Each media range condition must be parenthesised.");
-                    int termStart = ++queryCursor;
-                    int termEnd = ScanCss(query, termStart, query.Length, ")", baseOffset + queryStart);
-                    if (termEnd < 0) Fail(baseOffset + queryStart + termStart - 1, "Unclosed CSS media condition.");
-                    var term = ParseMediaTerm(query, termStart, termEnd, baseOffset + queryStart);
-                    combined = hasTerm ? Intersect(combined, term) : term;
-                    hasTerm = true;
-                    if (++totalTerms > 32) Fail(baseOffset + queryStart + termStart, "A media query exceeds 32 range terms.");
-                    queryCursor = SkipImportTrivia(query, termEnd + 1, query.Length, baseOffset + queryStart);
-                    if (queryCursor == query.Length || query[queryCursor] == ',') break;
-                    if (!TryReadCssValueIdentifier(query, queryCursor, out int andEnd, out string conjunction) || !conjunction.Equals("and", StringComparison.OrdinalIgnoreCase))
-                        Fail(baseOffset + queryStart + queryCursor, "Only 'and' may join range conditions.");
-                    queryCursor = SkipImportTrivia(query, andEnd, query.Length, baseOffset + queryStart);
-                    if (queryCursor >= query.Length || query[queryCursor] != '(')
-                        Fail(baseOffset + queryStart + andEnd, "The 'and' keyword must be followed by a parenthesised range condition.");
-                }
-                if (!hasTerm) Fail(baseOffset + queryStart + queryCursor, "A media query requires a range condition.");
-                alternatives.Add(combined);
-                if (alternatives.Count > 16) Fail(baseOffset + queryStart + queryCursor, "A media query exceeds 16 alternatives.");
-                if (queryCursor < query.Length && query[queryCursor] == ',')
-                {
-                    queryCursor++;
-                    if (SkipImportTrivia(query, queryCursor, query.Length, baseOffset + queryStart) == query.Length)
-                        Fail(baseOffset + queryStart + queryCursor - 1, "A media query cannot end with an empty alternative.");
-                }
-            }
-            if (alternatives.Count == 0) Fail(baseOffset + queryStart, "A media query requires a range condition.");
-            int bodyEnd = ScanCss(text, headerEnd + 1, end, "}", baseOffset);
-            if (bodyEnd < 0) Fail(baseOffset + headerEnd, "Unclosed CSS media group.");
-            ParseStyleRange(text, headerEnd + 1, bodyEnd, baseOffset, Array.AsReadOnly(alternatives.ToArray()), true);
-            return bodyEnd + 1;
-
-            ViewportRange ParseMediaTerm(string source, int termStart, int termEnd, int sourceOffset)
-            {
-                int cursor = SkipImportTrivia(source, termStart, termEnd, sourceOffset);
-                if (!TryReadCssValueIdentifier(source, cursor, out int featureEnd, out string feature))
-                    Fail(sourceOffset + cursor, "Expected a media range feature.");
-                feature = feature.ToLowerInvariant();
-                if (feature is not ("min-width" or "max-width" or "min-height" or "max-height"))
-                    Fail(sourceOffset + cursor, "Only min-width, max-width, min-height and max-height are supported.");
-                cursor = SkipImportTrivia(source, featureEnd, termEnd, sourceOffset);
-                if (cursor >= termEnd || source[cursor++] != ':') Fail(sourceOffset + cursor, "Expected ':' after the media feature.");
-                cursor = SkipImportTrivia(source, cursor, termEnd, sourceOffset);
-                double value = 0;
-                if (!TryReadCssNumberPrefix(source, cursor, out int numberEnd, out bool nonZeroMantissa) ||
-                    !CssSelectedValueParser.TryParseCssNumber(source[cursor..numberEnd], out value) || value < 0)
-                    Fail(sourceOffset + cursor, "A media range must use a finite non-negative pixel value.");
-                bool hasUnit = TryReadCssValueIdentifier(source, numberEnd, out int unitEnd, out string unit) && unit.Equals("px", StringComparison.OrdinalIgnoreCase);
-                if (!hasUnit && nonZeroMantissa) Fail(sourceOffset + numberEnd, "A media range must use px unless its value is unitless zero.");
-                cursor = SkipImportTrivia(source, hasUnit ? unitEnd : numberEnd, termEnd, sourceOffset);
-                if (cursor != termEnd) Fail(sourceOffset + cursor, "Unexpected content in media range condition.");
-                return feature switch
-                {
-                    "min-width" => new(value, null, null, null), "max-width" => new(null, value, null, null),
-                    "min-height" => new(null, null, value, null), _ => new(null, null, null, value)
-                };
-            }
-
-            static ViewportRange Intersect(ViewportRange a, ViewportRange b) => new(
-                Max(a.MinWidth, b.MinWidth), Min(a.MaxWidth, b.MaxWidth), Max(a.MinHeight, b.MinHeight), Min(a.MaxHeight, b.MaxHeight));
-            static double? Max(double? a, double? b) => a is null ? b : b is null ? a : Math.Max(a.Value, b.Value);
-            static double? Min(double? a, double? b) => a is null ? b : b is null ? a : Math.Min(a.Value, b.Value);
-        }
-
-        void ParseQualifiedRule(string text, int selectorStart, int brace, int bodyEnd, int baseOffset, int depth, Selector? parent, bool nested, IReadOnlyList<ViewportRange>? ranges)
-        {
-            int ruleOffset = baseOffset + selectorStart;
-            if (nested && depth > 8) Fail(ruleOffset, "CSS nesting exceeds 8 qualified-rule levels.");
-            if (!nested && rules.Count >= MaxRules) Fail(ruleOffset, "The document exceeds 256 style rules.");
-            if (++sourceRuleCount > MaxSourceRules) Fail(ruleOffset, "The document exceeds 256 CSS source rules.");
-            string rawSelector = text[selectorStart..brace];
-            string authored = CleanSelector(rawSelector, ruleOffset);
-            Selector parsed;
-            string selectorText;
-            if (!nested)
-            {
-                selectorText = authored;
-                if (rules.Count >= MaxRules) Fail(ruleOffset, "The document exceeds 256 style rules.");
-                parsed = ParseSelector(selectorText, ruleOffset);
-            }
-            else
-            {
-                selectorText = LowerNestedSelector(authored, parent!.SourceText, ruleOffset);
-                if (rules.Count >= MaxRules) Fail(ruleOffset, "The document exceeds 256 style rules.");
-                CheckSelectorBudget(selectorText, ruleOffset);
-                parsed = ParseSelector(selectorText, ruleOffset);
-            }
-
-            // The enclosing scan has already validated the complete body, including
-            // cumulative lexical nesting depth. Keep ranges into the original source.
-            var children = new List<(int Start, int Brace, int End)>();
-            int cursor = brace + 1;
-            while (cursor < bodyEnd)
-            {
-                int item = SkipLeadingCssTrivia(text, cursor, bodyEnd, baseOffset);
-                while (item < bodyEnd && text[item] == ';') item = SkipLeadingCssTrivia(text, item + 1, bodyEnd, baseOffset);
-                if (item >= bodyEnd) break;
-                if (text[item] == '@') Fail(baseOffset + item, "Nested CSS at-rules are unsupported.");
-                if (text[item] != '&')
-                {
-                    int semi = FindCssBoundary(text, item, ";}", baseOffset);
-                    if (semi < 0 || semi >= bodyEnd) break;
-                    cursor = semi + 1;
-                    continue;
-                }
-                int childBrace = FindCssBoundary(text, item, "{}", baseOffset);
-                if (childBrace < 0 || text[childBrace] != '{') Fail(baseOffset + item, "Expected '{' after nested selector.");
-                int childEnd = FindCssBoundary(text, childBrace + 1, "}", baseOffset);
-                if (childEnd < 0 || childEnd > bodyEnd) Fail(baseOffset + childBrace, "Unclosed nested CSS rule.");
-                if (children.Count >= MaxSourceRules - sourceRuleCount)
-                    Fail(baseOffset + item, "The document exceeds 256 CSS source rules.");
-                children.Add((item, childBrace, childEnd));
-                cursor = childEnd + 1;
-            }
-
-            if (children.Count == 0)
-            {
-                var decl = ParseDeclarations(text[(brace + 1)..bodyEnd], baseOffset + brace + 1, out var offsets);
-                AddCompiledRule(parsed, selectorText, decl, ruleOffset, offsets, ranges);
-                return;
-            }
-
-            int runStart = brace + 1;
-            foreach (var child in children)
-            {
-                EmitRun(runStart, child.Start);
-                ParseQualifiedRule(text, child.Start, child.Brace, child.End, baseOffset, depth + 1,
-                    parsed, true, ranges);
-                runStart = child.End + 1;
-            }
-            EmitRun(runStart, bodyEnd);
-
-            void EmitRun(int start, int end)
-            {
-                int first = SkipLeadingCssTrivia(text, start, end, baseOffset);
-                while (first < end && text[first] == ';') first = SkipLeadingCssTrivia(text, first + 1, end, baseOffset);
-                if (first >= end) return;
-                // Ignore only empty terminators and trivia. ParseDeclarations retains
-                // its existing balanced-value framing and semantic recovery policy.
-                if (rules.Count >= MaxRules) Fail(ruleOffset, "The document exceeds 256 style rules.");
-                var decl = ParseDeclarations(text[start..end], baseOffset + start, out var offsets);
-                AddCompiledRule(parsed, selectorText, decl, ruleOffset, offsets, ranges);
-            }
-
-            void AddCompiledRule(Selector effective, string effectiveText, List<CompiledStyleValue> decl, int ownerOffset, List<int>? offsets, IReadOnlyList<ViewportRange>? guard)
-            {
-                CompiledStyleRule compiled = guard is null
-                    ? new CompiledStyleRule(effective, decl, effectiveText)
-                    : guard.Count == 1 && guard[0] is { MinWidth: double minWidth, MaxWidth: null, MinHeight: null, MaxHeight: null }
-                        ? new CompiledStyleRule(effective, decl, effectiveText, minWidth)
-                        : CompiledStyleRule.ForViewport(effective, decl, guard, effectiveText);
-                int ri = rules.Count; rules.Add(compiled);
-                if (locations is null) return;
-                AddSourceLocation(CompiledSourceRecordKind.Rule, ri, 0, ownerOffset);
-                for (int i = 0; i < decl.Count; i++) AddSourceLocation(CompiledSourceRecordKind.RuleDeclaration, ri, i, offsets![i]);
-            }
-        }
-
-        void CheckSelectorBudget(string selector, int offset)
-        {
-            if (selector.Length > 1024 || selector.Count(c => c == ',') >= 16 || selector.Count(c => c is '>' or '+' or '~' or '\t' or '\r' or '\n' or ' ') > 64)
-                Fail(offset, "Selector exceeds the prototype length or complexity limit.");
-        }
-
-        void ValidateCssComments(string text, int offset)
-        {
-            _ = CreateCssTextView(text, offset);
-        }
-
-        string CleanSelector(string text, int offset)
-        {
-            CssTextView view = CreateCssTextView(text, offset);
-            string cleaned = view.Text;
-            string unrepaired = view.UnrepairedText;
-            long cleanedLength = 0, firstContent = -1, lastContentEnd = -1;
-            long commas = 0, complexity = 0, complexityAtLastContent = 0, leadingComplexity = 0;
-            foreach (char c in unrepaired)
-            {
-                if (c == ',') commas++;
-                if (c is '>' or '+' or '~' or '\t' or '\r' or '\n' or ' ')
-                {
-                    complexity++;
-                    if (firstContent < 0) leadingComplexity++;
-                }
-                if (!CssSelectedValueParser.IsCssWhitespace(c))
-                {
-                    if (firstContent < 0) firstContent = cleanedLength;
-                    lastContentEnd = cleanedLength + 1;
-                    complexityAtLastContent = complexity;
-                }
-                cleanedLength++;
-            }
-            long resultLength = firstContent < 0 ? 0 : lastContentEnd - firstContent;
-            if (resultLength > 1024 || commas >= 16 || complexityAtLastContent - leadingComplexity > 64)
-                Fail(offset, "Selector exceeds the prototype length or complexity limit.");
-            if (firstContent < 0) return string.Empty;
-            int first = 0, last = cleaned.Length;
-            while (first < last && CssSelectedValueParser.IsCssWhitespace(cleaned[first])) first++;
-            while (last > first && CssSelectedValueParser.IsCssWhitespace(cleaned[last - 1])) last--;
-            string selector = cleaned[first..last];
-            CheckSelectorBudget(selector, offset);
-            return selector;
-        }
-
-        Selector ParseSelector(string selector, int offset)
-        {
-            try { return Selector.Parse(selector); }
-            catch (Exception ex) { throw Error(offset, $"Unsupported selector: {ex.Message}"); }
-        }
-
-        string LowerNestedSelector(string child, string parent, int offset)
-        {
-            var branches = new List<string>(); int start = 0;
-            while (start <= child.Length)
-            {
-                int comma = FindCssBoundary(child, start, ",", offset);
-                int end = comma < 0 ? child.Length : comma;
-                string branch = CssSelectedValueParser.TrimCssWhitespace(child[start..end]);
-                if (branch.Length == 0 || branch[0] != '&') Fail(offset, "Every nested selector branch must begin with '&'.");
-                int nestingTokens = 0;
-                ScanCss(branch, 0, branch.Length, "", offset + start, (a, length, _, comment) =>
-                {
-                    // ScanCss groups ordinary characters into spans. Count literal
-                    // ampersands in those spans, but ignore quoted and escaped spans.
-                    if (!comment && branch[a] is not ('\\' or '\'' or '"'))
-                        for (int i = a; i < a + length; i++) if (branch[i] == '&') nestingTokens++;
-                });
-                if (nestingTokens != 1) Fail(offset, "A nested selector branch must contain exactly one nesting token.");
-                string suffix = branch[1..];
-                if (suffix.Length > 0 && (char.IsLetterOrDigit(suffix[0]) || suffix[0] == '_' || suffix[0] == '-' || suffix[0] >= '\u0080'))
-                    Fail(offset, "A nesting token must be followed by a compound suffix or combinator.");
-                branches.Add(suffix);
-                if (comma < 0) break;
-                start = comma + 1;
-            }
-            long generatedLength = (long)branches.Count * (parent.Length + 5L) + branches.Sum(s => (long)s.Length) + branches.Count - 1;
-            long generatedCommas = (long)branches.Count * parent.Count(c => c == ',') + branches.Sum(s => (long)s.Count(c => c == ',')) + branches.Count - 1;
-            long generatedComplexity = (long)branches.Count * parent.Count(c => c is '>' or '+' or '~' or '\t' or '\r' or '\n' or ' ') +
-                branches.Sum(s => (long)s.Count(c => c is '>' or '+' or '~' or '\t' or '\r' or '\n' or ' '));
-            if (generatedLength > 1024 || generatedCommas >= 16 || generatedComplexity > 64)
-                Fail(offset, "Selector exceeds the prototype length or complexity limit.");
-            var output = new System.Text.StringBuilder((int)generatedLength);
-            for (int i = 0; i < branches.Count; i++)
-            {
-                if (i > 0) output.Append(',');
-                output.Append(":is(").Append(parent).Append(')').Append(branches[i]);
-            }
-            return output.ToString();
-        }
-
-        int ParseImport(string text, int at, int baseOffset, string? containingIdentity)
-        {
-            int i = at + 1;
-            var name = new System.Text.StringBuilder();
-            while (i < text.Length)
-            {
-                char c = text[i];
-                if (c == '\\')
-                {
-                    int escapeOffset = i++;
-                    if (i >= text.Length || text[i] is '\r' or '\n' or '\f') Fail(baseOffset + escapeOffset, "Unsupported CSS at-rule.");
-                    int codePoint = ReadCssEscapedCodePoint(text, i, out int consumed);
-                    name.Append(char.ConvertFromUtf32(codePoint));
-                    i += consumed;
-                }
-                else if (char.IsAsciiLetterOrDigit(c) || c is '_' or '-' || c >= '\u0080')
-                {
-                    name.Append(c);
-                    i++;
-                }
-                else break;
-            }
-            const string importName = "import";
-            if (name.Length != importName.Length) Fail(baseOffset + at, "Unsupported CSS at-rule.");
-            for (int nameIndex = 0; nameIndex < importName.Length; nameIndex++)
-            {
-                char c = name[nameIndex];
-                if (c is >= 'A' and <= 'Z') c = (char)(c + ('a' - 'A'));
-                if (c != importName[nameIndex]) Fail(baseOffset + at, "Unsupported CSS at-rule.");
-            }
-            i = SkipImportTrivia(text, i, text.Length, baseOffset);
-            if (i >= text.Length || text[i] is not ('\'' or '"'))
-                Fail(baseOffset + at, relativeCssSource is null
-                    ? "@import requires one quoted catalogue identity."
-                    : "@import requires one quoted local stylesheet path.");
-            string requested = ReadImportString(text, ref i, baseOffset);
-            i = SkipImportTrivia(text, i, text.Length, baseOffset);
-            if (i >= text.Length || text[i] != ';') Fail(baseOffset + at, "@import must end with a semicolon.");
-            if (relativeCssSource is not null) relativeCssReferenceObserved?.Invoke();
-            importOccurrences++;
-            if (importOccurrences > 64) Fail(baseOffset + at, "CSS imports exceed 64 occurrences.");
-            if (relativeCssSource is not null)
-            {
-                string resolved = relativeCssSource.ProjectRootMode
-                    ? ResolveProjectRootImport(requested, baseOffset + at, "CSS import")
-                    : ResolveImport(containingIdentity, requested, baseOffset + at);
-                ParseRelativeStyleSheet(resolved, baseOffset + at, "CSS import");
-            }
-            else
-            {
-                string resolved = ResolveImport(containingIdentity!, requested, baseOffset + at);
-                ParseCataloguedStyleSheet(resolved, baseOffset + at);
-            }
-            return i + 1;
-        }
-
-        void ParseRelativeStyleSheet(string requested, int referenceOffset, string referenceKind)
-        {
-            RelativeCssInput input;
-            try { input = relativeCssSource!.ProjectRootMode ? relativeCssSource.ReadReference(activeFile, requested) : relativeCssSource.Read(requested); }
-            catch (Exception error) when (error is ArgumentException or InvalidDataException or IOException or UnauthorizedAccessException or NotSupportedException or System.Security.SecurityException or OverflowException)
-            {
-                Fail(referenceOffset, $"Unable to read {referenceKind.ToLowerInvariant()} '{requested}': {error.Message}");
-                return;
-            }
-
-            ExpandStyleSheet(new CssStyleSheetInput(input.Identity, input.Path, input.Text), referenceOffset);
-        }
-
-        void ParseCataloguedStyleSheet(string resolved, int referenceOffset)
-        {
-            if (!catalogue!.TryGetValue(resolved, out string? imported)) Fail(referenceOffset, $"CSS import '{resolved}' is not in the supplied catalogue.");
-            ExpandStyleSheet(new CssStyleSheetInput(resolved, resolved, imported!), referenceOffset);
-        }
-
-        void ExpandStyleSheet(CssStyleSheetInput sheet, int referenceOffset)
-        {
-            if (!activeImports.Add(sheet.Identity))
-                Fail(referenceOffset, $"CSS import cycle: {string.Join(" -> ", importChain.Append(sheet.Identity))}.");
-            importChain.Add(sheet.Identity);
-            importedDepth++;
-            var oldSource = activeSource; var oldFile = activeFile; var oldIdentity = activeIdentity;
-            try
-            {
-                if (importedDepth > 8) Fail(referenceOffset, "CSS import nesting exceeds 8 sheets.");
-                expandedCssUnits = checked(expandedCssUnits + sheet.Text.Length);
-                if (expandedCssUnits > 2_048_000) Fail(referenceOffset, "Expanded CSS exceeds 2,048,000 characters.");
-                activeSource = sheet.Text; activeFile = sheet.DiagnosticPath; activeIdentity = sheet.Identity;
-                ParseStyle(new InlineStyleSource(0, sheet.Text));
-            }
-            finally
-            {
-                activeSource = oldSource; activeFile = oldFile; activeIdentity = oldIdentity;
-                importedDepth--; activeImports.Remove(sheet.Identity); importChain.RemoveAt(importChain.Count - 1);
-            }
-        }
-
-        sealed record CssStyleSheetInput(string Identity, string DiagnosticPath, string Text);
-
-        string ReadImportString(string text, ref int i, int baseOffset)
-        {
-            char quote = text[i++]; var result = new System.Text.StringBuilder();
-            while (i < text.Length && text[i] != quote)
-            {
-                if (text[i] is '\r' or '\n' or '\f') Fail(baseOffset + i, "Unescaped newline in CSS import string.");
-                if (text[i] != '\\') { result.Append(text[i++]); continue; }
-                int escape = i++; if (i >= text.Length) Fail(baseOffset + escape, "Trailing CSS escape.");
-                if (text[i] is '\r' or '\n' or '\f')
-                {
-                    if (text[i] == '\r' && i + 1 < text.Length && text[i + 1] == '\n') i++;
-                    i++; continue;
-                }
-                int cp = ReadCssEscapedCodePoint(text, i, out int consumed);
-                result.Append(char.ConvertFromUtf32(cp)); i += consumed;
-            }
-            if (i >= text.Length) Fail(baseOffset + i, "Unclosed CSS import string.");
-            i++; return result.ToString();
-        }
-
-        string ResolveImport(string? containing, string requested, int offset, string referenceKind = "CSS import")
-        {
-            ValidateImportToken(requested, offset, referenceKind);
-            var parts = containing is null ? new List<string>() : containing.Split('/').SkipLast(1).ToList();
-            foreach (var segment in requested.Split('/'))
-            {
-                if (segment == ".") continue;
-                if (segment == "..")
-                {
-                    if (parts.Count == 0)
-                        Fail(offset, relativeCssSource is null
-                            ? $"{referenceKind} escapes the catalogue root."
-                            : $"{referenceKind} escapes the form directory.");
-                    parts.RemoveAt(parts.Count - 1);
-                }
-                else parts.Add(segment);
-            }
-            string result = string.Join('/', parts);
-            if (result.Length > 256 || !ValidIdentity(result)) Fail(offset, $"{referenceKind} resolves to an invalid catalogue identity.");
-            return result;
-        }
-
-        string ResolveProjectRootImport(string requested, int offset, string referenceKind)
-        {
-            ValidateImportToken(requested, offset, referenceKind);
-            if (requested.Length > 256) Fail(offset, $"{referenceKind} resolves to an invalid catalogue identity.");
-            if (OperatingSystem.IsWindows() && requested.Split('/').Any(segment => segment is not ("." or "..") && segment.EndsWith(".", StringComparison.Ordinal)))
-                Fail(offset, $"{referenceKind} identity contains a path segment ending in a dot, which Windows does not preserve.");
-            return requested;
-        }
-
-        void ValidateImportToken(string requested, int offset, string referenceKind)
-        {
-            if (requested.Length == 0 || requested.Contains(':') || requested.Contains('\\') || requested.Contains('?') || requested.Contains('#') || requested.StartsWith('/') || requested.StartsWith("//", StringComparison.Ordinal))
-                Fail(offset, $"Forbidden {referenceKind} identity.");
-            foreach (string segment in requested.Split('/'))
-                if (segment.Length == 0 || segment.Any(c => !(char.IsAsciiLetterOrDigit(c) || c is '_' or '.' or '-')))
-                    Fail(offset, $"{referenceKind} identity contains unsupported characters.");
-        }
-
-        List<CompiledStyleValue> ParseDeclarations(string text, int offset, out List<int>? declarationOffsets,
-            bool resolveInlineDuplicates = false, bool allowImportant = true)
-        {
-            var result = new List<CompiledStyleValue>();
-            List<int>? offsets = locations is null ? null : [];
-            int start = 0;
-            while (start < text.Length)
-            {
-                int end = FindCssBoundary(text, start, ";", offset); if (end < 0) end = text.Length;
-                string raw = text[start..end];
-                int first = SkipLeadingCssTrivia(raw, 0, raw.Length, offset + start);
-                int trailing = raw.Length;
-                bool hasNonCssTrailingWhitespace = false;
-                while (trailing > first && char.IsWhiteSpace(raw[trailing - 1]))
-                {
-                    hasNonCssTrailingWhitespace |= raw[trailing - 1] is not (' ' or '\t' or '\r' or '\n' or '\f');
-                    trailing--;
-                }
-                string part = first == raw.Length ? string.Empty : raw[first..].TrimEnd();
-                if (part.Length == 0) { start = end + 1; continue; }
-                int declarationOffset = offset + start + first;
-                int colon = FindCssBoundary(part, 0, ":", declarationOffset); if (colon < 1) Fail(declarationOffset, "Expected CSS property: value.");
-                string rawKey = part[..colon];
-                _ = CleanCss(rawKey, declarationOffset); // Validate the existing comment boundaries without joining identifiers.
-                string key = ParseDeclarationName(rawKey, declarationOffset);
-                bool customProperty = key.StartsWith("--", StringComparison.Ordinal);
-                string rawAuthoredValue = raw[first..][(colon + 1)..];
-                int rawValueOffset = declarationOffset + colon + 1;
-                string cleanedAuthoredValue = CleanCss(rawAuthoredValue, rawValueOffset);
-                bool authoredCandidate = customProperty || (key != "transition" && (IsVariableCapableLonghand(key) || IsVariableCapableShorthand(key) || key == "background") &&
-                    (cleanedAuthoredValue.Contains("var", StringComparison.OrdinalIgnoreCase) || cleanedAuthoredValue.Contains('\\')));
-                string valuePart = authoredCandidate ? raw[first..] : part;
-                string rawValue;
-                int importantBang, rawImportantBang;
-                CssTextView rawValueView;
-                try { rawValueView = CreateCssTextView(valuePart[(colon + 1)..], rawValueOffset, declarationValue: true); }
-                catch (CssDeclarationRejectionException ex)
-                {
-                    if (warningCollector is null) throw Error(declarationOffset, ex.Message);
-                    int mapped = Math.Clamp(MapActiveOffset(declarationOffset), 0, activeSource.Length);
-                    (int line, int column) = SourcePosition(activeSource, mapped);
-                    warningCollector.Add(new(activeFile, line, column, $"Skipped unsupported or invalid CSS declaration: {ex.Message}"));
-                    start = end + 1;
-                    continue;
-                }
-                rawValue = CleanCss(valuePart[(colon + 1)..], rawValueOffset, out importantBang, out rawImportantBang, existingView: rawValueView);
-                var stagedValues = new List<CompiledStyleValue>();
-                try
-                {
-                    if (key == "gap" && (rawValueView.HasNonCssWhitespace || hasNonCssTrailingWhitespace))
-                        throw new CssDeclarationRejectionException("'gap' expects one or two non-negative pixel lengths separated by CSS whitespace.");
-                    if ((IsEdgeShorthand(key) || IsBorderShorthand(key) || IsFlexShorthand(key) || IsFlexFlowShorthand(key) || IsGridColumnShorthand(key)) &&
-                        (rawValueView.HasNonCssWhitespace ||
-                         (IsBorderShorthand(key) || IsFlexShorthand(key) || IsFlexFlowShorthand(key) || IsGridColumnShorthand(key)) && hasNonCssTrailingWhitespace))
-                        throw new CssDeclarationRejectionException( key is "padding" or "margin"
-                            ? $"Expected one to four non-negative pixel values for '{key}'."
-                            : IsBorderShorthand(key)
-                                ? $"Expected supported values separated by CSS whitespace for '{key}'."
-                                : IsFlexShorthand(key)
-                                    ? "Expected supported values separated by CSS whitespace for 'flex'."
-                                    : IsFlexFlowShorthand(key)
-                                        ? "Expected supported values separated by CSS whitespace for 'flex-flow'."
-                                        : IsGridColumnShorthand(key)
-                                            ? "Expected grid-column placements separated by at most one slash and CSS whitespace."
-                                : $"Expected one to four supported values for '{key}'.");
-                    int leadingTrim;
-                    string value;
-                    if (authoredCandidate)
-                    {
-                        leadingTrim = 0;
-                        while (leadingTrim < rawValue.Length && CssSelectedValueParser.IsCssWhitespace(rawValue[leadingTrim])) leadingTrim++;
-                        value = CssAuthoredTokens.TrimWhitespace(rawValue);
-                    }
-                    else
-                    {
-                        leadingTrim = rawValue.Length - rawValue.TrimStart().Length;
-                        value = rawValue.Trim();
-                    }
-                    if (importantBang >= 0) importantBang -= leadingTrim;
-                    bool important = StripImportant(ref value, importantBang, valuePart[(colon + 1)..], rawImportantBang, rawValueOffset);
-                    if (important && !allowImportant)
-                        Fail(declarationOffset, "The !important priority is unsupported in keyframes.");
-                    StyleKeyword keyword = StyleKeyword.Value;
-                    if (!value.Contains('\\'))
-                        CssSelectedValueParser.TryGetStyleKeyword(CssSelectedValueParser.ClassifyCssWideIdentifier(value), out keyword);
-                    else if (!rawValueView.HasNonCssWhitespace && !hasNonCssTrailingWhitespace)
-                        CssSelectedValueParser.TryGetStyleKeyword(CssSelectedValueParser.ClassifyCssWideKeyword(value), out keyword);
-                    string lower = value.ToLowerInvariant();
-                    bool hasVariableReference = false;
-                    CssAuthoredTokens? authoredTokens = null;
-                    bool mayContainVariable = value.Contains("var", StringComparison.OrdinalIgnoreCase) || value.Contains('\\');
-                    if (customProperty || key != "transition" && mayContainVariable && (key == "background" || IsVariableCapableLonghand(key) || IsVariableCapableShorthand(key)))
-                    {
-                        if (IsVariableCapableShorthand(key))
-                        {
-                            try
-                            {
-                                int framingLimit = Math.Max(1, value.Length);
-                                var probe = CssAuthoredTokens.Create(value, maximumTokens: framingLimit, maximumCharacters: framingLimit);
-                                hasVariableReference = probe.Tokens.Any(CssAuthoredTokens.IsVarFunction);
-                                if (hasVariableReference) authoredTokens = CssAuthoredTokens.Create(value);
-                            }
-                            catch (FormatException ex) { throw Error(declarationOffset, ex.Message); }
-                            if (hasVariableReference)
-                            {
-                                try { CssAuthoredTokens.ValidateVarFunctions(authoredTokens!); }
-                                catch (FormatException ex) { throw new CssDeclarationRejectionException(ex.Message); }
-                            }
-                        }
-                        else
-                        {
-                            try { authoredTokens = CssAuthoredTokens.Create(value); }
-                            catch (FormatException ex) { throw Error(declarationOffset, ex.Message); }
-                            try { CssAuthoredTokens.ValidateVarFunctions(authoredTokens); }
-                            catch (FormatException ex) { throw new CssDeclarationRejectionException(ex.Message); }
-                            hasVariableReference = authoredTokens.Tokens.Any(CssAuthoredTokens.IsVarFunction);
-                        }
-                    }
-                    if (customProperty && keyword == StyleKeyword.Value && authoredTokens is not null)
-                    {
-                        var customKeyword = CssSelectedValueParser.ClassifyCssWideKeyword(value);
-                        if (CssSelectedValueParser.TryGetStyleKeyword(customKeyword, out StyleKeyword customStyleKeyword))
-                        {
-                            keyword = customStyleKeyword;
-                        }
-                        else if (customKeyword is CssSelectedValueParser.CssWideKeywordKind.UnsupportedRevert or CssSelectedValueParser.CssWideKeywordKind.UnsupportedRevertLayer)
-                            throw new CssDeclarationRejectionException("The custom property value uses unsupported 'revert' or 'revert-layer'.");
-                    }
-                    if (keyword == StyleKeyword.Value && key != "font-family" && value.Contains('\\'))
-                    {
-                        bool hasNonCssWhitespace = rawValueView.HasNonCssWhitespace;
-                        if (!hasNonCssWhitespace && !hasNonCssTrailingWhitespace &&
-                            TryDecodeEscapedWideKeyword(value, out StyleKeyword escapedKeyword))
-                            keyword = escapedKeyword;
-                    }
-                    bool escapedWideCandidate = value.Contains('\\') && TryDecodeEscapedWideKeyword(value, out _);
-                    if (value.Contains('\\') && key is not ("font-family" or "box-shadow") && !escapedWideCandidate &&
-                        (rawValueView.HasNonCssWhitespace || hasNonCssTrailingWhitespace))
-                        throw new CssDeclarationRejectionException("Non-CSS whitespace is unsupported in escaped CSS values.");
-                    if (key == "font-family" && !hasVariableReference)
-                    {
-                        if (value.Length > 512) Fail(declarationOffset, "Font family lists are limited to 512 characters.");
-                        if (value.Split(',').Length > 16) Fail(declarationOffset, "Font family lists are limited to 16 families.");
-                        try
-                        {
-                            (value, StyleKeyword decodedKeyword) = CssSelectedValueParser.NormalizeFontFamily(value, false);
-                            if (decodedKeyword != StyleKeyword.Value) keyword = decodedKeyword;
-                        }
-                        catch (CssSelectedValueParser.CssFontFamilyLimitException ex) { Fail(declarationOffset, ex.Message); }
-                        catch (Exception ex) when ((ex is FormatException or ArgumentException) && ex is not HtmlCompilationException) { throw new CssDeclarationRejectionException(ex.Message); }
-                        if (keyword == StyleKeyword.Value && value.Split(',').Length > 16) Fail(declarationOffset, "Font family lists are limited to 16 families.");
-                    }
-                    if (keyword == StyleKeyword.Value && !customProperty && !hasVariableReference)
-                    {
-                        value = NormalizeDirectValueKeyword(key, value);
-                        lower = value.ToLowerInvariant();
-                    }
-                    if (key == "animation")
-                    {
-                        AnimationRequest? request = null;
-                        if (keyword == StyleKeyword.Value)
-                        {
-                            try { request = ParseAnimationRequest(value); }
-                            catch (FormatException error) { throw Error(declarationOffset, error.Message); }
-                        }
-                        var animation = new CompiledStyleValue(key, keyword,
-                            keyword == StyleKeyword.Value ? CompiledValue.From(request is null ? string.Empty : request.Name) : default, important);
-                        stagedValues.Add(animation);
-                        int mappedOffset = Math.Clamp(MapActiveOffset(declarationOffset), 0, activeSource.Length);
-                        (int line, int column) = SourcePosition(activeSource, mappedOffset);
-                        animationUses.Add(animation, new AnimationUse(request, activeFile, line, column));
-                    }
-                    else if (customProperty)
-                    {
-                        stagedValues.Add(new(key, keyword, keyword == StyleKeyword.Value ? CompiledValue.From(value) : default,
-                            important, CompiledStyleDeclarationKind.CustomProperty));
-                    }
-                    else if (keyword == StyleKeyword.Value && hasVariableReference && IsVariableCapableLonghand(key))
-                    {
-                        stagedValues.Add(new(key, keyword, CompiledValue.From(value), important,
-                            CompiledStyleDeclarationKind.DeferredLonghand));
-                    }
-                    else if (keyword == StyleKeyword.Value && hasVariableReference && IsVariableCapableShorthand(key))
-                    {
-                        stagedValues.Add(new(key, keyword, CompiledValue.From(value), important,
-                            CompiledStyleDeclarationKind.DeferredShorthand));
-                    }
-                    else if (key == "gap" || key == "background" || IsBorderShorthand(key) || IsEdgeShorthand(key) || IsFlexShorthand(key) || IsFlexFlowShorthand(key) || IsGridColumnShorthand(key) || key == "overflow")
-                    {
-                        IReadOnlyList<(string Key, string Value, StyleKeyword Keyword)> expansions;
-                        try { expansions = CssSelectedValueParser.ExpandShorthand(key, value, keyword, retainScalarGap: true); }
-                        catch (CssSelectedValueParser.CssMathLimitException) { throw; }
-                        catch (Exception ex) when (ex is FormatException or ArgumentException)
-                        { throw new CssDeclarationRejectionException(ex.Message); }
-                        foreach (var (expandedKey, expandedValue, expandedKeyword) in expansions)
-                        {
-                            CompiledValue expandedTyped = default;
-                            if (expandedKeyword == StyleKeyword.Value)
-                            {
-                                try
-                                {
-                                    string expandedTypedValue = expandedKey == "background-color"
-                                        ? NormalizeLonghandColour(expandedValue, hasNonCssTrailingWhitespace, rawValueView.HasNonCssWhitespace)
-                                        : expandedValue;
-                                    expandedTyped = ConvertTypedLonghand(expandedKey, expandedTypedValue);
-                                }
-                                catch (Exception ex) when ((ex is FormatException or ArgumentException) && ex is not HtmlCompilationException) { throw new CssDeclarationRejectionException(ex.Message); }
-                            }
-                            stagedValues.Add(new(expandedKey, expandedKeyword, expandedTyped, important));
-                        }
-                    }
-                    else
-                    {
-                        CompiledValue typed = default;
-                        if (keyword == StyleKeyword.Value)
-                        {
-                            try
-                            {
-                                string typedValue = IsLonghandColour(key)
-                                    ? NormalizeLonghandColour(value, hasNonCssTrailingWhitespace, rawValueView.HasNonCssWhitespace)
-                                    : value;
-                                typed = ConvertTypedLonghand(key, typedValue);
-                            }
-                            catch (Exception ex) when ((ex is FormatException or ArgumentException) && ex is not HtmlCompilationException) { throw new CssDeclarationRejectionException(ex.Message); }
-                        }
-                        else if (!IsSupportedStyleKey(key)) throw new CssDeclarationRejectionException($"Unsupported CSS property '{key}'.");
-                        stagedValues.Add(new(key, keyword, typed, important));
-                    }
-
-                    result.AddRange(stagedValues);
-                    if (offsets is not null)
-                        for (int i = 0; i < stagedValues.Count; i++) offsets.Add(declarationOffset);
-                }
-                catch (CssSelectedValueParser.CssMathLimitException ex)
-                {
-                    throw Error(declarationOffset, ex.Message);
-                }
-                catch (CssDeclarationRejectionException ex)
-                {
-                    if (rawValueView.FirstLegacyFatalCommentOffset is int legacyGap)
-                        Fail(rawValueOffset + legacyGap, ex.Message);
-                    if (warningCollector is null) throw Error(declarationOffset, ex.Message);
-                    int mapped = Math.Clamp(MapActiveOffset(declarationOffset), 0, activeSource.Length);
-                    (int line, int column) = SourcePosition(activeSource, mapped);
-                    warningCollector.Add(new(activeFile, line, column, $"Skipped unsupported or invalid CSS declaration: {ex.Message}"));
-                }
-                start = end + 1;
-            }
-            if (resolveInlineDuplicates)
-            {
-                var winners = new Dictionary<string, int>(StringComparer.Ordinal);
-                for (int i = 0; i < result.Count; i++)
-                    if (!winners.TryGetValue(result[i].Key, out int previous) || result[i].Important || !result[previous].Important)
-                        winners[result[i].Key] = i;
-                var ordered = winners.Values.OrderBy(i => i).ToArray();
-                if (offsets is not null) offsets = ordered.Select(i => offsets[i]).ToList();
-                result = ordered.Select(i => result[i]).ToList();
-            }
-            declarationOffsets = offsets;
-            return result;
-
-            CompiledValue ConvertTypedLonghand(string key, string value) => CssSelectedValueParser.Parse(key, value);
-
-            static bool IsLonghandColour(string key) => key is "color" or "background-color" or
-                "-gubb-slider-track-color" or "-gubb-slider-focus-outline-color" or
-                "-gubb-slider-track-top-edge-color" or "-gubb-slider-track-bottom-edge-color" or
-                "-gubb-choice-face-color" or "-gubb-choice-edge-color" or "-gubb-choice-far-edge-color" or "-gubb-choice-mark-color" or "-gubb-menu-check-color" or "-gubb-text-editor-frame-color" or
-                "-gubb-text-editor-focus-frame-color" or "-gubb-text-editor-selection-background-color" or
-                "border-left-color" or "border-right-color" or "border-top-color" or "border-bottom-color";
-
-            string NormalizeLonghandColour(string value, bool hasNonCssTrailingWhitespace, bool hasNonCssWhitespaceOutsideComments)
-            {
-                if (!value.Contains('\\')) return value;
-                if (!TryReadCssValueIdentifier(value, 0, out int end, out string name) || end != value.Length) return value;
-                if (!CssSelectedValueParser.TryNamedColour(name, out _)) return value;
-                if (hasNonCssTrailingWhitespace || hasNonCssWhitespaceOutsideComments)
-                    throw new FormatException("Escaped colour values may use only CSS whitespace separators.");
-                return name;
-            }
-
-            string ParseDeclarationName(string rawName, int declarationOffset)
-            {
-                int i = SkipLeadingCssTrivia(rawName, 0, rawName.Length, declarationOffset);
-                if (i >= rawName.Length || !WouldStartIdentifier(rawName, i))
-                    Fail(declarationOffset, "Expected one CSS identifier as the property name.");
-
-                var decoded = new System.Text.StringBuilder(rawName.Length);
-                while (i < rawName.Length)
-                {
-                    if (rawName[i] == '\\')
-                    {
-                        if (i + 1 >= rawName.Length || IsCssNewline(rawName[i + 1]))
-                            Fail(declarationOffset, "Invalid CSS escape in property name.");
-                        int scalar = ReadCssEscapedCodePoint(rawName, i + 1, out int consumed);
-                        decoded.Append(char.ConvertFromUtf32(scalar));
-                        i += consumed + 1;
-                        continue;
-                    }
-
-                    int next = ReadCodePoint(rawName, i, out int length);
-                    if (!IsIdentifierCodePoint(next)) break;
-                    decoded.Append(char.ConvertFromUtf32(next));
-                    i += length;
-                }
-
-                int trailing = SkipLeadingCssTrivia(rawName, i, rawName.Length, declarationOffset);
-                if (trailing != rawName.Length)
-                    Fail(declarationOffset, "Expected one CSS identifier followed only by whitespace or comments.");
-                string name = decoded.ToString();
-                if (name.StartsWith("--", StringComparison.Ordinal) && !CssAuthoredTokens.IsCustomPropertyName(name))
-                    Fail(declarationOffset, "A custom property name must contain at least one valid identifier character after '--'.");
-                if (!name.StartsWith("--", StringComparison.Ordinal))
-                    for (int index = 0; index < decoded.Length; index++)
-                        if (decoded[index] is >= 'A' and <= 'Z') decoded[index] = (char)(decoded[index] + ('a' - 'A'));
-                return decoded.ToString();
-            }
-
-            static bool WouldStartIdentifier(string text, int index)
-            {
-                int first = ReadCodePoint(text, index, out int firstLength);
-                if (first == '-')
-                {
-                    int nextIndex = index + firstLength;
-                    if (nextIndex >= text.Length) return false;
-                    if (text[nextIndex] == '\\') return nextIndex + 1 < text.Length && !IsCssNewline(text[nextIndex + 1]);
-                    int next = ReadCodePoint(text, nextIndex, out _);
-                    return IsIdentifierStartCodePoint(next) || next == '-';
-                }
-                if (first == '\\') return index + 1 < text.Length && !IsCssNewline(text[index + 1]);
-                return IsIdentifierStartCodePoint(first);
-            }
-
-            static bool IsIdentifierCodePoint(int codePoint) => IsIdentifierStartCodePoint(codePoint) || codePoint == '-' || codePoint is >= '0' and <= '9';
-            static bool IsIdentifierStartCodePoint(int codePoint) => codePoint is >= 'A' and <= 'Z' or >= 'a' and <= 'z' or '_' or >= 0x80;
-            static bool IsCssNewline(char c) => c is '\n' or '\r' or '\f';
-
-            static int ReadCodePoint(string text, int index, out int length)
-            {
-                char first = text[index];
-                if (char.IsHighSurrogate(first) && index + 1 < text.Length && char.IsLowSurrogate(text[index + 1]))
-                {
-                    length = 2;
-                    return char.ConvertToUtf32(first, text[index + 1]);
-                }
-                length = 1;
-                return char.IsSurrogate(first) || first == '\0' ? 0xFFFD : first;
-            }
-
-            static bool IsVariableCapableLonghand(string key) => key is not ("background-image" or "-gubb-compiled-range-face" or
-                "-gubb-slider-track-top-edge-color" or "-gubb-slider-track-bottom-edge-color" or "-gubb-range-thumb-image" or
-                "-gubb-text-editor-scrollbar-face" or "-gubb-text-editor-scrollbar-thumb-image" or "-gubb-scrollbar-thumb-width" or
-                "-gubb-scrollbar-thumb-radius" or "-gubb-scrollbar-thumb-color" or "-gubb-scrollbar-track-color" or
-                "-gubb-caption-close-artwork" or "-gubb-caption-frame-artwork" or "-gubb-tree-view-branch-line-color" or
-                "-gubb-tree-view-branch-line-width" or "-gubb-tree-view-branch-halo-color" or "-gubb-caption-layout") && IsSupportedStyleKey(key);
-
-            static bool IsVariableCapableShorthand(string key) => key is "background" or "padding" or "margin" or "border-width" or
-                "border-style" or "border-color" or "border" or "border-top" or "border-right" or "border-bottom" or
-                "border-left" or "flex" or "flex-flow" or "gap" or "grid-column" or "overflow";
-
-            static bool IsBorderShorthand(string key) => key is "border" or "border-top" or "border-right" or "border-bottom" or "border-left";
-            static bool IsFlexShorthand(string key) => key == "flex";
-            static bool IsFlexFlowShorthand(string key) => key == "flex-flow";
-            static bool IsGridColumnShorthand(string key) => key == "grid-column";
-            static bool IsEdgeShorthand(string key) => key is "padding" or "margin" or "border-width" or "border-style" or "border-color";
-
-            static bool IsSupportedStyleKey(string key) => key is
-                "-gubb-slider-track-top-edge-color" or "-gubb-slider-track-bottom-edge-color" or "-gubb-compiled-range-face" or "-gubb-range-thumb-image" or "-gubb-text-editor-scrollbar-face" or "-gubb-text-editor-scrollbar-thumb-image" or "-gubb-scrollbar-thumb-width" or "-gubb-scrollbar-thumb-radius" or "-gubb-scrollbar-thumb-color" or "-gubb-scrollbar-track-color" or
-                "color" or "-gubb-slider-track-color" or "-gubb-slider-focus-outline-color" or "-gubb-choice-face-color" or "-gubb-choice-edge-color" or "-gubb-choice-far-edge-color" or "-gubb-choice-mark-color" or "-gubb-menu-check-color" or "-gubb-text-editor-frame-color" or "-gubb-text-editor-focus-frame-color" or "-gubb-text-editor-selection-background-color" or "-gubb-caption-close-artwork" or "-gubb-caption-frame-artwork" or "-gubb-tree-view-branch-line-color" or "-gubb-tree-view-branch-line-width" or "-gubb-tree-view-branch-halo-color" or "-gubb-caption-layout" or "background-color" or "background-image" or "border-radius" or "transition" or "box-shadow" or "outline" or "outline-offset" or "font-size" or "font-weight" or "font-family" or "text-align" or "white-space" or "overflow-wrap" or "appearance" or "display" or "visibility" or "grid-template-columns" or "grid-column-start" or "grid-column-end" or "justify-items" or "justify-self" or "list-style-type" or "overflow-y" or "overflow-x" or "box-sizing" or "position" or "z-index" or "order" or "table-layout" or "border-collapse" or "border-spacing" or "vertical-align" or "top" or "right" or "bottom" or "left" or "width" or "height" or
-                "min-width" or "min-height" or "max-width" or "max-height" or "flex-basis" or "row-gap" or "column-gap" or
-                "padding-left" or "padding-right" or "padding-top" or "padding-bottom" or
-                "margin-left" or "margin-right" or "margin-top" or "margin-bottom" or
-                "flex-grow" or "flex-shrink" or "align-items" or "align-self" or "flex-direction" or "flex-wrap" or "justify-content" or "align-content" or
-                "border-left-width" or "border-right-width" or "border-top-width" or "border-bottom-width" or
-                "border-left-style" or "border-right-style" or "border-top-style" or "border-bottom-style" or
-                "border-left-color" or "border-right-color" or "border-top-color" or "border-bottom-color";
-        }
-
-        bool StripImportant(ref string value, int bang, string rawValue, int rawBang, int rawOffset)
-        {
-            if (bang < 0 || rawBang < 0) return false;
-            int index = SkipLeadingCssTrivia(rawValue, rawBang + 1, rawValue.Length, rawOffset);
-            if (index >= rawValue.Length || !StartsIdentifier(rawValue, index)) return false;
-            var identifier = new System.Text.StringBuilder();
-            while (index < rawValue.Length)
-            {
-                int codePoint;
-                if (rawValue[index] == '\\')
-                {
-                    if (index + 1 >= rawValue.Length || rawValue[index + 1] is '\n' or '\r' or '\f') return false;
-                    codePoint = ReadCssEscapedCodePoint(rawValue, index + 1, out int consumed);
-                    index += consumed + 1;
-                }
-                else
-                {
-                    char current = rawValue[index];
-                    if (!IsIdentifierCharacter(current)) break;
-                    if (char.IsHighSurrogate(current) && index + 1 < rawValue.Length && char.IsLowSurrogate(rawValue[index + 1]))
-                    {
-                        codePoint = char.ConvertToUtf32(current, rawValue[index + 1]); index += 2;
-                    }
-                    else { codePoint = current; index++; }
-                }
-                identifier.Append(char.ConvertFromUtf32(codePoint));
-            }
-            index = SkipLeadingCssTrivia(rawValue, index, rawValue.Length, rawOffset);
-            string decoded = identifier.ToString();
-            if (index != rawValue.Length || decoded.Length != "important".Length ||
-                decoded.Any(c => c is not (>= 'A' and <= 'Z') and not (>= 'a' and <= 'z')) ||
-                !decoded.Equals("important", StringComparison.OrdinalIgnoreCase)) return false;
-            value = value[..bang].TrimEnd(); return true;
-
-            static bool StartsIdentifier(string text, int start)
-            {
-                char first = text[start];
-                if (first == '\\') return start + 1 < text.Length && text[start + 1] is not ('\n' or '\r' or '\f');
-                if (first == '-')
-                {
-                    int next = start + 1;
-                    if (next >= text.Length) return false;
-                    if (text[next] == '\\') return next + 1 < text.Length && text[next + 1] is not ('\n' or '\r' or '\f');
-                    return text[next] == '-' || char.IsLetter(text[next]) || text[next] == '_';
-                }
-                return char.IsLetter(first) || first == '_';
-            }
-
-            static bool IsIdentifierCharacter(char c) => char.IsLetterOrDigit(c) || c is '_' or '-';
-        }
-
-        private static string NormalizeEscapedDimensionUnit(string value, bool allowRelativeUnits)
-        {
-            if (!TryReadCssNumberPrefix(value, 0, out int numberEnd, out _) || numberEnd >= value.Length || value[numberEnd] == '%') return value;
-            if (!TryReadCssValueIdentifier(value, numberEnd, out int unitEnd, out string decoded) || unitEnd != value.Length)
-                return value;
-            if (!value.AsSpan(numberEnd, unitEnd - numberEnd).Contains('\\') || decoded.Any(c => c > 0x7F)) return value;
-
-            string unit = decoded.ToLowerInvariant();
-            bool absolute = unit is "px" or "cm" or "mm" or "q" or "in" or "pt" or "pc";
-            if (unit != "px" && !absolute && !(allowRelativeUnits && unit is "em" or "rem")) return value;
-            return value[..numberEnd] + unit;
-        }
-
-        private static bool TryReadCssNumberPrefix(string text, int start, out int end, out bool nonZeroMantissa)
-        {
-            int i = start;
-            if (i < text.Length && text[i] is '+' or '-') i++;
-            int integerStart = i;
-            nonZeroMantissa = false;
-            while (i < text.Length && char.IsAsciiDigit(text[i])) { nonZeroMantissa |= text[i] != '0'; i++; }
-            bool hasDigits = i > integerStart;
-            if (i < text.Length && text[i] == '.' && i + 1 < text.Length && char.IsAsciiDigit(text[i + 1]))
-            {
-                i++;
-                while (i < text.Length && char.IsAsciiDigit(text[i])) { nonZeroMantissa |= text[i] != '0'; i++; }
-                hasDigits = true;
-            }
-            if (!hasDigits) { end = 0; nonZeroMantissa = false; return false; }
-            if (i < text.Length && text[i] is 'e' or 'E')
-            {
-                int exponentEnd = i + 1;
-                if (exponentEnd < text.Length && text[exponentEnd] is '+' or '-') exponentEnd++;
-                int exponentDigits = exponentEnd;
-                while (exponentEnd < text.Length && char.IsAsciiDigit(text[exponentEnd])) exponentEnd++;
-                if (exponentEnd > exponentDigits) i = exponentEnd;
-            }
-            end = i;
-            return true;
-        }
-
-        private static double AbsoluteLengthScale(string unit) => unit.ToLowerInvariant() switch
-        {
-            "px" => 1d,
-            "cm" => 96d / 2.54d,
-            "mm" => 96d / 25.4d,
-            "q" => 96d / 101.6d,
-            "in" => 96d,
-            "pt" => 96d / 72d,
-            "pc" => 16d,
-            _ => 0d
-        };
-
-        private static (string Numeric, double Scale) AbsoluteLength(string text)
-        {
-            if (text.EndsWith("cm", StringComparison.OrdinalIgnoreCase)) return (text[..^2], AbsoluteLengthScale("cm"));
-            if (text.EndsWith("mm", StringComparison.OrdinalIgnoreCase)) return (text[..^2], AbsoluteLengthScale("mm"));
-            if (text.EndsWith("q", StringComparison.OrdinalIgnoreCase)) return (text[..^1], AbsoluteLengthScale("q"));
-            if (text.EndsWith("in", StringComparison.OrdinalIgnoreCase)) return (text[..^2], AbsoluteLengthScale("in"));
-            if (text.EndsWith("pt", StringComparison.OrdinalIgnoreCase)) return (text[..^2], AbsoluteLengthScale("pt"));
-            if (text.EndsWith("pc", StringComparison.OrdinalIgnoreCase)) return (text[..^2], AbsoluteLengthScale("pc"));
-            return (text, 1d);
-        }
-
-        static double Number(string value, string unit, bool positive = false)
-        {
-            if (unit == "px" && CssSelectedValueParser.StartsWithMathFunction(value))
-            {
-                CssSelectedValueParser.CssMathValue expression = CssSelectedValueParser.ParseMathExpression(value);
-                if (expression.Kind != CssSelectedValueParser.CssMathKind.Pixels || (positive ? expression.Value <= 0d : expression.Value < 0d))
-                    throw new FormatException($"Expected a non-negative {unit} number{(positive ? " greater than zero" : "") }.");
-                return expression.Value;
-            }
-            if (unit == "px") value = NormalizeEscapedDimensionUnit(value, allowRelativeUnits: false);
-            bool hasUnit = value.EndsWith(unit, StringComparison.OrdinalIgnoreCase);
-            string numeric = hasUnit ? value[..^unit.Length] : unit == "px" ? value : "";
-            double scale = 1;
-            bool hasAbsoluteUnit = false;
-            if (unit == "px" && !hasUnit)
-            {
-                (numeric, scale) = AbsoluteLength(value);
-                hasAbsoluteUnit = numeric.Length != value.Length;
-            }
-            bool unitlessZero = !hasUnit && !hasAbsoluteUnit && unit == "px" &&
-                TryReadCssNumberPrefix(numeric, 0, out int numericEnd, out bool nonZeroMantissa) &&
-                numericEnd == numeric.Length && !nonZeroMantissa;
-            if (numeric.Length == 0 || !string.Equals(numeric, numeric.Trim(), StringComparison.Ordinal) ||
-                !CssSelectedValueParser.TryParseCssNumber(numeric, out var number) ||
-                (!hasUnit && !hasAbsoluteUnit && !unitlessZero) || (positive ? number <= 0 : number < 0))
-                throw new FormatException($"Expected a non-negative {unit} number{(positive ? " greater than zero" : "") }.");
-            double converted = scale == 1 ? number : number * scale;
-            if (!double.IsFinite(converted))
-                throw new FormatException($"The {unit} conversion is outside the supported numeric range.");
-            return converted;
-
-        }
-        static double FlexFactor(string value)
-        {
-            if (!CssSelectedValueParser.TryParseCssNumber(value, out double factor) || factor < 0)
-                throw new FormatException("Expected a finite non-negative CSS number.");
-            return factor;
-        }
         string Get(Element e, string key, string fallback) => e.Attributes.TryGetValue(key, out var item) ? item.Value : fallback;
         string? GetNullable(Element e, string key) => e.Attributes.TryGetValue(key, out var item) ? item.Value : null;
         string? GetRawNullable(Element e, string key) => e.Attributes.TryGetValue(key, out var item) ? item.RawValue : null;
@@ -4319,7 +2556,7 @@ public static class HtmlUiCompiler
                 throw Error(e.Offset, $"<{e.Name}> requires {key}='handler-key'.");
             return item.Value;
         }
-        string ParseIconPng(Element icon, string displayName)
+        (string Key, string Payload) ParseIconImage(Element icon, string displayName)
         {
             foreach (var (name, attribute) in icon.Attributes)
                 if (name is not ("src" or "alt" or "width" or "height"))
@@ -4330,17 +2567,71 @@ public static class HtmlUiCompiler
                 width is not null && (width.Value != "16" || height!.Value != "16"))
                 Fail(width?.Offset ?? height?.Offset ?? icon.Offset, $"A {displayName} icon image must omit both dimensions or set width and height to 16.");
             if (!icon.Attributes.TryGetValue("src", out var source))
-                Fail(icon.Offset, $"A {displayName} icon image requires a bounded PNG data URI in src.");
+                Fail(icon.Offset, $"A {displayName} icon image requires a bounded PNG or SVG data URI or relative image path in src.");
+            Attribute imageSource = source!;
+            const string pngPrefix = "data:image/png;base64,";
+            const string svgPrefix = "data:image/svg+xml;base64,";
+            if (imageSource.Value.StartsWith(pngPrefix, StringComparison.Ordinal))
+                return ("icon-png", ParsePngSource(icon, imageSource, $"{displayName} icon"));
+            if (imageSource.Value.StartsWith(svgPrefix, StringComparison.Ordinal))
+            {
+                string payload = imageSource.Value[svgPrefix.Length..];
+                ValidateSvgPayload(payload, imageSource.Offset + svgPrefix.Length, $"{displayName} icon");
+                return ("icon-svg", payload);
+            }
+            string requested = imageSource.Value;
+            bool isPng = requested.EndsWith(".png", StringComparison.OrdinalIgnoreCase);
+            bool isSvg = requested.EndsWith(".svg", StringComparison.OrdinalIgnoreCase);
+            if (imageSource.HasEntities || requested.Length == 0 || requested[0] == '/' || requested.Contains('\\') ||
+                requested.Contains(':') || requested.Contains('?') || requested.Contains('#') ||
+                requested.Split('/').Any(segment => segment.Length == 0) || !(isPng || isSvg))
+                Fail(imageSource.Offset, $"{displayName} icon src must be a bounded PNG or SVG data URI or a relative .png or .svg path using forward slashes.");
+            if (relativeCssSource is null || !relativeCssSource.ProjectRootMode)
+                Fail(imageSource.Offset, $"{displayName} icon relative image paths require file-backed compilation with an explicit project root.");
+            try
+            {
+                RelativeImageInput image = relativeCssSource!.ReadImageReference(SourceFile(icon), requested);
+                return (image.Format == RelativeImageFormat.Svg ? "icon-svg" : "icon-png", image.Payload);
+            }
+            catch (Exception error) when (error is not OutOfMemoryException and not StackOverflowException)
+            { FailAtAttribute(icon, imageSource, $"{displayName} icon image source is invalid: {error.Message}"); throw; }
+        }
+
+        void ValidateSvgPayload(string payload, int offset, string displayName)
+        {
+            if (!CanonicalSvgPayload.IsValid(payload))
+                Fail(offset, $"A {displayName} SVG data URI must contain canonical padded base64 SVG data within the supported size.");
+            try { _ = Gubb.Assets.SvgImage.LoadSvg(Convert.FromBase64String(payload)); }
+            catch (Exception error) when (error is not OutOfMemoryException and not StackOverflowException)
+            { Fail(offset, $"The {displayName} SVG is not supported: {error.Message}"); }
+        }
+
+        string ParsePngSource(Element element, Attribute source, string displayName)
+        {
             const string prefix = "data:image/png;base64,";
-            if (!source!.Value.StartsWith(prefix, StringComparison.Ordinal))
-                Fail(source.Offset, $"A {displayName} icon src must use the exact data:image/png;base64, prefix.");
-            string payload = source.Value[prefix.Length..];
-            if (!CanonicalPngPayload.IsValid(payload))
-                Fail(source.Offset + prefix.Length, $"A {displayName} icon src must contain canonical padded base64 PNG data within the supported size.");
-            try { _ = CanonicalPngPayload.DecodeImage(payload); }
-            catch (Exception error) when (error is InvalidDataException or ArgumentException or OverflowException or IOException or InvalidOperationException)
-            { Fail(source.Offset, $"{displayName} icon src is not a supported PNG: {error.Message}"); }
-            return payload;
+            if (source.Value.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                string payload = source.Value[prefix.Length..];
+                if (!CanonicalPngPayload.IsValid(payload))
+                    Fail(source.Offset + prefix.Length, displayName == "Image"
+                        ? "Image src must contain a non-empty canonical padded base64 PNG within the supported size."
+                        : $"A {displayName} src must contain canonical padded base64 PNG data within the supported size.");
+                try { _ = CanonicalPngPayload.DecodeImage(payload); }
+                catch (Exception error) when (error is InvalidDataException or ArgumentException or OverflowException or IOException or InvalidOperationException)
+                { Fail(source.Offset, $"{(displayName == "Image" ? displayName : $"A {displayName}")} src is not a supported PNG: {error.Message}"); }
+                return payload;
+            }
+
+            string requested = source.Value;
+            if (source.HasEntities || requested.Length == 0 || requested[0] == '/' ||
+                requested.Contains('\\') || requested.Contains(':') || requested.Contains('?') || requested.Contains('#') ||
+                requested.Split('/').Any(segment => segment.Length == 0) || !requested.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+                Fail(source.Offset, $"{displayName} src must be a bounded PNG data URI or a relative .png path using forward slashes.");
+            if (relativeCssSource is null || !relativeCssSource.ProjectRootMode)
+                Fail(source.Offset, $"{displayName} relative PNG paths require file-backed compilation with an explicit project root.");
+            try { return relativeCssSource!.ReadImageReference(SourceFile(element), requested).Payload; }
+            catch (Exception error) when (error is not OutOfMemoryException and not StackOverflowException)
+            { FailAtAttribute(element, source, $"{displayName} PNG source is invalid: {error.Message}"); throw; }
         }
 
         string ParseIconCaption(Element owner, Element icon, string displayName)
@@ -4361,8 +2652,6 @@ public static class HtmlUiCompiler
                         caption.Append(text.Value);
                     }
                 }
-                else if (part is OwnedHtmlFragmentParser.CommentBoundary comment)
-                    Fail(comment.Offset, $"{displayName} icon markup cannot contain comments.");
                 else if (part is Element child)
                     Fail(child.Offset, $"A {displayName} accepts one leading img icon followed by plain caption text only.");
             }
@@ -4404,18 +2693,22 @@ public static class HtmlUiCompiler
         }
         static bool IsHtmlSpace(char ch) => ch is ' ' or '\t' or '\r' or '\n' or '\f';
         static bool IsHtmlWhitespaceOnly(string text) => text.All(ch => ch is ' ' or '\t' or '\r' or '\n' or '\f');
-        void Fail(int offset, string message) => throw Error(offset, message);
-        int MapActiveOffset(int offset)
+        static bool EqualsAsciiIgnoreCase(string value, string keyword)
         {
-            if (activeInlineAttributeOffset is not int attributeOffset) return offset;
-            int rawOffset = activeInlineSourceOffsets is null
-                ? Math.Clamp(offset, 0, activeInlineRawLength)
-                : activeInlineSourceOffsets[Math.Clamp(offset, 0, activeInlineSourceOffsets.Length - 1)];
-            return attributeOffset + rawOffset;
+            if (value.Length != keyword.Length) return false;
+            for (int i = 0; i < value.Length; i++)
+            {
+                char c = value[i];
+                if (c is >= 'A' and <= 'Z') c = (char)(c + ('a' - 'A'));
+                if (c != keyword[i]) return false;
+            }
+            return true;
         }
+
+        void Fail(int offset, string message) => throw Error(offset, message);
         HtmlCompilationException Error(int offset, string message)
         {
-            int mapped = Math.Clamp(MapActiveOffset(offset), 0, activeSource.Length);
+            int mapped = Math.Clamp(offset, 0, activeSource.Length);
             if (activeIncludeSite is not null) message += $" ({activeIncludeSite}).";
             (int line, int column) = SourcePosition(activeSource, mapped);
             return new(activeFile, line, column, message);

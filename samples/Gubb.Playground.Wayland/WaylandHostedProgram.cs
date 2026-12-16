@@ -35,34 +35,28 @@ internal static class WaylandHostedProgram
         UiContext? context = null;
         UiWindow? owner = null, child = null;
         CombinedThemesDialogSample? childSample = null;
-        IDisposable? menu = null, shortcut = null, expanderShortcut = null, childShortcut = null, testing = null;
-        Action? openRequested = null, themeChanged = null, closeRequested = null;
-        EventHandler? measureContent = null;
+        IDisposable? menu = null, expanderShortcut = null, testing = null;
+        Action? openRequested = null, closeRequested = null, themeChanged = null;
         bool ownerReturned = false, childReturned = false, unreturnedChild = false;
         Exception? failure = null;
         try
         {
             context = WaylandHosting.CreateContext(VulkanHosting.CreateRendering(), new UiContextOptions());
             owner = context.OpenWindow(UiContent.Automatic(sample.Root),
-                new UiWindowOptions("Gubb Combined Themes - Gallery", 960, 660, Frame: UiFrameMode.GubbDrawn)
-                { MinimumContentWidth = 720, MinimumContentHeight = 540 });
+                new UiWindowOptions("Gubb Control Gallery", 1200, 800, Frame: UiFrameMode.GubbDrawn)
+                { MinimumContentWidth = 1000, MinimumContentHeight = 680 });
             UiWindow ownerWindow = owner;
             owner.Closed += (_, _) => ownerReturned = true;
-            measureContent = (_, _) => sample.MeasureViewportHeight();
-            owner.GeometryChanged += measureContent;
-            sample.MeasureViewportHeight();
             testing = GubbTestHost.ConnectIfRequested(owner);
             sample.AttachMessageDialogMenu(owner);
             menu = owner.RegisterContextMenu(sample.Menu.Target, () => sample.Menu.Actions);
             closeRequested = owner.RequestClose;
             sample.Menu.CloseRequested += closeRequested;
-            shortcut = Gubb.Shortcuts.Hotkeys.Register(owner, new(Gubb.Shortcuts.Hotkey.F6), sample.SelectNextTheme);
             expanderShortcut = Gubb.Shortcuts.Hotkeys.Register(owner, new(Gubb.Shortcuts.Hotkey.F7), sample.ToggleTabsExpanded);
-            owner.SetFrameThemeStyleSheets(sample.Root.ThemeStyleSheets);
+            owner.SetFrameThemeStyleSheets(sample.FrameThemeStyleSheets);
             themeChanged = () =>
             {
-                if (ownerWindow.State == UiWindowState.Open) ownerWindow.SetFrameThemeStyleSheets(sample.Root.ThemeStyleSheets);
-                if (child is { State: UiWindowState.Open }) child.SetFrameThemeStyleSheets(childSample!.Root.ThemeStyleSheets);
+                if (ownerWindow.State == UiWindowState.Open) ownerWindow.SetFrameThemeStyleSheets(sample.FrameThemeStyleSheets);
             };
             sample.ThemeChanged += themeChanged;
             openRequested = () =>
@@ -74,7 +68,7 @@ internal static class WaylandHostedProgram
                 try
                 {
                     next = context.OpenWindow(UiContent.Automatic(model.Root),
-                        new UiWindowOptions("Gubb Combined Themes - Dialog", 800, 500, Owner: ownerWindow, Frame: UiFrameMode.GubbDrawn));
+                        new UiWindowOptions("Gubb Control Gallery - Dialog", 800, 500, Owner: ownerWindow, Frame: UiFrameMode.GubbDrawn));
                 }
                 catch { throw; }
                 unreturnedChild = false;
@@ -92,16 +86,13 @@ internal static class WaylandHostedProgram
                 next.Closed += (_, _) =>
                 {
                     childReturned = true;
-                    childShortcut?.Dispose();
-                    childShortcut = null;
                     model.Dispose();
                     if (model.Outcome is { } result) sample.Complete(result, ownerWindow.State == UiWindowState.Open);
                     child = null;
                     childSample = null;
                 };
                 model.Completed += () => { if (next.State == UiWindowState.Open) next.RequestClose(); };
-                next.SetFrameThemeStyleSheets(model.Root.ThemeStyleSheets);
-                childShortcut = Gubb.Shortcuts.Hotkeys.Register(next, new(Gubb.Shortcuts.Hotkey.F6), sample.SelectNextTheme);
+                next.SetFrameThemeStyleSheets(sample.FrameThemeStyleSheets);
             };
             sample.OpenRequested += openRequested;
             owner.Closing += (_, _) =>
@@ -112,7 +103,6 @@ internal static class WaylandHostedProgram
                     model.RequestOwnerClose();
                 }
             };
-            sample.ReportOsAppearance(OsAppearanceState.Unavailable, "OS appearance observer not implemented");
             context.Run();
         }
         catch (Exception error) { failure = error; }
@@ -120,16 +110,12 @@ internal static class WaylandHostedProgram
         {
             if (ownerReturned)
             {
-                if (measureContent is not null && owner is not null) owner.GeometryChanged -= measureContent;
                 if (openRequested is not null) sample.OpenRequested -= openRequested;
                 if (themeChanged is not null) sample.ThemeChanged -= themeChanged;
                 if (closeRequested is not null) sample.Menu.CloseRequested -= closeRequested;
-                try { shortcut?.Dispose(); } catch (Exception error) { failure = Combine(failure, error); }
                 try { expanderShortcut?.Dispose(); } catch (Exception error) { failure = Combine(failure, error); }
                 try { menu?.Dispose(); } catch (Exception error) { failure = Combine(failure, error); }
             }
-            if (childReturned)
-                try { childShortcut?.Dispose(); } catch (Exception error) { failure = Combine(failure, error); }
             try { testing?.Dispose(); } catch (Exception error) { failure = Combine(failure, error); }
             try { context?.Dispose(); } catch (Exception error) { failure = Combine(failure, error); }
             if (ownerReturned && !unreturnedChild && (child is null || childReturned))
@@ -223,7 +209,7 @@ internal static class WaylandHostedProgram
         Exception? failure = null;
         try
         {
-            foreach (ControlPlacement placement in sample.Placements) ownerRoot.Add(placement.Control);
+            foreach (ControlPlacement placement in sample.Placements) ownerRoot.AddChild(placement.Control);
             UiRendering rendering = VulkanHosting.CreateRendering();
             context = WaylandHosting.CreateContext(rendering, new UiContextOptions());
             UiWindow owner = context.OpenWindow(UiContent.Manual(ownerRoot, sample.Layout),
@@ -370,7 +356,7 @@ internal static class WaylandHostedProgram
         var root = new UiRoot();
         try
         {
-            foreach (ControlPlacement placement in placements) root.Add(placement.Control);
+            foreach (ControlPlacement placement in placements) root.AddChild(placement.Control);
             return root;
         }
         catch

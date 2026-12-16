@@ -21,7 +21,7 @@ public sealed class XpBlueCaptionEdgeStateRegressionTests
     {
         const double width = 420, height = 500, border = 6, titleHeight = 32;
         using var sampler = new FrameThemeSampler();
-        _ = sampler.Sample([SuppliedThemes.WinFormsDark], UiNativeTargetKind.Win32,
+        _ = sampler.Sample([SuppliedThemes.GubbDark], UiNativeTargetKind.Win32,
             active: true, hovered: 0, pressed: 0, contentWidth: width, contentHeight: height);
         FrameThemePalette palette = sampler.Sample([SuppliedThemes.WindowsXpBlue], UiNativeTargetKind.Win32,
             active: true, hovered: button, pressed: pressed ? button : 0, contentWidth: width, contentHeight: height);

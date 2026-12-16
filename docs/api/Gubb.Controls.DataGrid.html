@@ -1,0 +1,1370 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark light">
+    <script src="../theme.js"></script>
+    <title>Class DataGrid — Gubb API</title>
+    <link rel="stylesheet" href="styles/docfx.css">
+    <link rel="stylesheet" href="../docs.css">
+    <link rel="stylesheet" href="../code.css">
+    <link rel="stylesheet" href="styles/gubb-api.css">
+    <meta property="docfx:navrel" content="toc.html">
+    <meta property="docfx:tocrel" content="toc.html">
+  <meta property="docfx:rel" content="">
+  
+  </head>
+  <body class="api-reference" data-spy="scroll" data-target="#affix" data-offset="120">
+    <a class="skip-link" href="#content">Skip to content</a>
+    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.1</a></header>
+    <div class="docs-layout">
+      <div class="api-sidebar">
+        <div class="api-search">
+          <form role="search" id="search">
+            <label for="search-query">Search API</label>
+            <input type="search" id="search-query" autocomplete="off" placeholder="Search API">
+          </form>
+          <div id="search-results" class="api-search-results" aria-label="API search results">
+            <div class="search-list">Search Results for <span></span></div>
+            <div class="sr-items" role="region" aria-label="Search results" aria-live="polite" tabindex="0"><p class="api-search-loading">Loading search index…</p></div>
+            <ul id="pagination" data-first="First" data-prev="Previous" data-next="Next" data-last="Last"></ul>
+          </div>
+        </div>
+        <nav class="docs-nav" aria-label="Documentation">
+          <a href="../index.html">Docs home</a>
+          <a href="index.html" aria-current="page">API reference</a>
+          <details class="api-type-menu">
+            <summary>Browse API types</summary>
+            <div class="sidenav hide-when-search" id="sidetoggle">
+              <div id="sidetoc"></div>
+            </div>
+          </details>
+          <details class="guide-menu" open>
+            <summary>Guides</summary>
+            <details class="guide-group">
+              <summary>Get started</summary>
+              <a href="../first-application.html">Your first Gubb app</a>
+              <a href="../form-authoring.html">Three ways to build a form</a>
+              <a href="../layout.html">Let the form resize</a>
+              <a href="../settings-form.html">Settings form</a>
+              <a href="../calculator.html">Calculator</a>
+              <a href="../build-and-distribute.html">Build and distribute</a>
+            </details>
+            <details class="guide-group">
+              <summary>Basics</summary>
+              <a href="../button.html">Button</a>
+              <a href="../label.html">Label</a>
+              <a href="../link-label.html">LinkLabel</a>
+              <a href="../check-box.html">CheckBox</a>
+              <a href="../radio-button.html">RadioButton</a>
+              <a href="../toggle-button.html">ToggleButton</a>
+            </details>
+            <details class="guide-group">
+              <summary>Text &amp; input</summary>
+              <a href="../text-box.html">TextBox</a>
+              <a href="../text-editor.html">TextEditor</a>
+              <a href="../numeric-up-down.html">NumericUpDown</a>
+              <a href="../domain-up-down.html">DomainUpDown</a>
+              <a href="../combo-box.html">ComboBox</a>
+              <a href="../drop-down-list.html">DropDownList</a>
+              <a href="../date-picker.html">DatePicker</a>
+              <a href="../calendar.html">Calendar</a>
+              <a href="../time-picker.html">TimePicker</a>
+              <a href="../colour-field.html">ColourField</a>
+              <a href="../colour-picker.html">ColourPicker</a>
+              <a href="../slider.html">Slider</a>
+            </details>
+            <details class="guide-group">
+              <summary>Lists &amp; data</summary>
+              <a href="../list-box.html">ListBox</a>
+              <a href="../list-view.html">ListView</a>
+              <a href="../tree-view.html">TreeView</a>
+              <a href="../data-grid.html">DataGrid</a>
+              <a href="../property-grid.html">PropertyGrid</a>
+            </details>
+            <details class="guide-group">
+              <summary>Display &amp; commands</summary>
+              <a href="../progress-bar.html">ProgressBar</a>
+              <a href="../image.html">Image</a>
+              <a href="../rectangle.html">Rectangle</a>
+              <a href="../rich-text-view.html">RichTextView</a>
+              <a href="../tool-bar.html">ToolBar</a>
+              <a href="../status-bar.html">StatusBar</a>
+              <a href="../bar-chart.html">BarChart</a>
+            </details>
+            <details class="guide-group">
+              <summary>Containers &amp; custom views</summary>
+              <a href="../tab-view.html">TabView</a>
+              <a href="../group-box.html">GroupBox</a>
+              <a href="../expander.html">Expander</a>
+              <a href="../split-container.html">SplitContainer</a>
+              <a href="../scroll-panel.html">ScrollPanel</a>
+              <a href="../scroll-bar.html">ScrollBar</a>
+              <a href="../scroll-viewport.html">ScrollViewport</a>
+              <a href="../custom-control.html">CustomControl</a>
+              <a href="../ui-file-browser.html">UiFileBrowser</a>
+              <a href="../ui-preview.html">UiPreview</a>
+              <a href="../vulkan-canvas-control.html">VulkanCanvasControl</a>
+              <a href="../hosted-vulkan-control.html">HostedVulkanControl</a>
+            </details>
+            <details class="guide-group">
+              <summary>Application guides</summary>
+              <a href="../components.html">Components</a>
+              <a href="../events.html">Events</a>
+              <a href="../binding.html">Binding</a>
+              <a href="../styling.html">Styling</a>
+              <a href="../themes-and-frames.html">Themes and frames</a>
+              <a href="../windows.html">Windows</a>
+              <a href="../designer.html">Designer</a>
+              <a href="../testing.html">Testing with UiPilot</a>
+              <a href="../recipes.html">Application recipes</a>
+              <a href="../compiled-format.html">Compiled form format</a>
+              <a href="../reference.html">Quick reference</a>
+            </details>
+          </details>
+          <a href="third-party-notices.html">Third-party notices</a>
+          <div id="navbar" class="docfx-navbar-contract" aria-hidden="true" style="display:none"><ul></ul></div>
+        </nav>
+      </div>
+      <main id="content" tabindex="-1" role="main">
+        <div class="api-page">
+          <div class="api-content-layout">
+            <details class="api-member-menu">
+              <summary>On this page</summary>
+              <nav class="bs-docs-sidebar" id="affix" aria-label="Members on this page">
+                <h5>In this article</h5>
+                <div></div>
+              </nav>
+            </details>
+            <div class="article"><article class="content wrap" id="_content" data-uid="Gubb.Controls.DataGrid">
+
+
+
+  <h1 id="Gubb_Controls_DataGrid" data-uid="Gubb.Controls.DataGrid" class="text-break">Class DataGrid</h1>
+  <div class="markdown level0 summary"><p>Displays fixed-width columns of single-line text with one selected cell and at most one edit draft.</p>
+</div>
+  <div class="markdown level0 conceptual"></div>
+  <div class="inheritance">
+    <h5>Inheritance</h5>
+    <div class="level0"><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object">object</a></div>
+    <div class="level1"><a class="xref" href="Gubb.Ui.UiNode.html">UiNode</a></div>
+    <div class="level2"><a class="xref" href="Gubb.Ui.UiElement.html">UiElement</a></div>
+    <div class="level3"><span class="xref">DataGrid</span></div>
+  </div>
+  <div class="implements">
+    <h5>Implements</h5>
+    <div><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.idisposable">IDisposable</a></div>
+  </div>
+  <div class="inheritedMembers">
+    <h5>Inherited Members</h5>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_Tag">UiElement.Tag</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_Id">UiElement.Id</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_Classes">UiElement.Classes</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_InlineStyle">UiElement.InlineStyle</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_LocalStyle">UiElement.LocalStyle</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_IsHovered">UiElement.IsHovered</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_IsActive">UiElement.IsActive</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_IsFocused">UiElement.IsFocused</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_IsEnabled">UiElement.IsEnabled</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_TableColumnSpan">UiElement.TableColumnSpan</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_TableRowSpan">UiElement.TableRowSpan</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_ScrollOffsetY">UiElement.ScrollOffsetY</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_ScrollOffsetX">UiElement.ScrollOffsetX</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_ScrollBy_System_Double_">UiElement.ScrollBy(double)</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_ScrollBy_System_Double_System_Double_">UiElement.ScrollBy(double, double)</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_ScrollTo_System_Double_">UiElement.ScrollTo(double)</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_ScrollTo_System_Double_System_Double_">UiElement.ScrollTo(double, double)</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_AddClass_System_String_">UiElement.AddClass(string)</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_RemoveClass_System_String_">UiElement.RemoveClass(string)</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_SetClasses_System_Collections_Generic_IEnumerable_System_String__">UiElement.SetClasses(IEnumerable&lt;string&gt;)</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_TryGetEffectiveStyle__1_Gubb_Styling_StyleProperty___0__Gubb_Styling_EffectiveStyle___0___">UiElement.TryGetEffectiveStyle&lt;T&gt;(StyleProperty&lt;T&gt;, out EffectiveStyle&lt;T&gt;)</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_OnTreeAttached">UiElement.OnTreeAttached()</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_OnTreeDetaching">UiElement.OnTreeDetaching()</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_VerifyOwnerThreadAccess">UiElement.VerifyOwnerThreadAccess()</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_PointerWheel">UiElement.PointerWheel</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_OnPointerWheel_Gubb_Ui_UiPointerWheelEventArgs_">UiElement.OnPointerWheel(UiPointerWheelEventArgs)</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_InvalidatePaint">UiElement.InvalidatePaint()</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_InvalidateMeasure">UiElement.InvalidateMeasure()</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_MeasureIntrinsicContent_Gubb_Controls_CustomControlMeasureInput_">UiElement.MeasureIntrinsicContent(CustomControlMeasureInput)</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_BuildContentDrawing_Gubb_Controls_CustomControlPaintInput_Gubb_Controls_CustomDrawingBuilder_">UiElement.BuildContentDrawing(CustomControlPaintInput, CustomDrawingBuilder)</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_GetPlainTextContent">UiElement.GetPlainTextContent()</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_SetPlainTextContent_System_String_">UiElement.SetPlainTextContent(string)</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiNode.html#Gubb_Ui_UiNode_Parent">UiNode.Parent</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiNode.html#Gubb_Ui_UiNode_Children">UiNode.Children</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiNode.html#Gubb_Ui_UiNode_IsDisposed">UiNode.IsDisposed</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiNode.html#Gubb_Ui_UiNode_AddChild_Gubb_Ui_UiNode_">UiNode.AddChild(UiNode)</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiNode.html#Gubb_Ui_UiNode_InsertChild_System_Int32_Gubb_Ui_UiNode_">UiNode.InsertChild(int, UiNode)</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiNode.html#Gubb_Ui_UiNode_RemoveChild_Gubb_Ui_UiNode_">UiNode.RemoveChild(UiNode)</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiNode.html#Gubb_Ui_UiNode_Dispose">UiNode.Dispose()</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiNode.html#Gubb_Ui_UiNode_DisposeCore">UiNode.DisposeCore()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals(system-object)">object.Equals(object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals(system-object-system-object)">object.Equals(object, object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.gethashcode">object.GetHashCode()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.gettype">object.GetType()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.memberwiseclone">object.MemberwiseClone()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.referenceequals">object.ReferenceEquals(object, object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.tostring">object.ToString()</a>
+    </div>
+  </div>
+  <h6><strong>Namespace</strong>: <span class="xref">Gubb</span>.<a class="xref" href="Gubb.Controls.html">Controls</a></h6>
+  <h6><strong>Assembly</strong>: Gubb.dll</h6>
+  <h5 id="Gubb_Controls_DataGrid_syntax">Syntax</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public class DataGrid : UiElement, IDisposable</code></pre>
+  </div>
+  <h5 id="Gubb_Controls_DataGrid_remarks"><strong>Remarks</strong></h5>
+  <div class="markdown level0 remarks"><p>After attachment, use the grid's public members on its owning UI thread. Input columns and rows are copied; cell values are read through <a class="xref" href="Gubb.Controls.DataGrid.html#Gubb_Controls_DataGrid_GetCellText_System_Int32_System_Int32_">GetCellText(int, int)</a>. Realised row controls are managed by the grid rather than exposed as model objects.</p>
+</div>
+  <h3 id="constructors">Constructors
+</h3>
+  <a id="Gubb_Controls_DataGrid__ctor_" data-uid="Gubb.Controls.DataGrid.#ctor*"></a>
+  <h4 id="Gubb_Controls_DataGrid__ctor_Gubb_Compilation_CompiledControlConstruction_" data-uid="Gubb.Controls.DataGrid.#ctor(Gubb.Compilation.CompiledControlConstruction)">DataGrid(CompiledControlConstruction)</h4>
+  <div class="markdown level1 summary"><p>Initialises a derived grid from the complete model supplied by a compiled control factory.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">protected DataGrid(CompiledControlConstruction construction)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Compilation.CompiledControlConstruction.html">CompiledControlConstruction</a></td>
+        <td><span class="parametername">construction</span></td>
+        <td><p>The compiled grid's columns and rows.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Controls_DataGrid__ctor_Gubb_Compilation_CompiledControlConstruction__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Use the public constructor for a grid created directly by application code.</p>
+</div>
+  <a id="Gubb_Controls_DataGrid__ctor_" data-uid="Gubb.Controls.DataGrid.#ctor*"></a>
+  <h4 id="Gubb_Controls_DataGrid__ctor_System_Collections_Generic_IEnumerable_Gubb_Controls_DataGridColumn__System_Collections_Generic_IEnumerable_System_Collections_Generic_IReadOnlyList_System_String___" data-uid="Gubb.Controls.DataGrid.#ctor(System.Collections.Generic.IEnumerable{Gubb.Controls.DataGridColumn},System.Collections.Generic.IEnumerable{System.Collections.Generic.IReadOnlyList{System.String}})">DataGrid(IEnumerable&lt;DataGridColumn&gt;, IEnumerable&lt;IReadOnlyList&lt;string&gt;&gt;)</h4>
+  <div class="markdown level1 summary"><p>Creates a grid from column definitions and row values.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public DataGrid(IEnumerable&lt;DataGridColumn&gt; columns, IEnumerable&lt;IReadOnlyList&lt;string&gt;&gt; rows)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ienumerable-1">IEnumerable</a>&lt;<a class="xref" href="Gubb.Controls.DataGridColumn.html">DataGridColumn</a>&gt;</td>
+        <td><span class="parametername">columns</span></td>
+        <td><p>At least one column with a valid single-line header and positive finite width.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ienumerable-1">IEnumerable</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1">IReadOnlyList</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a>&gt;&gt;</td>
+        <td><span class="parametername">rows</span></td>
+        <td><p>Rows containing exactly one valid single-line value per column.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p><code class="paramref">columns</code> or <code class="paramref">rows</code> is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p>A cell value is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentexception">ArgumentException</a></td>
+        <td><p>A column or row is invalid, a row has the wrong number of cells, or widths are not positive finite values with a finite sum.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h3 id="properties">Properties
+</h3>
+  <a id="Gubb_Controls_DataGrid_CommitOnCellClick_" data-uid="Gubb.Controls.DataGrid.CommitOnCellClick*"></a>
+  <h4 id="Gubb_Controls_DataGrid_CommitOnCellClick" data-uid="Gubb.Controls.DataGrid.CommitOnCellClick">CommitOnCellClick</h4>
+  <div class="markdown level1 summary"><p>Gets or sets whether clicking another cell attempts to commit the current draft first.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public bool CommitOnCellClick { get; set; }</code></pre>
+  </div>
+  <h5 id="Gubb_Controls_DataGrid_CommitOnCellClick_remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Defaults to false, which discards the draft and selects the clicked cell. If true, clicking another cell first attempts validation and commit; the click is still blocked when that attempt returns false. A validation handler can cancel the draft or make its cell read-only, so a failed attempt does not always leave a draft.</p>
+</div>
+  <a id="Gubb_Controls_DataGrid_HasPendingEdit_" data-uid="Gubb.Controls.DataGrid.HasPendingEdit*"></a>
+  <h4 id="Gubb_Controls_DataGrid_HasPendingEdit" data-uid="Gubb.Controls.DataGrid.HasPendingEdit">HasPendingEdit</h4>
+  <div class="markdown level1 summary"><p>Gets whether a cell has an uncommitted edit draft.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public bool HasPendingEdit { get; }</code></pre>
+  </div>
+  <a id="Gubb_Controls_DataGrid_RowCount_" data-uid="Gubb.Controls.DataGrid.RowCount*"></a>
+  <h4 id="Gubb_Controls_DataGrid_RowCount" data-uid="Gubb.Controls.DataGrid.RowCount">RowCount</h4>
+  <div class="markdown level1 summary"><p>Gets the number of rows in the grid.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public int RowCount { get; }</code></pre>
+  </div>
+  <a id="Gubb_Controls_DataGrid_SelectedCell_" data-uid="Gubb.Controls.DataGrid.SelectedCell*"></a>
+  <h4 id="Gubb_Controls_DataGrid_SelectedCell" data-uid="Gubb.Controls.DataGrid.SelectedCell">SelectedCell</h4>
+  <div class="markdown level1 summary"><p>Gets the selected zero-based row and column, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> when there is no selection.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public (int Row, int Column)? SelectedCell { get; }</code></pre>
+  </div>
+  <a id="Gubb_Controls_DataGrid_SelectedRowKey_" data-uid="Gubb.Controls.DataGrid.SelectedRowKey*"></a>
+  <h4 id="Gubb_Controls_DataGrid_SelectedRowKey" data-uid="Gubb.Controls.DataGrid.SelectedRowKey">SelectedRowKey</h4>
+  <div class="markdown level1 summary"><p>Gets the selected row key, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> when there is no selection or the selected row is unkeyed.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public string? SelectedRowKey { get; }</code></pre>
+  </div>
+  <h3 id="methods">Methods
+</h3>
+  <a id="Gubb_Controls_DataGrid_AddRow_" data-uid="Gubb.Controls.DataGrid.AddRow*"></a>
+  <h4 id="Gubb_Controls_DataGrid_AddRow_System_Collections_Generic_IReadOnlyList_System_String__" data-uid="Gubb.Controls.DataGrid.AddRow(System.Collections.Generic.IReadOnlyList{System.String})">AddRow(IReadOnlyList&lt;string&gt;)</h4>
+  <div class="markdown level1 summary"><p>Appends a copied row to an unkeyed grid.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public void AddRow(IReadOnlyList&lt;string&gt; values)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1">IReadOnlyList</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a>&gt;</td>
+        <td><span class="parametername">values</span></td>
+        <td><p>Exactly one valid single-line value per column.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p><code class="paramref">values</code> is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p>A cell value is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentexception">ArgumentException</a></td>
+        <td><p>The row has the wrong number of cells or contains invalid text.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.invalidoperationexception">InvalidOperationException</a></td>
+        <td><p>The grid is in keyed mode.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Controls_DataGrid_AddRow_" data-uid="Gubb.Controls.DataGrid.AddRow*"></a>
+  <h4 id="Gubb_Controls_DataGrid_AddRow_System_String_System_Collections_Generic_IReadOnlyList_System_String__" data-uid="Gubb.Controls.DataGrid.AddRow(System.String,System.Collections.Generic.IReadOnlyList{System.String})">AddRow(string, IReadOnlyList&lt;string&gt;)</h4>
+  <div class="markdown level1 summary"><p>Adds a row to a keyed grid, or enters keyed mode when the grid is empty.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public void AddRow(string key, IReadOnlyList&lt;string&gt; values)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">key</span></td>
+        <td><p>A non-empty key unique within the grid under ordinal comparison.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1">IReadOnlyList</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a>&gt;</td>
+        <td><span class="parametername">values</span></td>
+        <td><p>Exactly one valid single-line value per column.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p><code class="paramref">key</code> or <code class="paramref">values</code> is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p>A cell value is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentexception">ArgumentException</a></td>
+        <td><p>The key is empty or already exists, or the row values are invalid.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.invalidoperationexception">InvalidOperationException</a></td>
+        <td><p>The grid is non-empty and unkeyed; apply a keyed snapshot before adding keyed rows.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Controls_DataGrid_CancelEdit_" data-uid="Gubb.Controls.DataGrid.CancelEdit*"></a>
+  <h4 id="Gubb_Controls_DataGrid_CancelEdit" data-uid="Gubb.Controls.DataGrid.CancelEdit">CancelEdit()</h4>
+  <div class="markdown level1 summary"><p>Discards the current edit draft and restores the committed cell value.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public void CancelEdit()</code></pre>
+  </div>
+  <a id="Gubb_Controls_DataGrid_GetCellText_" data-uid="Gubb.Controls.DataGrid.GetCellText*"></a>
+  <h4 id="Gubb_Controls_DataGrid_GetCellText_System_Int32_System_Int32_" data-uid="Gubb.Controls.DataGrid.GetCellText(System.Int32,System.Int32)">GetCellText(int, int)</h4>
+  <div class="markdown level1 summary"><p>Gets the committed value of a cell.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public string GetCellText(int row, int column)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int32">int</a></td>
+        <td><span class="parametername">row</span></td>
+        <td><p>The zero-based row index.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int32">int</a></td>
+        <td><span class="parametername">column</span></td>
+        <td><p>The zero-based column index.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentoutofrangeexception">ArgumentOutOfRangeException</a></td>
+        <td><p>Either index is outside its current range.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Controls_DataGrid_IsCellReadOnly_" data-uid="Gubb.Controls.DataGrid.IsCellReadOnly*"></a>
+  <h4 id="Gubb_Controls_DataGrid_IsCellReadOnly_System_Int32_System_Int32_" data-uid="Gubb.Controls.DataGrid.IsCellReadOnly(System.Int32,System.Int32)">IsCellReadOnly(int, int)</h4>
+  <div class="markdown level1 summary"><p>Gets whether a cell is read-only.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public bool IsCellReadOnly(int row, int column)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int32">int</a></td>
+        <td><span class="parametername">row</span></td>
+        <td><p>The zero-based row index.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int32">int</a></td>
+        <td><span class="parametername">column</span></td>
+        <td><p>The zero-based column index.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentoutofrangeexception">ArgumentOutOfRangeException</a></td>
+        <td><p>Either index is outside its current range.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Controls_DataGrid_OnCellChanged_" data-uid="Gubb.Controls.DataGrid.OnCellChanged*"></a>
+  <h4 id="Gubb_Controls_DataGrid_OnCellChanged_Gubb_Controls_DataGridCellChangedEventArgs_" data-uid="Gubb.Controls.DataGrid.OnCellChanged(Gubb.Controls.DataGridCellChangedEventArgs)">OnCellChanged(DataGridCellChangedEventArgs)</h4>
+  <div class="markdown level1 summary"><p>Raises <a class="xref" href="Gubb.Controls.DataGrid.html#Gubb_Controls_DataGrid_CellChanged">CellChanged</a>.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">protected virtual void OnCellChanged(DataGridCellChangedEventArgs args)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.DataGridCellChangedEventArgs.html">DataGridCellChangedEventArgs</a></td>
+        <td><span class="parametername">args</span></td>
+        <td><p>The committed cell change.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Controls_DataGrid_OnCellChanged_Gubb_Controls_DataGridCellChangedEventArgs__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Override to add behaviour; call <code>base.OnCellChanged(args)</code> to deliver the public event.</p>
+</div>
+  <a id="Gubb_Controls_DataGrid_OnCellValidating_" data-uid="Gubb.Controls.DataGrid.OnCellValidating*"></a>
+  <h4 id="Gubb_Controls_DataGrid_OnCellValidating_Gubb_Controls_DataGridCellValidatingEventArgs_" data-uid="Gubb.Controls.DataGrid.OnCellValidating(Gubb.Controls.DataGridCellValidatingEventArgs)">OnCellValidating(DataGridCellValidatingEventArgs)</h4>
+  <div class="markdown level1 summary"><p>Raises <a class="xref" href="Gubb.Controls.DataGrid.html#Gubb_Controls_DataGrid_CellValidating">CellValidating</a>.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">protected virtual void OnCellValidating(DataGridCellValidatingEventArgs args)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.DataGridCellValidatingEventArgs.html">DataGridCellValidatingEventArgs</a></td>
+        <td><span class="parametername">args</span></td>
+        <td><p>The cell draft that is about to be committed.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Controls_DataGrid_OnCellValidating_Gubb_Controls_DataGridCellValidatingEventArgs__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Override to add validation; call <code>base.OnCellValidating(args)</code> to deliver the public event and allow handlers to reject the commit.</p>
+</div>
+  <a id="Gubb_Controls_DataGrid_OnSelectionChanged_" data-uid="Gubb.Controls.DataGrid.OnSelectionChanged*"></a>
+  <h4 id="Gubb_Controls_DataGrid_OnSelectionChanged_Gubb_Controls_DataGridSelectionChangedEventArgs_" data-uid="Gubb.Controls.DataGrid.OnSelectionChanged(Gubb.Controls.DataGridSelectionChangedEventArgs)">OnSelectionChanged(DataGridSelectionChangedEventArgs)</h4>
+  <div class="markdown level1 summary"><p>Raises <a class="xref" href="Gubb.Controls.DataGrid.html#Gubb_Controls_DataGrid_SelectionChanged">SelectionChanged</a>.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">protected virtual void OnSelectionChanged(DataGridSelectionChangedEventArgs args)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.DataGridSelectionChangedEventArgs.html">DataGridSelectionChangedEventArgs</a></td>
+        <td><span class="parametername">args</span></td>
+        <td><p>The selection after the change.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Controls_DataGrid_OnSelectionChanged_Gubb_Controls_DataGridSelectionChangedEventArgs__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Override to add behaviour; call <code>base.OnSelectionChanged(args)</code> to deliver the public event.</p>
+</div>
+  <a id="Gubb_Controls_DataGrid_RemoveRow_" data-uid="Gubb.Controls.DataGrid.RemoveRow*"></a>
+  <h4 id="Gubb_Controls_DataGrid_RemoveRow_System_Int32_" data-uid="Gubb.Controls.DataGrid.RemoveRow(System.Int32)">RemoveRow(int)</h4>
+  <div class="markdown level1 summary"><p>Removes a row by its current zero-based index.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public void RemoveRow(int row)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int32">int</a></td>
+        <td><span class="parametername">row</span></td>
+        <td><p>The row index to remove.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Controls_DataGrid_RemoveRow_System_Int32__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Removing the row cancels its draft. If the row was selected, keyed mode clears selection; unkeyed mode selects the row now at that index, or the preceding final row.</p>
+</div>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentoutofrangeexception">ArgumentOutOfRangeException</a></td>
+        <td><p><code class="paramref">row</code> is outside the current row range.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Controls_DataGrid_SetAllocatedHeight_" data-uid="Gubb.Controls.DataGrid.SetAllocatedHeight*"></a>
+  <h4 id="Gubb_Controls_DataGrid_SetAllocatedHeight_System_Double_" data-uid="Gubb.Controls.DataGrid.SetAllocatedHeight(System.Double)">SetAllocatedHeight(double)</h4>
+  <div class="markdown level1 summary"><p>Sets the grid's total allocated height in logical pixels.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public void SetAllocatedHeight(double height)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.double">double</a></td>
+        <td><span class="parametername">height</span></td>
+        <td><p>The finite non-negative total height in logical pixels.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Controls_DataGrid_SetAllocatedHeight_System_Double__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>The allocation includes the visible validation band, header and horizontal scrollbar; the remaining height is assigned to the vertically scrolling rows area. The compiled default preserves the baseline header and rows viewport.</p>
+</div>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentoutofrangeexception">ArgumentOutOfRangeException</a></td>
+        <td><p>The height is negative or not finite.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Controls_DataGrid_SetCellReadOnly_" data-uid="Gubb.Controls.DataGrid.SetCellReadOnly*"></a>
+  <h4 id="Gubb_Controls_DataGrid_SetCellReadOnly_System_Int32_System_Int32_System_Boolean_" data-uid="Gubb.Controls.DataGrid.SetCellReadOnly(System.Int32,System.Int32,System.Boolean)">SetCellReadOnly(int, int, bool)</h4>
+  <div class="markdown level1 summary"><p>Sets whether a cell can be edited.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public void SetCellReadOnly(int row, int column, bool value)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int32">int</a></td>
+        <td><span class="parametername">row</span></td>
+        <td><p>The zero-based row index.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int32">int</a></td>
+        <td><span class="parametername">column</span></td>
+        <td><p>The zero-based column index.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></td>
+        <td><span class="parametername">value</span></td>
+        <td><p><a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> to prevent editing; otherwise <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">false</a>.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Controls_DataGrid_SetCellReadOnly_System_Int32_System_Int32_System_Boolean__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Making the active draft cell read-only cancels its draft.</p>
+</div>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentoutofrangeexception">ArgumentOutOfRangeException</a></td>
+        <td><p>Either index is outside its current range.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Controls_DataGrid_SetCellText_" data-uid="Gubb.Controls.DataGrid.SetCellText*"></a>
+  <h4 id="Gubb_Controls_DataGrid_SetCellText_System_Int32_System_Int32_System_String_" data-uid="Gubb.Controls.DataGrid.SetCellText(System.Int32,System.Int32,System.String)">SetCellText(int, int, string)</h4>
+  <div class="markdown level1 summary"><p>Sets a committed cell value directly.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public void SetCellText(int row, int column, string text)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int32">int</a></td>
+        <td><span class="parametername">row</span></td>
+        <td><p>The zero-based row index.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int32">int</a></td>
+        <td><span class="parametername">column</span></td>
+        <td><p>The zero-based column index.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">text</span></td>
+        <td><p>A valid single-line cell value.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Controls_DataGrid_SetCellText_System_Int32_System_Int32_System_String__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>If the assigned value differs from the committed value, any draft for that cell is cancelled first and <a class="xref" href="Gubb.Controls.DataGrid.html#Gubb_Controls_DataGrid_CellChanged">CellChanged</a> is raised. Assigning the committed value leaves a draft intact and raises no event.</p>
+</div>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p><code class="paramref">text</code> is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentoutofrangeexception">ArgumentOutOfRangeException</a></td>
+        <td><p>Either index is outside its current range.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentexception">ArgumentException</a></td>
+        <td><p><code class="paramref">text</code> is not valid single-line text.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Controls_DataGrid_SetRows_" data-uid="Gubb.Controls.DataGrid.SetRows*"></a>
+  <h4 id="Gubb_Controls_DataGrid_SetRows_System_Collections_Generic_IEnumerable_System_Collections_Generic_IReadOnlyList_System_String___" data-uid="Gubb.Controls.DataGrid.SetRows(System.Collections.Generic.IEnumerable{System.Collections.Generic.IReadOnlyList{System.String}})">SetRows(IEnumerable&lt;IReadOnlyList&lt;string&gt;&gt;)</h4>
+  <div class="markdown level1 summary"><p>Replaces the grid's rows with copied, unkeyed values.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public void SetRows(IEnumerable&lt;IReadOnlyList&lt;string&gt;&gt; rows)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ienumerable-1">IEnumerable</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1">IReadOnlyList</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a>&gt;&gt;</td>
+        <td><span class="parametername">rows</span></td>
+        <td><p>Rows containing exactly one valid single-line value per column.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Controls_DataGrid_SetRows_System_Collections_Generic_IEnumerable_System_Collections_Generic_IReadOnlyList_System_String____remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>This clears selection, cancels any draft and exits keyed mode. The replacement is validated before it is applied.</p>
+</div>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p><code class="paramref">rows</code> is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p>A cell value is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentexception">ArgumentException</a></td>
+        <td><p>A row is null, has the wrong number of cells, or contains invalid single-line text.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Controls_DataGrid_TryClearSelection_" data-uid="Gubb.Controls.DataGrid.TryClearSelection*"></a>
+  <h4 id="Gubb_Controls_DataGrid_TryClearSelection" data-uid="Gubb.Controls.DataGrid.TryClearSelection">TryClearSelection()</h4>
+  <div class="markdown level1 summary"><p>Clears selection without moving focus or scrolling the grid.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public bool TryClearSelection()</code></pre>
+  </div>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></td>
+        <td><p>False when a pending edit prevents clearing selection.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Controls_DataGrid_TryCommitEdit_" data-uid="Gubb.Controls.DataGrid.TryCommitEdit*"></a>
+  <h4 id="Gubb_Controls_DataGrid_TryCommitEdit" data-uid="Gubb.Controls.DataGrid.TryCommitEdit">TryCommitEdit()</h4>
+  <div class="markdown level1 summary"><p>Validates and commits the current edit draft.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public bool TryCommitEdit()</code></pre>
+  </div>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></td>
+        <td><p><a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> when there is no draft or the commit remains current through notification; <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">false</a> when validation rejects or invalidates the commit, including after a changed value has been written.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Controls_DataGrid_TryCommitEdit_remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>A validation rejection leaves the current draft available for correction unless the validation callback cancels it or makes its cell read-only. The callback can change the draft before this method returns. A changed draft is written before <a class="xref" href="Gubb.Controls.DataGrid.html#Gubb_Controls_DataGrid_CellChanged">CellChanged</a> is raised; a handler that removes the row or starts another edit can make this method return <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">false</a> after that write, so <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">false</a> does not mean the value was rolled back.</p>
+</div>
+  <a id="Gubb_Controls_DataGrid_TrySelectCell_" data-uid="Gubb.Controls.DataGrid.TrySelectCell*"></a>
+  <h4 id="Gubb_Controls_DataGrid_TrySelectCell_System_String_System_Int32_" data-uid="Gubb.Controls.DataGrid.TrySelectCell(System.String,System.Int32)">TrySelectCell(string, int)</h4>
+  <div class="markdown level1 summary"><p>Selects a keyed cell without moving focus or scrolling the grid.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public bool TrySelectCell(string rowKey, int column)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">rowKey</span></td>
+        <td><p>The row key, compared with ordinal string comparison.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int32">int</a></td>
+        <td><span class="parametername">column</span></td>
+        <td><p>The zero-based column index.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></td>
+        <td><p>False when the key is missing, keyed mode is inactive, or a pending edit prevents the change.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p><code class="paramref">rowKey</code> is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentexception">ArgumentException</a></td>
+        <td><p><code class="paramref">rowKey</code> is empty.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentoutofrangeexception">ArgumentOutOfRangeException</a></td>
+        <td><p><code class="paramref">column</code> is outside the column range.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Controls_DataGrid_TrySetKeyedRows_" data-uid="Gubb.Controls.DataGrid.TrySetKeyedRows*"></a>
+  <h4 id="Gubb_Controls_DataGrid_TrySetKeyedRows_System_Collections_Generic_IEnumerable_Gubb_Controls_DataGridKeyedRow__" data-uid="Gubb.Controls.DataGrid.TrySetKeyedRows(System.Collections.Generic.IEnumerable{Gubb.Controls.DataGridKeyedRow})">TrySetKeyedRows(IEnumerable&lt;DataGridKeyedRow&gt;)</h4>
+  <div class="markdown level1 summary"><p>Refreshes rows by ordinal key, retaining surviving row and editor identities.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public bool TrySetKeyedRows(IEnumerable&lt;DataGridKeyedRow&gt; snapshot)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ienumerable-1">IEnumerable</a>&lt;<a class="xref" href="Gubb.Controls.DataGridKeyedRow.html">DataGridKeyedRow</a>&gt;</td>
+        <td><span class="parametername">snapshot</span></td>
+        <td><p>The incoming keyed rows. The grid copies and validates this sequence before applying it.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></td>
+        <td><p><a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">false</a> when the snapshot conflicts with a pending edit or the source becomes stale during enumeration; otherwise <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a>.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p><code class="paramref">snapshot</code> is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p>A cell value is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentexception">ArgumentException</a></td>
+        <td><p>The snapshot contains null rows, duplicate keys, the wrong cell count, or invalid cell text.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h3 id="events">Events
+</h3>
+  <h4 id="Gubb_Controls_DataGrid_CellChanged" data-uid="Gubb.Controls.DataGrid.CellChanged">CellChanged</h4>
+  <div class="markdown level1 summary"><p>Raised synchronously after <a class="xref" href="Gubb.Controls.DataGrid.html#Gubb_Controls_DataGrid_SetCellText_System_Int32_System_Int32_System_String_">SetCellText(int, int, string)</a> changes a value or a draft commits a different value.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public event EventHandler&lt;DataGridCellChangedEventArgs&gt;? CellChanged</code></pre>
+  </div>
+  <h5 class="eventType">Event Type</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.eventhandler-1">EventHandler</a>&lt;<a class="xref" href="Gubb.Controls.DataGridCellChangedEventArgs.html">DataGridCellChangedEventArgs</a>&gt;</td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Controls_DataGrid_CellChanged_remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Assigning the existing value does not raise this event. A keyed snapshot refresh can update values without raising it.</p>
+</div>
+  <h4 id="Gubb_Controls_DataGrid_CellValidating" data-uid="Gubb.Controls.DataGrid.CellValidating">CellValidating</h4>
+  <div class="markdown level1 summary"><p>Raised synchronously before a draft is committed.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public event EventHandler&lt;DataGridCellValidatingEventArgs&gt;? CellValidating</code></pre>
+  </div>
+  <h5 class="eventType">Event Type</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.eventhandler-1">EventHandler</a>&lt;<a class="xref" href="Gubb.Controls.DataGridCellValidatingEventArgs.html">DataGridCellValidatingEventArgs</a>&gt;</td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Controls_DataGrid_CellValidating_remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>A handler can call <a class="xref" href="Gubb.Controls.DataGridCellValidatingEventArgs.html#Gubb_Controls_DataGridCellValidatingEventArgs_Reject_System_String_">Reject(string)</a> to keep the draft and prevent the cell value changing.</p>
+</div>
+  <h4 id="Gubb_Controls_DataGrid_SelectionChanged" data-uid="Gubb.Controls.DataGrid.SelectionChanged">SelectionChanged</h4>
+  <div class="markdown level1 summary"><p>Raised when the selected row identity, cell or current row index changes.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public event EventHandler&lt;DataGridSelectionChangedEventArgs&gt;? SelectionChanged</code></pre>
+  </div>
+  <h5 class="eventType">Event Type</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.eventhandler-1">EventHandler</a>&lt;<a class="xref" href="Gubb.Controls.DataGridSelectionChangedEventArgs.html">DataGridSelectionChangedEventArgs</a>&gt;</td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Controls_DataGrid_SelectionChanged_remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>The event arguments capture the current cell and key; they remain unchanged if the rows later move.</p>
+</div>
+  <h3 id="implements">Implements</h3>
+  <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.idisposable">IDisposable</a>
+  </div>
+
+</article></div>
+          </div>
+        </div>
+        <footer>Gubb 0.8.1 · APIs and compiled form formats may change.</footer>
+      </main>
+    </div>
+    <script src="styles/docfx.vendor.min.js"></script>
+    <script src="styles/main.js"></script>
+    <script src="styles/docfx.js"></script>
+  </body>
+</html>

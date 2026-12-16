@@ -1,0 +1,936 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark light">
+    <script src="../theme.js"></script>
+    <title>Class TextEditor — Gubb API</title>
+    <link rel="stylesheet" href="styles/docfx.css">
+    <link rel="stylesheet" href="../docs.css">
+    <link rel="stylesheet" href="../code.css">
+    <link rel="stylesheet" href="styles/gubb-api.css">
+    <meta property="docfx:navrel" content="toc.html">
+    <meta property="docfx:tocrel" content="toc.html">
+  <meta property="docfx:rel" content="">
+  
+  </head>
+  <body class="api-reference" data-spy="scroll" data-target="#affix" data-offset="120">
+    <a class="skip-link" href="#content">Skip to content</a>
+    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.1</a></header>
+    <div class="docs-layout">
+      <div class="api-sidebar">
+        <div class="api-search">
+          <form role="search" id="search">
+            <label for="search-query">Search API</label>
+            <input type="search" id="search-query" autocomplete="off" placeholder="Search API">
+          </form>
+          <div id="search-results" class="api-search-results" aria-label="API search results">
+            <div class="search-list">Search Results for <span></span></div>
+            <div class="sr-items" role="region" aria-label="Search results" aria-live="polite" tabindex="0"><p class="api-search-loading">Loading search index…</p></div>
+            <ul id="pagination" data-first="First" data-prev="Previous" data-next="Next" data-last="Last"></ul>
+          </div>
+        </div>
+        <nav class="docs-nav" aria-label="Documentation">
+          <a href="../index.html">Docs home</a>
+          <a href="index.html" aria-current="page">API reference</a>
+          <details class="api-type-menu">
+            <summary>Browse API types</summary>
+            <div class="sidenav hide-when-search" id="sidetoggle">
+              <div id="sidetoc"></div>
+            </div>
+          </details>
+          <details class="guide-menu" open>
+            <summary>Guides</summary>
+            <details class="guide-group">
+              <summary>Get started</summary>
+              <a href="../first-application.html">Your first Gubb app</a>
+              <a href="../form-authoring.html">Three ways to build a form</a>
+              <a href="../layout.html">Let the form resize</a>
+              <a href="../settings-form.html">Settings form</a>
+              <a href="../calculator.html">Calculator</a>
+              <a href="../build-and-distribute.html">Build and distribute</a>
+            </details>
+            <details class="guide-group">
+              <summary>Basics</summary>
+              <a href="../button.html">Button</a>
+              <a href="../label.html">Label</a>
+              <a href="../link-label.html">LinkLabel</a>
+              <a href="../check-box.html">CheckBox</a>
+              <a href="../radio-button.html">RadioButton</a>
+              <a href="../toggle-button.html">ToggleButton</a>
+            </details>
+            <details class="guide-group">
+              <summary>Text &amp; input</summary>
+              <a href="../text-box.html">TextBox</a>
+              <a href="../text-editor.html">TextEditor</a>
+              <a href="../numeric-up-down.html">NumericUpDown</a>
+              <a href="../domain-up-down.html">DomainUpDown</a>
+              <a href="../combo-box.html">ComboBox</a>
+              <a href="../drop-down-list.html">DropDownList</a>
+              <a href="../date-picker.html">DatePicker</a>
+              <a href="../calendar.html">Calendar</a>
+              <a href="../time-picker.html">TimePicker</a>
+              <a href="../colour-field.html">ColourField</a>
+              <a href="../colour-picker.html">ColourPicker</a>
+              <a href="../slider.html">Slider</a>
+            </details>
+            <details class="guide-group">
+              <summary>Lists &amp; data</summary>
+              <a href="../list-box.html">ListBox</a>
+              <a href="../list-view.html">ListView</a>
+              <a href="../tree-view.html">TreeView</a>
+              <a href="../data-grid.html">DataGrid</a>
+              <a href="../property-grid.html">PropertyGrid</a>
+            </details>
+            <details class="guide-group">
+              <summary>Display &amp; commands</summary>
+              <a href="../progress-bar.html">ProgressBar</a>
+              <a href="../image.html">Image</a>
+              <a href="../rectangle.html">Rectangle</a>
+              <a href="../rich-text-view.html">RichTextView</a>
+              <a href="../tool-bar.html">ToolBar</a>
+              <a href="../status-bar.html">StatusBar</a>
+              <a href="../bar-chart.html">BarChart</a>
+            </details>
+            <details class="guide-group">
+              <summary>Containers &amp; custom views</summary>
+              <a href="../tab-view.html">TabView</a>
+              <a href="../group-box.html">GroupBox</a>
+              <a href="../expander.html">Expander</a>
+              <a href="../split-container.html">SplitContainer</a>
+              <a href="../scroll-panel.html">ScrollPanel</a>
+              <a href="../scroll-bar.html">ScrollBar</a>
+              <a href="../scroll-viewport.html">ScrollViewport</a>
+              <a href="../custom-control.html">CustomControl</a>
+              <a href="../ui-file-browser.html">UiFileBrowser</a>
+              <a href="../ui-preview.html">UiPreview</a>
+              <a href="../vulkan-canvas-control.html">VulkanCanvasControl</a>
+              <a href="../hosted-vulkan-control.html">HostedVulkanControl</a>
+            </details>
+            <details class="guide-group">
+              <summary>Application guides</summary>
+              <a href="../components.html">Components</a>
+              <a href="../events.html">Events</a>
+              <a href="../binding.html">Binding</a>
+              <a href="../styling.html">Styling</a>
+              <a href="../themes-and-frames.html">Themes and frames</a>
+              <a href="../windows.html">Windows</a>
+              <a href="../designer.html">Designer</a>
+              <a href="../testing.html">Testing with UiPilot</a>
+              <a href="../recipes.html">Application recipes</a>
+              <a href="../compiled-format.html">Compiled form format</a>
+              <a href="../reference.html">Quick reference</a>
+            </details>
+          </details>
+          <a href="third-party-notices.html">Third-party notices</a>
+          <div id="navbar" class="docfx-navbar-contract" aria-hidden="true" style="display:none"><ul></ul></div>
+        </nav>
+      </div>
+      <main id="content" tabindex="-1" role="main">
+        <div class="api-page">
+          <div class="api-content-layout">
+            <details class="api-member-menu">
+              <summary>On this page</summary>
+              <nav class="bs-docs-sidebar" id="affix" aria-label="Members on this page">
+                <h5>In this article</h5>
+                <div></div>
+              </nav>
+            </details>
+            <div class="article"><article class="content wrap" id="_content" data-uid="Gubb.Controls.TextEditor">
+
+
+
+  <h1 id="Gubb_Controls_TextEditor" data-uid="Gubb.Controls.TextEditor" class="text-break">Class TextEditor</h1>
+  <div class="markdown level0 summary"><p>A multiline text editor with selection, scrolling, optional wrapping, undo history and syntax highlighting.</p>
+</div>
+  <div class="markdown level0 conceptual"></div>
+  <div class="inheritance">
+    <h5>Inheritance</h5>
+    <div class="level0"><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object">object</a></div>
+    <div class="level1"><a class="xref" href="Gubb.Ui.UiNode.html">UiNode</a></div>
+    <div class="level2"><a class="xref" href="Gubb.Ui.UiElement.html">UiElement</a></div>
+    <div class="level3"><a class="xref" href="Gubb.Controls.Control.html">Control</a></div>
+    <div class="level4"><span class="xref">TextEditor</span></div>
+  </div>
+  <div class="implements">
+    <h5>Implements</h5>
+    <div><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.idisposable">IDisposable</a></div>
+  </div>
+  <div class="inheritedMembers">
+    <h5>Inherited Members</h5>
+    <div>
+      <a class="xref" href="Gubb.Controls.Control.html#Gubb_Controls_Control_IsTabStop">Control.IsTabStop</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Controls.Control.html#Gubb_Controls_Control_ForceDrawWhenOffscreen">Control.ForceDrawWhenOffscreen</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_Tag">UiElement.Tag</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_Id">UiElement.Id</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_Classes">UiElement.Classes</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_InlineStyle">UiElement.InlineStyle</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_LocalStyle">UiElement.LocalStyle</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_IsHovered">UiElement.IsHovered</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_IsActive">UiElement.IsActive</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_IsFocused">UiElement.IsFocused</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_IsEnabled">UiElement.IsEnabled</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_TableColumnSpan">UiElement.TableColumnSpan</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_TableRowSpan">UiElement.TableRowSpan</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_ScrollOffsetY">UiElement.ScrollOffsetY</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_ScrollOffsetX">UiElement.ScrollOffsetX</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_ScrollBy_System_Double_">UiElement.ScrollBy(double)</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_ScrollBy_System_Double_System_Double_">UiElement.ScrollBy(double, double)</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_ScrollTo_System_Double_">UiElement.ScrollTo(double)</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_ScrollTo_System_Double_System_Double_">UiElement.ScrollTo(double, double)</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_AddClass_System_String_">UiElement.AddClass(string)</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_RemoveClass_System_String_">UiElement.RemoveClass(string)</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_SetClasses_System_Collections_Generic_IEnumerable_System_String__">UiElement.SetClasses(IEnumerable&lt;string&gt;)</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_TryGetEffectiveStyle__1_Gubb_Styling_StyleProperty___0__Gubb_Styling_EffectiveStyle___0___">UiElement.TryGetEffectiveStyle&lt;T&gt;(StyleProperty&lt;T&gt;, out EffectiveStyle&lt;T&gt;)</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_OnTreeAttached">UiElement.OnTreeAttached()</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_OnTreeDetaching">UiElement.OnTreeDetaching()</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_VerifyOwnerThreadAccess">UiElement.VerifyOwnerThreadAccess()</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_PointerWheel">UiElement.PointerWheel</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_OnPointerWheel_Gubb_Ui_UiPointerWheelEventArgs_">UiElement.OnPointerWheel(UiPointerWheelEventArgs)</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_InvalidatePaint">UiElement.InvalidatePaint()</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_InvalidateMeasure">UiElement.InvalidateMeasure()</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_MeasureIntrinsicContent_Gubb_Controls_CustomControlMeasureInput_">UiElement.MeasureIntrinsicContent(CustomControlMeasureInput)</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_BuildContentDrawing_Gubb_Controls_CustomControlPaintInput_Gubb_Controls_CustomDrawingBuilder_">UiElement.BuildContentDrawing(CustomControlPaintInput, CustomDrawingBuilder)</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_GetPlainTextContent">UiElement.GetPlainTextContent()</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_SetPlainTextContent_System_String_">UiElement.SetPlainTextContent(string)</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiNode.html#Gubb_Ui_UiNode_Parent">UiNode.Parent</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiNode.html#Gubb_Ui_UiNode_Children">UiNode.Children</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiNode.html#Gubb_Ui_UiNode_IsDisposed">UiNode.IsDisposed</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiNode.html#Gubb_Ui_UiNode_AddChild_Gubb_Ui_UiNode_">UiNode.AddChild(UiNode)</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiNode.html#Gubb_Ui_UiNode_InsertChild_System_Int32_Gubb_Ui_UiNode_">UiNode.InsertChild(int, UiNode)</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiNode.html#Gubb_Ui_UiNode_RemoveChild_Gubb_Ui_UiNode_">UiNode.RemoveChild(UiNode)</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiNode.html#Gubb_Ui_UiNode_Dispose">UiNode.Dispose()</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiNode.html#Gubb_Ui_UiNode_DisposeCore">UiNode.DisposeCore()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals(system-object)">object.Equals(object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals(system-object-system-object)">object.Equals(object, object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.gethashcode">object.GetHashCode()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.gettype">object.GetType()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.memberwiseclone">object.MemberwiseClone()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.referenceequals">object.ReferenceEquals(object, object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.tostring">object.ToString()</a>
+    </div>
+  </div>
+  <h6><strong>Namespace</strong>: <span class="xref">Gubb</span>.<a class="xref" href="Gubb.Controls.html">Controls</a></h6>
+  <h6><strong>Assembly</strong>: Gubb.dll</h6>
+  <h5 id="Gubb_Controls_TextEditor_syntax">Syntax</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public class TextEditor : Control, IDisposable</code></pre>
+  </div>
+  <h5 id="Gubb_Controls_TextEditor_remarks"><strong>Remarks</strong></h5>
+  <div class="markdown level0 remarks"><p>The parameterless constructor creates a private undo history. Pass a shared <a class="xref" href="Gubb.Controls.UndoHistory.html">UndoHistory</a> to coordinate history with other editors, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> to disable it. Text offsets are UTF-16 code-unit offsets aligned to text-element boundaries for selection operations.</p>
+</div>
+  <h3 id="constructors">Constructors
+</h3>
+  <a id="Gubb_Controls_TextEditor__ctor_" data-uid="Gubb.Controls.TextEditor.#ctor*"></a>
+  <h4 id="Gubb_Controls_TextEditor__ctor" data-uid="Gubb.Controls.TextEditor.#ctor">TextEditor()</h4>
+  <div class="markdown level1 summary"><p>Creates an editor with its own undo history.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public TextEditor()</code></pre>
+  </div>
+  <a id="Gubb_Controls_TextEditor__ctor_" data-uid="Gubb.Controls.TextEditor.#ctor*"></a>
+  <h4 id="Gubb_Controls_TextEditor__ctor_Gubb_Controls_UndoHistory_" data-uid="Gubb.Controls.TextEditor.#ctor(Gubb.Controls.UndoHistory)">TextEditor(UndoHistory?)</h4>
+  <div class="markdown level1 summary"><p>Creates an editor with the supplied undo history.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public TextEditor(UndoHistory? undoHistory)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.UndoHistory.html">UndoHistory</a></td>
+        <td><span class="parametername">undoHistory</span></td>
+        <td><p>The history shared with this editor, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> to disable undo and redo.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h3 id="properties">Properties
+</h3>
+  <a id="Gubb_Controls_TextEditor_CaretIndex_" data-uid="Gubb.Controls.TextEditor.CaretIndex*"></a>
+  <h4 id="Gubb_Controls_TextEditor_CaretIndex" data-uid="Gubb.Controls.TextEditor.CaretIndex">CaretIndex</h4>
+  <div class="markdown level1 summary"><p>Gets the grapheme-aligned UTF-16 active caret of the current selection.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public int CaretIndex { get; }</code></pre>
+  </div>
+  <a id="Gubb_Controls_TextEditor_Highlighting_" data-uid="Gubb.Controls.TextEditor.Highlighting*"></a>
+  <h4 id="Gubb_Controls_TextEditor_Highlighting" data-uid="Gubb.Controls.TextEditor.Highlighting">Highlighting</h4>
+  <div class="markdown level1 summary"><p>Gets or sets the syntax-highlighting definition applied to the document.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public TextEditorHighlighting? Highlighting { get; set; }</code></pre>
+  </div>
+  <h5 id="Gubb_Controls_TextEditor_Highlighting_remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>A definition that cannot be applied leaves the text usable without that highlighting and reports the reason through <a class="xref" href="Gubb.Controls.TextEditor.html#Gubb_Controls_TextEditor_HighlightingDiagnostic">HighlightingDiagnostic</a>.</p>
+</div>
+  <a id="Gubb_Controls_TextEditor_HighlightingDiagnostic_" data-uid="Gubb.Controls.TextEditor.HighlightingDiagnostic*"></a>
+  <h4 id="Gubb_Controls_TextEditor_HighlightingDiagnostic" data-uid="Gubb.Controls.TextEditor.HighlightingDiagnostic">HighlightingDiagnostic</h4>
+  <div class="markdown level1 summary"><p>Gets the current highlighting fallback diagnostic, if the definition could not be applied.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public string? HighlightingDiagnostic { get; }</code></pre>
+  </div>
+  <a id="Gubb_Controls_TextEditor_IsReadOnly_" data-uid="Gubb.Controls.TextEditor.IsReadOnly*"></a>
+  <h4 id="Gubb_Controls_TextEditor_IsReadOnly" data-uid="Gubb.Controls.TextEditor.IsReadOnly">IsReadOnly</h4>
+  <div class="markdown level1 summary"><p>Gets or sets whether user input is prevented from editing the text.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public bool IsReadOnly { get; set; }</code></pre>
+  </div>
+  <h5 id="Gubb_Controls_TextEditor_IsReadOnly_remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>This setting does not block programmatic assignments to <a class="xref" href="Gubb.Controls.TextEditor.html#Gubb_Controls_TextEditor_Text">Text</a>, <a class="xref" href="Gubb.Controls.TextEditor.html#Gubb_Controls_TextEditor_ResetDocument_System_String_">ResetDocument(string)</a> or <a class="xref" href="Gubb.Controls.TextEditor.html#Gubb_Controls_TextEditor_ReplaceSelection_System_String_">ReplaceSelection(string)</a>.</p>
+</div>
+  <a id="Gubb_Controls_TextEditor_MaxLength_" data-uid="Gubb.Controls.TextEditor.MaxLength*"></a>
+  <h4 id="Gubb_Controls_TextEditor_MaxLength" data-uid="Gubb.Controls.TextEditor.MaxLength">MaxLength</h4>
+  <div class="markdown level1 summary"><p>Gets or sets the maximum text length accepted from user input.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public int? MaxLength { get; set; }</code></pre>
+  </div>
+  <h5 class="propertyValue">Property Value</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int32">int</a>?</td>
+        <td><p>The limit in UTF-16 code units, counting each CRLF pair as one, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> for no limit.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Controls_TextEditor_MaxLength_remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>The limit constrains user edits; programmatic text replacement is not truncated by it.</p>
+</div>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentoutofrangeexception">ArgumentOutOfRangeException</a></td>
+        <td><p>The value is less than zero.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Controls_TextEditor_Placeholder_" data-uid="Gubb.Controls.TextEditor.Placeholder*"></a>
+  <h4 id="Gubb_Controls_TextEditor_Placeholder" data-uid="Gubb.Controls.TextEditor.Placeholder">Placeholder</h4>
+  <div class="markdown level1 summary"><p>Gets or sets display-only text shown while <a class="xref" href="Gubb.Controls.TextEditor.html#Gubb_Controls_TextEditor_Text">Text</a> is empty.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public string Placeholder { get; set; }</code></pre>
+  </div>
+  <h5 id="Gubb_Controls_TextEditor_Placeholder_remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>The placeholder is drawn using the editor's prepared text geometry and does not become document text.</p>
+</div>
+  <a id="Gubb_Controls_TextEditor_SelectionAnchor_" data-uid="Gubb.Controls.TextEditor.SelectionAnchor*"></a>
+  <h4 id="Gubb_Controls_TextEditor_SelectionAnchor" data-uid="Gubb.Controls.TextEditor.SelectionAnchor">SelectionAnchor</h4>
+  <div class="markdown level1 summary"><p>Gets the grapheme-aligned UTF-16 anchor of the current selection.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public int SelectionAnchor { get; }</code></pre>
+  </div>
+  <a id="Gubb_Controls_TextEditor_SelectionLength_" data-uid="Gubb.Controls.TextEditor.SelectionLength*"></a>
+  <h4 id="Gubb_Controls_TextEditor_SelectionLength" data-uid="Gubb.Controls.TextEditor.SelectionLength">SelectionLength</h4>
+  <div class="markdown level1 summary"><p>Gets the number of UTF-16 code units in the current selection.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public int SelectionLength { get; }</code></pre>
+  </div>
+  <a id="Gubb_Controls_TextEditor_SelectionStart_" data-uid="Gubb.Controls.TextEditor.SelectionStart*"></a>
+  <h4 id="Gubb_Controls_TextEditor_SelectionStart" data-uid="Gubb.Controls.TextEditor.SelectionStart">SelectionStart</h4>
+  <div class="markdown level1 summary"><p>Gets the lower UTF-16 offset of the current selection.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public int SelectionStart { get; }</code></pre>
+  </div>
+  <a id="Gubb_Controls_TextEditor_ShowHorizontalScrollBar_" data-uid="Gubb.Controls.TextEditor.ShowHorizontalScrollBar*"></a>
+  <h4 id="Gubb_Controls_TextEditor_ShowHorizontalScrollBar" data-uid="Gubb.Controls.TextEditor.ShowHorizontalScrollBar">ShowHorizontalScrollBar</h4>
+  <div class="markdown level1 summary"><p>Gets or sets whether this editor reserves and shows a horizontal scrollbar for overflowing unwrapped text.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public bool ShowHorizontalScrollBar { get; set; }</code></pre>
+  </div>
+  <h5 id="Gubb_Controls_TextEditor_ShowHorizontalScrollBar_remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>The default is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">false</a>. When enabled, the gutter remains reserved while unwrapped; Word Wrap hides the bar and returns that space to the text viewport.</p>
+</div>
+  <a id="Gubb_Controls_TextEditor_ShowVerticalScrollBar_" data-uid="Gubb.Controls.TextEditor.ShowVerticalScrollBar*"></a>
+  <h4 id="Gubb_Controls_TextEditor_ShowVerticalScrollBar" data-uid="Gubb.Controls.TextEditor.ShowVerticalScrollBar">ShowVerticalScrollBar</h4>
+  <div class="markdown level1 summary"><p>Gets or sets whether this editor reserves a themed vertical scrollbar gutter and shows the bar when its document overflows.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public bool ShowVerticalScrollBar { get; set; }</code></pre>
+  </div>
+  <h5 id="Gubb_Controls_TextEditor_ShowVerticalScrollBar_remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>The default is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">false</a>. When enabled, the gutter remains reserved for short documents so wrapping does not change when content starts to overflow.</p>
+</div>
+  <a id="Gubb_Controls_TextEditor_Text_" data-uid="Gubb.Controls.TextEditor.Text*"></a>
+  <h4 id="Gubb_Controls_TextEditor_Text" data-uid="Gubb.Controls.TextEditor.Text">Text</h4>
+  <div class="markdown level1 summary"><p>Gets or replaces the complete document text.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public string Text { get; set; }</code></pre>
+  </div>
+  <h5 id="Gubb_Controls_TextEditor_Text_remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>When the value changes, assignment clears the entire supplied undo history and resets the anchor and caret and both scroll offsets to zero. An unchanged assignment is a no-op. This programmatic operation is not restricted by <a class="xref" href="Gubb.Controls.TextEditor.html#Gubb_Controls_TextEditor_IsReadOnly">IsReadOnly</a> or <a class="xref" href="Gubb.Controls.TextEditor.html#Gubb_Controls_TextEditor_MaxLength">MaxLength</a>; use <a class="xref" href="Gubb.Controls.TextEditor.html#Gubb_Controls_TextEditor_ResetDocument_System_String_">ResetDocument(string)</a> to clear history and reset state even when the text is unchanged.</p>
+</div>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p>The assigned value is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentexception">ArgumentException</a></td>
+        <td><p>The text contains a value that the editor does not accept.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Controls_TextEditor_WordWrap_" data-uid="Gubb.Controls.TextEditor.WordWrap*"></a>
+  <h4 id="Gubb_Controls_TextEditor_WordWrap" data-uid="Gubb.Controls.TextEditor.WordWrap">WordWrap</h4>
+  <div class="markdown level1 summary"><p>Gets or sets whether text wraps to additional visual rows at the text viewport width.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public bool WordWrap { get; set; }</code></pre>
+  </div>
+  <h5 id="Gubb_Controls_TextEditor_WordWrap_remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Enabling wrapping resets horizontal scroll to zero and invalidates prepared text geometry.</p>
+</div>
+  <h3 id="methods">Methods
+</h3>
+  <a id="Gubb_Controls_TextEditor_GetViewport_" data-uid="Gubb.Controls.TextEditor.GetViewport*"></a>
+  <h4 id="Gubb_Controls_TextEditor_GetViewport_Gubb_Controls_CustomControlPaintInput_" data-uid="Gubb.Controls.TextEditor.GetViewport(Gubb.Controls.CustomControlPaintInput)">GetViewport(CustomControlPaintInput)</h4>
+  <div class="markdown level1 summary"><p>Gets the prepared visual rows intersecting the editor's current text viewport.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">protected TextEditorViewport GetViewport(CustomControlPaintInput input)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.CustomControlPaintInput.html">CustomControlPaintInput</a></td>
+        <td><span class="parametername">input</span></td>
+        <td><p>The current custom drawing input, whose content bounds define the viewport.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.TextEditorViewport.html">TextEditorViewport</a></td>
+        <td><p>A read-only snapshot of the current prepared text geometry and visible rows.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Controls_TextEditor_GetViewport_Gubb_Controls_CustomControlPaintInput__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Use the getter with the paint input for which the subclass is drawing. It reads Gubb's existing prepared geometry: rows carry hard logical-line indices and UTF-16 source ranges, including hard-break ownership. Wrapped rows share a logical-line index; empty and trailing lines are represented when they intersect the viewport. Row tops and baselines include vertical scrolling, while horizontal scroll is reported separately. The returned snapshot is copied and remains readable if retained, but does not update after later layout or scroll changes.</p>
+</div>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p><code class="paramref">input</code> is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Controls_TextEditor_OnOperationFailed_" data-uid="Gubb.Controls.TextEditor.OnOperationFailed*"></a>
+  <h4 id="Gubb_Controls_TextEditor_OnOperationFailed_Gubb_Controls_TextEditorOperationFailedEventArgs_" data-uid="Gubb.Controls.TextEditor.OnOperationFailed(Gubb.Controls.TextEditorOperationFailedEventArgs)">OnOperationFailed(TextEditorOperationFailedEventArgs)</h4>
+  <div class="markdown level1 summary"><p>Raises <a class="xref" href="Gubb.Controls.TextEditor.html#Gubb_Controls_TextEditor_OperationFailed">OperationFailed</a> for an operation the editor could not complete.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">protected virtual void OnOperationFailed(TextEditorOperationFailedEventArgs args)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.TextEditorOperationFailedEventArgs.html">TextEditorOperationFailedEventArgs</a></td>
+        <td><span class="parametername">args</span></td>
+        <td><p>The operation diagnostic.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Controls_TextEditor_OnOperationFailed_Gubb_Controls_TextEditorOperationFailedEventArgs__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Override to observe or extend failure notification. Call <code>base.OnOperationFailed(args)</code> to notify registered handlers.</p>
+</div>
+  <a id="Gubb_Controls_TextEditor_OnSelectionChanged_" data-uid="Gubb.Controls.TextEditor.OnSelectionChanged*"></a>
+  <h4 id="Gubb_Controls_TextEditor_OnSelectionChanged_Gubb_Controls_TextSelectionChangedEventArgs_" data-uid="Gubb.Controls.TextEditor.OnSelectionChanged(Gubb.Controls.TextSelectionChangedEventArgs)">OnSelectionChanged(TextSelectionChangedEventArgs)</h4>
+  <div class="markdown level1 summary"><p>Raises <a class="xref" href="Gubb.Controls.TextEditor.html#Gubb_Controls_TextEditor_SelectionChanged">SelectionChanged</a> after the anchor or active caret changes.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">protected virtual void OnSelectionChanged(TextSelectionChangedEventArgs args)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.TextSelectionChangedEventArgs.html">TextSelectionChangedEventArgs</a></td>
+        <td><span class="parametername">args</span></td>
+        <td><p>The immutable old and new anchor/caret values.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Controls_TextEditor_OnSelectionChanged_Gubb_Controls_TextSelectionChangedEventArgs__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Override to observe or extend selection notification. Call <code>base.OnSelectionChanged(args)</code> to notify registered handlers.</p>
+</div>
+  <a id="Gubb_Controls_TextEditor_OnTextChanged_" data-uid="Gubb.Controls.TextEditor.OnTextChanged*"></a>
+  <h4 id="Gubb_Controls_TextEditor_OnTextChanged_System_EventArgs_" data-uid="Gubb.Controls.TextEditor.OnTextChanged(System.EventArgs)">OnTextChanged(EventArgs)</h4>
+  <div class="markdown level1 summary"><p>Raises <a class="xref" href="Gubb.Controls.TextEditor.html#Gubb_Controls_TextEditor_TextChanged">TextChanged</a> after a document change.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">protected virtual void OnTextChanged(EventArgs args)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.eventargs">EventArgs</a></td>
+        <td><span class="parametername">args</span></td>
+        <td><p>The event arguments for this notification.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Controls_TextEditor_OnTextChanged_System_EventArgs__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Override to observe or extend text-change notification. Call <code>base.OnTextChanged(args)</code> to notify registered handlers.</p>
+</div>
+  <a id="Gubb_Controls_TextEditor_ReplaceSelection_" data-uid="Gubb.Controls.TextEditor.ReplaceSelection*"></a>
+  <h4 id="Gubb_Controls_TextEditor_ReplaceSelection_System_String_" data-uid="Gubb.Controls.TextEditor.ReplaceSelection(System.String)">ReplaceSelection(string)</h4>
+  <div class="markdown level1 summary"><p>Replaces the selection programmatically, regardless of read-only and maximum-length settings.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public void ReplaceSelection(string text)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">text</span></td>
+        <td><p>The replacement text.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Controls_TextEditor_ReplaceSelection_System_String__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>This programmatic replacement is atomic and is not restricted by <a class="xref" href="Gubb.Controls.TextEditor.html#Gubb_Controls_TextEditor_IsReadOnly">IsReadOnly</a> or <a class="xref" href="Gubb.Controls.TextEditor.html#Gubb_Controls_TextEditor_MaxLength">MaxLength</a>. If the replacement cannot be recorded within the attached history's limits, the text stays unchanged and <a class="xref" href="Gubb.Controls.TextEditor.html#Gubb_Controls_TextEditor_OperationFailed">OperationFailed</a> is raised.</p>
+</div>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p><code class="paramref">text</code> is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentexception">ArgumentException</a></td>
+        <td><p>The replacement contains malformed UTF-16.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Controls_TextEditor_ResetDocument_" data-uid="Gubb.Controls.TextEditor.ResetDocument*"></a>
+  <h4 id="Gubb_Controls_TextEditor_ResetDocument_System_String_" data-uid="Gubb.Controls.TextEditor.ResetDocument(System.String)">ResetDocument(string)</h4>
+  <div class="markdown level1 summary"><p>Loads a document and resets undo, redo, typing grouping, selection, caret and scroll, even when the text is unchanged.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public void ResetDocument(string text)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">text</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Controls_TextEditor_ResetDocument_System_String__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>This clears the entire supplied history if the editor shares one. It uses the same text and owner-thread rules as
+<a class="xref" href="Gubb.Controls.TextEditor.html#Gubb_Controls_TextEditor_Text">Text</a> and applies regardless of <a class="xref" href="Gubb.Controls.TextEditor.html#Gubb_Controls_TextEditor_IsReadOnly">IsReadOnly</a> and <a class="xref" href="Gubb.Controls.TextEditor.html#Gubb_Controls_TextEditor_MaxLength">MaxLength</a>.
+<a class="xref" href="Gubb.Controls.TextEditor.html#Gubb_Controls_TextEditor_TextChanged">TextChanged</a> is raised only when the text changes.</p>
+</div>
+  <a id="Gubb_Controls_TextEditor_Select_" data-uid="Gubb.Controls.TextEditor.Select*"></a>
+  <h4 id="Gubb_Controls_TextEditor_Select_System_Int32_System_Int32_" data-uid="Gubb.Controls.TextEditor.Select(System.Int32,System.Int32)">Select(int, int)</h4>
+  <div class="markdown level1 summary"><p>Selects a range whose endpoints are text-element boundaries.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public void Select(int start, int length)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int32">int</a></td>
+        <td><span class="parametername">start</span></td>
+        <td><p>The UTF-16 offset of the selection's lower endpoint.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int32">int</a></td>
+        <td><span class="parametername">length</span></td>
+        <td><p>The number of UTF-16 code units in the selected range.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentoutofrangeexception">ArgumentOutOfRangeException</a></td>
+        <td><p>The range is outside the document.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentexception">ArgumentException</a></td>
+        <td><p>Either endpoint is not a text-element boundary.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h3 id="events">Events
+</h3>
+  <h4 id="Gubb_Controls_TextEditor_OperationFailed" data-uid="Gubb.Controls.TextEditor.OperationFailed">OperationFailed</h4>
+  <div class="markdown level1 summary"><p>Raised when an editor operation cannot be completed, for example when an undo state exceeds history limits.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public event EventHandler&lt;TextEditorOperationFailedEventArgs&gt;? OperationFailed</code></pre>
+  </div>
+  <h5 class="eventType">Event Type</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.eventhandler-1">EventHandler</a>&lt;<a class="xref" href="Gubb.Controls.TextEditorOperationFailedEventArgs.html">TextEditorOperationFailedEventArgs</a>&gt;</td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h4 id="Gubb_Controls_TextEditor_SelectionChanged" data-uid="Gubb.Controls.TextEditor.SelectionChanged">SelectionChanged</h4>
+  <div class="markdown level1 summary"><p>Raised after the current anchor or active caret changes.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public event EventHandler&lt;TextSelectionChangedEventArgs&gt;? SelectionChanged</code></pre>
+  </div>
+  <h5 class="eventType">Event Type</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.eventhandler-1">EventHandler</a>&lt;<a class="xref" href="Gubb.Controls.TextSelectionChangedEventArgs.html">TextSelectionChangedEventArgs</a>&gt;</td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h4 id="Gubb_Controls_TextEditor_TextChanged" data-uid="Gubb.Controls.TextEditor.TextChanged">TextChanged</h4>
+  <div class="markdown level1 summary"><p>Raised after the document text changes.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public event EventHandler? TextChanged</code></pre>
+  </div>
+  <h5 class="eventType">Event Type</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.eventhandler">EventHandler</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Controls_TextEditor_TextChanged_remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Selection, scrolling, placeholder and style changes do not raise this event.</p>
+</div>
+  <h3 id="implements">Implements</h3>
+  <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.idisposable">IDisposable</a>
+  </div>
+  <h3 id="extensionmethods">Extension Methods</h3>
+  <div>
+      <a class="xref" href="Gubb.Controls.ControlMeasurementExtensions.html#Gubb_Controls_ControlMeasurementExtensions_Measure_Gubb_Controls_Control_System_Double_">ControlMeasurementExtensions.Measure(Control, double)</a>
+  </div>
+
+</article></div>
+          </div>
+        </div>
+        <footer>Gubb 0.8.1 · APIs and compiled form formats may change.</footer>
+      </main>
+    </div>
+    <script src="styles/docfx.vendor.min.js"></script>
+    <script src="styles/main.js"></script>
+    <script src="styles/docfx.js"></script>
+  </body>
+</html>

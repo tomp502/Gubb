@@ -2,9 +2,10 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <PackAsTool>true</PackAsTool>
+    <GubbBuildTool>true</GubbBuildTool>
     <ToolCommandName>gubb-build</ToolCommandName>
     <PackageId>Gubb.Build</PackageId>
-    <PackageVersion Condition="'$(PackageVersion)' == ''">0.8.0</PackageVersion>
+    <PackageVersion Condition="'$(PackageVersion)' == ''">$(Version)</PackageVersion>
     <PackageReadmeFile Condition="Exists('README.md')">README.md</PackageReadmeFile>
     <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
     <PackageLicenseExpression>GPL-3.0-only</PackageLicenseExpression>
@@ -12,7 +13,12 @@
     <Description>Gubb build and HTML compilation command-line tool.</Description>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Svg.Skia" />
+    <PackageReference Include="SkiaSharp" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Win32" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" />
     <None Include="../../src/Gubb.Html/THIRD-PARTY-NOTICES/**/*" Pack="true" PackagePath="THIRD-PARTY-NOTICES/%(Filename)%(Extension);contentFiles/any/any/THIRD-PARTY-NOTICES/%(Filename)%(Extension)" PackageCopyToOutput="true" PackageFlatten="false" BuildAction="None" />
+    <None Include="../../src/Gubb.Assets/THIRD-PARTY-NOTICES/**/*" Pack="true" PackagePath="THIRD-PARTY-NOTICES/%(Filename)%(Extension);contentFiles/any/any/THIRD-PARTY-NOTICES/%(Filename)%(Extension)" PackageCopyToOutput="true" PackageFlatten="false" BuildAction="None" />
     <None Include="../../LICENSE" Pack="true" PackagePath="LICENSE" />
     <None Include="../../THIRD-PARTY-NOTICES.txt" Pack="true" PackagePath="THIRD-PARTY-NOTICES.txt" />
     <ProjectReference Include="..\..\src\Gubb.Html\Gubb.Html.csproj" />

@@ -102,35 +102,31 @@ public sealed class FrameChromeManagedConformanceTests
             double availableBottom = titleHeight - (band.Border?.Bottom?.Width ?? 0) - Math.Max(band.PaddingBottom, 1);
             Assert.That(face.Y - availableTop, Is.EqualTo(availableBottom - face.Bottom).Within(.1),
                 "The face should be centred within the painted caption band while preserving equal colour gaps.");
-            VulkanFill[] slotFills = FillsWithin(drawing, slot).ToArray();
-            Assert.That(slotFills, Is.Not.Empty, $"Caption slot {i + 1} had no glyph marks.");
-            Assert.That(slotFills.Any(fill => Matches(fill, glyphs[i])), Is.True,
-                $"Caption slot {i + 1} did not draw its sampled glyph colour.");
+            VulkanImageDraw artwork = ImagesWithin(drawing, slot).Single();
+            CapturedIcon expectedArtwork = new[]
+                { palette.Minimise.GlyphImage!.Value, palette.Maximise.GlyphImage!.Value, palette.Close.GlyphImage!.Value }[i];
+            AssertArtwork(artwork, expectedArtwork, glyphs[i]);
         }
+
+        VulkanImageDraw[] buttonArtwork = slots.Select(slot => ImagesWithin(drawing, slot).Single()).ToArray();
+        Assert.That(AlphaMask(buttonArtwork[0]), Is.Not.EqualTo(AlphaMask(buttonArtwork[1])),
+            "Minimise and Maximise must retain distinct authored silhouettes.");
+        Assert.That(AlphaMask(buttonArtwork[1]), Is.Not.EqualTo(AlphaMask(buttonArtwork[2])),
+            "Maximise and Close must retain distinct authored silhouettes.");
+        Assert.That(AlphaMask(buttonArtwork[0]), Is.Not.EqualTo(AlphaMask(buttonArtwork[2])),
+            "Minimise and Close must retain distinct authored silhouettes.");
 
         Assert.That(faces[0].Area.X + faces[0].Area.Width, Is.LessThan(faces[1].Area.X),
             "Minimise and maximise faces should be separated.");
         Assert.That(faces[1].Area.X + faces[1].Area.Width, Is.LessThan(faces[2].Area.X),
             "Maximise and close faces should be separated.");
 
-        VulkanFill[] minimiseGlyph = FillsWithin(drawing, slots[0]).Where(fill => Matches(fill, glyphs[0])).ToArray();
-        VulkanFill[] maximiseGlyph = FillsWithin(drawing, slots[1]).Where(fill => Matches(fill, glyphs[1])).ToArray();
-        VulkanFill[] closeGlyph = FillsWithin(drawing, slots[2]).Where(fill => Matches(fill, glyphs[2])).ToArray();
-        Assert.That(minimiseGlyph.Any(fill => fill.Area.Width >= 4 && fill.Area.Width > fill.Area.Height), Is.True,
-            "Minimise should remain a short horizontal line.");
-        Assert.That(maximiseGlyph.Any(fill => fill.Area.Width > fill.Area.Height) &&
-            maximiseGlyph.Any(fill => fill.Area.Height > fill.Area.Width), Is.True,
-            "Maximise should retain a recognisable outlined square.");
-        PixelBounds[] closeMarks = closeGlyph.Select(fill => fill.Area)
-            .Where(area => area.Width <= 4 && area.Height <= 4).ToArray();
-        Assert.That(closeMarks.Length, Is.GreaterThan(4), "Close should retain the two strokes of its X glyph.");
-        Assert.That(Math.Abs(Span(closeMarks, horizontal: true) - Span(closeMarks, horizontal: false)), Is.LessThanOrEqualTo(4),
-            "The close X should remain balanced in both directions.");
-        Assert.That(Span(closeMarks, horizontal: true), Is.GreaterThan(8),
-            "The close X should use a longer, heavier diagonal than the earlier compact glyph.");
-
+        FrameThemePalette maximisedPalette = sampler.Sample([SuppliedThemes.WindowsXpBlue], UiNativeTargetKind.Win32,
+            active: true, hovered: 0, pressed: 0, contentWidth: width, contentHeight: height,
+            maximised: true);
         using var maximisedDrawing = new VulkanDrawingContext(1, 0, 0, new LogicalBounds(0, 0, width, height));
-        UiGeometrySnapshot maximisedGeometry = FrameGeometry(width, height, 1, 0, titleHeight, palette, maximised: true);
+        UiGeometrySnapshot maximisedGeometry = FrameGeometry(width, height, 1, 0, titleHeight,
+            maximisedPalette, maximised: true);
         UiFrameDrawing.DrawFrame(maximisedDrawing, maximisedGeometry, maximisedGeometry.Frame!);
         LogicalBounds maximisedSlot = UiFrameChromeLayout.ButtonBounds(2, width, 0, titleHeight,
             CaptionLayout.Ordinary);
@@ -138,10 +134,10 @@ public sealed class FrameChromeManagedConformanceTests
             box.Area.X >= maximisedSlot.X && box.Area.X + box.Area.Width <= maximisedSlot.Right);
         Assert.That(maximisedFace.Area.Y - maximisedSlot.Y, Is.EqualTo(2).Within(.1),
             "A borderless caption should retain a two-pixel top rim.");
-        int restoreMarkCount = FillsWithin(maximisedDrawing, maximisedSlot)
-            .Count(fill => Matches(fill, palette.Maximise.Glyph));
-        Assert.That(restoreMarkCount, Is.GreaterThan(maximiseGlyph.Length),
-            "A maximised window should replace the single maximise mark with the overlapping Restore mark.");
+        VulkanImageDraw restoreArtwork = ImagesWithin(maximisedDrawing, maximisedSlot).Single();
+        AssertArtwork(restoreArtwork, maximisedPalette.Maximise.GlyphImage!.Value, maximisedPalette.Maximise.Glyph);
+        Assert.That(AlphaMask(restoreArtwork), Is.Not.EqualTo(AlphaMask(buttonArtwork[1])),
+            "Maximised state must select the distinct authored Restore silhouette.");
     }
 
     [Test]
@@ -234,12 +230,23 @@ public sealed class FrameChromeManagedConformanceTests
             Assert.That(face.Area.Y + face.Area.Height, Is.LessThanOrEqualTo(titleHeight * scale + 1),
                 "The face must stay above the client content area.");
 
-            VulkanFill[] marks = FillsWithin(drawing, slot, scale).Where(fill => Matches(fill, glyphs[button - 1])).ToArray();
-            Assert.That(marks, Is.Not.Empty, $"Caption role {button} should keep its glyph on the narrow frame.");
-            Assert.That(marks.All(mark => mark.Area.X >= slot.X * scale - 1 &&
-                mark.Area.X + mark.Area.Width <= slot.Right * scale + 1 &&
-                mark.Area.Y >= slot.Y * scale - 1 && mark.Area.Y + mark.Area.Height <= titleHeight * scale + 1), Is.True,
-                $"Caption role {button} glyph should stay within its surviving slot and outside client content.");
+            VulkanImageDraw artwork = ImagesWithin(drawing, slot, scale).Single();
+            CapturedIcon expectedArtwork = button switch
+            {
+                1 => palette.Minimise.GlyphImage!.Value,
+                2 => palette.Maximise.GlyphImage!.Value,
+                _ => palette.Close.GlyphImage!.Value
+            };
+            AssertArtwork(artwork, expectedArtwork, glyphs[button - 1]);
+            Assert.That(artwork.Area.X, Is.GreaterThanOrEqualTo(slot.X * scale - 1));
+            Assert.That(artwork.Area.X + artwork.Area.Width, Is.LessThanOrEqualTo(slot.Right * scale + 1));
+            Assert.That(artwork.Area.Y, Is.GreaterThanOrEqualTo(slot.Y * scale - 1));
+            Assert.That(artwork.Area.Y + artwork.Area.Height, Is.LessThanOrEqualTo(titleHeight * scale + 1),
+                $"Caption role {button} artwork should stay within its surviving slot and outside client content.");
+            Assert.That(artwork.Clipping.X, Is.GreaterThanOrEqualTo(slot.X * scale - 1));
+            Assert.That(artwork.Clipping.X + artwork.Clipping.Width, Is.LessThanOrEqualTo(slot.Right * scale + 1));
+            Assert.That(artwork.Clipping.Y, Is.GreaterThanOrEqualTo(slot.Y * scale - 1));
+            Assert.That(artwork.Clipping.Y + artwork.Clipping.Height, Is.LessThanOrEqualTo(titleHeight * scale + 1));
         }
     }
 
@@ -487,6 +494,81 @@ public sealed class FrameChromeManagedConformanceTests
     }
 
     [Test]
+    public void Xp_caption_uses_authored_title_typography_and_none_then_restores_supplied_artwork()
+    {
+        const double width = 500, height = 300, border = 6, titleHeight = 32;
+        StyleSheet copy = new(SuppliedThemes.WindowsXpBlue.Rules, ThemeAppearance.Light);
+        StyleSheet authored = CompileStyleSheet("""
+            .gubb-frame-title { font-family: Fixture Serif; font-size: 19px; font-weight: 700; }
+            .gubb-frame-title-band {
+              -gubb-caption-frame-artwork: none;
+              background-image: none;
+              background-color: #83592f;
+            }
+            """);
+        using var sampler = new FrameThemeSampler();
+        FrameThemePalette customized = sampler.Sample([copy, authored], UiNativeTargetKind.Win32,
+            active: true, hovered: 0, pressed: 0, contentWidth: width, contentHeight: height);
+
+        Assert.That(customized.TitleFontFamily, Is.EqualTo("Fixture Serif"));
+        Assert.That(customized.TitleFontSize, Is.EqualTo(19));
+        Assert.That(customized.TitleFontWeight, Is.EqualTo(FontWeight.Bold));
+        Assert.That(customized.CaptionBand, Is.Not.Null);
+        Assert.That(customized.CaptionBand!.Value.ArtworkWinner, Is.True);
+        Assert.That(customized.CaptionBand.Value.Artwork, Is.EqualTo("none"));
+        Assert.That(customized.CaptionBand.Value.ImageWinner, Is.True);
+        Assert.That(customized.CaptionBand.Value.FillGradient, Is.Null);
+        RgbaColor titleBandFill = new(131, 89, 47, 255);
+        Assert.That(customized.CaptionBand.Value.Fill, Is.EqualTo(titleBandFill));
+
+        UiGeometrySnapshot customizedGeometry = FrameGeometry(width, height, 1, border, titleHeight, customized,
+            maximised: false);
+        using var drawing = new VulkanDrawingContext(1, 0, 0, new LogicalBounds(0, 0, width, height));
+        UiFrameDrawing.DrawFrame(drawing, customizedGeometry, customizedGeometry.Frame!);
+        FrameThemePartPalette band = customized.CaptionBand.Value;
+        double bandY = Math.Min(titleHeight, Math.Min(titleHeight, customized.Border?.Top?.Width ?? 0) +
+            (band.Border?.Top?.Width ?? 0));
+        double bandHeight = Math.Max(0, titleHeight - bandY - Math.Min(titleHeight, band.Border?.Bottom?.Width ?? 0));
+        var titleBandBounds = new LogicalBounds(0, bandY, width, bandHeight);
+        VulkanFill titleBandPaint = drawing.Operations.OfType<VulkanFill>().Single(fill =>
+            fill.Area == new PixelBounds((int)titleBandBounds.X, (int)titleBandBounds.Y,
+                (int)titleBandBounds.Width, (int)titleBandBounds.Height));
+        Assert.That(Matches(titleBandPaint, new RgbColor(titleBandFill.R, titleBandFill.G, titleBandFill.B)), Is.True,
+            "The title band must paint the authored literal colour in its resolved band bounds.");
+        VulkanText title = drawing.Operations.OfType<VulkanText>().Single(operation => operation.Text == "frame");
+        Assert.That(title.FontFamily, Is.EqualTo("Fixture Serif"));
+        Assert.That(title.FontSize, Is.EqualTo(19));
+        Assert.That(title.Weight, Is.EqualTo(FontWeight.Bold));
+
+        LogicalBounds[] buttonSlots = Enumerable.Range(1, 3)
+            .Select(button => UiFrameChromeLayout.ButtonBounds(button, width, border, titleHeight, CaptionLayout.Ordinary))
+            .ToArray();
+        VulkanImageDraw[] buttonGlyphs = buttonSlots.Select(slot => ImagesWithin(drawing, slot).Single()).ToArray();
+        FrameThemeButtonPalette[] buttonPalettes = [customized.Minimise, customized.Maximise, customized.Close];
+        for (int index = 0; index < buttonGlyphs.Length; index++)
+            AssertArtwork(buttonGlyphs[index], buttonPalettes[index].GlyphImage!.Value, buttonPalettes[index].Glyph);
+        Assert.That(ImagesWithin(drawing, titleBandBounds).Except(buttonGlyphs), Is.Empty,
+            "Suppressing title-band artwork must retain button glyph images without emitting a band raster image.");
+
+        FrameThemePalette reset = sampler.Sample([copy], UiNativeTargetKind.Win32, active: true, hovered: 0, pressed: 0,
+            contentWidth: width, contentHeight: height);
+        Assert.That(reset.CaptionBand, Is.Not.Null);
+        Assert.That(reset.CaptionBand!.Value.Artwork, Is.EqualTo("xp-blue"));
+        Assert.That(reset.TitleFontSize, Is.EqualTo(16));
+        Assert.That(reset.TitleFontWeight, Is.EqualTo(FontWeight.Normal));
+        Assert.That(customized.CaptionBand!.Value.Artwork, Is.EqualTo("none"));
+        Assert.That(customized.TitleFontFamily, Is.EqualTo("Fixture Serif"));
+
+        LogicalBounds customizedClose = UiFrameChromeLayout.ButtonBounds(3, width, border, titleHeight,
+            customized.CaptionLayout);
+        LogicalBounds resetClose = UiFrameChromeLayout.ButtonBounds(3, width, border, titleHeight, reset.CaptionLayout);
+        Assert.That(reset.CaptionLayout, Is.EqualTo(customized.CaptionLayout));
+        Assert.That(customizedClose, Is.EqualTo(resetClose));
+        Assert.That(UiFrameChromeLayout.HitButton(customizedClose.X + customizedClose.Width / 2,
+            customizedClose.Y + customizedClose.Height / 2, width, border, titleHeight, customized.CaptionLayout), Is.EqualTo(3));
+    }
+
+    [Test]
     public void Caption_icon_keeps_null_geometry_and_fits_rectangular_images_before_title()
     {
         var image = new DecodedRasterImage(32, 8, new byte[32 * 8 * 4]);
@@ -580,15 +662,16 @@ public sealed class FrameChromeManagedConformanceTests
             hovered: 0, pressed: 0, contentWidth: width, contentHeight: height);
 
         StyleSheet invalidFrame = CompileStyleSheet("""
-            .gubb-frame-button.gubb-frame-minimise {
-              background-image: linear-gradient(to bottom, #000000 0%, #ffffff 100%);
-            }
+            .gubb-frame-title { background-image: linear-gradient(to bottom, #000000 0%, #ffffff 100%); }
             """);
         IReadOnlyList<StyleSheet> invalidThemes = [invalidFrame];
         for (int attempt = 0; attempt < 2; attempt++)
         {
-            Assert.Throws<NotSupportedException>(() => sampler.Sample(invalidThemes, UiNativeTargetKind.Win32,
-                active: true, hovered: 0, pressed: 0, contentWidth: width, contentHeight: height));
+            NotSupportedException? exception = Assert.Throws<NotSupportedException>(() => sampler.Sample(invalidThemes,
+                UiNativeTargetKind.Win32, active: true, hovered: 0, pressed: 0,
+                contentWidth: width, contentHeight: height));
+            Assert.That(exception!.Message, Does.Contain("for frame title text"));
+            Assert.That(exception.Message, Does.Contain("winning selector '.gubb-frame-title'"));
         }
         FrameThemePalette initialAfterInvalid = sampler.Sample(initialThemes, UiNativeTargetKind.Win32, active: true,
             hovered: 0, pressed: 0, contentWidth: width, contentHeight: height);
@@ -610,26 +693,84 @@ public sealed class FrameChromeManagedConformanceTests
         Assert.That(UiFrameChromeLayout.ButtonBounds(3, width, border, titleHeight, final.CaptionLayout),
             Is.EqualTo(new LogicalBounds(954, 0, 43, 19)));
 
-        VulkanFill[] Paint(FrameThemePalette palette)
+        VulkanDrawOperation[] Paint(FrameThemePalette palette)
         {
             UiGeometrySnapshot geometry = FrameGeometry(width, height, 1, border, titleHeight, palette, maximised: false);
             using var drawing = new VulkanDrawingContext(1, 0, 0, new LogicalBounds(0, 0, width, height));
             UiFrameDrawing.DrawFrame(drawing, geometry, geometry.Frame!);
-            return drawing.Operations.OfType<VulkanFill>().ToArray();
+            return drawing.Operations.ToArray();
         }
 
-        Assert.That(initialAfterInvalid, Is.EqualTo(initial),
-            "Repeated rejection must leave the previous valid palette observable.");
-        Assert.That(Paint(initialAfterInvalid), Is.EqualTo(Paint(initial)),
+        AssertPaletteEquivalent(initial, initialAfterInvalid,
+            "Repeated rejection must leave every field of the previous valid palette observable.");
+        AssertPaintEquivalent(Paint(initialAfterInvalid), Paint(initial),
             "Repeated rejection must preserve the previous valid frame paint.");
 
         using var freshSampler = new FrameThemeSampler();
         FrameThemePalette freshFinal = freshSampler.Sample(finalThemes, UiNativeTargetKind.Win32, active: true,
             hovered: 0, pressed: 0, contentWidth: width, contentHeight: height);
-        Assert.That(final, Is.EqualTo(freshFinal),
-            "The accepted candidate must match a fresh sampler's palette.");
-        Assert.That(Paint(final), Is.EqualTo(Paint(freshFinal)),
+        AssertPaletteEquivalent(final, freshFinal,
+            "The accepted candidate must match a fresh sampler's complete palette.");
+        AssertPaintEquivalent(Paint(final), Paint(freshFinal),
             "The accepted candidate must match a fresh sampler's frame paint.");
+
+        static void AssertPaletteEquivalent(FrameThemePalette expected, FrameThemePalette actual, string message)
+        {
+            static FrameThemeButtonPalette WithoutImage(FrameThemeButtonPalette button) => button with { GlyphImage = null };
+            static FrameThemePalette WithoutImages(FrameThemePalette palette) => palette with
+            {
+                Minimise = WithoutImage(palette.Minimise),
+                Maximise = WithoutImage(palette.Maximise),
+                Close = WithoutImage(palette.Close)
+            };
+
+            Assert.That(WithoutImages(actual), Is.EqualTo(WithoutImages(expected)), message);
+            AssertButtonImage(expected.Minimise, actual.Minimise);
+            AssertButtonImage(expected.Maximise, actual.Maximise);
+            AssertButtonImage(expected.Close, actual.Close);
+
+            static void AssertButtonImage(FrameThemeButtonPalette expectedButton, FrameThemeButtonPalette actualButton)
+            {
+                CapturedIcon? expectedImage = expectedButton.GlyphImage;
+                CapturedIcon? actualImage = actualButton.GlyphImage;
+                Assert.That(actualImage is null, Is.EqualTo(expectedImage is null));
+                if (expectedImage is null || actualImage is null) return;
+                Assert.That(actualImage.Value.TintWithCurrentColor, Is.EqualTo(expectedImage.Value.TintWithCurrentColor));
+                Assert.That(actualImage.Value.Foreground, Is.EqualTo(expectedImage.Value.Foreground));
+                foreach ((int width, int height) in new[] { (16, 16), (24, 24) })
+                {
+                    DecodedRasterImage actualPixels = actualImage.Value.Resolve(width, height);
+                    DecodedRasterImage expectedPixels = expectedImage.Value.Resolve(width, height);
+                    Assert.That(actualPixels.Width, Is.EqualTo(expectedPixels.Width));
+                    Assert.That(actualPixels.Height, Is.EqualTo(expectedPixels.Height));
+                    Assert.That(actualPixels.RgbaPixels.ToArray(), Is.EqualTo(expectedPixels.RgbaPixels.ToArray()));
+                }
+            }
+        }
+
+        static void AssertPaintEquivalent(VulkanDrawOperation[] actual, VulkanDrawOperation[] expected, string message)
+        {
+            Assert.That(actual, Has.Length.EqualTo(expected.Length), message);
+            for (int index = 0; index < expected.Length; index++)
+            {
+                Assert.That(actual[index].GetType(), Is.EqualTo(expected[index].GetType()), $"{message} Operation {index} type.");
+                if (actual[index] is VulkanImageDraw actualImage && expected[index] is VulkanImageDraw expectedImage)
+                {
+                    Assert.That(actualImage.RoundedClip, Is.EqualTo(expectedImage.RoundedClip),
+                        $"{message} Image {index} rounded clip.");
+                    Assert.That(actualImage.Area, Is.EqualTo(expectedImage.Area), $"{message} Image {index} bounds.");
+                    Assert.That(actualImage.Clipping, Is.EqualTo(expectedImage.Clipping), $"{message} Image {index} clip.");
+                    Assert.That(actualImage.Source.Width, Is.EqualTo(expectedImage.Source.Width));
+                    Assert.That(actualImage.Source.Height, Is.EqualTo(expectedImage.Source.Height));
+                    Assert.That(actualImage.Source.RgbaPixels.ToArray(), Is.EqualTo(expectedImage.Source.RgbaPixels.ToArray()),
+                        $"{message} Image {index} pixels.");
+                }
+                else
+                {
+                    Assert.That(actual[index], Is.EqualTo(expected[index]), $"{message} Operation {index}.");
+                }
+            }
+        }
     }
 
     [Test]
@@ -756,11 +897,32 @@ public sealed class FrameChromeManagedConformanceTests
     private static bool Matches(VulkanFill fill, RgbColor colour) =>
         fill.R == colour.R / 255f && fill.G == colour.G / 255f && fill.B == colour.B / 255f;
 
-    private static IEnumerable<VulkanFill> FillsWithin(VulkanDrawingContext drawing, LogicalBounds bounds, double scale = 1) =>
-        drawing.Operations.OfType<VulkanFill>().Where(fill => fill.Area.X >= bounds.X * scale && fill.Area.Y >= bounds.Y * scale &&
-            fill.Area.X + fill.Area.Width <= bounds.Right * scale && fill.Area.Y + fill.Area.Height <= bounds.Bottom * scale);
+    private static VulkanImageDraw[] ImagesWithin(VulkanDrawingContext drawing, LogicalBounds bounds, double scale = 1) =>
+        drawing.Operations.OfType<VulkanImageDraw>().Where(image =>
+            image.Area.X >= bounds.X * scale - 1 && image.Area.Y >= bounds.Y * scale - 1 &&
+            image.Area.X + image.Area.Width <= bounds.Right * scale + 1 &&
+            image.Area.Y + image.Area.Height <= bounds.Bottom * scale + 1).ToArray();
 
-    private static float Span(PixelBounds[] areas, bool horizontal) => horizontal
-        ? areas.Max(area => area.X + area.Width) - areas.Min(area => area.X)
-        : areas.Max(area => area.Y + area.Height) - areas.Min(area => area.Y);
+    private static void AssertArtwork(VulkanImageDraw actual, CapturedIcon expected, RgbColor tint)
+    {
+        byte[] pixels = actual.Source.RgbaPixels.ToArray();
+        int width = Math.Max(1, (int)Math.Ceiling(actual.Area.Width));
+        int height = Math.Max(1, (int)Math.Ceiling(actual.Area.Height));
+        DecodedRasterImage expectedPixels = expected.Resolve(width, height);
+        Assert.That(actual.Source.Width, Is.EqualTo(expectedPixels.Width));
+        Assert.That(actual.Source.Height, Is.EqualTo(expectedPixels.Height));
+        Assert.That(pixels, Is.EqualTo(expectedPixels.RgbaPixels.ToArray()),
+            "DrawImage should carry the resolved CaptionArtworkImage pixels.");
+        int[] visible = Enumerable.Range(0, pixels.Length / 4).Where(index => pixels[index * 4 + 3] != 0).ToArray();
+        Assert.That(visible, Is.Not.Empty, "Caption artwork must contain visible pixels.");
+        Assert.That(visible.All(index => pixels[index * 4] == tint.R && pixels[index * 4 + 1] == tint.G &&
+            pixels[index * 4 + 2] == tint.B), Is.True, "Caption artwork should use the selected current-colour tint.");
+    }
+
+    private static byte[] AlphaMask(VulkanImageDraw image)
+    {
+        byte[] pixels = image.Source.RgbaPixels.ToArray();
+        return Enumerable.Range(0, pixels.Length / 4).Select(index => pixels[index * 4 + 3]).ToArray();
+    }
+
 }

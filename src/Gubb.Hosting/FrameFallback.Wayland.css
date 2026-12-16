@@ -1,6 +1,11 @@
-.gubb-frame { color: #ffffff; background-color: #383838; }
+.gubb-frame { color: #ffffff; background-color: #383838; border: 1px solid #606060; }
 .gubb-frame.gubb-frame-inactive { background-color: #212121; }
+.gubb-frame-title { font-size: 16px; font-weight: normal; }
 .gubb-frame-button { color: #e6e6e6; }
 .gubb-frame-button.gubb-frame-close { color: #f2a6a6; }
+.gubb-frame-button.gubb-frame-minimise { -gubb-caption-artwork-image: url("../Gubb/Themes/Assets/Tabler/minus.svg") currentColor; }
+.gubb-frame-button.gubb-frame-maximise { -gubb-caption-artwork-image: url("../Gubb/Themes/Assets/Tabler/square.svg") currentColor; }
+.gubb-frame-button.gubb-frame-close { -gubb-caption-artwork-image: url("../Gubb/Themes/Assets/Tabler/x.svg") currentColor; }
+.gubb-frame.gubb-frame-maximised .gubb-frame-button.gubb-frame-maximise { -gubb-caption-artwork-image: url("../Gubb/Themes/Assets/Tabler/squares.svg") currentColor; }
 .gubb-frame-button:hover { background-color: #474747; }
 .gubb-frame-button:active { background-color: #595959; }

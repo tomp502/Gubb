@@ -1,14 +1,14 @@
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][string] $TestScripterPath,
+    [Parameter(Mandatory)][string] $UiPilotRunnerPath,
     [Parameter(Mandatory)][string] $PlaygroundPath
 )
 
 $ErrorActionPreference = 'Stop'
-foreach ($path in @($TestScripterPath, $PlaygroundPath)) {
+foreach ($path in @($UiPilotRunnerPath, $PlaygroundPath)) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "File not found: $path" }
 }
-$testScripter = (Resolve-Path -LiteralPath $TestScripterPath).Path
+$uiPilotRunner = (Resolve-Path -LiteralPath $UiPilotRunnerPath).Path
 $playground = (Resolve-Path -LiteralPath $PlaygroundPath).Path
 $rendererNames = @{ vulkan = 'Vulkan'; gdi = 'GDI' }
 $frameNames = @{ native = 'native'; gubb = 'Gubb-drawn'; frameless = 'frameless' }
@@ -50,7 +50,7 @@ $rows = @(
 $failures = 0
 
 foreach ($row in $rows) {
-    $start = [System.Diagnostics.ProcessStartInfo]::new($testScripter)
+    $start = [System.Diagnostics.ProcessStartInfo]::new($uiPilotRunner)
     $start.UseShellExecute = $false
     $start.RedirectStandardOutput = $true
     $start.RedirectStandardError = $true

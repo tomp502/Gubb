@@ -10,37 +10,79 @@ public sealed partial class UiWindow
     public ValueTask<UiFilePickerResult> PickFileAsync(UiFilePickerOptions options,
         CancellationToken cancellationToken = default)
     {
+        FilePickerRequest? request = StartFilePicker(options, multipleSelection: false, cancellationToken, out UiFilePickerResult immediate);
+        return request is null ? ValueTask.FromResult(immediate) : request.SingleValueTask;
+    }
+
+    /// <summary>Opens a Gubb-drawn picker that returns several files from its current directory.</summary>
+    /// <param name="options">Open-mode picker options.</param>
+    /// <param name="cancellationToken">Cancels this picker operation.</param>
+    /// <remarks>The Gubb picker selects files from its current directory. It returns at most 512 distinct paths.
+    /// Native providers currently return <see cref="UiFilePickerStatus.Unsupported"/>.</remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="options"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="options"/> does not request Open mode.</exception>
+    public ValueTask<UiFilePickerMultipleResult> PickFilesAsync(UiFilePickerOptions options,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        if (options.Mode != UiFilePickerMode.Open)
+            throw new ArgumentException("Selecting several files is supported only in Open mode.", nameof(options));
+        FilePickerRequest? request = StartFilePicker(options, multipleSelection: true, cancellationToken, out UiFilePickerResult immediate);
+        return request is null
+            ? ValueTask.FromResult(UiFilePickerMultipleResult.FromSingle(immediate))
+            : request.MultipleValueTask;
+    }
+
+    private FilePickerRequest? StartFilePicker(UiFilePickerOptions options, bool multipleSelection,
+        CancellationToken cancellationToken, out UiFilePickerResult immediate)
+    {
         ArgumentNullException.ThrowIfNull(options);
         Verify();
         if (_state != UiWindowState.Open || _context.IsRetained || cancellationToken.IsCancellationRequested)
-            return ValueTask.FromResult(UiFilePickerResult.Create(UiFilePickerStatus.Cancelled));
+        {
+            immediate = UiFilePickerResult.Create(UiFilePickerStatus.Cancelled);
+            return null;
+        }
         if (options.Provider == UiFilePickerProvider.Native)
-            return ValueTask.FromResult(UiFilePickerResult.Create(UiFilePickerStatus.Unsupported,
-                "Native file pickers are not available yet."));
+        {
+            immediate = UiFilePickerResult.Create(UiFilePickerStatus.Unsupported, "Native file pickers are not available yet.");
+            return null;
+        }
         if (_filePickerRequest is not null || _ownerModalReservation is not null || _prompt is not null ||
             _nativeClosing is not null || _interactionsStopped)
-            return ValueTask.FromResult(UiFilePickerResult.Create(UiFilePickerStatus.Busy));
+        {
+            immediate = UiFilePickerResult.Create(UiFilePickerStatus.Busy);
+            return null;
+        }
         if (_geometry is null || _coordinator is null || _renderSession is null)
-            return ValueTask.FromResult(UiFilePickerResult.Create(UiFilePickerStatus.Unsupported));
+        {
+            immediate = UiFilePickerResult.Create(UiFilePickerStatus.Unsupported);
+            return null;
+        }
         try { ValidateOwnerModalFrame(UiFrameMode.GubbDrawn); }
         catch (NotSupportedException error)
         {
-            return ValueTask.FromResult(UiFilePickerResult.Create(UiFilePickerStatus.Unsupported, error.Message));
+            immediate = UiFilePickerResult.Create(UiFilePickerStatus.Unsupported, error.Message);
+            return null;
         }
 
         using var operation = EnterOperation();
         if (_state != UiWindowState.Open || _context.IsRetained)
-            return ValueTask.FromResult(UiFilePickerResult.Create(UiFilePickerStatus.Cancelled));
-        var request = new FilePickerRequest(this, options, _posts ?? throw new InvalidOperationException("The window is not open."), cancellationToken);
+        {
+            immediate = UiFilePickerResult.Create(UiFilePickerStatus.Cancelled);
+            return null;
+        }
+        var request = new FilePickerRequest(this, options, _posts ?? throw new InvalidOperationException("The window is not open."), cancellationToken, multipleSelection);
+        immediate = UiFilePickerResult.Create(UiFilePickerStatus.Cancelled);
         _filePickerRequest = request;
         request.Starting = true;
         request.RegisterCancellation();
-        if (request.IsTerminal) return request.ValueTask;
+        if (request.IsTerminal) return request;
         if (request.CancellationPending || cancellationToken.IsCancellationRequested)
         {
             request.Starting = false;
             FinishFilePickerStart(request, UiFilePickerStatus.Cancelled, null);
-            return request.ValueTask;
+            return request;
         }
 
         try
@@ -50,12 +92,17 @@ public sealed partial class UiWindow
                 options.StartingDirectory, rememberedFolder,
                 path => _context.ClearLastFilePickerFolder(path, rememberedRevision), options.SuggestedFileName,
                 options.Filters.Select(filter => new FilePickerBrowserFilter(filter.Label, filter.Extensions)).ToArray(),
-                current => BeginFilePickerValidation(request, current),
+                current =>
+                {
+                    if (multipleSelection) BeginMultipleFilePickerValidation(request, current);
+                    else BeginFilePickerValidation(request, current);
+                },
                 (current, pickerChild) => IsCurrentFilePicker(request, current) && ReferenceEquals(request.Child, pickerChild),
-                () => request.ValidationPending);
+                () => request.ValidationPending, multipleSelection: multipleSelection);
             request.Browser = browser;
             request.BrowserRevisionChanged = () => OnFilePickerSelectionRevisionChanged(request, browser);
             browser.SelectionRevisionChanged += request.BrowserRevisionChanged;
+            browser.Content.Root.SetStyleSheets(options.AuthorStyleSheets);
             browser.Content.Root.SetOwnerInheritedThemeStyleSheets(Content.Root.ThemeStyleSheets);
             UiWindow? child = TryOpenOwnerModalChild(browser.Content,
                 new UiWindowOptions(options.Mode == UiFilePickerMode.Open ? "Open file" : "Save as", 760, 590)
@@ -81,7 +128,7 @@ public sealed partial class UiWindow
                     FinishFilePickerStart(request, status,
                         status == UiFilePickerStatus.Failed ? "The file picker could not be opened." : null);
                 }
-                return request.ValueTask;
+                return request;
             }
             request.Child = child;
             request.ChildNativeWindow = child._native;
@@ -106,9 +153,9 @@ public sealed partial class UiWindow
             }
             else if (request.Child is { State: UiWindowState.Open } child)
             {
-                request.PendingResult = cancellationToken.IsCancellationRequested || _state != UiWindowState.Open
+                request.SetPendingResult(cancellationToken.IsCancellationRequested || _state != UiWindowState.Open
                     ? UiFilePickerResult.Create(UiFilePickerStatus.Cancelled)
-                    : UiFilePickerResult.Create(UiFilePickerStatus.Failed, error.Message);
+                    : UiFilePickerResult.Create(UiFilePickerStatus.Failed, error.Message));
                 try { child.RequestClose(); }
                 catch { request.Browser?.ShowError($"The chooser could not close: {error.Message}"); }
             }
@@ -122,7 +169,7 @@ public sealed partial class UiWindow
                     cancellationToken.IsCancellationRequested || _state != UiWindowState.Open ? null : error.Message);
             }
         }
-        return request.ValueTask;
+        return request;
     }
 
     private void BeginFilePickerValidation(FilePickerRequest request, UiFilePickerBrowser browser)
@@ -144,6 +191,107 @@ public sealed partial class UiWindow
         }
 
         BeginFilePickerCheck(request, browser, directory, fileName, revision, confirmedStamp: null);
+    }
+
+    private void BeginMultipleFilePickerValidation(FilePickerRequest request, UiFilePickerBrowser browser)
+    {
+        ClearDroppedFilePickerValidation(request);
+        if (request.CancellationToken.IsCancellationRequested)
+        {
+            CancelFilePicker(request);
+            return;
+        }
+        if (!request.MultipleSelection || !IsCurrentFilePicker(request, browser) || request.ValidationPending) return;
+        UiFileBrowserSelectionSnapshot? snapshot = browser.CaptureMultipleSelectionSnapshot();
+        if (snapshot is null) return;
+        FilePickerDirectoryEntry[] candidates = snapshot.SelectedEntries.Where(entry => !entry.IsDirectory)
+            .DistinctBy(entry => entry.FullPath, OperatingSystem.IsWindows()
+                ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal)
+            .ToArray();
+        if (candidates.Length == 0)
+        {
+            browser.ShowError("Select one or more files.");
+            return;
+        }
+        if (candidates.Length > 512)
+        {
+            browser.ShowError("Select no more than 512 files at once.");
+            return;
+        }
+        request.ValidationPending = true;
+        request.ValidationRevision = browser.SelectionRevision;
+        request.ValidationGeneration = unchecked(request.ValidationGeneration + 1);
+        long generation = request.ValidationGeneration;
+        CancellationTokenSource cancellation = new();
+        request.ValidationCancellation?.Cancel();
+        request.ValidationCancellation?.Dispose();
+        request.ValidationCancellation = cancellation;
+        _ = CheckMultipleFilePickerSelectionAsync(request, browser, snapshot, candidates, generation, cancellation);
+    }
+
+    private async Task CheckMultipleFilePickerSelectionAsync(FilePickerRequest request, UiFilePickerBrowser browser,
+        UiFileBrowserSelectionSnapshot snapshot, FilePickerDirectoryEntry[] candidates, long generation,
+        CancellationTokenSource cancellation)
+    {
+        FilePickerCheckResult[] checks;
+        try
+        {
+            checks = await Task.Run(() =>
+            {
+                var results = new FilePickerCheckResult[candidates.Length];
+                for (int index = 0; index < candidates.Length; index++)
+                {
+                    cancellation.Token.ThrowIfCancellationRequested();
+                    results[index] = FilePickerSelection.Check(snapshot.Directory, candidates[index].Name,
+                        UiFilePickerMode.Open);
+                }
+                return results;
+            }, cancellation.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) { return; }
+        catch (Exception error)
+        {
+            checks = [FilePickerCheckResult.Invalid(error.Message)];
+        }
+
+        void Deliver()
+        {
+            if (generation != request.ValidationGeneration ||
+                !ReferenceEquals(request.ValidationCancellation, cancellation)) return;
+            request.ValidationCancellation = null;
+            cancellation.Dispose();
+            request.ValidationPending = false;
+            if (request.CancellationToken.IsCancellationRequested)
+            {
+                CancelFilePicker(request);
+                return;
+            }
+            if (cancellation.IsCancellationRequested || !IsCurrentFilePicker(request, browser) ||
+                !browser.IsCurrentMultipleSelectionSnapshot(snapshot)) return;
+
+            string? pathComparerMismatch = null;
+            for (int index = 0; index < checks.Length; index++)
+            {
+                FilePickerCheckResult check = checks[index];
+                if (check.Status != UiFilePickerStatus.Selected || check.Path is null)
+                {
+                    browser.ShowError(check.Error ?? "A selected file could not be checked.");
+                    return;
+                }
+                if (!string.Equals(check.Path, candidates[index].FullPath,
+                    OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+                    pathComparerMismatch ??= "A selected file changed while it was being checked.";
+            }
+            if (pathComparerMismatch is not null)
+            {
+                browser.ShowError(pathComparerMismatch);
+                return;
+            }
+            CompleteFilePickerSelection(request, checks.Select(check => check.Path!).ToArray());
+        }
+
+        if (!request.ChildPosts.TryPost(Deliver) && !request.OwnerPosts.TryPost(Deliver))
+            Volatile.Write(ref request.DroppedValidationGeneration, generation);
     }
 
     private void OnFilePickerSelectionRevisionChanged(FilePickerRequest request, UiFilePickerBrowser browser)
@@ -291,18 +439,31 @@ public sealed partial class UiWindow
     private void CompleteFilePickerSelection(FilePickerRequest request, string path, bool overwriteConfirmed)
     {
         if (!ReferenceEquals(_filePickerRequest, request) || request.IsTerminal || request.Child is not { State: UiWindowState.Open } child) return;
-        request.PendingResult = UiFilePickerResult.Selected(path, request.Options.Mode, overwriteConfirmed);
+        request.SetPendingResult(UiFilePickerResult.Selected(path, request.Options.Mode, overwriteConfirmed));
+        CloseFilePickerChildForResult(request, child);
+    }
+
+    private void CompleteFilePickerSelection(FilePickerRequest request, IReadOnlyList<string> paths)
+    {
+        if (!ReferenceEquals(_filePickerRequest, request) || request.IsTerminal || !request.MultipleSelection ||
+            request.Child is not { State: UiWindowState.Open } child) return;
+        request.SetPendingResult(UiFilePickerMultipleResult.Selected(paths));
+        CloseFilePickerChildForResult(request, child);
+    }
+
+    private void CloseFilePickerChildForResult(FilePickerRequest request, UiWindow child)
+    {
         CancelFilePickerValidation(request);
         try { child.RequestClose(); }
         catch (Exception error)
         {
-            request.PendingResult = UiFilePickerResult.Create(UiFilePickerStatus.Failed, error.Message);
+            request.SetPendingResult(UiFilePickerResult.Create(UiFilePickerStatus.Failed, error.Message));
             request.Browser?.ShowError($"The chooser could not close: {error.Message}");
             return;
         }
         if (child.State == UiWindowState.Open)
         {
-            request.PendingResult = UiFilePickerResult.Create(UiFilePickerStatus.Cancelled);
+            request.SetPendingResult(UiFilePickerResult.Create(UiFilePickerStatus.Cancelled));
             request.Browser?.ShowError("The chooser could not close. Close it again to cancel.");
         }
     }
@@ -334,15 +495,31 @@ public sealed partial class UiWindow
         request.Browser = null;
         request.Child = null;
         CancelFilePickerValidation(request);
-        UiFilePickerResult result = _state == UiWindowState.Open && !_context.IsRetained &&
-            !_context.FormOpeningCancelled && !request.CancellationToken.IsCancellationRequested
-            ? request.PendingResult ?? UiFilePickerResult.Create(UiFilePickerStatus.Cancelled)
-            : UiFilePickerResult.Create(UiFilePickerStatus.Cancelled);
+        bool canReturnSelection = _state == UiWindowState.Open && !_context.IsRetained &&
+            !_context.FormOpeningCancelled && !request.CancellationToken.IsCancellationRequested;
+        UiFilePickerStatus resultStatus;
+        UiFilePickerResult? singleResult = null;
+        UiFilePickerMultipleResult? multipleResult = null;
+        if (request.MultipleSelection)
+        {
+            multipleResult = canReturnSelection
+                ? request.PendingMultipleResult ?? UiFilePickerMultipleResult.Create(UiFilePickerStatus.Cancelled)
+                : UiFilePickerMultipleResult.Create(UiFilePickerStatus.Cancelled);
+            resultStatus = multipleResult.Status;
+        }
+        else
+        {
+            singleResult = canReturnSelection
+                ? request.PendingResult ?? UiFilePickerResult.Create(UiFilePickerStatus.Cancelled)
+                : UiFilePickerResult.Create(UiFilePickerStatus.Cancelled);
+            resultStatus = singleResult.Status;
+        }
         if (request.Started && retirement == OwnerModalChildRetirement.Normal && _state == UiWindowState.Open &&
             !_context.IsRetained && !_context.FormOpeningCancelled && !request.CancellationToken.IsCancellationRequested &&
-            (result.Status is UiFilePickerStatus.Selected or UiFilePickerStatus.Cancelled) && lastEligibleFolder is not null)
+            (resultStatus is UiFilePickerStatus.Selected or UiFilePickerStatus.Cancelled) && lastEligibleFolder is not null)
             _context.RememberLastFilePickerFolder(lastEligibleFolder);
-        FinishFilePicker(request, result);
+        if (multipleResult is not null) FinishFilePicker(request, multipleResult);
+        else FinishFilePicker(request, singleResult!);
     }
 
     private void FinishFilePickerStart(FilePickerRequest request, UiFilePickerStatus status, string? detail)
@@ -352,6 +529,15 @@ public sealed partial class UiWindow
     }
 
     private void FinishFilePicker(FilePickerRequest request, UiFilePickerResult result)
+    {
+        if (!request.TryMarkTerminal()) return;
+        if (ReferenceEquals(_filePickerRequest, request)) _filePickerRequest = null;
+        request.UnregisterCancellation();
+        CancelFilePickerValidation(request);
+        request.TryComplete(result);
+    }
+
+    private void FinishFilePicker(FilePickerRequest request, UiFilePickerMultipleResult result)
     {
         if (!request.TryMarkTerminal()) return;
         if (ReferenceEquals(_filePickerRequest, request)) _filePickerRequest = null;
@@ -403,7 +589,7 @@ public sealed partial class UiWindow
                 QueueFilePickerCloseRetry(request);
                 return;
             }
-            request.PendingResult = UiFilePickerResult.Create(UiFilePickerStatus.Cancelled);
+            request.SetPendingResult(UiFilePickerResult.Create(UiFilePickerStatus.Cancelled));
             try
             {
                 child.RequestClose();
@@ -416,7 +602,7 @@ public sealed partial class UiWindow
             }
             catch (Exception error)
             {
-                request.PendingResult = UiFilePickerResult.Create(UiFilePickerStatus.Failed, error.Message);
+                request.SetPendingResult(UiFilePickerResult.Create(UiFilePickerStatus.Failed, error.Message));
                 request.Browser?.ShowError($"The chooser could not close: {error.Message}");
                 return;
             }
@@ -441,23 +627,26 @@ public sealed partial class UiWindow
     private sealed class FilePickerRequest
     {
         private readonly UiWindow _owner;
-        private readonly TaskCompletionSource<UiFilePickerResult> _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource<UiFilePickerResult> _singleCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource<UiFilePickerMultipleResult> _multipleCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private CancellationTokenRegistration _registration;
         private int _terminal;
 
         internal FilePickerRequest(UiWindow owner, UiFilePickerOptions options, UiPostHandle ownerPosts,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken, bool multipleSelection)
         {
             _owner = owner;
             Options = options;
             OwnerPosts = ownerPosts;
             ChildPosts = ownerPosts;
             CancellationToken = cancellationToken;
+            MultipleSelection = multipleSelection;
         }
 
         internal UiFilePickerOptions Options { get; }
         internal UiPostHandle OwnerPosts { get; }
         internal CancellationToken CancellationToken { get; }
+        internal bool MultipleSelection { get; }
         internal UiFilePickerBrowser? Browser { get; set; }
         internal Action? BrowserRevisionChanged { get; set; }
         internal UiWindow? Child { get; set; }
@@ -468,13 +657,15 @@ public sealed partial class UiWindow
         internal bool CloseRetryAttempted { get; set; }
         internal IUiNativeWindow? ChildNativeWindow { get; set; }
         internal UiFilePickerResult? PendingResult { get; set; }
+        internal UiFilePickerMultipleResult? PendingMultipleResult { get; set; }
         internal bool ValidationPending { get; set; }
         internal long ValidationGeneration { get; set; }
         internal long ValidationRevision { get; set; }
         internal long DroppedValidationGeneration;
         internal CancellationTokenSource? ValidationCancellation { get; set; }
         internal bool IsTerminal => Volatile.Read(ref _terminal) != 0;
-        internal ValueTask<UiFilePickerResult> ValueTask => new(_completion.Task);
+        internal ValueTask<UiFilePickerResult> SingleValueTask => new(_singleCompletion.Task);
+        internal ValueTask<UiFilePickerMultipleResult> MultipleValueTask => new(_multipleCompletion.Task);
 
         internal UiPostHandle ChildPosts { get; set; }
 
@@ -489,6 +680,26 @@ public sealed partial class UiWindow
 
         internal bool TryMarkTerminal() => Interlocked.Exchange(ref _terminal, 1) == 0;
         internal void UnregisterCancellation() => _registration.Unregister();
-        internal void TryComplete(UiFilePickerResult result) => _completion.TrySetResult(result);
+        internal void SetPendingResult(UiFilePickerResult result)
+        {
+            PendingResult = result;
+            PendingMultipleResult = MultipleSelection ? UiFilePickerMultipleResult.FromSingle(result) : null;
+        }
+        internal void SetPendingResult(UiFilePickerMultipleResult result)
+        {
+            if (!MultipleSelection) throw new InvalidOperationException("A multi-file result requires a multiple-selection request.");
+            PendingMultipleResult = result;
+            PendingResult = null;
+        }
+        internal void TryComplete(UiFilePickerResult result)
+        {
+            if (MultipleSelection) _multipleCompletion.TrySetResult(UiFilePickerMultipleResult.FromSingle(result));
+            else _singleCompletion.TrySetResult(result);
+        }
+        internal void TryComplete(UiFilePickerMultipleResult result)
+        {
+            if (MultipleSelection) _multipleCompletion.TrySetResult(result);
+            else throw new InvalidOperationException("A multi-file result cannot complete a single-file request.");
+        }
     }
 }

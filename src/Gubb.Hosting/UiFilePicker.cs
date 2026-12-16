@@ -1,5 +1,7 @@
 namespace Gubb.Hosting;
 
+using Gubb.Styling;
+
 /// <summary>Selects whether a file picker opens an existing file or saves to a file name.</summary>
 public enum UiFilePickerMode
 {
@@ -33,18 +35,20 @@ public enum UiFilePickerStatus
     Failed
 }
 
-/// <summary>A labelled group of file extensions accepted by a file picker. Suffix matches ignore case; filters do not append extensions.</summary>
+/// <summary>A labelled group of literal file suffixes accepted by a file picker. Suffix matches ignore case; filters do not append extensions.</summary>
 public sealed class UiFilePickerFilter
 {
     private readonly string[] _extensions;
     private readonly IReadOnlyList<string> _extensionView;
 
     /// <summary>
-    /// Creates a filter. Extensions use suffix syntax such as <c>.cs</c> or
-    /// <c>.tar.gz</c>; an empty list represents All files.
+    /// Creates a filter. Each suffix must start with a dot and contain no path
+    /// separators, control characters or line separators. The remaining text
+    /// is matched literally, including dots, spaces, punctuation and wildcard
+    /// characters. An empty list represents All files.
     /// </summary>
     /// <param name="label">The non-empty, single-line label shown for the filter.</param>
-    /// <param name="extensions">Extensions accepted by the filter.</param>
+    /// <param name="extensions">Literal dotted suffixes accepted by the filter.</param>
     public UiFilePickerFilter(string label, IReadOnlyList<string> extensions)
     {
         ArgumentNullException.ThrowIfNull(label);
@@ -54,7 +58,7 @@ public sealed class UiFilePickerFilter
 
         _extensions = extensions.ToArray();
         if (_extensions.Any(extension => extension is null || !IsValidExtension(extension)))
-            throw new ArgumentException("Extensions must use suffix syntax such as .cs or .tar.gz; use an empty list for All files.", nameof(extensions));
+            throw new ArgumentException("Extensions must start with a dot and contain no path separators, control characters or line separators; use an empty list for All files.", nameof(extensions));
 
         Label = label;
         _extensionView = Array.AsReadOnly(_extensions);
@@ -63,7 +67,7 @@ public sealed class UiFilePickerFilter
     /// <summary>Gets the filter label.</summary>
     public string Label { get; }
 
-    /// <summary>Gets a read-only snapshot of the accepted extensions.</summary>
+    /// <summary>Gets a read-only snapshot of the accepted literal suffixes. Matching ignores case and does not append a suffix to selected names.</summary>
     public IReadOnlyList<string> Extensions => _extensionView;
 
     private static bool IsValidLabel(string label)
@@ -81,24 +85,16 @@ public sealed class UiFilePickerFilter
         return true;
     }
 
-    private static bool IsValidExtension(string extension)
+    internal static bool IsValidExtension(string? extension)
     {
-        if (extension.Length == 0) return false;
+        if (string.IsNullOrEmpty(extension)) return false;
         if (extension[0] != '.') return false;
-        bool segmentHasCharacter = false;
         for (int i = 1; i < extension.Length; i++)
         {
             char character = extension[i];
-            if (character == '.')
-            {
-                if (!segmentHasCharacter) return false;
-                segmentHasCharacter = false;
-                continue;
-            }
-            if (!char.IsLetterOrDigit(character)) return false;
-            segmentHasCharacter = true;
+            if (character is '/' or '\\' or '\u2028' or '\u2029' || char.IsControl(character)) return false;
         }
-        return segmentHasCharacter;
+        return true;
     }
 }
 
@@ -107,6 +103,8 @@ public sealed class UiFilePickerOptions
 {
     private readonly UiFilePickerFilter[] _filters;
     private readonly IReadOnlyList<UiFilePickerFilter> _filterView;
+    private readonly StyleSheet[] _authorStyleSheets;
+    private readonly IReadOnlyList<StyleSheet> _authorStyleSheetView;
 
     /// <summary>Creates file picker options.</summary>
     /// <param name="mode">Whether to open an existing file or choose a save destination.</param>
@@ -114,9 +112,11 @@ public sealed class UiFilePickerOptions
     /// <param name="startingDirectory">An optional initial directory. When supplied, it must be non-empty and fully qualified according to the current platform's path rules. The directory does not need to exist when these options are created.</param>
     /// <param name="suggestedFileName">An optional initial file name.</param>
     /// <param name="filters">Optional labelled extension filters.</param>
+    /// <param name="authorStyleSheets">Optional author sheets applied to the generated Gubb picker window.</param>
     public UiFilePickerOptions(UiFilePickerMode mode, UiFilePickerProvider provider = UiFilePickerProvider.Gubb,
         string? startingDirectory = null, string? suggestedFileName = null,
-        IReadOnlyList<UiFilePickerFilter>? filters = null)
+        IReadOnlyList<UiFilePickerFilter>? filters = null,
+        IReadOnlyList<StyleSheet>? authorStyleSheets = null)
     {
         if (!Enum.IsDefined(mode)) throw new ArgumentOutOfRangeException(nameof(mode));
         if (!Enum.IsDefined(provider)) throw new ArgumentOutOfRangeException(nameof(provider));
@@ -130,7 +130,11 @@ public sealed class UiFilePickerOptions
         _filters = filters?.ToArray() ?? [];
         if (_filters.Any(filter => filter is null))
             throw new ArgumentException("Filters cannot contain null entries.", nameof(filters));
+        _authorStyleSheets = authorStyleSheets?.ToArray() ?? [];
+        if (_authorStyleSheets.Any(sheet => sheet is null))
+            throw new ArgumentException("Author style sheets cannot contain null entries.", nameof(authorStyleSheets));
         _filterView = Array.AsReadOnly(_filters);
+        _authorStyleSheetView = Array.AsReadOnly(_authorStyleSheets);
         Mode = mode;
         Provider = provider;
         StartingDirectory = startingDirectory;
@@ -151,6 +155,10 @@ public sealed class UiFilePickerOptions
 
     /// <summary>Gets a read-only snapshot of the filters.</summary>
     public IReadOnlyList<UiFilePickerFilter> Filters => _filterView;
+
+    /// <summary>Gets the immutable author style sheet snapshot for the generated Gubb picker window.</summary>
+    /// <remarks>These sheets style the Gubb-drawn picker; they do not style a native operating-system picker.</remarks>
+    public IReadOnlyList<StyleSheet> AuthorStyleSheets => _authorStyleSheetView;
 }
 
 /// <summary>The outcome of a file picker attempt.</summary>
@@ -195,5 +203,53 @@ public sealed class UiFilePickerResult
         if (overwriteConfirmed && mode != UiFilePickerMode.SaveAs)
             throw new ArgumentException("Overwrite confirmation applies only to Save As selections.", nameof(overwriteConfirmed));
         return new(UiFilePickerStatus.Selected, path, overwriteConfirmed, null);
+    }
+}
+
+/// <summary>The outcome of selecting several files in one Gubb Open picker.</summary>
+public sealed class UiFilePickerMultipleResult
+{
+    private readonly IReadOnlyList<string> _paths;
+
+    private UiFilePickerMultipleResult(UiFilePickerStatus status, IReadOnlyList<string> paths, string? detail)
+    {
+        if (!Enum.IsDefined(status)) throw new ArgumentOutOfRangeException(nameof(status));
+        ArgumentNullException.ThrowIfNull(paths);
+        string[] copy = paths.ToArray();
+        if (status == UiFilePickerStatus.Selected)
+        {
+            if (copy.Length == 0 || copy.Any(path => path is null || !Path.IsPathFullyQualified(path)))
+                throw new ArgumentException("A selected result needs one or more absolute paths.", nameof(paths));
+        }
+        else if (copy.Length != 0)
+        {
+            throw new ArgumentException("Only a selected result can contain paths.", nameof(paths));
+        }
+        Status = status;
+        _paths = Array.AsReadOnly(copy);
+        Detail = detail;
+    }
+
+    /// <summary>Gets the outcome status.</summary>
+    public UiFilePickerStatus Status { get; }
+
+    /// <summary>Gets the immutable selected absolute paths in displayed order, or an empty list.</summary>
+    public IReadOnlyList<string> Paths => _paths;
+
+    /// <summary>Gets explanatory failure detail when available.</summary>
+    public string? Detail { get; }
+
+    internal static UiFilePickerMultipleResult Create(UiFilePickerStatus status, string? detail = null) =>
+        new(status, Array.Empty<string>(), detail);
+
+    internal static UiFilePickerMultipleResult Selected(IReadOnlyList<string> paths) =>
+        new(UiFilePickerStatus.Selected, paths, detail: null);
+
+    internal static UiFilePickerMultipleResult FromSingle(UiFilePickerResult result)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        return result.Status == UiFilePickerStatus.Selected && result.Path is { } path
+            ? Selected([path])
+            : Create(result.Status, result.Detail);
     }
 }

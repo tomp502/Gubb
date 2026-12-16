@@ -28,10 +28,15 @@ internal sealed partial class GdiDrawingContext(nint deviceContext, uint dpi, Na
     private NativeMethods.Rect _activeClip;
     private LogicalBounds _origin;
 
+    public double? PixelScale => _dpi / 96d;
+
     public IDisposable BeginControl(LogicalBounds bounds)
         => BeginControl(bounds, bounds);
 
     public IDisposable BeginControl(LogicalBounds bounds, LogicalBounds clipBounds)
+        => BeginControl(bounds, clipBounds, null);
+
+    public IDisposable BeginControl(LogicalBounds bounds, LogicalBounds clipBounds, RoundedBoxContour? roundedClip)
     {
         VerifyAccess();
         if (_insideControl)
@@ -64,6 +69,28 @@ internal sealed partial class GdiDrawingContext(nint deviceContext, uint dpi, Na
                 if (clippedRight <= clippedLeft || clippedBottom <= clippedTop) _emptyClip = true;
                 else throw new InvalidOperationException("IntersectClipRect failed for a control drawing scope.");
             }
+            if (roundedClip is { } contour && !_emptyClip)
+            {
+                nint region = CreateRoundedRegion(contour, bounds);
+                Exception? failure = null;
+                try
+                {
+                    int result = NativeMethods.ExtSelectClipRgn(deviceContext, region, NativeMethods.RgnAnd);
+                    if (result == 0)
+                        throw new Win32Exception(Marshal.GetLastPInvokeError(), "ExtSelectClipRgn failed for a rounded control scope.");
+                    _emptyClip = result == 1;
+                }
+                catch (Exception error) { failure = error; }
+                finally
+                {
+                    if (!NativeMethods.DeleteObject(region))
+                    {
+                        var cleanup = new Win32Exception(Marshal.GetLastPInvokeError(), "DeleteObject failed for a rounded control clip region.");
+                        failure = failure is null ? cleanup : new AggregateException(failure, cleanup);
+                    }
+                }
+                if (failure is not null) throw failure;
+            }
 
             _origin = new(bounds.X + _offsetX, bounds.Y + _offsetY, bounds.Width, bounds.Height);
             _insideControl = true;
@@ -74,6 +101,132 @@ internal sealed partial class GdiDrawingContext(nint deviceContext, uint dpi, Na
             _emptyClip = false;
             NativeMethods.RestoreDC(deviceContext, saved);
             throw;
+        }
+    }
+
+    public IDisposable BeginRoundedClip(RoundedBoxContour roundedClip)
+    {
+        VerifyDrawing();
+        int saved = NativeMethods.SaveDC(deviceContext);
+        if (saved == 0)
+            throw new Win32Exception(Marshal.GetLastPInvokeError(), "SaveDC failed while opening a nested rounded clip.");
+        bool previousEmpty = _emptyClip;
+        try
+        {
+            if (!_emptyClip)
+            {
+                nint region = CreateRoundedRegion(roundedClip,
+                    new LogicalBounds(_origin.X - _offsetX, _origin.Y - _offsetY, _origin.Width, _origin.Height));
+                Exception? failure = null;
+                try
+                {
+                    int result = NativeMethods.ExtSelectClipRgn(deviceContext, region, NativeMethods.RgnAnd);
+                    if (result == 0)
+                        throw new Win32Exception(Marshal.GetLastPInvokeError(), "ExtSelectClipRgn failed while applying a nested rounded clip.");
+                    _emptyClip = result == 1;
+                }
+                catch (Exception error) { failure = error; }
+                finally
+                {
+                    if (!NativeMethods.DeleteObject(region))
+                    {
+                        var cleanup = new Win32Exception(Marshal.GetLastPInvokeError(), "DeleteObject failed for a nested rounded clip.");
+                        failure = failure is null ? cleanup : new AggregateException(failure, cleanup);
+                    }
+                }
+                if (failure is not null) throw failure;
+            }
+            return new NestedRoundedClipScope(this, saved, previousEmpty);
+        }
+        catch
+        {
+            _emptyClip = previousEmpty;
+            NativeMethods.RestoreDC(deviceContext, saved);
+            throw;
+        }
+    }
+
+    private sealed class NestedRoundedClipScope(GdiDrawingContext owner, int saved, bool previousEmpty) : IDisposable
+    {
+        public void Dispose()
+        {
+            owner._emptyClip = previousEmpty;
+            if (!NativeMethods.RestoreDC(owner.GetDeviceContext(), saved))
+                throw new Win32Exception(Marshal.GetLastPInvokeError(), "RestoreDC failed after drawing nested rounded content.");
+        }
+    }
+
+    private nint CreateRoundedRegion(RoundedBoxContour contour, LogicalBounds scopeBounds)
+    {
+        NativeMethods.Rect bounds = ToPixels(new LogicalBounds(scopeBounds.X + contour.Bounds.X + _offsetX,
+            scopeBounds.Y + contour.Bounds.Y + _offsetY, contour.Bounds.Width, contour.Bounds.Height));
+        var pixelContour = new RoundedBoxContour(new LogicalBounds(0, 0, bounds.Right - bounds.Left, bounds.Bottom - bounds.Top),
+            PixelRadii(contour.TopLeft), PixelRadii(contour.TopRight),
+            PixelRadii(contour.BottomRight), PixelRadii(contour.BottomLeft)).NormaliseOverlaps();
+        nint result = NativeMethods.CreateRectRgn(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom);
+        if (result == 0) throw new Win32Exception(Marshal.GetLastPInvokeError(), "CreateRectRgn failed for a rounded control clip.");
+        try
+        {
+            SubtractCorner(pixelContour.TopLeft, bounds.Left, bounds.Top, upper: true, left: true);
+            SubtractCorner(pixelContour.TopRight, bounds.Right, bounds.Top, upper: true, left: false);
+            SubtractCorner(pixelContour.BottomRight, bounds.Right, bounds.Bottom, upper: false, left: false);
+            SubtractCorner(pixelContour.BottomLeft, bounds.Left, bounds.Bottom, upper: false, left: true);
+            return result;
+        }
+        catch (Exception error)
+        {
+            try
+            {
+                if (!NativeMethods.DeleteObject(result))
+                    throw new Win32Exception(Marshal.GetLastPInvokeError(), "DeleteObject failed while abandoning a rounded control clip.");
+            }
+            catch (Exception cleanup) { throw new AggregateException("Rounded control clip construction and cleanup both failed.", error, cleanup); }
+            throw;
+        }
+
+        RoundedCornerRadii PixelRadii(RoundedCornerRadii radii) =>
+            new(Pixels(radii.Horizontal), Pixels(radii.Vertical));
+
+        void SubtractCorner(RoundedCornerRadii radii, int horizontalEdge, int verticalEdge, bool upper, bool left)
+        {
+            int rx = checked((int)Math.Floor(radii.Horizontal)), ry = checked((int)Math.Floor(radii.Vertical));
+            if (rx <= 0 || ry <= 0) return;
+            int cornerLeft = left ? horizontalEdge : horizontalEdge - rx;
+            int cornerTop = upper ? verticalEdge : verticalEdge - ry;
+            int cornerRight = cornerLeft + rx, cornerBottom = cornerTop + ry;
+            int ellipseLeft = left ? horizontalEdge : horizontalEdge - 2 * rx;
+            int ellipseTop = upper ? verticalEdge : verticalEdge - 2 * ry;
+            int ellipseRight = ellipseLeft + 2 * rx, ellipseBottom = ellipseTop + 2 * ry;
+            nint corner = 0, ellipse = 0, cutout = 0;
+            Exception? failure = null;
+            try
+            {
+                corner = NativeMethods.CreateRectRgn(cornerLeft, cornerTop, cornerRight, cornerBottom);
+                ellipse = NativeMethods.CreateRoundRectRgn(ellipseLeft, ellipseTop, ellipseRight, ellipseBottom,
+                    checked(rx * 2), checked(ry * 2));
+                cutout = NativeMethods.CreateRectRgn(0, 0, 0, 0);
+                if (corner == 0 || ellipse == 0 || cutout == 0)
+                    throw new Win32Exception(Marshal.GetLastPInvokeError(), "A rounded corner region could not be allocated.");
+                if (NativeMethods.CombineRgn(ellipse, ellipse, corner, NativeMethods.RgnAnd) == 0 ||
+                    NativeMethods.CombineRgn(cutout, corner, ellipse, NativeMethods.RgnDiff) == 0 ||
+                    NativeMethods.CombineRgn(result, result, cutout, NativeMethods.RgnDiff) == 0)
+                    throw new Win32Exception(Marshal.GetLastPInvokeError(), "CombineRgn failed while applying a rounded corner clip.");
+            }
+            catch (Exception error) { failure = error; }
+            finally
+            {
+                Delete(cutout, ref failure, "rounded corner difference");
+                Delete(ellipse, ref failure, "rounded corner ellipse");
+                Delete(corner, ref failure, "rounded corner rectangle");
+            }
+            if (failure is not null) throw failure;
+
+            static void Delete(nint handle, ref Exception? failure, string name)
+            {
+                if (handle == 0 || NativeMethods.DeleteObject(handle)) return;
+                var cleanup = new Win32Exception(Marshal.GetLastPInvokeError(), $"DeleteObject failed for the {name}.");
+                failure = failure is null ? cleanup : new AggregateException(failure, cleanup);
+            }
         }
     }
 
@@ -295,12 +448,21 @@ internal sealed partial class GdiDrawingContext(nint deviceContext, uint dpi, Na
     public void DrawText(string text, string? fontFamily, double fontSize, RgbColor foreground, LogicalBounds bounds,
         object? fontFamilyRequestIdentity = null, TextAlignment alignment = TextAlignment.Left, FontWeight fontWeight = FontWeight.Normal,
         bool verticalCenter = false)
+        => DrawTextCore(text, fontFamily, fontSize, foreground, bounds, fontFamilyRequestIdentity, alignment, fontWeight, verticalCenter, italic: false);
+
+    public void DrawItalicText(string text, string? fontFamily, double fontSize, RgbColor foreground, LogicalBounds bounds,
+        object? fontFamilyRequestIdentity = null, TextAlignment alignment = TextAlignment.Left, FontWeight fontWeight = FontWeight.Normal,
+        bool verticalCenter = false)
+        => DrawTextCore(text, fontFamily, fontSize, foreground, bounds, fontFamilyRequestIdentity, alignment, fontWeight, verticalCenter, italic: true);
+
+    private void DrawTextCore(string text, string? fontFamily, double fontSize, RgbColor foreground, LogicalBounds bounds,
+        object? fontFamilyRequestIdentity, TextAlignment alignment, FontWeight fontWeight, bool verticalCenter, bool italic)
     {
         VerifyDrawing();
         if (_emptyClip) return;
         NativeMethods.Rect pixels = ToLocalPixels(bounds);
         GdiTextPainter.Draw(deviceContext, in pixels, _dpi,
-            new GdiTextOptions(text, fontFamily, fontSize, foreground.R, foreground.G, foreground.B, alignment, fontWeight, verticalCenter),
+            new GdiTextOptions(text, fontFamily, fontSize, foreground.R, foreground.G, foreground.B, alignment, fontWeight, verticalCenter, italic),
             familyResolver, fontFamilyRequestIdentity);
     }
 

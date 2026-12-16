@@ -1,0 +1,4 @@
+<View xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Css="CounterForm.css" Class="counter-form">
+  <Label x:Name="count" Class="counter-value" Text="Count: 0" />
+  <Button x:Name="increment" Class="counter-increment" Text="Increment" />
+</View>

@@ -3,8 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light">
-  <title>Quick reference — Gubb 0.8</title>
+  <meta name="color-scheme" content="dark light">
+  <script src="theme.js"></script>
+  <title>Quick reference — Gubb 0.8.1</title>
   <link rel="stylesheet" href="docs.css">
   <link rel="stylesheet" href="code.css">
   
@@ -12,31 +13,102 @@
 </head>
 <body>
   <a class="skip-link" href="#content">Skip to content</a>
-  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8</a></header>
+  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8.1</a></header>
   <div class="docs-layout">
     <nav class="docs-nav" aria-label="Documentation">
-        <a href="index.html">Gubb documentation</a>
-        <a href="first-application.html">Your first Gubb app</a>
-        <a href="layout.html">Let the form resize</a>
-        <a href="events.html">Events</a>
-        <a href="binding.html">Binding</a>
-        <a href="styling.html">Styling</a>
-        <a href="windows.html">Windows</a>
-        <a href="designer.html">Designer</a>
-        <a href="testing.html">Testing</a>
-        <a href="components.html">Components</a>
-        <a href="build-and-distribute.html">Build and distribute</a>
-        <a href="compiled-format.html">Compiled form format</a>
-        <a href="reference.html" aria-current="page">Quick reference</a>
-        <a href="recipes.html">Application recipes</a>
-        <a href="themes-and-frames.html">Themes and frames</a>
+      <a href="index.html">Docs home</a>
+      <a href="api/index.html">API reference</a>
+      <details class="guide-menu" open>
+        <summary>Guides</summary>
+        <details class="guide-group">
+          <summary>Get started</summary>
+          <a href="first-application.html">Your first Gubb app</a>
+          <a href="form-authoring.html">Three ways to build a form</a>
+          <a href="layout.html">Let the form resize</a>
+          <a href="settings-form.html">Settings form</a>
+          <a href="calculator.html">Calculator</a>
+          <a href="build-and-distribute.html">Build and distribute</a>
+        </details>
+        <details class="guide-group">
+          <summary>Basics</summary>
+          <a href="button.html">Button</a>
+          <a href="label.html">Label</a>
+          <a href="link-label.html">LinkLabel</a>
+          <a href="check-box.html">CheckBox</a>
+          <a href="radio-button.html">RadioButton</a>
+          <a href="toggle-button.html">ToggleButton</a>
+        </details>
+        <details class="guide-group">
+          <summary>Text &amp; input</summary>
+          <a href="text-box.html">TextBox</a>
+          <a href="text-editor.html">TextEditor</a>
+          <a href="numeric-up-down.html">NumericUpDown</a>
+          <a href="domain-up-down.html">DomainUpDown</a>
+          <a href="combo-box.html">ComboBox</a>
+          <a href="drop-down-list.html">DropDownList</a>
+          <a href="date-picker.html">DatePicker</a>
+          <a href="calendar.html">Calendar</a>
+          <a href="time-picker.html">TimePicker</a>
+          <a href="colour-field.html">ColourField</a>
+          <a href="colour-picker.html">ColourPicker</a>
+          <a href="slider.html">Slider</a>
+        </details>
+        <details class="guide-group">
+          <summary>Lists &amp; data</summary>
+          <a href="list-box.html">ListBox</a>
+          <a href="list-view.html">ListView</a>
+          <a href="tree-view.html">TreeView</a>
+          <a href="data-grid.html">DataGrid</a>
+          <a href="property-grid.html">PropertyGrid</a>
+        </details>
+        <details class="guide-group">
+          <summary>Display &amp; commands</summary>
+          <a href="progress-bar.html">ProgressBar</a>
+          <a href="image.html">Image</a>
+          <a href="rectangle.html">Rectangle</a>
+          <a href="rich-text-view.html">RichTextView</a>
+          <a href="tool-bar.html">ToolBar</a>
+          <a href="status-bar.html">StatusBar</a>
+          <a href="bar-chart.html">BarChart</a>
+        </details>
+        <details class="guide-group">
+          <summary>Containers &amp; custom views</summary>
+          <a href="tab-view.html">TabView</a>
+          <a href="group-box.html">GroupBox</a>
+          <a href="expander.html">Expander</a>
+          <a href="split-container.html">SplitContainer</a>
+          <a href="scroll-panel.html">ScrollPanel</a>
+          <a href="scroll-bar.html">ScrollBar</a>
+          <a href="scroll-viewport.html">ScrollViewport</a>
+          <a href="custom-control.html">CustomControl</a>
+          <a href="ui-file-browser.html">UiFileBrowser</a>
+          <a href="ui-preview.html">UiPreview</a>
+          <a href="vulkan-canvas-control.html">VulkanCanvasControl</a>
+          <a href="hosted-vulkan-control.html">HostedVulkanControl</a>
+        </details>
+        <details class="guide-group" open>
+          <summary>Application guides</summary>
+          <a href="components.html">Components</a>
+          <a href="events.html">Events</a>
+          <a href="binding.html">Binding</a>
+          <a href="styling.html">Styling</a>
+          <a href="themes-and-frames.html">Themes and frames</a>
+          <a href="windows.html">Windows</a>
+          <a href="designer.html">Designer</a>
+          <a href="testing.html">Testing with UiPilot</a>
+          <a href="recipes.html">Application recipes</a>
+          <a href="compiled-format.html">Compiled form format</a>
+          <a href="reference.html" aria-current="page">Quick reference</a>
+        </details>
+      </details>
     </nav>
     <main id="content" tabindex="-1"><article>
 <h1>Quick reference</h1>
-<p class="lede">Gubb accepts a bounded, documented subset of HTML and CSS. These common forms map to Gubb controls; they do not make the compiler a browser or guarantee browser-equivalent rendering.</p>
+<p class="lede">Use this map when writing a form. For C# properties, events and overrides, open the <a href="api/index.html">API reference</a>.</p>
 
 <section aria-labelledby="html-heading">
   <h2 id="html-heading">Common HTML controls</h2>
+  <p>Use one root <code>div</code>. Put a linked stylesheet before it, as in <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/Counter/CounterForm.html">Counter</a>. An ordinary nested <code>div</code> groups content. A class selects CSS rules and an ID identifies one element in the current form or partial. A marker attribute can turn an element into a specific control.</p>
   <div class="table-scroll" role="region" aria-label="Common HTML controls" tabindex="0">
     <table>
       <thead><tr><th scope="col">Authored markup</th><th scope="col">Gubb control</th><th scope="col">Notes</th></tr></thead>
@@ -55,55 +127,106 @@
   </div>
 </section>
 
+<section aria-labelledby="checkbox-heading">
+  <h2 id="checkbox-heading">Checkbox state and appearance</h2>
+  <p>A CheckBox is binary unless you opt into three-state behaviour. In HTML, <code>checked</code> still selects the initial checked state. Add <code>data-gubb-three-state="true"</code> to allow an indeterminate state, and <code>data-gubb-indeterminate="true"</code> to start there. These attributes configure the control; they do not create enum-based bindings.</p>
+<pre><code class="language-html">&lt;input id="reviewed" type="checkbox" checked&gt;
+&lt;input id="all-reviewed" type="checkbox"
+       data-gubb-three-state="true" data-gubb-indeterminate="true"&gt;
+&lt;input id="sync" type="checkbox" data-gubb-appearance="switch"&gt;</code></pre>
+  <p>In C#, <code>IsChecked</code> is true for both Checked and Indeterminate. Use <code>CheckState</code> and <code>CheckStateChanged</code> to distinguish them. See the <a href="check-box.html">CheckBox guide</a> and <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/CustomCombined.html">Control Gallery markup</a> for binary and mixed switches.</p>
+</section>
+
 <section aria-labelledby="markers-heading">
   <h2 id="markers-heading">Marker and model-backed controls</h2>
-  <p>These controls use a specific HTML element and a <code>data-gubb-*</code> marker. In this table, bracket notation abbreviates an attribute selector; it is not complete markup. Boolean markers shown with <code>="true"</code> require that exact lower-case value. A marker selects the control; it is not always its full data model.</p>
+  <p>These controls use a specific HTML element and a <code>data-gubb-*</code> marker. In this table, bracket notation abbreviates an attribute selector; it is not complete markup. Set every control marker below to the exact lower-case value <code>true</code>. The linked examples show the required IDs, models and child elements.</p>
   <div class="table-scroll" role="region" aria-label="Marker controls" tabindex="0">
     <table>
       <thead><tr><th scope="col">Control</th><th scope="col">Source form</th><th scope="col">What to supply</th></tr></thead>
       <tbody>
-        <tr><td>ComboBox</td><td><code>div[data-gubb-combobox="true"]</code></td><td>Required ID and direct plain-text <code>option</code> children.</td></tr>
-        <tr><td>ListBox</td><td><code>ul[data-gubb-listbox="true"]</code></td><td>Required ID and the supported list-item model.</td></tr>
-        <tr><td>TreeView</td><td><code>div[data-gubb-treeview="true"]</code></td><td>Required ID and tree-node entries with keys and text.</td></tr>
-        <tr><td>ListView, DataGrid</td><td><code>div[data-gubb-listview]</code>, <code>div[data-gubb-datagrid]</code></td><td>Required model data; see the current sample model format.</td></tr>
-        <tr><td>Calendar</td><td><code>div[data-gubb-calendar]</code></td><td>Calendar model supplies its initial selection and display state.</td></tr>
-        <tr><td>DatePicker</td><td><code>div[data-gubb-datepicker]</code></td><td>Use the supported selected-date value.</td></tr>
-        <tr><td>TabView</td><td><code>div[data-gubb-tabview="true"]</code></td><td>Direct page divs need <code>data-gubb-tab-title</code> and instance boundaries.</td></tr>
-        <tr><td>GroupBox, Expander</td><td><code>div[data-gubb-groupbox]</code>, <code>div[data-gubb-expander]</code></td><td>Supply captions and expansion state where needed; GroupBox also supports <code>fieldset</code>/<code>legend</code>.</td></tr>
-        <tr><td>SplitContainer</td><td><code>div[data-gubb-splitcontainer="true"]</code></td><td>Set orientation and provide its two pane contents.</td></tr>
-        <tr><td>ScrollPanel</td><td><code>div[data-gubb-scrollpanel]</code></td><td>Supply a viewport height and scrollable content.</td></tr>
-        <tr><td>PropertyGrid, StatusBar</td><td><code>div[data-gubb-propertygrid]</code>, <code>div[data-gubb-statusbar]</code></td><td>Each needs its corresponding model data.</td></tr>
-        <tr><td>UiFileBrowser</td><td><code>div[data-gubb-filebrowser]</code></td><td>Requires an ordinary hosted <code>UiForm</code>.</td></tr>
+        <tr><td><a href="link-label.html">LinkLabel</a></td><td><code>span[data-gubb-linklabel="true"]</code></td><td>Plain caption and optional named click handler.</td></tr>
+        <tr><td><a href="toggle-button.html">ToggleButton</a></td><td><code>button[data-gubb-togglebutton="true"]</code></td><td>Use <code>data-gubb-is-checked</code> for initial state.</td></tr>
+        <tr><td><a href="combo-box.html">ComboBox</a></td><td><code>div[data-gubb-combobox="true"]</code></td><td>Direct <code>option</code> children with plain captions.</td></tr>
+        <tr><td><a href="numeric-up-down.html">NumericUpDown</a></td><td><code>div[data-gubb-numericupdown="true"]</code></td><td>Set the minimum, maximum, increment and value.</td></tr>
+        <tr><td><a href="domain-up-down.html">DomainUpDown</a></td><td><code>div[data-gubb-domainupdown="true"]</code></td><td>Supply <code>data-gubb-domainupdown-model</code> JSON.</td></tr>
+        <tr><td><a href="list-box.html">ListBox</a></td><td><code>ul[data-gubb-listbox="true"]</code></td><td>Use list item children.</td></tr>
+        <tr><td><a href="tree-view.html">TreeView</a></td><td><code>div[data-gubb-treeview="true"]</code></td><td>Give nodes keys and captions or populate the tree in C#.</td></tr>
+        <tr><td><a href="list-view.html">ListView</a></td><td><code>div[data-gubb-listview="true"]</code></td><td>Supply <code>data-gubb-listview-model</code> JSON.</td></tr>
+        <tr><td><a href="data-grid.html">DataGrid</a></td><td><code>div[data-gubb-datagrid="true"]</code></td><td>Describe columns and rows in <code>data-gubb-datagrid-model</code>.</td></tr>
+        <tr><td><a href="calendar.html">Calendar</a></td><td><code>div[data-gubb-calendar="true"]</code></td><td>Supply <code>data-gubb-calendar-model</code> JSON.</td></tr>
+        <tr><td><a href="date-picker.html">DatePicker</a></td><td><code>div[data-gubb-datepicker="true"]</code></td><td>Use <code>data-gubb-selected-date="2026-12-15"</code> with a valid date.</td></tr>
+        <tr><td><a href="time-picker.html">TimePicker</a></td><td><code>div[data-gubb-timepicker="true"]</code></td><td>Supply the initial time.</td></tr>
+        <tr><td><a href="colour-picker.html">ColourPicker</a></td><td><code>div[data-gubb-colourpicker="true"]</code></td><td>Choose a starting colour.</td></tr>
+        <tr><td><a href="colour-field.html">ColourField</a></td><td><code>div[data-gubb-colourfield="true"]</code></td><td>Set the colour shown in the field.</td></tr>
+        <tr><td><a href="tab-view.html">TabView</a></td><td><code>div[data-gubb-tabview="true"]</code></td><td>Each direct page div needs <code>data-gubb-tab-title</code> and an instance boundary.</td></tr>
+        <tr><td><a href="group-box.html">GroupBox</a></td><td><code>div[data-gubb-groupbox="true"]</code></td><td>Use a caption. A <code>fieldset</code> with <code>legend</code> is another option.</td></tr>
+        <tr><td><a href="expander.html">Expander</a></td><td><code>div[data-gubb-expander="true"]</code></td><td>Choose the caption and initial expanded state.</td></tr>
+        <tr><td><a href="split-container.html">SplitContainer</a></td><td><code>div[data-gubb-splitcontainer="true"]</code></td><td>Set orientation and supply two panes.</td></tr>
+        <tr><td><a href="scroll-panel.html">ScrollPanel</a></td><td><code>div[data-gubb-scrollpanel="true"]</code></td><td>Use a positive <code>data-gubb-viewport-height</code> and scrollable content.</td></tr>
+        <tr><td><a href="scroll-viewport.html">ScrollViewport</a></td><td><code>div[data-gubb-scrollviewport="true"]</code></td><td>Supply the viewport and its content.</td></tr>
+        <tr><td><a href="scroll-bar.html">ScrollBar</a></td><td><code>div[data-gubb-scrollbar="true"]</code></td><td>Use a bare viewport ID in <code>data-gubb-viewport</code> and specify <code>data-gubb-orientation</code> as vertical or horizontal.</td></tr>
+        <tr><td><a href="property-grid.html">PropertyGrid</a></td><td><code>div[data-gubb-propertygrid="true"]</code></td><td>Supply <code>data-gubb-propertygrid-model</code> JSON.</td></tr>
+        <tr><td><a href="tool-bar.html">ToolBar</a></td><td><code>div[data-gubb-toolbar="true"]</code></td><td>Group actions in a strip.</td></tr>
+        <tr><td><a href="status-bar.html">StatusBar</a></td><td><code>footer[data-gubb-statusbar="true"]</code></td><td>Supply <code>data-gubb-statusbar-model</code> JSON.</td></tr>
+        <tr><td><a href="rich-text-view.html">RichTextView</a></td><td><code>div[data-gubb-richtextview="true"]</code></td><td>Supply <code>data-gubb-richtextview-model</code> JSON.</td></tr>
+        <tr><td><a href="bar-chart.html">BarChart</a></td><td><code>div[data-gubb-barchart="true"]</code></td><td>Supply <code>data-gubb-barchart-model</code> JSON.</td></tr>
+        <tr><td><a href="ui-file-browser.html">UiFileBrowser</a></td><td><code>div[data-gubb-filebrowser="true"]</code></td><td>Use <code>data-gubb-filebrowser</code> in a hosted form.</td></tr>
       </tbody>
     </table>
   </div>
   <p>For model-backed controls, follow the matching form and model in <code>samples/Shared</code>. A marker alone does not create rows, tree nodes, calendar state or grid columns. The <a href="components.html">components</a> guide covers reusable controls; <a href="binding.html">binding</a> covers model values and updates.</p>
 </section>
 
+<section aria-labelledby="xaml-heading">
+  <h2 id="xaml-heading">Gubb XAML</h2>
+  <p>Use <code>View</code> in <code>urn:gubb</code> for the root and <code>Panel</code> for nested groups. Put captions on <code>Label</code> and <code>Button</code> with <code>Text</code>. Use <code>x:Name</code> for the lookup ID and <code>Class</code> for space-separated CSS classes. <code>Click</code> names a handler that C# must supply.</p>
+  <p>Link a relative stylesheet with <code>Css</code> on the root when compiling a file. A source string alone has no base directory for that link. <code>Width</code>, <code>Height</code>, <code>FontSize</code>, <code>Background</code> and <code>Foreground</code> map to CSS declarations. Put implicit styles in <code>View.Resources</code> before the visual children. See <a href="form-authoring.html">Counter in XAML</a> and the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/Counter/CounterForm.Mixed.xaml">mixed resource example</a>.</p>
+  <p class="note-box"><strong>N.B.</strong> Controls outside this four-element vocabulary, including TextBox, require HTML or C#. Use HTML for generated model bindings.</p>
+</section>
+
 <section aria-labelledby="css-heading">
   <h2 id="css-heading">Common CSS groups</h2>
   <div class="table-scroll" role="region" aria-label="CSS property groups" tabindex="0">
     <table>
-      <thead><tr><th scope="col">Group</th><th scope="col">Examples</th><th scope="col">Current bound</th></tr></thead>
+      <thead><tr><th scope="col">Group</th><th scope="col">Examples</th><th scope="col">How to use it</th></tr></thead>
       <tbody>
-        <tr><td>Layout</td><td><code>display</code>, flex direction/grow/shrink/basis, <code>gap</code>, alignment</td><td>Use the documented block, flex, grid and table layout forms; flex sizing and percentages need their documented parent constraints.</td></tr>
-        <tr><td>Box</td><td><code>width</code>, <code>height</code>, min/max sizes, <code>box-sizing</code>, edge padding/margins and border edges</td><td>Length units and supported border values are typed; arbitrary browser shorthand is not implied.</td></tr>
-        <tr><td>Text and colour</td><td><code>color</code>, background colour, font size/family/weight, text alignment and wrapping</td><td>These properties use Gubb’s text and drawing implementation, not browser font or glyph behaviour.</td></tr>
-        <tr><td>Selectors and variables</td><td>Element, ID and class selectors, supported state selectors, custom properties and <code>var()</code></td><td>The selector and variable grammars are bounded. Unsupported syntax does not acquire browser meaning.</td></tr>
+        <tr><td>Layout</td><td><code>display</code>, flex direction/grow/shrink/basis, <code>gap</code>, alignment</td><td>Start with <code>display: flex</code> and <code>flex-direction: column</code>. Give a percentage height a definite parent height.</td></tr>
+        <tr><td>Box</td><td><code>width</code>, <code>height</code>, min/max sizes, <code>box-sizing</code>, edge padding/margins and border edges</td><td>Use <code>box-sizing: border-box</code> to fit padding and borders inside the requested size.</td></tr>
+        <tr><td>Text and colour</td><td><code>color</code>, background colour, font size/family/weight, text alignment and wrapping</td><td>Set <code>color: #243040</code> for text and <code>background-color: #ffffff</code> behind it.</td></tr>
+        <tr><td>Selectors and variables</td><td>Element, ID and class selectors, supported state selectors, custom properties and <code>var()</code></td><td>Target one control with <code>#increment:hover</code> or reuse a class such as <code>.action</code>.</td></tr>
       </tbody>
     </table>
   </div>
   <p>Check compiler diagnostics when markup, attributes, selectors or declarations are rejected or recovered. Current layout rules are explained in <a href="layout.html">Let the form resize</a>; styling precedence and examples are in <a href="styling.html">Styling</a>. For control examples, start in <code>samples/Shared</code>.</p>
 </section>
 
+<section aria-labelledby="runtime-api-heading">
+  <h2 id="runtime-api-heading">Current C# APIs</h2>
+  <p>These calls operate on the live retained tree. A layout lookup reads the last completed layout; it does not force another pass. If the element has not received a completed box yet, the lookup returns <code>false</code>. Call it again from the app's ordinary layout/update flow once that layout has completed.</p>
+  <pre><code class="language-csharp">using System;
+using Gubb.Controls;
+using Gubb.Layout;
+using Gubb.Ui;
+
+static void LogLastLayout(UiRoot root, UiElement existing)
+{
+    if (root.TryGetLayoutBounds(existing, out LayoutBox bounds))
+        Console.WriteLine(bounds.BorderBox);
+}</code></pre>
+  <p><code>AddChild</code>, <code>InsertChild</code> and <code>RemoveChild</code> change tree ownership. <code>TryGetEffectiveStyle</code> returns the resolved value and its source. For text selection, editor rows and renderer-supported fonts, see <a href="events.html">Events</a> and <a href="components.html">Components</a>. For PNG and SVG control icons, see <a href="styling.html">Styling</a>; standalone <code>Image.Source</code> remains PNG-only.</p>
+</section>
+
 <section aria-labelledby="scopes-heading">
   <h2 id="scopes-heading">IDs and partial scopes</h2>
-  <p>Give controls stable IDs and use typed lookups such as <code>GetControl&lt;Button&gt;("save")</code>. An included HTML partial creates a nested <code>UiInstance</code> boundary; look up its controls within that instance. Partial models can be associated through the supported <code>data-gubb-bind-model</code> placement rather than relying on a page-wide ID search. See <a href="events.html">Events</a> for C# event wiring and <a href="reference.html">this quick reference</a> for the current control map.</p>
+  <p>Give controls stable IDs and use typed lookups such as <code>GetControl&lt;Button&gt;("save")</code>. An included HTML partial creates a nested <code>UiInstance</code> boundary; look up its controls within that instance. In <a href="https://github.com/tomp502/Gubb/blob/main/samples/ShippingBilling.Binding/Form.html">Shipping and billing</a>, each placement names a different model property:</p>
+  <pre><code class="language-html">&lt;div id="shipping" data-gubb-include="Address.html" data-gubb-bind-model="ShippingAddress"&gt;&lt;/div&gt;
+&lt;div id="billing" data-gubb-include="Address.html" data-gubb-bind-model="BillingAddress"&gt;&lt;/div&gt;</code></pre>
+  <p>Keep one unnamed <code>div</code> root in the partial. Place stylesheets in the containing form. Nested partial references are unsupported. See <a href="components.html">Components</a>, <a href="binding.html">Binding</a> and <a href="events.html">Events</a> for C# attachment.</p>
 </section>
 
 
     </article></main>
-    <footer>Gubb 0.8.0 is under construction. APIs and compiled form formats may change; no compatibility guarantee is made.</footer>
+    <footer>Gubb 0.8.1 · APIs and compiled form formats may change.</footer>
   </div>
 </body>
 </html>

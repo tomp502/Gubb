@@ -2,6 +2,7 @@ using System.Text;
 using Gubb.Compilation;
 using Gubb.Controls;
 using Gubb.Html;
+using Gubb.Ui;
 using NUnit.Framework;
 
 namespace Gubb.Html.Conformance;
@@ -43,6 +44,63 @@ public sealed class HtmlEditorAndLabelAuthoringConformanceTests
         Assert.That(editor.WordWrap, Is.True);
         Assert.That(editor.Highlighting, Is.SameAs(TextEditorHighlighting.GetBuiltIn(
             TextEditorLanguage.CSharp, TextEditorHighlightingPalette.Dark)));
+    }
+
+    [Test]
+    public void Authored_label_for_targets_loaded_combo_box_composite()
+    {
+        const string source = "<div><label id=\"caption\" for=\"combo\">Choose</label><div id=\"combo\" data-gubb-combobox=\"true\" data-gubb-text=\"draft\"><option>One</option><option>Two</option></div></div>";
+        CompiledUiDescription decoded = RoundTrip(HtmlUiCompiler.Compile(source, "label-combo.html"));
+        CompiledNodeDefinition comboDefinition = decoded.Nodes.Single(node => node.Id == "combo");
+        CompiledNodeDefinition labelDefinition = decoded.Nodes.Single(node => node.Id == "caption");
+        Assert.That(comboDefinition.Kind, Is.EqualTo("combobox"));
+        Assert.That(labelDefinition.Properties.Single(property => property.Key == "label-for").Value.Value, Is.EqualTo("combo"));
+
+        using PreparedUi prepared = CompiledUiLoader.Prepare(decoded);
+        Label label = prepared.Instance.Find<Label>("caption")!;
+        ComboBox combo = prepared.Instance.Find<ComboBox>("combo")!;
+        Assert.That(label, Is.Not.Null);
+        Assert.That(combo, Is.Not.Null);
+        Assert.That(label.Target, Is.SameAs(combo));
+        Assert.That(label.Text, Is.EqualTo("Choose"));
+        Assert.That(combo.Text, Is.EqualTo("draft"));
+
+        var direct = new Label { Target = combo };
+        Assert.That(direct.Target, Is.SameAs(combo));
+    }
+
+    [Test]
+    public void Authored_label_for_stays_within_its_instance_scope_and_unresolved_targets_remain_null()
+    {
+        const string source = """
+            <div>
+              <div id="root-combo" data-gubb-combobox="true" data-gubb-text="root"><option>Root</option></div>
+              <div id="left" data-gubb-instance="true">
+                <label id="left-caption" for="combo">Left</label>
+                <div id="combo" data-gubb-combobox="true" data-gubb-text="left"><option>Left</option></div>
+                <label id="missing-caption" for="missing">Missing</label>
+                <label id="root-caption" for="root-combo">Root is outside</label>
+                <label id="sibling-caption" for="right-only">Sibling is outside</label>
+              </div>
+              <div id="right" data-gubb-instance="true">
+                <label id="right-caption" for="combo">Right</label>
+                <div id="combo" data-gubb-combobox="true" data-gubb-text="right"><option>Right</option></div>
+                <div id="right-only" data-gubb-combobox="true" data-gubb-text="other"><option>Other</option></div>
+              </div>
+            </div>
+            """;
+        using PreparedUi prepared = CompiledUiLoader.Prepare(RoundTrip(HtmlUiCompiler.Compile(source, "label-scopes.html")));
+        UiInstance left = prepared.Instance.FindAll<UiInstance>("left").Single();
+        UiInstance right = prepared.Instance.FindAll<UiInstance>("right").Single();
+        ComboBox leftCombo = left.Find<ComboBox>("combo")!;
+        ComboBox rightCombo = right.Find<ComboBox>("combo")!;
+
+        Assert.That(left.Find<Label>("left-caption")!.Target, Is.SameAs(leftCombo));
+        Assert.That(right.Find<Label>("right-caption")!.Target, Is.SameAs(rightCombo));
+        Assert.That(leftCombo, Is.Not.SameAs(rightCombo));
+        Assert.That(left.Find<Label>("missing-caption")!.Target, Is.Null);
+        Assert.That(left.Find<Label>("root-caption")!.Target, Is.Null);
+        Assert.That(left.Find<Label>("sibling-caption")!.Target, Is.Null);
     }
 
     [Test]

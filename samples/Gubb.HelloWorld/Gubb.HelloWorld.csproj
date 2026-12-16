@@ -2,7 +2,7 @@
   <PropertyGroup>
     <Configurations>Debug;Release;WaylandDebug</Configurations>
     <GubbUsePackages Condition="'$(GubbUsePackages)' == ''">false</GubbUsePackages>
-    <GubbPackageVersion Condition="'$(GubbPackageVersion)' == ''">0.8.0</GubbPackageVersion>
+    <GubbPackageVersion Condition="'$(GubbPackageVersion)' == ''">0.8.1</GubbPackageVersion>
     <GubbPlatform Condition="'$(GubbPlatform)' == '' and '$(Configuration)' == 'WaylandDebug'">Wayland</GubbPlatform>
     <GubbPlatform Condition="'$(GubbPlatform)' == '' and '$(OS)' == 'Windows_NT'">Win32</GubbPlatform>
     <GubbPlatform Condition="'$(GubbPlatform)' == ''">Wayland</GubbPlatform>

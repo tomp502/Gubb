@@ -8,58 +8,27 @@ using Gubb.Assets;
 
 namespace Gubb.Controls;
 
-public enum ListBoxSelectionMode { Single, Extended }
+/// <summary>Controls how many items a <see cref="ListBox"/> can select.</summary>
+public enum ListBoxSelectionMode
+{
+    /// <summary>At most one item is selected.</summary>
+    Single,
+    /// <summary>Pointer and keyboard gestures can select multiple items.</summary>
+    Extended
+}
 
 internal enum ListBoxRowDecorationKind { File, Folder }
 
+// The DesignerFileIcons host supplies these as explicit icon content when no
+// platform file icon is available. Ordinary ListBox row defaults come from CSS.
 internal static class ListBoxRowDecorationImages
 {
-    internal readonly record struct Shape(int X, int Y, int Width, int Height, RgbColor Colour);
-    private static readonly Shape[] FileShapes =
-    [
-        new(3, 1, 10, 14, new(245, 245, 245)),
-        new(3, 1, 10, 1, new(115, 125, 138)), new(3, 14, 10, 1, new(115, 125, 138)),
-        new(3, 1, 1, 14, new(115, 125, 138)), new(12, 1, 1, 14, new(115, 125, 138)),
-        new(4, 5, 7, 1, new(115, 125, 138)), new(4, 8, 7, 1, new(115, 125, 138)), new(4, 11, 5, 1, new(115, 125, 138))
-    ];
-    private static readonly Shape[] FolderShapes =
-    [
-        new(1, 3, 7, 3, new(222, 174, 76)), new(0, 5, 16, 9, new(222, 174, 76)),
-        new(1, 6, 14, 1, new(245, 211, 133))
-    ];
-    private static readonly DecodedRasterImage FileImage = Create(ListBoxRowDecorationKind.File);
-    private static readonly DecodedRasterImage FolderImage = Create(ListBoxRowDecorationKind.Folder);
-
-    internal static ReadOnlySpan<Shape> GetShapes(ListBoxRowDecorationKind kind) => kind switch
+    internal static IconImage Get(ListBoxRowDecorationKind kind) => kind switch
     {
-        ListBoxRowDecorationKind.File => FileShapes,
-        ListBoxRowDecorationKind.Folder => FolderShapes,
+        ListBoxRowDecorationKind.File => FrameworkStyleDefaults.ListBoxFileImage.Value.Value ?? throw new InvalidOperationException("The compiled ListBox file artwork is missing."),
+        ListBoxRowDecorationKind.Folder => FrameworkStyleDefaults.ListBoxFolderImage.Value.Value ?? throw new InvalidOperationException("The compiled ListBox folder artwork is missing."),
         _ => throw new ArgumentOutOfRangeException(nameof(kind))
     };
-
-    internal static DecodedRasterImage Get(ListBoxRowDecorationKind kind) => kind switch
-    {
-        ListBoxRowDecorationKind.File => FileImage,
-        ListBoxRowDecorationKind.Folder => FolderImage,
-        _ => throw new ArgumentOutOfRangeException(nameof(kind))
-    };
-
-    private static DecodedRasterImage Create(ListBoxRowDecorationKind kind)
-    {
-        const int size = 16;
-        byte[] pixels = new byte[size * size * 4];
-        foreach (Shape shape in GetShapes(kind))
-        {
-            for (int y = shape.Y; y < shape.Y + shape.Height; y++)
-            for (int x = shape.X; x < shape.X + shape.Width; x++)
-            {
-                int offset = (y * size + x) * 4;
-                pixels[offset] = shape.Colour.R; pixels[offset + 1] = shape.Colour.G;
-                pixels[offset + 2] = shape.Colour.B; pixels[offset + 3] = byte.MaxValue;
-            }
-        }
-        return new DecodedRasterImage(size, size, pixels);
-    }
 }
 
 internal sealed class TypeAheadEligibilitySnapshot(
@@ -82,9 +51,51 @@ internal sealed class TypeAheadEligibilitySnapshot(
     }
 }
 
-/// <summary>A flat retained list composed from ordinary Gubb buttons, with single or extended selection.</summary>
-public sealed partial class ListBox : UiElement
+/// <summary>A flat retained list of <see cref="ListItem"/> values with single or extended selection.</summary>
+/// <remarks>All members are accessed on the UI thread that owns this element. The list attaches its items to drawn rows while they are inserted; item objects remain caller-owned and are detached by removal, clearing or list disposal. Item and selection accessors return read-only snapshots. An empty list displays an empty-list row.</remarks>
+public partial class ListBox : UiElement
 {
+    internal override string TestingControlKind => "ListBox";
+    internal override bool AddFrameworkStyleContribution(UiElement element, StyleResolver.FrameworkStyleContribution contribution)
+    {
+        if (ReferenceEquals(element, this)) contribution.DiscoverLayoutProperties();
+        if (!element.IsDisposed && ReferenceEquals(element.Parent, this) && ReferenceEquals(element, _viewport))
+        {
+            contribution.Add(FrameworkStyleDefaults.ListBoxViewportWidth);
+            contribution.Add(FrameworkStyleDefaults.ListBoxViewportHeight);
+            contribution.Add(FrameworkStyleDefaults.ListBoxViewportOverflowX);
+            contribution.Add(FrameworkStyleDefaults.ListBoxViewportOverflowY);
+            contribution.Add(FrameworkStyleDefaults.ListBoxViewportPaddingTop);
+            contribution.Add(FrameworkStyleDefaults.ListBoxViewportPaddingRight);
+            contribution.Add(FrameworkStyleDefaults.ListBoxViewportPaddingBottom);
+            contribution.Add(FrameworkStyleDefaults.ListBoxViewportPaddingLeft);
+        }
+        if (element is Button button && TryGetOwnedButtonFrameworkStateDefaults(button, out FrameworkStateDefaults defaults))
+        {
+            contribution.AddState(defaults);
+            return true;
+        }
+        return false;
+    }
+
+    internal override bool AllowsDescendantScrollBarKeyboardFocus => false;
+
+    internal override bool TryCollectScrollBarDisableDependencies(ScrollBar bar, Action<UiElement> add)
+    {
+        add(this);
+        return true;
+    }
+    internal override bool TryGetScrollInputEnabled(UiElement scrollPart, ControlCoordinator coordinator, out bool enabled)
+    {
+        bool owns = ReferenceEquals(scrollPart, this) || ReferenceEquals(scrollPart, _viewport) ||
+            scrollPart is ScrollBar bar && ReferenceEquals(bar.Viewport, _viewport);
+        enabled = owns && coordinator.IsScrollOwnerEnabled(this);
+        return owns;
+    }
+    internal sealed record PointerCapture(long PressIdentity, bool Pointer, Button Row, ListItem Item, long Revision, long OwnerAttachment,
+        long RowAttachment, ListItem[] Selection, ListItem? Anchor, double PressX, double PressY,
+        bool CheckBoxes, bool Checked, bool Shift, bool Control, bool Unmodified, bool Dragged, bool ToggleIntent);
+    internal override bool? EnabledSelectorState => IsEnabledForSelector;
     private readonly List<ListItem> _items = [];
     private readonly UiElement _content = new();
     private readonly ScrollViewport _viewport = new();
@@ -96,6 +107,9 @@ public sealed partial class ListBox : UiElement
     private ListItem[] _selectedItems = [];
     private ListBoxSelectionMode _selectionMode;
     private ListItem? _selectionAnchor;
+    private bool _hasLogicalFocus;
+    private ListItem? _logicalFocusedItem;
+    private Button? _logicalFocusedControl;
     private ListItem? _focusedItem;
     private ListItem? _revealItem;
     private long _selectionEpoch;
@@ -106,6 +120,8 @@ public sealed partial class ListBox : UiElement
     private bool _pendingPointerShift, _pendingPointerControl;
     private bool _isTabStop = true;
     private bool _checkBoxes;
+    private PointerCapture? _pointerCapture;
+    private long _pointerPressIdentity;
     private object? _collectionBinding;
     private long _revision;
     private ActiveSnapshotStage? _activeSnapshotStage;
@@ -114,7 +130,9 @@ public sealed partial class ListBox : UiElement
     private long _typeAheadAttachment;
     private TypeAheadEligibilitySnapshot? _typeAheadEligibility;
     private bool _revealRequested;
+    private long _revealGeneration;
     private EventHandler<ListBoxSelectionChangedEventArgs>? _selectionChanged;
+    internal event EventHandler<ListBoxSelectionChangedEventArgs>? OwnerSelectionChanged;
     private EventHandler<ListItemCheckedChangedEventArgs>? _itemCheckedChanged;
     private bool _focusIntentPending;
     private ListItem? _focusIntentItem;
@@ -124,15 +142,13 @@ public sealed partial class ListBox : UiElement
     private bool _focusIntentRequiresListFocus;
     private FocusIntentKind _focusIntentKind;
     private Func<bool>? _focusIntentAuthority;
+    private ControlCoordinator? _inputCoordinator;
+    private long _inputCoordinatorAttachment;
 
-    internal Action<ListBox, ListItem?>? FocusRequested { get; set; }
-    internal Func<ListBox, ListItem?, Func<bool>>? CaptureFocusRequestGuard { get; set; }
-    internal Func<ListBox, bool>? HasLogicalFocus { get; set; }
-    internal Func<ListBox, ListItem?>? GetLogicalFocusedItem { get; set; }
-    internal Func<ListBox, Button?>? GetLogicalFocusedControl { get; set; }
-    internal Func<ListBox, (IReadOnlyList<ListItem> EligibleItems, TypeAheadEligibilitySnapshot Snapshot)>? GetTypeAheadEligibility { get; set; }
     internal Action<ListBox, ListItem, double, double>? CompletedPointerClick { get; set; }
+    internal Func<bool>? EnterActivationRequested { get; set; }
 
+    /// <summary>Creates an empty list with single selection, no check boxes and tab navigation enabled.</summary>
     public ListBox()
     {
         Tag = "list-box";
@@ -141,18 +157,22 @@ public sealed partial class ListBox : UiElement
         _viewport.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         _content.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         _emptyRow.SetFrameworkThemeFace(false);
+        _emptyRow.CollectionOwner = this;
         _emptyRow.AddClass("listbox-empty");
         _emptyRow.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         _emptyRow.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Auto);
         _emptyRow.IsTabStop = true;
         _emptyRow.SetSemanticNameOverride("Empty list");
-        _content.Add(_emptyRow);
-        _viewport.Add(_content);
-        Add(_viewport);
+        _content.AddChild(_emptyRow);
+        _viewport.AddChild(_content);
+        AddChild(_viewport);
         CaptureInitialCompiledScaffold();
     }
 
+    /// <summary>Gets a read-only snapshot of items in display order.</summary>
     public IReadOnlyList<ListItem> Items { get { VerifyListThread(); return Array.AsReadOnly(_items.ToArray()); } }
+    /// <summary>Gets or sets the first selected item. Setting it replaces any extended selection.</summary>
+    /// <exception cref="ArgumentException">A non-null item is not owned by this list.</exception>
     public ListItem? SelectedItem
     {
         get { VerifyListThread(); return _selectedItem; }
@@ -163,15 +183,13 @@ public sealed partial class ListBox : UiElement
             if (value is not null && !Owns(value)) throw new ArgumentException("The selected item must belong to this list.", nameof(value));
             ListItem[] requested = value is null ? [] : [value];
             if (SelectionEquals(_selectedItems, requested)) return;
-            long revision = _revision, attachment = AttachmentVersion, epoch = _selectionEpoch;
-            ListBoxSelectionMode mode = _selectionMode;
-            ListItem? anchor = _selectionAnchor;
             bool requestFocus = value is not null && HasListFocus();
-            if (_revision != revision || AttachmentVersion != attachment || _selectionEpoch != epoch || _selectionMode != mode || !ReferenceEquals(_selectionAnchor, anchor))
-                throw new InvalidOperationException("The list changed while selecting an item.");
             CommitSelection(requested, requestFocus, anchorAfterChange: value, setAnchor: true);
         }
     }
+    /// <summary>Gets or sets the selection mode.</summary>
+    /// <remarks>Switching to <see cref="ListBoxSelectionMode.Single"/> retains the first selected item and clears the rest.</remarks>
+    /// <exception cref="ArgumentOutOfRangeException">The value is not a defined selection mode.</exception>
     public ListBoxSelectionMode SelectionMode
     {
         get { VerifyListThread(); return _selectionMode; }
@@ -190,8 +208,14 @@ public sealed partial class ListBox : UiElement
             }
         }
     }
+    /// <summary>Gets a read-only snapshot of selected items in display order.</summary>
     public IReadOnlyList<ListItem> SelectedItems { get { VerifyListThread(); return Array.AsReadOnly((ListItem[])_selectedItems.Clone()); } }
 
+    /// <summary>Replaces the selection with unique items owned by this list.</summary>
+    /// <param name="items">The items to select. The result follows display order, regardless of enumeration order.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="items"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">An item is null, belongs to another list, is repeated, or violates single-selection mode.</exception>
+    /// <exception cref="InvalidOperationException">The list changes while the input sequence is being enumerated.</exception>
     public void SetSelectedItems(IEnumerable<ListItem> items)
     {
         ArgumentNullException.ThrowIfNull(items);
@@ -215,15 +239,15 @@ public sealed partial class ListBox : UiElement
         copy.Sort((left, right) => _items.IndexOf(left).CompareTo(_items.IndexOf(right)));
         if (SelectionEquals(_selectedItems, copy)) return;
         bool requestFocus = copy.Count != 0 && HasListFocus();
-        if (_revision != revision || AttachmentVersion != attachment || _selectionEpoch != epoch || _selectionMode != mode || !ReferenceEquals(_selectionAnchor, anchor))
-            throw new InvalidOperationException("The list changed while selecting items.");
         CommitSelection(copy, requestFocus, anchorAfterChange: copy.FirstOrDefault(), setAnchor: true);
     }
+    /// <summary>Gets or sets whether the list participates in keyboard tab navigation.</summary>
     public bool IsTabStop
     {
         get { VerifyListThread(); return _isTabStop; }
         set { VerifyListThread(); if (_isTabStop == value) return; _isTabStop = value; UpdateTabCandidate(); }
     }
+    /// <summary>Gets the local style of the internal scrolling viewport.</summary>
     public LocalStyle ViewportStyle { get { VerifyListThread(); return _viewport.LocalStyle; } }
 
     internal bool UseFlexAssignedViewportHeight
@@ -234,6 +258,15 @@ public sealed partial class ListBox : UiElement
 
     internal bool OwnsViewport(ScrollViewport viewport) => ReferenceEquals(_viewport, viewport) &&
         ReferenceEquals(viewport.Parent, this) && InternalChildren.Count == 1;
+
+    internal override bool AllowsAllocatedViewportHeight(UiElement child) =>
+        child is ScrollViewport viewport && OwnsViewport(viewport) && UseFlexAssignedViewportHeight;
+
+    internal override long FocusModelRevision => Revision;
+    internal override bool IsFocusModelCurrent(long modelRevision, long lifecycleRevision) => Revision == modelRevision;
+    internal override bool IsCompositeFocusOwnerEnabled() => !IsDisposed && IsEnabled;
+    internal override bool IsLogicalFocusOwnerEnabled(bool isCurrentRootMember) =>
+        isCurrentRootMember && !IsDisposed && IsEnabled;
 
     internal ScrollBar CreateComposedVerticalScrollBar()
     {
@@ -258,8 +291,10 @@ public sealed partial class ListBox : UiElement
     }
 
     internal void SetRowDecoration(ListItem item, ListBoxRowDecorationKind kind) =>
-        SetRowDecoration(item, ListBoxRowDecorationImages.Get(kind), kind);
+        SetRowDecoration(item, null, kind);
 
+    /// <summary>Gets or sets whether rows display check boxes.</summary>
+    /// <remarks>Turning check boxes off hides their marks but retains each <see cref="ListItem.IsChecked"/> value.</remarks>
     public bool CheckBoxes
     {
         get { VerifyListThread(); return _checkBoxes; }
@@ -274,23 +309,69 @@ public sealed partial class ListBox : UiElement
         }
     }
 
+    /// <summary>Raised synchronously after the selected items change.</summary>
+    /// <remarks>The event arguments contain read-only snapshots of the old and new selections. No event is raised when the selection is unchanged.</remarks>
     public event EventHandler<ListBoxSelectionChangedEventArgs>? SelectionChanged
     {
         add { VerifyListThread(); _selectionChanged += value; }
         remove { VerifyListThread(); _selectionChanged -= value; }
     }
 
+    /// <summary>Raised synchronously after an attached item's check state changes.</summary>
+    /// <remarks>Changing an item while <see cref="CheckBoxes"/> is off still updates its retained check state and raises this event.</remarks>
     public event EventHandler<ListItemCheckedChangedEventArgs>? ItemCheckedChanged
     {
         add { VerifyListThread(); _itemCheckedChanged += value; }
         remove { VerifyListThread(); _itemCheckedChanged -= value; }
     }
 
+    /// <summary>Raises <see cref="SelectionChanged"/>.</summary>
+    /// <param name="args">The immutable old and new selections.</param>
+    /// <remarks>Override to add behaviour; call <c>base.OnSelectionChanged(args)</c> to deliver the public event.</remarks>
+    protected virtual void OnSelectionChanged(ListBoxSelectionChangedEventArgs args)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        if (!TryDeliverEvent(args)) _selectionChanged?.Invoke(this, args);
+    }
+
+    /// <summary>Raises <see cref="ItemCheckedChanged"/>.</summary>
+    /// <param name="args">The changed item and its old and new check states.</param>
+    /// <remarks>Override to add behaviour; call <c>base.OnItemCheckedChanged(args)</c> to deliver the public event.</remarks>
+    protected virtual void OnItemCheckedChanged(ListItemCheckedChangedEventArgs args)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        if (!TryDeliverEvent(args)) _itemCheckedChanged?.Invoke(this, args);
+    }
+
+    private void PublishSelectionChanged(EventHandler<ListBoxSelectionChangedEventArgs>? ownerHandlers,
+        EventHandler<ListBoxSelectionChangedEventArgs>? handlers, ListBoxSelectionChangedEventArgs args)
+    {
+        ownerHandlers?.Invoke(this, args);
+        DispatchEvent(args, OnSelectionChanged, () => handlers?.Invoke(this, args));
+    }
+
+    private void PublishItemCheckedChanged(EventHandler<ListItemCheckedChangedEventArgs>? handlers,
+        ListItemCheckedChangedEventArgs args)
+    {
+        DispatchEvent(args, OnItemCheckedChanged, () => handlers?.Invoke(this, args));
+    }
+
+    /// <summary>Appends a detached item.</summary>
+    /// <param name="item">The item to append.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="item"/> is <see langword="null"/>.</exception>
+    /// <exception cref="InvalidOperationException">The list is collection-bound, or the item already belongs to a list.</exception>
     public void AddItem(ListItem item)
     {
         VerifyListThread();
         InsertItem(_items.Count, item);
     }
+    /// <summary>Inserts a detached item at a display index.</summary>
+    /// <param name="index">The zero-based insertion index, from zero through <see cref="Items"/> count.</param>
+    /// <param name="item">The item to insert.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="index"/> is outside the insertion range.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="item"/> is <see langword="null"/>.</exception>
+    /// <exception cref="InvalidOperationException">The list is collection-bound, the item already belongs to a list, or insertion/rollback cannot preserve the owned rows.</exception>
+    /// <exception cref="AggregateException">Insertion fails and cleanup also fails.</exception>
     public void InsertItem(int index, ListItem item)
     {
         ArgumentNullException.ThrowIfNull(item);
@@ -324,7 +405,7 @@ public sealed partial class ListBox : UiElement
             if (moveEmptyFocus) RequestFocus(item, FocusIntentKind.Structural);
             contentWasAttached = _content.OwnerThreadId.HasValue;
             insertAttempted = true;
-            _content.Insert(index, row);
+            _content.InsertChild(index, row);
         }
         catch (Exception insertionError)
         {
@@ -354,6 +435,11 @@ public sealed partial class ListBox : UiElement
         if (moveEmptyFocus) RequestFocus(item, FocusIntentKind.Structural);
     }
 
+    /// <summary>Removes and detaches an item from the list.</summary>
+    /// <param name="item">The item to remove.</param>
+    /// <returns><see langword="true"/> if the item belonged to this list; otherwise <see langword="false"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="item"/> is <see langword="null"/>.</exception>
+    /// <exception cref="InvalidOperationException">The list is collection-bound or changes while its retained rows are being reconciled.</exception>
     public bool RemoveItem(ListItem item)
     {
         ArgumentNullException.ThrowIfNull(item);
@@ -371,6 +457,7 @@ public sealed partial class ListBox : UiElement
         bool selectedRemoved = oldSelection.Contains(item, ReferenceEqualityComparer.Instance);
         ListItem? selectionFallback = selectedRemoved && _selectionMode == ListBoxSelectionMode.Single ? NeighborAtOldIndex(index) : null;
         EventHandler<ListBoxSelectionChangedEventArgs>? selectionHandler = selectedRemoved ? _selectionChanged : null;
+        EventHandler<ListBoxSelectionChangedEventArgs>? ownerSelectionHandler = selectedRemoved ? OwnerSelectionChanged : null;
         ListBoxSelectionChangedEventArgs? selectionArgs = selectedRemoved
             ? new ListBoxSelectionChangedEventArgs(oldSelection, selectionFallback is null
                 ? oldSelection.Where(candidate => !ReferenceEquals(candidate, item)) : [selectionFallback]) : null;
@@ -402,7 +489,7 @@ public sealed partial class ListBox : UiElement
         if (ReferenceEquals(_focusedItem, item)) _focusedItem = focusFallback;
         if (selectedRemoved && _selectionMode == ListBoxSelectionMode.Single) _revealItem = selectionFallback;
         else if (selectedRemoved && ReferenceEquals(_revealItem, item)) _revealItem = _focusedItem is not null && Owns(_focusedItem) ? _focusedItem : _selectedItem;
-        if (selectedRemoved) _revealRequested = _revealItem is not null;
+        if (selectedRemoved) SetRevealRequest(_revealItem);
         long mutationRevision = _revision, mutationAttachment = AttachmentVersion;
         bool IsRemovalCurrent() => !IsDisposed && AttachmentVersion == mutationAttachment && _revision == mutationRevision;
 
@@ -416,22 +503,24 @@ public sealed partial class ListBox : UiElement
         if (!IsRemovalCurrent())
         {
             CleanupRemovedRow(row);
-            selectionHandler?.Invoke(this, selectionArgs!);
+            if (selectionArgs is not null) PublishSelectionChanged(ownerSelectionHandler, selectionHandler, selectionArgs);
             return true;
         }
         RefreshEmptyState();
         if (!IsRemovalCurrent())
         {
             CleanupRemovedRow(row);
-            selectionHandler?.Invoke(this, selectionArgs!);
+            if (selectionArgs is not null) PublishSelectionChanged(ownerSelectionHandler, selectionHandler, selectionArgs);
             return true;
         }
         CleanupRemovedRow(row);
         if (selectedRemoved && IsRemovalCurrent()) NotifyChanged(UiChangeKind.Layout);
-        selectionHandler?.Invoke(this, selectionArgs!);
+        if (selectionArgs is not null) PublishSelectionChanged(ownerSelectionHandler, selectionHandler, selectionArgs);
         return true;
     }
 
+    /// <summary>Removes and detaches all items, clearing selection and restoring the empty-list row.</summary>
+    /// <exception cref="InvalidOperationException">The list is collection-bound or changes while its retained rows are being reconciled.</exception>
     public void ClearItems()
     {
         VerifyListThread();
@@ -439,6 +528,7 @@ public sealed partial class ListBox : UiElement
         if (_items.Count == 0) return;
         ListItem[] oldSelection = _selectedItems;
         EventHandler<ListBoxSelectionChangedEventArgs>? selectionHandler = oldSelection.Length == 0 ? null : _selectionChanged;
+        EventHandler<ListBoxSelectionChangedEventArgs>? ownerSelectionHandler = oldSelection.Length == 0 ? null : OwnerSelectionChanged;
         ListBoxSelectionChangedEventArgs? selectionArgs = oldSelection.Length == 0 ? null : new(oldSelection, Array.Empty<ListItem>());
         long beforeFocusRevision = _revision, beforeFocusAttachment = AttachmentVersion;
         bool listHadFocus = HasListFocus();
@@ -453,9 +543,9 @@ public sealed partial class ListBox : UiElement
         _rows.Clear();
         _items.Clear();
         ++_structureRevision;
-        _selectedItem = null; _selectedItems = []; _selectionAnchor = null; _focusedItem = null; _revealItem = null;
+        _selectedItem = null; _selectedItems = []; _selectionAnchor = null; _focusedItem = null;
         if (oldSelection.Length != 0) ++_selectionEpoch;
-        _revealRequested = false;
+        ClearRevealRequest();
         long mutationRevision = _revision, mutationAttachment = AttachmentVersion;
         bool IsClearCurrent() => !IsDisposed && AttachmentVersion == mutationAttachment && _revision == mutationRevision;
         if (focusAffected) RequestFocus(null, FocusIntentKind.Structural);
@@ -463,19 +553,19 @@ public sealed partial class ListBox : UiElement
         if (!IsClearCurrent())
         {
             foreach (Button oldRow in removedRows) CleanupRemovedRow(oldRow);
-            selectionHandler?.Invoke(this, selectionArgs!);
+            if (selectionArgs is not null) PublishSelectionChanged(ownerSelectionHandler, selectionHandler, selectionArgs);
             return;
         }
         RefreshEmptyState();
         if (!IsClearCurrent())
         {
             foreach (Button oldRow in removedRows) CleanupRemovedRow(oldRow);
-            selectionHandler?.Invoke(this, selectionArgs!);
+            if (selectionArgs is not null) PublishSelectionChanged(ownerSelectionHandler, selectionHandler, selectionArgs);
             return;
         }
         foreach (Button oldRow in removedRows) CleanupRemovedRow(oldRow);
         if (oldSelection.Length != 0 && IsClearCurrent()) NotifyChanged(UiChangeKind.Layout);
-        selectionHandler?.Invoke(this, selectionArgs!);
+        if (selectionArgs is not null) PublishSelectionChanged(ownerSelectionHandler, selectionHandler, selectionArgs);
     }
 
     private void CleanupRemovedRow(Button? row)
@@ -483,7 +573,7 @@ public sealed partial class ListBox : UiElement
         if (row is null || row.IsDisposed || _content.IsDisposed || !ReferenceEquals(row.Parent, _content)) return;
         long attachment = row.AttachmentVersion;
         bool wasAttached = row.OwnerThreadId.HasValue;
-        if (!_content.Remove(row)) return;
+        if (!_content.RemoveChild(row)) return;
         long expectedAttachment = wasAttached ? unchecked(attachment + 1) : attachment;
         if (!row.IsDisposed && row.Parent is null && row.AttachmentVersion == expectedAttachment) row.Dispose();
     }
@@ -504,24 +594,75 @@ public sealed partial class ListBox : UiElement
 
         long detachedLink = unchecked(expectedParentLink + 1);
         long detachedAttachment = unchecked(expectedAttachment + (parentWasAttached ? 1 : 0));
-        try { expectedParent.Remove(row); } catch (Exception error) { errors?.Add(error); }
+        try { expectedParent.RemoveChild(row); } catch (Exception error) { errors?.Add(error); }
         if (!row.IsDisposed && row.Parent is null && !row.OwnerThreadId.HasValue &&
             row.ParentLinkRevision == detachedLink && row.AttachmentVersion == detachedAttachment)
             try { row.Dispose(); } catch (Exception error) { errors?.Add(error); }
     }
 
+    /// <summary>Requests that the selected item be brought into the visible viewport.</summary>
+    /// <remarks>The request is applied when current layout is available. It has no effect when there is no selected item.</remarks>
     public void RevealSelectedItem()
     {
         VerifyListThread();
         if (_selectedItem is null) return;
-        _revealItem = _selectedItem;
-        _revealRequested = true;
+        SetRevealRequest(_selectedItem);
         ++_revision;
         NotifyChanged(UiChangeKind.Layout);
     }
 
     internal void VerifyListThread() => VerifyOwnerThread();
     internal bool Owns(ListItem item) => ReferenceEquals(item.RawListBox, this) && _rows.ContainsKey(item) && _items.Contains(item, ReferenceEqualityComparer.Instance);
+    internal override void RecordLogicalFocus(Control control)
+    {
+        VerifyListThread();
+        if (control is not Button button || !TryGetItem(button, out ListItem? item)) return;
+        _hasLogicalFocus = true;
+        _logicalFocusedItem = item;
+        _logicalFocusedControl = button;
+    }
+    internal override void ClearLogicalFocus()
+    {
+        VerifyListThread();
+        _hasLogicalFocus = false;
+        _logicalFocusedItem = null;
+        _logicalFocusedControl = null;
+    }
+    internal override void ResetLogicalFocusTypeAhead() => ResetTypeAhead();
+    internal override bool IsTypeAheadFocusCandidate(Control focused, bool rootEligible)
+    {
+        bool eligible = rootEligible && focused is Button button &&
+            TryGetOwnedButton(button, out ListItem? item, out bool empty) && item is not null && !empty;
+        if (!eligible) ResetTypeAhead();
+        return eligible;
+    }
+    internal override void RouteTypeAheadText(Control focused, string text)
+    {
+        if (focused is Button button && TryGetOwnedButton(button, out _, out _)) TypeAhead(text);
+    }
+    internal bool SelectAccessibilityItem(ListItem item)
+    {
+        VerifyListThread();
+        if (!Owns(item)) return false;
+        if (_selectionMode == ListBoxSelectionMode.Extended) SetSelectedItems([item]);
+        else SelectedItem = item;
+        return _selectedItems.Contains(item, ReferenceEqualityComparer.Instance);
+    }
+    internal bool AddAccessibilityItem(ListItem item)
+    {
+        VerifyListThread();
+        if (_selectionMode != ListBoxSelectionMode.Extended || !Owns(item)) return false;
+        if (!_selectedItems.Contains(item, ReferenceEqualityComparer.Instance)) SetSelectedItems(_selectedItems.Append(item));
+        return _selectedItems.Contains(item, ReferenceEqualityComparer.Instance);
+    }
+    internal bool RemoveAccessibilityItem(ListItem item)
+    {
+        VerifyListThread();
+        if (!Owns(item)) return false;
+        if (_selectedItems.Contains(item, ReferenceEqualityComparer.Instance))
+            SetSelectedItems(_selectedItems.Where(candidate => !ReferenceEquals(candidate, item)));
+        return !_selectedItems.Contains(item, ReferenceEqualityComparer.Instance);
+    }
     internal bool TryGetAccessibilityRow(ListItem item, out Button row)
     {
         VerifyListThread();
@@ -530,7 +671,7 @@ public sealed partial class ListBox : UiElement
         row = null!;
         return false;
     }
-    internal bool IsFocusIntentTargetValid(ListItem? item) => item is null
+    private bool IsFocusIntentTargetValid(ListItem? item) => item is null
         ? _items.Count == 0 && !_emptyRow.IsDisposed
         : Owns(item);
     internal bool IsCurrentPrivateRow(Button row, ListItem? item) => !IsDisposed && !_viewport.IsDisposed && !_content.IsDisposed &&
@@ -540,6 +681,122 @@ public sealed partial class ListBox : UiElement
         (item is null ? _items.Count == 0 && ReferenceEquals(row, _emptyRow) :
             ReferenceEquals(item.RawListBox, this) && ReferenceEquals(_rows.GetValueOrDefault(item), row));
     internal long Revision => _revision;
+    internal KeyboardState? CaptureKeyboardState(Button row) =>
+        TryGetOwnedButton(row, out ListItem? item, out bool empty)
+            ? new(this, row, item, empty, _revision, AttachmentVersion, row.AttachmentVersion, _selectionMode)
+            : null;
+    internal bool IsCurrentKeyboardState(KeyboardState state) => ReferenceEquals(state.Owner, this) &&
+        !IsDisposed && !state.Row.IsDisposed && _revision == state.Revision && AttachmentVersion == state.AttachmentVersion &&
+        state.Row.AttachmentVersion == state.RowAttachment && _selectionMode == state.SelectionMode &&
+        TryGetOwnedButton(state.Row, out ListItem? item, out bool empty) && ReferenceEquals(item, state.Item) && empty == state.Empty;
+    internal bool SupportsKeyboardNavigation(KeyboardState state, EditorKey key, bool shift, bool control) =>
+        IsCurrentKeyboardState(state) && key is (EditorKey.Up or EditorKey.Down or EditorKey.Home or EditorKey.End) &&
+        (state.SelectionMode == ListBoxSelectionMode.Extended || !shift && !control);
+    internal bool HandleKeyboardNavigation(KeyboardState state, EditorKey key, bool shift, bool control) =>
+        IsCurrentKeyboardState(state) && Navigate(key, shift, control);
+    internal bool SupportsSelectAll(KeyboardState state) => IsCurrentKeyboardState(state) && state.SelectionMode == ListBoxSelectionMode.Extended;
+    internal void SelectAll(KeyboardState state) { if (SupportsSelectAll(state)) SelectAllEligible(); }
+    internal bool SupportsControlSpace(KeyboardState state) => IsCurrentKeyboardState(state) && !state.Empty &&
+        state.Item is not null && state.SelectionMode == ListBoxSelectionMode.Extended;
+    internal void ToggleSelection(KeyboardState state) { if (SupportsControlSpace(state)) ToggleFocusedSelection(); }
+    internal bool HandleControlSpace(KeyboardState state, Button row, bool control, bool alt, bool super,
+        bool currentKeyboardTarget)
+    {
+        if (!control || alt || super || !ReferenceEquals(state.Row, row) || !currentKeyboardTarget ||
+            !SupportsControlSpace(state)) return false;
+        ToggleSelection(state);
+        return true;
+    }
+    internal override object? CaptureOwnedButtonInputPressAdmission(Button row, ControlCoordinator root,
+        bool pointer, double? x, double? y, bool shift, bool control, bool alt, bool super) =>
+        !pointer ? CaptureControlSpaceAdmission(row, control, alt, super) : null;
+
+    private object? CaptureControlSpaceAdmission(Button row, bool control, bool alt, bool super) =>
+        control && !alt && !super && CaptureKeyboardState(row) is { Empty: false, Item: not null } state
+            ? new ControlSpaceAdmission(state, control, alt, super)
+            : null;
+    internal override bool IsOwnedButtonInputPressAdmissionCurrent(Button row, object admission,
+        ControlCoordinator root, bool afterFocus) => admission is ControlSpaceAdmission captured &&
+        ReferenceEquals(captured.State.Row, row) && IsCurrentKeyboardState(captured.State);
+    internal override bool TryHandleOwnedButtonInputPressWithoutCapture(Button row, object admission,
+        ControlCoordinator root) =>
+        admission is ControlSpaceAdmission captured && ReferenceEquals(captured.State.Owner, this) &&
+        ReferenceEquals(captured.State.Row, row) && IsCurrentKeyboardState(captured.State) &&
+        HandleControlSpace(captured.State, row, captured.Control, captured.Alt, captured.Super,
+            root.IsCurrentKeyboardTargetForOwner(row, captured.State.RowAttachment));
+    internal override bool HandleFocusedKey(ControlCoordinator root, Control focusedPart, EditorKey key, bool repeat,
+        bool shift, bool control, bool alt, bool super, bool shortcut)
+    {
+        if (focusedPart is not Button button || !TryGetOwnedButton(button, out _, out _)) return false;
+        if (key == EditorKey.Enter)
+        {
+            if (repeat || shift || control || alt || super || EnterActivationRequested is not { } enter ||
+                !IsCurrentCollectionInputOwner(root, button)) return false;
+            return enter();
+        }
+        if ((key == EditorKey.SelectAll || key is EditorKey.Up or EditorKey.Down or EditorKey.Home or EditorKey.End or EditorKey.Left or EditorKey.Right) &&
+            !root.IsCollectionNavigationEntryAvailableForOwner(button)) return false;
+        if (key == EditorKey.SelectAll)
+        {
+            if (!control || alt || super || CaptureKeyboardState(button) is not { } selectAllState) return false;
+            ControlCoordinator.CollectionKeyStamp stamp = root.CaptureCollectionKeyStampForOwner(button, captureDisable: true);
+            root.EnsureCurrentForOwner();
+            if (!root.IsCollectionKeyStampCurrentForOwner(stamp) || !IsCurrentKeyboardState(selectAllState) ||
+                selectAllState.SelectionMode != ListBoxSelectionMode.Extended) return false;
+            if (!root.IsTypeAheadOwnerEligible(this) || !root.IsTypeAheadControlEligible(button)) return true;
+            SelectAll(selectAllState);
+            return true;
+        }
+        bool supportedKey = key is EditorKey.Up or EditorKey.Down or EditorKey.Home or EditorKey.End;
+        if (!supportedKey && key is not (EditorKey.Left or EditorKey.Right)) return false;
+        bool extendedRoute = !root.OwnsRootForOwner && !alt && !super && supportedKey;
+        if (extendedRoute)
+        {
+            if (_selectionMode != ListBoxSelectionMode.Extended && (shift || control)) return false;
+            if (CaptureKeyboardState(button) is not { } state) return false;
+            ControlCoordinator.CollectionKeyStamp stamp = root.CaptureCollectionKeyStampForOwner(button, captureDisable: true);
+            root.EnsureCurrentForOwner();
+            if (!root.IsCollectionKeyStampCurrentForOwner(stamp) || !IsCurrentCollectionInputOwner(root, button) ||
+                !IsCurrentKeyboardState(state)) return true;
+            HandleKeyboardNavigation(state, key, shift, control);
+            return true;
+        }
+        if (shift || control || alt) return false;
+        root.EnsureCurrentForOwner();
+        if (!IsCurrentCollectionInputOwner(root, button)) return true;
+        if (!supportedKey || !TryGetOwnedButton(button, out _, out _)) return false;
+        Navigate(key);
+        return true;
+    }
+
+    internal override bool HandleCollectionActivationKey(Control focused, bool repeat, bool noModifiers,
+        Func<bool> rootContinuation, Action reserveInputRevision)
+    {
+        if (repeat || !noModifiers || focused is not Button button || !TryGetOwnedButton(button, out _, out _) ||
+            EnterActivationRequested is not { } enter || !rootContinuation())
+            return false;
+        return enter();
+    }
+
+    private bool IsCurrentCollectionInputOwner(ControlCoordinator root, Button button) =>
+        root.IsCurrentCollectionInput(this, button);
+    internal override bool HandleCollectionPageNavigation(ControlCoordinator root, Control focused, bool forward,
+        bool shift, bool control)
+    {
+        if (!root.IsCollectionNavigationEntryAvailableForOwner(focused) || !root.IsInputFocusOwnerEligible(this) ||
+            focused is not Button row || CaptureKeyboardState(row) is not { } state ||
+            state.SelectionMode != ListBoxSelectionMode.Extended && (shift || control)) return false;
+        ControlCoordinator.CollectionPageNavigationStamp stamp =
+            root.CaptureCollectionPageNavigationStampForOwner(this, row);
+        root.EnsureCurrentForOwner();
+        if (!IsCurrentKeyboardState(state) || !root.IsInputFocusOwnerEligible(this) ||
+            !root.TryReserveCollectionPageNavigationForOwner(stamp, this, row, out BlockLayoutResult? layout)) return true;
+        PageNavigate(forward, layout, shift, control);
+        return true;
+    }
+    internal readonly record struct KeyboardState(ListBox Owner, Button Row, ListItem? Item, bool Empty,
+        long Revision, long AttachmentVersion, long RowAttachment, ListBoxSelectionMode SelectionMode);
+    internal readonly record struct ControlSpaceAdmission(KeyboardState State, bool Control, bool Alt, bool Super);
     internal ListItem? SelectionAnchor => _selectionAnchor;
     internal Button? Row(ListItem item) => _rows.GetValueOrDefault(item);
     internal Button EmptyRow => _emptyRow;
@@ -550,13 +807,247 @@ public sealed partial class ListBox : UiElement
         if (ReferenceEquals(button, _emptyRow)) { item = null; return true; }
         item = null; return false;
     }
+    internal bool TryGetOwnedButton(Button button, out ListItem? item, out bool empty)
+    {
+        item = null;
+        empty = false;
+        if (button.IsDisposed || !ReferenceEquals(button.CollectionOwner, this)) return false;
+        for (UiNode? current = button; current is not null; current = current.Parent)
+            if (ReferenceEquals(current, this))
+            {
+                if (!TryGetItem(button, out item)) return false;
+                empty = item is null;
+                return true;
+            }
+        item = null;
+        return false;
+    }
     internal static bool TryGetOwnedButton(Button button, out ListBox list, out ListItem? item, out bool empty)
     {
-        if (button.IsDisposed) { list = null!; item = null; empty = false; return false; }
-        for (UiNode? current = button; current is not null; current = current.Parent)
-            if (current is ListBox candidate && candidate.TryGetItem(button, out item))
-            { list = candidate; empty = item is null; return true; }
+        if (button.CollectionOwner is ListBox owner && owner.TryGetOwnedButton(button, out item, out empty))
+        { list = owner; return true; }
         list = null!; item = null; empty = false; return false;
+    }
+    internal bool BeginPointerCapture(long pressIdentity, Button row, double x, double y, bool pointer,
+        bool shift, bool control, bool unmodified, bool toggleIntent)
+    {
+        if (!TryGetOwnedButton(row, out ListItem? item, out bool empty) || empty || item is null) return false;
+        _pointerPressIdentity = pressIdentity;
+        _pointerCapture = new(pressIdentity, pointer, row, item, _revision, AttachmentVersion, row.AttachmentVersion, _selectedItems.ToArray(),
+            _selectionAnchor, x, y, _checkBoxes, item.IsChecked, pointer && shift, pointer && control,
+            pointer && unmodified, false, toggleIntent);
+        return true;
+    }
+    internal void MarkPointerCaptureDragged(long pressIdentity, double x, double y)
+    {
+        if (_pointerPressIdentity == pressIdentity && _pointerCapture is { PressIdentity: var current } capture &&
+            current == pressIdentity && !capture.Dragged &&
+            (Math.Abs(x - capture.PressX) > 8 || Math.Abs(y - capture.PressY) > 8))
+            _pointerCapture = capture with { Dragged = true };
+    }
+    internal void ClearPointerCapture()
+    {
+        _pointerCapture = null;
+        _pointerPressIdentity = 0;
+    }
+    private void RetirePointerCapture(long pressIdentity, PointerCapture capture)
+    {
+        if (_pointerPressIdentity != pressIdentity || capture.PressIdentity != pressIdentity) return;
+        if (_pointerCapture?.PressIdentity == pressIdentity) _pointerCapture = null;
+        _pointerPressIdentity = 0;
+    }
+    internal bool IsCurrentPointerCapture(PointerCapture capture, Button? button, bool ownerInRoot, bool ownerEnabled) =>
+        !IsDisposed && !capture.Row.IsDisposed && button is not null && ReferenceEquals(button, capture.Row) &&
+        button.AttachmentVersion == capture.RowAttachment && AttachmentVersion == capture.OwnerAttachment &&
+        _revision == capture.Revision && ownerInRoot && ownerEnabled && _checkBoxes == capture.CheckBoxes &&
+        ReferenceEquals(_selectionAnchor, capture.Anchor) && TryGetOwnedButton(button, out ListItem? item, out bool empty) &&
+        ReferenceEquals(item, capture.Item) && !empty && item is not null && item.IsChecked == capture.Checked;
+    internal bool TryArmPointerSelection(PointerCapture capture, bool checkMarkerReleased,
+        bool ownerEligible, bool rowEligible, out long token)
+    {
+        token = 0;
+        if (checkMarkerReleased || _selectionMode != ListBoxSelectionMode.Extended ||
+            (!capture.Shift && !capture.Control) || IsDisposed || AttachmentVersion != capture.OwnerAttachment ||
+            _revision != capture.Revision || !Owns(capture.Item) ||
+            !_selectedItems.SequenceEqual(capture.Selection, ReferenceEqualityComparer.Instance) ||
+            !ReferenceEquals(_selectionAnchor, capture.Anchor) || !ownerEligible || !rowEligible ||
+            !TryGetOwnedButton(capture.Row, out ListItem? item, out bool empty) ||
+            !ReferenceEquals(item, capture.Item) || empty || capture.Row.AttachmentVersion != capture.RowAttachment)
+            return false;
+        token = ArmPointerSelection(capture.Item, capture.Row, capture.Shift, capture.Control);
+        return true;
+    }
+    internal bool CompletePointerCheckAfterSelection(PointerCapture capture, bool eligible)
+    {
+        if (!eligible || IsDisposed || capture.Row.IsDisposed ||
+            AttachmentVersion != capture.OwnerAttachment ||
+            _revision != unchecked(capture.Revision + (capture.Selection.Length == 1 && ReferenceEquals(capture.Selection[0], capture.Item) ? 0 : 1)) ||
+            !_checkBoxes || _selectedItems.Length != 1 || !ReferenceEquals(_selectedItems[0], capture.Item) ||
+            !Owns(capture.Item) || !ReferenceEquals(_selectionAnchor, capture.Item) ||
+            capture.Item.IsChecked != capture.Checked || capture.Row.AttachmentVersion != capture.RowAttachment ||
+            !TryGetOwnedButton(capture.Row, out ListItem? item, out bool empty) || !ReferenceEquals(item, capture.Item) || empty)
+            return false;
+        capture.Item.IsChecked = !capture.Checked;
+        return true;
+    }
+    internal bool CanInvokeCompletedPointerClick(PointerCapture capture) =>
+        capture.Unmodified && !capture.Dragged && !capture.CheckBoxes;
+    internal bool TryInvokeCompletedPointerClick(PointerCapture capture, double x, double y)
+    {
+        if (!CanInvokeCompletedPointerClick(capture) || IsDisposed || capture.Row.IsDisposed || AttachmentVersion != capture.OwnerAttachment ||
+            _pointerPressIdentity != 0 || _pointerCapture is not null ||
+            !Owns(capture.Item) || !ReferenceEquals(_selectedItem, capture.Item) ||
+            capture.Row.AttachmentVersion != capture.RowAttachment ||
+            !TryGetOwnedButton(capture.Row, out ListItem? item, out bool empty) || !ReferenceEquals(item, capture.Item) || empty ||
+            CompletedPointerClick is not { } callback) return false;
+        callback(this, capture.Item, x, y);
+        return true;
+    }
+    internal bool IsCurrentPointerCheckEligibility(PointerCapture capture, TypeAheadEligibilitySnapshot original,
+        (IReadOnlyList<ListItem> EligibleItems, TypeAheadEligibilitySnapshot Snapshot) current) =>
+        capture.Item is { } item && capture.Item.RawListBox == this &&
+        _items.Contains(item, ReferenceEqualityComparer.Instance) && original.Matches(current.Snapshot) &&
+        current.EligibleItems.Contains(item, ReferenceEqualityComparer.Instance);
+    internal override UiElement? ResolveOwnedButtonLogicalFocusTarget(Button button) =>
+        TryGetOwnedButton(button, out _, out _) ? this : null;
+    internal override bool OwnsInputPart(Control part) => part is Button button && TryGetOwnedButton(button, out _, out _);
+    internal override object? BeginOwnedButtonPress(Button button, long identity, OwnedButtonPressStart start)
+    {
+        if (!TryGetOwnedButton(button, out _, out bool empty) || empty) return null;
+        double x = start.X ?? 0, y = start.Y ?? 0;
+        bool toggleIntent = CheckBoxes && (start.Pointer ? start.CheckMarkerPressed : true);
+        return BeginPointerCapture(identity, button, x, y, start.Pointer, start.Shift, start.Control,
+            start.Unmodified, toggleIntent) ? _pointerCapture : null;
+    }
+    internal override object? CaptureOwnedButtonReleaseState(Button button, long identity, object receipt) =>
+        receipt is PointerCapture original && original.PressIdentity == identity && ReferenceEquals(original.Row, button) &&
+        _pointerPressIdentity == identity && _pointerCapture is { } current && current.PressIdentity == identity
+            ? current
+            : null;
+    internal override object? CaptureOwnedButtonInputEligibility(Button button, long identity, object releaseSnapshot) =>
+        releaseSnapshot is PointerCapture capture && capture.PressIdentity == identity && ReferenceEquals(capture.Row, button) &&
+        _pointerPressIdentity == identity && _pointerCapture is { } current && current.PressIdentity == identity
+            ? capture.CheckBoxes ? CaptureTypeAheadEligibility() : null
+            : null;
+    internal override bool IsOwnedButtonCheckMarkerHit(Button button, long identity, object receipt,
+        LogicalBounds contentBounds, double x, double y) =>
+        receipt is PointerCapture original && original.PressIdentity == identity && ReferenceEquals(original.Row, button) &&
+        original.Pointer && original.ToggleIntent && original.CheckBoxes &&
+        CheckMarkerGeometry.Bounds(contentBounds).Contains(x, y);
+    internal override bool IsOwnedButtonPressCurrent(Button button, long identity, object receipt) =>
+        receipt is PointerCapture original && original.PressIdentity == identity &&
+        _pointerPressIdentity == identity && _pointerCapture is { } current && current.PressIdentity == identity &&
+        IsCurrentPointerCapture(current, button, ownerInRoot: true, ownerEnabled: IsEnabled);
+    internal override bool UpdateOwnedButtonPress(ControlCoordinator root, Button button, long identity, object receipt, double x, double y)
+    {
+        if (receipt is PointerCapture original && original.PressIdentity == identity && ReferenceEquals(original.Row, button))
+            MarkPointerCaptureDragged(identity, x, y);
+        return false;
+    }
+    internal override void ClearOwnedButtonPress(Button button, long identity, object receipt)
+    {
+        if (receipt is PointerCapture original && original.PressIdentity == identity && ReferenceEquals(original.Row, button))
+            RetirePointerCapture(identity, original);
+    }
+    internal override void CompleteOwnedButtonPress(ControlCoordinator root, Button button, long identity,
+        object releaseSnapshot, object? releaseEligibility, bool activate, Func<bool> activationCurrent,
+        ControlCoordinator.InputOwner owner, long attachment, long focusRevision, long retiredInput,
+        long retiredInteraction, ControlCoordinator.DisableRevisionStamp? disableStamp,
+        double? releaseX, double? releaseY, bool checkMarkerReleased)
+    {
+        if (releaseSnapshot is not PointerCapture capture || capture.PressIdentity != identity || !ReferenceEquals(capture.Row, button) ||
+            _pointerPressIdentity != identity || _pointerCapture is not { PressIdentity: var currentIdentity } ||
+            currentIdentity != identity) return;
+
+        bool captureCurrent = IsCurrentPointerCapture(capture, button, ownerInRoot: true, ownerEnabled: IsEnabled);
+        bool dispatch = activate && captureCurrent && activationCurrent();
+        (IReadOnlyList<ListItem> EligibleItems, TypeAheadEligibilitySnapshot Snapshot)? eligibility =
+            dispatch && capture.CheckBoxes && releaseEligibility is ValueTuple<IReadOnlyList<ListItem>, TypeAheadEligibilitySnapshot> capturedEligibility
+                ? capturedEligibility : null;
+        long selectionToken = 0;
+        bool checkMarkerRelease = capture.Pointer && capture.ToggleIntent && capture.CheckBoxes && checkMarkerReleased;
+        if (dispatch && capture.Pointer && !checkMarkerRelease && (capture.Shift || capture.Control))
+        {
+            bool ownerEligible = root.IsTypeAheadOwnerEligible(this);
+            bool rowEligible = root.IsTypeAheadControlEligible(button);
+            TryArmPointerSelection(capture, checkMarkerReleased: false, ownerEligible: ownerEligible,
+                rowEligible: rowEligible, out selectionToken);
+        }
+
+        RetirePointerCapture(identity, capture);
+        if (!dispatch) return;
+
+        try { button.DispatchClick(); }
+        finally { ClearPendingPointerSelection(selectionToken); }
+
+        if (_pointerPressIdentity != 0 || _pointerCapture is not null) return;
+        if (capture.ToggleIntent && capture.CheckBoxes && (!capture.Pointer || checkMarkerReleased) && eligibility is { } originalEligibility)
+        {
+            if (!root.RefreshOwnedButtonCheckboxCompletion(disableStamp) ||
+                !root.IsOwnedButtonRetiredInputCurrent(owner, button, attachment, retiredInteraction, retiredInput,
+                    focusRevision, disableStamp) || button.CollectionOwner is not { IsDisposed: false } ||
+                !root.IsOwnedButtonControlEnabled(button)) return;
+            var currentEligibility = CaptureTypeAheadEligibility();
+            bool eligible = currentEligibility is { } current &&
+                IsCurrentPointerCheckEligibility(capture, originalEligibility.Snapshot, current);
+            if (eligible && root.IsOwnedButtonRetiredInputCurrent(owner, button, attachment, retiredInteraction,
+                    retiredInput, focusRevision, disableStamp) && button.CollectionOwner is { IsDisposed: false } &&
+                root.IsOwnedButtonControlEnabled(button))
+                CompletePointerCheckAfterSelection(capture, eligible);
+        }
+        if (capture.Pointer && CanInvokeCompletedPointerClick(capture) && releaseX is double x && releaseY is double y &&
+            root.IsOwnedButtonCompletedClickCurrent(button, attachment, retiredInteraction, disableStamp, x, y))
+            TryInvokeCompletedPointerClick(capture, x, y);
+    }
+    internal override bool TryChooseFocusPart(Control? current, Func<Control, Func<bool>, bool> choose)
+    {
+        if (current is Button currentButton && !currentButton.IsDisposed && currentButton.OwnerThreadId == OwnerThreadId && currentButton.IsAttached &&
+            TryGetOwnedButton(currentButton, out ListItem? currentItem, out bool currentEmpty) &&
+            IsCurrentPrivateRow(currentButton, currentItem) && currentEmpty == (currentItem is null) &&
+            choose(currentButton, () => ReferenceEquals(currentButton, currentEmpty ? EmptyRow : Row(currentItem!)) &&
+                IsCurrentPrivateRow(currentButton, currentItem))) return true;
+        if (SelectedItem is { } selected)
+        {
+            Button? row = Row(selected);
+            if (choose(row!, () => ReferenceEquals(selected.RawListBox, this) && ReferenceEquals(Row(selected), row) &&
+                IsCurrentPrivateRow(row!, selected))) return true;
+        }
+        foreach (ListItem item in Items)
+        {
+            Button? row = Row(item);
+            if (row is not null && choose(row, () => ReferenceEquals(item.RawListBox, this) && ReferenceEquals(Row(item), row) &&
+                IsCurrentPrivateRow(row, item))) return true;
+        }
+        if (Items.Count == 0)
+        {
+            Button empty = EmptyRow;
+            if (choose(empty, () => IsCurrentPrivateRow(empty, null) && ReferenceEquals(EmptyRow, empty))) return true;
+        }
+        return true;
+    }
+    internal override Control ResolveOwnedButtonTabTarget(Button button) =>
+        TryGetOwnedButton(button, out _, out _) ? TabCandidate : button;
+    internal override bool IsOwnedButtonMenuBarHeaderCandidate(Button button) =>
+        !TryGetOwnedButton(button, out _, out _);
+    internal override bool IsOwnedButtonSemanticallyActivatable(Button button) =>
+        TryGetOwnedButton(button, out ListItem? item, out bool empty) && !empty && item is not null;
+    internal override bool IsOwnedButtonEnabled(Button button) =>
+        TryGetOwnedButton(button, out _, out _) && IsEnabled;
+    private bool TryGetOwnedButtonFrameworkStateDefaults(Button button, out FrameworkStateDefaults defaults)
+    {
+        if (TryGetOwnedButton(button, out ListItem? item, out _))
+        {
+            bool selected = item is not null && IsSelected(item);
+            defaults = new FrameworkStateDefaults(
+                FrameworkStyleDefaults.ListBoxRowMinWidth,
+                !ControlEnabledState.IsEnabled(button) || !IsEnabled ? FrameworkStyleDefaults.TreeDisabledForeground
+                : selected ? FrameworkStyleDefaults.TreeSelectedForeground : FrameworkStyleDefaults.TreeCaptionForeground,
+                !ControlEnabledState.IsEnabled(button) || !IsEnabled ? FrameworkStyleDefaults.TreeDisabledBackground
+                : selected ? FrameworkStyleDefaults.TreeSelectedBackground : FrameworkStyleDefaults.TreeCaptionBackground);
+            return true;
+        }
+        defaults = default;
+        return false;
     }
     internal static bool TryGetOwnedViewport(UiElement viewport, out ListBox list)
     {
@@ -564,33 +1055,154 @@ public sealed partial class ListBox : UiElement
         { list = candidate; return true; }
         list = null!; return false;
     }
-    internal bool TryGetFocusIntent(out ListItem? item, out long generation, out long attachment,
-        out long keyboardRevision, out bool requiresListFocus, out bool structural, out Func<bool>? authority)
-    {
-        item = _focusIntentItem; generation = _focusIntentGeneration; attachment = _focusIntentAttachment;
-        keyboardRevision = _focusIntentKeyboardRevision; requiresListFocus = _focusIntentRequiresListFocus;
-        structural = _focusIntentKind == FocusIntentKind.Structural;
-        authority = _focusIntentAuthority;
-        return _focusIntentPending;
-    }
-    internal void SetFocusIntentGuard(long keyboardRevision, bool requiresListFocus)
+    private void SetFocusIntentGuard(long keyboardRevision, bool requiresListFocus)
     {
         if (!_focusIntentPending) return;
         _focusIntentKeyboardRevision = keyboardRevision;
         _focusIntentRequiresListFocus = requiresListFocus;
     }
-    internal void ClearFocusIntent(long generation, long attachment)
+    private void ClearFocusIntent(long generation, long attachment)
     {
         if (_focusIntentPending && _focusIntentGeneration == generation && _focusIntentAttachment == attachment)
         { _focusIntentPending = false; _focusIntentItem = null; _focusIntentAuthority = null; }
     }
-    internal bool HasCurrentFocusIntent(out ListItem? item, out long generation, out long attachment, out long keyboardRevision,
-        out bool structural, out Func<bool>? authority)
+    internal override void BindInputCoordinator(ControlCoordinator root)
     {
-        item = _focusIntentItem; generation = _focusIntentGeneration; attachment = _focusIntentAttachment;
-        keyboardRevision = _focusIntentKeyboardRevision; structural = _focusIntentKind == FocusIntentKind.Structural;
-        authority = _focusIntentAuthority;
-        return _focusIntentPending && _focusIntentRequiresListFocus;
+        if (ReferenceEquals(_inputCoordinator, root) && _inputCoordinatorAttachment == AttachmentVersion) return;
+        if (_inputCoordinator is not null)
+            throw new InvalidOperationException("The ListBox is already bound to another control coordinator.");
+        _inputCoordinator = root;
+        _inputCoordinatorAttachment = AttachmentVersion;
+    }
+    internal override void UnbindInputCoordinator(ControlCoordinator root, long attachmentVersion)
+    {
+        if (!ReferenceEquals(_inputCoordinator, root) || _inputCoordinatorAttachment != attachmentVersion) return;
+        _inputCoordinator = null;
+        _inputCoordinatorAttachment = 0;
+        if (_focusIntentPending) CancelFocusIntent();
+    }
+    internal override bool ParticipatesInPendingInputProcessing => true;
+    internal override void ApplyPendingInputFocus(ControlCoordinator root)
+    {
+        if (!_focusIntentPending) return;
+        if (root.CanApplyImmediateInputFocus && !root.IsInputFocusLayoutSettling)
+        {
+            if (root.FocusedControlForOwner is { } source)
+                ReconcileFocusIntent(root, false, source, root.FocusedAttachmentVersion,
+                    root.CaptureMenuInputState());
+        }
+    }
+    internal override FocusReconciliationResult ReconcileOrdinaryFocusIntent(ControlCoordinator root, Control source,
+        long sourceAttachment, ControlCoordinator.MenuInputState passAuthority, bool afterLayout,
+        bool inputCancellationCompleted)
+    {
+        if (!ReferenceEquals(root.FocusedControlForOwner, source) || root.FocusedAttachmentVersion != sourceAttachment ||
+            !root.IsMenuInputStateCurrent(passAuthority)) return FocusReconciliationResult.Superseded;
+        return ReconcileFocusIntent(root, afterLayout, source, sourceAttachment, passAuthority);
+    }
+
+    private FocusReconciliationResult ReconcileFocusIntent(ControlCoordinator root, bool afterLayout, Control source,
+        long sourceAttachment, ControlCoordinator.MenuInputState passAuthority)
+    {
+        if (!_focusIntentPending) return FocusReconciliationResult.Continue;
+        ListItem? item = _focusIntentItem;
+        long generation = _focusIntentGeneration, attachment = _focusIntentAttachment;
+        long keyboardRevision = _focusIntentKeyboardRevision;
+        bool requiresListFocus = _focusIntentRequiresListFocus;
+        FocusIntentKind kind = _focusIntentKind;
+        Func<bool>? authority = _focusIntentAuthority;
+
+        bool IsCurrentIntent() => !IsDisposed && _focusIntentPending && _focusIntentGeneration == generation &&
+            _focusIntentAttachment == attachment && AttachmentVersion == attachment && _focusIntentKeyboardRevision == keyboardRevision &&
+            _focusIntentRequiresListFocus == requiresListFocus && ReferenceEquals(_focusIntentItem, item) &&
+            _focusIntentKind == kind;
+
+        if (authority is not null && !authority()) { ClearFocusIntent(generation, attachment); return FocusReconciliationResult.Continue; }
+        if (!requiresListFocus || !root.IsCurrentInputFocusOwner(this, keyboardRevision) ||
+            !IsFocusIntentTargetValid(item) || !root.IsInputFocusOwnerEligible(this))
+        { ClearFocusIntent(generation, attachment); return FocusReconciliationResult.Continue; }
+        if (authority is not null && root.IsInputFocusLayoutSettling) return FocusReconciliationResult.PreserveExactFocus;
+
+        Button? target = item is null ? _emptyRow : Row(item);
+        if (target is null || target.IsDisposed || !root.IsInputFocusTargetEligible(target))
+        {
+            if (!afterLayout) return FocusReconciliationResult.PreserveExactFocus;
+            ClearFocusIntent(generation, attachment);
+            return FocusReconciliationResult.Continue;
+        }
+        if (authority is not null && (!root.IsTypeAheadOwnerEligible(this) || !root.IsTypeAheadControlEligible(target)))
+        { ClearFocusIntent(generation, attachment); return FocusReconciliationResult.Continue; }
+
+        if (!IsCurrentIntent() || authority is not null && !authority() || target.IsDisposed)
+            return FocusReconciliationResult.Superseded;
+        bool IsExactSourceCurrent() => root.IsMenuInputStateCurrent(passAuthority) &&
+            ReferenceEquals(root.FocusedControlForOwner, source) && root.FocusedAttachmentVersion == sourceAttachment;
+        if (!IsExactSourceCurrent()) return FocusReconciliationResult.Superseded;
+        long targetAttachment = target.AttachmentVersion;
+        if (!root.TrySetFocusedControlFromOwner(target, IsExactSourceCurrent, () =>
+                !target.IsDisposed && target.AttachmentVersion == targetAttachment && root.IsInputFocusTargetEligible(target),
+                ControlCoordinator.NumericFocusDisposition.Preserve))
+            return IsExactSourceCurrent() ? FocusReconciliationResult.Continue : FocusReconciliationResult.Superseded;
+        if (IsCurrentIntent() && targetAttachment == target.AttachmentVersion && !target.IsDisposed &&
+            ReferenceEquals(root.FocusedControl, target))
+            ClearFocusIntent(generation, attachment);
+        return FocusReconciliationResult.Continue;
+    }
+    internal override void RevealPendingInputTarget(ControlCoordinator root)
+    {
+        if (!_revealRequested || !root.CanProcessInputReveal || _revealItem is not { } item ||
+            IsDisposed || !root.IsInputRevealOwnerEligible(this)) return;
+        long generation = _revealGeneration, revision = _revision, attachment = AttachmentVersion;
+        if (!Owns(item)) { ClearRevealRequest(generation, attachment, revision, item); return; }
+        Button? target = Row(item);
+        if (target is null || target.IsDisposed || !root.IsInputRevealTargetEligible(target) ||
+            !root.TryGetCompletedInputBounds(target, out _)) return;
+
+        long targetAttachment = target.AttachmentVersion;
+        if (!TakeRevealRequest(generation, attachment, revision, item)) return;
+        bool IsCurrentReveal() => !IsDisposed && _revealGeneration == generation &&
+            _revision == revision && AttachmentVersion == attachment && Owns(item) &&
+            ReferenceEquals(Row(item), target) && !target.IsDisposed && target.AttachmentVersion == targetAttachment &&
+            root.IsInputRevealOwnerEligible(this) && root.IsInputRevealTargetEligible(target);
+
+        root.BringControlIntoView(target, IsCurrentReveal);
+    }
+    private Func<bool>? CaptureFocusRequestGuard(ListItem? item)
+    {
+        if (_inputCoordinator is not { } root) return null;
+        Button? target = item is null ? _emptyRow : Row(item);
+        if (target is null) return () => false;
+        Func<bool> rootAuthority = root.CaptureFocusRequestRootAuthority(this, target);
+        long revision = _revision, attachment = AttachmentVersion, ownerDisableRevision = DisableRevision;
+        long targetAttachment = target.AttachmentVersion;
+        ListBoxSelectionMode mode = _selectionMode;
+        ListItem? anchor = _selectionAnchor;
+        return () => !IsDisposed && AttachmentVersion == attachment && _revision == revision && _selectionMode == mode &&
+            ReferenceEquals(_selectionAnchor, anchor) && DisableRevision == ownerDisableRevision &&
+            !target.IsDisposed && target.AttachmentVersion == targetAttachment && IsFocusIntentTargetValid(item) &&
+            ReferenceEquals(target, item is null ? _emptyRow : Row(item)) && rootAuthority();
+    }
+    private (IReadOnlyList<ListItem> EligibleItems, TypeAheadEligibilitySnapshot Snapshot)? CaptureTypeAheadEligibility()
+    {
+        if (_inputCoordinator is not { } root) return null;
+        List<ListItem> eligible = [];
+        List<(UiElement Element, long Attachment, long Disable, long DragEligibility)> elements = [];
+        void CaptureAncestry(UiNode? node)
+        {
+            for (; node is not null; node = node.Parent)
+                if (node is UiElement element)
+                    elements.Add((element, element.AttachmentVersion, element.DisableRevision, element.DragEligibilityRevision));
+        }
+        CaptureAncestry(this);
+        bool ownerEligible = root.IsTypeAheadOwnerEligible(this);
+        foreach (ListItem item in _items)
+        {
+            Button? row = Row(item);
+            if (row is null) continue;
+            CaptureAncestry(row);
+            if (ownerEligible && IsCurrentPrivateRow(row, item) && root.IsTypeAheadControlEligible(row)) eligible.Add(item);
+        }
+        return (eligible, new TypeAheadEligibilitySnapshot(elements.ToArray(), eligible.ToArray()));
     }
     internal bool IsSelected(ListItem item) => _selectedItems.Contains(item, ReferenceEqualityComparer.Instance);
     internal long ArmPointerSelection(ListItem item, Button row, bool shift, bool control)
@@ -616,12 +1228,11 @@ public sealed partial class ListBox : UiElement
         VerifyListThread();
         if (!Owns(item)) return;
         _focusedItem = item;
-        _revealItem = item;
-        _revealRequested = true;
+        SetRevealRequest(item);
         long epoch = _selectionEpoch;
         long revision = _revision, attachment = AttachmentVersion;
         ListBoxSelectionMode mode = _selectionMode;
-        Func<bool>? focusGuard = CaptureFocusRequestGuard?.Invoke(this, item);
+        Func<bool>? focusGuard = CaptureFocusRequestGuard(item);
         if (_selectionMode != ListBoxSelectionMode.Extended || (!shift && !control))
         {
             _selectionAnchor = item;
@@ -680,7 +1291,7 @@ public sealed partial class ListBox : UiElement
     internal void SelectAllEligible()
     {
         VerifyListThread();
-        if (_selectionMode != ListBoxSelectionMode.Extended || GetTypeAheadEligibility?.Invoke(this) is not { } eligibility) return;
+        if (_selectionMode != ListBoxSelectionMode.Extended || CaptureTypeAheadEligibility() is not { } eligibility) return;
         CommitSelection(eligibility.EligibleItems, requestFocus: false);
     }
     internal void ToggleFocusedSelection()
@@ -691,7 +1302,7 @@ public sealed partial class ListBox : UiElement
         if (focused is null || !Owns(focused)) return;
         _focusedItem = focused;
         _selectionAnchor ??= focused;
-        _revealItem = focused; _revealRequested = true;
+        SetRevealRequest(focused);
         long epoch = _selectionEpoch;
         CommitSelection(_selectedItems.Contains(focused, ReferenceEqualityComparer.Instance)
             ? _selectedItems.Where(item => !ReferenceEquals(item, focused)) : _selectedItems.Append(focused),
@@ -704,7 +1315,7 @@ public sealed partial class ListBox : UiElement
         VerifyListThread();
         ResetTypeAhead();
 
-        if (layout is null || GetTypeAheadEligibility?.Invoke(this) is not { } eligibility ||
+        if (layout is null || CaptureTypeAheadEligibility() is not { } eligibility ||
             !layout.TryGetDisplayBounds(_viewport, out LayoutBox viewportBox)) return;
         double viewportHeight = viewportBox.ContentBox.Height;
         if (!double.IsFinite(viewportHeight) || viewportHeight <= 0) return;
@@ -748,11 +1359,11 @@ public sealed partial class ListBox : UiElement
 
     private void FocusWithoutSelection(ListItem target)
     {
-        _focusedItem = target; _revealItem = target; _revealRequested = true;
+        _focusedItem = target; SetRevealRequest(target);
         long epoch = _selectionEpoch;
         long revision = _revision, attachment = AttachmentVersion;
         ListBoxSelectionMode mode = _selectionMode;
-        Func<bool>? focusGuard = CaptureFocusRequestGuard?.Invoke(this, target);
+        Func<bool>? focusGuard = CaptureFocusRequestGuard(target);
         NotifyChanged(UiChangeKind.Layout);
         if (!IsDisposed && _revision == revision && AttachmentVersion == attachment && _selectionMode == mode &&
             _selectionEpoch == epoch && (focusGuard?.Invoke() ?? true)) RequestFocus(target, FocusIntentKind.Selection, focusGuard);
@@ -780,7 +1391,7 @@ public sealed partial class ListBox : UiElement
     {
         VerifyListThread();
         if (!TypeAheadText.IsValidInput(text)) { ResetTypeAhead(); return; }
-        if (GetTypeAheadEligibility?.Invoke(this) is not { } eligibility) { ResetTypeAhead(); return; }
+        if (CaptureTypeAheadEligibility() is not { } eligibility) { ResetTypeAhead(); return; }
 
         long now = Stopwatch.GetTimestamp();
         if (_typeAheadAt != 0 && (double)(now - _typeAheadAt) / Stopwatch.Frequency >= 1d) ResetTypeAhead();
@@ -815,7 +1426,26 @@ public sealed partial class ListBox : UiElement
 
     internal bool RevealPending => _revealRequested && _revealItem is not null;
     internal ListItem? RevealTarget => _revealItem;
-    internal void ClearRevealRequest() { _revealRequested = false; _revealItem = null; }
+    private void SetRevealRequest(ListItem? item)
+    {
+        _revealItem = item;
+        _revealRequested = item is not null;
+        unchecked { _revealGeneration++; }
+    }
+    private bool TakeRevealRequest(long generation, long attachment, long revision, ListItem item)
+    {
+        if (!_revealRequested || _revealGeneration != generation || AttachmentVersion != attachment ||
+            _revision != revision || !ReferenceEquals(_revealItem, item)) return false;
+        _revealRequested = false;
+        _revealItem = null;
+        return true;
+    }
+    private void ClearRevealRequest() => SetRevealRequest(null);
+    private void ClearRevealRequest(long generation, long attachment, long revision, ListItem item)
+    {
+        if (_revealRequested && _revealGeneration == generation && AttachmentVersion == attachment && _revision == revision &&
+            ReferenceEquals(_revealItem, item)) ClearRevealRequest();
+    }
 
     internal void OnItemTextChanged(ListItem item)
     {
@@ -839,7 +1469,7 @@ public sealed partial class ListBox : UiElement
         ++_revision;
         if (_checkBoxes && _rows.TryGetValue(item, out Button? row)) row.CheckState = newValue;
         NotifyChanged(UiChangeKind.State);
-        handler?.Invoke(this, args);
+        PublishItemCheckedChanged(handler, args);
     }
 
     private void CommitSelection(IEnumerable<ListItem> nextItems, bool requestFocus, ListItem? focusTarget = null,
@@ -855,30 +1485,31 @@ public sealed partial class ListBox : UiElement
         if (equal) return;
         if (setAnchor) _selectionAnchor = anchorAfterChange;
         EventHandler<ListBoxSelectionChangedEventArgs>? handler = _selectionChanged;
+        EventHandler<ListBoxSelectionChangedEventArgs>? ownerHandler = OwnerSelectionChanged;
         ListBoxSelectionChangedEventArgs args = new(previous, next);
         _selectedItems = next;
         ++_selectionEpoch;
         _selectedItem = next.FirstOrDefault();
-        _revealItem = focusTarget is not null && Owns(focusTarget) ? focusTarget : _selectedItem;
+        ListItem? revealTarget = focusTarget is not null && Owns(focusTarget) ? focusTarget : _selectedItem;
         ++_revision;
-        _revealRequested = _revealItem is not null;
+        SetRevealRequest(revealTarget);
         Func<bool>? focusGuard = requestFocus
-            ? CaptureFocusRequestGuard?.Invoke(this, focusTarget is not null && Owns(focusTarget) ? focusTarget : next.FirstOrDefault())
+            ? CaptureFocusRequestGuard(focusTarget is not null && Owns(focusTarget) ? focusTarget : next.FirstOrDefault())
             : null;
         long committedRevision = _revision, committedAttachment = AttachmentVersion, committedEpoch = _selectionEpoch;
         ListBoxSelectionMode committedMode = _selectionMode;
         bool IsCommitCurrent() => !IsDisposed && AttachmentVersion == committedAttachment && _revision == committedRevision &&
             _selectionEpoch == committedEpoch && _selectionMode == committedMode && ReferenceEquals(_selectedItems, next);
         UpdateTabCandidate();
-        if (!IsCommitCurrent()) { handler?.Invoke(this, args); return; }
+        if (!IsCommitCurrent()) { PublishSelectionChanged(ownerHandler, handler, args); return; }
         ListItem? focusDestination = focusTarget is not null && Owns(focusTarget) ? focusTarget : _selectedItem;
         if (focusDestination is null && _focusIntentPending && _focusIntentKind == FocusIntentKind.Selection) CancelFocusIntent();
         NotifyChanged(UiChangeKind.Layout);
-        if (!IsCommitCurrent()) { handler?.Invoke(this, args); return; }
+        if (!IsCommitCurrent()) { PublishSelectionChanged(ownerHandler, handler, args); return; }
         if (requestFocus && focusDestination is not null && (focusGuard?.Invoke() ?? true))
             RequestFocus(focusDestination, _focusIntentPending && _focusIntentKind == FocusIntentKind.Structural
                 ? FocusIntentKind.Structural : FocusIntentKind.Selection, focusGuard);
-        handler?.Invoke(this, args);
+        PublishSelectionChanged(ownerHandler, handler, args);
     }
 
     internal void ReserveCollectionBinding(object binding)
@@ -976,7 +1607,7 @@ public sealed partial class ListBox : UiElement
                 if (!rowDecorations.TryGetValue(item, out ListBoxRowDecorationKind decoration) ||
                     decoration is not (ListBoxRowDecorationKind.File or ListBoxRowDecorationKind.Folder))
                     throw new InvalidOperationException("The unbound ListBox snapshot contains a missing or invalid row decoration.");
-                nextRows[item].SetListRowDecoration(ListBoxRowDecorationImages.Get(decoration), decoration);
+                nextRows[item].SetListRowDecoration(null, decoration);
             }
         }
         Dictionary<Button, SnapshotRowStamp> snapshotRows = new(ReferenceEqualityComparer.Instance);
@@ -1006,8 +1637,7 @@ public sealed partial class ListBox : UiElement
         _selectionAnchor = anchor is not null && nextSet.Contains(anchor) ? anchor : nextSelection.FirstOrDefault();
         _focusedItem = focusedRemoved ? focusFallback : focused;
         if (_focusedItem is not null && !nextSet.Contains(_focusedItem)) _focusedItem = _selectedItem ?? _items.FirstOrDefault();
-        _revealItem = reveal is not null && nextSet.Contains(reveal) ? reveal : _selectedItem;
-        _revealRequested = _revealItem is not null;
+        SetRevealRequest(reveal is not null && nextSet.Contains(reveal) ? reveal : _selectedItem);
         if (selectionChanged) ++_selectionEpoch;
 
         ++_structureRevision; ++_revision; ResetTypeAhead();
@@ -1081,7 +1711,12 @@ public sealed partial class ListBox : UiElement
             if (!ContinueAfterCommit()) return false;
             NotifyChanged(UiChangeKind.Layout);
             if (!ContinueAfterCommit()) return false;
-            if (selectionChanged) _selectionChanged?.Invoke(this, new(previousSelection, nextSelection));
+            if (selectionChanged)
+            {
+                EventHandler<ListBoxSelectionChangedEventArgs>? handler = _selectionChanged;
+                EventHandler<ListBoxSelectionChangedEventArgs>? ownerHandler = OwnerSelectionChanged;
+                PublishSelectionChanged(ownerHandler, handler, new(previousSelection, nextSelection));
+            }
             return true;
         }
         catch (Exception error)
@@ -1147,7 +1782,7 @@ public sealed partial class ListBox : UiElement
         {
             expectedLink = unchecked(expectedLink + 1);
             if (stamp.WasAttached) expectedAttachment = unchecked(expectedAttachment + 1);
-            try { _content.Remove(row); }
+            try { _content.RemoveChild(row); }
             catch (Exception error) { removalError = error; }
         }
         try
@@ -1312,7 +1947,7 @@ public sealed partial class ListBox : UiElement
         if (before.Parent is not null || !before.Matches(row))
             throw new InvalidOperationException("The ListBox snapshot row changed before insertion.");
         bool contentWasAttached = _content.OwnerThreadId.HasValue;
-        try { _content.Insert(index, row); }
+        try { _content.InsertChild(index, row); }
         finally
         {
             long linked = unchecked(before.ParentLinkRevision + 1);
@@ -1332,7 +1967,7 @@ public sealed partial class ListBox : UiElement
         SnapshotRowStamp before = stamp;
         if (!ReferenceEquals(before.Parent, _content) || !before.Matches(_emptyRow))
             throw new InvalidOperationException("The ListBox snapshot placeholder changed before removal.");
-        try { _content.Remove(_emptyRow); }
+        try { _content.RemoveChild(_emptyRow); }
         finally
         {
             long link = unchecked(before.ParentLinkRevision + 1);
@@ -1412,13 +2047,14 @@ public sealed partial class ListBox : UiElement
     private Button CreateBoundRow(ListItem item)
     {
         var row = new Button(item.RawText);
+        row.CollectionOwner = this;
         row.SetFrameworkThemeFace(false);
         row.AddClass("listbox-item");
         row.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         row.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Auto);
         row.IsTabStop = false;
         row.CheckState = _checkBoxes ? item.RawIsChecked : null;
-        row.Click += (_, _) =>
+        row.OwnerClick += (_, _) =>
         {
             if (!Owns(item)) return;
             var pointerSelection = ConsumePointerSelection(item, row);
@@ -1431,15 +2067,25 @@ public sealed partial class ListBox : UiElement
         left.Count == right.Count && left.SequenceEqual(right, ReferenceEqualityComparer.Instance);
 
     private ListItem? NeighborAtOldIndex(int index) => index + 1 < _items.Count ? _items[index + 1] : index > 0 ? _items[index - 1] : null;
-    private bool HasListFocus() => HasLogicalFocus?.Invoke(this) ?? (_emptyRow.IsFocused || _rows.Values.Any(row => row.IsFocused));
-    private ListItem? LogicalFocusedItem() => GetLogicalFocusedItem?.Invoke(this) ?? _rows.FirstOrDefault(pair => pair.Value.IsFocused).Key;
-    private Button? LogicalFocusedControl() => GetLogicalFocusedControl?.Invoke(this) ?? (_emptyRow.IsFocused ? _emptyRow : _rows.Values.FirstOrDefault(row => row.IsFocused));
+    private bool HasListFocus() => _inputCoordinator is not null
+        ? _hasLogicalFocus
+        : _emptyRow.IsFocused || _rows.Values.Any(row => row.IsFocused);
+    private ListItem? LogicalFocusedItem() => _inputCoordinator is not null
+        ? _hasLogicalFocus ? _logicalFocusedItem : null
+        : _rows.FirstOrDefault(pair => pair.Value.IsFocused).Key;
+    private Button? LogicalFocusedControl() => _inputCoordinator is not null
+        ? _hasLogicalFocus && _logicalFocusedControl is { IsDisposed: false } ? _logicalFocusedControl : null
+        : _emptyRow.IsFocused ? _emptyRow : _rows.Values.FirstOrDefault(row => row.IsFocused);
     private void RequestFocus(ListItem? item, FocusIntentKind kind, Func<bool>? authority = null)
     {
         _focusIntentPending = true; _focusIntentItem = item; _focusIntentKind = kind;
         _focusIntentAuthority = authority;
         _focusIntentGeneration++; _focusIntentAttachment = AttachmentVersion;
-        FocusRequested?.Invoke(this, item);
+        if (_inputCoordinator is { } root)
+        {
+            SetFocusIntentGuard(root.InputFocusRevision, root.IsLogicalFocusOwner(this));
+            if (root.CanApplyPendingInputFocus) ApplyPendingInputFocus(root);
+        }
     }
     private void CancelFocusIntent()
     {
@@ -1449,8 +2095,8 @@ public sealed partial class ListBox : UiElement
     {
         bool empty = _items.Count == 0;
         bool attached = _emptyRow.Parent is not null;
-        if (empty && !attached) _content.Insert(0, _emptyRow);
-        else if (!empty && attached) _content.Remove(_emptyRow);
+        if (empty && !attached) _content.InsertChild(0, _emptyRow);
+        else if (!empty && attached) _content.RemoveChild(_emptyRow);
         UpdateTabCandidate();
     }
     private void UpdateTabCandidate()
@@ -1480,25 +2126,39 @@ public sealed partial class ListBox : UiElement
 
     internal override void OnDetaching()
     {
-        ResetTypeAhead();
-        _revealRequested = false; CancelFocusIntent(); ++_revision;
+        ResetTypeAhead(); ClearRevealRequest();
+        if (_inputCoordinator is { } root)
+            UnbindInputCoordinator(root, _inputCoordinatorAttachment);
+        else if (_focusIntentPending)
+            CancelFocusIntent();
+        ++_revision;
+        _hasLogicalFocus = false; _logicalFocusedItem = null; _logicalFocusedControl = null;
+        ClearPointerCapture();
         ClearPointerSelectionToken();
-        FocusRequested = null; CaptureFocusRequestGuard = null; HasLogicalFocus = null; GetLogicalFocusedItem = null; GetLogicalFocusedControl = null; GetTypeAheadEligibility = null; CompletedPointerClick = null;
+        CompletedPointerClick = null;
         base.OnDetaching();
     }
 
-    protected override void DisposeCore()
+    internal override void ReleaseOwnedResources()
     {
         ResetTypeAhead();
-        _revealRequested = false; CancelFocusIntent(); _selectionChanged = null; _itemCheckedChanged = null;
+        ClearRevealRequest();
+        if (_inputCoordinator is { } root)
+            UnbindInputCoordinator(root, _inputCoordinatorAttachment);
+        else if (_focusIntentPending)
+            CancelFocusIntent();
+        OwnerSelectionChanged = null;
+        _selectionChanged = null; _itemCheckedChanged = null;
+        _hasLogicalFocus = false; _logicalFocusedItem = null; _logicalFocusedControl = null;
+        ClearPointerCapture();
         ClearPointerSelectionToken();
-        FocusRequested = null; CaptureFocusRequestGuard = null; HasLogicalFocus = null; GetLogicalFocusedItem = null; GetLogicalFocusedControl = null; GetTypeAheadEligibility = null; CompletedPointerClick = null;
+        CompletedPointerClick = null;
         foreach (ListItem item in _items) item.RawListBox = null;
         foreach (Button row in _rows.Values.ToArray()) if (!row.IsDisposed) row.Dispose();
-        _rows.Clear(); _items.Clear(); _selectedItem = null; _selectedItems = []; _selectionAnchor = null; _focusedItem = null; _revealItem = null;
+        _rows.Clear(); _items.Clear(); _selectedItem = null; _selectedItems = []; _selectionAnchor = null; _focusedItem = null;
         _compiledSeedItems = null; _compiledSeedRows = null;
         if (!_emptyRow.IsDisposed && (!_compiledFailureCleanup || IsCompiledScaffoldAttachment(_emptyRow))) _emptyRow.Dispose();
-        base.DisposeCore();
+        base.ReleaseOwnedResources();
     }
 
     private enum FocusIntentKind { Selection, Structural }

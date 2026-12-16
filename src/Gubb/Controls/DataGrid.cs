@@ -2,31 +2,51 @@ using Gubb.Layout;
 using Gubb.Drawing;
 using Gubb.Styling;
 using Gubb.Ui;
+using System.Diagnostics;
 
 namespace Gubb.Controls;
 
-/// <summary>A fixed-width column in a basic editable string grid.</summary>
+/// <summary>Defines a column header and its initial width for a <see cref="DataGrid"/>.</summary>
+/// <param name="Header">The single-line header text.</param>
+/// <param name="Width">The positive finite width in logical pixels.</param>
+/// <remarks>The grid validates the header and width, then copies the definitions; widths cannot be changed through this record.</remarks>
 public sealed record DataGridColumn(string Header, double Width);
 
 /// <summary>Describes one cell text change.</summary>
+/// <remarks>The row and column are zero-based indices at the time the change is committed.</remarks>
+/// <param name="row">The changed row index.</param><param name="column">The changed column index.</param>
+/// <param name="oldText">The cell value before the change.</param><param name="newText">The committed cell value.</param>
 public sealed class DataGridCellChangedEventArgs(int row, int column, string oldText, string newText) : EventArgs
 {
+    /// <summary>Gets the changed row index.</summary>
     public int Row { get; } = row;
+    /// <summary>Gets the changed column index.</summary>
     public int Column { get; } = column;
+    /// <summary>Gets the value before the change.</summary>
     public string OldText { get; } = oldText;
+    /// <summary>Gets the value committed by the change.</summary>
     public string NewText { get; } = newText;
 }
 
 /// <summary>Allows a cell edit to be rejected synchronously.</summary>
+/// <remarks>Calling <see cref="Reject(string)"/> with the first non-blank message rejects the current commit; later calls do not replace that message.</remarks>
+/// <param name="row">The edited row index.</param><param name="column">The edited column index.</param>
+/// <param name="oldText">The cell value before editing.</param><param name="draftText">The proposed value being validated.</param>
 public sealed class DataGridCellValidatingEventArgs(int row, int column, string oldText, string draftText) : EventArgs
 {
     private string? _rejectionReason;
+    /// <summary>Gets the edited row index.</summary>
     public int Row { get; } = row;
+    /// <summary>Gets the edited column index.</summary>
     public int Column { get; } = column;
+    /// <summary>Gets the cell value before editing began.</summary>
     public string OldText { get; } = oldText;
+    /// <summary>Gets the current draft text being validated.</summary>
     public string DraftText { get; } = draftText;
     internal bool IsRejected => _rejectionReason is not null;
     internal string? RejectionReason => _rejectionReason;
+    /// <summary>Rejects the current commit with a message.</summary>
+    /// <param name="message">A non-blank validation message. Null, empty or whitespace-only values are ignored.</param>
     public void Reject(string message)
     {
         if (string.IsNullOrWhiteSpace(message)) return;
@@ -34,19 +54,336 @@ public sealed class DataGridCellValidatingEventArgs(int row, int column, string 
     }
 }
 
-/// <summary>A fixed-width string grid with one selected cell and an optional edit draft.</summary>
-public sealed partial class DataGrid : UiElement
+/// <summary>An immutable snapshot of one keyed <see cref="DataGrid"/> row.</summary>
+/// <remarks>The key is compared ordinally. The constructor copies and validates the text values, so later changes to the input sequence do not change this snapshot. The grid checks the value count against its columns when applying the row.</remarks>
+public sealed class DataGridKeyedRow
 {
-    internal readonly record struct RowStyleReuseCandidate(long Identity, UiElement Element, long Attachment,
+    private readonly IReadOnlyList<string> _values;
+
+    /// <summary>Copies and validates the key and cell values.</summary>
+    /// <param name="key">A non-empty row key.</param>
+    /// <param name="values">One single-line value per grid column.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="key"/> or <paramref name="values"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentNullException">A cell value is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">The key is empty or a cell value is not valid single-line text.</exception>
+    public DataGridKeyedRow(string key, IEnumerable<string> values)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        ArgumentNullException.ThrowIfNull(values);
+        if (key.Length == 0) throw new ArgumentException("A DataGrid row key cannot be empty.", nameof(key));
+        string[] copy = values.ToArray();
+        foreach (string value in copy) TextBox.Validate(value);
+        Key = key;
+        _values = Array.AsReadOnly(copy);
+    }
+
+    /// <summary>Gets the row key used to match this row during keyed refreshes.</summary>
+    public string Key { get; }
+    /// <summary>Gets the copied cell values in column order.</summary>
+    public IReadOnlyList<string> Values => _values;
+}
+
+/// <summary>Describes the selected cell after a <see cref="DataGrid"/> selection change.</summary>
+/// <remarks>The values are captured for this notification and do not change when rows later move or are removed.</remarks>
+/// <param name="cell">The selected zero-based cell, or <see langword="null"/> when selection was cleared.</param>
+/// <param name="rowKey">The selected row's key, or <see langword="null"/> for an unkeyed row or no selection.</param>
+public sealed class DataGridSelectionChangedEventArgs((int Row, int Column)? cell, string? rowKey) : EventArgs
+{
+    /// <summary>Gets the selected zero-based cell, or null when selection was cleared.</summary>
+    public (int Row, int Column)? Cell { get; } = cell;
+    /// <summary>Gets the selected row key, or null for no selection or an unkeyed row.</summary>
+    public string? RowKey { get; } = rowKey;
+}
+
+/// <summary>Displays fixed-width columns of single-line text with one selected cell and at most one edit draft.</summary>
+/// <remarks>After attachment, use the grid's public members on its owning UI thread. Input columns and rows are copied; cell values are read through <see cref="GetCellText(int, int)"/>. Realised row controls are managed by the grid rather than exposed as model objects.</remarks>
+public partial class DataGrid : UiElement
+{
+    internal override string TestingControlKind => "DataGrid";
+    internal override bool AddFrameworkStyleContribution(UiElement element, StyleResolver.FrameworkStyleContribution contribution)
+    {
+        bool stateAnswered = false;
+        if (element is Control cell && OwnsEditor(cell, out _, out _) &&
+            (cell.HasClass("datagrid-cell-selected") || cell.HasClass("datagrid-cell-draft")))
+        {
+            stateAnswered = true;
+            bool draft = cell.HasClass("datagrid-cell-draft");
+            contribution.AddState(new FrameworkStateDefaults(FrameworkStyleDefaults.TreeSelectedForeground,
+                draft ? FrameworkStyleDefaults.DataGridDraftBackground : FrameworkStyleDefaults.TreeSelectedBackground));
+        }
+        if (ReferenceEquals(element, _validationLabel) && ReferenceEquals(element.Parent, this))
+            contribution.Add(FrameworkStyleDefaults.DataGridValidationForeground);
+        if (ReferenceEquals(element, this))
+        {
+            contribution.Add(FrameworkStyleDefaults.DataGridWidth);
+            contribution.Add(FrameworkStyleDefaults.DataGridRowHeight);
+            contribution.Add(FrameworkStyleDefaults.DataGridHeaderHeight);
+            contribution.Add(FrameworkStyleDefaults.DataGridScrollBarThickness);
+            contribution.Add(FrameworkStyleDefaults.DataGridBaselineRowsViewportHeight);
+            contribution.Add(FrameworkStyleDefaults.DataGridValidationBandHeight);
+        }
+        return stateAnswered;
+    }
+
+    internal override UiElement? ResolvePublicHitOwner(Control hit)
+    {
+        if (!IsDescendant(hit)) return null;
+        return OwnsEditor(hit, out _, out _) || hit is ScrollBar bar && OwnsScrollInputPart(bar) ? this : null;
+
+        bool IsDescendant(UiNode node)
+        {
+            for (UiNode? current = node.Parent; current is not null; current = current.Parent)
+                if (ReferenceEquals(current, this)) return true;
+            return false;
+        }
+    }
+
+    internal override object? CaptureOwnedPointerOperationAdmission(Control target, double x, double y,
+        LogicalBounds bounds, LogicalBounds drawingBounds, LogicalBounds clip, bool hasHostViewport,
+        LogicalBounds hostViewport, ControlCoordinator root)
+    {
+        if (!double.IsFinite(x) || !double.IsFinite(y) || IsDisposed || _activePointerPress is not null ||
+            HasPendingEdit && IsSelectedEditor(target) || _draftCell is { } draft &&
+                ReferenceEquals(draft.Row.DraftEditor, target) || !OwnsEditor(target, out int row, out int column) ||
+            !root.HasNoInputOwner || !root.IsPointerOperationOwnerEligible(this, target) ||
+            !root.TryCapturePointerOwnerGeometry(target, null, out ControlCoordinator.PointerOwnerGeometry geometry) ||
+            geometry.Bounds != bounds || geometry.DrawingBounds != drawingBounds || geometry.Clip != clip) return null;
+        RowState rowState = _rows[row];
+        return new GridPointerAdmission(this, target, rowState, row, column, rowState.Identity, _rowGeneration,
+            rowState.LockGenerations[column], target.AttachmentVersion, root.PrimaryPointerPressSequenceForOwner,
+            x, y, hasHostViewport, hostViewport, root.InputRevisionForOwner,
+            root.KeyboardFocusRevisionForOwner, root.InteractionGenerationForOwner,
+            root.FocusedControlForOwner, root.FocusedControlForOwner?.AttachmentVersion ?? 0,
+            root.IsKeyboardFocusedForOwner);
+    }
+
+    internal override bool IsOwnedPointerOperationAdmissionCurrent(Control target, object admission,
+        ControlCoordinator root) => admission is GridPointerAdmission capture &&
+        ReferenceEquals(target, capture.Target) && ReferenceEquals(capture.Grid, this) &&
+        IsCurrentGridPointerAdmission(capture, root);
+
+    private bool IsCurrentGridPointerAdmission(GridPointerAdmission admission, ControlCoordinator root)
+    {
+        Control target = admission.Target;
+        return ReferenceEquals(admission.Grid, this) && !IsDisposed && !target.IsDisposed &&
+            target.AttachmentVersion == admission.Attachment && _rowGeneration == admission.RowGeneration &&
+            (uint)admission.RowIndex < (uint)_rows.Count && ReferenceEquals(_rows[admission.RowIndex], admission.Row) &&
+            admission.Row.Identity == admission.RowIdentity &&
+            admission.Row.LockGenerations[admission.Column] == admission.LockGeneration &&
+            IsExpectedCellClickTarget(target, admission.RowIdentity, admission.Column, admission.RowGeneration,
+                admission.Attachment) && _activePointerPress is null &&
+            !(HasPendingEdit && IsSelectedEditor(target)) &&
+            !(_draftCell is { } draft && ReferenceEquals(draft.Row.DraftEditor, target)) &&
+            root.HasNoInputOwner && root.IsPointerOperationOwnerEligible(this, target) &&
+            root.InputRevisionForOwner == admission.InputRevision &&
+            root.KeyboardFocusRevisionForOwner == admission.FocusRevision &&
+            root.InteractionGenerationForOwner == admission.InteractionGeneration &&
+            ReferenceEquals(root.FocusedControlForOwner, admission.Focus) &&
+            (admission.Focus is null || !admission.Focus.IsDisposed &&
+                admission.Focus.AttachmentVersion == admission.FocusAttachment) &&
+            root.IsKeyboardFocusedForOwner == admission.KeyboardFocused;
+    }
+
+    internal override bool TryGetOwnedPointerOperationFocusTarget(Control target, object admission,
+        ControlCoordinator root, out Control? focusTarget)
+    {
+        focusTarget = null;
+        return false;
+    }
+
+    internal override bool TryBeginOwnedPointerOperation(Control target, object admission, double x, double y,
+        bool hasHostViewport, LogicalBounds hostViewport, ControlCoordinator root, out object? token)
+    {
+        token = null;
+        if (admission is not GridPointerAdmission capture || !ReferenceEquals(capture.Target, target) ||
+            !ReferenceEquals(capture.Grid, this) || x != capture.X || y != capture.Y ||
+            hasHostViewport != capture.HasHostViewport || hostViewport != capture.HostViewport ||
+            !IsCurrentGridPointerAdmission(capture, root)) return true;
+        if (TryBeginGridPointerPress(root, target, x, y, capture.PressSequence, out GridPointerPress? press) &&
+            press is not null) token = press;
+        return true;
+    }
+
+    internal override bool CompleteOwnedPointerOperationBegin(object admission, object token, double x, double y,
+        ControlCoordinator.PhysicalPointerCaptureState physicalCapture, ControlCoordinator root)
+    {
+        if (admission is not GridPointerAdmission capture || token is not GridPointerPress press ||
+            !ReferenceEquals(capture.Target, press.Target) || !ReferenceEquals(press.Grid, this) ||
+            !ReferenceEquals(_activePointerPress, press) ||
+            !root.IsCurrentPhysicalPointerCapture(this, press, press.Target, physicalCapture)) return false;
+        press.CaptureRootAdmission(physicalCapture.DisableStamp, physicalCapture.OwnerDisableStamp,
+            physicalCapture.FocusRevision, physicalCapture.InputRevision, physicalCapture.InteractionGeneration,
+            IsSelectedGridCellFocused(root.FocusedControlForOwner, root.IsKeyboardFocusedForOwner));
+        return IsCurrentGridPointerPress(press);
+    }
+
+    internal override void AbandonOwnedPointerOperationBegin(object admission, object token, ControlCoordinator root)
+    {
+        if (token is GridPointerPress press && ReferenceEquals(press.Grid, this)) RetireGridPointerPress(press);
+    }
+
+    internal override bool OwnsPointerOperationToken(object token) =>
+        token is GridPointerPress press && ReferenceEquals(press.Grid, this);
+
+    internal override bool IsOwnedPointerOperationCurrent(object token, ControlCoordinator root,
+        bool requireCurrentGeometry = true)
+    {
+        if (token is not GridPointerPress press || !ReferenceEquals(press.Grid, this) ||
+            !IsCurrentGridPointerPress(press) ||
+            !root.IsCurrentPhysicalPointerCapture(this, press, press.Target, press.Attachment, press.DisableStamp,
+                press.OwnerDisableStamp, press.FocusRevision, press.InputRevision, press.InteractionGeneration)) return false;
+        return !requireCurrentGeometry || root.TryCapturePointerOwnerGeometry(press.Target, null, out _);
+    }
+
+    internal override bool RefreshOwnedPointerOperation(object token, ControlCoordinator root) =>
+        token is GridPointerPress press && ReferenceEquals(press.Grid, this) &&
+        IsCurrentGridPointerPress(press) && root.SetActivePathGuarded(press.Target,
+            () => IsOwnedPointerOperationCurrent(press, root, requireCurrentGeometry: false));
+
+    internal override bool MoveOwnedPointerOperation(object token, double x, double y, ControlCoordinator root)
+    {
+        if (token is not GridPointerPress press || !ReferenceEquals(press.Grid, this) ||
+            !IsOwnedPointerOperationCurrent(token, root, requireCurrentGeometry: false)) return false;
+        if (MarkGridPointerMoved(press, x, y)) root.ClearGridClickCandidate();
+        return IsOwnedPointerOperationCurrent(token, root, requireCurrentGeometry: false);
+    }
+
+    internal override bool TryReserveOwnedPointerRelease(object token, double x, double y,
+        ControlCoordinator root, out object? reservation)
+    {
+        reservation = null;
+        if (token is not GridPointerPress press || !ReferenceEquals(press.Grid, this) ||
+            !IsOwnedPointerOperationCurrent(token, root, requireCurrentGeometry: false)) return false;
+        reservation = press;
+        return true;
+    }
+
+    internal override bool CompleteOwnedPointerRelease(object token, object reservation, double x, double y,
+        ControlCoordinator root)
+    {
+        if (token is GridPointerPress press && ReferenceEquals(reservation, press) && ReferenceEquals(press.Grid, this))
+            CompleteGridPointerRelease(root, press, x, y);
+        return true;
+    }
+
+    internal override bool AllowsDescendantTextPointerAutoScroll(Control part) => false;
+    private readonly record struct RowStyleReuseCandidate(long Identity, UiElement Element, long Attachment,
         long ChildStructureRevision);
+    private sealed record PendingRowStyleReuse(long GridAttachment, long RowGeneration, long KeyedMutationRevision,
+        UiElement RowsContainer, long RowsAttachment, long RowsChildStructureRevision);
+    private sealed class RowStylePreparationAttempt(PendingRowStyleReuse pending)
+    {
+        internal readonly PendingRowStyleReuse Pending = pending;
+        internal readonly HashSet<UiElement> TouchedRows = new(ReferenceEqualityComparer.Instance);
+        internal bool Valid = true;
+    }
+    private readonly record struct SelectionSnapshot(RowState? Row, int RowIndex, int Column, string? RowKey);
     private sealed record DraftFocusHandoff(TextBox Source, long FocusAttachment, long DetachedAttachment, long RowIdentity,
-        int Column, long RowGeneration, long EditGeneration, CellDisplay Target, long TargetAttachment);
+        int Column, long RowGeneration, long EditGeneration, CellDisplay Target, long TargetAttachment)
+    {
+        internal ControlCoordinator.MenuInputState? RootFocusCompletion { get; set; }
+    }
+    private sealed record PendingDraftFocusPublication(object Receipt, long FocusRevision, long InputRevision,
+        long InteractionGeneration);
+    private sealed record PendingDraftFocusReceipt(CellDisplay Source, TextBox Target, RowState Row, int Column,
+        long RowIdentity, long LockGeneration, long GridAttachment, long GridDisableRevision,
+        long DetachedSourceAttachment, long TargetAttachment);
+    private sealed record FocusRevealAdmission(long Attachment, long RowGeneration, long EditGeneration,
+        (int Row, int Column)? SelectedCell, long RowIdentity, int Row, int Column);
+    private sealed class FocusAdmission(DataGrid grid, Control editor, int row, int column,
+        long editorAttachment, long rowGeneration, long rowsChildStructureRevision, long editGeneration,
+        bool pendingEditAtAdmission, bool establishFirstCell)
+    {
+        internal DataGrid Grid { get; } = grid;
+        internal Control Editor { get; } = editor;
+        internal int Row { get; } = row;
+        internal int Column { get; } = column;
+
+        internal bool IsCurrent() => Editor.OwnerThreadId == Grid.OwnerThreadId && Editor.AttachmentVersion == editorAttachment &&
+            Grid.EditGeneration == editGeneration && Grid.HasPendingEdit == pendingEditAtAdmission &&
+            (!establishFirstCell || Grid.RowCount > 0 && Row == 0 && Column == 0 &&
+                ReferenceEquals(Grid.GetFocusCellTarget(0, 0), Editor)) &&
+            Grid.IsCurrentFocusCellControl(Editor, Row, Column, rowGeneration, rowsChildStructureRevision) &&
+            (ReferenceEquals(Grid.SelectedEditor, Editor) || establishFirstCell && Grid.SelectedEditor is null);
+
+        internal bool EstablishSelection() => !establishFirstCell ||
+            Grid.EstablishFirstFocusCell(Editor, editorAttachment, rowGeneration, rowsChildStructureRevision, editGeneration);
+    }
+
+    private sealed class FocusRequestAdmission(DataGrid grid, Control? initiallySelectedEditor,
+        Control? candidate, long rowGeneration, long rowsChildStructureRevision, long editGeneration,
+        bool pendingEdit, FocusAdmission? focusAdmission)
+    {
+        internal DataGrid Grid { get; } = grid;
+        internal Control? Candidate { get; } = candidate;
+        internal FocusAdmission? FocusAdmission { get; } = focusAdmission;
+        internal bool IsValid => Candidate is null || FocusAdmission is not null;
+        internal bool IsCurrent() => Grid.RowGeneration == rowGeneration &&
+            Grid.RowsChildStructureRevision == rowsChildStructureRevision && Grid.EditGeneration == editGeneration &&
+            ReferenceEquals(Grid.SelectedEditor, initiallySelectedEditor) && Grid.HasPendingEdit == pendingEdit &&
+            (FocusAdmission?.IsCurrent() ?? Candidate is null);
+        internal bool EstablishSelection() => FocusAdmission?.EstablishSelection() ?? Candidate is null;
+    }
+
+    internal sealed record GridClickCandidate(Control Target, long RowIdentity, int Column,
+        long RowGeneration, long LockGeneration, long Attachment, long Ticks, double X, double Y);
+    internal sealed record GridClickCandidateCapture(GridClickCandidate Candidate,
+        ControlCoordinator.DisableRevisionStamp DisableStamp,
+        ControlCoordinator.DisableRevisionStamp OwnerDisableStamp, long InputRevision,
+        long FocusRevision, long InteractionGeneration, long PressSequence, ControlCoordinator Coordinator);
+    private sealed record GridPointerAdmission(DataGrid Grid, Control Target, RowState Row, int RowIndex, int Column,
+        long RowIdentity, long RowGeneration, long LockGeneration, long Attachment, long PressSequence,
+        double X, double Y, bool HasHostViewport,
+        LogicalBounds HostViewport, long InputRevision, long FocusRevision, long InteractionGeneration,
+        Control? Focus, long FocusAttachment, bool KeyboardFocused);
+    internal sealed record GridPointerAction(GridPointerPress Press, bool WasPendingEdit, bool SameSelectedCell,
+        long EditGeneration, long RowIdentity, string? DraftText, Control? PendingSource,
+        long PendingSourceAttachment, long PendingSourceRowIdentity, int PendingSourceColumn,
+        string? PendingSourceCommittedText, object? PendingHandoff)
+    {
+        internal object? OperationHandoff { get; set; }
+    }
+    internal sealed class GridPointerPress(DataGrid grid, Control target, int row, int column, long rowIdentity,
+        long rowGeneration, long lockGeneration, long attachment, double x, double y,
+        long pressSequence, GridClickCandidateCapture? previousClick)
+    {
+        internal DataGrid Grid { get; } = grid;
+        internal Control Target { get; } = target;
+        internal int Row { get; } = row;
+        internal int Column { get; } = column;
+        internal long RowIdentity { get; } = rowIdentity;
+        internal long RowGeneration { get; } = rowGeneration;
+        internal long LockGeneration { get; } = lockGeneration;
+        internal long Attachment { get; } = attachment;
+        internal double X { get; } = x;
+        internal double Y { get; } = y;
+        internal ControlCoordinator.DisableRevisionStamp? DisableStamp { get; private set; }
+        internal ControlCoordinator.DisableRevisionStamp OwnerDisableStamp { get; private set; }
+        internal long FocusRevision { get; private set; }
+        internal long InputRevision { get; private set; }
+        internal long InteractionGeneration { get; private set; }
+        internal long PressSequence { get; } = pressSequence;
+        internal bool HadGridFocus { get; private set; }
+        internal GridClickCandidateCapture? PreviousClick { get; } = previousClick;
+        internal bool Dragged { get; set; }
+        internal void CaptureRootAdmission(ControlCoordinator.DisableRevisionStamp? disableStamp,
+            ControlCoordinator.DisableRevisionStamp ownerDisableStamp, long focusRevision, long inputRevision,
+            long interactionGeneration, bool hadGridFocus) =>
+            (DisableStamp, OwnerDisableStamp, FocusRevision, InputRevision, InteractionGeneration, HadGridFocus) =
+            (disableStamp, ownerDisableStamp, focusRevision, inputRevision, interactionGeneration, hadGridFocus);
+    }
+    internal sealed record ClipboardCellSnapshot(Control Editor, int Row, int Column, long RowIdentity,
+        long Attachment, long RowGeneration, long RowsChildStructureRevision, long EditGeneration, string Text);
 
     private sealed class CellDisplay(DataGrid owner, RowState row, int column) : Control
     {
         private readonly DataGrid _owner = owner;
         private readonly RowState _row = row;
         private readonly int _column = column;
+        internal override bool IsCompositeFocusTarget => _owner.IsGridCellControl(this);
+        internal override bool IsTabTraversalCandidate => _owner.IsGridCellControl(this);
+        internal override UiElement? ResolveFocusedInputOwner() => _owner;
+        internal override UiElement? ResolveTabTraversalGroupOwner() => _owner;
         internal RowState Row => _row;
         internal int Column => _column;
         internal string Text
@@ -62,53 +399,59 @@ public sealed partial class DataGrid : UiElement
         internal override ControlDrawing CaptureDrawing(ControlDrawingCaptureContext context = default)
         {
             VerifyOwnerThread();
-            RgbColor foreground = TryGetEffective(StyleProperties.Color, out EffectiveStyle<RgbColor> effective)
+            RgbColor foreground = TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> effective)
                 ? effective.Value : FrameworkStyleDefaults.Foreground;
             RgbaColor? background = context.SeparateBlockDecoration ? null :
-                TryGetEffective(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> fill) ? fill.Value : null;
-            TextAlignment alignment = TryGetEffective(StyleProperties.TextAlign, out EffectiveStyle<TextAlignment> align)
+                TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> fill) ? fill.Value : null;
+            TextAlignment alignment = TryGetEffectiveStyle(StyleProperties.TextAlign, out EffectiveStyle<TextAlignment> align)
                 ? align.Value : TextAlignment.Left;
             if (context.PreparedText is { } prepared) return new PreparedLabelDrawing(prepared, foreground, background, alignment);
-            double fontSize = TryGetEffective(StyleProperties.FontSize, out EffectiveStyle<double> size)
+            double fontSize = TryGetEffectiveStyle(StyleProperties.FontSize, out EffectiveStyle<double> size)
                 ? size.Value : FrameworkStyleDefaults.ControlFontSize.Value.Value;
-            string? family = TryGetEffective(StyleProperties.FontFamily, out EffectiveStyle<string?> font) ? font.Value : null;
-            FontWeight weight = TryGetEffective(StyleProperties.FontWeight, out EffectiveStyle<FontWeight> fontWeight)
+            string? family = TryGetEffectiveStyle(StyleProperties.FontFamily, out EffectiveStyle<string?> font) ? font.Value : null;
+            FontWeight weight = TryGetEffectiveStyle(StyleProperties.FontWeight, out EffectiveStyle<FontWeight> fontWeight)
                 ? fontWeight.Value : FontWeight.Normal;
             return new LabelDrawing(Text, family, fontSize, foreground, background, family, alignment, weight);
+        }
+
+        internal override bool SupportsWhiteSpace(WhiteSpaceMode mode)
+        {
+            VerifyOwnerThread();
+            return mode == WhiteSpaceMode.Normal;
         }
 
         internal override ContentMeasurement MeasureContent(ContentMeasurementContext context, double availableWidth)
         {
             VerifyOwnerThread();
             string text = Text;
-            double fontSize = TryGetEffective(StyleProperties.FontSize, out EffectiveStyle<double> size)
+            double fontSize = TryGetEffectiveStyle(StyleProperties.FontSize, out EffectiveStyle<double> size)
                 ? size.Value : FrameworkStyleDefaults.ControlFontSize.Value.Value;
-            string? family = TryGetEffective(StyleProperties.FontFamily, out EffectiveStyle<string?> font) ? font.Value : null;
-            FontWeight weight = TryGetEffective(StyleProperties.FontWeight, out EffectiveStyle<FontWeight> fontWeight)
+            string? family = TryGetEffectiveStyle(StyleProperties.FontFamily, out EffectiveStyle<string?> font) ? font.Value : null;
+            FontWeight weight = TryGetEffectiveStyle(StyleProperties.FontWeight, out EffectiveStyle<FontWeight> fontWeight)
                 ? fontWeight.Value : FontWeight.Normal;
             if (context.PrepareTextBox is { } prepareTextBox)
             {
                 TextEditorGeometry geometry = prepareTextBox(text, family, fontSize, isPassword: false, weight);
                 PreparedTextLayout literal = ToPreparedTextLayout(geometry, availableWidth);
                 return new ContentMeasurement(geometry.ContentWidth, geometry.ContentWidth,
-                    Math.Max(literal.Height, _owner._metrics.RowHeight), literal);
+                    Math.Max(literal.Height, _owner.LayoutMetrics.RowHeight), literal);
             }
             TextContentMeasurer measure = context.MeasureText
                 ?? throw new NotSupportedException("DataGrid cell sizing requires a text measurement provider.");
             TextContentMetrics metrics = measure(text, family, fontSize, wrap: true, weight);
             PreparedTextLayout? prepared = PrepareLayoutContent(context, availableWidth);
             return new ContentMeasurement(metrics.MinContentWidth, metrics.MaxContentWidth,
-                Math.Max(prepared?.Height ?? metrics.LineHeight, _owner._metrics.RowHeight), prepared);
+                Math.Max(prepared?.Height ?? metrics.LineHeight, _owner.LayoutMetrics.RowHeight), prepared);
         }
 
         internal override PreparedTextLayout? PrepareLayoutContent(ContentMeasurementContext context, double availableWidth)
         {
             VerifyOwnerThread();
             if (context.PrepareText is null && context.PrepareTextBox is null) return null;
-            double fontSize = TryGetEffective(StyleProperties.FontSize, out EffectiveStyle<double> size)
+            double fontSize = TryGetEffectiveStyle(StyleProperties.FontSize, out EffectiveStyle<double> size)
                 ? size.Value : FrameworkStyleDefaults.ControlFontSize.Value.Value;
-            string? family = TryGetEffective(StyleProperties.FontFamily, out EffectiveStyle<string?> font) ? font.Value : null;
-            FontWeight weight = TryGetEffective(StyleProperties.FontWeight, out EffectiveStyle<FontWeight> fontWeight)
+            string? family = TryGetEffectiveStyle(StyleProperties.FontFamily, out EffectiveStyle<string?> font) ? font.Value : null;
+            FontWeight weight = TryGetEffectiveStyle(StyleProperties.FontWeight, out EffectiveStyle<FontWeight> fontWeight)
                 ? fontWeight.Value : FontWeight.Normal;
             if (context.PrepareTextBox is { } prepareTextBox)
                 return ToPreparedTextLayout(prepareTextBox(Text, family, fontSize, isPassword: false, weight), availableWidth);
@@ -137,6 +480,7 @@ public sealed partial class DataGrid : UiElement
     {
         internal readonly string[] Values = values;
         internal readonly long Identity = identity;
+        internal string? Key;
         internal int Index;
         internal readonly bool[] ReadOnly = new bool[values.Length];
         internal readonly long[] LockGenerations = new long[values.Length];
@@ -165,23 +509,78 @@ public sealed partial class DataGrid : UiElement
     private long _lastRealisedRowGeneration = -1;
     private RowState? _lastPinnedRealisedRow;
     private List<RowState> _rows;
+    private Dictionary<string, RowState> _rowsByKey = new(StringComparer.Ordinal);
+    private bool _keyedRowsActive;
     private readonly HashSet<RowState> _realisedRows = [];
     private (RowState Row, int Column)? _selected;
     private (RowState Row, int Column)? _draftCell;
     private string? _draftText;
     private long _editGeneration;
     private long _rowGeneration;
+    private long _keyedMutationRevision;
     private long _nextRowIdentity;
     private DraftFocusHandoff? _draftFocusHandoff;
+    private PendingDraftFocusReceipt? _pendingDraftFocusReceipt;
+    private PendingDraftFocusPublication? _pendingDraftFocusPublication;
+    private bool _pendingDraftFocusCompletionArmed;
+    private GridPointerPress? _activePointerPress;
+    private GridClickCandidateCapture? _gridClickCandidate;
+    private GridClickCandidateCapture? _clickCandidateForPress;
+    private long _clickCandidateForPressSequence;
     private DraftFocusHandoff? _completedDraftFocusHandoff;
     private bool _pointerFocusHandoff;
+    private ControlCoordinator? _inputCoordinator;
+    private long _inputCoordinatorAttachment;
     private bool _validating;
     private Label _validationLabel = null!;
     private EventHandler<DataGridCellChangedEventArgs>? _cellChanged;
     private EventHandler<DataGridCellValidatingEventArgs>? _cellValidating;
+    private EventHandler<DataGridSelectionChangedEventArgs>? _selectionChanged;
     private bool _commitOnCellClick;
-    private readonly DataGridLayoutMetrics _metrics;
 
+    internal override void BindInputCoordinator(ControlCoordinator root)
+    {
+        if (ReferenceEquals(_inputCoordinator, root) && _inputCoordinatorAttachment == AttachmentVersion) return;
+        if (_inputCoordinator is not null)
+            throw new InvalidOperationException("The DataGrid is already bound to another control coordinator.");
+        _inputCoordinator = root;
+        _inputCoordinatorAttachment = AttachmentVersion;
+    }
+
+    internal override void UnbindInputCoordinator(ControlCoordinator root, long attachmentVersion)
+    {
+        if (!ReferenceEquals(_inputCoordinator, root) || _inputCoordinatorAttachment != attachmentVersion) return;
+        _inputCoordinator = null;
+        _inputCoordinatorAttachment = 0;
+        _draftFocusHandoff = null;
+        _pendingDraftFocusPublication = null;
+        _pendingDraftFocusCompletionArmed = false;
+    }
+
+    private void TrackPendingFocusRepair(object operation, Control source, long sourceAttachment)
+    {
+        if (_inputCoordinator is { } root && ReferenceEquals(root.FocusedControlForOwner, source) &&
+            root.FocusedAttachmentVersion == sourceAttachment)
+            root.CapturePendingFocusRepair(this, operation, source, sourceAttachment, supersedeCurrent: true);
+    }
+    private DataGridLayoutMetrics _metrics;
+    private DataGridLayoutMetrics? _preparedLayoutMetrics;
+    private DataGridLayoutMetrics LayoutMetrics => _preparedLayoutMetrics ?? _metrics;
+    private bool _layoutMetricsAllocationCurrent = true;
+    private bool _allocatedHeightExplicit;
+    private PendingRowStyleReuse? _pendingRowStyleReuse;
+    private RowStylePreparationAttempt? _activeRowStylePreparation;
+    private IReadOnlyList<StyleResolver.StructuralReuseCandidate> _preparedRowStyleReuseCandidates =
+        Array.Empty<StyleResolver.StructuralReuseCandidate>();
+    private bool _preparedMetricStyleRegionRequired;
+    private bool _preparedRowStyleReuseEligible;
+
+    /// <summary>Creates a grid from column definitions and row values.</summary>
+    /// <param name="columns">At least one column with a valid single-line header and positive finite width.</param>
+    /// <param name="rows">Rows containing exactly one valid single-line value per column.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="columns"/> or <paramref name="rows"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentNullException">A cell value is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">A column or row is invalid, a row has the wrong number of cells, or widths are not positive finite values with a finite sum.</exception>
     public DataGrid(IEnumerable<DataGridColumn> columns, IEnumerable<IReadOnlyList<string>> rows)
     {
         _metrics = DataGridLayoutMetrics.Capture();
@@ -201,23 +600,35 @@ public sealed partial class DataGrid : UiElement
         _validationLabel.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(0));
         Tag = "div";
         LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
-        LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(600));
         InitialiseLayout(BuildHeader(), _rowsContainer);
-        Add(_validationLabel);
+        AddChild(_validationLabel);
     }
 
+    /// <summary>Initialises a derived grid from the complete model supplied by a compiled control factory.</summary>
+    /// <param name="construction">The compiled grid's columns and rows.</param>
+    /// <remarks>Use the public constructor for a grid created directly by application code.</remarks>
+    protected DataGrid(Gubb.Compilation.CompiledControlConstruction construction)
+        : this(construction.GetData<DataGridCompiledModel>().Columns,
+            construction.GetData<DataGridCompiledModel>().Rows.Select(row => (IReadOnlyList<string>)row)) { }
+
+    /// <summary>Gets the number of rows in the grid.</summary>
     public int RowCount
     {
         get { VerifyOwnerThread(); return _rows.Count; }
     }
+    /// <summary>Gets the selected zero-based row and column, or <see langword="null"/> when there is no selection.</summary>
     public (int Row, int Column)? SelectedCell
     {
         get { VerifyOwnerThread(); return _selected is { } selected ? (IndexOf(selected.Row), selected.Column) : null; }
     }
+    /// <summary>Gets the selected row key, or <see langword="null"/> when there is no selection or the selected row is unkeyed.</summary>
+    public string? SelectedRowKey
+    {
+        get { VerifyOwnerThread(); return _selected?.Row.Key; }
+    }
     internal UiElement RowsContainerForStyleResolution => _rowsContainer;
-    internal ScrollViewport RowsViewportForStyleResolution => _rowsViewport;
 
-    internal bool IsRowsRealisationNotification(UiNode origin, UiChangeKind kind, out UiElement? touchedRow)
+    private bool IsRowsRealisationNotification(UiNode origin, UiChangeKind kind, out UiElement? touchedRow)
     {
         VerifyOwnerThread();
         touchedRow = null;
@@ -234,12 +645,58 @@ public sealed partial class DataGrid : UiElement
         touchedRow = row;
         return true;
     }
+
+    internal override void ObserveLayoutPreparationChange(UiNode? origin, UiChangeKind kind,
+        bool classifiedReentry, bool rootAllowsPendingReuse)
+    {
+        if (_activeRowStylePreparation is { } active)
+        {
+            if (classifiedReentry || origin is null || !IsRowsRealisationNotification(origin, kind, out UiElement? touchedRow))
+                active.Valid = false;
+            else if (touchedRow is not null)
+                active.TouchedRows.Add(touchedRow);
+            return;
+        }
+
+        _preparedRowStyleReuseEligible = false;
+        _preparedRowStyleReuseCandidates = Array.Empty<StyleResolver.StructuralReuseCandidate>();
+        _pendingRowStyleReuse = null;
+        if (classifiedReentry || !rootAllowsPendingReuse || origin is not ScrollViewport viewport ||
+            kind != UiChangeKind.Layout || !ReferenceEquals(viewport, _rowsViewport) || !CanCaptureRowStyleReuse())
+            return;
+
+        _pendingRowStyleReuse = CapturePendingRowStyleReuse();
+    }
+
+    private bool CanCaptureRowStyleReuse() => !IsDisposed && !HasPendingEdit && !HasDetachingNodeInSubtree() &&
+        _rowsContainer is { IsDisposed: false, IsDetaching: false } &&
+        _rowsViewport is { IsDisposed: false, IsDetaching: false } &&
+        ReferenceEquals(_rowsContainer.Parent, _rowsViewport) &&
+        _rowsContainer.OwnerThreadId == OwnerThreadId && _rowsViewport.OwnerThreadId == OwnerThreadId;
+
+    private PendingRowStyleReuse CapturePendingRowStyleReuse() => new(AttachmentVersion, _rowGeneration,
+        _keyedMutationRevision, _rowsContainer, _rowsContainer.AttachmentVersion, _rowsContainer.ChildStructureRevision);
+
+    private bool IsPendingRowStyleReuseCurrent(PendingRowStyleReuse pending) => CanCaptureRowStyleReuse() &&
+        AttachmentVersion == pending.GridAttachment && _rowGeneration == pending.RowGeneration &&
+        _keyedMutationRevision == pending.KeyedMutationRevision && ReferenceEquals(_rowsContainer, pending.RowsContainer) &&
+        _rowsContainer.AttachmentVersion == pending.RowsAttachment &&
+        _rowsContainer.ChildStructureRevision == pending.RowsChildStructureRevision;
+
+    private bool IsRowStylePreparationOwnerCurrent(PendingRowStyleReuse pending) => CanCaptureRowStyleReuse() &&
+        AttachmentVersion == pending.GridAttachment && _rowGeneration == pending.RowGeneration &&
+        _keyedMutationRevision == pending.KeyedMutationRevision && ReferenceEquals(_rowsContainer, pending.RowsContainer) &&
+        _rowsContainer.AttachmentVersion == pending.RowsAttachment &&
+        ReferenceEquals(_rowsContainer.Parent, _rowsViewport);
+    /// <summary>Gets whether a cell has an uncommitted edit draft.</summary>
     public bool HasPendingEdit
     {
         get { VerifyOwnerThread(); return _draftCell is not null; }
     }
-    internal double ValidationStatusHeight => string.IsNullOrEmpty(_validationLabel.Text) ? 0 : 22;
+    internal double ValidationStatusHeight => string.IsNullOrEmpty(_validationLabel.Text) ? 0 : LayoutMetrics.ValidationBandHeight;
     internal long RowGeneration => _rowGeneration;
+    /// <summary>Gets or sets whether clicking another cell attempts to commit the current draft first.</summary>
+    /// <remarks>Defaults to false, which discards the draft and selects the clicked cell. If true, clicking another cell first attempts validation and commit; the click is still blocked when that attempt returns false. A validation handler can cancel the draft or make its cell read-only, so a failed attempt does not always leave a draft.</remarks>
     public bool CommitOnCellClick
     {
         get { VerifyOwnerThread(); return _commitOnCellClick; }
@@ -253,17 +710,124 @@ public sealed partial class DataGrid : UiElement
             throw new InvalidDataException("The DataGrid factory must supply the complete compiled tuple.");
     }
 
+    /// <summary>Raised synchronously after <see cref="SetCellText(int, int, string)"/> changes a value or a draft commits a different value.</summary>
+    /// <remarks>Assigning the existing value does not raise this event. A keyed snapshot refresh can update values without raising it.</remarks>
     public event EventHandler<DataGridCellChangedEventArgs>? CellChanged
     {
         add { VerifyOwnerThread(); _cellChanged += value; }
         remove { VerifyOwnerThread(); _cellChanged -= value; }
     }
+    /// <summary>Raised synchronously before a draft is committed.</summary>
+    /// <remarks>A handler can call <see cref="DataGridCellValidatingEventArgs.Reject(string)"/> to keep the draft and prevent the cell value changing.</remarks>
     public event EventHandler<DataGridCellValidatingEventArgs>? CellValidating
     {
         add { VerifyOwnerThread(); _cellValidating += value; }
         remove { VerifyOwnerThread(); _cellValidating -= value; }
     }
 
+    /// <summary>Raised when the selected row identity, cell or current row index changes.</summary>
+    /// <remarks>The event arguments capture the current cell and key; they remain unchanged if the rows later move.</remarks>
+    public event EventHandler<DataGridSelectionChangedEventArgs>? SelectionChanged
+    {
+        add { VerifyOwnerThread(); _selectionChanged += value; }
+        remove { VerifyOwnerThread(); _selectionChanged -= value; }
+    }
+
+    /// <summary>Raises <see cref="CellChanged"/>.</summary>
+    /// <param name="args">The committed cell change.</param>
+    /// <remarks>Override to add behaviour; call <c>base.OnCellChanged(args)</c> to deliver the public event.</remarks>
+    protected virtual void OnCellChanged(DataGridCellChangedEventArgs args)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        _cellChanged?.Invoke(this, args);
+    }
+
+    /// <summary>Raises <see cref="CellValidating"/>.</summary>
+    /// <param name="args">The cell draft that is about to be committed.</param>
+    /// <remarks>Override to add validation; call <c>base.OnCellValidating(args)</c> to deliver the public event and allow handlers to reject the commit.</remarks>
+    protected virtual void OnCellValidating(DataGridCellValidatingEventArgs args)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        if (!TryDeliverEvent(args)) _cellValidating?.Invoke(this, args);
+    }
+
+    /// <summary>Raises <see cref="SelectionChanged"/>.</summary>
+    /// <param name="args">The selection after the change.</param>
+    /// <remarks>Override to add behaviour; call <c>base.OnSelectionChanged(args)</c> to deliver the public event.</remarks>
+    protected virtual void OnSelectionChanged(DataGridSelectionChangedEventArgs args)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        _selectionChanged?.Invoke(this, args);
+    }
+
+    private void RaiseCellChanged(DataGridCellChangedEventArgs args)
+    {
+        OnCellChanged(args);
+    }
+
+    /// <summary>Selects a keyed cell without moving focus or scrolling the grid.</summary>
+    /// <param name="rowKey">The row key, compared with ordinal string comparison.</param>
+    /// <param name="column">The zero-based column index.</param>
+    /// <returns>False when the key is missing, keyed mode is inactive, or a pending edit prevents the change.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="rowKey"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="rowKey"/> is empty.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="column"/> is outside the column range.</exception>
+    public bool TrySelectCell(string rowKey, int column)
+    {
+        VerifyOwnerThread();
+        ArgumentNullException.ThrowIfNull(rowKey);
+        if (rowKey.Length == 0) throw new ArgumentException("A DataGrid row key cannot be empty.", nameof(rowKey));
+        if ((uint)column >= (uint)_columns.Count) throw new ArgumentOutOfRangeException(nameof(column));
+        if (!_keyedRowsActive || !_rowsByKey.TryGetValue(rowKey, out RowState? row)) return false;
+        if (_selected is { } current && ReferenceEquals(current.Row, row) && current.Column == column) return true;
+        if (_draftCell is not null) return false;
+
+        SelectionSnapshot previous = CaptureSelection();
+        _keyedMutationRevision++;
+        _selected = (row, column);
+        long selectionRevision = _keyedMutationRevision;
+        RefreshTabStops(selectionRevision);
+        if (_keyedMutationRevision == selectionRevision) RaiseSelectionChangedIfNeeded(previous);
+        return true;
+    }
+
+    /// <summary>Clears selection without moving focus or scrolling the grid.</summary>
+    /// <returns>False when a pending edit prevents clearing selection.</returns>
+    public bool TryClearSelection()
+    {
+        VerifyOwnerThread();
+        if (_selected is null) return true;
+        if (_draftCell is not null) return false;
+        SelectionSnapshot previous = CaptureSelection();
+        _keyedMutationRevision++;
+        _selected = null;
+        long selectionRevision = _keyedMutationRevision;
+        RefreshTabStops(selectionRevision);
+        if (_keyedMutationRevision == selectionRevision) RaiseSelectionChangedIfNeeded(previous);
+        return true;
+    }
+
+    private SelectionSnapshot CaptureSelection()
+    {
+        if (_selected is not { } selected) return new(null, -1, -1, null);
+        int row = IndexOf(selected.Row);
+        return row < 0 ? new(null, -1, -1, null) : new(selected.Row, row, selected.Column, selected.Row.Key);
+    }
+
+    private bool RaiseSelectionChangedIfNeeded(SelectionSnapshot previous)
+    {
+        SelectionSnapshot current = CaptureSelection();
+        if (ReferenceEquals(previous.Row, current.Row) && previous.RowIndex == current.RowIndex &&
+            previous.Column == current.Column && StringComparer.Ordinal.Equals(previous.RowKey, current.RowKey)) return true;
+        long revision = _keyedMutationRevision;
+        var args = new DataGridSelectionChangedEventArgs(current.Row is null ? null : (current.RowIndex, current.Column), current.RowKey);
+        OnSelectionChanged(args);
+        return _keyedMutationRevision == revision;
+    }
+
+    /// <summary>Gets the committed value of a cell.</summary>
+    /// <param name="row">The zero-based row index.</param><param name="column">The zero-based column index.</param>
+    /// <exception cref="ArgumentOutOfRangeException">Either index is outside its current range.</exception>
     public string GetCellText(int row, int column)
     {
         VerifyOwnerThread();
@@ -276,6 +840,13 @@ public sealed partial class DataGrid : UiElement
         if ((uint)row >= (uint)_rows.Count) throw new ArgumentOutOfRangeException(nameof(row));
         return _rows[row].Identity;
     }
+    /// <summary>Sets a committed cell value directly.</summary>
+    /// <remarks>If the assigned value differs from the committed value, any draft for that cell is cancelled first and <see cref="CellChanged"/> is raised. Assigning the committed value leaves a draft intact and raises no event.</remarks>
+    /// <param name="row">The zero-based row index.</param><param name="column">The zero-based column index.</param>
+    /// <param name="text">A valid single-line cell value.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="text"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">Either index is outside its current range.</exception>
+    /// <exception cref="ArgumentException"><paramref name="text"/> is not valid single-line text.</exception>
     public void SetCellText(int row, int column, string text)
     {
         VerifyOwnerThread();
@@ -283,23 +854,35 @@ public sealed partial class DataGrid : UiElement
         TextBox.Validate(text);
         RowState state = _rows[row];
         string old = state.Values[column];
+        if (string.Equals(old, text, StringComparison.Ordinal)) return;
         if (_draftCell is { } draft && ReferenceEquals(draft.Row, state) && draft.Column == column)
             CancelEditCore();
-        if (string.Equals(old, text, StringComparison.Ordinal)) return;
+        _keyedMutationRevision++;
         state.Values[column] = text;
         if ((uint)column < (uint)state.Displays.Length) state.Displays[column].Text = text;
-        _cellChanged?.Invoke(this, new DataGridCellChangedEventArgs(row, column, old, text));
+        RaiseCellChanged(new DataGridCellChangedEventArgs(row, column, old, text));
     }
+    /// <summary>Replaces the grid's rows with copied, unkeyed values.</summary>
+    /// <remarks>This clears selection, cancels any draft and exits keyed mode. The replacement is validated before it is applied.</remarks>
+    /// <param name="rows">Rows containing exactly one valid single-line value per column.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="rows"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentNullException">A cell value is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">A row is null, has the wrong number of cells, or contains invalid single-line text.</exception>
     public void SetRows(IEnumerable<IReadOnlyList<string>> rows)
     {
         VerifyOwnerThread();
+        SelectionSnapshot previousSelection = CaptureSelection();
         List<RowState> replacement = CopyRows(rows, _columns.Count);
+        _pendingDraftFocusReceipt = null;
         _draftFocusHandoff = null;
         RemoveRowsSpacer(_leadingRowsSpacer);
         RemoveRowsSpacer(_betweenRowsSpacer);
         RemoveRowsSpacer(_trailingRowsSpacer);
         UiElement replacementContainer = BuildRows(), oldContainer = _rowsContainer;
+        _keyedMutationRevision++;
         _rows = replacement;
+        _rowsByKey = new Dictionary<string, RowState>(StringComparer.Ordinal);
+        _keyedRowsActive = false;
         _realisedRows.Clear();
         _rowStatesByElement.Clear();
         _selected = _draftCell = null;
@@ -307,33 +890,212 @@ public sealed partial class DataGrid : UiElement
         _editGeneration++;
         _rowsContainer = replacementContainer;
         _rowGeneration++;
+        long selectionRevision = _keyedMutationRevision;
         RefreshTabStops();
         ReplaceRows(oldContainer, replacementContainer);
         oldContainer.Dispose();
         SetValidationMessage(string.Empty);
         UpdateRealisedRows();
+        if (_keyedMutationRevision == selectionRevision) RaiseSelectionChangedIfNeeded(previousSelection);
     }
+    /// <summary>Appends a copied row to an unkeyed grid.</summary>
+    /// <param name="values">Exactly one valid single-line value per column.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="values"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentNullException">A cell value is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">The row has the wrong number of cells or contains invalid text.</exception>
+    /// <exception cref="InvalidOperationException">The grid is in keyed mode.</exception>
     public void AddRow(IReadOnlyList<string> values)
     {
         VerifyOwnerThread();
+        if (_keyedRowsActive)
+            throw new InvalidOperationException("Use AddRow(key, values) when the DataGrid is keyed.");
         List<RowState> addition = CopyRows([values], _columns.Count);
+        if (_keyedRowsActive)
+            throw new InvalidOperationException("Use AddRow(key, values) when the DataGrid is keyed.");
         RowState state = addition[0]; state.Index = _rows.Count;
+        _keyedMutationRevision++;
         _rows.Add(state);
         UpdateRealisedRows();
         for (int column = 0; column < _columns.Count; column++)
             ApplyCellState(state, column, _selected is null && _rows.Count == 1 && column == 0);
     }
+
+    /// <summary>Adds a row to a keyed grid, or enters keyed mode when the grid is empty.</summary>
+    /// <param name="key">A non-empty key unique within the grid under ordinal comparison.</param>
+    /// <param name="values">Exactly one valid single-line value per column.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="key"/> or <paramref name="values"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentNullException">A cell value is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">The key is empty or already exists, or the row values are invalid.</exception>
+    /// <exception cref="InvalidOperationException">The grid is non-empty and unkeyed; apply a keyed snapshot before adding keyed rows.</exception>
+    public void AddRow(string key, IReadOnlyList<string> values)
+    {
+        VerifyOwnerThread();
+        ArgumentNullException.ThrowIfNull(key);
+        ArgumentNullException.ThrowIfNull(values);
+        if (key.Length == 0) throw new ArgumentException("A DataGrid row key cannot be empty.", nameof(key));
+        if (!_keyedRowsActive && _rows.Count != 0)
+            throw new InvalidOperationException("Apply a keyed snapshot before adding keyed rows to a non-empty DataGrid.");
+        if (_rowsByKey.ContainsKey(key)) throw new ArgumentException("A DataGrid row key must be unique.", nameof(key));
+        long mutationRevision = _keyedMutationRevision;
+        long editGeneration = _editGeneration;
+        long attachment = AttachmentVersion;
+        UiElement rowsContainer = _rowsContainer;
+        List<RowState> addition = CopyRows([values], _columns.Count);
+        if (IsDisposed || _keyedMutationRevision != mutationRevision || _editGeneration != editGeneration ||
+            AttachmentVersion != attachment || !ReferenceEquals(_rowsContainer, rowsContainer))
+            throw new InvalidOperationException("The DataGrid changed while keyed row values were being read.");
+        if (!_keyedRowsActive && _rows.Count != 0)
+            throw new InvalidOperationException("Apply a keyed snapshot before adding keyed rows to a non-empty DataGrid.");
+        if (_rowsByKey.ContainsKey(key)) throw new ArgumentException("A DataGrid row key must be unique.", nameof(key));
+        RowState state = addition[0];
+        state.Key = key;
+        state.Index = _rows.Count;
+        _keyedMutationRevision++;
+        _keyedRowsActive = true;
+        _rowsByKey.Add(key, state);
+        _rows.Add(state);
+        UpdateRealisedRows();
+        for (int column = 0; column < _columns.Count; column++)
+            ApplyCellState(state, column, _selected is null && _rows.Count == 1 && column == 0);
+    }
+
+    /// <summary>Refreshes rows by ordinal key, retaining surviving row and editor identities.</summary>
+    /// <param name="snapshot">The incoming keyed rows. The grid copies and validates this sequence before applying it.</param>
+    /// <returns><see langword="false"/> when the snapshot conflicts with a pending edit or the source becomes stale during enumeration; otherwise <see langword="true"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="snapshot"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentNullException">A cell value is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">The snapshot contains null rows, duplicate keys, the wrong cell count, or invalid cell text.</exception>
+    public bool TrySetKeyedRows(IEnumerable<DataGridKeyedRow> snapshot)
+    {
+        VerifyOwnerThread();
+        ArgumentNullException.ThrowIfNull(snapshot);
+
+        long mutationRevision = _keyedMutationRevision;
+        long editGeneration = _editGeneration;
+        long attachment = AttachmentVersion;
+        UiElement rowsContainer = _rowsContainer;
+
+        List<DataGridKeyedRow> incoming = [];
+        var seenKeys = new HashSet<string>(StringComparer.Ordinal);
+        foreach (DataGridKeyedRow? row in snapshot)
+        {
+            if (row is null) throw new ArgumentException("A keyed snapshot cannot contain a null row.", nameof(snapshot));
+            if (!seenKeys.Add(row.Key)) throw new ArgumentException("A keyed snapshot cannot contain duplicate row keys.", nameof(snapshot));
+            if (row.Values.Count != _columns.Count)
+                throw new ArgumentException("Each keyed row must contain one cell per column.", nameof(snapshot));
+            for (int column = 0; column < row.Values.Count; column++) TextBox.Validate(row.Values[column]);
+            incoming.Add(row);
+        }
+
+        if (!IsKeyedSnapshotSourceCurrent(mutationRevision, editGeneration, attachment, rowsContainer)) return false;
+        if (!_keyedRowsActive && _draftCell is not null) return false;
+        if (_draftCell is { } draft)
+        {
+            DataGridKeyedRow? updatedDraftRow = incoming.FirstOrDefault(row => StringComparer.Ordinal.Equals(row.Key, draft.Row.Key));
+            if (updatedDraftRow is null ||
+                !StringComparer.Ordinal.Equals(updatedDraftRow.Values[draft.Column], draft.Row.Values[draft.Column])) return false;
+        }
+
+        bool enteringKeyedMode = !_keyedRowsActive;
+        var nextByKey = new Dictionary<string, RowState>(incoming.Count, StringComparer.Ordinal);
+        var nextRows = new List<RowState>(incoming.Count);
+        var valueUpdates = new List<(RowState Row, string[] Values, string[] PreviousValues)>();
+        foreach (DataGridKeyedRow input in incoming)
+        {
+            RowState row;
+            if (!enteringKeyedMode && _rowsByKey.TryGetValue(input.Key, out RowState? retained))
+            {
+                row = retained;
+                string[] values = input.Values.ToArray();
+                if (!row.Values.SequenceEqual(values, StringComparer.Ordinal))
+                    valueUpdates.Add((row, values, (string[])row.Values.Clone()));
+            }
+            else
+            {
+                string[] values = input.Values.ToArray();
+                if (_nextRowIdentity == long.MaxValue) throw new InvalidOperationException("DataGrid row identity space is exhausted.");
+                row = new RowState(values, ++_nextRowIdentity) { Key = input.Key };
+            }
+            nextRows.Add(row);
+            nextByKey.Add(input.Key, row);
+        }
+
+        if (!IsKeyedSnapshotSourceCurrent(mutationRevision, editGeneration, attachment, rowsContainer)) return false;
+        bool sameOrderAndValues = !enteringKeyedMode && _rows.Count == nextRows.Count &&
+            valueUpdates.Count == 0 && !_rows.Where((row, index) => !ReferenceEquals(row, nextRows[index])).Any();
+        if (sameOrderAndValues) return true;
+
+        SelectionSnapshot previousSelection = CaptureSelection();
+        RowState? selectedRow = _selected?.Row;
+        int selectedColumn = _selected?.Column ?? -1;
+        _keyedMutationRevision++;
+        _rowGeneration++;
+        for (int index = 0; index < nextRows.Count; index++) nextRows[index].Index = index;
+        foreach (var update in valueUpdates)
+            Array.Copy(update.Values, update.Row.Values, update.Values.Length);
+        _rows = nextRows;
+        _rowsByKey = nextByKey;
+        _keyedRowsActive = true;
+        _selected = !enteringKeyedMode && selectedRow is not null && nextRows.Contains(selectedRow)
+            ? (selectedRow, selectedColumn) : null;
+
+        long publishedRevision = _keyedMutationRevision;
+        List<Exception>? errors = null;
+        try
+        {
+            foreach ((RowState row, string[] values, string[] previousValues) in valueUpdates)
+            {
+                for (int column = 0; column < values.Length; column++)
+                {
+                    if (string.Equals(values[column], previousValues[column], StringComparison.Ordinal) ||
+                        (row.DraftEditor is not null && row.DraftColumn == column)) continue;
+                    if ((uint)column < (uint)row.Displays.Length) row.Displays[column].Text = values[column];
+                    if (_keyedMutationRevision != publishedRevision) break;
+                }
+                if (_keyedMutationRevision != publishedRevision) break;
+            }
+        }
+        catch (Exception error) { (errors ??= []).Add(error); }
+
+        if (_keyedMutationRevision == publishedRevision)
+        {
+            try { UpdateRealisedRows(expectedKeyedMutationRevision: publishedRevision); }
+            catch (Exception error) { (errors ??= []).Add(error); }
+        }
+
+        if (_keyedMutationRevision == publishedRevision)
+        {
+            try { RaiseSelectionChangedIfNeeded(previousSelection); }
+            catch (Exception error) { (errors ??= []).Add(error); }
+        }
+
+        if (errors is { Count: 1 }) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(errors[0]).Throw();
+        if (errors is { Count: > 1 }) throw new AggregateException("DataGrid keyed row refresh committed with display or realisation errors.", errors);
+        return true;
+    }
+
+    private bool IsKeyedSnapshotSourceCurrent(long mutationRevision, long editGeneration, long attachment, UiElement rowsContainer) =>
+        !IsDisposed && _keyedMutationRevision == mutationRevision && _editGeneration == editGeneration &&
+        AttachmentVersion == attachment && ReferenceEquals(_rowsContainer, rowsContainer);
+
+    /// <summary>Removes a row by its current zero-based index.</summary>
+    /// <remarks>Removing the row cancels its draft. If the row was selected, keyed mode clears selection; unkeyed mode selects the row now at that index, or the preceding final row.</remarks>
+    /// <param name="row">The row index to remove.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="row"/> is outside the current row range.</exception>
     public void RemoveRow(int row)
     {
         VerifyOwnerThread();
         if ((uint)row >= (uint)_rows.Count) throw new ArgumentOutOfRangeException(nameof(row));
+        SelectionSnapshot previousSelection = CaptureSelection();
         RowState removed = _rows[row]; bool selectedRemoved = _selected is { } s && ReferenceEquals(s.Row, removed);
+        _keyedMutationRevision++;
         if (_draftCell is { } d && ReferenceEquals(d.Row, removed)) CancelEditCore();
         if (_draftFocusHandoff is { } handoff && handoff.RowIdentity == removed.Identity) _draftFocusHandoff = null;
         _rows.RemoveAt(row);
+        if (_keyedRowsActive && removed.Key is { } key) _rowsByKey.Remove(key);
         if (removed.Element is { } removedElement)
         {
-            _rowsContainer.Remove(removedElement);
+            _rowsContainer.RemoveChild(removedElement);
             _rowStatesByElement.Remove(removedElement);
             removedElement.Dispose();
             removed.Element = null;
@@ -341,28 +1103,44 @@ public sealed partial class DataGrid : UiElement
         }
         _realisedRows.Remove(removed);
         for (int index = row; index < _rows.Count; index++) _rows[index].Index = index;
-        if (selectedRemoved)
+        if (selectedRemoved && _keyedRowsActive)
+            _selected = null;
+        else if (selectedRemoved)
             _selected = _rows.Count == 0 ? null : (_rows[Math.Min(row, _rows.Count - 1)], _selected!.Value.Column);
+        long selectionRevision = _keyedMutationRevision;
         RefreshTabStops();
         UpdateRealisedRows();
+        if (_keyedMutationRevision == selectionRevision) RaiseSelectionChangedIfNeeded(previousSelection);
     }
+    /// <summary>Sets whether a cell can be edited.</summary>
+    /// <remarks>Making the active draft cell read-only cancels its draft.</remarks>
+    /// <param name="row">The zero-based row index.</param><param name="column">The zero-based column index.</param>
+    /// <param name="value"><see langword="true"/> to prevent editing; otherwise <see langword="false"/>.</param>
+    /// <exception cref="ArgumentOutOfRangeException">Either index is outside its current range.</exception>
     public void SetCellReadOnly(int row, int column, bool value)
     {
         VerifyOwnerThread();
         ValidateCellIndex(row, column);
         RowState state = _rows[row];
         if (state.ReadOnly[column] == value) return;
+        _keyedMutationRevision++;
         state.ReadOnly[column] = value;
         state.LockGenerations[column]++;
         ApplyCellState(state, column, IsEffectiveTabCell(state, column));
         if (value && _draftCell is { } draft && ReferenceEquals(draft.Row, state) && draft.Column == column) CancelEditCore();
     }
+    /// <summary>Gets whether a cell is read-only.</summary>
+    /// <param name="row">The zero-based row index.</param><param name="column">The zero-based column index.</param>
+    /// <exception cref="ArgumentOutOfRangeException">Either index is outside its current range.</exception>
     public bool IsCellReadOnly(int row, int column)
     {
         VerifyOwnerThread();
         ValidateCellIndex(row, column);
         return _rows[row].ReadOnly[column];
     }
+    /// <summary>Validates and commits the current edit draft.</summary>
+    /// <returns><see langword="true"/> when there is no draft or the commit remains current through notification; <see langword="false"/> when validation rejects or invalidates the commit, including after a changed value has been written.</returns>
+    /// <remarks>A validation rejection leaves the current draft available for correction unless the validation callback cancels it or makes its cell read-only. The callback can change the draft before this method returns. A changed draft is written before <see cref="CellChanged"/> is raised; a handler that removes the row or starts another edit can make this method return <see langword="false"/> after that write, so <see langword="false"/> does not mean the value was rolled back.</remarks>
     public bool TryCommitEdit()
     {
         VerifyOwnerThread();
@@ -384,13 +1162,15 @@ public sealed partial class DataGrid : UiElement
         var args = new DataGridCellValidatingEventArgs(row, column, old, value);
         EventHandler<DataGridCellValidatingEventArgs>? handler = _cellValidating;
         _validating = true;
-        try { handler?.Invoke(this, args); }
+        try { DispatchEvent(args, OnCellValidating, () => handler?.Invoke(this, args)); }
         finally { _validating = false; }
         if (IsDisposed || continuationCurrent?.Invoke() == false || _editGeneration != generation || !ReferenceEquals(_draftCell?.Row, draft.Row) || _draftCell?.Column != column ||
             !string.Equals(_draftText, value, StringComparison.Ordinal)) return false;
         row = IndexOf(draft.Row);
         if (row < 0 || draft.Row.ReadOnly[column]) return false;
         if (args.IsRejected) { SetValidationMessage(args.RejectionReason ?? string.Empty); return false; }
+        _keyedMutationRevision++;
+        _pendingDraftFocusReceipt = null;
         _draftCell = null; _draftText = null; _editGeneration++;
         if (!string.Equals(old, value, StringComparison.Ordinal))
         {
@@ -403,12 +1183,13 @@ public sealed partial class DataGrid : UiElement
         long committedGeneration = _editGeneration;
         if (!string.Equals(old, value, StringComparison.Ordinal))
         {
-            _cellChanged?.Invoke(this, new DataGridCellChangedEventArgs(row, column, old, value));
+            RaiseCellChanged(new DataGridCellChangedEventArgs(row, column, old, value));
             if (IndexOf(draft.Row) < 0 || _editGeneration != committedGeneration || _draftCell is not null ||
                 continuationCurrent?.Invoke() == false) return false;
         }
         return true;
     }
+    /// <summary>Discards the current edit draft and restores the committed cell value.</summary>
     public void CancelEdit()
     {
         VerifyOwnerThread();
@@ -455,7 +1236,7 @@ public sealed partial class DataGrid : UiElement
         if (_rows.Count == 0) return false;
         (RowState Row, int Column) selected = _selected ?? (_rows[0], 0);
         if (IsRowVisible(selected.Row.Index)) return CurrentCellControl(selected.Row, selected.Column) is not null;
-        _rowsViewport.ScrollTo(selected.Row.Index * _metrics.RowHeight);
+        _rowsViewport.ScrollTo(selected.Row.Index * LayoutMetrics.RowHeight);
         UpdateRealisedRows();
         return CurrentCellControl(selected.Row, selected.Column) is not null && IsRowVisible(selected.Row.Index);
     }
@@ -465,14 +1246,128 @@ public sealed partial class DataGrid : UiElement
         int row = _selected?.Row.Index ?? 0;
         return !IsRowVisible(row);
     }
+
+    internal bool TryPrepareLogicalFocusReveal(ControlCoordinator root, Func<bool> hostAuthority,
+        Func<bool> continueFocusRequest)
+    {
+        (int Row, int Column)? selectedCell = SelectedCell;
+        int row = selectedCell?.Row ?? 0, column = selectedCell?.Column ?? 0;
+        var admission = new FocusRevealAdmission(AttachmentVersion, _rowGeneration, _editGeneration,
+            selectedCell, GetCellRowIdentity(row), row, column);
+        ControlCoordinator.DataGridFocusRevealRootState rootState = root.CaptureDataGridFocusRevealRootState(this);
+        bool IsCurrent() => !IsDisposed && AttachmentVersion == admission.Attachment &&
+            _rowGeneration == admission.RowGeneration && _editGeneration == admission.EditGeneration &&
+            SelectedCell == admission.SelectedCell && GetCellRowIdentity(admission.Row) == admission.RowIdentity &&
+            root.IsCurrentDataGridFocusRevealRootState(this, rootState);
+
+        if (!IsCurrent() || !hostAuthority() || !IsCurrent() || !PrepareSelectedCellForFocus() ||
+            !root.EnsureDataGridFocusRevealCurrent()) return false;
+        return IsCurrent() && hostAuthority() && IsCurrent() && GetFocusCellTarget(admission.Row, admission.Column) is not null &&
+            continueFocusRequest();
+    }
+    internal override bool TryPrepareCompositeFocusRequest(ControlCoordinator root, Func<bool> hostAuthority,
+        Func<bool> continueFocusRequest, out bool requestCompleted)
+    {
+        bool CompleteFocus()
+        {
+            FocusRequestAdmission admission = CaptureFocusRequestAdmission();
+            if (!admission.IsValid || admission.Candidate is not { } target || !admission.IsCurrent() ||
+                !root.TryCompleteOwnerFocus(this, target, admission.IsCurrent, static candidate => candidate,
+                    hostAuthority, out ControlCoordinator.MenuInputState completed)) return false;
+            return root.IsMenuInputStateCurrent(completed) && admission.IsCurrent() && admission.EstablishSelection();
+        }
+
+        requestCompleted = IsLogicalFocusTargetOffscreen()
+            ? TryPrepareLogicalFocusReveal(root, hostAuthority, CompleteFocus)
+            : CompleteFocus();
+        return true;
+    }
     internal bool IsOffscreenSelectionFocusAnchor(Control control)
     {
         if (_rows.Count == 0) return false;
         (RowState Row, int Column) selected = _selected ?? (_rows[0], 0);
         return !IsRowVisible(selected.Row.Index) && selected.Row.Index >= 0 && selected.Row.Index < _rows.Count &&
             _rowsViewportHeight > 0 && IsEffectiveTabCellControl(control,
-                _rows[Math.Clamp((int)Math.Floor(_rowsViewport.ScrollOffsetForLayout / _metrics.RowHeight), 0, _rows.Count - 1)], 0);
+                _rows[Math.Clamp((int)Math.Floor(_rowsViewport.ScrollOffsetForLayout / LayoutMetrics.RowHeight), 0, _rows.Count - 1)], 0);
     }
+
+    internal Control? PrepareOffscreenTabFocusTarget(ControlCoordinator root,
+        ControlCoordinator.MenuInputState revealState, Control? previousFocus)
+    {
+        long rowGeneration = _rowGeneration, editGeneration = _editGeneration;
+        (int Row, int Column)? selectedCell = SelectedCell;
+        int row = selectedCell?.Row ?? 0, column = selectedCell?.Column ?? 0;
+        long rowIdentity = GetCellRowIdentity(row);
+        if (!root.CanBeginDataGridTabReveal(this, revealState) || !PrepareSelectedCellForFocus()) return null;
+        root.EnsureDataGridCurrent();
+        if (!root.IsCurrentDataGridTabReveal(this, revealState, previousFocus) || IsDisposed ||
+            _rowGeneration != rowGeneration || _editGeneration != editGeneration || SelectedCell != selectedCell ||
+            GetCellRowIdentity(row) != rowIdentity) return null;
+        return GetFocusCellTarget(row, column);
+    }
+
+    internal override bool TryPrepareTabTraversalTarget(ControlCoordinator root, Control candidate,
+        Control? previousFocus, out Control? preparedTarget)
+    {
+        if (!IsOffscreenSelectionFocusAnchor(candidate))
+        { preparedTarget = candidate; return false; }
+        preparedTarget = PrepareOffscreenTabFocusTarget(root, root.CaptureMenuInputState(), previousFocus);
+        return true;
+    }
+
+    private FocusAdmission CaptureFocusAdmission(Control editor, int row, int column, long editorAttachment,
+        long rowGeneration, long rowsChildStructureRevision, long editGeneration, bool pendingEditAtAdmission,
+        bool establishFirstCell) => new(this, editor, row, column, editorAttachment, rowGeneration,
+            rowsChildStructureRevision, editGeneration, pendingEditAtAdmission, establishFirstCell);
+
+    private FocusRequestAdmission CaptureFocusRequestAdmission()
+    {
+        Control? initiallySelectedEditor = SelectedEditor;
+        Control? candidate = initiallySelectedEditor ?? GetFocusCellTarget(0, 0);
+        long rowGeneration = _rowGeneration, rowsChildStructureRevision = RowsChildStructureRevision,
+            editGeneration = _editGeneration;
+        bool pendingEdit = HasPendingEdit;
+        FocusAdmission? admission = null;
+        if (candidate is not null && !candidate.IsDisposed && candidate.OwnerThreadId == OwnerThreadId &&
+            OwnsEditor(candidate, out int row, out int column))
+            admission = CaptureFocusAdmission(candidate, row, column, candidate.AttachmentVersion, rowGeneration,
+                rowsChildStructureRevision, editGeneration, pendingEdit, initiallySelectedEditor is null);
+        return new(this, initiallySelectedEditor, candidate, rowGeneration, rowsChildStructureRevision,
+            editGeneration, pendingEdit, admission);
+    }
+
+    internal override long FocusModelRevision => RowGeneration;
+    internal override bool IsFocusModelCurrent(long modelRevision, long lifecycleRevision) => RowGeneration == modelRevision;
+    internal override bool IsCompositeFocusOwnerEnabled() => !IsDisposed && IsEnabled;
+
+    internal override bool TryCaptureFocusTarget(Control target, out Func<bool> ownerCurrent,
+        out Func<Control, Control> prepareTarget)
+    {
+        if (!OwnsEditor(target, out _, out _))
+        { ownerCurrent = static () => true; prepareTarget = static candidate => candidate; return false; }
+        ownerCurrent = CaptureDirectFocusAdmission(target);
+        prepareTarget = PrepareDirectFocusTarget;
+        return true;
+    }
+
+    private Func<bool> CaptureDirectFocusAdmission(Control target)
+    {
+        long attachment = AttachmentVersion, disableRevision = DisableRevision;
+        return () => !IsDisposed && !target.IsDisposed && target.OwnerThreadId == OwnerThreadId &&
+            AttachmentVersion == attachment && DisableRevision == disableRevision && IsEnabled &&
+            OwnsEditor(target, out _, out _);
+    }
+
+    private Control PrepareDirectFocusTarget(Control target)
+    {
+        if (OwnsEditor(target, out int row, out int column))
+        {
+            if (HasPendingEdit && SelectedEditor is { } draftEditor) return draftEditor;
+            SelectCell(row, column);
+        }
+        return target;
+    }
+
     internal bool IsCurrentFocusCellControl(Control editor, int row, int column, long rowGeneration, long rowsChildStructureRevision)
     {
         if (IsDisposed || editor.IsDisposed || _rowGeneration != rowGeneration ||
@@ -492,17 +1387,268 @@ public sealed partial class DataGrid : UiElement
             !IsCurrentFocusCellControl(editor, 0, 0, rowGeneration, rowsChildStructureRevision)) return false;
         if (ReferenceEquals(SelectedEditor, editor)) return true;
         if (_selected is not null || _draftCell is not null) return false;
+        SelectionSnapshot previousSelection = CaptureSelection();
         RowState row = _rows[0];
+        _keyedMutationRevision++;
         _selected = (row, 0);
-        bool IsFirstFocusSelectionCurrent() => _editGeneration == editGeneration && editor.OwnerThreadId == OwnerThreadId &&
+        long selectionRevision = _keyedMutationRevision;
+        bool IsFirstFocusSelectionCurrent() => _keyedMutationRevision == selectionRevision &&
+            _editGeneration == editGeneration && editor.OwnerThreadId == OwnerThreadId &&
             editor.AttachmentVersion == editorAttachment && _draftCell is null && IsSelectedCell(row, 0) &&
             IsCurrentFocusCellControl(editor, 0, 0, rowGeneration, rowsChildStructureRevision);
         ApplyCellState(row, 0, tabStop: true, continueCurrent: IsFirstFocusSelectionCurrent);
-        return IsFirstFocusSelectionCurrent();
+        if (!IsFirstFocusSelectionCurrent()) return false;
+        return RaiseSelectionChangedIfNeeded(previousSelection);
+    }
+
+    internal bool TryCapturePendingDraftFocus(Control source, TextBox target, long sourceEditGeneration,
+        out object receipt)
+    {
+        receipt = null!;
+        if (source is not CellDisplay display || target.IsDisposed || target.OwnerThreadId != OwnerThreadId ||
+            (uint)display.Column >= (uint)_columns.Count) return false;
+        RowState row = display.Row;
+        long rowIdentity = row.Identity, lockGeneration = row.LockGenerations[display.Column];
+        long gridAttachment = AttachmentVersion, gridDisableRevision = DisableRevision;
+        long detachedSourceAttachment = source.AttachmentVersion;
+        if (!IsExpectedDraftHandoff(source, rowIdentity, display.Column, sourceEditGeneration,
+                lockGeneration, gridAttachment, gridDisableRevision, detachedSourceAttachment) ||
+            !ReferenceEquals(CurrentCellControl(row, display.Column), target) || !ReferenceEquals(SelectedEditor, target)) return false;
+        var pending = new PendingDraftFocusReceipt(display, target, row, display.Column, rowIdentity, lockGeneration,
+            gridAttachment, gridDisableRevision, detachedSourceAttachment, target.AttachmentVersion);
+        _pendingDraftFocusReceipt = pending;
+        receipt = pending;
+        return true;
+    }
+
+    internal void HoldPendingDraftFocusPublication(object receipt, ControlCoordinator root)
+    {
+        ArgumentNullException.ThrowIfNull(receipt);
+        ArgumentNullException.ThrowIfNull(root);
+        _pendingDraftFocusCompletionArmed = false;
+        PendingDraftFocusPublication pending = new(receipt, root.KeyboardFocusRevision,
+            root.InputRevision, root.InteractionGeneration);
+        _pendingDraftFocusPublication = pending;
+        if (root.FocusedControlForOwner is { } source)
+            root.CapturePendingFocusRepair(this, pending, source, root.FocusedAttachmentVersion, supersedeCurrent: true);
+    }
+
+    internal override FocusReconciliationResult ReconcileFocus(FocusReconciliationStage stage,
+        ControlCoordinator root, object operation, bool afterLayout)
+    {
+        if (operation is DraftFocusHandoff handoff)
+        {
+            if (!ReferenceEquals(_draftFocusHandoff, handoff) ||
+                !TryGetDraftFocusHandoff(handoff.Source, out _, out _)) return FocusReconciliationResult.Superseded;
+            if (stage == FocusReconciliationStage.ReconcileBeforeRetirement)
+                return FocusReconciliationResult.PreserveExactFocus;
+            if (stage == FocusReconciliationStage.PublishAfterPlacement &&
+                root.TrySetFocusForPendingFocusRepair(this, handoff, handoff.Target,
+                    out ControlCoordinator.MenuInputState completion))
+                return CompleteDraftFocusHandoff(handoff.Source, handoff.Target, completion)
+                    ? FocusReconciliationResult.Continue : FocusReconciliationResult.Superseded;
+            if (stage == FocusReconciliationStage.PublishAfterPlacement)
+                return FocusReconciliationResult.Superseded;
+            return FocusReconciliationResult.Continue;
+        }
+
+        if (operation is not PendingDraftFocusPublication pendingOperation) return FocusReconciliationResult.Continue;
+        if (!ReferenceEquals(_pendingDraftFocusPublication, pendingOperation))
+            return FocusReconciliationResult.Superseded;
+        if (stage == FocusReconciliationStage.ReconcileBeforeRetirement)
+            return ReconcilePendingDraftFocus(root, afterLayout)
+                ? FocusReconciliationResult.PreserveExactFocus : FocusReconciliationResult.Continue;
+        if (stage == FocusReconciliationStage.PublishAfterPlacement)
+        {
+            ReconcilePendingDraftFocus(root, afterLayout);
+            if (afterLayout && !CompletePendingDraftFocusAfterLayout(root))
+                return FocusReconciliationResult.Superseded;
+        }
+        return FocusReconciliationResult.Continue;
+    }
+
+    private bool ReconcilePendingDraftFocus(ControlCoordinator root, bool afterLayout)
+    {
+        bool preservePendingFocus = false;
+        if (_pendingDraftFocusPublication is { } pending)
+        {
+            if (!TryGetPendingDraftFocusTarget(pending.Receipt, out Control? target) || target is null ||
+                !root.IsCurrentDataGridPendingFocus(this, target, pending.FocusRevision, pending.InputRevision,
+                    pending.InteractionGeneration))
+                ClearPendingDraftFocusPublication(pending);
+            else if (root.HasInputFocusPlacement(target))
+            {
+                if (afterLayout) _pendingDraftFocusCompletionArmed = true;
+                else ClearPendingDraftFocusPublication(pending);
+            }
+            else if (afterLayout)
+                ClearPendingDraftFocusPublication(pending);
+            else
+                preservePendingFocus = true;
+        }
+        return preservePendingFocus;
+    }
+
+    internal override bool IsFocusReconciliationOperationCurrent(object operation) => operation switch
+    {
+        DraftFocusHandoff handoff => ReferenceEquals(_draftFocusHandoff, handoff) &&
+            TryGetDraftFocusHandoff(handoff.Source, out _, out _),
+        PendingDraftFocusPublication pending => ReferenceEquals(_pendingDraftFocusPublication, pending) &&
+            TryGetPendingDraftFocusTarget(pending.Receipt, out _),
+        _ => false
+    };
+
+    internal override void ClearFocusReconciliationOperation(object operation)
+    {
+        if (operation is DraftFocusHandoff handoff) ClearCompletedDraftFocusHandoff(handoff);
+        else if (operation is PendingDraftFocusPublication pending) ClearPendingDraftFocusPublication(pending);
+    }
+
+    private bool CompleteDraftFocusHandoff(Control source, Control target,
+        ControlCoordinator.MenuInputState completedRootFocus)
+    {
+        if (_draftFocusHandoff is not { } handoff || !ReferenceEquals(handoff.Source, source) ||
+            !ReferenceEquals(handoff.Target, target) || !TryGetDraftFocusHandoff(source,
+                out Control? currentTarget, out long currentAttachment) || !ReferenceEquals(currentTarget, target) ||
+            currentAttachment != handoff.FocusAttachment || !ReferenceEquals(completedRootFocus.Focus, target) ||
+            completedRootFocus.FocusAttachment != target.AttachmentVersion || target.IsDisposed) return false;
+        if (_pointerFocusHandoff)
+        {
+            handoff.RootFocusCompletion = completedRootFocus;
+            _completedDraftFocusHandoff = handoff;
+        }
+        _pointerFocusHandoff = false;
+        _draftFocusHandoff = null;
+        return true;
+    }
+
+    internal bool CompletePendingDraftFocusAfterLayout(ControlCoordinator root)
+    {
+        if (!_pendingDraftFocusCompletionArmed) return true;
+        _pendingDraftFocusCompletionArmed = false;
+        if (_pendingDraftFocusPublication is not { } pending) return true;
+        if (!TryGetPendingDraftFocusTarget(pending.Receipt, out Control? target) || target is null ||
+            !root.IsCurrentDataGridPendingFocus(this, target, pending.FocusRevision, pending.InputRevision,
+                pending.InteractionGeneration) || !root.HasInputFocusPlacement(target))
+        {
+            ClearPendingDraftFocusPublication(pending);
+            return true;
+        }
+
+        if (root.PublishDataGridFocusStates(target, () =>
+                ReferenceEquals(_pendingDraftFocusPublication, pending) &&
+                TryGetPendingDraftFocusTarget(pending.Receipt, out Control? currentTarget) &&
+                ReferenceEquals(target, currentTarget) &&
+                root.IsCurrentDataGridPendingFocus(this, target, pending.FocusRevision, pending.InputRevision,
+                    pending.InteractionGeneration) && root.HasInputFocusPlacement(target)))
+        {
+            ClearPendingDraftFocusPublication(pending);
+            return true;
+        }
+        ClearPendingDraftFocusPublication(pending);
+        return false;
+    }
+
+    private void ClearPendingDraftFocusPublication(PendingDraftFocusPublication expected)
+    {
+        ClearPendingDraftFocus(expected.Receipt);
+        if (ReferenceEquals(_pendingDraftFocusPublication, expected))
+        {
+            _pendingDraftFocusPublication = null;
+            _pendingDraftFocusCompletionArmed = false;
+        }
+    }
+
+    internal bool TryGetPendingDraftFocusTarget(object receipt, out Control? target)
+    {
+        target = null;
+        if (IsDisposed || _pendingDraftFocusReceipt is not { } pending || !ReferenceEquals(receipt, pending) ||
+            pending.GridAttachment != AttachmentVersion || pending.GridDisableRevision != DisableRevision ||
+            !_draftCell.HasValue ||
+            !ReferenceEquals(_draftCell.Value.Row, pending.Row) || _draftCell.Value.Column != pending.Column ||
+            _selected is not { } selected || !ReferenceEquals(selected.Row, pending.Row) || selected.Column != pending.Column ||
+            pending.Row.Identity != pending.RowIdentity || (uint)pending.Column >= (uint)_columns.Count ||
+            IndexOf(pending.Row) < 0 || pending.Row.Element is not { } rowElement || !ReferenceEquals(rowElement.Parent, _rowsContainer) ||
+            pending.Row.LockGenerations[pending.Column] != pending.LockGeneration ||
+            !ReferenceEquals(pending.Source.Row, pending.Row) || pending.Source.Column != pending.Column ||
+            pending.Source.IsDisposed || pending.Source.AttachmentVersion != pending.DetachedSourceAttachment || pending.Source.Parent is not null ||
+            pending.Target.IsDisposed || pending.Target.AttachmentVersion != pending.TargetAttachment ||
+            !ReferenceEquals(pending.Row.DraftEditor, pending.Target) ||
+            !ReferenceEquals(pending.Target.Parent, rowElement) ||
+            !ReferenceEquals(CurrentCellControl(pending.Row, pending.Column), pending.Target) ||
+            !ReferenceEquals(SelectedEditor, pending.Target)) return false;
+        target = pending.Target;
+        return true;
+    }
+
+    internal void ClearPendingDraftFocus(object receipt)
+    {
+        if (_pendingDraftFocusReceipt is { } pending && ReferenceEquals(receipt, pending))
+            _pendingDraftFocusReceipt = null;
     }
     internal long GetCellLockGeneration(int row, int column) => _rows[row].LockGenerations[column];
     internal bool IsSelectedEditor(Control control) => _selected is { } selected && ReferenceEquals(CurrentCellControl(selected.Row, selected.Column), control);
     internal bool IsGridCellControl(Control control) => OwnsEditor(control, out _, out _);
+    internal override bool OwnsInputPart(Control part) => IsGridCellControl(part) ||
+        part is ScrollBar bar && OwnsScrollInputPart(bar);
+    internal override bool TryGetOwnedPartInputEnabled(Control part, ControlCoordinator root, out bool enabled)
+    {
+        enabled = false;
+        if (!OwnsInputPart(part)) return false;
+        enabled = root.IsEnabledDataGrid(this) && part.IsEnabled;
+        return true;
+    }
+    internal override bool TryGetOwnedPartSelectorEnabled(UiElement part, out bool enabled)
+    {
+        enabled = false;
+        if (!IsNearestDataGridAncestor(part)) return false;
+        bool owned = part is Control control && IsGridCellControl(control) ||
+            part is ScrollBar bar && OwnsScrollInputPart(bar);
+        if (!owned) return false;
+        enabled = IsEnabled;
+        return true;
+    }
+    private bool IsNearestDataGridAncestor(UiElement part)
+    {
+        for (UiNode? node = part.Parent; node is not null; node = node.Parent)
+        {
+            if (ReferenceEquals(node, this)) return true;
+            if (node is DataGrid) return false;
+        }
+        return false;
+    }
+    internal override bool TryCollectPrivateTextDisableDependencies(Control part, Action<UiElement> add)
+    {
+        if (!IsGridCellControl(part)) return false;
+        add(this);
+        for (UiNode? node = part; node is not null; node = node.Parent)
+            if (node is UiElement element && !ReferenceEquals(element, this)) add(element);
+        return true;
+    }
+    internal override bool BlocksPrivateTextRepeat(Control part) => true;
+    internal override void CollectDisableDependencies(UiElement dependent,
+        DisableRevisionDependencyContext context, Action<UiElement> add)
+    {
+        if (dependent is not Control control) return;
+        for (UiNode? node = control.Parent; node is not null; node = node.Parent)
+            if (node is DataGrid grid)
+            {
+                if (ReferenceEquals(grid, this) && grid.IsGridCellControl(control)) add(this);
+                break;
+            }
+    }
+    internal override bool TryCollectScrollBarDisableDependencies(ScrollBar bar, Action<UiElement> add)
+    {
+        if (!OwnsScrollInputPart(bar) || !OwnsScrollInputPart(bar.Viewport)) return false;
+        add(this);
+        return true;
+    }
+    internal override bool TryGetScrollInputEnabled(UiElement scrollPart, ControlCoordinator coordinator, out bool enabled)
+    {
+        bool owns = OwnsScrollInputPart(scrollPart);
+        enabled = owns && coordinator.IsScrollOwnerEnabled(this);
+        return owns;
+    }
     internal bool TryGetDraftFocusHandoff(Control source, out Control? target, out long focusAttachment)
     {
         target = null;
@@ -520,30 +1666,33 @@ public sealed partial class DataGrid : UiElement
         focusAttachment = handoff.FocusAttachment;
         return true;
     }
-    internal void CompleteDraftFocusHandoff(Control source, Control target)
+
+    internal bool ConsumeCompletedDraftFocusHandoff(object? expectedHandoff, Control source, Control target, long focusAttachment,
+        long targetAttachment, long rowIdentity, int column, long rowGeneration, long editGeneration,
+        out ControlCoordinator.MenuInputState completedRootFocus)
     {
-        if (_draftFocusHandoff is { } handoff && ReferenceEquals(handoff.Source, source) && ReferenceEquals(handoff.Target, target))
-        {
-            if (_pointerFocusHandoff) _completedDraftFocusHandoff = handoff;
-            _pointerFocusHandoff = false;
-            _draftFocusHandoff = null;
-        }
-    }
-    internal bool ConsumeCompletedDraftFocusHandoff(Control source, Control target, long focusAttachment,
-        long targetAttachment, long rowIdentity, int column, long rowGeneration, long editGeneration)
-    {
+        completedRootFocus = default;
         DraftFocusHandoff? handoff = _completedDraftFocusHandoff;
+        if (handoff is null || !ReferenceEquals(handoff, expectedHandoff)) return false;
         _completedDraftFocusHandoff = null;
-        return handoff is not null && ReferenceEquals(handoff.Source, source) && ReferenceEquals(handoff.Target, target) &&
+        if (handoff.RootFocusCompletion is not { } rootFocus) return false;
+        completedRootFocus = rootFocus;
+        return ReferenceEquals(handoff.Source, source) && ReferenceEquals(handoff.Target, target) &&
             handoff.FocusAttachment == focusAttachment && handoff.DetachedAttachment == source.AttachmentVersion &&
             handoff.TargetAttachment == targetAttachment && handoff.RowIdentity == rowIdentity && handoff.Column == column &&
             handoff.RowGeneration == rowGeneration && handoff.EditGeneration == editGeneration &&
             _rowGeneration == rowGeneration && _editGeneration == editGeneration && IsSelectedEditor(target);
     }
-    internal void ClearCompletedDraftFocusHandoff()
+    internal void ClearCompletedDraftFocusHandoff(object? expectedHandoff)
     {
-        _completedDraftFocusHandoff = null;
-        _pointerFocusHandoff = false;
+        if (expectedHandoff is null) return;
+        if (_completedDraftFocusHandoff is { } completed && ReferenceEquals(completed, expectedHandoff))
+            _completedDraftFocusHandoff = null;
+        if (_draftFocusHandoff is { } pending && ReferenceEquals(pending, expectedHandoff))
+        {
+            _draftFocusHandoff = null;
+            _pointerFocusHandoff = false;
+        }
     }
     internal bool IsGridContinuationCurrent(Control source, long rowIdentity, int column, long rowGeneration,
         long editGeneration, long lockGeneration, string? expectedDraftText)
@@ -570,11 +1719,11 @@ public sealed partial class DataGrid : UiElement
         return ReferenceEquals(draft.Row.DraftEditor, CurrentCellControl(draft.Row, column)) &&
             draft.Row.Element is { } rowElement && ReferenceEquals(rowElement.Parent, _rowsContainer);
     }
-    internal bool IsExpectedDraftHandoff(Control previousTarget, long rowIdentity, int column, long rowGeneration,
+    internal bool IsExpectedDraftHandoff(Control previousTarget, long rowIdentity, int column,
         long editGeneration, long lockGeneration, long gridAttachment, long disableRevision, long detachedSourceAttachment)
     {
         if (!IsExpectedDraftHandoff(previousTarget, rowIdentity, column, editGeneration) ||
-            AttachmentVersion != gridAttachment || DisableRevision != disableRevision || _rowGeneration != rowGeneration ||
+            AttachmentVersion != gridAttachment || DisableRevision != disableRevision ||
             previousTarget.AttachmentVersion != detachedSourceAttachment ||
             previousTarget is not CellDisplay display || display.Row.LockGenerations[column] != lockGeneration ||
             display.IsDisposed || display.Parent is not null ||
@@ -602,7 +1751,441 @@ public sealed partial class DataGrid : UiElement
         OwnsEditor(target, out int row, out int targetColumn) && targetColumn == column &&
         _rows[row].Identity == rowIdentity && _rows[row].Element is { } rowElement &&
         ReferenceEquals(rowElement.Parent, _rowsContainer) && ReferenceEquals(target.Parent, rowElement);
+
+    internal bool IsStartingCellDraftForKey(EditorKey key) => (key is EditorKey.Enter or EditorKey.F2) && !_draftCell.HasValue;
+    internal bool IgnoreRepeatedGridKey(EditorKey key) => key is EditorKey.Enter or EditorKey.F2;
+    internal bool AcceptsNativeKey(EditorKey key, bool shift, bool shortcutModifier, bool alt) =>
+        !shortcutModifier && !alt && key is (EditorKey.Left or EditorKey.Right or EditorKey.Up or EditorKey.Down or
+            EditorKey.Enter or EditorKey.Escape or EditorKey.F2);
+    internal bool AcceptsNativeTab(bool shortcutModifier, bool alt, bool super) =>
+        !shortcutModifier && !alt && !super;
+
+    internal void PrepareGridClickCandidateForPrimaryPress(ControlCoordinator root, long pressSequence, long inputRevision,
+        long focusRevision, long interactionGeneration)
+    {
+        GridClickCandidateCapture? candidate = _gridClickCandidate;
+        _gridClickCandidate = null;
+        _clickCandidateForPress = candidate is { } current && ReferenceEquals(current.Coordinator, root) &&
+            current.InputRevision == inputRevision &&
+            current.FocusRevision == focusRevision && current.InteractionGeneration == interactionGeneration
+            ? current : null;
+        _clickCandidateForPressSequence = pressSequence;
+    }
+
+    internal bool TryGetCurrentGridClickCandidateForPress(long pressSequence, Control target, int row, int column,
+        long rowIdentity, long rowGeneration, long lockGeneration, long attachment, double x, double y,
+        long currentInputRevision, long currentFocusRevision, long currentInteractionGeneration,
+        ControlCoordinator root, out GridClickCandidateCapture? candidate)
+    {
+        candidate = _clickCandidateForPress;
+        return _clickCandidateForPressSequence == pressSequence && candidate is { } current &&
+            ReferenceEquals(current.Coordinator, root) && current.PressSequence + 1 == pressSequence &&
+            currentInputRevision == unchecked(current.InputRevision + 1) &&
+            currentFocusRevision == current.FocusRevision && currentInteractionGeneration == current.InteractionGeneration &&
+            current.DisableStamp.IsCurrent && current.OwnerDisableStamp.IsCurrent &&
+            root.IsPointerOperationOwnerEligible(this, target) &&
+            IsCurrentGridClickCandidate(current.Candidate, target, row, column, rowIdentity, rowGeneration,
+                lockGeneration, attachment, x, y);
+    }
+
+    internal bool IsSelectedGridCellFocused(Control? focusedControl, bool keyboardFocused)
+    {
+        return keyboardFocused && focusedControl is not null &&
+            ReferenceEquals(focusedControl.ResolveFocusedInputOwner(), this) && IsSelectedEditor(focusedControl);
+    }
+
+    internal bool TryBeginGridPointerPress(ControlCoordinator root, Control target,
+        double x, double y, long pressSequence, out GridPointerPress? press)
+    {
+        press = null;
+        if (HasPendingEdit && IsSelectedEditor(target) || IsDisposed || _activePointerPress is not null || _draftCell is { } draft &&
+            ReferenceEquals(draft.Row.DraftEditor, target) || !OwnsEditor(target, out int row, out int column)) return false;
+        GridClickCandidateCapture? previousClick = null;
+        if (!_draftCell.HasValue && !TryGetCurrentGridClickCandidateForPress(pressSequence, target, row, column, _rows[row].Identity,
+                _rowGeneration, _rows[row].LockGenerations[column], target.AttachmentVersion, x, y,
+                root.InputRevisionForOwner, root.KeyboardFocusRevisionForOwner, root.InteractionGenerationForOwner,
+                root, out previousClick))
+            previousClick = null;
+        long rowIdentity = _rows[row].Identity, attachment = target.AttachmentVersion;
+        var captured = new GridPointerPress(this, target, row, column, rowIdentity, _rowGeneration,
+            _rows[row].LockGenerations[column], attachment, x, y, pressSequence, previousClick);
+        _activePointerPress = captured;
+        press = captured;
+        return true;
+    }
+
+    internal bool IsCurrentGridPointerPress(GridPointerPress press) => ReferenceEquals(_activePointerPress, press) &&
+        IsCurrentGridPointerAssignment(press);
+
+    private bool IsCurrentGridPointerAssignment(GridPointerPress press)
+    {
+        Control target = press.Target;
+        return !IsDisposed && !target.IsDisposed && _rowGeneration == press.RowGeneration && target.AttachmentVersion == press.Attachment &&
+            OwnsEditor(target, out int row, out int column) && row == press.Row && column == press.Column &&
+            _rows[row].Identity == press.RowIdentity && _rows[row].LockGenerations[column] == press.LockGeneration &&
+            IsExpectedCellClickTarget(target, press.RowIdentity, press.Column, press.RowGeneration, press.Attachment);
+    }
+
+    internal bool MarkGridPointerMoved(GridPointerPress press, double x, double y)
+    {
+        if (!ReferenceEquals(_activePointerPress, press)) return false;
+        if (Math.Abs(x - press.X) <= 8 && Math.Abs(y - press.Y) <= 8) return false;
+        press.Dragged = true;
+        return true;
+    }
+
+    internal bool IsGridPointerReleaseClick(GridPointerPress press, double x, double y) =>
+        !press.Dragged && Math.Abs(x - press.X) <= 8 && Math.Abs(y - press.Y) <= 8;
+
+    internal void RetireGridPointerPress(GridPointerPress press)
+    {
+        if (ReferenceEquals(_activePointerPress, press)) _activePointerPress = null;
+    }
+
+    internal override bool OwnsPointerOperationLifecycleToken(object token) =>
+        token is GridPointerPress press && ReferenceEquals(press.Grid, this);
+
+    internal override bool CancelPointerOperationDuringPreparation(object token) =>
+        OwnsPointerOperationLifecycleToken(token);
+
+    internal override bool CancelOwnedPointerOperation(object token, ControlCoordinator root,
+        bool reconciliation)
+    {
+        if (token is not GridPointerPress press || !ReferenceEquals(press.Grid, this)) return false;
+        CancelGridPointerPress(root, press);
+        return true;
+    }
+
+    internal override bool ReconcileOwnedPointerOperation(object token, BlockLayoutResult? candidate,
+        bool afterLayout, bool validatePointerOwnerGeometry, ControlCoordinator root)
+    {
+        if (token is not GridPointerPress press || !ReferenceEquals(press.Grid, this)) return false;
+        return IsCurrentGridPointerPress(press) &&
+            root.IsCurrentPhysicalPointerCapture(this, press, press.Target, press.Attachment, press.DisableStamp,
+                press.OwnerDisableStamp, press.FocusRevision, press.InputRevision, press.InteractionGeneration) &&
+            root.HasPlacement(press.Target) &&
+            (!afterLayout || root.IsPointerOperationTargetVisibleInCandidate(press.Target));
+    }
+
+    internal bool IsGridClickCandidateMoved(GridClickCandidate candidate, double x, double y) =>
+        Math.Abs(x - candidate.X) > 8 || Math.Abs(y - candidate.Y) > 8;
+
+    internal bool HasGridClickCandidate => _gridClickCandidate is not null;
+    internal bool IsGridClickCandidateMoved(double x, double y) => _gridClickCandidate is { } candidate &&
+        IsGridClickCandidateMoved(candidate.Candidate, x, y);
+    internal void ClearGridClickCandidate()
+    {
+        _gridClickCandidate = null;
+        _clickCandidateForPress = null;
+        _clickCandidateForPressSequence = 0;
+    }
+
+    internal bool IsCurrentGridClickCandidate(GridClickCandidate candidate, Control target,
+        int row, int column, long rowIdentity, long rowGeneration, long lockGeneration, long attachment,
+        double x, double y) =>
+        ReferenceEquals(candidate.Target, target) && candidate.RowIdentity == rowIdentity && candidate.Column == column &&
+        candidate.RowGeneration == rowGeneration && candidate.LockGeneration == lockGeneration && candidate.Attachment == attachment &&
+        Stopwatch.GetElapsedTime(candidate.Ticks) <= TimeSpan.FromMilliseconds(500) &&
+        Math.Abs(x - candidate.X) <= 8 && Math.Abs(y - candidate.Y) <= 8 && !IsDisposed && !target.IsDisposed &&
+        _rowGeneration == rowGeneration && target.AttachmentVersion == attachment &&
+        OwnsEditor(target, out int currentRow, out int currentColumn) && currentRow == row && currentColumn == column &&
+        _rows[currentRow].Identity == rowIdentity && _rows[currentRow].LockGenerations[currentColumn] == lockGeneration &&
+        IsExpectedCellClickTarget(target, rowIdentity, column, rowGeneration, attachment);
+
+    internal bool IsCurrentGridClickCandidateCapture(GridClickCandidateCapture capture, Control target,
+        int row, int column, long rowIdentity, long rowGeneration, long lockGeneration, long attachment,
+        double x, double y, ControlCoordinator root) =>
+        capture.DisableStamp.IsCurrent && capture.OwnerDisableStamp.IsCurrent &&
+        root.IsPointerOperationOwnerEligible(this, target) &&
+        IsCurrentGridClickCandidate(capture.Candidate, target, row, column, rowIdentity, rowGeneration,
+            lockGeneration, attachment, x, y);
+
+    internal bool TryCreateGridClickCandidate(GridPointerPress press, long ticks, double x, double y,
+        ControlCoordinator.DisableRevisionStamp disableStamp,
+        ControlCoordinator.DisableRevisionStamp ownerDisableStamp, long inputRevision,
+        long focusRevision, long interactionGeneration, ControlCoordinator root)
+    {
+        _gridClickCandidate = null;
+        if (press.Dragged || !IsCurrentGridPointerAssignment(press) || !ReferenceEquals(SelectedEditor, press.Target) ||
+            IsCellReadOnly(press.Row, press.Column)) return false;
+        GridClickCandidate candidate = new(press.Target, press.RowIdentity, press.Column, press.RowGeneration,
+            press.LockGeneration, press.Attachment, ticks, x, y);
+        _gridClickCandidate = new(candidate, disableStamp, ownerDisableStamp, inputRevision,
+            focusRevision, interactionGeneration, press.PressSequence, root);
+        return true;
+    }
+
+    internal GridPointerAction CaptureGridPointerAction(GridPointerPress press)
+    {
+        Control? pendingSource = _draftCell.HasValue ? SelectedEditor : null;
+        long pendingSourceAttachment = pendingSource?.AttachmentVersion ?? 0;
+        long pendingSourceRowIdentity = 0;
+        int pendingSourceColumn = -1;
+        string? pendingSourceCommittedText = null;
+        if (pendingSource is not null && OwnsEditor(pendingSource, out int pendingRow, out int pendingColumn))
+        {
+            pendingSourceRowIdentity = _rows[pendingRow].Identity;
+            pendingSourceColumn = pendingColumn;
+            pendingSourceCommittedText = _rows[pendingRow].Values[pendingColumn];
+        }
+        else pendingSource = null;
+        object? pendingHandoff = pendingSource is not null && _draftFocusHandoff is { } handoff &&
+            ReferenceEquals(handoff.Source, pendingSource) ? handoff : null;
+        var action = new GridPointerAction(press, _draftCell.HasValue, IsSelectedEditor(press.Target), _editGeneration,
+            press.RowIdentity, PendingDraftText, pendingSource, pendingSourceAttachment,
+            pendingSourceRowIdentity, pendingSourceColumn, pendingSourceCommittedText, pendingHandoff);
+        action.OperationHandoff = pendingHandoff;
+        return action;
+    }
+
+    internal void CompleteGridPointerRelease(ControlCoordinator root, GridPointerPress press, double x, double y)
+    {
+        root.EnsureDataGridCurrent();
+        Control target = press.Target;
+        if (!root.IsCurrentPhysicalPointerCapture(this, press, press.Target, press.Attachment,
+                press.DisableStamp, press.OwnerDisableStamp, press.FocusRevision, press.InputRevision,
+                press.InteractionGeneration) || !IsCurrentGridPointerPress(press) ||
+            !root.IsPointerTargetHit(target, x, y) || !IsGridPointerReleaseClick(press, x, y))
+        {
+            CancelGridPointerPress(root, press);
+            return;
+        }
+
+        // Retire the private receipt before native release can call back into the host.
+        RetireGridPointerPress(press);
+        ControlCoordinator.MenuInputState releasedState = root.ReleasePhysicalPointerCapture(this, press, target,
+            press.PressSequence);
+        if (!root.IsCurrentReleasedPhysicalPointer(this, target, press.Attachment, press.PressSequence,
+                press.DisableStamp, press.OwnerDisableStamp, releasedState) ||
+            !IsGridPointerReleaseClick(press, x, y) || !root.IsPointerTargetHit(target, x, y)) return;
+
+        int row = press.Row, column = press.Column;
+        bool hadGridFocus = press.HadGridFocus;
+        ControlCoordinator.DisableRevisionStamp? disableStamp = press.DisableStamp;
+        ControlCoordinator.DisableRevisionStamp ownerDisableStamp = press.OwnerDisableStamp;
+        long attachment = press.Attachment, rowGeneration = press.RowGeneration, lockGeneration = press.LockGeneration;
+        GridPointerAction action = CaptureGridPointerAction(press);
+        bool sameClick = press.PreviousClick is { } previousClick &&
+            IsCurrentGridClickCandidateCapture(previousClick, target, row, column, press.RowIdentity,
+                rowGeneration, lockGeneration, attachment, x, y, root);
+        long destinationAttachment = target.AttachmentVersion;
+        ControlCoordinator.MenuInputState? focusCompletion = null;
+        bool CurrentPointerTarget()
+        {
+            Control? current = GetFocusCellTarget(row, column);
+            return current is not null && root.IsPointerTargetHit(current, x, y) &&
+                IsCurrentGridPointerTarget(action, sameClick);
+        }
+        bool consumedCompletedFocusHandoff = false;
+        bool ExpectedPointerFocusHandoff() => hadGridFocus && root.IsKeyboardFocused && root.FocusedControl is null &&
+            (!action.WasPendingEdit || root.IsMenuInputStateCurrent(releasedState) ||
+                IsExpectedCancelledDraftTransition(action) || IsExpectedCancelledDraftHandoff(action)) &&
+            IsCurrentGridPointerFocusHandoff(action, sameClick);
+        bool ExpectedDraftClickFocusRepair()
+        {
+            if (_commitOnCellClick
+                    ? !hadGridFocus || !IsCurrentCommittedGridPointerFocusRepair(action)
+                    : !consumedCompletedFocusHandoff && !IsExpectedCancelledDraftHandoff(action)) return false;
+            if (!consumedCompletedFocusHandoff && action.PendingSource is { } pendingSource &&
+                ConsumeCompletedDraftFocusHandoff(action.OperationHandoff, pendingSource, target,
+                    action.PendingSourceAttachment, destinationAttachment, action.RowIdentity, column,
+                    rowGeneration, action.EditGeneration + 1, out ControlCoordinator.MenuInputState completed))
+            {
+                focusCompletion = completed;
+                consumedCompletedFocusHandoff = true;
+            }
+            return consumedCompletedFocusHandoff && focusCompletion is { } completedFocus &&
+                root.IsMenuInputStateCurrent(completedFocus) && completedFocus.KeyboardFocused &&
+                ReferenceEquals(completedFocus.Focus, target) &&
+                completedFocus.FocusAttachment == destinationAttachment;
+        }
+        bool CurrentOwner() => !IsDisposed && ownerDisableStamp.IsCurrent &&
+            IsEnabled && root.IsCurrentUiElementForOwner(this) && root.IsInRootForOwner(this);
+        bool ContinuationCurrent() => CurrentOwner() &&
+            (root.IsMenuInputStateCurrent(releasedState) ||
+             ExpectedPointerFocusHandoff() || ExpectedDraftClickFocusRepair()) && CurrentPointerTarget();
+        if (ShouldRestorePointerFocus(action, hadGridFocus))
+        {
+            if (SelectedEditor is { } restore && root.TrySetDataGridPointerFocus(restore))
+                root.RevealDataGridFocusTarget(restore, restore.AttachmentVersion, requireFocused: true);
+            return;
+        }
+        try
+        {
+            if (!PointerSelect(action, target, sameClick, ContinuationCurrent)) return;
+            root.EnsureDataGridCurrent();
+            if (!ContinuationCurrent() || IsPointerSelectionStillBlocked(action)) return;
+            if (SelectedEditor is { } selectedEditor)
+            {
+                if (!root.TrySetDataGridPointerFocus(selectedEditor)) return;
+                root.RevealDataGridFocusTarget(selectedEditor, selectedEditor.AttachmentVersion, requireFocused: true);
+                if (ReferenceEquals(root.FocusedControl, selectedEditor))
+                {
+                    root.EnsureDataGridCurrent();
+                    root.RefreshDataGridPointerFocusStates();
+                }
+            }
+            Control? currentCellTarget = GetFocusCellTarget(row, column);
+            if (!CurrentOwner() ||
+                currentCellTarget is null || !root.IsKeyboardFocusedForOwner ||
+                !ReferenceEquals(root.FocusedControlForOwner, currentCellTarget) ||
+                !root.IsCurrentUiElementForOwner(currentCellTarget, currentCellTarget.AttachmentVersion) ||
+                !CurrentPointerTarget()) return;
+            if (disableStamp is { IsCurrent: true } candidateDisableStamp &&
+                root.PrimaryPointerPressSequenceForOwner == press.PressSequence && root.HasNoInputOwner &&
+                !HasGridClickCandidate)
+                TryCreateGridClickCandidate(press, Stopwatch.GetTimestamp(), x, y, candidateDisableStamp,
+                    ownerDisableStamp, root.InputRevision, root.KeyboardFocusRevision, root.InteractionGeneration, root);
+            root.RequestDataGridUpdate();
+        }
+        finally
+        {
+            ClearCompletedDraftFocusHandoff(action.OperationHandoff);
+        }
+    }
+
+    internal void CancelGridPointerPress(ControlCoordinator root, GridPointerPress expected)
+    {
+        RetireGridPointerPress(expected);
+        root.CancelPhysicalPointerCapture(this, expected, expected.Target, expected.Attachment, expected.PressSequence);
+    }
+
+    internal bool IsPointerSelectionStillBlocked(GridPointerAction action) =>
+        action.WasPendingEdit && _draftCell.HasValue && !action.SameSelectedCell;
+
+    internal bool ShouldRestorePointerFocus(GridPointerAction action, bool hadGridFocus) =>
+        action.WasPendingEdit && !action.SameSelectedCell && !hadGridFocus && _commitOnCellClick;
+
+    internal bool IsCurrentGridPointerTarget(GridPointerAction action, bool sameClick)
+    {
+        GridPointerPress press = action.Press;
+        Control target = press.Target;
+        if (IsExpectedCellClickTarget(target, action.RowIdentity, press.Column, press.RowGeneration, press.Attachment)) return true;
+        Control? current = GetFocusCellTarget(press.Row, press.Column);
+        if (current is null) return false;
+        if (!action.WasPendingEdit && sameClick)
+            return IsExpectedDraftHandoff(target, action.RowIdentity, press.Column, action.EditGeneration);
+        if (action.WasPendingEdit && !_commitOnCellClick)
+            return IsExpectedCancelledDraftHandoff(action);
+        return action.WasPendingEdit && action.PendingSource is not null &&
+            IsExpectedCommittedDraftHandoff(action.PendingSource, action.PendingSourceRowIdentity, action.PendingSourceColumn,
+                action.EditGeneration, action.DraftText, action.PendingSourceAttachment) &&
+            (action.SameSelectedCell || IsExpectedCellClickTarget(target, action.RowIdentity, press.Column,
+                press.RowGeneration, press.Attachment));
+    }
+
+    internal bool IsCurrentGridPointerFocusHandoff(GridPointerAction action, bool sameClick)
+    {
+        GridPointerPress press = action.Press;
+        return !action.WasPendingEdit && sameClick && action.SameSelectedCell &&
+                IsExpectedDraftHandoff(press.Target, action.RowIdentity, press.Column, action.EditGeneration) ||
+            IsExpectedCancelledDraftTransition(action) ||
+            IsExpectedCancelledDraftHandoff(action) ||
+            action.WasPendingEdit && action.PendingSource is not null &&
+                IsExpectedCommittedDraftHandoff(action.PendingSource, action.PendingSourceRowIdentity, action.PendingSourceColumn,
+                    action.EditGeneration, action.DraftText, action.PendingSourceAttachment);
+    }
+
+    private bool IsExpectedCancelledDraftHandoff(GridPointerAction action)
+    {
+        if (!action.WasPendingEdit || _commitOnCellClick || action.SameSelectedCell ||
+            action.PendingSource is not { } source ||
+            action.OperationHandoff is not DraftFocusHandoff handoff ||
+            (!ReferenceEquals(_draftFocusHandoff, handoff) && !ReferenceEquals(_completedDraftFocusHandoff, handoff)) ||
+            !ReferenceEquals(handoff.Source, source) ||
+            handoff.FocusAttachment != action.PendingSourceAttachment ||
+            handoff.DetachedAttachment != source.AttachmentVersion ||
+            handoff.EditGeneration != _editGeneration || _editGeneration != action.EditGeneration + 1 ||
+            handoff.RowGeneration != _rowGeneration || _rowGeneration != action.Press.RowGeneration ||
+            handoff.RowIdentity != action.RowIdentity || handoff.Column != action.Press.Column ||
+            _selected is not { } selected || selected.Row.Identity != action.RowIdentity ||
+            selected.Column != action.Press.Column || (uint)selected.Column >= (uint)_columns.Count ||
+            IndexOf(selected.Row) < 0 || selected.Row.Element is not { } rowElement ||
+            !ReferenceEquals(rowElement.Parent, _rowsContainer)) return false;
+        Control? target = CurrentCellControl(selected.Row, selected.Column);
+        return target is not null && ReferenceEquals(target, handoff.Target) && !target.IsDisposed &&
+            handoff.TargetAttachment == target.AttachmentVersion && ReferenceEquals(target.Parent, rowElement) &&
+            IsExpectedCellClickTarget(target, action.RowIdentity, action.Press.Column,
+                action.Press.RowGeneration, action.Press.Attachment);
+    }
+
+    private bool IsExpectedCancelledDraftTransition(GridPointerAction action)
+    {
+        if (!action.WasPendingEdit || _commitOnCellClick || action.SameSelectedCell ||
+            action.PendingSource is not { } source || action.PendingSourceCommittedText is not { } committedText ||
+            _editGeneration != action.EditGeneration + 1 || _draftCell is not null || _draftText is not null ||
+            source.AttachmentVersion == action.PendingSourceAttachment ||
+            _selected is not { } selected || selected.Row.Identity != action.PendingSourceRowIdentity ||
+            selected.Column != action.PendingSourceColumn || (uint)selected.Column >= (uint)_columns.Count ||
+            !string.Equals(selected.Row.Values[selected.Column], committedText, StringComparison.Ordinal)) return false;
+        return IndexOf(selected.Row) >= 0 && selected.Row.Element is { } rowElement &&
+            ReferenceEquals(rowElement.Parent, _rowsContainer) && selected.Row.Displays.Length > selected.Column &&
+            ReferenceEquals(CurrentCellControl(selected.Row, selected.Column), selected.Row.Displays[selected.Column]) &&
+            !selected.Row.Displays[selected.Column].IsDisposed;
+    }
+
+    internal bool IsCurrentCommittedGridPointerFocusRepair(GridPointerAction action) =>
+        action.WasPendingEdit && _commitOnCellClick && IsSelectedEditor(action.Press.Target) &&
+        IsExpectedCellClickTarget(action.Press.Target, action.RowIdentity, action.Press.Column,
+            action.Press.RowGeneration, action.Press.Attachment);
+
+    private void CapturePointerActionHandoff(GridPointerAction action)
+    {
+        if (action.PendingSource is { } source &&
+            IsExpectedCommittedDraftHandoff(source, action.PendingSourceRowIdentity, action.PendingSourceColumn,
+                action.EditGeneration, action.DraftText, action.PendingSourceAttachment) &&
+            _draftFocusHandoff is { } handoff)
+            action.OperationHandoff = handoff;
+    }
+
+    internal bool TryCaptureClipboardCellSnapshot(Control editor, out ClipboardCellSnapshot? snapshot)
+    {
+        snapshot = null;
+        if (IsDisposed || editor.OwnerThreadId != OwnerThreadId || _draftCell is not null || !IsSelectedEditor(editor) ||
+            !OwnsEditor(editor, out int row, out int column) ||
+            _selected is not { } selected || !ReferenceEquals(selected.Row, _rows[row]) || selected.Column != column) return false;
+        snapshot = new ClipboardCellSnapshot(editor, row, column, _rows[row].Identity, editor.AttachmentVersion,
+            _rowGeneration, _rowsContainer.ChildStructureRevision, _editGeneration, _rows[row].Values[column]);
+        return true;
+    }
+
+    internal bool IsCurrentClipboardCellSnapshot(ClipboardCellSnapshot snapshot) =>
+        !IsDisposed && !snapshot.Editor.IsDisposed && snapshot.Editor.OwnerThreadId == OwnerThreadId &&
+        !_draftCell.HasValue && snapshot.Editor.AttachmentVersion == snapshot.Attachment &&
+        _rowGeneration == snapshot.RowGeneration && _rowsContainer.ChildStructureRevision == snapshot.RowsChildStructureRevision &&
+        _editGeneration == snapshot.EditGeneration && IsCurrentFocusCellControl(snapshot.Editor, snapshot.Row, snapshot.Column,
+            snapshot.RowGeneration, snapshot.RowsChildStructureRevision) && IsSelectedEditor(snapshot.Editor) &&
+        OwnsEditor(snapshot.Editor, out int currentRow, out int currentColumn) && currentRow == snapshot.Row &&
+        currentColumn == snapshot.Column && _rows[currentRow].Identity == snapshot.RowIdentity &&
+        _selected is { } selected && ReferenceEquals(selected.Row, _rows[currentRow]) && selected.Column == currentColumn &&
+        string.Equals(_rows[currentRow].Values[currentColumn], snapshot.Text, StringComparison.Ordinal);
+
+    internal override bool HandleFocusedClipboardCommand(ControlCoordinator root, Control focusedPart, EditorKey key,
+        Action<Action<string?, string?>>? readClipboard, Func<string, string?>? writeClipboard,
+        Func<bool>? stillAdmissible)
+    {
+        if (key != EditorKey.Copy || !OwnsEditor(focusedPart, out _, out _)) return false;
+        return HandleGridCopyKeyPressed(root, focusedPart, writeClipboard, stillAdmissible);
+    }
+
+    private bool HandleGridCopyKeyPressed(ControlCoordinator root, Control source,
+        Func<string, string?>? writeClipboard, Func<bool>? stillAdmissible)
+    {
+        if (writeClipboard is null || !root.TryCaptureOwnedClipboardRootCurrent(this, source,
+                out Func<bool> rootIsCurrent) ||
+            !TryCaptureClipboardCellSnapshot(source, out ClipboardCellSnapshot? snapshot) || snapshot is null)
+            return false;
+        bool Current() => rootIsCurrent() && IsCurrentClipboardCellSnapshot(snapshot);
+        if (stillAdmissible?.Invoke() == false || !Current()) return false;
+        _ = writeClipboard(snapshot.Text);
+        return true;
+    }
+
     internal Control? SelectedEditor => _selected is { } selected ? CurrentCellControl(selected.Row, selected.Column) : null;
+
+    private bool IsSelectedOwnedEditor(Control target) => !IsDisposed &&
+        ReferenceEquals(SelectedEditor, target) && OwnsEditor(target, out _, out _);
+
     internal bool SelectCell(int row, int column, bool beginEdit = false)
     {
         if ((uint)row >= (uint)_rows.Count || (uint)column >= (uint)_columns.Count) return false;
@@ -621,23 +2204,39 @@ public sealed partial class DataGrid : UiElement
         }
         if (_selected is not { } current || !ReferenceEquals(current.Row, target) || current.Column != column)
             _draftFocusHandoff = null;
+        SelectionSnapshot previousSelection = CaptureSelection();
         (RowState Row, int Column)? previous = _selected ?? (_rows.Count > 0 ? (_rows[0], 0) : null);
+        _keyedMutationRevision++;
         _selected = (target, column);
-        if (previous is { } old) ApplyCellState(old.Row, old.Column, false);
-        if (!IsRowVisible(row)) _rowsViewport.ScrollTo(row * _metrics.RowHeight);
+        long selectionRevision = _keyedMutationRevision;
+        bool IsSelectionCurrent() => _keyedMutationRevision == selectionRevision;
+        if (previous is { } old) ApplyCellState(old.Row, old.Column, false, IsSelectionCurrent);
+        if (!IsSelectionCurrent()) return false;
+        if (!IsRowVisible(row)) _rowsViewport.ScrollTo(row * LayoutMetrics.RowHeight);
+        if (!IsSelectionCurrent()) return false;
         UpdateRealisedRows(refreshTabStops: false);
-        RefreshTabStops();
-        if (beginEdit && !target.ReadOnly[column]) BeginEdit(target, column);
-        return true;
+        if (!IsSelectionCurrent()) return false;
+        RefreshTabStops(selectionRevision);
+        if (!IsSelectionCurrent()) return false;
+        long notificationRevision = selectionRevision;
+        if (beginEdit && !target.ReadOnly[column])
+        {
+            notificationRevision = unchecked(_keyedMutationRevision + 1);
+            BeginEdit(target, column);
+        }
+        if (_keyedMutationRevision != notificationRevision) return false;
+        return RaiseSelectionChangedIfNeeded(previousSelection);
     }
     internal bool HandleGridKey(EditorKey key, bool shift, Func<bool> continuationCurrent)
     {
         if (_selected is not { } selected)
         {
             if (_rows.Count == 0) return false;
-            SelectCell(0, 0);
-            selected = _selected!.Value;
+            if (!SelectCell(0, 0)) return true;
+            if (_selected is not { } current) return true;
+            selected = current;
         }
+        if (!continuationCurrent()) return true;
         if (key == EditorKey.Escape && _draftCell is not null)
         {
             CancelEditCore();
@@ -671,6 +2270,63 @@ public sealed partial class DataGrid : UiElement
         if ((uint)row >= (uint)_rows.Count || (uint)column >= (uint)_columns.Count) return true;
         SelectCell(row, column); return true;
     }
+
+    internal bool HandleGridKeyPressed(ControlCoordinator root, Control source, EditorKey key, bool shift,
+        bool repeat, bool shortcutModifier, bool alt)
+    {
+        if (!OwnsEditor(source, out _, out _) || !AcceptsNativeKey(key, shift, shortcutModifier, alt)) return false;
+        if (!root.TryCaptureOwnedInputAdmission(this, source, out ControlCoordinator.OwnedInputAdmission admission) ||
+            !OwnsEditor(source, out int sourceRow, out int sourceColumn) || !IsSelectedEditor(source) ||
+            !root.TryBeginOwnedInput(admission, out ControlCoordinator.DisableRevisionStamp gridDisableStamp,
+                out ControlCoordinator.DisableRevisionStamp sourceDisableStamp, out Func<bool> rootIsCurrent)) return true;
+
+        long sourceAttachment = source.AttachmentVersion;
+        long rowIdentity = GetCellRowIdentity(sourceRow), rowGeneration = _rowGeneration,
+            editGeneration = _editGeneration, lockGeneration = GetCellLockGeneration(sourceRow, sourceColumn);
+        bool startsCellDraft = IsStartingCellDraftForKey(key);
+        string? expectedDraftText = PendingDraftText;
+        bool ContinuationCurrent() => rootIsCurrent() &&
+            ((gridDisableStamp.IsCurrent && IsGridCellControl(source) && source.AttachmentVersion == sourceAttachment &&
+                sourceDisableStamp.IsCurrent) ||
+             !HasPendingEdit && IsGridContinuationCurrent(source, rowIdentity, sourceColumn, rowGeneration,
+                editGeneration, lockGeneration, expectedDraftText));
+
+        if (repeat && IgnoreRepeatedGridKey(key)) return true;
+        bool handled = HandleGridKey(key, shift, ContinuationCurrent);
+        if (!handled || IsDisposed) return handled;
+        if (!rootIsCurrent() || !gridDisableStamp.IsCurrent || !root.IsEnabledDataGrid(this)) return true;
+
+        Control? target = SelectedEditor;
+        if (target is not null && !ReferenceEquals(target, source))
+        {
+            bool deferredGridHandoff = TryGetDraftFocusHandoff(source, out Control? handoffTarget,
+                out long handoffFocusAttachment) && ReferenceEquals(target, handoffTarget) &&
+                handoffFocusAttachment == sourceAttachment;
+            if (deferredGridHandoff)
+            {
+                if (key == EditorKey.Enter)
+                {
+                    if (root.EnsureCurrentForInput() && !IsDisposed)
+                        root.RequestDataGridUpdate();
+                }
+                else
+                    root.RequestDataGridUpdate();
+                return true;
+            }
+
+            if (!IsSelectedOwnedEditor(target) ||
+                !root.TrySetFocusedControlFromOwner(target, rootIsCurrent,
+                    () => IsSelectedOwnedEditor(target) && root.IsDataGridHandoffTargetEligible(this, target),
+                    ControlCoordinator.NumericFocusDisposition.Preserve)) return true;
+            if (startsCellDraft && target is TextBox draftEditor && HasPendingEdit &&
+                TryCapturePendingDraftFocus(source, draftEditor, editGeneration, out object receipt))
+                HoldPendingDraftFocusPublication(receipt, root);
+            root.RevealDataGridFocusTarget(target, target.AttachmentVersion, requireFocused: true);
+        }
+        root.RequestDataGridUpdate();
+        return true;
+    }
+
     internal bool HandleGridTab(bool backwards, Func<bool> continuationCurrent)
     {
         if (_draftCell is null) return false;
@@ -697,7 +2353,83 @@ public sealed partial class DataGrid : UiElement
         }
         return false;
     }
-    internal bool PointerSelect(Control targetEditor, bool edit, Func<bool> continuationCurrent)
+
+    internal bool HandleGridTabPressed(ControlCoordinator root, Control source, bool backwards,
+        bool shortcutModifier, bool alt, bool super)
+    {
+        if (!OwnsEditor(source, out _, out _) || !AcceptsNativeTab(shortcutModifier, alt, super)) return false;
+        if (!root.TryCaptureOwnedInputAdmission(this, source, out ControlCoordinator.OwnedInputAdmission admission) ||
+            !OwnsEditor(source, out int sourceRow, out int sourceColumn) || !IsSelectedEditor(source)) return true;
+        if (!HasPendingEdit) return false;
+        if (!root.TryBeginOwnedInput(admission, out ControlCoordinator.DisableRevisionStamp gridDisableStamp,
+                out ControlCoordinator.DisableRevisionStamp sourceDisableStamp, out Func<bool> rootIsCurrent)) return true;
+        long focusRevision = root.KeyboardFocusRevision, inputRevision = root.InputRevision,
+            interactionRevision = root.InteractionGeneration;
+
+        long sourceAttachment = source.AttachmentVersion;
+        long rowIdentity = GetCellRowIdentity(sourceRow), rowGeneration = _rowGeneration,
+            editGeneration = _editGeneration, lockGeneration = GetCellLockGeneration(sourceRow, sourceColumn);
+        string? expectedDraftText = PendingDraftText;
+        bool ContinuationCurrent() => rootIsCurrent() &&
+            ((gridDisableStamp.IsCurrent && IsGridCellControl(source) && source.AttachmentVersion == sourceAttachment &&
+                sourceDisableStamp.IsCurrent) ||
+             !HasPendingEdit && IsGridContinuationCurrent(source, rowIdentity, sourceColumn, rowGeneration,
+                editGeneration, lockGeneration, expectedDraftText));
+
+        bool traverse = HandleGridTab(backwards, ContinuationCurrent);
+        if (IsDisposed) return true;
+        if (!rootIsCurrent() || !gridDisableStamp.IsCurrent || !root.IsEnabledDataGrid(this)) return true;
+        if (traverse)
+        {
+            if (SelectedEditor is { } target && !ReferenceEquals(target, root.FocusedControl))
+            {
+                root.TrySetFocusedControlFromOwner(target,
+                    () => gridDisableStamp.IsCurrent && root.KeyboardFocusRevision == focusRevision &&
+                        root.InputRevision == inputRevision && root.InteractionGeneration == interactionRevision,
+                    () => IsSelectedOwnedEditor(target) && root.IsDataGridHandoffTargetEligible(this, target),
+                    ControlCoordinator.NumericFocusDisposition.Preserve);
+                root.RevealDataGridFocusTarget(target, target.AttachmentVersion, requireFocused: true);
+            }
+            root.RequestDataGridUpdate();
+            return true;
+        }
+
+        if (!HasPendingEdit && root.IsKeyboardFocused && root.InputOwnerIsNone)
+        {
+            root.EnsureDataGridCurrent();
+            if (!IsDisposed && root.IsEnabledDataGrid(this) && !HasPendingEdit &&
+                CanFinishTabAfterEnsure(root, source, focusRevision) &&
+                SelectedEditor is { } finalTarget && !ReferenceEquals(finalTarget, root.FocusedControl))
+            {
+                if (!TryFocusSelectedCell(root, finalTarget,
+                        () => CanFinishTabAfterEnsure(root, source, focusRevision))) return true;
+                root.RevealDataGridFocusTarget(finalTarget, finalTarget.AttachmentVersion, requireFocused: true);
+            }
+        }
+        return false;
+    }
+
+    internal override bool HandleFocusedKey(ControlCoordinator root, Control focusedPart, EditorKey key, bool repeat,
+        bool shift, bool control, bool alt, bool super, bool shortcut)
+    {
+        if (!OwnsEditor(focusedPart, out _, out _)) return false;
+        return key == EditorKey.Tab
+            ? HandleGridTabPressed(root, focusedPart, shift, shortcut, alt, super)
+            : HandleGridKeyPressed(root, focusedPart, key, shift, repeat, shortcut, alt);
+    }
+
+    private bool TryFocusSelectedCell(ControlCoordinator root, Control target, Func<bool> continuationCurrent)
+    {
+        return IsSelectedOwnedEditor(target) &&
+            root.TrySetFocusedControlFromOwner(target, continuationCurrent,
+                () => IsSelectedOwnedEditor(target) && root.IsDataGridHandoffTargetEligible(this, target),
+                ControlCoordinator.NumericFocusDisposition.Preserve);
+    }
+
+    private bool CanFinishTabAfterEnsure(ControlCoordinator root, Control source, long focusRevision) =>
+        !HasPendingEdit && root.CanFinishOwnedTabAfterEnsure(this, source, focusRevision);
+
+    internal bool PointerSelect(GridPointerAction action, Control targetEditor, bool edit, Func<bool> continuationCurrent)
     {
         ArgumentNullException.ThrowIfNull(targetEditor);
         if (!OwnsEditor(targetEditor, out int row, out int column)) return false;
@@ -708,21 +2440,32 @@ public sealed partial class DataGrid : UiElement
         long sourceEditGeneration = _editGeneration;
         long targetAttachment = targetEditor.AttachmentVersion;
         CellDisplay targetDisplay = targetRow.Displays[column];
-        if (_draftCell is not null && _commitOnCellClick && !TryCommitEdit(continuationCurrent)) return true;
-        if (_draftCell is not null && !_commitOnCellClick) return true;
+        if (_draftCell is not null && _commitOnCellClick)
+        {
+            bool committed = TryCommitEdit(continuationCurrent);
+            CapturePointerActionHandoff(action);
+            if (!committed) return true;
+        }
+        else if (_draftCell is not null && !action.SameSelectedCell)
+        {
+            CancelEditCore();
+        }
         if (!continuationCurrent()) return false;
         row = IndexOf(targetRow);
         if (row < 0 || (uint)column >= (uint)_columns.Count || targetRow.Element is not { } rowElement ||
             !ReferenceEquals(rowElement.Parent, _rowsContainer)) return false;
-        SelectCell(row, column, edit);
+        if (!SelectCell(row, column, edit)) return false;
         if (sourceEditor is not null && !ReferenceEquals(sourceEditor, targetEditor) && _draftCell is null &&
             _editGeneration == sourceEditGeneration + 1 && _rowGeneration == sourceRowGeneration &&
             sourceEditor.AttachmentVersion != sourceFocusAttachment && targetDisplay.AttachmentVersion == targetAttachment &&
             ReferenceEquals(CurrentCellControl(targetRow, column), targetDisplay))
         {
-            _draftFocusHandoff = new DraftFocusHandoff(sourceEditor, sourceFocusAttachment, sourceEditor.AttachmentVersion,
+            var handoff = new DraftFocusHandoff(sourceEditor, sourceFocusAttachment, sourceEditor.AttachmentVersion,
                 targetRow.Identity, column, _rowGeneration, _editGeneration, targetDisplay, targetAttachment);
+            _draftFocusHandoff = handoff;
+            TrackPendingFocusRepair(handoff, sourceEditor, sourceFocusAttachment);
             _pointerFocusHandoff = true;
+            action.OperationHandoff = handoff;
         }
         return true;
     }
@@ -730,17 +2473,23 @@ public sealed partial class DataGrid : UiElement
     private void BeginEdit(RowState row, int column)
     {
         if (row.ReadOnly[column]) return;
+        SelectionSnapshot previousSelection = CaptureSelection();
+        _pendingDraftFocusReceipt = null;
         _draftFocusHandoff = null;
         (RowState Row, int Column)? previous = _selected ?? (_rows.Count > 0 ? (_rows[0], 0) : null);
+        _keyedMutationRevision++;
         _selected = (row, column); _draftCell = (row, column); _draftText = row.Values[column]; _editGeneration++;
+        long selectionRevision = _keyedMutationRevision;
         UpdateRealisedRows();
         SetValidationMessage(string.Empty);
         if (previous is { } old) ApplyCellState(old.Row, old.Column, false);
         ApplyCellState(row, column, true);
         BeginDraftAttachment(row, column, _draftText);
+        if (_keyedMutationRevision == selectionRevision) RaiseSelectionChangedIfNeeded(previousSelection);
     }
     private void CancelEditCore()
     {
+        _pendingDraftFocusReceipt = null;
         if (_draftCell is not { } draft) return;
         _draftCell = null; _draftText = null; _editGeneration++;
         if (IndexOf(draft.Row) >= 0)
@@ -750,12 +2499,15 @@ public sealed partial class DataGrid : UiElement
         }
         SetValidationMessage(string.Empty);
     }
-    private void RefreshTabStops()
+    private void RefreshTabStops(long? expectedMutationRevision = null)
     {
-        foreach (RowState row in _realisedRows)
+        Func<bool>? continueCurrent = expectedMutationRevision is { } revision
+            ? () => _keyedMutationRevision == revision : null;
+        foreach (RowState row in _realisedRows.ToArray())
         for (int c = 0; c < row.Displays.Length; c++)
         {
-            ApplyCellState(row, c, IsEffectiveTabCell(row, c));
+            if (expectedMutationRevision is { } expected && _keyedMutationRevision != expected) return;
+            ApplyCellState(row, c, IsEffectiveTabCell(row, c), continueCurrent);
         }
     }
     private bool IsDraftCell(RowState row, int column) => _draftCell is { } draft && ReferenceEquals(draft.Row, row) && draft.Column == column;
@@ -769,15 +2521,15 @@ public sealed partial class DataGrid : UiElement
     private bool IsFirstVisibleRow(RowState row)
     {
         if (_rows.Count == 0 || _rowsViewportHeight <= 0) return false;
-        int first = Math.Clamp((int)Math.Floor(_rowsViewport.ScrollOffsetForLayout / _metrics.RowHeight), 0, _rows.Count - 1);
+        int first = Math.Clamp((int)Math.Floor(_rowsViewport.ScrollOffsetForLayout / LayoutMetrics.RowHeight), 0, _rows.Count - 1);
         return row.Index == first;
     }
     private bool IsRowVisible(int row)
     {
         if ((uint)row >= (uint)_rows.Count || _rowsViewportHeight <= 0) return false;
         double offset = _rowsViewport.ScrollOffsetForLayout;
-        double top = row * _metrics.RowHeight;
-        return top + _metrics.RowHeight > offset && top < offset + _rowsViewportHeight;
+        double top = row * LayoutMetrics.RowHeight;
+        return top + LayoutMetrics.RowHeight > offset && top < offset + _rowsViewportHeight;
     }
     private void ApplyCellState(RowState row, int column, bool tabStop, Func<bool>? continueCurrent = null)
     {
@@ -803,13 +2555,13 @@ public sealed partial class DataGrid : UiElement
         CellDisplay display = row.Displays[column];
         int index = IndexOfChild(rowElement, display);
         if (index < 0) return;
-        rowElement.Remove(display);
-        var editor = new TextBox { Text = text, IsTabStop = true, IsReadOnly = false, Tag = "input" };
-        SetCellStyle(editor, _columns[column].Width, _metrics.RowHeight);
-        editor.TextChanged += (_, _) => OnEditorChanged(row, column, editor);
+        rowElement.RemoveChild(display);
+        var editor = new TextBox(this) { Text = text, IsTabStop = true, IsReadOnly = false, Tag = "input" };
+        SetCellStyle(editor, _columns[column].Width, LayoutMetrics.RowHeight);
+        editor.OwnerTextChanged += (_, _) => OnEditorChanged(row, column, editor);
         row.DraftEditor = editor;
         row.DraftColumn = column;
-        rowElement.Insert(index, editor);
+        rowElement.InsertChild(index, editor);
         SetCellStateClass(editor, "datagrid-cell-selected", IsSelectedCell(row, column));
         SetCellStateClass(editor, "datagrid-cell-draft", true);
     }
@@ -821,13 +2573,15 @@ public sealed partial class DataGrid : UiElement
         long focusAttachment = editor.AttachmentVersion;
         if (row.Element is not { } rowElement || (uint)column >= (uint)row.Displays.Length) return;
         int index = IndexOfChild(rowElement, editor);
-        rowElement.Remove(editor);
+        rowElement.RemoveChild(editor);
         row.DraftEditor = null;
         row.DraftColumn = -1;
-        if (index >= 0) rowElement.Insert(index, row.Displays[column]);
+        if (index >= 0) rowElement.InsertChild(index, row.Displays[column]);
         editor.Dispose();
-        _draftFocusHandoff = new DraftFocusHandoff(editor, focusAttachment, editor.AttachmentVersion, row.Identity, column,
+        DraftFocusHandoff handoff = new(editor, focusAttachment, editor.AttachmentVersion, row.Identity, column,
             _rowGeneration, _editGeneration, row.Displays[column], row.Displays[column].AttachmentVersion);
+        _draftFocusHandoff = handoff;
+        TrackPendingFocusRepair(handoff, editor, focusAttachment);
         ApplyCellState(row, column, IsSelectedCell(row, column));
         UpdateRealisedRows();
     }
@@ -844,8 +2598,8 @@ public sealed partial class DataGrid : UiElement
     private int IndexOf(RowState row) => (uint)row.Index < (uint)_rows.Count && ReferenceEquals(_rows[row.Index], row) ? row.Index : -1;
     private UiElement BuildHeader()
     {
-        var header = CreateRow(_metrics.HeaderHeight);
-        foreach (DataGridColumn column in _columns) { var label = new Label { Text = column.Header, IsTabStop = false }; SetCellStyle(label, column.Width, _metrics.HeaderHeight); header.Add(label); }
+        var header = CreateRow(LayoutMetrics.HeaderHeight);
+        foreach (DataGridColumn column in _columns) { var label = new Label { Text = column.Header, IsTabStop = false }; SetCellStyle(label, column.Width, LayoutMetrics.HeaderHeight); header.AddChild(label); }
         return header;
     }
     private UiElement BuildRows()
@@ -857,45 +2611,72 @@ public sealed partial class DataGrid : UiElement
     }
     private UiElement BuildRow(RowState row)
     {
-        UiElement element = CreateRow(_metrics.RowHeight); row.Element = element; row.Displays = new CellDisplay[_columns.Count];
+        UiElement element = CreateRow(LayoutMetrics.RowHeight); row.Element = element; row.Displays = new CellDisplay[_columns.Count];
         _rowStatesByElement.Add(element, row);
         for (int c = 0; c < _columns.Count; c++)
         {
             int column = c;
             var display = new CellDisplay(this, row, c) { IsTabStop = false, Tag = "input" };
             display.Text = row.Values[c];
-            SetCellStyle(display, _columns[c].Width, _metrics.RowHeight);
-            row.Displays[c] = display; element.Add(display);
+            SetCellStyle(display, _columns[c].Width, LayoutMetrics.RowHeight);
+            row.Displays[c] = display; element.AddChild(display);
             ApplyCellState(row, c, IsEffectiveTabCell(row, c));
         }
         return element;
     }
-    internal bool PrepareRealisedRowsForLayout(Control? focusedControl, long focusedAttachment,
-        bool captureStyleReuseCandidates, out IReadOnlyList<RowStyleReuseCandidate> styleReuseCandidates)
+    private bool PrepareRealisedRowsForLayout(Control? focusedControl, long focusedAttachment,
+        bool allowStyleReuse)
     {
+        PendingRowStyleReuse? pending = _pendingRowStyleReuse;
+        bool captureStyleReuseCandidates = allowStyleReuse && pending is not null && IsPendingRowStyleReuseCurrent(pending);
+        if (pending is not null && ReferenceEquals(_pendingRowStyleReuse, pending)) _pendingRowStyleReuse = null;
+
         List<RowStyleReuseCandidate>? before = null;
-        if (captureStyleReuseCandidates)
-            foreach (RowState row in _realisedRows)
-                if (CaptureRowStyleReuseCandidate(row) is { } candidate) (before ??= []).Add(candidate);
-        bool hadDraftFocusHandoff = _draftFocusHandoff is not null;
-        if (_draftFocusHandoff is { } handoff)
+        RowStylePreparationAttempt? attempt = captureStyleReuseCandidates ? new(pending!) : null;
+        if (attempt is not null) _activeRowStylePreparation = attempt;
+        bool hadDraftFocusHandoff;
+        bool rowsUpdated;
+        try
         {
-            if (ReferenceEquals(focusedControl, handoff.Source) && focusedAttachment == handoff.FocusAttachment)
+            if (captureStyleReuseCandidates)
+                foreach (RowState row in _realisedRows)
+                    if (CaptureRowStyleReuseCandidate(row) is { } candidate) (before ??= []).Add(candidate);
+            hadDraftFocusHandoff = _draftFocusHandoff is not null;
+            if (_draftFocusHandoff is { } handoff)
             {
-                int row = IndexOf(handoff.Target.Row);
-                if (row >= 0 && !IsRowVisible(row)) _rowsViewport.ScrollTo(row * _metrics.RowHeight);
+                if (ReferenceEquals(focusedControl, handoff.Source) && focusedAttachment == handoff.FocusAttachment)
+                {
+                    int row = IndexOf(handoff.Target.Row);
+                    if (row >= 0 && !IsRowVisible(row)) _rowsViewport.ScrollTo(row * LayoutMetrics.RowHeight);
+                }
+                else _draftFocusHandoff = null;
             }
-            else _draftFocusHandoff = null;
+
+            rowsUpdated = UpdateRealisedRows(_rowsViewport.ScrollOffsetForLayout,
+                pinnedControl: _preparedLayoutMetrics.HasValue ? focusedControl : null);
         }
-        bool rowsUpdated = UpdateRealisedRows(_rowsViewport.ScrollOffsetForLayout);
-        if (!rowsUpdated && before is { Count: > 0 }) styleReuseCandidates = before;
-        else if (before is null || before.Count == 0) styleReuseCandidates = Array.Empty<RowStyleReuseCandidate>();
+        finally
+        {
+            if (attempt is not null && ReferenceEquals(_activeRowStylePreparation, attempt))
+                _activeRowStylePreparation = null;
+        }
+
+        if (attempt is not null && attempt.Valid && IsRowStylePreparationOwnerCurrent(attempt.Pending) &&
+            attempt.Pending.RowGeneration == _rowGeneration)
+        {
+            List<StyleResolver.StructuralReuseCandidate>? current = null;
+            if (before is not null)
+                foreach (RowStyleReuseCandidate candidate in before)
+                    if (!attempt.TouchedRows.Contains(candidate.Element) && IsCurrentRowStyleReuseCandidate(candidate))
+                        (current ??= []).Add(new(candidate.Element, candidate.Attachment, candidate.ChildStructureRevision));
+            _preparedRowStyleReuseCandidates = current is null
+                ? Array.Empty<StyleResolver.StructuralReuseCandidate>() : current;
+            _preparedRowStyleReuseEligible = true;
+        }
         else
         {
-            List<RowStyleReuseCandidate>? current = null;
-            foreach (RowStyleReuseCandidate candidate in before)
-                if (IsCurrentRowStyleReuseCandidate(candidate)) (current ??= []).Add(candidate);
-            styleReuseCandidates = current is null ? Array.Empty<RowStyleReuseCandidate>() : current;
+            _preparedRowStyleReuseCandidates = Array.Empty<StyleResolver.StructuralReuseCandidate>();
+            _preparedRowStyleReuseEligible = false;
         }
         return !hadDraftFocusHandoff && !rowsUpdated;
     }
@@ -903,7 +2684,7 @@ public sealed partial class DataGrid : UiElement
     private RowStyleReuseCandidate? CaptureRowStyleReuseCandidate(RowState row)
     {
         if (row.Element is not { } element || row.DraftEditor is not null || !ReferenceEquals(element.Parent, _rowsContainer) ||
-            element.OwnerThreadId is null || element.IsDisposed || element.HasDetachingSubtree() ||
+            element.OwnerThreadId is null || element.IsDisposed || element.HasDetachingNodeInSubtree() ||
             row.Displays.Length != _columns.Count || element.InternalChildren.Count != row.Displays.Length)
             return null;
         for (int index = 0; index < row.Displays.Length; index++)
@@ -919,22 +2700,33 @@ public sealed partial class DataGrid : UiElement
     {
         if (!_rowStatesByElement.TryGetValue(candidate.Element, out RowState? row) || row.Identity != candidate.Identity ||
             !ReferenceEquals(row.Element, candidate.Element) || !_realisedRows.Contains(row) ||
+            (uint)row.Index >= (uint)_rows.Count || !ReferenceEquals(_rows[row.Index], row) ||
             !ReferenceEquals(candidate.Element.Parent, _rowsContainer) || candidate.Element.AttachmentVersion != candidate.Attachment ||
             candidate.Element.ChildStructureRevision != candidate.ChildStructureRevision ||
-            candidate.Element.IsDisposed || candidate.Element.HasDetachingSubtree()) return false;
+            candidate.Element.IsDisposed || candidate.Element.HasDetachingNodeInSubtree()) return false;
         return CaptureRowStyleReuseCandidate(row) is not null;
     }
 
-    private bool UpdateRealisedRows(double? requestedOffset = null, bool refreshTabStops = true)
+    private bool UpdateRealisedRows(double? requestedOffset = null, bool refreshTabStops = true,
+        long? expectedKeyedMutationRevision = null, Control? pinnedControl = null)
     {
+        long expectedEditGeneration = _editGeneration;
+        long expectedRowGeneration = _rowGeneration;
+        long expectedAttachment = AttachmentVersion;
+        UiElement expectedRowsContainer = _rowsContainer;
+        bool IsCurrentKeyedUpdate() => expectedKeyedMutationRevision is null ||
+            (!IsDisposed && _keyedMutationRevision == expectedKeyedMutationRevision && _editGeneration == expectedEditGeneration &&
+                _rowGeneration == expectedRowGeneration && AttachmentVersion == expectedAttachment &&
+                ReferenceEquals(_rowsContainer, expectedRowsContainer));
+
         int count = _rows.Count;
-        double extent = count * _metrics.RowHeight;
+        double extent = count * LayoutMetrics.RowHeight;
         double height = Math.Max(0, _rowsViewportHeight);
         double offset = requestedOffset ?? _rowsViewport.ScrollOffsetForLayout;
         if (!double.IsFinite(offset)) offset = 0;
         offset = Math.Clamp(offset, 0, Math.Max(0, extent - height));
-        int visibleFirst = count == 0 || height <= 0 ? 0 : Math.Clamp((int)Math.Floor(offset / _metrics.RowHeight), 0, count - 1);
-        int visibleEnd = count == 0 || height <= 0 ? 0 : Math.Clamp((int)Math.Ceiling((offset + height) / _metrics.RowHeight), visibleFirst + 1, count);
+        int visibleFirst = count == 0 || height <= 0 ? 0 : Math.Clamp((int)Math.Floor(offset / LayoutMetrics.RowHeight), 0, count - 1);
+        int visibleEnd = count == 0 || height <= 0 ? 0 : Math.Clamp((int)Math.Ceiling((offset + height) / LayoutMetrics.RowHeight), visibleFirst + 1, count);
         (long tabRowIdentity, int tabColumn) = GetEffectiveTabEntry(count, height, offset, visibleFirst);
         int first = height <= 0 ? 0 : Math.Max(0, visibleFirst - 2);
         int end = height <= 0 ? 0 : Math.Min(count, visibleEnd + 2);
@@ -943,6 +2735,9 @@ public sealed partial class DataGrid : UiElement
         if (pinnedRow is null && _draftFocusHandoff is { } handoff && IndexOf(handoff.Target.Row) >= 0 &&
             (handoff.Target.Row.Index < first || handoff.Target.Row.Index >= end))
             pinnedRow = handoff.Target.Row;
+        if (pinnedRow is null && pinnedControl is not null && OwnsEditor(pinnedControl, out int focusedRow, out _) &&
+            (uint)focusedRow < (uint)_rows.Count && (_rows[focusedRow].Index < first || _rows[focusedRow].Index >= end))
+            pinnedRow = _rows[focusedRow];
         int expectedCount = end - first + (pinnedRow is null ? 0 : 1);
         if (_lastRealisedFirst == first && _lastRealisedEnd == end && _lastVisibleFirst == visibleFirst &&
             _lastEffectiveTabRowIdentity == tabRowIdentity && _lastEffectiveTabColumn == tabColumn && _lastRealisedModelCount == count &&
@@ -956,47 +2751,89 @@ public sealed partial class DataGrid : UiElement
             if (insertion < 0) wanted.Add(draftRow); else wanted.Insert(insertion, draftRow);
         }
         var wantedSet = new HashSet<RowState>(wanted);
-        double leadingHeight = wanted.Count == 0 ? extent : wanted[0].Index * _metrics.RowHeight;
+        double leadingHeight = wanted.Count == 0 ? extent : wanted[0].Index * LayoutMetrics.RowHeight;
         int betweenIndex = -1;
         for (int index = 1; index < wanted.Count; index++)
             if (wanted[index].Index > wanted[index - 1].Index + 1) { betweenIndex = index; break; }
         double betweenHeight = betweenIndex < 0 ? 0 :
-            (wanted[betweenIndex].Index - wanted[betweenIndex - 1].Index - 1) * _metrics.RowHeight;
-        double trailingHeight = wanted.Count == 0 ? 0 : (count - wanted[^1].Index - 1) * _metrics.RowHeight;
+            (wanted[betweenIndex].Index - wanted[betweenIndex - 1].Index - 1) * LayoutMetrics.RowHeight;
+        double trailingHeight = wanted.Count == 0 ? 0 : (count - wanted[^1].Index - 1) * LayoutMetrics.RowHeight;
         bool sameRows = _realisedRows.SetEquals(wantedSet);
         bool sameGaps = _leadingRowsSpacerHeight == leadingHeight && _betweenRowsSpacerHeight == betweenHeight &&
             _trailingRowsSpacerHeight == trailingHeight;
-        if (sameRows && sameGaps)
+        List<UiNode> desiredChildrenForSameRows = sameRows && sameGaps
+            ? BuildRealisedChildOrder(wanted, leadingHeight, betweenIndex, betweenHeight, trailingHeight) : [];
+        bool sameChildMembers = desiredChildrenForSameRows.Count == _rowsContainer.InternalChildren.Count &&
+            new HashSet<UiNode>(desiredChildrenForSameRows, ReferenceEqualityComparer.Instance)
+                .SetEquals(_rowsContainer.InternalChildren);
+        if (sameRows && sameGaps && sameChildMembers)
         {
             bool effectiveEntryChanged = _lastEffectiveTabRowIdentity != tabRowIdentity || _lastEffectiveTabColumn != tabColumn;
+            List<UiNode> desiredChildren = desiredChildrenForSameRows;
+
+            bool orderChanged = desiredChildren.Count != _rowsContainer.InternalChildren.Count ||
+                desiredChildren.Where((child, index) => index >= _rowsContainer.InternalChildren.Count ||
+                    !ReferenceEquals(child, _rowsContainer.InternalChildren[index])).Any();
+            UiElement rowsContainer = _rowsContainer;
+            if (refreshTabStops && effectiveEntryChanged) RefreshTabStops();
+            if (!IsCurrentKeyedUpdate() || !ReferenceEquals(_rowsContainer, rowsContainer)) return true;
+            if (orderChanged) rowsContainer.CommitChildPermutation(desiredChildren);
+            if (!IsCurrentKeyedUpdate() || !ReferenceEquals(_rowsContainer, rowsContainer)) return true;
             _lastRealisedFirst = first; _lastRealisedEnd = end; _lastVisibleFirst = visibleFirst; _lastRealisedModelCount = count;
             _lastEffectiveTabRowIdentity = tabRowIdentity; _lastEffectiveTabColumn = tabColumn;
             _lastRealisedRowGeneration = _rowGeneration; _lastPinnedRealisedRow = pinnedRow;
-            if (refreshTabStops && effectiveEntryChanged) RefreshTabStops();
             return true;
         }
 
         RemoveRowsSpacer(_leadingRowsSpacer);
+        if (!IsCurrentKeyedUpdate()) return true;
         RemoveRowsSpacer(_betweenRowsSpacer);
+        if (!IsCurrentKeyedUpdate()) return true;
         RemoveRowsSpacer(_trailingRowsSpacer);
+        if (!IsCurrentKeyedUpdate()) return true;
+        List<Exception>? retirementErrors = null;
+        bool stillOwnedObsoleteRow = false;
         foreach (RowState old in _realisedRows.ToArray())
         {
             if (wantedSet.Contains(old)) continue;
             if (old.Element is { } oldElement)
             {
-                _rowsContainer.Remove(oldElement);
-                _rowStatesByElement.Remove(oldElement);
-                oldElement.Dispose();
+                if (oldElement.IsDetaching)
+                {
+                    ThrowRealisedRetirementErrors(retirementErrors);
+                    return true;
+                }
+                if (RetireObsoleteRealisedRow(old, oldElement, _rowsContainer, retirementErrors ??= []))
+                {
+                    stillOwnedObsoleteRow = true;
+                    if (!IsCurrentKeyedUpdate())
+                    {
+                        ThrowRealisedRetirementErrors(retirementErrors);
+                        return true;
+                    }
+                    continue;
+                }
             }
-            old.Element = null;
-            old.Displays = [];
-            _realisedRows.Remove(old);
+            else _realisedRows.Remove(old);
+            if (!IsCurrentKeyedUpdate())
+            {
+                ThrowRealisedRetirementErrors(retirementErrors);
+                return true;
+            }
         }
+        if (stillOwnedObsoleteRow)
+        {
+            if (retirementErrors is not { Count: > 0 })
+                (retirementErrors ??= []).Add(new InvalidOperationException("A DataGrid row scheduled for retirement remains attached to its rows container."));
+            ThrowRealisedRetirementErrors(retirementErrors);
+        }
+        if (retirementErrors is { Count: > 0 }) ThrowRealisedRetirementErrors(retirementErrors);
         foreach (RowState row in wanted)
         {
             if (row.Element is null)
             {
                 UiElement element = BuildRow(row);
+                _realisedRows.Add(row);
                 int insertAt = _rowsContainer.InternalChildren.Count;
                 for (int childIndex = 0; childIndex < _rowsContainer.InternalChildren.Count; childIndex++)
                 {
@@ -1004,35 +2841,156 @@ public sealed partial class DataGrid : UiElement
                         _rowStatesByElement.TryGetValue(existing, out RowState? existingRow) && existingRow.Index > row.Index)
                     { insertAt = childIndex; break; }
                 }
-                _rowsContainer.Insert(insertAt, element);
+                _rowsContainer.InsertChild(insertAt, element);
+                if (!IsCurrentKeyedUpdate()) return true;
             }
-            _realisedRows.Add(row);
+            else _realisedRows.Add(row);
         }
         _leadingRowsSpacerHeight = leadingHeight;
         _betweenRowsSpacerHeight = betweenHeight;
         _trailingRowsSpacerHeight = trailingHeight;
         SetRowsSpacerHeight(_leadingRowsSpacer, leadingHeight);
+        if (!IsCurrentKeyedUpdate()) return true;
         SetRowsSpacerHeight(_betweenRowsSpacer, betweenHeight);
+        if (!IsCurrentKeyedUpdate()) return true;
         SetRowsSpacerHeight(_trailingRowsSpacer, trailingHeight);
+        if (!IsCurrentKeyedUpdate()) return true;
         if (wanted.Count > 0)
         {
-            if (leadingHeight > 0) _rowsContainer.Insert(IndexOfChild(_rowsContainer, wanted[0].Element!), _leadingRowsSpacer);
-            if (betweenHeight > 0) _rowsContainer.Insert(IndexOfChild(_rowsContainer, wanted[betweenIndex].Element!), _betweenRowsSpacer);
-            if (trailingHeight > 0) _rowsContainer.Add(_trailingRowsSpacer);
+            if (leadingHeight > 0) _rowsContainer.InsertChild(IndexOfChild(_rowsContainer, wanted[0].Element!), _leadingRowsSpacer);
+            if (!IsCurrentKeyedUpdate()) return true;
+            if (betweenHeight > 0) _rowsContainer.InsertChild(IndexOfChild(_rowsContainer, wanted[betweenIndex].Element!), _betweenRowsSpacer);
+            if (!IsCurrentKeyedUpdate()) return true;
+            if (trailingHeight > 0) _rowsContainer.AddChild(_trailingRowsSpacer);
+            if (!IsCurrentKeyedUpdate()) return true;
         }
-        else if (leadingHeight > 0) _rowsContainer.Add(_leadingRowsSpacer);
+        else if (leadingHeight > 0)
+        {
+            _rowsContainer.AddChild(_leadingRowsSpacer);
+            if (!IsCurrentKeyedUpdate()) return true;
+        }
+
+        List<UiNode> finalChildren = BuildRealisedChildOrder(wanted, leadingHeight, betweenIndex, betweenHeight, trailingHeight);
+        _rowsContainer.CommitChildPermutation(finalChildren);
+        if (!IsCurrentKeyedUpdate()) return true;
+        if (refreshTabStops) RefreshTabStops();
+        if (!IsCurrentKeyedUpdate()) return true;
         _lastRealisedFirst = first; _lastRealisedEnd = end; _lastVisibleFirst = visibleFirst; _lastRealisedModelCount = count;
         _lastEffectiveTabRowIdentity = tabRowIdentity; _lastEffectiveTabColumn = tabColumn;
-        if (refreshTabStops) RefreshTabStops();
         _lastRealisedRowGeneration = _rowGeneration; _lastPinnedRealisedRow = pinnedRow;
         return true;
+    }
+
+    private List<UiNode> BuildRealisedChildOrder(IReadOnlyList<RowState> wanted, double leadingHeight,
+        int betweenIndex, double betweenHeight, double trailingHeight)
+    {
+        List<UiNode> children = [];
+        if (wanted.Count == 0)
+        {
+            if (leadingHeight > 0) children.Add(_leadingRowsSpacer);
+            return children;
+        }
+
+        for (int index = 0; index < wanted.Count; index++)
+        {
+            if (index == 0 && leadingHeight > 0) children.Add(_leadingRowsSpacer);
+            if (index == betweenIndex && betweenHeight > 0) children.Add(_betweenRowsSpacer);
+            children.Add(wanted[index].Element!);
+        }
+        if (trailingHeight > 0) children.Add(_trailingRowsSpacer);
+        return children;
+    }
+
+    private bool RetireObsoleteRealisedRow(RowState row, UiElement element, UiElement rowsContainer, List<Exception> errors)
+    {
+        bool rowStillMapsElement = ReferenceEquals(row.Element, element) &&
+            _rowStatesByElement.TryGetValue(element, out RowState? mappedRow) && ReferenceEquals(mappedRow, row);
+        if (!rowStillMapsElement || !ReferenceEquals(element.Parent, rowsContainer))
+        {
+            if (ReferenceEquals(row.Element, element))
+            {
+                if (_rowStatesByElement.TryGetValue(element, out RowState? mapped) && ReferenceEquals(mapped, row))
+                    _rowStatesByElement.Remove(element);
+                row.Element = null;
+                row.Displays = [];
+            }
+            _realisedRows.Remove(row);
+            return ReferenceEquals(element.Parent, rowsContainer);
+        }
+
+        long parentLink = element.ParentLinkRevision;
+        long attachment = element.AttachmentVersion;
+        bool wasAttached = element.OwnerThreadId.HasValue;
+        Exception? removalError = null;
+        bool removed = false;
+        try { removed = rowsContainer.RemoveChild(element); }
+        catch (Exception error) { removalError = error; errors.Add(error); }
+
+        long detachedParentLink = unchecked(parentLink + 1);
+        long detachedAttachment = wasAttached ? unchecked(attachment + 1) : attachment;
+        bool isExactDetachedRow = ReferenceEquals(element.Parent, null) && element.ParentLinkRevision == detachedParentLink &&
+            element.AttachmentVersion == detachedAttachment && !element.OwnerThreadId.HasValue;
+        bool rowStillOwnsElement = ReferenceEquals(row.Element, element) &&
+            _rowStatesByElement.TryGetValue(element, out mappedRow) && ReferenceEquals(mappedRow, row);
+        if (isExactDetachedRow)
+        {
+            if (_rowStatesByElement.TryGetValue(element, out mappedRow) && ReferenceEquals(mappedRow, row))
+                _rowStatesByElement.Remove(element);
+            if (ReferenceEquals(row.Element, element))
+            {
+                row.Element = null;
+                row.Displays = [];
+                _realisedRows.Remove(row);
+            }
+            if (!element.IsDisposed)
+            {
+                try { element.Dispose(); }
+                catch (Exception error) { errors.Add(error); }
+            }
+            return false;
+        }
+
+        if (!rowStillOwnsElement)
+        {
+            if (ReferenceEquals(row.Element, element))
+            {
+                row.Element = null;
+                row.Displays = [];
+                _realisedRows.Remove(row);
+            }
+            return ReferenceEquals(element.Parent, rowsContainer);
+        }
+
+        if (!ReferenceEquals(element.Parent, rowsContainer) || element.ParentLinkRevision != parentLink ||
+            element.AttachmentVersion != attachment || element.IsDisposed)
+        {
+            _rowStatesByElement.Remove(element);
+            if (ReferenceEquals(row.Element, element))
+            {
+                row.Element = null;
+                row.Displays = [];
+                _realisedRows.Remove(row);
+            }
+            return false;
+        }
+
+        if (removalError is null && !removed)
+            errors.Add(new InvalidOperationException("The exact obsolete DataGrid row remained attached after removal."));
+        return true;
+    }
+
+    private static void ThrowRealisedRetirementErrors(List<Exception>? errors)
+    {
+        if (errors is not { Count: > 0 }) return;
+        if (errors.Count == 1) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(errors[0]).Throw();
+        throw new AggregateException("DataGrid realised-row retirement encountered multiple failures.", errors);
     }
 
     private (long RowIdentity, int Column) GetEffectiveTabEntry(int count, double height, double offset, int visibleFirst)
     {
         if (count == 0 || height <= 0) return (0, -1);
         if (_selected is { } selected && IndexOf(selected.Row) >= 0 &&
-            selected.Row.Index * _metrics.RowHeight + _metrics.RowHeight > offset && selected.Row.Index * _metrics.RowHeight < offset + height)
+            selected.Row.Index * LayoutMetrics.RowHeight + LayoutMetrics.RowHeight > offset && selected.Row.Index * LayoutMetrics.RowHeight < offset + height)
             return (selected.Row.Identity, selected.Column);
         return (_rows[visibleFirst].Identity, 0);
     }
@@ -1054,7 +3012,7 @@ public sealed partial class DataGrid : UiElement
 
     private void RemoveRowsSpacer(UiElement spacer)
     {
-        if (ReferenceEquals(spacer.Parent, _rowsContainer)) _rowsContainer.Remove(spacer);
+        if (ReferenceEquals(spacer.Parent, _rowsContainer)) _rowsContainer.RemoveChild(spacer);
     }
     private void OnEditorChanged(RowState row, int column, TextBox editor)
     {
@@ -1094,13 +3052,29 @@ public sealed partial class DataGrid : UiElement
         cell.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(height));
         cell.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(height));
     }
-    protected override void DisposeCore()
+    internal override void ReleaseOwnedResources()
     {
+        ControlCoordinator? inputCoordinator = _inputCoordinator;
+        long inputCoordinatorAttachment = _inputCoordinatorAttachment;
+        if (inputCoordinator is not null)
+            UnbindInputCoordinator(inputCoordinator, inputCoordinatorAttachment);
+
+        ClearGridClickCandidate();
+        _pendingDraftFocusReceipt = null;
+        _activePointerPress = null;
         _editGeneration++; _draftCell = null; _draftText = null; _draftFocusHandoff = null;
-        _cellChanged = null; _cellValidating = null;
+        _cellChanged = null; _cellValidating = null; _selectionChanged = null;
     }
     internal override void OnDetaching()
     {
+        ControlCoordinator? inputCoordinator = _inputCoordinator;
+        long inputCoordinatorAttachment = _inputCoordinatorAttachment;
+        if (inputCoordinator is not null)
+            UnbindInputCoordinator(inputCoordinator, inputCoordinatorAttachment);
+
+        ClearGridClickCandidate();
+        _pendingDraftFocusReceipt = null;
+        _activePointerPress = null;
         CancelEditCore();
         _draftFocusHandoff = null;
         base.OnDetaching();

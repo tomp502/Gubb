@@ -1,5 +1,10 @@
+using System.Reflection;
 using Gubb.Controls;
+using Gubb.Contracts.Hosting;
 using Gubb.Drawing;
+using Gubb.Hosting.Win32;
+using Gubb.Platform.Win32;
+using Gubb.Proofs.Win32;
 using Gubb.Rendering.Vulkan;
 using Gubb.Styling;
 using NUnit.Framework;
@@ -9,6 +14,161 @@ namespace Gubb.Project.Tests;
 [TestFixture]
 public sealed class VulkanDrawingContextContractTests
 {
+    [Test]
+    [Platform("Win")]
+    public void GdiTextEditorSelectionPaintsOnlyTheClippedVisibleRowsOnTheMemorySurface()
+    {
+        using var surface = new GdiTextProofSurface("Arial", 12, FontWeight.Normal, 96, 40, 40);
+        string text = string.Join('\n', Enumerable.Repeat("abcd", 40));
+        TextEditorGeometry geometry = CreateGdiSelectionRows(40);
+        GdiDrawingContext context = CreateGdiSelectionContext(surface);
+        try
+        {
+            using (context.BeginControl(new LogicalBounds(0, 0, 32, 40)))
+            {
+                context.DrawTextEditor(geometry, text, 0, text.Length, 0, 7,
+                    foreground: new RgbColor(1, 2, 3), selectionBackground: new RgbColor(24, 85, 170),
+                    bounds: new LogicalBounds(0, 5, 32, 20), hasFocus: false,
+                    highlightingSnapshot: null, caretVisualLine: -1, selectedForeground: null,
+                    caretColour: new RgbColor(1, 2, 3), caretWidth: 1);
+            }
+        }
+        finally
+        {
+            context.Dispose();
+        }
+
+        uint[] pixels = surface.ReadPixels();
+        const uint selected = 0x001855AA;
+        for (int y = 0; y < surface.Height; y++)
+        for (int x = 0; x < surface.Width; x++)
+        {
+            uint expected = x < 32 && y is >= 5 and < 25 ? selected : 0;
+            Assert.That(pixels[y * surface.Width + x], Is.EqualTo(expected), $"Pixel ({x}, {y})");
+        }
+    }
+
+    [Test]
+    public void NestedFractionalEdgesShareAwayFromZeroPixelRoundingAt120Dpi()
+    {
+        const double scale = 1.25;
+        Assert.That(DrawingPixelEdge.Round(67.6, scale), Is.EqualTo(85));
+        Assert.That(DrawingPixelEdge.Round(16.4, scale), Is.EqualTo(21));
+        Assert.That(DrawingPixelEdge.Round(-0.4, scale), Is.EqualTo(-1));
+        Assert.That(DrawingPixelEdge.Round(0.4, scale), Is.EqualTo(1));
+        Assert.That(DrawingPixelEdge.Round(double.MaxValue, scale), Is.EqualTo(int.MaxValue));
+        Assert.That(DrawingPixelEdge.Round(-double.MaxValue, scale), Is.EqualTo(int.MinValue));
+
+        // GDI and Vulkan drawing edges share this converter; the Vulkan recording below
+        // also checks the accumulated outer offset plus local control origin.
+        using var context = new VulkanDrawingContext(scale, 0.4, -0.4, new LogicalBounds(0, 0, 200, 100));
+        using (context.BeginControl(new LogicalBounds(67.2, 16.8, 20, 20)))
+            context.FillRectangle(new LogicalBounds(0, 0, 1, 1), RgbColor.White);
+
+        VulkanFill fill = context.Operations.OfType<VulkanFill>().Single();
+        Assert.That(fill.Area, Is.EqualTo(new PixelBounds(85, 21, 1, 1)));
+
+        using var gdi = new GdiDrawingContext(0, 120, default, null!, null!);
+        Assert.That(GdiPixels(gdi, new LogicalBounds(67.6, 16.4, 1, 1)), Is.EqualTo((85, 21, 86, 22)));
+        Assert.That(GdiPixels(gdi, new LogicalBounds(-0.4, -0.4, 0.8, 0.8)), Is.EqualTo((-1, -1, 1, 1)));
+        Assert.That(GdiPixels(gdi, new LogicalBounds(4, 5, 0, 0)), Is.EqualTo((5, 6, 5, 6)));
+
+        const double exactDoubleScale = 128d / 96d;
+        const double justBelowHalf = 0.375 - 1e-10;
+        using var preciseGdiContext = new GdiDrawingContext(0, 128, default, null!, null!);
+        Assert.That(GdiPixels(preciseGdiContext, new LogicalBounds(justBelowHalf, justBelowHalf, 0.75, 0.75)),
+            Is.EqualTo((0, 0, 1, 1)));
+
+        using var preciseVulkan = new VulkanDrawingContext(exactDoubleScale, 0, 0, new LogicalBounds(0, 0, 4, 4));
+        using (preciseVulkan.BeginControl(new LogicalBounds(justBelowHalf, justBelowHalf, 1, 1)))
+            preciseVulkan.FillRectangle(new LogicalBounds(0, 0, 0.75, 0.75), RgbColor.White);
+        VulkanFill preciseFill = preciseVulkan.Operations.OfType<VulkanFill>().Single();
+        Assert.That(preciseFill.Area, Is.EqualTo(new PixelBounds(0, 0, 1, 1)),
+            "The double scale keeps an edge just below the half-pixel from drifting up after float conversion.");
+    }
+
+    [Test]
+    public void VisibleEditorRowsUsePartialPhysicalClipScrollAndOneRowOverhang()
+    {
+        const double scale = 1.25;
+        var lines = Enumerable.Range(0, 100)
+            .Select(index => new TextEditorLineGeometry(index, index + 1, index + 1, index * 10, 8,
+                [index, index + 1], [0, 8], []))
+            .ToArray();
+        var geometry = new TextEditorGeometry(12, 10, 8, lines);
+        using var context = new VulkanDrawingContext(scale, 0, 0, new LogicalBounds(0, 0, 200, 120));
+        using (context.BeginControl(new LogicalBounds(0, 0, 100, 100), new LogicalBounds(0, 37.6, 100, 20)))
+            context.DrawTextEditor(geometry, new string('x', 100), 0, 0, 0, 8,
+                RgbColor.White, new RgbColor(0, 0, 0), new LogicalBounds(0, 16, 100, 80), true,
+                highlightingSnapshot: null, caretVisualLine: -1, selectedForeground: null,
+                caretColour: RgbColor.White, caretWidth: 1);
+
+        VulkanTextEditor editor = context.Operations.OfType<VulkanTextEditor>().Single();
+        Assert.That(editor.Area.Y, Is.EqualTo(20));
+        Assert.That(editor.Clipping, Is.EqualTo(new PixelBounds(0, 47, 125, 25)));
+        Assert.That(VisibleEditorRows(editor), Is.EqualTo((1, 6)),
+            "The partial clip shows rows 2–4; the renderer deliberately retains one row on each side.");
+        Assert.That(VisibleEditorRows(editor with { Clipping = default }), Is.EqualTo((0, 0)));
+        Assert.That(VisibleEditorRows(editor with { ScrollY = 986 }), Is.EqualTo((99, 100)));
+        Assert.That(VisibleEditorRows(editor with { Scale = 0 }), Is.EqualTo((0, 0)));
+    }
+
+    private static (int First, int End) VisibleEditorRows(VulkanTextEditor editor)
+    {
+        MethodInfo method = typeof(VulkanPaintResources).GetMethod("VisibleEditorRows",
+            BindingFlags.NonPublic | BindingFlags.Static)!;
+        return ((int First, int End))method.Invoke(null, [editor])!;
+    }
+
+    private static GdiDrawingContext CreateGdiSelectionContext(GdiTextProofSurface surface)
+    {
+        ConstructorInfo constructor = typeof(GdiDrawingContext).GetConstructors(
+            BindingFlags.Instance | BindingFlags.Public).Single();
+        ParameterInfo[] parameters = constructor.GetParameters();
+        Type clientRectType = parameters[2].ParameterType;
+        object clientRect = Activator.CreateInstance(clientRectType, nonPublic: true)
+            ?? throw new InvalidOperationException("The GDI client rectangle could not be created.");
+        SetCoordinate("Left", 0);
+        SetCoordinate("Top", 0);
+        SetCoordinate("Right", surface.Width);
+        SetCoordinate("Bottom", surface.Height);
+        return (GdiDrawingContext)constructor.Invoke([
+            surface.DeviceContext, 96u, clientRect, null, null, null, 0d, 0d, null, null
+        ]);
+
+        void SetCoordinate(string name, int value)
+        {
+            FieldInfo field = clientRectType.GetField(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                ?? throw new InvalidOperationException($"The GDI client rectangle has no {name} field.");
+            field.SetValue(clientRect, value);
+        }
+    }
+
+    private static TextEditorGeometry CreateGdiSelectionRows(int rowCount)
+    {
+        var lines = new TextEditorLineGeometry[rowCount];
+        for (int row = 0; row < rowCount; row++)
+        {
+            int start = row * 5;
+            int end = start + 4;
+            int breakEnd = row + 1 == rowCount ? end : end + 1;
+            lines[row] = new TextEditorLineGeometry(start, end, breakEnd, 8, 32,
+                [start, start + 1, start + 2, start + 3, end], [0, 8, 16, 24, 32],
+                Array.Empty<PreparedGlyph>());
+        }
+        return new TextEditorGeometry(10, 10, 8, lines);
+    }
+
+    private static (int Left, int Top, int Right, int Bottom) GdiPixels(GdiDrawingContext drawing, LogicalBounds bounds)
+    {
+        MethodInfo method = typeof(GdiDrawingContext).GetMethod("ToPixels",
+            BindingFlags.NonPublic | BindingFlags.Instance)!;
+        object rectangle = method.Invoke(drawing, [bounds])!;
+        int Field(string name) => (int)rectangle.GetType().GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!
+            .GetValue(rectangle)!;
+        return (Field("Left"), Field("Top"), Field("Right"), Field("Bottom"));
+    }
+
     [Test]
     public void RecordedOperationsApplyScaleOriginAndControlClip()
     {
@@ -65,5 +225,43 @@ public sealed class VulkanDrawingContextContractTests
         VulkanRoundedBox corner = (VulkanRoundedBox)context.Operations[2];
         Assert.That(corner.Area, Is.EqualTo(new PixelBounds(25, 25, 10, 10)));
         Assert.That(corner.Clipping, Is.EqualTo(new PixelBounds(10, 10, 20, 20)));
+    }
+
+    [Test]
+    public void FractionalOriginRoundsEachEdgeBeforeDerivingDrawExtentAndClip()
+    {
+        using var context = new VulkanDrawingContext(2, 0.125, 0.125, new LogicalBounds(0, 0, 10, 10));
+        using (context.BeginControl(new LogicalBounds(0.125, 0.125, 4, 4),
+                   new LogicalBounds(0.375, 0.375, 2.5, 2.5)))
+            context.FillRectangle(new LogicalBounds(0, 0, 0.75, 0.75), RgbColor.White);
+
+        Assert.That(context.Operations, Has.Count.EqualTo(1));
+        VulkanFill fill = (VulkanFill)context.Operations[0];
+        Assert.That(fill.Area, Is.EqualTo(new PixelBounds(1, 1, 1, 1)),
+            "the 0.75 logical extent maps from rounded edges 1 to 2; rounding the extent alone would give 2 pixels");
+        Assert.That(fill.Clipping, Is.EqualTo(new PixelBounds(1, 1, 5, 5)));
+    }
+
+    [Test]
+    public void NegativeFractionalOriginAndRoundedClipPreserveIndependentEdgesAndRadii()
+    {
+        using var context = new VulkanDrawingContext(2, -0.125, -0.125, new LogicalBounds(0, 0, 10, 10));
+        LogicalBounds owner = new(0.125, 0.125, 3, 3);
+        var roundedClip = new RoundedBoxContour(new LogicalBounds(0.25, 0.25, 1.5, 1.5),
+            new RoundedCornerRadii(0.25, 0.5), new RoundedCornerRadii(0.125, 0.25),
+            new RoundedCornerRadii(0.5, 0.25), new RoundedCornerRadii(0.25, 0.125));
+        using (context.BeginControl(owner, owner, roundedClip))
+            context.DrawRoundedBox(new LogicalBounds(-0.25, -0.25, 1, 1), 0.25, null, 0.25, RgbColor.White, null);
+
+        Assert.That(context.Operations, Has.Count.EqualTo(1));
+        VulkanRoundedBox rounded = (VulkanRoundedBox)context.Operations[0];
+        Assert.That(rounded.Area, Is.EqualTo(new PixelBounds(-1, -1, 3, 3)),
+            "negative half-pixel edges round away from zero before the extent is subtracted");
+        Assert.That(rounded.Clipping, Is.EqualTo(new PixelBounds(0, 0, 6, 6)));
+        Assert.That(rounded.Radius, Is.EqualTo(0.5f));
+        Assert.That(rounded.BorderWidth, Is.EqualTo(0.5f));
+        Assert.That(rounded.RoundedClip, Is.EqualTo(new RoundedBoxContour(new LogicalBounds(1, 1, 3, 3),
+            new RoundedCornerRadii(0.5, 1), new RoundedCornerRadii(0.25, 0.5),
+            new RoundedCornerRadii(1, 0.5), new RoundedCornerRadii(0.5, 0.25))));
     }
 }

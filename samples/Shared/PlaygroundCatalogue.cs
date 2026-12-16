@@ -46,9 +46,8 @@ internal sealed record PlaygroundSample(string Mode, string Name, string Options
         new("--supplied-themes", "Supplied theme gallery", "standalone", "themes", true, true, true, "Supplied theme gallery"),
         new("--tabs-themes", "Tabs themes", "standalone", "themes", true, true, true, "Tabs themes"),
         new("--tabs-reference", "Stock tabs reference", "standalone", "themes", true, true, true, "Stock tabs reference"),
-        new("--combined-themes", "Combined themes", "[--renderer vulkan|gdi] [--frame native|gubb|frameless]", "themes", true, true, true, "Combined themes gallery and live modeless dialog",
+        new("--combined-themes", "Control Gallery", "[--renderer vulkan|gdi] [--frame native|gubb|frameless]", "themes", true, true, true, "Control Gallery with themed preview and dialog",
             "[--renderer vulkan|gdi] [--frame native|gubb|frameless] (defaults to Vulkan and Gubb-drawn frame)", "standalone"),
-        new("--winforms-theme", "WinForms theme", "requires winforms-theme.gubb beside executable", "themes", true, true, false, "WinForms theme (reads winforms-theme.gubb from the output directory)"),
         new("--image-form", "Raster image form", "[--strict-resources] (optional)", "controls", true, true, true, "Raster image form (cycles two embedded PNGs)",
             "[--renderer vulkan|gdi] [--strict-resources]", "[--strict-resources]"),
         new("--owned-dialog", "Owned modeless dialog", "standalone", "windows", true, true, true, "Owned modeless dialog"),
@@ -112,7 +111,7 @@ internal sealed record PlaygroundSample(string Mode, string Name, string Options
         string platform = backend == "Win32" ? "Win32" : "Wayland";
         foreach (var sample in Available(backend))
             Console.WriteLine($"{sample.Help.Replace("{platform}", platform)}: {sample.Mode} {OptionsFor(sample, backend)}");
-        Console.WriteLine("Sample browser: --gallery [controls|layout|themes]");
+        Console.WriteLine("Sample browser: --gallery [controls|layout|themes] lists CLI modes and prompts here in the console.");
     }
 
     private static IEnumerable<PlaygroundSample> Available(string backend) =>

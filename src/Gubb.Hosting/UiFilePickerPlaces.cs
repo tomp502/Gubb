@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using Gubb.Controls;
 using Gubb.Layout;
+using Gubb.Styling;
 using Gubb.Ui;
 
 namespace Gubb.Hosting;
@@ -17,9 +18,13 @@ internal sealed class UiFilePickerPlaces
     internal UiFilePickerPlaces()
     {
         _row.AddClass("gubb-file-picker-places");
+        _row.InstallFrameworkStyleDefaults(
+            [FrameworkStyleDefaults.FilePickerPlacesDisplay, FrameworkStyleDefaults.FilePickerPlacesDirection,
+                FrameworkStyleDefaults.FilePickerPlacesFlexShrink, FrameworkStyleDefaults.FilePickerPlacesGap,
+                FrameworkStyleDefaults.FilePickerPlacesAlignItems], discoverLayoutProperties: true);
         _row.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
 
-        _row.Add(new Label { Text = "Places" });
+        _row.AddChild(new Label { Text = "Places" });
     }
 
     internal UiElement Element => _row;
@@ -32,8 +37,9 @@ internal sealed class UiFilePickerPlaces
         {
             var button = new Button(place.Name);
             button.AddClass("gubb-file-picker-place");
-            button.Click += (_, _) => PlaceSelected?.Invoke(place.Path);
-            _row.Add(button);
+            button.InstallFrameworkStyleDefaults([FrameworkStyleDefaults.FilePickerPlaceFlexShrink], discoverLayoutProperties: true);
+            button.OwnerClick += (_, _) => PlaceSelected?.Invoke(place.Path);
+            _row.AddChild(button);
         }
         if (places.Count > 0) _row.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
     }

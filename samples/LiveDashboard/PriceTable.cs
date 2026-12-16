@@ -30,7 +30,7 @@ internal sealed class PriceTable
         AddPriceCell(header, "Price 1");
         AddPriceCell(header, "Price 2");
         AddPriceCell(header, "Price 3");
-        Root.Add(header);
+        Root.AddChild(header);
         _scroll.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Auto);
         _scroll.VerticalScrollBar.IsTabStop = false;
         _scroll.Content.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Auto);
@@ -41,9 +41,9 @@ internal sealed class PriceTable
         _bodySlot.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(0));
         _content.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         _content.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Auto);
-        _scroll.Content.Add(_content);
-        _bodySlot.Add(_scroll);
-        Root.Add(_bodySlot);
+        _scroll.Content.AddChild(_content);
+        _bodySlot.AddChild(_scroll);
+        Root.AddChild(_bodySlot);
     }
 
     internal void SetViewportHeight(double? contentHeight)
@@ -61,7 +61,7 @@ internal sealed class PriceTable
         {
             var item = new PriceRow(row[0], row[1], row[2], row[3]);
             _rows.Add(item);
-            _content.Add(item.Container);
+            _content.AddChild(item.Container);
         }
         _scroll.Viewport.ScrollTo(0);
     }
@@ -91,7 +91,7 @@ internal sealed class PriceTable
         label.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(0));
         label.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(HeaderHeight));
         label.IsTabStop = false;
-        row.Add(label);
+        row.AddChild(label);
     }
 
     private static Label AddPriceCell(UiElement row, string text)
@@ -111,8 +111,8 @@ internal sealed class PriceTable
         label.LocalStyle.Set(LayoutProperties.PaddingRight, 4d);
         label.LocalStyle.Set(StyleProperties.TextAlign, TextAlignment.Right);
         label.IsTabStop = false;
-        cell.Add(label);
-        row.Add(cell);
+        cell.AddChild(label);
+        row.AddChild(cell);
         return label;
     }
 

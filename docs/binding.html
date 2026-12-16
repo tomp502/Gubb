@@ -3,8 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light">
-  <title>Binding — Gubb 0.8</title>
+  <meta name="color-scheme" content="dark light">
+  <script src="theme.js"></script>
+  <title>Binding — Gubb 0.8.1</title>
   <link rel="stylesheet" href="docs.css">
   <link rel="stylesheet" href="code.css">
   
@@ -12,30 +13,103 @@
 </head>
 <body>
   <a class="skip-link" href="#content">Skip to content</a>
-  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8</a></header>
+  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8.1</a></header>
   <div class="docs-layout">
     <nav class="docs-nav" aria-label="Documentation">
-        <a href="index.html">Gubb documentation</a>
-        <a href="first-application.html">Your first Gubb app</a>
-        <a href="layout.html">Let the form resize</a>
-        <a href="events.html">Events</a>
-        <a href="binding.html" aria-current="page">Binding</a>
-        <a href="styling.html">Styling</a>
-        <a href="windows.html">Windows</a>
-        <a href="designer.html">Designer</a>
-        <a href="testing.html">Testing</a>
-        <a href="components.html">Components</a>
-        <a href="build-and-distribute.html">Build and distribute</a>
-        <a href="compiled-format.html">Compiled form format</a>
-        <a href="reference.html">Quick reference</a>
-        <a href="recipes.html">Application recipes</a>
-        <a href="themes-and-frames.html">Themes and frames</a>
+      <a href="index.html">Docs home</a>
+      <a href="api/index.html">API reference</a>
+      <details class="guide-menu" open>
+        <summary>Guides</summary>
+        <details class="guide-group">
+          <summary>Get started</summary>
+          <a href="first-application.html">Your first Gubb app</a>
+          <a href="form-authoring.html">Three ways to build a form</a>
+          <a href="layout.html">Let the form resize</a>
+          <a href="settings-form.html">Settings form</a>
+          <a href="calculator.html">Calculator</a>
+          <a href="build-and-distribute.html">Build and distribute</a>
+        </details>
+        <details class="guide-group">
+          <summary>Basics</summary>
+          <a href="button.html">Button</a>
+          <a href="label.html">Label</a>
+          <a href="link-label.html">LinkLabel</a>
+          <a href="check-box.html">CheckBox</a>
+          <a href="radio-button.html">RadioButton</a>
+          <a href="toggle-button.html">ToggleButton</a>
+        </details>
+        <details class="guide-group">
+          <summary>Text &amp; input</summary>
+          <a href="text-box.html">TextBox</a>
+          <a href="text-editor.html">TextEditor</a>
+          <a href="numeric-up-down.html">NumericUpDown</a>
+          <a href="domain-up-down.html">DomainUpDown</a>
+          <a href="combo-box.html">ComboBox</a>
+          <a href="drop-down-list.html">DropDownList</a>
+          <a href="date-picker.html">DatePicker</a>
+          <a href="calendar.html">Calendar</a>
+          <a href="time-picker.html">TimePicker</a>
+          <a href="colour-field.html">ColourField</a>
+          <a href="colour-picker.html">ColourPicker</a>
+          <a href="slider.html">Slider</a>
+        </details>
+        <details class="guide-group">
+          <summary>Lists &amp; data</summary>
+          <a href="list-box.html">ListBox</a>
+          <a href="list-view.html">ListView</a>
+          <a href="tree-view.html">TreeView</a>
+          <a href="data-grid.html">DataGrid</a>
+          <a href="property-grid.html">PropertyGrid</a>
+        </details>
+        <details class="guide-group">
+          <summary>Display &amp; commands</summary>
+          <a href="progress-bar.html">ProgressBar</a>
+          <a href="image.html">Image</a>
+          <a href="rectangle.html">Rectangle</a>
+          <a href="rich-text-view.html">RichTextView</a>
+          <a href="tool-bar.html">ToolBar</a>
+          <a href="status-bar.html">StatusBar</a>
+          <a href="bar-chart.html">BarChart</a>
+        </details>
+        <details class="guide-group">
+          <summary>Containers &amp; custom views</summary>
+          <a href="tab-view.html">TabView</a>
+          <a href="group-box.html">GroupBox</a>
+          <a href="expander.html">Expander</a>
+          <a href="split-container.html">SplitContainer</a>
+          <a href="scroll-panel.html">ScrollPanel</a>
+          <a href="scroll-bar.html">ScrollBar</a>
+          <a href="scroll-viewport.html">ScrollViewport</a>
+          <a href="custom-control.html">CustomControl</a>
+          <a href="ui-file-browser.html">UiFileBrowser</a>
+          <a href="ui-preview.html">UiPreview</a>
+          <a href="vulkan-canvas-control.html">VulkanCanvasControl</a>
+          <a href="hosted-vulkan-control.html">HostedVulkanControl</a>
+        </details>
+        <details class="guide-group" open>
+          <summary>Application guides</summary>
+          <a href="components.html">Components</a>
+          <a href="events.html">Events</a>
+          <a href="binding.html" aria-current="page">Binding</a>
+          <a href="styling.html">Styling</a>
+          <a href="themes-and-frames.html">Themes and frames</a>
+          <a href="windows.html">Windows</a>
+          <a href="designer.html">Designer</a>
+          <a href="testing.html">Testing with UiPilot</a>
+          <a href="recipes.html">Application recipes</a>
+          <a href="compiled-format.html">Compiled form format</a>
+          <a href="reference.html">Quick reference</a>
+        </details>
+      </details>
     </nav>
     <main id="content" tabindex="-1"><article>
 <h1>Bind a compiled form to a model</h1>
 
-<p>HTML-first two-way binding keeps the field layout in the form and current values in ordinary .NET objects. The build reads HTML binding declarations and generates C# for typed property access. The compiled form supplies the controls; application code creates the model and attaches the generated binding object when the form loads.</p>
-
+<p class="lede">Reuse one address form twice. Editing Shipping should update the summary while Billing keeps its own postcode.</p>
+<p>Open the <a href="https://github.com/tomp502/Gubb/blob/main/samples/ShippingBilling.Binding/ShippingBilling.Binding.csproj">Shipping/Billing sample</a>. Choose Set billing from C# to see the billing field and summary change to EH2 2YZ. Edit the shipping postcode to see the change travel back from a TextBox to the model.</p>
+<figure><img src="assets/13-shipping-billing.png" alt="Shipping and billing with Shipping SW1A 2AA and Billing EH2 2YZ after Set billing from C#"><figcaption>Shipping and billing with Shipping SW1A 2AA and Billing EH2 2YZ after Set billing from C#</figcaption></figure>
+<h2>Give each address its own model</h2>
+<p>These are the relevant declarations from <a href="https://github.com/tomp502/Gubb/blob/main/samples/ShippingBilling.Binding/Form.html">Form.html</a> and <a href="https://github.com/tomp502/Gubb/blob/main/samples/ShippingBilling.Binding/Address.html">Address.html</a>. Keep the partial in its own file.</p>
 <pre><code class="language-html">&lt;div id="order" data-gubb-model="ShippingBilling.Binding.OrderModel"&gt;
   &lt;label id="summary" data-gubb-bind-text="Summary"&gt;&lt;/label&gt;
   &lt;div id="shipping" data-gubb-include="Address.html"
@@ -53,6 +127,7 @@
 
 <p>The root <code>data-gubb-model</code> identifies the model shape to the compiler. <code>data-gubb-include</code> adds a reusable partial, and <code>data-gubb-bind-model</code> selects the parent property supplied to that partial. <code>data-gubb-bind-text</code> is one-way: model changes update the label. <code>data-gubb-bind-value</code> with <code>data-gubb-bind-mode="two-way"</code> also sends accepted editor values back to the model.</p>
 
+<h2>Notify the summary when a postcode changes</h2>
 <p>The model remains ordinary .NET code. This excerpt uses <code>using System.ComponentModel;</code> and the <code>ShippingBilling.Binding</code> namespace required by the markup model names. Each address notifies when its postcode changes; the order relays either address change as a summary change.</p>
 
 <pre><code class="language-csharp">using System.ComponentModel;
@@ -99,7 +174,7 @@ public sealed class OrderModel : INotifyPropertyChanged, IDisposable
 
 <p>For this form, the generated helper subscribes to these notifications and connects the declared controls. The C# form must create that helper:</p>
 
-<p>This is an <code>OnLoad</code> excerpt from <code>ShippingBillingForm</code>, using <code>Gubb.Controls</code> and <code>Gubb.Hosting</code>.</p>
+<p>For a minimal <code>ShippingBillingForm</code>, use this <code>OnLoad</code> with <code>Gubb.Controls</code> and <code>Gubb.Hosting</code>.</p>
 <pre><code class="language-csharp">protected override void OnLoad(UiWindow window)
 {
     var shipping = new AddressModel("SW1A 2AA");
@@ -109,8 +184,11 @@ public sealed class OrderModel : INotifyPropertyChanged, IDisposable
 }
 </code></pre>
 
-<p>The Shipping/Billing project is package-only. The following source-sample setup is for a form declaring these same bindings; its generated resource and binding class use the same names as the package route.</p>
-<p>Source project:</p>
+<p>This minimal example attaches once. In <a href="https://github.com/tomp502/Gubb/blob/main/samples/ShippingBilling.Binding/ShippingBillingForm.cs">the complete sample</a>, the source build uses <code>AttachReplaceable</code> so the button can replace the billing model. The package branch uses <code>Attach</code> and updates the existing address. Both display the new postcode.</p>
+<h2>Generate the helper when building</h2>
+<p>The Shipping/Billing sample defaults to source project references in the checkout. Its Windows startup uses the existing GDI rendering selection:</p>
+<pre><code class="language-csharp">GubbApplication.Run(new ShippingBillingForm(), Win32Hosting.CreateGdiRendering());</code></pre>
+<p>Source mode imports the shared form targets and generates the same resource and binding class during an ordinary build:</p>
 <pre><code class="language-xml">&lt;Import Project="../Shared/Gubb.SourceForms.targets" /&gt;
 &lt;ItemGroup&gt;
   &lt;GubbStarterForm Include="Form.html"
@@ -118,17 +196,20 @@ public sealed class OrderModel : INotifyPropertyChanged, IDisposable
                    ResourceName="ShippingBilling.Binding.Form.gubb"
                    BindingClass="ShippingBilling.Binding.FormBindings" /&gt;
 &lt;/ItemGroup&gt;</code></pre>
-<p>Package project:</p>
+<p>For an explicit package-only copy, set <code>GubbUsePackages=true</code>. This replaces the source references and shared import with the platform package and its form item:</p>
 <pre><code class="language-xml">&lt;ItemGroup&gt;
+  &lt;PackageReference Include="Gubb.Windows" Version="[$(GubbPackageVersion)]" /&gt;
   &lt;GubbForm Include="Form.html"
              OutputFile="Form.gubb"
              ResourceName="ShippingBilling.Binding.Form.gubb"
              BindingClass="ShippingBilling.Binding.FormBindings" /&gt;
 &lt;/ItemGroup&gt;</code></pre>
-<p>Both build routes compile the binding declarations into that helper class. The root model attribute alone does not attach anything at runtime: application code must create the model and call <code>FormBindings.Attach</code>; otherwise the controls remain unbound. The blank <code>Gubb.HelloWorld</code> sample has no bindings until you add them.</p>
+<p>Use <code>Gubb.Wayland</code> instead of <code>Gubb.Windows</code> when selecting the Wayland target.</p>
+<p>The source and package build routes compile the binding declarations into that helper class. The root model attribute alone does not attach anything at runtime: application code must create the model and call <code>FormBindings.Attach</code>; otherwise the controls remain unbound. The blank <code>Gubb.HelloWorld</code> sample has no bindings until you add them. The package route needs the exact selected package version in a configured feed; package availability varies by release.</p>
 
 <p>Each <code>Own</code> call returns the supplied resource so it can be registered inline. Cleanup runs in reverse order, detaching the generated binding before disposing the model. For an imperative comparison, a single field can use <code>Own(UiBinding.BindText(...))</code>; this is useful for a small exception, while generated HTML bindings keep repeated fields and partials consistent.</p>
 
+<h2>Bind a single field in C#</h2>
 <p>Inside <code>ShippingBillingForm.OnLoad</code>, with <code>using Gubb.Controls;</code>, the manual comparison owns its binding the same way:</p>
 <pre><code class="language-csharp">var manualAddress = new AddressModel("AB1 2CD");
 Own(UiBinding.BindText(GetControl&lt;TextBox&gt;("manual-postcode"),
@@ -136,16 +217,37 @@ Own(UiBinding.BindText(GetControl&lt;TextBox&gt;("manual-postcode"),
     value =&gt; value.Postcode, (value, text) =&gt; value.Postcode = text));
 </code></pre>
 
-<p>Binding is not a domain validation framework. Keep validation rules in the model or application service, and decide what an invalid value should do before exposing a setter to an editor. Notifications are what carry accepted model changes back to bound controls. Read <a href="events.html">Events</a>, <a href="components.html">Components</a> and <a href="compiled-format.html">Compiled format</a> for related lifecycle and build details.</p>
+<h2 id="draft-heading">Validate before changing the model</h2>
+<p>For a staged edit, replace the manual binding above with the following code inside <code>OnLoad</code>. In the full sample, replace the call to <code>BindManualPostcode</code> so only one binding writes to that field. Use the same <code>AddressModel</code> and <code>manual-postcode</code> TextBox. Add these controls inside the manual comparison section.</p>
+<pre><code class="language-html">&lt;button id="apply-address"&gt;Apply&lt;/button&gt;
+&lt;button id="cancel-address"&gt;Cancel&lt;/button&gt;
+&lt;label id="address-status"&gt;Ready&lt;/label&gt;</code></pre>
+<pre><code class="language-csharp">var address = new AddressModel("AB1 2CD");
+var status = GetControl&lt;Label&gt;("address-status");
+var policy = new UiTextDraftPolicy(parseAndValidate: text =&gt;
+    string.IsNullOrWhiteSpace(text)
+        ? UiTextDraftResult.Reject("Enter a postcode")
+        : UiTextDraftResult.Accept(text.Trim()));
+var draft = Own(UiBinding.BindDraftText(
+    GetControl&lt;TextBox&gt;("manual-postcode"), address,
+    nameof(AddressModel.Postcode), a =&gt; a.Postcode,
+    (a, value) =&gt; a.Postcode = value, policy));
 
-
-
-
-
-<p>To follow the complete example, open <code>samples/ShippingBilling.Binding/Form.html</code> and <code>samples/ShippingBilling.Binding/ShippingBilling.Binding.csproj</code>.</p>
-
+GetControl&lt;Button&gt;("apply-address").Click += (_, _) =&gt;
+    status.Text = draft.TryCommit()
+        ? address.Postcode
+        : draft.ValidationError ?? "Check the current value";
+GetControl&lt;Button&gt;("cancel-address").Click += (_, _) =&gt;
+{
+    draft.Cancel();
+    status.Text = address.Postcode;
+};</code></pre>
+<p>Clear the field and choose Apply. The draft stays blank with the message Enter a postcode. The model still holds AB1 2CD. Enter EH1 1YZ and apply again to commit it. Edit once more and choose Cancel to restore EH1 1YZ. This rule only rejects empty input.</p>
+<p>Committing changes the model in memory. A later <a href="recipes.html#settings-heading">settings save</a> can still fail independently. Keep unsaved values available and report the save error separately.</p>
+<p class="note-box"><strong>N.B.</strong> The generated bindings above use HTML declarations. Gubb XAML does not understand a WPF binding expression.</p>
+<p>See <a href="api/Gubb.Controls.UiBinding.html">UiBinding</a>, <a href="api/Gubb.Controls.UiTextDraftBinding.html">UiTextDraftBinding</a> and <a href="events.html">events</a>.</p>
     </article></main>
-    <footer>Gubb 0.8.0 is under construction. APIs and compiled form formats may change; no compatibility guarantee is made.</footer>
+    <footer>Gubb 0.8.1 · APIs and compiled form formats may change.</footer>
   </div>
 </body>
 </html>

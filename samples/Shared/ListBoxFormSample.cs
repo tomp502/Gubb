@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using Gubb.Compilation;
 using Gubb.Controls;
 using Gubb.Hosting;
@@ -10,6 +11,20 @@ namespace Gubb.Playground;
 
 internal sealed class ListBoxFormSample : IDisposable
 {
+    private sealed class ListBoxEntry(string name) : INotifyPropertyChanged
+    {
+        private bool _renamed;
+
+        internal string Name => _renamed ? name + " (updated)" : name;
+        public event PropertyChangedEventHandler? PropertyChanged;
+
+        internal void ToggleName()
+        {
+            _renamed = !_renamed;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Name)));
+        }
+    }
+
     private readonly PreparedUi _prepared;
     internal UiRoot Root { get; } = new();
 
@@ -24,7 +39,7 @@ internal sealed class ListBoxFormSample : IDisposable
         try
         {
             Root.SetStyleSheets([_prepared.StyleSheet]);
-            Root.Add(_prepared.Instance);
+            Root.AddChild(_prepared.Instance);
 
             string[] names =
             [
@@ -32,7 +47,7 @@ internal sealed class ListBoxFormSample : IDisposable
                 "Foxtrot", "Garden", "Harbour", "Island", "Juniper", "Kestrel", "Lemon",
                 "Maple", "North", "Olive", "Pine", "Quartz", "River", "Silver", "Willow", "Zebra"
             ];
-            var source = new ObservableCollection<string>(names);
+            var source = new ObservableCollection<ListBoxEntry>(names.Select(static name => new ListBoxEntry(name)));
             var list = Find<ListBox>("list-box-control");
             list.CheckBoxes = true;
             var selection = Find<Label>("list-box-selection");
@@ -44,7 +59,8 @@ internal sealed class ListBoxFormSample : IDisposable
             var removeSelection = Find<Button>("list-box-remove-selection");
             var moveSelectedUp = Find<Button>("list-box-move-selected-up");
             var selectionMode = Find<Button>("list-box-selection-mode");
-            _ = UiBinding.BindItems(list, source, name => new ListItem(name));
+            var renameFirst = Find<Button>("list-box-rename-first");
+            _ = UiBinding.BindItemText(list, source, nameof(ListBoxEntry.Name), item => item.Name);
             list.ViewportStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(250));
             list.SelectionChanged += (_, args) => selection.Text = FormatSelectedItems(args.NewItems);
             list.ItemCheckedChanged += (_, _) => checkedSummary.Text = FormatCheckedItems("Checked", list.Items);
@@ -88,6 +104,10 @@ internal sealed class ListBoxFormSample : IDisposable
                     : ListBoxSelectionMode.Single;
                 selectionMode.Caption = $"Selection mode: {list.SelectionMode}";
                 selection.Text = FormatSelectedItems(list.SelectedItems);
+            };
+            renameFirst.Click += (_, _) =>
+            {
+                if (source.Count != 0) source[0].ToggleName();
             };
         }
         catch

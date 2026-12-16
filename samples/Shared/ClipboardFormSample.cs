@@ -61,20 +61,20 @@ internal sealed class ClipboardFormSample : IDisposable
         if (verifyCut is not null) verifyCut.Click += (_, _) => _ = VerifyClipboardAsync(ShortcutCutPayload, "Cut");
         if (verifyPaste is not null) verifyPaste.Click += (_, _) => _ = VerifyClipboardAsync(ShortcutCutPayload, "Paste");
 
-        _root.Add(_editor);
-        _root.Add(seed);
-        _root.Add(empty);
-        _root.Add(fixture);
-        _root.Add(editorSized);
-        _root.Add(copy);
-        _root.Add(paste);
-        _root.Add(_status);
-        _root.Add(_output);
-        _root.Add(cancelPaste);
-        if (restoreClipboard is not null) _root.Add(restoreClipboard);
-        if (verifyCopy is not null) _root.Add(verifyCopy);
-        if (verifyCut is not null) _root.Add(verifyCut);
-        if (verifyPaste is not null) _root.Add(verifyPaste);
+        _root.AddChild(_editor);
+        _root.AddChild(seed);
+        _root.AddChild(empty);
+        _root.AddChild(fixture);
+        _root.AddChild(editorSized);
+        _root.AddChild(copy);
+        _root.AddChild(paste);
+        _root.AddChild(_status);
+        _root.AddChild(_output);
+        _root.AddChild(cancelPaste);
+        if (restoreClipboard is not null) _root.AddChild(restoreClipboard);
+        if (verifyCopy is not null) _root.AddChild(verifyCopy);
+        if (verifyCut is not null) _root.AddChild(verifyCut);
+        if (verifyPaste is not null) _root.AddChild(verifyPaste);
         var placements = new List<ControlPlacement>
         {
             new(_editor, new LogicalBounds(24, 24, 720, 56)),

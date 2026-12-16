@@ -8,5 +8,6 @@ internal readonly record struct InlineTextIntrinsicWidths(double MinContentWidth
 internal delegate InlineTextIntrinsicWidths InlineTextIntrinsicMeasurer(IReadOnlyList<InlineTextRun> runs, string? fontFamily, double fontSize, WhiteSpaceMode whiteSpace, FontWeight weight = FontWeight.Normal);
 internal readonly record struct ContentMeasurementContext(PlainTextPreparer? PrepareText, TextContentMeasurer? MeasureText,
     InlineTextMaxContentMeasurer? MeasureInlineMaxContent = null, InlineTextIntrinsicMeasurer? MeasureInlineIntrinsic = null,
-    TextBoxGeometryPreparer? PrepareTextBox = null, InlineTextPreparer? PrepareInline = null);
+    TextBoxGeometryPreparer? PrepareTextBox = null, InlineTextPreparer? PrepareInline = null,
+    TextEditorGeometryPreparer? PrepareEditor = null, bool IsIntrinsicWidthRequest = false);
 internal readonly record struct ContentMeasurement(double MinContentWidth, double MaxContentWidth, double Height, PreparedTextLayout? PreparedText = null);

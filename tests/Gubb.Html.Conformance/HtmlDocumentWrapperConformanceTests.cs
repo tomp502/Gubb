@@ -126,7 +126,7 @@ public sealed class HtmlDocumentWrapperConformanceTests
         using var prepared = CompiledUiLoader.Prepare(description,
             new Dictionary<string, EventHandler>(StringComparer.Ordinal) { ["activate"] = handler });
         using var root = new UiRoot();
-        root.Add(prepared.Instance);
+        root.AddChild(prepared.Instance);
         Button button = prepared.Instance.Find<Button>("action")!;
         Assert.That(button, Is.Not.Null);
         Assert.That(button.Id, Is.EqualTo("action"));

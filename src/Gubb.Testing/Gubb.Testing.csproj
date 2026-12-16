@@ -1,5 +1,0 @@
-<Project Sdk="Microsoft.NET.Sdk">
-  <ItemGroup>
-    <ProjectReference Include="..\Gubb.Contracts\Gubb.Contracts.csproj" />
-  </ItemGroup>
-</Project>

@@ -21,13 +21,13 @@ public sealed class LayoutTailCoverageTests
         pane.LocalStyle.Set(LayoutProperties.FlexGrow, 1d);
         var content = Block();
         var log = Block(height: 240);
-        content.Add(log);
-        pane.Add(content);
+        content.AddChild(log);
+        pane.AddChild(content);
         UiElement footer = Block(height: 32);
         footer.LocalStyle.Set(LayoutProperties.FlexShrink, 0d);
-        column.Add(pane);
-        column.Add(footer);
-        root.Add(column);
+        column.AddChild(pane);
+        column.AddChild(footer);
+        root.AddChild(column);
 
         using var coordinator = new ControlCoordinator(root, static () => { });
         coordinator.Update(new LogicalBounds(0, 0, 100, 240));
@@ -35,7 +35,7 @@ public sealed class LayoutTailCoverageTests
         Assert.That(Layout(root, pane).BorderBox, Is.EqualTo(new LogicalBounds(0, 0, 100, 200)));
         Assert.That(Layout(root, footer).BorderBox, Is.EqualTo(new LogicalBounds(0, 208, 100, 32)));
         Assert.That(pane.ScrollOffsetY, Is.Zero);
-        Assert.That(root.TryGetLayout(content, out LayoutBox contentBox), Is.True);
+        Assert.That(root.TryGetLayoutBounds(content, out LayoutBox contentBox), Is.True);
         Assert.That(contentBox.BorderBox.Height, Is.EqualTo(240));
         pane.ScrollBy(0, 100);
         coordinator.Update(new LogicalBounds(0, 0, 100, 240));
@@ -53,13 +53,13 @@ public sealed class LayoutTailCoverageTests
         UiElement pane = ScrollPane(null);
         pane.LocalStyle.Set(LayoutProperties.FlexGrow, 1d);
         UiElement content = Block();
-        content.Add(Block(height: 100));
-        pane.Add(content);
+        content.AddChild(Block(height: 100));
+        pane.AddChild(content);
         UiElement footer = Block(height: 32);
         footer.LocalStyle.Set(LayoutProperties.FlexShrink, 0d);
-        column.Add(pane);
-        column.Add(footer);
-        root.Add(column);
+        column.AddChild(pane);
+        column.AddChild(footer);
+        root.AddChild(column);
         using var coordinator = new ControlCoordinator(root, static () => { });
         coordinator.Update(new LogicalBounds(0, 0, 100, 40));
 
@@ -92,13 +92,13 @@ public sealed class LayoutTailCoverageTests
         UiElement inner = Block(height: 40);
         inner.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
         UiElement innerContent = Block();
-        innerContent.Add(Block(height: 120));
-        inner.Add(innerContent);
+        innerContent.AddChild(Block(height: 120));
+        inner.AddChild(innerContent);
         UiElement outerContent = Block();
-        outerContent.Add(inner);
-        outerContent.Add(Block(height: 120));
-        outer.Add(outerContent);
-        root.Add(outer);
+        outerContent.AddChild(inner);
+        outerContent.AddChild(Block(height: 120));
+        outer.AddChild(outerContent);
+        root.AddChild(outer);
         using var coordinator = new ControlCoordinator(root, static () => { });
         var viewport = new LogicalBounds(0, 0, 100, 100);
         coordinator.Update(viewport);
@@ -127,9 +127,9 @@ public sealed class LayoutTailCoverageTests
         viewport.LocalStyle.Set(LayoutProperties.OverflowX, OverflowMode.Auto);
         viewport.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
         UiElement content = Block(180);
-        content.Add(Block(180, 100));
-        viewport.Add(content);
-        root.Add(viewport);
+        content.AddChild(Block(180, 100));
+        viewport.AddChild(content);
+        root.AddChild(viewport);
         using var coordinator = new ControlCoordinator(root, static () => { });
         var bounds = new LogicalBounds(0, 0, 100, 60);
         coordinator.Update(bounds);
@@ -147,27 +147,27 @@ public sealed class LayoutTailCoverageTests
     {
         var root = new UiRoot();
         UiElement child = Block(height: 10);
-        root.Add(child);
+        root.AddChild(child);
         using var coordinator = new ControlCoordinator(root, static () => { });
         var viewport = new LogicalBounds(0, 0, 100, 100);
         coordinator.Update(viewport);
-        Assert.That(root.TryGetLayout(child, out LayoutBox prior), Is.True);
+        Assert.That(root.TryGetLayoutBounds(child, out LayoutBox prior), Is.True);
 
         UiElement invalidPane = Block(height: 40);
         invalidPane.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
-        invalidPane.Add(Block());
-        invalidPane.Add(Block());
-        root.Add(invalidPane);
+        invalidPane.AddChild(Block());
+        invalidPane.AddChild(Block());
+        root.AddChild(invalidPane);
         InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => coordinator.Update(viewport))!;
         Assert.That(error.Message, Does.Contain("one ordinary block content element"));
-        Assert.That(root.TryGetLayout(child, out LayoutBox retained), Is.True);
+        Assert.That(root.TryGetLayoutBounds(child, out LayoutBox retained), Is.True);
         Assert.That(retained.BorderBox, Is.EqualTo(prior.BorderBox));
 
         invalidPane.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Visible);
         coordinator.Update(viewport);
-        Assert.That(root.TryGetLayout(invalidPane, out LayoutBox recovered), Is.True);
+        Assert.That(root.TryGetLayoutBounds(invalidPane, out LayoutBox recovered), Is.True);
         Assert.That(recovered.BorderBox.Height, Is.EqualTo(40));
-        Assert.That(root.TryGetLayout(child, out LayoutBox stillPresent), Is.True);
+        Assert.That(root.TryGetLayoutBounds(child, out LayoutBox stillPresent), Is.True);
         Assert.That(stillPresent.BorderBox, Is.EqualTo(prior.BorderBox));
     }
 
@@ -181,13 +181,13 @@ public sealed class LayoutTailCoverageTests
         UiElement pane = ScrollPane(null);
         pane.LocalStyle.Set(LayoutProperties.FlexGrow, 1d);
         UiElement content = Block();
-        content.Add(Block(height: 240));
-        pane.Add(content);
+        content.AddChild(Block(height: 240));
+        pane.AddChild(content);
         UiElement footer = Block(height: 32);
         footer.LocalStyle.Set(LayoutProperties.FlexShrink, 0d);
-        column.Add(pane);
-        column.Add(footer);
-        root.Add(column);
+        column.AddChild(pane);
+        column.AddChild(footer);
+        root.AddChild(column);
         return (root, column, pane, footer);
     }
 
@@ -211,7 +211,7 @@ public sealed class LayoutTailCoverageTests
 
     private static LayoutBox Layout(UiRoot root, UiElement element)
     {
-        Assert.That(root.TryGetLayout(element, out LayoutBox box), Is.True);
+        Assert.That(root.TryGetLayoutBounds(element, out LayoutBox box), Is.True);
         return box;
     }
 }

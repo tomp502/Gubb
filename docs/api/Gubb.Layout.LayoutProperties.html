@@ -1,0 +1,745 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark light">
+    <script src="../theme.js"></script>
+    <title>Class LayoutProperties — Gubb API</title>
+    <link rel="stylesheet" href="styles/docfx.css">
+    <link rel="stylesheet" href="../docs.css">
+    <link rel="stylesheet" href="../code.css">
+    <link rel="stylesheet" href="styles/gubb-api.css">
+    <meta property="docfx:navrel" content="toc.html">
+    <meta property="docfx:tocrel" content="toc.html">
+  <meta property="docfx:rel" content="">
+  
+  </head>
+  <body class="api-reference" data-spy="scroll" data-target="#affix" data-offset="120">
+    <a class="skip-link" href="#content">Skip to content</a>
+    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.1</a></header>
+    <div class="docs-layout">
+      <div class="api-sidebar">
+        <div class="api-search">
+          <form role="search" id="search">
+            <label for="search-query">Search API</label>
+            <input type="search" id="search-query" autocomplete="off" placeholder="Search API">
+          </form>
+          <div id="search-results" class="api-search-results" aria-label="API search results">
+            <div class="search-list">Search Results for <span></span></div>
+            <div class="sr-items" role="region" aria-label="Search results" aria-live="polite" tabindex="0"><p class="api-search-loading">Loading search index…</p></div>
+            <ul id="pagination" data-first="First" data-prev="Previous" data-next="Next" data-last="Last"></ul>
+          </div>
+        </div>
+        <nav class="docs-nav" aria-label="Documentation">
+          <a href="../index.html">Docs home</a>
+          <a href="index.html" aria-current="page">API reference</a>
+          <details class="api-type-menu">
+            <summary>Browse API types</summary>
+            <div class="sidenav hide-when-search" id="sidetoggle">
+              <div id="sidetoc"></div>
+            </div>
+          </details>
+          <details class="guide-menu" open>
+            <summary>Guides</summary>
+            <details class="guide-group">
+              <summary>Get started</summary>
+              <a href="../first-application.html">Your first Gubb app</a>
+              <a href="../form-authoring.html">Three ways to build a form</a>
+              <a href="../layout.html">Let the form resize</a>
+              <a href="../settings-form.html">Settings form</a>
+              <a href="../calculator.html">Calculator</a>
+              <a href="../build-and-distribute.html">Build and distribute</a>
+            </details>
+            <details class="guide-group">
+              <summary>Basics</summary>
+              <a href="../button.html">Button</a>
+              <a href="../label.html">Label</a>
+              <a href="../link-label.html">LinkLabel</a>
+              <a href="../check-box.html">CheckBox</a>
+              <a href="../radio-button.html">RadioButton</a>
+              <a href="../toggle-button.html">ToggleButton</a>
+            </details>
+            <details class="guide-group">
+              <summary>Text &amp; input</summary>
+              <a href="../text-box.html">TextBox</a>
+              <a href="../text-editor.html">TextEditor</a>
+              <a href="../numeric-up-down.html">NumericUpDown</a>
+              <a href="../domain-up-down.html">DomainUpDown</a>
+              <a href="../combo-box.html">ComboBox</a>
+              <a href="../drop-down-list.html">DropDownList</a>
+              <a href="../date-picker.html">DatePicker</a>
+              <a href="../calendar.html">Calendar</a>
+              <a href="../time-picker.html">TimePicker</a>
+              <a href="../colour-field.html">ColourField</a>
+              <a href="../colour-picker.html">ColourPicker</a>
+              <a href="../slider.html">Slider</a>
+            </details>
+            <details class="guide-group">
+              <summary>Lists &amp; data</summary>
+              <a href="../list-box.html">ListBox</a>
+              <a href="../list-view.html">ListView</a>
+              <a href="../tree-view.html">TreeView</a>
+              <a href="../data-grid.html">DataGrid</a>
+              <a href="../property-grid.html">PropertyGrid</a>
+            </details>
+            <details class="guide-group">
+              <summary>Display &amp; commands</summary>
+              <a href="../progress-bar.html">ProgressBar</a>
+              <a href="../image.html">Image</a>
+              <a href="../rectangle.html">Rectangle</a>
+              <a href="../rich-text-view.html">RichTextView</a>
+              <a href="../tool-bar.html">ToolBar</a>
+              <a href="../status-bar.html">StatusBar</a>
+              <a href="../bar-chart.html">BarChart</a>
+            </details>
+            <details class="guide-group">
+              <summary>Containers &amp; custom views</summary>
+              <a href="../tab-view.html">TabView</a>
+              <a href="../group-box.html">GroupBox</a>
+              <a href="../expander.html">Expander</a>
+              <a href="../split-container.html">SplitContainer</a>
+              <a href="../scroll-panel.html">ScrollPanel</a>
+              <a href="../scroll-bar.html">ScrollBar</a>
+              <a href="../scroll-viewport.html">ScrollViewport</a>
+              <a href="../custom-control.html">CustomControl</a>
+              <a href="../ui-file-browser.html">UiFileBrowser</a>
+              <a href="../ui-preview.html">UiPreview</a>
+              <a href="../vulkan-canvas-control.html">VulkanCanvasControl</a>
+              <a href="../hosted-vulkan-control.html">HostedVulkanControl</a>
+            </details>
+            <details class="guide-group">
+              <summary>Application guides</summary>
+              <a href="../components.html">Components</a>
+              <a href="../events.html">Events</a>
+              <a href="../binding.html">Binding</a>
+              <a href="../styling.html">Styling</a>
+              <a href="../themes-and-frames.html">Themes and frames</a>
+              <a href="../windows.html">Windows</a>
+              <a href="../designer.html">Designer</a>
+              <a href="../testing.html">Testing with UiPilot</a>
+              <a href="../recipes.html">Application recipes</a>
+              <a href="../compiled-format.html">Compiled form format</a>
+              <a href="../reference.html">Quick reference</a>
+            </details>
+          </details>
+          <a href="third-party-notices.html">Third-party notices</a>
+          <div id="navbar" class="docfx-navbar-contract" aria-hidden="true" style="display:none"><ul></ul></div>
+        </nav>
+      </div>
+      <main id="content" tabindex="-1" role="main">
+        <div class="api-page">
+          <div class="api-content-layout">
+            <details class="api-member-menu">
+              <summary>On this page</summary>
+              <nav class="bs-docs-sidebar" id="affix" aria-label="Members on this page">
+                <h5>In this article</h5>
+                <div></div>
+              </nav>
+            </details>
+            <div class="article"><article class="content wrap" id="_content" data-uid="Gubb.Layout.LayoutProperties">
+
+
+
+  <h1 id="Gubb_Layout_LayoutProperties" data-uid="Gubb.Layout.LayoutProperties" class="text-break">Class LayoutProperties</h1>
+  <div class="markdown level0 summary"><p>Registered CSS layout properties and their initial values.</p>
+</div>
+  <div class="markdown level0 conceptual"></div>
+  <div class="inheritance">
+    <h5>Inheritance</h5>
+    <div class="level0"><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object">object</a></div>
+    <div class="level1"><span class="xref">LayoutProperties</span></div>
+  </div>
+  <div class="inheritedMembers">
+    <h5>Inherited Members</h5>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals(system-object)">object.Equals(object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals(system-object-system-object)">object.Equals(object, object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.gethashcode">object.GetHashCode()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.gettype">object.GetType()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.memberwiseclone">object.MemberwiseClone()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.referenceequals">object.ReferenceEquals(object, object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.tostring">object.ToString()</a>
+    </div>
+  </div>
+  <h6><strong>Namespace</strong>: <span class="xref">Gubb</span>.<a class="xref" href="Gubb.Layout.html">Layout</a></h6>
+  <h6><strong>Assembly</strong>: Gubb.dll</h6>
+  <h5 id="Gubb_Layout_LayoutProperties_syntax">Syntax</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static class LayoutProperties</code></pre>
+  </div>
+  <h3 id="properties">Properties
+</h3>
+  <a id="Gubb_Layout_LayoutProperties_AlignContent_" data-uid="Gubb.Layout.LayoutProperties.AlignContent*"></a>
+  <h4 id="Gubb_Layout_LayoutProperties_AlignContent" data-uid="Gubb.Layout.LayoutProperties.AlignContent">AlignContent</h4>
+  <div class="markdown level1 summary"><p>Distributes flex lines along the cross axis when wrapping is enabled.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;FlexAlignContent&gt; AlignContent { get; }</code></pre>
+  </div>
+  <a id="Gubb_Layout_LayoutProperties_AlignItems_" data-uid="Gubb.Layout.LayoutProperties.AlignItems*"></a>
+  <h4 id="Gubb_Layout_LayoutProperties_AlignItems" data-uid="Gubb.Layout.LayoutProperties.AlignItems">AlignItems</h4>
+  <div class="markdown level1 summary"><p>Sets the default cross-axis alignment of flex items; defaults to stretch.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;FlexAlignItems&gt; AlignItems { get; }</code></pre>
+  </div>
+  <a id="Gubb_Layout_LayoutProperties_AlignSelf_" data-uid="Gubb.Layout.LayoutProperties.AlignSelf*"></a>
+  <h4 id="Gubb_Layout_LayoutProperties_AlignSelf" data-uid="Gubb.Layout.LayoutProperties.AlignSelf">AlignSelf</h4>
+  <div class="markdown level1 summary"><p>Overrides cross-axis alignment for one flex item.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;FlexAlignSelf&gt; AlignSelf { get; }</code></pre>
+  </div>
+  <a id="Gubb_Layout_LayoutProperties_BorderBottomColor_" data-uid="Gubb.Layout.LayoutProperties.BorderBottomColor*"></a>
+  <h4 id="Gubb_Layout_LayoutProperties_BorderBottomColor" data-uid="Gubb.Layout.LayoutProperties.BorderBottomColor">BorderBottomColor</h4>
+  <div class="markdown level1 summary"><p>Sets the optional opaque RGB colour of the bottom border; null leaves colour resolution to the drawing path.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;RgbColor?&gt; BorderBottomColor { get; }</code></pre>
+  </div>
+  <a id="Gubb_Layout_LayoutProperties_BorderBottomStyle_" data-uid="Gubb.Layout.LayoutProperties.BorderBottomStyle*"></a>
+  <h4 id="Gubb_Layout_LayoutProperties_BorderBottomStyle" data-uid="Gubb.Layout.LayoutProperties.BorderBottomStyle">BorderBottomStyle</h4>
+  <div class="markdown level1 summary"><p>Selects whether the bottom border is drawn.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;LayoutBorderStyle&gt; BorderBottomStyle { get; }</code></pre>
+  </div>
+  <a id="Gubb_Layout_LayoutProperties_BorderBottomWidth_" data-uid="Gubb.Layout.LayoutProperties.BorderBottomWidth*"></a>
+  <h4 id="Gubb_Layout_LayoutProperties_BorderBottomWidth" data-uid="Gubb.Layout.LayoutProperties.BorderBottomWidth">BorderBottomWidth</h4>
+  <div class="markdown level1 summary"><p>Sets the bottom border width in logical pixels, or automatic width where supported.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;LayoutLength&gt; BorderBottomWidth { get; }</code></pre>
+  </div>
+  <a id="Gubb_Layout_LayoutProperties_BorderCollapse_" data-uid="Gubb.Layout.LayoutProperties.BorderCollapse*"></a>
+  <h4 id="Gubb_Layout_LayoutProperties_BorderCollapse" data-uid="Gubb.Layout.LayoutProperties.BorderCollapse">BorderCollapse</h4>
+  <div class="markdown level1 summary"><p>Controls whether table cell borders are separate or share collapsed edges; defaults to separate.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;TableBorderCollapse&gt; BorderCollapse { get; }</code></pre>
+  </div>
+  <a id="Gubb_Layout_LayoutProperties_BorderLeftColor_" data-uid="Gubb.Layout.LayoutProperties.BorderLeftColor*"></a>
+  <h4 id="Gubb_Layout_LayoutProperties_BorderLeftColor" data-uid="Gubb.Layout.LayoutProperties.BorderLeftColor">BorderLeftColor</h4>
+  <div class="markdown level1 summary"><p>Sets the optional opaque RGB colour of the left border; null leaves colour resolution to the drawing path.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;RgbColor?&gt; BorderLeftColor { get; }</code></pre>
+  </div>
+  <a id="Gubb_Layout_LayoutProperties_BorderLeftStyle_" data-uid="Gubb.Layout.LayoutProperties.BorderLeftStyle*"></a>
+  <h4 id="Gubb_Layout_LayoutProperties_BorderLeftStyle" data-uid="Gubb.Layout.LayoutProperties.BorderLeftStyle">BorderLeftStyle</h4>
+  <div class="markdown level1 summary"><p>Selects whether the left border is drawn.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;LayoutBorderStyle&gt; BorderLeftStyle { get; }</code></pre>
+  </div>
+  <a id="Gubb_Layout_LayoutProperties_BorderLeftWidth_" data-uid="Gubb.Layout.LayoutProperties.BorderLeftWidth*"></a>
+  <h4 id="Gubb_Layout_LayoutProperties_BorderLeftWidth" data-uid="Gubb.Layout.LayoutProperties.BorderLeftWidth">BorderLeftWidth</h4>
+  <div class="markdown level1 summary"><p>Sets the left border width in logical pixels, or automatic width where supported.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;LayoutLength&gt; BorderLeftWidth { get; }</code></pre>
+  </div>
+  <a id="Gubb_Layout_LayoutProperties_BorderRightColor_" data-uid="Gubb.Layout.LayoutProperties.BorderRightColor*"></a>
+  <h4 id="Gubb_Layout_LayoutProperties_BorderRightColor" data-uid="Gubb.Layout.LayoutProperties.BorderRightColor">BorderRightColor</h4>
+  <div class="markdown level1 summary"><p>Sets the optional opaque RGB colour of the right border; null leaves colour resolution to the drawing path.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;RgbColor?&gt; BorderRightColor { get; }</code></pre>
+  </div>
+  <a id="Gubb_Layout_LayoutProperties_BorderRightStyle_" data-uid="Gubb.Layout.LayoutProperties.BorderRightStyle*"></a>
+  <h4 id="Gubb_Layout_LayoutProperties_BorderRightStyle" data-uid="Gubb.Layout.LayoutProperties.BorderRightStyle">BorderRightStyle</h4>
+  <div class="markdown level1 summary"><p>Selects whether the right border is drawn.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;LayoutBorderStyle&gt; BorderRightStyle { get; }</code></pre>
+  </div>
+  <a id="Gubb_Layout_LayoutProperties_BorderRightWidth_" data-uid="Gubb.Layout.LayoutProperties.BorderRightWidth*"></a>
+  <h4 id="Gubb_Layout_LayoutProperties_BorderRightWidth" data-uid="Gubb.Layout.LayoutProperties.BorderRightWidth">BorderRightWidth</h4>
+  <div class="markdown level1 summary"><p>Sets the right border width in logical pixels, or automatic width where supported.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;LayoutLength&gt; BorderRightWidth { get; }</code></pre>
+  </div>
+  <a id="Gubb_Layout_LayoutProperties_BorderSpacing_" data-uid="Gubb.Layout.LayoutProperties.BorderSpacing*"></a>
+  <h4 id="Gubb_Layout_LayoutProperties_BorderSpacing" data-uid="Gubb.Layout.LayoutProperties.BorderSpacing">BorderSpacing</h4>
+  <div class="markdown level1 summary"><p>Sets non-negative logical-pixel spacing between separate table borders.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;TableBorderSpacing&gt; BorderSpacing { get; }</code></pre>
+  </div>
+  <a id="Gubb_Layout_LayoutProperties_BorderTopColor_" data-uid="Gubb.Layout.LayoutProperties.BorderTopColor*"></a>
+  <h4 id="Gubb_Layout_LayoutProperties_BorderTopColor" data-uid="Gubb.Layout.LayoutProperties.BorderTopColor">BorderTopColor</h4>
+  <div class="markdown level1 summary"><p>Sets the optional opaque RGB colour of the top border; null leaves colour resolution to the drawing path.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;RgbColor?&gt; BorderTopColor { get; }</code></pre>
+  </div>
+  <a id="Gubb_Layout_LayoutProperties_BorderTopStyle_" data-uid="Gubb.Layout.LayoutProperties.BorderTopStyle*"></a>
+  <h4 id="Gubb_Layout_LayoutProperties_BorderTopStyle" data-uid="Gubb.Layout.LayoutProperties.BorderTopStyle">BorderTopStyle</h4>
+  <div class="markdown level1 summary"><p>Selects whether the top border is drawn.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;LayoutBorderStyle&gt; BorderTopStyle { get; }</code></pre>
+  </div>
+  <a id="Gubb_Layout_LayoutProperties_BorderTopWidth_" data-uid="Gubb.Layout.LayoutProperties.BorderTopWidth*"></a>
+  <h4 id="Gubb_Layout_LayoutProperties_BorderTopWidth" data-uid="Gubb.Layout.LayoutProperties.BorderTopWidth">BorderTopWidth</h4>
+  <div class="markdown level1 summary"><p>Sets the top border width in logical pixels, or automatic width where supported.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;LayoutLength&gt; BorderTopWidth { get; }</code></pre>
+  </div>
+  <a id="Gubb_Layout_LayoutProperties_Bottom_" data-uid="Gubb.Layout.LayoutProperties.Bottom*"></a>
+  <h4 id="Gubb_Layout_LayoutProperties_Bottom" data-uid="Gubb.Layout.LayoutProperties.Bottom">Bottom</h4>
+  <div class="markdown level1 summary"><p>Offsets the bottom edge for relative or absolute positioning; lengths use logical pixels, percentages, em or rem.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;LayoutInset&gt; Bottom { get; }</code></pre>
+  </div>
+  <a id="Gubb_Layout_LayoutProperties_BoxSizing_" data-uid="Gubb.Layout.LayoutProperties.BoxSizing*"></a>
+  <h4 id="Gubb_Layout_LayoutProperties_BoxSizing" data-uid="Gubb.Layout.LayoutProperties.BoxSizing">BoxSizing</h4>
+  <div class="markdown level1 summary"><p>Determines whether width and height include padding and borders; defaults to content-box sizing.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;LayoutBoxSizing&gt; BoxSizing { get; }</code></pre>
+  </div>
+  <a id="Gubb_Layout_LayoutProperties_ColumnGap_" data-uid="Gubb.Layout.LayoutProperties.ColumnGap*"></a>
+  <h4 id="Gubb_Layout_LayoutProperties_ColumnGap" data-uid="Gubb.Layout.LayoutProperties.ColumnGap">ColumnGap</h4>
+  <div class="markdown level1 summary"><p>Sets the non-negative logical-pixel space between columns or flex items.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;double&gt; ColumnGap { get; }</code></pre>
+  </div>
+  <a id="Gubb_Layout_LayoutProperties_Direction_" data-uid="Gubb.Layout.LayoutProperties.Direction*"></a>
+  <h4 id="Gubb_Layout_LayoutProperties_Direction" data-uid="Gubb.Layout.LayoutProperties.Direction">Direction</h4>
+  <div class="markdown level1 summary"><p>Sets the flex main-axis direction; defaults to a left-to-right row.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;FlexDirection&gt; Direction { get; }</code></pre>
+  </div>
+  <a id="Gubb_Layout_LayoutProperties_Display_" data-uid="Gubb.Layout.LayoutProperties.Display*"></a>
+  <h4 id="Gubb_Layout_LayoutProperties_Display" data-uid="Gubb.Layout.LayoutProperties.Display">Display</h4>
+  <div class="markdown level1 summary"><p>Selects inline, block, flex, grid, table, list-item or hidden layout; defaults to inline.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;LayoutDisplay&gt; Display { get; }</code></pre>
+  </div>
+  <a id="Gubb_Layout_LayoutProperties_FlexBasis_" data-uid="Gubb.Layout.LayoutProperties.FlexBasis*"></a>
+  <h4 id="Gubb_Layout_LayoutProperties_FlexBasis" data-uid="Gubb.Layout.LayoutProperties.FlexBasis">FlexBasis</h4>
+  <div class="markdown level1 summary"><p>Sets the flex base size using auto or a finite pixel, percentage, em or rem length.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;LayoutLength&gt; FlexBasis { get; }</code></pre>
+  </div>
+  <h5 id="Gubb_Layout_LayoutProperties_FlexBasis_remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Intrinsic-content keywords are not accepted. A shrinking child in a natural-height flex column must use auto basis.</p>
+</div>
+  <a id="Gubb_Layout_LayoutProperties_FlexGrow_" data-uid="Gubb.Layout.LayoutProperties.FlexGrow*"></a>
+  <h4 id="Gubb_Layout_LayoutProperties_FlexGrow" data-uid="Gubb.Layout.LayoutProperties.FlexGrow">FlexGrow</h4>
+  <div class="markdown level1 summary"><p>Sets the non-negative flex growth factor; defaults to 0.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;double&gt; FlexGrow { get; }</code></pre>
+  </div>
+  <h5 id="Gubb_Layout_LayoutProperties_FlexGrow_remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Every in-flow child in a natural-height flex column must have a growth factor of 0.</p>
+</div>
+  <a id="Gubb_Layout_LayoutProperties_FlexShrink_" data-uid="Gubb.Layout.LayoutProperties.FlexShrink*"></a>
+  <h4 id="Gubb_Layout_LayoutProperties_FlexShrink" data-uid="Gubb.Layout.LayoutProperties.FlexShrink">FlexShrink</h4>
+  <div class="markdown level1 summary"><p>Sets the non-negative flex shrink factor; defaults to 1.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;double&gt; FlexShrink { get; }</code></pre>
+  </div>
+  <a id="Gubb_Layout_LayoutProperties_Gap_" data-uid="Gubb.Layout.LayoutProperties.Gap*"></a>
+  <h4 id="Gubb_Layout_LayoutProperties_Gap" data-uid="Gubb.Layout.LayoutProperties.Gap">Gap</h4>
+  <div class="markdown level1 summary"><p>The legacy scalar gap declaration, which contributes to both axes.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;double&gt; Gap { get; }</code></pre>
+  </div>
+  <h5 id="Gubb_Layout_LayoutProperties_Gap_remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Use <a class="xref" href="Gubb.Layout.LayoutProperties.html#Gubb_Layout_LayoutProperties_RowGap">RowGap</a> or <a class="xref" href="Gubb.Layout.LayoutProperties.html#Gubb_Layout_LayoutProperties_ColumnGap">ColumnGap</a> when the two axes need different spacing. The value is a non-negative logical-pixel length.</p>
+</div>
+  <a id="Gubb_Layout_LayoutProperties_GridColumnEnd_" data-uid="Gubb.Layout.LayoutProperties.GridColumnEnd*"></a>
+  <h4 id="Gubb_Layout_LayoutProperties_GridColumnEnd" data-uid="Gubb.Layout.LayoutProperties.GridColumnEnd">GridColumnEnd</h4>
+  <div class="markdown level1 summary"><p>Sets the item's ending grid line, a track span or automatic placement.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;GridPlacement&gt; GridColumnEnd { get; }</code></pre>
+  </div>
+  <a id="Gubb_Layout_LayoutProperties_GridColumnStart_" data-uid="Gubb.Layout.LayoutProperties.GridColumnStart*"></a>
+  <h4 id="Gubb_Layout_LayoutProperties_GridColumnStart" data-uid="Gubb.Layout.LayoutProperties.GridColumnStart">GridColumnStart</h4>
+  <div class="markdown level1 summary"><p>Sets the item's one-based starting grid line, or automatic placement.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;GridPlacement&gt; GridColumnStart { get; }</code></pre>
+  </div>
+  <a id="Gubb_Layout_LayoutProperties_GridTemplateColumns_" data-uid="Gubb.Layout.LayoutProperties.GridTemplateColumns*"></a>
+  <h4 id="Gubb_Layout_LayoutProperties_GridTemplateColumns" data-uid="Gubb.Layout.LayoutProperties.GridTemplateColumns">GridTemplateColumns</h4>
+  <div class="markdown level1 summary"><p>Defines ordered grid column tracks using logical-pixel widths or zero-minimum fractional weights.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;GridTrackList&gt; GridTemplateColumns { get; }</code></pre>
+  </div>
+  <a id="Gubb_Layout_LayoutProperties_Height_" data-uid="Gubb.Layout.LayoutProperties.Height*"></a>
+  <h4 id="Gubb_Layout_LayoutProperties_Height" data-uid="Gubb.Layout.LayoutProperties.Height">Height</h4>
+  <div class="markdown level1 summary"><p>Sets the element height to auto or a finite pixel, percentage, em or rem length.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;LayoutLength&gt; Height { get; }</code></pre>
+  </div>
+  <h5 id="Gubb_Layout_LayoutProperties_Height_remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>A shrinking child in a natural-height flex column must use auto or a pixel, em or rem height; percentages are unsupported there.</p>
+</div>
+  <a id="Gubb_Layout_LayoutProperties_JustifyContent_" data-uid="Gubb.Layout.LayoutProperties.JustifyContent*"></a>
+  <h4 id="Gubb_Layout_LayoutProperties_JustifyContent" data-uid="Gubb.Layout.LayoutProperties.JustifyContent">JustifyContent</h4>
+  <div class="markdown level1 summary"><p>Distributes flex items along the main axis.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;FlexJustifyContent&gt; JustifyContent { get; }</code></pre>
+  </div>
+  <a id="Gubb_Layout_LayoutProperties_JustifyItems_" data-uid="Gubb.Layout.LayoutProperties.JustifyItems*"></a>
+  <h4 id="Gubb_Layout_LayoutProperties_JustifyItems" data-uid="Gubb.Layout.LayoutProperties.JustifyItems">JustifyItems</h4>
+  <div class="markdown level1 summary"><p>Sets the default alignment of grid items within their cells.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;GridJustifyItems&gt; JustifyItems { get; }</code></pre>
+  </div>
+  <a id="Gubb_Layout_LayoutProperties_JustifySelf_" data-uid="Gubb.Layout.LayoutProperties.JustifySelf*"></a>
+  <h4 id="Gubb_Layout_LayoutProperties_JustifySelf" data-uid="Gubb.Layout.LayoutProperties.JustifySelf">JustifySelf</h4>
+  <div class="markdown level1 summary"><p>Overrides cell alignment for one grid item.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;GridJustifySelf&gt; JustifySelf { get; }</code></pre>
+  </div>
+  <a id="Gubb_Layout_LayoutProperties_Left_" data-uid="Gubb.Layout.LayoutProperties.Left*"></a>
+  <h4 id="Gubb_Layout_LayoutProperties_Left" data-uid="Gubb.Layout.LayoutProperties.Left">Left</h4>
+  <div class="markdown level1 summary"><p>Offsets the left edge for relative or absolute positioning; lengths use logical pixels, percentages, em or rem.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;LayoutInset&gt; Left { get; }</code></pre>
+  </div>
+  <a id="Gubb_Layout_LayoutProperties_ListStyleType_" data-uid="Gubb.Layout.LayoutProperties.ListStyleType*"></a>
+  <h4 id="Gubb_Layout_LayoutProperties_ListStyleType" data-uid="Gubb.Layout.LayoutProperties.ListStyleType">ListStyleType</h4>
+  <div class="markdown level1 summary"><p>Selects the generated marker for list items; defaults to a disc.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;ListStyleType&gt; ListStyleType { get; }</code></pre>
+  </div>
+  <a id="Gubb_Layout_LayoutProperties_MarginBottom_" data-uid="Gubb.Layout.LayoutProperties.MarginBottom*"></a>
+  <h4 id="Gubb_Layout_LayoutProperties_MarginBottom" data-uid="Gubb.Layout.LayoutProperties.MarginBottom">MarginBottom</h4>
+  <div class="markdown level1 summary"><p>Sets bottom margin in non-negative logical pixels, spacing the border box from adjacent flow content.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;double&gt; MarginBottom { get; }</code></pre>
+  </div>
+  <a id="Gubb_Layout_LayoutProperties_MarginLeft_" data-uid="Gubb.Layout.LayoutProperties.MarginLeft*"></a>
+  <h4 id="Gubb_Layout_LayoutProperties_MarginLeft" data-uid="Gubb.Layout.LayoutProperties.MarginLeft">MarginLeft</h4>
+  <div class="markdown level1 summary"><p>Sets left margin in non-negative logical pixels, spacing the border box from adjacent flow content.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;double&gt; MarginLeft { get; }</code></pre>
+  </div>
+  <a id="Gubb_Layout_LayoutProperties_MarginRight_" data-uid="Gubb.Layout.LayoutProperties.MarginRight*"></a>
+  <h4 id="Gubb_Layout_LayoutProperties_MarginRight" data-uid="Gubb.Layout.LayoutProperties.MarginRight">MarginRight</h4>
+  <div class="markdown level1 summary"><p>Sets right margin in non-negative logical pixels, spacing the border box from adjacent flow content.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;double&gt; MarginRight { get; }</code></pre>
+  </div>
+  <a id="Gubb_Layout_LayoutProperties_MarginTop_" data-uid="Gubb.Layout.LayoutProperties.MarginTop*"></a>
+  <h4 id="Gubb_Layout_LayoutProperties_MarginTop" data-uid="Gubb.Layout.LayoutProperties.MarginTop">MarginTop</h4>
+  <div class="markdown level1 summary"><p>Sets top margin in non-negative logical pixels, spacing the border box from adjacent flow content.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;double&gt; MarginTop { get; }</code></pre>
+  </div>
+  <a id="Gubb_Layout_LayoutProperties_MaxHeight_" data-uid="Gubb.Layout.LayoutProperties.MaxHeight*"></a>
+  <h4 id="Gubb_Layout_LayoutProperties_MaxHeight" data-uid="Gubb.Layout.LayoutProperties.MaxHeight">MaxHeight</h4>
+  <div class="markdown level1 summary"><p>Sets the maximum height using a logical length, percentage or <a class="xref" href="Gubb.Layout.LayoutLength.html#Gubb_Layout_LayoutLength_None">None</a>.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;LayoutLength&gt; MaxHeight { get; }</code></pre>
+  </div>
+  <a id="Gubb_Layout_LayoutProperties_MaxWidth_" data-uid="Gubb.Layout.LayoutProperties.MaxWidth*"></a>
+  <h4 id="Gubb_Layout_LayoutProperties_MaxWidth" data-uid="Gubb.Layout.LayoutProperties.MaxWidth">MaxWidth</h4>
+  <div class="markdown level1 summary"><p>Sets the maximum width using a finite pixel, percentage, em or rem length, an intrinsic-content keyword, or <a class="xref" href="Gubb.Layout.LayoutLength.html#Gubb_Layout_LayoutLength_None">None</a>.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;LayoutLength&gt; MaxWidth { get; }</code></pre>
+  </div>
+  <h5 id="Gubb_Layout_LayoutProperties_MaxWidth_remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Intrinsic-content keywords are accepted here, but not for flex basis or height.</p>
+</div>
+  <a id="Gubb_Layout_LayoutProperties_MinHeight_" data-uid="Gubb.Layout.LayoutProperties.MinHeight*"></a>
+  <h4 id="Gubb_Layout_LayoutProperties_MinHeight" data-uid="Gubb.Layout.LayoutProperties.MinHeight">MinHeight</h4>
+  <div class="markdown level1 summary"><p>Sets the minimum height to auto or a finite pixel, percentage, em or rem length.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;LayoutLength&gt; MinHeight { get; }</code></pre>
+  </div>
+  <h5 id="Gubb_Layout_LayoutProperties_MinHeight_remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>A shrinking child in a natural-height flex column must use auto or a pixel, em or rem minimum; percentages are unsupported there.</p>
+</div>
+  <a id="Gubb_Layout_LayoutProperties_MinWidth_" data-uid="Gubb.Layout.LayoutProperties.MinWidth*"></a>
+  <h4 id="Gubb_Layout_LayoutProperties_MinWidth" data-uid="Gubb.Layout.LayoutProperties.MinWidth">MinWidth</h4>
+  <div class="markdown level1 summary"><p>Sets the minimum width using auto, a logical length, a percentage or an intrinsic-content keyword.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;LayoutLength&gt; MinWidth { get; }</code></pre>
+  </div>
+  <a id="Gubb_Layout_LayoutProperties_Order_" data-uid="Gubb.Layout.LayoutProperties.Order*"></a>
+  <h4 id="Gubb_Layout_LayoutProperties_Order" data-uid="Gubb.Layout.LayoutProperties.Order">Order</h4>
+  <div class="markdown level1 summary"><p>Controls the order of an element within a flex or grid container; defaults to 0.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;int&gt; Order { get; }</code></pre>
+  </div>
+  <a id="Gubb_Layout_LayoutProperties_OverflowX_" data-uid="Gubb.Layout.LayoutProperties.OverflowX*"></a>
+  <h4 id="Gubb_Layout_LayoutProperties_OverflowX" data-uid="Gubb.Layout.LayoutProperties.OverflowX">OverflowX</h4>
+  <div class="markdown level1 summary"><p>Controls horizontal overflow and scroll viewport behaviour.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;OverflowMode&gt; OverflowX { get; }</code></pre>
+  </div>
+  <a id="Gubb_Layout_LayoutProperties_OverflowY_" data-uid="Gubb.Layout.LayoutProperties.OverflowY*"></a>
+  <h4 id="Gubb_Layout_LayoutProperties_OverflowY" data-uid="Gubb.Layout.LayoutProperties.OverflowY">OverflowY</h4>
+  <div class="markdown level1 summary"><p>Controls vertical overflow and scroll viewport behaviour.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;OverflowMode&gt; OverflowY { get; }</code></pre>
+  </div>
+  <a id="Gubb_Layout_LayoutProperties_PaddingBottom_" data-uid="Gubb.Layout.LayoutProperties.PaddingBottom*"></a>
+  <h4 id="Gubb_Layout_LayoutProperties_PaddingBottom" data-uid="Gubb.Layout.LayoutProperties.PaddingBottom">PaddingBottom</h4>
+  <div class="markdown level1 summary"><p>Sets bottom padding in non-negative logical pixels, increasing the space between content and border.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;double&gt; PaddingBottom { get; }</code></pre>
+  </div>
+  <a id="Gubb_Layout_LayoutProperties_PaddingLeft_" data-uid="Gubb.Layout.LayoutProperties.PaddingLeft*"></a>
+  <h4 id="Gubb_Layout_LayoutProperties_PaddingLeft" data-uid="Gubb.Layout.LayoutProperties.PaddingLeft">PaddingLeft</h4>
+  <div class="markdown level1 summary"><p>Sets left padding in non-negative logical pixels, increasing the space between content and border.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;double&gt; PaddingLeft { get; }</code></pre>
+  </div>
+  <a id="Gubb_Layout_LayoutProperties_PaddingRight_" data-uid="Gubb.Layout.LayoutProperties.PaddingRight*"></a>
+  <h4 id="Gubb_Layout_LayoutProperties_PaddingRight" data-uid="Gubb.Layout.LayoutProperties.PaddingRight">PaddingRight</h4>
+  <div class="markdown level1 summary"><p>Sets right padding in non-negative logical pixels, increasing the space between content and border.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;double&gt; PaddingRight { get; }</code></pre>
+  </div>
+  <a id="Gubb_Layout_LayoutProperties_PaddingTop_" data-uid="Gubb.Layout.LayoutProperties.PaddingTop*"></a>
+  <h4 id="Gubb_Layout_LayoutProperties_PaddingTop" data-uid="Gubb.Layout.LayoutProperties.PaddingTop">PaddingTop</h4>
+  <div class="markdown level1 summary"><p>Sets top padding in non-negative logical pixels, increasing the space between content and border.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;double&gt; PaddingTop { get; }</code></pre>
+  </div>
+  <a id="Gubb_Layout_LayoutProperties_Position_" data-uid="Gubb.Layout.LayoutProperties.Position*"></a>
+  <h4 id="Gubb_Layout_LayoutProperties_Position" data-uid="Gubb.Layout.LayoutProperties.Position">Position</h4>
+  <div class="markdown level1 summary"><p>Controls normal-flow, relative or absolute positioning; defaults to <a class="xref" href="Gubb.Layout.PositionMode.html#Gubb_Layout_PositionMode_Static">Static</a>.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;PositionMode&gt; Position { get; }</code></pre>
+  </div>
+  <a id="Gubb_Layout_LayoutProperties_Right_" data-uid="Gubb.Layout.LayoutProperties.Right*"></a>
+  <h4 id="Gubb_Layout_LayoutProperties_Right" data-uid="Gubb.Layout.LayoutProperties.Right">Right</h4>
+  <div class="markdown level1 summary"><p>Offsets the right edge for relative or absolute positioning; lengths use logical pixels, percentages, em or rem.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;LayoutInset&gt; Right { get; }</code></pre>
+  </div>
+  <a id="Gubb_Layout_LayoutProperties_RowGap_" data-uid="Gubb.Layout.LayoutProperties.RowGap*"></a>
+  <h4 id="Gubb_Layout_LayoutProperties_RowGap" data-uid="Gubb.Layout.LayoutProperties.RowGap">RowGap</h4>
+  <div class="markdown level1 summary"><p>Sets the non-negative logical-pixel space between rows or flex lines.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;double&gt; RowGap { get; }</code></pre>
+  </div>
+  <a id="Gubb_Layout_LayoutProperties_TableLayout_" data-uid="Gubb.Layout.LayoutProperties.TableLayout*"></a>
+  <h4 id="Gubb_Layout_LayoutProperties_TableLayout" data-uid="Gubb.Layout.LayoutProperties.TableLayout">TableLayout</h4>
+  <div class="markdown level1 summary"><p>Selects content-based or fixed table column sizing.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;TableLayoutMode&gt; TableLayout { get; }</code></pre>
+  </div>
+  <a id="Gubb_Layout_LayoutProperties_Top_" data-uid="Gubb.Layout.LayoutProperties.Top*"></a>
+  <h4 id="Gubb_Layout_LayoutProperties_Top" data-uid="Gubb.Layout.LayoutProperties.Top">Top</h4>
+  <div class="markdown level1 summary"><p>Offsets the top edge for relative or absolute positioning; lengths use logical pixels, percentages, em or rem.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;LayoutInset&gt; Top { get; }</code></pre>
+  </div>
+  <a id="Gubb_Layout_LayoutProperties_VerticalAlign_" data-uid="Gubb.Layout.LayoutProperties.VerticalAlign*"></a>
+  <h4 id="Gubb_Layout_LayoutProperties_VerticalAlign" data-uid="Gubb.Layout.LayoutProperties.VerticalAlign">VerticalAlign</h4>
+  <div class="markdown level1 summary"><p>Sets the vertical alignment of content in table cells; defaults to the text baseline.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;TableVerticalAlign&gt; VerticalAlign { get; }</code></pre>
+  </div>
+  <a id="Gubb_Layout_LayoutProperties_Width_" data-uid="Gubb.Layout.LayoutProperties.Width*"></a>
+  <h4 id="Gubb_Layout_LayoutProperties_Width" data-uid="Gubb.Layout.LayoutProperties.Width">Width</h4>
+  <div class="markdown level1 summary"><p>Sets the element width using auto, a logical length, a percentage or an intrinsic-content keyword.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;LayoutLength&gt; Width { get; }</code></pre>
+  </div>
+  <a id="Gubb_Layout_LayoutProperties_Wrap_" data-uid="Gubb.Layout.LayoutProperties.Wrap*"></a>
+  <h4 id="Gubb_Layout_LayoutProperties_Wrap" data-uid="Gubb.Layout.LayoutProperties.Wrap">Wrap</h4>
+  <div class="markdown level1 summary"><p>Controls whether flex items can form additional lines; defaults to no wrapping.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;FlexWrap&gt; Wrap { get; }</code></pre>
+  </div>
+  <a id="Gubb_Layout_LayoutProperties_ZIndex_" data-uid="Gubb.Layout.LayoutProperties.ZIndex*"></a>
+  <h4 id="Gubb_Layout_LayoutProperties_ZIndex" data-uid="Gubb.Layout.LayoutProperties.ZIndex">ZIndex</h4>
+  <div class="markdown level1 summary"><p>Sets an optional integer paint-order level; elements with a higher value paint above lower values.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static StyleProperty&lt;int?&gt; ZIndex { get; }</code></pre>
+  </div>
+
+</article></div>
+          </div>
+        </div>
+        <footer>Gubb 0.8.1 · APIs and compiled form formats may change.</footer>
+      </main>
+    </div>
+    <script src="styles/docfx.vendor.min.js"></script>
+    <script src="styles/main.js"></script>
+    <script src="styles/docfx.js"></script>
+  </body>
+</html>

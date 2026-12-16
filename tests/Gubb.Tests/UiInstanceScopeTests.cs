@@ -10,17 +10,17 @@ public sealed class UiInstanceScopeTests
     public void Child_membership_and_removal_use_reference_identity()
     {
         using var root = new UiRoot();
-        root.Attach(static () => { });
+        root.AttachWithChangeDetails(static (_, _) => { });
         try
         {
             var parent = new UiElement();
             var otherParent = new UiElement();
-            root.Add(parent);
-            root.Add(otherParent);
+            root.AddChild(parent);
+            root.AddChild(otherParent);
             var first = new EqualUiElement();
             var second = new EqualUiElement();
-            parent.Add(first);
-            parent.Add(second);
+            parent.AddChild(first);
+            parent.AddChild(second);
 
             Assert.That(first, Is.EqualTo(second));
             Assert.That(first.Parent, Is.SameAs(parent));
@@ -28,11 +28,11 @@ public sealed class UiInstanceScopeTests
             Assert.That(parent.Children[0], Is.SameAs(first));
             Assert.That(parent.Children[1], Is.SameAs(second));
 
-            Assert.That(parent.Remove(second), Is.True);
+            Assert.That(parent.RemoveChild(second), Is.True);
             Assert.That(second.Parent, Is.Null);
 
-            otherParent.Add(second);
-            Assert.That(parent.Remove(second), Is.False);
+            otherParent.AddChild(second);
+            Assert.That(parent.RemoveChild(second), Is.False);
             Assert.That(second.Parent, Is.SameAs(otherParent));
             Assert.That(otherParent.Children, Has.Count.EqualTo(1));
             Assert.That(otherParent.Children[0], Is.SameAs(second));
@@ -41,7 +41,7 @@ public sealed class UiInstanceScopeTests
             Assert.That(parent.Children[0], Is.SameAs(first));
 
             var impostor = new EqualUiElement();
-            Assert.That(parent.Remove(impostor), Is.False);
+            Assert.That(parent.RemoveChild(impostor), Is.False);
             Assert.That(impostor.Parent, Is.Null);
             Assert.That(second.Parent, Is.SameAs(otherParent));
             Assert.That(parent.Children, Has.Count.EqualTo(1));
@@ -54,24 +54,24 @@ public sealed class UiInstanceScopeTests
     public void Failed_attachment_rolls_back_only_the_exact_new_child()
     {
         using var root = new UiRoot();
-        root.Attach(static () => { });
+        root.AttachWithChangeDetails(static (_, _) => { });
         try
         {
             var parent = new UiElement();
-            root.Add(parent);
+            root.AddChild(parent);
             var first = new EqualUiElement();
             var failure = new InvalidOperationException("Expected attachment failure.");
             var failing = new EqualUiElement { AttachFailure = failure };
-            parent.Add(first);
+            parent.AddChild(first);
 
-            var thrown = Assert.Throws<InvalidOperationException>(() => parent.Add(failing));
+            var thrown = Assert.Throws<InvalidOperationException>(() => parent.AddChild(failing));
             Assert.That(thrown, Is.SameAs(failure));
 
             Assert.That(first.Parent, Is.SameAs(parent));
             Assert.That(failing.Parent, Is.Null);
             Assert.That(parent.Children, Has.Count.EqualTo(1));
             Assert.That(parent.Children[0], Is.SameAs(first));
-            Assert.That(parent.Remove(first), Is.True);
+            Assert.That(parent.RemoveChild(first), Is.True);
             Assert.That(first.Parent, Is.Null);
         }
         finally { root.Detach(); }
@@ -82,12 +82,12 @@ public sealed class UiInstanceScopeTests
     {
         using var root = new UiRoot();
         var first = new UiElement { Id = "shared" };
-        root.Add(first);
+        root.AddChild(first);
         var incoming = new UiElement();
         var duplicate = new UiElement { Id = "shared" };
-        incoming.Add(duplicate);
+        incoming.AddChild(duplicate);
 
-        Assert.Throws<InvalidOperationException>(() => root.Add(incoming));
+        Assert.Throws<InvalidOperationException>(() => root.AddChild(incoming));
         Assert.That(incoming.Parent, Is.Null);
         Assert.That(duplicate.Parent, Is.SameAs(incoming));
         Assert.That(root.Children, Is.EqualTo(new UiNode[] { first }));
@@ -99,8 +99,8 @@ public sealed class UiInstanceScopeTests
         using var root = new UiRoot();
         var first = new UiElement { Id = "first" };
         var second = new UiElement { Id = "second" };
-        root.Add(first);
-        root.Add(second);
+        root.AddChild(first);
+        root.AddChild(second);
         Assert.Throws<InvalidOperationException>(() => second.Id = "first");
         Assert.That(second.Id, Is.EqualTo("second"));
     }
@@ -111,11 +111,11 @@ public sealed class UiInstanceScopeTests
         using var root = new UiRoot();
         var left = new UiInstance();
         var right = new UiInstance();
-        left.Add(new UiElement { Id = "item" });
-        right.Add(new UiElement { Id = "item" });
-        root.Add(left);
-        root.Add(right);
-        Assert.Throws<InvalidOperationException>(() => left.Add(new UiElement { Id = "item" }));
+        left.AddChild(new UiElement { Id = "item" });
+        right.AddChild(new UiElement { Id = "item" });
+        root.AddChild(left);
+        root.AddChild(right);
+        Assert.Throws<InvalidOperationException>(() => left.AddChild(new UiElement { Id = "item" }));
         Assert.That(left.Children, Has.Count.EqualTo(1));
         Assert.That(right.Children, Has.Count.EqualTo(1));
     }
@@ -128,21 +128,21 @@ public sealed class UiInstanceScopeTests
         var secondParent = new UiElement();
         var subtree = new UiElement { Id = "moving" };
         var child = new UiElement { Id = "nested" };
-        subtree.Add(child);
-        root.Add(firstParent);
-        root.Add(secondParent);
-        firstParent.Add(subtree);
+        subtree.AddChild(child);
+        root.AddChild(firstParent);
+        root.AddChild(secondParent);
+        firstParent.AddChild(subtree);
         child.Tag = "kept";
-        Assert.That(firstParent.Remove(subtree), Is.True);
+        Assert.That(firstParent.RemoveChild(subtree), Is.True);
         Assert.That(subtree.Parent, Is.Null);
         Assert.That(child.Tag, Is.EqualTo("kept"));
         var conflict = new UiElement { Id = "moving" };
-        secondParent.Add(conflict);
+        secondParent.AddChild(conflict);
 
-        Assert.Throws<InvalidOperationException>(() => secondParent.Add(subtree));
+        Assert.Throws<InvalidOperationException>(() => secondParent.AddChild(subtree));
         Assert.That(subtree.Parent, Is.Null);
-        secondParent.Remove(conflict);
-        secondParent.Add(subtree);
+        secondParent.RemoveChild(conflict);
+        secondParent.AddChild(subtree);
         Assert.That(subtree.Parent, Is.SameAs(secondParent));
         Assert.That(child.Parent, Is.SameAs(subtree));
     }
@@ -153,12 +153,12 @@ public sealed class UiInstanceScopeTests
         using var root = new UiRoot();
         var parent = new UiElement();
         var child = new UiElement { Id = "child" };
-        parent.Add(child);
-        root.Add(parent);
+        parent.AddChild(child);
+        root.AddChild(parent);
         parent.Dispose();
         Assert.That(parent.IsDisposed, Is.True);
         Assert.That(child.IsDisposed, Is.True);
-        Assert.Throws<ObjectDisposedException>(() => root.Add(parent));
+        Assert.Throws<ObjectDisposedException>(() => root.AddChild(parent));
         Assert.That(root.Children, Is.Empty);
     }
 

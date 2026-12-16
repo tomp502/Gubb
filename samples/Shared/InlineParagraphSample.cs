@@ -34,7 +34,7 @@ internal sealed class InlineParagraphSample : IDisposable
         _instance = _prepared.Instance;
         eventInstance = _instance;
         Root.SetStyleSheets([_prepared.StyleSheet]);
-        Root.Add(_instance);
+        Root.AddChild(_instance);
         _paragraph = _instance.Find<UiElement>("paragraph")!;
         _span = _instance.Find<UiElement>("span")!;
         _before = (UiText)_paragraph.Children[0];
@@ -74,7 +74,7 @@ internal sealed class InlineParagraphSample : IDisposable
         {
             var instance = getInstance()!;
             instance.Find<Label>("status")!.Text = $"Following Button clicked. {DescribeLayout(instance)}";
-            string spanBounds = Root.TryGetLayout(_span, out var spanBox)
+            string spanBounds = Root.TryGetLayoutBounds(_span, out var spanBox)
                 ? $"{spanBox.BorderBox.X:0.#},{spanBox.BorderBox.Y:0.#} {spanBox.BorderBox.Width:0.#}×{spanBox.BorderBox.Height:0.#}"
                 : "no geometry";
             Console.WriteLine($"Inline paragraph fragments: {FormatFragments(_paragraph)}; span bounds: {spanBounds}; span fragments: {FormatFragments(_span)}");
@@ -91,7 +91,7 @@ internal sealed class InlineParagraphSample : IDisposable
     {
         Root.TryGetLayoutFragments(_paragraph, out var paragraphFragments);
         bool hasSpan = Root.TryGetLayoutFragments(_span, out var spanFragments);
-        string spanInfo = hasSpan && Root.TryGetLayout(_span, out var box)
+        string spanInfo = hasSpan && Root.TryGetLayoutBounds(_span, out var box)
             ? $"span {spanFragments.Count} fragment(s), bounds {box.BorderBox.X:0.#},{box.BorderBox.Y:0.#} {box.BorderBox.Width:0.#}×{box.BorderBox.Height:0.#}"
             : "span has no geometry";
         return $"Paragraph {paragraphFragments.Count} line fragment(s); {spanInfo}. Click Toggle colour to recolour without reflow.";

@@ -1,0 +1,1126 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark light">
+    <script src="../theme.js"></script>
+    <title>Class ListView — Gubb API</title>
+    <link rel="stylesheet" href="styles/docfx.css">
+    <link rel="stylesheet" href="../docs.css">
+    <link rel="stylesheet" href="../code.css">
+    <link rel="stylesheet" href="styles/gubb-api.css">
+    <meta property="docfx:navrel" content="toc.html">
+    <meta property="docfx:tocrel" content="toc.html">
+  <meta property="docfx:rel" content="">
+  
+  </head>
+  <body class="api-reference" data-spy="scroll" data-target="#affix" data-offset="120">
+    <a class="skip-link" href="#content">Skip to content</a>
+    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.1</a></header>
+    <div class="docs-layout">
+      <div class="api-sidebar">
+        <div class="api-search">
+          <form role="search" id="search">
+            <label for="search-query">Search API</label>
+            <input type="search" id="search-query" autocomplete="off" placeholder="Search API">
+          </form>
+          <div id="search-results" class="api-search-results" aria-label="API search results">
+            <div class="search-list">Search Results for <span></span></div>
+            <div class="sr-items" role="region" aria-label="Search results" aria-live="polite" tabindex="0"><p class="api-search-loading">Loading search index…</p></div>
+            <ul id="pagination" data-first="First" data-prev="Previous" data-next="Next" data-last="Last"></ul>
+          </div>
+        </div>
+        <nav class="docs-nav" aria-label="Documentation">
+          <a href="../index.html">Docs home</a>
+          <a href="index.html" aria-current="page">API reference</a>
+          <details class="api-type-menu">
+            <summary>Browse API types</summary>
+            <div class="sidenav hide-when-search" id="sidetoggle">
+              <div id="sidetoc"></div>
+            </div>
+          </details>
+          <details class="guide-menu" open>
+            <summary>Guides</summary>
+            <details class="guide-group">
+              <summary>Get started</summary>
+              <a href="../first-application.html">Your first Gubb app</a>
+              <a href="../form-authoring.html">Three ways to build a form</a>
+              <a href="../layout.html">Let the form resize</a>
+              <a href="../settings-form.html">Settings form</a>
+              <a href="../calculator.html">Calculator</a>
+              <a href="../build-and-distribute.html">Build and distribute</a>
+            </details>
+            <details class="guide-group">
+              <summary>Basics</summary>
+              <a href="../button.html">Button</a>
+              <a href="../label.html">Label</a>
+              <a href="../link-label.html">LinkLabel</a>
+              <a href="../check-box.html">CheckBox</a>
+              <a href="../radio-button.html">RadioButton</a>
+              <a href="../toggle-button.html">ToggleButton</a>
+            </details>
+            <details class="guide-group">
+              <summary>Text &amp; input</summary>
+              <a href="../text-box.html">TextBox</a>
+              <a href="../text-editor.html">TextEditor</a>
+              <a href="../numeric-up-down.html">NumericUpDown</a>
+              <a href="../domain-up-down.html">DomainUpDown</a>
+              <a href="../combo-box.html">ComboBox</a>
+              <a href="../drop-down-list.html">DropDownList</a>
+              <a href="../date-picker.html">DatePicker</a>
+              <a href="../calendar.html">Calendar</a>
+              <a href="../time-picker.html">TimePicker</a>
+              <a href="../colour-field.html">ColourField</a>
+              <a href="../colour-picker.html">ColourPicker</a>
+              <a href="../slider.html">Slider</a>
+            </details>
+            <details class="guide-group">
+              <summary>Lists &amp; data</summary>
+              <a href="../list-box.html">ListBox</a>
+              <a href="../list-view.html">ListView</a>
+              <a href="../tree-view.html">TreeView</a>
+              <a href="../data-grid.html">DataGrid</a>
+              <a href="../property-grid.html">PropertyGrid</a>
+            </details>
+            <details class="guide-group">
+              <summary>Display &amp; commands</summary>
+              <a href="../progress-bar.html">ProgressBar</a>
+              <a href="../image.html">Image</a>
+              <a href="../rectangle.html">Rectangle</a>
+              <a href="../rich-text-view.html">RichTextView</a>
+              <a href="../tool-bar.html">ToolBar</a>
+              <a href="../status-bar.html">StatusBar</a>
+              <a href="../bar-chart.html">BarChart</a>
+            </details>
+            <details class="guide-group">
+              <summary>Containers &amp; custom views</summary>
+              <a href="../tab-view.html">TabView</a>
+              <a href="../group-box.html">GroupBox</a>
+              <a href="../expander.html">Expander</a>
+              <a href="../split-container.html">SplitContainer</a>
+              <a href="../scroll-panel.html">ScrollPanel</a>
+              <a href="../scroll-bar.html">ScrollBar</a>
+              <a href="../scroll-viewport.html">ScrollViewport</a>
+              <a href="../custom-control.html">CustomControl</a>
+              <a href="../ui-file-browser.html">UiFileBrowser</a>
+              <a href="../ui-preview.html">UiPreview</a>
+              <a href="../vulkan-canvas-control.html">VulkanCanvasControl</a>
+              <a href="../hosted-vulkan-control.html">HostedVulkanControl</a>
+            </details>
+            <details class="guide-group">
+              <summary>Application guides</summary>
+              <a href="../components.html">Components</a>
+              <a href="../events.html">Events</a>
+              <a href="../binding.html">Binding</a>
+              <a href="../styling.html">Styling</a>
+              <a href="../themes-and-frames.html">Themes and frames</a>
+              <a href="../windows.html">Windows</a>
+              <a href="../designer.html">Designer</a>
+              <a href="../testing.html">Testing with UiPilot</a>
+              <a href="../recipes.html">Application recipes</a>
+              <a href="../compiled-format.html">Compiled form format</a>
+              <a href="../reference.html">Quick reference</a>
+            </details>
+          </details>
+          <a href="third-party-notices.html">Third-party notices</a>
+          <div id="navbar" class="docfx-navbar-contract" aria-hidden="true" style="display:none"><ul></ul></div>
+        </nav>
+      </div>
+      <main id="content" tabindex="-1" role="main">
+        <div class="api-page">
+          <div class="api-content-layout">
+            <details class="api-member-menu">
+              <summary>On this page</summary>
+              <nav class="bs-docs-sidebar" id="affix" aria-label="Members on this page">
+                <h5>In this article</h5>
+                <div></div>
+              </nav>
+            </details>
+            <div class="article"><article class="content wrap" id="_content" data-uid="Gubb.Controls.ListView">
+
+
+
+  <h1 id="Gubb_Controls_ListView" data-uid="Gubb.Controls.ListView" class="text-break">Class ListView</h1>
+  <div class="markdown level0 summary"><p>A retained report list with resizable columns, row checks and single or extended selection.</p>
+</div>
+  <div class="markdown level0 conceptual"></div>
+  <div class="inheritance">
+    <h5>Inheritance</h5>
+    <div class="level0"><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object">object</a></div>
+    <div class="level1"><a class="xref" href="Gubb.Ui.UiNode.html">UiNode</a></div>
+    <div class="level2"><a class="xref" href="Gubb.Ui.UiElement.html">UiElement</a></div>
+    <div class="level3"><span class="xref">ListView</span></div>
+  </div>
+  <div class="implements">
+    <h5>Implements</h5>
+    <div><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.idisposable">IDisposable</a></div>
+  </div>
+  <div class="inheritedMembers">
+    <h5>Inherited Members</h5>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_Tag">UiElement.Tag</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_Id">UiElement.Id</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_Classes">UiElement.Classes</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_InlineStyle">UiElement.InlineStyle</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_LocalStyle">UiElement.LocalStyle</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_IsHovered">UiElement.IsHovered</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_IsActive">UiElement.IsActive</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_IsFocused">UiElement.IsFocused</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_IsEnabled">UiElement.IsEnabled</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_TableColumnSpan">UiElement.TableColumnSpan</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_TableRowSpan">UiElement.TableRowSpan</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_ScrollOffsetY">UiElement.ScrollOffsetY</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_ScrollOffsetX">UiElement.ScrollOffsetX</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_ScrollBy_System_Double_">UiElement.ScrollBy(double)</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_ScrollBy_System_Double_System_Double_">UiElement.ScrollBy(double, double)</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_ScrollTo_System_Double_">UiElement.ScrollTo(double)</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_ScrollTo_System_Double_System_Double_">UiElement.ScrollTo(double, double)</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_AddClass_System_String_">UiElement.AddClass(string)</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_RemoveClass_System_String_">UiElement.RemoveClass(string)</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_SetClasses_System_Collections_Generic_IEnumerable_System_String__">UiElement.SetClasses(IEnumerable&lt;string&gt;)</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_TryGetEffectiveStyle__1_Gubb_Styling_StyleProperty___0__Gubb_Styling_EffectiveStyle___0___">UiElement.TryGetEffectiveStyle&lt;T&gt;(StyleProperty&lt;T&gt;, out EffectiveStyle&lt;T&gt;)</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_OnTreeAttached">UiElement.OnTreeAttached()</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_OnTreeDetaching">UiElement.OnTreeDetaching()</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_VerifyOwnerThreadAccess">UiElement.VerifyOwnerThreadAccess()</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_PointerWheel">UiElement.PointerWheel</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_OnPointerWheel_Gubb_Ui_UiPointerWheelEventArgs_">UiElement.OnPointerWheel(UiPointerWheelEventArgs)</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_InvalidatePaint">UiElement.InvalidatePaint()</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_InvalidateMeasure">UiElement.InvalidateMeasure()</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_MeasureIntrinsicContent_Gubb_Controls_CustomControlMeasureInput_">UiElement.MeasureIntrinsicContent(CustomControlMeasureInput)</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_BuildContentDrawing_Gubb_Controls_CustomControlPaintInput_Gubb_Controls_CustomDrawingBuilder_">UiElement.BuildContentDrawing(CustomControlPaintInput, CustomDrawingBuilder)</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_GetPlainTextContent">UiElement.GetPlainTextContent()</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_SetPlainTextContent_System_String_">UiElement.SetPlainTextContent(string)</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiNode.html#Gubb_Ui_UiNode_Parent">UiNode.Parent</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiNode.html#Gubb_Ui_UiNode_Children">UiNode.Children</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiNode.html#Gubb_Ui_UiNode_IsDisposed">UiNode.IsDisposed</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiNode.html#Gubb_Ui_UiNode_AddChild_Gubb_Ui_UiNode_">UiNode.AddChild(UiNode)</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiNode.html#Gubb_Ui_UiNode_InsertChild_System_Int32_Gubb_Ui_UiNode_">UiNode.InsertChild(int, UiNode)</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiNode.html#Gubb_Ui_UiNode_RemoveChild_Gubb_Ui_UiNode_">UiNode.RemoveChild(UiNode)</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiNode.html#Gubb_Ui_UiNode_Dispose">UiNode.Dispose()</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiNode.html#Gubb_Ui_UiNode_DisposeCore">UiNode.DisposeCore()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals(system-object)">object.Equals(object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals(system-object-system-object)">object.Equals(object, object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.gethashcode">object.GetHashCode()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.gettype">object.GetType()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.memberwiseclone">object.MemberwiseClone()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.referenceequals">object.ReferenceEquals(object, object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.tostring">object.ToString()</a>
+    </div>
+  </div>
+  <h6><strong>Namespace</strong>: <span class="xref">Gubb</span>.<a class="xref" href="Gubb.Controls.html">Controls</a></h6>
+  <h6><strong>Assembly</strong>: Gubb.dll</h6>
+  <h5 id="Gubb_Controls_ListView_syntax">Syntax</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public class ListView : UiElement, IDisposable</code></pre>
+  </div>
+  <h5 id="Gubb_Controls_ListView_remarks"><strong>Remarks</strong></h5>
+  <div class="markdown level0 remarks"><p>All members are accessed on the UI thread that owns this element. Column widths, selection and rows are owned by the view. Row and selection accessors return read-only snapshots. The viewport scrolls horizontally when total column width exceeds its available width; adjust columns with <a class="xref" href="Gubb.Controls.ListView.html#Gubb_Controls_ListView_SetColumnWidths_System_Collections_Generic_IReadOnlyList_System_Double__">SetColumnWidths(IReadOnlyList&lt;double&gt;)</a>.</p>
+</div>
+  <h3 id="constructors">Constructors
+</h3>
+  <a id="Gubb_Controls_ListView__ctor_" data-uid="Gubb.Controls.ListView.#ctor*"></a>
+  <h4 id="Gubb_Controls_ListView__ctor_Gubb_Compilation_CompiledControlConstruction_" data-uid="Gubb.Controls.ListView.#ctor(Gubb.Compilation.CompiledControlConstruction)">ListView(CompiledControlConstruction)</h4>
+  <div class="markdown level1 summary"><p>Initialises a list view from the compiled model supplied by Gubb's control factory.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">protected ListView(CompiledControlConstruction construction)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Compilation.CompiledControlConstruction.html">CompiledControlConstruction</a></td>
+        <td><span class="parametername">construction</span></td>
+        <td><p>The factory construction data containing the column definitions.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Controls_ListView__ctor_" data-uid="Gubb.Controls.ListView.#ctor*"></a>
+  <h4 id="Gubb_Controls_ListView__ctor_System_Collections_Generic_IEnumerable_Gubb_Controls_ListViewColumn__" data-uid="Gubb.Controls.ListView.#ctor(System.Collections.Generic.IEnumerable{Gubb.Controls.ListViewColumn})">ListView(IEnumerable&lt;ListViewColumn&gt;)</h4>
+  <div class="markdown level1 summary"><p>Creates a list view with the supplied columns and their initial widths.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public ListView(IEnumerable&lt;ListViewColumn&gt; columns)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ienumerable-1">IEnumerable</a>&lt;<a class="xref" href="Gubb.Controls.ListViewColumn.html">ListViewColumn</a>&gt;</td>
+        <td><span class="parametername">columns</span></td>
+        <td><p>At least one non-null column definition.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p><code class="paramref">columns</code> is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentexception">ArgumentException</a></td>
+        <td><p>The sequence is empty, contains a null column, or has widths whose positive finite sum cannot be represented.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h3 id="properties">Properties
+</h3>
+  <a id="Gubb_Controls_ListView_CheckBoxes_" data-uid="Gubb.Controls.ListView.CheckBoxes*"></a>
+  <h4 id="Gubb_Controls_ListView_CheckBoxes" data-uid="Gubb.Controls.ListView.CheckBoxes">CheckBoxes</h4>
+  <div class="markdown level1 summary"><p>Gets or sets whether rows display check boxes.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public bool CheckBoxes { get; set; }</code></pre>
+  </div>
+  <a id="Gubb_Controls_ListView_Columns_" data-uid="Gubb.Controls.ListView.Columns*"></a>
+  <h4 id="Gubb_Controls_ListView_Columns" data-uid="Gubb.Controls.ListView.Columns">Columns</h4>
+  <div class="markdown level1 summary"><p>Gets the immutable column definitions and their initial widths.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public IReadOnlyList&lt;ListViewColumn&gt; Columns { get; }</code></pre>
+  </div>
+  <a id="Gubb_Controls_ListView_CurrentColumnWidths_" data-uid="Gubb.Controls.ListView.CurrentColumnWidths*"></a>
+  <h4 id="Gubb_Controls_ListView_CurrentColumnWidths" data-uid="Gubb.Controls.ListView.CurrentColumnWidths">CurrentColumnWidths</h4>
+  <div class="markdown level1 summary"><p>Gets a read-only snapshot of the currently applied column widths.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public IReadOnlyList&lt;double&gt; CurrentColumnWidths { get; }</code></pre>
+  </div>
+  <a id="Gubb_Controls_ListView_IsTabStop_" data-uid="Gubb.Controls.ListView.IsTabStop*"></a>
+  <h4 id="Gubb_Controls_ListView_IsTabStop" data-uid="Gubb.Controls.ListView.IsTabStop">IsTabStop</h4>
+  <div class="markdown level1 summary"><p>Gets or sets whether the list participates in keyboard tab navigation.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public bool IsTabStop { get; set; }</code></pre>
+  </div>
+  <a id="Gubb_Controls_ListView_Items_" data-uid="Gubb.Controls.ListView.Items*"></a>
+  <h4 id="Gubb_Controls_ListView_Items" data-uid="Gubb.Controls.ListView.Items">Items</h4>
+  <div class="markdown level1 summary"><p>Gets a read-only snapshot of the rows in display order.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public IReadOnlyList&lt;ListViewItem&gt; Items { get; }</code></pre>
+  </div>
+  <a id="Gubb_Controls_ListView_SelectedItem_" data-uid="Gubb.Controls.ListView.SelectedItem*"></a>
+  <h4 id="Gubb_Controls_ListView_SelectedItem" data-uid="Gubb.Controls.ListView.SelectedItem">SelectedItem</h4>
+  <div class="markdown level1 summary"><p>Gets or sets the first selected row. Setting this property replaces any extended selection.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public ListViewItem? SelectedItem { get; set; }</code></pre>
+  </div>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentexception">ArgumentException</a></td>
+        <td><p>A non-null row is not owned by this view.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Controls_ListView_SelectedItems_" data-uid="Gubb.Controls.ListView.SelectedItems*"></a>
+  <h4 id="Gubb_Controls_ListView_SelectedItems" data-uid="Gubb.Controls.ListView.SelectedItems">SelectedItems</h4>
+  <div class="markdown level1 summary"><p>Gets a read-only snapshot of all selected rows in display order.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public IReadOnlyList&lt;ListViewItem&gt; SelectedItems { get; }</code></pre>
+  </div>
+  <a id="Gubb_Controls_ListView_SelectionMode_" data-uid="Gubb.Controls.ListView.SelectionMode*"></a>
+  <h4 id="Gubb_Controls_ListView_SelectionMode" data-uid="Gubb.Controls.ListView.SelectionMode">SelectionMode</h4>
+  <div class="markdown level1 summary"><p>Gets or sets the selection mode.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public ListViewSelectionMode SelectionMode { get; set; }</code></pre>
+  </div>
+  <h5 id="Gubb_Controls_ListView_SelectionMode_remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Changing to <a class="xref" href="Gubb.Controls.ListViewSelectionMode.html#Gubb_Controls_ListViewSelectionMode_Single">Single</a> retains the first selected row and clears the rest.</p>
+</div>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentoutofrangeexception">ArgumentOutOfRangeException</a></td>
+        <td><p>The value is not a defined selection mode.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Controls_ListView_ViewportStyle_" data-uid="Gubb.Controls.ListView.ViewportStyle*"></a>
+  <h4 id="Gubb_Controls_ListView_ViewportStyle" data-uid="Gubb.Controls.ListView.ViewportStyle">ViewportStyle</h4>
+  <div class="markdown level1 summary"><p>Gets the local style of the internal scrolling viewport.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public LocalStyle ViewportStyle { get; }</code></pre>
+  </div>
+  <h3 id="methods">Methods
+</h3>
+  <a id="Gubb_Controls_ListView_AddItem_" data-uid="Gubb.Controls.ListView.AddItem*"></a>
+  <h4 id="Gubb_Controls_ListView_AddItem_Gubb_Controls_ListViewItem_" data-uid="Gubb.Controls.ListView.AddItem(Gubb.Controls.ListViewItem)">AddItem(ListViewItem)</h4>
+  <div class="markdown level1 summary"><p>Appends an unattached row.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public void AddItem(ListViewItem item)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.ListViewItem.html">ListViewItem</a></td>
+        <td><span class="parametername">item</span></td>
+        <td><p>The row to add.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p><code class="paramref">item</code> is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentexception">ArgumentException</a></td>
+        <td><p>The row has a different number of cells than this view has columns.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.invalidoperationexception">InvalidOperationException</a></td>
+        <td><p>The row already belongs to a view or the view's owned row structure is invalid.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Controls_ListView_ClearItems_" data-uid="Gubb.Controls.ListView.ClearItems*"></a>
+  <h4 id="Gubb_Controls_ListView_ClearItems" data-uid="Gubb.Controls.ListView.ClearItems">ClearItems()</h4>
+  <div class="markdown level1 summary"><p>Removes and detaches all rows, clearing selection and checkable row ownership.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public void ClearItems()</code></pre>
+  </div>
+  <h5 id="Gubb_Controls_ListView_ClearItems_remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>If cleanup or notification fails, the first exception is rethrown; multiple failures are reported as an <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.aggregateexception">AggregateException</a> after the rows have been retired as far as possible.</p>
+</div>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.aggregateexception">AggregateException</a></td>
+        <td><p>Multiple failures occur while retiring rows or completing notifications.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Controls_ListView_InsertItem_" data-uid="Gubb.Controls.ListView.InsertItem*"></a>
+  <h4 id="Gubb_Controls_ListView_InsertItem_System_Int32_Gubb_Controls_ListViewItem_" data-uid="Gubb.Controls.ListView.InsertItem(System.Int32,Gubb.Controls.ListViewItem)">InsertItem(int, ListViewItem)</h4>
+  <div class="markdown level1 summary"><p>Inserts an unattached row at a display index.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public void InsertItem(int index, ListViewItem item)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int32">int</a></td>
+        <td><span class="parametername">index</span></td>
+        <td><p>The zero-based insertion index, from zero through <a class="xref" href="Gubb.Controls.ListView.html#Gubb_Controls_ListView_Items">Items</a> count.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.ListViewItem.html">ListViewItem</a></td>
+        <td><span class="parametername">item</span></td>
+        <td><p>The row to insert.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentoutofrangeexception">ArgumentOutOfRangeException</a></td>
+        <td><p><code class="paramref">index</code> is outside the insertion range.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p><code class="paramref">item</code> is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentexception">ArgumentException</a></td>
+        <td><p>The row has a different number of cells than this view has columns.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.invalidoperationexception">InvalidOperationException</a></td>
+        <td><p>The item already belongs to a view or the view's owned row structure is invalid.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Controls_ListView_OnColumnClicked_" data-uid="Gubb.Controls.ListView.OnColumnClicked*"></a>
+  <h4 id="Gubb_Controls_ListView_OnColumnClicked_Gubb_Controls_ListViewColumnClickedEventArgs_" data-uid="Gubb.Controls.ListView.OnColumnClicked(Gubb.Controls.ListViewColumnClickedEventArgs)">OnColumnClicked(ListViewColumnClickedEventArgs)</h4>
+  <div class="markdown level1 summary"><p>Raises <a class="xref" href="Gubb.Controls.ListView.html#Gubb_Controls_ListView_ColumnClicked">ColumnClicked</a>.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">protected virtual void OnColumnClicked(ListViewColumnClickedEventArgs args)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.ListViewColumnClickedEventArgs.html">ListViewColumnClickedEventArgs</a></td>
+        <td><span class="parametername">args</span></td>
+        <td><p>The activated column index.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Controls_ListView_OnColumnClicked_Gubb_Controls_ListViewColumnClickedEventArgs__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Override to add behaviour; call <code>base.OnColumnClicked(args)</code> to deliver the public event.</p>
+</div>
+  <a id="Gubb_Controls_ListView_OnItemCheckedChanged_" data-uid="Gubb.Controls.ListView.OnItemCheckedChanged*"></a>
+  <h4 id="Gubb_Controls_ListView_OnItemCheckedChanged_Gubb_Controls_ListViewItemCheckedChangedEventArgs_" data-uid="Gubb.Controls.ListView.OnItemCheckedChanged(Gubb.Controls.ListViewItemCheckedChangedEventArgs)">OnItemCheckedChanged(ListViewItemCheckedChangedEventArgs)</h4>
+  <div class="markdown level1 summary"><p>Raises <a class="xref" href="Gubb.Controls.ListView.html#Gubb_Controls_ListView_ItemCheckedChanged">ItemCheckedChanged</a>.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">protected virtual void OnItemCheckedChanged(ListViewItemCheckedChangedEventArgs args)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.ListViewItemCheckedChangedEventArgs.html">ListViewItemCheckedChangedEventArgs</a></td>
+        <td><span class="parametername">args</span></td>
+        <td><p>The affected item and its old and new check states.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Controls_ListView_OnItemCheckedChanged_Gubb_Controls_ListViewItemCheckedChangedEventArgs__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Override to add behaviour; call <code>base.OnItemCheckedChanged(args)</code> to deliver the public event.</p>
+</div>
+  <a id="Gubb_Controls_ListView_OnSelectionChanged_" data-uid="Gubb.Controls.ListView.OnSelectionChanged*"></a>
+  <h4 id="Gubb_Controls_ListView_OnSelectionChanged_Gubb_Controls_ListViewSelectionChangedEventArgs_" data-uid="Gubb.Controls.ListView.OnSelectionChanged(Gubb.Controls.ListViewSelectionChangedEventArgs)">OnSelectionChanged(ListViewSelectionChangedEventArgs)</h4>
+  <div class="markdown level1 summary"><p>Raises <a class="xref" href="Gubb.Controls.ListView.html#Gubb_Controls_ListView_SelectionChanged">SelectionChanged</a>.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">protected virtual void OnSelectionChanged(ListViewSelectionChangedEventArgs args)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.ListViewSelectionChangedEventArgs.html">ListViewSelectionChangedEventArgs</a></td>
+        <td><span class="parametername">args</span></td>
+        <td><p>The immutable old and new selections.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Controls_ListView_OnSelectionChanged_Gubb_Controls_ListViewSelectionChangedEventArgs__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Override to add behaviour; call <code>base.OnSelectionChanged(args)</code> to deliver the public event. The hook runs synchronously after the selection has been committed.</p>
+</div>
+  <a id="Gubb_Controls_ListView_RemoveItem_" data-uid="Gubb.Controls.ListView.RemoveItem*"></a>
+  <h4 id="Gubb_Controls_ListView_RemoveItem_Gubb_Controls_ListViewItem_" data-uid="Gubb.Controls.ListView.RemoveItem(Gubb.Controls.ListViewItem)">RemoveItem(ListViewItem)</h4>
+  <div class="markdown level1 summary"><p>Removes a row and detaches it from this view.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public bool RemoveItem(ListViewItem item)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.ListViewItem.html">ListViewItem</a></td>
+        <td><span class="parametername">item</span></td>
+        <td><p>The row to remove.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></td>
+        <td><p><a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> if the row belonged to this view; otherwise <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">false</a>.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p><code class="paramref">item</code> is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Controls_ListView_ResetColumnWidths_" data-uid="Gubb.Controls.ListView.ResetColumnWidths*"></a>
+  <h4 id="Gubb_Controls_ListView_ResetColumnWidths" data-uid="Gubb.Controls.ListView.ResetColumnWidths">ResetColumnWidths()</h4>
+  <div class="markdown level1 summary"><p>Restores each column's width from its <a class="xref" href="Gubb.Controls.ListViewColumn.html#Gubb_Controls_ListViewColumn_Width">Width</a> definition.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public bool ResetColumnWidths()</code></pre>
+  </div>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></td>
+        <td><p><a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> if the current widths changed; otherwise <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">false</a>.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.invalidoperationexception">InvalidOperationException</a></td>
+        <td><p>A column resize is currently active.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Controls_ListView_RevealSelectedItem_" data-uid="Gubb.Controls.ListView.RevealSelectedItem*"></a>
+  <h4 id="Gubb_Controls_ListView_RevealSelectedItem" data-uid="Gubb.Controls.ListView.RevealSelectedItem">RevealSelectedItem()</h4>
+  <div class="markdown level1 summary"><p>Requests that the selected row be brought into the visible viewport.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public void RevealSelectedItem()</code></pre>
+  </div>
+  <h5 id="Gubb_Controls_ListView_RevealSelectedItem_remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>The request is applied when the view has current layout; it has no effect when there is no selected row.</p>
+</div>
+  <a id="Gubb_Controls_ListView_SetColumnWidths_" data-uid="Gubb.Controls.ListView.SetColumnWidths*"></a>
+  <h4 id="Gubb_Controls_ListView_SetColumnWidths_System_Collections_Generic_IReadOnlyList_System_Double__" data-uid="Gubb.Controls.ListView.SetColumnWidths(System.Collections.Generic.IReadOnlyList{System.Double})">SetColumnWidths(IReadOnlyList&lt;double&gt;)</h4>
+  <div class="markdown level1 summary"><p>Replaces all current column widths as one update.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public bool SetColumnWidths(IReadOnlyList&lt;double&gt; widths)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1">IReadOnlyList</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.double">double</a>&gt;</td>
+        <td><span class="parametername">widths</span></td>
+        <td><p>One positive finite logical width per column. The list is copied before publication.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></td>
+        <td><p><a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> if widths changed; otherwise <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">false</a>.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p><code class="paramref">widths</code> is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentexception">ArgumentException</a></td>
+        <td><p>The number of widths differs from <a class="xref" href="Gubb.Controls.ListView.html#Gubb_Controls_ListView_Columns">Columns</a>, or their sum is not finite.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentoutofrangeexception">ArgumentOutOfRangeException</a></td>
+        <td><p>A width is non-positive or non-finite.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.invalidoperationexception">InvalidOperationException</a></td>
+        <td><p>A column resize is currently active.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Controls_ListView_SetSelectedItems_" data-uid="Gubb.Controls.ListView.SetSelectedItems*"></a>
+  <h4 id="Gubb_Controls_ListView_SetSelectedItems_System_Collections_Generic_IEnumerable_Gubb_Controls_ListViewItem__" data-uid="Gubb.Controls.ListView.SetSelectedItems(System.Collections.Generic.IEnumerable{Gubb.Controls.ListViewItem})">SetSelectedItems(IEnumerable&lt;ListViewItem&gt;)</h4>
+  <div class="markdown level1 summary"><p>Replaces the selection with unique rows owned by this view.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public void SetSelectedItems(IEnumerable&lt;ListViewItem&gt; items)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ienumerable-1">IEnumerable</a>&lt;<a class="xref" href="Gubb.Controls.ListViewItem.html">ListViewItem</a>&gt;</td>
+        <td><span class="parametername">items</span></td>
+        <td><p>The rows to select; the resulting order follows the list, not enumeration order.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p><code class="paramref">items</code> is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentexception">ArgumentException</a></td>
+        <td><p>An item is null, not owned by this view, duplicated, or exceeds the single-selection limit.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.invalidoperationexception">InvalidOperationException</a></td>
+        <td><p>The view changes while <code class="paramref">items</code> is being enumerated.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Controls_ListView_SortItems_" data-uid="Gubb.Controls.ListView.SortItems*"></a>
+  <h4 id="Gubb_Controls_ListView_SortItems_System_Comparison_Gubb_Controls_ListViewItem__" data-uid="Gubb.Controls.ListView.SortItems(System.Comparison{Gubb.Controls.ListViewItem})">SortItems(Comparison&lt;ListViewItem&gt;)</h4>
+  <div class="markdown level1 summary"><p>Sorts rows using the supplied comparison while keeping equal rows in their current relative order.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public void SortItems(Comparison&lt;ListViewItem&gt; comparison)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.comparison-1">Comparison</a>&lt;<a class="xref" href="Gubb.Controls.ListViewItem.html">ListViewItem</a>&gt;</td>
+        <td><span class="parametername">comparison</span></td>
+        <td><p>A comparison of two rows.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Controls_ListView_SortItems_System_Comparison_Gubb_Controls_ListViewItem___remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Selection follows row identity, while display order changes. Comparisons run synchronously on the owner thread and must not mutate the view.</p>
+</div>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p><code class="paramref">comparison</code> is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.invalidoperationexception">InvalidOperationException</a></td>
+        <td><p>Sorting is recursive, or the view's owned row structure or item sequence changes during comparison.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h3 id="events">Events
+</h3>
+  <h4 id="Gubb_Controls_ListView_ColumnClicked" data-uid="Gubb.Controls.ListView.ColumnClicked">ColumnClicked</h4>
+  <div class="markdown level1 summary"><p>Raised when a column header is activated.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public event EventHandler&lt;ListViewColumnClickedEventArgs&gt;? ColumnClicked</code></pre>
+  </div>
+  <h5 class="eventType">Event Type</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.eventhandler-1">EventHandler</a>&lt;<a class="xref" href="Gubb.Controls.ListViewColumnClickedEventArgs.html">ListViewColumnClickedEventArgs</a>&gt;</td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h4 id="Gubb_Controls_ListView_ItemCheckedChanged" data-uid="Gubb.Controls.ListView.ItemCheckedChanged">ItemCheckedChanged</h4>
+  <div class="markdown level1 summary"><p>Raised synchronously after an item's check state changes while it belongs to this view.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public event EventHandler&lt;ListViewItemCheckedChangedEventArgs&gt;? ItemCheckedChanged</code></pre>
+  </div>
+  <h5 class="eventType">Event Type</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.eventhandler-1">EventHandler</a>&lt;<a class="xref" href="Gubb.Controls.ListViewItemCheckedChangedEventArgs.html">ListViewItemCheckedChangedEventArgs</a>&gt;</td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Controls_ListView_ItemCheckedChanged_remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Setting an item to its current check value does not raise the event.</p>
+</div>
+  <h4 id="Gubb_Controls_ListView_SelectionChanged" data-uid="Gubb.Controls.ListView.SelectionChanged">SelectionChanged</h4>
+  <div class="markdown level1 summary"><p>Raised synchronously after the selected rows change.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public event EventHandler&lt;ListViewSelectionChangedEventArgs&gt;? SelectionChanged</code></pre>
+  </div>
+  <h5 class="eventType">Event Type</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.eventhandler-1">EventHandler</a>&lt;<a class="xref" href="Gubb.Controls.ListViewSelectionChangedEventArgs.html">ListViewSelectionChangedEventArgs</a>&gt;</td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Controls_ListView_SelectionChanged_remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>The event arguments contain read-only copies of the old and new selections.</p>
+</div>
+  <h3 id="implements">Implements</h3>
+  <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.idisposable">IDisposable</a>
+  </div>
+
+</article></div>
+          </div>
+        </div>
+        <footer>Gubb 0.8.1 · APIs and compiled form formats may change.</footer>
+      </main>
+    </div>
+    <script src="styles/docfx.vendor.min.js"></script>
+    <script src="styles/main.js"></script>
+    <script src="styles/docfx.js"></script>
+  </body>
+</html>

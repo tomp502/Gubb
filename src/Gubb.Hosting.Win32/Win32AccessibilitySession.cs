@@ -227,16 +227,10 @@ internal sealed class Win32AccessibilitySession
             LogicalBounds oldBounds = _screenBounds.TryGetValue(pair.Key, out LogicalBounds previousBounds)
                 ? previousBounds : _native.ToScreen(oldNode.Bounds);
             LogicalBounds newBounds = _native.ToScreen(node.Bounds);
-            if (oldNode.IsOffscreen != node.IsOffscreen)
-                Win32AccessibilityNativeMethods.UiaRaiseAutomationPropertyChangedEvent(element,
-                    Win32AccessibilityConstants.PropertyIsOffscreen, oldNode.IsOffscreen, node.IsOffscreen);
-            if (oldBounds != newBounds)
-            {
-                Win32AccessibilityNativeMethods.UiaRaiseAutomationPropertyChangedEvent(element,
-                    Win32AccessibilityConstants.PropertyBoundingRectangle,
-                    new[] { oldBounds.X, oldBounds.Y, oldBounds.Width, oldBounds.Height },
-                    new[] { newBounds.X, newBounds.Y, newBounds.Width, newBounds.Height });
-            }
+            RaiseOffscreenAndBoundsChanges(oldNode.IsOffscreen, node.IsOffscreen, oldBounds, newBounds,
+                (propertyId, oldValue, newValue) =>
+                    Win32AccessibilityNativeMethods.UiaRaiseAutomationPropertyChangedEvent(
+                        element, propertyId, oldValue, newValue));
             _screenBounds[pair.Key] = newBounds;
             if (oldNode.Selected != node.Selected && IsSelectionItem(node.Role))
             {
@@ -250,7 +244,7 @@ internal sealed class Win32AccessibilitySession
                     Win32AccessibilityConstants.PropertyExpandCollapseState, oldNode.Expanded == true ? 1 : 0, node.Expanded.Value ? 1 : 0);
             if (oldNode.ToggleState != node.ToggleState && node.ToggleState.HasValue)
                 Win32AccessibilityNativeMethods.UiaRaiseAutomationPropertyChangedEvent(element,
-                    Win32AccessibilityConstants.PropertyToggleState, oldNode.ToggleState == true ? 1 : 0, node.ToggleState.Value ? 1 : 0);
+                    Win32AccessibilityConstants.PropertyToggleState, oldNode.ToggleState ?? 0, node.ToggleState.Value);
             if (oldNode.Text is not { } oldText || node.Text is not { } text) continue;
             if (node.Role == Win32AccessibleRole.Document)
             {
@@ -267,6 +261,17 @@ internal sealed class Win32AccessibilitySession
                 Win32AccessibilityNativeMethods.UiaRaiseAutomationPropertyChangedEvent(element,
                     Win32AccessibilityConstants.PropertyValue, oldText.Value, text.Value);
         }
+    }
+
+    internal static void RaiseOffscreenAndBoundsChanges(bool oldIsOffscreen, bool newIsOffscreen,
+        LogicalBounds oldBounds, LogicalBounds newBounds, Action<int, object, object> raise)
+    {
+        if (oldIsOffscreen != newIsOffscreen)
+            raise(Win32AccessibilityConstants.PropertyIsOffscreen, oldIsOffscreen, newIsOffscreen);
+        if (oldBounds != newBounds)
+            raise(Win32AccessibilityConstants.PropertyBoundingRectangle,
+                new[] { oldBounds.X, oldBounds.Y, oldBounds.Width, oldBounds.Height },
+                new[] { newBounds.X, newBounds.Y, newBounds.Width, newBounds.Height });
     }
 
     private void RaiseStatusChange(Win32AccessibleSnapshot previous, Win32AccessibleSnapshot current)
@@ -368,7 +373,7 @@ internal partial class Win32AccessibilityElement : StandardOleMarshalObject,
                 Win32AccessibilityConstants.PropertyHasKeyboardFocus => Session.Snapshot.FocusedId == Id,
                 Win32AccessibilityConstants.PropertyIsOffscreen => node.IsOffscreen,
                 Win32AccessibilityConstants.PropertyIsPassword => node.IsPassword,
-                Win32AccessibilityConstants.PropertyToggleState when node.Role == Win32AccessibleRole.CheckBox => node.ToggleState == true ? 1 : 0,
+                Win32AccessibilityConstants.PropertyToggleState when node.Role == Win32AccessibleRole.CheckBox => node.ToggleState ?? 0,
                 Win32AccessibilityConstants.PropertyValue when node.Text is not null => node.Text.Value,
                 Win32AccessibilityConstants.PropertyIsControlElement => true,
                 Win32AccessibilityConstants.PropertyIsContentElement => node.Role is Win32AccessibleRole.Button or Win32AccessibleRole.TreeItem or
@@ -517,7 +522,7 @@ internal partial class Win32AccessibilityElement : StandardOleMarshalObject,
     int IToggleProviderNative.Toggle() => Act(Win32AccessibleAction.Toggle);
     int IToggleProviderNative.get_ToggleState(out int state)
     {
-        try { Win32AccessibleNode node = RequireNode(); if (node.Role != Win32AccessibleRole.CheckBox) { state = 2; return Win32AccessibilityConstants.E_NOTIMPL; } state = node.ToggleState == true ? 1 : 0; return Win32AccessibilityConstants.S_OK; }
+        try { Win32AccessibleNode node = RequireNode(); if (node.Role != Win32AccessibleRole.CheckBox) { state = 2; return Win32AccessibilityConstants.E_NOTIMPL; } state = node.ToggleState ?? 0; return Win32AccessibilityConstants.S_OK; }
         catch (COMException error) { state = 2; return error.HResult; }
     }
 

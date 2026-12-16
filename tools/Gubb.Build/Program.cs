@@ -45,7 +45,7 @@ if (args.Length > 0 && args[0] == "generate-raster-expectations")
 
 if (args.Length > 0 && args[0] == "preflight-html")
 {
-    const string usage = "Usage: Gubb.Build preflight-html --project-root <directory> --intermediate-root <directory> --form <input.html> <output.gubb> [--bindings <fully-qualified-helper-class> <output.g.cs>] [--form ...]";
+    const string usage = "Usage: Gubb.Build preflight-html --project-root <directory> --intermediate-root <directory> --form <input.html|input.xaml> <output.gubb> [--bindings <fully-qualified-helper-class> <output.g.cs>] [--form ...]";
     if (args.Length < 8 || args[1] != "--project-root" || args[3] != "--intermediate-root")
     {
         Console.Error.WriteLine(CliDiagnosticFormatter.FormatToolError(usage));
@@ -73,11 +73,44 @@ if (args.Length > 0 && args[0] == "preflight-html")
                 bindingPath = Path.GetFullPath(args[index + 2]);
                 index += 3;
             }
-            string inputPath = RelativeCssSource.ValidateProjectRootAndHtml(preflightProjectRoot, declaredInput);
             HtmlBindingPlan? bindingPlan = null;
-            var (formDescription, discoveredCssInputs, discoveredHtmlPartials) = HtmlUiCompiler.CompileRelativeHtmlFile(inputPath,
-                $"HTML source '{declaredInput}'", includeSourceMap: false, projectRoot: preflightProjectRoot,
-                bindings: plan => bindingPlan = plan);
+            IReadOnlyList<RelativeImageInput> discoveredImageInputs = [];
+            string extension = Path.GetExtension(declaredInput);
+            string inputPath;
+            CompiledUiDescription formDescription;
+            IReadOnlyList<RelativeCssInput> discoveredCssInputs;
+            IReadOnlyList<RelativeHtmlPartialInput> discoveredHtmlPartials;
+            if (extension.Equals(".html", StringComparison.OrdinalIgnoreCase))
+            {
+                inputPath = RelativeCssSource.ValidateProjectRootAndHtml(preflightProjectRoot, declaredInput);
+                (formDescription, discoveredCssInputs, discoveredHtmlPartials) = HtmlUiCompiler.CompileRelativeHtmlFile(inputPath,
+                    $"HTML source '{declaredInput}'", includeSourceMap: false, projectRoot: preflightProjectRoot,
+                    bindings: plan => bindingPlan = plan, imageInputsRead: inputs => discoveredImageInputs = inputs);
+            }
+            else if (extension.Equals(".xaml", StringComparison.OrdinalIgnoreCase))
+            {
+                if (bindingPath is not null)
+                    throw new InvalidOperationException($"GubbStarterForm Identity='{declaredInput}' is XAML; generated binding-helper support is available for HTML input only.");
+                string rawInputPath = Path.IsPathRooted(declaredInput)
+                    ? declaredInput : Path.Combine(preflightProjectRoot, declaredInput);
+                inputPath = RelativeCssSource.ValidateProjectRootAndHtml(preflightProjectRoot, rawInputPath);
+                try
+                {
+                    (formDescription, discoveredCssInputs, discoveredImageInputs) = Gubb.Xaml.XamlUiCompiler.CompileRelativeXamlFile(
+                        inputPath, $"XAML source '{declaredInput}'", includeSourceMap: false, projectRoot: preflightProjectRoot);
+                }
+                catch (System.Xml.XmlException error)
+                {
+                    throw new HtmlCompilationException(inputPath, Math.Max(1, error.LineNumber), Math.Max(1, error.LinePosition), error.Message);
+                }
+                discoveredHtmlPartials = [];
+            }
+            else
+            {
+                string candidateInputPath = Path.GetFullPath(Path.IsPathRooted(declaredInput)
+                    ? declaredInput : Path.Combine(preflightProjectRoot, declaredInput));
+                throw new InvalidOperationException($"Unsupported GubbStarterForm input '{candidateInputPath}'. Supported extensions are .html and .xaml.");
+            }
             if (bindingPlan is not null && bindingPath is null)
                 throw new InvalidOperationException($"GubbStarterForm Identity='{declaredInput}' declares an HTML binding model and requires --bindings <fully-qualified-helper-class> <output.g.cs>.");
             if (bindingPlan is null && bindingPath is not null)
@@ -97,7 +130,9 @@ if (args.Length > 0 && args[0] == "preflight-html")
             var inputs = new List<(string Path, string Kind)> { (inputPath, "HTML source") };
             inputs.AddRange(discoveredCssInputs.Select(input => (input.Path, "linked or imported stylesheet")));
             inputs.AddRange(discoveredHtmlPartials.Select(input => (input.Path, "HTML partial")));
-            forms.Add((declaredInput, outputPath, bindingClass, bindingPath, inputs, discoveredCssInputs.Count > 0 || discoveredHtmlPartials.Count > 0));
+            inputs.AddRange(discoveredImageInputs.Select(input => (input.Path, "image asset")));
+            forms.Add((declaredInput, outputPath, bindingClass, bindingPath, inputs,
+                discoveredCssInputs.Count > 0 || discoveredHtmlPartials.Count > 0 || discoveredImageInputs.Count > 0));
         }
 
         var conflicts = new List<string>();
@@ -170,7 +205,7 @@ if (args.Length > 0 && args[0] == "preflight-html")
 
 if (args.Length < 3 || args[0] != "compile-html")
 {
-    Console.Error.WriteLine(CliDiagnosticFormatter.FormatToolError("Usage: Gubb.Build compile-html <input.html> <output.gubb> [--no-source-map] [--expectation <output.cs>] [--bindings <fully-qualified-helper-class> <output.g.cs>] [--project-root <directory>] [--document-id <logical-id>] [--css <logical-id> <file>]"));
+    Console.Error.WriteLine(CliDiagnosticFormatter.FormatToolError("Usage: Gubb.Build compile-html <input.html|input.xaml> <output.gubb> [--no-source-map] [--expectation <output.cs>] [--bindings <fully-qualified-helper-class> <output.g.cs>] [--project-root <directory>] [--document-id <logical-id>] [--css <logical-id> <file>]"));
     return 2;
 }
 
@@ -199,7 +234,7 @@ for (int index = 3; index < args.Length; index++)
     else if (args[index] == "--css" && index + 2 < args.Length) cssInputs.Add((args[++index], args[++index]));
     else
     {
-        Console.Error.WriteLine(CliDiagnosticFormatter.FormatToolError("Usage: Gubb.Build compile-html <input.html> <output.gubb> [--no-source-map] [--expectation <output.cs>] [--bindings <fully-qualified-helper-class> <output.g.cs>] [--project-root <directory>] [--document-id <logical-id>] [--css <logical-id> <file>]"));
+        Console.Error.WriteLine(CliDiagnosticFormatter.FormatToolError("Usage: Gubb.Build compile-html <input.html|input.xaml> <output.gubb> [--no-source-map] [--expectation <output.cs>] [--bindings <fully-qualified-helper-class> <output.g.cs>] [--project-root <directory>] [--document-id <logical-id>] [--css <logical-id> <file>]"));
         return 2;
     }
 }
@@ -212,6 +247,13 @@ try
     string? fullExpectationPath = expectationPath is null ? null : Path.GetFullPath(expectationPath);
     string? fullBindingPath = bindingOutputPath is null ? null : Path.GetFullPath(bindingOutputPath);
     string? fullProjectRoot = projectRoot is null ? null : CssCatalogueFileReader.ResolveCssPath(projectRoot);
+    string inputExtension = Path.GetExtension(args[1]);
+    bool isHtml = inputExtension.Equals(".html", StringComparison.OrdinalIgnoreCase);
+    bool isXaml = inputExtension.Equals(".xaml", StringComparison.OrdinalIgnoreCase);
+    if (!isHtml && !isXaml)
+        throw new InvalidOperationException($"Unsupported Gubb form input '{Path.GetFullPath(args[1])}'. Supported extensions are .html and .xaml.");
+    if (isXaml && (expectationPath is not null || bindingClassName is not null || documentIdentity is not null || cssInputs.Count > 0))
+        throw new InvalidOperationException($"XAML input '{args[1]}' does not support --expectation, --bindings, --document-id or --css; use the root Css attribute for a relative stylesheet.");
     if (fullProjectRoot is not null && (documentIdentity is not null || cssInputs.Count > 0))
         throw new ArgumentException("--project-root cannot be combined with --document-id or --css.");
     if (cssInputs.Count > 0 && documentIdentity is null) throw new ArgumentException("--css requires --document-id.");
@@ -221,13 +263,33 @@ try
     HtmlBindingPlan? bindingPlan = null;
     IReadOnlyList<RelativeCssInput> actualInputs;
     IReadOnlyList<RelativeHtmlPartialInput> actualHtmlPartials;
-    if (documentIdentity is null)
+    IReadOnlyList<RelativeImageInput> actualImageInputs = [];
+    if (isXaml)
+    {
+        string rawInputPath = fullProjectRoot is null
+            ? args[1]
+            : Path.IsPathRooted(args[1]) ? args[1] : Path.Combine(fullProjectRoot, args[1]);
+        inputPath = fullProjectRoot is null
+            ? CssCatalogueFileReader.ResolveCssPath(rawInputPath)
+            : RelativeCssSource.ValidateProjectRootAndHtml(fullProjectRoot, rawInputPath);
+        try
+        {
+            (description, actualInputs, actualImageInputs) = Gubb.Xaml.XamlUiCompiler.CompileRelativeXamlFile(
+                inputPath, "XAML source", includeSourceMap, fullProjectRoot);
+        }
+        catch (System.Xml.XmlException error)
+        {
+            throw new HtmlCompilationException(inputPath, Math.Max(1, error.LineNumber), Math.Max(1, error.LinePosition), error.Message);
+        }
+        actualHtmlPartials = [];
+    }
+    else if (documentIdentity is null)
     {
         inputPath = fullProjectRoot is null
             ? CssCatalogueFileReader.ResolveCssPath(args[1])
             : RelativeCssSource.ValidateProjectRootAndHtml(fullProjectRoot, args[1]);
         (description, actualInputs, actualHtmlPartials) = HtmlUiCompiler.CompileRelativeHtmlFile(inputPath, "HTML source", includeSourceMap, fullProjectRoot,
-            bindings: plan => bindingPlan = plan);
+            bindings: plan => bindingPlan = plan, imageInputsRead: inputs => actualImageInputs = inputs);
     }
     else
     {
@@ -242,7 +304,7 @@ try
         actualHtmlPartials = [];
     }
     string[] allInputs = [inputPath, .. (documentIdentity is null
-        ? actualInputs.Select(x => x.Path).Concat(actualHtmlPartials.Select(x => x.Path))
+        ? actualInputs.Select(x => x.Path).Concat(actualHtmlPartials.Select(x => x.Path)).Concat(actualImageInputs.Select(x => x.Path))
         : resolvedCssPaths.Select(x => x.Path))];
     if (bindingPlan is not null && fullBindingPath is null)
         throw new InvalidOperationException("HTML declares a binding model and requires --bindings <fully-qualified-helper-class> <output.g.cs>.");
@@ -267,10 +329,11 @@ try
     foreach (string output in outputs)
     if (FilePathIdentity.PathsAliasAny(output, allInputs))
     {
-        Console.Error.WriteLine(CliDiagnosticFormatter.FormatToolError("Every output must differ from all HTML, CSS and partial input paths."));
+        Console.Error.WriteLine(CliDiagnosticFormatter.FormatToolError("Every output must differ from all HTML, XAML, CSS, partial and image input paths."));
         return 2;
     }
-    if (!OperatingSystem.IsWindows() && documentIdentity is null && (actualInputs.Count > 0 || actualHtmlPartials.Count > 0))
+    if (!OperatingSystem.IsWindows() && documentIdentity is null &&
+        (actualInputs.Count > 0 || actualHtmlPartials.Count > 0 || actualImageInputs.Count > 0))
     {
         foreach (string output in outputs) RejectLinkedParent(output);
     }

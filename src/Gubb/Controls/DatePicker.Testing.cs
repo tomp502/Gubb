@@ -1,6 +1,6 @@
 namespace Gubb.Controls;
 
-public sealed partial class DatePicker
+public partial class DatePicker
 {
     private static long _nextTestingIdentity;
     private long _testingIdentity;

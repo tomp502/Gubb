@@ -25,16 +25,22 @@ public sealed class CssPriorityEscapesAndAbsoluteLengthConformanceTests
     [Test]
     public void Important_priority_beats_later_normal_declaration_and_specificity()
     {
-        CompiledUiDescription description = Compile("<style>#target { width: 10px !important; } .target { width: 20px; } #target { width: 30px; }</style><div><div id=\"target\" class=\"target\"></div></div>");
+        CompiledUiDescription description = Compile("<style>#target { width: 10px !important; width: 20px; } .target { width: 30px; } #target { width: 40px; } .target { height: 50px !important; } #target { height: 60px; }</style><div><div id=\"target\" class=\"target\"></div></div>");
+        Assert.That(description.Rules.SelectMany(rule => rule.Declarations).Select(value => value.Important),
+            Is.EqualTo(new[] { true, false, false, false, true, false }));
         using var prepared = CompiledUiLoader.Prepare(description);
         using var root = new Gubb.Ui.UiRoot();
-        root.Add(prepared.Instance);
+        root.AddChild(prepared.Instance);
         root.SetStyleSheets([prepared.StyleSheet]);
         var resolver = new StyleResolver();
 
         resolver.Update(root);
 
-        Assert.That(resolver.GetEffective(prepared.Instance.Find<Gubb.Ui.UiElement>("target")!, LayoutProperties.Width), Is.EqualTo(LayoutLength.Pixels(10)));
+        Gubb.Ui.UiElement target = prepared.Instance.Find<Gubb.Ui.UiElement>("target")!;
+        Assert.That(resolver.GetEffective(target, LayoutProperties.Width), Is.EqualTo(LayoutLength.Pixels(10)),
+            "The important ID declaration must beat later normal declarations at both equal and lower specificity.");
+        Assert.That(resolver.GetEffective(target, LayoutProperties.Height), Is.EqualTo(LayoutLength.Pixels(50)),
+            "The important class declaration must beat a later normal ID declaration with higher specificity.");
     }
 
     [Test]
@@ -54,7 +60,7 @@ public sealed class CssPriorityEscapesAndAbsoluteLengthConformanceTests
 
         using var prepared = CompiledUiLoader.Prepare(description);
         using var root = new Gubb.Ui.UiRoot();
-        root.Add(prepared.Instance);
+        root.AddChild(prepared.Instance);
         root.SetStyleSheets([prepared.StyleSheet]);
         var resolver = new StyleResolver();
         resolver.Update(root);

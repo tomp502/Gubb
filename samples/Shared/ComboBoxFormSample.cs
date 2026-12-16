@@ -37,7 +37,7 @@ internal sealed class ComboBoxFormSample : IDisposable
         try
         {
             Root.SetStyleSheets([_prepared.StyleSheet]);
-            Root.Add(_prepared.Instance);
+            Root.AddChild(_prepared.Instance);
         }
         catch
         {

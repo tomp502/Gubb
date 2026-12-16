@@ -1,7 +1,7 @@
 using Gubb.Controls;
 using Gubb.Drawing;
 using Gubb.Layout;
-using Gubb.Testing.Protocol;
+using Gubb.UiPilot.Protocol;
 using Gubb.Ui;
 using System.Security.Cryptography;
 using System.Runtime.InteropServices;
@@ -548,20 +548,22 @@ public sealed partial class UiWindow
                     { MenuProtocol = menuProtocol, Wayland = wayland };
             if (menuBar && (header is null || !ReferenceEquals(session, _menuBarSession) || header.IsDisposed ||
                 !_menuBarRegistrationAlive || session.TargetRegistrationId != _menuBarRegistrationId ||
-                session.TargetAttachment != header.AttachmentVersion || FindMenuBarEntry(header) is null ||
+                session.TargetAttachment != header.AttachmentVersion || _menuBarRegistrationToken?.FindMenuBarEntry(header) is null ||
                 !BelongsToContent(header) || !_coordinator.IsMenuBarHeaderControl(header) ||
                 !ControlEnabledState.IsEnabled(header) ||
                 !_coordinator.TryGetDisplayPlacement(header, out _, out _, completedLayoutOnly: true) ||
                 string.IsNullOrEmpty(header.Id) || header.Id.Length > 256))
                 return new TestingObservation("error", window, Detail: "The open menu is no longer attached to its registered header.")
                     { MenuProtocol = menuProtocol, Wayland = wayland };
-            if (!menuBar && (!_menuRegistrationAlive || !ReferenceEquals(session, _menuSession) ||
-                session.TargetRegistrationId != _menuRegistrationId || !ReferenceEquals(session.Target, _menuTarget) ||
+            if (!menuBar && (_activeContentMenuOpening is not { } contentOpening ||
+                !ReferenceEquals(session, _menuSession) || !ReferenceEquals(contentOpening.Session, session) ||
+                !IsCurrentContentMenuOpeningIdentity(contentOpening) ||
                 session.Target.IsDisposed || session.Target.AttachmentVersion != session.TargetAttachment || !BelongsToContent(session.Target)))
                 return new TestingObservation("error", window, Detail: "The open context menu is no longer attached to its registered target.")
                     { MenuProtocol = menuProtocol, Wayland = wayland };
             bool includePaneIdentity = menuProtocol == TestingProtocol.MenuV2;
-            TestingMenuSnapshot? menu = session.SnapshotForTesting(menuBar ? header!.Id : null, includePaneIdentity);
+            TestingMenuSnapshot? menu = PopupTestingAdapter.CreateMenuSnapshot(session,
+                menuBar ? header!.Id : null, includePaneIdentity);
             if (menu is null || menu.SessionVersion <= 0 || menu.OperationSerial <= 0)
                 return new TestingObservation("error", window, Detail: "The live menu exceeds the observation limits or is incompatible.")
                     { MenuProtocol = menuProtocol, Wayland = wayland };
@@ -574,7 +576,7 @@ public sealed partial class UiWindow
             };
             if (includePaneIdentity)
             {
-                (double X, double Y)? popupPointer = session.TestingObservedPointer;
+                (double X, double Y)? popupPointer = PopupTestingAdapter.ReadMenuPointer(session);
                 window = window with { PointerX = popupPointer?.X, PointerY = popupPointer?.Y };
                 if (request.MenuActionTarget is { } actionTarget)
                 {
@@ -587,12 +589,12 @@ public sealed partial class UiWindow
                     bool candidateRequest = actionTarget.ExpectedPlacement is null && actionTarget.X is null && actionTarget.Y is null;
                     bool finalRequest = actionTarget.ExpectedPlacement is not null && actionTarget.X is not null && actionTarget.Y is not null;
                     bool candidateReady = routeReady && candidateRequest &&
-                        session.TryGetTestingMenuActionPlacement(actionTarget, out placement, out detail);
-                    TestingMenuActionValidation validation = routeReady && finalRequest
-                        ? session.ValidateTestingMenuAction(actionTarget, actionTarget.ExpectedPlacement!,
+                        PopupTestingAdapter.TryGetMenuActionPlacement(session, actionTarget, out placement, out detail);
+                    PopupTestingActionValidation validation = routeReady && finalRequest
+                        ? PopupTestingAdapter.ValidateMenuAction(session, actionTarget, actionTarget.ExpectedPlacement!,
                             actionTarget.X!.Value, actionTarget.Y!.Value, out detail)
-                        : TestingMenuActionValidation.Refused;
-                    bool admitted = validation == TestingMenuActionValidation.Admitted;
+                        : PopupTestingActionValidation.Refused;
+                    bool admitted = validation == PopupTestingActionValidation.Admitted;
                     menu = menu with
                     {
                         ActionAdmission = new TestingMenuActionAdmission(candidateReady, admitted, placement,
@@ -600,7 +602,7 @@ public sealed partial class UiWindow
                             detail ?? (menuBar ? "Another modal, capture, focus, gesture or close blocker prevents a menu row click."
                                 : "Only a registered menu-bar popup admits row activation."))
                         {
-                            AwaitingPointer = validation == TestingMenuActionValidation.AwaitingPointer
+                            AwaitingPointer = validation == PopupTestingActionValidation.AwaitingPointer
                         }
                     };
                 }
@@ -708,7 +710,7 @@ public sealed partial class UiWindow
                     PointerY = activePicker is not null ? popupPointer?.Y : request.Y.HasValue ? window.PointerY : null
                 };
             }
-            var dateElement = new TestingElement(request.Id!, found.GetType().Name, GetTestingScope(found),
+            var dateElement = new TestingElement(request.Id!, found.TestingControlKind, GetTestingScope(found),
                 ControlEnabledState.IsEnabled(found), IsVisibleForTesting(found), found.IsFocused,
                 null, false, null, null, null, null, null, null);
             return new TestingObservation("ok", window, dateElement)
@@ -763,7 +765,7 @@ public sealed partial class UiWindow
                         stateEnabled, stateVisible, inputBlocked, coordinator, facts, surfaceVisible)
                     : null
             };
-            var stateElement = new TestingElement(request.Id, found.GetType().Name, GetTestingScope(found),
+            var stateElement = new TestingElement(request.Id, found.TestingControlKind, GetTestingScope(found),
                 stateEnabled, stateVisible, stateFocused, null, false, null, null,
                 clippedBounds?.X, clippedBounds?.Y, clippedBounds?.Width, clippedBounds?.Height);
             return new TestingObservation("ok", window, stateElement)
@@ -816,7 +818,7 @@ public sealed partial class UiWindow
                 (hitX, hitY) = hit;
         }
 
-        var observedElement = new TestingElement(request.Id, found.GetType().Name,
+        var observedElement = new TestingElement(request.Id, found.TestingControlKind,
             GetTestingScope(found), enabled, visible, found.IsFocused, text, !requestingTypedState && found is Label, hitX, hitY,
             clipped?.X, clipped?.Y, clipped?.Width, clipped?.Height)
         {
@@ -973,7 +975,7 @@ public sealed partial class UiWindow
             TestingComboBoxPopupAdmission? action = null;
             if (request.ComboBoxPopupActionTarget is { } comboTarget)
             {
-                bool validRow = session.ValidateTestingComboBoxRow(comboTarget, request.X!.Value, request.Y!.Value, out row,
+                bool validRow = PopupTestingAdapter.ValidateComboBoxRow(session, comboTarget, request.X!.Value, request.Y!.Value, out row,
                     out string? rowRefusal);
                 bool admitted = validRow &&
                     CanAdmitTestingComboBoxPopup(session, coordinator, facts, surfaceVisible);
@@ -1003,7 +1005,7 @@ public sealed partial class UiWindow
             }
             else
             {
-                if (!session.TryGetTestingComboBoxRow(request.ComboBoxPopupLabel!, out row))
+                if (!PopupTestingAdapter.TryGetComboBoxRow(session, request.ComboBoxPopupLabel!, out row))
                     return new TestingObservation("ambiguous", window, observedElement,
                         Detail: "The exact popup label is absent, duplicated or not visible in the clipped popup.")
                         { ComboBoxPopupProtocol = TestingProtocol.ComboBoxPopupV1, Wayland = wayland };
@@ -1040,7 +1042,8 @@ public sealed partial class UiWindow
             if (!coordinator.TryGetDisplayPlacement(editor, out LogicalBounds editorBounds,
                     out LogicalBounds editorClip, completedLayoutOnly: true) || editor.AccessibilityGeometry is not { } editorGeometry)
                 return new TestingObservation("not-ready", window, observedElement);
-            LogicalBounds viewportBounds = editor.GetTextBounds(editorBounds);
+            TextEditorScrollBarMetrics scrollBarMetrics = editor.ScrollBarMetrics;
+            LogicalBounds viewportBounds = editor.GetTextBounds(editorBounds, scrollBarMetrics);
             LogicalBounds viewportClip = viewportBounds.Intersect(editorClip).Intersect(viewport);
             if (!double.IsFinite(viewportBounds.X) || !double.IsFinite(viewportBounds.Y) ||
                 !double.IsFinite(viewportBounds.Width) || !double.IsFinite(viewportBounds.Height) ||
@@ -1048,10 +1051,10 @@ public sealed partial class UiWindow
                 return new TestingObservation("not-ready", window, observedElement);
             TextEditorScrollBarLayout verticalLayout = TextEditorDrawing.GetVerticalScrollBarLayout(
                 editorBounds, editor.ShowVerticalScrollBar, editor.HorizontalScrollBarGutterEnabled,
-                editor.Text.Length != 0, editorGeometry.ContentHeight);
+                editor.Text.Length != 0, editorGeometry.ContentHeight, scrollBarMetrics);
             TextEditorScrollBarLayout horizontalLayout = TextEditorDrawing.GetHorizontalScrollBarLayout(
                 editorBounds, editor.HorizontalScrollBarGutterEnabled, editor.ShowVerticalScrollBar,
-                editor.Text.Length != 0, editorGeometry.ContentWidth);
+                editor.Text.Length != 0, editorGeometry.ContentWidth, scrollBarMetrics);
             bool verticalVisible = verticalLayout.IsVisible;
             bool horizontalVisible = horizontalLayout.IsVisible;
             TestingGeometry? Geometry(LogicalBounds bounds)
@@ -1067,7 +1070,7 @@ public sealed partial class UiWindow
                 TextEditorScroll = new TestingTextEditorScrollState(viewportBounds.X, viewportBounds.Y,
                     viewportBounds.Width, viewportBounds.Height, viewportClip.X, viewportClip.Y,
                     viewportClip.Width, viewportClip.Height, editor.AccessibilityVerticalScroll,
-                    Math.Max(0, editorGeometry.ContentHeight - editor.TextViewportHeight(editorBounds)),
+                    Math.Max(0, editorGeometry.ContentHeight - editor.TextViewportHeight(editorBounds, scrollBarMetrics)),
                     window.PointerX, window.PointerY, editor.AttachmentVersion,
                     coordinator.ContentRevision, _interactionGeometryRevision, editor.Text.Length,
                     request.TextEditorScrollProtocol == TestingProtocol.TextEditorScrollProtocolName
@@ -1081,11 +1084,11 @@ public sealed partial class UiWindow
                     VerticalTrack = verticalVisible ? Geometry(verticalLayout.Track) : null,
                     VerticalThumb = verticalVisible ? Geometry(ScrollBar.ThumbBounds(verticalLayout.Track,
                         verticalLayout.Extent, verticalLayout.ViewportLength, editor.AccessibilityVerticalScroll,
-                        ScrollBarOrientation.Vertical)) : null,
+                        ScrollBarOrientation.Vertical, scrollBarMetrics.MinimumThumbLength)) : null,
                     HorizontalTrack = horizontalVisible ? Geometry(horizontalLayout.Track) : null,
                     HorizontalThumb = horizontalVisible ? Geometry(ScrollBar.ThumbBounds(horizontalLayout.Track,
                         horizontalLayout.Extent, horizontalLayout.ViewportLength, editor.AccessibilityHorizontalScroll,
-                        ScrollBarOrientation.Horizontal)) : null,
+                        ScrollBarOrientation.Horizontal, scrollBarMetrics.MinimumThumbLength)) : null,
                     ActiveScrollGestureId = coordinator.TryGetEditorScrollGesture(editor, out long gestureId,
                         out ScrollBarOrientation gestureOrientation, out bool gestureDragging) ? gestureId : null,
                     ActiveScrollGestureOrientation = gestureId == 0 ? null : gestureOrientation.ToString(),
@@ -1314,7 +1317,7 @@ public sealed partial class UiWindow
             _dragDrop?.HasInputOperation == true || _toolTipAttempt is not null || _toolTipOverlay is not null ||
             _dropDownActivationInProgress || _dropDownSession?.IsModal == true ||
             _menuSession?.IsModal == true || _menuBarSession?.IsModal == true || _datePickerSession?.IsOpen == true ||
-            _menuBarMode || _pendingMenuBarOpen is not null || _menuKeyDebt is not null || _dropDownKeyReleaseDebt.Count != 0 ||
+            IsMenuBarModeActive || _pendingMenuBarOpen is not null || _menuKeyDebt is not null || _dropDownKeyReleaseDebt.Count != 0 ||
             !coordinator.TryGetTextEditorSelectionGesture(editor, target.GestureGeneration, out _) || !facts.HostAlive || !facts.Active ||
             !facts.KeyboardFocused || !facts.NativeInputBlocked || _native?.Target.Kind != UiNativeTargetKind.Win32 ||
             TestingIdentity(editor) != target.ElementIdentity || editor.AttachmentVersion != target.ElementAttachment ||
@@ -1354,7 +1357,7 @@ public sealed partial class UiWindow
         _state == UiWindowState.Open && surfaceVisible && !_checkingClose && !_interactionsStopped && _nativeClosing is null &&
         !_dropDownActivationInProgress && !IsOwnerModalInputBlocked && !IsPromptInputBlocked && !IsDatePickerInputBlocked &&
         _menuSession?.IsModal != true && _menuBarSession?.IsModal != true && _datePickerSession?.IsOpen != true &&
-        !_menuBarMode && _pendingMenuBarOpen is null && _menuKeyDebt is null && _dropDownKeyReleaseDebt.Count == 0 &&
+        !IsMenuBarModeActive && _pendingMenuBarOpen is null && _menuKeyDebt is null && _dropDownKeyReleaseDebt.Count == 0 &&
         _dragDrop?.HasInputOperation != true && !coordinator.HasInputOwner && _toolTipAttempt is null && _toolTipOverlay is null &&
         !session.HasTestingPointerOwner && !session.HasConsumedReleases &&
         _promptPointerReleaseDebt.Count == 0 && _promptActionPointerReleaseDebt.Count == 0 &&
@@ -1365,7 +1368,7 @@ public sealed partial class UiWindow
         _nativeClosing is null && !_dropDownActivationInProgress && !IsOwnerModalInputBlocked && !IsPromptInputBlocked &&
         !IsDatePickerInputBlocked && _dropDownSession?.IsModal != true && _dropDownSession?.HasConsumedReleases != true &&
         _menuSession?.IsModal != true && _menuBarSession?.IsModal != true && _datePickerSession?.IsOpen != true &&
-        !_menuBarMode && _pendingMenuBarOpen is null && _menuKeyDebt is null && _dropDownKeyReleaseDebt.Count == 0 &&
+        !IsMenuBarModeActive && _pendingMenuBarOpen is null && _menuKeyDebt is null && _dropDownKeyReleaseDebt.Count == 0 &&
         _dragDrop?.HasInputOperation != true && !coordinator.HasInputOwner && _toolTipAttempt is null && _toolTipOverlay is null &&
         _promptPointerReleaseDebt.Count == 0 && _promptActionPointerReleaseDebt.Count == 0 &&
         facts.HostAlive && facts.Active && !facts.NativeGestureActive && !facts.NativeInputBlocked;
@@ -1377,7 +1380,7 @@ public sealed partial class UiWindow
         !_dropDownActivationInProgress && !IsOwnerModalInputBlocked && !IsPromptInputBlocked && !IsDatePickerInputBlocked &&
         _dropDownSession?.IsModal != true && _dropDownSession?.HasConsumedReleases != true &&
         _menuSession?.HasConsumedReleases != true && _menuBarSession?.HasConsumedReleases != true &&
-        _menuKeyDebt is null && _pendingMenuBarOpen is null && _dropDownKeyReleaseDebt.Count == 0 && !_menuBarMode &&
+        _menuKeyDebt is null && _pendingMenuBarOpen is null && _dropDownKeyReleaseDebt.Count == 0 && !IsMenuBarModeActive &&
         _dragDrop?.HasInputOperation != true && !coordinator.HasInputOwner &&
         _toolTipAttempt is null && _toolTipOverlay is null &&
         _promptPointerReleaseDebt.Count == 0 && _promptActionPointerReleaseDebt.Count == 0 &&
@@ -1410,7 +1413,7 @@ public sealed partial class UiWindow
     {
         if (!ControlCoordinator.IsVisible(element)) return false;
         for (UiElement? ancestor = element; ancestor is not null; ancestor = ancestor.Parent)
-            if (ancestor.TryGetEffective(LayoutProperties.Display, out var display) && display.Value == LayoutDisplay.None)
+            if (ancestor.TryGetEffectiveStyle(LayoutProperties.Display, out var display) && display.Value == LayoutDisplay.None)
                 return false;
         return true;
     }
@@ -1426,7 +1429,10 @@ public sealed partial class UiWindow
             DecimalMinimum: numeric.Minimum, DecimalMaximum: numeric.Maximum, Increment: numeric.Increment),
         DomainUpDown domain => TestingDomainUpDownValue(domain),
         ComboBox combo => TestingComboBoxValue(combo),
-        CheckBox checkBox => new TestingControlValue("CheckBox", IsChecked: checkBox.IsChecked),
+        CheckBox checkBox => new TestingControlValue("CheckBox", IsChecked: checkBox.IsChecked)
+        {
+            IsIndeterminate = checkBox.CheckState == CheckBoxCheckState.Indeterminate
+        },
         RadioButton radioButton => new TestingControlValue("RadioButton", IsChecked: radioButton.IsChecked),
         ToggleButton toggleButton => new TestingControlValue("ToggleButton", IsChecked: toggleButton.IsChecked),
         _ => null
@@ -1481,7 +1487,7 @@ public sealed partial class UiWindow
         if (!target.ContinueCapture && target.TargetValue == slider.Value)
             return new TestingSliderActionAdmission("no-op", false, identity, attachment,
                 target.CurrentValue, target.TargetValue, Detail: "The target is already the current Slider value.");
-        if (!enabled || !visible || !coordinator.TryGetSliderTestingContentBounds(slider, out LogicalBounds content,
+        if (!enabled || !visible || !coordinator.TryGetSliderTestingContentBounds(slider, attachment, out LogicalBounds content,
                 out LogicalBounds contentClip) || contentClip.Width <= 0 || contentClip.Height <= 0)
             return new TestingSliderActionAdmission("blocked", false, identity, attachment,
                 target.CurrentValue, target.TargetValue, Detail: "The Slider is disabled, hidden, clipped or has no committed content bounds.");
@@ -1525,8 +1531,8 @@ public sealed partial class UiWindow
             }
 
             if (!TryGetSliderTargetCoordinates(target, slider, content, out double destinationX, out double destinationY) ||
-                target.ExpectedGrabOffset is not { } expectedGrabOffset || expectedGrabOffset < 0 || expectedGrabOffset > 16 ||
-                slider.ValueFromPoint(destinationX - expectedGrabOffset + 8, content) != target.TargetValue ||
+                target.ExpectedGrabOffset is not { } expectedGrabOffset || expectedGrabOffset < 0 || expectedGrabOffset > slider.EffectiveThumbSize ||
+                slider.ValueFromPoint(destinationX - expectedGrabOffset + slider.EffectiveThumbSize / 2, content) != target.TargetValue ||
                 FindTestHit(coordinator, slider, content.Intersect(contentClip),
                     new TestingRequest(null, destinationX, destinationY)) is null)
                 return new TestingSliderActionAdmission("blocked", false, identity, attachment,
@@ -1541,7 +1547,7 @@ public sealed partial class UiWindow
             return new TestingSliderActionAdmission("blocked", false, identity, attachment,
                 target.CurrentValue, target.TargetValue, Detail: "A fresh Slider drag cannot start while input is owned or capture coordinates were supplied.");
 
-        const double thumbSize = 16;
+        double thumbSize = slider.EffectiveThumbSize;
         double travel = content.Width - thumbSize;
         long range = (long)slider.Maximum - slider.Minimum;
         if (!double.IsFinite(travel) || travel <= 0 || range <= 0 || content.Height <= 0)
@@ -1576,10 +1582,7 @@ public sealed partial class UiWindow
     private TestingSplitContainerState? GetTestingSplitContainerState(SplitContainer split,
         ControlCoordinator coordinator)
     {
-        if (!coordinator.TryGetTestingSplitContainerGeometry(split,
-            out LogicalBounds bounds, out LogicalBounds clip, out LogicalBounds dividerBounds,
-            out LogicalBounds dividerClip, out double firstSize, out double secondSize,
-            out bool captureActive, out long? operationIdentity, out double? pointerX, out double? pointerY)) return null;
+        if (!TryGetTestingSplitObservation(split, coordinator, out SplitContainer.TestingObservation observation)) return null;
         static TestingBounds ToBounds(LogicalBounds value) => new(value.X, value.Y, value.Width, value.Height);
         return new TestingSplitContainerState(split.Orientation == SplitOrientation.LeftRight ? "left-right" : "top-bottom",
             TestingControlIdentities.GetValue(split.Divider,
@@ -1591,9 +1594,23 @@ public sealed partial class UiWindow
             TestingControlIdentities.GetValue(split.SecondPane,
                 _ => new TestingControlIdentity(Interlocked.Increment(ref _nextTestingControlIdentity))).Value,
             split.SecondPane.AttachmentVersion,
-            ToBounds(bounds), ToBounds(clip), ToBounds(dividerBounds), ToBounds(dividerClip),
-            firstSize, secondSize, split.PreferredFirstSize, split.FirstPaneMinimum,
-            split.SecondPaneMinimum, split.DividerThickness, captureActive, operationIdentity, pointerX, pointerY);
+            ToBounds(observation.ContainerBounds), ToBounds(observation.ContainerClip),
+            ToBounds(observation.DividerBounds), ToBounds(observation.DividerClip),
+            observation.FirstSize, observation.SecondSize, split.PreferredFirstSize, split.FirstPaneMinimum,
+            split.SecondPaneMinimum, split.DividerThickness, observation.CaptureActive, observation.OperationIdentity,
+            observation.PointerX, observation.PointerY);
+    }
+
+    private static bool TryGetTestingSplitObservation(SplitContainer split, ControlCoordinator coordinator,
+        out SplitContainer.TestingObservation observation)
+    {
+        observation = default;
+        if (!coordinator.TryGetCompletedOwnerLayout(split, split.Divider, out BlockLayoutResult layout)) return false;
+        (LogicalBounds viewport, bool hasHostViewport, _, double pointerX, double pointerY) = coordinator.TestingPointerRouteState;
+        bool active = coordinator.TryGetActivePhysicalPointerOperation(split, split.Divider, out object? token);
+        return split.TryGetTestingObservation(layout, hasHostViewport ? viewport : null, active ? split : null, token,
+            (ControlCoordinator.InputOwner)coordinator.CurrentInputOwner, pointerX, pointerY,
+            coordinator, out observation);
     }
 
     private TestingSplitDividerAdmission GetTestingSplitDividerAction(TestingSplitDividerTarget target,
@@ -1610,11 +1627,15 @@ public sealed partial class UiWindow
             return Refused("stale", "The selected SplitContainer identity, attachment or orientation changed.");
         if (!enabled || !visible || !split.CanResize)
             return Refused("blocked", "The SplitContainer is disabled or hidden.");
-        if (!coordinator.TryGetTestingSplitContainerGeometry(split, out LogicalBounds bounds,
-            out _, out LogicalBounds dividerBounds, out LogicalBounds dividerClip,
-            out double firstSize, out double secondSize, out bool captureActive,
-            out long? captureOperation, out double? pointerX, out double? pointerY))
+        if (!TryGetTestingSplitObservation(split, coordinator, out SplitContainer.TestingObservation observation))
             return Refused("not-ready", "The SplitContainer has no current committed divider geometry.");
+        LogicalBounds containerClip = observation.ContainerClip;
+        LogicalBounds dividerBounds = observation.DividerBounds;
+        LogicalBounds dividerClip = observation.DividerClip;
+        double firstSize = observation.FirstSize, secondSize = observation.SecondSize;
+        bool captureActive = observation.CaptureActive;
+        long? captureOperation = observation.OperationIdentity;
+        double? pointerX = observation.PointerX, pointerY = observation.PointerY;
 
         if (Math.Abs(firstSize - target.CurrentFirstSize) > 1e-6 &&
             !((target.ContinueCapture || target.ExpectRelease) && Math.Abs(firstSize - target.TargetFirstSize) <= 1e-6))
@@ -1627,8 +1648,9 @@ public sealed partial class UiWindow
             return Refused("stale", "The exact SplitContainer divider or pane identity changed.");
         if (target.ExpectRelease)
         {
-            bool released = coordinator.IsTestingSplitDividerReleased(split,
-                target.ExpectedOperationIdentity!.Value, target.TargetFirstSize);
+            bool released = target.ExpectedOperationIdentity is { } releasedIdentity && releasedIdentity > 0 &&
+                split.LastReleasedPointerOperationIdentity == releasedIdentity && !coordinator.HasInputOwner &&
+                !captureActive && Math.Abs(firstSize - target.TargetFirstSize) <= 1e-6;
             return released
                 ? new TestingSplitDividerAdmission("released", true, identity, attachment, target.Orientation,
                     firstSize, target.TargetFirstSize, null, null,
@@ -1657,16 +1679,52 @@ public sealed partial class UiWindow
         }
         if (inputBlocked || !CanAdmitListViewResizeStart(coordinator, facts, surfaceVisible))
             return Refused("blocked", "Another native gesture, capture, modal or close blocker prevents a divider drag.");
-        if (!coordinator.TryGetTestingSplitDividerPoint(split, firstSize, target.TargetFirstSize,
-            target.ExpectedStartX, target.ExpectedStartY, target.ExpectedEndX, target.ExpectedEndY,
-            out LogicalBounds admittedBounds, out LogicalBounds admittedClip,
-            out double startX, out double startY, out double endX, out double endY,
-            out string rejectionDetail))
-            return Refused("blocked", rejectionDetail);
+        if (observation.PointerGeometry is not { } geometry)
+            return Refused("blocked", "stage=preconditions");
+        if (Math.Abs(geometry.UsedFirstSize - firstSize) > 1e-6 ||
+            Math.Abs(geometry.UsedFirstSize - target.CurrentFirstSize) > 1e-6 ||
+            target.TargetFirstSize < split.FirstPaneMinimum || target.TargetFirstSize > geometry.MaximumFirstSize ||
+            Math.Abs(target.TargetFirstSize - geometry.UsedFirstSize) < 1e-6)
+            return Refused("blocked", "stage=preconditions");
+
+        LogicalBounds b = geometry.Divider;
+        LogicalBounds visibleContainer = geometry.Container.Intersect(containerClip);
+        LogicalBounds visibleDivider = b.Intersect(dividerClip);
+        double left = visibleDivider.X, top = visibleDivider.Y;
+        double right = visibleDivider.Right, bottom = visibleDivider.Bottom;
+        double startX = target.ExpectedStartX ?? left + (right - left) / 2;
+        double startY = target.ExpectedStartY ?? top + (bottom - top) / 2;
+        bool horizontal = split.Orientation == SplitOrientation.LeftRight;
+        double grabOffset = horizontal ? startX - b.X : startY - b.Y;
+        double endX = target.ExpectedEndX ?? (horizontal ? geometry.Container.X + target.TargetFirstSize + grabOffset : startX);
+        double endY = target.ExpectedEndY ?? (horizontal ? startY : geometry.Container.Y + target.TargetFirstSize + grabOffset);
+        string stage = "coordinates";
+        TestingSplitDividerAdmission RefusedPoint()
+        {
+            string detail = FormattableString.Invariant(
+                $"stage={stage}; divider=({b.X:R},{b.Y:R},{b.Width:R},{b.Height:R}); clip=({visibleDivider.X:R},{visibleDivider.Y:R},{visibleDivider.Width:R},{visibleDivider.Height:R}); start=({startX:R},{startY:R}); end=({endX:R},{endY:R})");
+            return Refused("blocked", detail);
+        }
+        if (!double.IsFinite(startX) || !double.IsFinite(startY) ||
+            !double.IsFinite(endX) || !double.IsFinite(endY)) return RefusedPoint();
+        stage = "visible-clip";
+        if (visibleDivider.Width <= 0 || visibleDivider.Height <= 0) return RefusedPoint();
+        stage = "start-hit";
+        if (startX < left || startX >= right || startY < top || startY >= bottom ||
+            !coordinator.TryGetActualHitPlacement(startX, startY,
+                out Control? hit, out _, out _, out _, completedLayoutOnly: true) ||
+            !ReferenceEquals(hit, split.Divider)) return RefusedPoint();
+        stage = "destination-clip";
+        if (endX < visibleContainer.X || endX >= visibleContainer.Right ||
+            endY < visibleContainer.Y || endY >= visibleContainer.Bottom) return RefusedPoint();
+        stage = "target";
+        double actualTarget = split.PreferredAtPointerForTesting(geometry, endX, endY, grabOffset);
+        if (!double.IsFinite(actualTarget) || Math.Abs(actualTarget - target.TargetFirstSize) > 1e-6)
+            return RefusedPoint();
         return new TestingSplitDividerAdmission("ok", true, identity, attachment, target.Orientation,
             firstSize, target.TargetFirstSize,
-            new(admittedBounds.X, admittedBounds.Y, admittedBounds.Width, admittedBounds.Height),
-            new(admittedClip.X, admittedClip.Y, admittedClip.Width, admittedClip.Height),
+            new(b.X, b.Y, b.Width, b.Height),
+            new(visibleDivider.X, visibleDivider.Y, visibleDivider.Width, visibleDivider.Height),
             startX, startY, endX, endY, CurrentSecondSize: secondSize);
     }
 
@@ -1696,7 +1754,7 @@ public sealed partial class UiWindow
 
         if (target.ExpectRelease)
         {
-            bool released = coordinator.IsTestingListViewResizeReleased(view, attachment,
+            bool released = view.IsTestingResizeReleased(coordinator, attachment,
                 target.ExpectedOperationIdentity!.Value) && view.Columns.Count == 2 && target.ColumnIndex == 0 &&
                 view.Columns[0].Caption == target.ColumnCaption && view.ColumnWidths.Widths.Count == 2 &&
                 view.ColumnWidths.Widths[0] == target.TargetWidth &&
@@ -1728,7 +1786,7 @@ public sealed partial class UiWindow
                     Detail: target.ExpectedOperationIdentity is null
                         ? "The native divider down has not reached the ListView coordinator yet."
                         : "The native ListView resize capture ended or another input owner took over.");
-            if (!coordinator.TryGetTestingListViewResizeCapture(view, target.ExpectedOperationIdentity,
+            if (!view.TryGetTestingResizeCapture(coordinator, target.ExpectedOperationIdentity,
                 out long operationIdentity, out double pointerX, out double capturedStartX,
                 out int capturedColumn, out ListViewColumnWidths startWidths, out ListViewColumnWidths currentWidths) ||
                 view.Columns.Count != 2 || target.ColumnIndex != 0 || view.Columns[0].Caption != target.ColumnCaption ||
@@ -1770,8 +1828,8 @@ public sealed partial class UiWindow
             return new("blocked", false, identity, attachment, target.ColumnIndex, target.ColumnCaption,
                 target.StartWidth, target.NeighbourWidth, target.TargetWidth, null, null,
                 Detail: "Another native gesture, capture, modal or close blocker prevents a divider drag.");
-        if (!coordinator.TryGetTestingListViewResizeSnapshot(view,
-            out ControlCoordinator.TestingListViewResizeGeometrySnapshot snapshot, out bool hasCompletedPlacement))
+        if (!view.TryGetTestingResizeSnapshot(coordinator,
+            out ListView.TestingResizeGeometrySnapshot snapshot, out bool hasCompletedPlacement))
             return new("blocked", false, identity, attachment, target.ColumnIndex, target.ColumnCaption,
                 target.StartWidth, target.NeighbourWidth, target.TargetWidth, null, null,
                 Detail: "stage=preconditions");
@@ -1825,12 +1883,12 @@ public sealed partial class UiWindow
             goto Refused;
         }
         stage = "start-divider";
-        if (!coordinator.IsTestingListViewResizeDivider(view, target.ColumnIndex, startX, startY,
+        if (!view.IsTestingResizeDivider(coordinator, target.ColumnIndex, startX, startY,
                 snapshot)) goto Refused;
         stage = "start-hit";
-        if (!coordinator.IsTestingListViewResizeHeaderHit(view, snapshot, startX, startY)) goto Refused;
+        if (!view.IsTestingResizeHeaderHit(coordinator, snapshot, startX, startY)) goto Refused;
         stage = "end-hit";
-        if (!coordinator.IsTestingListViewResizeHeaderHit(view, snapshot, endX, endY)) goto Refused;
+        if (!view.IsTestingResizeHeaderHit(coordinator, snapshot, endX, endY)) goto Refused;
         return new("ok", true, identity, attachment, target.ColumnIndex, target.ColumnCaption,
             target.StartWidth, target.NeighbourWidth, target.TargetWidth,
             new(headerBounds.X, headerBounds.Y, headerBounds.Width, headerBounds.Height),
@@ -1849,7 +1907,7 @@ public sealed partial class UiWindow
         _nativeClosing is null && !IsOwnerModalInputBlocked && !HasWindowInputOverlayPriority && !IsPromptInputBlocked &&
         !IsDatePickerInputBlocked && _promptPointerReleaseDebt.Count == 0 && _promptActionPointerReleaseDebt.Count == 0 &&
         _dropDownSession?.IsModal != true && _menuSession?.IsModal != true && _menuBarSession?.IsModal != true &&
-        _datePickerSession?.IsOpen != true && !_menuBarMode && _pendingMenuBarOpen is null && _menuKeyDebt is null &&
+        _datePickerSession?.IsOpen != true && !IsMenuBarModeActive && _pendingMenuBarOpen is null && _menuKeyDebt is null &&
         _dropDownKeyReleaseDebt.Count == 0 && _dragDrop?.HasInputOperation != true &&
         _toolTipAttempt is null && _toolTipOverlay is null &&
         _native?.Target.Kind == UiNativeTargetKind.Win32 && facts.HostAlive && facts.Active && facts.KeyboardFocused &&
@@ -1860,7 +1918,7 @@ public sealed partial class UiWindow
         _nativeClosing is null && !IsOwnerModalInputBlocked && !HasWindowInputOverlayPriority && !IsPromptInputBlocked &&
         !IsDatePickerInputBlocked && _promptPointerReleaseDebt.Count == 0 && _promptActionPointerReleaseDebt.Count == 0 &&
         _dropDownSession?.IsModal != true && _menuSession?.IsModal != true && _menuBarSession?.IsModal != true &&
-        _datePickerSession?.IsOpen != true && !_menuBarMode && _pendingMenuBarOpen is null && _menuKeyDebt is null &&
+        _datePickerSession?.IsOpen != true && !IsMenuBarModeActive && _pendingMenuBarOpen is null && _menuKeyDebt is null &&
         _dropDownKeyReleaseDebt.Count == 0 && _dragDrop?.HasInputOperation != true &&
         _toolTipAttempt is null && _toolTipOverlay is null &&
         _native?.Target.Kind == UiNativeTargetKind.Win32 && facts.HostAlive && facts.Active && facts.KeyboardFocused &&
@@ -1871,7 +1929,7 @@ public sealed partial class UiWindow
         _nativeClosing is null && !IsOwnerModalInputBlocked && !HasWindowInputOverlayPriority && !IsPromptInputBlocked &&
         !IsDatePickerInputBlocked && _promptPointerReleaseDebt.Count == 0 && _promptActionPointerReleaseDebt.Count == 0 &&
         _dropDownSession?.IsModal != true && _menuSession?.IsModal != true && _menuBarSession?.IsModal != true &&
-        _datePickerSession?.IsOpen != true && !_menuBarMode && _pendingMenuBarOpen is null && _menuKeyDebt is null &&
+        _datePickerSession?.IsOpen != true && !IsMenuBarModeActive && _pendingMenuBarOpen is null && _menuKeyDebt is null &&
         _dropDownKeyReleaseDebt.Count == 0 && _dragDrop?.HasInputOperation != true &&
         _toolTipAttempt is null && _toolTipOverlay is null &&
         _native?.Target.Kind == UiNativeTargetKind.Win32 && facts.HostAlive && facts.Active && facts.KeyboardFocused &&

@@ -16,24 +16,22 @@ public sealed partial class UiWindow
     internal sealed class DesignerFileIconAttachment : IDisposable
     {
         private const int ExtensionLimit = 64;
-        private static readonly RasterImage FileFallback = RasterImage.FromDecoded(
-            ListBoxRowDecorationImages.Get(ListBoxRowDecorationKind.File));
-        private static readonly RasterImage FolderFallback = RasterImage.FromDecoded(
-            ListBoxRowDecorationImages.Get(ListBoxRowDecorationKind.Folder));
+        private static readonly IconImage FileFallback = ListBoxRowDecorationImages.Get(ListBoxRowDecorationKind.File);
+        private static readonly IconImage FolderFallback = ListBoxRowDecorationImages.Get(ListBoxRowDecorationKind.Folder);
 
         private readonly UiPostHandle _posts;
         private readonly IUiNativeWindow? _nativeWindow;
         private readonly IUiNativeFileIconSource? _iconSource;
         private IUiNativeFileIconSession? _session;
         private bool _sessionCreationFailed;
-        private readonly Dictionary<string, RasterImage?> _files = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, IconImage?> _files = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, long> _pendingFiles = new(StringComparer.OrdinalIgnoreCase);
-        private readonly Dictionary<string, List<Action<RasterImage>>> _fileCallbacks = new(StringComparer.OrdinalIgnoreCase);
-        private readonly List<Action<RasterImage>> _folderCallbacks = [];
+        private readonly Dictionary<string, List<Action<IconImage>>> _fileCallbacks = new(StringComparer.OrdinalIgnoreCase);
+        private readonly List<Action<IconImage>> _folderCallbacks = [];
         private UiWindow? _window;
         private long? _pendingFolderGeneration;
         private long _generation = 1;
-        private RasterImage? _folder;
+        private IconImage? _folder;
         private bool _folderReady;
 
         internal DesignerFileIconAttachment(UiWindow window)
@@ -46,20 +44,20 @@ public sealed partial class UiWindow
             window.Closing += OnWindowClosing;
         }
 
-        internal RasterImage GetFolder()
+        internal IconImage GetFolder()
         {
             VerifyActiveWindow();
             return _folderReady ? _folder ?? FolderFallback : FolderFallback;
         }
 
-        internal RasterImage GetFile(string? extension)
+        internal IconImage GetFile(string? extension)
         {
             VerifyActiveWindow();
             return NormalizeExtension(extension) is { } key &&
-                _files.TryGetValue(key, out RasterImage? image) && image is not null ? image : FileFallback;
+                _files.TryGetValue(key, out IconImage? image) && image is not null ? image : FileFallback;
         }
 
-        internal void RequestFolder(Action<RasterImage> completed)
+        internal void RequestFolder(Action<IconImage> completed)
         {
             ArgumentNullException.ThrowIfNull(completed);
             UiWindow window = VerifyActiveWindow();
@@ -86,7 +84,7 @@ public sealed partial class UiWindow
             StartFolderRequest(window, session, generation);
         }
 
-        internal void RequestFile(string? extension, Action<RasterImage> completed)
+        internal void RequestFile(string? extension, Action<IconImage> completed)
         {
             ArgumentNullException.ThrowIfNull(completed);
             UiWindow window = VerifyActiveWindow();
@@ -96,14 +94,14 @@ public sealed partial class UiWindow
                 completed(FileFallback);
                 return;
             }
-            if (_files.TryGetValue(key, out RasterImage? cached))
+            if (_files.TryGetValue(key, out IconImage? cached))
             {
                 completed(cached ?? FileFallback);
                 return;
             }
             if (_pendingFiles.ContainsKey(key))
             {
-                if (!_fileCallbacks.TryGetValue(key, out List<Action<RasterImage>>? callbacks))
+                if (!_fileCallbacks.TryGetValue(key, out List<Action<IconImage>>? callbacks))
                     _fileCallbacks.Add(key, callbacks = []);
                 callbacks.Add(completed);
                 return;
@@ -204,7 +202,7 @@ public sealed partial class UiWindow
             _pendingFolderGeneration = null;
             _folder = Wrap(image);
             _folderReady = true;
-            Action<RasterImage>[] callbacks = _folderCallbacks.ToArray();
+            Action<IconImage>[] callbacks = _folderCallbacks.ToArray();
             _folderCallbacks.Clear();
             Invoke(callbacks, _folder ?? FolderFallback, window, session, generation);
         }
@@ -222,9 +220,9 @@ public sealed partial class UiWindow
             if (!IsCurrent(window, session, generation) ||
                 !_pendingFiles.TryGetValue(extension, out long pendingGeneration) || pendingGeneration != generation) return;
             _pendingFiles.Remove(extension);
-            RasterImage? wrapped = Wrap(image);
+            IconImage? wrapped = Wrap(image);
             _files[extension] = wrapped;
-            if (!_fileCallbacks.Remove(extension, out List<Action<RasterImage>>? callbacks)) return;
+            if (!_fileCallbacks.Remove(extension, out List<Action<IconImage>>? callbacks)) return;
             Invoke(callbacks, wrapped ?? FileFallback, window, session, generation);
         }
 
@@ -242,7 +240,7 @@ public sealed partial class UiWindow
             ReferenceEquals(window._native, _nativeWindow) && ReferenceEquals(_session, session) &&
             generation == _generation;
 
-        private static RasterImage? Wrap(DecodedRasterImage? image)
+        private static IconImage? Wrap(DecodedRasterImage? image)
         {
             if (image is null) return null;
             try { return RasterImage.FromDecoded(image); }
@@ -264,10 +262,10 @@ public sealed partial class UiWindow
             return value.ToLowerInvariant();
         }
 
-        private void Invoke(IEnumerable<Action<RasterImage>> callbacks, RasterImage image, UiWindow window,
+        private void Invoke(IEnumerable<Action<IconImage>> callbacks, IconImage image, UiWindow window,
             IUiNativeFileIconSession session, long generation)
         {
-            foreach (Action<RasterImage> callback in callbacks)
+            foreach (Action<IconImage> callback in callbacks)
             {
                 if (!IsCurrent(window, session, generation)) return;
                 callback(image);

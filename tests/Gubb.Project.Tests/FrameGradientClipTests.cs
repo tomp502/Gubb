@@ -1,5 +1,6 @@
 using Gubb.Compilation;
 using Gubb.Controls;
+using Gubb.Drawing;
 using Gubb.Html;
 using Gubb.Hosting;
 using Gubb.Layout;
@@ -28,6 +29,7 @@ public sealed class FrameGradientClipTests
         const double titleHeight = 24, border = 2;
         StyleSheet gradient = Compile("""
             .gubb-frame {
+              border-radius: 0;
               background-color: #454545;
               background-image: linear-gradient(to bottom, #f02020 0%, #f02020 50%, #2020f0 50%, #2020f0 100%);
               border: 2px solid #666666;
@@ -107,6 +109,173 @@ public sealed class FrameGradientClipTests
         Assert.That(drawing.Operations.OfType<VulkanFill>().Any(fill => Matches(fill, SurfaceTop) ||
             Matches(fill, SurfaceBottom) || Matches(fill, BandTop) || Matches(fill, BandBottom)), Is.False);
         Assert.That(drawing.Operations.OfType<VulkanRoundedBox>().Any(box => box.Background == Solid), Is.True);
+    }
+
+    [TestCase(1, 3)]
+    [TestCase(1.5, 5)]
+    public void Compiled_left_and_right_frame_borders_draw_only_the_authored_side(double scale,
+        int expectedLeftPhysicalWidth)
+    {
+        const double width = 420, height = 260, frameBorder = 4, titleHeight = 32;
+        const double leftWidth = 3, rightAuthoredWidth = 5;
+        const string title = "side border";
+        var leftColour = new RgbColor(0xd1, 0x35, 0x79);
+        var rightColour = new RgbColor(0x25, 0x9b, 0xe1);
+        StyleSheet leftOnly = Compile("""
+            .gubb-frame {
+              border-radius: 0;
+              border: 0px none #000000;
+              border-left-width: 3px;
+              border-left-style: solid;
+              border-left-color: #d13579;
+            }
+            """);
+        StyleSheet rightOnly = Compile("""
+            .gubb-frame {
+              border-radius: 0;
+              border: 0px none #000000;
+              border-right-width: 5px;
+              border-right-style: solid;
+              border-right-color: #259be1;
+            }
+            """);
+
+        (FrameThemePalette Palette, VulkanDrawOperation[] Operations) Draw(StyleSheet sheet)
+        {
+            FrameThemePalette palette;
+            using (var sampler = new FrameThemeSampler())
+                palette = sampler.Sample([sheet], UiNativeTargetKind.Win32, true, 0, 0, width, height,
+                    CaptionLayout.Ordinary);
+            using var drawing = new VulkanDrawingContext(scale, 0, 0, new LogicalBounds(0, 0, width, height));
+            var frame = new UiFrameSnapshot(UiNativeTargetKind.Win32, title, true, false,
+                0, 0, frameBorder, titleHeight, palette, UiFrameCaptionPolicy.Standard,
+                CaptionLayout: palette.CaptionLayout);
+            var geometry = new UiGeometrySnapshot(new WindowGeometry(
+                new LogicalBounds(0, titleHeight, width - 2 * frameBorder, height - titleHeight - frameBorder), scale),
+                (uint)Math.Round(width * scale), (uint)Math.Round(height * scale), Frame: frame);
+            UiFrameDrawing.DrawFrame(drawing, geometry, frame);
+            return (palette, drawing.Operations.ToArray());
+        }
+
+        (FrameThemePalette leftPalette, VulkanDrawOperation[] leftOperations) = Draw(leftOnly);
+        (FrameThemePalette rightPalette, VulkanDrawOperation[] rightOperations) = Draw(rightOnly);
+        Assert.That(leftPalette.Border?.Left, Is.EqualTo(new FrameThemeEdge(leftColour, leftWidth)));
+        Assert.That(leftPalette.Border?.Top, Is.Null);
+        Assert.That(leftPalette.Border?.Right, Is.Null);
+        Assert.That(leftPalette.Border?.Bottom, Is.Null);
+        Assert.That(rightPalette.Border?.Right, Is.EqualTo(new FrameThemeEdge(rightColour, rightAuthoredWidth)));
+        Assert.That(rightPalette.Border?.Top, Is.Null);
+        Assert.That(rightPalette.Border?.Left, Is.Null);
+        Assert.That(rightPalette.Border?.Bottom, Is.Null);
+
+        AssertBorder(leftOperations, leftColour,
+            new PixelBounds(0, 0, expectedLeftPhysicalWidth, (float)(height * scale)),
+            new PixelBounds((float)(frameBorder * scale), (float)(titleHeight * scale),
+                (float)((width - 2 * frameBorder) * scale), (float)((height - titleHeight - frameBorder) * scale)));
+        const double rightPaintWidth = 4;
+        AssertBorder(rightOperations, rightColour,
+            new PixelBounds((float)((width - rightPaintWidth) * scale), 0,
+                (float)(rightPaintWidth * scale), (float)(height * scale)),
+            new PixelBounds((float)(frameBorder * scale), (float)(titleHeight * scale),
+                (float)((width - 2 * frameBorder) * scale), (float)((height - titleHeight - frameBorder) * scale)));
+
+        Assert.That(leftPalette.CaptionLayout, Is.EqualTo(rightPalette.CaptionLayout));
+        VulkanText leftTitle = leftOperations.OfType<VulkanText>().Single(operation => operation.Text == title);
+        VulkanText rightTitle = rightOperations.OfType<VulkanText>().Single(operation => operation.Text == title);
+        Assert.That((leftTitle.Area, leftTitle.Clipping), Is.EqualTo((rightTitle.Area, rightTitle.Clipping)),
+            "Changing which frame edge has an authored border must not change caption text geometry or clipping.");
+
+        static void AssertBorder(IEnumerable<VulkanDrawOperation> operations, RgbColor colour,
+            PixelBounds expectedSide, PixelBounds client)
+        {
+            VulkanFill[] authoredColour = operations.OfType<VulkanFill>().Where(fill => Matches(fill, colour)).ToArray();
+            Assert.That(authoredColour, Has.Length.EqualTo(1), "The compiled authored side must produce one exact fill.");
+            Assert.That(authoredColour[0].Area, Is.EqualTo(expectedSide));
+            Assert.That(authoredColour.Any(fill => Intersects(fill.Area, client)), Is.False,
+                "An authored frame edge must not paint into the client rectangle.");
+        }
+    }
+
+    [Test]
+    public void OrdinaryCaptionButtonBoxDoesNotDependOnBackgroundImageProvenance()
+    {
+        const double width = 420, height = 260, border = 4, titleHeight = 32;
+        const string face = ".gubb-frame-button { background-color: #123456; border: 2px solid #789abc; border-radius: 5px; }";
+        var expectedFill = new RgbaColor(0x12, 0x34, 0x56, 255);
+        var expectedBorder = new RgbColor(0x78, 0x9a, 0xbc);
+        StyleSheet absentImage = Compile(face);
+        StyleSheet explicitNone = Compile($"{face} .gubb-frame-button {{ background-image: none; }}");
+
+        (FrameThemePalette Palette, VulkanDrawOperation[] Operations) Draw(StyleSheet sheet)
+        {
+            FrameThemePalette palette;
+            using (var sampler = new FrameThemeSampler())
+                palette = sampler.Sample([sheet], UiNativeTargetKind.Win32, true, 0, 0, width, height);
+            var frame = new UiFrameSnapshot(UiNativeTargetKind.Win32, "ordinary authored faces", true, false,
+                0, 0, border, titleHeight, palette, UiFrameCaptionPolicy.Standard,
+                CaptionLayout: CaptionLayout.Ordinary);
+            var geometry = new UiGeometrySnapshot(new WindowGeometry(
+                new LogicalBounds(0, titleHeight, width - 2 * border, height - titleHeight - border), 1),
+                (uint)width, (uint)height, Frame: frame);
+            using var drawing = new VulkanDrawingContext(1, 0, 0, new LogicalBounds(0, 0, width, height));
+            UiFrameDrawing.DrawFrame(drawing, geometry, frame);
+            return (palette, drawing.Operations.ToArray());
+        }
+
+        (FrameThemePalette absentPalette, VulkanDrawOperation[] absentOperations) = Draw(absentImage);
+        (FrameThemePalette nonePalette, VulkanDrawOperation[] noneOperations) = Draw(explicitNone);
+
+        void AssertResolvedBox(FrameThemeButtonPalette button, bool imageWinner)
+        {
+            Assert.That(button.FillWinner, Is.True);
+            Assert.That(button.Fill, Is.EqualTo(expectedFill));
+            Assert.That(button.ImageWinner, Is.EqualTo(imageWinner));
+            Assert.That(button.FillGradient, Is.Null);
+            Assert.That(button.Radius, Is.EqualTo(5));
+            Assert.That(button.Border, Is.Not.Null);
+            Assert.That(button.Border!.Value.Top, Is.EqualTo(new FrameThemeEdge(expectedBorder, 2)));
+            Assert.That(button.Border.Value.Right, Is.EqualTo(new FrameThemeEdge(expectedBorder, 2)));
+            Assert.That(button.Border.Value.Bottom, Is.EqualTo(new FrameThemeEdge(expectedBorder, 2)));
+            Assert.That(button.Border.Value.Left, Is.EqualTo(new FrameThemeEdge(expectedBorder, 2)));
+        }
+
+        FrameThemeButtonPalette[] absentButtons = [absentPalette.Minimise, absentPalette.Maximise, absentPalette.Close];
+        FrameThemeButtonPalette[] noneButtons = [nonePalette.Minimise, nonePalette.Maximise, nonePalette.Close];
+        foreach (FrameThemeButtonPalette button in absentButtons) AssertResolvedBox(button, imageWinner: false);
+        foreach (FrameThemeButtonPalette button in noneButtons) AssertResolvedBox(button, imageWinner: true);
+
+        VulkanRoundedBox[] absentFaces = absentOperations.OfType<VulkanRoundedBox>().ToArray();
+        VulkanRoundedBox[] noneFaces = noneOperations.OfType<VulkanRoundedBox>().ToArray();
+        Assert.That(absentFaces, Has.Length.EqualTo(3), "Each present ordinary caption button needs one complete authored face.");
+        Assert.That(noneFaces, Has.Length.EqualTo(3), "An explicit image reset must keep one complete face per button.");
+        for (int button = 1; button <= 3; button++)
+        {
+            LogicalBounds slot = UiFrameChromeLayout.ButtonBounds(button, width, border, titleHeight, CaptionLayout.Ordinary);
+            VulkanRoundedBox absentFace = FaceInSlot(absentFaces, slot);
+            VulkanRoundedBox noneFace = FaceInSlot(noneFaces, slot);
+            Assert.That(absentFace.Background, Is.EqualTo(expectedFill));
+            Assert.That(noneFace.Background, Is.EqualTo(expectedFill));
+            Assert.That(absentFace.Radius, Is.EqualTo(5));
+            Assert.That(noneFace.Radius, Is.EqualTo(5));
+            Assert.That(absentFace.BorderWidth, Is.EqualTo(2));
+            Assert.That(noneFace.BorderWidth, Is.EqualTo(2));
+            Assert.That(absentFace.BorderColour, Is.EqualTo(expectedBorder));
+            Assert.That(noneFace.BorderColour, Is.EqualTo(expectedBorder));
+            Assert.That(absentFace.Area, Is.EqualTo(noneFace.Area));
+            Assert.That(absentFace.Clipping, Is.EqualTo(noneFace.Clipping));
+            Assert.That(absentFace.RoundedClip, Is.EqualTo(noneFace.RoundedClip));
+        }
+
+        Assert.That(absentOperations.Select(OperationGeometry), Is.EqualTo(noneOperations.Select(OperationGeometry)),
+            "Changing only image provenance must not move caption commands or change their clips.");
+
+        static VulkanRoundedBox FaceInSlot(IEnumerable<VulkanRoundedBox> faces, LogicalBounds slot) => faces.Single(face =>
+            face.Area.X >= slot.X && face.Area.Y >= slot.Y &&
+            face.Area.X + face.Area.Width <= slot.Right && face.Area.Y + face.Area.Height <= slot.Bottom);
+
+        static (Type Kind, PixelBounds Bounds, PixelBounds Clip, RoundedBoxContour? RoundedClip)
+            OperationGeometry(VulkanDrawOperation operation) =>
+            (operation.GetType(), operation.Bounds, operation.Clip, operation.RoundedClip);
     }
 
     private static StyleSheet Compile(string css)

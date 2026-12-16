@@ -25,11 +25,17 @@ internal enum UiPaintOutcome
 internal enum DesignerInsertionAxis { Horizontal, Vertical }
 internal enum DesignerInsertionPosition { Before, After, Append }
 
+/// <summary>Creates renderer-backed previews for unattached UI trees.</summary>
+/// <remarks>Windows are opened through the application-created <see cref="UiContext"/>; previews do not create native windows.</remarks>
 public sealed class UiRendering
 {
     internal UiRendering(IUiRenderFactory factory) => Factory = factory;
     internal IUiRenderFactory Factory { get; }
 
+    /// <summary>Attaches a fresh UI root to a preview rendered inside another control.</summary>
+    /// <param name="root">An undisposed, unattached root without window-bound controls.</param>
+    /// <param name="viewport">A finite non-negative logical viewport at origin zero.</param>
+    /// <returns>A preview control that owns the preview rendering session and detaches, but does not dispose, its root.</returns>
     public UiPreview CreatePreview(UiRoot root, LogicalBounds viewport)
     {
         ArgumentNullException.ThrowIfNull(root);
@@ -61,12 +67,18 @@ public sealed class UiRendering
     }
 }
 
+/// <summary>Identifies the root detached from a <see cref="UiPreview"/>.</summary>
+/// <param name="root">The root whose preview attachment ended.</param>
 public sealed class UiPreviewContentDetachedEventArgs(UiRoot root) : EventArgs
 {
+    /// <summary>Gets the detached root. The preview does not dispose it.</summary>
     public UiRoot Root { get; } = root;
 }
 
 /// <summary>Describes a completed primary pointer gesture on preview content.</summary>
+/// <param name="x">The horizontal release coordinate in preview-local logical units.</param>
+/// <param name="y">The vertical release coordinate in preview-local logical units.</param>
+/// <param name="element">The visible element under the release point, or null for empty preview space.</param>
 public sealed class UiPreviewElementClickedEventArgs(double x, double y, UiElement? element) : EventArgs
 {
     /// <summary>Gets the preview-local horizontal release coordinate.</summary>
@@ -78,6 +90,9 @@ public sealed class UiPreviewElementClickedEventArgs(double x, double y, UiEleme
 }
 
 /// <summary>Describes a completed middle-click on an eligible element.</summary>
+/// <param name="element">The original hit element or its owning public composite.</param>
+/// <param name="x">The logical X coordinate in the window's content area.</param>
+/// <param name="y">The logical Y coordinate in the window's content area.</param>
 public sealed class UiMiddleClickEventArgs(UiElement element, double x, double y) : EventArgs
 {
     /// <summary>Gets the original hit element or its owning public composite.</summary>
@@ -93,6 +108,8 @@ public sealed class UiMiddleClickEventArgs(UiElement element, double x, double y
 }
 
 /// <summary>Describes a change to a window's effective theme appearance.</summary>
+/// <param name="oldAppearance">The effective appearance before the root theme changed.</param>
+/// <param name="newAppearance">The effective appearance after the root theme changed.</param>
 public sealed class UiWindowThemeAppearanceChangedEventArgs(ThemeAppearance oldAppearance, ThemeAppearance newAppearance) : EventArgs
 {
     /// <summary>Gets the appearance previously applied to the window.</summary>
@@ -101,8 +118,11 @@ public sealed class UiWindowThemeAppearanceChangedEventArgs(ThemeAppearance oldA
     public ThemeAppearance NewAppearance { get; } = newAppearance;
 }
 
+/// <summary>Draws an unattached UI root inside a control and reports optional preview gestures.</summary>
+/// <remarks>The preview arranges its content in the supplied logical viewport. Replacing or disposing the preview detaches its content root; it does not dispose that root.</remarks>
 public sealed class UiPreview : Control, IControlPointerGestureTarget
 {
+
     private readonly UiRendering _rendering;
     private readonly int _creationThread = Environment.CurrentManagedThreadId;
     private readonly IUiPreviewRenderSession _renderSession;
@@ -121,6 +141,32 @@ public sealed class UiPreview : Control, IControlPointerGestureTarget
     private bool _rootRegistered;
     private readonly record struct DesignerInsertionHint(UiElement Parent, int ChildIndex, UiElement? Reference,
         PreviewInsertionPosition Position, PreviewInsertionAxis Axis, bool Reverse);
+
+    internal override bool AddFrameworkStyleContribution(UiElement element, StyleResolver.FrameworkStyleContribution contribution)
+    {
+        if (!ReferenceEquals(element, this)) return false;
+        contribution.Discover(StyleProperties.PreviewSelectionColor);
+        contribution.Discover(StyleProperties.PreviewSelectionThickness);
+        contribution.Discover(StyleProperties.PreviewInsertionColor);
+        contribution.Discover(StyleProperties.PreviewInsertionThickness);
+        contribution.Discover(StyleProperties.PreviewInsertionArmLength);
+        contribution.Discover(StyleProperties.PreviewInsertionBracketHeight);
+        contribution.Discover(StyleProperties.PreviewDesignerContrastColor);
+        contribution.Discover(StyleProperties.PreviewDesignerOutlineThickness);
+        contribution.Discover(StyleProperties.PreviewDesignerInset);
+        contribution.Discover(StyleProperties.PreviewDesignerLineInset);
+        contribution.Add(FrameworkStyleDefaults.PreviewSelectionColor);
+        contribution.Add(FrameworkStyleDefaults.PreviewSelectionThickness);
+        contribution.Add(FrameworkStyleDefaults.PreviewInsertionColor);
+        contribution.Add(FrameworkStyleDefaults.PreviewInsertionThickness);
+        contribution.Add(FrameworkStyleDefaults.PreviewInsertionArmLength);
+        contribution.Add(FrameworkStyleDefaults.PreviewInsertionBracketHeight);
+        contribution.Add(FrameworkStyleDefaults.PreviewDesignerContrastColor);
+        contribution.Add(FrameworkStyleDefaults.PreviewDesignerOutlineThickness);
+        contribution.Add(FrameworkStyleDefaults.PreviewDesignerInset);
+        contribution.Add(FrameworkStyleDefaults.PreviewDesignerLineInset);
+        return false;
+    }
 
     internal UiPreview(UiRendering rendering, UiRoot root, LogicalBounds viewport)
     {
@@ -153,7 +199,9 @@ public sealed class UiPreview : Control, IControlPointerGestureTarget
         }
     }
 
+    /// <summary>Gets the UI root currently arranged and drawn by this preview.</summary>
     public UiRoot ContentRoot { get { VerifyOwnerThread(); return _contentRoot; } }
+    /// <summary>Gets the preview's current logical viewport.</summary>
     public LogicalBounds Viewport { get { VerifyOwnerThread(); return _viewport; } }
     /// <summary>Gets a current, visible element's preview-local border bounds and clip.</summary>
     public bool TryGetElementPlacement(UiElement element, out LogicalBounds bounds, out LogicalBounds clip)
@@ -170,6 +218,21 @@ public sealed class UiPreview : Control, IControlPointerGestureTarget
         return _coordinator.TryGetPreviewBounds(element, out bounds, out clip);
     }
 
+    internal IReadOnlyDictionary<UiElement, (LogicalBounds Bounds, LogicalBounds Clip)>? GetDesignerInsertionPlacements(UiRoot expectedRoot)
+    {
+        VerifyOwnerThread();
+        ThrowIfPreviewDisposed();
+        ArgumentNullException.ThrowIfNull(expectedRoot);
+        UiRoot root = _contentRoot;
+        ControlCoordinator? coordinator = _coordinator;
+        if (!ReferenceEquals(root, expectedRoot) || root.IsDisposed || coordinator is null) return null;
+        IReadOnlyDictionary<UiElement, (LogicalBounds Bounds, LogicalBounds Clip)>? placements = coordinator.GetPreviewPlacements();
+        return !_disposing && !_disposePending && !IsDisposed &&
+            ReferenceEquals(_contentRoot, root) && ReferenceEquals(_coordinator, coordinator) ? placements : null;
+    }
+
+    /// <summary>Gets or sets the current live preview element shown with the preview selection outline.</summary>
+    /// <remarks>Set to null to clear the highlight. A non-null element must remain a member of the current preview content.</remarks>
     public UiElement? HighlightedElement
     {
         get { VerifyOwnerThread(); return _highlightedElement; }
@@ -247,6 +310,7 @@ public sealed class UiPreview : Control, IControlPointerGestureTarget
         NotifyChanged(UiChangeKind.Paint);
     }
 
+    /// <summary>Raised after a content root has been detached from this preview.</summary>
     public event EventHandler<UiPreviewContentDetachedEventArgs>? ContentDetached;
     /// <summary>Raised when an opted-in preview receives a completed primary pointer gesture.</summary>
     public event EventHandler<UiPreviewElementClickedEventArgs>? ElementClicked
@@ -265,6 +329,9 @@ public sealed class UiPreview : Control, IControlPointerGestureTarget
         }
     }
 
+    /// <summary>Changes the preview's logical viewport and arranges its current content again.</summary>
+    /// <param name="viewport">A finite non-negative logical viewport at origin zero.</param>
+    /// <remarks>If arranging the new size fails, the previous viewport is restored before the error is rethrown.</remarks>
     public void SetViewport(LogicalBounds viewport) => RunPreviewOperation(() =>
     {
         ValidateViewport(viewport);
@@ -290,6 +357,9 @@ public sealed class UiPreview : Control, IControlPointerGestureTarget
         return 0;
     });
 
+    /// <summary>Replaces preview content with a fresh, unattached root.</summary>
+    /// <param name="candidate">The new root to attach and arrange before the previous root is detached.</param>
+    /// <returns>The previous root, detached but not disposed.</returns>
     public UiRoot ReplaceContent(UiRoot candidate) => RunPreviewOperation(() => ReplaceContentCore(candidate, null));
 
     internal UiRoot ReplaceContentForDesigner(UiRoot candidate, Action beforePreviousRetirement) =>
@@ -327,11 +397,7 @@ public sealed class UiPreview : Control, IControlPointerGestureTarget
         }
         catch (Exception preparationError)
         {
-            Exception? cleanupError = null;
-            try { replacement?.Dispose(); } catch (Exception error) { cleanupError = error; }
-            if (candidate.OwnerThreadId.HasValue)
-                try { candidate.Detach(); } catch (Exception error) { cleanupError = Combine(cleanupError, error); }
-            if (!candidate.OwnerThreadId.HasValue) PreviewRootRegistry.Unregister(candidate, _rendering);
+            Exception? cleanupError = CleanupUnpublishedCandidate();
             try { RestoreInsertionHintIfCurrent(); } catch (Exception error) { cleanupError = Combine(cleanupError, error); }
             if (cleanupError is not null) throw new AggregateException("Preview content preparation and detachment both failed.", preparationError, cleanupError);
             throw;
@@ -346,11 +412,7 @@ public sealed class UiPreview : Control, IControlPointerGestureTarget
         catch (Exception error) { retirementFailure = Combine(retirementFailure, error); }
         if (previousRoot.OwnerThreadId.HasValue)
         {
-            Exception? candidateCleanup = null;
-            try { replacement.Dispose(); } catch (Exception error) { candidateCleanup = error; }
-            if (candidate.OwnerThreadId.HasValue)
-                try { candidate.Detach(); } catch (Exception error) { candidateCleanup = Combine(candidateCleanup, error); }
-            if (!candidate.OwnerThreadId.HasValue) PreviewRootRegistry.Unregister(candidate, _rendering);
+            Exception? candidateCleanup = CleanupUnpublishedCandidate();
             try { RestoreInsertionHintIfCurrent(); } catch (Exception error) { candidateCleanup = Combine(candidateCleanup, error); }
             Exception failure = retirementFailure ?? new InvalidOperationException("The previous preview root remained attached during replacement.");
             if (candidateCleanup is not null) failure = Combine(failure, candidateCleanup);
@@ -401,6 +463,16 @@ public sealed class UiPreview : Control, IControlPointerGestureTarget
                      !ReferenceEquals(previousInsertionAfter.Parent, previousInsertionParent))) return;
             SetInsertionHint(previousInsertionParent, previousInsertionAfter);
         }
+
+        Exception? CleanupUnpublishedCandidate()
+        {
+            Exception? cleanup = null;
+            try { replacement?.Dispose(); } catch (Exception error) { cleanup = error; }
+            if (candidate.OwnerThreadId.HasValue)
+                try { candidate.Detach(); } catch (Exception error) { cleanup = Combine(cleanup, error); }
+            if (!candidate.OwnerThreadId.HasValue) PreviewRootRegistry.Unregister(candidate, _rendering);
+            return cleanup;
+        }
     }
 
     internal override void OnAttached()
@@ -434,17 +506,19 @@ public sealed class UiPreview : Control, IControlPointerGestureTarget
             VerifyCaptureIdentity(coordinator, capturedRoot, capturedRootAttachment, capturedViewport);
             if (cachedFrameCurrent && ReferenceEquals(_cachedFrame, cached) &&
                 cached.Matches(coordinator, capturedRoot, capturedViewport, capturedRootAttachment) &&
-                cached.Frame.CanReuseForPreview())
+                CanReuseForPreview(cached.Frame))
             {
                 CapturePreviewOverlays(coordinator, out PreviewSelectionOutline? cachedSelected,
                     out PreviewInsertionMarker? cachedInsertion, out PreviewDesignerInsertionMarker? cachedDesignerInsertion);
+                PreviewOverlayAppearance cachedAppearance = CapturePreviewOverlayAppearance();
                 VerifyCaptureIdentity(coordinator, capturedRoot, capturedRootAttachment, capturedViewport);
                 cachedFrameCurrent = coordinator.IsPreviewFrameCurrent(cached.Frame);
                 VerifyCaptureIdentity(coordinator, capturedRoot, capturedRootAttachment, capturedViewport);
                 if (cachedFrameCurrent && ReferenceEquals(_cachedFrame, cached) &&
                     cached.Matches(coordinator, capturedRoot, capturedViewport, capturedRootAttachment) &&
-                    cached.Frame.CanReuseForPreview())
-                    return CreateCachedPreviewDrawing(cached, cachedSelected, cachedInsertion, cachedDesignerInsertion);
+                    CanReuseForPreview(cached.Frame))
+                    return CreateCachedPreviewDrawing(cached, cachedSelected, cachedInsertion, cachedDesignerInsertion,
+                        cachedAppearance);
             }
         }
         if (_cachedFrame is not null) InvalidateCachedFrame();
@@ -456,32 +530,24 @@ public sealed class UiPreview : Control, IControlPointerGestureTarget
             VerifyCaptureIdentity(coordinator, capturedRoot, capturedRootAttachment, capturedViewport);
             CapturePreviewOverlays(coordinator, out PreviewSelectionOutline? selected,
                 out PreviewInsertionMarker? insertion, out PreviewDesignerInsertionMarker? designerInsertion);
+            PreviewOverlayAppearance appearance = CapturePreviewOverlayAppearance();
             VerifyCaptureIdentity(coordinator, capturedRoot, capturedRootAttachment, capturedViewport);
             bool frameCurrent = coordinator.IsPreviewFrameCurrent(frame);
             VerifyCaptureIdentity(coordinator, capturedRoot, capturedRootAttachment, capturedViewport);
-            if (frameCurrent && frame.CanReuseForPreview())
+            if (frameCurrent && CanReuseForPreview(frame))
             {
                 var owner = new CachedPreviewFrame(coordinator, capturedRoot, capturedRootAttachment,
-                    capturedViewport, frame, _renderSession.AcquireCaptureLease());
+                    capturedViewport, frame);
                 _cachedFrame = owner;
                 publishedOwner = owner;
                 frame = null;
-                return CreateCachedPreviewDrawing(owner, selected, insertion, designerInsertion);
+                return CreateCachedPreviewDrawing(owner, selected, insertion, designerInsertion, appearance);
             }
 
-            IDisposable lease = _renderSession.AcquireCaptureLease();
-            try
-            {
-                var drawing = new PreviewDrawing(frame, capturedViewport, selected, insertion, designerInsertion, lease);
-                frame = null;
-                return drawing;
-            }
-            catch (Exception error)
-            {
-                try { lease.Dispose(); }
-                catch (Exception cleanupError) { throw new AggregateException("Preview drawing creation and lease cleanup both failed.", error, cleanupError); }
-                throw;
-            }
+            var uncachedDrawing = new PreviewDrawing(frame, capturedViewport, selected, insertion, designerInsertion,
+                appearance);
+            frame = null;
+            return uncachedDrawing;
         }
         catch (Exception captureError)
         {
@@ -505,24 +571,23 @@ public sealed class UiPreview : Control, IControlPointerGestureTarget
     }
 
     private PreviewDrawing CreateCachedPreviewDrawing(CachedPreviewFrame owner, PreviewSelectionOutline? selected,
-        PreviewInsertionMarker? insertion, PreviewDesignerInsertionMarker? designerInsertion)
+        PreviewInsertionMarker? insertion, PreviewDesignerInsertionMarker? designerInsertion,
+        PreviewOverlayAppearance appearance)
     {
-        IDisposable lease = _renderSession.AcquireCaptureLease();
         IDisposable? frameLease = null;
         try
         {
             frameLease = owner.Borrow();
-            var drawing = new PreviewDrawing(owner.Frame, _viewport, selected, insertion, designerInsertion, lease)
+            var drawing = new PreviewDrawing(owner.Frame, _viewport, selected, insertion, designerInsertion,
+                appearance)
             { FrameLease = frameLease };
             frameLease = null;
             return drawing;
         }
         catch (Exception error)
         {
-            Exception? cleanupFailure = null;
-            try { frameLease?.Dispose(); } catch (Exception cleanupError) { cleanupFailure = cleanupError; }
-            try { lease.Dispose(); } catch (Exception cleanupError) { cleanupFailure = cleanupFailure is null ? cleanupError : new AggregateException(cleanupFailure, cleanupError); }
-            if (cleanupFailure is not null) throw new AggregateException("Preview drawing creation and lease cleanup both failed.", error, cleanupFailure);
+            try { frameLease?.Dispose(); }
+            catch (Exception cleanupError) { throw new AggregateException("Preview drawing creation and frame-borrow cleanup both failed.", error, cleanupError); }
             throw;
         }
     }
@@ -560,6 +625,76 @@ public sealed class UiPreview : Control, IControlPointerGestureTarget
         }
     }
 
+    private PreviewOverlayAppearance CapturePreviewOverlayAppearance() => new(
+        EffectivePreviewValue(StyleProperties.PreviewSelectionColor, FrameworkStyleDefaults.PreviewSelectionColor),
+        EffectivePreviewValue(StyleProperties.PreviewSelectionThickness, FrameworkStyleDefaults.PreviewSelectionThickness),
+        EffectivePreviewValue(StyleProperties.PreviewInsertionColor, FrameworkStyleDefaults.PreviewInsertionColor),
+        EffectivePreviewValue(StyleProperties.PreviewInsertionThickness, FrameworkStyleDefaults.PreviewInsertionThickness),
+        EffectivePreviewValue(StyleProperties.PreviewInsertionArmLength, FrameworkStyleDefaults.PreviewInsertionArmLength),
+        EffectivePreviewValue(StyleProperties.PreviewInsertionBracketHeight, FrameworkStyleDefaults.PreviewInsertionBracketHeight),
+        EffectivePreviewValue(StyleProperties.PreviewDesignerContrastColor, FrameworkStyleDefaults.PreviewDesignerContrastColor),
+        EffectivePreviewValue(StyleProperties.PreviewDesignerOutlineThickness, FrameworkStyleDefaults.PreviewDesignerOutlineThickness),
+        EffectivePreviewValue(StyleProperties.PreviewDesignerInset, FrameworkStyleDefaults.PreviewDesignerInset),
+        EffectivePreviewValue(StyleProperties.PreviewDesignerLineInset, FrameworkStyleDefaults.PreviewDesignerLineInset));
+
+    private T EffectivePreviewValue<T>(StyleProperty<T> property, StyleDeclaration<T> fallback) =>
+        TryGetEffectiveStyle(property, out EffectiveStyle<T> effective) ? effective.Value : fallback.Value.Value;
+
+    private static bool CanReuseForPreview(ControlFrame frame)
+    {
+        foreach (CapturedControl control in frame.Controls)
+            if (control.Origin is { } origin && !IsStockPreviewOrigin(origin)) return false;
+        foreach (CapturedControl control in frame.DrawOrder)
+        {
+            if (control.Origin is { } origin && !IsStockPreviewOrigin(origin)) return false;
+            if (control.Drawing is { } drawing && !IsImmutablePreviewDrawing(drawing)) return false;
+        }
+        return true;
+    }
+
+    private static bool IsStockPreviewOrigin(UiNode origin)
+    {
+        Type type = origin.GetType();
+        return type == typeof(Label) || type == typeof(Rectangle) || type == typeof(Button) ||
+            type == typeof(ToggleButton) || type == typeof(LinkLabel) || type == typeof(DropDownList) ||
+            type == typeof(CheckBox) || type == typeof(RadioButton) || type == typeof(Slider) ||
+            type == typeof(TextBox) || type == typeof(TextEditor) || type == typeof(ProgressBar) ||
+            type == typeof(Image) || type == typeof(TreeView);
+    }
+
+    private static bool IsImmutablePreviewDrawing(ControlDrawing drawing) => drawing switch
+    {
+        LabelDrawing label => label.Icon is null || IsImmutableCapturedIcon(label.Icon.Value),
+        PreparedLabelDrawing label => label.Layout is not null && (label.Icon is null || IsImmutableCapturedIcon(label.Icon.Value)),
+        PreparedInlineDrawing inline => inline.Layout is not null &&
+            inline.Palette is System.Collections.ObjectModel.ReadOnlyCollection<RgbColor> &&
+            inline.Backgrounds is System.Collections.ObjectModel.ReadOnlyCollection<RgbaColor?> &&
+            inline.VisibleOwners is System.Collections.ObjectModel.ReadOnlyCollection<bool>,
+        RectangleDrawing => true,
+        RoundedOutlineDrawing => true,
+        TreeViewBranchGuidesDrawing guides => guides.Cores is LogicalBounds[] && guides.Halos is LogicalBounds[],
+        ImageDrawing image => image.Source is null || IsImmutableCapturedIcon(image.Source.Value),
+        ButtonDrawing button => (button.RowImage is null || button.RowImage is DecodedRasterImage) &&
+            (button.Icon is null || IsImmutableCapturedIcon(button.Icon.Value)) &&
+            (button.RowFallbackImage is null || IsImmutableCapturedIcon(button.RowFallbackImage.Value)) &&
+            (button.ButtonArtworkImage is null || IsImmutableCapturedIcon(button.ButtonArtworkImage.Value)) &&
+            (button.ChoiceArtwork?.MarkImage is null || IsImmutableCapturedIcon(button.ChoiceArtwork.Value.MarkImage.Value)),
+        ToggleButtonDrawing => true,
+        LinkLabelDrawing => true,
+        DropDownListDrawing => true,
+        CheckBoxDrawing => true,
+        RadioButtonDrawing => true,
+        SliderDrawing => true,
+        ProgressBarDrawing => true,
+        TextBoxDrawing textBox => textBox.Geometry is null || textBox.Geometry is TextEditorGeometry,
+        TextEditorDrawing editor => editor.Geometry is not null &&
+            (editor.PlaceholderGeometry is null || editor.PlaceholderGeometry is TextEditorGeometry) &&
+            (editor.HighlightingSnapshot is null || editor.HighlightingSnapshot is TextEditorHighlightingSnapshot),
+        _ => false
+    };
+
+    private static bool IsImmutableCapturedIcon(CapturedIcon icon) => icon.Source is RasterImage or SvgImage;
+
     private void InvalidateCachedFrame()
     {
         CachedPreviewFrame? cached = _cachedFrame;
@@ -574,19 +709,17 @@ public sealed class UiPreview : Control, IControlPointerGestureTarget
         private readonly UiRoot _root;
         private readonly long _rootAttachment;
         private readonly LogicalBounds _viewport;
-        private readonly IDisposable _renderLease;
         private int _references = 1;
         private bool _cacheReference = true, _released;
 
         internal CachedPreviewFrame(ControlCoordinator coordinator, UiRoot root, long rootAttachment,
-            LogicalBounds viewport, ControlFrame frame, IDisposable renderLease)
+            LogicalBounds viewport, ControlFrame frame)
         {
             _coordinator = coordinator;
             _root = root;
             _rootAttachment = rootAttachment;
             _viewport = viewport;
             Frame = frame;
-            _renderLease = renderLease;
         }
 
         internal ControlFrame Frame { get; }
@@ -623,12 +756,7 @@ public sealed class UiPreview : Control, IControlPointerGestureTarget
             if (_references <= 0) throw new InvalidOperationException("The cached preview frame reference count is invalid.");
             if (--_references != 0) return;
             _released = true;
-            Exception? failure = null;
-            try { Frame.Dispose(); }
-            catch (Exception error) { failure = error; }
-            try { _renderLease.Dispose(); }
-            catch (Exception error) { failure = failure is null ? error : new AggregateException(failure, error); }
-            if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
+            Frame.Dispose();
         }
 
         private void VerifyOwnerThread()
@@ -660,7 +788,7 @@ public sealed class UiPreview : Control, IControlPointerGestureTarget
     {
         _clickGesture = null;
         if (_disposing) return true;
-        if (_operationDepth != 0 || _contentRoot.HasDetachingSubtree())
+        if (_operationDepth != 0 || _contentRoot.HasDetachingNodeInSubtree())
         {
             _disposePending = true;
             return true;
@@ -670,7 +798,9 @@ public sealed class UiPreview : Control, IControlPointerGestureTarget
         return false;
     }
 
-    protected override void DisposeCore()
+    internal override void OnDisposeAbandoned() => _disposing = false;
+
+    internal override void ReleaseOwnedResources()
     {
         _insertionParent = _insertionAfter = null;
         _designerInsertionHint = null;
@@ -702,8 +832,12 @@ public sealed class UiPreview : Control, IControlPointerGestureTarget
             catch (Exception error) { failure = Combine(failure, error); }
         }
         else failure = Combine(failure, new InvalidOperationException("Preview content remained attached during final disposal; its registration and renderer were retained."));
+        base.ReleaseOwnedResources();
         if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
     }
+
+    /// <summary>Completes the base control's dispose hook; the preview's root and renderer are retired during disposal.</summary>
+    protected override void DisposeCore() => base.DisposeCore();
 
     internal static void ValidateViewport(LogicalBounds viewport)
     {
@@ -731,7 +865,7 @@ public sealed class UiPreview : Control, IControlPointerGestureTarget
         SuppressClickGesture();
         try { NotifyChanged(UiChangeKind.Paint); }
         catch (Exception error) { failure = Combine(failure, error); }
-        if (_disposePending && _operationDepth == 0 && !root.HasDetachingSubtree())
+        if (_disposePending && _operationDepth == 0 && !root.HasDetachingNodeInSubtree())
         {
             _disposePending = false;
             try { Dispose(); }
@@ -874,7 +1008,7 @@ public sealed class UiPreview : Control, IControlPointerGestureTarget
         VerifyOwnerThread();
         ThrowIfPreviewDisposed();
         if (_mutationInProgress) throw new InvalidOperationException("Preview viewport and content mutations cannot be reentered.");
-        if (_contentRoot.HasDetachingSubtree())
+        if (_contentRoot.HasDetachingNodeInSubtree())
             throw new InvalidOperationException("Preview content cannot be mutated while part of its tree is detaching.");
         _operationDepth++;
         _mutationInProgress = true;
@@ -938,17 +1072,34 @@ internal static class PreviewRootRegistry
     }
 }
 
+/// <summary>Pairs a UI root with the layout policy used when a window opens it.</summary>
 public sealed class UiContent
 {
-    private UiContent(UiRoot root, Func<LogicalBounds, IReadOnlyList<ControlPlacement>>? arrange = null)
-    { Root = root; Arrange = arrange; }
+    private UiContent(UiRoot root, Func<LogicalBounds, IReadOnlyList<ControlPlacement>>? arrange = null,
+        MessageDialogPreparation? messageDialogPreparation = null)
+    { Root = root; Arrange = arrange; MessageDialogPreparation = messageDialogPreparation; }
+    /// <summary>Gets the root attached to the window.</summary>
     public UiRoot Root { get; }
     internal Func<LogicalBounds, IReadOnlyList<ControlPlacement>>? Arrange { get; }
+    internal MessageDialogPreparation? MessageDialogPreparation { get; }
+    /// <summary>Uses the root's normal layout rules to fill the window content area.</summary>
+    /// <param name="root">A fresh root that is not already attached to a window or preview.</param>
+    /// <returns>Content configured for automatic layout.</returns>
     public static UiContent Automatic(UiRoot root)
     {
         ArgumentNullException.ThrowIfNull(root);
         return new UiContent(root);
     }
+    internal static UiContent Automatic(UiRoot root, MessageDialogPreparation preparation)
+    {
+        ArgumentNullException.ThrowIfNull(root);
+        ArgumentNullException.ThrowIfNull(preparation);
+        return new UiContent(root, messageDialogPreparation: preparation);
+    }
+    /// <summary>Arranges direct root controls with an application-supplied layout function.</summary>
+    /// <param name="root">A fresh root that is not already attached to a window or preview.</param>
+    /// <param name="arrange">Called with the logical content bounds; return placements for the root's controls.</param>
+    /// <returns>Content configured for manual placement.</returns>
     public static UiContent Manual(UiRoot root, Func<LogicalBounds, IReadOnlyList<ControlPlacement>> arrange)
     {
         ArgumentNullException.ThrowIfNull(root);
@@ -957,23 +1108,40 @@ public sealed class UiContent
     }
 }
 
-public enum UiExitMode { LastWindowClosed, Explicit }
-public enum UiThemeMode { FollowSystem, Fixed }
+/// <summary>Chooses when a UI context's native loop ends after its windows close.</summary>
+public enum UiExitMode
+{
+    /// <summary>Exit automatically when the last open window closes.</summary>
+    LastWindowClosed,
+    /// <summary>Keep the context running until <see cref="UiContext.RequestExit"/> is called.</summary>
+    Explicit
+}
+/// <summary>Selects how a context chooses its effective theme sheets.</summary>
+public enum UiThemeMode
+{
+    /// <summary>Use the current system appearance and the configured light/dark sheets.</summary>
+    FollowSystem,
+    /// <summary>Use a fixed ordered sheet collection independent of later system changes.</summary>
+    Fixed
+}
 
 /// <summary>Initial appearance settings for a UI context.</summary>
 public sealed record UiThemeOptions
 {
     private StyleSheet? _darkTheme;
     private bool _hasDarkThemeOverride;
+    /// <summary>Gets or sets whether the context chooses its inherited theme from system appearance. Defaults to <see cref="UiThemeMode.FollowSystem"/>.</summary>
     public UiThemeMode Mode { get; init; } = UiThemeMode.FollowSystem;
-    public StyleSheet LightTheme { get; init; } = SuppliedThemes.WinFormsLight;
+    /// <summary>Gets or sets the sheet used for light system appearance. Defaults to <see cref="SuppliedThemes.GubbLight"/>.</summary>
+    public StyleSheet LightTheme { get; init; } = SuppliedThemes.GubbLight;
+    /// <summary>Gets or sets the sheet used for dark system appearance. Defaults to <see cref="SuppliedThemes.GubbDark"/>.</summary>
     public StyleSheet DarkTheme
     {
-        get => _hasDarkThemeOverride ? _darkTheme! : SuppliedThemes.WinFormsDark;
+        get => _hasDarkThemeOverride ? _darkTheme! : SuppliedThemes.GubbDark;
         init
         {
             if (value is not null && SuppliedThemes.TryGetIdentity(value, out SuppliedThemeKind kind) &&
-                kind == SuppliedThemeKind.WinFormsDark)
+                kind == SuppliedThemeKind.GubbDark)
             {
                 _darkTheme = null;
                 _hasDarkThemeOverride = false;
@@ -985,10 +1153,12 @@ public sealed record UiThemeOptions
     }
     internal bool HasDarkThemeOverride => _hasDarkThemeOverride;
     internal StyleSheet? DarkThemeOverride => _hasDarkThemeOverride ? _darkTheme : null;
-    /// <summary>Fixed collection used only with <see cref="UiThemeMode.Fixed"/>. Null means WinForms Light at fixed startup; an empty list is valid.</summary>
+    /// <summary>Fixed collection used only with <see cref="UiThemeMode.Fixed"/>. Null means Gubb Light at fixed startup; an empty list is valid.</summary>
     public IReadOnlyList<StyleSheet>? FixedStyleSheets { get; init; }
 }
 
+/// <summary>Options used when an application creates its UI context.</summary>
+/// <param name="ExitMode">Whether closing the final window ends the native loop. Defaults to <see cref="UiExitMode.LastWindowClosed"/>.</param>
 public sealed record UiContextOptions(UiExitMode ExitMode = UiExitMode.LastWindowClosed)
 {
     /// <summary>Wayland application identifier; null selects <c>org.gubb</c>. Ignored by other hosts.</summary>
@@ -997,9 +1167,16 @@ public sealed record UiContextOptions(UiExitMode ExitMode = UiExitMode.LastWindo
     public long WaylandClipboardMaximumBytes { get; init; } = 16L * 1024 * 1024;
     /// <summary>Maximum elapsed time for one Wayland clipboard read. Must be positive; default is 30 seconds. Ignored by other hosts.</summary>
     public TimeSpan WaylandClipboardReadTimeout { get; init; } = TimeSpan.FromSeconds(30);
+    /// <summary>Gets the system or fixed theme sheets used by this context.</summary>
     public UiThemeOptions Theme { get; init; } = new();
 }
 internal enum UiSystemAppearance { Light, Dark, NoPreference, Unavailable }
+/// <summary>Initial title, logical client size, frame and optional owner for a window.</summary>
+/// <param name="Title">The initial window title.</param>
+/// <param name="Width">Initial client width in logical units.</param>
+/// <param name="Height">Initial client height in logical units.</param>
+/// <param name="Owner">Optional same-context owner window.</param>
+/// <param name="Frame">Requested frame mode; defaults to Gubb-drawn and the host may resolve it to a supported mode.</param>
 public sealed record UiWindowOptions(string Title, double Width, double Height, UiWindow? Owner = null,
     UiFrameMode Frame = UiFrameMode.GubbDrawn)
 {
@@ -1007,13 +1184,19 @@ public sealed record UiWindowOptions(string Title, double Width, double Height, 
     /// <summary>Optional image shown before the title in an ordinary Gubb-drawn caption.</summary>
     public RasterImage? Icon { get; init; }
     internal DecodedRasterImage? DecodedIcon => Icon?.Decoded;
-    /// <summary>Uses a moving resize outline instead of resizing the window live when eligible on Win32.</summary>
+    /// <summary>Uses a moving resize outline instead of resizing the window live when eligible on Win32. Defaults to false.</summary>
     public bool UseOutlineResize { get; init; }
-    /// <summary>Creates a compact owned utility window with tool-window shell treatment.</summary>
+    /// <summary>Creates a compact owned utility window with tool-window shell treatment. Defaults to false.</summary>
+    /// <remarks>A tool window requires a live same-context owner and a Gubb-drawn frame.</remarks>
     public bool ToolWindow { get; init; }
+    /// <summary>Gets or sets whether the Gubb diagnostic overlay is shown in the window. Defaults to false.</summary>
     public bool ShowDiagnostics { get; init; }
+    /// <summary>Gets or sets whether the timing footer and window timing snapshots are enabled. Defaults to false.</summary>
+    /// <remarks>Renderer capture is started separately by <see cref="UiWindow.BeginFrameCapture"/>.</remarks>
     public bool ShowTimingDiagnostics { get; init; }
+    /// <summary>Gets or sets the minimum client width in logical units. Null leaves the host minimum unchanged.</summary>
     public double? MinimumContentWidth { get; init; }
+    /// <summary>Gets or sets the minimum client height in logical units. Null leaves the host minimum unchanged.</summary>
     public double? MinimumContentHeight { get; init; }
 
     internal static void ValidateMinimumContentSize(UiWindowOptions options)
@@ -1030,16 +1213,31 @@ public sealed record UiWindowOptions(string Title, double Width, double Height, 
         }
     }
 }
-public enum UiWindowState { Open, Closing, Closed }
+/// <summary>Current lifetime state of a <see cref="UiWindow"/>.</summary>
+public enum UiWindowState
+{
+    /// <summary>The window accepts ordinary operations.</summary>
+    Open,
+    /// <summary>A close has been approved and resource retirement is in progress.</summary>
+    Closing,
+    /// <summary>The window has finished its close lifecycle.</summary>
+    Closed
+}
 
+/// <summary>Queues work for a window's owner-thread event loop.</summary>
 public sealed class UiPostHandle
 {
     private readonly WindowPostQueue _queue;
     internal UiPostHandle(WindowPostQueue queue) => _queue = queue;
+    /// <summary>Queues an action for the window owner thread.</summary>
+    /// <param name="action">The action to run in a later event-loop turn.</param>
+    /// <returns><see langword="true"/> when the queue accepts the action.</returns>
     public bool TryPost(Action action) => _queue.TryPost(action);
     internal void Stop() => _queue.Stop();
 }
 
+/// <summary>Owns the application event loop, open windows and context-wide theme policy.</summary>
+/// <remarks>Applications obtain contexts from their selected host. Window operations and disposal are performed on the owner thread; <see cref="RequestExit"/> may be requested from another thread.</remarks>
 public sealed class UiContext : IDisposable
 {
     private readonly int _ownerThread = Environment.CurrentManagedThreadId;
@@ -1052,7 +1250,6 @@ public sealed class UiContext : IDisposable
     private bool _disposeCoreInProgress, _nativeCleanupRetryInProgress;
     private bool _opening;
     private bool _checkingCloseGroup;
-    private long _changeVersion;
     private int _exitRequestPending;
     private int _automaticExitPending;
     private readonly object _exitWakeGate = new();
@@ -1063,7 +1260,7 @@ public sealed class UiContext : IDisposable
     private StyleSheet[]? _themeSet;
     private IReadOnlyList<StyleSheet>? _themeSetSnapshot;
     private UiThemeMode _themeMode;
-    private StyleSheet _lightTheme = SuppliedThemes.WinFormsLight;
+    private StyleSheet _lightTheme = SuppliedThemes.GubbLight;
     private StyleSheet? _darkTheme;
     private StyleSheet[]? _fixedThemeSheets;
     private bool? _systemIsDark;
@@ -1076,6 +1273,7 @@ public sealed class UiContext : IDisposable
     internal bool IsRetained => _retained;
     internal bool FormOpeningCancelled => _disposed || _disposePending || _exitCommitting;
     internal bool IsOpening => _opening;
+    internal bool ContainsWindow(UiWindow window) => _windows.Contains(window);
     internal UiContext(IUiNativeContext native, UiRendering rendering, UiContextOptions options)
         : this(native, rendering, options, ValidateOptions(options))
     {
@@ -1095,7 +1293,7 @@ public sealed class UiContext : IDisposable
         if (fixedThemeSheets is not null)
             _fixedThemeSheets = fixedThemeSheets;
         if (_themeMode == UiThemeMode.Fixed && _fixedThemeSheets is null)
-            _fixedThemeSheets = [SuppliedThemes.WinFormsLight];
+            _fixedThemeSheets = [SuppliedThemes.GubbLight];
     }
 
     internal static UiContext CreateWithNative(Func<IUiNativeContext> createNative, UiRendering rendering,
@@ -1233,7 +1431,7 @@ public sealed class UiContext : IDisposable
         owner.UpdateThemeAppearance();
     }
 
-    private IEnumerable<StyleSheet> CurrentSystemTheme() => _systemIsDark == true ? [_darkTheme ?? SuppliedThemes.WinFormsDark] : [_lightTheme];
+    private IEnumerable<StyleSheet> CurrentSystemTheme() => _systemIsDark == true ? [_darkTheme ?? SuppliedThemes.GubbDark] : [_lightTheme];
     private StyleSheet[] EffectiveThemeSheets() => _themeMode == UiThemeMode.Fixed
         ? _fixedThemeSheets ?? [] : CurrentSystemTheme().ToArray();
 
@@ -1308,11 +1506,10 @@ public sealed class UiContext : IDisposable
 
     private static readonly (SuppliedThemeKind Kind, Func<StyleSheet> Get)[] DefaultThemeChoices =
     [
-        (SuppliedThemeKind.WinFormsLight, static () => SuppliedThemes.WinFormsLight),
-        (SuppliedThemeKind.WinFormsDark, static () => SuppliedThemes.WinFormsDark),
+        (SuppliedThemeKind.GubbLight, static () => SuppliedThemes.GubbLight),
+        (SuppliedThemeKind.GubbDark, static () => SuppliedThemes.GubbDark),
         (SuppliedThemeKind.WindowsXpBlue, static () => SuppliedThemes.WindowsXpBlue),
-        (SuppliedThemeKind.Windows7, static () => SuppliedThemes.Windows7),
-        (SuppliedThemeKind.Gubb, static () => SuppliedThemes.Gubb)
+        (SuppliedThemeKind.Windows7, static () => SuppliedThemes.Windows7)
     ];
 
     private StyleSheet[] GetThemeSet() => _themeSet ??= DefaultThemeChoices.Select(choice => choice.Get()).ToArray();
@@ -1326,6 +1523,14 @@ public sealed class UiContext : IDisposable
         if (!_native.TryGetSystemAppearanceChange(out UiSystemAppearance appearance)) return;
         if (!StoreSystemAppearance(appearance)) return;
         if (_themeMode == UiThemeMode.FollowSystem) ApplyThemeToOpenWindows(inheritedOnly: true);
+    }
+    internal void ProcessSystemTextSettingsChange()
+    {
+        if (_retained || _disposed || _disposePending || _exitCommitting || _exitRequested ||
+            !_native.TryGetSystemTextSettingsChange()) return;
+        foreach (UiWindow window in _windows.ToArray())
+            if (window.State == UiWindowState.Open && _windows.Contains(window) && ReferenceEquals(window.Context, this))
+                window.ProcessSystemTextSettingsChange();
     }
     private bool RefreshSystemAppearance(bool advancePolicy = true)
     {
@@ -1464,6 +1669,11 @@ public sealed class UiContext : IDisposable
         }
         return fixedThemeSheets;
     }
+    /// <summary>Opens a window for a UI root and its layout policy.</summary>
+    /// <param name="content">The root and automatic or manual layout policy.</param>
+    /// <param name="options">The title, initial client size, frame and optional owner.</param>
+    /// <returns>The opened window.</returns>
+    /// <remarks>The root must be fresh and unattached. The window attaches and later detaches the root but does not dispose it.</remarks>
     public UiWindow OpenWindow(UiContent content, UiWindowOptions options)
         => OpenWindowCore(content, options, null, null, null, false, out _)!;
     internal UiWindow OpenWindowObserved(UiContent content, UiWindowOptions options, Action<UiNativeGeometryObservation> observer)
@@ -1500,11 +1710,20 @@ public sealed class UiContext : IDisposable
         ArgumentNullException.ThrowIfNull(onInitialised);
         return OpenWindowCore(content, options, null, onInitialised, null, false, out _)!;
     }
+    internal UiWindow OpenWindowForOwnerModalForm(UiContent content, UiWindowOptions options, UiForm form,
+        OwnerModalFormSession session, Action<UiWindow> onInitialised)
+    {
+        ArgumentNullException.ThrowIfNull(form);
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(onInitialised);
+        return OpenWindowCore(content, options, null, onInitialised, form, false, out _, session)!;
+    }
     private UiWindow? OpenWindowCore(UiContent content, UiWindowOptions options,
         Action<UiNativeGeometryObservation>? observer, Action<UiWindow>? onInitialised, UiForm? form, bool rawFormFailure,
-        out Exception? formFailure)
+        out Exception? formFailure, OwnerModalFormSession? ownerModalFormSession = null)
     {
         formFailure = null;
+        bool openReturned = false;
         Verify(); ArgumentNullException.ThrowIfNull(content); ArgumentNullException.ThrowIfNull(options);
         if (_opening) throw new InvalidOperationException("Opening a window cannot be reentered.");
         if (_disposed || _disposePending || _exitCommitting) throw new ObjectDisposedException(nameof(UiContext));
@@ -1531,9 +1750,9 @@ public sealed class UiContext : IDisposable
         try
         {
             if (form is not null) window.RegisterFormRetirement(form);
+            if (ownerModalFormSession is not null) window.SetOwnerModalFormSession(ownerModalFormSession);
             _windows.Add(window);
             options.Owner?.AddOwnedWindow(window);
-            _changeVersion++;
             _opening = true;
             if (_themeMode == UiThemeMode.FollowSystem && noLiveWindowBeforeOpen) RefreshSystemAppearance();
             if (!content.Root.ThemeStyleSheetsPinned)
@@ -1546,8 +1765,25 @@ public sealed class UiContext : IDisposable
             }
             window.UpdateThemeAppearance();
             _native.Open(new UiWindowNativeClient(window, observer, onInitialised));
+            if (ownerModalFormSession?.WasRetired == true)
+            {
+                if (ownerModalFormSession.RetiredSuccessfully && window.State == UiWindowState.Closed)
+                {
+                    openReturned = true;
+                    return window;
+                }
+                ThrowIfCallbackFailed();
+            }
+            if (window.ClosedCleanlyDuringOpening)
+            {
+                openReturned = true;
+                return window;
+            }
+            if (window.IsOpeningNonModalForm)
+                ThrowIfCallbackFailed();
             if (_disposePending || window.State != UiWindowState.Open || !_windows.Contains(window))
                 throw new InvalidOperationException("The context changed while the window was opening.");
+            openReturned = true;
             return window;
         }
         catch (Exception primary)
@@ -1573,7 +1809,6 @@ public sealed class UiContext : IDisposable
             {
                 _windows.Remove(window);
                 content.Root.ThemeStyleSheetsAssigned = null;
-                _changeVersion++;
                 options.Owner?.RemoveOwnedWindow(window);
             }
             if (rawFormFailure)
@@ -1590,6 +1825,8 @@ public sealed class UiContext : IDisposable
         finally
         {
             _opening = false;
+            window.EndFormOpening();
+            ownerModalFormSession?.OpeningCompleted(openReturned);
             CompleteDeferredDispose();
         }
     }
@@ -1607,7 +1844,7 @@ public sealed class UiContext : IDisposable
                 throw new ArgumentException("A tool window requires a live owner in the same UI context.", nameof(options));
             if (options.Frame != UiFrameMode.GubbDrawn)
                 throw new ArgumentException("A tool window requires the Gubb-drawn frame.", nameof(options));
-            _rendering.Factory.ValidateToolWindow(options.Owner.NativeTargetKind);
+            _rendering.Factory.ValidateOrdinaryFrame(options.Owner.NativeTargetKind, options.Frame);
         }
     }
 
@@ -1621,6 +1858,8 @@ public sealed class UiContext : IDisposable
             ? options
             : options with { Width = width, Height = height };
     }
+    /// <summary>Runs the native event loop until its configured exit condition is reached.</summary>
+    /// <remarks>This call blocks the owner thread. It cannot be re-entered or called during window opening or a window operation.</remarks>
     public void Run()
     {
         Verify();
@@ -1662,6 +1901,8 @@ public sealed class UiContext : IDisposable
         }
         return primary;
     }
+    /// <summary>Queues a request for the context event loop to exit.</summary>
+    /// <remarks>The request can be made from another thread. A context whose exit has committed cannot be run again.</remarks>
     public void RequestExit()
     {
         QueueExitRequest(explicitRequest: true);
@@ -1685,24 +1926,26 @@ public sealed class UiContext : IDisposable
     internal void WindowClosed(UiWindow window)
     {
         window.Content.Root.ThemeStyleSheetsAssigned = null;
-        if (_windows.Remove(window)) _changeVersion++;
+        _windows.Remove(window);
         if (Options.ExitMode == UiExitMode.LastWindowClosed && _windows.Count == 0 && !_exitCommitting && !_disposed)
             try { QueueExitRequest(explicitRequest: false); } catch (Exception error) { CaptureFailure(error); }
     }
-    internal void WindowRetired(UiWindow window)
+    internal void WindowRetired(UiWindow window, bool retirementSucceeded)
     {
         UiWindow? owner = window.Owner;
         if (owner is null) return;
         owner.RemoveOwnedWindow(window);
         owner.RecordTestingDialogRetirement(window);
-        owner.OnOwnedWindowRetired(window);
+        owner.OnOwnedWindowRetired(window, retirementSucceeded);
         owner.TryCleanupAfterChildrenRetire();
     }
-    internal bool RequestCloseGroup(UiWindow root)
+    internal bool RequestCloseGroup(UiWindow root, OwnerModalFormSession? modalForm = null,
+        object? closeAttempt = null, UiFormDialogOutcome closeOutcome = UiFormDialogOutcome.Cancelled)
     {
         if (_checkingCloseGroup || root.State != UiWindowState.Open) return false;
+        if (modalForm is not null &&
+            (closeAttempt is null || !modalForm.IsCurrentCloseAttempt(closeAttempt))) return false;
         List<UiWindow> group = SnapshotOpenOwnedGroup(root);
-        long version = _changeVersion;
         _checkingCloseGroup = true;
         bool allApproved = true;
         try
@@ -1710,12 +1953,13 @@ public sealed class UiContext : IDisposable
             foreach (UiWindow window in group)
             {
                 bool approved = window.CheckCloseRequest();
-                if (_changeVersion != version || !MatchesOpenOwnedGroup(root, group)) return false;
+                if (!MatchesOpenOwnedGroup(root, group)) return false;
                 allApproved &= approved;
             }
         }
         finally { _checkingCloseGroup = false; }
         if (!allApproved) return false;
+        if (modalForm is not null && !root.ApproveOwnerModalFormClose(modalForm, closeAttempt!, closeOutcome)) return false;
         CommitCloseGroup(group);
         return true;
     }
@@ -1780,7 +2024,6 @@ public sealed class UiContext : IDisposable
     internal bool ExitRequestPending => Volatile.Read(ref _exitRequestPending) != 0 || Volatile.Read(ref _automaticExitPending) != 0;
     internal bool ShouldExitNow => _exitRequested || (Options.ExitMode == UiExitMode.LastWindowClosed && _windows.Count == 0);
     internal IReadOnlyList<UiWindow> Windows => _windows;
-    internal void NotifyChanged() { if (!_opening) _changeVersion++; }
     internal bool ProcessExitRequest()
     {
         Verify();
@@ -1812,13 +2055,12 @@ public sealed class UiContext : IDisposable
                     _exitRequested = true;
                 return _exitRequested;
             }
-            long version = _changeVersion;
             UiWindow[] snapshot = _windows.ToArray();
             bool allApproved = true;
             foreach (UiWindow window in snapshot)
             {
                 bool windowApproved = window.CheckCloseRequest();
-                if (_changeVersion != version || _windows.Count != snapshot.Length ||
+                if (_windows.Count != snapshot.Length ||
                     !snapshot.SequenceEqual(_windows)) return false;
                 allApproved &= windowApproved;
             }
@@ -1863,6 +2105,8 @@ public sealed class UiContext : IDisposable
     }
     private static Exception? Combine(Exception? first, Exception? second) => first is null ? second : second is null || ReferenceEquals(first, second) ? first : new AggregateException(first, second);
     private void Verify() { if (_retained) throw new InvalidOperationException("The UI context was retained after Vulkan completion became unknown and cannot be reused."); if (_disposed) throw new ObjectDisposedException(nameof(UiContext)); if (_ownerThread != Environment.CurrentManagedThreadId) throw new InvalidOperationException("The context is owner-thread-only."); }
+    /// <summary>Closes the context's windows without consulting their <see cref="UiWindow.CloseRequested"/> handlers, then releases native context resources.</summary>
+    /// <remarks>Call on the context owner thread. If the event loop is running, a window is opening, or a window operation is active, disposal is deferred until all three are idle; a running loop is asked to exit.</remarks>
     public void Dispose()
     {
         if (_ownerThread != Environment.CurrentManagedThreadId) throw new InvalidOperationException("The context is owner-thread-only.");
@@ -1885,7 +2129,6 @@ public sealed class UiContext : IDisposable
         if (_running || _opening || _activeWindowOperations != 0)
         {
             _disposePending = true;
-            NotifyChanged();
             if (_running) QueueExitRequest(explicitRequest: true);
             return;
         }
@@ -1911,7 +2154,6 @@ public sealed class UiContext : IDisposable
         if (_running || _opening || _activeWindowOperations != 0)
         {
             _disposePending = true;
-            NotifyChanged();
             if (_running) QueueExitRequest(explicitRequest: true);
             return null;
         }
@@ -1952,6 +2194,8 @@ public sealed class UiContext : IDisposable
     }
 }
 
+/// <summary>A native window, its attached content root and window-scoped input services.</summary>
+/// <remarks>The window borrows the content root: closing or disposing the window detaches the root but does not dispose the app-owned tree.</remarks>
 public sealed partial class UiWindow : IDisposable
 {
     private readonly UiContext _context;
@@ -1989,10 +2233,16 @@ public sealed partial class UiWindow : IDisposable
     private bool _cleanupPending, _finishApprovedClose, _checkingClose, _closeIntent, _closingNotificationRaised, _raisingClosing, _retiring;
     private UiForm? _formOwner;
     private bool _formRetirementInvoked;
+    private bool _openingForm;
+    private bool _closedCleanlyDuringOpening;
     private bool _abortOpenCleanupComplete;
     private readonly UiContent _content;
     private readonly UiDragDrop _dragDrop;
     private UiWindowOptions _creationOptions;
+    private double? _minimumContentWidth;
+    private double? _minimumContentHeight;
+    private bool _windowMinimumChangePending;
+    private bool _applyingWindowMinimumChange;
     private readonly UiFrameMode _requestedFrame;
     private readonly List<UiWindow> _ownedWindows = [];
     private UiPostHandle? _posts;
@@ -2001,12 +2251,14 @@ public sealed partial class UiWindow : IDisposable
     private ThemeAppearance _lastNotifiedThemeAppearance;
     private long _themeAppearanceChangeVersion;
     internal UiWindow(UiContext context, UiRendering rendering, UiContent content, UiWindowOptions options, IUiContentBinding binding)
-    { _context = context; _rendering = rendering; _content = content; _creationOptions = options; _requestedFrame = options.Frame; _title = options.Title; _binding = binding;
+    { _context = context; _rendering = rendering; _content = content; _creationOptions = options;
+      _minimumContentWidth = options.MinimumContentWidth; _minimumContentHeight = options.MinimumContentHeight;
+      _requestedFrame = options.Frame; _title = options.Title; _binding = binding;
       _lastNotifiedThemeAppearance = EffectiveThemeAppearance(content.Root.ThemeStyleSheets);
       _timingDraws = options.ShowTimingDiagnostics ? new long[512] : null;
       _dragDrop = new UiDragDrop(content.Root, _ownerThread, () => _native?.ReleaseContentPointerCapture(), error =>
       { if (_native is not null) _native.CaptureCallbackError(error); else _context.CaptureFailure(error); },
-      () => { if (_state == UiWindowState.Open) { _context.NotifyChanged(); _native?.Invalidate(); } }); }
+      () => { if (_state == UiWindowState.Open) _native?.Invalidate(); }); }
     internal void UpdateOwnerModalThemeSheets()
     {
         UiWindow[] children = _ownedWindows.ToArray();
@@ -2044,7 +2296,9 @@ public sealed partial class UiWindow : IDisposable
     private static ThemeAppearance EffectiveThemeAppearance(IReadOnlyList<StyleSheet> sheets) =>
         sheets.Count == 0 ? ThemeAppearance.Unspecified : sheets[^1].ThemeAppearance;
     internal void MarkRootRegistered() => _rootRegistered = true;
+    /// <summary>Gets the content and layout policy attached to this window.</summary>
     public UiContent Content { get { Verify(); return _content; } }
+    /// <summary>Gets the context that owns this window.</summary>
     public UiContext Context { get { Verify(); return _context; } }
     /// <summary>Gets the plain-text clipboard service owned by this window.</summary>
     public UiClipboard Clipboard { get { VerifyOpen(); return _clipboard ??= new UiClipboard(this); } }
@@ -2124,6 +2378,7 @@ public sealed partial class UiWindow : IDisposable
     }
     internal void AddOwnedWindow(UiWindow child) => _ownedWindows.Add(child);
     internal void RemoveOwnedWindow(UiWindow child) => _ownedWindows.Remove(child);
+    /// <summary>Gets or sets the native window title.</summary>
     public string Title
     {
         get { Verify(); return _title; }
@@ -2147,9 +2402,9 @@ public sealed partial class UiWindow : IDisposable
                 native.NotifyAccessibilityChanged();
                 if (!ReferenceEquals(_native, native) || _state != UiWindowState.Open || _titleRevision != committedRevision) return;
             }
-            _context.NotifyChanged();
         }
     }
+    /// <summary>Gets the latest observed client and frame geometry, or null before the host reports geometry.</summary>
     public WindowGeometry? Geometry { get { Verify(); return _geometry?.Public; } }
     /// <summary>Opens a single-use compiled form as a modeless window in this window's context.</summary>
     /// <remarks>The form's <see cref="UiWindowOptions.Owner"/> controls ownership; a null owner creates an independent window.</remarks>
@@ -2173,7 +2428,14 @@ public sealed partial class UiWindow : IDisposable
         if (_formOwner is not null || _formRetirementInvoked)
             throw new InvalidOperationException("A window can retain one form instance.");
         _formOwner = form;
+        _openingForm = true;
     }
+    internal bool IsOpeningNonModalForm => _openingForm && _ownerModalFormSession is null;
+    internal bool ClosedCleanlyDuringOpening =>
+        IsOpeningNonModalForm && _formRetirementInvoked && _closedCleanlyDuringOpening &&
+        _state == UiWindowState.Closed && !_context.IsRetained && !_context.FormOpeningCancelled &&
+        _context.CapturedFailure is null && !_context.ContainsWindow(this);
+    internal void EndFormOpening() => _openingForm = false;
     internal bool AbortOpenCleanupComplete => _abortOpenCleanupComplete;
     private void RetireForm(ref Exception? failure)
     {
@@ -2203,7 +2465,7 @@ public sealed partial class UiWindow : IDisposable
     private bool IsAuthoredAutofocusTerminallyBlocked()
     {
         if (_state != UiWindowState.Open || _context.IsRetained || IsOwnerModalInputBlocked || _interactionsStopped ||
-            _dropDownActivationInProgress || _menuBarMode || _pendingMenuBarOpen is not null || _menuKeyDebt is not null ||
+            _dropDownActivationInProgress || IsMenuBarModeActive || _pendingMenuBarOpen is not null || _menuKeyDebt is not null ||
             _menuSession?.IsOpen == true || _menuSession?.HasConsumedReleases == true ||
             _menuBarSession?.IsOpen == true || _menuBarSession?.HasConsumedReleases == true ||
             _dropDownSession?.IsOpen == true || _dropDownSession?.HasConsumedReleases == true ||
@@ -2289,7 +2551,7 @@ public sealed partial class UiWindow : IDisposable
     {
         if (_state != UiWindowState.Open || _context.IsRetained || _geometry is null || IsOwnerModalInputBlocked ||
             !ReferenceEquals(coordinator, _coordinator) || _interactionsStopped || _dropDownActivationInProgress ||
-            _menuBarMode || _pendingMenuBarOpen is not null || _menuKeyDebt is not null ||
+            IsMenuBarModeActive || _pendingMenuBarOpen is not null || _menuKeyDebt is not null ||
             _menuSession?.IsOpen == true || _menuSession?.HasConsumedReleases == true ||
             _menuBarSession?.IsOpen == true || _menuBarSession?.HasConsumedReleases == true ||
             _dropDownSession?.IsOpen == true || _dropDownSession?.HasConsumedReleases == true ||
@@ -2307,6 +2569,7 @@ public sealed partial class UiWindow : IDisposable
         double top = footerBounds.Bottom;
         return x >= footerBounds.X && x < footerBounds.Right && y >= top && y < top + footer.Height;
     }
+    /// <summary>Gets the current lifetime state of this window.</summary>
     public UiWindowState State { get { Verify(); return _state; } }
     /// <summary>Gets the appearance declared by the last applied root theme sheet, or <see cref="ThemeAppearance.Unspecified"/>.</summary>
     public ThemeAppearance ThemeAppearance { get { Verify(); return EffectiveThemeAppearance(_content.Root.ThemeStyleSheets); } }
@@ -2318,6 +2581,7 @@ public sealed partial class UiWindow : IDisposable
             throw new InvalidOperationException("Timing diagnostics must be enabled when the window is created.");
         return _timingReadHandle ??= new UiTimingReadHandle();
     }
+    /// <summary>Gets the queue for work that must run on this window's owner thread.</summary>
     public UiPostHandle Posts { get { Verify(); return _posts ?? throw new InvalidOperationException("The window is not open."); } }
     /// <summary>Starts bounded timing capture for actual renderer Draw calls on this window.</summary>
     public UiFrameCapture BeginFrameCapture()
@@ -2329,21 +2593,25 @@ public sealed partial class UiWindow : IDisposable
         if (_renderSession is not IUiFrameMetricsSource) capture.MarkRendererMetricsUnavailable();
         return _activeFrameCapture = capture;
     }
+    /// <summary>Raised on the owner thread before close approval; set <see cref="CancelEventArgs.Cancel"/> to veto the request.</summary>
     public event EventHandler<CancelEventArgs>? CloseRequested
     {
         add { VerifyOwnerThread(); _closeRequested += value; }
         remove { VerifyOwnerThread(); _closeRequested -= value; }
     }
+    /// <summary>Raised on the owner thread after close approval and before native resources are retired.</summary>
     public event EventHandler? Closing
     {
         add { VerifyOwnerThread(); _closing += value; }
         remove { VerifyOwnerThread(); _closing -= value; }
     }
+    /// <summary>Raised on the owner thread after the window's close lifecycle finishes.</summary>
     public event EventHandler? Closed
     {
         add { VerifyOwnerThread(); _closed += value; }
         remove { VerifyOwnerThread(); _closed -= value; }
     }
+    /// <summary>Raised on the owner thread when a native geometry observation is committed.</summary>
     public event EventHandler? GeometryChanged
     {
         add { VerifyOwnerThread(); _geometryChanged += value; }
@@ -2355,11 +2623,13 @@ public sealed partial class UiWindow : IDisposable
         add { VerifyOwnerThread(); _themeAppearanceChanged += value; }
         remove { VerifyOwnerThread(); _themeAppearanceChanged -= value; }
     }
+    /// <summary>Raised when this window receives an unhandled Undo command.</summary>
     public event EventHandler? UndoRequested
     {
         add { VerifyOwnerThread(); _undoRequested += value; }
         remove { VerifyOwnerThread(); _undoRequested -= value; }
     }
+    /// <summary>Raised when this window receives an unhandled Redo command.</summary>
     public event EventHandler? RedoRequested
     {
         add { VerifyOwnerThread(); _redoRequested += value; }
@@ -2401,12 +2671,18 @@ public sealed partial class UiWindow : IDisposable
         if (_fileBrowserMount is { } reservedFileBrowser) StartReservedFileBrowserMount(reservedFileBrowser);
         ApplyGeometry(native.ReadGeometry(), out _);
         if (_geometry is not null) UpdateCoordinator(_geometry.Public.ContentBounds);
+        if (_content.MessageDialogPreparation is not null && _context.IsOpening && _geometry is not null &&
+            ApplyGeometry(native.ReadGeometry(), out _) && _geometry is { } refreshedGeometry)
+            UpdateCoordinator(refreshedGeometry.Public.ContentBounds);
         if (_state != UiWindowState.Open)
             throw new InvalidOperationException("The window closed while it was being initialised.");
     }
     internal void Show()
     {
         using var operation = EnterOperation();
+        if (_ownerModalFormSession?.RetiredSuccessfully == true && _context.CapturedFailure is null) return;
+        if (ClosedCleanlyDuringOpening) return;
+        if (IsOpeningNonModalForm) _context.ThrowIfCallbackFailed();
         if (_formOwner is not null && _context.FormOpeningCancelled) return;
         if (_state != UiWindowState.Open) throw new InvalidOperationException("The window closed before it could be shown.");
         _native!.Show();
@@ -2692,6 +2968,41 @@ public sealed partial class UiWindow : IDisposable
         canvasBinding.SetDrawable(drawable && _state == UiWindowState.Open);
         if (drawable && !wasDrawable && _state == UiWindowState.Open) _native?.Invalidate();
     }
+    internal void ProcessSystemTextSettingsChange()
+    {
+        using var operation = EnterOperation();
+        if (_state != UiWindowState.Open || _renderSession is not { } renderSession) return;
+
+        if (!renderSession.ProcessSystemTextSettingsChange()) return;
+        _coordinator?.InvalidateTextGeometry();
+        _statusBarCoordinator?.InvalidateTextGeometry();
+        _menuSession?.Controls?.InvalidateTextGeometry();
+        _menuSession?.ChildControls?.InvalidateTextGeometry();
+        _menuBarSession?.Controls?.InvalidateTextGeometry();
+        _menuBarSession?.ChildControls?.InvalidateTextGeometry();
+        _dropDownSession?.Controls?.InvalidateTextGeometry();
+        _datePickerSession?.Controls?.InvalidateTextGeometry();
+        RetireToolTipAttempt();
+
+        if (_geometry is { } geometry)
+        {
+            UpdateCoordinator(geometry.Public.ContentBounds);
+            if (_statusBarCoordinator is { } statusBar && geometry.StatusBarThickness > 0)
+            {
+                LogicalBounds band = geometry.StatusBarBounds;
+                statusBar.Update(new LogicalBounds(0, 0, band.Width, band.Height));
+            }
+            ObserveMenuBarState();
+            if (ActiveMenuSession is { IsModal: true } activeMenu)
+                activeMenu.Observe(CreateMenuOperationContext(MenuInvocation.Pointer, 0, 0, activeMenu));
+            else if (_dropDownSession is { IsModal: true } dropDown)
+                dropDown.Observe(CreateDropDownOperationContext());
+            else if (_datePickerSession is { IsModal: true } datePicker)
+                datePicker.Observe(CreateDatePickerOperationContext(datePicker));
+        }
+        _native?.Invalidate();
+    }
+
     private bool ApplyGeometry(UiGeometrySnapshot? geometry, out bool diagnosticsChanged)
     {
         UiGeometrySnapshot? previousGeometry = _geometry;
@@ -2706,9 +3017,22 @@ public sealed partial class UiWindow : IDisposable
             geometry = geometry with { Frame = frame with
             {
                 Palette = _frameThemeSampler.Sample(sheets, frame.Kind, frame.Active, frame.HoveredButton,
-                    frame.PressedButton, geometry.Public.ContentBounds.Width, geometry.Public.ContentBounds.Height, _captionLayout),
+                    frame.PressedButton, geometry.Public.ContentBounds.Width, geometry.Public.ContentBounds.Height, _captionLayout,
+                    frame.Maximised),
                 Icon = _creationOptions.DecodedIcon
             } };
+            if (_native is { } native && geometry.Frame is { } sampledFrame &&
+                sampledFrame.Palette is { } palette && palette.SurfacePart is { } surfacePart)
+            {
+                double radius = native.ResolveFrameCornerRadius(surfacePart.Radius);
+                if (radius != surfacePart.Radius)
+                {
+                    geometry = geometry with { Frame = sampledFrame with
+                    {
+                        Palette = palette with { SurfacePart = surfacePart with { Radius = radius } }
+                    } };
+                }
+            }
         }
         if (geometry is not null && (_creationOptions.ShowDiagnostics || _creationOptions.ShowTimingDiagnostics ||
             _statusBar is not null || geometry.DiagnosticsFooter is not null || geometry.StatusBarHeight != 0))
@@ -2785,7 +3109,7 @@ public sealed partial class UiWindow : IDisposable
             _statusBarCoordinator?.InvalidateScaleDependentTextGeometry();
         }
         if (geometryChanged) _native?.NotifyAccessibilityChanged();
-        if (geometryChanged || diagnosticsChanged) _context.NotifyChanged();
+        _native?.ApplyFrameWindowRegion(geometry);
         return geometryChanged;
     }
 
@@ -2827,7 +3151,66 @@ public sealed partial class UiWindow : IDisposable
     private void UpdateCoordinator(LogicalBounds bounds)
     {
         UpdatePromptViewport(bounds.Height);
-        _coordinator?.Update(bounds, Content.Arrange);
+        ControlCoordinator? coordinator = _coordinator;
+        MessageDialogPreparation? preparation = _content.MessageDialogPreparation;
+        (double Width, double Height)? nextMinimum = null;
+        bool prepared = false;
+        StyleSheet[]? preparedThemes = null;
+        StyleSheet[]? preparedAuthors = null;
+        if (coordinator is not null && preparation is not null)
+        {
+            preparedThemes = Content.Root.ThemeStyleSheets.ToArray();
+            preparedAuthors = Content.Root.StyleSheets.ToArray();
+            if (preparation.NeedsPreparation(bounds, preparedThemes, preparedAuthors))
+            {
+                preparation.ReleaseDerivedAllocation();
+                coordinator.ResolveStylesForViewport(bounds);
+                nextMinimum = preparation.Prepare(Content.Root, bounds);
+                prepared = true;
+            }
+        }
+        coordinator?.Update(bounds, Content.Arrange);
+        if (prepared) preparation!.MarkPrepared(bounds, preparedThemes!, preparedAuthors!);
+        if (nextMinimum is { } minimum) UpdateWindowMinimumContentSize(minimum.Width, minimum.Height);
+        ApplyPendingWindowMinimumContentSize();
+        RefreshFormDefaultCue();
+    }
+
+    private void UpdateWindowMinimumContentSize(double width, double height)
+    {
+        if (_minimumContentWidth == width && _minimumContentHeight == height) return;
+        UiWindowOptions.ValidateMinimumContentSize(_creationOptions with
+        { MinimumContentWidth = width, MinimumContentHeight = height });
+        double? effectiveWidth = AddReservation(width,
+            _statusBarEdge is UiStatusBarEdge.Left or UiStatusBarEdge.Right ? _statusBarThickness : null,
+            nameof(UiWindowOptions.MinimumContentWidth));
+        double? effectiveHeight = AddReservation(height,
+            _statusBarEdge is UiStatusBarEdge.Top or UiStatusBarEdge.Bottom ? _statusBarThickness : null,
+            nameof(UiWindowOptions.MinimumContentHeight));
+        _native?.ValidateWindowMinimumContentSize(effectiveWidth, effectiveHeight);
+        if (_minimumContentWidth == width && _minimumContentHeight == height) return;
+        _minimumContentWidth = width;
+        _minimumContentHeight = height;
+        _windowMinimumChangePending = true;
+    }
+
+    private void ApplyPendingWindowMinimumContentSize()
+    {
+        if (_applyingWindowMinimumChange)
+        {
+            _windowMinimumChangePending = true;
+            return;
+        }
+        if (!_windowMinimumChangePending || _native is null) return;
+        _windowMinimumChangePending = false;
+        _applyingWindowMinimumChange = true;
+        try { _native.PrepareWindowMinimumContentSizeChange(); }
+        catch
+        {
+            _windowMinimumChangePending = true;
+            throw;
+        }
+        finally { _applyingWindowMinimumChange = false; }
     }
     internal void OnCloseRequest()
     {
@@ -2847,6 +3230,7 @@ public sealed partial class UiWindow : IDisposable
         _checkingClose = false;
         return completed && !args.Cancel && !_closeIntent && _state == UiWindowState.Open;
     }
+    /// <summary>Requests the normal close sequence, including <see cref="CloseRequested"/> veto handling.</summary>
     public void RequestClose() { VerifyOpen(); OnCloseRequest(); }
     internal void PublishApprovedClose()
     {
@@ -2857,12 +3241,12 @@ public sealed partial class UiWindow : IDisposable
         _ownerModalRestoreFocus = null;
         _ownerModalRestoreAttachment = 0;
         _ownerModalRestorePending = false;
+        _ownerModalRestorePreserveCurrentFocus = false;
         StopTestingHost();
         PromptOwnerRetiring();
         CancelPendingClipboardRead();
         StopActiveFrameCapture();
         if (_binding is IUiCanvasContentBinding canvasBinding) canvasBinding.SealWake();
-        _context.NotifyChanged();
         _posts?.Stop();
     }
     internal void CancelApprovedClose()
@@ -2961,12 +3345,16 @@ public sealed partial class UiWindow : IDisposable
         _context.WindowClosed(this);
         try { _fileBrowserIcons?.WindowClosed(); } catch (Exception error) { failure = Combine(failure, error); }
         Invoke(_closed);
-        _context.WindowRetired(this);
+        _context.WindowRetired(this, failure is null && _context.CapturedFailure is null);
         if (failure is not null)
         {
             if (native is not null) native.CaptureCallbackError(failure);
             else _context.CaptureFailure(failure);
         }
+        if (failure is null && _context.CapturedFailure is null && !_context.IsRetained &&
+            !_context.FormOpeningCancelled && IsOpeningNonModalForm && _state == UiWindowState.Closed &&
+            !_context.ContainsWindow(this))
+            _closedCleanlyDuringOpening = true;
     }
     internal void AbortOpen()
     {
@@ -3042,13 +3430,10 @@ public sealed partial class UiWindow : IDisposable
     }
     private void Changed()
     {
-        RetireToolTipAttempt(dismissCurrentTarget: true, diagnosticReason: "retired:unclassified-content-change");
         RefreshAfterContentChange();
     }
     private void Changed(UiNode origin, UiChangeKind kind)
     {
-        if (!CanRefreshVisibleToolTipForRootStyleChange(origin, kind))
-            RetireToolTipAttempt(dismissCurrentTarget: true, diagnosticReason: "retired:content-change");
         RefreshAfterContentChange();
     }
     private void RefreshAfterContentChange()
@@ -3058,7 +3443,7 @@ public sealed partial class UiWindow : IDisposable
         if (_state == UiWindowState.Open)
         {
             if (captionLayoutChanged) _native?.CaptionLayoutChanged(_captionLayoutGeneration);
-            _context.NotifyChanged(); _native?.NotifyAccessibilityChanged(); _native?.Invalidate();
+            _native?.NotifyAccessibilityChanged(); _native?.Invalidate();
         }
     }
     private void StopFrameCapture(UiFrameCapture capture)
@@ -3090,7 +3475,6 @@ public sealed partial class UiWindow : IDisposable
     {
         _interactionsStopped = true;
         try { _coordinator?.CancelHostedPointerInput(); } catch (Exception error) { _context.CaptureFailure(error); }
-        _coordinator?.RetireActiveNumericRepeat();
         StopNumericRepeat();
         try { _dragDrop.Close(); } catch (Exception error) { _context.CaptureFailure(error); }
         StopToolTipInteractions();
@@ -3150,9 +3534,14 @@ public sealed partial class UiWindow : IDisposable
         if (_state != UiWindowState.Open) return;
         try
         {
-            action(_coordinator);
+            ControlCoordinator coordinator = _coordinator;
+            long focusRevision = coordinator.KeyboardFocusRevision;
+            Control? focusedAtInputStart = coordinator.FocusedControlForOwner as Control;
+            action(coordinator);
             CancelMiddleClickGestureIfBlocked();
             TryAuthoredAutofocus();
+            RefreshFormDefaultCue();
+            CompletePendingDropDownRequest(coordinator, focusedAtInputStart, focusRevision);
         }
         catch (Exception error) { if (_native is not null) _native.CaptureCallbackError(error); else _context.CaptureFailure(error); }
     }
@@ -3161,6 +3550,7 @@ public sealed partial class UiWindow : IDisposable
         Verify();
         using var operation = EnterOperation();
         if (_state != UiWindowState.Open || IsOwnerModalInputBlocked) return false;
+        if (_coordinator?.HasReadOnlyTextFocus == true) return true;
         EventHandler? handlers = redo ? _redoRequested : _undoRequested;
         if (handlers is null) return false;
         Invoke(handlers);
@@ -3245,6 +3635,8 @@ public sealed partial class UiWindow : IDisposable
     private void Verify() { if (_context.IsRetained) throw new InvalidOperationException("The owning UI context was retained after Vulkan completion became unknown."); VerifyOwnerThread(); }
     private void VerifyOwnerThread() { if (_ownerThread != Environment.CurrentManagedThreadId) throw new InvalidOperationException("Window operations are owner-thread-only."); }
     private void VerifyOpen() { Verify(); if (_state != UiWindowState.Open) throw new ObjectDisposedException(nameof(UiWindow)); }
+    /// <summary>Force-closes this window and its owned child windows.</summary>
+    /// <remarks>This path bypasses <see cref="CloseRequested"/> veto handlers. Call <see cref="RequestClose"/> when the application must be able to approve or cancel the close.</remarks>
     public void Dispose()
     {
         Verify();
@@ -3266,6 +3658,7 @@ internal interface IUiNativeContext : IDisposable
         appearance = UiSystemAppearance.Unavailable;
         return false;
     }
+    bool TryGetSystemTextSettingsChange() => false;
     void RetainUntilProcessExit();
 }
 internal interface IUiNativeWindow
@@ -3282,10 +3675,12 @@ internal interface IUiNativeWindow
     void HideForRetirement() { }
     void Invalidate();
     void CaptionLayoutChanged(long generation) { }
+    double ResolveFrameCornerRadius(double radius) => radius;
+    void ApplyFrameWindowRegion(UiGeometrySnapshot? geometry) { }
     void NotifyAccessibilityChanged() { }
     void NotifyHostedChildGeometryChanged() { }
-    void PrepareStatusBarGeometryChange() { }
-    void ValidateStatusBarMinimumSize(double? minimumWidth, double? minimumHeight) { }
+    void PrepareWindowMinimumContentSizeChange() { }
+    void ValidateWindowMinimumContentSize(double? minimumWidth, double? minimumHeight) { }
     void SetContinuousRendering(bool enabled);
     void Destroy();
     void CaptureCallbackError(Exception error);
@@ -3303,7 +3698,6 @@ internal interface IUiRenderFactory
     UiFrameMode ResolveFrame(UiNativeTargetKind kind, UiFrameMode requested) => requested;
     void Validate(UiNativeTargetKind kind, UiFrameMode frame);
     void ValidateOrdinaryFrame(UiNativeTargetKind kind, UiFrameMode frame) => Validate(kind, frame);
-    void ValidateToolWindow(UiNativeTargetKind kind) => Validate(kind, UiFrameMode.GubbDrawn);
     void ValidatePreview(UiNativeTargetKind kind);
     void ValidatePreviewCompatible(IUiRenderFactory parentFactory, UiNativeTargetKind kind);
     IUiContentBinding PrepareContent(UiRoot root);
@@ -3349,14 +3743,21 @@ internal interface IUiPreviewRenderSession : IDisposable
     TextContentMeasurer? MeasureText { get; }
     InlineTextMaxContentMeasurer? MeasureInlineMaxContent { get; }
     InlineTextIntrinsicMeasurer? MeasureInlineIntrinsic { get; }
-    IDisposable AcquireCaptureLease();
 }
 internal interface IUiRenderSession : IDisposable
 {
     bool TextGeometryDependsOnScale => false;
+    bool ProcessSystemTextSettingsChange() => false;
     PlainTextPreparer? PrepareText { get; }
     InlineTextPreparer? PrepareInline { get; }
     TextEditorGeometryPreparer? PrepareEditor { get; }
+    IReadOnlyList<string> GetSupportedTextEditorFontFamilies() => Array.AsReadOnly(Array.Empty<string>());
+    bool TryPrepareTextEditorFontFamily(string singleFamilyRequest, double fontSize, FontWeight weight,
+        bool needsBold, out string? error)
+    {
+        error = "The current renderer does not provide a TextEditor font-family picker.";
+        return false;
+    }
     TextBoxGeometryPreparer? PrepareTextBox { get; }
     TextContentMeasurer? MeasureText { get; }
     InlineTextMaxContentMeasurer? MeasureInlineMaxContent { get; }

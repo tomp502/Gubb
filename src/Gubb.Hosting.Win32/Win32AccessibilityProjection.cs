@@ -7,10 +7,16 @@ using Gubb.Ui;
 
 namespace Gubb.Hosting.Win32;
 
+/// <summary>Names and identifies optional status information exposed by Win32 UI Automation.</summary>
 public sealed class Win32AccessibilityOptions
 {
+    /// <summary>Gets the semantic names for controls to include in the accessibility tree.</summary>
+    /// <remarks>Controls outside the window's current content tree, disposed controls, and controls without usable bounds are not projected.</remarks>
     public IReadOnlyDictionary<UiElement, string> Names { get; init; } = new Dictionary<UiElement, string>();
+    /// <summary>Gets the optional label whose text is exposed as the window's live status.</summary>
     public Label? Status { get; init; }
+    /// <summary>Gets an optional source whose value identifies the current document generation.</summary>
+    /// <remarks>The source is read when accessibility state is projected; use it when document replacement should invalidate prior element identities.</remarks>
     public Func<long>? DocumentGeneration { get; init; }
 }
 
@@ -28,7 +34,7 @@ internal sealed record Win32AccessibleText(string Value, int? SelectionStart, in
 internal sealed record Win32AccessibleNode(int Id, int ParentId, IReadOnlyList<int> Children, Win32AccessibleRole Role,
     string Name, bool Enabled, bool Focusable, LogicalBounds Bounds, bool IsOffscreen,
     bool? Expanded = null, bool Selected = false, Win32AccessibleText? Text = null,
-    LogicalBounds? HitBounds = null, bool? ToggleState = null, bool IsPassword = false,
+    LogicalBounds? HitBounds = null, int? ToggleState = null, bool IsPassword = false,
     bool CanSelectMultiple = false, bool IsSelectionRequired = false);
 
 internal sealed record Win32AccessibleSnapshot(long DocumentGeneration, int FocusedId, int StatusId,
@@ -128,7 +134,7 @@ internal sealed class Win32AccessibilityProjection
         foreach (TextEditor editor in namedElements.OfType<TextEditor>())
         {
             if (!TryGetAccessibleBounds(editor, out LogicalBounds editorBounds, out bool editorOffscreen) ||
-                !root.TryGetLayout(editor, out LayoutBox editorBox)) continue;
+                !root.TryGetLayoutBounds(editor, out LayoutBox editorBox)) continue;
             if ((editor.ShowVerticalScrollBar || editor.HorizontalScrollBarGutterEnabled) &&
                 root.TryGetDisplayBounds(editor, out LayoutBox displayEditorBox))
             {
@@ -136,15 +142,16 @@ internal sealed class Win32AccessibilityProjection
                 editorBounds = editorBox.BorderBox;
             }
             int documentId = Id(editor, UiStamp(editor));
-            LogicalBounds textBounds = TextClip(root, editor, editorBox.ContentBox);
+            LogicalBounds editorTextBounds = editor.GetTextBounds(editorBox.ContentBox);
+            LogicalBounds textBounds = TextClip(root, editor, editorTextBounds);
             TextEditorGeometry geometry = editor.AccessibilityGeometry ?? TextEditorGeometry.Empty;
             bool geometryCurrent = !editor.NeedsGeometry && editor.AccessibilityGeometry is not null;
             var text = new Win32AccessibleText(editor.Text,
                 editor.SelectionStart, editor.SelectionLength,
                 editor.IsReadOnly, editor.AccessibilityRevision, geometryCurrent ? geometry : null,
                 geometryCurrent ? textBounds : null,
-                geometryCurrent ? editor.GetTextBounds(editorBox.ContentBox).X - editor.AccessibilityHorizontalScroll : null,
-                geometryCurrent ? editorBox.ContentBox.Y + 1 - editor.AccessibilityVerticalScroll : null,
+                geometryCurrent ? editorTextBounds.X - editor.AccessibilityHorizontalScroll : null,
+                geometryCurrent ? editorTextBounds.Y - editor.AccessibilityVerticalScroll : null,
                 geometryCurrent ? editor.AccessibilityCaretVisualLine : null,
                 editor.ShowVerticalScrollBar || editor.HorizontalScrollBarGutterEnabled);
             nodes[documentId] = Node(documentId, rootId, [], Win32AccessibleRole.Document,
@@ -172,7 +179,7 @@ internal sealed class Win32AccessibilityProjection
             int id = Id(checkBox, UiStamp(checkBox));
             nodes[id] = Node(id, rootId, [], Win32AccessibleRole.CheckBox, Name(checkBox, "Check box"),
                 IsEffectivelyEnabled(checkBox), checkBox.IsTabStop, bounds, offscreen,
-                ToggleState: checkBox.IsChecked);
+                ToggleState: (int)checkBox.CheckState);
             _targets[id] = checkBox;
             rootChildren.Add(id);
         }
@@ -337,7 +344,7 @@ internal sealed class Win32AccessibilityProjection
                 return ReferenceEquals(owner.SelectedNode, node);
             case Win32AccessibleAction.SelectItem when target is RadioButton radio:
                 if (!IsEffectivelyEnabled(radio) || !radio.IsInputEligible || !HasActionGeometry(radio)) return false;
-                radio.Group.SelectedButton = radio;
+                radio.SelectFromInput();
                 return radio.IsChecked;
             case Win32AccessibleAction.SelectItem or Win32AccessibleAction.AddToSelection or Win32AccessibleAction.RemoveFromSelection
                 when target is ListItemTarget itemTarget:
@@ -346,11 +353,11 @@ internal sealed class Win32AccessibilityProjection
                 return SelectDropDownChoice(choice);
             case Win32AccessibleAction.Toggle when target is CheckBox checkBox:
                 if (!IsEffectivelyEnabled(checkBox) || !HasActionGeometry(checkBox)) return false;
-                checkBox.IsChecked = !checkBox.IsChecked;
+                checkBox.ToggleFromInput();
                 return true;
             case Win32AccessibleAction.Toggle when target is RadioButton radio:
                 if (!IsEffectivelyEnabled(radio) || !radio.IsInputEligible || !HasActionGeometry(radio)) return false;
-                radio.Group.SelectedButton = radio;
+                radio.SelectFromInput();
                 return true;
             case Win32AccessibleAction.Expand or Win32AccessibleAction.Collapse when target is TreeNode node:
                 if (node.TreeView is not { } expansionOwner || !IsEffectivelyEnabled(expansionOwner) ||
@@ -375,12 +382,11 @@ internal sealed class Win32AccessibilityProjection
                 try { editor.SelectAccessibilityRange(start, length, visualLine); return true; }
                 catch (ArgumentException) { return false; }
             case Win32AccessibleAction.SetValue when target is TextBox find && value is not null:
-                if (find.IsPassword || find.IsReadOnly || !IsEffectivelyEnabled(find) || find.InputRevision != textRevision || !HasActionGeometry(find)) return false;
+                if (!find.CanSetAccessibilityValue(textRevision) || !IsEffectivelyEnabled(find) || !HasActionGeometry(find)) return false;
                 try { find.Text = value; return true; }
                 catch (ArgumentException) { return false; }
             case Win32AccessibleAction.SetValue when target is ComboBox combo && value is not null:
-                if (!IsEffectivelyEnabled(combo) || combo.Editor.IsReadOnly || combo.Editor.IsPassword ||
-                    combo.ValueRevision != textRevision || !HasActionGeometry(combo)) return false;
+                if (!IsEffectivelyEnabled(combo) || !combo.CanSetAccessibilityValue(textRevision) || !HasActionGeometry(combo)) return false;
                 try { combo.Text = value; return true; }
                 catch (ArgumentException) { return false; }
             default: return false;
@@ -455,23 +461,14 @@ internal sealed class Win32AccessibilityProjection
         ListItem item = target.Item;
         if (!IsCurrent(target) || !IsEffectivelyEnabled(owner) || !IsEffectivelyEnabled(target.Row) ||
             !HasActionGeometry(target.Row)) return false;
-        IReadOnlyList<ListItem> selected = owner.SelectedItems;
-        bool isSelected = selected.Contains(item, ReferenceEqualityComparer.Instance);
-        if (action == Win32AccessibleAction.SelectItem)
+        bool selectionApplied = action switch
         {
-            if (owner.SelectionMode == ListBoxSelectionMode.Extended) owner.SetSelectedItems([item]);
-            else owner.SelectedItem = item;
-        }
-        else
-        {
-            if (owner.SelectionMode != ListBoxSelectionMode.Extended && action == Win32AccessibleAction.AddToSelection) return false;
-            if (action == Win32AccessibleAction.AddToSelection && !isSelected) owner.SetSelectedItems(selected.Append(item));
-            else if (action == Win32AccessibleAction.RemoveFromSelection && isSelected)
-                owner.SetSelectedItems(selected.Where(candidate => !ReferenceEquals(candidate, item)));
-        }
-        return action == Win32AccessibleAction.RemoveFromSelection
-            ? !owner.SelectedItems.Contains(item, ReferenceEqualityComparer.Instance)
-            : owner.SelectedItems.Contains(item, ReferenceEqualityComparer.Instance);
+            Win32AccessibleAction.SelectItem => owner.SelectAccessibilityItem(item),
+            Win32AccessibleAction.AddToSelection => owner.AddAccessibilityItem(item),
+            Win32AccessibleAction.RemoveFromSelection => owner.RemoveAccessibilityItem(item),
+            _ => false
+        };
+        return selectionApplied;
     }
 
     private bool SelectDropDownChoice(ChoiceTarget target)
@@ -603,18 +600,17 @@ internal sealed class Win32AccessibilityProjection
     private LogicalBounds WindowBounds() => _window.Geometry?.ContentBounds ?? default;
     private bool IsOffscreen(UiElement element) => !_window.Content.Root.TryGetLayoutFragments(element, out IReadOnlyList<LogicalBounds> fragments) || fragments.Count == 0;
 
-    private LogicalBounds TextClip(UiRoot root, TextEditor editor, LogicalBounds content)
+    private LogicalBounds TextClip(UiRoot root, TextEditor editor, LogicalBounds textBounds)
     {
-        LogicalBounds inset = TextEditorDrawing.TextBounds(content, editor.ShowVerticalScrollBar,
-            editor.HorizontalScrollBarGutterEnabled);
-        if (!root.TryGetLayoutFragments(editor, out IReadOnlyList<LogicalBounds> fragments) || fragments.Count == 0) return new(inset.X, inset.Y, 0, 0);
-        return inset.Intersect(Union(fragments));
+        if (!root.TryGetLayoutFragments(editor, out IReadOnlyList<LogicalBounds> fragments) || fragments.Count == 0)
+            return new(textBounds.X, textBounds.Y, 0, 0);
+        return textBounds.Intersect(Union(fragments));
     }
 
     private static Win32AccessibleNode Node(int id, int parent, IEnumerable<int> children, Win32AccessibleRole role,
         string name, bool enabled, bool focusable, LogicalBounds bounds, bool offscreen, bool? expanded = null,
         bool selected = false, Win32AccessibleText? Text = null, LogicalBounds? HitBounds = null,
-        bool? ToggleState = null, bool IsPassword = false, bool CanSelectMultiple = false,
+        int? ToggleState = null, bool IsPassword = false, bool CanSelectMultiple = false,
         bool IsSelectionRequired = false) =>
         new(id, parent, Array.AsReadOnly(children.ToArray()), role, name, enabled, focusable, bounds, offscreen,
             expanded, selected, Text, HitBounds, ToggleState, IsPassword, CanSelectMultiple, IsSelectionRequired);
@@ -646,7 +642,7 @@ internal sealed class Win32AccessibilityProjection
             offscreen = visible.Width <= 0 || visible.Height <= 0;
             return true;
         }
-        if (element is Label && _window.Content.Root.TryGetLayout(element, out LayoutBox box))
+        if (element is Label && _window.Content.Root.TryGetLayoutBounds(element, out LayoutBox box))
         {
             bounds = box.BorderBox;
             offscreen = IsOffscreen(element);

@@ -1,6 +1,6 @@
 using System.IO.Pipes;
 using System.Text.Json;
-using Gubb.Testing.Protocol;
+using Gubb.UiPilot.Protocol;
 
 namespace Gubb.Hosting;
 
@@ -282,7 +282,9 @@ public static class GubbTestHost
             if (remaining != new TestingRequest("gubb-dialog-prompt-action"))
                 return new TestingObservation("invalid", Detail: "The in-client prompt action request includes unsupported fields.");
 
-            TestingDialogPartLookup lookup = window.ResolveTestingPromptAction(actionId, label, request.DialogPartIdentity);
+            bool freshObservation = request.DialogPartIdentity is null && request.X is null && request.Y is null;
+            TestingDialogPartLookup lookup = window.ResolveTestingPromptAction(actionId, label,
+                request.DialogPartIdentity, freshObservation);
             if (lookup.Status != "ok" || lookup.Control is null || lookup.Identity is null || lookup.ActionId is null)
                 return new TestingObservation(lookup.Status, Detail: lookup.Detail);
             TestingObservation observation = window.ObserveForTesting(_windowId,

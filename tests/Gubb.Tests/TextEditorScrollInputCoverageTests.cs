@@ -10,8 +10,18 @@ namespace Gubb.Tests;
 [TestFixture]
 public sealed class TextEditorScrollInputCoverageTests
 {
+    private sealed class ThrowingReleaseTextEditor : TextEditor
+    {
+        internal override void ReleaseOwnedResources()
+        {
+            base.ReleaseOwnedResources();
+            throw new InvalidOperationException("The test release failure is intentional.");
+        }
+    }
+
     private static TextEditorGeometry Prepare(string text, double fontSize, double availableWidth, bool wrap,
-        FontWeight weight = FontWeight.Normal, IReadOnlyList<(int Start, int Length)>? boldRuns = null)
+        FontWeight weight = FontWeight.Normal, IReadOnlyList<(int Start, int Length)>? boldRuns = null,
+        string? fontFamily = "JetBrains Mono")
     {
         const double cell = 8;
         const double lineHeight = 10;
@@ -34,7 +44,8 @@ public sealed class TextEditorScrollInputCoverageTests
         bool isPassword, FontWeight weight) => Prepare(text, fontSize, 120, wrap: false, weight: weight);
 
     private static (TextEditor Editor, ControlCoordinator Coordinator) CreateEditor(string text, bool wrap = false,
-        bool seedPointerClick = true, Action? changed = null, bool blockLayout = false)
+        bool seedPointerClick = true, Action? changed = null, bool blockLayout = false,
+        Action? arrange = null, TextEditorGeometryPreparer? prepareEditor = null)
     {
         var editor = new TextEditor
         {
@@ -44,6 +55,7 @@ public sealed class TextEditorScrollInputCoverageTests
             ShowHorizontalScrollBar = true
         };
         Action onChanged = changed ?? (() => { });
+        IReadOnlyList<ControlPlacement> placements = [];
         ControlCoordinator coordinator;
         if (blockLayout)
         {
@@ -51,16 +63,21 @@ public sealed class TextEditorScrollInputCoverageTests
             editor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
             editor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(100));
             var root = new UiRoot();
-            root.Add(editor);
-            coordinator = new ControlCoordinator(root, onChanged, prepareEditor: Prepare);
+            root.AddChild(editor);
+            coordinator = new ControlCoordinator(root, onChanged, prepareEditor: prepareEditor ?? Prepare);
         }
         else
         {
+            placements = [new ControlPlacement(editor, new LogicalBounds(0, 0, 120, 100))];
             coordinator = new ControlCoordinator(
-                [new ControlPlacement(editor, new LogicalBounds(0, 0, 120, 100))], null, onChanged,
-                prepareEditor: Prepare);
+                placements, null, onChanged,
+                prepareEditor: prepareEditor ?? Prepare);
         }
-        coordinator.Update(new LogicalBounds(0, 0, 120, 100));
+        var viewport = new LogicalBounds(0, 0, 120, 100);
+        if (!blockLayout && arrange is not null)
+            coordinator.Update(viewport, _ => { arrange(); return placements; });
+        else
+            coordinator.Update(viewport);
         coordinator.SetKeyboardFocus(true);
         if (seedPointerClick)
         {
@@ -76,6 +93,311 @@ public sealed class TextEditorScrollInputCoverageTests
 
     private static string LongDocument(int lineCount = 20) =>
         string.Join('\n', Enumerable.Range(0, lineCount).Select(index => $"line{index:0000}"));
+
+    private static (TextEditor Editor, ControlCoordinator Coordinator) CreateLaidOutEditorForDrag(string text)
+    {
+        var editor = new TextEditor
+        {
+            Text = text,
+            WordWrap = false,
+            ShowVerticalScrollBar = true,
+            ShowHorizontalScrollBar = true
+        };
+        editor.LocalStyle.Set(StyleProperties.TextEditorFrameWidth, 0d);
+        editor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        editor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        editor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(100));
+        var root = new UiRoot();
+        root.AddChild(editor);
+        var coordinator = new ControlCoordinator(root, static () => { }, prepareEditor: Prepare);
+        coordinator.Update(new LogicalBounds(0, 0, 200, 200));
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(editor), Is.True);
+        Assert.That(coordinator.TryGetDisplayPlacement(editor, out LogicalBounds placement, out _), Is.True);
+        Assert.That(placement, Is.EqualTo(new LogicalBounds(0, 0, 120, 100)));
+        return (editor, coordinator);
+    }
+
+    private static void AssertSelectionMatchesText(TextEditor editor, string text)
+    {
+        Assert.That(editor.Text, Is.EqualTo(text));
+        Assert.That(editor.SelectionStart, Is.GreaterThanOrEqualTo(0));
+        Assert.That(editor.SelectionLength, Is.GreaterThan(0));
+        Assert.That(editor.SelectionStart + editor.SelectionLength, Is.LessThanOrEqualTo(text.Length));
+        Assert.That(text.Substring(editor.SelectionStart, editor.SelectionLength), Is.Not.Empty);
+    }
+
+    [Test]
+    public void Dragging_selection_below_editor_scrolls_vertically_within_document_range()
+    {
+        const int lineLength = 200;
+        const int anchor = 2 * (lineLength + 1) + 2;
+        const int expectedCaret = 12 * (lineLength + 1) + 10;
+        string text = string.Join('\n', Enumerable.Range(0, 100).Select(_ => new string('x', lineLength)));
+        var (editor, coordinator) = CreateLaidOutEditorForDrag(text);
+        using (coordinator)
+        {
+            Assert.That(coordinator.PointerPressed(20, 20), Is.True);
+            Assert.That(coordinator.HasEditorMouseInteraction, Is.True);
+            Assert.That(editor.Caret, Is.EqualTo(anchor));
+            Assert.That(editor.SelectionLength, Is.Zero);
+            double horizontalBefore = editor.AccessibilityHorizontalScroll;
+            double verticalBefore = editor.AccessibilityVerticalScroll;
+            double outsideX = 80;
+            double outsideY = 125;
+            Assert.That(outsideX, Is.LessThan(200));
+            Assert.That(outsideY, Is.LessThan(200));
+
+            coordinator.PointerMoved(outsideX, outsideY);
+            Assert.That(editor.Caret, Is.EqualTo(expectedCaret));
+            Assert.That(editor.SelectionStart, Is.EqualTo(anchor));
+            Assert.That(editor.SelectionLength, Is.EqualTo(expectedCaret - anchor));
+            using (ControlFrame prepared = coordinator.Capture()) { }
+
+            double maximumVertical = Math.Max(0, editor.AccessibilityGeometry!.ContentHeight -
+                editor.TextViewportHeight(new LogicalBounds(0, 0, 120, 100), editor.ScrollBarMetrics));
+            Assert.That(maximumVertical, Is.GreaterThan(0));
+            Assert.That(editor.AccessibilityVerticalScroll, Is.GreaterThan(verticalBefore));
+            Assert.That(editor.AccessibilityVerticalScroll, Is.LessThanOrEqualTo(maximumVertical));
+            Assert.That(editor.AccessibilityHorizontalScroll, Is.EqualTo(horizontalBefore));
+
+            coordinator.PointerReleased(outsideX, outsideY);
+            AssertSelectionMatchesText(editor, text);
+            Assert.That(coordinator.HasEditorMouseInteraction, Is.False);
+            Assert.That(coordinator.HasInputOwner, Is.False);
+            Assert.That(coordinator.TryGetTextEditorSelectionGesture(editor, out _), Is.False);
+
+            Assert.That(coordinator.PointerPressed(20, 20), Is.True);
+            Assert.That(coordinator.HasEditorMouseInteraction, Is.True);
+            coordinator.PointerReleased(20, 20);
+            Assert.That(coordinator.HasInputOwner, Is.False);
+        }
+    }
+
+    [Test]
+    public void Dragging_selection_right_of_editor_scrolls_horizontally_within_line_range()
+    {
+        const int lineLength = 200;
+        const int anchor = 2 * (lineLength + 1) + 2;
+        const int expectedCaret = 2 * (lineLength + 1) + 18;
+        string line = new string('x', lineLength);
+        string text = string.Join('\n', Enumerable.Repeat(line, 100));
+        var (editor, coordinator) = CreateLaidOutEditorForDrag(text);
+        using (coordinator)
+        {
+            Assert.That(coordinator.PointerPressed(20, 20), Is.True);
+            Assert.That(coordinator.HasEditorMouseInteraction, Is.True);
+            Assert.That(editor.Caret, Is.EqualTo(anchor));
+            Assert.That(editor.SelectionLength, Is.Zero);
+            double horizontalBefore = editor.AccessibilityHorizontalScroll;
+            double verticalBefore = editor.AccessibilityVerticalScroll;
+            double outsideX = 145;
+            double outsideY = 25;
+            Assert.That(outsideX, Is.LessThan(200));
+            Assert.That(outsideY, Is.LessThan(200));
+
+            coordinator.PointerMoved(outsideX, outsideY);
+            Assert.That(editor.Caret, Is.EqualTo(expectedCaret));
+            Assert.That(editor.SelectionStart, Is.EqualTo(anchor));
+            Assert.That(editor.SelectionLength, Is.EqualTo(expectedCaret - anchor));
+            using (ControlFrame prepared = coordinator.Capture()) { }
+
+            double maximumHorizontal = Math.Max(0, editor.AccessibilityGeometry!.ContentWidth -
+                editor.TextViewportWidth(new LogicalBounds(0, 0, 120, 100), editor.ScrollBarMetrics));
+            Assert.That(maximumHorizontal, Is.GreaterThan(0));
+            Assert.That(editor.AccessibilityHorizontalScroll, Is.GreaterThan(horizontalBefore));
+            Assert.That(editor.AccessibilityHorizontalScroll, Is.LessThanOrEqualTo(maximumHorizontal));
+            Assert.That(editor.AccessibilityVerticalScroll, Is.EqualTo(verticalBefore));
+
+            coordinator.PointerReleased(outsideX, outsideY);
+            AssertSelectionMatchesText(editor, text);
+            Assert.That(coordinator.HasEditorMouseInteraction, Is.False);
+            Assert.That(coordinator.HasInputOwner, Is.False);
+            Assert.That(coordinator.TryGetTextEditorSelectionGesture(editor, out _), Is.False);
+
+            Assert.That(coordinator.PointerPressed(20, 20), Is.True);
+            Assert.That(coordinator.HasEditorMouseInteraction, Is.True);
+            coordinator.PointerReleased(20, 20);
+            Assert.That(coordinator.HasInputOwner, Is.False);
+        }
+    }
+
+    [Test]
+    public void Focused_paste_refuses_when_host_focus_changes_during_legacy_reconciliation()
+    {
+        bool armed = false;
+        bool focusChangedDuringArrange = false;
+        ControlCoordinator? activeCoordinator = null;
+        Action arrange = () =>
+        {
+            if (!armed) return;
+            armed = false;
+            focusChangedDuringArrange = true;
+            activeCoordinator!.SetKeyboardFocus(false);
+            activeCoordinator.SetKeyboardFocus(true);
+        };
+        var (editor, coordinator) = CreateEditor("hello", seedPointerClick: false, arrange: arrange);
+        using (coordinator)
+        {
+            activeCoordinator = coordinator;
+            editor.Select(1, 2);
+            armed = true;
+            editor.WordWrap = true;
+            int readCalls = 0;
+
+            Assert.That(coordinator.ClipboardKeyPressed(EditorKey.Paste,
+                _ => readCalls++, null), Is.False);
+
+            Assert.That(focusChangedDuringArrange, Is.True);
+            Assert.That(armed, Is.False);
+            Assert.That(readCalls, Is.Zero);
+            Assert.That(coordinator.HasKeyboardFocus, Is.True);
+            Assert.That(coordinator.TestingFocusedControl, Is.SameAs(editor));
+            Assert.That(editor.Text, Is.EqualTo("hello"));
+            Assert.That(editor.SelectionStart, Is.EqualTo(1));
+            Assert.That(editor.SelectionLength, Is.EqualTo(2));
+        }
+    }
+
+    [Test]
+    public void Focused_paste_refuses_when_focus_changes_during_geometry_preparation()
+    {
+        bool armed = false;
+        bool focusChangedDuringPreparation = false;
+        ControlCoordinator? activeCoordinator = null;
+        TextEditorGeometryPreparer prepare = (text, fontSize, availableWidth, wrap, weight, boldRuns, fontFamily) =>
+        {
+            if (armed)
+            {
+                armed = false;
+                focusChangedDuringPreparation = true;
+                activeCoordinator!.SetKeyboardFocus(false);
+                activeCoordinator.SetKeyboardFocus(true);
+            }
+            return Prepare(text, fontSize, availableWidth, wrap, weight, boldRuns, fontFamily);
+        };
+        var (editor, coordinator) = CreateEditor("hello", seedPointerClick: false, prepareEditor: prepare);
+        using (coordinator)
+        {
+            activeCoordinator = coordinator;
+            editor.Select(1, 2);
+            armed = true;
+            editor.WordWrap = true;
+            int readCalls = 0;
+
+            Assert.That(coordinator.ClipboardKeyPressed(EditorKey.Paste,
+                _ => readCalls++, null), Is.False);
+
+            Assert.That(focusChangedDuringPreparation, Is.True);
+            Assert.That(armed, Is.False);
+            Assert.That(readCalls, Is.Zero);
+            Assert.That(coordinator.HasKeyboardFocus, Is.True);
+            Assert.That(coordinator.TestingFocusedControl, Is.SameAs(editor));
+            Assert.That(editor.Text, Is.EqualTo("hello"));
+            Assert.That(editor.SelectionStart, Is.EqualTo(1));
+            Assert.That(editor.SelectionLength, Is.EqualTo(2));
+        }
+    }
+
+    [Test]
+    public void Authored_scroll_metrics_capture_geometry_and_reset_without_changing_selection()
+    {
+        const double width = 120;
+        const double height = 100;
+        string document = string.Join('\n', Enumerable.Repeat(new string('x', 200), 100));
+        var editor = new TextEditor
+        {
+            Text = document,
+            ShowVerticalScrollBar = true,
+            ShowHorizontalScrollBar = true
+        };
+        editor.LocalStyle.Set(StyleProperties.ScrollBarMinimumThumbLength, 27d);
+        editor.LocalStyle.Set(StyleProperties.TextEditorScrollBarGutterWidth, 19d);
+        editor.LocalStyle.Set(StyleProperties.TextEditorScrollBarSeparatorWidth, 3d);
+        editor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        editor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(width));
+        editor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(height));
+        var root = new UiRoot();
+        root.AddChild(editor);
+        using var coordinator = new ControlCoordinator(root, () => { }, prepareEditor: Prepare);
+
+        coordinator.Update(new LogicalBounds(0, 0, width, height));
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(editor), Is.True);
+        editor.Select(12, 9);
+        using (ControlFrame prepared = coordinator.Capture()) { }
+        int selectionStart = editor.SelectionStart;
+        int selectionLength = editor.SelectionLength;
+
+        Assert.That(editor.ScrollBarMetrics.MinimumThumbLength, Is.EqualTo(27));
+        Assert.That(editor.ScrollBarMetrics.GutterWidth, Is.EqualTo(19));
+        Assert.That(editor.ScrollBarMetrics.SeparatorWidth, Is.EqualTo(3));
+        LogicalBounds outer = new(0, 0, width, height);
+        Assert.That(editor.GetTextBounds(outer), Is.EqualTo(new LogicalBounds(1, 1, 99, 79)));
+        Assert.That(editor.GetVerticalScrollBarTrackBounds(outer), Is.EqualTo(new LogicalBounds(100, 1, 19, 79)));
+        Assert.That(editor.GetHorizontalScrollBarTrackBounds(outer), Is.EqualTo(new LogicalBounds(1, 80, 99, 19)));
+        Assert.That(editor.GetSharedScrollBarCornerBounds(outer), Is.EqualTo(new LogicalBounds(100, 80, 19, 19)));
+
+        Assert.That(editor.TryGetScrollBarGeometry(ScrollBarOrientation.Vertical, outer, outer, out var vertical), Is.True);
+        Assert.That(editor.TryGetScrollBarGeometry(ScrollBarOrientation.Horizontal, outer, outer, out var horizontal), Is.True);
+        Assert.That(ScrollBar.ThumbBounds(vertical.Track, vertical.Extent, vertical.ViewportLength, 0,
+            vertical.Orientation, vertical.Metrics.MinimumThumbLength).Height, Is.EqualTo(27));
+        Assert.That(ScrollBar.ThumbBounds(horizontal.Track, horizontal.Extent, horizontal.ViewportLength, 0,
+            horizontal.Orientation, horizontal.Metrics.MinimumThumbLength).Width, Is.EqualTo(27));
+        Assert.That(vertical.Track.Height, Is.GreaterThan(27));
+        Assert.That(horizontal.Track.Width, Is.GreaterThan(27));
+
+        editor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(30));
+        coordinator.Update(outer);
+        using (ControlFrame prepared = coordinator.Capture()) { }
+        Assert.That(root.TryGetLayoutBounds(editor, out LayoutBox shortEditorBox), Is.True);
+        LogicalBounds shortEditorBounds = shortEditorBox.BorderBox;
+        Assert.That(shortEditorBounds, Is.EqualTo(new LogicalBounds(0, 0, 120, 30)));
+        Assert.That(editor.TryGetScrollBarGeometry(ScrollBarOrientation.Vertical, shortEditorBounds, shortEditorBounds,
+            out vertical), Is.True);
+        Assert.That(vertical.Track.Height, Is.EqualTo(9));
+        Assert.That(ScrollBar.ThumbBounds(vertical.Track, vertical.Extent, vertical.ViewportLength, 0,
+            vertical.Orientation, vertical.Metrics.MinimumThumbLength).Height, Is.EqualTo(9));
+
+        editor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(height));
+        coordinator.Update(outer);
+        using (ControlFrame prepared = coordinator.Capture()) { }
+        Assert.That(editor.TryGetScrollBarGeometry(ScrollBarOrientation.Vertical, outer, outer, out vertical), Is.True);
+        Assert.That(vertical.Track.Height, Is.EqualTo(79));
+
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            editor.LocalStyle.Set(StyleProperties.ScrollBarMinimumThumbLength, double.NaN));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            editor.LocalStyle.Set(StyleProperties.TextEditorScrollBarGutterWidth, -1));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            editor.LocalStyle.Set(StyleProperties.TextEditorScrollBarSeparatorWidth, double.PositiveInfinity));
+        Assert.That(editor.ScrollBarMetrics.MinimumThumbLength, Is.EqualTo(27));
+        Assert.That(editor.ScrollBarMetrics.GutterWidth, Is.EqualTo(19));
+        Assert.That(editor.ScrollBarMetrics.SeparatorWidth, Is.EqualTo(3));
+
+        Assert.That(editor.LocalStyle.Clear(StyleProperties.ScrollBarMinimumThumbLength), Is.True);
+        Assert.That(editor.LocalStyle.Clear(StyleProperties.TextEditorScrollBarGutterWidth), Is.True);
+        Assert.That(editor.LocalStyle.Clear(StyleProperties.TextEditorScrollBarSeparatorWidth), Is.True);
+        coordinator.Update(outer);
+        using (ControlFrame prepared = coordinator.Capture()) { }
+
+        Assert.That(editor.ScrollBarMetrics.MinimumThumbLength, Is.EqualTo(24));
+        Assert.That(editor.ScrollBarMetrics.GutterWidth, Is.EqualTo(14));
+        Assert.That(editor.ScrollBarMetrics.SeparatorWidth, Is.EqualTo(1));
+        Assert.That(editor.GetTextBounds(outer), Is.EqualTo(new LogicalBounds(1, 1, 104, 84)));
+        Assert.That(editor.GetVerticalScrollBarTrackBounds(outer), Is.EqualTo(new LogicalBounds(105, 1, 14, 84)));
+        Assert.That(editor.GetHorizontalScrollBarTrackBounds(outer), Is.EqualTo(new LogicalBounds(1, 85, 104, 14)));
+        Assert.That(editor.GetSharedScrollBarCornerBounds(outer), Is.EqualTo(new LogicalBounds(105, 85, 14, 14)));
+        Assert.That(editor.SelectionStart, Is.EqualTo(selectionStart));
+        Assert.That(editor.SelectionLength, Is.EqualTo(selectionLength));
+
+        Assert.That(editor.TryGetScrollBarGeometry(ScrollBarOrientation.Vertical, outer, outer, out vertical), Is.True);
+        Assert.That(editor.TryGetScrollBarGeometry(ScrollBarOrientation.Horizontal, outer, outer, out horizontal), Is.True);
+        Assert.That(ScrollBar.ThumbBounds(vertical.Track, vertical.Extent, vertical.ViewportLength, 0,
+            vertical.Orientation, vertical.Metrics.MinimumThumbLength).Height, Is.EqualTo(24));
+        Assert.That(ScrollBar.ThumbBounds(horizontal.Track, horizontal.Extent, horizontal.ViewportLength, 0,
+            horizontal.Orientation, horizontal.Metrics.MinimumThumbLength).Width, Is.EqualTo(24));
+    }
 
     [Test]
     public void VerticalThumbDragClampsAtRangeAndPreservesDocumentSelection()
@@ -193,6 +515,283 @@ public sealed class TextEditorScrollInputCoverageTests
             Assert.That(editor.AccessibilityVerticalScroll, Is.EqualTo(beforeDisabledInputVertical));
             Assert.That(editor.AccessibilityHorizontalScroll, Is.EqualTo(beforeDisabledInputHorizontal));
         }
+    }
+
+    [Test]
+    public void Wheel_keeps_stock_scrolling_available_during_a_held_text_selection()
+    {
+        var (editor, coordinator) = CreateEditor(LongDocument(), seedPointerClick: false);
+        using (coordinator)
+        {
+            double before = editor.AccessibilityVerticalScroll;
+            Assert.That(coordinator.PointerPressed(20, 20), Is.True);
+            coordinator.PointerMoved(20, 30);
+
+            coordinator.PointerWheel(20, 20, horizontal: 0, vertical: -1);
+
+            Assert.That(editor.AccessibilityVerticalScroll, Is.GreaterThan(before));
+            coordinator.PointerReleased(20, 30);
+        }
+    }
+
+    [Test]
+    public void Public_wheel_owner_receives_normalised_facts_and_handled_input_skips_all_default_scroll()
+    {
+        var root = new UiRoot();
+        UiElement outer = Block(height: 80);
+        outer.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+        UiElement scrollContent = Block();
+        var editor = new TextEditor { Text = LongDocument(), ShowVerticalScrollBar = true, ShowHorizontalScrollBar = true };
+        editor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        editor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        editor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+        UiElement filler = Block(width: 120, height: 200);
+        scrollContent.AddChild(editor);
+        scrollContent.AddChild(filler);
+        outer.AddChild(scrollContent);
+        root.AddChild(outer);
+        using var coordinator = new ControlCoordinator(root, static () => { }, prepareEditor: Prepare);
+        var viewport = new LogicalBounds(0, 0, 120, 80);
+        coordinator.Update(viewport);
+        Assert.That(coordinator.TryGetDisplayPlacement(editor, out _, out LogicalBounds clip), Is.True);
+        LogicalBounds content = coordinator.GetContentBounds(editor);
+        double x = content.X + 5, y = content.Y + 6;
+        Assert.That(clip.Contains(x, y), Is.True);
+
+        var observed = new List<UiPointerWheelEventArgs>();
+        EventHandler<UiPointerWheelEventArgs> handler = (_, args) =>
+        {
+            observed.Add(args);
+            args.Handled = observed.Count == 1;
+        };
+        editor.PointerWheel += handler;
+
+        coordinator.PointerWheelDistance(x, y, horizontalDistance: -3, verticalDistance: 14,
+            shift: true, control: true, alt: true, super: false);
+        Assert.That(observed, Has.Count.EqualTo(1));
+        Assert.That(observed[0].X, Is.EqualTo(5));
+        Assert.That(observed[0].Y, Is.EqualTo(6));
+        Assert.That(observed[0].HorizontalDelta, Is.EqualTo(-3));
+        Assert.That(observed[0].VerticalDelta, Is.EqualTo(14));
+        Assert.That(observed[0].Unit, Is.EqualTo(PointerWheelDeltaUnit.LogicalPixels));
+        Assert.That(observed[0].Shift, Is.True);
+        Assert.That(observed[0].Control, Is.True);
+        Assert.That(observed[0].Alt, Is.True);
+        Assert.That(observed[0].Super, Is.False);
+        Assert.That(editor.AccessibilityVerticalScroll, Is.Zero);
+        Assert.That(editor.AccessibilityHorizontalScroll, Is.Zero);
+        Assert.That(outer.ScrollOffsetY, Is.Zero,
+            "A handled event must not fall through to editor or ancestor scrolling.");
+
+        coordinator.PointerWheel(x, y, horizontal: 1, vertical: -2, control: true);
+        Assert.That(observed, Has.Count.EqualTo(2));
+        Assert.That(observed[1].HorizontalDelta, Is.EqualTo(-1));
+        Assert.That(observed[1].VerticalDelta, Is.EqualTo(2));
+        Assert.That(observed[1].Unit, Is.EqualTo(PointerWheelDeltaUnit.Detents));
+        Assert.That(observed[1].Control, Is.True);
+        Assert.That(editor.AccessibilityVerticalScroll, Is.GreaterThan(0),
+            "An unhandled event retains the existing editor scroll route.");
+        Assert.That(outer.ScrollOffsetY, Is.Zero);
+
+        editor.IsEnabled = false;
+        coordinator.Update(viewport);
+        int offersBeforeDisabledWheel = observed.Count;
+        double editorOffsetBeforeDisabledWheel = editor.AccessibilityVerticalScroll;
+        coordinator.PointerWheelDistance(x, y, 0, 24);
+        coordinator.Update(viewport);
+        Assert.That(observed, Has.Count.EqualTo(offersBeforeDisabledWheel),
+            "A disabled editor does not receive the new public event.");
+        Assert.That(editor.AccessibilityVerticalScroll, Is.EqualTo(editorOffsetBeforeDisabledWheel),
+            "A disabled TextEditor does not change its own scroll offset.");
+        Assert.That(outer.ScrollOffsetY, Is.EqualTo(24),
+            "A disabled TextEditor declines its own scroll and lets the scrollable parent handle the wheel.");
+        editor.PointerWheel -= handler;
+    }
+
+    [Test]
+    public void Wheel_callback_removing_its_target_does_not_offer_input_to_the_replacement()
+    {
+        var root = new UiRoot();
+        UiElement outer = Block(height: 80);
+        outer.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+        UiElement scrollContent = Block();
+        var original = new TextEditor { Text = LongDocument() };
+        original.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        original.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        original.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+        var successor = new TextEditor { Text = LongDocument() };
+        successor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        successor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        successor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+        scrollContent.AddChild(original);
+        scrollContent.AddChild(Block(width: 120, height: 200));
+        outer.AddChild(scrollContent);
+        root.AddChild(outer);
+        using var coordinator = new ControlCoordinator(root, static () => { }, prepareEditor: Prepare);
+        coordinator.Update(new LogicalBounds(0, 0, 120, 80));
+        Assert.That(coordinator.TryGetDisplayPlacement(original, out LogicalBounds placement, out _), Is.True);
+        int originalOffers = 0, successorOffers = 0;
+        original.PointerWheel += (_, _) =>
+        {
+            originalOffers++;
+            scrollContent.RemoveChild(original);
+            scrollContent.InsertChild(0, successor);
+        };
+        successor.PointerWheel += (_, _) => successorOffers++;
+
+        coordinator.PointerWheelDistance(placement.X + 5, placement.Y + 5, 0, 24);
+
+        Assert.That(originalOffers, Is.EqualTo(1));
+        Assert.That(successorOffers, Is.Zero);
+        Assert.That(outer.ScrollOffsetY, Is.Zero,
+            "The admitted event belongs to the original hit; its replacement must not receive the old wheel operation.");
+    }
+
+    [Test]
+    public void Wheel_is_offered_to_a_plain_element_hit_in_its_padding()
+    {
+        var root = new UiRoot();
+        UiElement panel = Block(width: 120, height: 80);
+        panel.LocalStyle.Set(LayoutProperties.PaddingTop, 16);
+        root.AddChild(panel);
+        using var coordinator = new ControlCoordinator(root, static () => { }, prepareEditor: Prepare);
+        coordinator.Update(new LogicalBounds(0, 0, 120, 80));
+        Assert.That(coordinator.TryGetLayoutPlacementForOwner(panel, candidate: null,
+            out LayoutBox panelBox, out LogicalBounds clip), Is.True);
+        double x = panelBox.BorderBox.X + 5, y = panelBox.BorderBox.Y + 5;
+        Assert.That(clip.Contains(x, y), Is.True);
+
+        UiPointerWheelEventArgs? observed = null;
+        panel.PointerWheel += (_, args) => observed = args;
+        coordinator.PointerWheelDistance(x, y, horizontalDistance: 2, verticalDistance: -6);
+
+        Assert.That(observed, Is.Not.Null,
+            "A UiElement under the pointer must receive wheel input even when there is no Control hit.");
+        Assert.That(observed!.X, Is.EqualTo(x - panelBox.ContentBox.X));
+        Assert.That(observed.Y, Is.EqualTo(y - panelBox.ContentBox.Y));
+        Assert.That(observed.HorizontalDelta, Is.EqualTo(2));
+        Assert.That(observed.VerticalDelta, Is.EqualTo(-6));
+        Assert.That(observed.Unit, Is.EqualTo(PointerWheelDeltaUnit.LogicalPixels));
+    }
+
+    [Test]
+    public void Wheel_unhandled_event_rechecks_native_admission_before_stock_scrolling()
+    {
+        var root = new UiRoot();
+        UiElement outer = Block(height: 80);
+        outer.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+        UiElement scrollContent = Block();
+        var editor = new TextEditor { Text = LongDocument(), ShowVerticalScrollBar = true };
+        editor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        editor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        editor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+        scrollContent.AddChild(editor);
+        scrollContent.AddChild(Block(width: 120, height: 200));
+        outer.AddChild(scrollContent);
+        root.AddChild(outer);
+        using var coordinator = new ControlCoordinator(root, static () => { }, prepareEditor: Prepare);
+        coordinator.Update(new LogicalBounds(0, 0, 120, 80));
+        Assert.That(coordinator.TryGetDisplayPlacement(editor, out LogicalBounds bounds, out _), Is.True);
+        bool hostAdmitted = true;
+        int offers = 0;
+        editor.PointerWheel += (_, _) => { offers++; hostAdmitted = false; };
+
+        coordinator.PointerWheelDistance(bounds.X + 5, bounds.Y + 5, 0, 24,
+            nativeEligibility: () => hostAdmitted);
+
+        Assert.That(offers, Is.EqualTo(1));
+        Assert.That(editor.AccessibilityVerticalScroll, Is.Zero);
+        Assert.That(outer.ScrollOffsetY, Is.Zero,
+            "A handler that opens a modal or closes the window must not fall through to the original stock scroll.");
+    }
+
+    [Test]
+    public void Wheel_subscribers_clear_when_owned_resource_release_throws()
+    {
+        var editor = new ThrowingReleaseTextEditor();
+        editor.PointerWheel += static (_, _) => { };
+        Assert.That(typeof(UiElement).GetField("_pointerWheel",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(editor), Is.Not.Null);
+
+        Assert.Throws<InvalidOperationException>(editor.Dispose);
+
+        Assert.That(typeof(UiElement).GetField("_pointerWheel",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(editor), Is.Null);
+    }
+
+    [Test]
+    public void Short_or_disabled_editor_yields_wheel_to_scrollable_parent()
+    {
+        var root = new UiRoot();
+        UiElement outer = Block(height: 80);
+        outer.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+        UiElement content = Block();
+        var editor = new TextEditor { Text = "one", ShowVerticalScrollBar = true };
+        editor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        editor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        editor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+        UiElement filler = Block(120, 200);
+        content.AddChild(editor);
+        content.AddChild(filler);
+        outer.AddChild(content);
+        root.AddChild(outer);
+        using var coordinator = new ControlCoordinator(root, static () => { }, prepareEditor: Prepare);
+        var viewport = new LogicalBounds(0, 0, 120, 80);
+        coordinator.Update(viewport);
+        Assert.That(outer.ScrollOffsetY, Is.Zero);
+        (double X, double Y) EditorPoint()
+        {
+            Assert.That(coordinator.TryGetDisplayPlacement(editor, out LogicalBounds editorBounds, out LogicalBounds editorClip,
+                requireEnabled: false), Is.True);
+            LogicalBounds textBounds = editor.GetTextBounds(editorBounds);
+            double x = textBounds.X + 4, y = textBounds.Y + 2;
+            Assert.That(editorClip.Contains(x, y), Is.True);
+            return (x, y);
+        }
+        void ResetOuterScroll()
+        {
+            outer.ScrollTo(0);
+            coordinator.Update(viewport);
+            Assert.That(outer.ScrollOffsetY, Is.Zero);
+        }
+
+        (double editorX, double editorY) = EditorPoint();
+        coordinator.PointerWheel(editorX, editorY, horizontal: 0, vertical: -1);
+        coordinator.Update(viewport);
+        Assert.That(editor.AccessibilityVerticalScroll, Is.Zero);
+        Assert.That(outer.ScrollOffsetY, Is.EqualTo(48));
+
+        ResetOuterScroll();
+        (editorX, editorY) = EditorPoint();
+        coordinator.PointerWheelDistance(editorX, editorY, 0, 24);
+        coordinator.Update(viewport);
+        Assert.That(editor.AccessibilityVerticalScroll, Is.Zero);
+        Assert.That(outer.ScrollOffsetY, Is.EqualTo(24));
+
+        ResetOuterScroll();
+        editor.IsEnabled = false;
+        coordinator.Update(viewport);
+        (editorX, editorY) = EditorPoint();
+        coordinator.PointerWheel(editorX, editorY, horizontal: 0, vertical: -1);
+        coordinator.Update(viewport);
+        Assert.That(editor.AccessibilityVerticalScroll, Is.Zero);
+        Assert.That(outer.ScrollOffsetY, Is.EqualTo(48));
+
+        ResetOuterScroll();
+        (editorX, editorY) = EditorPoint();
+        coordinator.PointerWheelDistance(editorX, editorY, 0, 24);
+        coordinator.Update(viewport);
+        Assert.That(editor.AccessibilityVerticalScroll, Is.Zero);
+        Assert.That(outer.ScrollOffsetY, Is.EqualTo(24));
+
+        ResetOuterScroll();
+        Assert.That(coordinator.TryGetDisplayPlacement(filler, out LogicalBounds fillerBounds, out LogicalBounds fillerClip), Is.True);
+        double fillerX = fillerBounds.X + 10;
+        double fillerY = fillerBounds.Y + 10;
+        Assert.That(fillerClip.Contains(fillerX, fillerY), Is.True);
+        coordinator.PointerWheelDistance(fillerX, fillerY, 0, 24);
+        coordinator.Update(viewport);
+        Assert.That(outer.ScrollOffsetY, Is.EqualTo(24));
     }
 
     [Test]
@@ -361,6 +960,68 @@ public sealed class TextEditorScrollInputCoverageTests
     }
 
     [Test]
+    public void Held_selection_motionInvalidatesWhenTheSameBoundaryMovesToTheNextWrappedLine()
+    {
+        TextEditorGeometryPreparer prepareWrappedBoundary = (text, fontSize, _, _, _, _, _) =>
+        {
+            Assert.That(text, Is.EqualTo("ab"));
+            const double lineHeight = 10;
+            const double cellWidth = 8;
+            return new TextEditorGeometry(fontSize, lineHeight, cellWidth,
+            [
+                new TextEditorLineGeometry(0, 1, 1, 8, cellWidth, [0, 1], [0, cellWidth], []),
+                new TextEditorLineGeometry(1, 2, 2, 18, cellWidth, [1, 2], [0, cellWidth], [])
+            ]);
+        };
+        int invalidations = 0;
+        var (editor, coordinator) = CreateEditor("ab", wrap: true, seedPointerClick: false,
+            changed: () => invalidations++, blockLayout: true, prepareEditor: prepareWrappedBoundary);
+        using (coordinator)
+        {
+            Assert.That(coordinator.TryGetDisplayPlacement(editor, out LogicalBounds placement, out _), Is.True);
+            LogicalBounds textBounds = editor.GetTextBounds(placement);
+            const double lineHeight = 10;
+            const double sharedBoundaryX = 8;
+            double upperLineX = textBounds.X + sharedBoundaryX;
+            double upperLineY = textBounds.Y + 1;
+            double lowerLineX = textBounds.X;
+            double lowerLineY = upperLineY + lineHeight;
+
+            Assert.That(coordinator.PointerPressed(upperLineX, upperLineY), Is.True);
+            Assert.That(coordinator.HasEditorMouseInteraction, Is.True);
+            Assert.That(coordinator.IsCurrentTextEditorMouseInteraction(editor), Is.True);
+            Assert.That(editor.Caret, Is.EqualTo(1));
+            Assert.That(editor.SelectionStart, Is.EqualTo(1));
+            Assert.That(editor.SelectionLength, Is.Zero);
+            Assert.That(editor.AccessibilityCaretVisualLine, Is.EqualTo(0));
+
+            coordinator.PointerMoved(upperLineX, upperLineY);
+            invalidations = 0;
+            int caret = editor.Caret;
+            int selectionStart = editor.SelectionStart;
+            int selectionLength = editor.SelectionLength;
+            double horizontalScroll = editor.AccessibilityHorizontalScroll;
+            double verticalScroll = editor.AccessibilityVerticalScroll;
+
+            coordinator.PointerMoved(lowerLineX, lowerLineY);
+
+            Assert.That(editor.Caret, Is.EqualTo(caret));
+            Assert.That(editor.SelectionStart, Is.EqualTo(selectionStart));
+            Assert.That(editor.SelectionLength, Is.EqualTo(selectionLength));
+            Assert.That(editor.AccessibilityCaretVisualLine, Is.EqualTo(1));
+            Assert.That(editor.AccessibilityHorizontalScroll, Is.EqualTo(horizontalScroll));
+            Assert.That(editor.AccessibilityVerticalScroll, Is.EqualTo(verticalScroll));
+            Assert.That(invalidations, Is.GreaterThan(0));
+            Assert.That(coordinator.HasEditorMouseInteraction, Is.True);
+            Assert.That(coordinator.IsCurrentTextEditorMouseInteraction(editor), Is.True);
+
+            coordinator.PointerReleased(lowerLineX, lowerLineY);
+            Assert.That(coordinator.HasEditorMouseInteraction, Is.False);
+            Assert.That(coordinator.IsCurrentTextEditorMouseInteraction(editor), Is.False);
+        }
+    }
+
+    [Test]
     public void Held_text_box_selection_motion_suppresses_stable_glyph_invalidation()
     {
         int invalidations = 0;
@@ -369,7 +1030,7 @@ public sealed class TextEditorScrollInputCoverageTests
         textBox.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
         textBox.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
         var root = new UiRoot();
-        root.Add(textBox);
+        root.AddChild(textBox);
         using var coordinator = new ControlCoordinator(root, () => invalidations++, prepareTextBox: PrepareTextBox);
         coordinator.Update(new LogicalBounds(0, 0, 120, 32));
         coordinator.SetKeyboardFocus(true);
@@ -413,5 +1074,129 @@ public sealed class TextEditorScrollInputCoverageTests
         coordinator.PointerReleased(downX + 7, y);
         Assert.That(coordinator.HasMouseInteraction, Is.False);
         Assert.That(textBox.SelectionLength, Is.GreaterThan(0));
+    }
+    [Test]
+    public void TextEditorWordClickSelectsOnSecondRootClickAndReleaseUsesItsFinalPoint()
+    {
+        const string text = "alpha beta";
+        var (editor, coordinator) = CreateEditor(text, seedPointerClick: false, blockLayout: true);
+        var selectionChanges = new List<TextSelectionChangedEventArgs>();
+        editor.SelectionChanged += (_, args) => selectionChanges.Add(args);
+        using (coordinator)
+        {
+            Assert.That(coordinator.TryGetDisplayPlacement(editor, out LogicalBounds placement, out _), Is.True);
+            LogicalBounds textBounds = editor.GetTextBounds(placement);
+            double wordClickX = textBounds.X + 36;
+            double y = textBounds.Y + 5;
+            string original = editor.Text;
+
+            Assert.That(coordinator.PointerPressed(wordClickX, y,
+                clickInfo: new PointerClickInfo(100, 500, 4, 4)), Is.True);
+            coordinator.PointerReleased(wordClickX, y);
+            Assert.That(coordinator.HasInputOwner, Is.False);
+
+            Assert.That(coordinator.PointerPressed(wordClickX, y,
+                clickInfo: new PointerClickInfo(200, 500, 4, 4)), Is.True);
+            coordinator.PointerReleased(wordClickX, y);
+
+            Assert.That(editor.SelectionStart, Is.EqualTo(0));
+            Assert.That(editor.SelectionLength, Is.EqualTo(5));
+            Assert.That(editor.Text, Is.EqualTo(original));
+            Assert.That(coordinator.HasInputOwner, Is.False);
+            Assert.That(coordinator.HasEditorMouseInteraction, Is.False);
+            int changesBeforeDrag = selectionChanges.Count;
+
+            double dragStartX = textBounds.X + 8;
+            double intermediateX = textBounds.X + 24;
+            double releaseX = textBounds.X + 32;
+            Assert.That(coordinator.PointerPressed(dragStartX, y), Is.True);
+            Assert.That(selectionChanges, Has.Count.EqualTo(changesBeforeDrag + 1));
+            Assert.That((selectionChanges[^1].OldAnchor, selectionChanges[^1].OldCaret,
+                selectionChanges[^1].NewAnchor, selectionChanges[^1].NewCaret), Is.EqualTo((0, 5, 1, 1)));
+            coordinator.PointerMoved(intermediateX, y);
+            Assert.That(selectionChanges, Has.Count.EqualTo(changesBeforeDrag + 2));
+            Assert.That((selectionChanges[^1].OldAnchor, selectionChanges[^1].OldCaret,
+                selectionChanges[^1].NewAnchor, selectionChanges[^1].NewCaret), Is.EqualTo((1, 1, 1, 3)));
+            coordinator.PointerReleased(releaseX, y);
+
+            Assert.That(editor.SelectionStart, Is.EqualTo(1));
+            Assert.That(editor.SelectionLength, Is.EqualTo(3));
+            Assert.That(selectionChanges, Has.Count.EqualTo(changesBeforeDrag + 3));
+            Assert.That((selectionChanges[^1].OldAnchor, selectionChanges[^1].OldCaret,
+                selectionChanges[^1].NewAnchor, selectionChanges[^1].NewCaret), Is.EqualTo((1, 3, 1, 4)));
+            Assert.That(editor.Text, Is.EqualTo(original));
+            Assert.That(coordinator.HasInputOwner, Is.False);
+            Assert.That(coordinator.HasEditorMouseInteraction, Is.False);
+        }
+    }
+
+    [Test]
+    public void TextBoxWordClickSelectsOnSecondRootClickAndReleaseUsesItsFinalPoint()
+    {
+        const string text = "alpha beta";
+        var textBox = new TextBox { Text = text };
+        var selectionChanges = new List<TextSelectionChangedEventArgs>();
+        textBox.SelectionChanged += (_, args) => selectionChanges.Add(args);
+        textBox.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        textBox.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        textBox.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        using var root = new UiRoot();
+        root.AddChild(textBox);
+        using var coordinator = new ControlCoordinator(root, static () => { }, prepareTextBox: PrepareTextBox);
+        coordinator.Update(new LogicalBounds(0, 0, 120, 32));
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(textBox), Is.True);
+        Assert.That(coordinator.TryGetDisplayPlacement(textBox, out _, out _), Is.True,
+            "The test uses the normally prepared visible TextBox before deriving its content hit origin.");
+        LogicalBounds content = coordinator.GetContentBounds(textBox);
+        double wordClickX = content.X + 36;
+        double y = content.Y + content.Height / 2;
+
+        Assert.That(coordinator.PointerPressed(wordClickX, y,
+            clickInfo: new PointerClickInfo(100, 500, 4, 4)), Is.True);
+        coordinator.PointerReleased(wordClickX, y);
+        Assert.That(coordinator.HasInputOwner, Is.False);
+
+        Assert.That(coordinator.PointerPressed(wordClickX, y,
+            clickInfo: new PointerClickInfo(200, 500, 4, 4)), Is.True);
+        coordinator.PointerReleased(wordClickX, y);
+
+        Assert.That(textBox.SelectionStart, Is.EqualTo(0));
+        Assert.That(textBox.SelectionLength, Is.EqualTo(5));
+        Assert.That(textBox.Text, Is.EqualTo(text));
+        Assert.That(coordinator.HasInputOwner, Is.False);
+        Assert.That(coordinator.HasMouseInteraction, Is.False);
+        int changesBeforeDrag = selectionChanges.Count;
+
+        double dragStartX = content.X + 8;
+        double intermediateX = content.X + 24;
+        double releaseX = content.X + 32;
+        Assert.That(coordinator.PointerPressed(dragStartX, y), Is.True);
+        Assert.That(selectionChanges, Has.Count.EqualTo(changesBeforeDrag + 1));
+        Assert.That((selectionChanges[^1].OldAnchor, selectionChanges[^1].OldCaret,
+            selectionChanges[^1].NewAnchor, selectionChanges[^1].NewCaret), Is.EqualTo((0, 5, 1, 1)));
+        coordinator.PointerMoved(intermediateX, y);
+        Assert.That(selectionChanges, Has.Count.EqualTo(changesBeforeDrag + 2));
+        Assert.That((selectionChanges[^1].OldAnchor, selectionChanges[^1].OldCaret,
+            selectionChanges[^1].NewAnchor, selectionChanges[^1].NewCaret), Is.EqualTo((1, 1, 1, 3)));
+        coordinator.PointerReleased(releaseX, y);
+
+        Assert.That(textBox.SelectionStart, Is.EqualTo(1));
+        Assert.That(textBox.SelectionLength, Is.EqualTo(3));
+        Assert.That(selectionChanges, Has.Count.EqualTo(changesBeforeDrag + 3));
+        Assert.That((selectionChanges[^1].OldAnchor, selectionChanges[^1].OldCaret,
+            selectionChanges[^1].NewAnchor, selectionChanges[^1].NewCaret), Is.EqualTo((1, 3, 1, 4)));
+        Assert.That(textBox.Text, Is.EqualTo(text));
+        Assert.That(coordinator.HasInputOwner, Is.False);
+        Assert.That(coordinator.HasMouseInteraction, Is.False);
+    }
+
+    private static UiElement Block(double? width = null, double? height = null)
+    {
+        var element = new UiElement();
+        element.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        if (width.HasValue) element.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(width.Value));
+        if (height.HasValue) element.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(height.Value));
+        return element;
     }
 }

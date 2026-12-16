@@ -1,0 +1,524 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark light">
+    <script src="../theme.js"></script>
+    <title>Namespace Gubb.Controls — Gubb API</title>
+    <link rel="stylesheet" href="styles/docfx.css">
+    <link rel="stylesheet" href="../docs.css">
+    <link rel="stylesheet" href="../code.css">
+    <link rel="stylesheet" href="styles/gubb-api.css">
+    <meta property="docfx:navrel" content="toc.html">
+    <meta property="docfx:tocrel" content="toc.html">
+  <meta property="docfx:rel" content="">
+  
+  </head>
+  <body class="api-reference" data-spy="scroll" data-target="#affix" data-offset="120">
+    <a class="skip-link" href="#content">Skip to content</a>
+    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.1</a></header>
+    <div class="docs-layout">
+      <div class="api-sidebar">
+        <div class="api-search">
+          <form role="search" id="search">
+            <label for="search-query">Search API</label>
+            <input type="search" id="search-query" autocomplete="off" placeholder="Search API">
+          </form>
+          <div id="search-results" class="api-search-results" aria-label="API search results">
+            <div class="search-list">Search Results for <span></span></div>
+            <div class="sr-items" role="region" aria-label="Search results" aria-live="polite" tabindex="0"><p class="api-search-loading">Loading search index…</p></div>
+            <ul id="pagination" data-first="First" data-prev="Previous" data-next="Next" data-last="Last"></ul>
+          </div>
+        </div>
+        <nav class="docs-nav" aria-label="Documentation">
+          <a href="../index.html">Docs home</a>
+          <a href="index.html" aria-current="page">API reference</a>
+          <details class="api-type-menu">
+            <summary>Browse API types</summary>
+            <div class="sidenav hide-when-search" id="sidetoggle">
+              <div id="sidetoc"></div>
+            </div>
+          </details>
+          <details class="guide-menu" open>
+            <summary>Guides</summary>
+            <details class="guide-group">
+              <summary>Get started</summary>
+              <a href="../first-application.html">Your first Gubb app</a>
+              <a href="../form-authoring.html">Three ways to build a form</a>
+              <a href="../layout.html">Let the form resize</a>
+              <a href="../settings-form.html">Settings form</a>
+              <a href="../calculator.html">Calculator</a>
+              <a href="../build-and-distribute.html">Build and distribute</a>
+            </details>
+            <details class="guide-group">
+              <summary>Basics</summary>
+              <a href="../button.html">Button</a>
+              <a href="../label.html">Label</a>
+              <a href="../link-label.html">LinkLabel</a>
+              <a href="../check-box.html">CheckBox</a>
+              <a href="../radio-button.html">RadioButton</a>
+              <a href="../toggle-button.html">ToggleButton</a>
+            </details>
+            <details class="guide-group">
+              <summary>Text &amp; input</summary>
+              <a href="../text-box.html">TextBox</a>
+              <a href="../text-editor.html">TextEditor</a>
+              <a href="../numeric-up-down.html">NumericUpDown</a>
+              <a href="../domain-up-down.html">DomainUpDown</a>
+              <a href="../combo-box.html">ComboBox</a>
+              <a href="../drop-down-list.html">DropDownList</a>
+              <a href="../date-picker.html">DatePicker</a>
+              <a href="../calendar.html">Calendar</a>
+              <a href="../time-picker.html">TimePicker</a>
+              <a href="../colour-field.html">ColourField</a>
+              <a href="../colour-picker.html">ColourPicker</a>
+              <a href="../slider.html">Slider</a>
+            </details>
+            <details class="guide-group">
+              <summary>Lists &amp; data</summary>
+              <a href="../list-box.html">ListBox</a>
+              <a href="../list-view.html">ListView</a>
+              <a href="../tree-view.html">TreeView</a>
+              <a href="../data-grid.html">DataGrid</a>
+              <a href="../property-grid.html">PropertyGrid</a>
+            </details>
+            <details class="guide-group">
+              <summary>Display &amp; commands</summary>
+              <a href="../progress-bar.html">ProgressBar</a>
+              <a href="../image.html">Image</a>
+              <a href="../rectangle.html">Rectangle</a>
+              <a href="../rich-text-view.html">RichTextView</a>
+              <a href="../tool-bar.html">ToolBar</a>
+              <a href="../status-bar.html">StatusBar</a>
+              <a href="../bar-chart.html">BarChart</a>
+            </details>
+            <details class="guide-group">
+              <summary>Containers &amp; custom views</summary>
+              <a href="../tab-view.html">TabView</a>
+              <a href="../group-box.html">GroupBox</a>
+              <a href="../expander.html">Expander</a>
+              <a href="../split-container.html">SplitContainer</a>
+              <a href="../scroll-panel.html">ScrollPanel</a>
+              <a href="../scroll-bar.html">ScrollBar</a>
+              <a href="../scroll-viewport.html">ScrollViewport</a>
+              <a href="../custom-control.html">CustomControl</a>
+              <a href="../ui-file-browser.html">UiFileBrowser</a>
+              <a href="../ui-preview.html">UiPreview</a>
+              <a href="../vulkan-canvas-control.html">VulkanCanvasControl</a>
+              <a href="../hosted-vulkan-control.html">HostedVulkanControl</a>
+            </details>
+            <details class="guide-group">
+              <summary>Application guides</summary>
+              <a href="../components.html">Components</a>
+              <a href="../events.html">Events</a>
+              <a href="../binding.html">Binding</a>
+              <a href="../styling.html">Styling</a>
+              <a href="../themes-and-frames.html">Themes and frames</a>
+              <a href="../windows.html">Windows</a>
+              <a href="../designer.html">Designer</a>
+              <a href="../testing.html">Testing with UiPilot</a>
+              <a href="../recipes.html">Application recipes</a>
+              <a href="../compiled-format.html">Compiled form format</a>
+              <a href="../reference.html">Quick reference</a>
+            </details>
+          </details>
+          <a href="third-party-notices.html">Third-party notices</a>
+          <div id="navbar" class="docfx-navbar-contract" aria-hidden="true" style="display:none"><ul></ul></div>
+        </nav>
+      </div>
+      <main id="content" tabindex="-1" role="main">
+        <div class="api-page">
+          <div class="api-content-layout">
+            <details class="api-member-menu">
+              <summary>On this page</summary>
+              <nav class="bs-docs-sidebar" id="affix" aria-label="Members on this page">
+                <h5>In this article</h5>
+                <div></div>
+              </nav>
+            </details>
+            <div class="article"><article class="content wrap" id="_content" data-uid="Gubb.Controls">
+
+  <h1 id="Gubb_Controls" data-uid="Gubb.Controls" class="text-break">Namespace Gubb.Controls</h1>
+  <div class="markdown level0 summary"></div>
+  <div class="markdown level0 conceptual"></div>
+  <div class="markdown level0 remarks"></div>
+    <h3 id="classes">
+Classes
+</h3>
+      <h4><a class="xref" href="Gubb.Controls.BarChart.html">BarChart</a></h4>
+      <section><p>A single vertical series with a fixed value scale.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.BarChartBar.html">BarChartBar</a></h4>
+      <section><p>Label and value data for one bar in a <a class="xref" href="Gubb.Controls.BarChart.html">BarChart</a>.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.Button.html">Button</a></h4>
+      <section><p>A control that invokes its click notification when an accepted activation completes.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.Calendar.html">Calendar</a></h4>
+      <section><p>A drawn Gregorian calendar that displays and selects one date.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.CalendarSelectionChangedEventArgs.html">CalendarSelectionChangedEventArgs</a></h4>
+      <section><p>Immutable dates for one effective calendar selection change.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.CheckBox.html">CheckBox</a></h4>
+      <section><p>A drawn option control with binary state by default.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.CheckBoxCheckedChangedEventArgs.html">CheckBoxCheckedChangedEventArgs</a></h4>
+      <section><p>Captures the checked state for a <a class="xref" href="Gubb.Controls.CheckBox.html#Gubb_Controls_CheckBox_CheckedChanged">CheckedChanged</a> event.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.CheckBoxCheckStateChangedEventArgs.html">CheckBoxCheckStateChangedEventArgs</a></h4>
+      <section><p>Captures the previous and current state for a <a class="xref" href="Gubb.Controls.CheckBox.html#Gubb_Controls_CheckBox_CheckStateChanged">CheckStateChanged</a> event.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.ColourField.html">ColourField</a></h4>
+      <section><p>An editable raw colour string with a passive preview for the supported #RRGGBB form.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.ColourPicker.html">ColourPicker</a></h4>
+      <section><p>A three-channel RGB colour picker.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.ColourPickerSelectedColourChangedEventArgs.html">ColourPickerSelectedColourChangedEventArgs</a></h4>
+      <section><p>Describes an effective colour change in a <a class="xref" href="Gubb.Controls.ColourPicker.html">ColourPicker</a>.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.ComboBox.html">ComboBox</a></h4>
+      <section><p>An editable text field with an optional prefix-suggestion popup.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.ComboBoxValueChangedEventArgs.html">ComboBoxValueChangedEventArgs</a></h4>
+      <section><p>Describes a committed ComboBox text and selection change.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.Control.html">Control</a></h4>
+      <section><p>Base for focusable or drawn controls.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.ControlMeasurementExtensions.html">ControlMeasurementExtensions</a></h4>
+      <section><p>Provides a simple measurement for a control without measuring text glyphs.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.CustomControl.html">CustomControl</a></h4>
+      <section><p>Base class for an application-defined, drawn leaf control with ordinary Gubb input and focus behaviour.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.CustomControlMeasureInput.html">CustomControlMeasureInput</a></h4>
+      <section><p>Constraints and CSS style values supplied while measuring a custom element.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.CustomControlPaintInput.html">CustomControlPaintInput</a></h4>
+      <section><p>Resolved geometry and interaction state captured for a custom content drawing callback.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.CustomControlStyleSnapshot.html">CustomControlStyleSnapshot</a></h4>
+      <section><p>Read-only resolved CSS and layout values available to custom measurement and drawing code.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.CustomDrawingBuilder.html">CustomDrawingBuilder</a></h4>
+      <section><p>Records supported drawing commands for a custom control's content.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.DataGrid.html">DataGrid</a></h4>
+      <section><p>Displays fixed-width columns of single-line text with one selected cell and at most one edit draft.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.DataGridCellChangedEventArgs.html">DataGridCellChangedEventArgs</a></h4>
+      <section><p>Describes one cell text change.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.DataGridCellValidatingEventArgs.html">DataGridCellValidatingEventArgs</a></h4>
+      <section><p>Allows a cell edit to be rejected synchronously.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.DataGridColumn.html">DataGridColumn</a></h4>
+      <section><p>Defines a column header and its initial width for a <a class="xref" href="Gubb.Controls.DataGrid.html">DataGrid</a>.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.DataGridKeyedRow.html">DataGridKeyedRow</a></h4>
+      <section><p>An immutable snapshot of one keyed <a class="xref" href="Gubb.Controls.DataGrid.html">DataGrid</a> row.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.DataGridSelectionChangedEventArgs.html">DataGridSelectionChangedEventArgs</a></h4>
+      <section><p>Describes the selected cell after a <a class="xref" href="Gubb.Controls.DataGrid.html">DataGrid</a> selection change.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.DatePicker.html">DatePicker</a></h4>
+      <section><p>A button that opens a drawn calendar for choosing one date.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.DomainUpDown.html">DomainUpDown</a></h4>
+      <section><p>A single-selection control for stepping through a snapshot of strings.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.DomainUpDownSelectionChangedEventArgs.html">DomainUpDownSelectionChangedEventArgs</a></h4>
+      <section><p>Captures the indices and item values for a <a class="xref" href="Gubb.Controls.DomainUpDown.html#Gubb_Controls_DomainUpDown_SelectionChanged">SelectionChanged</a> event.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.DropDownList.html">DropDownList</a></h4>
+      <section><p>A single-selection control that opens a list of <a class="xref" href="Gubb.Controls.DropDownOption.html">DropDownOption</a> values.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.DropDownListSelectionChangedEventArgs.html">DropDownListSelectionChangedEventArgs</a></h4>
+      <section><p>Describes an effective DropDownList selection change.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.DropDownOption.html">DropDownOption</a></h4>
+      <section><p>An immutable choice displayed by a <a class="xref" href="Gubb.Controls.DropDownList.html">DropDownList</a>.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.Expander.html">Expander</a></h4>
+      <section><p>A drawn, collapsible section with a stable root for application content.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.ExpanderExpandedChangedEventArgs.html">ExpanderExpandedChangedEventArgs</a></h4>
+      <section><p>Describes a change to an <a class="xref" href="Gubb.Controls.Expander.html">Expander</a>'s expanded state.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.GroupBox.html">GroupBox</a></h4>
+      <section><p>A drawn frame with a caption and an application content root.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.Image.html">Image</a></h4>
+      <section><p>Displays a raster image using its natural dimensions when layout does not assign other bounds.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.Label.html">Label</a></h4>
+      <section><p>Displays text or an optional image and can associate a press with another control.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.LinkLabel.html">LinkLabel</a></h4>
+      <section><p>A single-line, application-wired text action.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.ListBox.html">ListBox</a></h4>
+      <section><p>A flat retained list of <a class="xref" href="Gubb.Controls.ListItem.html">ListItem</a> values with single or extended selection.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.ListBoxSelectionChangedEventArgs.html">ListBoxSelectionChangedEventArgs</a></h4>
+      <section><p>Immutable old and new selections for a <a class="xref" href="Gubb.Controls.ListBox.html">ListBox</a>.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.ListItem.html">ListItem</a></h4>
+      <section><p>A single-line item owned by at most one <a class="xref" href="Gubb.Controls.ListItem.html#Gubb_Controls_ListItem_ListBox">ListBox</a>.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.ListItemCheckedChangedEventArgs.html">ListItemCheckedChangedEventArgs</a></h4>
+      <section><p>Describes a list item's check-state change.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.ListView.html">ListView</a></h4>
+      <section><p>A retained report list with resizable columns, row checks and single or extended selection.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.ListViewColumn.html">ListViewColumn</a></h4>
+      <section><p>Defines the caption and initial logical width of a <a class="xref" href="Gubb.Controls.ListView.html">ListView</a> column.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.ListViewColumnClickedEventArgs.html">ListViewColumnClickedEventArgs</a></h4>
+      <section><p>Identifies the column whose header was activated.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.ListViewItem.html">ListViewItem</a></h4>
+      <section><p>A row of single-line cell text owned by at most one <a class="xref" href="Gubb.Controls.ListViewItem.html#Gubb_Controls_ListViewItem_ListView">ListView</a> at a time.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.ListViewItemCheckedChangedEventArgs.html">ListViewItemCheckedChangedEventArgs</a></h4>
+      <section><p>Describes a row check-state change.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.ListViewSelectionChangedEventArgs.html">ListViewSelectionChangedEventArgs</a></h4>
+      <section><p>Immutable old and new row selections.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.NumericCommitRejectedEventArgs.html">NumericCommitRejectedEventArgs</a></h4>
+      <section><p>Captures editor text and its rejection reason for a <a class="xref" href="Gubb.Controls.NumericUpDown.html#Gubb_Controls_NumericUpDown_CommitRejected">CommitRejected</a> event.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.NumericUpDown.html">NumericUpDown</a></h4>
+      <section><p>A decimal editor with increment and decrement buttons.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.NumericValueChangedEventArgs.html">NumericValueChangedEventArgs</a></h4>
+      <section><p>Values captured when a <a class="xref" href="Gubb.Controls.NumericUpDown.html#Gubb_Controls_NumericUpDown_ValueChanged">ValueChanged</a> event is raised.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.ProgressBar.html">ProgressBar</a></h4>
+      <section><p>A passive horizontal display of determinate progress from zero to one hundred.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.PropertyGrid.html">PropertyGrid</a></h4>
+      <section><p>A list of string properties with editable values.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.PropertyGridItem.html">PropertyGridItem</a></h4>
+      <section><p>A property with a string value displayed by a <a class="xref" href="Gubb.Controls.PropertyGrid.html">PropertyGrid</a>.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.PropertyGridValueChangedEventArgs.html">PropertyGridValueChangedEventArgs</a></h4>
+      <section><p>Identifies the property item and values for one committed change.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.RadioButton.html">RadioButton</a></h4>
+      <section><p>A drawn radio option belonging to one explicit selection group.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.RadioButtonGroup.html">RadioButtonGroup</a></h4>
+      <section><p>Selection state shared by radio buttons in one UI root.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.RadioButtonSelectionChangedEventArgs.html">RadioButtonSelectionChangedEventArgs</a></h4>
+      <section><p>Captures the old and new selected buttons for a <a class="xref" href="Gubb.Controls.RadioButtonGroup.html#Gubb_Controls_RadioButtonGroup_SelectionChanged">SelectionChanged</a> event.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.Rectangle.html">Rectangle</a></h4>
+      <section><p>Draws a solid colour within the control's assigned bounds.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.RichTextRun.html">RichTextRun</a></h4>
+      <section><p>An immutable run of single-line text with optional foreground and font size.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.RichTextView.html">RichTextView</a></h4>
+      <section><p>A read-only, vertically scrollable view of one formatted paragraph.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.ScrollBar.html">ScrollBar</a></h4>
+      <section><p>A themed scrollbar for one scroll viewport.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.ScrollPanel.html">ScrollPanel</a></h4>
+      <section><p>A fixed-height scroll viewport with permanently reserved scrollbar gutters.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.Slider.html">Slider</a></h4>
+      <section><p>A horizontal integer value control with configurable bounds.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.SliderValueChangedEventArgs.html">SliderValueChangedEventArgs</a></h4>
+      <section><p>Captures the value for a <a class="xref" href="Gubb.Controls.Slider.html#Gubb_Controls_Slider_ValueChanged">ValueChanged</a> event.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.SplitContainer.html">SplitContainer</a></h4>
+      <section><p>Two content panes separated by a keyboard and pointer adjustable divider.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.SplitContainerPreferenceChangedEventArgs.html">SplitContainerPreferenceChangedEventArgs</a></h4>
+      <section><p>Provides the preferred first-pane size before and after a change.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.StatusBar.html">StatusBar</a></h4>
+      <section><p>A fixed row of text panels.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.StatusBarPanel.html">StatusBarPanel</a></h4>
+      <section><p>Single-line text and optional fixed width for one <a class="xref" href="Gubb.Controls.StatusBar.html">StatusBar</a> panel.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.TabPageCloseRequestedEventArgs.html">TabPageCloseRequestedEventArgs</a></h4>
+      <section><p>Identifies the page and its index when a close request is raised.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.TabView.html">TabView</a></h4>
+      <section><p>Hosts titled pages behind a scrollable tab strip.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.TabViewDockLink.html">TabViewDockLink</a></h4>
+      <section><p>Owns the link that permits page transfer between two <a class="xref" href="Gubb.Controls.TabView.html">TabView</a> instances.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.TabViewSelectionChangedEventArgs.html">TabViewSelectionChangedEventArgs</a></h4>
+      <section><p>Identifies the selected pages before and after a <a class="xref" href="Gubb.Controls.TabView.html">TabView</a> selection change.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.TextBox.html">TextBox</a></h4>
+      <section><p>A single-line text field with grapheme-aware editing and selection.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.TextBoxOperationFailedEventArgs.html">TextBoxOperationFailedEventArgs</a></h4>
+      <section><p>Provides the detail for a failed <a class="xref" href="Gubb.Controls.TextBox.html">TextBox</a> text or clipboard operation.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.TextBoxSubmittedEventArgs.html">TextBoxSubmittedEventArgs</a></h4>
+      <section><p>Describes a single-line <a class="xref" href="Gubb.Controls.TextBox.html">TextBox</a> submit request.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.TextEditor.html">TextEditor</a></h4>
+      <section><p>A multiline text editor with selection, scrolling, optional wrapping, undo history and syntax highlighting.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.TextEditorHighlighting.html">TextEditorHighlighting</a></h4>
+      <section><p>An immutable set of ordered lexical rules and foreground colours for a <a class="xref" href="Gubb.Controls.TextEditor.html">TextEditor</a>.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.TextEditorOperationFailedEventArgs.html">TextEditorOperationFailedEventArgs</a></h4>
+      <section><p>Describes a text-editor operation that could not be completed.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.TextEditorViewport.html">TextEditorViewport</a></h4>
+      <section><p>A read-only snapshot of the prepared text geometry visible in a <a class="xref" href="Gubb.Controls.TextEditor.html">TextEditor</a> viewport.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.TextEditorViewportRow.html">TextEditorViewportRow</a></h4>
+      <section><p>One prepared visual row, with its logical-line identity and source offsets in UTF-16 code units.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.TextSelectionChangedEventArgs.html">TextSelectionChangedEventArgs</a></h4>
+      <section><p>Immutable anchor and active-caret values before and after a selection change.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.TimePicker.html">TimePicker</a></h4>
+      <section><p>A drawn time editor with separate hour, minute and second fields.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.TimePickerSelectionChangedEventArgs.html">TimePickerSelectionChangedEventArgs</a></h4>
+      <section><p>Immutable values for one effective time selection change.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.ToggleButton.html">ToggleButton</a></h4>
+      <section><p>A drawn button that retains a binary checked state.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.ToggleButtonCheckedChangedEventArgs.html">ToggleButtonCheckedChangedEventArgs</a></h4>
+      <section><p>Captures the checked state for a <a class="xref" href="Gubb.Controls.ToggleButton.html#Gubb_Controls_ToggleButton_CheckedChanged">CheckedChanged</a> event.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.ToolBar.html">ToolBar</a></h4>
+      <section><p>Groups direct Button children into one keyboard navigation entry.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.TreeNode.html">TreeNode</a></h4>
+      <section><p>A retained tree item that can own child nodes.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.TreeView.html">TreeView</a></h4>
+      <section><p>Displays a single-selection hierarchy of <a class="xref" href="Gubb.Controls.TreeNode.html">TreeNode</a> values.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.TreeViewExpansionChangedEventArgs.html">TreeViewExpansionChangedEventArgs</a></h4>
+      <section><p>Provides the node and new expansion state for a tree expansion change.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.TreeViewNodeCheckedChangedEventArgs.html">TreeViewNodeCheckedChangedEventArgs</a></h4>
+      <section><p>Provides the node and values for a tree check-state change.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.TreeViewSelectionChangedEventArgs.html">TreeViewSelectionChangedEventArgs</a></h4>
+      <section><p>Provides the selected node before and after a tree selection change.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.UiBinding.html">UiBinding</a></h4>
+      <section><p>Creates explicit bindings between controls and notifying C# models.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.UiBindingAttachment-1.html">UiBindingAttachment&lt;TSource&gt;</a></h4>
+      <section><p>Owns one typed binding and supports explicit source replacement.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.UiBindingFault.html">UiBindingFault</a></h4>
+      <section><p>Describes one exception raised while a scalar or draft binding was active.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.UiBindingProperties.html">UiBindingProperties</a></h4>
+      <section><p>Provides typed binding definitions for ordinary controls.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.UiBindingProperty-2.html">UiBindingProperty&lt;TTarget, TValue&gt;</a></h4>
+      <section><p>Describes one typed, synchronously observable UI element property for explicit bindings.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.UiTextDraftBinding.html">UiTextDraftBinding</a></h4>
+      <section><p>Owns one staged TextBox binding. Disposing it never commits the draft.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.UiTextDraftPolicy.html">UiTextDraftPolicy</a></h4>
+      <section><p>Supplies display formatting and text validation for an opt-in draft text binding.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.UndoHistory.html">UndoHistory</a></h4>
+      <section><p>Stores bounded undo and redo history for participating text controls.</p>
+</section>
+    <h3 id="structs">
+Structs
+</h3>
+      <h4><a class="xref" href="Gubb.Controls.ButtonDescription.html">ButtonDescription</a></h4>
+      <section><p>Describes a button's action name and current invocation state.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.ControlMeasurement.html">ControlMeasurement</a></h4>
+      <section><p>Reports the result of the simple single-line control measurement helper.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.ControlPlacement.html">ControlPlacement</a></h4>
+      <section><p>Associates a control with its logical layout bounds.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.CustomContentMeasurement.html">CustomContentMeasurement</a></h4>
+      <section><p>Intrinsic content dimensions supplied by a custom control to Gubb's layout engine.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.LogicalBounds.html">LogicalBounds</a></h4>
+      <section><p>A rectangle in Gubb's logical, scale-independent coordinate space.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.UiTextDraftResult.html">UiTextDraftResult</a></h4>
+      <section><p>The result of parsing and validating one draft string.</p>
+</section>
+    <h3 id="enums">
+Enums
+</h3>
+      <h4><a class="xref" href="Gubb.Controls.ButtonSemanticRole.html">ButtonSemanticRole</a></h4>
+      <section><p>Identifies the action role reported by a button.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.CheckBoxAppearance.html">CheckBoxAppearance</a></h4>
+      <section><p>The marker appearance used by a <a class="xref" href="Gubb.Controls.CheckBox.html">CheckBox</a>.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.CheckBoxCheckState.html">CheckBoxCheckState</a></h4>
+      <section><p>The current state of a <a class="xref" href="Gubb.Controls.CheckBox.html">CheckBox</a>.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.CustomContentMeasurementRequest.html">CustomContentMeasurementRequest</a></h4>
+      <section><p>Identifies which intrinsic measurement the layout engine is requesting.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.ListBoxSelectionMode.html">ListBoxSelectionMode</a></h4>
+      <section><p>Controls how many items a <a class="xref" href="Gubb.Controls.ListBox.html">ListBox</a> can select.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.ListViewSelectionMode.html">ListViewSelectionMode</a></h4>
+      <section><p>Controls how many rows a <a class="xref" href="Gubb.Controls.ListView.html">ListView</a> can select.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.NumericCommitRejectionReason.html">NumericCommitRejectionReason</a></h4>
+      <section><p>Identifies why <a class="xref" href="Gubb.Controls.NumericUpDown.html#Gubb_Controls_NumericUpDown_TryCommit">TryCommit()</a> rejected editor text.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.PickerInputMode.html">PickerInputMode</a></h4>
+      <section><p>Selects the input presentation of a supplied date or time picker.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.ScrollBarOrientation.html">ScrollBarOrientation</a></h4>
+      <section><p>Specifies which scroll offset a <a class="xref" href="Gubb.Controls.ScrollBar.html">ScrollBar</a> controls.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.SplitOrientation.html">SplitOrientation</a></h4>
+      <section><p>Specifies which axis separates a split container's panes.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.TextEditorHighlightingPalette.html">TextEditorHighlightingPalette</a></h4>
+      <section><p>Fixed foreground palette for a built-in text-editor highlighting profile.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.TextEditorLanguage.html">TextEditorLanguage</a></h4>
+      <section><p>Language of a built-in lexical text-editor highlighting profile.</p>
+</section>
+      <h4><a class="xref" href="Gubb.Controls.UiBindingFaultDirection.html">UiBindingFaultDirection</a></h4>
+      <section><p>Identifies the direction in which a binding operation failed.</p>
+</section>
+
+
+</article></div>
+          </div>
+        </div>
+        <footer>Gubb 0.8.1 · APIs and compiled form formats may change.</footer>
+      </main>
+    </div>
+    <script src="styles/docfx.vendor.min.js"></script>
+    <script src="styles/main.js"></script>
+    <script src="styles/docfx.js"></script>
+  </body>
+</html>

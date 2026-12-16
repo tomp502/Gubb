@@ -1,0 +1,22 @@
+<View xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Css="calculator.css" Class="calculator">
+  <Label x:Name="display" Class="display" Text="0" />
+  <Button x:Name="clear" Text="C" Click="clear" />
+  <Button x:Name="backspace" Text="Del" Click="backspace" />
+  <Button x:Name="sign" Text="+/-" Click="sign" />
+  <Button x:Name="divide" Text="÷" Click="divide" />
+  <Button x:Name="digit7" Text="7" Click="digit7" />
+  <Button x:Name="digit8" Text="8" Click="digit8" />
+  <Button x:Name="digit9" Text="9" Click="digit9" />
+  <Button x:Name="multiply" Text="×" Click="multiply" />
+  <Button x:Name="digit4" Text="4" Click="digit4" />
+  <Button x:Name="digit5" Text="5" Click="digit5" />
+  <Button x:Name="digit6" Text="6" Click="digit6" />
+  <Button x:Name="subtract" Text="-" Click="subtract" />
+  <Button x:Name="digit1" Text="1" Click="digit1" />
+  <Button x:Name="digit2" Text="2" Click="digit2" />
+  <Button x:Name="digit3" Text="3" Click="digit3" />
+  <Button x:Name="add" Text="+" Click="add" />
+  <Button x:Name="digit0" Text="0" Click="digit0" />
+  <Button x:Name="decimal" Text="." Click="decimal" />
+  <Button x:Name="equals" Text="=" Click="equals" />
+</View>

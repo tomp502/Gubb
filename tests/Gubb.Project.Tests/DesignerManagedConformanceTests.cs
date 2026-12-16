@@ -1,4 +1,5 @@
 using System.Net;
+using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using Gubb.Compilation;
@@ -12,6 +13,7 @@ using Gubb.Layout;
 using Gubb.Styling;
 using Gubb.Themes;
 using Gubb.Ui;
+using Gubb.Xaml;
 using NUnit.Framework;
 
 namespace Gubb.Project.Tests;
@@ -21,6 +23,125 @@ public sealed class DesignerManagedConformanceTests
 {
     [TestCase(false)]
     [TestCase(true)]
+    public void Designer_compiled_file_reader_preserves_bytes_and_releases_file(bool malformed)
+    {
+        using var directory = new TemporaryDirectory();
+        string path = Path.Combine(directory.Path, "input.gubb");
+        byte[] originalBytes;
+        if (malformed)
+        {
+            originalBytes = [0, 0, 0, 0];
+        }
+        else
+        {
+            CompiledUiDescription description = HtmlUiCompiler.Compile(
+                "<div id=\"form\"><label id=\"caption\">literal</label></div>", "form.html");
+            using var encoded = new MemoryStream();
+            CompiledUiCodec.Write(encoded, description);
+            originalBytes = encoded.ToArray();
+        }
+        File.WriteAllBytes(path, originalBytes);
+
+        MethodInfo reader = DesignerProgramType().GetMethod("ReadCompiledDescription",
+            BindingFlags.Static | BindingFlags.NonPublic, binder: null, [typeof(string)], modifiers: null)!;
+        if (malformed)
+        {
+            TargetInvocationException error = Assert.Throws<TargetInvocationException>(() => reader.Invoke(null, [path]))!;
+            Assert.That(error.InnerException, Is.TypeOf<InvalidDataException>());
+            Assert.That(error.InnerException!.Message, Is.EqualTo("The file is not a Gubb compiled UI."));
+        }
+        else
+        {
+            var decoded = (CompiledUiDescription)reader.Invoke(null, [path])!;
+            using PreparedUi prepared = CompiledUiLoader.Prepare(decoded);
+            Assert.That(prepared.Instance.Find<Label>("caption")!.Text, Is.EqualTo("literal"));
+        }
+
+        Assert.That(File.ReadAllBytes(path), Is.EqualTo(originalBytes));
+        using var exclusive = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        byte[] reopenedBytes = new byte[originalBytes.Length];
+        exclusive.ReadExactly(reopenedBytes);
+        Assert.That(reopenedBytes, Is.EqualTo(originalBytes));
+    }
+
+    [Test]
+    public void Relative_css_hover_winner_and_provenance_survive_html_xaml_and_mixed_compilation()
+    {
+        using var directory = new TemporaryDirectory();
+        string styles = Path.Combine(directory.Path, "styles");
+        string forms = Path.Combine(directory.Path, "forms");
+        Directory.CreateDirectory(styles);
+        Directory.CreateDirectory(forms);
+        string cssPath = Path.Combine(styles, "shared.css");
+        File.WriteAllText(cssPath, """
+            #surface { display: block; width: 220px; height: 100px; }
+            #action { display: block; width: 120px; height: 32px; color: #123456; }
+            #action:hover { color: #abcdef; }
+            """);
+        string htmlPath = Path.Combine(forms, "form.html");
+        File.WriteAllText(htmlPath, """
+            <link rel="stylesheet" href="../styles/shared.css">
+            <div id="surface"><button id="action" type="button">Run</button></div>
+            """);
+        string xamlPath = Path.Combine(forms, "form.xaml");
+        const string xaml = """
+            <View xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                  Css="../styles/shared.css">
+              <Button x:Name="action" Text="Run" />
+            </View>
+            """;
+        File.WriteAllText(xamlPath, xaml);
+        string mixedPath = Path.Combine(forms, "mixed.xaml");
+        const string mixed = """
+            <View xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                  Css="../styles/shared.css">
+              <View.Resources>
+                <Style TargetType="Button"><Setter Property="Background" Value="#334455" /></Style>
+              </View.Resources>
+              <Button x:Name="action" Text="Run" />
+            </View>
+            """;
+        File.WriteAllText(mixedPath, mixed);
+
+        var html = HtmlUiCompiler.CompileWithRelativeCss(File.ReadAllText(htmlPath), htmlPath,
+            includeSourceMap: true, projectRoot: directory.Path);
+        var standardXaml = XamlUiCompiler.CompileRelativeXamlFile(xamlPath, "XAML source",
+            includeSourceMap: true, projectRoot: directory.Path);
+        var mixedXaml = XamlUiCompiler.CompileRelativeXamlFile(mixedPath, "XAML source",
+            includeSourceMap: true, projectRoot: directory.Path);
+        Assert.That(html.Inputs.Select(input => input.Path), Is.EqualTo(new[] { cssPath }));
+        Assert.That(standardXaml.Inputs.Select(input => input.Path), Is.EqualTo(new[] { cssPath }));
+        Assert.That(mixedXaml.Inputs.Select(input => input.Path), Is.EqualTo(new[] { cssPath }));
+
+        foreach (Gubb.Compilation.CompiledUiDescription description in new[]
+                 { html.Description, standardXaml.Description, mixedXaml.Description })
+        {
+            using PreparedUi prepared = CompiledUiLoader.Prepare(description);
+            using var root = new UiRoot();
+            root.SetStyleSheets([prepared.StyleSheet]);
+            root.AddChild(prepared.Instance);
+            using var coordinator = new ControlCoordinator(root, static () => { });
+            coordinator.Update(new LogicalBounds(0, 0, 220, 100));
+            Button action = prepared.Instance.Find<Button>("action")!;
+            Assert.That(root.TryGetLayoutBounds(action, out LayoutBox layout), Is.True);
+            Assert.That(layout.BorderBox.Width, Is.EqualTo(120));
+            Assert.That(layout.BorderBox.Height, Is.EqualTo(32));
+
+            coordinator.PointerMoved(layout.BorderBox.X + layout.BorderBox.Width / 2,
+                layout.BorderBox.Y + layout.BorderBox.Height / 2);
+            using ControlFrame hoverFrame = coordinator.Capture();
+
+
+            Assert.That(action.IsHovered, Is.True);
+            Assert.That(action.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> foreground), Is.True);
+            Assert.That(foreground.Value, Is.EqualTo(new RgbColor(0xab, 0xcd, 0xef)));
+            Assert.That(foreground.Source.Origin, Is.EqualTo(StyleOrigin.Author));
+            Assert.That(foreground.Source.Selector, Is.EqualTo("#action:hover"));
+            Assert.That(foreground.Source.RuleOrder, Is.EqualTo(2));
+        }
+    }
+    [TestCase(false)]
+    [TestCase(true)]
     public void Compiled_authored_button_keeps_its_internal_theme_face_after_classes_are_loaded(bool windows7)
     {
         const string html = "<div id=\"form\"><button id=\"run\" class=\"app-action\" style=\"background-color: #1d4f91\">Run</button></div>";
@@ -28,18 +149,219 @@ public sealed class DesignerManagedConformanceTests
         using PreparedUi prepared = CompiledUiLoader.Prepare(description);
         using var root = new UiRoot();
         root.SetThemeStyleSheets([windows7 ? SuppliedThemes.Windows7 : SuppliedThemes.WindowsXpBlue]);
-        root.Add(prepared.Instance);
+        root.AddChild(prepared.Instance);
         root.SetStyleSheets([prepared.StyleSheet]);
         new StyleResolver().Update(root);
 
         Button button = prepared.Instance.Find<Button>("run")!;
         Assert.That(button.Classes, Is.EqualTo(new[] { "app-action" }));
-        Assert.That(button.TryGetEffective(StyleProperties.CompiledButtonFace, out EffectiveStyle<bool> face), Is.True);
+        Assert.That(button.TryGetEffectiveStyle(StyleProperties.CompiledButtonFace, out EffectiveStyle<bool> face), Is.True);
         Assert.That(face.Value, Is.True);
-        Assert.That(button.TryGetEffective(StyleProperties.BackgroundImage, out EffectiveStyle<CssVerticalGradient?> image), Is.True);
+        Assert.That(button.TryGetEffectiveStyle(StyleProperties.BackgroundImage, out EffectiveStyle<CssVerticalGradient?> image), Is.True);
         Assert.That(image.Value, Is.Not.Null);
-        Assert.That(button.TryGetEffective(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> background), Is.True);
+        Assert.That(button.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> background), Is.True);
         Assert.That(background.Value, Is.EqualTo(new RgbaColor(29, 79, 145, 255)));
+    }
+
+    [Test]
+    public void Designer_prepared_node_index_maps_repeated_partial_ids_to_exact_elements_and_owners()
+    {
+        using var directory = new TemporaryDirectory();
+        string partialPath = Path.Combine(directory.Path, "part.html");
+        const string source = "<div id=\"form\"><div id=\"left-part\" data-gubb-include=\"part.html\"></div><div id=\"right-part\" data-gubb-include=\"part.html\"></div></div>";
+        const string partial = "<div><button id=\"local-action\">Run</button><div id=\"local-combo\" data-gubb-combobox=\"true\" data-gubb-text=\"Alpha\"><option>Alpha</option></div></div>";
+        File.WriteAllText(partialPath, partial, new UTF8Encoding(false));
+        string htmlPath = Path.Combine(directory.Path, "form.html");
+        File.WriteAllText(htmlPath, source, new UTF8Encoding(false));
+
+        CompiledUiDescription description = HtmlUiCompiler.CompileWithRelativeCss(source, htmlPath,
+            includeSourceMap: true, projectRoot: directory.Path).Description;
+        using var root = new UiRoot();
+        using PreparedUi prepared = CompiledUiLoader.PrepareForDesignerForRoot(root, description);
+        IReadOnlyList<UiElement> indexed = prepared.DesignerNodeIndex
+            ?? throw new AssertionException("Designer preparation did not publish its exact node index.");
+        Assert.That(indexed, Has.Count.EqualTo(description.Nodes.Count));
+        Assert.That(indexed[description.RootNodeIndex], Is.SameAs(prepared.Instance));
+
+        Button[] actions = prepared.Instance.FindAll<Button>("local-action").ToArray();
+        ComboBox[] combos = prepared.Instance.FindAll<ComboBox>("local-combo").ToArray();
+        UiInstance[] owners = prepared.Instance.FindAll<UiInstance>("left-part")
+            .Concat(prepared.Instance.FindAll<UiInstance>("right-part")).ToArray();
+        Assert.That(actions, Has.Length.EqualTo(2));
+        Assert.That(combos, Has.Length.EqualTo(2));
+        Assert.That(owners, Has.Length.EqualTo(2));
+        Assert.That(actions[0], Is.Not.SameAs(actions[1]));
+        Assert.That(combos[0], Is.Not.SameAs(combos[1]));
+
+        int[] actionIndexes = Enumerable.Range(0, description.Nodes.Count)
+            .Where(index => description.Nodes[index].Id == "local-action").ToArray();
+        int[] comboIndexes = Enumerable.Range(0, description.Nodes.Count)
+            .Where(index => description.Nodes[index].Id == "local-combo").ToArray();
+        Assert.That(actionIndexes, Has.Length.EqualTo(2));
+        Assert.That(comboIndexes, Has.Length.EqualTo(2));
+        Assert.That(indexed[actionIndexes[0]], Is.SameAs(actions[0]));
+        Assert.That(indexed[actionIndexes[1]], Is.SameAs(actions[1]));
+        Assert.That(indexed[comboIndexes[0]], Is.SameAs(combos[0]));
+        Assert.That(indexed[comboIndexes[1]], Is.SameAs(combos[1]));
+
+        int leftIndex = Enumerable.Range(0, description.Nodes.Count)
+            .Single(index => description.Nodes[index].Id == "left-part");
+        int rightIndex = Enumerable.Range(0, description.Nodes.Count)
+            .Single(index => description.Nodes[index].Id == "right-part");
+        Assert.That(indexed[leftIndex], Is.SameAs(owners[0]));
+        Assert.That(indexed[rightIndex], Is.SameAs(owners[1]));
+    }
+
+    [TestCase(SplitOrientation.LeftRight, 640, 360, 800, 420, 180, 70, 110, 10,
+        180, 360, 450, 360, 180, 420, 610, 420)]
+    [TestCase(SplitOrientation.TopBottom, 420, 300, 520, 400, 90, 40, 55, 8,
+        420, 90, 420, 202, 520, 90, 520, 302)]
+    public void Designer_compiled_split_panes_fill_hosts_across_viewport_resize(SplitOrientation orientation,
+        double firstViewportWidth, double firstViewportHeight, double secondViewportWidth, double secondViewportHeight,
+        double preferredFirstSize, double firstMinimum, double secondMinimum, double dividerThickness,
+        double firstExpectedFirstWidth, double firstExpectedFirstHeight, double firstExpectedSecondWidth,
+        double firstExpectedSecondHeight, double secondExpectedFirstWidth, double secondExpectedFirstHeight,
+        double secondExpectedSecondWidth, double secondExpectedSecondHeight)
+    {
+        string orientationName = orientation == SplitOrientation.LeftRight ? "left-right" : "top-bottom";
+        string source = $"<div id=\"form\" style=\"width:100%;height:100%\"><div id=\"split\" " +
+            $"data-gubb-splitcontainer=\"true\" data-gubb-orientation=\"{orientationName}\" " +
+            $"data-gubb-preferred-first-size=\"{preferredFirstSize}\" " +
+            $"data-gubb-first-pane-minimum=\"{firstMinimum}\" " +
+            $"data-gubb-second-pane-minimum=\"{secondMinimum}\" " +
+            $"data-gubb-divider-thickness=\"{dividerThickness}\" style=\"width:100%;height:100%\">" +
+            "<div id=\"first-pane\" style=\"width:100%;height:100%\"></div>" +
+            "<div id=\"second-pane\" style=\"width:100%;height:100%\"></div>" +
+            "</div></div>";
+        CompiledUiDescription model = HtmlUiCompiler.Compile(source, "split.html");
+        using IDisposable document = CreateDesignerApplicationDocument(model);
+        UiRoot root = (UiRoot)document.GetType().GetProperty("Root", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(document)!;
+        SplitContainer split = (SplitContainer)GetDesignerDocumentElement(document, IndexOf(model, "split"));
+        UiElement firstPane = GetDesignerDocumentElement(document, IndexOf(model, "first-pane"));
+        UiElement secondPane = GetDesignerDocumentElement(document, IndexOf(model, "second-pane"));
+        Assert.That(split.Orientation, Is.EqualTo(orientation));
+        Assert.That(split.PreferredFirstSize, Is.EqualTo(preferredFirstSize));
+        Assert.That(split.FirstPaneMinimum, Is.EqualTo(firstMinimum).And.GreaterThan(0));
+        Assert.That(split.SecondPaneMinimum, Is.EqualTo(secondMinimum).And.GreaterThan(0));
+        Assert.That(split.DividerThickness, Is.EqualTo(dividerThickness).And.GreaterThan(0));
+
+        UiElement firstHost = (UiElement)split.Children[0];
+        UiElement secondHost = (UiElement)split.Children[2];
+        UiElement divider = (UiElement)split.Children[1];
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        coordinator.Update(new LogicalBounds(0, 0, firstViewportWidth, firstViewportHeight));
+        AssertSplitLayout(firstViewportWidth, firstViewportHeight, firstExpectedFirstWidth, firstExpectedFirstHeight,
+            firstExpectedSecondWidth, firstExpectedSecondHeight);
+        coordinator.Update(new LogicalBounds(0, 0, secondViewportWidth, secondViewportHeight));
+        AssertSplitLayout(secondViewportWidth, secondViewportHeight, secondExpectedFirstWidth, secondExpectedFirstHeight,
+            secondExpectedSecondWidth, secondExpectedSecondHeight);
+
+        void AssertSplitLayout(double viewportWidth, double viewportHeight, double expectedFirstWidth,
+            double expectedFirstHeight, double expectedSecondWidth, double expectedSecondHeight)
+        {
+            Assert.That(root.TryGetLayoutBounds(split, out LayoutBox splitBox), Is.True);
+            Assert.That((splitBox.BorderBox.Width, splitBox.BorderBox.Height), Is.EqualTo((viewportWidth, viewportHeight)));
+            Assert.That(root.TryGetLayoutBounds(firstHost, out LayoutBox firstHostBox), Is.True);
+            Assert.That(root.TryGetLayoutBounds(secondHost, out LayoutBox secondHostBox), Is.True);
+            Assert.That(root.TryGetLayoutBounds(split.FirstPane, out LayoutBox firstWrapper), Is.True);
+            Assert.That((firstWrapper.BorderBox.Width, firstWrapper.BorderBox.Height),
+                Is.EqualTo((expectedFirstWidth, expectedFirstHeight)));
+            Assert.That((firstWrapper.BorderBox.X, firstWrapper.BorderBox.Y,
+                firstWrapper.BorderBox.Width, firstWrapper.BorderBox.Height),
+                Is.EqualTo((firstHostBox.BorderBox.X, firstHostBox.BorderBox.Y,
+                    firstHostBox.BorderBox.Width, firstHostBox.BorderBox.Height)));
+            Assert.That(root.TryGetLayoutBounds(firstPane, out LayoutBox authoredFirstPane), Is.True);
+            Assert.That((authoredFirstPane.BorderBox.X, authoredFirstPane.BorderBox.Y,
+                authoredFirstPane.BorderBox.Width, authoredFirstPane.BorderBox.Height),
+                Is.EqualTo((firstWrapper.BorderBox.X, firstWrapper.BorderBox.Y,
+                    firstWrapper.BorderBox.Width, firstWrapper.BorderBox.Height)));
+            Assert.That(root.TryGetLayoutBounds(split.SecondPane, out LayoutBox secondWrapper), Is.True);
+            Assert.That((secondWrapper.BorderBox.Width, secondWrapper.BorderBox.Height),
+                Is.EqualTo((expectedSecondWidth, expectedSecondHeight)));
+            Assert.That((secondWrapper.BorderBox.X, secondWrapper.BorderBox.Y,
+                secondWrapper.BorderBox.Width, secondWrapper.BorderBox.Height),
+                Is.EqualTo((secondHostBox.BorderBox.X, secondHostBox.BorderBox.Y,
+                    secondHostBox.BorderBox.Width, secondHostBox.BorderBox.Height)));
+            Assert.That(root.TryGetLayoutBounds(secondPane, out LayoutBox authoredSecondPane), Is.True);
+            Assert.That((authoredSecondPane.BorderBox.X, authoredSecondPane.BorderBox.Y,
+                authoredSecondPane.BorderBox.Width, authoredSecondPane.BorderBox.Height),
+                Is.EqualTo((secondWrapper.BorderBox.X, secondWrapper.BorderBox.Y,
+                    secondWrapper.BorderBox.Width, secondWrapper.BorderBox.Height)));
+            Assert.That(root.TryGetLayoutBounds(divider, out LayoutBox dividerBox), Is.True);
+            Assert.That(dividerBox.BorderBox.Width,
+                Is.EqualTo(orientation == SplitOrientation.LeftRight ? dividerThickness : viewportWidth));
+            Assert.That(dividerBox.BorderBox.Height,
+                Is.EqualTo(orientation == SplitOrientation.LeftRight ? viewportHeight : dividerThickness));
+        }
+    }
+
+    [Test]
+    public void Designer_compiled_split_wrapper_height_can_override_its_framework_default()
+    {
+        const string source = "<div id=\"form\" style=\"width:100%;height:100%\"><div id=\"split\" data-gubb-splitcontainer=\"true\" data-gubb-orientation=\"left-right\" data-gubb-preferred-first-size=\"180\" data-gubb-first-pane-minimum=\"70\" data-gubb-second-pane-minimum=\"110\" data-gubb-divider-thickness=\"10\" style=\"width:100%;height:100%\"><div id=\"first-pane\" style=\"width:100%;height:100%\"></div><div id=\"second-pane\" style=\"width:100%;height:100%\"></div></div></div>";
+        CompiledUiDescription model = HtmlUiCompiler.Compile(source, "split.html");
+        using IDisposable document = CreateDesignerApplicationDocument(model);
+        UiRoot root = (UiRoot)document.GetType().GetProperty("Root", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(document)!;
+        SplitContainer split = (SplitContainer)GetDesignerDocumentElement(document, IndexOf(model, "split"));
+        UiElement firstPane = GetDesignerDocumentElement(document, IndexOf(model, "first-pane"));
+        UiElement secondPane = GetDesignerDocumentElement(document, IndexOf(model, "second-pane"));
+        Assert.That(split.FirstPane.TryGetEffectiveStyle(LayoutProperties.Height,
+            out EffectiveStyle<LayoutLength> defaultHeight), Is.True);
+        Assert.That(defaultHeight.Value, Is.EqualTo(LayoutLength.Percentage(100)));
+        Assert.That(defaultHeight.Source.Origin, Is.EqualTo(StyleOrigin.Framework));
+
+        split.FirstPane.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(47));
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        coordinator.Update(new LogicalBounds(0, 0, 640, 360));
+
+        UiElement firstHost = (UiElement)split.Children[0];
+        Assert.That(root.TryGetLayoutBounds(firstHost, out LayoutBox firstHostBox), Is.True);
+        Assert.That(firstHostBox.BorderBox.Height, Is.EqualTo(360));
+        Assert.That(root.TryGetLayoutBounds(split.FirstPane, out LayoutBox firstWrapper), Is.True);
+        Assert.That(firstWrapper.BorderBox.Height, Is.EqualTo(47));
+        Assert.That(split.FirstPane.TryGetEffectiveStyle(LayoutProperties.Height,
+            out EffectiveStyle<LayoutLength> authoredHeight), Is.True);
+        Assert.That(authoredHeight.Value, Is.EqualTo(LayoutLength.Pixels(47)));
+        Assert.That(authoredHeight.Source.Origin, Is.EqualTo(StyleOrigin.Local));
+        Assert.That(root.TryGetLayoutBounds(firstPane, out LayoutBox firstPaneBox), Is.True);
+        Assert.That(firstPaneBox.BorderBox.Height, Is.EqualTo(47));
+        Assert.That(root.TryGetLayoutBounds(split.SecondPane, out LayoutBox secondWrapper), Is.True);
+        Assert.That(secondWrapper.BorderBox.Height, Is.EqualTo(360));
+        Assert.That(root.TryGetLayoutBounds(secondPane, out LayoutBox secondPaneBox), Is.True);
+        Assert.That(secondPaneBox.BorderBox.Height, Is.EqualTo(360));
+    }
+
+    [Test]
+    public void Authored_menu_model_keeps_live_actions_once_and_designer_projection_inert()
+    {
+        const string source = "<div id=\"root\"><ul id=\"menu\" data-gubb-menubar=\"true\" role=\"menubar\" aria-label=\"Application\"><li role=\"none\"><button type=\"button\" id=\"file\" role=\"menuitem\" aria-haspopup=\"menu\" aria-expanded=\"false\">File</button><ul role=\"menu\" aria-labelledby=\"file\" hidden><li role=\"none\"><button type=\"button\" role=\"menuitem\" data-gubb-command=\"open\">Open</button></li><li role=\"separator\"></li><li role=\"none\"><button type=\"button\" role=\"menuitem\" aria-haspopup=\"menu\" aria-expanded=\"false\">Recent</button><ul role=\"menu\" aria-label=\"Recent\" hidden><li role=\"none\"><button type=\"button\" role=\"menuitem\" data-gubb-command=\"recent.open\">Earlier file</button></li></ul></li></ul></li><li role=\"none\"><button type=\"button\" id=\"edit\" role=\"menuitem\" aria-haspopup=\"menu\" aria-expanded=\"false\">Edit</button><ul role=\"menu\" aria-labelledby=\"edit\" hidden><li role=\"none\"><button type=\"button\" role=\"menuitem\" data-gubb-command=\"copy\">Copy</button></li></ul></li></ul></div>";
+        CompiledUiDescription description = HtmlUiCompiler.Compile(source, "menus.html");
+        using var root = new UiRoot();
+        using PreparedUi prepared = CompiledUiLoader.PrepareForDesignerForRoot(root, description);
+        IReadOnlyList<AuthoredMenuBinding> menus = prepared.AuthoredMenus;
+        Assert.That(menus.Select(menu => menu.Model.Headers.Single().Id), Is.EqualTo(new[] { "file", "edit" }));
+
+        int liveInvocations = 0;
+        IReadOnlyList<UiMenuItem>[] live = menus.Select(menu => AuthoredMenuProjection.CreateItems(
+            menu.Model.Headers.Single().Items,
+            action => new UiMenuAction(action.Label, true, () => liveInvocations++))).ToArray();
+        IReadOnlyList<UiMenuItem>[] designer = menus.Select(menu => AuthoredMenuProjection.CreateItems(
+            menu.Model.Headers.Single().Items,
+            action => new UiMenuAction(action.Label, true, static () => { }))).ToArray();
+
+        Assert.That(live[0].Select(item => item.GetType()), Is.EqualTo(new[]
+        {
+            typeof(UiMenuAction), typeof(UiMenuSeparator), typeof(UiSubmenu)
+        }));
+        Assert.That(live[0].OfType<UiSubmenu>().Single().Items.Single(), Is.TypeOf<UiMenuAction>());
+        Assert.That(live[1].Single(), Is.TypeOf<UiMenuAction>());
+        ((UiMenuAction)live[0][0]).Invoke();
+        Assert.That(liveInvocations, Is.EqualTo(1));
+        ((UiMenuAction)designer[0][0]).Invoke();
+        ((UiMenuAction)designer[0].OfType<UiSubmenu>().Single().Items.Single()).Invoke();
+        Assert.That(liveInvocations, Is.EqualTo(1), "The Designer projection preserves structure while leaving commands inert.");
     }
 
     [Test]
@@ -72,6 +394,70 @@ public sealed class DesignerManagedConformanceTests
         string cleared = DesignerSourceEdits.SetInlineStyleProperty(added, HtmlUiCompiler.Compile(added, "form.html"), index, "color", " ");
         Assert.That(cleared, Does.Contain("width: 10px !important; /*keep*/"));
         Assert.That(HtmlUiCompiler.Compile(cleared, "form.html").Nodes[index].InlineStyle.Any(value => value.Key == "color"), Is.False);
+    }
+
+    [Test]
+    public void Designer_added_buttons_keep_the_authored_stylesheet_and_existing_source_styles()
+    {
+        using var directory = new TemporaryDirectory();
+        string htmlPath = Path.Combine(directory.Path, "form.html");
+        string cssPath = Path.Combine(directory.Path, "styles.css");
+        const string source = "<link rel=\"stylesheet\" href=\"styles.css\"><div id=\"surface\"><button id=\"kept\" class=\"authored\" style=\"color: #123456;\">Keep</button></div>";
+        File.WriteAllText(htmlPath, source, new UTF8Encoding(false));
+        File.WriteAllText(cssPath, "button { display: block; height: 47px; }", new UTF8Encoding(false));
+        var compilation = HtmlUiCompiler.CompileWithRelativeCss(source, htmlPath, includeSourceMap: true,
+            projectRoot: directory.Path);
+        CompiledUiDescription model = compilation.Description;
+        int parentIndex = IndexOf(model, "surface");
+        int existingIndex = IndexOf(model, "kept");
+
+        foreach (bool usePositionedInsertion in new[] { false, true })
+        {
+            Type editorType = DesignerProgramType().GetNestedType("DesignerEditor", BindingFlags.NonPublic)!;
+            MethodInfo operation = editorType.GetMethod(usePositionedInsertion ? "CreateAddedNodeAt" : "CreateAddedNode",
+                BindingFlags.Static | BindingFlags.NonPublic)!;
+            object?[] arguments;
+            if (usePositionedInsertion)
+            {
+                Type positionType = operation.GetParameters()[4].ParameterType;
+                arguments = [model, "button", parentIndex, null, Enum.Parse(positionType, "Append"), -1, null];
+            }
+            else
+            {
+                arguments = [model, "button", parentIndex, existingIndex, -1, null];
+            }
+
+            CompiledUiDescription added = (CompiledUiDescription)operation.Invoke(null, arguments)!;
+            int addedIndex = (int)arguments[^2]!;
+            CompiledNodeDefinition buttonNode = added.Nodes[addedIndex];
+            Assert.That(buttonNode.Id, Is.Not.Null.And.Not.EqualTo("kept"));
+            Assert.That(added.Nodes.Count(node => node.Id == buttonNode.Id), Is.EqualTo(1));
+            Assert.That(buttonNode.Kind, Is.EqualTo("button"));
+            Assert.That(buttonNode.Tag, Is.EqualTo("button"));
+            Assert.That(buttonNode.InlineStyle, Is.Empty);
+            Assert.That(buttonNode.Content.OfType<CompiledContent.Text>().Select(text => text.Value),
+                Is.EqualTo(new[] { "New button" }));
+            Assert.That(buttonNode.Events.Select(item => (item.EventKey, item.HandlerKey)),
+                Is.EqualTo(new[] { ("Click", "designer-noop") }));
+
+            int? afterIndex = usePositionedInsertion ? null : existingIndex;
+            string edited = DesignerSourceEdits.InsertSubtree(source, model, parentIndex, afterIndex, added,
+                addedIndex);
+            Assert.That(edited, Does.Contain("<button id=\"kept\" class=\"authored\" style=\"color: #123456;\">Keep</button>"));
+            CompiledUiDescription recompiled = HtmlUiCompiler.CompileWithRelativeCss(edited, htmlPath,
+                includeSourceMap: true, projectRoot: directory.Path).Description;
+            CompiledNodeDefinition recompiledButton = recompiled.Nodes.Single(node => node.Id == buttonNode.Id);
+            Assert.That(recompiledButton.InlineStyle, Is.Empty);
+            Assert.That(recompiledButton.Events.Select(item => (item.EventKey, item.HandlerKey)),
+                Is.EqualTo(new[] { ("Click", "designer-noop") }));
+
+            using IDisposable document = CreateDesignerApplicationDocument(recompiled,
+                new Dictionary<string, EventHandler>(StringComparer.Ordinal) { ["designer-noop"] = static (_, _) => { } });
+            Button loadedButton = (Button)GetDesignerDocumentElement(document, IndexOf(recompiled, buttonNode.Id));
+            Assert.That(loadedButton.TryGetEffectiveStyle(LayoutProperties.Height, out EffectiveStyle<LayoutLength> height), Is.True);
+            Assert.That(height.Value, Is.EqualTo(LayoutLength.Pixels(47)));
+            Assert.That(height.Source.Origin, Is.EqualTo(StyleOrigin.Author));
+        }
     }
 
     [Test]
@@ -162,6 +548,131 @@ public sealed class DesignerManagedConformanceTests
         Assert.That(menuError.Message, Does.Contain("Authored menu structure"));
     }
 
+    [TestCase("block", "", "Vertical", false)]
+    [TestCase("row", "flex-direction:row;", "Horizontal", false)]
+    [TestCase("row", "flex-direction:row;white-space:nowrap;", "Horizontal", false)]
+    [TestCase("column", "flex-direction:column;", "Vertical", false)]
+    [TestCase("row-reverse", "flex-direction:row-reverse;", "Horizontal", true)]
+    public void Formatted_designer_drop_slots_match_raw_compiled_content(string display, string direction,
+        string expectedAxis, bool expectedReverse)
+    {
+        string containerStyle = display == "block"
+            ? "display:block;"
+            : $"display:flex;{direction}flex-wrap:nowrap;";
+        string source = $"<div id=\"parent\" style=\"{containerStyle}\">\n  <button id=\"first\">First</button>\n  <button id=\"middle\">Middle</button>\n  <button id=\"last\">Last</button>\n</div>";
+        CompiledUiDescription model = HtmlUiCompiler.Compile(source, "form.html");
+        int parentIndex = IndexOf(model, "parent");
+        int firstIndex = IndexOf(model, "first");
+        int middleIndex = IndexOf(model, "middle");
+        int lastIndex = IndexOf(model, "last");
+        using IDisposable document = CreateDesignerApplicationDocument(model);
+        UiElement parent = GetDesignerDocumentElement(document, parentIndex);
+
+        Assert.That(model.Nodes[parentIndex].Content, Has.Count.EqualTo(7));
+        Assert.That(model.Nodes[parentIndex].Content.Select(item => item.GetType()), Is.EqualTo(new[]
+        {
+            typeof(CompiledContent.Text), typeof(CompiledContent.Node), typeof(CompiledContent.Text),
+            typeof(CompiledContent.Node), typeof(CompiledContent.Text), typeof(CompiledContent.Node), typeof(CompiledContent.Text)
+        }));
+        Assert.That(parent.Children, Has.Count.EqualTo(7));
+        Assert.That(parent.Children[0], Is.TypeOf<UiText>().And.Property(nameof(UiText.Text)).EqualTo("\n  "));
+        Assert.That(parent.Children[2], Is.TypeOf<UiText>().And.Property(nameof(UiText.Text)).EqualTo("\n  "));
+        Assert.That(parent.Children[4], Is.TypeOf<UiText>().And.Property(nameof(UiText.Text)).EqualTo("\n  "));
+        Assert.That(parent.Children[6], Is.TypeOf<UiText>().And.Property(nameof(UiText.Text)).EqualTo("\n"));
+
+        Assert.That(TryDesignerInsertionLayout(document, model, parentIndex, parent, firstIndex,
+            out int firstRawIndex, out string axis, out bool reverse), Is.True);
+        Assert.That(firstRawIndex, Is.EqualTo(1));
+        Assert.That(TryDesignerInsertionLayout(document, model, parentIndex, parent, middleIndex,
+            out int middleRawIndex, out axis, out reverse), Is.True);
+        Assert.That(middleRawIndex, Is.EqualTo(3));
+        Assert.That(TryDesignerInsertionLayout(document, model, parentIndex, parent, lastIndex,
+            out int lastRawIndex, out axis, out reverse), Is.True);
+        Assert.That(lastRawIndex, Is.EqualTo(5));
+        Assert.That(TryDesignerInsertionLayout(document, model, parentIndex, parent, null,
+            out int appendRawIndex, out axis, out reverse), Is.True);
+        Assert.That(appendRawIndex, Is.EqualTo(7));
+        Assert.That(axis, Is.EqualTo(expectedAxis));
+        Assert.That(reverse, Is.EqualTo(expectedReverse));
+        Assert.That(TryDesignerInsertionLayout(document, model, parentIndex, parent, model.RootNodeIndex + 1000,
+            out _, out _, out _), Is.False, "A requested node that is not a direct reference child has no insertion slot.");
+
+        CompiledUiDescription addition = HtmlUiCompiler.Compile("<div id=\"parent\"><button id=\"new\">New</button></div>", "new.html");
+        int newNode = IndexOf(addition, "new");
+        string[] originalSpans = ["<div id=\"parent\"", "<button id=\"first\">First</button>",
+            "<button id=\"middle\">Middle</button>", "<button id=\"last\">Last</button>", "</div>"];
+        foreach ((string operation, int? afterIndex, int? beforeIndex, string[] expectedIds) in new[]
+        {
+            ("before", (int?)null, (int?)firstIndex, new[] { "new", "first", "middle", "last" }),
+            ("between", (int?)firstIndex, (int?)null, new[] { "first", "new", "middle", "last" }),
+            ("append", (int?)null, (int?)null, new[] { "first", "middle", "last", "new" })
+        })
+        {
+            string edited = DesignerSourceEdits.InsertSubtree(source, model, parentIndex, afterIndex, addition,
+                newNode, originalBeforeIndex: beforeIndex);
+            int previous = -1;
+            foreach (string span in originalSpans)
+            {
+                int current = edited.IndexOf(span, previous + 1, StringComparison.Ordinal);
+                Assert.That(current, Is.GreaterThan(previous), $"{operation} changed or reordered authored source: {span}");
+                previous = current;
+            }
+            CompiledUiDescription recompiled = HtmlUiCompiler.Compile(edited, "form.html");
+            Assert.That(recompiled.Nodes[parentIndex].Content.OfType<CompiledContent.Node>()
+                .Select(child => recompiled.Nodes[child.Index].Id), Is.EqualTo(expectedIds), operation);
+        }
+    }
+
+    [Test]
+    public void Formatted_designer_drop_slots_reject_content_and_tree_shapes_that_change_insertion_order()
+    {
+        foreach (string text in new[] { "word", "\u00a0" })
+        {
+            CompiledUiDescription model = HtmlUiCompiler.Compile(
+                $"<div id=\"parent\" style=\"display:block;\">{text}<button id=\"child\">Child</button></div>", "form.html");
+            using IDisposable document = CreateDesignerApplicationDocument(model);
+            Assert.That(TryDesignerInsertionLayout(document, model, IndexOf(model, "parent"),
+                GetDesignerDocumentElement(document, IndexOf(model, "parent")), null, out _, out _, out _), Is.False);
+        }
+
+        CompiledUiDescription preformatted = HtmlUiCompiler.Compile(
+            "<div id=\"parent\" style=\"display:block;white-space:pre;\">\n  <button id=\"child\">Child</button>\n</div>", "form.html");
+        using (IDisposable document = CreateDesignerApplicationDocument(preformatted))
+            Assert.That(TryDesignerInsertionLayout(document, preformatted, IndexOf(preformatted, "parent"),
+                GetDesignerDocumentElement(document, IndexOf(preformatted, "parent")), null, out _, out _, out _), Is.False);
+
+        foreach (string childStyle in new[] { "position:absolute;", "order:1;" })
+        {
+            CompiledUiDescription model = HtmlUiCompiler.Compile(
+                $"<div id=\"parent\" style=\"display:flex;flex-wrap:nowrap;\"><button id=\"child\" style=\"{childStyle}\">Child</button></div>", "form.html");
+            using IDisposable document = CreateDesignerApplicationDocument(model);
+            Assert.That(TryDesignerInsertionLayout(document, model, IndexOf(model, "parent"),
+                GetDesignerDocumentElement(document, IndexOf(model, "parent")), null, out _, out _, out _), Is.False);
+        }
+
+        CompiledUiDescription wrapped = HtmlUiCompiler.Compile(
+            "<div id=\"parent\" style=\"display:flex;flex-wrap:wrap;\"><button id=\"child\">Child</button></div>", "form.html");
+        using (IDisposable wrappedDocument = CreateDesignerApplicationDocument(wrapped))
+            Assert.That(TryDesignerInsertionLayout(wrappedDocument, wrapped, IndexOf(wrapped, "parent"),
+                GetDesignerDocumentElement(wrappedDocument, IndexOf(wrapped, "parent")), null, out _, out _, out _), Is.False);
+
+        CompiledUiDescription sameIds = HtmlUiCompiler.Compile(
+            "<div id=\"parent\" style=\"display:block;\">\n  <button id=\"child\">Child</button>\n</div>", "form.html");
+        using IDisposable originalDocument = CreateDesignerApplicationDocument(sameIds);
+        using IDisposable replacementDocument = CreateDesignerApplicationDocument(sameIds);
+        Assert.That(TryDesignerInsertionLayout(originalDocument, sameIds, IndexOf(sameIds, "parent"),
+            GetDesignerDocumentElement(replacementDocument, IndexOf(sameIds, "parent")), null, out _, out _, out _), Is.False,
+            "A different loaded element with the same authored ID is not the document's current child.");
+
+        UiElement reorderedParent = GetDesignerDocumentElement(originalDocument, IndexOf(sameIds, "parent"));
+        UiElement originalChild = (UiElement)GetDesignerDocumentElement(originalDocument, IndexOf(sameIds, "child"));
+        Assert.That(reorderedParent.RemoveChild(originalChild), Is.True);
+        reorderedParent.AddChild(originalChild);
+        Assert.That(TryDesignerInsertionLayout(originalDocument, sameIds, IndexOf(sameIds, "parent"),
+            reorderedParent, null, out _, out _, out _), Is.False,
+            "Reordering a live child across formatting text invalidates the compiled insertion sequence.");
+    }
+
     [Test]
     public void Designer_frame_configuration_compiles_css_and_rejects_important_declarations()
     {
@@ -174,13 +685,76 @@ public sealed class DesignerManagedConformanceTests
         Assert.Throws<InvalidDataException>(() => DesignerFrameConfiguration.CompileCss(new string('x', 1_048_577), "large.css"));
     }
 
+    [Test]
+    public void Designer_frame_css_reader_reads_the_configured_file_again_and_reports_its_removal()
+    {
+        using var directory = new TemporaryDirectory();
+        string path = Path.Combine(directory.Path, "brand-frame.css");
+        const string source = ".gubb-frame-title { color: #13579b; }";
+        File.WriteAllText(path, source, new UTF8Encoding(false));
+
+        RelativeCssInput input = DesignerFrameConfiguration.ReadCssInput(path, "frame-theme");
+
+        Assert.That(input.Identity, Is.EqualTo("frame-theme"));
+        Assert.That(input.Path, Is.EqualTo(Path.GetFullPath(path)));
+        Assert.That(input.Text, Is.EqualTo(source));
+        Assert.That(input.IsValidUtf8, Is.True);
+        Assert.That(input.IsSuppliedDraft, Is.False);
+        var (description, sheet) = DesignerFrameConfiguration.CompileCss(input.Text, input.Path);
+        Assert.That(description.Rules, Has.Count.EqualTo(1));
+
+        using var preview = new DesignerFramePreview();
+        var prepared = preview.PrepareConfiguration(UiFrameMode.GubbDrawn, [SuppliedThemes.GubbDark], [sheet],
+            new LogicalBounds(0, 0, 480, 300), 1, "Reader proof", active: true, hoveredButton: 0, pressedButton: 0);
+        preview.PublishConfiguration(prepared);
+        Assert.That(prepared.Frame!.Palette!.Value.Title, Is.EqualTo(new RgbColor(0x13, 0x57, 0x9b)));
+
+        File.Delete(path);
+        FileNotFoundException error = Assert.Throws<FileNotFoundException>(
+            () => DesignerFrameConfiguration.ReadCssInput(path, "frame-theme"))!;
+        Assert.That(error.FileName, Is.EqualTo(Path.GetFullPath(path)));
+    }
+
+    [Test]
+    public void Designer_frame_preview_uses_shared_app_theme_after_frame_override_is_removed()
+    {
+        using var directory = new TemporaryDirectory();
+        string overridePath = Path.Combine(directory.Path, "override-frame.css");
+        File.WriteAllText(overridePath, ".gubb-frame-title { color: #c04d5e; }");
+        RelativeCssInput overrideInput = DesignerFrameConfiguration.ReadCssInput(overridePath, "frame-theme");
+        StyleSheet overrideSheet = DesignerFrameConfiguration.CompileCss(overrideInput.Text, overrideInput.Path).StyleSheet;
+        StyleSheet appTheme = DesignerFrameConfiguration.CompileCss(
+            ".gubb-frame-title { color: #2468ac; }", "shared-app-theme.css").StyleSheet;
+
+        using var preview = new DesignerFramePreview();
+        var overridden = preview.PrepareConfiguration(UiFrameMode.GubbDrawn, [appTheme], [overrideSheet],
+            new LogicalBounds(0, 0, 480, 300), 1.25, "Theme fallback", active: true, hoveredButton: 0, pressedButton: 0);
+        preview.PublishConfiguration(overridden);
+        Assert.That(preview.Mode, Is.EqualTo(UiFrameMode.GubbDrawn));
+        Assert.That(overridden.Frame!.Title, Is.EqualTo("Theme fallback"));
+        Assert.That(overridden.Frame.Palette!.Value.Title, Is.EqualTo(new RgbColor(0xc0, 0x4d, 0x5e)));
+        Assert.That(preview.ClientBounds.Width, Is.EqualTo(480));
+        Assert.That(preview.ClientBounds.Height, Is.EqualTo(300));
+
+        File.Delete(overridePath);
+        var fallback = preview.PrepareConfiguration(UiFrameMode.GubbDrawn, [appTheme], null,
+            new LogicalBounds(0, 0, 480, 300), 1.25, "Theme fallback", active: true, hoveredButton: 0, pressedButton: 0);
+        preview.PublishConfiguration(fallback);
+
+        Assert.That(preview.Mode, Is.EqualTo(UiFrameMode.GubbDrawn));
+        Assert.That(fallback.Frame!.Title, Is.EqualTo("Theme fallback"));
+        Assert.That(fallback.Frame.Palette!.Value.Title, Is.EqualTo(new RgbColor(0x24, 0x68, 0xac)));
+        Assert.That(preview.ClientBounds.Width, Is.EqualTo(480));
+        Assert.That(preview.ClientBounds.Height, Is.EqualTo(300));
+    }
+
     [TestCase(UiFrameMode.Native)]
     [TestCase(UiFrameMode.Frameless)]
     [TestCase(UiFrameMode.GubbDrawn)]
     public void Designer_frame_preview_publishes_exact_fractional_client_pixels(UiFrameMode mode)
     {
         using var preview = new DesignerFramePreview();
-        var prepared = preview.PrepareConfigurationWithClientPixels(mode, [SuppliedThemes.Gubb], null,
+        var prepared = preview.PrepareConfigurationWithClientPixels(mode, [SuppliedThemes.GubbDark], null,
             101, 77, 1.25, "Preview", active: true, hoveredButton: 0, pressedButton: 0);
         preview.PublishConfiguration(prepared);
 
@@ -200,14 +774,14 @@ public sealed class DesignerManagedConformanceTests
     {
         using var first = new DesignerFramePreview();
         using var second = new DesignerFramePreview();
-        var accepted = first.PrepareConfiguration(UiFrameMode.GubbDrawn, [SuppliedThemes.Gubb], null,
+        var accepted = first.PrepareConfiguration(UiFrameMode.GubbDrawn, [SuppliedThemes.GubbDark], null,
             new LogicalBounds(0, 0, 320, 240), 1.25, "Original", true, 0, 0);
         first.PublishConfiguration(accepted);
         LogicalBounds oldSurface = first.SurfaceBounds;
-        var foreign = second.PrepareConfiguration(UiFrameMode.Frameless, [SuppliedThemes.Gubb], null,
+        var foreign = second.PrepareConfiguration(UiFrameMode.Frameless, [SuppliedThemes.GubbDark], null,
             new LogicalBounds(0, 0, 120, 90), 1, "Foreign", true, 0, 0);
         Assert.Throws<ArgumentException>(() => first.PublishConfiguration(foreign));
-        Assert.Throws<ArgumentOutOfRangeException>(() => first.PrepareConfiguration(UiFrameMode.Native, [SuppliedThemes.Gubb], null,
+        Assert.Throws<ArgumentOutOfRangeException>(() => first.PrepareConfiguration(UiFrameMode.Native, [SuppliedThemes.GubbDark], null,
             new LogicalBounds(0, 0, 1, 1), double.NaN, "Invalid", true, 0, 0));
         Assert.That(first.Mode, Is.EqualTo(UiFrameMode.GubbDrawn));
         Assert.That(first.SurfaceBounds, Is.EqualTo(oldSurface));
@@ -420,6 +994,39 @@ public sealed class DesignerManagedConformanceTests
 
     private static int IndexOf(CompiledUiDescription model, string? id) =>
         model.Nodes.Select((node, index) => (node, index)).Single(pair => pair.node.Id == id).index;
+
+    private static Type DesignerProgramType() => typeof(DesignerSourceEdits).Assembly.GetType("Gubb.Designer.Program", throwOnError: true)!;
+
+    private static IDisposable CreateDesignerApplicationDocument(CompiledUiDescription model,
+        IReadOnlyDictionary<string, EventHandler>? handlers = null)
+    {
+        Type documentType = DesignerProgramType().GetNestedType("ApplicationDocument", BindingFlags.NonPublic)!;
+        MethodInfo create = documentType.GetMethod("Create", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)!;
+        object document = create.Invoke(null, [model, handlers ?? new Dictionary<string, EventHandler>(StringComparer.Ordinal), null])!;
+        PropertyInfo rootProperty = documentType.GetProperty("Root", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        new StyleResolver().Update((UiRoot)rootProperty.GetValue(document)!, 640, 480);
+        return (IDisposable)document;
+    }
+
+    private static UiElement GetDesignerDocumentElement(IDisposable document, int index)
+    {
+        MethodInfo elementAt = document.GetType().GetMethod("ElementAt", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        return (UiElement)elementAt.Invoke(document, [index])!;
+    }
+
+    private static bool TryDesignerInsertionLayout(IDisposable document, CompiledUiDescription model, int parentIndex,
+        UiElement parent, int? referenceNodeIndex, out int rawContentIndex, out string axis, out bool reverse)
+    {
+        Type editorType = DesignerProgramType().GetNestedType("DesignerEditor", BindingFlags.NonPublic)!;
+        MethodInfo operation = editorType.GetMethod("TryGetSupportedInsertionLayout", BindingFlags.Static | BindingFlags.NonPublic)!;
+        Type axisType = operation.GetParameters()[6].ParameterType.GetElementType()!;
+        object?[] arguments = [document, model, parentIndex, parent, referenceNodeIndex, -1, Activator.CreateInstance(axisType), false];
+        bool accepted = (bool)operation.Invoke(null, arguments)!;
+        rawContentIndex = (int)arguments[5]!;
+        axis = arguments[6]!.ToString()!;
+        reverse = (bool)arguments[7]!;
+        return accepted;
+    }
 
     private static string DataGridSource(string json) =>
         "<div id=\"form\"><div id=\"grid\" data-gubb-datagrid=\"true\" data-gubb-datagrid-model=\"" + WebUtility.HtmlEncode(json) + "\"></div></div>";

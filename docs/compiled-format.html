@@ -3,178 +3,198 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light">
-  <title>Compiled form format — Gubb 0.8</title>
+  <meta name="color-scheme" content="dark light">
+  <script src="theme.js"></script>
+  <title>From HTML to a running form — Gubb 0.8.1</title>
   <link rel="stylesheet" href="docs.css">
   <link rel="stylesheet" href="code.css">
-    <link rel="stylesheet" href="compiled-format.css">
+  <link rel="stylesheet" href="compiled-format.css">
   <script src="code.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#content">Skip to content</a>
-  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8</a></header>
+  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8.1</a></header>
   <div class="docs-layout">
     <nav class="docs-nav" aria-label="Documentation">
-        <a href="index.html">Gubb documentation</a>
-        <a href="first-application.html">Your first Gubb app</a>
-        <a href="layout.html">Let the form resize</a>
-        <a href="events.html">Events</a>
-        <a href="binding.html">Binding</a>
-        <a href="styling.html">Styling</a>
-        <a href="windows.html">Windows</a>
-        <a href="designer.html">Designer</a>
-        <a href="testing.html">Testing</a>
-        <a href="components.html">Components</a>
-        <a href="build-and-distribute.html">Build and distribute</a>
-        <a href="compiled-format.html" aria-current="page">Compiled form format</a>
-        <a href="reference.html">Quick reference</a>
-        <a href="recipes.html">Application recipes</a>
-        <a href="themes-and-frames.html">Themes and frames</a>
+      <a href="index.html">Docs home</a>
+      <a href="api/index.html">API reference</a>
+      <details class="guide-menu" open>
+        <summary>Guides</summary>
+        <details class="guide-group">
+          <summary>Get started</summary>
+          <a href="first-application.html">Your first Gubb app</a>
+          <a href="form-authoring.html">Three ways to build a form</a>
+          <a href="layout.html">Let the form resize</a>
+          <a href="settings-form.html">Settings form</a>
+          <a href="calculator.html">Calculator</a>
+          <a href="build-and-distribute.html">Build and distribute</a>
+        </details>
+        <details class="guide-group">
+          <summary>Basics</summary>
+          <a href="button.html">Button</a>
+          <a href="label.html">Label</a>
+          <a href="link-label.html">LinkLabel</a>
+          <a href="check-box.html">CheckBox</a>
+          <a href="radio-button.html">RadioButton</a>
+          <a href="toggle-button.html">ToggleButton</a>
+        </details>
+        <details class="guide-group">
+          <summary>Text &amp; input</summary>
+          <a href="text-box.html">TextBox</a>
+          <a href="text-editor.html">TextEditor</a>
+          <a href="numeric-up-down.html">NumericUpDown</a>
+          <a href="domain-up-down.html">DomainUpDown</a>
+          <a href="combo-box.html">ComboBox</a>
+          <a href="drop-down-list.html">DropDownList</a>
+          <a href="date-picker.html">DatePicker</a>
+          <a href="calendar.html">Calendar</a>
+          <a href="time-picker.html">TimePicker</a>
+          <a href="colour-field.html">ColourField</a>
+          <a href="colour-picker.html">ColourPicker</a>
+          <a href="slider.html">Slider</a>
+        </details>
+        <details class="guide-group">
+          <summary>Lists &amp; data</summary>
+          <a href="list-box.html">ListBox</a>
+          <a href="list-view.html">ListView</a>
+          <a href="tree-view.html">TreeView</a>
+          <a href="data-grid.html">DataGrid</a>
+          <a href="property-grid.html">PropertyGrid</a>
+        </details>
+        <details class="guide-group">
+          <summary>Display &amp; commands</summary>
+          <a href="progress-bar.html">ProgressBar</a>
+          <a href="image.html">Image</a>
+          <a href="rectangle.html">Rectangle</a>
+          <a href="rich-text-view.html">RichTextView</a>
+          <a href="tool-bar.html">ToolBar</a>
+          <a href="status-bar.html">StatusBar</a>
+          <a href="bar-chart.html">BarChart</a>
+        </details>
+        <details class="guide-group">
+          <summary>Containers &amp; custom views</summary>
+          <a href="tab-view.html">TabView</a>
+          <a href="group-box.html">GroupBox</a>
+          <a href="expander.html">Expander</a>
+          <a href="split-container.html">SplitContainer</a>
+          <a href="scroll-panel.html">ScrollPanel</a>
+          <a href="scroll-bar.html">ScrollBar</a>
+          <a href="scroll-viewport.html">ScrollViewport</a>
+          <a href="custom-control.html">CustomControl</a>
+          <a href="ui-file-browser.html">UiFileBrowser</a>
+          <a href="ui-preview.html">UiPreview</a>
+          <a href="vulkan-canvas-control.html">VulkanCanvasControl</a>
+          <a href="hosted-vulkan-control.html">HostedVulkanControl</a>
+        </details>
+        <details class="guide-group" open>
+          <summary>Application guides</summary>
+          <a href="components.html">Components</a>
+          <a href="events.html">Events</a>
+          <a href="binding.html">Binding</a>
+          <a href="styling.html">Styling</a>
+          <a href="themes-and-frames.html">Themes and frames</a>
+          <a href="windows.html">Windows</a>
+          <a href="designer.html">Designer</a>
+          <a href="testing.html">Testing with UiPilot</a>
+          <a href="recipes.html">Application recipes</a>
+          <a href="compiled-format.html" aria-current="page">Compiled form format</a>
+          <a href="reference.html">Quick reference</a>
+        </details>
+      </details>
     </nav>
     <main id="content" tabindex="-1"><article>
-<h1>Inside a compiled form</h1>
-<p class="lede">A <code>.gubb</code> file stores indexed strings, control records and style rules. This view follows one small Counter example from its HTML and CSS into those records.</p>
+      <h1>From HTML to a running form</h1>
+      <p class="lede">The Counter sample turns one HTML form and its linked CSS into an embedded <code>.gubb</code> resource. The app loads that resource into retained controls; CSS layout and drawing still respond when the window changes.</p>
 
-<section class="cf-section" aria-labelledby="cf-inspector-heading">
-  <h2 id="cf-inspector-heading">Read the file from left to right</h2>
-  <p>Source tokens use the same colours as their string references below. Each green node marker jumps to its record; blue <code>S#</code> links jump to one shared string, and amber marks a typed value.</p>
+      <section aria-labelledby="counter-source">
+        <h2 id="counter-source">1. Edit the Counter form</h2>
+        <p>The shared source is <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/Counter/CounterForm.html"><code>CounterForm.html</code></a>. It links <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/Counter/CounterForm.css"><code>CounterForm.css</code></a>; the <code>counter-form</code> class fills the available area and centres the two controls.</p>
+        <pre><code class="language-html">&lt;link rel="stylesheet" href="CounterForm.css"&gt;
+&lt;div class="counter-form"&gt;
+  &lt;label id="count" class="counter-value"&gt;Count: 0&lt;/label&gt;
+  &lt;button id="increment" class="counter-increment"&gt;Increment&lt;/button&gt;
+&lt;/div&gt;</code></pre>
+        <pre><code class="language-css">.counter-form {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 100%; height: 100%;
+  min-width: 0; min-height: 0;
+  align-items: center; justify-content: center;
+  gap: 12px; padding: 20px;
+}
+.counter-value { height: 32px; font-size: 24px; }
+.counter-increment { width: 140px; height: 38px; font-size: 16px; }
+.counter-increment:hover { background-color: #d8e8ff; }</code></pre>
 
-  <figure class="cf-figure" aria-labelledby="cf-figure-title">
-    <div class="cf-figure-head">
-      <h3 id="cf-figure-title">Counter file inspector</h3>
-      <p>Illustrative records and indices; follows the format, not captured compiler output.</p>
-    </div>
-    <div class="cf-source">
-      <div class="cf-source-heading">
-        <h4>Authored source</h4>
-        <div class="cf-legend" aria-label="Colour key">
-          <span><i class="cf-swatch cf-blue" aria-hidden="true"></i>String reference</span>
-          <span><i class="cf-swatch cf-green" aria-hidden="true"></i>Node reference</span>
-          <span><i class="cf-swatch cf-amber" aria-hidden="true"></i>Typed value</span>
-          <span><i class="cf-swatch cf-neutral" aria-hidden="true"></i>Counts and flags</span>
-        </div>
-      </div>
-      <div class="cf-source-grid">
-        <div class="cf-source-block">
-          <h5>HTML <span class="cf-annotation-note">Green N labels link to records; they are not source text.</span></h5>
-          <pre><code data-highlight="manual"><a class="cf-ref cf-node" href="#n-0">N0</a> <span class="tok-punctuation">&lt;</span><span class="tok-tag"><a class="cf-ref cf-string" href="#s-1">div</a></span><span class="tok-punctuation">&gt;</span>
-  <a class="cf-ref cf-node" href="#n-1">N1</a> <span class="tok-punctuation">&lt;</span><span class="tok-tag"><a class="cf-ref cf-string" href="#s-2">label</a></span> <span class="tok-attr">id</span><span class="tok-punctuation">=</span><span class="tok-string">"<a class="cf-ref cf-string" href="#s-3">count</a>"</span>
-    <span class="tok-attr">class</span><span class="tok-punctuation">=</span><span class="tok-string">"<a class="cf-ref cf-string" href="#s-4">counter-value</a>"</span><span class="tok-punctuation">&gt;</span><a class="cf-ref cf-string" href="#s-5">Count: 0</a><span class="tok-punctuation">&lt;/</span><span class="tok-tag"><a class="cf-ref cf-string" href="#s-2">label</a></span><span class="tok-punctuation">&gt;</span>
-  <a class="cf-ref cf-node" href="#n-2">N2</a> <span class="tok-punctuation">&lt;</span><span class="tok-tag"><a class="cf-ref cf-string" href="#s-6">button</a></span> <span class="tok-attr">id</span><span class="tok-punctuation">=</span><span class="tok-string">"<a class="cf-ref cf-string" href="#s-7">increment</a>"</span><span class="tok-punctuation">&gt;</span><a class="cf-ref cf-string" href="#s-8">Increment</a><span class="tok-punctuation">&lt;/</span><span class="tok-tag"><a class="cf-ref cf-string" href="#s-6">button</a></span><span class="tok-punctuation">&gt;</span>
-<span class="tok-punctuation">&lt;/</span><span class="tok-tag"><a class="cf-ref cf-string" href="#s-1">div</a></span><span class="tok-punctuation">&gt;</span></code></pre>
-        </div>
-        <div class="cf-source-block">
-          <h5>CSS</h5>
-          <pre><code data-highlight="manual"><span class="tok-selector">.<a class="cf-ref cf-string" href="#s-4">counter-value</a></span> <span class="tok-punctuation">{</span> <span class="tok-property"><a class="cf-ref cf-string" href="#s-10">height</a></span><span class="tok-punctuation">:</span> <span class="tok-number"><a class="cf-ref cf-value" href="#r-0">32px</a></span><span class="tok-punctuation">;</span> <span class="tok-punctuation">}</span></code></pre>
-        </div>
-      </div>
-    </div>
+        <p>The HTML supplies the initial label text. The C# form changes it during <code>OnLoad</code>, then handles each button click:</p>
+        <pre><code class="language-csharp">using Gubb.Controls;
+using Gubb.Hosting;
 
-    <div class="cf-file-order" aria-label="Stored section order">
-      <div class="cf-file-block cf-header-block"><strong>Header</strong><span><code>GUBB</code> · hex 47 55 42 42 · schema 8 · reserved 0</span><small>8 bytes</small></div>
-      <div class="cf-file-block"><strong>String pool</strong><span>11 entries</span><small>count + UTF-8 strings</small></div>
-      <div class="cf-file-block"><strong>Nodes</strong><span>3 records · root <a class="cf-ref cf-node" href="#n-0">N0</a></span><small>ordered content</small></div>
-      <div class="cf-file-block"><strong>Style rules</strong><span>1 record</span><small>selector + declaration</small></div>
-      <div class="cf-file-block"><strong>Source map</strong><span>0 locations</span><small>count + location records</small></div>
-    </div>
-    <p class="cf-strip-note">Sections are shown in write order, not byte proportions. Counts and string references are little-endian 32-bit integers; optional string references use −1. The file has no offset directory.</p>
+private int _count;
 
-    <div class="cf-record-grid">
-      <section class="cf-record-panel" aria-labelledby="cf-strings-heading">
-        <h4 id="cf-strings-heading">String pool <span>11 entries</span></h4>
-        <div class="cf-table-scroll" role="region" tabindex="0" aria-label="String pool records">
-          <table>
-            <thead><tr><th scope="col">Index</th><th scope="col">Stored UTF-8 text</th></tr></thead>
-            <tbody>
-              <tr id="s-0"><th scope="row"><code>S0</code></th><td>element</td></tr>
-              <tr id="s-1"><th scope="row"><code>S1</code></th><td>div</td></tr>
-              <tr id="s-2"><th scope="row"><code>S2</code></th><td>label</td></tr>
-              <tr id="s-3"><th scope="row"><code>S3</code></th><td>count</td></tr>
-              <tr id="s-4"><th scope="row"><code>S4</code></th><td>counter-value</td></tr>
-              <tr id="s-5"><th scope="row"><code>S5</code></th><td>Count: 0</td></tr>
-              <tr id="s-6"><th scope="row"><code>S6</code></th><td>button</td></tr>
-              <tr id="s-7"><th scope="row"><code>S7</code></th><td>increment</td></tr>
-              <tr id="s-8"><th scope="row"><code>S8</code></th><td>Increment</td></tr>
-              <tr id="s-9"><th scope="row"><code>S9</code></th><td>.counter-value</td></tr>
-              <tr id="s-10"><th scope="row"><code>S10</code></th><td>height</td></tr>
-            </tbody>
-          </table>
-        </div>
+protected override void OnLoad(UiWindow window)
+{
+    Label count = GetControl&lt;Label&gt;("count");
+    Button increment = GetControl&lt;Button&gt;("increment");
+    _count = 7;
+    count.Text = $"Count: {_count}";
+    increment.Click += (_, _) =&gt; count.Text = $"Count: {++_count}";
+}</code></pre>
+        <p>This is the relevant method from the shared <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/Counter/CounterForm.cs"><code>CounterForm.cs</code></a>; the sample form also supplies its window title and size. The window opens showing <code>Count: 7</code>. Clicking Increment changes the retained label to <code>Count: 8</code>.</p>
       </section>
-      <section class="cf-record-panel" aria-labelledby="cf-nodes-heading">
-        <h4 id="cf-nodes-heading">Node records <span>3 records</span></h4>
-        <div class="cf-node-list">
-          <article class="cf-node-record" id="n-0">
-            <h5><a class="cf-ref cf-node" href="#n-0">N0</a> · root</h5>
-            <dl>
-              <dt>Kind</dt><dd><a class="cf-ref cf-string" href="#s-0">S0</a> element</dd>
-              <dt>ID</dt><dd class="cf-neutral-text">−1 (none)</dd>
-              <dt>Tag</dt><dd><a class="cf-ref cf-string" href="#s-1">S1</a> div</dd>
-              <dt>Content</dt><dd><span class="cf-neutral-text">2 items:</span> <a class="cf-ref cf-node" href="#n-1">byte 1 → N1</a>, <a class="cf-ref cf-node" href="#n-2">byte 1 → N2</a></dd>
-            </dl>
-          </article>
-          <article class="cf-node-record" id="n-1">
-            <h5><a class="cf-ref cf-node" href="#n-1">N1</a></h5>
-            <dl>
-              <dt>Kind</dt><dd><a class="cf-ref cf-string" href="#s-2">S2</a> label</dd>
-              <dt>ID</dt><dd><a class="cf-ref cf-string" href="#s-3">S3</a> count</dd>
-              <dt>Tag</dt><dd><a class="cf-ref cf-string" href="#s-2">S2</a> label</dd>
-              <dt>Class</dt><dd><a class="cf-ref cf-string" href="#s-4">S4</a> counter-value</dd>
-              <dt>Content</dt><dd><span class="cf-neutral-text">1 item:</span> byte 2 → <a class="cf-ref cf-string" href="#s-5">S5</a> Count: 0</dd>
-            </dl>
-          </article>
-          <article class="cf-node-record" id="n-2">
-            <h5><a class="cf-ref cf-node" href="#n-2">N2</a></h5>
-            <dl>
-              <dt>Kind</dt><dd><a class="cf-ref cf-string" href="#s-6">S6</a> button</dd>
-              <dt>ID</dt><dd><a class="cf-ref cf-string" href="#s-7">S7</a> increment</dd>
-              <dt>Tag</dt><dd><a class="cf-ref cf-string" href="#s-6">S6</a> button</dd>
-              <dt>Content</dt><dd><span class="cf-neutral-text">1 item:</span> byte 2 → <a class="cf-ref cf-string" href="#s-8">S8</a> Increment</dd>
-            </dl>
-          </article>
-        </div>
-        <details class="cf-optional">
-          <summary>Zero-valued node fields</summary>
-          <p>All three records have boundary flag 0, zero properties, zero inline-style declarations and zero event bindings. N0 and N2 have zero classes. N1’s one class is shown above.</p>
-        </details>
+
+      <section aria-labelledby="counter-build">
+        <h2 id="counter-build">2. Compile and embed the form</h2>
+        <p>Build the Win32 source project from the repository root:</p>
+        <pre><code class="language-powershell">dotnet build samples/Gubb.Counter.Win32/Gubb.Counter.Win32.csproj -c Release</code></pre>
+        <p>The project declares the HTML as <code>GubbStarterForm</code>, with output <code>Counter/CounterForm.gubb</code> and resource name <code>Gubb.Counter.CounterForm.gubb</code>. During the build, <code>Gubb.Starter.Build.targets</code> runs <code>Gubb.Build compile-html</code> with the shared source root and <code>--no-source-map</code>, writes under the project's <code>obj</code> directory, then embeds that output under the declared resource name. The Win32 and Wayland source projects use the same HTML, CSS and resource name; their hosts and renderer choices differ.</p>
+        <p>To inspect the HTML output directly, first build the compiler from this checkout, then run the same compile operation for the Counter input:</p>
+        <pre><code class="language-powershell">dotnet build tools/Gubb.Build/Gubb.Build.csproj -c Release
+dotnet tools/Gubb.Build/bin/Release/net10.0/Gubb.Build.dll compile-html `
+  samples/Shared/Counter/CounterForm.html `
+  samples/Gubb.Counter.Win32/obj/Release/net10.0-windows/Counter/CounterForm.gubb `
+  --no-source-map --project-root samples/Shared</code></pre>
+        <p>The first command builds the compiler; the second writes the compiled form to the same intermediate path used by the Win32 project. The normal project build also compiles its declared XAML and mixed forms; this walkthrough follows only the HTML output. Edit HTML or CSS and rebuild to update the resource. The binary is less directly readable than its source, but it is not encrypted or a security boundary.</p>
       </section>
-    </div>
 
-    <section class="cf-rule-panel" aria-labelledby="cf-rule-heading">
-      <h4 id="cf-rule-heading">Style rule <span>R0</span></h4>
-      <div class="cf-rule-grid" id="r-0">
-        <div><b>Selector text</b><a class="cf-ref cf-string" href="#s-9">S9</a> .counter-value</div>
-        <div><b>Viewport flag</b><span class="cf-neutral-text">0</span></div>
-        <div><b>Branches / parts</b><span class="cf-neutral-text">1 / 1</span></div>
-        <div><b>Relation byte</b><span class="cf-neutral-text">0 (None)</span></div>
-        <div><b>Tests</b><span class="cf-neutral-text">1: kind byte 3 (Class), value <a class="cf-ref cf-string" href="#s-4">S4</a></span></div>
-        <div><b>Declarations</b><span class="cf-neutral-text">1</span></div>
-        <div><b>Property</b><a class="cf-ref cf-string" href="#s-10">S10</a> height</div>
-        <div><b>Declaration</b><span class="cf-neutral-text">kind 1 (Typed), keyword 0 (Value), important 0</span></div>
-        <div class="cf-payload"><b>Payload</b><a class="cf-ref cf-value" href="#r-0">unit byte 1 (Pixels) · Float64 32.0</a></div>
-      </div>
-      <p class="cf-rule-note">The payload type comes from the registered height property; the file does not repeat a LayoutLength type tag here.</p>
-    </section>
+      <section aria-labelledby="counter-bytes">
+        <h2 id="counter-bytes">3. Read the actual resource header and Label record</h2>
+        <p>Compiling the current Counter HTML with the current checkout produces a 1,184-byte file. The opening eight bytes are:</p>
+        <div class="cf-byte-row" aria-label="Compiled form header bytes">
+          <code>47 55 42 42</code><span>magic: <code>GUBB</code></span>
+          <code>08 00</code><span>schema version: 8, unsigned 16-bit little-endian</span>
+          <code>00 00</code><span>reserved header flags: 0</span>
+        </div>
+        <p>The codec then reads the string table and node records. This is node record 1 in that freshly compiled resource, beginning at byte offset 642:</p>
+        <dl class="cf-record">
+          <dt>Kind</dt><dd><code>label</code></dd>
+          <dt>ID</dt><dd><code>count</code></dd>
+          <dt>HTML tag</dt><dd><code>label</code></dd>
+          <dt>Class</dt><dd><code>counter-value</code></dd>
+          <dt>Text content</dt><dd><code>Count: 0</code></dd>
+        </dl>
+        <p>The file contains 39 shared strings and three compiled node records: the root <code>div</code>, this Label and the Increment Button. The loader also preserves source whitespace as text elements, so the compiled node count is not a count of every runtime tree element. CSS declarations are encoded as typed style values and selector data rather than copied as a CSS file for runtime parsing.</p>
+        <p>Schema 8 and these bytes describe the current compiler output, not a promise that future versions will keep the same binary format. Build the forms with the compiler that matches the runtime you ship.</p>
+      </section>
 
-    <details class="cf-source-map">
-      <summary>Source map · count 0 locations</summary>
-      <p>The count field is always stored. Location records follow it when present; each stores: kind, owner index, item index, file string reference, line and column. A zero count means no location records follow.</p>
-    </details>
-  </figure>
+      <section aria-labelledby="counter-load">
+        <h2 id="counter-load">4. Load controls and resolve their styles</h2>
+        <p><code>UiForm</code> opens the embedded resource from the form's assembly using <code>Gubb.Counter.CounterForm.gubb</code>. <code>CompiledUiCodec.Read</code> checks the header, indices, node records and registered values. <code>CompiledUiLoader.PrepareHostedForRoot</code> creates the retained UI instance and its style sheet; <code>UiForm</code> attaches them to the window's root before calling <code>OnLoad</code>.</p>
+        <p>The loader creates the Label and Button as ordinary Gubb controls. The authored CSS rules are resolved against those controls: for example, <code>.counter-value</code> matches the Label's class, and its <code>height: 32px</code> declaration participates in layout. The click handler is a C# delegate attached after loading; delegates and the application's <code>_count</code> field are not stored in the <code>.gubb</code> resource.</p>
+      </section>
 
-  <p>Each section follows the previous one; counts and indices let the reader find its fields. Every string entry starts with a 32-bit byte length, then its UTF-8 bytes. The string pool stores text once, so <a class="cf-ref cf-string" href="#s-4">S4</a> is reused by the label’s class and the selector test. Node content keeps child order and distinguishes a child-node index (byte 1) from a text string reference (byte 2).</p>
-  <p>A typed style value is stored as a compact binary value, not as a CSS string: this example’s pixel length is a unit byte followed by a 64-bit floating-point number. The runtime still creates controls, resolves styles and computes layout as state and window size change. The file contains no C# delegate, model object or final geometry. The Counter button’s click handler is attached by C# after loading.</p>
-</section>
+      <section aria-labelledby="counter-layout-draw">
+        <h2 id="counter-layout-draw">5. Lay out and draw when the window changes</h2>
+        <p>The resource describes controls and style rules, not final pixel positions. When the window's client size changes, Gubb runs layout with the new available bounds. Here <code>width: 100%</code>, <code>height: 100%</code> and the column flex rules keep the form centred as its client area changes; the declared gap and padding still apply.</p>
+        <p>Gubb draws the Label and Button through the selected rendering session. The Win32 Counter defaults to Vulkan and also accepts <code>--renderer gdi</code>; the Wayland Counter uses Vulkan. On a paint, the window updates its current control geometry and captures drawing for that frame. It does not ask a browser to lay out or paint the HTML.</p>
+        <p>Compilation moves supported HTML/CSS parsing and lowering into the build. Loading and validation, style resolution, layout after size or state changes, event handling and painting still happen at runtime. This route avoids parsing the editable HTML/CSS on each form load, at the cost of rebuilding after source changes and inspecting a less readable compiled file. No speed-up or startup-time result is claimed here.</p>
+      </section>
 
-
-
-
-
-
-
-
+      <p class="cf-source-links">Source paths: <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/Counter/CounterForm.html">Counter HTML</a>, <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/Counter/CounterForm.css">Counter CSS</a>, <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/Counter/CounterForm.cs">Counter form code</a>, <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.Counter.Win32/Gubb.Counter.Win32.csproj">Win32 project</a>, <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.Counter.Wayland/Gubb.Counter.Wayland.csproj">Wayland project</a>, <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.Starter/Gubb.Starter.Build.targets">form build target</a>, <a href="https://github.com/tomp502/Gubb/blob/main/src/Gubb.Html/HtmlUiCompiler.cs">HTML compiler</a>, <a href="https://github.com/tomp502/Gubb/blob/main/src/Gubb/Compilation/CompiledUiCodec.cs">compiled-form codec</a>, <a href="https://github.com/tomp502/Gubb/blob/main/src/Gubb/Compilation/CompiledUiLoader.cs">compiled-form loader</a>, <a href="https://github.com/tomp502/Gubb/blob/main/src/Gubb.Hosting/UiForm.cs">form resource loading</a>, and <a href="https://github.com/tomp502/Gubb/blob/main/src/Gubb.Hosting/HostingContracts.cs">window layout and painting</a>.</p>
+      <p>For the source and package build routes, see <a href="build-and-distribute.html">Build and distribute</a>. This page follows the source-checkout build; package availability and package-specific limits are documented separately.</p>
     </article></main>
-    <footer>Gubb 0.8.0 is under construction. APIs and compiled form formats may change; no compatibility guarantee is made.</footer>
+    <footer>Gubb 0.8.1 · APIs and compiled form formats may change.</footer>
   </div>
 </body>
 </html>

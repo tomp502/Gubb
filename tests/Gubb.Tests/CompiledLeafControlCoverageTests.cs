@@ -45,22 +45,24 @@ public sealed class CompiledLeafControlCoverageTests
     }
 
     [Test]
-    public void Generated_binding_capture_rejects_same_object_reinsert_in_attached_form()
+    public void Generated_binding_capture_tracks_same_object_membership_in_attached_form()
     {
         using var root = new UiRoot();
         var form = new UiInstance { Id = "form" };
         var target = new Label { Id = "caption" };
-        form.Add(target);
-        root.Add(form);
+        form.AddChild(target);
+        root.AddChild(form);
         using var coordinator = new ControlCoordinator(root, static () => { });
 
         GeneratedBindingCapture capture = GeneratedBindingCapture.Capture(form, target, "caption");
         Assert.That(capture.IsCurrent(form, target), Is.True);
 
-        Assert.That(form.Remove(target), Is.True);
-        form.Add(target);
-
+        Assert.That(form.RemoveChild(target), Is.True);
         Assert.That(capture.IsCurrent(form, target), Is.False);
+
+        form.AddChild(target);
+
+        Assert.That(capture.IsCurrent(form, target), Is.True);
     }
 
     [Test]
@@ -113,7 +115,7 @@ public sealed class CompiledLeafControlCoverageTests
         ]));
         using PreparedUi prepared = CompiledUiLoader.Prepare(description);
         var hostRoot = new UiRoot();
-        hostRoot.Add(prepared.Instance);
+        hostRoot.AddChild(prepared.Instance);
         using var coordinator = new ControlCoordinator(hostRoot, static () => { });
         var viewport = new LogicalBounds(0, 0, 320, 160);
         coordinator.Update(viewport);
@@ -129,7 +131,7 @@ public sealed class CompiledLeafControlCoverageTests
         panel.Viewport.ScrollTo(0, 500);
         coordinator.Update(viewport);
         Assert.That(panel.Viewport.ScrollOffsetY, Is.EqualTo(120));
-        Assert.That(hostRoot.TryGetLayout(panel.Viewport, out LayoutBox viewportBox), Is.True);
+        Assert.That(hostRoot.TryGetLayoutBounds(panel.Viewport, out LayoutBox viewportBox), Is.True);
         Assert.That(viewportBox.BorderBox.Height, Is.EqualTo(80));
     }
 

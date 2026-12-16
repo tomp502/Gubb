@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark light">
+    <script src="../theme.js"></script>
+    <title>Class CustomControlStyleSnapshot — Gubb API</title>
+    <link rel="stylesheet" href="styles/docfx.css">
+    <link rel="stylesheet" href="../docs.css">
+    <link rel="stylesheet" href="../code.css">
+    <link rel="stylesheet" href="styles/gubb-api.css">
+    <meta property="docfx:navrel" content="toc.html">
+    <meta property="docfx:tocrel" content="toc.html">
+  <meta property="docfx:rel" content="">
+  
+  </head>
+  <body class="api-reference" data-spy="scroll" data-target="#affix" data-offset="120">
+    <a class="skip-link" href="#content">Skip to content</a>
+    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.1</a></header>
+    <div class="docs-layout">
+      <div class="api-sidebar">
+        <div class="api-search">
+          <form role="search" id="search">
+            <label for="search-query">Search API</label>
+            <input type="search" id="search-query" autocomplete="off" placeholder="Search API">
+          </form>
+          <div id="search-results" class="api-search-results" aria-label="API search results">
+            <div class="search-list">Search Results for <span></span></div>
+            <div class="sr-items" role="region" aria-label="Search results" aria-live="polite" tabindex="0"><p class="api-search-loading">Loading search index…</p></div>
+            <ul id="pagination" data-first="First" data-prev="Previous" data-next="Next" data-last="Last"></ul>
+          </div>
+        </div>
+        <nav class="docs-nav" aria-label="Documentation">
+          <a href="../index.html">Docs home</a>
+          <a href="index.html" aria-current="page">API reference</a>
+          <details class="api-type-menu">
+            <summary>Browse API types</summary>
+            <div class="sidenav hide-when-search" id="sidetoggle">
+              <div id="sidetoc"></div>
+            </div>
+          </details>
+          <details class="guide-menu" open>
+            <summary>Guides</summary>
+            <details class="guide-group">
+              <summary>Get started</summary>
+              <a href="../first-application.html">Your first Gubb app</a>
+              <a href="../form-authoring.html">Three ways to build a form</a>
+              <a href="../layout.html">Let the form resize</a>
+              <a href="../settings-form.html">Settings form</a>
+              <a href="../calculator.html">Calculator</a>
+              <a href="../build-and-distribute.html">Build and distribute</a>
+            </details>
+            <details class="guide-group">
+              <summary>Basics</summary>
+              <a href="../button.html">Button</a>
+              <a href="../label.html">Label</a>
+              <a href="../link-label.html">LinkLabel</a>
+              <a href="../check-box.html">CheckBox</a>
+              <a href="../radio-button.html">RadioButton</a>
+              <a href="../toggle-button.html">ToggleButton</a>
+            </details>
+            <details class="guide-group">
+              <summary>Text &amp; input</summary>
+              <a href="../text-box.html">TextBox</a>
+              <a href="../text-editor.html">TextEditor</a>
+              <a href="../numeric-up-down.html">NumericUpDown</a>
+              <a href="../domain-up-down.html">DomainUpDown</a>
+              <a href="../combo-box.html">ComboBox</a>
+              <a href="../drop-down-list.html">DropDownList</a>
+              <a href="../date-picker.html">DatePicker</a>
+              <a href="../calendar.html">Calendar</a>
+              <a href="../time-picker.html">TimePicker</a>
+              <a href="../colour-field.html">ColourField</a>
+              <a href="../colour-picker.html">ColourPicker</a>
+              <a href="../slider.html">Slider</a>
+            </details>
+            <details class="guide-group">
+              <summary>Lists &amp; data</summary>
+              <a href="../list-box.html">ListBox</a>
+              <a href="../list-view.html">ListView</a>
+              <a href="../tree-view.html">TreeView</a>
+              <a href="../data-grid.html">DataGrid</a>
+              <a href="../property-grid.html">PropertyGrid</a>
+            </details>
+            <details class="guide-group">
+              <summary>Display &amp; commands</summary>
+              <a href="../progress-bar.html">ProgressBar</a>
+              <a href="../image.html">Image</a>
+              <a href="../rectangle.html">Rectangle</a>
+              <a href="../rich-text-view.html">RichTextView</a>
+              <a href="../tool-bar.html">ToolBar</a>
+              <a href="../status-bar.html">StatusBar</a>
+              <a href="../bar-chart.html">BarChart</a>
+            </details>
+            <details class="guide-group">
+              <summary>Containers &amp; custom views</summary>
+              <a href="../tab-view.html">TabView</a>
+              <a href="../group-box.html">GroupBox</a>
+              <a href="../expander.html">Expander</a>
+              <a href="../split-container.html">SplitContainer</a>
+              <a href="../scroll-panel.html">ScrollPanel</a>
+              <a href="../scroll-bar.html">ScrollBar</a>
+              <a href="../scroll-viewport.html">ScrollViewport</a>
+              <a href="../custom-control.html">CustomControl</a>
+              <a href="../ui-file-browser.html">UiFileBrowser</a>
+              <a href="../ui-preview.html">UiPreview</a>
+              <a href="../vulkan-canvas-control.html">VulkanCanvasControl</a>
+              <a href="../hosted-vulkan-control.html">HostedVulkanControl</a>
+            </details>
+            <details class="guide-group">
+              <summary>Application guides</summary>
+              <a href="../components.html">Components</a>
+              <a href="../events.html">Events</a>
+              <a href="../binding.html">Binding</a>
+              <a href="../styling.html">Styling</a>
+              <a href="../themes-and-frames.html">Themes and frames</a>
+              <a href="../windows.html">Windows</a>
+              <a href="../designer.html">Designer</a>
+              <a href="../testing.html">Testing with UiPilot</a>
+              <a href="../recipes.html">Application recipes</a>
+              <a href="../compiled-format.html">Compiled form format</a>
+              <a href="../reference.html">Quick reference</a>
+            </details>
+          </details>
+          <a href="third-party-notices.html">Third-party notices</a>
+          <div id="navbar" class="docfx-navbar-contract" aria-hidden="true" style="display:none"><ul></ul></div>
+        </nav>
+      </div>
+      <main id="content" tabindex="-1" role="main">
+        <div class="api-page">
+          <div class="api-content-layout">
+            <details class="api-member-menu">
+              <summary>On this page</summary>
+              <nav class="bs-docs-sidebar" id="affix" aria-label="Members on this page">
+                <h5>In this article</h5>
+                <div></div>
+              </nav>
+            </details>
+            <div class="article"><article class="content wrap" id="_content" data-uid="Gubb.Controls.CustomControlStyleSnapshot">
+
+
+
+  <h1 id="Gubb_Controls_CustomControlStyleSnapshot" data-uid="Gubb.Controls.CustomControlStyleSnapshot" class="text-break">Class CustomControlStyleSnapshot</h1>
+  <div class="markdown level0 summary"><p>Read-only resolved CSS and layout values available to custom measurement and drawing code.</p>
+</div>
+  <div class="markdown level0 conceptual"></div>
+  <div class="inheritance">
+    <h5>Inheritance</h5>
+    <div class="level0"><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object">object</a></div>
+    <div class="level1"><span class="xref">CustomControlStyleSnapshot</span></div>
+  </div>
+  <div class="inheritedMembers">
+    <h5>Inherited Members</h5>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals(system-object)">object.Equals(object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals(system-object-system-object)">object.Equals(object, object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.gethashcode">object.GetHashCode()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.gettype">object.GetType()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.referenceequals">object.ReferenceEquals(object, object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.tostring">object.ToString()</a>
+    </div>
+  </div>
+  <h6><strong>Namespace</strong>: <span class="xref">Gubb</span>.<a class="xref" href="Gubb.Controls.html">Controls</a></h6>
+  <h6><strong>Assembly</strong>: Gubb.dll</h6>
+  <h5 id="Gubb_Controls_CustomControlStyleSnapshot_syntax">Syntax</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public sealed class CustomControlStyleSnapshot</code></pre>
+  </div>
+  <h5 id="Gubb_Controls_CustomControlStyleSnapshot_remarks"><strong>Remarks</strong></h5>
+  <div class="markdown level0 remarks"><p>Lengths retain their <a class="xref" href="Gubb.Layout.LayoutLength.html">LayoutLength</a> units. Padding values are logical distances.</p>
+</div>
+  <h3 id="properties">Properties
+</h3>
+  <a id="Gubb_Controls_CustomControlStyleSnapshot_BackgroundColor_" data-uid="Gubb.Controls.CustomControlStyleSnapshot.BackgroundColor*"></a>
+  <h4 id="Gubb_Controls_CustomControlStyleSnapshot_BackgroundColor" data-uid="Gubb.Controls.CustomControlStyleSnapshot.BackgroundColor">BackgroundColor</h4>
+  <div class="markdown level1 summary"><p>Gets the optional resolved background colour, including alpha.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public RgbaColor? BackgroundColor { get; }</code></pre>
+  </div>
+  <a id="Gubb_Controls_CustomControlStyleSnapshot_BorderBottomColor_" data-uid="Gubb.Controls.CustomControlStyleSnapshot.BorderBottomColor*"></a>
+  <h4 id="Gubb_Controls_CustomControlStyleSnapshot_BorderBottomColor" data-uid="Gubb.Controls.CustomControlStyleSnapshot.BorderBottomColor">BorderBottomColor</h4>
+  <div class="markdown level1 summary"><p>Gets the optional resolved bottom border colour.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public RgbColor? BorderBottomColor { get; }</code></pre>
+  </div>
+  <a id="Gubb_Controls_CustomControlStyleSnapshot_BorderBottomWidth_" data-uid="Gubb.Controls.CustomControlStyleSnapshot.BorderBottomWidth*"></a>
+  <h4 id="Gubb_Controls_CustomControlStyleSnapshot_BorderBottomWidth" data-uid="Gubb.Controls.CustomControlStyleSnapshot.BorderBottomWidth">BorderBottomWidth</h4>
+  <div class="markdown level1 summary"><p>Gets the resolved bottom border width.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public LayoutLength BorderBottomWidth { get; }</code></pre>
+  </div>
+  <a id="Gubb_Controls_CustomControlStyleSnapshot_BorderLeftColor_" data-uid="Gubb.Controls.CustomControlStyleSnapshot.BorderLeftColor*"></a>
+  <h4 id="Gubb_Controls_CustomControlStyleSnapshot_BorderLeftColor" data-uid="Gubb.Controls.CustomControlStyleSnapshot.BorderLeftColor">BorderLeftColor</h4>
+  <div class="markdown level1 summary"><p>Gets the optional resolved left border colour.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public RgbColor? BorderLeftColor { get; }</code></pre>
+  </div>
+  <a id="Gubb_Controls_CustomControlStyleSnapshot_BorderLeftWidth_" data-uid="Gubb.Controls.CustomControlStyleSnapshot.BorderLeftWidth*"></a>
+  <h4 id="Gubb_Controls_CustomControlStyleSnapshot_BorderLeftWidth" data-uid="Gubb.Controls.CustomControlStyleSnapshot.BorderLeftWidth">BorderLeftWidth</h4>
+  <div class="markdown level1 summary"><p>Gets the resolved left border width.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public LayoutLength BorderLeftWidth { get; }</code></pre>
+  </div>
+  <a id="Gubb_Controls_CustomControlStyleSnapshot_BorderRadius_" data-uid="Gubb.Controls.CustomControlStyleSnapshot.BorderRadius*"></a>
+  <h4 id="Gubb_Controls_CustomControlStyleSnapshot_BorderRadius" data-uid="Gubb.Controls.CustomControlStyleSnapshot.BorderRadius">BorderRadius</h4>
+  <div class="markdown level1 summary"><p>Gets the resolved corner radius in logical units.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public double BorderRadius { get; }</code></pre>
+  </div>
+  <a id="Gubb_Controls_CustomControlStyleSnapshot_BorderRightColor_" data-uid="Gubb.Controls.CustomControlStyleSnapshot.BorderRightColor*"></a>
+  <h4 id="Gubb_Controls_CustomControlStyleSnapshot_BorderRightColor" data-uid="Gubb.Controls.CustomControlStyleSnapshot.BorderRightColor">BorderRightColor</h4>
+  <div class="markdown level1 summary"><p>Gets the optional resolved right border colour.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public RgbColor? BorderRightColor { get; }</code></pre>
+  </div>
+  <a id="Gubb_Controls_CustomControlStyleSnapshot_BorderRightWidth_" data-uid="Gubb.Controls.CustomControlStyleSnapshot.BorderRightWidth*"></a>
+  <h4 id="Gubb_Controls_CustomControlStyleSnapshot_BorderRightWidth" data-uid="Gubb.Controls.CustomControlStyleSnapshot.BorderRightWidth">BorderRightWidth</h4>
+  <div class="markdown level1 summary"><p>Gets the resolved right border width.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public LayoutLength BorderRightWidth { get; }</code></pre>
+  </div>
+  <a id="Gubb_Controls_CustomControlStyleSnapshot_BorderTopColor_" data-uid="Gubb.Controls.CustomControlStyleSnapshot.BorderTopColor*"></a>
+  <h4 id="Gubb_Controls_CustomControlStyleSnapshot_BorderTopColor" data-uid="Gubb.Controls.CustomControlStyleSnapshot.BorderTopColor">BorderTopColor</h4>
+  <div class="markdown level1 summary"><p>Gets the optional resolved top border colour.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public RgbColor? BorderTopColor { get; }</code></pre>
+  </div>
+  <a id="Gubb_Controls_CustomControlStyleSnapshot_BorderTopWidth_" data-uid="Gubb.Controls.CustomControlStyleSnapshot.BorderTopWidth*"></a>
+  <h4 id="Gubb_Controls_CustomControlStyleSnapshot_BorderTopWidth" data-uid="Gubb.Controls.CustomControlStyleSnapshot.BorderTopWidth">BorderTopWidth</h4>
+  <div class="markdown level1 summary"><p>Gets the resolved top border width.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public LayoutLength BorderTopWidth { get; }</code></pre>
+  </div>
+  <a id="Gubb_Controls_CustomControlStyleSnapshot_Color_" data-uid="Gubb.Controls.CustomControlStyleSnapshot.Color*"></a>
+  <h4 id="Gubb_Controls_CustomControlStyleSnapshot_Color" data-uid="Gubb.Controls.CustomControlStyleSnapshot.Color">Color</h4>
+  <div class="markdown level1 summary"><p>Gets the resolved text colour.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public RgbColor Color { get; }</code></pre>
+  </div>
+  <a id="Gubb_Controls_CustomControlStyleSnapshot_FontFamily_" data-uid="Gubb.Controls.CustomControlStyleSnapshot.FontFamily*"></a>
+  <h4 id="Gubb_Controls_CustomControlStyleSnapshot_FontFamily" data-uid="Gubb.Controls.CustomControlStyleSnapshot.FontFamily">FontFamily</h4>
+  <div class="markdown level1 summary"><p>Gets the resolved font family, or <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a> when no family is selected.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public string? FontFamily { get; }</code></pre>
+  </div>
+  <a id="Gubb_Controls_CustomControlStyleSnapshot_FontSize_" data-uid="Gubb.Controls.CustomControlStyleSnapshot.FontSize*"></a>
+  <h4 id="Gubb_Controls_CustomControlStyleSnapshot_FontSize" data-uid="Gubb.Controls.CustomControlStyleSnapshot.FontSize">FontSize</h4>
+  <div class="markdown level1 summary"><p>Gets the resolved font size in logical units.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public double FontSize { get; }</code></pre>
+  </div>
+  <a id="Gubb_Controls_CustomControlStyleSnapshot_FontWeight_" data-uid="Gubb.Controls.CustomControlStyleSnapshot.FontWeight*"></a>
+  <h4 id="Gubb_Controls_CustomControlStyleSnapshot_FontWeight" data-uid="Gubb.Controls.CustomControlStyleSnapshot.FontWeight">FontWeight</h4>
+  <div class="markdown level1 summary"><p>Gets the resolved font weight.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public FontWeight FontWeight { get; }</code></pre>
+  </div>
+  <a id="Gubb_Controls_CustomControlStyleSnapshot_Height_" data-uid="Gubb.Controls.CustomControlStyleSnapshot.Height*"></a>
+  <h4 id="Gubb_Controls_CustomControlStyleSnapshot_Height" data-uid="Gubb.Controls.CustomControlStyleSnapshot.Height">Height</h4>
+  <div class="markdown level1 summary"><p>Gets the resolved height constraint.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public LayoutLength Height { get; }</code></pre>
+  </div>
+  <a id="Gubb_Controls_CustomControlStyleSnapshot_MaxHeight_" data-uid="Gubb.Controls.CustomControlStyleSnapshot.MaxHeight*"></a>
+  <h4 id="Gubb_Controls_CustomControlStyleSnapshot_MaxHeight" data-uid="Gubb.Controls.CustomControlStyleSnapshot.MaxHeight">MaxHeight</h4>
+  <div class="markdown level1 summary"><p>Gets the resolved maximum height constraint.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public LayoutLength MaxHeight { get; }</code></pre>
+  </div>
+  <a id="Gubb_Controls_CustomControlStyleSnapshot_MaxWidth_" data-uid="Gubb.Controls.CustomControlStyleSnapshot.MaxWidth*"></a>
+  <h4 id="Gubb_Controls_CustomControlStyleSnapshot_MaxWidth" data-uid="Gubb.Controls.CustomControlStyleSnapshot.MaxWidth">MaxWidth</h4>
+  <div class="markdown level1 summary"><p>Gets the resolved maximum width constraint.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public LayoutLength MaxWidth { get; }</code></pre>
+  </div>
+  <a id="Gubb_Controls_CustomControlStyleSnapshot_MinHeight_" data-uid="Gubb.Controls.CustomControlStyleSnapshot.MinHeight*"></a>
+  <h4 id="Gubb_Controls_CustomControlStyleSnapshot_MinHeight" data-uid="Gubb.Controls.CustomControlStyleSnapshot.MinHeight">MinHeight</h4>
+  <div class="markdown level1 summary"><p>Gets the resolved minimum height constraint.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public LayoutLength MinHeight { get; }</code></pre>
+  </div>
+  <a id="Gubb_Controls_CustomControlStyleSnapshot_MinWidth_" data-uid="Gubb.Controls.CustomControlStyleSnapshot.MinWidth*"></a>
+  <h4 id="Gubb_Controls_CustomControlStyleSnapshot_MinWidth" data-uid="Gubb.Controls.CustomControlStyleSnapshot.MinWidth">MinWidth</h4>
+  <div class="markdown level1 summary"><p>Gets the resolved minimum width constraint.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public LayoutLength MinWidth { get; }</code></pre>
+  </div>
+  <a id="Gubb_Controls_CustomControlStyleSnapshot_PaddingBottom_" data-uid="Gubb.Controls.CustomControlStyleSnapshot.PaddingBottom*"></a>
+  <h4 id="Gubb_Controls_CustomControlStyleSnapshot_PaddingBottom" data-uid="Gubb.Controls.CustomControlStyleSnapshot.PaddingBottom">PaddingBottom</h4>
+  <div class="markdown level1 summary"><p>Gets the resolved bottom padding in logical units.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public double PaddingBottom { get; }</code></pre>
+  </div>
+  <a id="Gubb_Controls_CustomControlStyleSnapshot_PaddingLeft_" data-uid="Gubb.Controls.CustomControlStyleSnapshot.PaddingLeft*"></a>
+  <h4 id="Gubb_Controls_CustomControlStyleSnapshot_PaddingLeft" data-uid="Gubb.Controls.CustomControlStyleSnapshot.PaddingLeft">PaddingLeft</h4>
+  <div class="markdown level1 summary"><p>Gets the resolved left padding in logical units.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public double PaddingLeft { get; }</code></pre>
+  </div>
+  <a id="Gubb_Controls_CustomControlStyleSnapshot_PaddingRight_" data-uid="Gubb.Controls.CustomControlStyleSnapshot.PaddingRight*"></a>
+  <h4 id="Gubb_Controls_CustomControlStyleSnapshot_PaddingRight" data-uid="Gubb.Controls.CustomControlStyleSnapshot.PaddingRight">PaddingRight</h4>
+  <div class="markdown level1 summary"><p>Gets the resolved right padding in logical units.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public double PaddingRight { get; }</code></pre>
+  </div>
+  <a id="Gubb_Controls_CustomControlStyleSnapshot_PaddingTop_" data-uid="Gubb.Controls.CustomControlStyleSnapshot.PaddingTop*"></a>
+  <h4 id="Gubb_Controls_CustomControlStyleSnapshot_PaddingTop" data-uid="Gubb.Controls.CustomControlStyleSnapshot.PaddingTop">PaddingTop</h4>
+  <div class="markdown level1 summary"><p>Gets the resolved top padding in logical units.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public double PaddingTop { get; }</code></pre>
+  </div>
+  <a id="Gubb_Controls_CustomControlStyleSnapshot_Width_" data-uid="Gubb.Controls.CustomControlStyleSnapshot.Width*"></a>
+  <h4 id="Gubb_Controls_CustomControlStyleSnapshot_Width" data-uid="Gubb.Controls.CustomControlStyleSnapshot.Width">Width</h4>
+  <div class="markdown level1 summary"><p>Gets the resolved width constraint.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public LayoutLength Width { get; }</code></pre>
+  </div>
+
+</article></div>
+          </div>
+        </div>
+        <footer>Gubb 0.8.1 · APIs and compiled form formats may change.</footer>
+      </main>
+    </div>
+    <script src="styles/docfx.vendor.min.js"></script>
+    <script src="styles/main.js"></script>
+    <script src="styles/docfx.js"></script>
+  </body>
+</html>

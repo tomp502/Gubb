@@ -1,0 +1,459 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark light">
+    <script src="../theme.js"></script>
+    <title>Class GubbTestReceipt — Gubb API</title>
+    <link rel="stylesheet" href="styles/docfx.css">
+    <link rel="stylesheet" href="../docs.css">
+    <link rel="stylesheet" href="../code.css">
+    <link rel="stylesheet" href="styles/gubb-api.css">
+    <meta property="docfx:navrel" content="toc.html">
+    <meta property="docfx:tocrel" content="toc.html">
+  <meta property="docfx:rel" content="">
+  
+  </head>
+  <body class="api-reference" data-spy="scroll" data-target="#affix" data-offset="120">
+    <a class="skip-link" href="#content">Skip to content</a>
+    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.1</a></header>
+    <div class="docs-layout">
+      <div class="api-sidebar">
+        <div class="api-search">
+          <form role="search" id="search">
+            <label for="search-query">Search API</label>
+            <input type="search" id="search-query" autocomplete="off" placeholder="Search API">
+          </form>
+          <div id="search-results" class="api-search-results" aria-label="API search results">
+            <div class="search-list">Search Results for <span></span></div>
+            <div class="sr-items" role="region" aria-label="Search results" aria-live="polite" tabindex="0"><p class="api-search-loading">Loading search index…</p></div>
+            <ul id="pagination" data-first="First" data-prev="Previous" data-next="Next" data-last="Last"></ul>
+          </div>
+        </div>
+        <nav class="docs-nav" aria-label="Documentation">
+          <a href="../index.html">Docs home</a>
+          <a href="index.html" aria-current="page">API reference</a>
+          <details class="api-type-menu">
+            <summary>Browse API types</summary>
+            <div class="sidenav hide-when-search" id="sidetoggle">
+              <div id="sidetoc"></div>
+            </div>
+          </details>
+          <details class="guide-menu" open>
+            <summary>Guides</summary>
+            <details class="guide-group">
+              <summary>Get started</summary>
+              <a href="../first-application.html">Your first Gubb app</a>
+              <a href="../form-authoring.html">Three ways to build a form</a>
+              <a href="../layout.html">Let the form resize</a>
+              <a href="../settings-form.html">Settings form</a>
+              <a href="../calculator.html">Calculator</a>
+              <a href="../build-and-distribute.html">Build and distribute</a>
+            </details>
+            <details class="guide-group">
+              <summary>Basics</summary>
+              <a href="../button.html">Button</a>
+              <a href="../label.html">Label</a>
+              <a href="../link-label.html">LinkLabel</a>
+              <a href="../check-box.html">CheckBox</a>
+              <a href="../radio-button.html">RadioButton</a>
+              <a href="../toggle-button.html">ToggleButton</a>
+            </details>
+            <details class="guide-group">
+              <summary>Text &amp; input</summary>
+              <a href="../text-box.html">TextBox</a>
+              <a href="../text-editor.html">TextEditor</a>
+              <a href="../numeric-up-down.html">NumericUpDown</a>
+              <a href="../domain-up-down.html">DomainUpDown</a>
+              <a href="../combo-box.html">ComboBox</a>
+              <a href="../drop-down-list.html">DropDownList</a>
+              <a href="../date-picker.html">DatePicker</a>
+              <a href="../calendar.html">Calendar</a>
+              <a href="../time-picker.html">TimePicker</a>
+              <a href="../colour-field.html">ColourField</a>
+              <a href="../colour-picker.html">ColourPicker</a>
+              <a href="../slider.html">Slider</a>
+            </details>
+            <details class="guide-group">
+              <summary>Lists &amp; data</summary>
+              <a href="../list-box.html">ListBox</a>
+              <a href="../list-view.html">ListView</a>
+              <a href="../tree-view.html">TreeView</a>
+              <a href="../data-grid.html">DataGrid</a>
+              <a href="../property-grid.html">PropertyGrid</a>
+            </details>
+            <details class="guide-group">
+              <summary>Display &amp; commands</summary>
+              <a href="../progress-bar.html">ProgressBar</a>
+              <a href="../image.html">Image</a>
+              <a href="../rectangle.html">Rectangle</a>
+              <a href="../rich-text-view.html">RichTextView</a>
+              <a href="../tool-bar.html">ToolBar</a>
+              <a href="../status-bar.html">StatusBar</a>
+              <a href="../bar-chart.html">BarChart</a>
+            </details>
+            <details class="guide-group">
+              <summary>Containers &amp; custom views</summary>
+              <a href="../tab-view.html">TabView</a>
+              <a href="../group-box.html">GroupBox</a>
+              <a href="../expander.html">Expander</a>
+              <a href="../split-container.html">SplitContainer</a>
+              <a href="../scroll-panel.html">ScrollPanel</a>
+              <a href="../scroll-bar.html">ScrollBar</a>
+              <a href="../scroll-viewport.html">ScrollViewport</a>
+              <a href="../custom-control.html">CustomControl</a>
+              <a href="../ui-file-browser.html">UiFileBrowser</a>
+              <a href="../ui-preview.html">UiPreview</a>
+              <a href="../vulkan-canvas-control.html">VulkanCanvasControl</a>
+              <a href="../hosted-vulkan-control.html">HostedVulkanControl</a>
+            </details>
+            <details class="guide-group">
+              <summary>Application guides</summary>
+              <a href="../components.html">Components</a>
+              <a href="../events.html">Events</a>
+              <a href="../binding.html">Binding</a>
+              <a href="../styling.html">Styling</a>
+              <a href="../themes-and-frames.html">Themes and frames</a>
+              <a href="../windows.html">Windows</a>
+              <a href="../designer.html">Designer</a>
+              <a href="../testing.html">Testing with UiPilot</a>
+              <a href="../recipes.html">Application recipes</a>
+              <a href="../compiled-format.html">Compiled form format</a>
+              <a href="../reference.html">Quick reference</a>
+            </details>
+          </details>
+          <a href="third-party-notices.html">Third-party notices</a>
+          <div id="navbar" class="docfx-navbar-contract" aria-hidden="true" style="display:none"><ul></ul></div>
+        </nav>
+      </div>
+      <main id="content" tabindex="-1" role="main">
+        <div class="api-page">
+          <div class="api-content-layout">
+            <details class="api-member-menu">
+              <summary>On this page</summary>
+              <nav class="bs-docs-sidebar" id="affix" aria-label="Members on this page">
+                <h5>In this article</h5>
+                <div></div>
+              </nav>
+            </details>
+            <div class="article"><article class="content wrap" id="_content" data-uid="Gubb.UiPilot.GubbTestReceipt">
+
+
+
+  <h1 id="Gubb_UiPilot_GubbTestReceipt" data-uid="Gubb.UiPilot.GubbTestReceipt" class="text-break">Class GubbTestReceipt</h1>
+  <div class="markdown level0 summary"><p>Run outcome, child process, action steps and cleanup evidence.</p>
+</div>
+  <div class="markdown level0 conceptual"></div>
+  <div class="inheritance">
+    <h5>Inheritance</h5>
+    <div class="level0"><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object">object</a></div>
+    <div class="level1"><span class="xref">GubbTestReceipt</span></div>
+  </div>
+  <div class="implements">
+    <h5>Implements</h5>
+    <div><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.iequatable-1">IEquatable</a>&lt;<a class="xref" href="Gubb.UiPilot.GubbTestReceipt.html">GubbTestReceipt</a>&gt;</div>
+  </div>
+  <div class="inheritedMembers">
+    <h5>Inherited Members</h5>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals(system-object)">object.Equals(object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals(system-object-system-object)">object.Equals(object, object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.gethashcode">object.GetHashCode()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.gettype">object.GetType()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.referenceequals">object.ReferenceEquals(object, object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.tostring">object.ToString()</a>
+    </div>
+  </div>
+  <h6><strong>Namespace</strong>: <span class="xref">Gubb</span>.<a class="xref" href="Gubb.UiPilot.html">UiPilot</a></h6>
+  <h6><strong>Assembly</strong>: Gubb.UiPilot.dll</h6>
+  <h5 id="Gubb_UiPilot_GubbTestReceipt_syntax">Syntax</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public sealed record GubbTestReceipt : IEquatable&lt;GubbTestReceipt&gt;</code></pre>
+  </div>
+  <h5 id="Gubb_UiPilot_GubbTestReceipt_remarks"><strong>Remarks</strong></h5>
+  <div class="markdown level0 remarks"><p>Exceptions from a run carry this receipt through <a class="xref" href="Gubb.UiPilot.GubbTest.html#Gubb_UiPilot_GubbTest_GetReceipt_System_Exception_">GetReceipt(Exception)</a>. Counts distinguish attempted input from successfully inserted input.</p>
+</div>
+  <h3 id="constructors">Constructors
+</h3>
+  <a id="Gubb_UiPilot_GubbTestReceipt__ctor_" data-uid="Gubb.UiPilot.GubbTestReceipt.#ctor*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestReceipt__ctor_System_String_System_String_System_String_System_String_System_String_System_Nullable_System_UInt32__System_Nullable_System_Int32__Gubb_UiPilot_GubbTestWindowInfo_System_Collections_Generic_IReadOnlyList_Gubb_UiPilot_GubbTestStep__System_Boolean_System_Boolean_System_Collections_Generic_IReadOnlyList_System_String__System_String_System_String_" data-uid="Gubb.UiPilot.GubbTestReceipt.#ctor(System.String,System.String,System.String,System.String,System.String,System.Nullable{System.UInt32},System.Nullable{System.Int32},Gubb.UiPilot.GubbTestWindowInfo,System.Collections.Generic.IReadOnlyList{Gubb.UiPilot.GubbTestStep},System.Boolean,System.Boolean,System.Collections.Generic.IReadOnlyList{System.String},System.String,System.String)">GubbTestReceipt(string, string, string?, string, string, uint?, int?, GubbTestWindowInfo?, IReadOnlyList&lt;GubbTestStep&gt;, bool, bool, IReadOnlyList&lt;string&gt;, string, string)</h4>
+  <div class="markdown level1 summary"><p>Run outcome, child process, action steps and cleanup evidence.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public GubbTestReceipt(string Outcome, string Phase, string? Error, string Executable, string WorkingDirectory, uint? ChildProcessId, int? ChildExitCode, GubbTestWindowInfo? Window, IReadOnlyList&lt;GubbTestStep&gt; Steps, bool CloseRequested, bool ForcedTermination, IReadOnlyList&lt;string&gt; CleanupErrors, string StandardOutput, string StandardError)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">Outcome</span></td>
+        <td><p>Passed, failed or cancelled run outcome.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">Phase</span></td>
+        <td><p>Phase reached when the run completed or failed.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">Error</span></td>
+        <td><p>Sanitised failure message, or null after success.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">Executable</span></td>
+        <td><p>Resolved executable path.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">WorkingDirectory</span></td>
+        <td><p>Resolved child working directory.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.uint32">uint</a>?</td>
+        <td><span class="parametername">ChildProcessId</span></td>
+        <td><p>Child process ID when a process was started.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int32">int</a>?</td>
+        <td><span class="parametername">ChildExitCode</span></td>
+        <td><p>Child exit code when it exited.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="Gubb.UiPilot.GubbTestWindowInfo.html">GubbTestWindowInfo</a></td>
+        <td><span class="parametername">Window</span></td>
+        <td><p>Authenticated main-window facts when observed.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1">IReadOnlyList</a>&lt;<a class="xref" href="Gubb.UiPilot.GubbTestStep.html">GubbTestStep</a>&gt;</td>
+        <td><span class="parametername">Steps</span></td>
+        <td><p>Action steps in execution order, including attempted and inserted input counts.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></td>
+        <td><span class="parametername">CloseRequested</span></td>
+        <td><p>Whether ordinary close was requested.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></td>
+        <td><span class="parametername">ForcedTermination</span></td>
+        <td><p>Whether cleanup had to terminate the child.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1">IReadOnlyList</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a>&gt;</td>
+        <td><span class="parametername">CleanupErrors</span></td>
+        <td><p>Cleanup failures observed while retiring owned resources.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">StandardOutput</span></td>
+        <td><p>Captured and sanitised child standard output.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">StandardError</span></td>
+        <td><p>Captured and sanitised child standard error.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_UiPilot_GubbTestReceipt__ctor_System_String_System_String_System_String_System_String_System_String_System_Nullable_System_UInt32__System_Nullable_System_Int32__Gubb_UiPilot_GubbTestWindowInfo_System_Collections_Generic_IReadOnlyList_Gubb_UiPilot_GubbTestStep__System_Boolean_System_Boolean_System_Collections_Generic_IReadOnlyList_System_String__System_String_System_String__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Exceptions from a run carry this receipt through <a class="xref" href="Gubb.UiPilot.GubbTest.html#Gubb_UiPilot_GubbTest_GetReceipt_System_Exception_">GetReceipt(Exception)</a>. Counts distinguish attempted input from successfully inserted input.</p>
+</div>
+  <h3 id="properties">Properties
+</h3>
+  <a id="Gubb_UiPilot_GubbTestReceipt_ChildExitCode_" data-uid="Gubb.UiPilot.GubbTestReceipt.ChildExitCode*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestReceipt_ChildExitCode" data-uid="Gubb.UiPilot.GubbTestReceipt.ChildExitCode">ChildExitCode</h4>
+  <div class="markdown level1 summary"><p>Child exit code when it exited.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public int? ChildExitCode { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_UiPilot_GubbTestReceipt_ChildProcessId_" data-uid="Gubb.UiPilot.GubbTestReceipt.ChildProcessId*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestReceipt_ChildProcessId" data-uid="Gubb.UiPilot.GubbTestReceipt.ChildProcessId">ChildProcessId</h4>
+  <div class="markdown level1 summary"><p>Child process ID when a process was started.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public uint? ChildProcessId { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_UiPilot_GubbTestReceipt_CleanupErrors_" data-uid="Gubb.UiPilot.GubbTestReceipt.CleanupErrors*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestReceipt_CleanupErrors" data-uid="Gubb.UiPilot.GubbTestReceipt.CleanupErrors">CleanupErrors</h4>
+  <div class="markdown level1 summary"><p>Cleanup failures observed while retiring owned resources.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public IReadOnlyList&lt;string&gt; CleanupErrors { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_UiPilot_GubbTestReceipt_CloseRequested_" data-uid="Gubb.UiPilot.GubbTestReceipt.CloseRequested*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestReceipt_CloseRequested" data-uid="Gubb.UiPilot.GubbTestReceipt.CloseRequested">CloseRequested</h4>
+  <div class="markdown level1 summary"><p>Whether ordinary close was requested.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public bool CloseRequested { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_UiPilot_GubbTestReceipt_Error_" data-uid="Gubb.UiPilot.GubbTestReceipt.Error*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestReceipt_Error" data-uid="Gubb.UiPilot.GubbTestReceipt.Error">Error</h4>
+  <div class="markdown level1 summary"><p>Sanitised failure message, or null after success.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public string? Error { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_UiPilot_GubbTestReceipt_Executable_" data-uid="Gubb.UiPilot.GubbTestReceipt.Executable*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestReceipt_Executable" data-uid="Gubb.UiPilot.GubbTestReceipt.Executable">Executable</h4>
+  <div class="markdown level1 summary"><p>Resolved executable path.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public string Executable { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_UiPilot_GubbTestReceipt_ForcedTermination_" data-uid="Gubb.UiPilot.GubbTestReceipt.ForcedTermination*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestReceipt_ForcedTermination" data-uid="Gubb.UiPilot.GubbTestReceipt.ForcedTermination">ForcedTermination</h4>
+  <div class="markdown level1 summary"><p>Whether cleanup had to terminate the child.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public bool ForcedTermination { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_UiPilot_GubbTestReceipt_Outcome_" data-uid="Gubb.UiPilot.GubbTestReceipt.Outcome*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestReceipt_Outcome" data-uid="Gubb.UiPilot.GubbTestReceipt.Outcome">Outcome</h4>
+  <div class="markdown level1 summary"><p>Passed, failed or cancelled run outcome.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public string Outcome { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_UiPilot_GubbTestReceipt_Phase_" data-uid="Gubb.UiPilot.GubbTestReceipt.Phase*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestReceipt_Phase" data-uid="Gubb.UiPilot.GubbTestReceipt.Phase">Phase</h4>
+  <div class="markdown level1 summary"><p>Phase reached when the run completed or failed.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public string Phase { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_UiPilot_GubbTestReceipt_StandardError_" data-uid="Gubb.UiPilot.GubbTestReceipt.StandardError*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestReceipt_StandardError" data-uid="Gubb.UiPilot.GubbTestReceipt.StandardError">StandardError</h4>
+  <div class="markdown level1 summary"><p>Captured and sanitised child standard error.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public string StandardError { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_UiPilot_GubbTestReceipt_StandardOutput_" data-uid="Gubb.UiPilot.GubbTestReceipt.StandardOutput*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestReceipt_StandardOutput" data-uid="Gubb.UiPilot.GubbTestReceipt.StandardOutput">StandardOutput</h4>
+  <div class="markdown level1 summary"><p>Captured and sanitised child standard output.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public string StandardOutput { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_UiPilot_GubbTestReceipt_Steps_" data-uid="Gubb.UiPilot.GubbTestReceipt.Steps*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestReceipt_Steps" data-uid="Gubb.UiPilot.GubbTestReceipt.Steps">Steps</h4>
+  <div class="markdown level1 summary"><p>Action steps in execution order, including attempted and inserted input counts.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public IReadOnlyList&lt;GubbTestStep&gt; Steps { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_UiPilot_GubbTestReceipt_UserCloseRequested_" data-uid="Gubb.UiPilot.GubbTestReceipt.UserCloseRequested*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestReceipt_UserCloseRequested" data-uid="Gubb.UiPilot.GubbTestReceipt.UserCloseRequested">UserCloseRequested</h4>
+  <div class="markdown level1 summary"><p>Whether the application requested its own close during the script.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public bool UserCloseRequested { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_UiPilot_GubbTestReceipt_Window_" data-uid="Gubb.UiPilot.GubbTestReceipt.Window*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestReceipt_Window" data-uid="Gubb.UiPilot.GubbTestReceipt.Window">Window</h4>
+  <div class="markdown level1 summary"><p>Authenticated main-window facts when observed.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public GubbTestWindowInfo? Window { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_UiPilot_GubbTestReceipt_WorkingDirectory_" data-uid="Gubb.UiPilot.GubbTestReceipt.WorkingDirectory*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestReceipt_WorkingDirectory" data-uid="Gubb.UiPilot.GubbTestReceipt.WorkingDirectory">WorkingDirectory</h4>
+  <div class="markdown level1 summary"><p>Resolved child working directory.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public string WorkingDirectory { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_UiPilot_GubbTestReceipt_Wslg_" data-uid="Gubb.UiPilot.GubbTestReceipt.Wslg*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestReceipt_Wslg" data-uid="Gubb.UiPilot.GubbTestReceipt.Wslg">Wslg</h4>
+  <div class="markdown level1 summary"><p>Projection and relay facts when the run used WSLg.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+public GubbTestWslgReceipt? Wslg { get; init; }</code></pre>
+  </div>
+  <h3 id="implements">Implements</h3>
+  <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.iequatable-1">IEquatable&lt;T&gt;</a>
+  </div>
+
+</article></div>
+          </div>
+        </div>
+        <footer>Gubb 0.8.1 · APIs and compiled form formats may change.</footer>
+      </main>
+    </div>
+    <script src="styles/docfx.vendor.min.js"></script>
+    <script src="styles/main.js"></script>
+    <script src="styles/docfx.js"></script>
+  </body>
+</html>

@@ -3,75 +3,172 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light">
-  <title>Your first Gubb app — Gubb 0.8</title>
+  <meta name="color-scheme" content="dark light">
+  <script src="theme.js"></script>
+  <title>Your first Gubb app — Gubb 0.8.1</title>
   <link rel="stylesheet" href="docs.css">
   <link rel="stylesheet" href="code.css">
-  
   <script src="code.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#content">Skip to content</a>
-  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8</a></header>
+  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8.1</a></header>
   <div class="docs-layout">
     <nav class="docs-nav" aria-label="Documentation">
-        <a href="index.html">Gubb documentation</a>
-        <a href="first-application.html" aria-current="page">Your first Gubb app</a>
-        <a href="layout.html">Let the form resize</a>
-        <a href="events.html">Events</a>
-        <a href="binding.html">Binding</a>
-        <a href="styling.html">Styling</a>
-        <a href="windows.html">Windows</a>
-        <a href="designer.html">Designer</a>
-        <a href="testing.html">Testing</a>
-        <a href="components.html">Components</a>
-        <a href="build-and-distribute.html">Build and distribute</a>
-        <a href="compiled-format.html">Compiled form format</a>
-        <a href="reference.html">Quick reference</a>
-        <a href="recipes.html">Application recipes</a>
-        <a href="themes-and-frames.html">Themes and frames</a>
+      <a href="index.html">Docs home</a>
+      <a href="api/index.html">API reference</a>
+      <details class="guide-menu" open>
+        <summary>Guides</summary>
+        <details class="guide-group" open>
+          <summary>Get started</summary>
+          <a href="first-application.html" aria-current="page">Your first Gubb app</a>
+          <a href="form-authoring.html">Three ways to build a form</a>
+          <a href="layout.html">Let the form resize</a>
+          <a href="settings-form.html">Settings form</a>
+          <a href="calculator.html">Calculator</a>
+          <a href="build-and-distribute.html">Build and distribute</a>
+        </details>
+        <details class="guide-group">
+          <summary>Basics</summary>
+          <a href="button.html">Button</a>
+          <a href="label.html">Label</a>
+          <a href="link-label.html">LinkLabel</a>
+          <a href="check-box.html">CheckBox</a>
+          <a href="radio-button.html">RadioButton</a>
+          <a href="toggle-button.html">ToggleButton</a>
+        </details>
+        <details class="guide-group">
+          <summary>Text &amp; input</summary>
+          <a href="text-box.html">TextBox</a>
+          <a href="text-editor.html">TextEditor</a>
+          <a href="numeric-up-down.html">NumericUpDown</a>
+          <a href="domain-up-down.html">DomainUpDown</a>
+          <a href="combo-box.html">ComboBox</a>
+          <a href="drop-down-list.html">DropDownList</a>
+          <a href="date-picker.html">DatePicker</a>
+          <a href="calendar.html">Calendar</a>
+          <a href="time-picker.html">TimePicker</a>
+          <a href="colour-field.html">ColourField</a>
+          <a href="colour-picker.html">ColourPicker</a>
+          <a href="slider.html">Slider</a>
+        </details>
+        <details class="guide-group">
+          <summary>Lists &amp; data</summary>
+          <a href="list-box.html">ListBox</a>
+          <a href="list-view.html">ListView</a>
+          <a href="tree-view.html">TreeView</a>
+          <a href="data-grid.html">DataGrid</a>
+          <a href="property-grid.html">PropertyGrid</a>
+        </details>
+        <details class="guide-group">
+          <summary>Display &amp; commands</summary>
+          <a href="progress-bar.html">ProgressBar</a>
+          <a href="image.html">Image</a>
+          <a href="rectangle.html">Rectangle</a>
+          <a href="rich-text-view.html">RichTextView</a>
+          <a href="tool-bar.html">ToolBar</a>
+          <a href="status-bar.html">StatusBar</a>
+          <a href="bar-chart.html">BarChart</a>
+        </details>
+        <details class="guide-group">
+          <summary>Containers &amp; custom views</summary>
+          <a href="tab-view.html">TabView</a>
+          <a href="group-box.html">GroupBox</a>
+          <a href="expander.html">Expander</a>
+          <a href="split-container.html">SplitContainer</a>
+          <a href="scroll-panel.html">ScrollPanel</a>
+          <a href="scroll-bar.html">ScrollBar</a>
+          <a href="scroll-viewport.html">ScrollViewport</a>
+          <a href="custom-control.html">CustomControl</a>
+          <a href="ui-file-browser.html">UiFileBrowser</a>
+          <a href="ui-preview.html">UiPreview</a>
+          <a href="vulkan-canvas-control.html">VulkanCanvasControl</a>
+          <a href="hosted-vulkan-control.html">HostedVulkanControl</a>
+        </details>
+        <details class="guide-group">
+          <summary>Application guides</summary>
+          <a href="components.html">Components</a>
+          <a href="events.html">Events</a>
+          <a href="binding.html">Binding</a>
+          <a href="styling.html">Styling</a>
+          <a href="themes-and-frames.html">Themes and frames</a>
+          <a href="windows.html">Windows</a>
+          <a href="designer.html">Designer</a>
+          <a href="testing.html">Testing with UiPilot</a>
+          <a href="recipes.html">Application recipes</a>
+          <a href="compiled-format.html">Compiled form format</a>
+          <a href="reference.html">Quick reference</a>
+        </details>
+      </details>
     </nav>
     <main id="content" tabindex="-1"><article>
 <h1>Your first Gubb app</h1>
-<p class="lede">Run the blank HelloWorld sample from the root solution, then add one authored label and build it with Visual Studio. This starts with the smallest source form and keeps the normal HTML/CSS build loop.</p>
+<p class="lede">Use the matched SDK starter to create a small desktop app, then build and run it with Visual Studio or the .NET CLI.</p>
 
 <section aria-labelledby="prerequisites-heading">
-  <h2 id="prerequisites-heading">Before you start</h2>
-  <p>Install the <strong>.NET 10 SDK</strong> and Visual Studio with the <strong>.NET desktop development</strong> workload. The source build also compiles Vulkan shaders, so install the Vulkan SDK and make <code>glslc</code> available through <code>VULKAN_SDK</code> or <code>PATH</code>. The default renderer is Vulkan and needs a compatible driver.</p>
-  <p>Gubb 0.8.0 has not been built or published as an SDK package. This walkthrough uses project references from the source checkout.</p>
+  <h2 id="prerequisites-heading">Choose a route</h2>
+  <p>To run a form now, <a href="#source-heading">build Counter from source</a>. The <code>Gubb-SDK-0.8.1.zip</code> download is pending. When available, extract it into a directory named <code>gubb-sdk</code>. Keep its <code>README.md</code>, <code>packages/</code> and <code>starter/</code> together.</p>
+  <p>For the SDK route, install the <a href="https://dotnet.microsoft.com/download/dotnet/10.0">.NET 10 SDK</a> (10.0.401 or a later 10.0.4xx patch, as specified by <code>global.json</code>). Windows development in Visual Studio needs the <strong>.NET desktop development</strong> workload. The starter uses Vulkan by default and needs a working Vulkan graphics driver on the target system. The Gubb packages in the archive depend on packages from NuGet.org, so keep that source enabled alongside the local Gubb source.</p>
+  <p>The source-checkout route is separate: it builds Gubb from <code>Gubb.slnx</code> and requires the Vulkan SDK's <code>glslc</code>, even when running the GDI renderer. Ordinary package consumers do not need <code>glslc</code>. See <a href="build-and-distribute.html">Build and distribute</a> for the source-build details.</p>
+</section>
+
+<section aria-labelledby="packages-heading">
+  <h2 id="packages-heading">Register the local package source</h2>
+  <p>Extract the ZIP to a normal folder you can keep. In Visual Studio, open <strong>Tools &gt; NuGet Package Manager &gt; Package Manager Settings &gt; Package Sources</strong>, add the extracted <code>packages</code> directory as a source, and leave NuGet.org enabled.</p>
+  <p>The equivalent CLI command registers that directory for later restores:</p>
+  <pre><code class="language-powershell">$sdk = (Resolve-Path .\gubb-sdk).Path
+$packages = Join-Path $sdk 'packages'
+dotnet nuget add source $packages --name GubbSDK</code></pre>
+  <p>Run this from the directory containing the extracted <code>gubb-sdk</code> folder, or change that path. The local source contains the matched Gubb packages; NuGet.org supplies their other dependencies.</p>
+</section>
+
+<section aria-labelledby="create-heading">
+  <h2 id="create-heading">Create the starter project</h2>
+  <p>Install the template from the ZIP's <code>starter</code> directory, then generate a project. Use <code>Win32</code> on Windows. Choose <code>Wayland</code> for a Linux Wayland session with its Vulkan runtime libraries available.</p>
+  <pre><code class="language-powershell">$starter = (Resolve-Path .\gubb-sdk\starter).Path
+dotnet new install $starter
+dotnet new gubb-starter --name HelloGubb --output .\HelloGubb --platform Win32</code></pre>
+  <p>Open <code>HelloGubb.csproj</code> in Visual Studio, allow package restore, then use <strong>Build</strong> and <strong>F5</strong>. The same project can be built from its directory with:</p>
+  <pre><code class="language-powershell">Set-Location .\HelloGubb
+dotnet restore
+dotnet build --configuration Release
+dotnet run --configuration Release</code></pre>
+  <p>On Linux, use the following commands from the parent of <code>gubb-sdk</code> instead. Run the app inside a Wayland session with the Wayland client libraries and a working Vulkan driver. Gubb has been tested through WSLg only.</p>
+  <pre><code class="language-bash">dotnet nuget add source "$PWD/gubb-sdk/packages" --name GubbSDK
+dotnet new install "$PWD/gubb-sdk/starter"
+dotnet new gubb-starter --name HelloGubb --output HelloGubb --platform Wayland
+cd HelloGubb
+dotnet restore
+dotnet build -c Release
+dotnet run -c Release</code></pre>
+  <p>The generated project uses <code>Gubb.Windows</code> for Win32 or <code>Gubb.Wayland</code> for Wayland. Each package supplies the form compiler. Neither the optional <code>Gubb.Build</code> tool nor the Windows <a href="testing.html">UiPilot driver</a> is needed to run the starter.</p>
 </section>
 
 <section aria-labelledby="run-heading">
-  <h2 id="run-heading">Open and run HelloWorld</h2>
-  <p>Open <code>Gubb.slnx</code> in the repository root. On Windows, set <code>Gubb.HelloWorld</code> as the startup project, choose the <strong>Project</strong> launch profile and select <strong>Debug</strong>. Press F5. The app opens an intentionally empty 640 × 400 window.</p>
-  <p><code>Program.cs</code> starts <code>HelloForm</code>; <code>HelloForm.cs</code> supplies the window title, size and compiled resource name. <code>Form.html</code> links <code>Form.css</code>, and the form resource is compiled automatically during the normal build. Edit HTML or CSS, then use Build and F5 again. No separate compiler command is needed.</p>
-  <p>The Windows form uses the default Vulkan renderer. A compatible Vulkan driver is required at runtime. For a configured WSL environment, select the <code>WaylandDebug</code> build configuration and the <code>Wayland (WSL)</code> launch profile. <code>WaylandDebug</code> selects the Wayland/Linux target.</p>
+  <h2 id="run-heading">See the form update</h2>
+  <p>The starter creates a Counter form. Its HTML declares a Label and Button, its CSS places them in a centred column, and <code>StarterForm.OnLoad</code> sets the initial value to <code>Count: 7</code>. Pressing <strong>Increment</strong> changes it to <code>Count: 8</code>. In <code>HelloGubb.csproj</code>, the <code>GubbForm</code> item compiles <code>Form.html</code> with its linked <code>Form.css</code> and embeds <code>GubbStarter.Form.gubb</code>. The <code>StarterForm</code> constructor requests that exact name.</p>
+  <p id="change-heading">Change the HTML and CSS in the generated project, then build again. Keep the control IDs <code>count</code> and <code>increment</code> if the existing C# handler looks them up.</p>
+  <figure><img src="assets/24-starter-count-8.png" alt="the Gubb starter window showing Count: 8 after pressing Increment"><figcaption>the Gubb starter window showing Count: 8 after pressing Increment</figcaption></figure>
+  <p>Inspect the current starter's <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.Starter/StarterForm.cs">form code</a>, <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.Starter/Program.cs">entry point</a>, <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.Starter/Gubb.Starter.csproj">project file</a>, <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.Starter/Form.html">HTML</a>, <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.Starter/Form.css">CSS</a> and <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.Starter/.template.config/template.json">template definition</a>.</p>
+  <p>Follow the <a href="layout.html">layout guide</a> to adapt the form, or the <a href="button.html">Button</a>, <a href="label.html">Label</a> and <a href="text-box.html">TextBox</a> guides to add controls.</p>
 </section>
 
-<section aria-labelledby="change-heading">
-  <h2 id="change-heading">Add a label</h2>
-  <p>Replace the contents of <code>samples/Gubb.HelloWorld/Form.html</code> with:</p>
-  <pre><code class="language-html">&lt;link rel="stylesheet" href="Form.css"&gt;
-&lt;div class="hello-root"&gt;
-  &lt;label class="hello-message"&gt;Hello, Gubb!&lt;/label&gt;
-&lt;/div&gt;</code></pre>
-  <p>Add these rules to the otherwise empty <code>samples/Gubb.HelloWorld/Form.css</code>:</p>
-  <pre><code class="language-css">.hello-root { padding: 20px; }
-.hello-message {
-  display: block;
-  height: 32px;
-  font-size: 24px;
-}</code></pre>
-  <p>The explicit block display and height give the text a supported box size. Build and press F5; the label appears inside the padded root. This edit changes only HTML and CSS; HelloForm.cs stays as it is.</p>
+<section aria-labelledby="source-heading">
+  <h2 id="source-heading">Build from the source checkout</h2>
+  <p>Clone <a href="https://github.com/tomp502/Gubb">Gubb</a> and install the .NET SDK above and the <a href="https://vulkan.lunarg.com/">Vulkan SDK</a>. The source build needs <code>glslc</code> on <code>PATH</code> or through <code>VULKAN_SDK</code>. From the repository root on Windows, run the shared Counter form with GDI:</p>
+  <pre><code class="language-powershell">dotnet run --project samples/Gubb.Counter.Win32 -- --renderer gdi</code></pre>
+  <p>In Visual Studio open <code>Gubb.slnx</code>, set <strong>Gubb.Counter.Win32</strong> as startup project, select <strong>GDI renderer</strong> and press <strong>F5</strong>. Press Increment to see Count: 8. For an empty starting window, open the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.HelloWorld/Gubb.HelloWorld.csproj">HelloWorld project</a> instead.</p>
+  <p>On Linux with the same source prerequisites and a working Wayland and Vulkan session, run:</p>
+  <pre><code class="language-bash">dotnet run --project samples/Gubb.Counter.Wayland</code></pre>
+  <p>See <a href="form-authoring.html">three ways to build Counter</a> and <a href="compiled-format.html">how a form becomes a resource</a>.</p>
 </section>
 
 <section aria-labelledby="next-heading">
-  <h2 id="next-heading">Continue with examples</h2>
-  <p><a href="events.html">Events</a> shows C# control behaviour; <a href="binding.html">Binding</a> shows generated bindings and model ownership. For a separate behaviour example, open <code>samples/Gubb.Counter.Win32</code>. <a href="layout.html">Let the form resize</a> uses Counter to demonstrate centring and resizing.</p>
-  <p>The source build still requires <code>glslc</code>. See <a href="build-and-distribute.html">Build and distribute</a> for source and package routes.</p>
+  <h2 id="next-heading">Next</h2>
+  <p><a href="layout.html">Let the form resize</a> explains the Counter layout. See <a href="api/index.html">API reference</a> for public and protected member details, and <a href="build-and-distribute.html">Build and distribute</a> for the separate source and package routes.</p>
 </section>
     </article></main>
-    <footer>Gubb 0.8.0 is under construction. APIs and compiled form formats may change; no compatibility guarantee is made.</footer>
+    <footer>Gubb 0.8.1 · APIs and compiled form formats may change.</footer>
   </div>
 </body>
 </html>

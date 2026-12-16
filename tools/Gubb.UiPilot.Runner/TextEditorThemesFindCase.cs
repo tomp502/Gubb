@@ -1,0 +1,49 @@
+using Gubb.UiPilot;
+
+internal static class TextEditorThemesFindCase
+{
+    internal static async Task RunAsync(GubbTestApp app, CancellationToken token)
+    {
+        GubbTestWindow window = app.MainWindow;
+        GubbTestElement status = window.ById("text-editor-theme-status");
+        await status.ExpectTextAsync("Theme: Gubb Light. Local editor colours are clear.", token);
+        GubbTestElement editor = window.ById("text-editor-theme-editor");
+        await editor.ClickAsync(token);
+        await editor.ExpectFocusedAsync(token);
+        GubbTestTextState original = await editor.ReadTextStateAsync(token);
+        if (original.Kind != "TextEditor")
+            throw new InvalidOperationException("The focused element did not report TextEditor state.");
+
+        await window.PressChordAsync(GubbTestChord.ControlF, token);
+        await status.ExpectTextAsync("Save requests 0 · Find requests 1.", token);
+        await editor.ExpectFocusedAsync(token);
+        RequireEditorState(original, await editor.ReadTextStateAsync(token), "after Ctrl+F");
+
+        await window.PressChordAsync(GubbTestChord.ControlS, token);
+        await status.ExpectTextAsync("Save requests 1 · Find requests 1.", token);
+        await editor.ExpectFocusedAsync(token);
+        RequireEditorState(original, await editor.ReadTextStateAsync(token), "after Ctrl+S");
+
+        await window.PressChordAsync(GubbTestChord.ControlF, token);
+        await window.PressChordAsync(GubbTestChord.ControlS, token);
+        await status.ExpectTextAsync("Save requests 2 · Find requests 2.", token);
+        await editor.ExpectFocusedAsync(token);
+        RequireEditorState(original, await editor.ReadTextStateAsync(token), "after repeated shortcuts");
+
+        await window.PressChordAsync(GubbTestChord.ShiftTab, token);
+        GubbTestElement localColours = window.ById("editor-local-colours");
+        await localColours.ExpectFocusedAsync(token);
+        await window.PressAsync(GubbTestKey.Tab, token);
+        await editor.ExpectFocusedAsync(token);
+        await status.ExpectTextAsync("Save requests 2 · Find requests 2.", token);
+        RequireEditorState(original, await editor.ReadTextStateAsync(token), "after Tab traversal");
+    }
+
+    private static void RequireEditorState(GubbTestTextState expected, GubbTestTextState actual, string action)
+    {
+        if (expected.Kind != "TextEditor" || actual.Kind != "TextEditor" ||
+            expected.Text != actual.Text || expected.CaretIndex != actual.CaretIndex ||
+            expected.SelectionStart != actual.SelectionStart || expected.SelectionLength != actual.SelectionLength)
+            throw new InvalidOperationException($"The editor text, caret or selection changed {action}.");
+    }
+}

@@ -1,0 +1,629 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark light">
+    <script src="../theme.js"></script>
+    <title>Class GubbTestDataGridState — Gubb API</title>
+    <link rel="stylesheet" href="styles/docfx.css">
+    <link rel="stylesheet" href="../docs.css">
+    <link rel="stylesheet" href="../code.css">
+    <link rel="stylesheet" href="styles/gubb-api.css">
+    <meta property="docfx:navrel" content="toc.html">
+    <meta property="docfx:tocrel" content="toc.html">
+  <meta property="docfx:rel" content="">
+  
+  </head>
+  <body class="api-reference" data-spy="scroll" data-target="#affix" data-offset="120">
+    <a class="skip-link" href="#content">Skip to content</a>
+    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.1</a></header>
+    <div class="docs-layout">
+      <div class="api-sidebar">
+        <div class="api-search">
+          <form role="search" id="search">
+            <label for="search-query">Search API</label>
+            <input type="search" id="search-query" autocomplete="off" placeholder="Search API">
+          </form>
+          <div id="search-results" class="api-search-results" aria-label="API search results">
+            <div class="search-list">Search Results for <span></span></div>
+            <div class="sr-items" role="region" aria-label="Search results" aria-live="polite" tabindex="0"><p class="api-search-loading">Loading search index…</p></div>
+            <ul id="pagination" data-first="First" data-prev="Previous" data-next="Next" data-last="Last"></ul>
+          </div>
+        </div>
+        <nav class="docs-nav" aria-label="Documentation">
+          <a href="../index.html">Docs home</a>
+          <a href="index.html" aria-current="page">API reference</a>
+          <details class="api-type-menu">
+            <summary>Browse API types</summary>
+            <div class="sidenav hide-when-search" id="sidetoggle">
+              <div id="sidetoc"></div>
+            </div>
+          </details>
+          <details class="guide-menu" open>
+            <summary>Guides</summary>
+            <details class="guide-group">
+              <summary>Get started</summary>
+              <a href="../first-application.html">Your first Gubb app</a>
+              <a href="../form-authoring.html">Three ways to build a form</a>
+              <a href="../layout.html">Let the form resize</a>
+              <a href="../settings-form.html">Settings form</a>
+              <a href="../calculator.html">Calculator</a>
+              <a href="../build-and-distribute.html">Build and distribute</a>
+            </details>
+            <details class="guide-group">
+              <summary>Basics</summary>
+              <a href="../button.html">Button</a>
+              <a href="../label.html">Label</a>
+              <a href="../link-label.html">LinkLabel</a>
+              <a href="../check-box.html">CheckBox</a>
+              <a href="../radio-button.html">RadioButton</a>
+              <a href="../toggle-button.html">ToggleButton</a>
+            </details>
+            <details class="guide-group">
+              <summary>Text &amp; input</summary>
+              <a href="../text-box.html">TextBox</a>
+              <a href="../text-editor.html">TextEditor</a>
+              <a href="../numeric-up-down.html">NumericUpDown</a>
+              <a href="../domain-up-down.html">DomainUpDown</a>
+              <a href="../combo-box.html">ComboBox</a>
+              <a href="../drop-down-list.html">DropDownList</a>
+              <a href="../date-picker.html">DatePicker</a>
+              <a href="../calendar.html">Calendar</a>
+              <a href="../time-picker.html">TimePicker</a>
+              <a href="../colour-field.html">ColourField</a>
+              <a href="../colour-picker.html">ColourPicker</a>
+              <a href="../slider.html">Slider</a>
+            </details>
+            <details class="guide-group">
+              <summary>Lists &amp; data</summary>
+              <a href="../list-box.html">ListBox</a>
+              <a href="../list-view.html">ListView</a>
+              <a href="../tree-view.html">TreeView</a>
+              <a href="../data-grid.html">DataGrid</a>
+              <a href="../property-grid.html">PropertyGrid</a>
+            </details>
+            <details class="guide-group">
+              <summary>Display &amp; commands</summary>
+              <a href="../progress-bar.html">ProgressBar</a>
+              <a href="../image.html">Image</a>
+              <a href="../rectangle.html">Rectangle</a>
+              <a href="../rich-text-view.html">RichTextView</a>
+              <a href="../tool-bar.html">ToolBar</a>
+              <a href="../status-bar.html">StatusBar</a>
+              <a href="../bar-chart.html">BarChart</a>
+            </details>
+            <details class="guide-group">
+              <summary>Containers &amp; custom views</summary>
+              <a href="../tab-view.html">TabView</a>
+              <a href="../group-box.html">GroupBox</a>
+              <a href="../expander.html">Expander</a>
+              <a href="../split-container.html">SplitContainer</a>
+              <a href="../scroll-panel.html">ScrollPanel</a>
+              <a href="../scroll-bar.html">ScrollBar</a>
+              <a href="../scroll-viewport.html">ScrollViewport</a>
+              <a href="../custom-control.html">CustomControl</a>
+              <a href="../ui-file-browser.html">UiFileBrowser</a>
+              <a href="../ui-preview.html">UiPreview</a>
+              <a href="../vulkan-canvas-control.html">VulkanCanvasControl</a>
+              <a href="../hosted-vulkan-control.html">HostedVulkanControl</a>
+            </details>
+            <details class="guide-group">
+              <summary>Application guides</summary>
+              <a href="../components.html">Components</a>
+              <a href="../events.html">Events</a>
+              <a href="../binding.html">Binding</a>
+              <a href="../styling.html">Styling</a>
+              <a href="../themes-and-frames.html">Themes and frames</a>
+              <a href="../windows.html">Windows</a>
+              <a href="../designer.html">Designer</a>
+              <a href="../testing.html">Testing with UiPilot</a>
+              <a href="../recipes.html">Application recipes</a>
+              <a href="../compiled-format.html">Compiled form format</a>
+              <a href="../reference.html">Quick reference</a>
+            </details>
+          </details>
+          <a href="third-party-notices.html">Third-party notices</a>
+          <div id="navbar" class="docfx-navbar-contract" aria-hidden="true" style="display:none"><ul></ul></div>
+        </nav>
+      </div>
+      <main id="content" tabindex="-1" role="main">
+        <div class="api-page">
+          <div class="api-content-layout">
+            <details class="api-member-menu">
+              <summary>On this page</summary>
+              <nav class="bs-docs-sidebar" id="affix" aria-label="Members on this page">
+                <h5>In this article</h5>
+                <div></div>
+              </nav>
+            </details>
+            <div class="article"><article class="content wrap" id="_content" data-uid="Gubb.UiPilot.GubbTestDataGridState">
+
+
+
+  <h1 id="Gubb_UiPilot_GubbTestDataGridState" data-uid="Gubb.UiPilot.GubbTestDataGridState" class="text-break">Class GubbTestDataGridState</h1>
+  <div class="markdown level0 summary"><p>Bounded DataGrid state from one committed host observation.</p>
+</div>
+  <div class="markdown level0 conceptual"></div>
+  <div class="inheritance">
+    <h5>Inheritance</h5>
+    <div class="level0"><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object">object</a></div>
+    <div class="level1"><span class="xref">GubbTestDataGridState</span></div>
+  </div>
+  <div class="implements">
+    <h5>Implements</h5>
+    <div><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.iequatable-1">IEquatable</a>&lt;<a class="xref" href="Gubb.UiPilot.GubbTestDataGridState.html">GubbTestDataGridState</a>&gt;</div>
+  </div>
+  <div class="inheritedMembers">
+    <h5>Inherited Members</h5>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals(system-object)">object.Equals(object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals(system-object-system-object)">object.Equals(object, object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.gethashcode">object.GetHashCode()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.gettype">object.GetType()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.referenceequals">object.ReferenceEquals(object, object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.tostring">object.ToString()</a>
+    </div>
+  </div>
+  <h6><strong>Namespace</strong>: <span class="xref">Gubb</span>.<a class="xref" href="Gubb.UiPilot.html">UiPilot</a></h6>
+  <h6><strong>Assembly</strong>: Gubb.UiPilot.dll</h6>
+  <h5 id="Gubb_UiPilot_GubbTestDataGridState_syntax">Syntax</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public sealed record GubbTestDataGridState : IEquatable&lt;GubbTestDataGridState&gt;</code></pre>
+  </div>
+  <h3 id="constructors">Constructors
+</h3>
+  <a id="Gubb_UiPilot_GubbTestDataGridState__ctor_" data-uid="Gubb.UiPilot.GubbTestDataGridState.#ctor*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestDataGridState__ctor_System_String_System_String_System_Int64_System_Int64_System_Int64_System_Int32_System_Boolean_System_Boolean_System_Boolean_System_Boolean_Gubb_UiPilot_GubbTestDataGridCellLocator_Gubb_UiPilot_GubbTestDataGridCellLocator_System_String_System_Boolean_System_Boolean_System_Double_System_Double_System_Double_System_Double_System_Double_System_Double_System_Double_System_Double_System_Double_System_Double_System_Collections_Generic_IReadOnlyList_Gubb_UiPilot_GubbTestDataGridHeader__System_Collections_Generic_IReadOnlyList_Gubb_UiPilot_GubbTestDataGridCell__" data-uid="Gubb.UiPilot.GubbTestDataGridState.#ctor(System.String,System.String,System.Int64,System.Int64,System.Int64,System.Int32,System.Boolean,System.Boolean,System.Boolean,System.Boolean,Gubb.UiPilot.GubbTestDataGridCellLocator,Gubb.UiPilot.GubbTestDataGridCellLocator,System.String,System.Boolean,System.Boolean,System.Double,System.Double,System.Double,System.Double,System.Double,System.Double,System.Double,System.Double,System.Double,System.Double,System.Collections.Generic.IReadOnlyList{Gubb.UiPilot.GubbTestDataGridHeader},System.Collections.Generic.IReadOnlyList{Gubb.UiPilot.GubbTestDataGridCell})">GubbTestDataGridState(string, string, long, long, long, int, bool, bool, bool, bool, GubbTestDataGridCellLocator?, GubbTestDataGridCellLocator?, string?, bool, bool, double, double, double, double, double, double, double, double, double, double, IReadOnlyList&lt;GubbTestDataGridHeader&gt;, IReadOnlyList&lt;GubbTestDataGridCell&gt;)</h4>
+  <div class="markdown level1 summary"><p>Bounded DataGrid state from one committed host observation.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public GubbTestDataGridState(string SessionIdentity, string WindowId, long GridIdentity, long GridAttachment, long RowGeneration, int RowCount, bool Enabled, bool Visible, bool GridFocused, bool SelectedEditorFocused, GubbTestDataGridCellLocator? SelectedCell, GubbTestDataGridCellLocator? DraftCell, string? DraftText, bool DraftEditorFocused, bool DraftParked, double ViewportLeft, double ViewportTop, double ViewportWidth, double ViewportHeight, double ViewportClipLeft, double ViewportClipTop, double ViewportClipWidth, double ViewportClipHeight, double HorizontalOffset, double VerticalOffset, IReadOnlyList&lt;GubbTestDataGridHeader&gt; Headers, IReadOnlyList&lt;GubbTestDataGridCell&gt; Cells)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">SessionIdentity</span></td>
+        <td><p>Identity of the testing session that read this snapshot.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">WindowId</span></td>
+        <td><p>Identity of the observed window.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int64">long</a></td>
+        <td><span class="parametername">GridIdentity</span></td>
+        <td><p>Identity of the DataGrid element.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int64">long</a></td>
+        <td><span class="parametername">GridAttachment</span></td>
+        <td><p>Grid attachment revision.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int64">long</a></td>
+        <td><span class="parametername">RowGeneration</span></td>
+        <td><p>Generation of the current row collection.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int32">int</a></td>
+        <td><span class="parametername">RowCount</span></td>
+        <td><p>Current number of rows.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></td>
+        <td><span class="parametername">Enabled</span></td>
+        <td><p>Whether the grid accepts ordinary input.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></td>
+        <td><span class="parametername">Visible</span></td>
+        <td><p>Whether the grid is visible.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></td>
+        <td><span class="parametername">GridFocused</span></td>
+        <td><p>Whether the grid owns focus.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></td>
+        <td><span class="parametername">SelectedEditorFocused</span></td>
+        <td><p>Whether the selected cell editor owns focus.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="Gubb.UiPilot.GubbTestDataGridCellLocator.html">GubbTestDataGridCellLocator</a></td>
+        <td><span class="parametername">SelectedCell</span></td>
+        <td><p>Current selected cell locator, when present.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="Gubb.UiPilot.GubbTestDataGridCellLocator.html">GubbTestDataGridCellLocator</a></td>
+        <td><span class="parametername">DraftCell</span></td>
+        <td><p>Cell with a pending edit, when present.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">DraftText</span></td>
+        <td><p>Draft text when included in the bounded observation.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></td>
+        <td><span class="parametername">DraftEditorFocused</span></td>
+        <td><p>Whether the pending draft editor owns focus.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></td>
+        <td><span class="parametername">DraftParked</span></td>
+        <td><p>Whether a draft remains pending while its editor is inactive.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.double">double</a></td>
+        <td><span class="parametername">ViewportLeft</span></td>
+        <td><p>Viewport left in logical content coordinates.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.double">double</a></td>
+        <td><span class="parametername">ViewportTop</span></td>
+        <td><p>Viewport top in logical content coordinates.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.double">double</a></td>
+        <td><span class="parametername">ViewportWidth</span></td>
+        <td><p>Viewport width in logical units.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.double">double</a></td>
+        <td><span class="parametername">ViewportHeight</span></td>
+        <td><p>Viewport height in logical units.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.double">double</a></td>
+        <td><span class="parametername">ViewportClipLeft</span></td>
+        <td><p>Visible clipped viewport left.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.double">double</a></td>
+        <td><span class="parametername">ViewportClipTop</span></td>
+        <td><p>Visible clipped viewport top.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.double">double</a></td>
+        <td><span class="parametername">ViewportClipWidth</span></td>
+        <td><p>Visible clipped viewport width.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.double">double</a></td>
+        <td><span class="parametername">ViewportClipHeight</span></td>
+        <td><p>Visible clipped viewport height.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.double">double</a></td>
+        <td><span class="parametername">HorizontalOffset</span></td>
+        <td><p>Current horizontal scroll offset.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.double">double</a></td>
+        <td><span class="parametername">VerticalOffset</span></td>
+        <td><p>Current vertical scroll offset.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1">IReadOnlyList</a>&lt;<a class="xref" href="Gubb.UiPilot.GubbTestDataGridHeader.html">GubbTestDataGridHeader</a>&gt;</td>
+        <td><span class="parametername">Headers</span></td>
+        <td><p>Current headers in source order.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1">IReadOnlyList</a>&lt;<a class="xref" href="Gubb.UiPilot.GubbTestDataGridCell.html">GubbTestDataGridCell</a>&gt;</td>
+        <td><span class="parametername">Cells</span></td>
+        <td><p>Cells requested by the caller or included by the default bounded snapshot.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h3 id="properties">Properties
+</h3>
+  <a id="Gubb_UiPilot_GubbTestDataGridState_Cells_" data-uid="Gubb.UiPilot.GubbTestDataGridState.Cells*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestDataGridState_Cells" data-uid="Gubb.UiPilot.GubbTestDataGridState.Cells">Cells</h4>
+  <div class="markdown level1 summary"><p>Cells requested by the caller or included by the default bounded snapshot.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public IReadOnlyList&lt;GubbTestDataGridCell&gt; Cells { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_UiPilot_GubbTestDataGridState_DraftCell_" data-uid="Gubb.UiPilot.GubbTestDataGridState.DraftCell*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestDataGridState_DraftCell" data-uid="Gubb.UiPilot.GubbTestDataGridState.DraftCell">DraftCell</h4>
+  <div class="markdown level1 summary"><p>Cell with a pending edit, when present.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public GubbTestDataGridCellLocator? DraftCell { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_UiPilot_GubbTestDataGridState_DraftEditorFocused_" data-uid="Gubb.UiPilot.GubbTestDataGridState.DraftEditorFocused*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestDataGridState_DraftEditorFocused" data-uid="Gubb.UiPilot.GubbTestDataGridState.DraftEditorFocused">DraftEditorFocused</h4>
+  <div class="markdown level1 summary"><p>Whether the pending draft editor owns focus.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public bool DraftEditorFocused { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_UiPilot_GubbTestDataGridState_DraftParked_" data-uid="Gubb.UiPilot.GubbTestDataGridState.DraftParked*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestDataGridState_DraftParked" data-uid="Gubb.UiPilot.GubbTestDataGridState.DraftParked">DraftParked</h4>
+  <div class="markdown level1 summary"><p>Whether a draft remains pending while its editor is inactive.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public bool DraftParked { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_UiPilot_GubbTestDataGridState_DraftText_" data-uid="Gubb.UiPilot.GubbTestDataGridState.DraftText*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestDataGridState_DraftText" data-uid="Gubb.UiPilot.GubbTestDataGridState.DraftText">DraftText</h4>
+  <div class="markdown level1 summary"><p>Draft text when included in the bounded observation.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public string? DraftText { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_UiPilot_GubbTestDataGridState_Enabled_" data-uid="Gubb.UiPilot.GubbTestDataGridState.Enabled*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestDataGridState_Enabled" data-uid="Gubb.UiPilot.GubbTestDataGridState.Enabled">Enabled</h4>
+  <div class="markdown level1 summary"><p>Whether the grid accepts ordinary input.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public bool Enabled { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_UiPilot_GubbTestDataGridState_GridAttachment_" data-uid="Gubb.UiPilot.GubbTestDataGridState.GridAttachment*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestDataGridState_GridAttachment" data-uid="Gubb.UiPilot.GubbTestDataGridState.GridAttachment">GridAttachment</h4>
+  <div class="markdown level1 summary"><p>Grid attachment revision.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public long GridAttachment { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_UiPilot_GubbTestDataGridState_GridFocused_" data-uid="Gubb.UiPilot.GubbTestDataGridState.GridFocused*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestDataGridState_GridFocused" data-uid="Gubb.UiPilot.GubbTestDataGridState.GridFocused">GridFocused</h4>
+  <div class="markdown level1 summary"><p>Whether the grid owns focus.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public bool GridFocused { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_UiPilot_GubbTestDataGridState_GridIdentity_" data-uid="Gubb.UiPilot.GubbTestDataGridState.GridIdentity*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestDataGridState_GridIdentity" data-uid="Gubb.UiPilot.GubbTestDataGridState.GridIdentity">GridIdentity</h4>
+  <div class="markdown level1 summary"><p>Identity of the DataGrid element.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public long GridIdentity { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_UiPilot_GubbTestDataGridState_Headers_" data-uid="Gubb.UiPilot.GubbTestDataGridState.Headers*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestDataGridState_Headers" data-uid="Gubb.UiPilot.GubbTestDataGridState.Headers">Headers</h4>
+  <div class="markdown level1 summary"><p>Current headers in source order.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public IReadOnlyList&lt;GubbTestDataGridHeader&gt; Headers { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_UiPilot_GubbTestDataGridState_HorizontalOffset_" data-uid="Gubb.UiPilot.GubbTestDataGridState.HorizontalOffset*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestDataGridState_HorizontalOffset" data-uid="Gubb.UiPilot.GubbTestDataGridState.HorizontalOffset">HorizontalOffset</h4>
+  <div class="markdown level1 summary"><p>Current horizontal scroll offset.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public double HorizontalOffset { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_UiPilot_GubbTestDataGridState_RowCount_" data-uid="Gubb.UiPilot.GubbTestDataGridState.RowCount*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestDataGridState_RowCount" data-uid="Gubb.UiPilot.GubbTestDataGridState.RowCount">RowCount</h4>
+  <div class="markdown level1 summary"><p>Current number of rows.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public int RowCount { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_UiPilot_GubbTestDataGridState_RowGeneration_" data-uid="Gubb.UiPilot.GubbTestDataGridState.RowGeneration*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestDataGridState_RowGeneration" data-uid="Gubb.UiPilot.GubbTestDataGridState.RowGeneration">RowGeneration</h4>
+  <div class="markdown level1 summary"><p>Generation of the current row collection.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public long RowGeneration { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_UiPilot_GubbTestDataGridState_SelectedCell_" data-uid="Gubb.UiPilot.GubbTestDataGridState.SelectedCell*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestDataGridState_SelectedCell" data-uid="Gubb.UiPilot.GubbTestDataGridState.SelectedCell">SelectedCell</h4>
+  <div class="markdown level1 summary"><p>Current selected cell locator, when present.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public GubbTestDataGridCellLocator? SelectedCell { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_UiPilot_GubbTestDataGridState_SelectedEditorFocused_" data-uid="Gubb.UiPilot.GubbTestDataGridState.SelectedEditorFocused*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestDataGridState_SelectedEditorFocused" data-uid="Gubb.UiPilot.GubbTestDataGridState.SelectedEditorFocused">SelectedEditorFocused</h4>
+  <div class="markdown level1 summary"><p>Whether the selected cell editor owns focus.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public bool SelectedEditorFocused { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_UiPilot_GubbTestDataGridState_SessionIdentity_" data-uid="Gubb.UiPilot.GubbTestDataGridState.SessionIdentity*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestDataGridState_SessionIdentity" data-uid="Gubb.UiPilot.GubbTestDataGridState.SessionIdentity">SessionIdentity</h4>
+  <div class="markdown level1 summary"><p>Identity of the testing session that read this snapshot.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public string SessionIdentity { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_UiPilot_GubbTestDataGridState_VerticalOffset_" data-uid="Gubb.UiPilot.GubbTestDataGridState.VerticalOffset*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestDataGridState_VerticalOffset" data-uid="Gubb.UiPilot.GubbTestDataGridState.VerticalOffset">VerticalOffset</h4>
+  <div class="markdown level1 summary"><p>Current vertical scroll offset.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public double VerticalOffset { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_UiPilot_GubbTestDataGridState_ViewportClipHeight_" data-uid="Gubb.UiPilot.GubbTestDataGridState.ViewportClipHeight*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestDataGridState_ViewportClipHeight" data-uid="Gubb.UiPilot.GubbTestDataGridState.ViewportClipHeight">ViewportClipHeight</h4>
+  <div class="markdown level1 summary"><p>Visible clipped viewport height.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public double ViewportClipHeight { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_UiPilot_GubbTestDataGridState_ViewportClipLeft_" data-uid="Gubb.UiPilot.GubbTestDataGridState.ViewportClipLeft*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestDataGridState_ViewportClipLeft" data-uid="Gubb.UiPilot.GubbTestDataGridState.ViewportClipLeft">ViewportClipLeft</h4>
+  <div class="markdown level1 summary"><p>Visible clipped viewport left.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public double ViewportClipLeft { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_UiPilot_GubbTestDataGridState_ViewportClipTop_" data-uid="Gubb.UiPilot.GubbTestDataGridState.ViewportClipTop*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestDataGridState_ViewportClipTop" data-uid="Gubb.UiPilot.GubbTestDataGridState.ViewportClipTop">ViewportClipTop</h4>
+  <div class="markdown level1 summary"><p>Visible clipped viewport top.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public double ViewportClipTop { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_UiPilot_GubbTestDataGridState_ViewportClipWidth_" data-uid="Gubb.UiPilot.GubbTestDataGridState.ViewportClipWidth*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestDataGridState_ViewportClipWidth" data-uid="Gubb.UiPilot.GubbTestDataGridState.ViewportClipWidth">ViewportClipWidth</h4>
+  <div class="markdown level1 summary"><p>Visible clipped viewport width.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public double ViewportClipWidth { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_UiPilot_GubbTestDataGridState_ViewportHeight_" data-uid="Gubb.UiPilot.GubbTestDataGridState.ViewportHeight*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestDataGridState_ViewportHeight" data-uid="Gubb.UiPilot.GubbTestDataGridState.ViewportHeight">ViewportHeight</h4>
+  <div class="markdown level1 summary"><p>Viewport height in logical units.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public double ViewportHeight { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_UiPilot_GubbTestDataGridState_ViewportLeft_" data-uid="Gubb.UiPilot.GubbTestDataGridState.ViewportLeft*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestDataGridState_ViewportLeft" data-uid="Gubb.UiPilot.GubbTestDataGridState.ViewportLeft">ViewportLeft</h4>
+  <div class="markdown level1 summary"><p>Viewport left in logical content coordinates.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public double ViewportLeft { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_UiPilot_GubbTestDataGridState_ViewportTop_" data-uid="Gubb.UiPilot.GubbTestDataGridState.ViewportTop*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestDataGridState_ViewportTop" data-uid="Gubb.UiPilot.GubbTestDataGridState.ViewportTop">ViewportTop</h4>
+  <div class="markdown level1 summary"><p>Viewport top in logical content coordinates.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public double ViewportTop { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_UiPilot_GubbTestDataGridState_ViewportWidth_" data-uid="Gubb.UiPilot.GubbTestDataGridState.ViewportWidth*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestDataGridState_ViewportWidth" data-uid="Gubb.UiPilot.GubbTestDataGridState.ViewportWidth">ViewportWidth</h4>
+  <div class="markdown level1 summary"><p>Viewport width in logical units.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public double ViewportWidth { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_UiPilot_GubbTestDataGridState_Visible_" data-uid="Gubb.UiPilot.GubbTestDataGridState.Visible*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestDataGridState_Visible" data-uid="Gubb.UiPilot.GubbTestDataGridState.Visible">Visible</h4>
+  <div class="markdown level1 summary"><p>Whether the grid is visible.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public bool Visible { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_UiPilot_GubbTestDataGridState_WindowId_" data-uid="Gubb.UiPilot.GubbTestDataGridState.WindowId*"></a>
+  <h4 id="Gubb_UiPilot_GubbTestDataGridState_WindowId" data-uid="Gubb.UiPilot.GubbTestDataGridState.WindowId">WindowId</h4>
+  <div class="markdown level1 summary"><p>Identity of the observed window.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public string WindowId { get; init; }</code></pre>
+  </div>
+  <h3 id="implements">Implements</h3>
+  <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.iequatable-1">IEquatable&lt;T&gt;</a>
+  </div>
+
+</article></div>
+          </div>
+        </div>
+        <footer>Gubb 0.8.1 · APIs and compiled form formats may change.</footer>
+      </main>
+    </div>
+    <script src="styles/docfx.vendor.min.js"></script>
+    <script src="styles/main.js"></script>
+    <script src="styles/docfx.js"></script>
+  </body>
+</html>

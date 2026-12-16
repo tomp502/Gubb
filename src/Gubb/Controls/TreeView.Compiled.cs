@@ -5,7 +5,7 @@ using Gubb.Ui;
 
 namespace Gubb.Controls;
 
-public sealed partial class TreeView
+public partial class TreeView
 {
     private enum CompiledLoadPhase { Ready, Pending, Initialising, Failed }
 
@@ -27,6 +27,17 @@ public sealed partial class TreeView
         var tree = new TreeView { _compiledLoadPhase = CompiledLoadPhase.Pending, _isCompiledConstruction = true };
         tree.CaptureInitialCompiledScaffold();
         return tree;
+    }
+
+    /// <summary>Creates a tree subclass instance for use by a compiled control factory.</summary>
+    /// <param name="construction">The construction data passed by the compiled control factory.</param>
+    /// <remarks>This constructor marks the tree as awaiting its compiled model, which the loader stages after construction. Use the parameterless constructor for an application-created tree.</remarks>
+    protected TreeView(Gubb.Compilation.CompiledControlConstruction construction)
+        : this()
+    {
+        _compiledLoadPhase = CompiledLoadPhase.Pending;
+        _isCompiledConstruction = true;
+        CaptureInitialCompiledScaffold();
     }
     internal bool IsPendingCompiledLoad => _compiledLoadPhase == CompiledLoadPhase.Pending;
 
@@ -111,7 +122,7 @@ public sealed partial class TreeView
                 _nodes.Add(node);
             }
             _selectedNode = selected;
-            _revealRequested = selected is not null;
+            SetRevealRequest(selected is not null);
             RefreshEmptyState();
 
             TreeNode Build(TreeViewCompiledModel.Node definition, TreeNode? parent)
@@ -147,7 +158,7 @@ public sealed partial class TreeView
             try { CaptureCompiledRollbackScaffold(); }
             catch { }
             foreach (TreeNode root in _nodes) PropagateOwnership(root, null);
-            _nodes.Clear(); _selectedNode = null; _visuals.Clear(); _revealRequested = false;
+            _nodes.Clear(); _selectedNode = null; _visuals.Clear(); SetRevealRequest(false);
             _compiledLoadPhase = CompiledLoadPhase.Failed;
             throw;
         }
@@ -238,8 +249,10 @@ public sealed partial class TreeView
         _stagedCompiledModel = null;
         _stagedCompiledIsEnabled = null;
         _stagedCompiledIsTabStop = null;
+        ClearPointerCapture();
+        _hasLogicalFocus = false; _logicalFocusedNode = null; _logicalFocusedControl = null;
         foreach (TreeNode root in _nodes) PropagateOwnership(root, null);
-        _nodes.Clear(); _visuals.Clear(); _selectedNode = null; _revealRequested = false;
+        _nodes.Clear(); _visuals.Clear(); _selectedNode = null; SetRevealRequest(false);
         _selectionChanged = null; _expansionChanged = null; _nodeCheckedChanged = null;
         List<Exception>? cleanupErrors = null;
         bool allReleased = true;

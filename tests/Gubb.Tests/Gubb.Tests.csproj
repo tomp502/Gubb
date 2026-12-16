@@ -6,8 +6,10 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Gubb\Gubb.csproj" />
     <ProjectReference Include="..\..\src\Gubb.Contracts\Gubb.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\Gubb.Settings\Gubb.Settings.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="..\..\src\Gubb.Hosting\PopupTestingAdapter.cs" Link="PopupTestingAdapter.cs" />
     <Compile Include="..\..\samples\Calculator\CalculatorState.cs" Link="ApplicationLogic\CalculatorState.cs" />
     <Compile Include="..\..\samples\JobsDesk\QuoteDraft.cs" Link="ApplicationLogic\QuoteDraft.cs" />
     <Compile Include="..\..\samples\ProjectWorkbench\ReadOnlyProjectFolder.cs" Link="ApplicationLogic\ReadOnlyProjectFolder.cs" />

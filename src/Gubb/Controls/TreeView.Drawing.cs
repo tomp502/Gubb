@@ -4,23 +4,26 @@ using Gubb.Styling;
 
 namespace Gubb.Controls;
 
-public sealed partial class TreeView
+public partial class TreeView
 {
-    internal ControlDrawing? CaptureBranchGuides(BlockLayoutResult layout, LogicalBounds treeBounds, out LogicalBounds clip)
+    internal override ControlDrawing? CaptureCompletedLayoutDrawing(BlockLayoutResult layout, LogicalBounds contentBounds,
+        out LogicalBounds clip)
     {
         clip = default;
         if (!layout.TryGetClip(_viewport, out clip))
             return null;
         LogicalBounds viewportClip = clip;
         if (
-            (TryGetEffective(StyleProperties.TreeViewBranchLineColor, out EffectiveStyle<RgbColor?> colourStyle)
+            (TryGetEffectiveStyle(StyleProperties.TreeViewBranchLineColor, out EffectiveStyle<RgbColor?> colourStyle)
                 ? colourStyle.Value : StyleProperties.TreeViewBranchLineColor.InitialValue) is not { } colour)
             return null;
 
-        RgbColor? halo = TryGetEffective(StyleProperties.TreeViewBranchHaloColor, out EffectiveStyle<RgbColor?> haloStyle)
+        RgbColor? halo = TryGetEffectiveStyle(StyleProperties.TreeViewBranchHaloColor, out EffectiveStyle<RgbColor?> haloStyle)
             ? haloStyle.Value : StyleProperties.TreeViewBranchHaloColor.InitialValue;
-        double lineWidth = TryGetEffective(StyleProperties.TreeViewBranchLineWidth, out EffectiveStyle<double> widthStyle)
+        double lineWidth = TryGetEffectiveStyle(StyleProperties.TreeViewBranchLineWidth, out EffectiveStyle<double> widthStyle)
             ? widthStyle.Value : StyleProperties.TreeViewBranchLineWidth.InitialValue;
+        double haloExtraWidth = TryGetEffectiveStyle(StyleProperties.TreeViewBranchHaloExtraWidth, out EffectiveStyle<double> haloWidthStyle)
+            ? haloWidthStyle.Value : StyleProperties.TreeViewBranchHaloExtraWidth.InitialValue;
         if (lineWidth <= 0) return null;
         var cores = new List<LogicalBounds>();
         var halos = new List<LogicalBounds>();
@@ -94,11 +97,11 @@ public sealed partial class TreeView
         void AddVertical(double x, double top, double bottom, double left, double right, double width)
         {
             double coreWidth = Math.Min(width, right - left);
-            double haloWidth = Math.Min(width + 2, right - left);
-            AddRectangle(new LogicalBounds(x - coreWidth / 2 - treeBounds.X, top - treeBounds.Y,
+            double haloWidth = Math.Min(width + haloExtraWidth, right - left);
+            AddRectangle(new LogicalBounds(x - coreWidth / 2 - contentBounds.X, top - contentBounds.Y,
                 coreWidth, bottom - top), cores);
             if (halo is not null)
-                AddRectangle(new LogicalBounds(x - haloWidth / 2 - treeBounds.X, top - treeBounds.Y,
+                AddRectangle(new LogicalBounds(x - haloWidth / 2 - contentBounds.X, top - contentBounds.Y,
                     haloWidth, bottom - top), halos);
         }
 
@@ -108,17 +111,17 @@ public sealed partial class TreeView
             double end = Math.Clamp(Math.Max(from, to), left, right);
             if (end <= x) return;
             double coreHeight = Math.Min(width, right - left);
-            double haloHeight = Math.Min(width + 2, right - left);
-            AddRectangle(new LogicalBounds(x - treeBounds.X, y - coreHeight / 2 - treeBounds.Y,
+            double haloHeight = Math.Min(width + haloExtraWidth, right - left);
+            AddRectangle(new LogicalBounds(x - contentBounds.X, y - coreHeight / 2 - contentBounds.Y,
                 end - x, coreHeight), cores);
             if (halo is not null)
-                AddRectangle(new LogicalBounds(x - treeBounds.X, y - haloHeight / 2 - treeBounds.Y,
+                AddRectangle(new LogicalBounds(x - contentBounds.X, y - haloHeight / 2 - contentBounds.Y,
                     end - x, haloHeight), halos);
         }
 
         void AddRectangle(LogicalBounds localBounds, List<LogicalBounds> destination)
         {
-            var worldBounds = new LogicalBounds(localBounds.X + treeBounds.X, localBounds.Y + treeBounds.Y,
+            var worldBounds = new LogicalBounds(localBounds.X + contentBounds.X, localBounds.Y + contentBounds.Y,
                 localBounds.Width, localBounds.Height);
             if (worldBounds.Intersects(viewportClip)) destination.Add(localBounds);
         }

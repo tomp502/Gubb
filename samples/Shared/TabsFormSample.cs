@@ -50,7 +50,7 @@ internal sealed class TabsFormSample : IDisposable
         try
         {
             _root.SetStyleSheets([_prepared.StyleSheet]);
-            _root.Add(_prepared.Instance);
+            _root.AddChild(_prepared.Instance);
             _tabs = _prepared.Instance.Find<TabView>("settings")
                 ?? throw new InvalidOperationException("The authored TabView is missing.");
             IReadOnlyList<UiInstance> treePages = _prepared.Instance.FindAll<UiInstance>("tree-page");
@@ -118,10 +118,10 @@ internal sealed class TabsFormSample : IDisposable
                 _tabs.AllowReordering = !_tabs.AllowReordering;
                 toggleReordering.Caption = _tabs.AllowReordering ? "Disable tab reordering" : "Allow tab reordering";
             };
-            externalActions.Add(selectOtherPage);
-            externalActions.Add(removePage);
-            externalActions.Add(reinsertPage);
-            _root.Add(externalActions);
+            externalActions.AddChild(selectOtherPage);
+            externalActions.AddChild(removePage);
+            externalActions.AddChild(reinsertPage);
+            _root.AddChild(externalActions);
             var closeActions = new UiElement();
             closeActions.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
             closeActions.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Row);
@@ -130,10 +130,10 @@ internal sealed class TabsFormSample : IDisposable
             closeActions.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(40));
             closeActions.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(40));
             closeActions.LocalStyle.Set(LayoutProperties.FlexShrink, 0d);
-            closeActions.Add(toggleCloseButtons);
-            closeActions.Add(toggleCloseHandler);
-            closeActions.Add(toggleReordering);
-            _root.Add(closeActions);
+            closeActions.AddChild(toggleCloseButtons);
+            closeActions.AddChild(toggleCloseHandler);
+            closeActions.AddChild(toggleReordering);
+            _root.AddChild(closeActions);
         }
         catch
         {
@@ -189,7 +189,7 @@ internal sealed class TabsFormSample : IDisposable
     private void ApplyCompletedListDetailLayout()
     {
         if (_window is { State: UiWindowState.Open, Geometry: not null } && IsListDetailPageActive() &&
-            _root.TryGetLayout(_listDetailSplit.FirstPane, out LayoutBox paneBox))
+            _root.TryGetLayoutBounds(_listDetailSplit.FirstPane, out LayoutBox paneBox))
             SetListDetailHeight(_recordsList, paneBox.ContentBox.Height);
     }
 
@@ -315,8 +315,8 @@ internal sealed class TabsFormSample : IDisposable
             else if (tree.SelectedNode is { } root)
                 tree.RemoveNode(root);
         };
-        actions.Add(selectDeep);
-        actions.Add(removeSelected);
+        actions.AddChild(selectDeep);
+        actions.AddChild(removeSelected);
 
         var resetActions = new UiElement();
         resetActions.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
@@ -340,12 +340,12 @@ internal sealed class TabsFormSample : IDisposable
             while (tree.FindNode(key) is not null);
             tree.AddNode(new TreeNode($"Runtime item {nextRuntimeItem}", key));
         };
-        resetActions.Add(clear);
-        resetActions.Add(add);
+        resetActions.AddChild(clear);
+        resetActions.AddChild(add);
 
-        slot.Add(status);
-        slot.Add(actions);
-        slot.Add(resetActions);
+        slot.AddChild(status);
+        slot.AddChild(actions);
+        slot.AddChild(resetActions);
     }
 
     private (SplitContainer Split, ListView List) PopulateListDetailPage(UiInstance scope)
@@ -393,7 +393,7 @@ internal sealed class TabsFormSample : IDisposable
             split.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(fullSplitHeight));
             split.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(0));
             split.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(0));
-            slot.Add(split);
+            slot.AddChild(split);
         }
         catch
         {
@@ -413,9 +413,9 @@ internal sealed class TabsFormSample : IDisposable
         list.ViewportStyle.Set(LayoutProperties.PaddingLeft, 0d);
         try
         {
-            if (!slot.Remove(list))
+            if (!slot.RemoveChild(list))
                 throw new InvalidOperationException("The authored records ListView could not be removed from its slot.");
-            split.FirstPane.Add(list);
+            split.FirstPane.AddChild(list);
         }
         catch
         {
@@ -442,12 +442,12 @@ internal sealed class TabsFormSample : IDisposable
         var status = new Label { Text = "Select an item to view its details." };
         status.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Percentage(100));
         status.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
-        details.Add(nameLabel);
-        details.Add(nameField);
-        details.Add(descriptionLabel);
-        details.Add(descriptionField);
-        details.Add(apply);
-        split.SecondPane.Add(details);
+        details.AddChild(nameLabel);
+        details.AddChild(nameField);
+        details.AddChild(descriptionLabel);
+        details.AddChild(descriptionField);
+        details.AddChild(apply);
+        split.SecondPane.AddChild(details);
 
         foreach (UiElement pane in new[] { split.FirstPane, split.SecondPane })
         {
@@ -472,11 +472,11 @@ internal sealed class TabsFormSample : IDisposable
         var clear = CreateListDetailAction("Clear", 104);
         var selectLast = CreateListDetailAction("Select last", 112);
         var reveal = CreateListDetailAction("Reveal", 104);
-        actions.Add(add);
-        actions.Add(remove);
-        actions.Add(clear);
-        actions.Add(selectLast);
-        actions.Add(reveal);
+        actions.AddChild(add);
+        actions.AddChild(remove);
+        actions.AddChild(clear);
+        actions.AddChild(selectLast);
+        actions.AddChild(reveal);
 
         var splitActions = new UiElement();
         splitActions.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
@@ -535,9 +535,9 @@ internal sealed class TabsFormSample : IDisposable
             }
             RefreshListDetailLayout();
         };
-        splitActions.Add(rotate);
-        splitActions.Add(resetSplit);
-        splitActions.Add(narrowSplit);
+        splitActions.AddChild(rotate);
+        splitActions.AddChild(resetSplit);
+        splitActions.AddChild(narrowSplit);
 
         var recordsByItem = new Dictionary<ListViewItem, ListDetailRecord>(ReferenceEqualityComparer.Instance);
         for (int index = 0; index < listItems.Length; index++)
@@ -620,9 +620,9 @@ internal sealed class TabsFormSample : IDisposable
         };
         reveal.Click += (_, _) => list.RevealSelectedItem();
 
-        slot.Add(actions);
-        slot.Add(splitActions);
-        slot.Add(status);
+        slot.AddChild(actions);
+        slot.AddChild(splitActions);
+        slot.AddChild(status);
         RefreshDetails();
         return (split, list);
     }

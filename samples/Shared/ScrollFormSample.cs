@@ -84,11 +84,11 @@ internal sealed class ScrollFormSample
         Style(fourth, null, 15);
         Style(_lastParagraph, null, 15);
         Style(insideButton, 38, 15);
-        _content.Add(first); _content.Add(insideButton); _content.Add(second); _content.Add(third); _content.Add(fourth); _content.Add(_lastParagraph); _content.Add(field);
-        _viewport.Add(_content);
-        _scrollWrapper.Add(_viewport);
-        _scrollRow.Add(_scrollWrapper);
-        _scrollRow.Add(_scrollBar);
+        _content.AddChild(first); _content.AddChild(insideButton); _content.AddChild(second); _content.AddChild(third); _content.AddChild(fourth); _content.AddChild(_lastParagraph); _content.AddChild(field);
+        _viewport.AddChild(_content);
+        _scrollWrapper.AddChild(_viewport);
+        _scrollRow.AddChild(_scrollWrapper);
+        _scrollRow.AddChild(_scrollBar);
 
         resize.Click += (_, _) =>
         {
@@ -116,25 +116,25 @@ internal sealed class ScrollFormSample
         };
         insideButton.Click += (_, _) => _status.Children.OfType<UiText>().Single().Text = "The clipped column button remains attached and interactive.";
 
-        Root.Add(heading);
-        try { Root.Add(reset); }
+        Root.AddChild(heading);
+        try { Root.AddChild(reset); }
         catch
         {
             if (!reset.IsDisposed && reset.Parent is null) reset.Dispose();
             throw;
         }
-        Root.Add(resize);
-        Root.Add(collapse);
-        Root.Add(_status);
-        Root.Add(_scrollRow);
-        Root.Add(_horizontalScrollBar);
+        Root.AddChild(resize);
+        Root.AddChild(collapse);
+        Root.AddChild(_status);
+        Root.AddChild(_scrollRow);
+        Root.AddChild(_horizontalScrollBar);
     }
 
     private static UiElement Paragraph(string text)
     {
         var paragraph = new UiElement();
         paragraph.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
-        paragraph.Add(new UiText(text));
+        paragraph.AddChild(new UiText(text));
         return paragraph;
     }
 
@@ -154,7 +154,7 @@ internal sealed class ScrollFormSample
         {
             reset = prepared.Instance.Find<LinkLabel>("reset-top")
                 ?? throw new InvalidDataException("The compiled scroll reset LinkLabel is missing.");
-            if (!prepared.Instance.Remove(reset))
+            if (!prepared.Instance.RemoveChild(reset))
                 throw new InvalidOperationException("The compiled scroll reset LinkLabel could not be detached.");
             prepared.Dispose();
             return reset;

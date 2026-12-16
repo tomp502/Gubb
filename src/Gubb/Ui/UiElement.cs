@@ -7,9 +7,62 @@ using System.Text;
 
 namespace Gubb.Ui;
 
-/// <summary>An element can be styled and can contain elements or text runs.</summary>
+internal readonly record struct InputPressRootStamp(long InputRevision, long FocusRevision);
+internal interface IScrollBarViewportOperation
+{
+    bool IsCurrent(long inputRevision, long focusRevision, long interactionGeneration);
+    bool TryAdvance(long previousInputRevision, long nextInputRevision, long focusRevision, long interactionGeneration);
+    void Retire();
+    bool IsRetiredCleanupCurrent(bool rootRetired);
+    bool IsRetiredPublishCurrent(bool rootRetired, bool ownerEnabled, bool geometryCurrent);
+}
+internal readonly record struct TabTraversalEntry(Control Position, Control? Destination);
+internal readonly record struct LayoutPreparationStyles(UiElement Region,
+    IReadOnlyList<StyleResolver.StructuralReuseCandidate> StructuralReuseCandidates, bool OwnerReuseEligible);
+// Only the first click's native facts are retained; the second release resolves text from current geometry.
+internal readonly record struct PointerWordClickCandidate(long Attachment, PointerClickInfo ClickInfo, double X, double Y);
+internal readonly record struct OwnedButtonPressStart(bool Pointer, double? X, double? Y, bool Shift,
+    bool Control, bool Unmodified, bool CheckMarkerPressed, object? Admission = null,
+    long InputRevision = 0, long FocusRevision = 0, long InteractionGeneration = 0, bool KeyboardFocused = false,
+    ControlCoordinator? Coordinator = null, UiElement? Owner = null);
+internal readonly record struct OwnedButtonStartAdmission(bool Accepted, object? Receipt)
+{
+    internal static OwnedButtonStartAdmission Accept(object? receipt = null) => new(true, receipt);
+    internal static OwnedButtonStartAdmission Refuse() => new(false, null);
+}
+
+internal enum DisableRevisionDependencyContext
+{
+    Direct,
+    LabelTarget
+}
+
+internal enum FocusReconciliationStage
+{
+    ReconcileBeforeRetirement,
+    PublishAfterPlacement
+}
+
+internal enum FocusReconciliationResult
+{
+    Continue,
+    PreserveExactFocus,
+    Superseded
+}
+
+internal enum FocusInputCancellationResult
+{
+    NotApplicable,
+    Completed,
+    Superseded
+}
+
+/// <summary>A styled UI-tree node that can contain elements and text runs.</summary>
+/// <remarks>Tree attachment assigns an owning thread. Read and change an attached element on that thread.</remarks>
 public class UiElement : UiNode
 {
+    internal virtual string TestingControlKind => GetType().Name;
+
     internal sealed record LocalStyleMutationBatch(UiElement Element, int? StartOwnerThreadId, long StartAttachmentVersion,
         UiElement? StartParent, long StartParentLinkRevision, int? EndOwnerThreadId, long EndAttachmentVersion,
         UiElement? EndParent, long EndParentLinkRevision, long StartRevision, long EndRevision,
@@ -18,13 +71,10 @@ public class UiElement : UiNode
     internal sealed class LocalGeometryStyleNotification(UiElement origin, IReadOnlyList<LocalStyleMutationBatch> batches,
         SplitContainer? split = null, int? ownerThreadId = null, long attachmentVersion = 0,
         UiElement? parent = null, long parentLinkRevision = 0, long configurationBefore = 0,
-        long configurationAfter = 0, SplitOrientation orientation = default, bool? complete = null,
-        IReadOnlyList<LocalStyleMutationBatch>? splitBatches = null)
+        long configurationAfter = 0, SplitOrientation orientation = default)
     {
         internal UiElement Origin { get; } = origin;
         internal IReadOnlyList<LocalStyleMutationBatch> Batches { get; } = batches;
-        internal IReadOnlyList<LocalStyleMutationBatch> SplitBatches { get; } = splitBatches ??
-            (split is null ? Array.Empty<LocalStyleMutationBatch>() : batches);
         internal SplitContainer? Split { get; } = split;
         internal int? OwnerThreadId { get; } = ownerThreadId;
         internal long AttachmentVersion { get; } = attachmentVersion;
@@ -33,8 +83,8 @@ public class UiElement : UiNode
         internal long ConfigurationBefore { get; } = configurationBefore;
         internal long ConfigurationAfter { get; } = configurationAfter;
         internal SplitOrientation Orientation { get; } = orientation;
-        internal bool IsComplete { get; private set; } = complete ?? split is null;
-        internal void Complete() => IsComplete = true;
+        internal bool IsComplete { get; private set; } = split is null;
+        internal void MarkComplete() => IsComplete = true;
     }
 
     private string? _tag;
@@ -43,6 +93,8 @@ public class UiElement : UiNode
     private int _tableRowSpan = 1;
     private readonly HashSet<string> _classes = new(StringComparer.Ordinal);
     private readonly Dictionary<object, IEffectiveStyle> _effective = new(ReferenceEqualityComparer.Instance);
+    private IStyleDeclaration[]? _installedFrameworkStyleDefaults;
+    private bool _discoverFrameworkLayoutProperties;
     private EffectiveStyle<double>? _radiusPresentation;
     private RadiusTransitionRecord _radiusTransition;
     private double _committedRadiusTarget;
@@ -56,14 +108,485 @@ public class UiElement : UiNode
     private bool _backgroundColorCascadeImportant;
     private bool _committedBackgroundImportant;
     private bool _hovered, _active, _focused, _enabled = true;
+    private long _inputPressIdentity;
+    private bool _inputPressActive, _inputPressCompletionConsumed, _inputPressPressed;
+    private long _extensionInvalidationRevision;
+    private readonly bool _hasCustomContentDrawing;
+    private readonly bool _hasCustomContentMeasurement;
+    private (EventArgs Args, Action Deliver)? _extensionEventDelivery;
+    private EventHandler<UiPointerWheelEventArgs>? _pointerWheel;
+    private object? _pendingHorizontalScrollOffsetToken;
+    internal virtual bool ParticipatesInLayoutPreparation => false;
+    internal virtual object? PrepareLayoutCandidateAdjustment(BlockLayoutResult? previous, BlockLayoutResult candidate,
+        Control? focusedControl, UiElement? physicalOwner, object? physicalToken) => null;
+    internal virtual void ClearLayoutCandidateAdjustment(object token) { }
+    internal virtual bool PrepareLayout(Control? focusedControl, long focusedAttachment, bool allowStyleReuse) => false;
+    internal virtual bool HasPendingLayoutStyleReuse => false;
+    internal virtual bool AllowsAllocatedViewportHeight(UiElement child) => false;
+    internal virtual bool TryGetAllocatedLength(StyleProperty<LayoutLength> property, out LayoutLength value)
+    { value = default; return false; }
+    internal virtual bool TryGetAllocatedLength(StyleProperty<LayoutLength> property, bool hasOwnedHeightAssignment, out LayoutLength value) =>
+        TryGetAllocatedLength(property, out value);
+    internal virtual UiElement? GetLayoutChildHeightOwner(double? definiteContentHeight) => null;
+    internal virtual bool TryGetOwnedChildContentHeight(UiElement parent, UiElement child,
+        double parentContentHeight, double childVerticalEdges, double childVerticalMargins, out double contentHeight)
+    { contentHeight = 0; return false; }
+    internal virtual void ValidateAdmittedLayout() { }
+    internal virtual bool TryArrangeLayoutChildren(double contentWidth, double? definiteContentHeight,
+        BlockLayout.OwnedChildBuilder children, out double naturalHeight)
+    { naturalHeight = 0; return false; }
+    internal virtual void ObserveLayoutPreparationChange(UiNode? origin, UiChangeKind kind,
+        bool classifiedReentry, bool rootAllowsPendingReuse) { }
+    internal virtual LayoutPreparationStyles GetPreparedLayoutStyles() =>
+        new(this, Array.Empty<StyleResolver.StructuralReuseCandidate>(), false);
+    internal virtual void AcceptPreparedLayout() { }
+    internal virtual void DiscardPreparedLayout() { }
+    internal virtual UiElement? ResolvePressTarget() => null;
+    internal virtual UiElement? ResolveInputFocusTarget() => null;
+    internal virtual UiElement? ResolveLogicalFocusOwner() => null;
+    internal virtual UiElement? ResolveFocusedInputOwner() => null;
+    internal virtual UiElement? ResolveOwnedButtonLogicalFocusTarget(Button button) => null;
+    // Selector and drawing state is reported by owners independently of Root input admission.
+    internal virtual bool TryGetOwnedPartSelectorEnabled(UiElement part, out bool enabled)
+    { enabled = false; return false; }
+    internal virtual void CollectDisableDependencies(UiElement dependent,
+        DisableRevisionDependencyContext context, Action<UiElement> add) { }
+    internal virtual bool TryCollectScrollBarDisableDependencies(ScrollBar bar, Action<UiElement> add) => false;
+    internal virtual bool OwnsScrollBarViewport(ScrollViewport viewport) => false;
+    internal virtual IScrollBarViewportOperation? BeginScrollBarViewportOperation(ScrollBar bar,
+        long inputRevision, long focusRevision, long interactionGeneration) => null;
+    internal virtual bool TryGetScrollInputEnabled(UiElement scrollPart, ControlCoordinator coordinator, out bool enabled)
+    { enabled = true; return false; }
+    internal bool IsScrollInputEnabled(ControlCoordinator coordinator)
+    {
+        if (this is ScrollViewport viewport && (viewport.IsDisposed || !viewport.IsEnabled)) return false;
+        for (UiNode? node = this; node is not null; node = node.Parent)
+            if (node is UiElement owner && owner.TryGetScrollInputEnabled(this, coordinator, out bool enabled))
+                return enabled;
+        return true;
+    }
+    internal virtual UiElement? ResolveOwnedButtonInputFocusTarget(Button button) => button;
+    internal virtual bool OwnsInputPart(Control part) => false;
+    internal virtual object? CaptureOwnedButtonStartState(Button button, OwnedButtonPressStart admission) => null;
+    internal virtual OwnedButtonStartAdmission CaptureOwnedButtonStartAdmission(Button button,
+        OwnedButtonPressStart admission) => OwnedButtonStartAdmission.Accept(CaptureOwnedButtonStartState(button, admission));
+    internal virtual bool IsOwnedButtonStartStateCurrent(Button button, object admission) => false;
+    internal virtual object? CapturePrivateInputState(Control part) => null;
+    internal virtual bool IsPrivateInputStateCurrent(Control part, object receipt) => false;
+    internal virtual void ClearPrivateInputState(object receipt) { }
+    internal virtual bool HandleOwnedPartFocusLeaving(Control part, ControlCoordinator.NumericFocusDisposition disposition,
+        Control? nextFocusTarget) => false;
+    internal virtual void NotifyFocusChanged() { }
+    internal virtual void NotifyOwnedPartFocusChanged(bool focused) { }
+    internal virtual bool HasPrivateInputFocusDeparture => false;
+    internal virtual void NotifyOwnedInputFocusLeaving(ControlCoordinator.NumericFocusDisposition disposition,
+        Control? nextFocusTarget) { }
+    internal virtual void NotifyPartFocusChanged(Control part, bool focused) { }
+    internal virtual void NotifyFocusTargetChanged(Control? target, bool replace) { }
+    internal virtual void NotifyFocusTargetCommitted(Control? target) { }
+    internal virtual object? BeginOwnedButtonPress(Button button, long identity, OwnedButtonPressStart start) => null;
+    internal virtual object? CaptureOwnedButtonReleaseState(Button button, long identity, object receipt) => null;
+    internal virtual object? CaptureOwnedButtonInputEligibility(Button button, long identity, object releaseSnapshot) => null;
+    internal virtual DropDownOpenRequest? PrepareOwnedButtonDropDownOpen(Button button, long identity, object receipt,
+        ControlCoordinator coordinator, LogicalBounds anchorBounds, LogicalBounds anchorClip, long focusRevision) => null;
+    internal virtual bool ReleaseOwnedButtonBeforePathCleanup(Button button, long identity, object receipt,
+        ControlCoordinator root, ControlCoordinator.OwnedControlInputRetirement retirement) => false;
+    internal virtual bool IsOwnedButtonPressCurrent(Button button, long identity, object receipt) => true;
+    internal virtual bool IsCurrentInputTargetReservation(Control target) => false;
+    internal virtual bool UpdateOwnedButtonPress(ControlCoordinator root, Button button, long identity,
+        object receipt, double x, double y) => false;
+    internal virtual bool TryUpdateOwnedButtonInputPress(ControlCoordinator root, Button button, long identity,
+        object receipt, bool pressed) => false;
+    internal virtual bool TryAdvanceOwnedButtonPressRevision(Button button, long identity, object receipt,
+        long previousRevision, long nextRevision) => true;
+    internal virtual void NotifyOwnedButtonPressStarted(Button button, long identity, object receipt) { }
+    internal virtual void ClearOwnedButtonPress(Button button, long identity, object receipt) { }
+    internal virtual void CompleteOwnedButtonPress(ControlCoordinator root, Button button, long identity,
+        object releaseSnapshot, object? releaseEligibility, bool activate, Func<bool> activationCurrent,
+        ControlCoordinator.InputOwner owner, long attachment, long focusRevision, long retiredInput,
+        long retiredInteraction, ControlCoordinator.DisableRevisionStamp? disableStamp,
+        double? releaseX, double? releaseY, bool checkMarkerReleased) { }
+    internal virtual bool TryCompleteOwnedButtonInputPress(ControlCoordinator root, Button button, long identity,
+        object receipt, double? x, double? y) => false;
+    internal virtual bool TryCancelOwnedButtonInputPress(ControlCoordinator root, Button button, long identity,
+        object receipt, bool reconciliation) => false;
+    internal virtual object? CaptureTabTraversalSnapshot(ControlCoordinator root, HashSet<Control> placed) => null;
+    internal virtual object ResolveTabTraversalSnapshotIdentity() => this;
+    internal virtual bool TryGetTabTraversalEntry(Control candidate, object snapshot, out TabTraversalEntry? entry)
+    { entry = null; return false; }
+    internal virtual Control CanonicalizeTabTraversalFocus(Control focused, object snapshot) => focused;
+    internal virtual bool IsCurrentTabTraversalTarget(ControlCoordinator root, Control target, long attachment, object? snapshot) =>
+        !target.IsDisposed && target.AttachmentVersion == attachment && target.IsTabTraversalStop;
+    internal virtual bool TrySetFocusedTabTraversalTarget(ControlCoordinator root, Control target, long attachment,
+        Func<bool> targetAuthority, long operationSerial, out object? ownerAdmission, out bool focusRequestCompleted)
+    {
+        ownerAdmission = null;
+        focusRequestCompleted = false;
+        return false;
+    }
+    internal virtual void RevealFocusedTabTraversalTarget(ControlCoordinator root, Control target,
+        long attachment, object ownerAdmission) { }
+    internal virtual bool TryPrepareTabTraversalTarget(ControlCoordinator root, Control candidate,
+        Control? previousFocus, out Control? preparedTarget)
+    { preparedTarget = candidate; return false; }
+    internal virtual bool IsOwnedButtonCheckMarkerHit(Button button, long identity, object receipt,
+        LogicalBounds contentBounds, double x, double y) => false;
+    internal virtual void EndOwnedButtonPress(Button button, long identity, object receipt) { }
+    internal virtual bool TryChooseFocusPart(Control? current,
+        Func<Control, Func<bool>, bool> choose) => false;
+    internal virtual long FocusModelRevision => 0;
+    internal virtual long FocusLifecycleRevision => 0;
+    internal virtual bool IsFocusModelCurrent(long modelRevision, long lifecycleRevision) => false;
+    internal virtual bool IsCompositeFocusOwnerEnabled() => false;
+    internal virtual bool TryCaptureFocusTarget(Control target, out Func<bool> ownerCurrent,
+        out Func<Control, Control> prepareTarget)
+    { ownerCurrent = static () => true; prepareTarget = static candidate => candidate; return false; }
+    internal virtual bool IsLogicalFocusOwnerEnabled(bool isCurrentRootMember) => false;
+    internal virtual bool TryPrepareCompositeFocusRequest(ControlCoordinator root, Func<bool> hostAuthority,
+        Func<bool> continueFocusRequest, out bool requestCompleted)
+    { requestCompleted = false; return false; }
+    internal virtual bool AreInputPartsEnabled => IsEnabled;
+    internal virtual bool TryGetOwnedPartInputEnabled(Control part, ControlCoordinator root, out bool enabled)
+    { enabled = false; return false; }
+    internal virtual bool IsTypeAheadFocusCandidate(Control focused, bool rootEligible) => false;
+    internal virtual bool RequiresPreRefreshClosedTypeAhead => false;
+    internal virtual void RouteTypeAheadText(Control focused, string text) { }
+    internal virtual void RouteClosedTypeAheadText(Control focused, string text, Func<bool> refreshRoot, Func<bool> rootCurrent)
+    { if (refreshRoot() && rootCurrent()) RouteTypeAheadText(focused, text); }
+    internal virtual bool OwnsDropDownKeyboardTarget(Control focused) => false;
+    internal virtual bool HandleClosedDropDownKey(Control focused, ControlCoordinator coordinator, DropDownKey key,
+        bool repeat, bool shift, bool control, bool alt, bool super, out bool activationRequested)
+    { activationRequested = false; return false; }
+    internal virtual bool CompleteDropDownRequest(Control focused, ControlCoordinator coordinator,
+        long expectedFocusRevision, out DropDownOpenRequest? request)
+    { request = null; return false; }
+    internal virtual long DropDownOpenRevision => -1;
+    internal virtual bool IsCurrentDropDownOpenRequest(DropDownOpenRequest request) => false;
+    internal virtual bool IsCurrentLabelAssociationTarget(Control target) => ReferenceEquals(this, target);
+    internal virtual Control? ResolveLabelAssociationFocusTarget() => this as Control;
+    internal virtual bool SupportsDropDownTypeAhead => false;
+    internal virtual bool IsDropDownPointerPressActive => false;
+    internal virtual int DropDownChoiceCount => 0;
+    internal virtual string GetDropDownChoiceCaption(int index) =>
+        throw new InvalidOperationException("This element does not own dropdown choices.");
+    internal virtual int DropDownSelectedIndex => -1;
+    internal virtual bool TryCommitDropDownSelection(int index, long expectedRevision, long expectedAttachment,
+        Func<bool> disableRevisionCurrent) => false;
+    internal virtual IDisposable RegisterDropDownOpenCancellation(Action cancel) =>
+        throw new InvalidOperationException("This element does not own a dropdown opening request.");
+    internal virtual void ResetOwnedTypeAhead() { }
+    internal virtual bool HandleCollectionPageNavigation(ControlCoordinator root, Control focused, bool forward,
+        bool shift, bool control) => false;
+    internal virtual bool HandleCollectionActivationKey(Control focused, bool repeat, bool noModifiers,
+        Func<bool> rootContinuation, Action reserveInputRevision) => false;
+    internal virtual void ObserveInputPointerTarget(Control? target, bool unmodified) { }
+    internal virtual void ObserveInputPointerMove(double x, double y) { }
+    internal virtual void InvalidatePendingInputActivation() { }
+    internal virtual bool AllowsDescendantScrollBarKeyboardFocus => true;
+    internal virtual bool HandleFocusedRangeKey(ControlCoordinator root, RangeControlKey key, bool isRepeat,
+        bool shift, bool control, bool alt, bool super) => false;
+    internal virtual bool ApplyFocusedRangeKey(RangeControlKey key, bool isRepeat, bool shift, bool control,
+        bool alt, bool super, out bool refreshRoot)
+    { refreshRoot = false; return false; }
+    internal virtual bool CanFocusOwnedButton(Button button) => true;
+    internal virtual Control ResolveOwnedButtonTabTarget(Button button) => button;
+    internal virtual bool IsOwnedButtonMenuBarHeaderCandidate(Button button) => true;
+    internal virtual bool IsOwnedButtonSemanticallyActivatable(Button button) => false;
+    internal virtual bool IsOwnedButtonEnabled(Button button) => true;
+    internal virtual void RecordLogicalFocus(Control control) { }
+    internal virtual void ClearLogicalFocus() { }
+    internal virtual void ResetLogicalFocusTypeAhead() { }
+    internal virtual void BindInputCoordinator(ControlCoordinator root) { }
+    internal virtual void UnbindInputCoordinator(ControlCoordinator root, long attachmentVersion) { }
+    internal virtual bool ParticipatesInPendingInputProcessing => false;
+    internal virtual void ApplyPendingInputFocus(ControlCoordinator root) { }
+    internal virtual void ReconcilePendingPartState(ControlCoordinator root) { }
+    internal virtual FocusReconciliationResult ReconcileFocus(FocusReconciliationStage stage,
+        ControlCoordinator root, object operation, bool afterLayout) => FocusReconciliationResult.Continue;
+    internal virtual FocusReconciliationResult ReconcileOrdinaryFocusIntent(ControlCoordinator root, Control source,
+        long sourceAttachment, ControlCoordinator.MenuInputState passAuthority, bool afterLayout,
+        bool inputCancellationCompleted) =>
+        FocusReconciliationResult.Continue;
+    internal virtual FocusReconciliationResult PrepareOrdinaryFocusIntent(ControlCoordinator root, Control source,
+        long sourceAttachment, ControlCoordinator.MenuInputState passAuthority) => FocusReconciliationResult.Continue;
+    internal virtual FocusInputCancellationResult CancelInputForOrdinaryFocusIntent(ControlCoordinator root,
+        Control source, long sourceAttachment, Action cancelInput) => FocusInputCancellationResult.NotApplicable;
+    internal virtual bool OwnsFocusReconciliationSource(Control source) =>
+        ReferenceEquals(source.ResolveLogicalFocusOwner(), this) || OwnsInputPart(source);
+    internal virtual FocusInputCancellationResult CancelInputForFocusReconciliation(ControlCoordinator root,
+        object operation, Action cancelInput) => FocusInputCancellationResult.NotApplicable;
+    internal virtual bool IsFocusReconciliationOperationCurrent(object operation) => false;
+    internal virtual void ClearFocusReconciliationOperation(object operation) { }
+    internal virtual bool AllowsHorizontalScrollForBringIntoView(UiElement viewport) => true;
+    internal virtual void RevealPendingInputTarget(ControlCoordinator root) { }
+    internal virtual ControlDrawing? CaptureCompletedLayoutDrawing(BlockLayoutResult layout, LogicalBounds contentBounds,
+        out LogicalBounds clip)
+    {
+        clip = default;
+        return null;
+    }
+    internal virtual bool CanContinueInputPress(Control? proposedFocusTarget) => true;
+    internal virtual bool CanContinueInputPress(long identity, InputPressRootStamp expected, InputPressRootStamp current) => true;
+    internal virtual bool CanActivateInputPress(long identity, bool hasKeyboardFocus) => true;
+    internal virtual bool CanUpdateInputPress(long identity) => true;
+    internal virtual bool CanCompleteInputPress(long identity) => true;
+    internal virtual void ClearInputPressAppearance(ControlCoordinator? root) => SetInputPressAppearance(false);
+    internal virtual bool TryBeginInputPressOwnerState(long identity) => true;
+    internal virtual void OnInputPressEnding(long identity) { }
+    internal virtual bool ActivateInputPress(long identity) => false;
+    internal bool HasInputPressIdentity(long identity) => _inputPressIdentity == identity;
+    internal bool IsInputPressActive(long identity) => _inputPressIdentity == identity && _inputPressActive;
+    internal bool IsInputPressEnded(long identity) => _inputPressIdentity == identity && !_inputPressActive;
+    internal bool IsInputPressCompletionConsumed(long identity) => _inputPressIdentity == identity && _inputPressCompletionConsumed;
+    internal void EndCurrentInputPress()
+    {
+        EndInputPress(_inputPressIdentity);
+    }
+    internal bool IsInputPressPressed { get { VerifyOwnerThread(); return _inputPressPressed; } }
+    internal bool HasPristineInputPressState => _inputPressIdentity == 0 && !_inputPressActive &&
+        !_inputPressCompletionConsumed && !_inputPressPressed;
+    internal bool IsCurrentInputPressCompletion(long identity) => _inputPressIdentity == identity &&
+        !_inputPressActive && _inputPressCompletionConsumed;
+    internal bool TryConsumeInputPress(long identity)
+    {
+        if (_inputPressIdentity != identity || _inputPressActive || _inputPressCompletionConsumed) return false;
+        _inputPressCompletionConsumed = true;
+        return true;
+    }
+    internal bool TryRetireAndConsumeInputPress(long identity)
+    {
+        if (_inputPressIdentity != identity || !_inputPressActive || _inputPressCompletionConsumed) return false;
+        _inputPressActive = false;
+        _inputPressCompletionConsumed = true;
+        return true;
+    }
+    internal bool SetInputPressAppearance(bool pressed)
+    {
+        VerifyOwnerThread();
+        if (_inputPressPressed == pressed) return false;
+        _inputPressPressed = pressed;
+        NotifyChanged(UiChangeKind.State);
+        return true;
+    }
+    internal void ResetInputPressStateForDisposal()
+    {
+        _inputPressIdentity = 0;
+        _inputPressActive = false;
+        _inputPressCompletionConsumed = false;
+        _inputPressPressed = false;
+    }
+    internal virtual bool IsCollectionActivationAllowed => true;
+    internal virtual bool IsPrimaryActionHitTarget => true;
+    internal virtual bool TryGetTextInputRevision(out long revision) { revision = 0; return false; }
+    internal virtual bool BlocksPrivateTextRepeat(Control part) => false;
+    internal virtual object? CapturePrivateTextKeyState(Control part) => null;
+    internal virtual bool IsPrivateTextKeyStateCurrent(Control part, object? admission) => admission is null;
+    internal virtual object? CapturePrivateTextClipboardState(Control part) => null;
+    internal virtual bool IsPrivateTextClipboardStateCurrent(Control part, object? admission) => admission is null;
+    internal virtual bool TryCollectPrivateTextDisableDependencies(Control part, Action<UiElement> add) => false;
+    internal virtual bool HandleFocusedKey(ControlCoordinator root, Control focusedPart, EditorKey key, bool repeat,
+        bool shift, bool control, bool alt, bool super, bool shortcut) => false;
+    internal virtual bool HandleFocusedClipboardCommand(ControlCoordinator root, Control focusedPart, EditorKey key,
+        Action<Action<string?, string?>>? readClipboard, Func<string, string?>? writeClipboard,
+        Func<bool>? stillAdmissible) => false;
+    internal virtual bool HandlePointerWheel(ControlCoordinator root, double x, double y, double horizontal, double vertical,
+        bool shift) => false;
+    internal virtual bool HandlePointerWheelDistance(ControlCoordinator root, double x, double y,
+        double horizontalDistance, double verticalDistance, bool shift) => false;
+    internal virtual bool HandlePriorityCommandKey(Control focusedPart, EditorKey key, bool repeat,
+        bool shift, bool control, bool alt, bool super) => false;
+    internal virtual UiElement? ResolvePublicHitOwner(Control hit) => null;
+    internal virtual UiElement? ResolveMiddleClickSelfFallback() => null;
+    internal virtual bool AcceptsNativeTextModifiers(bool control, bool alt) => false;
+    internal virtual bool AcceptsTextRepeat(string? text, EditorKey? action) => false;
+    internal virtual bool AcceptsKeymapText(bool shortcut, bool levelThree, bool alt, bool super,
+        out bool usesLevelThree) { usesLevelThree = false; return false; }
+    internal virtual bool ApplyTextRepeat(string? text, EditorKey? action, bool shift,
+        out TextSelectionChangedEventArgs? selectionChange) { selectionChange = null; return false; }
+    internal virtual void PublishTextSelectionChange(TextSelectionChangedEventArgs? selectionChange) { }
+    internal virtual object? CaptureInputPressAdmission(ControlCoordinator root, bool pointer, double? x, double? y,
+        bool shift, bool control, bool alt, bool super) => null;
+    internal virtual bool IsInputPressAdmissionCurrent(object? admission, ControlCoordinator root, bool afterFocus) => admission is null;
+    internal virtual bool TryHandleInputPressWithoutCapture(object? admission, ControlCoordinator root) => false;
+    internal virtual object? CaptureOwnedButtonInputPressAdmission(Button button, ControlCoordinator root,
+        bool pointer, double? x, double? y, bool shift, bool control, bool alt, bool super) =>
+        CaptureInputPressAdmission(root, pointer, x, y, shift, control, alt, super);
+    internal virtual bool IsOwnedButtonInputPressAdmissionCurrent(Button button, object admission,
+        ControlCoordinator root, bool afterFocus) => IsInputPressAdmissionCurrent(admission, root, afterFocus);
+    internal virtual bool TryHandleOwnedButtonInputPressWithoutCapture(Button button, object admission,
+        ControlCoordinator root) => TryHandleInputPressWithoutCapture(admission, root);
+    internal virtual void BeginOwnedInputPress(ControlCoordinator root, long identity, ControlCoordinator.InputOwner owner,
+        InputPressRootStamp rootStamp, object? admission, OwnedButtonPressStart? buttonStart) =>
+        BeginInputPress(identity);
+    internal virtual void UpdateOwnedInputPress(ControlCoordinator root, long identity, bool pressed) => UpdateInputPress(identity, pressed);
+    internal virtual bool TryAdvanceInputPressRootStamp(long identity, InputPressRootStamp previous, InputPressRootStamp current) => true;
+    internal virtual bool TryCompleteOwnedInputPress(ControlCoordinator root, long identity, double? x, double? y) => false;
+    internal virtual bool TryCancelOwnedInputPress(ControlCoordinator root, long identity, bool reconciliation) => false;
+    internal virtual void BeginInputPress(long identity)
+    {
+        VerifyOwnerThread();
+        _inputPressIdentity = identity;
+        _inputPressActive = true;
+        _inputPressCompletionConsumed = false;
+        if (!TryBeginInputPressOwnerState(identity)) _inputPressActive = false;
+    }
+    internal virtual void UpdateInputPress(long identity, bool pressed)
+    {
+        VerifyOwnerThread();
+        if (IsInputPressActive(identity) && CanUpdateInputPress(identity)) SetInputPressAppearance(pressed);
+    }
+    internal virtual void EndInputPress(long identity)
+    {
+        VerifyOwnerThread();
+        if (!IsInputPressActive(identity)) return;
+        OnInputPressEnding(identity);
+        if (IsInputPressActive(identity)) _inputPressActive = false;
+    }
+    internal virtual void EndInputPressForCancellation(long identity) => EndInputPress(identity);
+    internal virtual bool CompleteInputPress(long identity, bool activate, Func<bool> continuationCurrent) =>
+        CompleteInputPressCore(identity, activate, continuationCurrent, root: null);
+    internal virtual bool CompleteInputPress(ControlCoordinator root, long identity, bool activate,
+        Func<bool> continuationCurrent) => CompleteInputPressCore(identity, activate, continuationCurrent, root);
+    private bool CompleteInputPressCore(long identity, bool activate, Func<bool> continuationCurrent,
+        ControlCoordinator? root)
+    {
+        VerifyOwnerThread();
+        ArgumentNullException.ThrowIfNull(continuationCurrent);
+        if (!IsInputPressEnded(identity) || _inputPressCompletionConsumed || !CanCompleteInputPress(identity)) return false;
+        _inputPressCompletionConsumed = true;
+        ClearInputPressAppearance(root);
+        if (!IsCurrentInputPressCompletion(identity) || !CanCompleteInputPress(identity)) return true;
+        if (!activate || !continuationCurrent() || !IsCurrentInputPressCompletion(identity) || !CanCompleteInputPress(identity)) return true;
+        ActivateInputPress(identity);
+        return true;
+    }
+    internal virtual bool IsPointerGestureCurrent(long identity, InputPressRootStamp rootStamp) => false;
+    internal virtual Control? ResolvePointerGestureTarget() => null;
+    internal virtual long PointerInteractionRevision => 0;
+    internal virtual object? PointerGeometryIdentity => null;
+    internal virtual double PointerHorizontalScroll => 0;
+    internal virtual double PointerVerticalScroll => 0;
+    internal virtual bool IsPointerGeometryPreparationCurrent(long inputRevision) => true;
+    internal virtual long GetPointerGestureIdentity(long pressIdentity, long interactionGeneration) => pressIdentity;
+    internal virtual bool IsPointerGestureAdmissionCurrent(long revision) => PointerInteractionRevision == revision;
+    internal virtual bool IsPointerGestureBeginCurrent(long revision) => true;
+    internal virtual object? CaptureOwnedPointerOperationAdmission(Control target, double x, double y,
+        LogicalBounds bounds, LogicalBounds drawingBounds, LogicalBounds clip, bool hasHostViewport,
+        LogicalBounds hostViewport, ControlCoordinator root) => null;
+    internal virtual bool TryGetOwnedPointerOperationFocusTarget(Control target, object admission,
+        ControlCoordinator root, out Control? focusTarget)
+    { focusTarget = null; return false; }
+    internal virtual Control? GetOwnedPointerOperationDisableTarget(Control target, object admission) => null;
+    internal virtual bool IsOwnedPointerOperationAdmissionCurrent(Control target, object admission,
+        ControlCoordinator root) => false;
+    internal virtual bool IsOwnedPointerOperationAdmissionCurrentAfterFocus(Control target, object admission,
+        ControlCoordinator root) => IsOwnedPointerOperationAdmissionCurrent(target, admission, root);
+    internal virtual bool TryBeginOwnedPointerOperation(Control target, object admission, double x, double y,
+        bool hasHostViewport, LogicalBounds hostViewport, ControlCoordinator root, out object? token)
+    { token = null; return false; }
+    internal virtual bool CompleteOwnedPointerOperationBegin(object admission, object token, double x, double y,
+        ControlCoordinator.PhysicalPointerCaptureState capture, ControlCoordinator root) => false;
+    internal virtual void AbandonOwnedPointerOperationBegin(object admission, object token,
+        ControlCoordinator root) { }
+    internal virtual bool IsOwnedPointerOperationCurrent(object token, ControlCoordinator root,
+        bool requireCurrentGeometry = true) => false;
+    internal virtual bool OwnsPointerOperationToken(object token) => false;
+    internal virtual bool LeaveOwnedPointerOperation(object token, ControlCoordinator root) => false;
+    internal virtual bool SuppressFocusTraversalAndPointerWheel(object token) => false;
+    internal virtual bool MoveOwnedPointerOperation(object token, double x, double y, ControlCoordinator root) => false;
+    internal virtual bool TryReserveOwnedPointerRelease(object token, double x, double y,
+        ControlCoordinator root, out object? reservation)
+    { reservation = null; return false; }
+    internal virtual bool CompleteOwnedPointerRelease(object token, object reservation, double x, double y,
+        ControlCoordinator root) => false;
+    internal virtual bool OwnsPointerOperationLifecycleToken(object token) => false;
+    internal virtual bool CancelPointerOperationOnFocusDeparture(object token, Control? nextFocus) => false;
+    internal virtual bool CancelPointerOperationForEscape(object token) => false;
+    internal virtual bool CancelPointerOperationDuringPreparation(object token) => false;
+    internal virtual bool CancelPointerOperationForCompetingInput(object token) => false;
+    internal virtual bool OwnsPointerOperationButtonState(object token) => false;
+    internal virtual bool CancelOwnedPointerOperation(object token, ControlCoordinator root,
+        bool reconciliation) => false;
+    internal virtual bool ReconcileOwnedPointerOperation(object token, BlockLayoutResult? candidate,
+        bool afterLayout, bool validatePointerOwnerGeometry, ControlCoordinator root) => false;
+    internal virtual bool IsOwnedPointerOperationCandidateCurrent(object token, BlockLayoutResult candidate,
+        ControlCoordinator root) => true;
+    internal virtual bool RefreshOwnedPointerOperation(object token, ControlCoordinator root) => false;
+    internal virtual bool CanUseTextPointerAutoScroll() => false;
+    internal virtual bool AllowsDescendantTextPointerAutoScroll(Control part) => true;
+    internal virtual bool IsPointerWithinContent(double x, double y, LogicalBounds bounds) => false;
+    internal virtual PointerClickInfo? PreparePointerClickInfo(PointerClickInfo? clickInfo, double x, double y,
+        LogicalBounds bounds, LogicalBounds clip, bool unmodified) => null;
+    internal virtual void ClearWordClickHistory() { }
+    internal virtual PointerWordClickCandidate? TakePointerWordClickCandidate() => null;
+    internal virtual bool HasPointerWordClickCandidate => false;
+    internal virtual void BeginPointerSelectionGesture(long identity) { }
+    internal virtual void ClearPointerSelectionGesture(long identity) { }
+    internal virtual bool PreparePointerInteractionRelease(long identity, long interactionGeneration,
+        long sourceInputRevision, InputPressRootStamp rootStamp, double x, double y, LogicalBounds bounds,
+        Func<bool> rootAdmission) => rootAdmission() &&
+        PreparePointerGestureRelease(identity, rootStamp, x, y, bounds);
+    internal virtual bool CompletePointerInteractionRelease(long identity, double x, double y,
+        long pressInteractionGeneration,
+        LogicalBounds? currentWordBounds, Func<bool> completionCurrent) => CompletePointerGesture(identity, completionCurrent);
+    internal virtual bool RefreshAfterPointerInteractionRelease => false;
+    internal virtual bool BeginPointerInteraction(long identity, long interactionGeneration,
+        InputPressRootStamp rootStamp, double x, double y, LogicalBounds bounds,
+        Func<bool> rootAdmission, Func<bool> gestureCurrent, Action publishActivePath,
+        Func<LogicalBounds> resolveCurrentBounds,
+        PointerClickInfo? clickInfo = null, bool extendSelection = false, LogicalBounds? clip = null)
+    {
+        if (!rootAdmission() || !BeginPointerGesture(identity, rootStamp, x, y, bounds,
+            gestureCurrent, clickInfo, extendSelection, clip)) return false;
+        publishActivePath();
+        return gestureCurrent();
+    }
+    internal virtual bool MovePointerInteraction(long identity, Func<InputPressRootStamp> captureRootStamp,
+        double x, double y, LogicalBounds bounds, Action prepareGeometry, Func<bool> preparationCurrent,
+        Func<InputPressRootStamp, bool> gestureCurrent, Func<bool> globalLayoutStable, Action refreshRoot)
+    {
+        object? geometry = PointerGeometryIdentity;
+        double horizontalScroll = PointerHorizontalScroll, verticalScroll = PointerVerticalScroll;
+        long inputRevision = PointerInteractionRevision;
+        prepareGeometry();
+        if (!IsPointerGeometryPreparationCurrent(inputRevision) || !preparationCurrent()) return false;
+        InputPressRootStamp rootStamp = captureRootStamp();
+        bool stable = ReferenceEquals(geometry, PointerGeometryIdentity) &&
+            horizontalScroll == PointerHorizontalScroll && verticalScroll == PointerVerticalScroll && globalLayoutStable();
+        bool changed = UpdatePointerGesture(identity, rootStamp, x, y, bounds, () => gestureCurrent(rootStamp));
+        if (!IsPointerGestureCurrent(identity, rootStamp) || !gestureCurrent(rootStamp)) return false;
+        if (changed || !stable) refreshRoot();
+        return true;
+    }
+    internal virtual void PreparePointerGeometry(LogicalBounds bounds, TextBoxGeometryPreparer? prepareTextBox,
+        TextEditorGeometryPreparer? prepareEditor, Func<bool> rootCurrent) { }
+    internal virtual bool PreparePointerInteractionGeometry(Func<LogicalBounds> resolveBounds,
+        TextBoxGeometryPreparer? prepareTextBox, TextEditorGeometryPreparer? prepareEditor, Func<bool> rootCurrent,
+        out LogicalBounds bounds)
+    {
+        bounds = default;
+        return false;
+    }
+    internal virtual bool BeginPointerGesture(long identity, InputPressRootStamp rootStamp, double x, double y,
+        LogicalBounds bounds, Func<bool> continuationCurrent, PointerClickInfo? clickInfo = null,
+        bool extendSelection = false, LogicalBounds? clip = null) => false;
+    internal virtual bool HasPointerWordClickPress(long identity) => false;
+    internal virtual bool TryAdvancePointerGestureRevisions(long identity, InputPressRootStamp previousRootStamp,
+        InputPressRootStamp currentRootStamp) => false;
+    internal virtual bool UpdatePointerGesture(long identity, InputPressRootStamp currentRootStamp,
+        double x, double y, LogicalBounds bounds,
+        Func<bool> continuationCurrent) => false;
+    internal virtual bool PreparePointerGestureRelease(long identity, InputPressRootStamp currentRootStamp,
+        double x, double y, LogicalBounds bounds) => false;
+    internal virtual bool CompletePointerGesture(long identity, Func<bool> continuationCurrent) => false;
+    internal virtual void CancelPointerGesture(long identity) { }
     internal string? AuthoredMenuLayoutRole { get; set; }
     private long _disableRevision;
     private long _dragEligibilityRevision;
     private OverflowMode _committedOverflowY;
     private OverflowMode _committedOverflowX;
-    private bool _hasCompletedScrollLayout;
     private double _scrollExtentX, _scrollExtentY, _scrollViewportWidth, _scrollViewportHeight, _scrollOffsetX, _scrollOffsetY, _candidateScrollOffsetX, _candidateScrollOffsetY;
-    private bool _hasCandidateScrollOffsetX, _hasCandidateScrollOffsetY;
+    private bool _hasCandidateScrollOffsetX;
     private List<LocalStyleMutation>? _localStyleMutationCapture;
     private long _localStyleMutationCaptureStart;
     private int? _localStyleCaptureOwnerThreadId;
@@ -74,13 +597,31 @@ public class UiElement : UiNode
     private bool _activeLocalGeometryStyleNotificationPoisoned;
     private LocalStyleMutation? _pendingNotifyingLocalStyleMutation;
 
+    /// <summary>Creates a detached element with empty inline and local styles.</summary>
     public UiElement()
     {
+        Type elementType = GetType();
+        _hasCustomContentDrawing = OverridesUiElementSlot(elementType, nameof(BuildContentDrawing),
+            typeof(CustomControlPaintInput), typeof(CustomDrawingBuilder));
+        _hasCustomContentMeasurement = OverridesUiElementSlot(elementType, nameof(MeasureIntrinsicContent),
+            typeof(CustomControlMeasureInput));
         InlineStyle.SetOwner(OnStyleChanged, VerifyOwnerThread);
-        LocalStyle.SetOwner(OnStyleChanged, VerifyOwnerThread, OnLocalStyleValueChanged, this is Label, OnLocalStyleMutationChanged);
+        LocalStyle.SetOwner(OnStyleChanged, VerifyOwnerThread, OnLocalStyleValueChanged, AllowsLegacyFontFamilyOverride, OnLocalStyleMutation);
     }
 
+    private static bool OverridesUiElementSlot(Type elementType, string name, params Type[] parameterTypes)
+    {
+        var method = elementType.GetMethod(name,
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic,
+            binder: null, parameterTypes, modifiers: null);
+        return method is { IsVirtual: true } && method.DeclaringType != typeof(UiElement) &&
+            method.GetBaseDefinition().DeclaringType == typeof(UiElement);
+    }
+
+    /// <summary>Gets or sets the element's optional tag used by style selectors.</summary>
     public string? Tag { get { VerifyOwnerThread(); return _tag; } set { VerifyOwnerThread(); if (_tag == value) return; _tag = value; NotifyChanged(UiChangeKind.Style); } }
+    /// <summary>Gets or sets the element's optional identifier used by selectors and lookups.</summary>
+    /// <exception cref="InvalidOperationException">The identifier is already used within this element's root or UI-instance scope.</exception>
     public string? Id
     {
         get { VerifyOwnerThread(); return _id; }
@@ -93,16 +634,17 @@ public class UiElement : UiNode
             NotifyChanged(UiChangeKind.Style);
         }
     }
+    /// <summary>Gets a read-only snapshot of the element's class names.</summary>
     public IReadOnlyCollection<string> Classes { get { VerifyOwnerThread(); return Array.AsReadOnly(_classes.ToArray()); } }
     internal bool HasClass(string className) { VerifyOwnerThread(); return _classes.Contains(className); }
-    internal bool HasClassAsciiIgnoreCase(string className)
+    internal bool HasClassIgnoringAsciiCase(string className)
     {
         VerifyOwnerThread();
         foreach (var candidate in _classes)
-            if (AsciiEquals(candidate.AsSpan(), className.AsSpan())) return true;
+            if (EqualsIgnoringAsciiCase(candidate.AsSpan(), className.AsSpan())) return true;
         return false;
     }
-    private static bool AsciiEquals(ReadOnlySpan<char> left, ReadOnlySpan<char> right)
+    private static bool EqualsIgnoringAsciiCase(ReadOnlySpan<char> left, ReadOnlySpan<char> right)
     {
         if (left.Length != right.Length) return false;
         for (var i = 0; i < left.Length; i++)
@@ -114,11 +656,19 @@ public class UiElement : UiNode
         }
         return true;
     }
+    /// <summary>Gets declarations authored directly on this element through inline-style operations.</summary>
     public InlineStyle InlineStyle { get; } = new();
+    /// <summary>Gets local style overrides used by imperative properties on controls.</summary>
     public LocalStyle LocalStyle { get; } = new();
+    /// <summary>Gets whether the element is currently under the pointer.</summary>
     public bool IsHovered { get { VerifyOwnerThread(); return _hovered; } }
+    /// <summary>Gets whether the element is in its active input state.</summary>
     public bool IsActive { get { VerifyOwnerThread(); return _active; } }
+    /// <summary>Gets whether the element currently owns input focus.</summary>
     public bool IsFocused { get { VerifyOwnerThread(); return _focused; } }
+    internal virtual bool IsPressedForContentDrawing => IsActive;
+    /// <summary>Gets or sets whether this element accepts enabled-state input and styling.</summary>
+    /// <remarks>Changing this value notifies the owning tree. A control may also be disabled by an ancestor.</remarks>
     public bool IsEnabled
     {
         get { VerifyOwnerThread(); return _enabled; }
@@ -134,9 +684,47 @@ public class UiElement : UiNode
             NotifyChanged(UiChangeKind.State);
         }
     }
+    internal virtual bool? EnabledSelectorState => null;
+    internal virtual bool CheckedSelectorState => false;
+    internal virtual bool ReadWriteSelectorState => false;
+    internal virtual bool IsReadOnlyTextOwner => false;
+    internal virtual bool PlaceholderShownSelectorState => false;
+    internal virtual bool HasFrameworkSelectorClass(string name) => false;
+    internal virtual FrameworkStateDefaults GetFrameworkStateDefaults() =>
+        Tag is string tag && tag.Equals("input", StringComparison.OrdinalIgnoreCase)
+            ? new FrameworkStateDefaults(FrameworkStyleDefaults.TextBoxBackground)
+            : default;
+    // True means this owner supplied the element's state answer, even when that answer only adds geometry.
+    internal virtual bool AddFrameworkStyleContribution(UiElement element, StyleResolver.FrameworkStyleContribution contribution) => false;
+
+    internal void InstallFrameworkStyleDefaults(IReadOnlyList<IStyleDeclaration> declarations, bool discoverLayoutProperties)
+    {
+        ArgumentNullException.ThrowIfNull(declarations);
+        if (_installedFrameworkStyleDefaults is not null)
+            throw new InvalidOperationException("Framework style defaults have already been installed on this element.");
+        IStyleDeclaration[] copy = declarations.ToArray();
+        if (copy.Any(static declaration => declaration is null))
+            throw new ArgumentException("Framework style defaults cannot contain a null declaration.", nameof(declarations));
+        _installedFrameworkStyleDefaults = copy;
+        _discoverFrameworkLayoutProperties = discoverLayoutProperties;
+    }
+
+    internal void AddInstalledFrameworkStyleContribution(StyleResolver.FrameworkStyleContribution contribution)
+    {
+        if (_installedFrameworkStyleDefaults is not { } declarations) return;
+        if (_discoverFrameworkLayoutProperties) contribution.DiscoverLayoutProperties();
+        foreach (IStyleDeclaration declaration in declarations) contribution.AddProperty(declaration);
+    }
+
+    internal virtual bool CanDrawFocusOutline => false;
+    internal virtual RgbColor? CaptureFocusOutlineFarEdge() => null;
+    internal virtual bool HasGeneratedTabChromeArtwork => false;
+    internal virtual bool IsEnabledForSelector => ControlEnabledState.IsEnabledByDefault(this);
+    internal virtual bool IsInputEligible => IsEnabled;
     internal long DisableRevision => _disableRevision;
     internal long DragEligibilityRevision => _dragEligibilityRevision;
     /// <summary>Gets or sets the number of consecutive fixed table columns occupied by a cell, column or column group.</summary>
+    /// <value>A value from 1 through 1000; the default is 1.</value>
     public int TableColumnSpan
     {
         get { VerifyOwnerThread(); return _tableColumnSpan; }
@@ -151,6 +739,7 @@ public class UiElement : UiNode
     }
 
     /// <summary>Gets or sets the requested number of consecutive table rows occupied by a cell.</summary>
+    /// <value>A value from 1 through 65534; the default is 1.</value>
     public int TableRowSpan
     {
         get { VerifyOwnerThread(); return _tableRowSpan; }
@@ -169,90 +758,95 @@ public class UiElement : UiNode
     /// <summary>Gets the horizontal scroll offset from the most recently completed layout.</summary>
     public double ScrollOffsetX { get { VerifyOwnerThread(); return _scrollOffsetX; } }
 
-    /// <summary>Moves this element's supported vertical overflow area by logical pixels.</summary>
+    /// <summary>Requests a vertical scroll by a signed logical-pixel distance when vertical overflow is automatic.</summary>
+    /// <param name="distance">The distance to add to the current requested offset; non-finite values are ignored.</param>
     public void ScrollBy(double distance)
     {
         VerifyOwnerThread();
-        if (!double.IsFinite(distance) || !_hasCompletedScrollLayout || _committedOverflowY != OverflowMode.Auto) return;
-        double current = _hasCandidateScrollOffsetY ? _candidateScrollOffsetY : _scrollOffsetY;
-        _candidateScrollOffsetY = Math.Clamp(current + distance, 0, Math.Max(0, _scrollExtentY - _scrollViewportHeight));
-        _hasCandidateScrollOffsetY = true;
+        if (!double.IsFinite(distance) || _committedOverflowY != OverflowMode.Auto) return;
+        _candidateScrollOffsetY = Math.Clamp(_candidateScrollOffsetY + distance, 0, Math.Max(0, _scrollExtentY - _scrollViewportHeight));
         NotifyChanged(UiChangeKind.Layout);
     }
 
-    /// <summary>Moves this element's supported overflow area by logical pixels.</summary>
+    /// <summary>Requests horizontal and vertical scrolling by signed logical-pixel distances where automatic overflow is enabled.</summary>
+    /// <param name="dx">The horizontal distance. If either coordinate is non-finite, the request is ignored.</param>
+    /// <param name="dy">The vertical distance. If either coordinate is non-finite, the request is ignored.</param>
     public void ScrollBy(double dx, double dy)
     {
         VerifyOwnerThread();
-        if (!double.IsFinite(dx) || !double.IsFinite(dy) || !_hasCompletedScrollLayout) return;
+        if (!double.IsFinite(dx) || !double.IsFinite(dy)) return;
         bool x = _committedOverflowX == OverflowMode.Auto, y = _committedOverflowY == OverflowMode.Auto;
         if (!x && !y) return;
         double nextX = x ? Math.Clamp((_hasCandidateScrollOffsetX ? _candidateScrollOffsetX : _scrollOffsetX) + dx, 0, Math.Max(0, _scrollExtentX - _scrollViewportWidth)) : 0;
-        double nextY = y ? Math.Clamp((_hasCandidateScrollOffsetY ? _candidateScrollOffsetY : _scrollOffsetY) + dy, 0, Math.Max(0, _scrollExtentY - _scrollViewportHeight)) : 0;
-        if (x) { _candidateScrollOffsetX = nextX; _hasCandidateScrollOffsetX = true; }
-        if (y) { _candidateScrollOffsetY = nextY; _hasCandidateScrollOffsetY = true; }
+        double nextY = y ? Math.Clamp(_candidateScrollOffsetY + dy, 0, Math.Max(0, _scrollExtentY - _scrollViewportHeight)) : 0;
+        if (x)
+        {
+            _candidateScrollOffsetX = nextX; _hasCandidateScrollOffsetX = true;
+            _pendingHorizontalScrollOffsetToken = null;
+        }
+        if (y) _candidateScrollOffsetY = nextY;
         NotifyChanged(UiChangeKind.Layout);
     }
 
-    /// <summary>Sets the vertical scroll offset in logical pixels.</summary>
+    /// <summary>Sets the requested vertical scroll offset in logical pixels when vertical overflow is automatic.</summary>
+    /// <param name="offset">The requested offset, clamped to the last completed scroll range; non-finite values are ignored.</param>
     public void ScrollTo(double offset)
     {
         VerifyOwnerThread();
-        if (!double.IsFinite(offset) || !_hasCompletedScrollLayout || _committedOverflowY != OverflowMode.Auto) return;
+        if (!double.IsFinite(offset) || _committedOverflowY != OverflowMode.Auto) return;
         _candidateScrollOffsetY = Math.Clamp(offset, 0, Math.Max(0, _scrollExtentY - _scrollViewportHeight));
-        _hasCandidateScrollOffsetY = true;
         NotifyChanged(UiChangeKind.Layout);
     }
 
-    /// <summary>Sets this element's supported overflow offsets in logical pixels.</summary>
+    /// <summary>Requests horizontal and vertical offsets in logical pixels for axes with automatic overflow.</summary>
+    /// <param name="x">The requested horizontal offset. If either coordinate is non-finite, the request is ignored.</param>
+    /// <param name="y">The requested vertical offset. If either coordinate is non-finite, the request is ignored.</param>
     public void ScrollTo(double x, double y)
     {
         VerifyOwnerThread();
-        if (!double.IsFinite(x) || !double.IsFinite(y) || !_hasCompletedScrollLayout) return;
+        if (!double.IsFinite(x) || !double.IsFinite(y)) return;
         bool hasX = _committedOverflowX == OverflowMode.Auto, hasY = _committedOverflowY == OverflowMode.Auto;
         if (!hasX && !hasY) return;
-        if (hasX) { _candidateScrollOffsetX = Math.Clamp(x, 0, Math.Max(0, _scrollExtentX - _scrollViewportWidth)); _hasCandidateScrollOffsetX = true; }
-        if (hasY) { _candidateScrollOffsetY = Math.Clamp(y, 0, Math.Max(0, _scrollExtentY - _scrollViewportHeight)); _hasCandidateScrollOffsetY = true; }
+        if (hasX)
+        {
+            _candidateScrollOffsetX = Math.Clamp(x, 0, Math.Max(0, _scrollExtentX - _scrollViewportWidth)); _hasCandidateScrollOffsetX = true;
+            _pendingHorizontalScrollOffsetToken = null;
+        }
+        if (hasY) _candidateScrollOffsetY = Math.Clamp(y, 0, Math.Max(0, _scrollExtentY - _scrollViewportHeight));
         NotifyChanged(UiChangeKind.Layout);
     }
 
     internal bool HasCommittedAutoOverflow => _committedOverflowX == OverflowMode.Auto || _committedOverflowY == OverflowMode.Auto;
-    internal double ScrollOffsetForLayout => _hasCandidateScrollOffsetY ? _candidateScrollOffsetY : _scrollOffsetY;
+    internal double ScrollOffsetForLayout => _candidateScrollOffsetY;
     internal double ScrollOffsetXForLayout => _hasCandidateScrollOffsetX ? _candidateScrollOffsetX : _scrollOffsetX;
     internal bool HasScrollOffsetXCandidate => _hasCandidateScrollOffsetX;
-    internal void SetScrollOffsetXCandidateForLayout(double offset)
+    internal void SetPendingHorizontalScrollOffset(double offset, object token)
     {
         VerifyOwnerThread();
         if (!double.IsFinite(offset)) return;
         _candidateScrollOffsetX = Math.Max(0, offset);
         _hasCandidateScrollOffsetX = true;
+        _pendingHorizontalScrollOffsetToken = token;
     }
-    internal void ClearScrollOffsetXCandidateForLayout(double expectedOffset)
+    internal void ClearPendingHorizontalScrollOffset(object token)
     {
         VerifyOwnerThread();
-        if (_hasCandidateScrollOffsetX && _candidateScrollOffsetX == expectedOffset)
+        if (ReferenceEquals(_pendingHorizontalScrollOffsetToken, token))
         {
             _candidateScrollOffsetX = 0;
             _hasCandidateScrollOffsetX = false;
+            _pendingHorizontalScrollOffsetToken = null;
         }
     }
     internal double CommittedScrollExtent => _scrollExtentY;
     internal double CommittedScrollExtentX => _scrollExtentX;
     internal double CommittedScrollViewportWidth => _scrollViewportWidth;
     internal double CommittedScrollViewportHeight => _scrollViewportHeight;
-    internal bool CanScroll(double distance)
-    {
-        if (!double.IsFinite(distance) || distance == 0 || !_hasCompletedScrollLayout || _committedOverflowY != OverflowMode.Auto) return false;
-        double current = _hasCandidateScrollOffsetY ? _candidateScrollOffsetY : _scrollOffsetY;
-        double maximum = Math.Max(0, _scrollExtentY - _scrollViewportHeight);
-        return distance < 0 ? current > 0 : current < maximum;
-    }
-
     internal bool CanScroll(double dx, double dy)
     {
-        if (!double.IsFinite(dx) || !double.IsFinite(dy) || !_hasCompletedScrollLayout) return false;
+        if (!double.IsFinite(dx) || !double.IsFinite(dy)) return false;
         return CanScrollAxis(dx, _committedOverflowX, _hasCandidateScrollOffsetX ? _candidateScrollOffsetX : _scrollOffsetX, _scrollExtentX, _scrollViewportWidth) ||
-            CanScrollAxis(dy, _committedOverflowY, _hasCandidateScrollOffsetY ? _candidateScrollOffsetY : _scrollOffsetY, _scrollExtentY, _scrollViewportHeight);
+            CanScrollAxis(dy, _committedOverflowY, _candidateScrollOffsetY, _scrollExtentY, _scrollViewportHeight);
     }
     private static bool CanScrollAxis(double delta, OverflowMode mode, double current, double extent, double view) =>
         mode == OverflowMode.Auto && delta != 0 && (delta < 0 ? current > 0 : current < Math.Max(0, extent - view));
@@ -261,31 +855,44 @@ public class UiElement : UiNode
     {
         VerifyOwnerThread();
         _committedOverflowX = modeX; _committedOverflowY = modeY;
-        _hasCompletedScrollLayout = true;
         _scrollExtentX = modeX == OverflowMode.Auto ? Math.Max(0, extentX) : 0; _scrollViewportWidth = modeX == OverflowMode.Auto ? Math.Max(0, width) : 0;
         _scrollExtentY = modeY == OverflowMode.Auto ? Math.Max(0, extentY) : 0; _scrollViewportHeight = modeY == OverflowMode.Auto ? Math.Max(0, height) : 0;
         _scrollOffsetX = modeX == OverflowMode.Auto ? Math.Clamp(offsetX, 0, Math.Max(0, _scrollExtentX - _scrollViewportWidth)) : 0;
         _scrollOffsetY = modeY == OverflowMode.Auto ? Math.Clamp(offsetY, 0, Math.Max(0, _scrollExtentY - _scrollViewportHeight)) : 0;
         _candidateScrollOffsetX = _scrollOffsetX; _candidateScrollOffsetY = _scrollOffsetY;
-        _hasCandidateScrollOffsetX = _hasCandidateScrollOffsetY = false;
+        _hasCandidateScrollOffsetX = false;
+        _pendingHorizontalScrollOffsetToken = null;
     }
 
-    internal void RollbackScrollCandidate()
+    internal void DiscardPendingScrollOffsets()
     {
         _candidateScrollOffsetX = _scrollOffsetX; _candidateScrollOffsetY = _scrollOffsetY;
-        _hasCandidateScrollOffsetX = _hasCandidateScrollOffsetY = false;
+        _hasCandidateScrollOffsetX = false;
+        _pendingHorizontalScrollOffsetToken = null;
     }
 
+    /// <summary>Adds a selector class to the element.</summary>
+    /// <param name="className">A single non-empty token containing no whitespace.</param>
+    /// <returns><see langword="true"/> if the class was added; otherwise, <see langword="false"/>.</returns>
+    /// <exception cref="ArgumentException"><paramref name="className"/> is empty, whitespace, or contains whitespace.</exception>
     public bool AddClass(string className)
     {
         VerifyOwnerThread(); ValidateClassToken(className);
         if (!_classes.Add(className)) return false; NotifyChanged(UiChangeKind.Style); return true;
     }
+    /// <summary>Removes a selector class from the element.</summary>
+    /// <param name="className">A single non-empty token containing no whitespace.</param>
+    /// <returns><see langword="true"/> if the class was present; otherwise, <see langword="false"/>.</returns>
+    /// <exception cref="ArgumentException"><paramref name="className"/> is empty, whitespace, or contains whitespace.</exception>
     public bool RemoveClass(string className)
     {
         VerifyOwnerThread(); ValidateClassToken(className);
         if (!_classes.Remove(className)) return false; NotifyChanged(UiChangeKind.Style); return true;
     }
+    /// <summary>Replaces the element's selector classes with the supplied set.</summary>
+    /// <param name="classNames">Class tokens to copy. Each token must be non-empty and contain no whitespace.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="classNames"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">A class token is invalid.</exception>
     public void SetClasses(IEnumerable<string> classNames)
     {
         VerifyOwnerThread(); ArgumentNullException.ThrowIfNull(classNames);
@@ -294,24 +901,23 @@ public class UiElement : UiNode
         if (_classes.SetEquals(next)) return; _classes.Clear(); _classes.UnionWith(next); NotifyChanged(UiChangeKind.Style);
     }
 
-    internal void SetState(bool? hovered = null, bool? active = null, bool? focused = null, bool? enabled = null)
+    internal void SetInteractionState(bool? hovered = null, bool? active = null, bool? focused = null)
     {
         VerifyOwnerThread();
         var changed = false;
         if (hovered is bool h && _hovered != h) { _hovered = h; changed = true; }
         if (active is bool a && _active != a) { _active = a; changed = true; }
         if (focused is bool f && _focused != f) { _focused = f; changed = true; }
-        if (enabled is bool e && _enabled != e)
-        {
-            bool previous = _enabled;
-            _enabled = e;
-            if (previous && !e) unchecked { _disableRevision++; }
-            changed = true;
-        }
         if (changed) NotifyChanged(UiChangeKind.State);
     }
 
-    public bool TryGetEffective<T>(StyleProperty<T> property, out EffectiveStyle<T> style)
+    /// <summary>Looks up the effective value and source of a resolved style property.</summary>
+    /// <typeparam name="T">The value type of the property.</typeparam>
+    /// <param name="property">The style property to look up.</param>
+    /// <param name="style">Receives the resolved value and source when found.</param>
+    /// <returns><see langword="true"/> when an effective value is available.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="property"/> is <see langword="null"/>.</exception>
+    public bool TryGetEffectiveStyle<T>(StyleProperty<T> property, out EffectiveStyle<T> style)
     {
         VerifyOwnerThread(); ArgumentNullException.ThrowIfNull(property);
         if (ReferenceEquals(property, StyleProperties.BorderRadius) && LocalStyle.TryGet(StyleProperties.BorderRadius, out double localRadius))
@@ -324,17 +930,6 @@ public class UiElement : UiNode
         { style = new EffectiveStyle<T>((T)(object?)background.Value!, background.Source); return true; }
         if (_effective.TryGetValue(property, out var value))
         {
-            if (ReferenceEquals(property, StyleProperties.Transition))
-            {
-                BorderRadiusTransition transition = value is EffectiveStyle<BorderRadiusTransition> typedTransition
-                    ? typedTransition.Value
-                    : (BorderRadiusTransition)value.ValueUntyped!;
-                if (transition.TransitionsBackgroundColor)
-                {
-                    style = new EffectiveStyle<T>((T)(object)BorderRadiusTransition.None, value.Source);
-                    return true;
-                }
-            }
             if (value is EffectiveStyle<T> typedStyle) { style = typedStyle; return true; }
             style = new EffectiveStyle<T>((T)value.ValueUntyped!, value.Source);
             return true;
@@ -342,7 +937,7 @@ public class UiElement : UiNode
         style = default; return false;
     }
 
-    internal bool TryGetEffectiveBoxed(object property, out IEffectiveStyle value)
+    internal bool TryGetEffectiveStyleBoxed(object property, out IEffectiveStyle value)
     {
         if (ReferenceEquals(property, StyleProperties.BorderRadius) && LocalStyle.TryGet(StyleProperties.BorderRadius, out double localRadius))
         { value = new EffectiveStyle<double>(localRadius, new StyleSource(StyleOrigin.Local)); return true; }
@@ -352,17 +947,14 @@ public class UiElement : UiNode
         { value = new EffectiveStyle<RgbaColor?>(localBackground, new StyleSource(StyleOrigin.Local)); return true; }
         if (ReferenceEquals(property, StyleProperties.BackgroundColor) && _backgroundPresentation is { } background)
         { value = background; return true; }
-        if (ReferenceEquals(property, StyleProperties.Transition) && _effective.TryGetValue(property, out var rawTransition) &&
-            ((BorderRadiusTransition)rawTransition.ValueUntyped!).TransitionsBackgroundColor)
-        { value = new EffectiveStyle<BorderRadiusTransition>(BorderRadiusTransition.None, rawTransition.Source); return true; }
-        return TryGetUnderlyingEffectiveBoxed(property, out value);
+        return TryGetUnanimatedStyleBoxed(property, out value);
     }
-    internal bool TryGetUnderlyingEffectiveBoxed(object property, out IEffectiveStyle value)
+    internal bool TryGetUnanimatedStyleBoxed(object property, out IEffectiveStyle value)
     {
         if (_effective.TryGetValue(property, out var boxed)) { value = boxed; return true; }
         value = default!; return false;
     }
-    internal void SetEffectiveUntyped(IStyleProperty property, IEffectiveStyle value)
+    internal void SetEffectiveStyleUntyped(IStyleProperty property, IEffectiveStyle value)
     {
         bool hadPrevious = _effective.TryGetValue(property, out IEffectiveStyle? previous);
         bool changed = !hadPrevious || previous is null || !Equals(previous.ValueUntyped, value.ValueUntyped);
@@ -371,9 +963,9 @@ public class UiElement : UiNode
             unchecked { _dragEligibilityRevision++; }
         _effective[property] = value;
     }
-    internal bool TryGetEffectiveUntyped(object property, out IEffectiveStyle result)
+    internal bool TryGetEffectiveStyleUntyped(object property, out IEffectiveStyle result)
     {
-        return TryGetEffectiveBoxed(property, out result);
+        return TryGetEffectiveStyleBoxed(property, out result);
     }
 
     internal bool TryGetBorderRadiusTarget(out EffectiveStyle<double> value)
@@ -387,12 +979,12 @@ public class UiElement : UiNode
         RadiusTransitionRecord Transition, EffectiveStyle<double>? Presentation);
 
     internal readonly record struct RadiusTransitionRecord(bool Active, double StartValue, double EndValue, double ReverseTarget,
-        double ReversingFactor, long StartTimestamp, double DurationSeconds, TransitionEasing Easing, bool Completed, double CompletedTarget);
+        double ReversingFactor, long StartTimestamp, double DurationSeconds, TransitionEasing Easing, bool Completed);
 
     internal StyleSource CommittedBorderRadiusSource => _committedRadiusSource;
     internal bool HasCommittedBorderRadius => _hasCommittedRadiusTarget;
 
-    internal RadiusPresentationCandidate BuildBorderRadiusCandidate(double beforeValue, long timestamp, bool rendered,
+    internal RadiusPresentationCandidate BuildBorderRadiusUpdate(double beforeValue, long timestamp, bool rendered,
         double? inheritedPresentation)
     {
         if (!TryGetBorderRadiusTarget(out var rawTarget)) return default;
@@ -406,64 +998,62 @@ public class UiElement : UiNode
         BorderRadiusTransition declaration = _effective.TryGetValue(StyleProperties.Transition, out var transitionValue)
             ? (BorderRadiusTransition)transitionValue.ValueUntyped! : BorderRadiusTransition.Default;
         if (declaration.Kind == BorderRadiusTransitionKind.None || declaration.TransitionsBackgroundColor)
-            return BaseCandidate(to, source, default, inheritedPresentation);
+            return CreateUnanimatedRadiusUpdate(to, source, default, inheritedPresentation);
 
         double duration = declaration.IsTimed ? declaration.DurationSeconds : 0;
         bool targetChanged = !_hasCommittedRadiusTarget || _committedRadiusTarget != to;
         RadiusTransitionRecord state = _radiusTransition;
         if (state.Active && IsExpired(state, timestamp))
-            state = new(false, 0, 0, 0, 1, timestamp, 0, declaration.Easing, true, _committedRadiusTarget);
+            state = new(false, 0, 0, 0, 1, timestamp, 0, declaration.Easing, true);
         if (!targetChanged)
         {
             if (state.Active)
             {
                 return new(true, to, source, state, new EffectiveStyle<double>(Sample(state, timestamp), new StyleSource(StyleOrigin.Transition)));
             }
-            if (state.Completed && state.CompletedTarget == to)
-                return BaseCandidate(to, source, state, inheritedPresentation);
+            if (state.Completed)
+                return CreateUnanimatedRadiusUpdate(to, source, state, inheritedPresentation);
             if (_hasCommittedRadiusTarget && beforeValue != to && duration > 0)
-                return StartCandidate(beforeValue, to, beforeValue, 1, duration, timestamp, declaration.Easing, source);
-            return BaseCandidate(to, source, state, inheritedPresentation);
+                return CreateRadiusTransitionUpdate(beforeValue, to, beforeValue, 1, duration, timestamp, declaration.Easing, source);
+            return CreateUnanimatedRadiusUpdate(to, source, state, inheritedPresentation);
         }
 
         if (state.Active)
         {
             double current = Sample(state, timestamp);
-            if (current == to) return BaseCandidate(to, source, default, inheritedPresentation);
-            if (duration <= 0) return BaseCandidate(to, source, default, inheritedPresentation);
+            if (current == to) return CreateUnanimatedRadiusUpdate(to, source, default, inheritedPresentation);
+            if (duration <= 0) return CreateUnanimatedRadiusUpdate(to, source, default, inheritedPresentation);
             if (to == state.ReverseTarget)
             {
                 double progress = EasedProgress(state, timestamp);
                 double factor = Math.Clamp(Math.Abs(progress * state.ReversingFactor + 1 - state.ReversingFactor), 0, 1);
-                if (factor == 0 || duration == 0) return BaseCandidate(to, source, default, inheritedPresentation);
-                return StartCandidate(current, to, state.EndValue, factor, duration * factor, timestamp, declaration.Easing, source);
+                if (factor == 0 || duration == 0) return CreateUnanimatedRadiusUpdate(to, source, default, inheritedPresentation);
+                return CreateRadiusTransitionUpdate(current, to, state.EndValue, factor, duration * factor, timestamp, declaration.Easing, source);
             }
-            return StartCandidate(current, to, current, 1, duration, timestamp, declaration.Easing, source);
+            return CreateRadiusTransitionUpdate(current, to, current, 1, duration, timestamp, declaration.Easing, source);
         }
-        if (state.Completed && state.CompletedTarget == to)
-            return BaseCandidate(to, source, state, inheritedPresentation);
         if (beforeValue == to || duration <= 0)
-            return BaseCandidate(to, source, default, inheritedPresentation);
-        return StartCandidate(beforeValue, to, beforeValue, 1, duration, timestamp, declaration.Easing, source);
+            return CreateUnanimatedRadiusUpdate(to, source, default, inheritedPresentation);
+        return CreateRadiusTransitionUpdate(beforeValue, to, beforeValue, 1, duration, timestamp, declaration.Easing, source);
     }
 
-    internal RadiusPresentationCandidate BuildBorderRadiusAdvance(long timestamp, double? inheritedPresentation)
+    internal RadiusPresentationCandidate BuildBorderRadiusFrame(long timestamp, double? inheritedPresentation)
     {
         if (!_hasCommittedRadiusTarget) return default;
         if (_radiusTransition.Active)
         {
             if (IsExpired(_radiusTransition, timestamp))
             {
-                var completed = new RadiusTransitionRecord(false, 0, 0, 0, 1, timestamp, 0, _radiusTransition.Easing, true, _committedRadiusTarget);
-                return BaseCandidate(_committedRadiusTarget, _committedRadiusSource, completed, inheritedPresentation);
+                var completed = new RadiusTransitionRecord(false, 0, 0, 0, 1, timestamp, 0, _radiusTransition.Easing, true);
+                return CreateUnanimatedRadiusUpdate(_committedRadiusTarget, _committedRadiusSource, completed, inheritedPresentation);
             }
             return new(true, _committedRadiusTarget, _committedRadiusSource, _radiusTransition,
                 new EffectiveStyle<double>(Sample(_radiusTransition, timestamp), new StyleSource(StyleOrigin.Transition)));
         }
-        return BaseCandidate(_committedRadiusTarget, _committedRadiusSource, _radiusTransition, inheritedPresentation);
+        return CreateUnanimatedRadiusUpdate(_committedRadiusTarget, _committedRadiusSource, _radiusTransition, inheritedPresentation);
     }
 
-    internal void CommitBorderRadiusCandidate(RadiusPresentationCandidate candidate)
+    internal void CommitBorderRadiusUpdate(RadiusPresentationCandidate candidate)
     {
         if (!candidate.HasTarget)
         {
@@ -479,7 +1069,7 @@ public class UiElement : UiNode
         _radiusPresentation = candidate.Presentation;
     }
 
-    internal void CommitBorderRadiusAdvance(RadiusPresentationCandidate candidate)
+    internal void CommitBorderRadiusFrame(RadiusPresentationCandidate candidate)
     {
         if (!candidate.HasTarget) return;
         _radiusTransition = candidate.Transition;
@@ -505,14 +1095,14 @@ public class UiElement : UiNode
 
     internal readonly record struct BackgroundColorTransitionRecord(bool Active, RgbaColor? StartValue, RgbaColor? EndValue,
         RgbaColor? ReverseTarget, double ReversingFactor, long StartTimestamp, double DurationSeconds, TransitionEasing Easing, bool Completed,
-        RgbaColor? CompletedTarget, BackgroundColorKeyframeAnimation? Animation);
+        BackgroundColorKeyframeAnimation? Animation);
 
-    internal BackgroundColorPresentationCandidate BuildBackgroundColorCandidate(RgbaColor? beforeValue, long timestamp,
+    internal BackgroundColorPresentationCandidate BuildBackgroundColorUpdate(RgbaColor? beforeValue, long timestamp,
         bool rendered, EffectiveStyle<RgbaColor?>? inheritedPresentation)
-        => BuildBackgroundColorCandidateCore(beforeValue, timestamp, rendered, inheritedPresentation) with
+        => BuildBackgroundColorUpdateCore(beforeValue, timestamp, rendered, inheritedPresentation) with
         { BackgroundImportant = _backgroundColorCascadeImportant };
 
-    private BackgroundColorPresentationCandidate BuildBackgroundColorCandidateCore(RgbaColor? beforeValue, long timestamp,
+    private BackgroundColorPresentationCandidate BuildBackgroundColorUpdateCore(RgbaColor? beforeValue, long timestamp,
         bool rendered, EffectiveStyle<RgbaColor?>? inheritedPresentation)
     {
         if (!TryGetBackgroundColorTarget(out var rawTarget)) return default;
@@ -529,9 +1119,9 @@ public class UiElement : UiNode
             ? (BackgroundColorKeyframeAnimation?)animationValue.ValueUntyped : null;
         if (animation is { } keyframes)
         {
-            BackgroundColorPresentationCandidate KeyframeCandidate(BackgroundColorTransitionRecord state) =>
+            BackgroundColorPresentationCandidate CreateKeyframeUpdate(BackgroundColorTransitionRecord state) =>
                 _backgroundColorCascadeImportant
-                    ? BaseBackgroundCandidate(to, source, state, inheritedPresentation)
+                    ? CreateUnanimatedBackgroundUpdate(to, source, state, inheritedPresentation)
                     : new(true, to, source, state,
                         new EffectiveStyle<RgbaColor?>(Sample(state, timestamp), new StyleSource(StyleOrigin.Transition)));
 
@@ -541,65 +1131,63 @@ public class UiElement : UiNode
                 if (IsExpired(animationState, timestamp))
                 {
                     var completed = new BackgroundColorTransitionRecord(false, null, null, null, 1, timestamp, 0,
-                        keyframes.Easing, true, to, keyframes);
-                    return BaseBackgroundCandidate(to, source, completed, inheritedPresentation);
+                        keyframes.Easing, true, keyframes);
+                    return CreateUnanimatedBackgroundUpdate(to, source, completed, inheritedPresentation);
                 }
-                return KeyframeCandidate(animationState);
+                return CreateKeyframeUpdate(animationState);
             }
             if (Equals(animationState.Animation, keyframes) && animationState.Completed)
-                return BaseBackgroundCandidate(to, source, animationState, inheritedPresentation);
+                return CreateUnanimatedBackgroundUpdate(to, source, animationState, inheritedPresentation);
             var started = new BackgroundColorTransitionRecord(true, keyframes.From, keyframes.To, null, 1, timestamp,
-                keyframes.DurationSeconds, keyframes.Easing, false, null, keyframes);
-            return KeyframeCandidate(started);
+                keyframes.DurationSeconds, keyframes.Easing, false, keyframes);
+            return CreateKeyframeUpdate(started);
         }
         BorderRadiusTransition declaration = _effective.TryGetValue(StyleProperties.Transition, out var transitionValue)
             ? (BorderRadiusTransition)transitionValue.ValueUntyped! : BorderRadiusTransition.Default;
         if (declaration.Kind == BorderRadiusTransitionKind.None ||
             declaration.IsTimed && !declaration.TransitionsBackgroundColor)
-            return BaseBackgroundCandidate(to, source, default, inheritedPresentation);
+            return CreateUnanimatedBackgroundUpdate(to, source, default, inheritedPresentation);
         double duration = declaration.TransitionsBackgroundColor && declaration.IsTimed
             ? declaration.DurationSeconds : 0;
         bool targetChanged = !_hasCommittedBackgroundTarget || _committedBackgroundTarget != to;
         BackgroundColorTransitionRecord state = _backgroundTransition;
         if (state.Animation is not null) state = default;
         if (state.Active && IsExpired(state, timestamp))
-            state = new(false, null, null, null, 1, timestamp, 0, declaration.Easing, true, _committedBackgroundTarget, state.Animation);
+            state = new(false, null, null, null, 1, timestamp, 0, declaration.Easing, true, state.Animation);
         if (!targetChanged)
         {
             if (state.Active)
                 return new(true, to, source, state, new EffectiveStyle<RgbaColor?>(Sample(state, timestamp), new StyleSource(StyleOrigin.Transition)));
-            if (state.Completed && state.CompletedTarget == to)
-                return BaseBackgroundCandidate(to, source, state, inheritedPresentation);
+            if (state.Completed)
+                return CreateUnanimatedBackgroundUpdate(to, source, state, inheritedPresentation);
             if (_hasCommittedBackgroundTarget && beforeValue != to && duration > 0)
-                return StartBackgroundCandidate(beforeValue, to, beforeValue, 1, duration, timestamp, declaration.Easing, source);
-            return BaseBackgroundCandidate(to, source, state, inheritedPresentation);
+                return CreateBackgroundTransitionUpdate(beforeValue, to, beforeValue, 1, duration, timestamp, declaration.Easing, source);
+            return CreateUnanimatedBackgroundUpdate(to, source, state, inheritedPresentation);
         }
 
         if (state.Active)
         {
             RgbaColor? current = Sample(state, timestamp);
-            if (current == to || duration <= 0) return BaseBackgroundCandidate(to, source, default, inheritedPresentation);
+            if (current == to || duration <= 0) return CreateUnanimatedBackgroundUpdate(to, source, default, inheritedPresentation);
             if (to == state.ReverseTarget)
             {
                 double progress = EasedProgress(state, timestamp);
                 double factor = Math.Clamp(Math.Abs(progress * state.ReversingFactor + 1 - state.ReversingFactor), 0, 1);
-                if (factor == 0) return BaseBackgroundCandidate(to, source, default, inheritedPresentation);
-                return StartBackgroundCandidate(current, to, state.EndValue, factor, duration * factor, timestamp, declaration.Easing, source);
+                if (factor == 0) return CreateUnanimatedBackgroundUpdate(to, source, default, inheritedPresentation);
+                return CreateBackgroundTransitionUpdate(current, to, state.EndValue, factor, duration * factor, timestamp, declaration.Easing, source);
             }
-            return StartBackgroundCandidate(current, to, current, 1, duration, timestamp, declaration.Easing, source);
+            return CreateBackgroundTransitionUpdate(current, to, current, 1, duration, timestamp, declaration.Easing, source);
         }
-        if (state.Completed && state.CompletedTarget == to)
-            return BaseBackgroundCandidate(to, source, state, inheritedPresentation);
         if (beforeValue == to || duration <= 0)
-            return BaseBackgroundCandidate(to, source, default, inheritedPresentation);
-        return StartBackgroundCandidate(beforeValue, to, beforeValue, 1, duration, timestamp, declaration.Easing, source);
+            return CreateUnanimatedBackgroundUpdate(to, source, default, inheritedPresentation);
+        return CreateBackgroundTransitionUpdate(beforeValue, to, beforeValue, 1, duration, timestamp, declaration.Easing, source);
     }
 
-    internal BackgroundColorPresentationCandidate BuildBackgroundColorAdvance(long timestamp, EffectiveStyle<RgbaColor?>? inheritedPresentation)
-        => BuildBackgroundColorAdvanceCore(timestamp, inheritedPresentation) with
+    internal BackgroundColorPresentationCandidate BuildBackgroundColorFrame(long timestamp, EffectiveStyle<RgbaColor?>? inheritedPresentation)
+        => BuildBackgroundColorFrameCore(timestamp, inheritedPresentation) with
         { BackgroundImportant = _committedBackgroundImportant };
 
-    private BackgroundColorPresentationCandidate BuildBackgroundColorAdvanceCore(long timestamp, EffectiveStyle<RgbaColor?>? inheritedPresentation)
+    private BackgroundColorPresentationCandidate BuildBackgroundColorFrameCore(long timestamp, EffectiveStyle<RgbaColor?>? inheritedPresentation)
     {
         if (!_hasCommittedBackgroundTarget) return default;
         if (_backgroundTransition.Active)
@@ -607,18 +1195,18 @@ public class UiElement : UiNode
             if (IsExpired(_backgroundTransition, timestamp))
             {
                 var completed = new BackgroundColorTransitionRecord(false, null, null, null, 1, timestamp, 0,
-                    _backgroundTransition.Easing, true, _committedBackgroundTarget, _backgroundTransition.Animation);
-                return BaseBackgroundCandidate(_committedBackgroundTarget, _committedBackgroundSource, completed, inheritedPresentation);
+                    _backgroundTransition.Easing, true, _backgroundTransition.Animation);
+                return CreateUnanimatedBackgroundUpdate(_committedBackgroundTarget, _committedBackgroundSource, completed, inheritedPresentation);
             }
             if (_committedBackgroundImportant && _backgroundTransition.Animation is not null)
-                return BaseBackgroundCandidate(_committedBackgroundTarget, _committedBackgroundSource, _backgroundTransition, inheritedPresentation);
+                return CreateUnanimatedBackgroundUpdate(_committedBackgroundTarget, _committedBackgroundSource, _backgroundTransition, inheritedPresentation);
             EffectiveStyle<RgbaColor?> presentation = new(Sample(_backgroundTransition, timestamp), new StyleSource(StyleOrigin.Transition));
             return new(true, _committedBackgroundTarget, _committedBackgroundSource, _backgroundTransition, presentation);
         }
-        return BaseBackgroundCandidate(_committedBackgroundTarget, _committedBackgroundSource, _backgroundTransition, inheritedPresentation);
+        return CreateUnanimatedBackgroundUpdate(_committedBackgroundTarget, _committedBackgroundSource, _backgroundTransition, inheritedPresentation);
     }
 
-    internal void CommitBackgroundColorCandidate(BackgroundColorPresentationCandidate candidate)
+    internal void CommitBackgroundColorUpdate(BackgroundColorPresentationCandidate candidate)
     {
         if (!candidate.HasTarget)
         {
@@ -638,7 +1226,7 @@ public class UiElement : UiNode
         _committedBackgroundImportant = candidate.BackgroundImportant;
     }
 
-    internal void CommitBackgroundColorAdvance(BackgroundColorPresentationCandidate candidate)
+    internal void CommitBackgroundColorFrame(BackgroundColorPresentationCandidate candidate)
     {
         if (!candidate.HasTarget) return;
         _backgroundTransition = candidate.Transition;
@@ -648,7 +1236,7 @@ public class UiElement : UiNode
 
     internal bool HasActiveBackgroundColorTransition => _backgroundTransition.Active;
 
-    internal void CancelPresentationTransitions()
+    internal void ClearStyleTransitionState()
     {
         _radiusTransition = default;
         _hasCommittedRadiusTarget = false;
@@ -666,46 +1254,43 @@ public class UiElement : UiNode
     private void OnLocalStyleValueChanged(IStyleProperty property, bool hadOldValue, object? oldValue,
         bool hasNewValue, object? newValue)
     {
-        if (this is Label label && ReferenceEquals(property, StyleProperties.FontFamily) &&
-            (hadOldValue != hasNewValue || !Equals(oldValue, newValue)))
-            label.RotateFontFamilyRequestIdentity();
+        OnOwnedLocalStyleValueChanged(property, hadOldValue, oldValue, hasNewValue, newValue);
 
-        if (ReferenceEquals(property, StyleProperties.BorderRadius) && newValue is double radius)
+        if (hasNewValue && ReferenceEquals(property, StyleProperties.BorderRadius) &&
+            newValue is double radius && _hasCommittedRadiusTarget)
         {
             _radiusTransition = default;
             _committedRadiusTarget = radius;
             _committedRadiusSource = new StyleSource(StyleOrigin.Local);
-            _hasCommittedRadiusTarget = true;
             _radiusPresentation = new(radius, _committedRadiusSource);
         }
-        else if (ReferenceEquals(property, StyleProperties.BackgroundColor) &&
+        else if (hasNewValue && ReferenceEquals(property, StyleProperties.BackgroundColor) &&
+            _hasCommittedBackgroundTarget &&
             LocalStyle.TryGet(StyleProperties.BackgroundColor, out RgbaColor? localBackground))
         {
             _backgroundColorCascadeImportant = false;
             _backgroundTransition = default;
             _committedBackgroundTarget = localBackground;
             _committedBackgroundSource = new StyleSource(StyleOrigin.Local);
-            _hasCommittedBackgroundTarget = true;
             _backgroundPresentation = new EffectiveStyle<RgbaColor?>(localBackground, _committedBackgroundSource);
             _committedBackgroundImportant = false;
         }
     }
 
-    private void OnLocalStyleMutationChanged(LocalStyleMutation mutation, bool notifies)
+    internal virtual bool AllowsLegacyFontFamilyOverride => false;
+    internal virtual void OnOwnedLocalStyleValueChanged(IStyleProperty property, bool hadOldValue, object? oldValue,
+        bool hasNewValue, object? newValue) { }
+
+    private void OnLocalStyleMutation(LocalStyleMutation mutation, bool notifies)
     {
         _localStyleMutationCapture?.Add(mutation);
-        _pendingNotifyingLocalStyleMutation = notifies && IsLocalGeometryReplacement(mutation) &&
-            !Equals(mutation.OldValue, mutation.NewValue) ? mutation : null;
+        _pendingNotifyingLocalStyleMutation = notifies && IsLocalGeometryReplacement(mutation) ? mutation : null;
     }
 
-    private static bool IsLocalGeometryReplacement(LocalStyleMutation mutation) => mutation.HadOldValue && mutation.HasNewValue &&
-        mutation.AfterRevision == unchecked(mutation.BeforeRevision + 1) &&
-        (ReferenceEquals(mutation.Property, LayoutProperties.Left) || ReferenceEquals(mutation.Property, LayoutProperties.Top) ||
-         ReferenceEquals(mutation.Property, LayoutProperties.Width) || ReferenceEquals(mutation.Property, LayoutProperties.Height) ||
-         ReferenceEquals(mutation.Property, LayoutProperties.MinHeight) || ReferenceEquals(mutation.Property, LayoutProperties.FlexBasis) ||
-         ReferenceEquals(mutation.Property, LayoutProperties.MinWidth));
+    private static bool IsLocalGeometryReplacement(LocalStyleMutation mutation) =>
+        StyleResolver.IsRawLocalGeometryWrite(mutation) && !Equals(mutation.OldValue, mutation.NewValue);
 
-    internal void BeginLocalStyleMutationCapture()
+    internal void BeginRecordingLocalStyleChanges()
     {
         VerifyOwnerThread();
         if (_localStyleMutationCapture is not null) throw new InvalidOperationException("A local style mutation capture is already active.");
@@ -717,7 +1302,7 @@ public class UiElement : UiNode
         _localStyleMutationCapture = new List<LocalStyleMutation>(5);
     }
 
-    internal LocalStyleMutationBatch EndLocalStyleMutationCapture()
+    internal LocalStyleMutationBatch EndRecordingLocalStyleChanges()
     {
         VerifyOwnerThread();
         List<LocalStyleMutation> mutations = _localStyleMutationCapture ??
@@ -728,7 +1313,7 @@ public class UiElement : UiNode
             _localStyleMutationCaptureStart, LocalStyle.Revision, Array.AsReadOnly(mutations.ToArray()), mutations.Count);
     }
 
-    internal void CancelLocalStyleMutationCapture() => _localStyleMutationCapture = null;
+    internal void CancelRecordingLocalStyleChanges() => _localStyleMutationCapture = null;
 
     internal LocalGeometryStyleNotification? TakeLocalGeometryStyleNotification()
     {
@@ -739,7 +1324,7 @@ public class UiElement : UiNode
         return result;
     }
 
-    internal void NotifyChangedWithLocalGeometryStyle(UiChangeKind kind, LocalGeometryStyleNotification notification)
+    internal void NotifyChangedWithLocalGeometryDetails(UiChangeKind kind, LocalGeometryStyleNotification notification)
     {
         VerifyOwnerThread();
         if (_activeLocalGeometryStyleNotification is not null)
@@ -754,32 +1339,32 @@ public class UiElement : UiNode
         finally { _activeLocalGeometryStyleNotification = null; _activeLocalGeometryStyleNotificationPoisoned = false; }
     }
 
-    private static RadiusPresentationCandidate BaseCandidate(double target, StyleSource source, RadiusTransitionRecord state, double? inherited) =>
+    private static RadiusPresentationCandidate CreateUnanimatedRadiusUpdate(double target, StyleSource source, RadiusTransitionRecord state, double? inherited) =>
         new(true, target, source, state,
             source.Origin == StyleOrigin.Inherited && inherited is double parentValue
                 ? new EffectiveStyle<double>(parentValue, source)
                 : new EffectiveStyle<double>(target, source));
 
-    private static RadiusPresentationCandidate StartCandidate(double start, double end, double reverseTarget, double factor,
+    private static RadiusPresentationCandidate CreateRadiusTransitionUpdate(double start, double end, double reverseTarget, double factor,
         double duration, long timestamp, TransitionEasing easing, StyleSource source)
     {
         if (start == end || duration <= 0)
-            return BaseCandidate(end, source, default, null);
-        var state = new RadiusTransitionRecord(true, start, end, reverseTarget, factor, timestamp, duration, easing, false, 0);
+            return CreateUnanimatedRadiusUpdate(end, source, default, null);
+        var state = new RadiusTransitionRecord(true, start, end, reverseTarget, factor, timestamp, duration, easing, false);
         return new(true, end, source, state,
             new EffectiveStyle<double>(Sample(state, timestamp), new StyleSource(StyleOrigin.Transition)));
     }
 
-    private static BackgroundColorPresentationCandidate BaseBackgroundCandidate(RgbaColor? target, StyleSource source,
+    private static BackgroundColorPresentationCandidate CreateUnanimatedBackgroundUpdate(RgbaColor? target, StyleSource source,
         BackgroundColorTransitionRecord state, EffectiveStyle<RgbaColor?>? inherited) =>
         new(true, target, source, state, new EffectiveStyle<RgbaColor?>(
             source.Origin == StyleOrigin.Inherited && inherited is { } parentSample ? parentSample.Value : target, source));
 
-    private static BackgroundColorPresentationCandidate StartBackgroundCandidate(RgbaColor? start, RgbaColor? end,
+    private static BackgroundColorPresentationCandidate CreateBackgroundTransitionUpdate(RgbaColor? start, RgbaColor? end,
         RgbaColor? reverseTarget, double factor, double duration, long timestamp, TransitionEasing easing, StyleSource source)
     {
-        if (start == end || duration <= 0) return BaseBackgroundCandidate(end, source, default, null);
-        var state = new BackgroundColorTransitionRecord(true, start, end, reverseTarget, factor, timestamp, duration, easing, false, null, null);
+        if (start == end || duration <= 0) return CreateUnanimatedBackgroundUpdate(end, source, default, null);
+        var state = new BackgroundColorTransitionRecord(true, start, end, reverseTarget, factor, timestamp, duration, easing, false, null);
         return new(true, end, source, state, new EffectiveStyle<RgbaColor?>(Sample(state, timestamp), new StyleSource(StyleOrigin.Transition)));
     }
 
@@ -826,7 +1411,7 @@ public class UiElement : UiNode
             double inverse = 1 - t;
             return 3 * inverse * inverse * t * a + 3 * inverse * t * t * b + t * t * t;
         }
-        static double Derivative(double a, double b, double t)
+        static double BezierDerivative(double a, double b, double t)
         {
             double inverse = 1 - t;
             return 3 * inverse * inverse * a + 6 * inverse * t * (b - a) + 3 * t * t * (1 - b);
@@ -837,7 +1422,7 @@ public class UiElement : UiNode
         for (int i = 0; i < 5; i++)
         {
             double error = Bezier(x1, x2, t) - progress;
-            double slope = Derivative(x1, x2, t);
+            double slope = BezierDerivative(x1, x2, t);
             if (Math.Abs(error) < 1e-7 || slope < 1e-7) break;
             double next = t - error / slope;
             if (next <= low || next >= high) break;
@@ -859,16 +1444,16 @@ public class UiElement : UiNode
         RgbaColor right = to ?? new RgbaColor(0, 0, 0, 0);
         double leftAlpha = left.A / 255d, rightAlpha = right.A / 255d;
         double alpha = leftAlpha + (rightAlpha - leftAlpha) * progress;
-        static double Channel(byte first, double firstAlpha, byte second, double secondAlpha, double amount, double outputAlpha)
+        static double InterpolateChannel(byte first, double firstAlpha, byte second, double secondAlpha, double amount, double outputAlpha)
         {
             double firstPremultiplied = first / 255d * firstAlpha;
             double secondPremultiplied = second / 255d * secondAlpha;
             return outputAlpha <= 0 ? 0 : (firstPremultiplied + (secondPremultiplied - firstPremultiplied) * amount) / outputAlpha;
         }
         static byte ToByte(double value) => (byte)Math.Clamp((int)Math.Round(value * 255d, MidpointRounding.AwayFromZero), 0, 255);
-        return new RgbaColor(ToByte(Channel(left.R, leftAlpha, right.R, rightAlpha, progress, alpha)),
-            ToByte(Channel(left.G, leftAlpha, right.G, rightAlpha, progress, alpha)),
-            ToByte(Channel(left.B, leftAlpha, right.B, rightAlpha, progress, alpha)), ToByte(alpha));
+        return new RgbaColor(ToByte(InterpolateChannel(left.R, leftAlpha, right.R, rightAlpha, progress, alpha)),
+            ToByte(InterpolateChannel(left.G, leftAlpha, right.G, rightAlpha, progress, alpha)),
+            ToByte(InterpolateChannel(left.B, leftAlpha, right.B, rightAlpha, progress, alpha)), ToByte(alpha));
     }
     internal IEnumerable<IStyleProperty> EffectivePropertyKeys
     {
@@ -878,33 +1463,60 @@ public class UiElement : UiNode
             foreach (var property in _effective.Keys) yield return (IStyleProperty)property;
         }
     }
-    internal void OnOwnerAttached(Action? changed)
+    internal void OnOwnerAttached()
     {
-        CancelPresentationTransitions();
-        InlineStyle.SetOwner(OnStyleChanged, VerifyOwnerThread);
-        LocalStyle.SetOwner(OnStyleChanged, VerifyOwnerThread, OnLocalStyleValueChanged, this is Label, OnLocalStyleMutationChanged);
+        ClearStyleTransitionState();
         OnAttached();
+        OnTreeAttached();
     }
     internal void OnOwnerDetaching()
     {
         Exception? failure = null;
-        CancelPresentationTransitions();
-        try { SetState(hovered: false, active: false, focused: false); }
+        ClearStyleTransitionState();
+        try { SetInteractionState(hovered: false, active: false, focused: false); }
         catch (Exception error) { failure = error; }
         try { OnDetaching(); }
+        catch (Exception error) { failure = failure is null ? error : new AggregateException(failure, error); }
+        try { OnTreeDetaching(); }
         catch (Exception error) { failure = failure is null ? error : new AggregateException(failure, error); }
         if (failure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
     }
     internal virtual void OnAttached() { }
     internal virtual void OnDetaching() { }
+    /// <summary>Runs after this element receives its tree owner during attachment.</summary>
+    /// <remarks>Override to initialise state that requires attachment. The owner thread is assigned before this hook, but child attachment runs after it; do not assume resolved styles or completed layout.</remarks>
+    protected virtual void OnTreeAttached() { }
+    /// <summary>Runs while this element is still associated with its UI tree, before detachment completes.</summary>
+    /// <remarks>Override to release attachment-specific state. Do not assume the element remains attached after this callback returns.</remarks>
+    protected virtual void OnTreeDetaching() { }
     internal virtual void OnEnabledChanged(bool previous, bool current) { }
+    internal virtual void ValidateForAttachment(int ownerThreadId) { }
+    internal virtual void OnThemeAppearanceResolved(ThemeAppearance appearance) { }
+    internal virtual UiChangeKind ChildContentChangeKind => UiChangeKind.InlineContent;
+    internal virtual bool TryCaptureTextAutoScroll(LogicalBounds bounds, out TextAutoScrollReceipt receipt,
+        out LogicalBounds textViewport, out bool hasScrollRange)
+    {
+        receipt = default;
+        textViewport = default;
+        hasScrollRange = false;
+        return false;
+    }
+    internal virtual bool TryCalculateTextAutoScrollMotion(TextAutoScrollReceipt receipt, LogicalBounds bounds,
+        double displacementX, double displacementY, out TextAutoScrollMotion motion)
+    {
+        motion = default;
+        return false;
+    }
+    internal virtual bool ApplyTextAutoScroll(TextAutoScrollReceipt receipt, LogicalBounds bounds,
+        TextAutoScrollMotion motion, double elapsedSeconds) => false;
+    internal virtual CapturedControl? CaptureTextAutoScrollMarker(double anchorX, double anchorY) => null;
 
-    internal static void ReleaseOwnedPart(UiElement owner, UiNode part)
+    internal static void DisposeOwnedPart(UiElement owner, UiNode part)
     {
         if (part.IsDisposed) return;
         if (ReferenceEquals(part.Parent, owner) && !owner.IsDisposed)
         {
-            try { owner.Remove(part); } catch { return; }
+            try { owner.RemoveChild(part); } catch { return; }
         }
         if (part.Parent is null)
         {
@@ -912,6 +1524,191 @@ public class UiElement : UiNode
         }
     }
 
+    /// <summary>Checks that this element is not disposed and that access is on its attached tree's owning thread.</summary>
+    /// <exception cref="ObjectDisposedException">This element has been disposed.</exception>
+    /// <exception cref="InvalidOperationException">The attached tree is owned by another thread.</exception>
+    protected void VerifyOwnerThreadAccess() => VerifyOwnerThread();
+
+    /// <summary>Raised for an admitted wheel operation over this element.</summary>
+    /// <remarks>Set <see cref="UiPointerWheelEventArgs.Handled"/> to prevent the host's unhandled wheel action.</remarks>
+    public event EventHandler<UiPointerWheelEventArgs>? PointerWheel
+    {
+        add
+        {
+            VerifyOwnerThreadAccess();
+            if (IsDisposed) throw new ObjectDisposedException(GetType().Name);
+            _pointerWheel += value;
+        }
+        remove { VerifyOwnerThreadAccess(); _pointerWheel -= value; }
+    }
+
+    /// <summary>Handles an admitted wheel operation. Call base to raise <see cref="PointerWheel"/>.</summary>
+    /// <param name="args">The immutable wheel facts and mutable handled result.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="args"/> is <see langword="null"/>.</exception>
+    protected virtual void OnPointerWheel(UiPointerWheelEventArgs args)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        _pointerWheel?.Invoke(this, args);
+    }
+
+    internal bool RaisePointerWheel(UiPointerWheelEventArgs args)
+    {
+        VerifyOwnerThread();
+        if (IsDisposed) return false;
+        OnPointerWheel(args);
+        return args.Handled;
+    }
+
+    internal void ClearPointerWheelSubscribers() => _pointerWheel = null;
+
+    /// <summary>Requests another paint after changing subclass-owned visual state.</summary>
+    protected void InvalidatePaint()
+    {
+        VerifyOwnerThread();
+        unchecked { _extensionInvalidationRevision++; }
+        NotifyChanged(UiChangeKind.Paint);
+    }
+
+    /// <summary>Requests layout and paint after changing subclass-owned measured state.</summary>
+    protected void InvalidateMeasure()
+    {
+        VerifyOwnerThread();
+        unchecked { _extensionInvalidationRevision++; }
+        NotifyChanged(UiChangeKind.Layout);
+    }
+
+    /// <summary>Measures content owned by a derived element outside its child arrangement.</summary>
+    /// <param name="input">The available layout constraints and base measurement.</param>
+    /// <returns>The desired content measurement. The default returns <see cref="CustomControlMeasureInput.BaseMeasurement"/>.</returns>
+    /// <remarks>The returned measurement is consumed by the shared layout engine. Use the input only during this callback; call <see cref="InvalidateMeasure"/> when subclass-owned measured state changes.</remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="input"/> is <see langword="null"/>.</exception>
+    protected virtual CustomContentMeasurement MeasureIntrinsicContent(CustomControlMeasureInput input)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        return input.BaseMeasurement;
+    }
+
+    /// <summary>Records content drawing for this element.</summary>
+    /// <param name="input">The captured content bounds and visual state.</param>
+    /// <param name="drawing">The builder that records drawing commands.</param>
+    /// <remarks>The default calls <see cref="CustomDrawingBuilder.DrawBaseContent"/>. Call base to keep ordinary content in its position, or omit it when replacing that content. The builder is sealed when this callback returns, and the captured commands are used for that paint rather than rereading live element state.</remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="input"/> or <paramref name="drawing"/> is <see langword="null"/>.</exception>
+    protected virtual void BuildContentDrawing(CustomControlPaintInput input, CustomDrawingBuilder drawing)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(drawing);
+        drawing.DrawBaseContent();
+    }
+
+    internal void DispatchEvent<T>(T args, Action<T> hook, Action deliver) where T : EventArgs
+    {
+        VerifyOwnerThread();
+        ArgumentNullException.ThrowIfNull(args);
+        ArgumentNullException.ThrowIfNull(hook);
+        ArgumentNullException.ThrowIfNull(deliver);
+        var previous = _extensionEventDelivery;
+        _extensionEventDelivery = (args, deliver);
+        try { hook(args); }
+        finally { _extensionEventDelivery = previous; }
+    }
+
+    internal bool TryDeliverEvent(EventArgs args)
+    {
+        VerifyOwnerThread();
+        ArgumentNullException.ThrowIfNull(args);
+        if (_extensionEventDelivery is not { } delivery || !ReferenceEquals(delivery.Args, args)) return false;
+        delivery.Deliver();
+        return true;
+    }
+
+    internal bool HasCustomContentDrawing => _hasCustomContentDrawing;
+
+    internal bool HasCustomContentMeasurement => _hasCustomContentMeasurement;
+
+    internal CustomControlStyleSnapshot CaptureExtensionStyles() => new(
+        TryGetEffectiveStyle(StyleProperties.FontFamily, out EffectiveStyle<string?> family) ? family.Value : null,
+        TryGetEffectiveStyle(StyleProperties.FontSize, out EffectiveStyle<double> size) ? size.Value : StyleProperties.FontSize.InitialValue,
+        TryGetEffectiveStyle(StyleProperties.FontWeight, out EffectiveStyle<FontWeight> weight) ? weight.Value : StyleProperties.FontWeight.InitialValue,
+        TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> colour) ? colour.Value : StyleProperties.Color.InitialValue,
+        TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> background) ? background.Value : null,
+        GetExtensionStyle(StyleProperties.BorderRadius), GetExtensionStyle(LayoutProperties.Width),
+        GetExtensionStyle(LayoutProperties.Height), GetExtensionStyle(LayoutProperties.MinWidth),
+        GetExtensionStyle(LayoutProperties.MaxWidth), GetExtensionStyle(LayoutProperties.MinHeight),
+        GetExtensionStyle(LayoutProperties.MaxHeight), GetExtensionStyle(LayoutProperties.PaddingLeft),
+        GetExtensionStyle(LayoutProperties.PaddingRight), GetExtensionStyle(LayoutProperties.PaddingTop),
+        GetExtensionStyle(LayoutProperties.PaddingBottom), GetExtensionStyle(LayoutProperties.BorderTopWidth),
+        GetExtensionStyle(LayoutProperties.BorderRightWidth), GetExtensionStyle(LayoutProperties.BorderBottomWidth),
+        GetExtensionStyle(LayoutProperties.BorderLeftWidth), GetExtensionStyle(LayoutProperties.BorderTopColor),
+        GetExtensionStyle(LayoutProperties.BorderRightColor), GetExtensionStyle(LayoutProperties.BorderBottomColor),
+        GetExtensionStyle(LayoutProperties.BorderLeftColor));
+
+    internal CustomContentPadding CaptureExtensionPadding() => new(GetExtensionStyle(LayoutProperties.PaddingLeft),
+        GetExtensionStyle(LayoutProperties.PaddingRight), GetExtensionStyle(LayoutProperties.PaddingTop),
+        GetExtensionStyle(LayoutProperties.PaddingBottom));
+
+    internal static LogicalBounds PaddingBounds(LogicalBounds contentBounds, CustomContentPadding padding) =>
+        new(-padding.Left, -padding.Top, contentBounds.Width + padding.Left + padding.Right,
+            contentBounds.Height + padding.Top + padding.Bottom);
+
+    private T GetExtensionStyle<T>(StyleProperty<T> property) =>
+        TryGetEffectiveStyle(property, out EffectiveStyle<T> style) ? style.Value : property.InitialValue;
+
+    internal long ExtensionInvalidationRevision => _extensionInvalidationRevision;
+
+    internal CustomContentMeasurement MeasureExtensionContent(CustomControlMeasureInput input)
+    {
+        VerifyOwnerThread();
+        ArgumentNullException.ThrowIfNull(input);
+        long attachment = AttachmentVersion, parentRevision = ParentLinkRevision;
+        long childRevision = ChildStructureRevision, invalidationRevision = _extensionInvalidationRevision;
+        UiElement? parent = Parent;
+        try
+        {
+            CustomContentMeasurement result = MeasureIntrinsicContent(input);
+            VerifyExtensionCallbackCurrent(attachment, parentRevision, childRevision, invalidationRevision, parent);
+            if (!double.IsFinite(result.MinContentWidth) || !double.IsFinite(result.PreferredContentWidth) ||
+                !double.IsFinite(result.Height) || result.MinContentWidth < 0 ||
+                result.PreferredContentWidth < result.MinContentWidth || result.Height < 0)
+                throw new InvalidOperationException("Custom intrinsic measurement must return finite, non-negative, ordered dimensions.");
+            return result;
+        }
+        finally { input.ClearCallbacks(); }
+    }
+
+    internal CustomContentDrawingCapture CaptureContentDrawing(LogicalBounds contentBounds,
+        TextBoxGeometryPreparer? prepareTextBox, bool hasFocus, bool isPressed, bool isEnabled)
+    {
+        VerifyOwnerThread();
+        if (this is CustomControl customControl) customControl.VerifyLeafForContent();
+        CustomContentPadding padding = CaptureExtensionPadding();
+        CustomControlStyleSnapshot styles = CaptureExtensionStyles();
+        var builder = new CustomDrawingBuilder(Environment.CurrentManagedThreadId, prepareTextBox, styles);
+        var input = new CustomControlPaintInput(contentBounds, PaddingBounds(contentBounds, padding),
+            padding.Left, padding.Top, IsHovered, isPressed, hasFocus, isEnabled, styles);
+        long attachment = AttachmentVersion, parentRevision = ParentLinkRevision;
+        long childRevision = ChildStructureRevision, invalidationRevision = _extensionInvalidationRevision;
+        UiElement? parent = Parent;
+        try
+        {
+            BuildContentDrawing(input, builder);
+            VerifyExtensionCallbackCurrent(attachment, parentRevision, childRevision, invalidationRevision, parent);
+            if (this is CustomControl customControlAfterCallback) customControlAfterCallback.VerifyLeafForContent();
+            return new CustomContentDrawingCapture(padding, builder.Freeze());
+        }
+        finally { builder.Seal(); }
+    }
+
+    private void VerifyExtensionCallbackCurrent(long attachment, long parentRevision, long childRevision,
+        long invalidationRevision, UiElement? parent)
+    {
+        if (IsDisposed || AttachmentVersion != attachment || ParentLinkRevision != parentRevision ||
+            ChildStructureRevision != childRevision || _extensionInvalidationRevision != invalidationRevision ||
+            !ReferenceEquals(Parent, parent))
+            throw new InvalidOperationException("The UI element changed during an extension callback; retry the operation.");
+    }
+
+    /// <summary>Reads text recursively from this element's text runs and descendants.</summary>
+    /// <returns>The concatenated text in child order.</returns>
     protected string GetPlainTextContent()
     {
         VerifyOwnerThread();
@@ -920,22 +1717,25 @@ public class UiElement : UiNode
         if (children.Count == 1 && children[0] is UiText run) return run.Text;
 
         var text = new StringBuilder();
-        foreach (UiNode child in children) AppendText(child, text);
+        foreach (UiNode child in children) AppendPlainText(child, text);
         return text.ToString();
     }
 
+    /// <summary>Replaces all children with a single text run, or removes all children for an empty value.</summary>
+    /// <param name="value">The replacement text.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="value"/> is <see langword="null"/>.</exception>
     protected void SetPlainTextContent(string value)
     {
         VerifyOwnerThread();
         ArgumentNullException.ThrowIfNull(value);
-        foreach (var child in InternalChildren.ToArray()) Remove(child);
-        if (value.Length > 0) Add(new UiText(value));
+        foreach (var child in InternalChildren.ToArray()) RemoveChild(child);
+        if (value.Length > 0) AddChild(new UiText(value));
     }
 
-    private static void AppendText(UiNode node, StringBuilder text)
+    private static void AppendPlainText(UiNode node, StringBuilder text)
     {
         if (node is UiText run) text.Append(run.Text);
-        foreach (var child in node.InternalChildren) AppendText(child, text);
+        foreach (var child in node.InternalChildren) AppendPlainText(child, text);
     }
 
     private void OnStyleChanged()
@@ -947,7 +1747,7 @@ public class UiElement : UiNode
             var batch = new LocalStyleMutationBatch(this, OwnerThreadId, AttachmentVersion, Parent, ParentLinkRevision,
                 OwnerThreadId, AttachmentVersion, Parent, ParentLinkRevision, mutation.BeforeRevision, mutation.AfterRevision,
                 Array.AsReadOnly(new[] { mutation }), 1);
-            NotifyChangedWithLocalGeometryStyle(UiChangeKind.Style,
+            NotifyChangedWithLocalGeometryDetails(UiChangeKind.Style,
                 new LocalGeometryStyleNotification(this, Array.AsReadOnly(new[] { batch })));
             return;
         }
@@ -962,11 +1762,12 @@ public class UiElement : UiNode
 
 }
 
-/// <summary>A styling and ownership boundary. Removing a child detaches it while preserving its state.</summary>
+/// <summary>The root styling boundary for a UI tree.</summary>
+/// <remarks>A root has no parent. A host attaches it as the top-level element for layout and input.</remarks>
 public sealed class UiRoot : UiElement
 {
     private StyleSheet[] _styleSheets = [];
-    private StyleSheet[] _themeStyleSheets = [SuppliedThemes.WinFormsLight];
+    private StyleSheet[] _themeStyleSheets = [SuppliedThemes.GubbLight];
     private long _themeStyleSheetWriteVersion;
     private bool _themeStyleSheetsPinned;
     private bool _themeStyleSheetsInheritOwner;
@@ -975,11 +1776,13 @@ public sealed class UiRoot : UiElement
     private Action? _updateLayout;
     private IReadOnlyList<StyleResolutionDiagnostic> _styleDiagnostics = Array.Empty<StyleResolutionDiagnostic>();
     private bool _styleDiagnosticsTruncated;
+    /// <summary>Gets a read-only snapshot of application style sheets assigned to this root.</summary>
     public IReadOnlyList<StyleSheet> StyleSheets { get { VerifyOwnerThread(); return Array.AsReadOnly(_styleSheets); } }
+    /// <summary>Gets a read-only snapshot of framework theme style sheets assigned to this root.</summary>
     public IReadOnlyList<StyleSheet> ThemeStyleSheets { get { VerifyOwnerThread(); return Array.AsReadOnly(_themeStyleSheets); } }
     /// <summary>Failed effective deferred CSS declarations from the last completed style update.</summary>
     public IReadOnlyList<StyleResolutionDiagnostic> StyleDiagnostics { get { VerifyOwnerThread(); return _styleDiagnostics; } }
-    /// <summary>Whether the last style update had more than 256 failed effective declarations.</summary>
+    /// <summary>Whether the last style update contained more than 256 failed effective declarations.</summary>
     public bool StyleDiagnosticsTruncated { get { VerifyOwnerThread(); return _styleDiagnosticsTruncated; } }
 
     internal void PublishStyleDiagnostics(IReadOnlyList<StyleResolutionDiagnostic> diagnostics, bool truncated)
@@ -988,8 +1791,11 @@ public sealed class UiRoot : UiElement
         _styleDiagnosticsTruncated = truncated;
     }
 
-    /// <summary>Gets bounds from the most recently completed shared layout pass.</summary>
-    public bool TryGetLayout(UiElement element, out LayoutBox box)
+    /// <summary>Gets the element's bounds from the most recently completed shared layout.</summary>
+    /// <param name="element">The element to look up.</param>
+    /// <param name="box">Receives the completed bounds when the element was included in that layout.</param>
+    /// <returns><see langword="true"/> when the completed layout contains <paramref name="element"/>.</returns>
+    public bool TryGetLayoutBounds(UiElement element, out LayoutBox box)
     {
         VerifyOwnerThread();
         ArgumentNullException.ThrowIfNull(element);
@@ -1009,7 +1815,10 @@ public sealed class UiRoot : UiElement
         return false;
     }
 
-    /// <summary>Gets immutable occupied fragments from the most recently completed shared layout pass.</summary>
+    /// <summary>Gets the immutable occupied fragments from the most recently completed shared layout.</summary>
+    /// <param name="element">The element to look up.</param>
+    /// <param name="fragments">Receives the occupied fragments, or an empty list when no completed fragments exist.</param>
+    /// <returns><see langword="true"/> when the completed layout contains fragments for <paramref name="element"/>.</returns>
     public bool TryGetLayoutFragments(UiElement element, out IReadOnlyList<LogicalBounds> fragments)
     {
         VerifyOwnerThread();
@@ -1020,8 +1829,12 @@ public sealed class UiRoot : UiElement
         return false;
     }
 
-    /// <summary>Gets completed box regions relative to another captured border-box origin.</summary>
-    public bool TryGetLayout(UiElement element, UiElement relativeTo, out LayoutBox box)
+    /// <summary>Gets completed bounds relative to another element's border-box origin.</summary>
+    /// <param name="element">The element whose bounds are requested.</param>
+    /// <param name="relativeTo">The element whose completed border-box origin is the coordinate origin.</param>
+    /// <param name="box">Receives the relative bounds when both elements are in the completed layout.</param>
+    /// <returns><see langword="true"/> when relative bounds are available.</returns>
+    public bool TryGetLayoutBounds(UiElement element, UiElement relativeTo, out LayoutBox box)
     {
         VerifyOwnerThread();
         ArgumentNullException.ThrowIfNull(element); ArgumentNullException.ThrowIfNull(relativeTo);
@@ -1030,7 +1843,11 @@ public sealed class UiRoot : UiElement
         box = default; return false;
     }
 
-    /// <summary>Gets immutable completed fragments relative to another captured border-box origin.</summary>
+    /// <summary>Gets immutable completed fragments relative to another element's border-box origin.</summary>
+    /// <param name="element">The element whose fragments are requested.</param>
+    /// <param name="relativeTo">The element whose completed border-box origin is the coordinate origin.</param>
+    /// <param name="fragments">Receives the relative fragments, or an empty list when none are available.</param>
+    /// <returns><see langword="true"/> when relative fragments are available.</returns>
     public bool TryGetLayoutFragments(UiElement element, UiElement relativeTo, out IReadOnlyList<LogicalBounds> fragments)
     {
         VerifyOwnerThread();
@@ -1040,12 +1857,17 @@ public sealed class UiRoot : UiElement
         fragments = Array.Empty<LogicalBounds>(); return false;
     }
     /// <summary>Runs a fresh shared layout pass using the host's current viewport.</summary>
+    /// <exception cref="InvalidOperationException">The root is not attached to a shared-layout host.</exception>
     public void UpdateLayout()
     {
         VerifyOwnerThread();
         (_updateLayout ?? throw new InvalidOperationException("The UI root is not attached to a shared-layout host."))();
     }
 
+    /// <summary>Replaces the application style sheets applied to this root.</summary>
+    /// <param name="styleSheets">The sheets to copy in cascade order.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="styleSheets"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">The sequence contains a <see langword="null"/> sheet.</exception>
     public void SetStyleSheets(IEnumerable<StyleSheet> styleSheets)
     {
         VerifyOwnerThread(); ArgumentNullException.ThrowIfNull(styleSheets);
@@ -1055,6 +1877,9 @@ public sealed class UiRoot : UiElement
     }
 
     /// <summary>Replaces the root's framework theme style sheets.</summary>
+    /// <param name="styleSheets">The theme sheets to copy.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="styleSheets"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">The sequence contains a <see langword="null"/> sheet or a declaration marked <c>!important</c>.</exception>
     public void SetThemeStyleSheets(IEnumerable<StyleSheet> styleSheets)
     {
         VerifyOwnerThread();
@@ -1079,7 +1904,7 @@ public sealed class UiRoot : UiElement
     {
         VerifyOwnerThread();
         var sheets = ValidateThemeStyleSheets(styleSheets);
-        bool changed = !ThemeSheetsEqual(_themeStyleSheets, sheets);
+        bool changed = !HaveSameThemeStyleSheetReferences(_themeStyleSheets, sheets);
         _themeStyleSheets = sheets;
         _themeStyleSheetsPinned = false;
         _themeStyleSheetsInheritOwner = false;
@@ -1092,7 +1917,7 @@ public sealed class UiRoot : UiElement
     {
         VerifyOwnerThread();
         var sheets = ValidateThemeStyleSheets(styleSheets);
-        bool changed = !ThemeSheetsEqual(_themeStyleSheets, sheets);
+        bool changed = !HaveSameThemeStyleSheetReferences(_themeStyleSheets, sheets);
         _themeStyleSheets = sheets;
         _themeStyleSheetsPinned = false;
         _themeStyleSheetsInheritOwner = true;
@@ -1112,7 +1937,7 @@ public sealed class UiRoot : UiElement
         return version;
     }
 
-    private static bool ThemeSheetsEqual(IReadOnlyList<StyleSheet> left, IReadOnlyList<StyleSheet> right) =>
+    private static bool HaveSameThemeStyleSheetReferences(IReadOnlyList<StyleSheet> left, IReadOnlyList<StyleSheet> right) =>
         left.Count == right.Count && left.Zip(right).All(pair => ReferenceEquals(pair.First, pair.Second));
 
     internal static StyleSheet[] ValidateThemeStyleSheets(IEnumerable<StyleSheet> styleSheets)
@@ -1133,25 +1958,11 @@ public sealed class UiRoot : UiElement
         return sheets;
     }
 
-    internal void Attach(Action changed)
+    internal void AttachWithChangeDetails(Action<UiNode, UiChangeKind> changed)
     {
         ArgumentNullException.ThrowIfNull(changed);
         if (OwnerThreadId.HasValue) throw new InvalidOperationException("The UI root is already attached.");
-        AttachTree(Environment.CurrentManagedThreadId, changed);
-    }
-
-    internal void AttachClassified(Action<UiChangeKind> changed)
-    {
-        ArgumentNullException.ThrowIfNull(changed);
-        if (OwnerThreadId.HasValue) throw new InvalidOperationException("The UI root is already attached.");
-        AttachTreeClassified(Environment.CurrentManagedThreadId, changed);
-    }
-
-    internal void AttachClassified(Action<UiNode, UiChangeKind> changed)
-    {
-        ArgumentNullException.ThrowIfNull(changed);
-        if (OwnerThreadId.HasValue) throw new InvalidOperationException("The UI root is already attached.");
-        AttachTreeClassified(changed);
+        AttachTreeWithChangeDetails(changed);
     }
 
     internal void Detach()

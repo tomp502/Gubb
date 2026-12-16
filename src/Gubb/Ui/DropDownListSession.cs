@@ -2,7 +2,6 @@ using Gubb.Controls;
 using Gubb.Drawing;
 using Gubb.Layout;
 using Gubb.Styling;
-using Gubb.Testing.Protocol;
 using Gubb.Ui;
 using System.Buffers;
 using System.Globalization;
@@ -24,11 +23,132 @@ internal sealed record DropDownOperationContext(ControlCoordinator MainCoordinat
 /// <summary>Owns the private, in-content overlay for one DropDownList activation request.</summary>
 internal sealed class DropDownListSession : IDisposable
 {
+    private sealed record TestingRowReceipt(DropDownListSession Owner, long SessionVersion, long OwnerIdentity, long OwnerAttachment,
+        long PopupGeneration, int Index, string Label, ControlCoordinator Controls, Button Row,
+        long RowAttachment, LogicalBounds Bounds, LogicalBounds Clip, LogicalBounds Visible,
+        LogicalBounds PopupBounds);
+
     private static long _testingPopupGeneration;
-    private const double OuterPadding = 4;
-    private const double RowVerticalPadding = 6;
-    private const double MinimumRowHeight = 24;
-    private const double ScrollBarWidth = ScrollBar.ThumbWidth + 4;
+    private readonly record struct PopupMetrics(double PanePadding, double ScrollbarWidth,
+        double PaneBorderHorizontal, double PaneBorderVertical, double MinimumRowHeight, double ExplicitRowHeight, double PaddingLeft, double PaddingRight,
+        double PaddingTop, double PaddingBottom, string? FontFamily, double FontSize, FontWeight FontWeight)
+    {
+        internal static bool TryCapture(LogicalBounds viewport, IReadOnlyList<StyleSheet> themes,
+            IReadOnlyList<StyleSheet> authors, out PopupMetrics metrics)
+        {
+            metrics = default;
+            if (viewport.Width <= 0 || viewport.Height <= 0 || !double.IsFinite(viewport.Width) || !double.IsFinite(viewport.Height))
+                return false;
+            var root = new UiRoot();
+            try
+            {
+                root.AddClass("gubb-popup");
+                root.AddClass("gubb-dropdown-popup");
+                if (themes.Count > 0) root.AddClass("gubb-popup-themed");
+                root.SetThemeStyleSheets([MenuFallbackTheme.Sheet, .. themes]);
+                root.SetStyleSheets(authors);
+                var pane = new UiElement();
+                pane.AddClass("gubb-dropdown-pane");
+                root.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+                pane.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Grid);
+                pane.LocalStyle.Set(LayoutProperties.BoxSizing, LayoutBoxSizing.BorderBox);
+                var viewportNode = new ScrollViewport();
+                viewportNode.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+                viewportNode.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+                var column = new UiElement();
+                column.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+                var row = new Button("");
+                row.SetFrameworkThemeFace(false);
+                row.AddClass("menu-item");
+                row.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+                row.LocalStyle.Set(LayoutProperties.BoxSizing, LayoutBoxSizing.BorderBox);
+                row.LocalStyle.Set(LayoutProperties.MarginLeft, 0d);
+                row.LocalStyle.Set(LayoutProperties.MarginRight, 0d);
+                row.LocalStyle.Set(LayoutProperties.MarginTop, 0d);
+                row.LocalStyle.Set(LayoutProperties.MarginBottom, 0d);
+                column.AddChild(row);
+                var scrollbar = new ScrollBar(viewportNode);
+                scrollbar.AddClass("gubb-popup-scrollbar");
+                pane.AddChild(viewportNode);
+                pane.AddChild(scrollbar);
+                viewportNode.AddChild(column);
+                root.AddChild(pane);
+                _ = new StyleResolver().Update(root, viewport.Width, viewport.Height);
+
+                if (HasMetricDiagnostic(root, pane, "padding", "padding-top", "padding-right", "padding-bottom", "padding-left") ||
+                    HasMetricDiagnostic(root, scrollbar, "width") ||
+                    HasMetricDiagnostic(root, row, "min-height", "height", "padding", "padding-top", "padding-right",
+                        "padding-bottom", "padding-left", "font", "font-family", "font-size", "font-weight") ||
+                    !TryUniformPadding(pane, out double panePadding) ||
+                    HasMetricDiagnostic(root, pane, "border", "border-width", "border-left-width", "border-right-width", "border-top-width", "border-bottom-width") ||
+                    !TryPixels(scrollbar, LayoutProperties.Width, out double scrollbarWidth, allowZero: true) ||
+                    !TryPixelsOrAuto(row, LayoutProperties.MinHeight, out double minimumRowHeight) ||
+                    !TryNonNegative(row, LayoutProperties.PaddingLeft, out double paddingLeft) ||
+                    !TryNonNegative(row, LayoutProperties.PaddingRight, out double paddingRight) ||
+                    !TryNonNegative(row, LayoutProperties.PaddingTop, out double paddingTop) ||
+                    !TryNonNegative(row, LayoutProperties.PaddingBottom, out double paddingBottom) ||
+                    !row.TryGetEffectiveStyle(LayoutProperties.Height, out EffectiveStyle<LayoutLength> height) ||
+                    !row.TryGetEffectiveStyle(StyleProperties.FontSize, out EffectiveStyle<double> fontSize) ||
+                    !row.TryGetEffectiveStyle(StyleProperties.FontWeight, out EffectiveStyle<FontWeight> fontWeight) ||
+                    !row.TryGetEffectiveStyle(StyleProperties.FontFamily, out EffectiveStyle<string?> fontFamily) ||
+                    !double.IsFinite(fontSize.Value) || fontSize.Value <= 0) return false;
+                double explicitRowHeight;
+                if (height.Value.Kind == LayoutLengthKind.Auto) explicitRowHeight = 0;
+                else if (height.Value.Kind == LayoutLengthKind.Pixels) explicitRowHeight = height.Value.Value;
+                else return false;
+                if (!double.IsFinite(explicitRowHeight) || explicitRowHeight < 0) return false;
+                (double paneBorderHorizontal, double paneBorderVertical) = BlockLayout.BorderExtents(pane);
+                if (!double.IsFinite(paneBorderHorizontal) || !double.IsFinite(paneBorderVertical)) return false;
+                metrics = new(panePadding, scrollbarWidth, paneBorderHorizontal, paneBorderVertical,
+                    minimumRowHeight, explicitRowHeight, paddingLeft,
+                    paddingRight, paddingTop, paddingBottom, fontFamily.Value, fontSize.Value, fontWeight.Value);
+                return true;
+            }
+            finally { root.Dispose(); }
+        }
+
+        private static bool TryPixels(UiElement element, StyleProperty<LayoutLength> property, out double value, bool allowZero = false)
+        {
+            value = 0;
+            if (!element.TryGetEffectiveStyle(property, out EffectiveStyle<LayoutLength> style)) return false;
+            LayoutLength length = style.Value;
+            value = length.Value;
+            return length.Kind == LayoutLengthKind.Pixels && double.IsFinite(value) && (allowZero ? value >= 0 : value > 0);
+        }
+
+        private static bool TryPixelsOrAuto(UiElement element, StyleProperty<LayoutLength> property, out double value)
+        {
+            value = 0;
+            if (!element.TryGetEffectiveStyle(property, out EffectiveStyle<LayoutLength> style)) return false;
+            LayoutLength length = style.Value;
+            if (length.Kind == LayoutLengthKind.Auto) return true;
+            value = length.Value;
+            return length.Kind == LayoutLengthKind.Pixels && double.IsFinite(value) && value >= 0;
+        }
+
+        private static bool TryNonNegative(UiElement element, StyleProperty<double> property, out double value)
+        {
+            value = 0;
+            return element.TryGetEffectiveStyle(property, out EffectiveStyle<double> style) &&
+                (value = style.Value) >= 0 && double.IsFinite(value);
+        }
+
+        private static bool TryUniformPadding(UiElement element, out double value)
+        {
+            value = 0;
+            if (!TryNonNegative(element, LayoutProperties.PaddingTop, out double top) ||
+                !TryNonNegative(element, LayoutProperties.PaddingRight, out double right) ||
+                !TryNonNegative(element, LayoutProperties.PaddingBottom, out double bottom) ||
+                !TryNonNegative(element, LayoutProperties.PaddingLeft, out double left) ||
+                top != right || top != bottom || top != left) return false;
+            value = top;
+            return true;
+        }
+
+        private static bool HasMetricDiagnostic(UiRoot root, UiElement element, params string[] properties) =>
+            root.StyleDiagnosticsTruncated || root.StyleDiagnostics.Any(diagnostic =>
+                ReferenceEquals(diagnostic.Element, element) && properties.Contains(diagnostic.PropertyName, StringComparer.Ordinal));
+    }
 
     private UiElement? _owner;
     private DropDownOpenRequest? _request;
@@ -39,6 +159,7 @@ internal sealed class DropDownListSession : IDisposable
     private UiElement? _column;
     private ScrollBar? _scrollBar;
     private Button[] _rows = [];
+    private int[] _choiceIndices = [];
     private int _tentativeIndex = -1;
     private int _pressedIndex = -1;
     private bool _opening;
@@ -67,6 +188,16 @@ internal sealed class DropDownListSession : IDisposable
     internal ControlCoordinator? Controls => _controls;
     internal bool IsOpen => _controls is not null && !_busy;
     internal bool IsModal => _controls is not null || _busy;
+    internal bool IsSuggestions => _request?.IsSuggestions == true;
+
+    internal bool CanContinueSuggestionsEditorInput(DropDownOperationContext context)
+    {
+        if (!IsModal || _request is not { IsSuggestions: true } request || _owner is null || _busy) return false;
+        DropDownHostFacts facts = context.ReadHostFacts();
+        return facts.HostAlive && facts.AcceptingInput && facts.KeyboardFocused && !facts.NativeGestureActive &&
+            !facts.NativeInputBlocked && facts.MainCoordinatorCurrent && IsCurrent(context, checkFocus: true) &&
+            ReferenceEquals(context.MainCoordinator.FocusedControlForOwner, request.FocusTarget);
+    }
     internal bool IsTransitioning => _busy;
     internal bool IsOpening => _busy && _opening;
     internal UiElement? Owner => _owner;
@@ -75,7 +206,7 @@ internal sealed class DropDownListSession : IDisposable
     internal long TestingPopupGeneration => _testingPopupGenerationValue;
     internal long AccessibilityVersion => _sessionVersion;
     internal bool TestingObservationLayoutReady => _controls is { HasCompletedObservationLayout: true };
-    internal int TestingTentativeIndex => _tentativeIndex;
+    internal int TestingTentativeIndex => (uint)_tentativeIndex < (uint)_choiceIndices.Length ? _choiceIndices[_tentativeIndex] : -1;
     internal bool HasTestingPointerOwner => _pressedIndex >= 0 || _controls?.HasInputOwner == true;
     internal bool ValidateTestingPopup(long ownerIdentity, long ownerAttachment, long popupGeneration) =>
         IsOpen && _operation is { } operation && IsCurrent(operation, checkFocus: false) &&
@@ -84,86 +215,133 @@ internal sealed class DropDownListSession : IDisposable
         request.AttachmentVersion == ownerAttachment &&
         _testingPopupGenerationValue == popupGeneration;
     internal bool HasConsumedReleases => _consumedReleases.Count > 0;
-    internal bool SupportsTypeAhead => _owner is ComboBox or DropDownList;
 
-    internal bool TryGetTestingComboBoxRow(string exactLabel, out TestingComboBoxPopupRow? result)
+    internal bool TryGetTestingSnapshot(out PopupComboTestingSnapshot? snapshot)
     {
-        result = null;
+        snapshot = null;
         if (_owner is not ComboBox owner || !IsOpen || _controls is not { HasCompletedObservationLayout: true } controls ||
             _request is not { } request || _operation is not { } operation || !IsCurrent(operation, checkFocus: false) ||
             owner.IsDisposed || owner.AttachmentVersion != request.AttachmentVersion ||
-            _choiceCaptions.Length != _rows.Length) return false;
-        int match = -1;
-        for (int index = 0; index < _choiceCaptions.Length; index++)
-        {
-            if (!string.Equals(_choiceCaptions[index], exactLabel, StringComparison.Ordinal)) continue;
-            if (match >= 0) return false;
-            match = index;
-        }
-        if (match < 0 || !controls.TryGetDisplayPlacement(_rows[match], out LogicalBounds bounds, out LogicalBounds clip)) return false;
-        LogicalBounds visible = bounds.Intersect(clip).Intersect(Bounds);
-        if (visible.Width <= 0 || visible.Height <= 0 || visible != bounds) return false;
-        double x = visible.X + visible.Width / 2;
-        double y = visible.Y + visible.Height / 2;
-        if (!controls.TryGetActualHitPlacement(x, y, out Control? hit, out _, out _, out _, completedLayoutOnly: true) ||
-            !ReferenceEquals(hit, _rows[match])) return false;
-        result = new TestingComboBoxPopupRow(match, exactLabel, _rows[match].AttachmentVersion,
-            bounds.X, bounds.Y, bounds.Width, bounds.Height, visible.X, visible.Y, visible.Width, visible.Height,
-            clip.X, clip.Y, clip.Width, clip.Height, x, y);
+            _choiceCaptions.Length != _rows.Length || _choiceIndices.Length != _rows.Length) return false;
+        long sessionVersion = _sessionVersion;
+        long ownerIdentity = owner.TestingIdentity;
+        long ownerAttachment = owner.AttachmentVersion;
+        long popupGeneration = _testingPopupGenerationValue;
+        int tentativeIndex = _tentativeIndex;
+        PopupComboTestingRow[] rows = EnumerateTestingRows(controls, owner).ToArray();
+        if (!IsCurrent(operation, checkFocus: false) || !IsOpen || !ReferenceEquals(_operation, operation) ||
+            !ReferenceEquals(_controls, controls) || _sessionVersion != sessionVersion ||
+            !ReferenceEquals(_owner, owner) || owner.IsDisposed || owner.TestingIdentity != ownerIdentity ||
+            owner.AttachmentVersion != ownerAttachment || _testingPopupGenerationValue != popupGeneration ||
+            _tentativeIndex != tentativeIndex || _request?.AttachmentVersion != ownerAttachment) return false;
+        int sourceTentativeIndex = (uint)tentativeIndex < (uint)_choiceIndices.Length ? _choiceIndices[tentativeIndex] : -1;
+        snapshot = new(ownerIdentity, ownerAttachment, popupGeneration, sourceTentativeIndex, Array.AsReadOnly(rows));
         return true;
+    }
+
+    private IEnumerable<PopupComboTestingRow> EnumerateTestingRows(ControlCoordinator controls, ComboBox owner)
+    {
+        for (int index = 0; index < _rows.Length; index++)
+        {
+            Button row = _rows[index];
+            bool hasPlacement = controls.TryGetDisplayPlacement(row, out LogicalBounds bounds, out LogicalBounds clip,
+                completedLayoutOnly: true);
+            LogicalBounds visible = hasPlacement ? bounds.Intersect(clip).Intersect(Bounds) : default;
+            object? receipt = hasPlacement
+                ? new TestingRowReceipt(this, _sessionVersion, owner.TestingIdentity, owner.AttachmentVersion,
+                    _testingPopupGenerationValue, index, _choiceCaptions[index], controls, row,
+                    row.AttachmentVersion, bounds, clip, visible, Bounds)
+                : null;
+            yield return new(_choiceIndices[index], _choiceCaptions[index], row.AttachmentVersion, hasPlacement,
+                bounds, clip, visible, Bounds, receipt);
+        }
+    }
+
+    internal bool OwnsTestingComboBoxHit(object? opaqueReceipt, double x, double y)
+    {
+        if (opaqueReceipt is not TestingRowReceipt receipt || !IsTestingReceiptCurrent(receipt) ||
+            !receipt.Visible.Contains(x, y)) return false;
+        return receipt.Controls.TryGetActualHitPlacement(x, y, out Control? hit, out _, out _, out _,
+            completedLayoutOnly: true) && ReferenceEquals(hit, receipt.Row) && IsTestingReceiptCurrent(receipt);
     }
 
     internal bool TryGetAccessibilityChoice(int index, out string caption, out LogicalBounds bounds,
         out LogicalBounds visible, out long rowAttachment, out long sessionVersion)
     {
         caption = string.Empty; bounds = visible = default; rowAttachment = sessionVersion = 0;
+        int rowIndex = Array.IndexOf(_choiceIndices, index);
         if (!IsOpen || _controls is not { HasCompletedObservationLayout: true } controls ||
             _operation is not { } operation || !IsCurrent(operation, checkFocus: false) ||
-            (uint)index >= (uint)_rows.Length || _rows.Length != _choiceCaptions.Length ||
-            _rows[index].IsDisposed || _rows[index].IsDetaching ||
-            !controls.TryGetDisplayPlacement(_rows[index], out bounds, out LogicalBounds clip)) return false;
+            rowIndex < 0 || _rows.Length != _choiceCaptions.Length || _rows.Length != _choiceIndices.Length ||
+            _rows[rowIndex].IsDisposed || _rows[rowIndex].IsDetaching ||
+            !controls.TryGetDisplayPlacement(_rows[rowIndex], out bounds, out LogicalBounds clip)) return false;
         visible = bounds.Intersect(clip).Intersect(Bounds);
         if (visible.Width <= 0 || visible.Height <= 0 || visible != bounds) return false;
         double x = visible.X + visible.Width / 2, y = visible.Y + visible.Height / 2;
         if (!controls.TryGetActualHitPlacement(x, y, out Control? hit, out _, out _, out _, completedLayoutOnly: true) ||
-            !ReferenceEquals(hit, _rows[index]) || !IsCurrent(operation, checkFocus: false)) return false;
-        caption = _choiceCaptions[index];
-        rowAttachment = _rows[index].AttachmentVersion;
+            !ReferenceEquals(hit, _rows[rowIndex]) || !IsCurrent(operation, checkFocus: false)) return false;
+        caption = _choiceCaptions[rowIndex];
+        rowAttachment = _rows[rowIndex].AttachmentVersion;
         sessionVersion = _sessionVersion;
         return true;
     }
 
-    internal bool ValidateTestingComboBoxRow(TestingComboBoxPopupActionTarget target, double x, double y,
-        out TestingComboBoxPopupRow? current, out string? refusal)
+    internal bool TryGetPopupRowForSourceIndex(int sourceIndex, out int rowIndex)
+    {
+        rowIndex = Array.IndexOf(_choiceIndices, sourceIndex);
+        return IsOpen && rowIndex >= 0;
+    }
+
+    internal bool TryGetTestingComboBoxRow(PopupComboTestingTarget target,
+        out PopupComboTestingRow? current, out PopupTestingFailure failure)
     {
         current = null;
-        refusal = null;
+        failure = PopupTestingFailure.None;
         if (_owner is not ComboBox owner || !IsOpen || _controls is not { HasCompletedObservationLayout: true } controls ||
             _request is not { } request || _operation is not { } operation || !IsCurrent(operation, checkFocus: false))
-        { refusal = "popup-closed-or-transitioning"; return false; }
+        { failure = PopupTestingFailure.PopupClosed; return false; }
         if (owner.IsDisposed || owner.TestingIdentity != target.OwnerIdentity || owner.AttachmentVersion != target.OwnerAttachment ||
             request.AttachmentVersion != target.OwnerAttachment)
-        { refusal = "owner-identity-mismatch"; return false; }
+        { failure = PopupTestingFailure.OwnerChanged; return false; }
         if (_testingPopupGenerationValue != target.PopupGeneration)
-        { refusal = "popup-generation-mismatch"; return false; }
-        if ((uint)target.Index >= (uint)_rows.Length || !string.Equals(_choiceCaptions[target.Index], target.Label, StringComparison.Ordinal) ||
-            _rows[target.Index].AttachmentVersion != target.RowAttachment ||
-            !controls.TryGetDisplayPlacement(_rows[target.Index], out LogicalBounds bounds, out LogicalBounds clip))
-        { refusal = "popup-row-geometry-mismatch"; return false; }
+        { failure = PopupTestingFailure.PopupGenerationChanged; return false; }
+        int rowIndex = Array.IndexOf(_choiceIndices, target.Index);
+        if (rowIndex < 0 || _rows[rowIndex].AttachmentVersion != target.RowAttachment ||
+            !controls.TryGetDisplayPlacement(_rows[rowIndex], out LogicalBounds bounds, out LogicalBounds clip))
+        { failure = PopupTestingFailure.GeometryChanged; return false; }
         LogicalBounds visible = bounds.Intersect(clip).Intersect(Bounds);
-        if (visible.Width <= 0 || visible.Height <= 0 || visible != bounds ||
-            bounds.X != target.Left || bounds.Y != target.Top || bounds.Width != target.Width || bounds.Height != target.Height ||
-            visible.X != target.ClipLeft || visible.Y != target.ClipTop || visible.Width != target.ClipWidth || visible.Height != target.ClipHeight ||
-            clip.X != target.AncestorClipLeft || clip.Y != target.AncestorClipTop ||
-            clip.Width != target.AncestorClipWidth || clip.Height != target.AncestorClipHeight)
-        { refusal = "popup-row-geometry-mismatch"; return false; }
-        if (!visible.Contains(x, y) || !controls.TryGetActualHitPlacement(x, y, out Control? hit, out _, out _, out _, completedLayoutOnly: true) ||
-            !ReferenceEquals(hit, _rows[target.Index]))
-        { refusal = "popup-row-hit-mismatch"; return false; }
-        current = new TestingComboBoxPopupRow(target.Index, target.Label, target.RowAttachment,
-            bounds.X, bounds.Y, bounds.Width, bounds.Height, visible.X, visible.Y, visible.Width, visible.Height,
-            clip.X, clip.Y, clip.Width, clip.Height, x, y);
+        current = new(target.Index, _choiceCaptions[rowIndex], target.RowAttachment, true, bounds, clip, visible, Bounds,
+            new TestingRowReceipt(this, _sessionVersion, owner.TestingIdentity, owner.AttachmentVersion,
+                _testingPopupGenerationValue, rowIndex, _choiceCaptions[rowIndex], controls, _rows[rowIndex],
+                target.RowAttachment, bounds, clip, visible, Bounds));
         return true;
+    }
+
+    internal PopupComboTestingHitFacts ObserveTestingComboBoxHit(object? opaqueReceipt, double x, double y)
+    {
+        if (opaqueReceipt is not TestingRowReceipt receipt || !IsTestingReceiptCurrent(receipt))
+            return new(false, false);
+        bool hitOwned = receipt.Visible.Contains(x, y) &&
+            receipt.Controls.TryGetActualHitPlacement(x, y, out Control? hit, out _, out _, out _,
+                completedLayoutOnly: true) && ReferenceEquals(hit, receipt.Row);
+        bool current = IsTestingReceiptCurrent(receipt);
+        return new(current, hitOwned && current);
+    }
+
+    private bool IsTestingReceiptCurrent(TestingRowReceipt receipt)
+    {
+        if (!ReferenceEquals(receipt.Owner, this) || !IsOpen || _owner is not ComboBox owner || _request is not { } request ||
+            _operation is not { } operation || !IsCurrent(operation, checkFocus: false) ||
+            receipt.SessionVersion != _sessionVersion || receipt.OwnerIdentity != owner.TestingIdentity ||
+            receipt.OwnerAttachment != owner.AttachmentVersion || receipt.OwnerAttachment != request.AttachmentVersion ||
+            receipt.PopupGeneration != _testingPopupGenerationValue || (uint)receipt.Index >= (uint)_rows.Length ||
+            !ReferenceEquals(receipt.Controls, _controls) || !ReferenceEquals(receipt.Row, _rows[receipt.Index]) ||
+            !string.Equals(receipt.Label, _choiceCaptions[receipt.Index], StringComparison.Ordinal) ||
+            receipt.RowAttachment != receipt.Row.AttachmentVersion || receipt.Row.IsDisposed || receipt.Row.IsDetaching ||
+            receipt.PopupBounds != Bounds) return false;
+        return receipt.Controls.TryGetDisplayPlacement(receipt.Row, out LogicalBounds bounds, out LogicalBounds clip,
+            completedLayoutOnly: true) && bounds == receipt.Bounds && clip == receipt.Clip &&
+            bounds.Intersect(clip).Intersect(Bounds) == receipt.Visible;
     }
 
     internal DropDownListSession(DropDownOpenRequest request, PlainTextPreparer? prepareText,
@@ -190,35 +368,40 @@ internal sealed class DropDownListSession : IDisposable
         _request = request;
         _operation = context;
         _geometryRevision = context.GeometryRevision;
+        _choiceIndices = request.SourceIndices ?? Enumerable.Range(0, _owner.DropDownChoiceCount).ToArray();
         bool opened = false;
         try
         {
-            if (!IsCurrent(context, checkFocus: true)) return DropDownOpenResult.Unavailable;
-            DropDownHostFacts facts = context.ReadHostFacts();
+            if (!IsOpeningAdmissionCurrent(context, request, out DropDownHostFacts facts)) return DropDownOpenResult.Unavailable;
             if (!facts.HostAlive || !facts.AcceptingInput || !facts.MainCoordinatorCurrent ||
                 facts.NativeGestureActive || facts.NativeInputBlocked) return DropDownOpenResult.Unavailable;
             if (ChoiceCount(_owner) == 0) return DropDownOpenResult.NoItems;
 
             context.UpdateMainLayout();
-            if (!IsCurrent(context, checkFocus: true)) return DropDownOpenResult.InvalidOwner;
-            if (!context.MainCoordinator.TryGetDropDownOwnerPlacement(_owner, out LogicalBounds ownerBounds, out LogicalBounds ownerClip))
+            if (!IsCurrent(context, true, out LogicalBounds ownerBounds, out _))
                 return DropDownOpenResult.InvalidOwner;
-            if (!IsCurrent(context, checkFocus: true) || !MatchesAnchor(ownerBounds, ownerClip)) return DropDownOpenResult.InvalidOwner;
 
             if (!TryBuildOverlay(context, ownerBounds))
                 return DropDownOpenResult.InsufficientRoom;
-            if (!IsCurrent(context, checkFocus: true)) return DropDownOpenResult.Unavailable;
+            if (!SettleMainLayoutAfterExternalWork(context, _owner, request) ||
+                !IsCurrent(context, checkFocus: true)) return DropDownOpenResult.Unavailable;
 
-            _suspendedMainFocus = true;
-            _suspendedFocusRevision = request.FocusRevision;
-            bool suspended = request.TrySuspendMainKeyboardFocus();
-            _suspendedFocusRevision = request.FocusRevision;
-            _mainFocusSuspensionSucceeded = suspended;
-            if (!suspended) return DropDownOpenResult.Unavailable;
+            if (!request.IsSuggestions)
+            {
+                _suspendedMainFocus = true;
+                _suspendedFocusRevision = request.FocusRevision;
+                bool suspended = request.TrySuspendMainKeyboardFocus();
+                _suspendedFocusRevision = request.FocusRevision;
+                _mainFocusSuspensionSucceeded = suspended;
+                if (!suspended) return DropDownOpenResult.Unavailable;
+                if (!SettleMainLayoutAfterExternalWork(context, _owner, request)) return DropDownOpenResult.Unavailable;
+            }
             if (!IsCurrent(context, checkFocus: false)) return DropDownOpenResult.Unavailable;
             if (_tentativeIndex >= 0 && !RevealAndFocus(_tentativeIndex)) return DropDownOpenResult.Unavailable;
+            if (!SettleMainLayoutAfterExternalWork(context, _owner, request)) return DropDownOpenResult.Unavailable;
             if (!IsCurrent(context, checkFocus: false)) return DropDownOpenResult.Unavailable;
             context.RequestRepaint();
+            if (!SettleMainLayoutAfterExternalWork(context, _owner, request)) return DropDownOpenResult.Unavailable;
             if (!IsCurrent(context, checkFocus: false)) return DropDownOpenResult.Unavailable;
             opened = true;
             _opening = _busy = false;
@@ -248,7 +431,9 @@ internal sealed class DropDownListSession : IDisposable
         try
         {
             context.UpdateMainLayout();
-            keepOpen = IsCurrent(context, checkFocus: false) && UpdateOverlay(context.ContentBounds);
+            if (IsCurrent(context, checkFocus: false) && UpdateOverlay(context.ContentBounds))
+                keepOpen = SettleMainLayoutAfterExternalWork(context, _owner, _request) &&
+                    IsCurrent(context, checkFocus: false);
             return keepOpen;
         }
         finally
@@ -258,12 +443,13 @@ internal sealed class DropDownListSession : IDisposable
         }
     }
 
-    internal DropDownRouteResult RouteKey(DropDownOperationContext context, DropDownKey key, bool repeat)
+    internal DropDownRouteResult RouteKey(DropDownOperationContext context, DropDownKey key, bool repeat,
+        bool shift = false, bool control = false, bool alt = false, bool super = false)
     {
         if (_busy) return new(DropDownRoute.Consumed);
         if (!IsOpen) return new(DropDownRoute.ContinueContent);
         if (key is DropDownKey.PageUp or DropDownKey.PageDown)
-            return RoutePageKey(context, key, repeat);
+            return RoutePageKey(context, key, repeat, shift, control, alt, super);
         if (!repeat && key is DropDownKey.Space or DropDownKey.Enter or DropDownKey.Escape or DropDownKey.Tab or
             DropDownKey.Up or DropDownKey.Down or DropDownKey.Home or DropDownKey.End)
             ResetTypeAhead();
@@ -271,6 +457,11 @@ internal sealed class DropDownListSession : IDisposable
         DropDownHostFacts facts = context.ReadHostFacts();
         if (!facts.KeyboardFocused || facts.NativeGestureActive || !facts.MainCoordinatorCurrent)
             return new(DropDownRoute.Consumed);
+        if (_request?.IsSuggestions == true && key == DropDownKey.Down && !repeat && alt && !shift && !control && !super)
+            return facts.NativeInputBlocked ? new(DropDownRoute.Consumed) : new(DropDownRoute.CancelContinueNative);
+        if (_request?.IsSuggestions == true && key is not (DropDownKey.Up or DropDownKey.Down or DropDownKey.Home or
+            DropDownKey.End or DropDownKey.PageUp or DropDownKey.PageDown or DropDownKey.Enter or DropDownKey.Escape or DropDownKey.Tab))
+            return facts.NativeInputBlocked ? new(DropDownRoute.Consumed) : new(DropDownRoute.ContinueContent);
         if (key == DropDownKey.Escape && !repeat) return new(DropDownRoute.Cancel);
         if (key == DropDownKey.Tab && !repeat) return new(DropDownRoute.CancelContinueTab);
         if (facts.NativeInputBlocked) return new(DropDownRoute.Consumed);
@@ -287,9 +478,11 @@ internal sealed class DropDownListSession : IDisposable
         }
     }
 
-    private DropDownRouteResult RoutePageKey(DropDownOperationContext context, DropDownKey key, bool repeat)
+    private DropDownRouteResult RoutePageKey(DropDownOperationContext context, DropDownKey key, bool repeat,
+        bool shift, bool control, bool alt, bool super)
     {
-        if (repeat || !IsOpen || !SupportsTypeAhead) return new(DropDownRoute.Consumed);
+        if (repeat || shift || control || alt || super || !IsOpen || _owner?.SupportsDropDownTypeAhead != true)
+            return new(DropDownRoute.Consumed);
 
         UiElement? owner = _owner;
         DropDownOpenRequest? request = _request;
@@ -411,18 +604,32 @@ internal sealed class DropDownListSession : IDisposable
     }
 
     private static T EffectiveOrInitial<T>(UiElement element, StyleProperty<T> property) =>
-        element.TryGetEffective(property, out EffectiveStyle<T> effective) ? effective.Value : property.InitialValue;
+        element.TryGetEffectiveStyle(property, out EffectiveStyle<T> effective) ? effective.Value : property.InitialValue;
 
-    internal bool RouteText(DropDownOperationContext context, string text)
+    internal DropDownRouteResult RouteText(DropDownOperationContext? context, string text, bool repeat,
+        bool control, bool alt, bool super)
     {
-        if (_busy || !IsOpen || !SupportsTypeAhead) return false;
+        if (_owner?.SupportsDropDownTypeAhead != true || !IsModal)
+            return new(DropDownRoute.ContinueContent);
+        if (_busy || !IsOpen) return new(DropDownRoute.Consumed);
+        if (_request?.IsSuggestions == true)
+        {
+            if (context is null || !ObserveBeforeInput(context) || _request?.IsSuggestions != true)
+                return new(DropDownRoute.Consumed);
+            DropDownHostFacts suggestionFacts = context.ReadHostFacts();
+            return suggestionFacts.HostAlive && suggestionFacts.AcceptingInput && suggestionFacts.KeyboardFocused &&
+                !suggestionFacts.NativeGestureActive && !suggestionFacts.NativeInputBlocked && suggestionFacts.MainCoordinatorCurrent
+                ? new(DropDownRoute.ContinueContent) : new(DropDownRoute.Consumed);
+        }
+        if (repeat || control || alt || super || context is null)
+            return new(DropDownRoute.Consumed);
         if (string.IsNullOrEmpty(text) || text.Length > 128 || !IsWellFormedText(text) || text.Contains(' ') ||
             text.Any(char.IsControl) || text.Contains('\u2028') || text.Contains('\u2029'))
         {
             ResetTypeAhead();
-            return false;
+            return new(DropDownRoute.Consumed);
         }
-        if (!context.MainCoordinator.TryAdvancePopupInputRevision()) return false;
+        if (!context.MainCoordinator.TryAdvancePopupInputRevision()) return new(DropDownRoute.Consumed);
         string[] captions = _choiceCaptions;
         int anchor = _tentativeIndex;
         UiElement owner = _owner!;
@@ -435,15 +642,16 @@ internal sealed class DropDownListSession : IDisposable
         ControlCoordinator? controls = _controls;
         bool observed = ObserveBeforeInput(context);
         if (request is null || !TextRouteStateCurrent(controls, owner, request, sessionVersion, anchor, tentativeRevision,
-                oldInputRevision, oldPrefix, oldLastInputAt)) return true;
-        if (!observed) return true;
+                oldInputRevision, oldPrefix, oldLastInputAt)) return new(DropDownRoute.Consumed);
+        if (!observed) return new(DropDownRoute.Consumed);
         DropDownHostFacts facts = context.ReadHostFacts();
         if (!TextRouteStateCurrent(controls, owner, request, sessionVersion, anchor, tentativeRevision,
                 oldInputRevision, oldPrefix, oldLastInputAt) ||
             !facts.HostAlive || !facts.AcceptingInput || !facts.KeyboardFocused || facts.NativeGestureActive ||
-            facts.NativeInputBlocked || !facts.MainCoordinatorCurrent || facts.GeometryRevision != _geometryRevision) return true;
+                facts.NativeInputBlocked || !facts.MainCoordinatorCurrent || facts.GeometryRevision != _geometryRevision)
+            return new(DropDownRoute.Consumed);
         if (!TextRouteStateCurrent(controls, owner, request, sessionVersion, anchor, tentativeRevision,
-                oldInputRevision, oldPrefix, oldLastInputAt)) return true;
+                oldInputRevision, oldPrefix, oldLastInputAt)) return new(DropDownRoute.Consumed);
 
         long now = Environment.TickCount64;
         string previous = now - oldLastInputAt >= 1000 ? string.Empty : oldPrefix;
@@ -456,22 +664,22 @@ internal sealed class DropDownListSession : IDisposable
         unchecked { _typeAheadRevision++; }
         long inputRevision = _typeAheadRevision;
 
-        if (captions.Length == 0 || controls is null) return true;
+        if (captions.Length == 0 || controls is null) return new(DropDownRoute.Consumed);
         int start = anchor < 0 ? -1 : anchor;
         for (int offset = 1; offset <= captions.Length; offset++)
         {
             int index = (start + offset) % captions.Length;
             if (!captions[index].StartsWith(next, StringComparison.OrdinalIgnoreCase)) continue;
             if (!TextRouteStateCurrent(controls, owner, request, sessionVersion, anchor, tentativeRevision,
-                    inputRevision, next, now)) return true;
+                    inputRevision, next, now)) return new(DropDownRoute.Consumed);
             SetTentative(index, resetTypeAhead: false);
-            return true;
+            return new(DropDownRoute.Consumed);
         }
-        return true;
+        return new(DropDownRoute.Consumed);
     }
 
     internal DropDownRouteResult RoutePointer(DropDownOperationContext context, DropDownPointerEvent input,
-        MenuPointerButton button, double x, double y)
+        MenuPointerButton button, double x, double y, bool canContinueNativeInput = false)
     {
         if (_busy) return new(DropDownRoute.Consumed);
         if (input == DropDownPointerEvent.Release && ConsumeMatchingRelease(button)) return new(DropDownRoute.Consumed);
@@ -492,6 +700,11 @@ internal sealed class DropDownListSession : IDisposable
         {
             if (!Bounds.Contains(x, y))
             {
+                if (canContinueNativeInput && _request?.IsSuggestions == true && button.Kind == MenuPointerButtonKind.Left &&
+                    _owner is ComboBox combo && context.MainCoordinator.TryGetActualHitPlacement(x, y,
+                        out Control? hit, out _, out _, out _, completedLayoutOnly: true) &&
+                    ReferenceEquals(hit, combo.Arrow) && IsCurrent(context, checkFocus: false))
+                    return new(DropDownRoute.CancelContinueNative);
                 bool insideContent = context.ContentBounds.Contains(x, y);
                 if (insideContent) RememberConsumedRelease(button);
                 return new(insideContent ? DropDownRoute.Cancel : DropDownRoute.CancelContinueNative);
@@ -525,7 +738,7 @@ internal sealed class DropDownListSession : IDisposable
         if (!IsOpen) return new(DropDownRoute.ContinueContent);
         if (!ObserveBeforeInput(context)) return new(DropDownRoute.Consumed);
         if (!Bounds.Contains(x, y)) return new(DropDownRoute.Consumed);
-        _controls?.PointerWheelDistance(x, y, dx, dy, shift);
+        _controls?.PointerWheelDistance(x, y, dx, dy, shift, offerPublic: false);
         return new(DropDownRoute.Consumed);
     }
 
@@ -540,7 +753,8 @@ internal sealed class DropDownListSession : IDisposable
             context.UpdateMainLayout();
             if (!isCurrentSession() || !IsCurrent(context, checkFocus: false) || !ReferenceEquals(_controls, controls) ||
                 !UpdateOverlay(context.ContentBounds, continuation: null, retainFrame: true, out frame) ||
-                !isCurrentSession() || !IsCurrent(context, checkFocus: false) || !ReferenceEquals(_controls, controls))
+                !SettleMainLayoutAfterExternalWork(context, _owner, _request, continuation: isCurrentSession) ||
+                !IsCurrent(context, checkFocus: false) || !ReferenceEquals(_controls, controls))
             {
                 if (isCurrentSession() && ReferenceEquals(_controls, controls)) Dismiss(context, restoreFocus: false);
                 return null;
@@ -597,6 +811,7 @@ internal sealed class DropDownListSession : IDisposable
         try
         {
             if (expectedSessionVersion != _sessionVersion || (uint)index >= (uint)ChoiceCount(owner)) return false;
+            int sourceIndex = _choiceIndices[index];
             context.UpdateMainLayout();
             if (!IsCurrent(context, checkFocus: false)) return false;
             long ownerAttachment = request.AttachmentVersion;
@@ -606,36 +821,18 @@ internal sealed class DropDownListSession : IDisposable
             _controls?.CancelInputAndClearHover();
             RetireOverlay();
             if (!RestoreMainFocus(context, restore: true)) return false;
-            if (!IsHostCurrent(context) || !ReferenceEquals(_owner, owner) || !ReferenceEquals(_request, request) ||
-                owner.IsDisposed || owner.AttachmentVersion != ownerAttachment || context.MainCoordinator.DropDownOwnerRevision(owner) != selectionRevision ||
-                !context.MainCoordinator.TryGetDropDownOwnerPlacement(owner, out _, out _) || !request.IsAnchorCurrent() ||
-                !IsHostCurrent(context) || owner.IsDisposed || owner.AttachmentVersion != ownerAttachment ||
-                context.MainCoordinator.DropDownOwnerRevision(owner) != selectionRevision) return false;
-            var focusAfterRestore = context.MainCoordinator.CaptureKeyboardFocus();
-            if (!context.MainCoordinator.TryGetDropDownOwnerPlacement(owner, out _, out _) || !request.IsAnchorCurrent() ||
-                !ReferenceEquals(_owner, owner) || !ReferenceEquals(_request, request)) return false;
-            DropDownHostFacts finalFacts = context.ReadHostFacts();
-            long finalFocusRevision = context.MainCoordinator.KeyboardFocusRevision;
-            if (finalFocusRevision != _restoredFocusRevision || focusAfterRestore.FocusRevision != _restoredFocusRevision ||
-                !ReferenceEquals(focusAfterRestore.Control, request.FocusTarget) || focusAfterRestore.AttachmentVersion != request.FocusAttachmentVersion ||
-                !finalFacts.HostAlive || !finalFacts.AcceptingInput || !finalFacts.MainCoordinatorCurrent || !finalFacts.KeyboardFocused ||
-                finalFacts.GeometryRevision != _geometryRevision || _disposed || _cancelRequested || request.IsCancelled ||
-                !ReferenceEquals(_owner, owner) || !ReferenceEquals(_request, request) || owner.IsDisposed ||
-                owner.AttachmentVersion != ownerAttachment || context.MainCoordinator.DropDownOwnerRevision(owner) != selectionRevision) return false;
+            long expectedFocusRevision = request.IsSuggestions ? request.FocusRevision : _restoredFocusRevision;
+            if (!IsCurrent(context, false, expectedFocusRevision)) return false;
             request.Cancelled = null;
             context.BeforeSelectionCommit();
-            if (!request.IsAnchorCurrent() || !IsHostCurrent(context) || !ReferenceEquals(_owner, owner) ||
-                !ReferenceEquals(_request, request) || owner.IsDisposed || owner.AttachmentVersion != ownerAttachment ||
-                context.MainCoordinator.DropDownOwnerRevision(owner) != selectionRevision || _disposed || _cancelRequested || request.IsCancelled)
+            if (!SettleMainLayoutAfterExternalWork(context, owner, request, expectedFocusRevision,
+                    requireKeyboardFocus: true) || !IsCurrent(context, false, expectedFocusRevision) ||
+                owner.IsDisposed || owner.AttachmentVersion != ownerAttachment ||
+                context.MainCoordinator.DropDownOwnerRevision(owner) != selectionRevision)
                 return false;
             selectionAttempted = true;
-            return owner switch
-            {
-                DropDownList list => list.TryCommitSelection(index, selectionRevision, ownerAttachment,
-                    () => request.IsDisableRevisionCurrent),
-                ComboBox combo => combo.TryCommitPickerSelection(index, selectionRevision, ownerAttachment),
-                _ => false
-            };
+            return owner.TryCommitDropDownSelection(sourceIndex, selectionRevision, ownerAttachment,
+                () => request.IsDisableRevisionCurrent);
         }
         finally
         {
@@ -678,55 +875,56 @@ internal sealed class DropDownListSession : IDisposable
     private bool TryBuildOverlay(DropDownOperationContext context, LogicalBounds ownerBounds)
     {
         StyleSheet[]? ownerThemes = SnapshotOwnerThemeStyleSheets();
-        if (ownerThemes is null || !OpeningIsCurrent(context)) return false;
+        StyleSheet[]? ownerAuthors = SnapshotOwnerStyleSheets();
+        if (ownerThemes is null || ownerAuthors is null || !OpeningIsCurrent(context)) return false;
+        DropDownOpenRequest? request = _request;
+        if (request is null) return false;
         UiElement owner = _owner!;
-        Control styleControl = _request!.FocusTarget;
         int count = ChoiceCount(owner);
         if (count == 0 || context.ContentBounds.Width <= 0 || context.ContentBounds.Height <= 0) return false;
-        string? family = styleControl.TryGetEffective(StyleProperties.FontFamily, out EffectiveStyle<string?> fontFamily) ? fontFamily.Value : null;
-        double fontSize = styleControl.TryGetEffective(StyleProperties.FontSize, out EffectiveStyle<double> effectiveFontSize)
-            ? effectiveFontSize.Value : FrameworkStyleDefaults.FontSizeFor(styleControl);
-        FontWeight fontWeight = styleControl.TryGetEffective(StyleProperties.FontWeight, out EffectiveStyle<FontWeight> effectiveFontWeight)
-            ? effectiveFontWeight.Value : FontWeight.Normal;
-        double[] rowHeights = new double[count];
+        if (!PopupMetrics.TryCapture(context.ContentBounds, ownerThemes, ownerAuthors, out PopupMetrics popup)) return false;
+        string? family = popup.FontFamily;
+        double fontSize = popup.FontSize;
+        FontWeight fontWeight = popup.FontWeight;
         string[] captions = new string[count];
         double maxTextWidth = 0;
-        double totalRows = 0;
+        double maxLineHeight = _measureText is null ? fontSize * 1.5 : 0;
         for (int i = 0; i < count; i++)
         {
             string text = captions[i] = ChoiceCaption(owner, i);
-            double lineHeight;
-            if (_measureText is null) lineHeight = fontSize * 1.5;
-            else
+            if (_measureText is not null)
             {
-                TextContentMetrics metrics = _measureText(text.Length == 0 ? "0" : text, family, fontSize, false, fontWeight);
-                lineHeight = metrics.LineHeight;
-                maxTextWidth = Math.Max(maxTextWidth, metrics.MaxContentWidth);
+                TextContentMetrics textMetrics = _measureText(text.Length == 0 ? "0" : text, family, fontSize, false, fontWeight);
+                maxLineHeight = Math.Max(maxLineHeight, textMetrics.LineHeight);
+                maxTextWidth = Math.Max(maxTextWidth, textMetrics.MaxContentWidth);
             }
-            double rowHeight = Math.Ceiling(Math.Max(MinimumRowHeight, lineHeight + RowVerticalPadding * 2));
-            rowHeights[i] = rowHeight;
-            totalRows += rowHeight;
         }
+        double rowHeight = Math.Ceiling(Math.Max(Math.Max(popup.MinimumRowHeight, popup.ExplicitRowHeight),
+            maxLineHeight + popup.PaddingTop + popup.PaddingBottom));
+        if (!double.IsFinite(rowHeight) || rowHeight <= 0) return false;
+        double totalRows = rowHeight * count;
 
         double contentWidth = context.ContentBounds.Width;
         double width = _measureText is null
             ? Math.Max(ownerBounds.Width, 160)
-            : Math.Max(ownerBounds.Width, maxTextWidth + 24 + ScrollBarWidth + OuterPadding * 2);
+            : Math.Max(ownerBounds.Width, maxTextWidth + popup.PaddingLeft + popup.PaddingRight +
+                popup.ScrollbarWidth + popup.PanePadding * 2 + popup.PaneBorderHorizontal);
         width = Math.Min(contentWidth, width);
-        double horizontalPadding = Math.Min(OuterPadding, Math.Max(0, (width - 1) / 2));
-        double innerWidth = Math.Max(1, width - horizontalPadding * 2 - Math.Min(ScrollBarWidth,
-            Math.Max(0, width - horizontalPadding * 2 - 1)));
-        double scrollBarWidth = Math.Max(0, width - horizontalPadding * 2 - innerWidth);
+        double paneContentWidth = Math.Max(0, width - popup.PaneBorderHorizontal);
+        double minimumViewportWidth = Math.Min(1, paneContentWidth);
+        double horizontalPadding = Math.Min(popup.PanePadding, Math.Max(0, (paneContentWidth - minimumViewportWidth) / 2));
+        double innerWidth = Math.Max(minimumViewportWidth, paneContentWidth - horizontalPadding * 2 - Math.Min(popup.ScrollbarWidth,
+            Math.Max(0, paneContentWidth - horizontalPadding * 2 - minimumViewportWidth)));
+        double scrollBarWidth = Math.Max(0, paneContentWidth - horizontalPadding * 2 - innerWidth);
         double availableBelow = Math.Max(0, context.ContentBounds.Bottom - Math.Max(ownerBounds.Bottom, ownerBounds.Y));
         double availableAbove = Math.Max(0, Math.Min(ownerBounds.Y, context.ContentBounds.Bottom) - context.ContentBounds.Y);
-        double preferredHeight = totalRows + OuterPadding * 2;
+        double preferredHeight = totalRows + popup.PanePadding * 2 + popup.PaneBorderVertical;
         double below = Math.Min(preferredHeight, availableBelow);
         double above = Math.Min(preferredHeight, availableAbove);
         bool placeAbove = preferredHeight > below && above > below;
         double available = placeAbove ? availableAbove : availableBelow;
         double height = Math.Min(preferredHeight, available);
-        double minRow = rowHeights.Min();
-        if (height < minRow + OuterPadding * 2 || width <= 0) return false;
+        if (height < rowHeight + popup.PanePadding * 2 + popup.PaneBorderVertical || width <= popup.PaneBorderHorizontal) return false;
         double left = Math.Clamp(ownerBounds.X, context.ContentBounds.X, context.ContentBounds.Right - width);
         double top = placeAbove ? ownerBounds.Y - height : ownerBounds.Bottom;
         top = Math.Clamp(top, context.ContentBounds.Y, context.ContentBounds.Bottom - height);
@@ -734,31 +932,36 @@ internal sealed class DropDownListSession : IDisposable
 
         _root = new UiRoot();
         _root.AddClass("gubb-popup");
+        _root.AddClass("gubb-dropdown-popup");
+        if (ownerThemes.Length > 0) _root.AddClass("gubb-popup-themed");
         _root.SetThemeStyleSheets([MenuFallbackTheme.Sheet, .. ownerThemes]);
+        _root.SetStyleSheets(ownerAuthors);
         _viewport = new ScrollViewport();
         _column = new UiElement();
         _scrollBar = new ScrollBar(_viewport);
+        _scrollBar.AddClass("gubb-popup-scrollbar");
         _viewport.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
-        _viewport.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(height - OuterPadding * 2));
+        _viewport.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(height - popup.PanePadding * 2 - popup.PaneBorderVertical));
         _viewport.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
         _column.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         _scrollBar.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(scrollBarWidth));
-        _scrollBar.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(height - OuterPadding * 2));
+        _scrollBar.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(height - popup.PanePadding * 2 - popup.PaneBorderVertical));
         _root.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         var grid = new UiElement();
+        grid.AddClass("gubb-dropdown-pane");
         grid.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Grid);
         grid.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(width));
         grid.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(height));
         grid.LocalStyle.Set(LayoutProperties.BoxSizing, LayoutBoxSizing.BorderBox);
         grid.LocalStyle.Set(LayoutProperties.PaddingLeft, horizontalPadding);
         grid.LocalStyle.Set(LayoutProperties.PaddingRight, horizontalPadding);
-        grid.LocalStyle.Set(LayoutProperties.PaddingTop, OuterPadding);
-        grid.LocalStyle.Set(LayoutProperties.PaddingBottom, OuterPadding);
+        grid.LocalStyle.Set(LayoutProperties.PaddingTop, popup.PanePadding);
+        grid.LocalStyle.Set(LayoutProperties.PaddingBottom, popup.PanePadding);
         grid.LocalStyle.Set(LayoutProperties.GridTemplateColumns, new GridTrackList(
             GridTrack.Pixels(innerWidth), GridTrack.Pixels(scrollBarWidth)));
-        _root.Add(grid);
-        grid.Add(_viewport);
-        grid.Add(_scrollBar);
+        _root.AddChild(grid);
+        grid.AddChild(_viewport);
+        grid.AddChild(_scrollBar);
         _rows = new Button[count];
         for (int i = 0; i < count; i++)
         {
@@ -767,35 +970,37 @@ internal sealed class DropDownListSession : IDisposable
             row.AddClass("menu-item");
             row.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
             row.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(innerWidth));
-            row.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(rowHeights[i]));
+            row.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(rowHeight));
             row.LocalStyle.Set(LayoutProperties.BoxSizing, LayoutBoxSizing.BorderBox);
             row.LocalStyle.Set(LayoutProperties.MarginLeft, 0d);
             row.LocalStyle.Set(LayoutProperties.MarginRight, 0d);
             row.LocalStyle.Set(LayoutProperties.MarginTop, 0d);
             row.LocalStyle.Set(LayoutProperties.MarginBottom, 0d);
-            row.LocalStyle.Set(LayoutProperties.PaddingTop, RowVerticalPadding);
-            row.LocalStyle.Set(LayoutProperties.PaddingBottom, RowVerticalPadding);
+            row.LocalStyle.Set(LayoutProperties.PaddingTop, popup.PaddingTop);
+            row.LocalStyle.Set(LayoutProperties.PaddingBottom, popup.PaddingBottom);
+            row.LocalStyle.Set(LayoutProperties.PaddingLeft, popup.PaddingLeft);
+            row.LocalStyle.Set(LayoutProperties.PaddingRight, popup.PaddingRight);
             row.LocalStyle.Set(StyleProperties.FontFamily, family);
             row.LocalStyle.Set(StyleProperties.FontSize, fontSize);
             row.LocalStyle.Set(StyleProperties.FontWeight, fontWeight);
-            row.LocalStyle.Set(StyleProperties.TextAlign, TextAlignment.Left);
             _rows[i] = row;
-            _column.Add(row);
+            _column.AddChild(row);
         }
         _choiceCaptions = captions;
         _typeAheadPrefix = string.Empty;
         _typeAheadLastInputAt = 0;
         unchecked { _typeAheadRevision++; }
-        _viewport.Add(_column);
-        ControlCoordinator controls = new(_root, _changed, prepareText: _prepareText, measureText: _measureText);
+        _viewport.AddChild(_column);
+        ControlCoordinator controls = new(_root, _changed, prepareText: _prepareText, measureText: _measureText,
+            styleViewport: context.ContentBounds);
         _controls = controls;
         controls.Update(Bounds);
-        if (!OpeningIsCurrent(context)) return false;
-        int selectedIndex = SelectedIndex(owner);
+        if (!SettleMainLayoutAfterExternalWork(context, owner, request) || !OpeningIsCurrent(context)) return false;
+        int selectedIndex = request.IsSuggestions ? 0 : Array.IndexOf(_choiceIndices, SelectedIndex(owner));
         _tentativeIndex = selectedIndex >= 0 ? selectedIndex : 0;
         _pressedIndex = -1;
         using (ControlFrame prepared = controls.Capture()) { }
-        if (!OpeningIsCurrent(context)) return false;
+        if (!SettleMainLayoutAfterExternalWork(context, owner, request) || !OpeningIsCurrent(context)) return false;
         return _rows.Length != 0;
     }
 
@@ -803,6 +1008,13 @@ internal sealed class DropDownListSession : IDisposable
     {
         for (UiElement? current = _owner; current is not null; current = current.Parent)
             if (current is UiRoot root) return root.ThemeStyleSheets.ToArray();
+        return null;
+    }
+
+    private StyleSheet[]? SnapshotOwnerStyleSheets()
+    {
+        for (UiElement? current = _owner; current is not null; current = current.Parent)
+            if (current is UiRoot root) return root.StyleSheets.ToArray();
         return null;
     }
 
@@ -856,6 +1068,12 @@ internal sealed class DropDownListSession : IDisposable
             Dismiss(context, restoreFocus: false);
             return false;
         }
+        if (!SettleMainLayoutAfterExternalWork(context, _owner, _request, continuation: continuation))
+        {
+            if (continuation is not null && !continuation()) return false;
+            Dismiss(context, restoreFocus: false);
+            return false;
+        }
         if (!IsCurrent(context, checkFocus: false, continuation))
         {
             if (continuation is not null && !continuation()) return false;
@@ -865,68 +1083,76 @@ internal sealed class DropDownListSession : IDisposable
         return true;
     }
 
-    private bool IsCurrent(DropDownOperationContext context, bool checkFocus, Func<bool>? continuation = null)
+    private bool IsOpeningAdmissionCurrent(DropDownOperationContext context, DropDownOpenRequest request,
+        out DropDownHostFacts facts)
     {
-        UiElement? owner = _owner;
-        DropDownOpenRequest? request = _request;
-        if (_disposed || _cancelRequested || owner is null || request is null || request.IsCancelled) return false;
-        if (!IsHostCurrent(context)) return false;
-        if (continuation is not null && !continuation()) return false;
-        if (owner.IsDisposed || owner.AttachmentVersion != request.AttachmentVersion ||
-            context.MainCoordinator.DropDownOwnerRevision(owner) != request.SelectionRevision || owner is DropDownList { IsPressed: true }) return false;
-        if (continuation is not null && !continuation()) return false;
-        DropDownHostFacts facts = context.ReadHostFacts();
-        if (continuation is not null && !continuation()) return false;
-        if (!facts.HostAlive || !facts.AcceptingInput || !facts.MainCoordinatorCurrent ||
-            facts.GeometryRevision != _geometryRevision) return false;
-        var mainFocus = context.MainCoordinator.CaptureKeyboardFocus();
-        if (continuation is not null && !continuation()) return false;
-        if (mainFocus.FocusRevision != request.FocusRevision || !ReferenceEquals(mainFocus.Control, request.FocusTarget) ||
-            mainFocus.AttachmentVersion != request.FocusAttachmentVersion) return false;
-        if (checkFocus && request.Invocation == DropDownInvocation.Keyboard && !facts.KeyboardFocused) return false;
-        if (!context.MainCoordinator.TryGetDropDownOwnerPlacement(owner, out LogicalBounds bounds, out LogicalBounds clip)) return false;
-        if (continuation is not null && !continuation()) return false;
-        if (!MatchesAnchor(bounds, clip) || !request.IsAnchorCurrent()) return false;
-        if (continuation is not null && !continuation()) return false;
-        if (!context.MainCoordinator.IsDropDownRequestCurrent(request)) return false;
-        if (continuation is not null && !continuation()) return false;
-        var finalFocus = context.MainCoordinator.CaptureKeyboardFocus();
-        if (continuation is not null && !continuation()) return false;
-        if (!context.MainCoordinator.IsDropDownRequestCurrent(request)) return false;
-        if (continuation is not null && !continuation()) return false;
+        facts = default;
+        if (_disposed || _cancelRequested || !ReferenceEquals(_request, request) || !ReferenceEquals(_owner, request.Owner) ||
+            !ReferenceEquals(_operation, context) || !ReferenceEquals(context.MainCoordinator, request.Coordinator)) return false;
         facts = context.ReadHostFacts();
-        if (continuation is not null && !continuation()) return false;
-        long finalFocusRevision = context.MainCoordinator.KeyboardFocusRevision;
-        return finalFocusRevision == request.FocusRevision && finalFocus.FocusRevision == finalFocusRevision &&
-            ReferenceEquals(finalFocus.Control, request.FocusTarget) && finalFocus.AttachmentVersion == request.FocusAttachmentVersion &&
-            facts.HostAlive && facts.AcceptingInput && facts.MainCoordinatorCurrent &&
-            facts.GeometryRevision == _geometryRevision && !owner.IsDisposed &&
-            owner.AttachmentVersion == request.AttachmentVersion && context.MainCoordinator.DropDownOwnerRevision(owner) == request.SelectionRevision;
+        return !_disposed && !_cancelRequested && ReferenceEquals(_request, request) && ReferenceEquals(_owner, request.Owner) &&
+            ReferenceEquals(_operation, context) &&
+            facts.HostAlive && facts.AcceptingInput && facts.MainCoordinatorCurrent && facts.GeometryRevision == _geometryRevision &&
+            context.MainCoordinator.IsDropDownRequestAdmissionCurrent(request);
     }
 
-    private static int ChoiceCount(UiElement owner) => owner switch
+    private bool SettleMainLayoutAfterExternalWork(DropDownOperationContext context, UiElement? owner,
+        DropDownOpenRequest? request, long? expectedFocusRevision = null, bool requireKeyboardFocus = false,
+        Func<bool>? continuation = null)
     {
-        DropDownList list => list.Options.Count,
-        ComboBox combo => combo.Items.Count,
-        _ => 0
-    };
+        ControlCoordinator coordinator = context.MainCoordinator;
+        bool SessionCurrent() => !_disposed && !_cancelRequested && owner is not null && request is not null &&
+            ReferenceEquals(_owner, owner) && ReferenceEquals(_request, request) &&
+            ReferenceEquals(request.Owner, owner) && ReferenceEquals(request.Coordinator, coordinator) &&
+            ReferenceEquals(_operation?.MainCoordinator, coordinator) && !owner.IsDisposed &&
+            owner.AttachmentVersion == request.AttachmentVersion &&
+            coordinator.DropDownOwnerRevision(owner) == request.SelectionRevision;
 
-    private static string ChoiceCaption(UiElement owner, int index) => owner switch
+        if (!SessionCurrent() || continuation is not null && !continuation()) return false;
+        if (!coordinator.HasCompletedObservationLayout &&
+            (!coordinator.EnsureCurrentForInput() || !coordinator.HasCompletedObservationLayout)) return false;
+        if (!SessionCurrent()) return false;
+        DropDownHostFacts facts = context.ReadHostFacts();
+        if (continuation is not null && !continuation()) return false;
+        return SessionCurrent() && facts.HostAlive && facts.AcceptingInput && facts.MainCoordinatorCurrent &&
+            facts.GeometryRevision == _geometryRevision && (!requireKeyboardFocus || facts.KeyboardFocused) &&
+            coordinator.HasCompletedObservationLayout &&
+            coordinator.IsDropDownRequestAdmissionCurrent(request!, expectedFocusRevision);
+    }
+
+    private bool IsCurrent(DropDownOperationContext context, bool checkFocus, Func<bool>? continuation = null) =>
+        IsCurrent(context, checkFocus, out _, out _, expectedFocusRevision: null, continuation: continuation);
+
+    private bool IsCurrent(DropDownOperationContext context, bool checkFocus, long expectedFocusRevision) =>
+        IsCurrent(context, checkFocus, out _, out _, expectedFocusRevision, continuation: null);
+
+    private bool IsCurrent(DropDownOperationContext context, bool checkFocus,
+        out LogicalBounds ownerBounds, out LogicalBounds ownerClip, long? expectedFocusRevision = null,
+        Func<bool>? continuation = null)
     {
-        DropDownList list => list.Options[index].Text,
-        ComboBox combo => combo.Items[index],
-        _ => throw new InvalidOperationException("The dropdown owner has no choices.")
-    };
+        ownerBounds = ownerClip = default;
+        UiElement? owner = _owner;
+        DropDownOpenRequest? request = _request;
+        if (_disposed || _cancelRequested || owner is null || request is null || request.IsCancelled ||
+            !ReferenceEquals(owner, request.Owner) || !ReferenceEquals(context.MainCoordinator, request.Coordinator) ||
+            !ReferenceEquals(context.MainCoordinator, _operation?.MainCoordinator)) return false;
+        DropDownHostFacts facts = context.ReadHostFacts();
+        if (continuation is not null && !continuation()) return false;
+        if (_disposed || _cancelRequested || !ReferenceEquals(_owner, owner) || !ReferenceEquals(_request, request) ||
+            !ReferenceEquals(context.MainCoordinator, _operation?.MainCoordinator) || request.IsCancelled || owner.IsDisposed ||
+            owner.AttachmentVersion != request.AttachmentVersion || owner.IsDropDownPointerPressActive) return false;
+        if (!facts.HostAlive || !facts.AcceptingInput || !facts.MainCoordinatorCurrent ||
+            facts.GeometryRevision != _geometryRevision) return false;
+        if (checkFocus && request.Invocation == DropDownInvocation.Keyboard && !facts.KeyboardFocused) return false;
+        return context.MainCoordinator.IsDropDownRequestCurrentCompleted(request, out ownerBounds, out ownerClip,
+            expectedFocusRevision);
+    }
 
-    private int SelectedIndex(UiElement owner) => owner switch
-    {
-        DropDownList list => list.SelectedIndex,
-        ComboBox combo => combo.SelectedIndex,
-        _ => -1
-    };
+    private int ChoiceCount(UiElement owner) => ReferenceEquals(owner, _owner) ? _choiceIndices.Length : owner.DropDownChoiceCount;
 
-    private bool MatchesAnchor(LogicalBounds bounds, LogicalBounds clip) =>
-        _request is { } request && bounds == request.AnchorBounds && clip == request.AnchorClip;
+    private string ChoiceCaption(UiElement owner, int index) => owner.GetDropDownChoiceCaption(_choiceIndices[index]);
+
+    private int SelectedIndex(UiElement owner) => owner.DropDownSelectedIndex;
 
     private bool IsHostCurrent(DropDownOperationContext context) => !_disposed && !_cancelRequested && IsHostAlive(context) &&
         context.ReadHostFacts().GeometryRevision == context.GeometryRevision;
@@ -967,7 +1193,15 @@ internal sealed class DropDownListSession : IDisposable
         long tentativeRevision = _tentativeRevision;
         if (!ApplyTentativeStyleIfCurrent(controls, owner, request, sessionVersion, index, tentativeRevision, typeAheadRevision)) return false;
         if (!ControlsCurrent(controls, owner, request, sessionVersion, index, tentativeRevision, typeAheadRevision)) return false;
-        bool revealed = controls.RevealAndSetKeyboardTarget(row);
+        if (request.IsSuggestions)
+        {
+            controls.EnsureCurrentForOwner();
+            if (!ControlsCurrent(controls, owner, request, sessionVersion, index, tentativeRevision, typeAheadRevision)) return false;
+        }
+        bool revealed = request.IsSuggestions
+            ? controls.BringControlIntoView(row, () => ControlsCurrent(controls, owner, request, sessionVersion,
+                index, tentativeRevision, typeAheadRevision))
+            : controls.RevealAndSetKeyboardTarget(row);
         if (!ControlsCurrent(controls, owner, request, sessionVersion, index, tentativeRevision, typeAheadRevision)) return false;
         bool placed = revealed && controls.TryGetDisplayPlacement(row, out _, out _);
         if (!ControlsCurrent(controls, owner, request, sessionVersion, index, tentativeRevision, typeAheadRevision)) return false;
@@ -991,7 +1225,7 @@ internal sealed class DropDownListSession : IDisposable
     private bool TextRouteStateCurrent(ControlCoordinator? controls, UiElement owner, DropDownOpenRequest request,
         long sessionVersion, int tentativeIndex, long tentativeRevision, long typeAheadRevision,
         string typeAheadPrefix, long typeAheadLastInputAt) =>
-        IsOpen && (owner is ComboBox or DropDownList) && ReferenceEquals(_controls, controls) && ReferenceEquals(_owner, owner) && ReferenceEquals(_request, request) &&
+        IsOpen && owner.SupportsDropDownTypeAhead && ReferenceEquals(_controls, controls) && ReferenceEquals(_owner, owner) && ReferenceEquals(_request, request) &&
         !owner.IsDisposed && owner.IsEnabled && owner.AttachmentVersion == request.AttachmentVersion && !request.IsCancelled &&
         !_disposed && !_cancelRequested &&
         _sessionVersion == sessionVersion && _tentativeIndex == tentativeIndex && _tentativeRevision == tentativeRevision &&
@@ -1047,7 +1281,11 @@ internal sealed class DropDownListSession : IDisposable
         long tentativeRevision = _tentativeRevision;
         long typeAheadRevision = _typeAheadRevision;
         if (owner is null || request is null || !OpeningStateCurrent(controls, owner, request, sessionVersion, index, tentativeRevision, typeAheadRevision)) return false;
-        if (!controls.RevealAndSetKeyboardTarget(row) || !OpeningStateCurrent(controls, owner, request, sessionVersion, index, tentativeRevision, typeAheadRevision)) return false;
+        bool revealed = request.IsSuggestions
+            ? controls.BringControlIntoView(row, () => OpeningStateCurrent(controls, owner, request, sessionVersion,
+                index, tentativeRevision, typeAheadRevision))
+            : controls.RevealAndSetKeyboardTarget(row);
+        if (!revealed || !OpeningStateCurrent(controls, owner, request, sessionVersion, index, tentativeRevision, typeAheadRevision)) return false;
         if (!ApplyTentativeStyleIfCurrent(controls, owner, request, sessionVersion, index, tentativeRevision, typeAheadRevision, opening: true)) return false;
         if (!OpeningStateCurrent(controls, owner, request, sessionVersion, index, tentativeRevision, typeAheadRevision)) return false;
         bool placed = controls.TryGetDisplayPlacement(row, out _, out _);
@@ -1128,17 +1366,21 @@ internal sealed class DropDownListSession : IDisposable
                 context.MainCoordinator.SetKeyboardFocus(false, ControlCoordinator.NumericFocusDisposition.Preserve);
             return false;
         }
-        if (!restore) return IsHostCurrent(context);
-        if (!ownerTargetWasCurrent || owner is null || request is null || !request.IsAnchorCurrent()) return false;
-        var restoredFocus = context.MainCoordinator.CaptureKeyboardFocus();
-        if (!request.IsAnchorCurrent()) return false;
-        facts = context.ReadHostFacts();
+        if (!restore)
+        {
+            ControlCoordinator coordinator = context.MainCoordinator;
+            if (!coordinator.HasCompletedObservationLayout &&
+                (!coordinator.EnsureCurrentForInput() || !coordinator.HasCompletedObservationLayout)) return false;
+            return IsHostCurrent(context);
+        }
+        if (!ownerTargetWasCurrent || owner is null || request is null) return false;
         long expectedRestoredFocusRevision = unchecked(_suspendedFocusRevision + 1);
+        if (!SettleMainLayoutAfterExternalWork(context, owner, request, expectedRestoredFocusRevision,
+                requireKeyboardFocus: true) ||
+            !context.MainCoordinator.IsDropDownRequestCurrentCompleted(request, out _, out _, expectedRestoredFocusRevision))
+            return false;
         _restoredFocusRevision = context.MainCoordinator.KeyboardFocusRevision;
-        return _restoredFocusRevision == expectedRestoredFocusRevision && restoredFocus.FocusRevision == _restoredFocusRevision &&
-            ReferenceEquals(restoredFocus.Control, request.FocusTarget) && restoredFocus.AttachmentVersion == request.FocusAttachmentVersion &&
-            facts.HostAlive && facts.AcceptingInput && facts.MainCoordinatorCurrent && facts.KeyboardFocused &&
-            facts.GeometryRevision == _geometryRevision && owner.AttachmentVersion == request.AttachmentVersion &&
+        return _restoredFocusRevision == expectedRestoredFocusRevision && owner.AttachmentVersion == request.AttachmentVersion &&
             !owner.IsDisposed;
     }
 
@@ -1148,6 +1390,7 @@ internal sealed class DropDownListSession : IDisposable
         UiRoot? root = _root;
         _controls = null; _root = null; _viewport = null; _column = null; _scrollBar = null; _rows = [];
         _choiceCaptions = [];
+        _choiceIndices = [];
         ResetTypeAhead();
         _tentativeIndex = _pressedIndex = -1;
         unchecked { _tentativeRevision++; }

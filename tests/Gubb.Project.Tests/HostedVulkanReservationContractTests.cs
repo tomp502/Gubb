@@ -31,5 +31,25 @@ public sealed class HostedVulkanReservationContractTests
         Assert.Throws<ObjectDisposedException>(() => control.Reserve());
     }
 
+    [Test]
+    public void Pointer_admission_detects_the_dispatched_override_not_a_same_named_overload()
+    {
+        var overload = new PointerPressOverload();
+        var overrideMethod = new PointerPressOverride();
+
+        Assert.That(((IControlPointerGestureTarget)overload).HasPointerPressedHandler, Is.False);
+        Assert.That(((IControlPointerGestureTarget)overrideMethod).HasPointerPressedHandler, Is.True);
+    }
+
     private static HostedVulkanControl CreateControl() => new(_ => { }, _ => { }, _ => { });
+
+    private sealed class PointerPressOverload() : HostedVulkanControl(_ => { }, _ => { }, _ => { })
+    {
+        private void OnPointerPressed(int count) { }
+    }
+
+    private sealed class PointerPressOverride() : HostedVulkanControl(_ => { }, _ => { }, _ => { })
+    {
+        protected override void OnPointerPressed(HostedVulkanPointerEventArgs args) { }
+    }
 }

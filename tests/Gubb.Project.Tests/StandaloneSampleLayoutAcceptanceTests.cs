@@ -16,6 +16,66 @@ namespace Gubb.Project.Tests;
 [TestFixture]
 public sealed class StandaloneSampleLayoutAcceptanceTests
 {
+    [Test]
+    public void Hosted_vulkan_pointer_admission_tracks_enabled_state_and_cancels_a_self_disabling_press()
+    {
+        using var root = new UiRoot();
+        var control = new HostedVulkanControl(_ => { }, _ => { }, _ => { });
+        control.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        control.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(40));
+        control.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+        control.IsEnabled = false;
+        root.AddChild(control);
+
+        using var host = new ManagedSampleWindow(root, 100, 100, UiFrameMode.Native);
+        Assert.That(host.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+        ControlCoordinator coordinator = host.Window.Coordinator!;
+        LayoutBox bounds = Layout(host.Window, control);
+        long attachment = control.AttachmentVersion;
+        Assert.That((bounds.BorderBox.Width, bounds.BorderBox.Height), Is.EqualTo((40, 40)));
+        Assert.That(control.IsAttached, Is.True);
+        double x = bounds.BorderBox.X + bounds.BorderBox.Width / 2;
+        double y = bounds.BorderBox.Y + bounds.BorderBox.Height / 2;
+
+        int pressed = 0;
+        int cancelled = 0;
+        int released = 0;
+        bool disableNextPress = true;
+        control.PointerPressed += (_, _) =>
+        {
+            pressed++;
+            if (!disableNextPress) return;
+            disableNextPress = false;
+            control.IsEnabled = false;
+        };
+        control.PointerCancelled += (_, _) => cancelled++;
+        control.PointerReleased += (_, _) => released++;
+
+        coordinator.PointerPressed(x, y);
+        coordinator.PointerReleased(x, y);
+        Assert.That((pressed, cancelled, released), Is.EqualTo((0, 0, 0)));
+        Assert.That(coordinator.HasHostedPointerGesture, Is.False);
+        Assert.That(control.AttachmentVersion, Is.EqualTo(attachment));
+
+        control.IsEnabled = true;
+        coordinator.PointerPressed(x, y);
+        coordinator.PointerReleased(x, y);
+        Assert.That((pressed, cancelled, released), Is.EqualTo((1, 1, 0)));
+        Assert.That(coordinator.HasHostedPointerGesture, Is.False);
+        Assert.That(control.IsAttached, Is.True);
+        Assert.That(control.AttachmentVersion, Is.EqualTo(attachment));
+
+        control.IsEnabled = true;
+        coordinator.PointerPressed(x, y);
+        coordinator.PointerReleased(x, y);
+        Assert.That((pressed, cancelled, released), Is.EqualTo((2, 1, 1)));
+        Assert.That(coordinator.HasHostedPointerGesture, Is.False);
+        Assert.That(control.IsAttached, Is.True);
+        Assert.That(control.AttachmentVersion, Is.EqualTo(attachment));
+
+        host.CloseNormally();
+    }
+
     [TestCase(false, 584, 660)]
     [TestCase(false, 584, 640)]
     [TestCase(true, 584, 660)]
@@ -117,7 +177,7 @@ public sealed class StandaloneSampleLayoutAcceptanceTests
 
     private static LayoutBox Layout(UiWindow window, UiElement element)
     {
-        Assert.That(window.Content.Root.TryGetLayout(element, out LayoutBox box), Is.True,
+        Assert.That(window.Content.Root.TryGetLayoutBounds(element, out LayoutBox box), Is.True,
             $"No committed host layout was published for '{element.Id ?? element.GetType().Name}'.");
         return box;
     }

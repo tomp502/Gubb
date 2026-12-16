@@ -2,17 +2,27 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Gubb.Controls;
+using Gubb.Drawing;
 using Gubb.Hosting;
 using Gubb.Platform.Win32;
-using Gubb.Testing.Protocol;
+using Gubb.UiPilot.Protocol;
 using Gubb.Ui;
 
 namespace Gubb.Hosting.Win32;
 
+/// <summary>Creates the Win32 UI context and exposes Win32-specific UI operations.</summary>
 public static class Win32Hosting
 {
+    /// <summary>Creates the GDI renderer used for ordinary Win32 Gubb UI windows.</summary>
+    /// <returns>A renderer that draws Gubb controls with GDI.</returns>
+    /// <remarks>Ordinary Gubb UI supports Native, GubbDrawn and Frameless frames. GDI rejects UI previews, and direct GDI rendering requires the Native system frame.</remarks>
     public static UiRendering CreateGdiRendering() => new(new GdiRenderFactory());
 
+    /// <summary>Projects a Gubb window and selected controls into Windows UI Automation.</summary>
+    /// <param name="window">An open window owned by a Win32 context.</param>
+    /// <param name="options">The control names, optional status label, and document-generation source.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="window"/> or <paramref name="options"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">The window has no open Win32 native window, or the call is not made on its STA owner thread.</exception>
     public static void EnableAccessibility(UiWindow window, Win32AccessibilityOptions options)
     {
         ArgumentNullException.ThrowIfNull(window);
@@ -22,7 +32,50 @@ public static class Win32Hosting
         window.GetOpenNativeWindow<Win32NativeWindow>().EnableAccessibility(window, options);
     }
 
+    /// <summary>Shows the Win32 folder picker owned by an open Gubb window.</summary>
+    /// <param name="owner">The open window that owns the picker.</param>
+    /// <returns>The selected folder path, or null when the user cancels.</returns>
+    /// <remarks>The picker is a native modal operation; Gubb suspends owner input until it returns.</remarks>
     public static string? PickFolder(UiWindow owner) => Win32FolderPicker.PickFolder(owner);
+
+    /// <summary>Runs a synchronous native modal operation owned by this open Win32 window.</summary>
+    /// <typeparam name="TResult">The application-owned result returned by the native operation.</typeparam>
+    /// <param name="owner">The open Win32 window that owns the native modal operation.</param>
+    /// <param name="show">Shows the native operation with the owner's borrowed HWND.</param>
+    /// <param name="cancel">Cancels the active native operation when the owner is approved to close.</param>
+    /// <returns>The value returned by <paramref name="show"/>.</returns>
+    /// <remarks>Call on the owner's STA thread. The HWND is valid for use only while <paramref name="show"/> is running.</remarks>
+    public static TResult RunOwnedModal<TResult>(UiWindow owner, Func<nint, TResult> show, Action cancel)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+        ArgumentNullException.ThrowIfNull(show);
+        ArgumentNullException.ThrowIfNull(cancel);
+
+        Win32NativeWindow native = owner.GetOpenNativeWindow<Win32NativeWindow>();
+        nint ownerHandle = native.Handle;
+        if (ownerHandle == 0 || !NativeMethods.IsWindow(ownerHandle))
+            throw new InvalidOperationException("The owner has no live Win32 window handle.");
+        if (Thread.CurrentThread.GetApartmentState() != ApartmentState.STA)
+            throw new InvalidOperationException("A Win32 native modal operation requires the owner STA thread.");
+
+        bool IsExactLiveOwner() => owner.NativeIsOpen &&
+            ReferenceEquals(owner.GetOpenNativeWindow<Win32NativeWindow>(), native) &&
+            native.Handle == ownerHandle && NativeMethods.IsWindow(ownerHandle);
+
+        bool IsEnabled() => IsExactLiveOwner() && NativeMethods.IsWindowEnabled(ownerHandle);
+
+        void SetEnabled(bool enabled)
+        {
+            if (IsExactLiveOwner()) NativeMethods.EnableWindow(ownerHandle, enabled);
+        }
+
+        return owner.RunOwnedNativeModal(() =>
+        {
+            if (!IsExactLiveOwner())
+                throw new InvalidOperationException("The Win32 owner changed before the native modal operation started.");
+            return show(ownerHandle);
+        }, cancel, IsEnabled, SetEnabled);
+    }
 
     internal static string? PickOpenFile(UiWindow owner, string? suggestedName,
         IReadOnlyList<Win32FileTypeFilter>? filters)
@@ -32,6 +85,13 @@ public static class Win32Hosting
         IReadOnlyList<Win32FileTypeFilter>? filters)
         => Win32FolderPicker.PickSaveFile(owner, suggestedName, filters);
 
+    /// <summary>Creates a Gubb context backed by the Win32 window and message-loop implementation.</summary>
+    /// <param name="rendering">The renderer used for Gubb content.</param>
+    /// <param name="options">Context-wide exit and theme settings. Wayland-specific settings are ignored by this host.</param>
+    /// <returns>A context whose windows are created and serviced on the calling thread.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="rendering"/> or <paramref name="options"/> is null.</exception>
+    /// <exception cref="ArgumentException">The context options are invalid.</exception>
+    /// <remarks>This does not require the calling thread to be STA unless a Win32 operation, such as UI Automation or an owned modal, requires it.</remarks>
     public static UiContext CreateContext(UiRendering rendering, UiContextOptions options)
     {
         ArgumentNullException.ThrowIfNull(rendering);
@@ -87,6 +147,7 @@ internal sealed class Win32NativeContext : IUiNativeContext
     internal Func<nint, bool> IsWindowOperation { get; set; } = NativeMethods.IsWindow;
     internal Func<string, nint, bool> UnregisterClassOperation { get; set; } = NativeMethods.UnregisterClassW;
     private bool _systemAppearanceDirty;
+    private bool _systemTextSettingsDirty;
     internal bool IsRetained => _retained;
     public bool HasPendingCleanup
     {
@@ -240,10 +301,22 @@ internal sealed class Win32NativeContext : IUiNativeContext
         appearance = ReadSystemAppearance();
         return true;
     }
+    public bool TryGetSystemTextSettingsChange()
+    {
+        if (!_systemTextSettingsDirty) return false;
+        _systemTextSettingsDirty = false;
+        return true;
+    }
     internal void NotifySystemAppearanceChanged()
     {
         if (_systemAppearanceDirty) return;
         _systemAppearanceDirty = true;
+        Wake();
+    }
+    internal void NotifySystemTextSettingsChanged()
+    {
+        if (_systemTextSettingsDirty) return;
+        _systemTextSettingsDirty = true;
         Wake();
     }
     private static UiSystemAppearance ToSystemAppearance(WindowFrameTheme.Appearance appearance) => appearance switch
@@ -275,6 +348,7 @@ internal sealed class Win32NativeContext : IUiNativeContext
             if (context.ExitRequestPending) context.ProcessExitRequest();
             if (context.ShouldExitNow) return;
             context.ProcessSystemAppearanceChange();
+            context.ProcessSystemTextSettingsChange();
             context.ThrowIfCallbackFailed();
             foreach (Win32NativeWindow window in _windows.ToArray()) window.RunPosted();
             DrainAccessibilityRetirements();
@@ -304,8 +378,11 @@ internal sealed class Win32NativeContext : IUiNativeContext
 
     private void Dispatch(ref NativeMethods.Message message, IUiNativeLoopClient context)
     {
+        context.ProcessSystemTextSettingsChange();
+        context.ThrowIfCallbackFailed();
         Translate(ref message);
         NativeMethods.DispatchMessageW(ref message);
+        context.ProcessSystemTextSettingsChange();
         context.ThrowIfCallbackFailed();
     }
 
@@ -325,6 +402,9 @@ internal sealed class Win32NativeContext : IUiNativeContext
                 !IsNativeCloseShortcut(message.Id, message.WParam)) return;
             if (message.Id == NativeMethods.WmKeyDown && message.WParam == NativeMethods.VkEscape &&
                 target?.Client.OrdinaryWindow?.ShouldSuppressMiddleClickAutoScrollEscapeTranslation == true) return;
+            if (message.Id == NativeMethods.WmKeyDown && target?.Client.OrdinaryWindow is { } shortcutWindow &&
+                target.TryGetControlShortcutSymbol(message.WParam, message.LParam, out char symbol) &&
+                shortcutWindow.HasRegisteredControlShortcutSymbol(symbol)) return;
         }
         NativeMethods.TranslateMessage(ref message);
     }
@@ -487,6 +567,9 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
     private const uint WmRetryPaint = 0x8000 + 77;
     private const nuint RetryTimer = 7;
     private const nuint ContinuousTimer = 8;
+    private const uint DwmwaWindowCornerPreference = 33;
+    private const uint DwmwaBorderColor = 34;
+    private const int DwmColorNone = unchecked((int)0xFFFFFFFE);
     private const uint FramelessWindowStyle = 0x80000000; // WS_POPUP: a top-level window without caption or border bits.
     private readonly Win32NativeContext _context;
     private readonly IUiNativeWindowClient _window;
@@ -497,6 +580,8 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
     private readonly Action<Action> _executePosted;
     private readonly Action _drainPosted;
     private readonly Win32NativeClipboard _clipboard;
+    private readonly byte[] _shortcutKeyboardState = new byte[256];
+    private readonly char[] _shortcutTranslationBuffer = new char[2];
     private Win32AccessibilitySession? _accessibility;
     private bool _accessibilityRefreshQueued;
     private nint _hwnd;
@@ -525,6 +610,10 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
     private long _pressedFrameLayoutGeneration;
     private int _callbackDepth;
     private uint _pixelWidth, _pixelHeight;
+    private nint _pendingFrameRegion;
+    private FrameWindowRegion? _appliedFrameRegion;
+    private int? _appliedDwmCornerPreference;
+    private bool _dwmCornerPreferenceUnsupported;
     private double _scale = 1;
     private double _contentOffsetX, _contentOffsetY;
     private Queue<TestingWin32HeaderPointerRouteEvent>? _testingPointerRouteEvents;
@@ -532,6 +621,8 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
     private long _testingPointerRouteSequence;
     private Func<double, double, bool>? _fileDropCanAccept;
     private Action<IReadOnlyList<string>, double, double>? _fileDropHandler;
+
+    private readonly record struct FrameWindowRegion(int Left, int Top, int Right, int Bottom, int RadiusPixels);
 
     internal Win32NativeWindow(Win32NativeContext context, IUiNativeWindowClient window, nint instance)
     {
@@ -541,6 +632,29 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
             ? System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(ordinary) : null);
         _executePosted = window.RunPosted;
         _drainPosted = () => _posts.RunBatch(_executePosted);
+    }
+
+    internal bool TryGetControlShortcutSymbol(nuint virtualKey, nint keyMessage, out char symbol)
+    {
+        symbol = default;
+        if (NativeMethods.GetKeyState(NativeMethods.VkControl) >= 0 || NativeMethods.GetKeyState(NativeMethods.VkMenu) < 0 ||
+            NativeMethods.GetKeyState(NativeMethods.VkLWin) < 0 || NativeMethods.GetKeyState(NativeMethods.VkRWin) < 0)
+            return false;
+
+        byte[] keyState = _shortcutKeyboardState;
+        if (!NativeMethods.GetKeyboardState(keyState)) return false;
+        keyState[NativeMethods.VkControl] = 0;
+        keyState[0xA2] = 0; // Left Control
+        keyState[0xA3] = 0; // Right Control
+        long message = keyMessage;
+        uint scanCode = (uint)((message >> 16) & 0xFF);
+        if ((message & (1L << 24)) != 0) scanCode |= 0xE000;
+        char[] translated = _shortcutTranslationBuffer;
+        int length = NativeMethods.ToUnicodeEx((uint)virtualKey, scanCode, keyState, translated, translated.Length,
+            flags: 4, keyboardLayout: NativeMethods.GetKeyboardLayout(0));
+        if (length != 1 || translated[0] is not ('+' or '-' or '0')) return false;
+        symbol = translated[0];
+        return true;
     }
 
     public WindowPostQueue Posts => _posts;
@@ -687,7 +801,7 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
 
     internal void NotifyChildGeometryChanged() => ChildGeometryChanged?.Invoke();
     public void NotifyHostedChildGeometryChanged() => NotifyChildGeometryChanged();
-    public void ValidateStatusBarMinimumSize(double? minimumWidth, double? minimumHeight)
+    public void ValidateWindowMinimumContentSize(double? minimumWidth, double? minimumHeight)
     {
         if (_hwnd == 0 || minimumWidth is null && minimumHeight is null) return;
         uint dpi = NativeMethods.GetDpiForWindow(_hwnd);
@@ -699,16 +813,16 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
         try
         {
             if (minimumWidth is not null && checked(bounds.Right - bounds.Left) <= 0)
-                throw new ArgumentOutOfRangeException(nameof(minimumWidth), "The status bar and configured minimum exceed Win32 width limits at the current DPI.");
+                throw new ArgumentOutOfRangeException(nameof(minimumWidth), "The window minimum exceeds Win32 width limits at the current DPI.");
             if (minimumHeight is not null && checked(bounds.Bottom - bounds.Top) <= 0)
-                throw new ArgumentOutOfRangeException(nameof(minimumHeight), "The status bar and configured minimum exceed Win32 height limits at the current DPI.");
+                throw new ArgumentOutOfRangeException(nameof(minimumHeight), "The window minimum exceeds Win32 height limits at the current DPI.");
         }
         catch (OverflowException)
         {
-            throw new ArgumentOutOfRangeException(nameof(minimumWidth), "The status bar and configured minimum exceed Win32 extent limits at the current DPI.");
+            throw new ArgumentOutOfRangeException(nameof(minimumWidth), "The window minimum exceeds Win32 extent limits at the current DPI.");
         }
     }
-    public void PrepareStatusBarGeometryChange()
+    public void PrepareWindowMinimumContentSizeChange()
     {
         if (_hwnd != 0 && _window.OrdinaryWindow is { } ordinary && !UsesFramelessFrame &&
             !NativeMethods.IsZoomed(_hwnd) && !NativeMethods.IsIconic(_hwnd))
@@ -724,7 +838,7 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                     UsesDrawnFrame,
                     windowStyle: CreationStyle, extendedStyle: CreationExtendedStyle, drawnTitleHeight: FrameTitleHeight);
                 if (!NativeMethods.GetWindowRect(_hwnd, out NativeMethods.Rect current))
-                    throw Win32NativeContext.LastError("GetWindowRect failed while enforcing status bar content minima.");
+                    throw Win32NativeContext.LastError("GetWindowRect failed while enforcing window content minima.");
                 int width = Math.Max(current.Right - current.Left,
                     minimumWidth is null ? 0 : required.Right - required.Left);
                 int height = Math.Max(current.Bottom - current.Top,
@@ -732,12 +846,144 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                 if (width > current.Right - current.Left || height > current.Bottom - current.Top)
                     if (!NativeMethods.SetWindowPos(_hwnd, 0, 0, 0, width, height,
                             0x0002 | NativeMethods.SwpNoZOrder | NativeMethods.SwpNoActivate))
-                        throw Win32NativeContext.LastError("SetWindowPos failed while enforcing status bar content minima.");
+                        throw Win32NativeContext.LastError("SetWindowPos failed while enforcing window content minima.");
             }
         }
     }
     public UiNativeTarget Target => new(UiNativeTargetKind.Win32, _instance, _hwnd);
     bool IUiNativeWindow.IsTestingSurfaceVisible => _created && IsCanvasDrawable(_hwnd);
+
+    public double ResolveFrameCornerRadius(double radius)
+    {
+        if (!CanUseDwmFrameCorners || !IsStandardDwmCornerRadius(radius)) return radius;
+        return NativeMethods.IsZoomed(_hwnd) || NativeMethods.IsWindowArranged(_hwnd) ? 0 : radius;
+    }
+
+    public void ApplyFrameWindowRegion(UiGeometrySnapshot? geometry)
+    {
+        if (!_created || _hwnd == 0 || geometry is null) return;
+        FrameWindowRegion? next = null;
+        if (UsesDrawnFrame)
+        {
+            if (geometry.Frame is not { Kind: UiNativeTargetKind.Win32 } frame ||
+                geometry.SurfaceBounds.Width <= 0 || geometry.SurfaceBounds.Height <= 0)
+                return;
+            if (!NativeMethods.GetClientRect(_hwnd, out NativeMethods.Rect client))
+                throw Win32NativeContext.LastError("GetClientRect failed while applying the Gubb-drawn frame corners.");
+            int clientWidth = client.Right - client.Left, clientHeight = client.Bottom - client.Top;
+            if (clientWidth <= 0 || clientHeight <= 0) return;
+            double radius = frame.Palette?.SurfacePart?.Radius ?? 0;
+            bool useDwmCorners = CanUseDwmFrameCorners && IsStandardDwmCornerRadius(radius) &&
+                TryApplyDwmFrameCornerPreference(DwmCornerPreference(radius));
+            if (!useDwmCorners)
+            {
+                if (!NativeMethods.GetWindowRect(_hwnd, out NativeMethods.Rect bounds))
+                    throw Win32NativeContext.LastError("GetWindowRect failed while applying the Gubb-drawn frame corners.");
+                var clientOrigin = new Win32AccessibilityNativeMethods.Point();
+                if (!Win32AccessibilityNativeMethods.ClientToScreen(_hwnd, ref clientOrigin))
+                    throw Win32NativeContext.LastError("ClientToScreen failed while applying the Gubb-drawn frame corners.");
+                RoundedBoxContour contour = RoundedBoxContour.FromUniformRadius(geometry.SurfaceBounds, radius)
+                    .NormaliseOverlaps();
+                int radiusPixels = Math.Clamp(Gubb.Contracts.Hosting.FramePixelEdge.Round(
+                    contour.TopLeft.Horizontal, geometry.Public.Scale), 0, Math.Min(clientWidth, clientHeight) / 2);
+                int left = clientOrigin.X - bounds.Left, top = clientOrigin.Y - bounds.Top;
+                next = new FrameWindowRegion(left, top, checked(left + clientWidth), checked(top + clientHeight), radiusPixels);
+            }
+        }
+        if (_pendingFrameRegion != 0 && RetirePendingFrameRegion() is { } pendingError)
+            throw pendingError;
+
+        if (_appliedFrameRegion != next)
+        {
+            nint region = 0;
+            if (next is { } shape)
+            {
+                int ellipse = checked(shape.RadiusPixels * 2);
+                region = shape.RadiusPixels == 0
+                    ? NativeMethods.CreateRectRgn(shape.Left, shape.Top, shape.Right, shape.Bottom)
+                    // Rounded GDI regions omit the terminal edge pixel; include the far painted row and column.
+                    : NativeMethods.CreateRoundRectRgn(shape.Left, shape.Top, checked(shape.Right + 1),
+                        checked(shape.Bottom + 1), ellipse, ellipse);
+                if (region == 0)
+                    throw Win32NativeContext.LastError("Creating the Gubb-drawn window region failed.");
+            }
+
+            FrameWindowRegion? previous = _appliedFrameRegion;
+            _appliedFrameRegion = next;
+            if (NativeMethods.SetWindowRgn(_hwnd, region, true) == 0)
+            {
+                int errorCode = Marshal.GetLastPInvokeError();
+                _appliedFrameRegion = previous;
+                Exception failure = new Win32Exception(errorCode, "SetWindowRgn failed while applying the Gubb-drawn frame corners.");
+                if (region != 0 && !NativeMethods.DeleteObject(region))
+                {
+                    int deleteError = Marshal.GetLastPInvokeError();
+                    _pendingFrameRegion = region;
+                    _context.RegisterFailedWindowCleanup(this);
+                    failure = new AggregateException(failure,
+                        new Win32Exception(deleteError, "DeleteObject failed while retiring a rejected Gubb-drawn window region."));
+                }
+                throw failure;
+            }
+        }
+
+    }
+
+    private bool CanUseDwmFrameCorners => _created && _hwnd != 0 && UsesDrawnFrame &&
+        _window.OrdinaryWindow is not null && OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000);
+
+    private static bool IsStandardDwmCornerRadius(double radius) => radius is 0 or 4 or 8;
+
+    private static int DwmCornerPreference(double radius) => radius switch
+    {
+        0 => 1, // DWMWCP_DONOTROUND
+        4 => 3, // DWMWCP_ROUNDSMALL
+        8 => 2, // DWMWCP_ROUND
+        _ => throw new ArgumentOutOfRangeException(nameof(radius))
+    };
+
+    private bool TryApplyDwmFrameCornerPreference(int preference)
+    {
+        if (_dwmCornerPreferenceUnsupported) return false;
+        if (_appliedDwmCornerPreference == preference) return true;
+        int result = NativeMethods.DwmSetWindowAttribute(_hwnd, DwmwaWindowCornerPreference,
+            in preference, sizeof(int));
+        if (result < 0)
+        {
+            _dwmCornerPreferenceUnsupported = true;
+            _appliedDwmCornerPreference = null;
+            Debug.WriteLine($"DwmSetWindowAttribute(DWMWA_WINDOW_CORNER_PREFERENCE) failed: HRESULT 0x{result:X8}; using the Win32 frame region.");
+            return false;
+        }
+
+        int borderColour = DwmColorNone;
+        result = NativeMethods.DwmSetWindowAttribute(_hwnd, DwmwaBorderColor, in borderColour, sizeof(int));
+        if (result < 0)
+        {
+            _dwmCornerPreferenceUnsupported = true;
+            _appliedDwmCornerPreference = null;
+            int reset = 0;
+            int resetResult = NativeMethods.DwmSetWindowAttribute(_hwnd, DwmwaWindowCornerPreference, in reset, sizeof(int));
+            Debug.WriteLine($"DwmSetWindowAttribute(DWMWA_BORDER_COLOR) failed: HRESULT 0x{result:X8}; using the Win32 frame region.");
+            if (resetResult < 0)
+                Debug.WriteLine($"DwmSetWindowAttribute(DWMWA_WINDOW_CORNER_PREFERENCE) reset failed: HRESULT 0x{resetResult:X8}.");
+            return false;
+        }
+
+        _appliedDwmCornerPreference = preference;
+        return true;
+    }
+
+    private Exception? RetirePendingFrameRegion()
+    {
+        if (_pendingFrameRegion == 0) return null;
+        if (NativeMethods.DeleteObject(_pendingFrameRegion))
+        {
+            _pendingFrameRegion = 0;
+            return null;
+        }
+        return Win32NativeContext.LastError("DeleteObject failed while retrying Gubb-drawn window region cleanup.");
+    }
     internal bool HasPostedWork => _posts.HasPending;
     private bool UsesDrawnFrame => _window.CreationOptions.Frame == UiFrameMode.GubbDrawn;
     private bool UsesFramelessFrame => _window.CreationOptions.Frame == UiFrameMode.Frameless;
@@ -1074,6 +1320,8 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
         {
             if (_resizeOutline is not null || _outlineResizeGesture is not null)
                 ClearOutlineResize(_hwnd, releaseCapture: true);
+            if (RetirePendingFrameRegion() is { } regionError)
+                failure = regionError;
             if (_hwnd != 0)
             {
                 nint hwnd = _hwnd;
@@ -1082,8 +1330,10 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                 NativeMethods.DragAcceptFiles(hwnd, false);
                 NativeMethods.KillTimer(hwnd, RetryTimer);
                 NativeMethods.KillTimer(hwnd, ContinuousTimer);
-                failure = Win32NativeContext.DestroyOwnedWindow(ref _hwnd, _context.DestroyWindowOperation,
+                Exception? destroyError = Win32NativeContext.DestroyOwnedWindow(ref _hwnd, _context.DestroyWindowOperation,
                     _context.IsWindowOperation, "DestroyWindow failed for a hosted window.");
+                if (destroyError is not null)
+                    failure = failure is null ? destroyError : new AggregateException(failure, destroyError);
             }
             if (_classRegistered && _hwnd == 0)
             {
@@ -1092,7 +1342,7 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                     _classRegistered = false;
                 else failure = failure is null ? unregisterError! : new AggregateException(failure, unregisterError!);
             }
-            if (_hwnd == 0 && !_classRegistered)
+            if (_hwnd == 0 && !_classRegistered && _pendingFrameRegion == 0)
             {
                 _context.Remove(this);
                 _context.ReleaseFailedWindowCleanup(this);
@@ -1101,7 +1351,7 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
         }
         catch
         {
-            if (_hwnd != 0 || _classRegistered) _context.RegisterFailedWindowCleanup(this);
+            if (_hwnd != 0 || _classRegistered || _pendingFrameRegion != 0) _context.RegisterFailedWindowCleanup(this);
             throw;
         }
         finally { _destroyInProgress = false; }
@@ -1130,10 +1380,8 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                     return outline.HandleMessage(hwnd, message, wParam, lParam);
                 if (_context.IsRetained)
                 {
-                    if (message == NativeMethods.WmDropFiles)
+                    if (TryFinishRetainedFileDrop(message, wParam, NativeMethods.DragFinish))
                     {
-                        nint drop = unchecked((nint)wParam);
-                        if (drop != 0) NativeMethods.DragFinish(drop);
                         return 0;
                     }
                     if (message == NativeMethods.WmPaint) { Paint(hwnd); return 0; }
@@ -1272,6 +1520,13 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
             case NativeMethods.WmEraseBkgnd:
                 return 1;
             case NativeMethods.WmSettingChange:
+                if (_created)
+                {
+                    WindowFrameTheme.Apply(hwnd);
+                    _context.NotifySystemAppearanceChanged();
+                    _context.NotifySystemTextSettingsChanged();
+                }
+                return NativeMethods.DefWindowProcW(hwnd, message, wParam, lParam);
             case NativeMethods.WmThemeChanged:
             case NativeMethods.WmSysColorChange:
                 if (_created)
@@ -1341,6 +1596,7 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                 if (_created) _window.OrdinaryWindow?.ClearMiddleClickAutoScrollEscapeKeyState();
                 DiscardPendingTextSurrogate();
                 if (_created) _window.OrdinaryWindow?.ClearPromptKeyReleaseDebtOnKeyboardFocusLoss();
+                if (_created) _window.OrdinaryWindow?.ClearFormActionKeyDebts();
                 if (_created) _window.OrdinaryWindow?.CancelMenuInput(restoreFocus: false);
                 if (_created) _window.DirectFrameInput?.CancelInput();
                 if (_created) _window.OrdinaryWindow?.HandleInput(c => c.SetKeyboardFocus(false));
@@ -1355,7 +1611,7 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                         footerWindow.Coordinator?.InvalidateTextWordClickCandidate();
                         if (footerWindow.RouteMenuPointer(UiMenuPointerEvent.Press,
                             new MenuPointerButton(MenuPointerButtonKind.Left), footerPoint.X, footerPoint.Y)) return 0;
-                        if (footerWindow.RouteDropDownPointer(DropDownPointerEvent.Press,
+                        if (footerWindow.RoutePopupPointer(DropDownPointerEvent.Press,
                             new MenuPointerButton(MenuPointerButtonKind.Left), footerPoint.X, footerPoint.Y)) return 0;
                         return 0;
                     }
@@ -1364,7 +1620,7 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                         bandWindow.Coordinator?.InvalidateTextWordClickCandidate();
                         if (bandWindow.RouteMenuPointer(UiMenuPointerEvent.Press,
                             new MenuPointerButton(MenuPointerButtonKind.Left), footerPoint.X, footerPoint.Y)) return 0;
-                        if (bandWindow.RouteDropDownPointer(DropDownPointerEvent.Press,
+                        if (bandWindow.RoutePopupPointer(DropDownPointerEvent.Press,
                             new MenuPointerButton(MenuPointerButtonKind.Left), footerPoint.X, footerPoint.Y)) return 0;
                         return 0;
                     }
@@ -1373,11 +1629,8 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                 if (_created)
                 {
                     var p = Point(lParam);
-                    if (_window.OrdinaryWindow?.RoutePromptPointerDown(p.X, p.Y, primary: true) == true) return 0;
-                    if (_window.OrdinaryWindow is { } ordinary && ordinary.RouteMenuPointer(UiMenuPointerEvent.Press,
-                        new MenuPointerButton(MenuPointerButtonKind.Left), p.X, p.Y)) return 0;
-                    if (_window.OrdinaryWindow is { } dropDownWindow && dropDownWindow.RouteDropDownPointer(
-                        DropDownPointerEvent.Press, new MenuPointerButton(MenuPointerButtonKind.Left), p.X, p.Y)) return 0;
+                    if (_window.OrdinaryWindow is { } ordinary && ordinary.RouteOrdinaryPointerDown(p.X, p.Y,
+                        new MenuPointerButton(MenuPointerButtonKind.Left))) return 0;
                     if (_window.DirectFrameInput is { } direct)
                     { _window.OrdinaryWindow?.Coordinator?.InvalidateTextWordClickCandidate(); direct.PointerPressed(p.X, p.Y); return 0; }
                     bool capture = false;
@@ -1443,11 +1696,11 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                         UiWindow? ordinary = _window.OrdinaryWindow;
                         if (ordinary?.IsStatusBarBandPoint(p.X, p.Y) == true && !HasContentPointerCapture(hwnd))
                         {
-                            if (ordinary.RoutePromptPointerMove(p.X, p.Y)) { route = "status-band-prompt-move"; return 0; }
-                            bool bandMenuHandled = ordinary.RouteMenuPointer(UiMenuPointerEvent.Move, default, p.X, p.Y);
-                            bool bandDropDownHandled = !bandMenuHandled && ordinary.RouteDropDownPointer(DropDownPointerEvent.Move, default, p.X, p.Y);
+                            bool bandHandled = ordinary.RouteOrdinaryPointerMove(p.X, p.Y,
+                                out bool bandPromptHandled, out bool bandMenuHandled);
+                            if (bandPromptHandled) { route = "status-band-prompt-move"; return 0; }
                             ordinary.RetireToolTipForInput();
-                            if (!bandMenuHandled && !bandDropDownHandled)
+                            if (!bandHandled)
                             {
                                 route = "status-band-coordinator-pointer-left";
                                 _window.HandleInput(c => c.PointerLeft());
@@ -1456,10 +1709,11 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                             return 0;
                         }
                         ordinary?.MiddleClickPointerMoved(p.X, p.Y);
-                        if (ordinary?.RoutePromptPointerMove(p.X, p.Y) == true) { route = "prompt-move"; return 0; }
-                        bool menuHandled = ordinary?.RouteMenuPointer(UiMenuPointerEvent.Move, default, p.X, p.Y) == true;
-                        bool dropDownHandled = !menuHandled && ordinary?.RouteDropDownPointer(DropDownPointerEvent.Move, default, p.X, p.Y) == true;
-                        if (!menuHandled && !dropDownHandled)
+                        bool promptHandled = false, menuHandled = false;
+                        bool overlayHandled = ordinary is not null && ordinary.RouteOrdinaryPointerMove(p.X, p.Y,
+                            out promptHandled, out menuHandled);
+                        if (promptHandled) { route = "prompt-move"; return 0; }
+                        if (!overlayHandled)
                         {
                             route = "coordinator-pointer-moved";
                             _window.HandleInput(c => c.PointerMoved(p.X, p.Y));
@@ -1503,7 +1757,7 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                     {
                         if (_window.OrdinaryWindow?.RoutePromptPointerLeave() == true) route = "prompt-leave";
                         else if (_window.OrdinaryWindow?.RouteMenuPointer(UiMenuPointerEvent.Leave, default, 0, 0) == true) route = "menu-leave";
-                        else if (_window.OrdinaryWindow?.RouteDropDownPointer(DropDownPointerEvent.Leave, default, 0, 0) == true) route = "dropdown-leave";
+                        else if (_window.OrdinaryWindow?.RoutePopupPointer(DropDownPointerEvent.Leave, default, 0, 0) == true) route = "dropdown-leave";
                         else
                         {
                             route = "coordinator-pointer-left";
@@ -1552,10 +1806,37 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                     }
                     else if (!inStatusBand || HasContentPointerCapture(hwnd))
                     {
-                        bool promptReleaseBlocked = ordinary?.RoutePromptPointerUp(p.X, p.Y) == true;
-                        if (!promptReleaseBlocked && ordinary?.RouteMenuPointer(UiMenuPointerEvent.Release, leftButton, p.X, p.Y) != true)
+                        bool overlayReleaseHandled = ordinary?.RouteOrdinaryPointerUp(p.X, p.Y, leftButton) == true;
+                        if (!overlayReleaseHandled)
                         {
-                            if (ordinary?.RouteDropDownPointer(DropDownPointerEvent.Release, leftButton, p.X, p.Y) != true)
+                            ControlCoordinator? coordinator = ordinary?.Coordinator;
+                            bool releasedPromptCapture = false;
+                            ControlCoordinator.MenuInputState promptPressState = default;
+                            if (contentCaptureAtStart && _contentPointerCapture && _created && captureHwndAtStart == hwnd &&
+                                _hwnd == hwnd && ordinary is not null && coordinator is not null &&
+                                ReferenceEquals(_window.OrdinaryWindow, ordinary) &&
+                                ReferenceEquals(ordinary.Coordinator, coordinator) &&
+                                nativeCaptureAtStart == hwnd && NativeMethods.GetCapture() == hwnd &&
+                                _captureGeneration == captureGenerationAtStart &&
+                                _captureAcquisitionGeneration == captureAcquisitionAtStart && !_menuPointerCapture &&
+                                !FrameGestureActive && !_nativeFrameGesture && !coordinator.HasHostedPointerGesture)
+                            {
+                                promptPressState = coordinator.CaptureMenuInputState();
+                                if (ordinary.IsCurrentPromptMousePress(coordinator, promptPressState))
+                                {
+                                    ReleaseContentPointerCapture();
+                                    releasedPromptCapture = true;
+                                }
+                            }
+                            bool currentPromptRelease = !releasedPromptCapture ||
+                                _created && _hwnd == hwnd && ordinary is not null && coordinator is not null &&
+                                ReferenceEquals(_window.OrdinaryWindow, ordinary) &&
+                                ReferenceEquals(ordinary.Coordinator, coordinator) &&
+                                _captureAcquisitionGeneration == captureAcquisitionAtStart &&
+                                coordinator.IsMenuInputStateCurrent(promptPressState) &&
+                                ordinary.IsCurrentPromptMousePress(coordinator, promptPressState) &&
+                                !coordinator.HasHostedPointerGesture;
+                            if (currentPromptRelease)
                             {
                                 _window.HandleInput(c =>
                                 {
@@ -1594,11 +1875,11 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                 {
                     var p = Point(lParam);
                     UiWindow? ordinary = _window.OrdinaryWindow;
-                    ordinary?.InvalidatePickerActivation();
+                    ordinary?.InvalidatePendingInputActivations();
                     if (ordinary?.RoutePromptPointerDown(p.X, p.Y, primary: false, button: MenuPointerButtonKind.Right) == true) return 0;
                     bool wasModal = ordinary?.IsMenuInputBlocked == true;
                     if (ordinary?.RouteMenuPointer(UiMenuPointerEvent.Press, new MenuPointerButton(MenuPointerButtonKind.Right), p.X, p.Y) == true) return 0;
-                    if (ordinary?.RouteDropDownPointer(DropDownPointerEvent.Press, new MenuPointerButton(MenuPointerButtonKind.Right), p.X, p.Y) == true) return 0;
+                    if (ordinary?.RoutePopupPointer(DropDownPointerEvent.Press, new MenuPointerButton(MenuPointerButtonKind.Right), p.X, p.Y) == true) return 0;
                     if (ordinary?.IsStatusBarBandPoint(p.X, p.Y) == true) return 0;
                     if (wasModal) return NativeMethods.DefWindowProcW(hwnd, message, wParam, lParam);
                 }
@@ -1611,7 +1892,7 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                     if (ordinary?.RoutePromptPointerUp(p.X, p.Y, MenuPointerButtonKind.Right) == true) return 0;
                     bool wasModal = ordinary?.IsMenuInputBlocked == true;
                     if (ordinary?.RouteMenuPointer(UiMenuPointerEvent.Release, new MenuPointerButton(MenuPointerButtonKind.Right), p.X, p.Y) == true) return 0;
-                    if (ordinary?.RouteDropDownPointer(DropDownPointerEvent.Release, new MenuPointerButton(MenuPointerButtonKind.Right), p.X, p.Y) == true) return 0;
+                    if (ordinary?.RoutePopupPointer(DropDownPointerEvent.Release, new MenuPointerButton(MenuPointerButtonKind.Right), p.X, p.Y) == true) return 0;
                     if (!wasModal && !FrameGestureActive && ordinary?.TryOpenContextMenu(keyboard: false, p.X, p.Y) == true)
                     {
                         ordinary.RouteMenuPointer(UiMenuPointerEvent.Release, new MenuPointerButton(MenuPointerButtonKind.Right), p.X, p.Y);
@@ -1626,7 +1907,7 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                 if (_created && _window.OrdinaryWindow is { } middleDown)
                 {
                     var p = Point(lParam);
-                    middleDown.InvalidatePickerActivation();
+                    middleDown.InvalidatePendingInputActivations();
                     if (FrameGestureActive)
                     {
                         middleDown.CancelMiddleClickGesture();
@@ -1676,8 +1957,13 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                         return 0;
                     if (ordinary?.IsStatusBarBandPoint(p.X, p.Y) == true) return 0;
                     if (ordinary?.IsMenuInputBlocked == true) return 0;
+                    bool shift = NativeMethods.GetKeyState(NativeMethods.VkShift) < 0;
+                    bool control = NativeMethods.GetKeyState(NativeMethods.VkControl) < 0;
+                    bool alt = NativeMethods.GetKeyState(NativeMethods.VkMenu) < 0;
+                    bool super = NativeMethods.GetKeyState(NativeMethods.VkLWin) < 0 || NativeMethods.GetKeyState(NativeMethods.VkRWin) < 0;
                     _window.HandleInput(c => c.PointerWheel(p.X, p.Y, message == NativeMethods.WmMouseHWheel ? -distance : 0,
-                        message == NativeMethods.WmMouseWheel ? distance : 0, NativeMethods.GetKeyState(NativeMethods.VkShift) < 0));
+                        message == NativeMethods.WmMouseWheel ? distance : 0, shift, control, alt, super,
+                        nativeEligibility: () => ordinary!.IsPointerWheelInputCurrent(c)));
                     return 0;
                 }
                 return 0;
@@ -1744,18 +2030,19 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                     if (_window.OrdinaryWindow?.PickerHistoryKeyPressed(repeat, modifiers, backward: wParam == NativeMethods.VkLeft) == true)
                         return 0;
                 }
-                if (_created && wParam == (nuint)'D' &&
-                    _window.OrdinaryWindow?.PickerEditShortcutPressed('D',
-                        NativeMethods.GetKeyState(NativeMethods.VkMenu) < 0 &&
-                        NativeMethods.GetKeyState(NativeMethods.VkShift) >= 0 &&
-                        NativeMethods.GetKeyState(NativeMethods.VkControl) >= 0 &&
-                        NativeMethods.GetKeyState(NativeMethods.VkLWin) >= 0 && NativeMethods.GetKeyState(NativeMethods.VkRWin) >= 0
-                            ? UiKeyModifiers.Alt : UiKeyModifiers.None,
-                        repeat: (unchecked((long)lParam) & (1L << 30)) != 0) == true)
+                if (_created && wParam == (nuint)'D')
                 {
-                    _pickerAltDReleasePending = true;
-                    _pickerAltDKeyIdentity = KeyMessageIdentity(lParam);
-                    return 0;
+                    UiKeyModifiers modifiers = (NativeMethods.GetKeyState(NativeMethods.VkShift) < 0 ? UiKeyModifiers.Shift : UiKeyModifiers.None) |
+                        (NativeMethods.GetKeyState(NativeMethods.VkControl) < 0 ? UiKeyModifiers.Control : UiKeyModifiers.None) |
+                        (NativeMethods.GetKeyState(NativeMethods.VkMenu) < 0 ? UiKeyModifiers.Alt : UiKeyModifiers.None) |
+                        ((NativeMethods.GetKeyState(NativeMethods.VkLWin) < 0 || NativeMethods.GetKeyState(NativeMethods.VkRWin) < 0) ? UiKeyModifiers.Super : UiKeyModifiers.None);
+                    bool repeat = (unchecked((long)lParam) & (1L << 30)) != 0;
+                    if (_window.OrdinaryWindow?.PickerEditShortcutPressed('D', modifiers, repeat) == true)
+                    {
+                        _pickerAltDReleasePending = true;
+                        _pickerAltDKeyIdentity = KeyMessageIdentity(lParam);
+                        return 0;
+                    }
                 }
                 if (_created && !FrameGestureActive && _window is Win32GameWindowClient systemKeyClient &&
                     (unchecked((long)lParam) & (1L << 30)) == 0)
@@ -1819,37 +2106,28 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                         if (ordinary.RouteDropDownKey(dropDownKey, repeat, dropDownModifiers)) return 0;
                     }
                     if (ordinary?.IsMenuInputBlocked == true) return 0;
-                    if (wParam == NativeMethods.VkEscape && !shift && !control && !alt && !super)
+                    EditorKey? focusedKey = wParam == NativeMethods.VkTab ? EditorKey.Tab :
+                        wParam == NativeMethods.VkLeft ? EditorKey.Left : wParam == NativeMethods.VkRight ? EditorKey.Right :
+                        wParam == NativeMethods.VkUp ? EditorKey.Up : wParam == NativeMethods.VkDown ? EditorKey.Down :
+                        wParam == NativeMethods.VkHome ? EditorKey.Home : wParam == NativeMethods.VkEnd ? EditorKey.End :
+                        wParam == NativeMethods.VkReturn ? EditorKey.Enter : wParam == NativeMethods.VkEscape ? EditorKey.Escape :
+                        wParam == 0x71 ? EditorKey.F2 : null;
+                    bool focusedKeyHandled = false;
+                    bool priorityCommandHandled = false;
+                    if (ordinary is not null && focusedKey is EditorKey ownerKey)
                     {
-                        if (ordinary is { IsOwnerModalChild: true })
-                        {
-                            if (!repeat)
-                            {
-                                bool handled = false;
-                                _window.HandleInput(c => handled = c.TabReorderEscapePressed() || c.SplitterEscapePressed());
-                                if (handled) return 0;
-                            }
-                            if (ordinary.CloseOwnerModalChildOnEscape(repeat, dropDownModifiers)) return 0;
-                        }
-                    }
-                    bool gridHandled = false;
-                    if (ordinary is not null)
-                    {
+                        NativeTextBoxSubmitIntent? submitIntent = ownerKey == EditorKey.Enter
+                            ? new NativeTextBoxSubmitIntent(repeat, shift, control, alt, super, control && alt)
+                            : null;
                         _window.HandleInput(c =>
                         {
-                            if (wParam == NativeMethods.VkTab && ControlCoordinator.IsTabNavigationModifierAllowed(control, alt, super))
-                                gridHandled = c.DataGridTabPressed(shift);
-                            else if (!control && !alt && !super)
-                            {
-                                EditorKey? gridKey = wParam == NativeMethods.VkLeft ? EditorKey.Left : wParam == NativeMethods.VkRight ? EditorKey.Right :
-                                    wParam == NativeMethods.VkUp ? EditorKey.Up : wParam == NativeMethods.VkDown ? EditorKey.Down :
-                                    wParam == NativeMethods.VkReturn ? EditorKey.Enter : wParam == NativeMethods.VkEscape ? EditorKey.Escape :
-                                    wParam == 0x71 ? EditorKey.F2 : null;
-                                if (gridKey is EditorKey value) gridHandled = c.DataGridKeyPressed(value, shift, repeat);
-                            }
+                            focusedKeyHandled = c.HandleFocusedKey(ownerKey, repeat, shift, control, alt, super,
+                                control || super, submitIntent, ownerOnly: true);
+                            if (!focusedKeyHandled && ownerKey is (EditorKey.Enter or EditorKey.Escape))
+                                priorityCommandHandled = c.PriorityCommandKeyPressed(ownerKey, repeat, shift, control, alt, super);
                         });
                     }
-                    if (gridHandled) return 0;
+                    if (focusedKeyHandled || priorityCommandHandled) return 0;
                     if (wParam == NativeMethods.VkF10 && shift && !control && !alt && !super)
                     { if (!repeat) ordinary?.TryOpenContextMenu(keyboard: true, 0, 0); return 0; }
                     if (wParam == 0x5D && !control && !alt && !super)
@@ -1870,20 +2148,30 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                             (control ? UiKeyModifiers.Control : UiKeyModifiers.None) | (alt ? UiKeyModifiers.Alt : UiKeyModifiers.None) |
                             (super ? UiKeyModifiers.Super : UiKeyModifiers.None);
                         if (wParam == NativeMethods.VkReturn && ordinary.TreeActivationKeyPressed(repeat, namedModifiers)) return 0;
-                        if (wParam == NativeMethods.VkReturn && ordinary.PickerEnterKeyPressed(repeat, namedModifiers)) return 0;
                         if (ordinary.DispatchFunctionKey(namedKey, namedModifiers, repeat)) return 0;
                     }
                     if (ordinary?.RouteDropDownKey(dropDownKey, repeat, dropDownModifiers) == true) return 0;
                     if (ordinary is not null && wParam == (nuint)'L' &&
                         ordinary.PickerEditShortcutPressed('L', dropDownModifiers, repeat)) return 0;
+                    if (ordinary is not null && control && !alt && !super &&
+                        TryGetControlShortcutSymbol(wParam, lParam, out char controlSymbol) &&
+                        ordinary.DispatchControlShortcut(controlSymbol,
+                            UiKeyModifiers.Control | (shift ? UiKeyModifiers.Shift : UiKeyModifiers.None), repeat)) return 0;
                     if (ordinary is not null && wParam is >= 'A' and <= 'Z' &&
-                        ordinary.DispatchControlLetterShortcut((char)wParam, dropDownModifiers, repeat)) return 0;
-                    if (ordinary is not { IsOwnerModalChild: true } &&
-                        wParam == NativeMethods.VkEscape && !repeat && !shift && !control && !alt && !super)
+                        ordinary.DispatchControlShortcut((char)wParam, dropDownModifiers, repeat)) return 0;
+                    if (wParam == NativeMethods.VkReturn && !shift && !control && !alt && !super &&
+                        ordinary?.TryHandleDefaultButtonEnter(repeat, characterFollows: true) == true)
+                        return 0;
+                    if (wParam == NativeMethods.VkEscape && !shift && !control && !alt && !super)
                     {
-                        bool handled = false;
-                        _window.HandleInput(c => handled = c.TabReorderEscapePressed() || c.SplitterEscapePressed());
-                        if (handled) return 0;
+                        if (!repeat)
+                        {
+                            bool handled = false;
+                            _window.HandleInput(c => handled = c.TabReorderEscapePressed() || c.OwnedPointerOperationEscapePressed());
+                            if (handled) return 0;
+                        }
+                        if (ordinary?.TryHandleCancelButtonEscape(repeat) == true) return 0;
+                        if (ordinary is { IsOwnerModalChild: true } && ordinary.CloseOwnerModalChildOnEscape(repeat, dropDownModifiers)) return 0;
                     }
                     HandleKey(wParam, lParam);
                 }
@@ -1941,13 +2229,18 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                     return 0;
                 }
                 if (_created && _window.OrdinaryWindow?.ConsumeDropDownKeyRelease(DropDownKey.Enter) == true) return 0;
+                if (_created && _window.OrdinaryWindow?.ConsumeFormActionKeyRelease(MenuKeyInput.Enter) == true) return 0;
                 return NativeMethods.DefWindowProcW(hwnd, message, wParam, lParam);
             case NativeMethods.WmKeyUp when _created && wParam == NativeMethods.VkEscape &&
                 _window.OrdinaryWindow?.ConsumePromptKeyRelease(MenuKeyInput.Escape) == true:
                 return 0;
+            case NativeMethods.WmKeyUp when _created && wParam == NativeMethods.VkEscape &&
+                _window.OrdinaryWindow?.ConsumeFormActionKeyRelease(MenuKeyInput.Escape) == true:
+                return 0;
             case NativeMethods.WmChar:
                 if (_created && wParam <= 0xFFFF && _window.OrdinaryWindow?.ConsumeMiddleClickAutoScrollEscapeCharacter(unchecked((char)wParam)) == true) { DiscardPendingTextSurrogate(); return 0; }
                 if (_created && wParam <= 0xFFFF && _window.OrdinaryWindow?.ConsumePromptCharacter(unchecked((char)wParam)) == true) { DiscardPendingTextSurrogate(); return 0; }
+                if (_created && wParam <= 0xFFFF && _window.OrdinaryWindow?.ConsumeFormActionCharacter(unchecked((char)wParam)) == true) { DiscardPendingTextSurrogate(); return 0; }
                 if (_created && wParam <= 0xFFFF && _window.OrdinaryWindow?.ShouldSuppressMenuBarCharacter(unchecked((char)wParam)) == true) { DiscardPendingTextSurrogate(); return 0; }
                 if (_created && wParam <= 0xFFFF && _window.OrdinaryWindow?.ShouldSuppressDropDownCharacter(unchecked((char)wParam)) == true) { DiscardPendingTextSurrogate(); return 0; }
                 if (_created && !FrameGestureActive && wParam <= 0xFFFF &&
@@ -1986,12 +2279,13 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                         if (c.HasTextBoxFocus || c.HasEditorFocus)
                         {
                             bool editorFocus = c.HasEditorFocus;
-                            if (control && !alt || (!editorFocus && alt && !control)) { DiscardPendingTextSurrogate(); return; }
+                            if (!c.AcceptsFocusedNativeTextModifiers(control, alt)) { DiscardPendingTextSurrogate(); return; }
                             var focus = c.CaptureKeyboardFocus(includeTextEditorDisableStamp: editorFocus && char.IsHighSurrogate(typed));
                             Control? target = focus.Control;
-                            long targetRevision = target switch { TextBox box => box.InputRevision, TextEditor editor => editor.InputRevision, _ => 0 };
-                            if ((editorFocus && target is not TextEditor) || (!editorFocus && target is not TextBox) ||
+                            if (target is null || !target.TryGetTextInputRevision(out long targetRevision) ||
                                 focus.DisableStamp is { IsCurrent: false }) { DiscardPendingTextSurrogate(); return; }
+                            if ((editorFocus && target is not TextEditor) || (!editorFocus && target is not TextBox))
+                            { DiscardPendingTextSurrogate(); return; }
                             if (char.IsHighSurrogate(typed))
                             {
                                 _pendingTextHighSurrogate = typed; _pendingTextControl = target;
@@ -2332,7 +2626,7 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
     private void SetWindowCapture(nint hwnd)
     {
         _captureAcquisitionGeneration = ++_captureGeneration;
-        NativeMethods.SetCapture(hwnd);
+        if (NativeMethods.GetCapture() != hwnd) NativeMethods.SetCapture(hwnd);
     }
 
     private void CompleteFrameButton(nint hwnd, nint packed)
@@ -2782,68 +3076,44 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                 c.KeyboardNavigationKeyPressed(key == NativeMethods.VkPrior ? EditorKey.PageUp : EditorKey.PageDown,
                     repeat, shift, ctrl, alt, super)) return;
             if (key == NativeMethods.VkSpace) { c.SpacePressed(repeat, ctrl, alt, super); return; }
-            if (key == NativeMethods.VkA && c.ListBoxSelectAllKey(ctrl, alt, super)) return;
+            if (key == NativeMethods.VkA && c.HandleFocusedKey(EditorKey.SelectAll, repeat, shift, ctrl, alt, super,
+                ctrl || super, allowTextSelectAllFallback: shortcut)) return;
             if (key == NativeMethods.VkTab && c.KeyboardNavigationKeyPressed(EditorKey.Tab, repeat, shift, ctrl, alt, super)) return;
-            if (key == NativeMethods.VkBack && !repeat && !ctrl && !alt)
-            {
-                c.Backspace(); return;
-            }
-            if (shortcut && (key == NativeMethods.VkZ || key == NativeMethods.VkY) && c.HasReadOnlyTextFocus) return;
             if (shortcut && (key == NativeMethods.VkZ || key == NativeMethods.VkY) &&
                 _window.OrdinaryWindow?.DispatchUndoRedo(key == NativeMethods.VkY || shift) == true) return;
             if ((key == NativeMethods.VkLeft || key == NativeMethods.VkRight) &&
                 c.KeyboardNavigationKeyPressed(key == NativeMethods.VkLeft ? EditorKey.Left : EditorKey.Right, repeat, shift, ctrl, alt, super)) return;
-            if (key is NativeMethods.VkLeft or NativeMethods.VkRight or NativeMethods.VkUp or NativeMethods.VkDown &&
-                c.RadioArrowPressed(key is NativeMethods.VkLeft or NativeMethods.VkUp, repeat, shift, ctrl || super, alt)) return;
-            EditorKey? treeKey = key == NativeMethods.VkUp ? EditorKey.Up : key == NativeMethods.VkDown ? EditorKey.Down :
+            EditorKey? focusedOwnerKey = key == NativeMethods.VkUp ? EditorKey.Up : key == NativeMethods.VkDown ? EditorKey.Down :
                 key == NativeMethods.VkHome ? EditorKey.Home : key == NativeMethods.VkEnd ? EditorKey.End :
-                key == NativeMethods.VkLeft ? EditorKey.Left : key == NativeMethods.VkRight ? EditorKey.Right : null;
-            if (treeKey is EditorKey toolbarKey && (toolbarKey is EditorKey.Left or EditorKey.Right or EditorKey.Home or EditorKey.End) &&
-                c.ToolBarNavigationKeyPressed(toolbarKey, repeat, shift, ctrl, alt, super)) return;
-            if (treeKey is EditorKey calendarKey && c.CalendarNavigationKey(calendarKey, shift, ctrl || super, alt)) return;
-            if (treeKey is EditorKey navigationKey && c.TreeNavigationKey(navigationKey, shift, ctrl, alt, super)) return;
-            if (treeKey is EditorKey splitKey && c.SplitterKeyPressed(splitKey, shift, ctrl || super, alt)) return;
+                key == NativeMethods.VkLeft ? EditorKey.Left : key == NativeMethods.VkRight ? EditorKey.Right :
+                key == NativeMethods.VkBack ? EditorKey.Backspace : key == NativeMethods.VkDelete ? EditorKey.Delete :
+                shortcut && key == NativeMethods.VkZ ? (shift ? EditorKey.Redo : EditorKey.Undo) :
+                shortcut && key == NativeMethods.VkY ? EditorKey.Redo :
+                key == NativeMethods.VkReturn ? EditorKey.Enter : key == NativeMethods.VkEscape ? EditorKey.Escape : null;
+            NativeTextBoxSubmitIntent? focusedSubmitIntent = focusedOwnerKey == EditorKey.Enter
+                ? new NativeTextBoxSubmitIntent(repeat, shift, ctrl, alt, super, ctrl && alt) : null;
+            if (focusedOwnerKey is EditorKey ownerKey)
+            {
+                bool submitted;
+                bool textCommandHandled;
+                bool handled = c.HandleFocusedKey(ownerKey, out submitted, out textCommandHandled, repeat,
+                    shift, ctrl, alt, super, ctrl || super, focusedSubmitIntent);
+                if (handled)
+                {
+                    if (ownerKey == EditorKey.Enter && textCommandHandled && !submitted)
+                        ordinary?.TryHandleDefaultButtonAfterTextEnter(submitted, focusedSubmitIntent);
+                    return;
+                }
+            }
             RangeControlKey? rangeKey = key == NativeMethods.VkLeft ? RangeControlKey.Left : key == NativeMethods.VkRight ? RangeControlKey.Right :
                 key == NativeMethods.VkUp ? RangeControlKey.Up : key == NativeMethods.VkDown ? RangeControlKey.Down :
                 key == NativeMethods.VkHome ? RangeControlKey.Home : key == NativeMethods.VkEnd ? RangeControlKey.End : null;
             if (rangeKey is RangeControlKey rangeAction && c.RouteFocusedRangeKey(rangeAction, repeat, shift, ctrl, alt, super)) return;
-            NumericKey? numericKey = key == NativeMethods.VkReturn ? NumericKey.Enter : key == NativeMethods.VkEscape ? NumericKey.Escape :
-                key == NativeMethods.VkUp ? NumericKey.Up : key == NativeMethods.VkDown ? NumericKey.Down : null;
-            if (numericKey is NumericKey numericAction && c.NumericKeyPressed(numericAction, shift, ctrl, alt, super)) return;
-            if (key == NativeMethods.VkReturn && c.CalendarEnterPressed(repeat, shift, ctrl || super, alt)) return;
-            if (key == NativeMethods.VkReturn && c.CustomControlEnterPressed(repeat, shift, ctrl || super, alt)) return;
-            if (ordinary is not null && exactClipboardShortcut && key == NativeMethods.VkC && c.HasDataGridFocus &&
-                !c.HasEditorFocus && !c.HasTextBoxFocus &&
-                ordinary.HandleEditorClipboardKey(c, EditorKey.Copy)) return;
-            if (c.HasEditorFocus || c.HasTextBoxFocus)
+            if (ordinary is not null && exactClipboardShortcut && key is (NativeMethods.VkC or NativeMethods.VkX or NativeMethods.VkV))
             {
-                if (ordinary is not null && exactClipboardShortcut &&
-                    key is NativeMethods.VkC or NativeMethods.VkX or NativeMethods.VkV)
-                {
-                    EditorKey clipboardKey = key == NativeMethods.VkC ? EditorKey.Copy :
-                        key == NativeMethods.VkX ? EditorKey.Cut : EditorKey.Paste;
-                    if (ordinary.HandleEditorClipboardKey(c, clipboardKey)) return;
-                }
-
-                EditorKey? editorKey = shortcut && key == NativeMethods.VkA ? EditorKey.SelectAll :
-                    shortcut && key == NativeMethods.VkZ ? (shift ? EditorKey.Redo : EditorKey.Undo) :
-                    shortcut && key == NativeMethods.VkY ? EditorKey.Redo :
-                    key == NativeMethods.VkBack ? EditorKey.Backspace :
-                    key == NativeMethods.VkLeft ? EditorKey.Left :
-                    key == NativeMethods.VkRight ? EditorKey.Right :
-                    key == NativeMethods.VkUp ? EditorKey.Up :
-                    key == NativeMethods.VkDown ? EditorKey.Down :
-                    key == NativeMethods.VkHome ? EditorKey.Home :
-                    key == NativeMethods.VkEnd ? EditorKey.End :
-                    key == NativeMethods.VkDelete ? EditorKey.Delete :
-                    key == NativeMethods.VkReturn ? EditorKey.Enter : null;
-                if (editorKey is EditorKey value)
-                {
-                    NativeTextBoxSubmitIntent? submitIntent = key == NativeMethods.VkReturn
-                        ? new NativeTextBoxSubmitIntent(repeat, shift, ctrl, alt, super, ctrl && alt)
-                        : null;
-                    c.EditorKeyPressed(value, shift, ctrl, nativeSubmitIntent: submitIntent);
-                }
+                EditorKey clipboardKey = key == NativeMethods.VkC ? EditorKey.Copy :
+                    key == NativeMethods.VkX ? EditorKey.Cut : EditorKey.Paste;
+                if (ordinary.HandleEditorClipboardKey(c, clipboardKey)) return;
             }
         });
     }
@@ -2971,6 +3241,14 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
             throw Win32NativeContext.LastError("InvalidateRect failed while replaying a deferred hosted paint.");
     }
 
+    internal static bool TryFinishRetainedFileDrop(uint message, nuint wParam, Action<nint> finishDrop)
+    {
+        if (message != NativeMethods.WmDropFiles) return false;
+        nint drop = unchecked((nint)wParam);
+        if (drop != 0) finishDrop(drop);
+        return true;
+    }
+
     private bool IsDrawable(nint hwnd)
         => hwnd != 0 && hwnd == _hwnd && _shown && !NativeMethods.IsIconic(hwnd) &&
             NativeMethods.GetClientRect(hwnd, out NativeMethods.Rect client) &&
@@ -2994,12 +3272,12 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
         if (_context.IsRetained) { _posts.Stop(); return; }
         _disposed = true;
         _posts.Stop();
-        if (_hwnd != 0 || _classRegistered)
+        if (_hwnd != 0 || _classRegistered || _pendingFrameRegion != 0)
         {
             _destroyPending = true;
             if (_callbackDepth != 0) _context.RegisterFailedWindowCleanup(this);
         }
-        if (_callbackDepth == 0 && (_hwnd != 0 || _classRegistered)) DestroyCore();
-        if (_hwnd == 0 && !_classRegistered) _context.Remove(this);
+        if (_callbackDepth == 0 && (_hwnd != 0 || _classRegistered || _pendingFrameRegion != 0)) DestroyCore();
+        if (_hwnd == 0 && !_classRegistered && _pendingFrameRegion == 0) _context.Remove(this);
     }
 }

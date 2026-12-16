@@ -15,30 +15,27 @@ internal sealed class DropDownOpenRequest : IDisposable
     private Action? _cancelled;
     private bool _disposed;
 
-    internal DropDownOpenRequest(DropDownList owner, ControlCoordinator coordinator, DropDownInvocation invocation,
-        LogicalBounds anchorBounds, LogicalBounds anchorClip, long focusRevision)
-        : this(owner, owner, coordinator, invocation, anchorBounds, anchorClip, focusRevision, owner.SelectionRevision) { }
-
-    internal DropDownOpenRequest(ComboBox owner, ControlCoordinator coordinator, DropDownInvocation invocation,
-        LogicalBounds anchorBounds, LogicalBounds anchorClip, long focusRevision)
-        : this(owner, owner.Editor, coordinator, invocation, anchorBounds, anchorClip, focusRevision, owner.ValueRevision) { }
-
     internal DropDownOpenRequest(DatePicker owner, ControlCoordinator coordinator, DropDownInvocation invocation,
         LogicalBounds anchorBounds, LogicalBounds anchorClip, long focusRevision)
-        : this(owner, owner.Part, coordinator, invocation, anchorBounds, anchorClip, focusRevision, owner.ValueRevision) { }
+        : this(owner, owner.Part, coordinator, invocation, anchorBounds, anchorClip, focusRevision) { }
 
-    private DropDownOpenRequest(UiElement owner, Control focusTarget, ControlCoordinator coordinator,
-        DropDownInvocation invocation, LogicalBounds anchorBounds, LogicalBounds anchorClip, long focusRevision, long valueRevision)
+    internal DropDownOpenRequest(UiElement owner, Control focusTarget, ControlCoordinator coordinator,
+        DropDownInvocation invocation, LogicalBounds anchorBounds, LogicalBounds anchorClip, long focusRevision,
+        int[]? sourceIndices = null, long editorInputRevision = 0, long itemsRevision = 0, string? editorText = null)
     {
         Owner = owner;
         FocusTarget = focusTarget;
         Coordinator = coordinator;
         Invocation = invocation;
+        SourceIndices = sourceIndices is null ? null : (int[])sourceIndices.Clone();
+        EditorInputRevision = editorInputRevision;
+        ItemsRevision = itemsRevision;
+        EditorText = editorText;
         AttachmentVersion = owner.AttachmentVersion;
         FocusAttachmentVersion = focusTarget.AttachmentVersion;
         _ownerDisableRevision = owner.DisableRevision;
         _focusTargetDisableRevision = focusTarget.DisableRevision;
-        SelectionRevision = valueRevision;
+        SelectionRevision = owner.DropDownOpenRevision;
         _expectedFocusRevision = focusRevision;
         AnchorBounds = anchorBounds;
         AnchorClip = anchorClip;
@@ -46,19 +43,18 @@ internal sealed class DropDownOpenRequest : IDisposable
         for (UiNode? node = owner.Parent; node is UiElement element; node = node.Parent)
             ancestors.Add((element, element.AttachmentVersion, element.ScrollOffsetX, element.ScrollOffsetY));
         _ancestors = ancestors.ToArray();
-        _controlRegistration = owner switch
-        {
-            DropDownList list => list.RegisterInteractionCancellation(Cancel),
-            ComboBox combo => combo.RegisterPickerCancellation(Cancel),
-            DatePicker picker => picker.RegisterPickerCancellation(Cancel),
-            _ => throw new ArgumentException("A dropdown request requires a DropDownList, ComboBox, or DatePicker owner.", nameof(owner))
-        };
+        _controlRegistration = owner.RegisterDropDownOpenCancellation(Cancel);
     }
 
     internal UiElement Owner { get; }
     internal Control FocusTarget { get; }
     internal ControlCoordinator Coordinator { get; }
     internal DropDownInvocation Invocation { get; }
+    internal bool IsSuggestions => SourceIndices is not null;
+    internal int[]? SourceIndices { get; }
+    internal long EditorInputRevision { get; }
+    internal long ItemsRevision { get; }
+    internal string? EditorText { get; }
     internal long AttachmentVersion { get; }
     internal long FocusAttachmentVersion { get; }
     internal long SelectionRevision { get; }
@@ -67,6 +63,22 @@ internal sealed class DropDownOpenRequest : IDisposable
     internal LogicalBounds AnchorClip { get; }
     internal bool IsCancelled { get; private set; }
     internal Action? Cancelled { get => _cancelled; set { if (!IsCancelled && !_disposed) _cancelled = value; } }
+    internal bool IsLifetimeCurrent => !_disposed && !IsCancelled && !Owner.IsDisposed && Owner.OwnerThreadId.HasValue &&
+        Owner.AttachmentVersion == AttachmentVersion && FocusTarget.AttachmentVersion == FocusAttachmentVersion &&
+        Owner.DisableRevision == _ownerDisableRevision && FocusTarget.DisableRevision == _focusTargetDisableRevision;
+
+    internal bool AncestorsMatchCurrentTree()
+    {
+        UiNode? current = Owner.Parent;
+        for (int i = 0; i < _ancestors.Length; i++)
+        {
+            if (current is not UiElement element || !ReferenceEquals(element, _ancestors[i].Element) ||
+                element.AttachmentVersion != _ancestors[i].AttachmentVersion ||
+                element.ScrollOffsetX != _ancestors[i].ScrollX || element.ScrollOffsetY != _ancestors[i].ScrollY) return false;
+            current = element.Parent;
+        }
+        return current is not UiElement;
+    }
 
     internal void Cancel()
     {
@@ -81,7 +93,8 @@ internal sealed class DropDownOpenRequest : IDisposable
     {
         if (_focusSuspensionAttempted) { Cancel(); return false; }
         _focusSuspensionAttempted = true;
-        if (!IsAnchorCurrent() || _expectedFocusRevision != Coordinator.KeyboardFocusRevision) { Cancel(); return false; }
+        if (!Coordinator.IsDropDownRequestCurrentCompleted(this, out _, out _) ||
+            _expectedFocusRevision != Coordinator.KeyboardFocusRevision) { Cancel(); return false; }
         bool current = Coordinator.TrySuspendDropDownKeyboardFocus(this, _expectedFocusRevision,
             out long suspendedFocusRevision, out bool suspensionApplied);
         if (!current)
@@ -91,17 +104,23 @@ internal sealed class DropDownOpenRequest : IDisposable
             return false;
         }
         _expectedFocusRevision = suspendedFocusRevision;
-        return IsAnchorCurrent() && _expectedFocusRevision == Coordinator.KeyboardFocusRevision;
+        if (!Coordinator.HasCompletedObservationLayout &&
+            (!Coordinator.EnsureCurrentForInput() || !Coordinator.HasCompletedObservationLayout))
+        {
+            Cancel();
+            return false;
+        }
+        if (Coordinator.IsDropDownRequestCurrentCompleted(this, out _, out _) &&
+            _expectedFocusRevision == Coordinator.KeyboardFocusRevision) return true;
+        Cancel();
+        return false;
     }
 
     internal bool IsAnchorCurrent() => IsCurrent() && Coordinator.IsDropDownAnchorCurrent(this, _ancestors);
     internal bool IsDisableRevisionCurrent => Owner.DisableRevision == _ownerDisableRevision &&
         FocusTarget.DisableRevision == _focusTargetDisableRevision;
 
-    private bool IsCurrent() => !_disposed && !IsCancelled && !Owner.IsDisposed && Owner.OwnerThreadId.HasValue &&
-        Owner.AttachmentVersion == AttachmentVersion && FocusTarget.AttachmentVersion == FocusAttachmentVersion &&
-        Owner.DisableRevision == _ownerDisableRevision && FocusTarget.DisableRevision == _focusTargetDisableRevision &&
-        Coordinator.IsCurrentDropDownOwner(this);
+    private bool IsCurrent() => IsLifetimeCurrent && Coordinator.IsCurrentDropDownOwner(this);
 
     public void Dispose()
     {

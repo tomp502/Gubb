@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <script src="theme.js"></script>
+  <title>Select names in a ListBox — Gubb 0.8.1</title>
+  <link rel="stylesheet" href="docs.css">
+  <link rel="stylesheet" href="code.css">
+  <script src="code.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8.1</a></header>
+  <div class="docs-layout">
+    <nav class="docs-nav" aria-label="Documentation">
+      <a href="index.html">Docs home</a>
+      <a href="api/index.html">API reference</a>
+      <details class="guide-menu" open>
+        <summary>Guides</summary>
+        <details class="guide-group">
+          <summary>Get started</summary>
+          <a href="first-application.html">Your first Gubb app</a>
+          <a href="form-authoring.html">Three ways to build a form</a>
+          <a href="layout.html">Let the form resize</a>
+          <a href="settings-form.html">Settings form</a>
+          <a href="calculator.html">Calculator</a>
+          <a href="build-and-distribute.html">Build and distribute</a>
+        </details>
+        <details class="guide-group">
+          <summary>Basics</summary>
+          <a href="button.html">Button</a>
+          <a href="label.html">Label</a>
+          <a href="link-label.html">LinkLabel</a>
+          <a href="check-box.html">CheckBox</a>
+          <a href="radio-button.html">RadioButton</a>
+          <a href="toggle-button.html">ToggleButton</a>
+        </details>
+        <details class="guide-group">
+          <summary>Text &amp; input</summary>
+          <a href="text-box.html">TextBox</a>
+          <a href="text-editor.html">TextEditor</a>
+          <a href="numeric-up-down.html">NumericUpDown</a>
+          <a href="domain-up-down.html">DomainUpDown</a>
+          <a href="combo-box.html">ComboBox</a>
+          <a href="drop-down-list.html">DropDownList</a>
+          <a href="date-picker.html">DatePicker</a>
+          <a href="calendar.html">Calendar</a>
+          <a href="time-picker.html">TimePicker</a>
+          <a href="colour-field.html">ColourField</a>
+          <a href="colour-picker.html">ColourPicker</a>
+          <a href="slider.html">Slider</a>
+        </details>
+        <details class="guide-group" open>
+          <summary>Lists &amp; data</summary>
+          <a href="list-box.html" aria-current="page">ListBox</a>
+          <a href="list-view.html">ListView</a>
+          <a href="tree-view.html">TreeView</a>
+          <a href="data-grid.html">DataGrid</a>
+          <a href="property-grid.html">PropertyGrid</a>
+        </details>
+        <details class="guide-group">
+          <summary>Display &amp; commands</summary>
+          <a href="progress-bar.html">ProgressBar</a>
+          <a href="image.html">Image</a>
+          <a href="rectangle.html">Rectangle</a>
+          <a href="rich-text-view.html">RichTextView</a>
+          <a href="tool-bar.html">ToolBar</a>
+          <a href="status-bar.html">StatusBar</a>
+          <a href="bar-chart.html">BarChart</a>
+        </details>
+        <details class="guide-group">
+          <summary>Containers &amp; custom views</summary>
+          <a href="tab-view.html">TabView</a>
+          <a href="group-box.html">GroupBox</a>
+          <a href="expander.html">Expander</a>
+          <a href="split-container.html">SplitContainer</a>
+          <a href="scroll-panel.html">ScrollPanel</a>
+          <a href="scroll-bar.html">ScrollBar</a>
+          <a href="scroll-viewport.html">ScrollViewport</a>
+          <a href="custom-control.html">CustomControl</a>
+          <a href="ui-file-browser.html">UiFileBrowser</a>
+          <a href="ui-preview.html">UiPreview</a>
+          <a href="vulkan-canvas-control.html">VulkanCanvasControl</a>
+          <a href="hosted-vulkan-control.html">HostedVulkanControl</a>
+        </details>
+        <details class="guide-group">
+          <summary>Application guides</summary>
+          <a href="components.html">Components</a>
+          <a href="events.html">Events</a>
+          <a href="binding.html">Binding</a>
+          <a href="styling.html">Styling</a>
+          <a href="themes-and-frames.html">Themes and frames</a>
+          <a href="windows.html">Windows</a>
+          <a href="designer.html">Designer</a>
+          <a href="testing.html">Testing with UiPilot</a>
+          <a href="recipes.html">Application recipes</a>
+          <a href="compiled-format.html">Compiled form format</a>
+          <a href="reference.html">Quick reference</a>
+        </details>
+      </details>
+    </nav>
+    <main id="content" tabindex="-1"><article>
+<h1>Select names in a ListBox</h1>
+<p class="lede">Use a ListBox for one column of choices. Start with one selected name, then let the user pick several.</p>
+
+<h2>Place the ListBox</h2>
+<p>In the <a href="first-application.html">starter project</a>, replace <code>Form.html</code> with this markup. The width belongs to the control. Set the height of its scrolling area separately in C#.</p>
+<pre><code class="language-html">&lt;style&gt;
+  .result { display: block; height: 26px; margin-bottom: 8px; }
+  #people { display: block; width: 280px; height: 100px; }
+  .capture-root { display: block; padding: 16px; }
+&lt;/style&gt;
+&lt;div class="capture-root"&gt;
+  &lt;label id="result" class="result"&gt;Ready&lt;/label&gt;
+  &lt;ul id="people" data-gubb-listbox="true"&gt;&lt;/ul&gt;
+&lt;/div&gt;</code></pre>
+
+<h2>Show the selected name</h2>
+<p>Replace <code>StarterForm.OnLoad</code> and remove the unused <code>_count</code> field. Add <code>using Gubb.Layout;</code> alongside the starter imports.</p>
+<pre><code class="language-csharp">protected override void OnLoad(UiWindow window)
+{
+    Label result = GetControl&lt;Label&gt;("result");
+    ListBox people = GetControl&lt;ListBox&gt;("people");
+    people.ViewportStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(100));
+    var ada = new ListItem("Ada");
+    var grace = new ListItem("Grace");
+    people.AddItem(ada);
+    people.AddItem(grace);
+    people.SelectionChanged += (_, _) =&gt;
+        result.Text = people.SelectedItem?.Text ?? "No selection";
+    people.SelectedItem = ada;
+}</code></pre>
+<p>The label starts at Ada. Choose Grace and the label changes to Grace. For a long list, call <code>RevealSelectedItem()</code> after selecting an item in code to bring it into view.</p>
+<figure><img src="assets/49-starter-list-box.png" alt="the Gubb starter with Grace selected and the name above the list"><figcaption>the Gubb starter with Grace selected and the name above the list</figcaption></figure>
+
+<h2>Build it in C#</h2>
+<p>In an existing C# layout, attach the list to its parent and reuse the item and event code above.</p>
+<pre><code class="language-csharp">var people = new ListBox();
+people.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(280));
+parent.AddChild(people);</code></pre>
+<h2>Select several names</h2>
+<p>Replace the handler and final assignment with the following. Ctrl-click toggles a name. Shift-click extends a range.</p>
+<pre><code class="language-csharp">people.SelectionMode = ListBoxSelectionMode.Extended;
+people.SelectionChanged += (_, _) =&gt;
+    result.Text = $"Selected: {people.SelectedItems.Count}";
+people.SetSelectedItems([ada, grace]);</code></pre>
+<p>Both names start selected. If you also show checkboxes, read <code>ListItem.IsChecked</code> on <code>ItemCheckedChanged</code>. Highlighting a row and ticking it are separate choices.</p>
+<p class="note-box"><strong>N.B.</strong> Gubb XAML has no <code>ListBox</code> element. Use the HTML or C# route above.</p>
+<p>See the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/ListBox/list-box.html">list-box.html</a> and <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/ListBoxFormSample.cs">ListBoxFormSample.cs</a> examples and the <a href="api/Gubb.Controls.ListBox.html">ListBox API</a>.</p>
+    </article></main>
+    <footer>Gubb 0.8.1 · APIs and compiled form formats may change.</footer>
+  </div>
+</body>
+</html>

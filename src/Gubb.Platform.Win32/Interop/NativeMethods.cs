@@ -228,6 +228,14 @@ internal static partial class NativeMethods
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool DestroyWindow(nint window);
 
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool IsWindowEnabled(nint window);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool EnableWindow(nint window, [MarshalAs(UnmanagedType.Bool)] bool enabled);
+
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool ShowWindow(nint window, int command);
@@ -300,6 +308,10 @@ internal static partial class NativeMethods
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool IsZoomed(nint window);
 
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool IsWindowArranged(nint window);
+
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool TrackMouseEvent(ref TrackMouseEventData data);
@@ -342,6 +354,14 @@ internal static partial class NativeMethods
 
     [DllImport("user32.dll")]
     internal static extern short GetKeyState(int virtualKey);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool GetKeyboardState([Out] byte[] keyState);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    internal static extern int ToUnicodeEx(uint virtualKey, uint scanCode, [In] byte[] keyState,
+        [Out] char[] buffer, int bufferLength, uint flags, nint keyboardLayout);
 
     [DllImport("user32.dll")]
     internal static extern nint GetKeyboardLayout(uint threadId);

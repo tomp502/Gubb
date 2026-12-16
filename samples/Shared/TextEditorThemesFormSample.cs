@@ -23,6 +23,7 @@ internal sealed class TextEditorThemesFormSample : IDisposable
     private readonly TextEditor _editor;
     private readonly Button _themeButton;
     private readonly Button _replaceSelectionButton;
+    private readonly Button _pickFilesButton;
     private readonly Button _errorPromptButton;
     private readonly Button _nonblockingPromptButton;
     private readonly Button _confirmationPromptButton;
@@ -44,7 +45,7 @@ internal sealed class TextEditorThemesFormSample : IDisposable
     private IDisposable? _saveShortcut;
     private IDisposable? _findShortcut;
     private CancellationTokenSource? _fileOperationCancellation;
-    private int _themeIndex = 2;
+    private int _themeIndex = 0;
     private long _saveShortcutCount, _findShortcutCount;
     private bool _proofBufferIsLong;
     private long _editorRevision;
@@ -64,6 +65,7 @@ internal sealed class TextEditorThemesFormSample : IDisposable
             _editor = Find<TextEditor>("text-editor-theme-editor");
             _themeButton = Find<Button>("text-editor-theme-cycle");
             _replaceSelectionButton = Find<Button>("text-editor-replace-selection");
+            _pickFilesButton = Find<Button>("text-editor-pick-files");
             _errorPromptButton = Find<Button>("text-editor-error-prompt");
             _nonblockingPromptButton = Find<Button>("text-editor-nonblocking-prompt");
             _confirmationPromptButton = Find<Button>("text-editor-confirmation-prompt");
@@ -82,7 +84,7 @@ internal sealed class TextEditorThemesFormSample : IDisposable
                 UiElement authoredRoot = Find<UiElement>("text-editor-theme-root");
                 _startupHighlightingOutcome.AddClass("editor-layout");
                 _startupHighlightingOutcome.AddClass("editor-status");
-                authoredRoot.Add(_startupHighlightingOutcome);
+                authoredRoot.AddChild(_startupHighlightingOutcome);
             }
             if (verticalScrollBarProof)
             {
@@ -100,8 +102,8 @@ internal sealed class TextEditorThemesFormSample : IDisposable
                     _status.Text = _wrapLongLinesButton.IsChecked ? "Long-line wrapping enabled." : "Long-line wrapping disabled.";
                 };
                 _proofBufferButton.Click += (_, _) => ToggleProofBuffer();
-                _promptExamples.Insert(0, _wrapLongLinesButton);
-                _promptExamples.Insert(1, _proofBufferButton);
+                _promptExamples.InsertChild(0, _wrapLongLinesButton);
+                _promptExamples.InsertChild(1, _proofBufferButton);
             }
             if (sharedPickerProof)
             {
@@ -109,13 +111,14 @@ internal sealed class TextEditorThemesFormSample : IDisposable
                 _saveAsButton = new Button("Save As") { Id = "text-editor-save-as", Tag = "button" };
                 AddEditorButtonClasses(_openFileButton);
                 AddEditorButtonClasses(_saveAsButton);
-                _promptExamples.Add(_openFileButton);
-                _promptExamples.Add(_saveAsButton);
+                _promptExamples.AddChild(_openFileButton);
+                _promptExamples.AddChild(_saveAsButton);
                 _openFileButton.Click += (_, _) => StartFileOperation(UiFilePickerMode.Open);
                 _saveAsButton.Click += (_, _) => StartFileOperation(UiFilePickerMode.SaveAs);
             }
             _themeButton.Click += (_, _) => SelectNextTheme();
             _replaceSelectionButton.Click += (_, _) => ReplaceSelectedText();
+            _pickFilesButton.Click += (_, _) => StartMultipleFileOperation();
             _errorPromptButton.Click += (_, _) => ShowErrorPrompt();
             _nonblockingPromptButton.Click += (_, _) => ShowNonblockingPrompt();
             _confirmationPromptButton.Click += (_, _) => ShowConfirmationPrompt();
@@ -125,7 +128,7 @@ internal sealed class TextEditorThemesFormSample : IDisposable
             _colourButton.CheckedChanged += (_, _) => ToggleColours();
             _root.SetStyleSheets([prepared.StyleSheet]);
             _root.SetThemeStyleSheets([_themes[_themeIndex].Sheet]);
-            _root.Add(instance);
+            _root.AddChild(instance);
             if (csharpStartupPalette is { } palette)
             {
                 _editor.Highlighting = TextEditorHighlighting.FollowTheme(TextEditorLanguage.CSharp);
@@ -326,6 +329,45 @@ internal sealed class TextEditorThemesFormSample : IDisposable
         }
     }
 
+    private void StartMultipleFileOperation()
+    {
+        if (_window is not { State: UiWindowState.Open } window || _fileOperationCancellation is not null) return;
+        var cancellation = new CancellationTokenSource();
+        _fileOperationCancellation = cancellation;
+        SetFileOperationButtonsEnabled(false);
+        _status.Text = "Choose one or more files…";
+        _ = RunMultipleFileOperationAsync(window, cancellation);
+    }
+
+    private async Task RunMultipleFileOperationAsync(UiWindow window, CancellationTokenSource cancellation)
+    {
+        CancellationToken token = cancellation.Token;
+        UiPostHandle posts = window.Posts;
+        try
+        {
+            var options = new UiFilePickerOptions(UiFilePickerMode.Open,
+                startingDirectory: _sharedPickerStartFolder, filters: TextFileFilters);
+            UiFilePickerMultipleResult result = await window.PickFilesAsync(options, token).ConfigureAwait(false);
+            string status = result.Status switch
+            {
+                UiFilePickerStatus.Selected => $"Selected {result.Paths.Count} files.",
+                UiFilePickerStatus.Cancelled => "File selection cancelled.",
+                UiFilePickerStatus.Busy => "File selection unavailable: the window is busy.",
+                UiFilePickerStatus.Unsupported => $"File selection unavailable: {result.Detail ?? "the picker is unsupported."}",
+                _ => $"File selection failed: {result.Detail ?? "no further detail was provided."}"
+            };
+            posts.TryPost(() => CompleteFileOperation(window, cancellation, status));
+        }
+        catch (OperationCanceledException)
+        {
+            posts.TryPost(() => CompleteFileOperation(window, cancellation, "File selection cancelled."));
+        }
+        catch (Exception error)
+        {
+            posts.TryPost(() => CompleteFileOperation(window, cancellation, $"File selection failed: {error.Message}"));
+        }
+    }
+
     private void CompleteFileOperation(UiWindow window, CancellationTokenSource cancellation, string status,
         string? loadedText = null, long? expectedEditorRevision = null)
     {
@@ -358,6 +400,7 @@ internal sealed class TextEditorThemesFormSample : IDisposable
 
     private void SetFileOperationButtonsEnabled(bool enabled)
     {
+        _pickFilesButton.IsEnabled = enabled;
         if (_openFileButton is not null) _openFileButton.IsEnabled = enabled;
         if (_saveAsButton is not null) _saveAsButton.IsEnabled = enabled;
     }
@@ -540,12 +583,9 @@ internal sealed class TextEditorThemesFormSample : IDisposable
         [
                 ("Gubb Light", SuppliedThemes.GubbLight),
                 ("Gubb Dark", SuppliedThemes.GubbDark),
-                ("WinForms Light", SuppliedThemes.WinFormsLight),
                 ("Custom editor", custom),
                 ("Windows XP Blue", SuppliedThemes.WindowsXpBlue),
-                ("Windows 7", SuppliedThemes.Windows7),
-                ("WinForms Dark", SuppliedThemes.WinFormsDark),
-                ("Gubb", SuppliedThemes.Gubb)
+                ("Windows 7", SuppliedThemes.Windows7)
         ];
     }
 }

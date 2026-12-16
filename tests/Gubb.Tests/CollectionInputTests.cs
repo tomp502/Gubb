@@ -28,7 +28,7 @@ public sealed class CollectionInputTests
         {
             View.AddItem(Alpha);
             View.AddItem(Beta);
-            Root.Add(View);
+            Root.AddChild(View);
             _placements =
             [
                 new(View.Header, new(0, 0, 220, 28)),
@@ -37,10 +37,21 @@ public sealed class CollectionInputTests
                 new(View.HorizontalScrollBar, new(0, 286, 220, 14))
             ];
             Coordinator = new(_placements, null, () => { }, root: Root);
-            Coordinator.Update(Viewport, _ => _placements);
+            Coordinator.Update(Viewport, _ => CurrentRootPlacements());
         }
 
-        internal void Update() => Coordinator.Update(Viewport, _ => _placements);
+        private IReadOnlyList<ControlPlacement> CurrentRootPlacements() => _placements
+            .Where(placement => IsInRoot(placement.Control))
+            .ToArray();
+
+        private bool IsInRoot(UiNode node)
+        {
+            for (UiNode? current = node; current is not null; current = current.Parent)
+                if (ReferenceEquals(current, Root)) return true;
+            return false;
+        }
+
+        internal void Update() => Coordinator.Update(Viewport, _ => CurrentRootPlacements());
 
         internal (double X, double Y) FirstColumnDivider()
         {
@@ -64,7 +75,7 @@ public sealed class CollectionInputTests
         internal TreeHarness(TreeNode root)
         {
             Tree.AddNode(root);
-            Root.Add(Tree);
+            Root.AddChild(Tree);
             Coordinator = new(Root, () => { }, measureText: MeasureText);
             Coordinator.Update(Viewport);
         }
@@ -87,6 +98,385 @@ public sealed class CollectionInputTests
             Coordinator.Dispose();
             Root.Dispose();
         }
+    }
+
+    private sealed class ListBoxHarness : IDisposable
+    {
+        internal UiRoot Root { get; } = new();
+        internal ListBox List { get; } = new();
+        internal ListItem Alpha { get; } = new("alpha");
+        internal ListItem Beta { get; } = new("beta");
+        internal ListItem Gamma { get; } = new("gamma");
+        internal ControlCoordinator Coordinator { get; }
+
+        internal ListBoxHarness(ListBoxSelectionMode selectionMode, bool checkBoxes = false)
+        {
+            List.SelectionMode = selectionMode;
+            List.CheckBoxes = checkBoxes;
+            List.AddItem(Alpha);
+            List.AddItem(Beta);
+            List.AddItem(Gamma);
+            Root.AddChild(List);
+            Coordinator = new(Root, static () => { }, measureText: MeasureText);
+            Coordinator.Update(Viewport);
+        }
+
+        internal Button Row(ListItem item) => List.Row(item)!;
+
+        internal void Focus(ListItem item)
+        {
+            Assert.That(Coordinator.SetKeyboardTarget(Row(item)), Is.True);
+            Coordinator.SetKeyboardFocus(true);
+        }
+
+        public void Dispose()
+        {
+            Coordinator.Dispose();
+            Root.Dispose();
+        }
+    }
+
+    [Test]
+    public void ExtendedListBoxControlSpaceTogglesFocusedRowWithoutStartingButtonPress()
+    {
+        using var fixture = new ListBoxHarness(ListBoxSelectionMode.Extended);
+        ListItem[] initial = [fixture.Alpha, fixture.Gamma];
+        fixture.List.SetSelectedItems(initial);
+        Button row = fixture.Row(fixture.Beta);
+        int clicks = 0;
+        var changes = new List<(ListItem[] Old, ListItem[] New)>();
+        row.Click += (_, _) => clicks++;
+        fixture.List.SelectionChanged += (_, args) => changes.Add((args.OldItems.ToArray(), args.NewItems.ToArray()));
+        fixture.Focus(fixture.Beta);
+
+        fixture.Coordinator.SpacePressed(isRepeat: false, control: true);
+
+        Assert.That(fixture.List.SelectedItems, Is.EqualTo(new[] { fixture.Alpha, fixture.Beta, fixture.Gamma }));
+        Assert.That(changes, Has.Count.EqualTo(1));
+        Assert.That(changes[0].Old, Is.EqualTo(initial));
+        Assert.That(changes[0].New, Is.EqualTo(new[] { fixture.Alpha, fixture.Beta, fixture.Gamma }));
+        Assert.That(fixture.Coordinator.CaptureKeyboardFocus().Control, Is.SameAs(row));
+        Assert.That(row.IsPressed, Is.False);
+        Assert.That(fixture.Coordinator.HasInputInteraction, Is.False);
+        Assert.That(clicks, Is.Zero);
+
+        fixture.Coordinator.SpacePressed(isRepeat: true, control: true);
+        fixture.Coordinator.SpaceReleased();
+        Assert.That(fixture.List.SelectedItems, Is.EqualTo(new[] { fixture.Alpha, fixture.Beta, fixture.Gamma }));
+        Assert.That(changes, Has.Count.EqualTo(1));
+        Assert.That(clicks, Is.Zero);
+
+        fixture.Coordinator.SpacePressed(isRepeat: false, control: true);
+        Assert.That(fixture.List.SelectedItems, Is.EqualTo(initial));
+        Assert.That(changes, Has.Count.EqualTo(2));
+        Assert.That(changes[1].Old, Is.EqualTo(new[] { fixture.Alpha, fixture.Beta, fixture.Gamma }));
+        Assert.That(changes[1].New, Is.EqualTo(initial));
+        fixture.Coordinator.SpaceReleased();
+        Assert.That(fixture.Coordinator.CaptureKeyboardFocus().Control, Is.SameAs(row));
+        Assert.That(row.IsPressed, Is.False);
+        Assert.That(fixture.Coordinator.HasInputInteraction, Is.False);
+        Assert.That(clicks, Is.Zero);
+        Assert.That(changes, Has.Count.EqualTo(2));
+    }
+
+    [Test]
+    public void SingleListBoxControlSpaceFallsBackToOrdinarySpacePressAndRelease()
+    {
+        using var fixture = new ListBoxHarness(ListBoxSelectionMode.Single);
+        fixture.List.SelectedItem = fixture.Alpha;
+        Button row = fixture.Row(fixture.Beta);
+        int clicks = 0;
+        var changes = new List<(ListItem[] Old, ListItem[] New)>();
+        row.Click += (_, _) => clicks++;
+        fixture.List.SelectionChanged += (_, args) => changes.Add((args.OldItems.ToArray(), args.NewItems.ToArray()));
+        fixture.Focus(fixture.Beta);
+
+        fixture.Coordinator.SpacePressed(isRepeat: false, control: true);
+
+        Assert.That(fixture.List.SelectedItem, Is.SameAs(fixture.Alpha));
+        Assert.That(changes, Is.Empty);
+        Assert.That(row.IsPressed, Is.True);
+        Assert.That(fixture.Coordinator.HasInputInteraction, Is.True);
+        Assert.That(clicks, Is.Zero);
+
+        fixture.Coordinator.SpaceReleased();
+
+        Assert.That(fixture.List.SelectedItem, Is.SameAs(fixture.Beta));
+        Assert.That(changes, Has.Count.EqualTo(1));
+        Assert.That(changes[0].Old, Is.EqualTo(new[] { fixture.Alpha }));
+        Assert.That(changes[0].New, Is.EqualTo(new[] { fixture.Beta }));
+        Assert.That(fixture.Coordinator.CaptureKeyboardFocus().Control, Is.SameAs(row));
+        Assert.That(row.IsPressed, Is.False);
+        Assert.That(fixture.Coordinator.HasInputInteraction, Is.False);
+        Assert.That(clicks, Is.EqualTo(1));
+
+        fixture.Coordinator.SpaceReleased();
+        Assert.That(fixture.List.SelectedItem, Is.SameAs(fixture.Beta));
+        Assert.That(changes, Has.Count.EqualTo(1));
+        Assert.That(clicks, Is.EqualTo(1));
+    }
+
+    [TestCase(8, 1)]
+    [TestCase(9, 0)]
+    public void SingleListBoxPointerMovementSuppressesOnlyCompletedPointerClickPastThreshold(int dx,
+        int expectedCompletedClicks)
+    {
+        using var fixture = new ListBoxHarness(ListBoxSelectionMode.Single);
+        fixture.List.SelectedItem = fixture.Alpha;
+        Assert.That(fixture.List.CheckBoxes, Is.False);
+        Button betaRow = fixture.Row(fixture.Beta);
+        int clicks = 0;
+        var changes = new List<(ListItem[] Old, ListItem[] New)>();
+        var completed = new List<(ListBox List, ListItem Item, double X, double Y)>();
+        betaRow.Click += (_, _) => clicks++;
+        fixture.List.SelectionChanged += (_, args) => changes.Add((args.OldItems.ToArray(), args.NewItems.ToArray()));
+        fixture.List.CompletedPointerClick = (list, item, x, y) => completed.Add((list, item, x, y));
+
+        Assert.That(fixture.Root.TryGetLayoutBounds(betaRow, out LayoutBox rowBox), Is.True);
+        Assert.That(fixture.Coordinator.TryGetDisplayPlacement(betaRow, out _, out LogicalBounds clip), Is.True);
+        Assert.That(rowBox.ContentBox.Width, Is.GreaterThan(32));
+        double startX = rowBox.ContentBox.X + rowBox.ContentBox.Width / 2;
+        double y = rowBox.ContentBox.Y + rowBox.ContentBox.Height / 2;
+        double endX = startX + dx;
+        Assert.That(clip.Contains(startX, y), Is.True);
+        Assert.That(rowBox.ContentBox.Contains(startX, y), Is.True);
+        Assert.That(clip.Contains(endX, y), Is.True);
+        Assert.That(rowBox.ContentBox.Contains(endX, y), Is.True);
+        Assert.That(startX - rowBox.ContentBox.X, Is.GreaterThan(dx));
+        Assert.That(rowBox.ContentBox.Right - endX, Is.GreaterThan(0));
+
+        Assert.That(fixture.Coordinator.PointerPressed(startX, y, shift: false, control: false, alt: false, super: false), Is.True);
+        fixture.Coordinator.PointerMoved(endX, y);
+        fixture.Coordinator.PointerReleased(endX, y, shift: false, control: false, alt: false, super: false);
+
+        Assert.That(fixture.List.SelectedItem, Is.SameAs(fixture.Beta));
+        Assert.That(changes, Has.Count.EqualTo(1));
+        Assert.That(changes[0].Old, Is.EqualTo(new[] { fixture.Alpha }));
+        Assert.That(changes[0].New, Is.EqualTo(new[] { fixture.Beta }));
+        Assert.That(clicks, Is.EqualTo(1));
+        Assert.That(completed, Has.Count.EqualTo(expectedCompletedClicks));
+        if (expectedCompletedClicks == 1)
+        {
+            Assert.That(completed[0].List, Is.SameAs(fixture.List));
+            Assert.That(completed[0].Item, Is.SameAs(fixture.Beta));
+            Assert.That(completed[0].X, Is.EqualTo(endX));
+            Assert.That(completed[0].Y, Is.EqualTo(y));
+        }
+        Assert.That(fixture.Coordinator.HasInputOwner, Is.False);
+        Assert.That(fixture.Coordinator.HasMouseInteraction, Is.False);
+    }
+
+    [Test]
+    public void SingleListBoxCheckboxPointerAndSpaceActionsKeepSelectionClickAndCheckOrder()
+    {
+        using var fixture = new ListBoxHarness(ListBoxSelectionMode.Single, checkBoxes: true);
+        fixture.List.SelectedItem = fixture.Alpha;
+        Assert.That(fixture.Alpha.IsChecked, Is.False);
+        Assert.That(fixture.Beta.IsChecked, Is.False);
+        Assert.That(fixture.Gamma.IsChecked, Is.False);
+        Assert.That(fixture.List.SelectedItem, Is.SameAs(fixture.Alpha));
+        int clicks = 0;
+        var changes = new List<(ListItem[] Old, ListItem[] New)>();
+        var checkedItems = new List<(ListItem Item, bool OldValue, bool NewValue)>();
+        var eventOrder = new List<string>();
+        var completed = new List<(ListBox List, ListItem Item)>();
+        fixture.List.SelectionChanged += (_, args) =>
+        {
+            changes.Add((args.OldItems.ToArray(), args.NewItems.ToArray()));
+            eventOrder.Add("selection");
+        };
+        fixture.List.ItemCheckedChanged += (_, args) =>
+        {
+            checkedItems.Add((args.Item, args.OldValue, args.NewValue));
+            eventOrder.Add("checked");
+        };
+        fixture.List.CompletedPointerClick = (list, item, _, _) => completed.Add((list, item));
+
+        void WatchClick(ListItem item)
+        {
+            fixture.Row(item).Click += (_, _) =>
+            {
+                clicks++;
+                eventOrder.Add("click");
+            };
+        }
+        WatchClick(fixture.Beta);
+        WatchClick(fixture.Gamma);
+
+        Assert.That(fixture.Root.TryGetLayoutBounds(fixture.Row(fixture.Beta), out LayoutBox betaBox), Is.True);
+        Assert.That(fixture.Coordinator.TryGetDisplayPlacement(fixture.Row(fixture.Beta), out _, out LogicalBounds betaClip), Is.True);
+        Assert.That(betaBox.ContentBox.Width, Is.GreaterThan(25));
+        double bodyX = betaBox.ContentBox.X + 25;
+        double betaY = betaBox.ContentBox.Y + betaBox.ContentBox.Height / 2;
+        Assert.That(betaBox.ContentBox.Contains(bodyX, betaY), Is.True);
+        Assert.That(betaClip.Contains(bodyX, betaY), Is.True);
+
+        Assert.That(fixture.Coordinator.PointerPressed(bodyX, betaY, shift: false, control: false, alt: false, super: false), Is.True);
+        fixture.Coordinator.PointerReleased(bodyX, betaY, shift: false, control: false, alt: false, super: false);
+
+        Assert.That(fixture.List.SelectedItem, Is.SameAs(fixture.Beta));
+        Assert.That(fixture.Beta.IsChecked, Is.False);
+        Assert.That(changes, Has.Count.EqualTo(1));
+        Assert.That(changes[0].Old, Is.EqualTo(new[] { fixture.Alpha }));
+        Assert.That(changes[0].New, Is.EqualTo(new[] { fixture.Beta }));
+        Assert.That(clicks, Is.EqualTo(1));
+        Assert.That(checkedItems, Is.Empty);
+        Assert.That(completed, Is.Empty);
+        Assert.That(eventOrder, Is.EqualTo(new[] { "selection", "click" }));
+        Assert.That(fixture.Coordinator.HasInputOwner, Is.False);
+        Assert.That(fixture.Coordinator.HasMouseInteraction, Is.False);
+
+        eventOrder.Clear();
+        Assert.That(fixture.Root.TryGetLayoutBounds(fixture.Row(fixture.Gamma), out LayoutBox gammaBox), Is.True);
+        Assert.That(fixture.Coordinator.TryGetDisplayPlacement(fixture.Row(fixture.Gamma), out _, out LogicalBounds gammaClip), Is.True);
+        LogicalBounds marker = new(gammaBox.ContentBox.X, gammaBox.ContentBox.Y,
+            Math.Min(20, Math.Min(gammaBox.ContentBox.Width, gammaBox.ContentBox.Height)),
+            Math.Min(20, Math.Min(gammaBox.ContentBox.Width, gammaBox.ContentBox.Height)));
+        double markerX = marker.X + marker.Width / 2;
+        double markerY = marker.Y + marker.Height / 2;
+        Assert.That(marker.Width, Is.GreaterThan(0));
+        Assert.That(gammaBox.ContentBox.Contains(markerX, markerY), Is.True);
+        Assert.That(gammaClip.Contains(markerX, markerY), Is.True);
+
+        Assert.That(fixture.Coordinator.PointerPressed(markerX, markerY, shift: false, control: false, alt: false, super: false), Is.True);
+        fixture.Coordinator.PointerReleased(markerX, markerY, shift: false, control: false, alt: false, super: false);
+
+        Assert.That(fixture.List.SelectedItem, Is.SameAs(fixture.Gamma));
+        Assert.That(fixture.Alpha.IsChecked, Is.False);
+        Assert.That(fixture.Beta.IsChecked, Is.False);
+        Assert.That(fixture.Gamma.IsChecked, Is.True);
+        Assert.That(changes, Has.Count.EqualTo(2));
+        Assert.That(changes[1].Old, Is.EqualTo(new[] { fixture.Beta }));
+        Assert.That(changes[1].New, Is.EqualTo(new[] { fixture.Gamma }));
+        Assert.That(clicks, Is.EqualTo(2));
+        Assert.That(checkedItems, Has.Count.EqualTo(1));
+        Assert.That(checkedItems[0], Is.EqualTo((fixture.Gamma, false, true)));
+        Assert.That(eventOrder, Is.EqualTo(new[] { "selection", "click", "checked" }));
+        Assert.That(completed, Is.Empty);
+        Assert.That(fixture.Coordinator.HasInputOwner, Is.False);
+        Assert.That(fixture.Coordinator.HasMouseInteraction, Is.False);
+
+        eventOrder.Clear();
+        fixture.Focus(fixture.Gamma);
+        fixture.Coordinator.SpacePressed(isRepeat: false, control: false, alt: false, super: false);
+        fixture.Coordinator.SpaceReleased();
+
+        Assert.That(fixture.List.SelectedItem, Is.SameAs(fixture.Gamma));
+        Assert.That(fixture.Gamma.IsChecked, Is.False);
+        Assert.That(changes, Has.Count.EqualTo(2));
+        Assert.That(clicks, Is.EqualTo(3));
+        Assert.That(checkedItems, Has.Count.EqualTo(2));
+        Assert.That(checkedItems[1], Is.EqualTo((fixture.Gamma, true, false)));
+        Assert.That(eventOrder, Is.EqualTo(new[] { "click", "checked" }));
+        Assert.That(completed, Is.Empty);
+        Assert.That(fixture.Coordinator.HasInputOwner, Is.False);
+        Assert.That(fixture.Coordinator.HasMouseInteraction, Is.False);
+    }
+
+    [Test]
+    public void SingleListBoxSemanticClickDoesNotCaptureAndRetiresReplacedRowsBeforeNextPointerGesture()
+    {
+        using var fixture = new ListBoxHarness(ListBoxSelectionMode.Single, checkBoxes: true);
+        fixture.List.SelectedItem = fixture.Alpha;
+        ListItem replacement = new("replacement");
+        Button betaRow = fixture.Row(fixture.Beta);
+        int betaClicks = 0;
+        int replacementClicks = 0;
+        int emptyClicks = 0;
+        int completedPointerClicks = 0;
+        var selectionChanges = new List<(ListItem[] Old, ListItem[] New)>();
+        var checkedChanges = new List<(ListItem Item, bool OldValue, bool NewValue)>();
+        fixture.List.SelectionChanged += (_, args) =>
+            selectionChanges.Add((args.OldItems.ToArray(), args.NewItems.ToArray()));
+        fixture.List.ItemCheckedChanged += (_, args) =>
+            checkedChanges.Add((args.Item, args.OldValue, args.NewValue));
+        fixture.List.CompletedPointerClick = (_, _, _, _) => completedPointerClicks++;
+        betaRow.Click += (_, _) =>
+        {
+            betaClicks++;
+            Assert.That(betaRow.IsPressed, Is.False);
+            Assert.That(fixture.Coordinator.HasInputOwner, Is.False);
+            Assert.That(fixture.Coordinator.HasMouseInteraction, Is.False);
+            if (betaClicks == 2)
+            {
+                fixture.List.ClearItems();
+                fixture.List.AddItem(replacement);
+            }
+        };
+
+        Assert.That(fixture.Coordinator.TryInvoke(betaRow), Is.True);
+
+        Assert.That(fixture.List.SelectedItem, Is.SameAs(fixture.Beta));
+        Assert.That(fixture.Beta.IsChecked, Is.False);
+        Assert.That(betaClicks, Is.EqualTo(1));
+        Assert.That(selectionChanges, Has.Count.EqualTo(1));
+        Assert.That(selectionChanges[0].Old, Is.EqualTo(new[] { fixture.Alpha }));
+        Assert.That(selectionChanges[0].New, Is.EqualTo(new[] { fixture.Beta }));
+        Assert.That(checkedChanges, Is.Empty);
+        Assert.That(completedPointerClicks, Is.Zero);
+        Assert.That(fixture.Coordinator.HasInputOwner, Is.False);
+        Assert.That(fixture.Coordinator.HasMouseInteraction, Is.False);
+
+        Assert.That(fixture.Coordinator.TryInvoke(betaRow), Is.True);
+
+        Assert.That(betaClicks, Is.EqualTo(2));
+        Assert.That(betaRow.IsDisposed, Is.True);
+        Assert.That(fixture.List.Items, Is.EqualTo(new[] { replacement }));
+        Assert.That(fixture.List.SelectedItem, Is.Null);
+        Assert.That(replacement.IsChecked, Is.False);
+        Assert.That(fixture.Beta.IsChecked, Is.False);
+        Assert.That(selectionChanges, Has.Count.EqualTo(2));
+        Assert.That(selectionChanges[1].Old, Is.EqualTo(new[] { fixture.Beta }));
+        Assert.That(selectionChanges[1].New, Is.Empty);
+        Assert.That(checkedChanges, Is.Empty);
+        Assert.That(completedPointerClicks, Is.Zero);
+        Assert.That(fixture.Coordinator.HasInputOwner, Is.False);
+        Assert.That(fixture.Coordinator.HasMouseInteraction, Is.False);
+
+        fixture.Coordinator.Update(Viewport);
+        Button replacementRow = fixture.Row(replacement);
+        replacementRow.Click += (_, _) => replacementClicks++;
+        Assert.That(fixture.Root.TryGetLayoutBounds(replacementRow, out LayoutBox replacementBox), Is.True);
+        Assert.That(fixture.Coordinator.TryGetDisplayPlacement(replacementRow, out _, out LogicalBounds replacementClip), Is.True);
+        double markerSide = Math.Min(20, Math.Min(replacementBox.ContentBox.Width, replacementBox.ContentBox.Height));
+        double markerX = replacementBox.ContentBox.X + markerSide / 2;
+        double markerY = replacementBox.ContentBox.Y + markerSide / 2;
+        Assert.That(markerSide, Is.GreaterThan(0));
+        Assert.That(replacementBox.ContentBox.Contains(markerX, markerY), Is.True);
+        Assert.That(replacementClip.Contains(markerX, markerY), Is.True);
+        Assert.That(fixture.Coordinator.PointerPressed(markerX, markerY, shift: false, control: false, alt: false, super: false), Is.True);
+        fixture.Coordinator.PointerReleased(markerX, markerY, shift: false, control: false, alt: false, super: false);
+
+        Assert.That(fixture.List.SelectedItem, Is.SameAs(replacement));
+        Assert.That(replacement.IsChecked, Is.True);
+        Assert.That(fixture.Beta.IsChecked, Is.False);
+        Assert.That(replacementClicks, Is.EqualTo(1));
+        Assert.That(selectionChanges, Has.Count.EqualTo(3));
+        Assert.That(selectionChanges[2].Old, Is.Empty);
+        Assert.That(selectionChanges[2].New, Is.EqualTo(new[] { replacement }));
+        Assert.That(checkedChanges, Has.Count.EqualTo(1));
+        Assert.That(checkedChanges[0], Is.EqualTo((replacement, false, true)));
+        Assert.That(completedPointerClicks, Is.Zero);
+        Assert.That(fixture.Coordinator.HasInputOwner, Is.False);
+        Assert.That(fixture.Coordinator.HasMouseInteraction, Is.False);
+
+        fixture.List.ClearItems();
+        fixture.Coordinator.Update(Viewport);
+        Button emptyRow = fixture.List.EmptyRow;
+        emptyRow.Click += (_, _) => emptyClicks++;
+        int selectionCountBeforeEmptyInvoke = selectionChanges.Count;
+        int checkedCountBeforeEmptyInvoke = checkedChanges.Count;
+        int replacementClickCountBeforeEmptyInvoke = replacementClicks;
+        Assert.That(fixture.Coordinator.TryInvoke(emptyRow), Is.False);
+
+        Assert.That(emptyRow.IsPressed, Is.False);
+        Assert.That(emptyClicks, Is.Zero);
+        Assert.That(replacementClicks, Is.EqualTo(replacementClickCountBeforeEmptyInvoke));
+        Assert.That(selectionChanges, Has.Count.EqualTo(selectionCountBeforeEmptyInvoke));
+        Assert.That(checkedChanges, Has.Count.EqualTo(checkedCountBeforeEmptyInvoke));
+        Assert.That(completedPointerClicks, Is.Zero);
+        Assert.That(fixture.Coordinator.HasInputOwner, Is.False);
+        Assert.That(fixture.Coordinator.HasMouseInteraction, Is.False);
     }
 
     [Test]
@@ -150,7 +540,7 @@ public sealed class CollectionInputTests
         (double startX, double startY) = fixture.FirstColumnDivider();
         double endX = startX + 30, endY = startY;
         Assert.That(fixture.Coordinator.PointerPressed(startX, startY), Is.True);
-        Assert.That(fixture.Coordinator.TryGetTestingListViewResizeCapture(fixture.View, null,
+        Assert.That(fixture.View.TryGetTestingResizeCapture(fixture.Coordinator, null,
             out long operation, out double pointerX, out double capturedStartX, out int capturedColumn,
             out ListViewColumnWidths startWidths, out ListViewColumnWidths currentWidths), Is.True);
         Assert.That(operation, Is.GreaterThan(0));
@@ -161,10 +551,13 @@ public sealed class CollectionInputTests
         Assert.That(pointerX, Is.EqualTo(startX));
         Assert.That(currentWidths.Widths[0], Is.EqualTo(120));
         Assert.That(currentWidths.Widths[1], Is.EqualTo(100));
+        Assert.That(fixture.View.Columns[0].Caption, Is.EqualTo("Name"));
+        Assert.That(fixture.View.TryGetTestingResizeCapture(fixture.Coordinator, operation + 1,
+            out _, out _, out _, out _, out _, out _), Is.False);
 
         fixture.Coordinator.PointerMoved(endX, endY);
         fixture.Update();
-        Assert.That(fixture.Coordinator.TryGetTestingListViewResizeCapture(fixture.View, operation,
+        Assert.That(fixture.View.TryGetTestingResizeCapture(fixture.Coordinator, operation,
             out long movedOperation, out pointerX, out capturedStartX, out capturedColumn,
             out startWidths, out currentWidths), Is.True);
         Assert.That(movedOperation, Is.EqualTo(operation));
@@ -179,29 +572,9 @@ public sealed class CollectionInputTests
         fixture.Coordinator.PointerReleased(endX, endY);
         Assert.That(fixture.View.ColumnWidths.Widths[0], Is.EqualTo(150));
         Assert.That(fixture.View.ColumnWidths.Widths[1], Is.EqualTo(100));
-        Assert.That(fixture.Coordinator.IsTestingListViewResizeReleased(fixture.View, attachment, operation), Is.True);
-        Assert.That(fixture.Coordinator.IsTestingListViewResizeReleased(fixture.View, attachment, 0), Is.False);
-        Assert.That(fixture.Coordinator.IsTestingListViewResizeReleased(fixture.View, attachment + 1, operation), Is.False);
-    }
-
-    [Test]
-    public void ListViewResizeTestingCaptureReportsFactsForFixtureAdmission()
-    {
-        using var fixture = new ListViewHarness();
-        (double x, double y) = fixture.FirstColumnDivider();
-        Assert.That(fixture.Coordinator.PointerPressed(x, y), Is.True);
-        Assert.That(fixture.Coordinator.TryGetTestingListViewResizeCapture(fixture.View, null,
-            out long operation, out _, out _, out int capturedColumn, out ListViewColumnWidths startWidths,
-            out ListViewColumnWidths currentWidths), Is.True);
-        Assert.That(operation, Is.GreaterThan(0));
-        Assert.That(capturedColumn, Is.EqualTo(0));
-        Assert.That(fixture.View.Columns[0].Caption, Is.EqualTo("Name"));
-        Assert.That(startWidths.Widths[0], Is.EqualTo(120));
-        Assert.That(startWidths.Widths[1], Is.EqualTo(100));
-        Assert.That(currentWidths.Widths[0], Is.EqualTo(120));
-        Assert.That(currentWidths.Widths[1], Is.EqualTo(100));
-        Assert.That(fixture.Coordinator.TryGetTestingListViewResizeCapture(fixture.View, operation + 1,
-            out _, out _, out _, out _, out _, out _), Is.False);
+        Assert.That(fixture.View.IsTestingResizeReleased(fixture.Coordinator, attachment, operation), Is.True);
+        Assert.That(fixture.View.IsTestingResizeReleased(fixture.Coordinator, attachment, 0), Is.False);
+        Assert.That(fixture.View.IsTestingResizeReleased(fixture.Coordinator, attachment + 1, operation), Is.False);
     }
 
     [Test]
@@ -217,12 +590,15 @@ public sealed class CollectionInputTests
         using var fixture = new TreeHarness(root);
         fixture.Focus(root);
 
-        Assert.That(fixture.Coordinator.TreeNavigationKey(EditorKey.Down, false, false, false), Is.True);
+        Assert.That(fixture.Coordinator.HandleFocusedKey(EditorKey.Down, repeat: false, shift: false, control: false,
+            alt: false, super: false, shortcut: false), Is.True);
         Assert.That(fixture.Tree.SelectedNode, Is.SameAs(branch));
         Assert.That(fixture.Coordinator.CaptureKeyboardFocus().Control, Is.SameAs(fixture.Tree.Caption(branch)));
-        Assert.That(fixture.Coordinator.TreeNavigationKey(EditorKey.Right, false, false, false), Is.True);
+        Assert.That(fixture.Coordinator.HandleFocusedKey(EditorKey.Right, repeat: false, shift: false, control: false,
+            alt: false, super: false, shortcut: false), Is.True);
         Assert.That(fixture.Tree.SelectedNode, Is.SameAs(leaf));
-        Assert.That(fixture.Coordinator.TreeNavigationKey(EditorKey.Up, false, false, false), Is.True);
+        Assert.That(fixture.Coordinator.HandleFocusedKey(EditorKey.Up, repeat: false, shift: false, control: false,
+            alt: false, super: false, shortcut: false), Is.True);
         Assert.That(fixture.Tree.SelectedNode, Is.SameAs(branch));
     }
 
@@ -238,10 +614,12 @@ public sealed class CollectionInputTests
         fixture.Tree.SelectedNode = branch;
         fixture.Focus(branch);
 
-        Assert.That(fixture.Coordinator.TreeNavigationKey(EditorKey.Left, false, false, false), Is.True);
+        Assert.That(fixture.Coordinator.HandleFocusedKey(EditorKey.Left, repeat: false, shift: false, control: false,
+            alt: false, super: false, shortcut: false), Is.True);
         Assert.That(branch.IsExpanded, Is.False);
         Assert.That(fixture.Tree.SelectedNode, Is.SameAs(branch));
-        Assert.That(fixture.Coordinator.TreeNavigationKey(EditorKey.Left, false, false, false), Is.True);
+        Assert.That(fixture.Coordinator.HandleFocusedKey(EditorKey.Left, repeat: false, shift: false, control: false,
+            alt: false, super: false, shortcut: false), Is.True);
         Assert.That(fixture.Tree.SelectedNode, Is.SameAs(root));
     }
 
@@ -288,6 +666,47 @@ public sealed class CollectionInputTests
     }
 
     [Test]
+    public void ListViewCheckCallbackCanChangeSelectionBeforeFreshSpaceAction()
+    {
+        using var fixture = new ListViewHarness();
+        fixture.View.CheckBoxes = true;
+        fixture.View.SelectedItem = fixture.Alpha;
+        var checkedEvents = new List<(ListViewItem Item, bool OldValue, bool NewValue)>();
+        fixture.View.ItemCheckedChanged += (_, args) =>
+        {
+            checkedEvents.Add((args.Item, args.OldValue, args.NewValue));
+            if (ReferenceEquals(args.Item, fixture.Beta) && args.NewValue)
+                fixture.View.SelectedItem = fixture.Alpha;
+        };
+        const double markerX = 12;
+        const double markerY = 66;
+        ListViewRow betaRow = fixture.View.Row(fixture.Beta)!;
+
+        Assert.That(fixture.Coordinator.PointerPressed(markerX, markerY), Is.True);
+        fixture.Coordinator.PointerReleased(markerX, markerY);
+
+        Assert.That(fixture.Beta.IsChecked, Is.True);
+        Assert.That(fixture.View.SelectedItem, Is.SameAs(fixture.Alpha),
+            "The check callback's selection change must survive the row's completed release.");
+        Assert.That(checkedEvents, Is.EqualTo(new[] { (fixture.Beta, false, true) }));
+        Assert.That(betaRow.IsPressed, Is.False);
+        Assert.That(fixture.Coordinator.HasInputOwner, Is.False);
+        Assert.That(fixture.Coordinator.HasMouseInteraction, Is.False);
+
+        Assert.That(fixture.Coordinator.SetKeyboardTarget(betaRow), Is.True);
+        fixture.Coordinator.SetKeyboardFocus(true);
+        fixture.Coordinator.SpacePressed(isRepeat: false, control: false, alt: false, super: false);
+        fixture.Coordinator.SpaceReleased();
+
+        Assert.That(fixture.Beta.IsChecked, Is.False);
+        Assert.That(fixture.View.SelectedItem, Is.SameAs(fixture.Beta));
+        Assert.That(checkedEvents, Is.EqualTo(new[] { (fixture.Beta, false, true), (fixture.Beta, true, false) }));
+        Assert.That(betaRow.IsPressed, Is.False);
+        Assert.That(fixture.Coordinator.HasInputOwner, Is.False);
+        Assert.That(fixture.Coordinator.HasMouseInteraction, Is.False);
+    }
+
+    [Test]
     public void ListViewDetachingDuringColumnResizeRestoresSnapshotAndRetiresCapture()
     {
         using var fixture = new ListViewHarness();
@@ -297,7 +716,7 @@ public sealed class CollectionInputTests
         fixture.Coordinator.PointerMoved(x + 30, y);
         Assert.That(fixture.View.ColumnWidths.Widths[0], Is.EqualTo(150));
 
-        fixture.Root.Remove(fixture.View);
+        fixture.Root.RemoveChild(fixture.View);
         fixture.Coordinator.PointerReleased(x + 30, y);
 
         Assert.That(fixture.View.ColumnWidths, Is.SameAs(before));

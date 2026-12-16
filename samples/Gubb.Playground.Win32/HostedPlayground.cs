@@ -6,7 +6,7 @@ using Gubb.Playground.Shared;
 using Gubb.Playground;
 using Gubb.Playground.Win32;
 using Gubb.Styling;
-using Gubb.Testing;
+using Gubb.UiPilot;
 using Gubb.Ui;
 
 namespace Gubb.Playground;
@@ -24,7 +24,7 @@ internal static class HostedPlayground
         Exception? failure = null;
         try
         {
-            foreach (ControlPlacement placement in placements) root.Add(placement.Control);
+            foreach (ControlPlacement placement in placements) root.AddChild(placement.Control);
             context = Win32Hosting.CreateContext(VulkanHosting.CreateRendering(), new UiContextOptions());
             UiWindow window = context.OpenWindow(UiContent.Manual(root, layout),
                 new UiWindowOptions($"Gubb Hosted Vulkan — frame: {frameName}", 800, 500, Frame: frame)
@@ -58,7 +58,7 @@ internal static class HostedPlayground
         try
         {
             foreach (ControlPlacement placement in placements)
-                root.Add(placement.Control);
+                root.AddChild(placement.Control);
             UiContent content = UiContent.Manual(root, viewport => placements);
             return Run(content, Rendering(useGdi), new UiWindowOptions(title, width, height,
                 Frame: clientFrame ? UiFrameMode.GubbDrawn : UiFrameMode.Native));
@@ -100,38 +100,35 @@ internal static class HostedPlayground
         UiWindow? owner = null;
         UiWindow? child = null;
         CombinedThemesDialogSample? childSample = null;
-        Win32AppearanceObserver? appearance = null;
         IDisposable? menu = null, shortcut = null, expanderShortcut = null;
         IDisposable? testing = null;
         IDisposable? childShortcut = null;
         Action? openRequested = null, themeChanged = null, closeRequested = null;
-        EventHandler? measureContent = null;
         bool ownerReturned = false, childReturned = false, unreturnedChild = false;
         Exception? failure = null;
         try
         {
             context = Win32Hosting.CreateContext(Rendering(useGdi), new UiContextOptions());
             owner = context.OpenWindow(UiContent.Automatic(sample.Root),
-                new UiWindowOptions("Gubb Combined Themes", 960, 660, Frame: frame)
-                { MinimumContentWidth = 720, MinimumContentHeight = 540 });
+                new UiWindowOptions("Gubb Control Gallery", 1200, 800, Frame: frame)
+                { MinimumContentWidth = 1000, MinimumContentHeight = 680 });
             UiWindow ownerWindow = owner;
             owner.Closed += (_, _) => ownerReturned = true;
-            measureContent = (_, _) => sample.MeasureViewportHeight();
-            owner.GeometryChanged += measureContent;
-            sample.MeasureViewportHeight();
             testing = GubbTestHost.ConnectIfRequested(owner);
             owner.Closed += (_, _) => testing?.Dispose();
             sample.AttachMessageDialogMenu(owner);
             menu = owner.RegisterContextMenu(sample.Menu.Target, () => sample.Menu.Actions);
             closeRequested = owner.RequestClose;
             sample.Menu.CloseRequested += closeRequested;
-            shortcut = Gubb.Shortcuts.Hotkeys.Register(owner, new(Gubb.Shortcuts.Hotkey.F6), sample.SelectNextTheme);
+            if (captionThemeSwitchTestProof)
+                shortcut = Gubb.Shortcuts.Hotkeys.Register(owner, new(Gubb.Shortcuts.Hotkey.F6), sample.SelectNextTheme);
             expanderShortcut = Gubb.Shortcuts.Hotkeys.Register(owner, new(Gubb.Shortcuts.Hotkey.F7), sample.ToggleTabsExpanded);
-            owner.SetFrameThemeStyleSheets(sample.Root.ThemeStyleSheets);
+            owner.SetFrameThemeStyleSheets(sample.FrameThemeStyleSheets);
             themeChanged = () =>
             {
-                if (ownerWindow.State == UiWindowState.Open) ownerWindow.SetFrameThemeStyleSheets(sample.Root.ThemeStyleSheets);
-                if (child is { State: UiWindowState.Open }) child.SetFrameThemeStyleSheets(childSample!.Root.ThemeStyleSheets);
+                if (ownerWindow.State == UiWindowState.Open) ownerWindow.SetFrameThemeStyleSheets(sample.FrameThemeStyleSheets);
+                if (captionThemeSwitchTestProof && child is { State: UiWindowState.Open })
+                    child.SetFrameThemeStyleSheets(sample.FrameThemeStyleSheets);
             };
             sample.ThemeChanged += themeChanged;
             if (captionThemeSwitchTestProof)
@@ -160,7 +157,7 @@ internal static class HostedPlayground
                 try
                 {
                     next = context.OpenWindow(UiContent.Automatic(model.Root),
-                        new UiWindowOptions("Gubb Combined Themes - Dialog", 800, 500, Owner: ownerWindow, Frame: frame));
+                        new UiWindowOptions("Gubb Control Gallery - Dialog", 800, 500, Owner: ownerWindow, Frame: frame));
                 }
                 catch { throw; }
                 unreturnedChild = false;
@@ -186,21 +183,20 @@ internal static class HostedPlayground
                     childSample = null;
                 };
                 model.Completed += () => { if (next.State == UiWindowState.Open) next.RequestClose(); };
-                next.SetFrameThemeStyleSheets(model.Root.ThemeStyleSheets);
-                childShortcut = Gubb.Shortcuts.Hotkeys.Register(next, new(Gubb.Shortcuts.Hotkey.F6), sample.SelectNextTheme);
+                next.SetFrameThemeStyleSheets(sample.FrameThemeStyleSheets);
+                if (captionThemeSwitchTestProof)
+                    childShortcut = Gubb.Shortcuts.Hotkeys.Register(next, new(Gubb.Shortcuts.Hotkey.F6), sample.SelectNextTheme);
             };
             sample.OpenRequested += openRequested;
             owner.Closing += (_, _) =>
             {
-                appearance?.Dispose();
                 if (child is { State: UiWindowState.Open } && childSample is { } model)
                 {
                     sample.BeginClosing(model);
                     model.RequestOwnerClose();
                 }
             };
-            appearance = new Win32AppearanceObserver(owner.Posts, sample.ReportOsAppearance);
-            Console.WriteLine($"Combined themes renderer: {(useGdi ? "GDI" : "Vulkan")}; frame: {frame}.");
+            Console.WriteLine($"Gubb Control Gallery renderer: {(useGdi ? "GDI" : "Vulkan")}; frame: {frame}.");
             context.Run();
         }
         catch (Exception error) { failure = error; }
@@ -208,12 +204,10 @@ internal static class HostedPlayground
         {
             if (ownerReturned)
             {
-                if (measureContent is not null && owner is not null) owner.GeometryChanged -= measureContent;
                 if (openRequested is not null) sample.OpenRequested -= openRequested;
                 if (themeChanged is not null) sample.ThemeChanged -= themeChanged;
                 if (closeRequested is not null) sample.Menu.CloseRequested -= closeRequested;
             }
-            try { appearance?.Dispose(); } catch (Exception error) { failure = Combine(failure, error); }
             if (ownerReturned)
             {
                 try { shortcut?.Dispose(); } catch (Exception error) { failure = Combine(failure, error); }
@@ -230,26 +224,6 @@ internal static class HostedPlayground
         return 0;
     }
 
-    internal static int RunWinFormsTheme(WinFormsThemeSample sample)
-    {
-        UiRoot root = sample.Root;
-        using UiContext context = Win32Hosting.CreateContext(VulkanHosting.CreateRendering(), new UiContextOptions());
-        UiWindow window = context.OpenWindow(UiContent.Automatic(root),
-            new UiWindowOptions("Gubb - WinForms theme", 800, 500));
-        using IDisposable? testing = GubbTestHost.ConnectIfRequested(window);
-        if (window.Geometry is { } geometry)
-            Console.WriteLine($"Gubb theme: scale={geometry.Scale:0.##}; content={geometry.ContentBounds.Width:0.#}x{geometry.ContentBounds.Height:0.#} logical units.");
-        var instance = root.Children.OfType<UiInstance>().Single();
-        foreach (string id in new[] { "heading", "name-label", "name", "location", "locked", "apply", "reset", "toggle", "unavailable", "summary" })
-        {
-            var element = instance.Find<UiElement>(id)!;
-            if (root.TryGetLayout(element, out var box))
-                Console.WriteLine($"  {id}: border={box.BorderBox}; content={box.ContentBox}.");
-        }
-        context.Run();
-        return 0;
-    }
-
     internal static int RunResponsive(IReadOnlyList<ControlPlacement> initial,
         Func<LogicalBounds, IReadOnlyList<ControlPlacement>> layout, string title = "Gubb Playground",
         bool useGdi = false) => RunFlatResponsive(initial, layout, title, useGdi);
@@ -260,7 +234,7 @@ internal static class HostedPlayground
         var root = new UiRoot();
         try
         {
-            foreach (ControlPlacement placement in initial) root.Add(placement.Control);
+            foreach (ControlPlacement placement in initial) root.AddChild(placement.Control);
             return Run(UiContent.Manual(root, layout), Rendering(useGdi), new UiWindowOptions(title, 800, 500));
         }
         finally { root.Dispose(); }
@@ -360,7 +334,8 @@ internal static class HostedPlayground
         }
     }
 
-    internal static int RunOwnedToolWindow(OwnedToolWindowSample sample, bool captionTestProof = false, StyleSheet? theme = null)
+    internal static int RunOwnedToolWindow(OwnedToolWindowSample sample, bool captionTestProof = false,
+        StyleSheet? theme = null, bool useGdi = false)
     {
         ArgumentNullException.ThrowIfNull(sample);
         UiRoot? ownerRoot = null;
@@ -375,7 +350,7 @@ internal static class HostedPlayground
         {
             ownerRoot = new UiRoot();
             Add(ownerRoot, sample.Placements);
-            UiContext activeContext = Win32Hosting.CreateContext(VulkanHosting.CreateRendering(), new UiContextOptions());
+            UiContext activeContext = Win32Hosting.CreateContext(Rendering(useGdi), new UiContextOptions());
             context = activeContext;
             UiWindow owner = activeContext.OpenWindow(UiContent.Manual(ownerRoot, sample.Layout),
                 new UiWindowOptions("Gubb Tool Window — Owner", 700, 300, Frame: UiFrameMode.GubbDrawn) { Icon = sample.Icon });
@@ -479,7 +454,7 @@ internal static class HostedPlayground
 
     private static void Add(UiRoot root, IReadOnlyList<ControlPlacement> placements)
     {
-        foreach (ControlPlacement placement in placements) root.Add(placement.Control);
+        foreach (ControlPlacement placement in placements) root.AddChild(placement.Control);
     }
 
     private static Exception Combine(Exception? first, Exception second) =>

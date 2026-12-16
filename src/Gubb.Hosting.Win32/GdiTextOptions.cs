@@ -11,7 +11,8 @@ internal sealed record GdiTextOptions(
     byte ForegroundB,
     TextAlignment Alignment = TextAlignment.Left,
     FontWeight FontWeight = FontWeight.Normal,
-    bool VerticalCenter = false)
+    bool VerticalCenter = false,
+    bool Italic = false)
 {
     internal GdiTextOptions Validate()
     {

@@ -2,6 +2,8 @@ using System.Globalization;
 using System.Runtime.CompilerServices;
 using Gubb.Compilation;
 using Gubb.Controls;
+using Gubb.Drawing;
+using Gubb.Layout;
 using Gubb.Ui;
 using NUnit.Framework;
 
@@ -10,6 +12,10 @@ namespace Gubb.Tests;
 [TestFixture]
 public sealed class PickerStateTests
 {
+    private static readonly LogicalBounds PickerContent = new(0, 0, 500, 240);
+    private static readonly TextContentMeasurer MeasureText = (text, _, size, _, _, _) =>
+        new TextContentMetrics(text.Length * size * 0.5, text.Length * size * 0.5, size * 1.2);
+
     [Test]
     public void ComboReplacePublishesItemsAndSelectedTupleBeforeOneEvent()
     {
@@ -123,6 +129,128 @@ public sealed class PickerStateTests
         Assert.That(combo.SelectedIndex, Is.EqualTo(2));
         Assert.That(combo.Text, Is.EqualTo("two"));
         Assert.That(events.Select(change => change.NewSelectedIndex), Is.EqualTo([1, 2]));
+    }
+
+    [Test]
+    public void ComboTypingUsesExactThenUniqueFoldedMatchesAndTextAssignmentDoesNotSelect()
+    {
+        using var root = new UiRoot();
+        var combo = new ComboBox(["Blue", "BLUE", "Green"], "", suggestionsEnabled: true);
+        root.AddChild(combo);
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
+        coordinator.Update(PickerContent);
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(combo.Editor), Is.True);
+        var changes = new List<(string OldText, string NewText, int OldIndex, int NewIndex)>();
+        combo.ValueChanged += (_, change) => changes.Add((change.OldText, change.NewText,
+            change.OldSelectedIndex, change.NewSelectedIndex));
+
+        combo.Text = "Green";
+        Assert.That((combo.Text, combo.SelectedIndex), Is.EqualTo(("Green", -1)),
+            "Programmatic text assignment does not select an item.");
+        combo.Text = "";
+
+        coordinator.InputText("BLUE");
+        Assert.That((combo.Text, combo.SelectedIndex), Is.EqualTo(("BLUE", 1)),
+            "An exact match wins over the earlier case-folded Blue item.");
+        combo.Text = "";
+
+        coordinator.InputText("blue");
+        Assert.That((combo.Text, combo.SelectedIndex), Is.EqualTo(("blue", -1)),
+            "A case-folded match shared by Blue and BLUE remains unselected.");
+        combo.Text = "";
+
+        coordinator.InputText("green");
+        Assert.That((combo.Text, combo.SelectedIndex), Is.EqualTo(("green", 2)),
+            "A unique case-folded match selects the original item without replacing typed text.");
+        Assert.That(changes, Is.EqualTo(new[]
+        {
+            ("", "Green", -1, -1),
+            ("Green", "", -1, -1),
+            ("", "BLUE", -1, 1),
+            ("BLUE", "", 1, -1),
+            ("", "blue", -1, -1),
+            ("blue", "", -1, -1),
+            ("", "green", -1, 2)
+        }));
+    }
+
+    [Test]
+    public void ComboClosedEditorDownOpensCurrentPickerAndPreservesTypedTextOnDismiss()
+    {
+        using var root = new UiRoot();
+        var combo = new ComboBox(["Alpha", "Beta"]);
+        combo.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(240));
+        combo.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(36));
+        root.AddChild(combo);
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
+        coordinator.Update(PickerContent);
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(combo.Editor), Is.True);
+        coordinator.InputText("typed draft");
+        Assert.That(combo.Editor.Text, Is.EqualTo("typed draft"));
+        var changes = new List<ComboBoxValueChangedEventArgs>();
+        combo.ValueChanged += (_, change) => changes.Add(change);
+
+        Assert.That(coordinator.RouteClosedDropDownKey(DropDownKey.Down, repeat: true,
+            shift: false, control: false, alt: false, super: false, out bool repeatedActivation), Is.False);
+        Assert.That(repeatedActivation, Is.False);
+        Assert.That(coordinator.TakeDropDownOpenRequest(), Is.Null);
+        Assert.That(coordinator.RouteClosedDropDownKey(DropDownKey.Down, repeat: false,
+            shift: false, control: true, alt: false, super: false, out bool modifiedActivation), Is.False);
+        Assert.That(modifiedActivation, Is.False);
+        Assert.That(coordinator.TakeDropDownOpenRequest(), Is.Null);
+
+        Assert.That(coordinator.RouteClosedDropDownKey(DropDownKey.Down, repeat: false,
+            shift: false, control: false, alt: false, super: false, out bool firstActivation), Is.True);
+        Assert.That(firstActivation, Is.True);
+        DropDownOpenRequest? firstRequest = coordinator.TakeDropDownOpenRequest();
+        Assert.That(firstRequest, Is.Not.Null);
+        Assert.That(firstRequest!.Owner, Is.SameAs(combo));
+        Assert.That(firstRequest.FocusTarget, Is.SameAs(combo.Editor));
+        Assert.That(coordinator.IsDropDownRequestCurrent(firstRequest), Is.True);
+        using (var firstSession = new DropDownListSession(firstRequest, null, MeasureText, static () => { }))
+        {
+            DropDownOperationContext context = new(coordinator, PickerContent, true, 1,
+                static () => new(true, true, true, false, false, true, 1),
+                () => coordinator.Update(PickerContent), static () => { }, static () => { }, static () => { });
+            Assert.That(firstSession.TryOpen(context), Is.EqualTo(DropDownOpenResult.Opened));
+            Assert.That(firstSession.RouteKey(context, DropDownKey.Escape, repeat: false).Route,
+                Is.EqualTo(DropDownRoute.Cancel));
+            Assert.That(firstSession.Dismiss(context, restoreFocus: true), Is.True);
+        }
+
+        Assert.That(combo.Editor.Text, Is.EqualTo("typed draft"));
+        Assert.That(combo.SelectedIndex, Is.EqualTo(-1));
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(combo.Editor));
+        Assert.That(changes, Is.Empty);
+
+        Assert.That(coordinator.RouteClosedDropDownKey(DropDownKey.Down, repeat: false,
+            shift: false, control: false, alt: false, super: false, out bool secondActivation), Is.True);
+        Assert.That(secondActivation, Is.True);
+        DropDownOpenRequest? secondRequest = coordinator.TakeDropDownOpenRequest();
+        Assert.That(secondRequest, Is.Not.Null);
+        Assert.That(secondRequest!.Owner, Is.SameAs(combo));
+        Assert.That(secondRequest.FocusTarget, Is.SameAs(combo.Editor));
+        Assert.That(coordinator.IsDropDownRequestCurrent(secondRequest), Is.True);
+        using var session = new DropDownListSession(secondRequest, null, MeasureText, static () => { });
+        DropDownOperationContext commitContext = new(coordinator, PickerContent, true, 1,
+            static () => new(true, true, true, false, false, true, 1),
+            () => coordinator.Update(PickerContent), static () => { }, static () => { }, static () => { });
+        Assert.That(session.TryOpen(commitContext), Is.EqualTo(DropDownOpenResult.Opened));
+        Assert.That(session.RouteKey(commitContext, DropDownKey.Down, repeat: false).Route,
+            Is.EqualTo(DropDownRoute.Consumed));
+        DropDownRouteResult commit = session.RouteKey(commitContext, DropDownKey.Enter, repeat: false);
+        Assert.That(commit.Route, Is.EqualTo(DropDownRoute.Commit));
+        Assert.That(commit.Index, Is.EqualTo(1));
+        Assert.That(session.Commit(commitContext, commit.Index, commit.SessionVersion), Is.True);
+
+        Assert.That(combo.Text, Is.EqualTo("Beta"));
+        Assert.That(combo.SelectedIndex, Is.EqualTo(1));
+        Assert.That(changes.Select(change => (change.OldText, change.NewText,
+                change.OldSelectedIndex, change.NewSelectedIndex)),
+            Is.EqualTo(new[] { ("typed draft", "Beta", -1, 1) }));
+        Assert.That(session.IsOpen, Is.False);
     }
 
     [TestCase("fr-FR", "12,75", 12.75)]
@@ -378,9 +506,9 @@ public sealed class PickerStateTests
             spinner = (Button)domain.Children[2];
         }
 
-        Assert.That(owner.Remove(spinner), Is.True);
+        Assert.That(owner.RemoveChild(spinner), Is.True);
         var newParent = new UiRoot();
-        newParent.Add(spinner);
+        newParent.AddChild(spinner);
         owner.Dispose();
         return (spinner, new WeakReference(owner));
     }
@@ -427,5 +555,44 @@ public sealed class PickerStateTests
         Assert.That(() => picker.SelectedTime = new TimeOnly(13, 0, 0).Add(TimeSpan.FromTicks(1)), Throws.TypeOf<ArgumentOutOfRangeException>());
 
         Assert.That(picker.SelectedTime, Is.EqualTo(new TimeOnly(12, 30, 5)));
+    }
+
+    [Test]
+    public void MaskedTimePickerCommitsValidInputAndEscapeRestoresAnInvalidDraft()
+    {
+        using var root = new UiRoot();
+        var picker = new TimePicker(new TimeOnly(9, 30, 0), PickerInputMode.Masked);
+        root.AddChild(picker);
+        TextBox editor = picker.InternalChildren.OfType<TextBox>().Single();
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
+        coordinator.Update(PickerContent);
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(editor), Is.True);
+        var changes = new List<(TimeOnly OldTime, TimeOnly NewTime)>();
+        picker.SelectionChanged += (_, change) => changes.Add((change.OldTime, change.NewTime));
+
+        editor.Select(0, editor.Text.Length);
+        coordinator.InputText("123456");
+        Assert.That(editor.Text, Is.EqualTo("12:34:56"));
+        Assert.That(picker.SelectedTime, Is.EqualTo(new TimeOnly(9, 30, 0)));
+        Assert.That(changes, Is.Empty, "Typing changes the masked draft before the committed value.");
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.Enter, repeat: false, shift: false, control: false,
+            alt: false, super: false, shortcut: false), Is.True);
+        Assert.That(picker.SelectedTime, Is.EqualTo(new TimeOnly(12, 34, 56)));
+        Assert.That(changes, Is.EqualTo(new[] { (new TimeOnly(9, 30, 0), new TimeOnly(12, 34, 56)) }));
+
+        editor.Select(0, editor.Text.Length);
+        coordinator.InputText("1234");
+        Assert.That(editor.Text, Is.EqualTo("12:34:__"));
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.Enter, repeat: false, shift: false, control: false,
+            alt: false, super: false, shortcut: false), Is.True);
+        Assert.That(picker.SelectedTime, Is.EqualTo(new TimeOnly(12, 34, 56)));
+        Assert.That(changes, Has.Count.EqualTo(1), "An incomplete masked draft is not committed.");
+
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.Escape, repeat: false, shift: false, control: false,
+            alt: false, super: false, shortcut: false), Is.True);
+        Assert.That(editor.Text, Is.EqualTo("12:34:56"));
+        Assert.That(picker.SelectedTime, Is.EqualTo(new TimeOnly(12, 34, 56)));
+        Assert.That(changes, Has.Count.EqualTo(1));
     }
 }

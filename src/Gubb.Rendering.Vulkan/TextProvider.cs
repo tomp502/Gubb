@@ -12,7 +12,8 @@ internal sealed record GlyphBitmap(int Width, int Height, int Left, int Top, byt
 // Only shaping and grayscale raster data cross this replaceable internal boundary.
 internal interface ITextProvider : ITextShapingProvider
 {
-    GlyphBitmap Rasterize(uint glyph, int size26Dot6, int faceId = 0);
+    GlyphBitmap Rasterize(uint glyph, int size26Dot6, int faceId = 0, bool italic = false);
+    IReadOnlyList<string> GetSupportedTextEditorFontFamilies() => Array.AsReadOnly(Array.Empty<string>());
 }
 
 internal sealed unsafe class HarfBuzzFreeTypeTextProvider : ITextProvider
@@ -29,6 +30,24 @@ internal sealed unsafe class HarfBuzzFreeTypeTextProvider : ITextProvider
     private readonly FontWeight _weight;
     private readonly Dictionary<(int Family, FontWeight Weight), HarfBuzzFreeTypeTextProvider> _faces = [];
     private bool _disposed;
+
+    public IReadOnlyList<string> GetSupportedTextEditorFontFamilies()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        var families = new List<string>(["JetBrains Mono", "Noto Sans"]);
+        if (OperatingSystem.IsWindows())
+        {
+            string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "segoeui.ttf");
+            try
+            {
+                using FileStream stream = File.OpenRead(path);
+                if (stream.Length > 0 && stream.ReadByte() >= 0) families.Add("Segoe UI");
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+        return Array.AsReadOnly(families.ToArray());
+    }
 
     internal HarfBuzzFreeTypeTextProvider(int faceId = 0, string resourceName = "Gubb.Rendering.Vulkan.NotoSans-Regular.ttf",
         string? filePath = null, int familySlot = 0, FontWeight weight = FontWeight.Normal)
@@ -177,15 +196,16 @@ internal sealed unsafe class HarfBuzzFreeTypeTextProvider : ITextProvider
         return new(extents.Ascender / 64f, extents.Descender / 64f, extents.LineGap / 64f, glyphs);
     }
 
-    public GlyphBitmap Rasterize(uint glyph, int size26Dot6, int faceId = 0)
+    public GlyphBitmap Rasterize(uint glyph, int size26Dot6, int faceId = 0, bool italic = false)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (faceId != _faceId)
         {
-            return GetFace(faceId).Rasterize(glyph, size26Dot6, faceId);
+            return GetFace(faceId).Rasterize(glyph, size26Dot6, faceId, italic);
         }
         Check(FT_Set_Char_Size(_face, 0, size26Dot6, 72, 72), "set glyph size");
-        Check(FT_Load_Glyph(_face, glyph, FT_LOAD.FT_LOAD_NO_HINTING), "load shaped glyph");
+        Check(FT_Load_Glyph(_face, glyph, FT_LOAD.FT_LOAD_DEFAULT), "load shaped glyph");
+        if (italic) FT_GlyphSlot_Oblique(_face->glyph);
         Check(FT_Render_Glyph(_face->glyph, FT_Render_Mode_.FT_RENDER_MODE_NORMAL), "rasterize shaped glyph");
         FT_Bitmap_ bitmap = _face->glyph->bitmap;
         int width = checked((int)bitmap.width), height = checked((int)bitmap.rows);

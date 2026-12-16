@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <script src="theme.js"></script>
+  <title>Display and update a Label — Gubb 0.8.1</title>
+  <link rel="stylesheet" href="docs.css">
+  <link rel="stylesheet" href="code.css">
+  <script src="code.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8.1</a></header>
+  <div class="docs-layout">
+    <nav class="docs-nav" aria-label="Documentation">
+      <a href="index.html">Docs home</a>
+      <a href="api/index.html">API reference</a>
+      <details class="guide-menu" open>
+        <summary>Guides</summary>
+        <details class="guide-group">
+          <summary>Get started</summary>
+          <a href="first-application.html">Your first Gubb app</a>
+          <a href="form-authoring.html">Three ways to build a form</a>
+          <a href="layout.html">Let the form resize</a>
+          <a href="settings-form.html">Settings form</a>
+          <a href="calculator.html">Calculator</a>
+          <a href="build-and-distribute.html">Build and distribute</a>
+        </details>
+        <details class="guide-group" open>
+          <summary>Basics</summary>
+          <a href="button.html">Button</a>
+          <a href="label.html" aria-current="page">Label</a>
+          <a href="link-label.html">LinkLabel</a>
+          <a href="check-box.html">CheckBox</a>
+          <a href="radio-button.html">RadioButton</a>
+          <a href="toggle-button.html">ToggleButton</a>
+        </details>
+        <details class="guide-group">
+          <summary>Text &amp; input</summary>
+          <a href="text-box.html">TextBox</a>
+          <a href="text-editor.html">TextEditor</a>
+          <a href="numeric-up-down.html">NumericUpDown</a>
+          <a href="domain-up-down.html">DomainUpDown</a>
+          <a href="combo-box.html">ComboBox</a>
+          <a href="drop-down-list.html">DropDownList</a>
+          <a href="date-picker.html">DatePicker</a>
+          <a href="calendar.html">Calendar</a>
+          <a href="time-picker.html">TimePicker</a>
+          <a href="colour-field.html">ColourField</a>
+          <a href="colour-picker.html">ColourPicker</a>
+          <a href="slider.html">Slider</a>
+        </details>
+        <details class="guide-group">
+          <summary>Lists &amp; data</summary>
+          <a href="list-box.html">ListBox</a>
+          <a href="list-view.html">ListView</a>
+          <a href="tree-view.html">TreeView</a>
+          <a href="data-grid.html">DataGrid</a>
+          <a href="property-grid.html">PropertyGrid</a>
+        </details>
+        <details class="guide-group">
+          <summary>Display &amp; commands</summary>
+          <a href="progress-bar.html">ProgressBar</a>
+          <a href="image.html">Image</a>
+          <a href="rectangle.html">Rectangle</a>
+          <a href="rich-text-view.html">RichTextView</a>
+          <a href="tool-bar.html">ToolBar</a>
+          <a href="status-bar.html">StatusBar</a>
+          <a href="bar-chart.html">BarChart</a>
+        </details>
+        <details class="guide-group">
+          <summary>Containers &amp; custom views</summary>
+          <a href="tab-view.html">TabView</a>
+          <a href="group-box.html">GroupBox</a>
+          <a href="expander.html">Expander</a>
+          <a href="split-container.html">SplitContainer</a>
+          <a href="scroll-panel.html">ScrollPanel</a>
+          <a href="scroll-bar.html">ScrollBar</a>
+          <a href="scroll-viewport.html">ScrollViewport</a>
+          <a href="custom-control.html">CustomControl</a>
+          <a href="ui-file-browser.html">UiFileBrowser</a>
+          <a href="ui-preview.html">UiPreview</a>
+          <a href="vulkan-canvas-control.html">VulkanCanvasControl</a>
+          <a href="hosted-vulkan-control.html">HostedVulkanControl</a>
+        </details>
+        <details class="guide-group">
+          <summary>Application guides</summary>
+          <a href="components.html">Components</a>
+          <a href="events.html">Events</a>
+          <a href="binding.html">Binding</a>
+          <a href="styling.html">Styling</a>
+          <a href="themes-and-frames.html">Themes and frames</a>
+          <a href="windows.html">Windows</a>
+          <a href="designer.html">Designer</a>
+          <a href="testing.html">Testing with UiPilot</a>
+          <a href="recipes.html">Application recipes</a>
+          <a href="compiled-format.html">Compiled form format</a>
+          <a href="reference.html">Quick reference</a>
+        </details>
+      </details>
+    </nav>
+    <main id="content" tabindex="-1"><article>
+<h1>Display and update a Label</h1>
+<p class="lede">Use a Label for display text, then update its <code>Text</code> from the application when the result changes.</p>
+
+<section aria-labelledby="display-heading">
+  <h2 id="display-heading">Place display text</h2>
+  <p>In <code>samples/Shared/Counter/CounterForm.html</code>, the Counter form starts with an authored value, then its <code>OnLoad</code> code sets the running value. Keep the <code>count</code> ID for the C# lookup:</p>
+  <pre><code class="language-html">&lt;label id="count" class="counter-value"&gt;Count: 0&lt;/label&gt;</code></pre>
+  <p>In <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/Counter/CounterForm.css"><code>CounterForm.css</code></a>, give it a useful height and alignment. These rules fit the existing column layout:</p>
+  <pre><code class="language-css">.counter-value {
+  height: 32px;
+  color: #f1f3f4;
+  font-size: 24px;
+  text-align: center;
+}</code></pre>
+  <p>Text wraps within the width allocated by its parent; use an appropriate width and height for the content. See the <a href="layout.html">layout guide</a> for the parent column and the shared <a href="https://github.com/tomp502/Gubb/tree/main/samples/Shared/Counter">Counter source</a>.</p>
+</section>
+
+<section aria-labelledby="update-heading">
+  <h2 id="update-heading">Update the displayed value</h2>
+  <p>In the shared <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/Counter/CounterForm.cs"><code>CounterForm : UiForm</code></a>, <code>_count</code> is a field. Its <code>OnLoad</code> method sets the initial value and updates the same Label from the Button handler:</p>
+  <pre><code class="language-csharp">protected override void OnLoad(UiWindow window)
+{
+    Label count = GetControl&lt;Label&gt;("count");
+    Button increment = GetControl&lt;Button&gt;("increment");
+
+    _count = 7;
+    count.Text = $"Count: {_count}";
+    increment.Click += (_, _) =&gt; count.Text = $"Count: {++_count}";
+}</code></pre>
+  <p>Setting <code>Text</code> replaces the Label's plain text; it does not make the Label editable. The running Counter starts at <code>Count: 7</code> and displays <code>Count: 8</code> after Increment; see <a href="button.html">Place and use a Button</a>.</p>
+  <figure><img src="assets/26-counter-label.png" alt="the Counter form with the updated Count: 8 Label centred above Increment"><figcaption>the Counter form with the updated Count: 8 Label centred above Increment</figcaption></figure>
+</section>
+
+<section aria-labelledby="association-heading">
+  <h2 id="association-heading">Associate a Label with an input</h2>
+  <p>In HTML authoring, use <code>for</code> to name the input ID. Pressing the Label directs the supported input's focus to that control; <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/ReadOnlyStates/read-only-states.html">ReadOnlyStates</a> uses this pattern:</p>
+  <pre><code class="language-html">&lt;label id="name-label" class="field-label" for="name"&gt;Display name&lt;/label&gt;
+&lt;input id="name" class="name-field" type="text" placeholder="Enter a name"&gt;</code></pre>
+  <p>For a relationship that application code must set after loading, assign <code>Label.Target</code> to the loaded input inside the owning form's <code>OnLoad</code> method:</p>
+  <pre><code class="language-csharp">Label nameLabel = GetControl&lt;Label&gt;("name-label");
+TextBox name = GetControl&lt;TextBox&gt;("name");
+nameLabel.Target = name;</code></pre>
+  <p>The target must be one of Gubb's supported input controls. See the <a href="api/Gubb.Controls.Label.html">Label API reference</a> for the complete public contract.</p>
+  <p class="note-box"><strong>N.B.</strong> The current XAML subset can create a display-only <code>Label</code>, but it does not map <code>Label.Target</code> or provide a whole-form association route. Use HTML <code>for</code> or set <code>Target</code> in C# after loading the controls.</p>
+</section>
+
+<section aria-labelledby="xaml-heading">
+  <h2 id="xaml-heading">Create a display Label in XAML</h2>
+  <p>The supported XAML subset accepts a named Label inside a <code>View</code>. The shared CSS class controls its size and appearance:</p>
+  <pre><code class="language-xml">&lt;View xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      Css="CounterForm.css" Class="counter-form"&gt;
+  &lt;Label x:Name="count" Class="counter-value" Text="Count: 0" /&gt;
+  &lt;Button x:Name="increment" Class="counter-increment" Text="Increment" /&gt;
+&lt;/View&gt;</code></pre>
+  <p>This is the existing <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/Counter/CounterForm.xaml">Counter XAML form</a>. The code-behind can read the same <code>count</code> name and assign <code>Text</code>.</p>
+</section>
+
+<section aria-labelledby="next-heading">
+  <h2 id="next-heading">Related guides</h2>
+  <p>Use the Label as a result for a <a href="button.html">Button</a> action or associate it with a <a href="text-box.html">TextBox</a>. See <a href="api/index.html">API reference</a> for inherited members and style properties.</p>
+</section>
+    </article></main>
+    <footer>Gubb 0.8.1 · APIs and compiled form formats may change.</footer>
+  </div>
+</body>
+</html>

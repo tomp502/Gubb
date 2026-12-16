@@ -2,7 +2,7 @@
 param(
     [Parameter(Mandatory, ParameterSetName = 'Win32')]
     [Parameter(Mandatory, ParameterSetName = 'WSLg')]
-    [string] $TestScripterPath,
+    [string] $UiPilotRunnerPath,
     [Parameter(Mandatory, ParameterSetName = 'Win32')][string] $PlaygroundPath,
     [Parameter(Mandatory, ParameterSetName = 'WSLg')][string] $Distribution,
     [Parameter(Mandatory, ParameterSetName = 'WSLg')][string] $LinuxApphostPath,
@@ -27,12 +27,12 @@ if ($isWslg) {
     }
 }
 
-$requiredPaths = if ($isWslg) { @($TestScripterPath) } else { @($TestScripterPath, $PlaygroundPath) }
+$requiredPaths = if ($isWslg) { @($UiPilotRunnerPath) } else { @($UiPilotRunnerPath, $PlaygroundPath) }
 foreach ($path in $requiredPaths) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "File not found: $path" }
 }
 
-$testScripter = (Resolve-Path -LiteralPath $TestScripterPath).Path
+$uiPilotRunner = (Resolve-Path -LiteralPath $UiPilotRunnerPath).Path
 $playground = if ($isWslg) { $null } else { (Resolve-Path -LiteralPath $PlaygroundPath).Path }
 $cataloguePath = Join-Path $PSScriptRoot '..\samples\Shared\PlaygroundCatalogue.cs'
 if (-not (Test-Path -LiteralPath $cataloguePath -PathType Leaf)) { throw "Catalogue source not found: $cataloguePath" }
@@ -93,8 +93,8 @@ if (-not $isWslg) {
         (Get-FileHash -LiteralPath $appAssemblyPath -Algorithm SHA256).Hash.ToLowerInvariant()
     } else { $null }
 }
-$driverHash = (Get-FileHash -LiteralPath $testScripter -Algorithm SHA256).Hash.ToLowerInvariant()
-$driverAssemblyPath = [System.IO.Path]::ChangeExtension($testScripter, '.dll')
+$driverHash = (Get-FileHash -LiteralPath $uiPilotRunner -Algorithm SHA256).Hash.ToLowerInvariant()
+$driverAssemblyPath = [System.IO.Path]::ChangeExtension($uiPilotRunner, '.dll')
 $driverAssemblyHash = if (Test-Path -LiteralPath $driverAssemblyPath -PathType Leaf) {
     (Get-FileHash -LiteralPath $driverAssemblyPath -Algorithm SHA256).Hash.ToLowerInvariant()
 } else { $null }
@@ -106,10 +106,10 @@ $summary = [ordered]@{
     StartedUtc = [DateTime]::UtcNow.ToString('o')
     Host = if ($isWslg) { 'WSLg' } else { 'Win32' }
     Distribution = if ($isWslg) { $Distribution } else { $null }
-    TestScripterPath = $testScripter
-    TestScripterSha256 = $driverHash
-    TestScripterAssemblyPath = if ($null -ne $driverAssemblyHash) { $driverAssemblyPath } else { $null }
-    TestScripterAssemblySha256 = $driverAssemblyHash
+    UiPilotRunnerPath = $uiPilotRunner
+    UiPilotRunnerSha256 = $driverHash
+    UiPilotRunnerAssemblyPath = if ($null -ne $driverAssemblyHash) { $driverAssemblyPath } else { $null }
+    UiPilotRunnerAssemblySha256 = $driverAssemblyHash
     PlaygroundPath = $playground
     PlaygroundSha256 = $appHash
     PlaygroundAssemblyPath = if ($null -ne $appAssemblyHash) { $appAssemblyPath } else { $null }
@@ -159,7 +159,7 @@ foreach ($row in $rows) {
     $processStarted = $false
     $runnerProcessStillAlive = $false
 
-    $start = [System.Diagnostics.ProcessStartInfo]::new($testScripter)
+    $start = [System.Diagnostics.ProcessStartInfo]::new($uiPilotRunner)
     $start.UseShellExecute = $false
     $start.RedirectStandardOutput = $true
     $start.RedirectStandardError = $true

@@ -2,12 +2,12 @@ using System.Reflection;
 using System.Runtime.Loader;
 using System.Threading.Channels;
 using Gubb.Notifications.Generator;
-using Gubb.Testing;
-using Gubb.Testing.Protocol;
+using Gubb.UiPilot;
+using Gubb.UiPilot.Protocol;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using NUnit.Framework;
-using static Gubb.Testing.Win32TestDesktop;
+using static Gubb.UiPilot.Win32TestDesktop;
 
 namespace Gubb.Project.Tests;
 
@@ -63,6 +63,122 @@ public sealed class WslgTestRelayTests
         Assert.That(await TestingProtocol.ReadAsync<TestingRelayCommand>(input, cancellation.Token),
             Is.EqualTo(new TestingRelayCommand(TestingRelayProtocol.Version, TestingRelayCommandKind.Observe, new TestingRequest("status"))));
         Assert.That(await TestingProtocol.ReadAsync<TestingRelayCommand>(input, cancellation.Token),
+            Is.EqualTo(new TestingRelayCommand(TestingRelayProtocol.Version, TestingRelayCommandKind.Finish)));
+        Assert.That(input.Position, Is.EqualTo(input.Length));
+    }
+
+    [Test]
+    public async Task QueuedHeartbeatTimeoutStartsAfterItsExchangeIsAdmitted()
+    {
+        using var input = new MemoryStream();
+        using var output = new QueuedReadStream();
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var relay = new WslgTestRelay(input, output);
+        Task pump = relay.PumpAsync(cancellation.Token);
+        var launch = new TestingRelayLaunch(TestingRelayProtocol.Version, "/tmp/app", "/tmp", [],
+            "gubb-test-pipe", "session", "secret", "0123456789abcdef0123456789abcdef");
+
+        await output.WriteFrameAsync(new TestingRelayReply(TestingRelayProtocol.Version,
+            TestingRelayReplyKind.Ready, 73), cancellation.Token);
+        await relay.StartAsync(launch, cancellation.Token);
+
+        long beforeFirstExchange = input.Length;
+        Task<TestingObservation> first = relay.ObserveAsync(new TestingRequest("first"), cancellation.Token);
+        Assert.That(input.Length, Is.GreaterThan(beforeFirstExchange), "The first exchange should own the gate and send its frame.");
+        long firstFrameLength = input.Length;
+        Assert.That(first.IsCompleted, Is.False, "The first exchange remains in flight until its observation arrives.");
+
+        TimeSpan heartbeatTimeout = TimeSpan.FromMilliseconds(500);
+        MethodInfo exchange = typeof(WslgTestRelay).GetMethod("ExchangeAsync", BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException("The existing exchange method is unavailable.");
+        var second = (Task<TestingRelayReply>)exchange.Invoke(relay,
+            [TestingRelayCommandKind.Ping, TestingRelayReplyKind.Pong, null, cancellation.Token, heartbeatTimeout])!;
+
+        await Task.Delay(heartbeatTimeout + heartbeatTimeout, cancellation.Token);
+        Assert.That(second.IsCompleted, Is.False, "A queued heartbeat must not consume its timeout before admission.");
+        Assert.That(input.Length, Is.EqualTo(firstFrameLength), "The second frame must wait behind the in-flight exchange.");
+
+        await output.WriteFrameAsync(new TestingRelayReply(TestingRelayProtocol.Version,
+            TestingRelayReplyKind.Observation, 73, new TestingObservation("ok")), cancellation.Token);
+        Assert.That((await first.WaitAsync(TimeSpan.FromSeconds(2))).Status, Is.EqualTo("ok"));
+
+        Assert.That(SpinWait.SpinUntil(() => input.Length > firstFrameLength, TimeSpan.FromSeconds(2)), Is.True,
+            "The queued heartbeat should send after the first exchange releases the gate.");
+        Assert.That(second.IsCompleted, Is.False, "The admitted heartbeat should wait for its Pong within its own timeout.");
+        await output.WriteFrameAsync(new TestingRelayReply(TestingRelayProtocol.Version,
+            TestingRelayReplyKind.Pong, 73), cancellation.Token);
+        Assert.That((await second.WaitAsync(TimeSpan.FromSeconds(2))).Kind, Is.EqualTo(TestingRelayReplyKind.Pong));
+
+        await relay.FinishAsync(cancellation.Token);
+        var terminal = new TestingRelayTerminal(TestingRelayChildStatus.Exited, 0, "child exit", null, [], "", "");
+        await output.WriteFrameAsync(new TestingRelayReply(TestingRelayProtocol.Version,
+            TestingRelayReplyKind.Terminal, 73, Terminal: terminal), cancellation.Token);
+        await pump;
+
+        Assert.That(relay.TransportFailure, Is.Null);
+        input.Position = 0;
+        _ = await TestingProtocol.ReadAsync<TestingRelayLaunch>(input, cancellation.Token);
+        Assert.That(await TestingProtocol.ReadAsync<TestingRelayCommand>(input, cancellation.Token),
+            Is.EqualTo(new TestingRelayCommand(TestingRelayProtocol.Version, TestingRelayCommandKind.Observe,
+                new TestingRequest("first"))));
+        Assert.That(await TestingProtocol.ReadAsync<TestingRelayCommand>(input, cancellation.Token),
+            Is.EqualTo(new TestingRelayCommand(TestingRelayProtocol.Version, TestingRelayCommandKind.Ping)));
+        Assert.That(await TestingProtocol.ReadAsync<TestingRelayCommand>(input, cancellation.Token),
+            Is.EqualTo(new TestingRelayCommand(TestingRelayProtocol.Version, TestingRelayCommandKind.Finish)));
+        Assert.That(input.Position, Is.EqualTo(input.Length));
+    }
+
+    [Test]
+    public async Task AdmittedHeartbeatTimesOutWithoutPongAndClosesFurtherExchanges()
+    {
+        using var input = new MemoryStream();
+        using var output = new QueuedReadStream();
+        using var lifetime = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var relay = new WslgTestRelay(input, output);
+        Task pump = relay.PumpAsync(lifetime.Token);
+        var launch = new TestingRelayLaunch(TestingRelayProtocol.Version, "/tmp/app", "/tmp", [],
+            "gubb-test-pipe", "session", "secret", "0123456789abcdef0123456789abcdef");
+
+        await output.WriteFrameAsync(new TestingRelayReply(TestingRelayProtocol.Version,
+            TestingRelayReplyKind.Ready, 73), lifetime.Token);
+        await relay.StartAsync(launch, lifetime.Token);
+
+        MethodInfo exchange = typeof(WslgTestRelay).GetMethod("ExchangeAsync", BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException("The existing exchange method is unavailable.");
+        TimeSpan heartbeatTimeout = TimeSpan.FromMilliseconds(250);
+        long beforeHeartbeat = input.Length;
+        var heartbeat = (Task<TestingRelayReply>)exchange.Invoke(relay,
+            [TestingRelayCommandKind.Ping, TestingRelayReplyKind.Pong, null, lifetime.Token, heartbeatTimeout])!;
+        Assert.That(SpinWait.SpinUntil(() => input.Length > beforeHeartbeat, TimeSpan.FromSeconds(2)), Is.True,
+            "The heartbeat timeout must begin only after its Ping frame is admitted.");
+        long heartbeatFrameLength = input.Length;
+
+        OperationCanceledException? timeout = await Assert.CatchAsync<OperationCanceledException>(async () => await heartbeat);
+        Assert.That(timeout, Is.Not.Null);
+        Assert.That(lifetime.IsCancellationRequested, Is.False,
+            "The exchange timeout must be distinct from the caller's still-live lifetime token.");
+        Assert.That(input.Length, Is.EqualTo(heartbeatFrameLength), "A timed-out exchange must not write another frame.");
+
+        var refused = (Task<TestingRelayReply>)exchange.Invoke(relay,
+            [TestingRelayCommandKind.Observe, TestingRelayReplyKind.Observation, new TestingRequest("after-timeout"),
+                lifetime.Token, null])!;
+        InvalidOperationException? closed = await Assert.ThrowsAsync<InvalidOperationException>(async () => await refused);
+        Assert.That(closed, Is.Not.Null);
+        Assert.That(closed!.Message, Is.EqualTo("The previous WSL relay exchange did not complete."));
+        Assert.That(input.Length, Is.EqualTo(heartbeatFrameLength), "The closed-exchange latch must refuse before writing.");
+
+        await relay.FinishAsync(lifetime.Token);
+        var terminal = new TestingRelayTerminal(TestingRelayChildStatus.Exited, 0, "child exit", null, [], "", "");
+        await output.WriteFrameAsync(new TestingRelayReply(TestingRelayProtocol.Version,
+            TestingRelayReplyKind.Terminal, 73, Terminal: terminal), lifetime.Token);
+        await pump;
+
+        Assert.That(relay.TransportFailure, Is.Null);
+        input.Position = 0;
+        _ = await TestingProtocol.ReadAsync<TestingRelayLaunch>(input, lifetime.Token);
+        Assert.That(await TestingProtocol.ReadAsync<TestingRelayCommand>(input, lifetime.Token),
+            Is.EqualTo(new TestingRelayCommand(TestingRelayProtocol.Version, TestingRelayCommandKind.Ping)));
+        Assert.That(await TestingProtocol.ReadAsync<TestingRelayCommand>(input, lifetime.Token),
             Is.EqualTo(new TestingRelayCommand(TestingRelayProtocol.Version, TestingRelayCommandKind.Finish)));
         Assert.That(input.Position, Is.EqualTo(input.Length));
     }

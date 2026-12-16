@@ -81,9 +81,9 @@ internal static class BindingLifetimeCheck
                 "wrong-thread operation mutated slot state"));
 
             // Detaching controls from the logical tree does not retire their explicit slot assignments.
-            root.Remove(first.Label); root.Remove(second.Label);
+            root.RemoveChild(first.Label); root.RemoveChild(second.Label);
             Require(sameIdReplacement.SubscriberCount == 1 && b2.SubscriberCount == 1, "tree detach paused a slot binding");
-            root.Add(first.Label); root.Add(second.Label);
+            root.AddChild(first.Label); root.AddChild(second.Label);
         }
         finally
         {
@@ -97,8 +97,8 @@ internal static class BindingLifetimeCheck
         Check("active-binding-bound", () => Require(peakActiveBindings <= 2, "more than two bindings were active after an assignment"));
         Check("getter-replacement-skips-stale-setter", CheckGetterReplacement);
         Check("getter-disposal-skips-target", CheckGetterTargetDisposal);
-        Check("getter-failure-disconnects", () => CheckFailure(getterFailure: true));
-        Check("setter-failure-disconnects", () => CheckFailure(getterFailure: false));
+        Check("getter-failure-retains-binding", () => CheckFailure(getterFailure: true));
+        Check("setter-failure-retains-binding", () => CheckFailure(getterFailure: false));
         Console.WriteLine($"{{\"Type\":\"summary\",\"Passed\":{12 - failures},\"Failed\":{failures},\"PeakActiveBindings\":{peakActiveBindings},\"GetterCalls\":{reads.Getter},\"FormatterCalls\":{reads.Formatter},\"TargetWrites\":{reads.TargetWrites}}}");
         return failures == 0 ? 0 : 1;
 
@@ -174,11 +174,23 @@ internal static class BindingLifetimeCheck
                 Exception? caught = null;
                 try { model.Name = "committed"; } catch (Exception error) { caught = error; }
                 Require(ReferenceEquals(caught, sentinel), "binding did not propagate the original failure instance");
-                Require(model.Name == "committed" && model.SubscriberCount == 0, "failure rolled back the model or retained its subscription");
+                Require(model.Name == "committed" && model.SubscriberCount == 1, "failure rolled back the model or retired the established binding");
                 Require(target.Text == (getterFailure ? "before" : "committed"), "failure target state did not match the setter execution");
+                Require(getters == 2 && setters == (getterFailure ? 1 : 2), "failure call counts did not match the initial transfer and one failed update");
+
                 int afterFailureGetters = getters, afterFailureSetters = setters;
+                armed = false;
+                model.Name = "recovered";
+                Require(target.Text == "recovered" && model.SubscriberCount == 1,
+                    "the established binding did not update after the callback error");
+                Require(getters == afterFailureGetters + 1 && setters == afterFailureSetters + 1,
+                    "recovery did not perform exactly one getter and setter call");
+
+                binding.Dispose();
+                Require(model.SubscriberCount == 0, "disposing the binding retained its model subscription");
+                int afterDisposeGetters = getters, afterDisposeSetters = setters;
                 model.Notify(nameof(LifetimeModel.Name)); model.Notify(null); model.Notify(string.Empty);
-                Require(getters == afterFailureGetters && setters == afterFailureSetters, "disconnected binding did work after failure");
+                Require(getters == afterDisposeGetters && setters == afterDisposeSetters, "disposed binding did work after notification");
             }
             finally { binding?.Dispose(); target.Dispose(); }
         }
@@ -213,7 +225,7 @@ internal static class BindingLifetimeCheck
         private bool _disposed;
         internal Label Label { get; } = new();
 
-        internal BindingSlot(UiRoot root, LifetimeCounts counts) { _root = root; _counts = counts; root.Add(Label); }
+        internal BindingSlot(UiRoot root, LifetimeCounts counts) { _root = root; _counts = counts; root.AddChild(Label); }
 
         internal void Assign(LifetimeModel? item)
         {
@@ -253,7 +265,7 @@ internal static class BindingLifetimeCheck
             _binding = null;
             _item = null;
             binding?.Dispose();
-            _root.Remove(Label);
+            _root.RemoveChild(Label);
             Label.Dispose();
         }
 

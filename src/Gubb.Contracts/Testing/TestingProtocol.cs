@@ -2,7 +2,7 @@ using System.Buffers.Binary;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace Gubb.Testing.Protocol;
+namespace Gubb.UiPilot.Protocol;
 
 internal static class TestingProtocol
 {
@@ -448,6 +448,7 @@ internal sealed record TestingControlValue(string Kind, bool? IsChecked = null, 
     decimal? DecimalValue = null, decimal? DecimalMinimum = null, decimal? DecimalMaximum = null,
     decimal? Increment = null)
 {
+    public bool? IsIndeterminate { get; init; }
     public int? SelectedIndex { get; init; }
     public int? ItemCount { get; init; }
     public string? SelectedItem { get; init; }

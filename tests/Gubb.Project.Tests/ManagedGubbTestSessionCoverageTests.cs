@@ -1,5 +1,5 @@
-using Gubb.Testing;
-using Gubb.Testing.Protocol;
+using Gubb.UiPilot;
+using Gubb.UiPilot.Protocol;
 using Gubb.Controls;
 using Gubb.Hosting;
 using Gubb.Layout;
@@ -374,6 +374,129 @@ internal sealed class ManagedGubbTestSessionCoverageTests
     }
 
     [Test]
+    public async Task ObserveForCaseRetriesNotReadyAndPreservesExactElementSnapshot()
+    {
+        const string id = "workbench-status";
+        var session = new ScriptedSession(
+            new TestingObservation("not-ready", Detail: "layout pending"),
+            CaseElementObservation(id, "Saved locally", left: 12, top: 24, width: 180, height: 20));
+
+        GubbTestElementObservation actual = await new GubbTestWindow(session).ById(id)
+            .ObserveForCaseAsync(NoCancellation);
+
+        Assert.That(actual.Kind, Is.EqualTo("Label"));
+        Assert.That(actual.Text, Is.EqualTo("Saved locally"));
+        Assert.That(actual.Left, Is.EqualTo(12));
+        Assert.That(actual.Top, Is.EqualTo(24));
+        Assert.That(actual.Width, Is.EqualTo(180));
+        Assert.That(actual.Height, Is.EqualTo(20));
+        Assert.That(session.Requests.Select(request => request.Id), Is.EqualTo(new[] { id, id }));
+        Assert.That(session.Steps().Single().Phase, Is.EqualTo("complete"));
+        AssertNoGeometryInput(session);
+        session.VerifyScriptComplete();
+    }
+
+    [Test]
+    public async Task ComboBoxSelectionRetriesNotReadyAndPreservesCommittedSnapshot()
+    {
+        const string id = "gallery-choice";
+        var session = new ScriptedSession(
+            new TestingObservation("not-ready")
+            {
+                ControlStateProtocol = TestingProtocol.ControlStateProtocolName
+            },
+            ComboBoxSelectionObservation(id));
+
+        GubbTestComboBoxSelection actual = await new GubbTestWindow(session).ById(id)
+            .AsComboBox().ReadSelectionAsync(NoCancellation);
+
+        Assert.That((actual.SelectedIndex, actual.SelectedItem, actual.SelectedItemLength, actual.SelectedItemOmitted),
+            Is.EqualTo((1, "Second choice", 13, false)));
+        Assert.That(session.Requests.Select(request => (request.Id, request.ControlStateProtocol)),
+            Is.EqualTo(new[]
+            {
+                (id, TestingProtocol.ControlStateProtocolName),
+                (id, TestingProtocol.ControlStateProtocolName)
+            }));
+        AssertNoGeometryInput(session);
+        session.VerifyScriptComplete();
+    }
+
+    [TestCase("case-element")]
+    [TestCase("combo-selection")]
+    public async Task PendingElementObservationsStopAtTheExistingActionDeadline(string route)
+    {
+        const string id = "pending-target";
+        TestingObservation notReady = route == "case-element"
+            ? new TestingObservation("not-ready", Detail: "layout pending")
+            : new TestingObservation("not-ready", Detail: "layout pending")
+                { ControlStateProtocol = TestingProtocol.ControlStateProtocolName };
+        var session = new ScriptedSession(true, TimeSpan.FromMilliseconds(120), true, notReady);
+
+        TimeoutException? failure = await Assert.ThrowsAsync<TimeoutException>(async () =>
+            await ReadObservationAsync(session, route, id, NoCancellation));
+
+        Assert.That(failure!.Message, Does.Contain("timed out"));
+        Assert.That(session.Requests.Count, Is.GreaterThan(1));
+        Assert.That(session.Requests.Select(request => request.Id), Is.All.EqualTo(id));
+        Assert.That(session.Steps().Single().Status, Is.EqualTo("not-ready"));
+        AssertNoGeometryInput(session);
+        Assert.Throws<TimeoutException>(() => session.VerifyScriptComplete());
+    }
+
+    [TestCase("case-element")]
+    [TestCase("combo-selection")]
+    public async Task PendingElementObservationsHonourCallerCancellation(string route)
+    {
+        const string id = "pending-target";
+        TestingObservation notReady = route == "case-element"
+            ? new TestingObservation("not-ready", Detail: "layout pending")
+            : new TestingObservation("not-ready", Detail: "layout pending")
+                { ControlStateProtocol = TestingProtocol.ControlStateProtocolName };
+        var session = new ScriptedSession(true, TimeSpan.FromSeconds(2), true, notReady);
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(120));
+
+        await Assert.CatchAsync<OperationCanceledException>(async () =>
+            await ReadObservationAsync(session, route, id, cancellation.Token));
+
+        Assert.That(session.Requests.Count, Is.GreaterThan(0));
+        Assert.That(session.Requests.Select(request => request.Id), Is.All.EqualTo(id));
+        Assert.That(session.Steps().Single().Status, Is.EqualTo("not-ready"));
+        AssertNoGeometryInput(session);
+        Assert.Catch<OperationCanceledException>(() => session.VerifyScriptComplete());
+    }
+
+    [Test]
+    public async Task CaseObservationRefusesWrongElementOnceAndLatchesFailureWithoutInput()
+    {
+        const string id = "workbench-status";
+        var session = new ScriptedSession(CaseElementObservation("successor-status", "Wrong target"));
+
+        InvalidOperationException? failure = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await new GubbTestWindow(session).ById(id).ObserveForCaseAsync(NoCancellation));
+
+        Assert.That(failure!.Message, Does.Contain("different element ID"));
+        Assert.That(session.Requests, Has.Count.EqualTo(1));
+        AssertNoGeometryInput(session);
+        Assert.Throws<InvalidOperationException>(() => session.VerifyScriptComplete());
+    }
+
+    [Test]
+    public async Task ComboBoxSelectionRefusesWrongElementOnceAndLatchesFailureWithoutInput()
+    {
+        const string id = "gallery-choice";
+        var session = new ScriptedSession(ComboBoxSelectionObservation("successor-choice"));
+
+        InvalidOperationException? failure = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await new GubbTestWindow(session).ById(id).AsComboBox().ReadSelectionAsync(NoCancellation));
+
+        Assert.That(failure!.Message, Does.Contain("different element ID"));
+        Assert.That(session.Requests, Has.Count.EqualTo(1));
+        AssertNoGeometryInput(session);
+        Assert.Throws<InvalidOperationException>(() => session.VerifyScriptComplete());
+    }
+
+    [Test]
     public async Task ReadControlStatePreservesIdentityAndZeroSizeClippedGeometryWithoutText()
     {
         var session = new ScriptedSession(ControlObservation("ok", enabled: false, visible: false,
@@ -690,7 +813,7 @@ internal sealed class ManagedGubbTestSessionCoverageTests
         clipped.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(20));
         clipped.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(20));
         clipped.LocalStyle.Set(LayoutProperties.MarginLeft, 100d);
-        root.Add(clipped);
+        root.AddChild(clipped);
         using var coordinator = new ControlCoordinator(root, static () => { });
         coordinator.Update(new LogicalBounds(0, 0, 40, 40));
 
@@ -706,6 +829,41 @@ internal sealed class ManagedGubbTestSessionCoverageTests
     private static TestingObservation MissingControlObservation() =>
         new("missing", Window("owner", 1, "Owner") with { Revision = 9 })
         { ControlStateProtocol = TestingProtocol.ControlStateProtocolName };
+
+    private static TestingObservation CaseElementObservation(string observedId, string text,
+        double left = 12, double top = 24, double width = 180, double height = 20) =>
+        new("ok", Window("owner", 1, "Owner"), new TestingElement(observedId, "Label", null,
+            true, true, false, text, true, null, null, left, top, width, height));
+
+    private static TestingObservation ComboBoxSelectionObservation(string observedId) =>
+        new("ok", Window("owner", 1, "Owner") with { Revision = 9 },
+            new TestingElement(observedId, "ComboBox", null, true, true, false, null, false,
+                null, null, 0, 0, 100, 24))
+        {
+            ControlStateProtocol = TestingProtocol.ControlStateProtocolName,
+            ControlState = new TestingControlState(73, 2, 9, "owner", true, true, false, false,
+                new TestingBounds(0, 0, 100, 24), new TestingBounds(0, 0, 100, 24))
+            {
+                Value = new TestingControlValue("ComboBox")
+                {
+                    SelectedIndex = 1,
+                    ItemCount = 3,
+                    SelectedItem = "Second choice",
+                    SelectedItemLength = 13,
+                    SelectedItemOmitted = false,
+                    ContentRevision = 7
+                }
+            }
+        };
+
+    private static async Task ReadObservationAsync(ScriptedSession session, string route, string id,
+        CancellationToken token)
+    {
+        if (route == "case-element")
+            _ = await new GubbTestWindow(session).ById(id).ObserveForCaseAsync(token);
+        else
+            _ = await new GubbTestWindow(session).ById(id).AsComboBox().ReadSelectionAsync(token);
+    }
 
     private static TestingObservation ControlObservation(string status, bool enabled = true, bool visible = true,
         bool focused = false, bool pointerCandidateEligible = false, TestingBounds? bounds = null, TestingBounds? clip = null) =>
@@ -877,6 +1035,91 @@ internal sealed class ManagedGubbTestSessionCoverageTests
     }
 
     [Test]
+    public async Task PromptActionObservationWaitsForAnEmptyPendingReplyAndReturnsTheExactAction()
+    {
+        var session = new ScriptedSession(
+            new TestingObservation("not-ready"),
+            PromptActionObservation());
+
+        GubbTestPromptAction action = await new GubbTestWindow(session)
+            .ObservePromptActionAsync("ok", "OK", NoCancellation);
+
+        Assert.That(action.ActionId, Is.EqualTo("ok"));
+        Assert.That(action.Label, Is.EqualTo("OK"));
+        Assert.That(action.Identity, Is.EqualTo("prompt:12:0:4"));
+        Assert.That(action.ObservationElement.HitX, Is.EqualTo(48d));
+        Assert.That(action.ObservationElement.HitY, Is.EqualTo(63d));
+        Assert.That(action.ObservationElement.Left, Is.EqualTo(24d));
+        Assert.That(action.ObservationElement.Top, Is.EqualTo(50d));
+        Assert.That(action.ObservationElement.Width, Is.EqualTo(96d));
+        Assert.That(action.ObservationElement.Height, Is.EqualTo(28d));
+        Assert.That(session.Requests, Is.EqualTo(new[] { PromptActionRequest(), PromptActionRequest() }));
+        AssertNoGeometryInput(session);
+        session.VerifyScriptComplete();
+    }
+
+    [Test]
+    public async Task PromptActionObservationRejectsTerminalStaleWithoutRetry()
+    {
+        var session = new ScriptedSession(new TestingObservation("stale", Detail: "Prompt retired."));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await new GubbTestWindow(session).ObservePromptActionAsync("ok", "OK", NoCancellation));
+
+        Assert.That(session.Requests, Is.EqualTo(new[] { PromptActionRequest() }));
+        Assert.That(session.Steps().Single().Status, Is.EqualTo("stale"));
+        AssertNoGeometryInput(session);
+    }
+
+    [TestCase("detail")]
+    [TestCase("window")]
+    public async Task PromptActionObservationRejectsNotReadyThatCarriesFactsWithoutRetry(string attachedFact)
+    {
+        TestingObservation response = attachedFact == "detail"
+            ? new TestingObservation("not-ready", Detail: "Still pending.")
+            : new TestingObservation("not-ready", Window("owner", 41, "Owner"));
+        var session = new ScriptedSession(response);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await new GubbTestWindow(session).ObservePromptActionAsync("ok", "OK", NoCancellation));
+
+        Assert.That(session.Requests, Is.EqualTo(new[] { PromptActionRequest() }));
+        Assert.That(session.Steps().Single().Status, Is.EqualTo("not-ready"));
+        AssertNoGeometryInput(session);
+    }
+
+    [Test]
+    public async Task PromptActionObservationHonoursItsActionDeadlineForPersistentEmptyPendingReplies()
+    {
+        var session = new ScriptedSession(true, TimeSpan.FromMilliseconds(120), true,
+            new TestingObservation("not-ready"));
+
+        await Assert.ThrowsAsync<TimeoutException>(async () =>
+            await new GubbTestWindow(session).ObservePromptActionAsync("ok", "OK", NoCancellation));
+
+        Assert.That(session.Requests.Count, Is.GreaterThan(1));
+        Assert.That(session.Requests, Is.All.EqualTo(PromptActionRequest()));
+        Assert.That(session.Steps().Single().Status, Is.EqualTo("not-ready"));
+        AssertNoGeometryInput(session);
+    }
+
+    [Test]
+    public async Task PromptActionObservationHonoursCallerCancellationWhileWaiting()
+    {
+        var session = new ScriptedSession(true, TimeSpan.FromSeconds(2), true,
+            new TestingObservation("not-ready"));
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
+
+        await Assert.CatchAsync<OperationCanceledException>(async () =>
+            await new GubbTestWindow(session).ObservePromptActionAsync("ok", "OK", cancellation.Token));
+
+        Assert.That(session.Requests.Count, Is.GreaterThan(0));
+        Assert.That(session.Requests, Is.All.EqualTo(PromptActionRequest()));
+        Assert.That(session.Steps().Single().Status, Is.EqualTo("not-ready"));
+        AssertNoGeometryInput(session);
+    }
+
+    [Test]
     public void FilePickerGeneratedPartLocatorsMatchSupportedPartsAndExactActions()
     {
         TestingRequest location = ScriptedSession.MakeElementRequest(
@@ -912,6 +1155,24 @@ internal sealed class ManagedGubbTestSessionCoverageTests
 
     private static TestingWindow Window(string id, long handle, string title) =>
         new(id, handle, "memory", "memory", "memory", title, 1, 0, 0, 400, 300, 400, 300, 1, true);
+
+    private static TestingRequest PromptActionRequest() => new("gubb-dialog-prompt-action")
+    {
+        DialogPart = "PromptAction",
+        DialogLabel = "OK",
+        DialogActionId = "ok"
+    };
+
+    private static TestingObservation PromptActionObservation() =>
+        new("ok", Window("owner", 41, "Owner") with { Host = "Win32" },
+            new TestingElement("gubb-dialog-prompt-action", "Button", null, true, true, false, null, false,
+                48, 63, 24, 50, 96, 28)
+            {
+                DialogPartIdentity = "prompt:12:0:4",
+                PromptActionCandidate = true,
+                PromptActionAdmitted = true,
+                PromptActionId = "ok"
+            });
 
     private static TestingObservation GeometryObservation(string status, TestingWindow window) =>
         new(status, window);

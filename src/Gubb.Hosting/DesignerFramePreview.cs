@@ -131,7 +131,7 @@ internal sealed class DesignerFramePreview : Control
             CaptionLayout captionLayout = _captionLayoutResolver.Resolve(selectedSheets);
             double border = maximised ? 0 : UiFrameChromeLayout.DrawnFrameBorder;
             FrameThemePalette palette = _sampler.Sample(selectedSheets, UiNativeTargetKind.Win32, active,
-                hoveredButton, pressedButton, clientBounds.Width, clientBounds.Height, captionLayout);
+                hoveredButton, pressedButton, clientBounds.Width, clientBounds.Height, captionLayout, maximised);
 
             (candidateGeometry, candidateFrame, candidateSurfaceBounds, candidateClientBounds) =
                 CreateFrameSnapshot(clientBounds, scale, title, active, maximised, hoveredButton,
@@ -164,7 +164,7 @@ internal sealed class DesignerFramePreview : Control
             : EmptyDesignerFrameDrawing.Instance;
     }
 
-    protected override void DisposeCore()
+    internal override void ReleaseOwnedResources()
     {
         VerifyCreationThread();
         Exception? failure = null;
@@ -175,9 +175,15 @@ internal sealed class DesignerFramePreview : Control
         {
             failure = failure is null ? error : new AggregateException(failure, error);
         }
-        base.DisposeCore();
+        try { base.ReleaseOwnedResources(); }
+        catch (Exception error)
+        {
+            failure = failure is null ? error : new AggregateException(failure, error);
+        }
         if (failure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
     }
+
+    protected override void DisposeCore() => base.DisposeCore();
 
     private void VerifyAdapterThread()
     {
@@ -233,7 +239,7 @@ internal sealed class DesignerFramePreview : Control
     private sealed record DesignerFrameDrawing(UiGeometrySnapshot Geometry, UiFrameSnapshot Frame) : ControlDrawing
     {
         internal override void Draw(IControlDrawingContext context, double width, double height) =>
-            context.DrawPreviewFrame(new CapturedDesignerFrame(Geometry, Frame), width, height, null, null);
+            context.DrawPreviewFrame(new CapturedDesignerFrame(Geometry, Frame), width, height);
     }
 
     private sealed record CapturedDesignerFrame(UiGeometrySnapshot Geometry, UiFrameSnapshot Frame)

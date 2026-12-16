@@ -4,12 +4,11 @@ using Gubb.Layout;
 using Gubb.Styling;
 using Gubb.Compilation;
 using Gubb.Ui;
-using Gubb.Testing.Protocol;
 
 namespace Gubb.Ui;
 
 internal sealed record MenuAction(string Label, bool Enabled, Action? Invoke, MenuAction[]? Children = null,
-    bool IsChecked = false, bool IsSeparator = false)
+    bool IsChecked = false, bool IsSeparator = false, bool IsCheckable = false)
 {
     internal bool IsSubmenu => Children is not null;
 }
@@ -17,7 +16,6 @@ internal sealed record MenuAction(string Label, bool Enabled, Action? Invoke, Me
 internal enum MenuRoute { ContinueContent, Consumed, SubmenuOpened, Dismissed, DismissedContinueNative, Invoke, PreviousHeader, NextHeader }
 internal readonly record struct MenuRouteResult(MenuRoute Route, Action? Action = null, long SessionVersion = 0);
 internal enum MenuInvocation { Pointer, Keyboard }
-internal enum TestingMenuActionValidation { Refused, AwaitingPointer, Admitted }
 internal enum MenuOpenResult { Opened, Busy, Unavailable, InvalidTarget, NoItems, InsufficientRoom }
 internal readonly record struct MenuHostFacts(bool HostAlive, bool AcceptingInput, bool KeyboardFocused,
     bool NativeGestureActive, bool NativeInputBlocked, bool MainCoordinatorCurrent, long GeometryRevision);
@@ -26,69 +24,171 @@ internal sealed record MenuOperationContext(ControlCoordinator MainCoordinator, 
     Func<MenuHostFacts> ReadHostFacts, Action UpdateMainLayout, Action EndNativeOwnership, Action ReleasePointerCapture,
     Action RequestRepaint, Func<bool>? ValidateOpeningActivation = null, long OperationSerial = 0,
     Func<ControlCoordinator.MenuSuspension, bool>? ValidateOpeningSuspension = null,
-    Func<ControlCoordinator.MenuSuspension, ControlCoordinator.MenuHeaderReconcileRetirement>? RetireInvalidMenuTarget = null);
+    Func<ControlCoordinator.MenuSuspension, ControlCoordinator.MenuHeaderReconcileRetirement>? RetireInvalidMenuTarget = null,
+    Func<Control?, long, bool>? ValidateOpeningFocus = null,
+    Func<LogicalBounds, LogicalBounds?>? ResolvePlacementBounds = null);
 
 internal sealed class ContextMenuSession : IDisposable
 {
     private readonly record struct MenuMetrics(double RowStride, double ButtonFaceHeight, double PanePadding,
-        double PreferredPaneWidth, double ScrollbarGutterExtra)
+        double PreferredPaneWidth, double ScrollbarWidth, double SeparatorLeftInset, double SeparatorRightInset,
+        double SeparatorThickness, double PaneBorderHorizontal, double PaneBorderVertical)
     {
-        internal static bool TryCapture(out MenuMetrics metrics)
+        internal static bool TryCapture(LogicalBounds viewport, IReadOnlyList<StyleSheet> themes,
+            IReadOnlyList<StyleSheet> authors, out MenuMetrics metrics)
         {
             metrics = default;
-            if (!TryPixels(FrameworkStyleDefaults.ContextMenuRowStride, out double rowStride) ||
-                !TryPixels(FrameworkStyleDefaults.ContextMenuButtonFaceHeight, out double buttonFaceHeight) ||
-                !TryPositiveNumber(FrameworkStyleDefaults.ContextMenuPanePadding, out double panePadding) ||
-                !TryPixels(FrameworkStyleDefaults.ContextMenuPreferredPaneWidth, out double preferredPaneWidth) ||
-                !TryPixels(FrameworkStyleDefaults.ContextMenuScrollbarGutterExtra, out double scrollbarGutterExtra) ||
-                buttonFaceHeight > rowStride || panePadding * 2 >= preferredPaneWidth ||
-                !double.IsFinite(rowStride + panePadding * 2)) return false;
-            metrics = new(rowStride, buttonFaceHeight, panePadding, preferredPaneWidth, scrollbarGutterExtra);
+            if (viewport.Width <= 0 || viewport.Height <= 0 || !double.IsFinite(viewport.Width) || !double.IsFinite(viewport.Height))
+                return false;
+
+            var root = new UiRoot();
+            try
+            {
+                root.AddClass("gubb-popup");
+                root.AddClass("gubb-context-menu-popup");
+                if (themes.Count > 0) root.AddClass("gubb-popup-themed");
+                root.SetThemeStyleSheets([MenuFallbackTheme.Sheet, .. themes]);
+                root.SetStyleSheets(authors);
+                var pane = new UiElement();
+                pane.AddClass("gubb-context-menu-pane");
+                pane.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Grid);
+                pane.LocalStyle.Set(LayoutProperties.BoxSizing, LayoutBoxSizing.BorderBox);
+                var viewportNode = new ScrollViewport();
+                viewportNode.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+                viewportNode.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+                var column = new UiElement();
+                column.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+                var item = new Button("");
+                item.SetFrameworkThemeFace(false);
+                item.AddClass("menu-item");
+                item.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+                item.LocalStyle.Set(LayoutProperties.BoxSizing, LayoutBoxSizing.BorderBox);
+                item.LocalStyle.Set(LayoutProperties.MarginLeft, 0d);
+                item.LocalStyle.Set(LayoutProperties.MarginRight, 0d);
+                item.LocalStyle.Set(LayoutProperties.MarginTop, 0d);
+                item.LocalStyle.Set(LayoutProperties.PaddingTop, 0d);
+                item.LocalStyle.Set(LayoutProperties.PaddingBottom, 0d);
+                var separator = new MenuSeparatorControl();
+                separator.AddClass("menu-separator");
+                separator.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+                separator.LocalStyle.Set(LayoutProperties.BoxSizing, LayoutBoxSizing.BorderBox);
+                separator.LocalStyle.Set(LayoutProperties.MarginLeft, 0d);
+                separator.LocalStyle.Set(LayoutProperties.MarginRight, 0d);
+                separator.LocalStyle.Set(LayoutProperties.MarginTop, 0d);
+                separator.LocalStyle.Set(LayoutProperties.MarginBottom, 0d);
+                separator.LocalStyle.Set(LayoutProperties.PaddingTop, 0d);
+                separator.LocalStyle.Set(LayoutProperties.PaddingBottom, 0d);
+                column.AddChild(item);
+                column.AddChild(separator);
+                var scrollbar = new ScrollBar(viewportNode);
+                scrollbar.AddClass("gubb-popup-scrollbar");
+                pane.AddChild(viewportNode);
+                pane.AddChild(scrollbar);
+                viewportNode.AddChild(column);
+                root.AddChild(pane);
+                _ = new StyleResolver().Update(root, viewport.Width, viewport.Height);
+
+                if (HasMetricDiagnostic(root, pane, "width", "padding", "padding-top", "padding-right", "padding-bottom", "padding-left",
+                        "border", "border-width", "border-left-width", "border-right-width", "border-top-width", "border-bottom-width") ||
+                    HasMetricDiagnostic(root, item, "height", "margin", "margin-bottom") ||
+                    HasMetricDiagnostic(root, scrollbar, "width") ||
+                    HasMetricDiagnostic(root, separator, "padding", "padding-left", "padding-right", "border", "border-width", "border-top", "border-top-width") ||
+                    !TryPixels(pane, LayoutProperties.Width, out double preferredPaneWidth) ||
+                    !TryPixels(item, LayoutProperties.Height, out double buttonFaceHeight) ||
+                    !TryNonNegative(item, LayoutProperties.MarginBottom, out double itemGap) ||
+                    !TryUniformPadding(pane, out double panePadding) ||
+                    !TryPixels(scrollbar, LayoutProperties.Width, out double scrollbarWidth, allowZero: true) ||
+                    !TryNonNegative(separator, LayoutProperties.PaddingLeft, out double separatorLeftInset) ||
+                    !TryNonNegative(separator, LayoutProperties.PaddingRight, out double separatorRightInset) ||
+                    !TryPixels(separator, LayoutProperties.BorderTopWidth, out double separatorThickness, allowZero: true)) return false;
+                double rowStride = buttonFaceHeight + itemGap;
+                (double paneBorderHorizontal, double paneBorderVertical) = BlockLayout.BorderExtents(pane);
+                if (!double.IsFinite(rowStride) || rowStride < buttonFaceHeight ||
+                    !double.IsFinite(paneBorderHorizontal) || !double.IsFinite(paneBorderVertical) ||
+                    panePadding * 2 + paneBorderHorizontal >= preferredPaneWidth ||
+                    !double.IsFinite(rowStride + panePadding * 2 + paneBorderVertical)) return false;
+                metrics = new(rowStride, buttonFaceHeight, panePadding, preferredPaneWidth, scrollbarWidth,
+                    separatorLeftInset, separatorRightInset, separatorThickness, paneBorderHorizontal, paneBorderVertical);
+                return true;
+            }
+            finally { root.Dispose(); }
+        }
+
+        private static bool TryPixels(UiElement element, StyleProperty<LayoutLength> property, out double value, bool allowZero = false)
+        {
+            value = 0;
+            if (!element.TryGetEffectiveStyle(property, out EffectiveStyle<LayoutLength> style)) return false;
+            LayoutLength length = style.Value;
+            value = length.Value;
+            return length.Kind == LayoutLengthKind.Pixels && double.IsFinite(value) && (allowZero ? value >= 0 : value > 0);
+        }
+
+        private static bool TryNonNegative(UiElement element, StyleProperty<double> property, out double value)
+        {
+            value = 0;
+            return element.TryGetEffectiveStyle(property, out EffectiveStyle<double> style) &&
+                (value = style.Value) >= 0 && double.IsFinite(value);
+        }
+
+        private static bool TryUniformPadding(UiElement element, out double value)
+        {
+            value = 0;
+            if (!TryNonNegative(element, LayoutProperties.PaddingTop, out double top) ||
+                !TryNonNegative(element, LayoutProperties.PaddingRight, out double right) ||
+                !TryNonNegative(element, LayoutProperties.PaddingBottom, out double bottom) ||
+                !TryNonNegative(element, LayoutProperties.PaddingLeft, out double left) ||
+                top != right || top != bottom || top != left) return false;
+            value = top;
             return true;
         }
 
-        private static bool TryPixels(StyleDeclaration<LayoutLength> declaration, out double value)
-        {
-            LayoutLength length = declaration.Value.Value;
-            value = length.Value;
-            return declaration.Value.Keyword == StyleKeyword.Value && length.Kind == LayoutLengthKind.Pixels &&
-                double.IsFinite(value) && value > 0;
-        }
-
-        private static bool TryPositiveNumber(StyleDeclaration<double> declaration, out double value)
-        {
-            value = declaration.Value.Value;
-            return declaration.Value.Keyword == StyleKeyword.Value && double.IsFinite(value) && value > 0;
-        }
+        private static bool HasMetricDiagnostic(UiRoot root, UiElement element, params string[] properties) =>
+            root.StyleDiagnosticsTruncated || root.StyleDiagnostics.Any(diagnostic =>
+                ReferenceEquals(diagnostic.Element, element) && properties.Contains(diagnostic.PropertyName, StringComparer.Ordinal));
     }
 
     private sealed class MenuSeparatorControl : Control
     {
-        internal MenuSeparatorControl() => IsTabStop = false;
+        private readonly MenuMetrics? _metrics;
+        internal MenuSeparatorControl(MenuMetrics? metrics = null) { _metrics = metrics; IsTabStop = false; }
 
         internal override ContentMeasurement MeasureContent(ContentMeasurementContext context, double availableWidth) => new(0, 0, 0);
 
         internal override ControlDrawing CaptureDrawing(ControlDrawingCaptureContext context = default)
         {
-            RgbColor foreground = TryGetEffective(StyleProperties.Color, out EffectiveStyle<RgbColor> color)
+            RgbColor foreground = TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> color)
                 ? color.Value : FrameworkStyleDefaults.Foreground;
-            return new MenuSeparatorDrawing(foreground);
+            MenuMetrics metrics = _metrics ?? default;
+            return new MenuSeparatorDrawing(foreground, metrics.SeparatorThickness);
         }
     }
 
-    private sealed record MenuSeparatorDrawing(RgbColor Foreground) : ControlDrawing
+    private sealed class MenuActionButton(string caption) : Button(caption)
+    {
+        internal override ControlDrawing CaptureDrawing(ControlDrawingCaptureContext context = default)
+        {
+            ControlDrawing drawing = base.CaptureDrawing(context);
+            return CheckState.HasValue && drawing is ButtonDrawing button
+                ? button with { UseChoiceMarkerBounds = true }
+                : drawing;
+        }
+    }
+
+    private sealed record MenuSeparatorDrawing(RgbColor Foreground, double Thickness) : ControlDrawing
     {
         internal override void Draw(IControlDrawingContext context, double width, double height) =>
-            context.FillRectangle(new LogicalBounds(8, Math.Max(0, (height - 1) / 2), Math.Max(0, width - 16), 1), Foreground);
+            context.FillRectangle(new LogicalBounds(0, Math.Max(0, (height - Thickness) / 2),
+                Math.Max(0, width), Thickness), Foreground);
     }
 
     private MenuAction[] _actions = [];
     private readonly Func<(Control? Control, long AttachmentVersion), MenuAction[]> _actionSupplier;
     private readonly Func<IReadOnlyList<StyleSheet>?> _themeSupplier;
+    private readonly Func<IReadOnlyList<StyleSheet>?> _authorSupplier;
     private readonly Action _changed;
     private readonly PlainTextPreparer? _prepareText;
     private readonly TextContentMeasurer? _measureText;
-    private readonly Control _target;
+    private readonly UiElement _target;
     private readonly bool _menuBarHeader;
     private readonly long _targetRegistrationId;
     private UiRoot? _root;
@@ -115,6 +215,7 @@ internal sealed class ContextMenuSession : IDisposable
     private long _selectionRevision;
     private int _pendingPointerAction = -1;
     private IReadOnlyList<StyleSheet> _themeSnapshot;
+    private IReadOnlyList<StyleSheet> _authorSnapshot;
     private MenuMetrics? _menuMetrics;
     private bool _busy;
     private bool _opening;
@@ -134,13 +235,19 @@ internal sealed class ContextMenuSession : IDisposable
     private long _openingInteractionGeneration;
     private LogicalBounds _targetBoundsSnapshot;
     private LogicalBounds _targetClipSnapshot;
+    private LogicalBounds _placementBounds;
     private (Control? Control, long AttachmentVersion) _savedFocus;
     private readonly HashSet<MenuPointerButton> _consumedReleases = [];
     private ControlCoordinator? _lastPointerCoordinator;
-    private static ReadOnlySpan<double> TestingMenuHitFractions => [0.5, 0.25, 0.75];
+    private sealed record TestingRowReceipt(ContextMenuSession Owner, long SessionVersion, long OperationSerial, long RegistrationId,
+        long TargetAttachment, int Level, int Index, ControlCoordinator Controls, Control Row, MenuAction Action,
+        long PaneGeneration, int PaneOpenerIndex, long ChildGeneration, int? ChildOpenerIndex,
+        bool HasOpenSubmenu, LogicalBounds PaneBounds, LogicalBounds? ChildBounds,
+        LogicalBounds Bounds, LogicalBounds Clip, long RowAttachment);
 
     internal LogicalBounds Bounds { get; private set; }
     internal ControlCoordinator? Controls => _controls;
+    internal ControlCoordinator? ChildControls => _childControls;
     internal bool IsOpen => _controls is not null && !_busy;
     internal bool HasOpenSubmenu => _childControls is not null;
     internal bool IsTestingSnapshotReady => IsOpen && _controls?.HasCompletedObservationLayout == true &&
@@ -150,7 +257,7 @@ internal sealed class ContextMenuSession : IDisposable
     internal bool IsEnabledSubmenuSelected => !_busy && _childControls is null && _controls is not null &&
         (uint)_selected < (uint)_actions.Length && _actions[_selected].Enabled && _actions[_selected].IsSubmenu;
     internal bool IsOpening => _busy && _opening;
-    internal Control Target => _target;
+    internal UiElement Target => _target;
     internal long TargetRegistrationId => _targetRegistrationId;
     internal long TargetAttachment => _targetAttachment;
     internal long GeometryRevision => _geometryRevision;
@@ -158,239 +265,211 @@ internal sealed class ContextMenuSession : IDisposable
     internal (Control? Control, long AttachmentVersion) SavedFocus => _savedFocus;
     internal long OperationSerial => _suspension?.OperationSerial ?? 0;
     internal ControlCoordinator.MenuSuspension? Suspension => _suspension;
-    internal (double X, double Y)? TestingObservedPointer
+    internal (double X, double Y)? ReadTestingObservedPointer()
     {
-        get
-        {
-            ControlCoordinator? controls = _lastPointerCoordinator;
-            if (controls is null || (!ReferenceEquals(controls, _controls) && !ReferenceEquals(controls, _childControls))) return null;
-            return controls.ObservedPointer;
-        }
+        ControlCoordinator? controls = _lastPointerCoordinator;
+        return controls is null || (!ReferenceEquals(controls, _controls) && !ReferenceEquals(controls, _childControls))
+            ? null : controls.ObservedPointer;
     }
-    internal ControlCoordinator? TestingObservedPointerCoordinator => _lastPointerCoordinator;
+
+    internal bool OwnsTestingMenuHit(object receipt, double x, double y)
+    {
+        if (receipt is not TestingRowReceipt row || !IsTestingReceiptCurrent(row, out _, validateHost: false) ||
+            row.Level == 0 && row.ChildBounds is { } childBounds && childBounds.Contains(x, y)) return false;
+        bool hitOwned = row.Controls.TryGetActualHitPlacement(x, y, out Control? hit,
+            out LogicalBounds hitBounds, out LogicalBounds hitClip, out _, completedLayoutOnly: true) &&
+            ReferenceEquals(hit, row.Row) && hitBounds == row.Bounds && hitClip == row.Clip;
+        return hitOwned && IsTestingReceiptCurrent(row, out _, validateHost: false);
+    }
+
     internal bool IsTargetPlacementCurrent(ControlCoordinator coordinator) =>
-        coordinator.TryGetDisplayPlacement(_target, out LogicalBounds bounds, out LogicalBounds clip) &&
+        TryGetTargetPlacement(coordinator, out LogicalBounds bounds, out LogicalBounds clip) &&
         bounds == _targetBoundsSnapshot && clip == _targetClipSnapshot;
 
-    internal TestingMenuSnapshot? SnapshotForTesting(string? headerId, bool includePaneIdentity = false)
+    private bool TryGetTargetPlacement(ControlCoordinator coordinator, out LogicalBounds bounds, out LogicalBounds clip)
     {
-        if (_disposed || _busy || !IsOpen || _controls is not { } controls) return null;
-        var positioned = new List<(double Top, double Left, TestingMenuRow Row)>(
-            (int)Math.Min(64L, (long)_actions.Length + _childActions.Length));
-        int totalLabelLength = 0;
-        if (!AppendRows(positioned, controls, _buttons, _actions, Bounds, 0, _selected, _sessionVersion, -1,
-            includePaneIdentity, ref totalLabelLength)) return null;
+        if (_target is Control control)
+            return coordinator.TryGetDisplayPlacement(control, out bounds, out clip);
+
+        if (!coordinator.TryGetDisplayPlacement(_target, out bounds, out clip) || _target.IsDisposed || !_target.IsEnabled)
+        {
+            bounds = clip = default;
+            return false;
+        }
+        return true;
+    }
+
+    internal bool TryGetTestingSnapshot(out PopupMenuTestingSnapshot? snapshot)
+    {
+        snapshot = null;
+        if (_disposed || _busy || !IsTestingSnapshotReady || _controls is null) return false;
+        long sessionVersion = _sessionVersion;
+        long operationSerial = OperationSerial;
+        long registrationId = _targetRegistrationId;
+        long targetAttachment = _targetAttachment;
+        long childGeneration = _childGeneration;
+        int? childOpener = _childControls is null ? null : _childOpenerIndex;
         bool hasChild = _childControls is not null;
-        if (hasChild)
-        {
-            if (_childControls is not { } childControls) return null;
-            if (!AppendRows(positioned, childControls, _childButtons, _childActions, _childBounds, 1, _childSelected,
-                _childGeneration, _childOpenerIndex, includePaneIdentity, ref totalLabelLength)) return null;
-        }
-        positioned.Sort(static (left, right) =>
-        {
-            int level = left.Row.Level.CompareTo(right.Row.Level);
-            if (level != 0) return level;
-            int top = left.Top.CompareTo(right.Top);
-            if (top != 0) return top;
-            int x = left.Left.CompareTo(right.Left);
-            return x != 0 ? x : left.Row.Index.CompareTo(right.Row.Index);
-        });
-        TestingMenuRow[] rows = positioned.Select(item => item.Row).ToArray();
-        var snapshot = new TestingMenuSnapshot(headerId, _sessionVersion, OperationSerial, hasChild, Array.AsReadOnly(rows));
-        return includePaneIdentity ? snapshot with
-        {
-            ChildGeneration = _childGeneration,
-            ChildOpenerIndex = hasChild ? _childOpenerIndex : null
-        } : snapshot;
-    }
-
-    private static bool AppendRows(List<(double Top, double Left, TestingMenuRow Row)> rows, ControlCoordinator controls, Control[] buttons,
-        MenuAction[] actions, LogicalBounds pane, int level, int selected, long paneGeneration, int paneOpenerIndex,
-        bool includePaneIdentity, ref int totalLabelLength)
-    {
-        int count = Math.Min(buttons.Length, actions.Length);
-        for (int i = 0; i < count; i++)
-        {
-            if (!controls.TryGetDisplayPlacement(buttons[i], out LogicalBounds bounds, out LogicalBounds clip,
-                completedLayoutOnly: true, requireEnabled: false)) continue;
-            LogicalBounds visible = bounds.Intersect(clip).Intersect(pane);
-            if (visible.Width <= 0 || visible.Height <= 0) continue;
-            MenuAction action = actions[i];
-            if (action.Label is null || rows.Count >= 256 || action.Label.Length > 512 ||
-                totalLabelLength > 2500 - action.Label.Length) return false;
-            totalLabelLength += action.Label.Length;
-            string kind = action.IsSeparator ? "separator" : action.IsSubmenu ? "submenu" : "action";
-            var row = new TestingMenuRow(i, level, action.Label, kind, action.Enabled, action.IsChecked, i == selected);
-            if (includePaneIdentity)
-                row = row with { PaneGeneration = paneGeneration, PaneOpenerIndex = paneOpenerIndex };
-            rows.Add((visible.Y, visible.X, row));
-        }
+        LogicalBounds? childBounds = hasChild ? _childBounds : null;
+        ControlCoordinator controls = _controls;
+        PopupMenuTestingRow[] rows = EnumerateTestingRows().ToArray();
+        if (_disposed || _busy || !IsTestingSnapshotReady || !ReferenceEquals(_controls, controls) ||
+            _sessionVersion != sessionVersion || OperationSerial != operationSerial || _targetRegistrationId != registrationId ||
+            _targetAttachment != targetAttachment || _target.IsDisposed || _target.AttachmentVersion != targetAttachment ||
+            _childGeneration != childGeneration ||
+            (_childControls is not null) != hasChild || (hasChild && (_childOpenerIndex != childOpener || _childBounds != childBounds)))
+            return false;
+        snapshot = new(sessionVersion, operationSerial, _targetRegistrationId, _targetAttachment,
+            hasChild, childGeneration, childOpener, childBounds, Array.AsReadOnly(rows));
         return true;
     }
 
-    internal bool TryGetTestingMenuActionPlacement(TestingMenuActionTarget target,
-        out TestingMenuRowPlacement? placement, out string? detail)
+    private IEnumerable<PopupMenuTestingRow> EnumerateTestingRows()
     {
-        placement = null;
-        detail = null;
-        if (!IsTestingMenuActionPathCurrent(target, out ControlCoordinator? controls, out Control? row,
-            out MenuAction? action, out LogicalBounds pane, out detail)) return false;
-        if (!controls!.TryGetDisplayPlacement(row!, out LogicalBounds bounds, out LogicalBounds clip,
-            completedLayoutOnly: true, requireEnabled: false))
-        {
-            detail = "The requested row has no committed display placement.";
-            return false;
-        }
+        if (_controls is not { } controls) yield break;
+        for (int index = 0; index < Math.Min(_buttons.Length, _actions.Length); index++)
+            if (TryCreateTestingRow(controls, _buttons, _actions, Bounds, 0, _selected, _sessionVersion, -1,
+                    index, out PopupMenuTestingRow? row) && IsTestingRowVisible(row!)) yield return row!;
+        if (_childControls is not { } childControls) yield break;
+        for (int index = 0; index < Math.Min(_childButtons.Length, _childActions.Length); index++)
+            if (TryCreateTestingRow(childControls, _childButtons, _childActions, _childBounds, 1, _childSelected,
+                    _childGeneration, _childOpenerIndex, index, out PopupMenuTestingRow? row) && IsTestingRowVisible(row!)) yield return row!;
+    }
+
+    private static bool IsTestingRowVisible(PopupMenuTestingRow row)
+    {
+        LogicalBounds visible = row.Bounds.Intersect(row.Clip).Intersect(row.PaneBounds);
+        return visible.Width > 0 && visible.Height > 0;
+    }
+
+    private bool TryCreateTestingRow(ControlCoordinator controls, Control[] buttons, MenuAction[] actions,
+        LogicalBounds pane, int level, int selected, long paneGeneration, int paneOpenerIndex, int index,
+        out PopupMenuTestingRow? observation)
+    {
+        observation = null;
+        if (!controls.TryGetDisplayPlacement(buttons[index], out LogicalBounds bounds, out LogicalBounds clip,
+                completedLayoutOnly: true, requireEnabled: false)) return false;
         LogicalBounds visible = bounds.Intersect(clip).Intersect(pane);
-        bool hasGeometry = double.IsFinite(bounds.X) && double.IsFinite(bounds.Y) && double.IsFinite(bounds.Width) &&
-            double.IsFinite(bounds.Height) && bounds.Width > 0 && bounds.Height > 0 &&
-            double.IsFinite(clip.X) && double.IsFinite(clip.Y) && double.IsFinite(clip.Width) && double.IsFinite(clip.Height);
-        bool isVisible = hasGeometry && visible.Width > 0 && visible.Height > 0;
-        (double X, double Y)? hitPoint = null;
-        if (action!.Enabled && !action.IsSeparator && isVisible)
-            hitPoint = FindTestingHit(controls, row!, visible, target.Level == 0 && _childControls is not null ? _childBounds : null);
-        placement = new TestingMenuRowPlacement(hasGeometry, isVisible, isVisible && bounds == visible,
-            bounds.X, bounds.Y, bounds.Width, bounds.Height, clip.X, clip.Y, clip.Width, clip.Height,
-            hitPoint?.X, hitPoint?.Y);
-        if (hitPoint is null)
-        {
-            detail = "The row has no hit point owned by its active popup coordinator.";
-            return false;
-        }
+        MenuAction action = actions[index];
+        var receipt = new TestingRowReceipt(this, _sessionVersion, OperationSerial, _targetRegistrationId,
+            _targetAttachment, level, index, controls, buttons[index], action, paneGeneration, paneOpenerIndex,
+            _childGeneration, _childControls is null ? null : _childOpenerIndex, _childControls is not null,
+            pane, _childControls is null ? null : _childBounds, bounds, clip, buttons[index].AttachmentVersion);
+        PopupTestingMenuRowKind kind = action.IsSeparator ? PopupTestingMenuRowKind.Separator :
+            action.IsSubmenu ? PopupTestingMenuRowKind.Submenu : PopupTestingMenuRowKind.Action;
+        observation = new(index, level, action.Label, kind,
+            action.Enabled, action.IsChecked, index == selected, action.Children is { Length: > 0 }, bounds, clip, pane,
+            _childControls is null ? null : _childBounds, paneGeneration, paneOpenerIndex, receipt);
         return true;
     }
 
-    internal TestingMenuActionValidation ValidateTestingMenuAction(TestingMenuActionTarget target, TestingMenuRowPlacement expectedPlacement,
-        double x, double y, out string? detail)
+    internal bool TryGetTestingMenuRow(PopupMenuTestingTarget target, out PopupMenuTestingRow? row,
+        out PopupTestingFailure failure)
     {
-        detail = null;
-        if (!TryGetTestingMenuActionPlacement(target, out TestingMenuRowPlacement? current, out detail) ||
-            current != expectedPlacement || !current!.FullyVisible || !double.IsFinite(x) || !double.IsFinite(y))
-        {
-            detail ??= "The row geometry changed, is clipped or has no hittable point.";
-            return TestingMenuActionValidation.Refused;
-        }
-        if (target.Level == 0 && _childControls is not null && _childBounds.Contains(x, y))
-        {
-            detail = "The child pane occludes the selected root row at the requested point.";
-            return TestingMenuActionValidation.Refused;
-        }
-        if (!IsTestingMenuActionPathCurrent(target, out ControlCoordinator? controls, out Control? row,
-            out _, out _, out detail)) return TestingMenuActionValidation.Refused;
-        if (!controls!.TryGetActualHitPlacement(x, y, out Control? hit, out LogicalBounds hitBounds,
-            out LogicalBounds hitClip, out _, completedLayoutOnly: true) || !ReferenceEquals(hit, row) ||
-            hitBounds.X != current.Left || hitBounds.Y != current.Top || hitBounds.Width != current.Width ||
-            hitBounds.Height != current.Height || hitClip.X != current.ClipLeft || hitClip.Y != current.ClipTop ||
-            hitClip.Width != current.ClipWidth || hitClip.Height != current.ClipHeight)
-        {
-            detail = "Another row or overlay owns the actual menu hit point.";
-            return TestingMenuActionValidation.Refused;
-        }
-        if (_operation is not { } operation || !IsHostCurrent(operation))
-        {
-            detail = "The registered menu route is no longer stable.";
-            return TestingMenuActionValidation.Refused;
-        }
-        ControlCoordinator expectedCoordinator = target.Level == 0 ? _controls! : _childControls!;
-        (double X, double Y)? observed = TestingObservedPointer;
-        if (observed is { } pointer && pointer.X == x && pointer.Y == y &&
-            !ReferenceEquals(TestingObservedPointerCoordinator, expectedCoordinator))
-        {
-            detail = "The requested point is currently owned by a different popup pane.";
-            return TestingMenuActionValidation.Refused;
-        }
-        if (observed is not { } exact || exact.X != x || exact.Y != y ||
-            !ReferenceEquals(TestingObservedPointerCoordinator, expectedCoordinator))
-        {
-            detail = "The expected popup coordinator has not yet observed the pointer at the requested row.";
-            return TestingMenuActionValidation.AwaitingPointer;
-        }
-        return TestingMenuActionValidation.Admitted;
-    }
-
-    private bool IsTestingMenuActionPathCurrent(TestingMenuActionTarget target, out ControlCoordinator? controls,
-        out Control? row, out MenuAction? action, out LogicalBounds pane, out string? detail)
-    {
-        controls = null;
         row = null;
-        action = null;
-        pane = default;
-        detail = null;
-        if (_disposed || _busy || !IsOpen || !IsTestingSnapshotReady || !_menuBarHeader ||
-            target.SessionVersion != _sessionVersion || target.OperationSerial != OperationSerial ||
-            target.RegistrationId != _targetRegistrationId || target.Attachment != _targetAttachment)
-        {
-            detail = "The registered menu or operation changed.";
-            return false;
-        }
+        failure = PopupTestingFailure.None;
+        if (!IsTestingSnapshotReady || _target.IsDisposed || _target.AttachmentVersion != _targetAttachment ||
+            target.SessionVersion != _sessionVersion ||
+            target.OperationSerial != OperationSerial || target.RegistrationId != _targetRegistrationId ||
+            target.Attachment != _targetAttachment)
+        { failure = PopupTestingFailure.SessionChanged; return false; }
+        if (target.ChildGeneration != _childGeneration || target.ChildOpenerIndex != (_childControls is null ? null : _childOpenerIndex) ||
+            target.HasOpenSubmenu != (_childControls is not null))
+        { failure = PopupTestingFailure.PaneChanged; return false; }
+        ControlCoordinator? controls;
         Control[] buttons;
         MenuAction[] actions;
+        LogicalBounds pane;
         long generation;
         int opener;
+        int selected;
         if (target.Level == 0)
         {
-            controls = _controls;
-            buttons = _buttons;
-            actions = _actions;
-            pane = Bounds;
-            generation = _sessionVersion;
-            opener = -1;
+            controls = _controls; buttons = _buttons; actions = _actions; pane = Bounds;
+            generation = _sessionVersion; opener = -1; selected = _selected;
         }
         else if (target.Level == 1)
         {
-            controls = _childControls;
-            buttons = _childButtons;
-            actions = _childActions;
-            pane = _childBounds;
-            generation = _childGeneration;
-            opener = _childOpenerIndex;
+            controls = _childControls; buttons = _childButtons; actions = _childActions; pane = _childBounds;
+            generation = _childGeneration; opener = _childOpenerIndex; selected = _childSelected;
         }
         else
-        {
-            detail = "The requested menu pane level is unsupported.";
-            return false;
-        }
-        bool hasChild = _childControls is not null;
-        if (target.ChildGeneration != _childGeneration || target.ChildOpenerIndex != (hasChild ? _childOpenerIndex : null) ||
-            target.HasOpenSubmenu != hasChild || target.PaneGeneration != generation || target.PaneOpenerIndex != opener ||
-            controls is null || (uint)target.Index >= (uint)Math.Min(buttons.Length, actions.Length))
-        {
-            detail = "The ordered menu pane path changed.";
-            return false;
-        }
-        action = actions[target.Index];
-        if (!action.Enabled || action.IsSeparator || action.Label is null ||
-            !string.Equals(action.Label, target.Label, StringComparison.Ordinal) ||
-            !string.Equals(action.IsSeparator ? "separator" : action.IsSubmenu ? "submenu" : "action", target.Kind, StringComparison.Ordinal) ||
-            action.IsSubmenu && (target.Level != 0 || action.Children is not { Length: > 0 }))
-        {
-            detail = "The requested row is missing, disabled, a separator or no longer matches its exact label and kind.";
-            return false;
-        }
-        row = buttons[target.Index];
-        if (_operation is not { } operation || !IsHostCurrent(operation) ||
-            !ReferenceEquals(controls, target.Level == 0 ? _controls : _childControls))
-        {
-            detail = "The registered menu route is no longer stable.";
-            return false;
-        }
+        { failure = PopupTestingFailure.UnsupportedPaneLevel; return false; }
+        if (controls is null || target.PaneGeneration != generation || target.PaneOpenerIndex != opener ||
+            (uint)target.Index >= (uint)Math.Min(buttons.Length, actions.Length))
+        { failure = PopupTestingFailure.PaneChanged; return false; }
+        if (!ReferenceEquals(controls, target.Level == 0 ? _controls : _childControls))
+        { failure = PopupTestingFailure.RouteChanged; return false; }
+        if (!TryCreateTestingRow(controls, buttons, actions, pane, target.Level, selected, generation, opener,
+                target.Index, out row))
+        { failure = PopupTestingFailure.PlacementMissing; return false; }
+        if (row!.Receipt is not TestingRowReceipt receipt || !IsTestingReceiptCurrent(receipt, out failure) ||
+            !IsTestingReceiptCurrent(receipt, out failure, validateHost: false))
+        { row = null; return false; }
         return true;
     }
 
-    private static (double X, double Y)? FindTestingHit(ControlCoordinator controls, Control target,
-        LogicalBounds visible, LogicalBounds? occluder)
+    internal PopupMenuTestingActionFacts ObserveTestingMenuAction(object receipt, double x, double y)
     {
-        foreach (double fy in TestingMenuHitFractions)
-        foreach (double fx in TestingMenuHitFractions)
+        if (receipt is not TestingRowReceipt row || !IsTestingReceiptCurrent(row, out _))
+            return new(false, false, false, false, PopupTestingObservedPane.None);
+        bool childOccluded = row.Level == 0 && row.ChildBounds is { } childBounds && childBounds.Contains(x, y);
+        bool hitOwned = !childOccluded && row.Controls.TryGetActualHitPlacement(x, y, out Control? hit,
+            out LogicalBounds hitBounds, out LogicalBounds hitClip, out _, completedLayoutOnly: true) &&
+            ReferenceEquals(hit, row.Row) && hitBounds == row.Bounds && hitClip == row.Clip;
+        bool hostCurrent = _operation is { } operation && IsHostCurrent(operation);
+        PopupTestingObservedPane observedPane = PopupTestingObservedPane.None;
+        ControlCoordinator? observedCoordinator = _lastPointerCoordinator;
+        if (observedCoordinator is not null &&
+            (ReferenceEquals(observedCoordinator, _controls) || ReferenceEquals(observedCoordinator, _childControls)))
         {
-            double x = visible.X + visible.Width * fx;
-            double y = visible.Y + visible.Height * fy;
-            if (occluder?.Contains(x, y) == true) continue;
-            if (controls.TryGetActualHitPlacement(x, y, out Control? hit, out _, out _, out _, completedLayoutOnly: true) &&
-                ReferenceEquals(hit, target)) return (x, y);
+            (double X, double Y)? observed = observedCoordinator.ObservedPointer;
+            if (observed is { } point && point.X == x && point.Y == y)
+            {
+                ControlCoordinator expected = row.Controls;
+                observedPane = ReferenceEquals(observedCoordinator, expected)
+                    ? PopupTestingObservedPane.Expected : PopupTestingObservedPane.Other;
+            }
         }
-        return null;
+        bool stillCurrent = IsTestingReceiptCurrent(row, out _, validateHost: false);
+        return new(stillCurrent, hitOwned && stillCurrent, childOccluded, hostCurrent && stillCurrent,
+            stillCurrent ? observedPane : PopupTestingObservedPane.None);
+    }
+
+    private bool IsTestingReceiptCurrent(TestingRowReceipt receipt, out PopupTestingFailure failure,
+        bool validateHost = true)
+    {
+        failure = PopupTestingFailure.None;
+        if (!ReferenceEquals(receipt.Owner, this) || _disposed || _busy || !IsOpen || !IsTestingSnapshotReady ||
+            receipt.SessionVersion != _sessionVersion ||
+            receipt.OperationSerial != OperationSerial || receipt.RegistrationId != _targetRegistrationId ||
+            receipt.TargetAttachment != _targetAttachment)
+        { failure = PopupTestingFailure.SessionChanged; return false; }
+        if (receipt.ChildGeneration != _childGeneration || receipt.ChildOpenerIndex != (_childControls is null ? null : _childOpenerIndex) ||
+            receipt.HasOpenSubmenu != (_childControls is not null) || receipt.ChildBounds != (_childControls is null ? null : _childBounds))
+        { failure = PopupTestingFailure.PaneChanged; return false; }
+        ControlCoordinator? controls = receipt.Level == 0 ? _controls : receipt.Level == 1 ? _childControls : null;
+        Control[] buttons = receipt.Level == 0 ? _buttons : _childButtons;
+        MenuAction[] actions = receipt.Level == 0 ? _actions : _childActions;
+        LogicalBounds pane = receipt.Level == 0 ? Bounds : _childBounds;
+        long generation = receipt.Level == 0 ? _sessionVersion : _childGeneration;
+        int opener = receipt.Level == 0 ? -1 : _childOpenerIndex;
+        if (controls is null || !ReferenceEquals(controls, receipt.Controls) || receipt.PaneGeneration != generation ||
+            receipt.PaneOpenerIndex != opener || receipt.PaneBounds != pane ||
+            (uint)receipt.Index >= (uint)Math.Min(buttons.Length, actions.Length))
+        { failure = PopupTestingFailure.PaneChanged; return false; }
+        if (!ReferenceEquals(buttons[receipt.Index], receipt.Row) || !ReferenceEquals(actions[receipt.Index], receipt.Action) ||
+            receipt.Row.IsDisposed || receipt.Row.IsDetaching || receipt.Row.AttachmentVersion != receipt.RowAttachment)
+        { failure = PopupTestingFailure.RowChanged; return false; }
+        if (_operation is not { } operation || validateHost && !IsHostCurrent(operation) || _target.IsDisposed ||
+            _target.AttachmentVersion != _targetAttachment)
+        { failure = PopupTestingFailure.RouteChanged; return false; }
+        if (!controls.TryGetDisplayPlacement(receipt.Row, out LogicalBounds bounds, out LogicalBounds clip,
+                completedLayoutOnly: true, requireEnabled: false))
+        { failure = PopupTestingFailure.PlacementMissing; return false; }
+        if (bounds != receipt.Bounds || clip != receipt.Clip)
+        { failure = PopupTestingFailure.GeometryChanged; return false; }
+        return true;
     }
 
     internal void SetSavedFocus(Control? control, long attachmentVersion)
@@ -403,8 +482,6 @@ internal sealed class ContextMenuSession : IDisposable
     {
         if (_disposed) return MenuOpenResult.Unavailable;
         if (_busy || _controls is not null || _consumedReleases.Count > 0) return MenuOpenResult.Busy;
-        if (!MenuMetrics.TryCapture(out MenuMetrics metrics)) return MenuOpenResult.InsufficientRoom;
-        _menuMetrics = metrics;
         _busy = true;
         _opening = true;
         _openingActivationCompleted = false;
@@ -443,7 +520,7 @@ internal sealed class ContextMenuSession : IDisposable
             if (_target.IsDisposed || _target.AttachmentVersion != openingAttachment ||
                 _menuBarHeader && (_target is not Button header || !context.MainCoordinator.IsMenuBarHeaderEligible(header)))
                 return MenuOpenResult.InvalidTarget;
-            bool hasPlacement = context.MainCoordinator.TryGetDisplayPlacement(_target, out LogicalBounds targetBounds, out LogicalBounds targetClip);
+            bool hasPlacement = TryGetTargetPlacement(context.MainCoordinator, out LogicalBounds targetBounds, out LogicalBounds targetClip);
             if (!IsOpeningPointerFocusCurrent(context)) return MenuOpenResult.Unavailable;
             if (!hasPlacement) return MenuOpenResult.InvalidTarget;
             _targetBoundsSnapshot = targetBounds;
@@ -462,7 +539,8 @@ internal sealed class ContextMenuSession : IDisposable
             double x, y;
             if (context.Invocation == MenuInvocation.Keyboard)
             {
-                if (!facts.KeyboardFocused || !ReferenceEquals(savedFocus.Control, _target)) return MenuOpenResult.InvalidTarget;
+                if (!facts.KeyboardFocused || !(context.ValidateOpeningFocus?.Invoke(savedFocus.Control, savedFocus.AttachmentVersion) ??
+                    ReferenceEquals(savedFocus.Control, _target))) return MenuOpenResult.InvalidTarget;
                 x = Math.Max(targetBounds.X, targetClip.X);
                 y = Math.Min(targetBounds.Bottom, targetClip.Bottom);
             }
@@ -478,10 +556,21 @@ internal sealed class ContextMenuSession : IDisposable
             if (!IsCurrent(context, requireFocus: context.Invocation == MenuInvocation.Keyboard, requireTargetPlacement: true) || !ActivationAndPointerFocusAreCurrent())
                 return MenuOpenResult.Unavailable;
             _themeSnapshot = _themeSupplier()?.ToArray() ?? [];
+            _authorSnapshot = _authorSupplier()?.ToArray() ?? [];
             if (!IsCurrent(context, requireFocus: context.Invocation == MenuInvocation.Keyboard, requireTargetPlacement: true) || !ActivationAndPointerFocusAreCurrent())
                 return MenuOpenResult.Unavailable;
             if (_actions.Length == 0) return MenuOpenResult.NoItems;
-            if (!Open(context.ContentBounds, x, y)) return MenuOpenResult.InsufficientRoom;
+            LogicalBounds placementBounds = context.ContentBounds;
+            if (context.ResolvePlacementBounds is { } resolvePlacement)
+            {
+                if (resolvePlacement(context.ContentBounds) is not { } resolvedPlacement) return MenuOpenResult.Unavailable;
+                placementBounds = resolvedPlacement;
+            }
+            if (!IsCurrent(context, requireFocus: context.Invocation == MenuInvocation.Keyboard, requireTargetPlacement: true) ||
+                !ActivationAndPointerFocusAreCurrent()) return MenuOpenResult.Unavailable;
+            if (placementBounds.Width <= 0 || placementBounds.Height < 0) return MenuOpenResult.InsufficientRoom;
+            _placementBounds = placementBounds;
+            if (!Open(context.ContentBounds, placementBounds, x, y)) return MenuOpenResult.InsufficientRoom;
             if (!IsCurrent(context, requireFocus: context.Invocation == MenuInvocation.Keyboard, requireTargetPlacement: true) ||
                 !ActivationAndPointerFocusAreCurrent()) return MenuOpenResult.Unavailable;
 
@@ -555,7 +644,7 @@ internal sealed class ContextMenuSession : IDisposable
                 IsCurrent(context, requireFocus: false, requireTargetPlacement: true);
             if (!OwnsOverlay()) return true;
             if (!Continue()) { keepOpen = true; return true; }
-            keepOpen = valid && UpdateOpenOverlay(context.ContentBounds, overlayControls, sessionVersion,
+            keepOpen = valid && UpdateOpenOverlay(context.ContentBounds, _placementBounds, overlayControls, sessionVersion,
                 () => OwnsOverlay() && Continue());
             if (!OwnsOverlay()) return true;
             if (!Continue()) { keepOpen = true; return true; }
@@ -586,7 +675,7 @@ internal sealed class ContextMenuSession : IDisposable
         _opening = false;
         ControlCoordinator? main = _mainCoordinator;
         ControlCoordinator? overlayControls = _controls;
-        Control? target = _target;
+        UiElement? target = _target;
         long attachment = _targetAttachment;
         long revision = _geometryRevision;
         (Control? Control, long AttachmentVersion) savedFocus = _savedFocus;
@@ -631,7 +720,7 @@ internal sealed class ContextMenuSession : IDisposable
                 invokeAction = facts.HostAlive && facts.AcceptingInput && facts.MainCoordinatorCurrent &&
                     facts.GeometryRevision == revision && ReferenceEquals(context.MainCoordinator, main) &&
                     !target.IsDisposed && target.AttachmentVersion == attachment &&
-                    main.TryGetDisplayPlacement(target, out _, out _) &&
+                    TryGetTargetPlacement(main, out _, out _) &&
                     !target.IsDisposed && target.AttachmentVersion == attachment &&
                     ReferenceEquals(_target, target) && ReferenceEquals(main, _mainCoordinator) &&
                     ReferenceEquals(context.MainCoordinator, main) && IsHostCurrent(context) &&
@@ -759,7 +848,7 @@ internal sealed class ContextMenuSession : IDisposable
         if (!IsHostCurrent(context) || _target.IsDisposed || _target.AttachmentVersion != _targetAttachment) return false;
         if (requireTargetPlacement)
         {
-            if (!context.MainCoordinator.TryGetDisplayPlacement(_target, out LogicalBounds bounds, out LogicalBounds clip) ||
+            if (!TryGetTargetPlacement(context.MainCoordinator, out LogicalBounds bounds, out LogicalBounds clip) ||
                 !IsOpeningPointerFocusCurrent(context)) return false;
             if (_menuBarHeader && (bounds != _targetBoundsSnapshot || clip != _targetClipSnapshot)) return false;
         }
@@ -782,7 +871,9 @@ internal sealed class ContextMenuSession : IDisposable
     private bool IsOpeningFocusCurrent(MenuOperationContext context)
     {
         var focus = context.MainCoordinator.CaptureKeyboardFocus();
-        return ReferenceEquals(focus.Control, _target) && focus.AttachmentVersion == _targetAttachment &&
+        bool targetFocusCurrent = context.ValidateOpeningFocus?.Invoke(focus.Control, focus.AttachmentVersion) ??
+            ReferenceEquals(focus.Control, _target) && focus.AttachmentVersion == _targetAttachment;
+        return targetFocusCurrent &&
             focus.FocusRevision == _openingFocusRevision && focus.InputRevision == _openingInputRevision &&
             context.MainCoordinator.InteractionGeneration == _openingInteractionGeneration;
     }
@@ -818,6 +909,7 @@ internal sealed class ContextMenuSession : IDisposable
         _openingPointerFocusCaptured = false;
         _targetBoundsSnapshot = default;
         _targetClipSnapshot = default;
+        _placementBounds = default;
         _savedFocus = default;
         _mainCoordinator = null;
         _operation = null;
@@ -839,12 +931,14 @@ internal sealed class ContextMenuSession : IDisposable
         _actions = [];
         _childActions = [];
         _themeSnapshot = [];
+        _authorSnapshot = [];
         _pendingPointerAction = -1;
         _childPendingPointerAction = -1;
     }
 
-    internal ContextMenuSession(Control target, Func<(Control? Control, long AttachmentVersion), MenuAction[]> actionSupplier,
-        Func<IReadOnlyList<StyleSheet>?> themeSupplier, Action changed, PlainTextPreparer? prepareText = null,
+    internal ContextMenuSession(UiElement target, Func<(Control? Control, long AttachmentVersion), MenuAction[]> actionSupplier,
+        Func<IReadOnlyList<StyleSheet>?> themeSupplier, Func<IReadOnlyList<StyleSheet>?> authorSupplier,
+        Action changed, PlainTextPreparer? prepareText = null,
         TextContentMeasurer? measureText = null, bool menuBarHeader = false,
         long targetRegistrationId = 0)
     {
@@ -853,24 +947,29 @@ internal sealed class ContextMenuSession : IDisposable
         _targetRegistrationId = targetRegistrationId;
         _actionSupplier = actionSupplier ?? throw new ArgumentNullException(nameof(actionSupplier));
         _themeSupplier = themeSupplier ?? throw new ArgumentNullException(nameof(themeSupplier));
+        _authorSupplier = authorSupplier ?? throw new ArgumentNullException(nameof(authorSupplier));
         _changed = changed;
         _prepareText = prepareText;
         _measureText = measureText;
         _themeSnapshot = [];
+        _authorSnapshot = [];
     }
 
-    private bool Open(LogicalBounds content, double x, double y)
+    private bool Open(LogicalBounds content, LogicalBounds placement, double x, double y)
     {
         if (_actions.Length == 0) return false;
-        MenuMetrics metrics = _menuMetrics!.Value;
-        if (!TryCalculatePaneSize(content, _actions.Length, metrics, out double width, out double height)) return false;
-        double left = Math.Clamp(x, content.X, content.Right - width);
-        double top = Math.Clamp(y, content.Y, content.Bottom - height);
+        if (!MenuMetrics.TryCapture(content, _themeSnapshot, _authorSnapshot, out MenuMetrics metrics)) return false;
+        _menuMetrics = metrics;
+        if (!TryCalculatePaneSize(placement, _actions.Length, metrics, out double width, out double height)) return false;
+        double left = Math.Clamp(x, placement.X, placement.Right - width);
+        double top = Math.Clamp(y, placement.Y, placement.Bottom - height);
         Bounds = new LogicalBounds(left, top, width, height);
         _root = new UiRoot();
         _root.AddClass("gubb-popup");
+        _root.AddClass("gubb-context-menu-popup");
         if (_themeSnapshot.Count > 0) _root.AddClass("gubb-popup-themed");
         _root.SetThemeStyleSheets([MenuFallbackTheme.Sheet, .. _themeSnapshot]);
+        _root.SetStyleSheets(_authorSnapshot);
         _root.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         var pane = AddPane(_root, width, height, _actions.Length, metrics);
         _viewport = pane.Viewport;
@@ -879,7 +978,8 @@ internal sealed class ContextMenuSession : IDisposable
         _buttons = new Control[_actions.Length];
         AddPaneRows(_column, _buttons, _actions, pane.InnerWidth, metrics, showSubmenuChevron: true,
             button => _pendingPointerAction = Array.IndexOf(_buttons, button));
-        ControlCoordinator controls = new(_root, _changed, prepareText: _prepareText, measureText: _measureText);
+        ControlCoordinator controls = new(_root, _changed, prepareText: _prepareText, measureText: _measureText,
+            styleViewport: content);
         _controls = controls;
         controls.Update(Bounds);
         if (!ReferenceEquals(_controls, controls) || !OpeningIsCurrent()) return false;
@@ -896,8 +996,8 @@ internal sealed class ContextMenuSession : IDisposable
     private static bool TryCalculatePaneSize(LogicalBounds content, int actionCount, MenuMetrics metrics, out double width, out double height)
     {
         width = Math.Min(metrics.PreferredPaneWidth, content.Width);
-        height = Math.Min(actionCount * metrics.RowStride + metrics.PanePadding * 2, content.Height);
-        return !(width <= 0 || height < metrics.RowStride + metrics.PanePadding * 2);
+        height = Math.Min(actionCount * metrics.RowStride + metrics.PanePadding * 2 + metrics.PaneBorderVertical, content.Height);
+        return !(width <= metrics.PaneBorderHorizontal || height < metrics.RowStride + metrics.PanePadding * 2 + metrics.PaneBorderVertical);
     }
 
     private static void AddPaneRows(UiElement column, Control[] rows, MenuAction[] actions, double innerWidth, MenuMetrics metrics,
@@ -906,14 +1006,14 @@ internal sealed class ContextMenuSession : IDisposable
         for (int i = 0; i < actions.Length; i++)
         {
             MenuAction action = actions[i];
-            Control row = action.IsSeparator ? new MenuSeparatorControl() : new Button(
+            Control row = action.IsSeparator ? new MenuSeparatorControl(metrics) : new MenuActionButton(
                 showSubmenuChevron && action.IsSubmenu ? $"{action.Label}  ›" : action.Label);
             if (row is Button button)
             {
                 button.SetFrameworkThemeFace(false);
                 button.IsEnabled = action.Enabled;
-                button.CheckState = action.IsChecked ? true : null;
-                button.Click += (_, _) => onClick(button);
+                button.CheckState = action.IsCheckable || action.IsChecked ? action.IsChecked : null;
+                button.OwnerClick += (_, _) => onClick(button);
             }
             row.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
             row.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(innerWidth));
@@ -923,34 +1023,36 @@ internal sealed class ContextMenuSession : IDisposable
             row.LocalStyle.Set(LayoutProperties.MarginRight, 0d);
             row.LocalStyle.Set(LayoutProperties.MarginTop, 0d);
             row.LocalStyle.Set(LayoutProperties.MarginBottom, action.IsSeparator ? 0d : metrics.RowStride - metrics.ButtonFaceHeight);
-            row.LocalStyle.Set(LayoutProperties.PaddingLeft, Math.Min(metrics.PanePadding, innerWidth / 2));
-            row.LocalStyle.Set(LayoutProperties.PaddingRight, Math.Min(metrics.PanePadding, innerWidth / 2));
+            row.LocalStyle.Set(LayoutProperties.PaddingLeft, action.IsSeparator ? metrics.SeparatorLeftInset : Math.Min(metrics.PanePadding, innerWidth / 2));
+            row.LocalStyle.Set(LayoutProperties.PaddingRight, action.IsSeparator ? metrics.SeparatorRightInset : Math.Min(metrics.PanePadding, innerWidth / 2));
             row.LocalStyle.Set(LayoutProperties.PaddingTop, 0d);
             row.LocalStyle.Set(LayoutProperties.PaddingBottom, 0d);
             row.AddClass(action.IsSeparator ? "menu-separator" : "menu-item");
             rows[i] = row;
-            column.Add(row);
+            column.AddChild(row);
         }
     }
 
     private static (ScrollViewport Viewport, UiElement Column, ScrollBar? ScrollBar, double InnerWidth) AddPane(
         UiRoot root, double width, double height, int actionCount, MenuMetrics metrics)
     {
-        bool overflows = actionCount * metrics.RowStride > height - metrics.PanePadding * 2;
+        bool overflows = actionCount * metrics.RowStride > height - metrics.PanePadding * 2 - metrics.PaneBorderVertical;
         (double horizontalPadding, double innerWidth, double scrollbarWidth) = CalculatePaneWidths(width, overflows, metrics);
         var viewport = new ScrollViewport();
         var column = new UiElement();
         ScrollBar? scrollBar = overflows && scrollbarWidth > 0 ? new ScrollBar(viewport) : null;
         viewport.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
-        viewport.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(height - metrics.PanePadding * 2));
+        viewport.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(height - metrics.PanePadding * 2 - metrics.PaneBorderVertical));
         viewport.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
         column.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         if (scrollBar is not null)
         {
+            scrollBar.AddClass("gubb-popup-scrollbar");
             scrollBar.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(scrollbarWidth));
-            scrollBar.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(height - metrics.PanePadding * 2));
+            scrollBar.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(height - metrics.PanePadding * 2 - metrics.PaneBorderVertical));
         }
         var grid = new UiElement();
+        grid.AddClass("gubb-context-menu-pane");
         grid.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Grid);
         grid.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(width));
         grid.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(height));
@@ -962,22 +1064,23 @@ internal sealed class ContextMenuSession : IDisposable
         grid.LocalStyle.Set(LayoutProperties.GridTemplateColumns, scrollBar is null
             ? new GridTrackList(GridTrack.Pixels(innerWidth))
             : new GridTrackList(GridTrack.Pixels(innerWidth), GridTrack.Pixels(scrollbarWidth)));
-        root.Add(grid);
-        grid.Add(viewport);
-        if (scrollBar is not null) grid.Add(scrollBar);
-        viewport.Add(column);
+        root.AddChild(grid);
+        grid.AddChild(viewport);
+        if (scrollBar is not null) grid.AddChild(scrollBar);
+        viewport.AddChild(column);
         return (viewport, column, scrollBar, innerWidth);
     }
 
     private static (double HorizontalPadding, double InnerWidth, double ScrollbarWidth) CalculatePaneWidths(double width, bool reserveScrollbar, MenuMetrics metrics)
     {
-        double minimumViewportWidth = Math.Min(1, width);
-        double horizontalPadding = Math.Min(metrics.PanePadding, Math.Max(0, (width - minimumViewportWidth) / 2));
-        if (!reserveScrollbar) return (horizontalPadding, Math.Max(minimumViewportWidth, width - horizontalPadding * 2), 0);
-        double preferredScrollbarWidth = ScrollBar.ThumbWidth + metrics.ScrollbarGutterExtra;
-        double innerWidth = Math.Max(minimumViewportWidth, width - horizontalPadding * 2 - Math.Min(preferredScrollbarWidth,
-            Math.Max(0, width - horizontalPadding * 2 - minimumViewportWidth)));
-        double scrollbarWidth = Math.Max(0, width - horizontalPadding * 2 - innerWidth);
+        double contentWidth = Math.Max(0, width - metrics.PaneBorderHorizontal);
+        double minimumViewportWidth = Math.Min(1, contentWidth);
+        double horizontalPadding = Math.Min(metrics.PanePadding, Math.Max(0, (contentWidth - minimumViewportWidth) / 2));
+        if (!reserveScrollbar) return (horizontalPadding, Math.Max(minimumViewportWidth, contentWidth - horizontalPadding * 2), 0);
+        double preferredScrollbarWidth = metrics.ScrollbarWidth;
+        double innerWidth = Math.Max(minimumViewportWidth, contentWidth - horizontalPadding * 2 - Math.Min(preferredScrollbarWidth,
+            Math.Max(0, contentWidth - horizontalPadding * 2 - minimumViewportWidth)));
+        double scrollbarWidth = Math.Max(0, contentWidth - horizontalPadding * 2 - innerWidth);
         return (horizontalPadding, innerWidth, scrollbarWidth);
     }
 
@@ -1001,10 +1104,12 @@ internal sealed class ContextMenuSession : IDisposable
         double visibleLeft = Math.Max(row.X, clip.X), visibleRight = Math.Min(row.Right, clip.Right);
         if (visibleBottom <= visibleTop || visibleRight <= visibleLeft) return false;
         LogicalBounds content = operation.ContentBounds;
-        if (!TryCalculatePaneSize(content, children.Length, metrics, out double width, out double height)) return false;
+        LogicalBounds placement = _placementBounds;
+        if (!TryCalculatePaneSize(new LogicalBounds(content.X, placement.Y, content.Width, placement.Height),
+            children.Length, metrics, out double width, out double height)) return false;
         double left = Bounds.Right + width <= content.Right ? Bounds.Right : Bounds.X - width;
         left = Math.Clamp(left, content.X, content.Right - width);
-        double top = Math.Clamp(visibleTop, content.Y, content.Bottom - height);
+        double top = Math.Clamp(visibleTop, placement.Y, placement.Bottom - height);
 
         UiRoot? createdRoot = null;
         ControlCoordinator? createdControls = null;
@@ -1015,8 +1120,10 @@ internal sealed class ContextMenuSession : IDisposable
         {
             var root = createdRoot = new UiRoot();
             root.AddClass("gubb-popup");
+            root.AddClass("gubb-context-menu-popup");
             if (_themeSnapshot.Count > 0) root.AddClass("gubb-popup-themed");
             root.SetThemeStyleSheets([MenuFallbackTheme.Sheet, .. _themeSnapshot]);
+            root.SetStyleSheets(_authorSnapshot);
             root.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
             var pane = AddPane(root, width, height, children.Length, metrics);
             ScrollViewport viewport = pane.Viewport;
@@ -1025,7 +1132,8 @@ internal sealed class ContextMenuSession : IDisposable
             Control[] buttons = new Control[children.Length];
             AddPaneRows(column, buttons, children, pane.InnerWidth, metrics, showSubmenuChevron: false,
                 button => _childPendingPointerAction = Array.IndexOf(_childButtons, button));
-            var controls = createdControls = new ControlCoordinator(root, _changed, prepareText: _prepareText, measureText: _measureText);
+            var controls = createdControls = new ControlCoordinator(root, _changed, prepareText: _prepareText,
+                measureText: _measureText, styleViewport: content);
             _childRoot = root; _childControls = controls; _childViewport = viewport; _childColumn = column;
             _childScrollBar = scrollBar; _childButtons = buttons; _childActions = children; _childBounds = new(left, top, width, height);
             published = true;
@@ -1087,7 +1195,7 @@ internal sealed class ContextMenuSession : IDisposable
 
     private bool OpeningIsCurrent() => _busy && _opening && !_cancelRequested && _operation is { } operation && IsCurrent(operation, false, false);
 
-    private bool UpdateOpenOverlay(LogicalBounds content, ControlCoordinator controls, long sessionVersion,
+    private bool UpdateOpenOverlay(LogicalBounds content, LogicalBounds placement, ControlCoordinator controls, long sessionVersion,
         Func<bool> stillOwnsOverlay)
     {
         if (!ReferenceEquals(_controls, controls) || _sessionVersion != sessionVersion || !stillOwnsOverlay()) return false;
@@ -1114,8 +1222,10 @@ internal sealed class ContextMenuSession : IDisposable
         if (!ReferenceEquals(_controls, controls) || _sessionVersion != sessionVersion || !stillOwnsOverlay()) return false;
         hostCurrent = IsHostCurrent(operation);
         if (!ReferenceEquals(_controls, controls) || _sessionVersion != sessionVersion || !stillOwnsOverlay() || !hostCurrent) return false;
-        if (!content.Contains(Bounds.X, Bounds.Y) || Bounds.Right > content.Right || Bounds.Bottom > content.Bottom)
+        if (Bounds.X < content.X || Bounds.Right > content.Right || Bounds.Y < placement.Y || Bounds.Bottom > placement.Bottom)
             return false;
+        if (_childControls is not null && (_childBounds.X < content.X || _childBounds.Right > content.Right ||
+            _childBounds.Y < placement.Y || _childBounds.Bottom > placement.Bottom)) return false;
         return true;
     }
 
@@ -1425,7 +1535,12 @@ internal sealed class ContextMenuSession : IDisposable
             if (!_actions[i].Enabled || !controls.TryGetDisplayPlacement(button, out LogicalBounds bounds, out LogicalBounds clip)) continue;
             if (_controls != controls || !ReferenceEquals(_buttons, buttons) || !IsHostCurrent(operation)) return;
             if (!bounds.Contains(x, y) || !clip.Contains(x, y)) continue;
-            if (i == _selected) return;
+            if (i == _selected)
+            {
+                if (_childControls is null && _actions[i].IsSubmenu)
+                    OpenHoveredSubmenuIfCurrent(controls, buttons, _actions, i, x, y, operation);
+                return;
+            }
 
             MenuAction[] actions = _actions;
             long version = _sessionVersion;
@@ -1463,8 +1578,30 @@ internal sealed class ContextMenuSession : IDisposable
                 !ReferenceEquals(_actions, currentActions) || _sessionVersion != postStyleVersion ||
                 _selectionRevision != postStyleSelectionRevision || _selected != i || !ReferenceEquals(_operation, operation)) return;
             if (!focusChanged) _changed();
+            if (_childControls is null && currentActions[i].IsSubmenu)
+                OpenHoveredSubmenuIfCurrent(controls, buttons, currentActions, i, x, y, operation);
             return;
         }
+    }
+
+    private void OpenHoveredSubmenuIfCurrent(ControlCoordinator controls, Control[] buttons, MenuAction[] actions,
+        int index, double x, double y, MenuOperationContext operation)
+    {
+        if ((uint)index >= (uint)actions.Length || !actions[index].Enabled || !actions[index].IsSubmenu ||
+            _busy || _childControls is not null || _selected != index || controls.HasMouseInteraction ||
+            _pressedPane?.HasMouseInteraction == true || !ReferenceEquals(_controls, controls) ||
+            !ReferenceEquals(_buttons, buttons) || !ReferenceEquals(_actions, actions) ||
+            !ReferenceEquals(_operation, operation)) return;
+
+        MenuHostFacts facts = operation.ReadHostFacts();
+        if (_busy || _childControls is not null || _selected != index || controls.HasMouseInteraction ||
+            _pressedPane?.HasMouseInteraction == true || !ReferenceEquals(_controls, controls) ||
+            !ReferenceEquals(_buttons, buttons) || !ReferenceEquals(_actions, actions) ||
+            !ReferenceEquals(_operation, operation) ||
+            !controls.TryGetActualHitPlacement(x, y, out Control? hit, out _, out _, out _) ||
+            !ReferenceEquals(hit, buttons[index])) return;
+
+        OpenSubmenu(index, facts);
     }
 
     internal bool RouteWheel(MenuOperationContext context, double x, double y, double dx, double dy, bool shift)
@@ -1500,7 +1637,7 @@ internal sealed class ContextMenuSession : IDisposable
         if (!hostCurrent || !WheelContinuation() || !ReferenceEquals(_actions, actions)) return true;
         _pendingPointerAction = -1;
         double priorScroll = ReferenceEquals(pane, controls) ? _viewport?.ScrollOffsetForLayout ?? 0 : _childViewport?.ScrollOffsetForLayout ?? 0;
-        pane.PointerWheelDistance(x, y, dx, dy, shift);
+        pane.PointerWheelDistance(x, y, dx, dy, shift, offerPublic: false);
         double nextScroll = ReferenceEquals(pane, controls) ? _viewport?.ScrollOffsetForLayout ?? priorScroll : _childViewport?.ScrollOffsetForLayout ?? priorScroll;
         if (priorScroll != nextScroll && ReferenceEquals(pane, controls)) CloseSubmenu(restoreParentFocus: false);
         return true;

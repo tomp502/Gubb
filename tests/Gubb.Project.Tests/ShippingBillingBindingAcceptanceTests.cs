@@ -7,9 +7,13 @@ using Gubb.Compilation;
 using Gubb.Controls;
 using Gubb.Drawing;
 using Gubb.Hosting;
+using Gubb.Hosting.Wayland;
 using Gubb.Html;
 using Gubb.Layout;
+using Gubb.Shortcuts;
 using Gubb.Styling;
+using Gubb.Themes;
+using Gubb.UiPilot.Protocol;
 using Gubb.TextLayout;
 using Gubb.Ui;
 using Microsoft.CodeAnalysis;
@@ -24,8 +28,11 @@ public sealed class ShippingBillingBindingAcceptanceTests
 {
     private const string ResourceName = "ShippingBilling.Binding.Form.gubb";
     private const string SampleNamespace = "ShippingBilling.Binding";
+    private const string InteractionResourceName = "HostedInteraction.Form.gubb";
     private static readonly Lazy<Assembly> SampleAssembly = new(CompileSample);
     private static readonly Lazy<Type> HostedFormFixture = new(CompileHostedFormFixture);
+    private static readonly Lazy<Type> InteractionFormFixture = new(() => CompileInteractionFormFixture());
+    private static readonly Lazy<Type> ResolvedInteractionFormFixture = new(() => CompileInteractionFormFixture(extendedResolverMenu: true));
 
     [Test]
     public void Actual_form_snapshots_compiled_button_and_link_handlers_once_per_instance()
@@ -56,6 +63,2217 @@ public sealed class ShippingBillingBindingAcceptanceTests
             Assert.That(linkAction, Is.EqualTo(1), $"Fresh form instance {instanceIndex} uses its own captured LinkLabel action.");
         }
     }
+
+    [Test]
+    public void Hosted_shortcut_invokes_once_and_form_close_retires_its_registration()
+    {
+        int invoked = 0;
+        UiWindow? closedWindow = null;
+        IDisposable? registration = null;
+        RunActualForm((UiForm)CreateOwnerFixture(), window =>
+        {
+            closedWindow = window;
+            registration = Hotkeys.Register(window, new KeyChord(Hotkey.O, KeyModifiers.Control), () => invoked++);
+            Assert.That(window.HasFunctionKey((int)Hotkey.O, UiKeyModifiers.Control), Is.True);
+            Assert.That(window.DispatchFunctionKey((int)Hotkey.O, UiKeyModifiers.Control, repeat: false), Is.True);
+            Assert.That(invoked, Is.EqualTo(1));
+            Assert.That(window.DispatchFunctionKey((int)Hotkey.O, UiKeyModifiers.Control, repeat: false), Is.True);
+            Assert.That(invoked, Is.EqualTo(2), "Each ordinary non-repeat dispatch delivers the registered action once.");
+        });
+
+        Assert.That(closedWindow, Is.Not.Null);
+        Assert.That(closedWindow!.State, Is.EqualTo(UiWindowState.Closed));
+        Assert.That(closedWindow.HasFunctionKey((int)Hotkey.O, UiKeyModifiers.Control), Is.False);
+        Assert.That(closedWindow.DispatchFunctionKey((int)Hotkey.O, UiKeyModifiers.Control, repeat: false), Is.False);
+        Assert.That(invoked, Is.EqualTo(2));
+        registration?.Dispose();
+    }
+
+    [Test]
+    public void Hosted_shortcuts_reject_wrong_chords_and_retires_only_the_replaced_registration()
+    {
+        int oldNewAction = 0;
+        int replacementNewAction = 0;
+        int saveAction = 0;
+        IDisposable? oldNewRegistration = null;
+        IDisposable? newRegistration = null;
+        IDisposable? saveRegistration = null;
+
+        RunActualForm((UiForm)CreateOwnerFixture(), window =>
+        {
+            var newChord = new KeyChord(Hotkey.N, KeyModifiers.Control);
+            oldNewRegistration = Hotkeys.Register(window, newChord, () =>
+            {
+                oldNewAction++;
+                oldNewRegistration!.Dispose();
+                newRegistration = Hotkeys.Register(window, newChord, () => replacementNewAction++);
+            });
+            saveRegistration = Hotkeys.Register(window,
+                new KeyChord(Hotkey.S, KeyModifiers.Control | KeyModifiers.Shift), () => saveAction++);
+
+            Assert.That(window.DispatchControlShortcut('N', UiKeyModifiers.Control | UiKeyModifiers.Shift, repeat: false), Is.False);
+            Assert.That(window.DispatchControlShortcut('S', UiKeyModifiers.Control, repeat: false), Is.False);
+            Assert.That(window.DispatchControlShortcut('N', UiKeyModifiers.Control, repeat: true), Is.True);
+            Assert.That(oldNewAction, Is.Zero);
+            Assert.That(replacementNewAction, Is.Zero);
+
+            Assert.That(window.DispatchControlShortcut('N', UiKeyModifiers.Control, repeat: false), Is.True);
+            Assert.That(oldNewAction, Is.EqualTo(1));
+            Assert.That(replacementNewAction, Is.Zero);
+            Assert.That(window.HasFunctionKey((int)Hotkey.N, UiKeyModifiers.Control), Is.True,
+                "Replacing a registration inside its callback leaves the successor chord registered.");
+            oldNewRegistration!.Dispose();
+            Assert.That(window.DispatchControlShortcut('N', UiKeyModifiers.Control, repeat: false), Is.True);
+            Assert.That(replacementNewAction, Is.EqualTo(1));
+            Assert.That(window.DispatchControlShortcut('N', UiKeyModifiers.Control, repeat: true), Is.True);
+            Assert.That(replacementNewAction, Is.EqualTo(1), "A repeated chord is consumed without invoking the action again.");
+
+            Assert.That(window.DispatchControlShortcut('S', UiKeyModifiers.Control | UiKeyModifiers.Shift, repeat: true), Is.True);
+            Assert.That(saveAction, Is.Zero);
+            Assert.That(window.DispatchControlShortcut('S', UiKeyModifiers.Control | UiKeyModifiers.Shift, repeat: false), Is.True);
+            Assert.That(saveAction, Is.EqualTo(1));
+
+            newRegistration!.Dispose();
+            saveRegistration!.Dispose();
+            Assert.That(window.DispatchControlShortcut('N', UiKeyModifiers.Control, repeat: false), Is.False);
+            Assert.That(window.DispatchControlShortcut('S', UiKeyModifiers.Control | UiKeyModifiers.Shift, repeat: false), Is.False);
+            Assert.That(replacementNewAction, Is.EqualTo(1));
+            Assert.That(saveAction, Is.EqualTo(1));
+        });
+    }
+
+    [Test]
+    public void Zoom_symbol_shortcuts_use_control_registrations_and_existing_repeat_lifetime()
+    {
+        Assert.That((int)Hotkey.Plus, Is.EqualTo((int)'+'));
+        Assert.That((int)Hotkey.Minus, Is.EqualTo((int)'-'));
+        Assert.That((int)Hotkey.Digit0, Is.EqualTo((int)'0'));
+        int plus = 0, minus = 0, zero = 0;
+        IDisposable? plusRegistration = null, minusRegistration = null, zeroRegistration = null;
+
+        RunActualForm((UiForm)CreateOwnerFixture(), window =>
+        {
+            window.Context.ThemeSwapShortcut = new KeyChord(Hotkey.Plus, KeyModifiers.Control);
+            Assert.That(window.HasRegisteredControlShortcutSymbol('+'), Is.True,
+                "The Win32 translation reservation includes a shortcut owned by the UI context.");
+            Assert.Throws<InvalidOperationException>(() => Hotkeys.Register(window,
+                new KeyChord(Hotkey.Plus, KeyModifiers.Control), static () => { }));
+            window.Context.ThemeSwapShortcut = null;
+
+            plusRegistration = Hotkeys.Register(window, new KeyChord(Hotkey.Plus, KeyModifiers.Control), () => plus++);
+            minusRegistration = Hotkeys.Register(window, new KeyChord(Hotkey.Minus, KeyModifiers.Control), () => minus++);
+            zeroRegistration = Hotkeys.Register(window, new KeyChord(Hotkey.Digit0, KeyModifiers.Control), () => zero++);
+
+            Assert.Throws<ArgumentException>(() => Hotkeys.Register(window,
+                new KeyChord(Hotkey.Plus, KeyModifiers.Control | KeyModifiers.Shift), static () => { }));
+            Assert.Throws<InvalidOperationException>(() => Hotkeys.Register(window,
+                new KeyChord(Hotkey.Plus, KeyModifiers.Control), static () => { }));
+            Assert.That(window.DispatchControlShortcut('+', UiKeyModifiers.Control | UiKeyModifiers.Shift, repeat: false), Is.True,
+                "A shifted keyboard layout can produce the logical plus symbol while registration remains Control-only.");
+            Assert.That(window.DispatchControlShortcut('+', UiKeyModifiers.Control | UiKeyModifiers.Shift, repeat: true), Is.True);
+            Assert.That(window.DispatchControlShortcut('-', UiKeyModifiers.Control, repeat: false), Is.True);
+            Assert.That(window.DispatchControlShortcut('0', UiKeyModifiers.Control, repeat: false), Is.True);
+            Assert.That(window.DispatchControlShortcut('+', UiKeyModifiers.Control | UiKeyModifiers.Alt, repeat: false), Is.False);
+            Assert.That(window.DispatchControlShortcut('-', UiKeyModifiers.Control | UiKeyModifiers.Super, repeat: false), Is.False);
+            Assert.That(window.DispatchControlShortcut('=', UiKeyModifiers.Control, repeat: false), Is.False,
+                "Equals is not an alias for plus.");
+            Assert.That(plus, Is.EqualTo(1));
+            Assert.That(minus, Is.EqualTo(1));
+            Assert.That(zero, Is.EqualTo(1));
+
+            plusRegistration.Dispose();
+            minusRegistration.Dispose();
+            zeroRegistration.Dispose();
+            Assert.That(window.DispatchControlShortcut('+', UiKeyModifiers.Control, repeat: false), Is.False);
+            Assert.That(window.DispatchControlShortcut('-', UiKeyModifiers.Control, repeat: false), Is.False);
+            Assert.That(window.DispatchControlShortcut('0', UiKeyModifiers.Control, repeat: false), Is.False);
+        });
+    }
+
+    [Test]
+    public void Hosted_form_default_and_cancel_roles_use_eligible_buttons_and_disposable_registrations()
+    {
+        object form = Activator.CreateInstance(HostedFormFixture.Value, "roles", null, null, null, null)!;
+        RunActualForm((UiForm)form, window =>
+        {
+            var instance = FormInstance(window);
+            Button defaultButton = instance.Find<Button>("default-action")!;
+            TextBox draft = instance.Find<TextBox>("draft")!;
+            window.Paint();
+
+            Assert.That(window.TryHandleDefaultButtonEnter(repeat: false, characterFollows: false), Is.True,
+                "An unhandled Enter falls back to the registered default button.");
+            Assert.That(ReadFixtureInt(form, "DefaultCalls"), Is.EqualTo(1));
+            Assert.That(window.ConsumeFormActionKeyRelease(MenuKeyInput.Enter), Is.True);
+
+            window.HandleInput(coordinator =>
+            {
+                coordinator.SetKeyboardFocus(true);
+                Assert.That(coordinator.SetKeyboardTarget(draft), Is.True);
+            });
+            Assert.That(window.TryHandleDefaultButtonEnter(repeat: false, characterFollows: false), Is.False,
+                "A focused text editor keeps its first chance at Enter.");
+            Assert.That(ReadFixtureInt(form, "DefaultCalls"), Is.EqualTo(1));
+
+            window.HandleInput(coordinator => Assert.That(coordinator.SetKeyboardTarget(defaultButton), Is.True));
+            Assert.That(window.TryHandleDefaultButtonEnter(repeat: false, characterFollows: false), Is.True,
+                "A focused default button receives Enter through its existing host route.");
+            Assert.That(ReadFixtureInt(form, "DefaultCalls"), Is.EqualTo(2));
+            Assert.That(window.ConsumeFormActionKeyRelease(MenuKeyInput.Enter), Is.True);
+
+            LinkLabel link = instance.Find<LinkLabel>("link")!;
+            window.HandleInput(coordinator => Assert.That(coordinator.SetKeyboardTarget(link), Is.True));
+            Assert.That(window.TryHandleDefaultButtonEnter(repeat: false, characterFollows: false), Is.True);
+            Assert.That(ReadFixtureInt(form, "DefaultCalls"), Is.EqualTo(3));
+            Assert.That(window.ConsumeFormActionKeyRelease(MenuKeyInput.Enter), Is.True);
+
+            defaultButton.IsEnabled = false;
+            Assert.That(window.TryHandleDefaultButtonEnter(repeat: false, characterFollows: false), Is.False,
+                "A registered but disabled default button is ineligible.");
+            defaultButton.IsEnabled = true;
+
+            var oldDefault = (IDisposable)ReadFixtureProperty(form, "DefaultToken")!;
+            oldDefault.Dispose();
+            Assert.That(window.TryHandleDefaultButtonEnter(repeat: false, characterFollows: false), Is.False,
+                "Disposing the registration retires its fallback immediately.");
+            IDisposable replacement = window.RegisterDefaultButton(defaultButton);
+            oldDefault.Dispose();
+            Assert.That(window.TryHandleDefaultButtonEnter(repeat: false, characterFollows: false), Is.True,
+                "Retiring an old token again must not remove its successor registration.");
+            Assert.That(ReadFixtureInt(form, "DefaultCalls"), Is.EqualTo(4));
+            Assert.That(window.ConsumeFormActionKeyRelease(MenuKeyInput.Enter), Is.True);
+            replacement.Dispose();
+        });
+
+        object ownerForm = CreateOwnerFixture();
+        object childForm = Activator.CreateInstance(HostedFormFixture.Value, "roles-modal", null, null, null, null)!;
+        UiWindow? childWindow = null;
+        SetFixtureAction(childForm, "LoadAction", (Action<UiWindow>)(window => childWindow = window));
+        UiFormDialog? dialog = null;
+        RunActualForm((UiForm)ownerForm, owner =>
+        {
+            dialog = owner.OpenModalForm((UiForm)childForm, _ => { });
+            Assert.That(childWindow, Is.Not.Null);
+            var instance = FormInstance(childWindow!);
+            Button cancelButton = instance.Find<Button>("cancel-action")!;
+            childWindow!.Paint();
+
+            Assert.That(childWindow!.TryHandleCancelButtonEscape(repeat: false), Is.True);
+            Assert.That(childWindow.ConsumeFormActionKeyRelease(MenuKeyInput.Escape), Is.True);
+            Assert.That(ReadFixtureInt(childForm, "CancelCalls"), Is.EqualTo(1));
+            Assert.That(childWindow.State, Is.EqualTo(UiWindowState.Open),
+                "A Cancel-role handler decides whether to close the modal form.");
+            Assert.That(dialog!.Outcome, Is.Null);
+            Assert.That(owner.IsOwnerModalInputBlocked, Is.True);
+
+            var oldCancel = (IDisposable)ReadFixtureProperty(childForm, "CancelToken")!;
+            oldCancel.Dispose();
+            Assert.That(childWindow.TryHandleCancelButtonEscape(repeat: false), Is.False);
+            IDisposable replacement = childWindow.RegisterCancelButton(cancelButton);
+            oldCancel.Dispose();
+            Assert.That(childWindow.TryHandleCancelButtonEscape(repeat: false), Is.True);
+            Assert.That(childWindow.ConsumeFormActionKeyRelease(MenuKeyInput.Escape), Is.True);
+            Assert.That(ReadFixtureInt(childForm, "CancelCalls"), Is.EqualTo(2));
+            replacement.Dispose();
+
+            Assert.That(childWindow.TryHandleCancelButtonEscape(repeat: false), Is.False);
+            Assert.That(childWindow.CloseOwnerModalChildOnEscape(repeat: false, UiKeyModifiers.None), Is.True,
+                "With no registered Cancel role, the normal modal Escape fallback closes the child.");
+            Assert.That(childWindow.State, Is.EqualTo(UiWindowState.Closed));
+            Assert.That(dialog.Outcome, Is.EqualTo(UiFormDialogOutcome.Cancelled));
+            Assert.That(owner.IsOwnerModalInputBlocked, Is.False);
+        });
+    }
+
+    [Test]
+    public void Hosted_authored_menu_requires_every_command_before_load_or_show()
+    {
+        var form = (UiForm)Activator.CreateInstance(InteractionFormFixture.Value, new object?[] { true })!;
+        int nativeShows = 0;
+
+        InvalidOperationException error = Assert.Catch<InvalidOperationException>(() =>
+            RunActualForm(form, _ => Assert.Fail("An incomplete authored menu must fail before the window is shown."),
+                nativeShowObserved: _ => nativeShows++))!;
+
+        Assert.That(error.Message, Does.Contain("missing menu command handler 'edit.copy'"));
+        Assert.That(ReadFixtureInt(form, "MenuCommandMapCalls"), Is.EqualTo(1));
+        Assert.That(ReadFixtureInt(form, "OnLoadCalls"), Is.Zero);
+        Assert.That(nativeShows, Is.Zero);
+    }
+
+    [Test]
+    public void Held_content_press_retires_for_blocking_prompt_and_background_release_is_consumed()
+    {
+        object form = CreateOwnerFixture();
+        int buttonActions = 0;
+        int firstCompletions = 0;
+        int nextCompletions = 0;
+        string? firstAction = null;
+        string? nextAction = null;
+        SetFixtureAction(form, "ButtonAction", () => buttonActions++);
+        var firstPrompt = new UiPromptOptions("First", [new UiPromptAction("ok", "OK")], "ok");
+        var nextPrompt = new UiPromptOptions("Next", [new UiPromptAction("ok", "OK")], "ok");
+
+        RunActualForm((UiForm)form, window =>
+        {
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Button underlying = FormInstance(window).Find<Button>("button")!;
+            Assert.That(window.Content.Root.TryGetLayoutBounds(underlying, out LayoutBox buttonBounds), Is.True);
+            double x = buttonBounds.BorderBox.X + buttonBounds.BorderBox.Width / 2;
+            double y = buttonBounds.BorderBox.Y + buttonBounds.BorderBox.Height / 2;
+            var left = new MenuPointerButton(MenuPointerButtonKind.Left);
+            ControlCoordinator coordinator = (ControlCoordinator)Field(window, "_coordinator");
+
+            Assert.That(window.RouteOrdinaryPointerDown(x, y, left), Is.False);
+            Assert.That(coordinator.PointerPressed(x, y), Is.True);
+            Assert.That(underlying.IsPressed, Is.True, "A real content press is held before the prompt starts.");
+            Assert.That(window.TryShowPrompt(firstPrompt, action => { firstCompletions++; firstAction = action; }),
+                Is.EqualTo(UiPromptStartResult.Started));
+            Assert.That(underlying.IsPressed, Is.False, "Starting the prompt retires the held content press.");
+            Assert.That(window.RouteOrdinaryPointerUp(x, y, left), Is.True,
+                "The old content release is consumed by the newly active blocking prompt.");
+            Assert.That(buttonActions, Is.Zero);
+            Assert.That(window.IsPromptInputBlocked, Is.True);
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+
+            TestingDialogPartLookup firstPart = window.ResolveTestingPromptAction("ok", "OK", null);
+            Assert.That(firstPart.Status, Is.EqualTo("ok"));
+            Assert.That(window.TryInvoke((Button)firstPart.Control!), Is.True);
+            Assert.That((firstCompletions, firstAction, buttonActions), Is.EqualTo((1, "ok", 0)));
+
+            Assert.That(window.TryShowPrompt(nextPrompt, action => { nextCompletions++; nextAction = action; }),
+                Is.EqualTo(UiPromptStartResult.Started), "A fresh blocking prompt can open after the old content press retires.");
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            TestingDialogPartLookup nextPart = window.ResolveTestingPromptAction("ok", "OK", null);
+            Assert.That(nextPart.Status, Is.EqualTo("ok"));
+            Assert.That(window.Content.Root.TryGetLayoutBounds((UiElement)nextPart.Control!, out LayoutBox nextActionBounds), Is.True);
+            double outsideX = buttonBounds.BorderBox.X + 2;
+            double outsideY = buttonBounds.BorderBox.Y + buttonBounds.BorderBox.Height / 2;
+            Assert.That(buttonBounds.BorderBox.Contains(outsideX, outsideY), Is.True);
+            Assert.That(nextActionBounds.BorderBox.Contains(outsideX, outsideY), Is.False,
+                "The selected point is over the content button and outside the prompt action.");
+            Assert.That(window.RouteOrdinaryPointerDown(outsideX, outsideY, left), Is.True);
+            Assert.That(window.RouteOrdinaryPointerUp(outsideX, outsideY, left), Is.True);
+            Assert.That(buttonActions, Is.Zero, "A click on the blocked content target does not invoke its action.");
+            Assert.That(window.IsPromptInputBlocked, Is.True);
+            Assert.That(window.TryInvoke((Button)nextPart.Control!), Is.True);
+            Assert.That((nextCompletions, nextAction, buttonActions), Is.EqualTo((1, "ok", 0)));
+            Assert.That(window.State, Is.EqualTo(UiWindowState.Open));
+        });
+    }
+
+    [Test]
+    public void Replacing_a_menu_registration_during_a_header_press_retires_old_work_only()
+    {
+        int oldAction = 0;
+        int successorAction = 0;
+        IDisposable? successorRegistration = null;
+        UiForm form = CreateInteractionFormFixture();
+        SetFixtureAction(form, "FileAction", () => oldAction++);
+
+        RunActualForm(form, window =>
+        {
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            UiInstance form = FormInstance(window);
+            Button fileHeader = form.Find<Button>("file-menu")!;
+            Button editHeader = form.Find<Button>("edit-menu")!;
+            Assert.That(window.Content.Root.TryGetLayoutBounds(fileHeader, out LayoutBox bounds), Is.True);
+            Assert.That(bounds.BorderBox.Width, Is.GreaterThan(0));
+            Assert.That(bounds.BorderBox.Height, Is.GreaterThan(0));
+
+            IDisposable oldRegistration = (IDisposable)Field(window, "_menuBarRegistrationToken");
+            long oldId = (long)Field(window, "_menuBarRegistrationId");
+            ControlCoordinator coordinator = (ControlCoordinator)Field(window, "_coordinator");
+            double x = bounds.BorderBox.X + bounds.BorderBox.Width / 2;
+            double y = bounds.BorderBox.Y + bounds.BorderBox.Height / 2;
+            Assert.That(coordinator.PointerPressed(x, y), Is.True, "The fixture began a real accepted pointer operation before registration replacement.");
+            Assert.That(fileHeader.IsPressed, Is.True, "The old registration owns a real pressed header before replacement.");
+
+            oldRegistration.Dispose();
+            successorRegistration = window.RegisterMenuBar(
+            [
+                new UiMenuBarEntry(fileHeader, () => [new UiMenuAction("Replacement", true, () => successorAction++)]),
+                new UiMenuBarEntry(editHeader, () => [new UiMenuAction("Edit replacement", true, () => successorAction++)])
+            ]);
+            Assert.That((long)Field(window, "_menuBarRegistrationId"), Is.GreaterThan(oldId));
+            oldRegistration.Dispose();
+            Assert.That(Field(window, "_menuBarRegistrationToken"), Is.SameAs(successorRegistration),
+                "Disposing the exact retired token again cannot clear its newer registration.");
+
+            coordinator.PointerReleased(x, y);
+            Assert.That(fileHeader.IsPressed, Is.False);
+            Assert.That(oldAction, Is.Zero);
+            Assert.That(successorAction, Is.Zero, "A release begun under the old registration cannot invoke its successor.");
+            Assert.That(Field(window, "_menuBarOpenSession"), Is.Null,
+                "The retired header press cannot open a stale popup after registration replacement.");
+
+            Assert.That(window.HandleMenuBarAccess(repeat: false), Is.True);
+            Assert.That(window.HandleMenuBarModeKey(MenuKeyInput.Down, repeat: false, UiKeyModifiers.None), Is.True);
+            Assert.That(window.RouteMenuKey(MenuKeyInput.Down, repeat: false), Is.True);
+            Assert.That(window.RouteMenuKey(MenuKeyInput.Enter, repeat: false), Is.True);
+            Assert.That(successorAction, Is.EqualTo(1), "A fresh menu gesture reaches the current registration's action once.");
+            Assert.That(oldAction, Is.Zero);
+        });
+
+        successorRegistration?.Dispose();
+    }
+
+    [Test]
+    public void Hovering_an_open_menu_header_switches_the_popup_without_invoking_actions()
+    {
+        int fileActions = 0;
+        int editActions = 0;
+        UiForm form = CreateInteractionFormFixture();
+        SetFixtureAction(form, "FileAction", () => fileActions++);
+        SetFixtureAction(form, "EditAction", () => editActions++);
+
+        RunActualForm(form, window =>
+        {
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            UiInstance instance = FormInstance(window);
+            Button fileHeader = instance.Find<Button>("file-menu")!;
+            Button editHeader = instance.Find<Button>("edit-menu")!;
+            TextBox editor = instance.Find<TextBox>("menu-focus-editor")!;
+            OpenAuthoredHeader(window);
+            Assert.That(((ContextMenuSession)Field(window, "_menuBarSession")!).Target, Is.SameAs(fileHeader));
+            Assert.That((fileActions, editActions), Is.EqualTo((0, 0)));
+
+            Assert.That(window.Content.Root.TryGetLayoutBounds(editHeader, out LayoutBox editBounds), Is.True);
+            double editX = editBounds.BorderBox.X + editBounds.BorderBox.Width / 2;
+            double editY = editBounds.BorderBox.Y + editBounds.BorderBox.Height / 2;
+            Assert.That(window.RouteOrdinaryPointerMove(editX, editY, out bool promptHandled, out bool menuHandled), Is.True);
+            Assert.That(promptHandled, Is.False);
+            Assert.That(menuHandled, Is.True);
+            Assert.That(((ContextMenuSession)Field(window, "_menuBarSession")!).Target, Is.SameAs(editHeader));
+            Assert.That((fileActions, editActions), Is.EqualTo((0, 0)), "Hover opens Edit without invoking its action.");
+
+            Assert.That(window.RouteMenuKey(MenuKeyInput.Down, repeat: false), Is.True);
+            Assert.That(window.RouteMenuKey(MenuKeyInput.Enter, repeat: false), Is.True);
+            Assert.That((fileActions, editActions), Is.EqualTo((0, 1)));
+            Assert.That(editor.IsFocused, Is.True, "Completing Edit restores the editor that had focus before File opened.");
+        });
+    }
+
+    [Test]
+    public void Hosted_menu_bar_focus_navigation_preserves_editor_and_routes_actions()
+    {
+        int fileActions = 0;
+        int editActions = 0;
+        UiForm form = CreateInteractionFormFixture();
+        SetFixtureAction(form, "FileAction", () => fileActions++);
+        SetFixtureAction(form, "EditAction", () => editActions++);
+
+        RunActualForm(form, window =>
+        {
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            UiInstance instance = FormInstance(window);
+            TextBox editor = instance.Find<TextBox>("menu-focus-editor")!;
+            Button fileHeader = instance.Find<Button>("file-menu")!;
+            Button editHeader = instance.Find<Button>("edit-menu")!;
+            window.HandleInput(coordinator =>
+            {
+                coordinator.SetKeyboardFocus(true);
+                Assert.That(coordinator.SetKeyboardTarget(editor), Is.True);
+            });
+            Assert.That(editor.IsFocused, Is.True);
+
+            Assert.That(window.HandleMenuBarAccess(repeat: true), Is.False,
+                "A repeated F10-equivalent access does not enter menu mode.");
+            Assert.That(window.HandleMenuBarAccess(repeat: false), Is.True);
+            Assert.That(fileHeader.IsFocused, Is.True);
+            Assert.That(window.HandleMenuBarAccess(repeat: false), Is.True,
+                "F10 exits menu mode and restores the exact editor that had focus before entry.");
+            Assert.That(editor.IsFocused, Is.True);
+
+            Assert.That(window.HandleMenuBarAccess(repeat: false), Is.True);
+            Assert.That(fileHeader.IsFocused, Is.True);
+            Assert.That(window.HandleMenuBarModeKey(MenuKeyInput.Right, repeat: false, UiKeyModifiers.None), Is.True);
+            Assert.That(editHeader.IsFocused, Is.True);
+            Assert.That(window.HandleMenuBarModeKey(MenuKeyInput.Right, repeat: false, UiKeyModifiers.None), Is.True);
+            Assert.That(fileHeader.IsFocused, Is.True, "Right wraps from the final header to the first.");
+            Assert.That(window.HandleMenuBarModeKey(MenuKeyInput.Left, repeat: false, UiKeyModifiers.None), Is.True);
+            Assert.That(editHeader.IsFocused, Is.True, "Left wraps from the first header to the final.");
+            Assert.That(window.HandleMenuBarModeKey(MenuKeyInput.Right, repeat: false, UiKeyModifiers.None), Is.True);
+            Assert.That(fileHeader.IsFocused, Is.True);
+
+            editHeader.IsEnabled = false;
+            Assert.That(window.HandleMenuBarModeKey(MenuKeyInput.Right, repeat: false, UiKeyModifiers.None), Is.True);
+            Assert.That(fileHeader.IsFocused, Is.True, "Navigation skips a disabled header when no other header is eligible.");
+            editHeader.IsEnabled = true;
+            Assert.That(window.HandleMenuBarModeKey(MenuKeyInput.Right, repeat: true, UiKeyModifiers.None), Is.True);
+            Assert.That(fileHeader.IsFocused, Is.True, "Repeated navigation is consumed without moving focus.");
+            Assert.That(window.HandleMenuBarModeKey(MenuKeyInput.Right, repeat: false, UiKeyModifiers.Control), Is.True);
+            Assert.That(fileHeader.IsFocused, Is.True, "Modified navigation is consumed without moving focus.");
+
+            Assert.That(window.HandleMenuBarModeKey(MenuKeyInput.Down, repeat: false, UiKeyModifiers.None), Is.True);
+            Assert.That(window.RouteMenuKey(MenuKeyInput.Space, repeat: false), Is.True,
+                "Space is consumed by the open menu without invoking its selected command.");
+            Assert.That((fileActions, editActions), Is.EqualTo((0, 0)));
+            Assert.That(window.RouteMenuKey(MenuKeyInput.Tab, repeat: false), Is.True);
+            Assert.That(window.RouteMenuKey(MenuKeyInput.Enter, repeat: false), Is.False,
+                "Tab retires the open menu before native focus traversal continues.");
+            Assert.That(fileHeader.IsFocused, Is.False);
+            Assert.That(editHeader.IsFocused, Is.True);
+
+            Assert.That(window.HandleMenuBarAccess(repeat: false), Is.True);
+            Assert.That(fileHeader.IsFocused, Is.True);
+            Assert.That(window.HandleMenuBarModeKey(MenuKeyInput.Down, repeat: false, UiKeyModifiers.None), Is.True);
+            Assert.That(window.RouteMenuKey(MenuKeyInput.Down, repeat: false), Is.True);
+            Assert.That(window.RouteMenuKey(MenuKeyInput.Enter, repeat: false), Is.True);
+            Assert.That((fileActions, editActions), Is.EqualTo((1, 0)));
+            Assert.That(window.RouteMenuKey(MenuKeyInput.Enter, repeat: false), Is.False,
+                "The completed action retires its menu session.");
+        });
+    }
+
+    [Test]
+    public void Hosted_menu_bar_popup_stays_below_the_tallest_visible_registered_header()
+    {
+        UiForm form = CreateInteractionFormFixture();
+
+        RunActualForm(form, window =>
+        {
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            UiInstance instance = FormInstance(window);
+            Button fileHeader = instance.Find<Button>("file-menu")!;
+            Button editHeader = instance.Find<Button>("edit-menu")!;
+            editHeader.IsEnabled = false;
+            editHeader.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(68));
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+
+            ControlCoordinator coordinator = (ControlCoordinator)Field(window, "_coordinator");
+            Assert.That(coordinator.TryGetDisplayPlacement(editHeader, out LogicalBounds editBounds,
+                out LogicalBounds editClip, completedLayoutOnly: true, requireEnabled: false), Is.True);
+            LogicalBounds visibleEditHeader = editBounds.Intersect(editClip);
+            Assert.That(visibleEditHeader.Height, Is.GreaterThan(32), "The disabled neighbouring header is visibly taller.");
+
+            OpenAuthoredHeader(window);
+            ContextMenuSession session = (ContextMenuSession)Field(window, "_menuBarSession");
+            Assert.That(session.IsOpen, Is.True);
+            Assert.That(session.Target, Is.SameAs(fileHeader));
+            Assert.That(session.Bounds.Y, Is.GreaterThanOrEqualTo(visibleEditHeader.Bottom),
+                "A popup opened from File clears the full visible height of disabled Edit as well.");
+
+            UiGeometrySnapshot geometry = (UiGeometrySnapshot)Field(window, "_geometry");
+            Assert.That(session.Bounds.Bottom, Is.LessThanOrEqualTo(geometry.Public.ContentBounds.Bottom));
+            Assert.That(session.Observe((MenuOperationContext)typeof(UiWindow)
+                .GetMethod("CreateMenuOperationContext", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(window, [MenuInvocation.Keyboard, 0d, 0d, session])!), Is.True);
+            Assert.That(session.Bounds.Y, Is.GreaterThanOrEqualTo(visibleEditHeader.Bottom),
+                "Completed observations preserve the opening placement until the geometry revision retires the popup.");
+        });
+    }
+
+    [Test]
+    public void Authored_menu_resolves_one_pruned_snapshot_and_captures_its_actions_per_opening()
+    {
+        object fixture = Activator.CreateInstance(ResolvedInteractionFormFixture.Value)!;
+        SetProperty(fixture, "UseResolver", true);
+        int oldTarget = 0;
+        int currentTarget = 0;
+        int capturedTarget = currentTarget;
+        int capturedInvocations = 0;
+        SetProperty(fixture, "ResolverSnapshot", new Dictionary<string, UiResolvedMenuCommand>(StringComparer.Ordinal)
+        {
+            ["file.open"] = new(_ => { capturedInvocations++; if (currentTarget == capturedTarget) oldTarget++; }, "Save", IsChecked: true),
+            ["file.hidden"] = new(null, IsPresent: false),
+        });
+
+        RunActualForm((UiForm)fixture, window =>
+        {
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Assert.That((int)ReadFixtureProperty(fixture, "ResolverCalls")!, Is.Zero,
+                "Registering the menu captures the resolver but does not resolve a popup early.");
+            OpenAuthoredHeader(window);
+            Assert.That((int)ReadFixtureProperty(fixture, "ResolverCalls")!, Is.EqualTo(1));
+            Assert.That(ReadFixtureProperty(fixture, "ResolvedRoots"), Is.EqualTo(new[] { "file-menu" }));
+
+            var session = (ContextMenuSession)Field(window, "_menuBarSession");
+            MenuAction[] actions = (MenuAction[])Field(session, "_actions");
+            Assert.That(actions.Select(action => action.IsSeparator ? "<separator>" : action.Label),
+                Is.EqualTo(new[] { "Save", "<separator>", "Recent" }),
+                "Absent commands, their empty submenu and surplus separators are omitted from the copied projection.");
+            Assert.That(actions[0].IsChecked, Is.True);
+            Assert.That(actions[2].Children!.Select(action => action.Label), Is.EqualTo(new[] { "Save" }),
+                "Repeated authored keys share one resolved command in the root snapshot.");
+
+            currentTarget = 1;
+            Assert.That(window.RouteMenuKey(MenuKeyInput.Enter, repeat: false), Is.True);
+            window.ConsumeMenuBarEnterRelease(characterFollows: false);
+            Assert.That(capturedInvocations, Is.EqualTo(1), "The action captured for this opening was invoked.");
+            Assert.That(oldTarget, Is.Zero, "The captured action does not look up a replacement target when invoked.");
+
+            SetProperty(fixture, "ResolverSnapshot", new Dictionary<string, UiResolvedMenuCommand>(StringComparer.Ordinal)
+            {
+                ["file.open"] = new(_ => oldTarget += 10, "Open again"),
+                ["file.hidden"] = new(null, IsPresent: false),
+            });
+            OpenAuthoredHeader(window);
+            Assert.That((int)ReadFixtureProperty(fixture, "ResolverCalls")!, Is.EqualTo(2));
+            Assert.That(((MenuAction[])Field(Field(window, "_menuBarSession"), "_actions"))[0].Label,
+                Is.EqualTo("Open again"), "Reopening resolves a fresh presentation snapshot.");
+            Assert.That(window.RouteMenuKey(MenuKeyInput.Enter, repeat: false), Is.True);
+            window.ConsumeMenuBarEnterRelease(characterFollows: false);
+            Assert.That(oldTarget, Is.EqualTo(10));
+        });
+    }
+
+    [Test]
+    public void Authored_menu_resolver_null_uses_the_legacy_map_and_invalid_root_keys_are_rejected()
+    {
+        object fixture = Activator.CreateInstance(ResolvedInteractionFormFixture.Value)!;
+        SetProperty(fixture, "UseResolver", true);
+        SetProperty(fixture, "ReturnNullResolverSnapshot", true);
+        int legacyActions = 0;
+        SetFixtureAction((UiForm)fixture, "FileAction", () => legacyActions++);
+
+        RunActualForm((UiForm)fixture, window =>
+        {
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            OpenAuthoredHeader(window);
+            Assert.That((int)ReadFixtureProperty(fixture, "ResolverCalls")!, Is.EqualTo(1));
+            Assert.That(window.RouteMenuKey(MenuKeyInput.Enter, repeat: false), Is.True);
+            Assert.That(legacyActions, Is.EqualTo(1), "A null opening result uses the copied legacy command map.");
+        });
+
+        object invalidFixture = Activator.CreateInstance(ResolvedInteractionFormFixture.Value)!;
+        SetProperty(invalidFixture, "UseResolver", true);
+        SetProperty(invalidFixture, "ResolverSnapshot", new Dictionary<string, UiResolvedMenuCommand>(StringComparer.Ordinal)
+        {
+            ["file.open"] = new(_ => { }),
+            ["file.hidden"] = new(null, IsPresent: false),
+            ["edit.copy"] = new(_ => { }),
+        });
+        Exception? failure = Assert.Catch<Exception>(() => RunActualForm((UiForm)invalidFixture, window =>
+        {
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            OpenAuthoredHeader(window);
+        }));
+        Assert.That(failure, Is.Not.Null);
+        Assert.That(failure!.ToString(), Does.Contain("outside root 'file-menu'"));
+
+        failure = OpenResolverSnapshot(new Dictionary<string, UiResolvedMenuCommand>(StringComparer.Ordinal)
+        {
+            ["file.open"] = new(_ => { }),
+        });
+        Assert.That(failure!.ToString(), Does.Contain("did not resolve authored menu command 'file.hidden'"));
+
+        failure = OpenResolverSnapshot(new Dictionary<string, UiResolvedMenuCommand>(StringComparer.Ordinal)
+        {
+            ["file.open"] = new(null, IsEnabled: false),
+            ["file.hidden"] = new(null, IsPresent: false),
+        });
+        Assert.That(failure!.ToString(), Does.Contain("without an action"),
+            "A disabled but present command still needs an invocation target.");
+
+        failure = OpenResolverSnapshot(new Dictionary<string, UiResolvedMenuCommand>(StringComparer.Ordinal)
+        {
+            ["file.open"] = new(_ => { }),
+            ["file.hidden"] = new(null, Caption: "bad\ncaption", IsPresent: false),
+        });
+        Assert.That(failure!.ToString(), Does.Contain("invalid caption"),
+            "Caption validation runs before an absent item is pruned.");
+    }
+
+    [Test]
+    public void Authored_menu_resolver_focus_change_cancels_the_opening()
+    {
+        object fixture = Activator.CreateInstance(ResolvedInteractionFormFixture.Value)!;
+        SetProperty(fixture, "UseResolver", true);
+        SetProperty(fixture, "ResolverSnapshot", new Dictionary<string, UiResolvedMenuCommand>(StringComparer.Ordinal)
+        {
+            ["file.open"] = new(_ => { }),
+            ["file.hidden"] = new(null, IsPresent: false),
+        });
+
+        RunActualForm((UiForm)fixture, window =>
+        {
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            SetProperty(fixture, "ResolverAction", (Action<UiWindow>)(currentWindow => currentWindow.HandleInput(coordinator =>
+            {
+                coordinator.SetKeyboardFocus(true);
+                Assert.That(coordinator.SetKeyboardTarget(FormInstance(currentWindow).Find<Button>("outside-target")!), Is.True);
+            })));
+
+            OpenAuthoredHeader(window);
+            Assert.That((int)ReadFixtureProperty(fixture, "ResolverCalls")!, Is.EqualTo(1));
+            Assert.That(((ContextMenuSession)Field(window, "_menuBarSession")).IsOpen, Is.False,
+                "The resolver's focus change invalidates that opening before its popup is shown.");
+            Assert.That(FormInstance(window).Find<Button>("outside-target")!.IsFocused, Is.True);
+        });
+    }
+
+    [Test]
+    public void Authored_menu_resolver_cannot_retire_a_callback_created_registration_successor()
+    {
+        object fixture = Activator.CreateInstance(ResolvedInteractionFormFixture.Value)!;
+        SetProperty(fixture, "UseResolver", true);
+        SetProperty(fixture, "ResolverSnapshot", new Dictionary<string, UiResolvedMenuCommand>(StringComparer.Ordinal)
+        {
+            ["file.open"] = new(_ => { }),
+            ["file.hidden"] = new(null, IsPresent: false),
+        });
+        IDisposable? successor = null;
+
+        try
+        {
+            RunActualForm((UiForm)fixture, window =>
+            {
+                Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+                SetProperty(fixture, "ResolverAction", (Action<UiWindow>)(currentWindow =>
+                {
+                    ((IDisposable)Field(currentWindow, "_menuBarRegistrationToken")).Dispose();
+                    UiInstance form = FormInstance(currentWindow);
+                    successor = currentWindow.RegisterMenuBar(
+                    [
+                        new UiMenuBarEntry(form.Find<Button>("file-menu")!, () => [new UiMenuAction("Successor", true, static () => { })]),
+                        new UiMenuBarEntry(form.Find<Button>("edit-menu")!, () => [new UiMenuAction("Edit successor", true, static () => { })])
+                    ]);
+                    SetProperty(fixture, "ResolverAction", null!);
+                }));
+
+                OpenAuthoredHeader(window);
+                Assert.That(Field(window, "_menuBarRegistrationToken"), Is.SameAs(successor));
+                Assert.That((Field(window, "_menuBarSession") as ContextMenuSession)?.IsOpen != true, Is.True,
+                    "The opening that replaced its registration cannot open or retire the successor's menu.");
+
+                OpenAuthoredHeader(window);
+                Assert.That(((ContextMenuSession)Field(window, "_menuBarSession")).IsOpen, Is.True,
+                    "A fresh gesture opens the current registration after the old opening unwinds.");
+                Assert.That(window.RouteMenuKey(MenuKeyInput.Escape, repeat: false), Is.True);
+            });
+        }
+        finally { successor?.Dispose(); }
+    }
+
+    private static Exception? OpenResolverSnapshot(IReadOnlyDictionary<string, UiResolvedMenuCommand> snapshot)
+    {
+        object fixture = Activator.CreateInstance(ResolvedInteractionFormFixture.Value)!;
+        SetProperty(fixture, "UseResolver", true);
+        SetProperty(fixture, "ResolverSnapshot", snapshot);
+        return Assert.Catch<Exception>(() => RunActualForm((UiForm)fixture, window =>
+        {
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            OpenAuthoredHeader(window);
+        }));
+    }
+
+    private static void OpenAuthoredHeader(UiWindow window)
+    {
+        TextBox editor = FormInstance(window).Find<TextBox>("menu-focus-editor")!;
+        window.HandleInput(coordinator =>
+        {
+            coordinator.SetKeyboardFocus(true);
+            Assert.That(coordinator.SetKeyboardTarget(editor), Is.True);
+        });
+        Assert.That(window.HandleMenuBarAccess(repeat: false), Is.True);
+        Assert.That(window.HandleMenuBarModeKey(MenuKeyInput.Down, repeat: false, UiKeyModifiers.None), Is.True);
+    }
+
+    [Test]
+    public void Middle_click_on_owned_combo_button_reports_the_public_owner_identity()
+    {
+        UiElement? reported = null;
+        int eventCount = 0;
+        RunActualForm((UiForm)Activator.CreateInstance(HostedFormFixture.Value, "middle", null, null, null, null)!, window =>
+        {
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            ComboBox owner = FormInstance(window).Find<ComboBox>("owner-combo")!;
+            Button arrow = owner.Arrow;
+            Assert.That(window.Content.Root.TryGetLayoutBounds(arrow, out LayoutBox bounds), Is.True);
+            Assert.That(bounds.BorderBox.Width, Is.GreaterThan(0));
+            Assert.That(bounds.BorderBox.Height, Is.GreaterThan(0));
+            window.MiddleClick += (_, args) => { eventCount++; reported = args.Element; };
+
+            double x = bounds.BorderBox.X + bounds.BorderBox.Width / 2;
+            double y = bounds.BorderBox.Y + bounds.BorderBox.Height / 2;
+            window.MiddleClickPointerPressed(x, y);
+            window.MiddleClickPointerReleased(x, y);
+
+            Assert.That(eventCount, Is.EqualTo(1));
+            Assert.That(reported, Is.SameAs(owner), "The generated arrow button resolves to its live public ComboBox owner.");
+        });
+        Assert.That(eventCount, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void Context_menu_unrelated_right_release_preserves_left_press_until_matching_release()
+    {
+        object form = CreateOwnerFixture();
+        int menuActions = 0;
+        int buttonActions = 0;
+        SetFixtureAction(form, "ButtonAction", () => buttonActions++);
+        RunActualForm((UiForm)form, window =>
+        {
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Button anchor = FormInstance(window).Find<Button>("button")!;
+            Assert.That(window.Content.Root.TryGetLayoutBounds(anchor, out LayoutBox bounds), Is.True);
+            using IDisposable registration = window.RegisterContextMenu(anchor,
+                () => [new UiMenuAction("Run", true, () => menuActions++)]);
+            TestNativeWindow native = window.GetOpenNativeWindow<TestNativeWindow>();
+            Assert.That(window.TryOpenContextMenu(false, bounds.BorderBox.X + 4, bounds.BorderBox.Y + 4), Is.True);
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted),
+                "The normal paint publishes the opened menu's row placements before pointer routing.");
+
+            ContextMenuSession session = OpenMenuSession(window);
+            Assert.That(session.Target, Is.SameAs(anchor));
+            TestingMenuRowPlacement placement = GetMenuActionPlacement(session, "Run");
+            double hitX = placement.HitX!.Value;
+            double hitY = placement.HitY!.Value;
+            Assert.That(window.RouteMenuPointer(UiMenuPointerEvent.Press,
+                new MenuPointerButton(MenuPointerButtonKind.Left), hitX, hitY), Is.True);
+            var left = new MenuPointerButton(MenuPointerButtonKind.Left);
+            var right = new MenuPointerButton(MenuPointerButtonKind.Right);
+            Assert.That(window.HasOwnedMenuPointerRelease(left), Is.True);
+
+            Assert.That(window.RouteMenuPointer(UiMenuPointerEvent.Release,
+                right, hitX, hitY), Is.True);
+            Assert.That(menuActions, Is.Zero);
+            Assert.That(native.EndMenuNativeOwnershipCount, Is.Zero);
+            Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true, true }));
+            Assert.That(window.HasOwnedMenuPointerRelease(left), Is.True,
+                "The unrelated right release must leave the left popup press and its capture owned.");
+
+            Assert.That(window.RouteMenuPointer(UiMenuPointerEvent.Release,
+                left, hitX, hitY), Is.True);
+            Assert.That(menuActions, Is.EqualTo(1));
+            Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true, true }));
+            Assert.That(native.EndMenuNativeOwnershipCount, Is.EqualTo(1));
+            Assert.That(window.RouteMenuPointer(UiMenuPointerEvent.Release, left, hitX, hitY), Is.False);
+            Assert.That(menuActions, Is.EqualTo(1));
+            Assert.That(native.EndMenuNativeOwnershipCount, Is.EqualTo(1));
+            Assert.That(window.TryInvoke(anchor), Is.True);
+            Assert.That(buttonActions, Is.EqualTo(1));
+            Close(window);
+            Assert.That(window.State, Is.EqualTo(UiWindowState.Closed));
+        });
+    }
+
+    [TestCase("button")]
+    [TestCase("editor")]
+    public void Context_menu_sibling_targets_invoke_only_their_exact_provider(string selectedTarget)
+    {
+        int buttonProviderCalls = 0;
+        int editorProviderCalls = 0;
+        int buttonActions = 0;
+        int editorActions = 0;
+        RunActualForm(CreateInteractionFormFixture(), window =>
+        {
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            UiInstance instance = FormInstance(window);
+            Button button = instance.Find<Button>("underlying-action")!;
+            TextBox editor = instance.Find<TextBox>("menu-focus-editor")!;
+            using IDisposable buttonRegistration = window.RegisterContextMenu(button, () =>
+            {
+                buttonProviderCalls++;
+                return [new UiMenuAction("Button action", true, () => buttonActions++)];
+            });
+            using IDisposable editorRegistration = window.RegisterContextMenu(editor, () =>
+            {
+                editorProviderCalls++;
+                return [new UiMenuAction("Editor action", true, () => editorActions++)];
+            });
+
+            Control selected = selectedTarget switch
+            {
+                "button" => button,
+                "editor" => editor,
+                _ => throw new ArgumentOutOfRangeException(nameof(selectedTarget))
+            };
+            Assert.Throws<InvalidOperationException>(() => window.RegisterContextMenu(selected,
+                static () => [new UiMenuAction("Duplicate", true, static () => { })]));
+
+            ContextMenuSession session = OpenSiblingContextMenu(window, selected);
+            Assert.That(session.Target, Is.SameAs(selected));
+            Assert.That((buttonProviderCalls, editorProviderCalls), Is.EqualTo(selectedTarget == "button"
+                ? (1, 0) : (0, 1)));
+            string actionLabel = selectedTarget == "button" ? "Button action" : "Editor action";
+            TestingMenuRowPlacement placement = GetMenuActionPlacement(session, actionLabel);
+            var left = new MenuPointerButton(MenuPointerButtonKind.Left);
+            Assert.That(window.RouteMenuPointer(UiMenuPointerEvent.Press, left,
+                placement.HitX!.Value, placement.HitY!.Value), Is.True);
+            Assert.That(window.RouteMenuPointer(UiMenuPointerEvent.Release, left,
+                placement.HitX.Value, placement.HitY.Value), Is.True);
+            Assert.That((buttonActions, editorActions), Is.EqualTo(selectedTarget == "button"
+                ? (1, 0) : (0, 1)));
+            Assert.That(session.IsOpen, Is.False);
+        });
+    }
+
+    [TestCase("button")]
+    [TestCase("editor")]
+    public void Keyboard_context_menu_uses_the_exact_focused_sibling_registration(string selectedTarget)
+    {
+        int buttonProviderCalls = 0;
+        int editorProviderCalls = 0;
+        int buttonActions = 0;
+        int editorActions = 0;
+        RunActualForm(CreateInteractionFormFixture(), window =>
+        {
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            UiInstance instance = FormInstance(window);
+            Button button = instance.Find<Button>("underlying-action")!;
+            TextBox editor = instance.Find<TextBox>("menu-focus-editor")!;
+            using IDisposable buttonRegistration = window.RegisterContextMenu(button, () =>
+            {
+                buttonProviderCalls++;
+                return [new UiMenuAction("Button action", true, () => buttonActions++)];
+            });
+            using IDisposable editorRegistration = window.RegisterContextMenu(editor, () =>
+            {
+                editorProviderCalls++;
+                return [new UiMenuAction("Editor action", true, () => editorActions++)];
+            });
+            Control focused = selectedTarget switch
+            {
+                "button" => button,
+                "editor" => editor,
+                _ => throw new ArgumentOutOfRangeException(nameof(selectedTarget))
+            };
+
+            window.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
+            Assert.That(window.TryFocus(focused), Is.True);
+            Assert.That(focused.IsFocused, Is.True);
+            Assert.That(window.TryOpenContextMenu(keyboard: true, x: 0, y: 0), Is.True);
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            ContextMenuSession session = OpenMenuSession(window);
+            Assert.That(session.Target, Is.SameAs(focused));
+            Assert.That(session.HasConsumedReleases, Is.False,
+                "Keyboard opening does not create the pointer-opened right-release debt.");
+            TestNativeWindow native = window.GetOpenNativeWindow<TestNativeWindow>();
+            Assert.That(native.MenuPointerCaptureChanges, Is.Empty,
+                "Keyboard opening does not acquire pointer capture.");
+            Assert.That((buttonProviderCalls, editorProviderCalls), Is.EqualTo(selectedTarget == "button"
+                ? (1, 0) : (0, 1)));
+
+            string actionLabel = selectedTarget == "button" ? "Button action" : "Editor action";
+            TestingMenuRowPlacement placement = GetMenuActionPlacement(session, actionLabel);
+            var left = new MenuPointerButton(MenuPointerButtonKind.Left);
+            Assert.That(window.RouteMenuPointer(UiMenuPointerEvent.Press, left,
+                placement.HitX!.Value, placement.HitY!.Value), Is.True);
+            Assert.That(window.RouteMenuPointer(UiMenuPointerEvent.Release, left,
+                placement.HitX.Value, placement.HitY.Value), Is.True);
+            Assert.That((buttonActions, editorActions), Is.EqualTo(selectedTarget == "button"
+                ? (1, 0) : (0, 1)));
+        });
+    }
+
+    [Test]
+    public void Context_menu_registration_disposal_is_scoped_to_its_exact_target()
+    {
+        int buttonActions = 0;
+        int editorActions = 0;
+        RunActualForm(CreateInteractionFormFixture(), window =>
+        {
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            UiInstance instance = FormInstance(window);
+            Button button = instance.Find<Button>("underlying-action")!;
+            TextBox editor = instance.Find<TextBox>("menu-focus-editor")!;
+            IDisposable buttonRegistration = window.RegisterContextMenu(button,
+                () => [new UiMenuAction("Button action", true, () => buttonActions++)]);
+            IDisposable editorRegistration = window.RegisterContextMenu(editor,
+                () => [new UiMenuAction("Editor action", true, () => editorActions++)]);
+
+            ContextMenuSession buttonSession = OpenSiblingContextMenu(window, button);
+            editorRegistration.Dispose();
+            Assert.That(buttonSession.IsOpen, Is.True,
+                "Removing the sibling registration leaves the active button menu open.");
+            TestingMenuRowPlacement buttonPlacement = GetMenuActionPlacement(buttonSession, "Button action");
+            var left = new MenuPointerButton(MenuPointerButtonKind.Left);
+            Assert.That(window.RouteMenuPointer(UiMenuPointerEvent.Press, left,
+                buttonPlacement.HitX!.Value, buttonPlacement.HitY!.Value), Is.True);
+            Assert.That(window.RouteMenuPointer(UiMenuPointerEvent.Release, left,
+                buttonPlacement.HitX.Value, buttonPlacement.HitY.Value), Is.True);
+            Assert.That(buttonActions, Is.EqualTo(1));
+            Assert.That(editorActions, Is.Zero);
+
+            IDisposable replacementEditorRegistration = window.RegisterContextMenu(editor,
+                () => [new UiMenuAction("Editor action", true, () => editorActions++)]);
+            ContextMenuSession editorSession = OpenSiblingContextMenu(window, editor);
+            replacementEditorRegistration.Dispose();
+            Assert.That(editorSession.IsOpen, Is.False,
+                "Disposing the exact active registration retires its popup.");
+
+            ContextMenuSession survivingButtonSession = OpenSiblingContextMenu(window, button);
+            Assert.That(survivingButtonSession.Target, Is.SameAs(button));
+            TestingMenuRowPlacement survivingPlacement = GetMenuActionPlacement(survivingButtonSession, "Button action");
+            Assert.That(window.RouteMenuPointer(UiMenuPointerEvent.Press, left,
+                survivingPlacement.HitX!.Value, survivingPlacement.HitY!.Value), Is.True);
+            Assert.That(window.RouteMenuPointer(UiMenuPointerEvent.Release, left,
+                survivingPlacement.HitX.Value, survivingPlacement.HitY.Value), Is.True);
+            Assert.That((buttonActions, editorActions), Is.EqualTo((2, 0)));
+            buttonRegistration.Dispose();
+        });
+    }
+
+    [Test]
+    public void Empty_sibling_context_menu_provider_does_not_open_another_targets_menu()
+    {
+        int buttonProviderCalls = 0;
+        int editorProviderCalls = 0;
+        int editorActions = 0;
+        RunActualForm(CreateInteractionFormFixture(), window =>
+        {
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            UiInstance instance = FormInstance(window);
+            Button button = instance.Find<Button>("underlying-action")!;
+            TextBox editor = instance.Find<TextBox>("menu-focus-editor")!;
+            using IDisposable buttonRegistration = window.RegisterContextMenu(button, () =>
+            {
+                buttonProviderCalls++;
+                return Array.Empty<UiMenuItem>();
+            });
+            using IDisposable editorRegistration = window.RegisterContextMenu(editor, () =>
+            {
+                editorProviderCalls++;
+                return [new UiMenuAction("Editor action", true, () => editorActions++)];
+            });
+
+            Assert.That(window.Content.Root.TryGetLayoutBounds(button, out LayoutBox buttonBounds), Is.True);
+            double buttonX = buttonBounds.BorderBox.X + buttonBounds.BorderBox.Width / 2;
+            double buttonY = buttonBounds.BorderBox.Y + buttonBounds.BorderBox.Height / 2;
+            Assert.That(window.TryOpenContextMenu(false, buttonX, buttonY), Is.False);
+            Assert.That((buttonProviderCalls, editorProviderCalls), Is.EqualTo((1, 0)),
+                "The exact hit target's empty provider does not invoke a sibling provider.");
+
+            ContextMenuSession editorSession = OpenSiblingContextMenu(window, editor);
+            Assert.That(editorSession.Target, Is.SameAs(editor));
+            Assert.That((buttonProviderCalls, editorProviderCalls), Is.EqualTo((1, 1)));
+            TestingMenuRowPlacement placement = GetMenuActionPlacement(editorSession, "Editor action");
+            var left = new MenuPointerButton(MenuPointerButtonKind.Left);
+            Assert.That(window.RouteMenuPointer(UiMenuPointerEvent.Press, left,
+                placement.HitX!.Value, placement.HitY!.Value), Is.True);
+            Assert.That(window.RouteMenuPointer(UiMenuPointerEvent.Release, left,
+                placement.HitX.Value, placement.HitY.Value), Is.True);
+            Assert.That(editorActions, Is.EqualTo(1));
+        });
+    }
+
+    [Test]
+    public void Hosted_dropdown_geometry_change_retires_old_capture_and_reopened_popup_rejects_old_release()
+    {
+        var root = new UiRoot();
+        var choices = new DropDownList(
+            [new DropDownOption("Alpha", "alpha"), new DropDownOption("Beta", "beta")], selectedIndex: 0);
+        var editor = new TextEditor { Text = "copy witness" };
+        SetPopupWitnessSize(choices);
+        SetPopupWitnessSize(editor);
+        editor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        root.AddChild(choices);
+        root.AddChild(editor);
+        int selectionChanges = 0;
+        choices.SelectionChanged += (_, _) => selectionChanges++;
+
+        RunActualForm((UiForm)CreateOwnerFixture(), owner =>
+        {
+            Assert.That(owner.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            UiWindow popupWindow = owner.Context.OpenWindow(UiContent.Automatic(root),
+                new UiWindowOptions("Popup geometry retirement witness", 640, 500, owner));
+            TestNativeWindow native = popupWindow.GetOpenNativeWindow<TestNativeWindow>();
+            try
+            {
+                Assert.That(popupWindow.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+                OpenPopupBySpace(popupWindow, choices);
+                DropDownListSession original = CurrentDropDownSession(popupWindow);
+                (double oldX, double oldY) = PopupRowCentre(original, "Beta");
+                var left = new MenuPointerButton(MenuPointerButtonKind.Left);
+                Assert.That(popupWindow.RoutePopupPointer(DropDownPointerEvent.Press, left, oldX, oldY), Is.True);
+                Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true }));
+                Assert.That(native.EndMenuNativeOwnershipCount, Is.Zero);
+
+                native.Resize(620, 480);
+                popupWindow.OnGeometryChanged();
+                _ = popupWindow.PaintWithOutcome();
+                Assert.That(original.IsOpen, Is.False);
+                Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true }),
+                    "Retirement ends owned native capture without issuing a separate capture=false call.");
+                Assert.That(native.EndMenuNativeOwnershipCount, Is.EqualTo(1),
+                    "The geometry-retired popup relinquishes native ownership exactly once.");
+                Assert.That(selectionChanges, Is.Zero);
+                Assert.That(popupWindow.TryFocus(editor), Is.True);
+                Assert.That(editor.IsFocused, Is.True);
+                editor.Select(0, 4);
+                Assert.That((editor.Text, editor.SelectionStart, editor.SelectionLength), Is.EqualTo(("copy witness", 0, 4)));
+                Assert.That(editor.Text.Substring(editor.SelectionStart, editor.SelectionLength), Is.EqualTo("copy"));
+                Assert.That(popupWindow.CanExecuteTextClipboardCommand(editor, TextClipboardCommand.Copy), Is.True,
+                    "A selected, focused editor can use clipboard commands after the retired popup ends native ownership.");
+
+                OpenPopupBySpace(popupWindow, choices);
+                DropDownListSession replacement = CurrentDropDownSession(popupWindow);
+                Assert.That(replacement, Is.Not.SameAs(original));
+                Assert.That(replacement.IsOpen, Is.True);
+                Assert.That(popupWindow.RoutePopupPointer(DropDownPointerEvent.Release, left, oldX, oldY), Is.True);
+                Assert.That(choices.SelectedIndex, Is.Zero);
+                Assert.That(selectionChanges, Is.Zero);
+                Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true }));
+                Assert.That(native.EndMenuNativeOwnershipCount, Is.EqualTo(1));
+
+                (double newX, double newY) = PopupRowCentre(replacement, "Beta");
+                Assert.That(popupWindow.RoutePopupPointer(DropDownPointerEvent.Press, left, newX, newY), Is.True);
+                Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true, true }));
+                Assert.That(popupWindow.RoutePopupPointer(DropDownPointerEvent.Release, left, newX, newY), Is.True);
+                Assert.That(choices.SelectedIndex, Is.EqualTo(1));
+                Assert.That(selectionChanges, Is.EqualTo(1));
+                Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true, true }));
+                Assert.That(native.EndMenuNativeOwnershipCount, Is.EqualTo(2));
+                Close(popupWindow);
+            }
+            finally
+            {
+                if (popupWindow.State == UiWindowState.Open) Close(popupWindow);
+            }
+            Close(owner);
+        });
+    }
+
+    [Test]
+    public void Hosted_dropdown_anchor_hide_retires_capture_and_old_release_cannot_select_reopened_popup()
+    {
+        var root = new UiRoot();
+        var choices = new DropDownList(
+            [new DropDownOption("Alpha", "alpha"), new DropDownOption("Beta", "beta")], selectedIndex: 0);
+        var editor = new TextEditor { Text = "copy witness" };
+        SetPopupWitnessSize(choices);
+        SetPopupWitnessSize(editor);
+        editor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        root.AddChild(choices);
+        root.AddChild(editor);
+        int selectionChanges = 0;
+        choices.SelectionChanged += (_, _) => selectionChanges++;
+
+        RunActualForm((UiForm)CreateOwnerFixture(), owner =>
+        {
+            Assert.That(owner.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            UiWindow popupWindow = owner.Context.OpenWindow(UiContent.Automatic(root),
+                new UiWindowOptions("Popup retirement witness", 640, 500, owner));
+            TestNativeWindow native = popupWindow.GetOpenNativeWindow<TestNativeWindow>();
+            try
+            {
+                Assert.That(popupWindow.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+                OpenPopupBySpace(popupWindow, choices);
+                DropDownListSession originalSession = CurrentDropDownSession(popupWindow);
+                (double oldX, double oldY) = PopupRowCentre(originalSession, "Beta");
+                var left = new MenuPointerButton(MenuPointerButtonKind.Left);
+                Assert.That(popupWindow.RoutePopupPointer(DropDownPointerEvent.Press, left, oldX, oldY), Is.True);
+                Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true }));
+                Assert.That(native.EndMenuNativeOwnershipCount, Is.Zero);
+
+                choices.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
+                Assert.That(popupWindow.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Skipped),
+                    "The ordinary paint retires the popup after its anchor is hidden by resolved layout.");
+                Assert.That(originalSession.IsOpen, Is.False);
+                Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true }));
+                Assert.That(native.EndMenuNativeOwnershipCount, Is.EqualTo(1),
+                    "Anchor retirement ends native ownership once without a separate capture=false call.");
+                Assert.That(popupWindow.TryFocus(editor), Is.True);
+                Assert.That(editor.IsFocused, Is.True);
+                editor.Select(0, 4);
+                Assert.That((editor.Text, editor.SelectionStart, editor.SelectionLength), Is.EqualTo(("copy witness", 0, 4)));
+                Assert.That(editor.Text.Substring(editor.SelectionStart, editor.SelectionLength), Is.EqualTo("copy"));
+                Assert.That(popupWindow.CanExecuteTextClipboardCommand(editor, TextClipboardCommand.Copy), Is.True,
+                    "A selected, focused editor can use clipboard commands after the hidden anchor retires its popup.");
+                Assert.That(popupWindow.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+                Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true }));
+                Assert.That(native.EndMenuNativeOwnershipCount, Is.EqualTo(1),
+                    "Repeated paint does not end the retired popup's native ownership twice.");
+
+                choices.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+                Assert.That(popupWindow.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+                OpenPopupBySpace(popupWindow, choices);
+                DropDownListSession replacementSession = CurrentDropDownSession(popupWindow);
+                Assert.That(replacementSession, Is.Not.SameAs(originalSession));
+                Assert.That(replacementSession.IsOpen, Is.True);
+
+                Assert.That(popupWindow.RoutePopupPointer(DropDownPointerEvent.Release, left, oldX, oldY), Is.True);
+                Assert.That(choices.SelectedIndex, Is.Zero,
+                    "A release from the retired popup cannot select its matching row in the replacement popup.");
+                Assert.That(selectionChanges, Is.Zero);
+                Assert.That(replacementSession.IsOpen, Is.True);
+                Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true }));
+                Assert.That(native.EndMenuNativeOwnershipCount, Is.EqualTo(1));
+
+                (double newX, double newY) = PopupRowCentre(replacementSession, "Beta");
+                Assert.That(popupWindow.RoutePopupPointer(DropDownPointerEvent.Press, left, newX, newY), Is.True);
+                Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true, true }));
+                Assert.That(popupWindow.RoutePopupPointer(DropDownPointerEvent.Release, left, newX, newY), Is.True);
+                Assert.That(choices.SelectedIndex, Is.EqualTo(1));
+                Assert.That(selectionChanges, Is.EqualTo(1));
+                Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true, true }));
+                Assert.That(native.EndMenuNativeOwnershipCount, Is.EqualTo(2));
+                Close(popupWindow);
+            }
+            finally
+            {
+                if (popupWindow.State == UiWindowState.Open) Close(popupWindow);
+            }
+            Close(owner);
+        });
+    }
+
+    [Test]
+    public void Hosted_dropdown_and_date_picker_keep_pointer_capture_until_matching_release()
+    {
+        var root = new UiRoot();
+        var choices = new DropDownList(
+            [new DropDownOption("Alpha", "alpha"), new DropDownOption("Beta", "beta")], selectedIndex: 0);
+        var picker = new DatePicker(new DateOnly(2026, 12, 10));
+        SetPopupWitnessSize(choices);
+        SetPopupWitnessSize(picker);
+        root.AddChild(choices);
+        root.AddChild(picker);
+        var choiceChanges = new List<DropDownListSelectionChangedEventArgs>();
+        var dateChanges = new List<CalendarSelectionChangedEventArgs>();
+        choices.SelectionChanged += (_, args) => choiceChanges.Add(args);
+        picker.SelectionChanged += (_, args) => dateChanges.Add(args);
+
+        RunActualForm((UiForm)CreateOwnerFixture(), owner =>
+        {
+            Assert.That(owner.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            UiWindow popupWindow = owner.Context.OpenWindow(UiContent.Automatic(root),
+                new UiWindowOptions("Popup capture witness", 640, 500, owner));
+            TestNativeWindow native = popupWindow.GetOpenNativeWindow<TestNativeWindow>();
+            try
+            {
+                Assert.That(popupWindow.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+                Assert.That(native.MenuPointerCaptureChanges, Is.Empty);
+                Assert.That(native.IsMenuPointerCaptureHeld, Is.False);
+                Assert.That(native.EndMenuNativeOwnershipCount, Is.Zero);
+                OpenPopupBySpace(popupWindow, choices);
+                DropDownListSession choiceSession = CurrentDropDownSession(popupWindow);
+                Assert.That(choiceSession.IsOpen, Is.True);
+                (double choiceX, double choiceY) = PopupRowCentre(choiceSession, "Beta");
+                var left = new MenuPointerButton(MenuPointerButtonKind.Left);
+                var right = new MenuPointerButton(MenuPointerButtonKind.Right);
+
+                Assert.That(popupWindow.RoutePopupPointer(DropDownPointerEvent.Press, left, choiceX, choiceY), Is.True);
+                Assert.That(choiceSession.HasTrackedPointerPress, Is.True);
+                Assert.That(native.IsMenuPointerCaptureHeld, Is.True);
+                Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true }));
+                Assert.That(choices.SelectedIndex, Is.Zero);
+                Assert.That(popupWindow.RoutePopupPointer(DropDownPointerEvent.Press, right, choiceX, choiceY), Is.True);
+                Assert.That(choiceSession.HasTrackedPointerPress, Is.True);
+                Assert.That(native.IsMenuPointerCaptureHeld, Is.True);
+                Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true }));
+                Assert.That(popupWindow.RoutePopupPointer(DropDownPointerEvent.Release, right, choiceX, choiceY), Is.True);
+                Assert.That(choiceSession.HasTrackedPointerPress, Is.True,
+                    "An unrelated button release leaves the original popup row press tracked.");
+                Assert.That(choices.SelectedIndex, Is.Zero);
+                Assert.That(choiceChanges, Is.Empty);
+                Assert.That(native.IsMenuPointerCaptureHeld, Is.True);
+                Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true }));
+                Assert.That(native.EndMenuNativeOwnershipCount, Is.Zero);
+
+                Assert.That(popupWindow.RoutePopupPointer(DropDownPointerEvent.Release, left, choiceX, choiceY), Is.True);
+                Assert.That(choices.SelectedIndex, Is.EqualTo(1));
+                Assert.That(choices.SelectedValue, Is.EqualTo("beta"));
+                Assert.That(choiceChanges.Select(args => (args.OldIndex, args.OldValue, args.NewIndex, args.NewValue)),
+                    Is.EqualTo(new[] { (0, "alpha", 1, "beta") }));
+                Assert.That(choiceSession.IsOpen, Is.False);
+                Assert.That(native.IsMenuPointerCaptureHeld, Is.False);
+                Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true }));
+                Assert.That(native.EndMenuNativeOwnershipCount, Is.EqualTo(1),
+                    "The matching selection release ends the popup's native ownership exactly once.");
+
+                DateOnly initialDate = new(2026, 12, 10);
+                DateOnly selectedDate = initialDate.AddDays(1);
+                OpenPopupBySpace(popupWindow, picker);
+                DatePickerSession dateSession = CurrentDatePickerSession(popupWindow);
+                Calendar calendar = dateSession.TestingCalendar ?? throw new InvalidOperationException(
+                    "The normal child frame did not publish the current DatePicker calendar.");
+                long popupGeneration = dateSession.TestingPopupGeneration;
+                Assert.That(dateSession.ValidateTestingDateLocator(picker.TestingIdentity, picker.AttachmentVersion,
+                    popupGeneration, calendar.MappingRevision, calendar.DisplayMonth, selectedDate, null, null,
+                    out LogicalBounds dayBounds, out LogicalBounds visibleDay, out _), Is.True);
+                double dateX = visibleDay.X + visibleDay.Width / 2;
+                double dateY = visibleDay.Y + visibleDay.Height / 2;
+                Assert.That(dateSession.ValidateTestingDateLocator(picker.TestingIdentity, picker.AttachmentVersion,
+                    popupGeneration, calendar.MappingRevision, calendar.DisplayMonth, selectedDate, dateX, dateY,
+                    out _, out _, out bool hitDay), Is.True);
+                Assert.That(hitDay, Is.True, "The selected point belongs to the current visible date button.");
+
+                Assert.That(popupWindow.RoutePopupPointer(DropDownPointerEvent.Press, left, dateX, dateY), Is.True);
+                Assert.That(dateSession.HasTrackedPointerPress, Is.True);
+                Assert.That(picker.SelectedDate, Is.EqualTo(initialDate));
+                Assert.That(native.IsMenuPointerCaptureHeld, Is.True);
+                Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true, true }));
+                Assert.That(native.EndMenuNativeOwnershipCount, Is.EqualTo(1));
+                Assert.That(popupWindow.RoutePopupPointer(DropDownPointerEvent.Press, right, dateX, dateY), Is.True);
+                Assert.That(dateSession.HasTrackedPointerPress, Is.True);
+                Assert.That(native.IsMenuPointerCaptureHeld, Is.True);
+                Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true, true }));
+                Assert.That(popupWindow.RoutePopupPointer(DropDownPointerEvent.Release, right, dateX, dateY), Is.True);
+                Assert.That(dateSession.HasTrackedPointerPress, Is.True);
+                Assert.That(picker.SelectedDate, Is.EqualTo(initialDate));
+                Assert.That(dateChanges, Is.Empty);
+                Assert.That(native.IsMenuPointerCaptureHeld, Is.True);
+                Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true, true }));
+                Assert.That(native.EndMenuNativeOwnershipCount, Is.EqualTo(1));
+
+                Assert.That(popupWindow.RoutePopupPointer(DropDownPointerEvent.Release, left, dateX, dateY), Is.True);
+                Assert.That(picker.SelectedDate, Is.EqualTo(selectedDate));
+                Assert.That(dateChanges.Select(args => (args.OldDate, args.NewDate)),
+                    Is.EqualTo(new[] { ((DateOnly?)initialDate, (DateOnly?)selectedDate) }));
+                Assert.That(dateSession.IsOpen, Is.False);
+                Assert.That(native.IsMenuPointerCaptureHeld, Is.False);
+                Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true, true, false }),
+                    "The matching DatePicker release uses its capture=false retirement path.");
+                Assert.That(native.EndMenuNativeOwnershipCount, Is.EqualTo(1),
+                    "DatePicker clears capture directly; the preceding DropDown operation ended native ownership once.");
+                Close(popupWindow);
+            }
+            finally
+            {
+                if (popupWindow.State == UiWindowState.Open) Close(popupWindow);
+            }
+            Close(owner);
+        });
+    }
+
+    [Test]
+    public void Hosted_dropdown_thumb_press_keeps_capture_until_matching_release()
+    {
+        DropDownOption[] options = Enumerable.Range(0, 40)
+            .Select(index => new DropDownOption($"Choice {index:D2}", $"choice-{index:D2}")).ToArray();
+        var root = new UiRoot();
+        var choices = new DropDownList(options);
+        SetPopupWitnessSize(choices);
+        root.AddChild(choices);
+        var choiceChanges = new List<DropDownListSelectionChangedEventArgs>();
+        choices.SelectionChanged += (_, args) => choiceChanges.Add(args);
+
+        RunActualForm((UiForm)CreateOwnerFixture(), owner =>
+        {
+            Assert.That(owner.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            UiWindow popupWindow = owner.Context.OpenWindow(UiContent.Automatic(root),
+                new UiWindowOptions("Popup thumb capture witness", 640, 500, owner));
+            TestNativeWindow native = popupWindow.GetOpenNativeWindow<TestNativeWindow>();
+            try
+            {
+                Assert.That(popupWindow.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+                OpenPopupBySpace(popupWindow, choices);
+                DropDownListSession session = CurrentDropDownSession(popupWindow);
+                ControlCoordinator controls = session.Controls ?? throw new InvalidOperationException("The popup has no controls.");
+                ScrollBar bar = UiNode.EnumerateAllElements(controls.Root).OfType<ScrollBar>().Single();
+                Assert.That(bar.HasScrollableRange, Is.True);
+                Assert.That(controls.TryGetDisplayPlacement(bar, out LogicalBounds track, out _, completedLayoutOnly: true), Is.True);
+                LogicalBounds thumb = ScrollBar.ThumbBounds(track, bar.Extent, bar.ViewportLength, bar.Offset, bar.Orientation);
+                double pressX = thumb.X + thumb.Width / 2;
+                double pressY = thumb.Y + thumb.Height / 2;
+                var left = new MenuPointerButton(MenuPointerButtonKind.Left);
+                var right = new MenuPointerButton(MenuPointerButtonKind.Right);
+
+                Assert.That(choices.SelectedIndex, Is.EqualTo(-1));
+                Assert.That(popupWindow.RoutePopupPointer(DropDownPointerEvent.Press, left, pressX, pressY), Is.True);
+                Assert.That(session.HasTrackedPointerPress, Is.True);
+                Assert.That(native.IsMenuPointerCaptureHeld, Is.True);
+                Assert.That(choices.SelectedIndex, Is.EqualTo(-1));
+                Assert.That(choiceChanges, Is.Empty);
+
+                Assert.That(popupWindow.RoutePopupPointer(DropDownPointerEvent.Press, right, pressX, pressY), Is.True);
+                Assert.That(session.HasTrackedPointerPress, Is.True);
+                Assert.That(native.IsMenuPointerCaptureHeld, Is.True);
+                Assert.That(popupWindow.RoutePopupPointer(DropDownPointerEvent.Release, right, pressX, pressY), Is.True);
+                Assert.That(session.HasTrackedPointerPress, Is.True,
+                    "The unrelated right release leaves the actual thumb press tracked.");
+                Assert.That(native.IsMenuPointerCaptureHeld, Is.True);
+                Assert.That(choices.SelectedIndex, Is.EqualTo(-1));
+                Assert.That(choiceChanges, Is.Empty);
+
+                Assert.That(popupWindow.RoutePopupPointer(DropDownPointerEvent.Release, left, pressX, pressY), Is.True);
+                Assert.That(session.HasTrackedPointerPress, Is.False);
+                Assert.That(native.IsMenuPointerCaptureHeld, Is.False);
+                Assert.That(session.IsOpen, Is.True);
+                Assert.That(choices.SelectedIndex, Is.EqualTo(-1));
+                Assert.That(choiceChanges, Is.Empty);
+                Close(popupWindow);
+            }
+            finally
+            {
+                if (popupWindow.State == UiWindowState.Open) Close(popupWindow);
+            }
+            Close(owner);
+        });
+    }
+
+    [TestCase("valid", UiFrameMode.GubbDrawn)]
+    [TestCase("native-theme", UiFrameMode.Native)]
+    public void Context_menu_uses_content_theme_frame_theme_and_author_override_when_captured(
+        string fixtureMode, UiFrameMode frameMode)
+    {
+        UiForm form = (UiForm)Activator.CreateInstance(HostedFormFixture.Value,
+            fixtureMode, null, null, null, null)!;
+        RunActualForm(form, window =>
+        {
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Button anchor = FormInstance(window).Find<Button>("button")!;
+            Assert.That(window.Content.Root.TryGetLayoutBounds(anchor, out LayoutBox bounds), Is.True);
+            using IDisposable registration = window.RegisterContextMenu(anchor,
+                () => [new UiSubmenu("More", true, [new UiMenuAction("Run", true, static () => { })])]);
+
+            // The content and frame can use separate theme collections. The menu follows the content root.
+            window.Content.Root.SetThemeStyleSheets([SuppliedThemes.Windows7]);
+            window.SetFrameThemeStyleSheets([SuppliedThemes.WindowsXpBlue]);
+            Assert.That(window.CreationOptions.Frame, Is.EqualTo(frameMode));
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Assert.That(window.ThemeAppearance, Is.EqualTo(ThemeAppearance.Light));
+            RgbaColor windows7Selected = new(0, 103, 192, 255);
+            AssertContextMenuDrawing(window, bounds, new RgbColor(255, 255, 255), windows7Selected, author: false);
+
+            var authorInk = new RgbColor(38, 71, 94);
+            var authorSheet = new StyleSheet([
+                new StyleRule(".menu-item", new StyleDeclaration<RgbColor>(StyleProperties.Color,
+                    StyleValue<RgbColor>.From(authorInk)))
+            ]);
+            window.Content.Root.SetStyleSheets([authorSheet]);
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Assert.That(window.ThemeAppearance, Is.EqualTo(ThemeAppearance.Light));
+            AssertContextMenuDrawing(window, bounds, authorInk, windows7Selected, author: true);
+
+            window.Content.Root.SetStyleSheets([]);
+            window.Content.Root.SetThemeStyleSheets([SuppliedThemes.WindowsXpBlue]);
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Assert.That(window.ThemeAppearance, Is.EqualTo(ThemeAppearance.Light));
+            AssertContextMenuDrawing(window, bounds, new RgbColor(255, 255, 255), new RgbaColor(49, 106, 197, 255), author: false);
+        });
+    }
+
+    private static void AssertContextMenuDrawing(UiWindow window, LayoutBox anchorBounds, RgbColor foreground,
+        RgbaColor selectedBackground, bool author)
+    {
+        double openingX = anchorBounds.BorderBox.X + 4;
+        double openingY = anchorBounds.BorderBox.Y + 4;
+        Assert.That(window.TryOpenContextMenu(false, openingX, openingY), Is.True);
+        Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted),
+            "A normal frame publishes the opened menu's immutable row drawing.");
+        var rightButton = new MenuPointerButton(MenuPointerButtonKind.Right);
+        Assert.That(window.RouteMenuPointer(UiMenuPointerEvent.Release, rightButton, openingX, openingY), Is.True,
+            "The pointer-opened menu consumes its matching right-button release.");
+        ContextMenuSession session = OpenMenuSession(window);
+        Assert.That(session.HasConsumedReleases, Is.False,
+            "The matching right-button release clears the menu's opening release obligation.");
+        Control[] buttons = (Control[])Field(session, "_buttons");
+        Assert.That(buttons, Has.Length.EqualTo(1));
+        Assert.That(buttons.Single(), Is.TypeOf<Button>());
+        AssertSelectedMenuRow((Button)buttons.Single(), foreground, selectedBackground, author);
+
+        Assert.That(window.RouteMenuKey(MenuKeyInput.Right, repeat: false), Is.True,
+            "The selected submenu row opens through the ordinary menu-key route.");
+        Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted),
+            "A normal frame publishes the child menu's immutable row drawing.");
+        Assert.That(session.ChildControls, Is.Not.Null);
+        Control[] childButtons = (Control[])Field(session, "_childButtons");
+        Assert.That(childButtons, Has.Length.EqualTo(1));
+        Assert.That(childButtons.Single(), Is.TypeOf<Button>());
+        AssertSelectedMenuRow((Button)childButtons.Single(), foreground, selectedBackground, author);
+
+        Assert.That(window.RouteMenuKey(MenuKeyInput.Escape, repeat: false), Is.True,
+            "Escape first closes the open child menu.");
+        Assert.That(session.ChildControls, Is.Null);
+        Assert.That(window.RouteMenuKey(MenuKeyInput.Escape, repeat: false), Is.True,
+            "Escape then dismisses the root menu normally.");
+    }
+
+    private static void AssertSelectedMenuRow(Button row, RgbColor foreground, RgbaColor selectedBackground, bool author)
+    {
+        Assert.That(row.HasClass("menu-item"), Is.True);
+        Assert.That(row.HasClass("menu-selected"), Is.True,
+            "The first eligible row is selected when each menu pane opens.");
+        Assert.That((row.IsHovered, row.IsActive, row.IsPressed), Is.EqualTo((false, false, false)),
+            "These assertions observe selected styling without a hover or active pointer state.");
+        Assert.That(row.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> effectiveForeground), Is.True);
+        Assert.That(effectiveForeground.Value, Is.EqualTo(foreground));
+        Assert.That(effectiveForeground.Source.Origin, Is.EqualTo(author ? StyleOrigin.Author : StyleOrigin.Theme));
+        Assert.That(row.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> effectiveBackground), Is.True);
+        Assert.That(effectiveBackground.Value, Is.EqualTo(selectedBackground));
+        Assert.That(effectiveBackground.Source.Origin, Is.EqualTo(StyleOrigin.Theme));
+
+        ButtonDrawing drawing = (ButtonDrawing)row.CaptureDrawing();
+        Assert.That(drawing.Foreground, Is.EqualTo(foreground));
+        Assert.That(drawing.BackgroundColor, Is.EqualTo(selectedBackground));
+        CapturedBoxDecoration decoration = DrawingStyleCapture.CaptureBoxDecoration(row)!;
+        Assert.That(decoration.BackgroundImage, Is.Null,
+            "The selected row uses the theme's solid selection face instead of its idle gradient.");
+        Assert.That(decoration.Background, Is.EqualTo(selectedBackground));
+    }
+
+    [Test]
+    public void Hosted_date_picker_outside_cancel_consumes_only_its_release_and_reopens_without_stale_selection()
+    {
+        var root = new UiRoot();
+        var picker = new DatePicker(new DateOnly(2026, 12, 10));
+        SetPopupWitnessSize(picker);
+        root.AddChild(picker);
+        int selectionChanges = 0;
+        picker.SelectionChanged += (_, _) => selectionChanges++;
+
+        RunActualForm((UiForm)CreateOwnerFixture(), owner =>
+        {
+            Assert.That(owner.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            UiWindow popupWindow = owner.Context.OpenWindow(UiContent.Automatic(root),
+                new UiWindowOptions("Date picker cancellation witness", 640, 500, owner));
+            TestNativeWindow native = popupWindow.GetOpenNativeWindow<TestNativeWindow>();
+            try
+            {
+                Assert.That(popupWindow.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+                OpenPopupBySpace(popupWindow, picker);
+                DatePickerSession original = CurrentDatePickerSession(popupWindow);
+                DropDownOpenRequest originalRequest = original.Request
+                    ?? throw new InvalidOperationException("The open DatePicker session has no request.");
+                DateOnly? initial = picker.SelectedDate;
+                (double outsideX, double outsideY) = PopupOutsidePoint(original.Bounds, 640, 500);
+                var left = new MenuPointerButton(MenuPointerButtonKind.Left);
+                var right = new MenuPointerButton(MenuPointerButtonKind.Right);
+
+                Assert.That(popupWindow.RoutePopupPointer(DropDownPointerEvent.Press, left, outsideX, outsideY), Is.True);
+                Assert.That(original.IsOpen, Is.False);
+                Assert.That(picker.SelectedDate, Is.EqualTo(initial));
+                Assert.That(selectionChanges, Is.Zero);
+                Assert.That(original.HasConsumedReleases, Is.True);
+                Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true }));
+                Assert.That(popupWindow.RoutePopupPointer(DropDownPointerEvent.Release, right, outsideX, outsideY), Is.False,
+                    "An unrelated release is not consumed as the cancelled left press's release debt.");
+                Assert.That(original.HasConsumedReleases, Is.True);
+                Assert.That(popupWindow.RoutePopupPointer(DropDownPointerEvent.Release, left, outsideX, outsideY), Is.True);
+                Assert.That(original.HasConsumedReleases, Is.False);
+                Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true, false }));
+                Assert.That((bool)Field(originalRequest, "_disposed"), Is.True,
+                    "Retiring the released popup disposes its exact open request.");
+                Assert.That(original.Request, Is.Null,
+                    "The retired session no longer retains the request it disposed.");
+
+                OpenPopupBySpace(popupWindow, picker);
+                DatePickerSession replacement = CurrentDatePickerSession(popupWindow);
+                Assert.That(replacement, Is.Not.SameAs(original));
+                Assert.That(replacement.IsOpen, Is.True);
+                Assert.That(picker.SelectedDate, Is.EqualTo(initial));
+                Assert.That(selectionChanges, Is.Zero);
+                Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true, false }),
+                    "The retired release debt relinquishes capture before the replacement opens.");
+                Close(popupWindow);
+            }
+            finally
+            {
+                if (popupWindow.State == UiWindowState.Open) Close(popupWindow);
+            }
+            Close(owner);
+        });
+    }
+
+    [Test]
+    public void Hosted_combo_box_popup_uses_owner_viewport_styles_and_resets_to_stock_rows()
+    {
+        var root = new UiRoot();
+        var combo = new ComboBox(["Short", "A deliberately wider option"], text: "", suggestionsEnabled: false);
+        SetPopupWitnessSize(combo);
+        root.AddChild(combo);
+        var authorSheet = new StyleSheet([
+            StyleRule.ForViewport(".gubb-dropdown-popup .menu-item", [new ViewportRange(minWidth: 400)],
+                new StyleDeclaration<LayoutLength>(LayoutProperties.Height,
+                    StyleValue<LayoutLength>.From(LayoutLength.Pixels(31))))
+        ]);
+        root.SetStyleSheets([authorSheet]);
+        int valueChanges = 0;
+        combo.ValueChanged += (_, _) => valueChanges++;
+
+        RunActualForm((UiForm)CreateOwnerFixture(), owner =>
+        {
+            Assert.That(owner.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            UiWindow popupWindow = owner.Context.OpenWindow(UiContent.Automatic(root),
+                new UiWindowOptions("ComboBox author popup styles", 640, 500, owner));
+            TestNativeWindow native = popupWindow.GetOpenNativeWindow<TestNativeWindow>();
+            try
+            {
+                Assert.That(popupWindow.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+                popupWindow.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
+                TextBox editor = combo.Children.OfType<TextBox>().Single();
+                Assert.That(popupWindow.TryFocus(editor), Is.True);
+                Assert.That(popupWindow.RouteDropDownKey(DropDownKey.Down, repeat: false, UiKeyModifiers.None), Is.True);
+                Assert.That(popupWindow.ConsumeDropDownKeyRelease(DropDownKey.Down), Is.False,
+                    "Down opens the ComboBox without creating Space or Enter release debt.");
+                Assert.That(popupWindow.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+                DropDownListSession session = CurrentDropDownSession(popupWindow);
+                Assert.That(session.IsOpen, Is.True);
+                Assert.That(session.Bounds.Width, Is.GreaterThan(0));
+                Assert.That(session.Bounds.Width, Is.LessThan(400),
+                    "The fitted popup remains narrower than the 400-pixel owner viewport media threshold.");
+                Assert.That(session.TryGetTestingSnapshot(out PopupComboTestingSnapshot? snapshot), Is.True);
+                PopupComboTestingRow authoredRow = snapshot!.Rows.Single(row => row.Label == "A deliberately wider option");
+                Assert.That(authoredRow.HasPlacement, Is.True);
+                Assert.That(authoredRow.Visible.Width, Is.GreaterThan(0));
+                Assert.That(authoredRow.Visible.Height, Is.GreaterThan(0));
+                Assert.That(authoredRow.Bounds.Height, Is.EqualTo(31),
+                    "The 400-pixel media threshold applies to the owner viewport rather than the fitted popup.");
+                double x = authoredRow.Visible.X + authoredRow.Visible.Width / 2;
+                double y = authoredRow.Visible.Y + authoredRow.Visible.Height / 2;
+                Assert.That(authoredRow.Visible.Contains(x, y), Is.True);
+                var left = new MenuPointerButton(MenuPointerButtonKind.Left);
+                Assert.That(popupWindow.RoutePopupPointer(DropDownPointerEvent.Press, left, x, y), Is.True);
+                Assert.That(popupWindow.RoutePopupPointer(DropDownPointerEvent.Release, left, x, y), Is.True);
+                Assert.That(combo.SelectedIndex, Is.EqualTo(1));
+                Assert.That(combo.Text, Is.EqualTo("A deliberately wider option"));
+                Assert.That(valueChanges, Is.EqualTo(1));
+                Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true }));
+                Assert.That(native.EndMenuNativeOwnershipCount, Is.EqualTo(1));
+
+                root.SetStyleSheets([]);
+                Assert.That(popupWindow.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+                popupWindow.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
+                Assert.That(popupWindow.TryFocus(editor), Is.True);
+                Assert.That(popupWindow.RouteDropDownKey(DropDownKey.Down, repeat: false, UiKeyModifiers.None), Is.True);
+                Assert.That(popupWindow.ConsumeDropDownKeyRelease(DropDownKey.Down), Is.False,
+                    "Down opens the ComboBox without creating Space or Enter release debt.");
+                Assert.That(popupWindow.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+                DropDownListSession reset = CurrentDropDownSession(popupWindow);
+                Assert.That(reset.TryGetTestingSnapshot(out PopupComboTestingSnapshot? resetSnapshot), Is.True);
+                Assert.That(resetSnapshot!.Rows.Select(row => row.Bounds.Height), Is.All.EqualTo(28),
+                    "Clearing the author sheet restores the stock 28-pixel minimum row height for both rows.");
+                Assert.That(combo.SelectedIndex, Is.EqualTo(1));
+                Assert.That(valueChanges, Is.EqualTo(1));
+                Assert.That(popupWindow.RouteDropDownKey(DropDownKey.Escape, repeat: false, UiKeyModifiers.None), Is.True);
+                Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true }));
+                Assert.That(native.EndMenuNativeOwnershipCount, Is.EqualTo(1));
+                Close(popupWindow);
+            }
+            finally
+            {
+                if (popupWindow.State == UiWindowState.Open) Close(popupWindow);
+            }
+            Close(owner);
+        });
+    }
+
+    [Test]
+    public void Hosted_date_picker_popup_uses_owner_viewport_styles_and_resets_to_stock_bounds()
+    {
+        var root = new UiRoot();
+        var picker = new DatePicker(new DateOnly(2026, 12, 10));
+        SetPopupWitnessSize(picker);
+        root.AddChild(picker);
+        var authorSheet = new StyleSheet([
+            StyleRule.ForViewport(".gubb-date-picker-popup", [new ViewportRange(minWidth: 400)],
+                new StyleDeclaration<LayoutLength>(LayoutProperties.Width,
+                    StyleValue<LayoutLength>.From(LayoutLength.Pixels(360))),
+                new StyleDeclaration<LayoutLength>(LayoutProperties.Height,
+                    StyleValue<LayoutLength>.From(LayoutLength.Pixels(300))))
+        ]);
+        root.SetStyleSheets([authorSheet]);
+        var changes = new List<CalendarSelectionChangedEventArgs>();
+        picker.SelectionChanged += (_, args) => changes.Add(args);
+
+        RunActualForm((UiForm)CreateOwnerFixture(), owner =>
+        {
+            Assert.That(owner.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            UiWindow popupWindow = owner.Context.OpenWindow(UiContent.Automatic(root),
+                new UiWindowOptions("DatePicker author popup styles", 640, 500, owner));
+            TestNativeWindow native = popupWindow.GetOpenNativeWindow<TestNativeWindow>();
+            try
+            {
+                Assert.That(popupWindow.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+                OpenPopupBySpace(popupWindow, picker);
+                DatePickerSession session = CurrentDatePickerSession(popupWindow);
+                Assert.That(session.IsOpen, Is.True);
+                Assert.That((session.Bounds.Width, session.Bounds.Height), Is.EqualTo((360d, 300d)),
+                    "The 400-pixel media rule applies at the 640-pixel owner viewport and supplies both calendar dimensions.");
+
+                DateOnly selectedDate = new(2026, 12, 11);
+                Calendar calendar = session.TestingCalendar ?? throw new InvalidOperationException(
+                    "The normal child frame did not publish the current DatePicker calendar.");
+                Assert.That(session.ValidateTestingDateLocator(picker.TestingIdentity, picker.AttachmentVersion,
+                    session.TestingPopupGeneration, calendar.MappingRevision, calendar.DisplayMonth, selectedDate,
+                    null, null, out _, out LogicalBounds visible, out _), Is.True);
+                Assert.That(visible.Width, Is.GreaterThan(0));
+                Assert.That(visible.Height, Is.GreaterThan(0));
+                double x = visible.X + visible.Width / 2;
+                double y = visible.Y + visible.Height / 2;
+                Assert.That(session.ValidateTestingDateLocator(picker.TestingIdentity, picker.AttachmentVersion,
+                    session.TestingPopupGeneration, calendar.MappingRevision, calendar.DisplayMonth, selectedDate,
+                    x, y, out _, out _, out bool hit), Is.True);
+                Assert.That(hit, Is.True, "The chosen point is inside the current visible date button.");
+                var left = new MenuPointerButton(MenuPointerButtonKind.Left);
+                Assert.That(popupWindow.RoutePopupPointer(DropDownPointerEvent.Press, left, x, y), Is.True);
+                Assert.That(popupWindow.RoutePopupPointer(DropDownPointerEvent.Release, left, x, y), Is.True);
+                Assert.That(picker.SelectedDate, Is.EqualTo(selectedDate));
+                Assert.That(changes.Select(args => (args.OldDate, args.NewDate)),
+                    Is.EqualTo(new[] { ((DateOnly?)new DateOnly(2026, 12, 10), (DateOnly?)selectedDate) }));
+                Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true, false }));
+
+                root.SetStyleSheets([]);
+                Assert.That(popupWindow.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+                OpenPopupBySpace(popupWindow, picker);
+                DatePickerSession reset = CurrentDatePickerSession(popupWindow);
+                Assert.That((reset.Bounds.Width, reset.Bounds.Height), Is.EqualTo((300d, 270d)),
+                    "Clearing the author sheet restores the stock calendar dimensions.");
+                Assert.That(picker.SelectedDate, Is.EqualTo(selectedDate));
+                Assert.That(changes.Count, Is.EqualTo(1));
+                Assert.That(popupWindow.RouteDropDownKey(DropDownKey.Escape, repeat: false, UiKeyModifiers.None), Is.True);
+                Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true, false }));
+                Close(popupWindow);
+            }
+            finally
+            {
+                if (popupWindow.State == UiWindowState.Open) Close(popupWindow);
+            }
+            Close(owner);
+        });
+    }
+
+    [Test]
+    public void Hosted_date_picker_selection_callback_can_open_a_successor_after_the_old_request_retires()
+    {
+        var root = new UiRoot();
+        var picker = new DatePicker(new DateOnly(2026, 12, 10));
+        SetPopupWitnessSize(picker);
+        root.AddChild(picker);
+        DatePickerSession? successor = null;
+        DropDownOpenRequest? successorRequest = null;
+        int selectionChanges = 0;
+
+        RunActualForm((UiForm)CreateOwnerFixture(), owner =>
+        {
+            Assert.That(owner.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            UiWindow popupWindow = owner.Context.OpenWindow(UiContent.Automatic(root),
+                new UiWindowOptions("Date picker successor request witness", 640, 500, owner));
+            TestNativeWindow native = popupWindow.GetOpenNativeWindow<TestNativeWindow>();
+            try
+            {
+                Assert.That(popupWindow.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+                picker.SelectionChanged += (_, args) =>
+                {
+                    selectionChanges++;
+                    Assert.That(args.NewDate, Is.EqualTo(new DateOnly(2026, 12, 11)));
+                    OpenPopupBySpace(popupWindow, picker);
+                    successor = CurrentDatePickerSession(popupWindow);
+                    successorRequest = successor.Request;
+                };
+
+                OpenPopupBySpace(popupWindow, picker);
+                DatePickerSession original = CurrentDatePickerSession(popupWindow);
+                DropDownOpenRequest originalRequest = original.Request
+                    ?? throw new InvalidOperationException("The open DatePicker session has no request.");
+                picker.SelectedDate = new DateOnly(2026, 12, 11);
+
+                Assert.That(selectionChanges, Is.EqualTo(1));
+                Assert.That((bool)Field(originalRequest, "_disposed"), Is.True);
+                Assert.That((bool)Field(original, "_disposed"), Is.True,
+                    "The original session is retired before its selection callback opens the next popup.");
+                Assert.That(successor, Is.Not.Null);
+                Assert.That(successor, Is.Not.SameAs(original));
+                Assert.That(successor!.IsOpen, Is.True,
+                    "Completion of the old session does not retire the callback-opened successor.");
+                Assert.That(CurrentDatePickerSession(popupWindow), Is.SameAs(successor));
+                Assert.That(successorRequest, Is.SameAs(successor.Request));
+                Assert.That(successorRequest, Is.Not.Null);
+                Assert.That((bool)Field(successorRequest!, "_disposed"), Is.False);
+                Assert.That(native.MenuPointerCaptureChanges, Is.Empty,
+                    "The callback-opened keyboard popup does not acquire native pointer capture.");
+                Assert.That(picker.SelectedDate, Is.EqualTo(new DateOnly(2026, 12, 11)));
+                Close(popupWindow);
+            }
+            finally
+            {
+                if (popupWindow.State == UiWindowState.Open) Close(popupWindow);
+            }
+            Close(owner);
+        });
+    }
+
+    [Test]
+    public void PickFilesAsync_filters_and_navigates_live_selection_then_validates_and_returns_display_order()
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("gubb-multiple-picker-");
+        string nested = Directory.CreateDirectory(Path.Combine(directory.FullName, "nested")).FullName;
+        File.WriteAllText(Path.Combine(directory.FullName, "a.txt"), "alpha");
+        File.WriteAllText(Path.Combine(directory.FullName, "b.md"), "bravo");
+        File.WriteAllText(Path.Combine(directory.FullName, "c.txt"), "charlie");
+        File.WriteAllText(Path.Combine(nested, "nested.txt"), "nested");
+        var filters = new[]
+        {
+            new UiFilePickerFilter("Text files", [".txt"]),
+            new UiFilePickerFilter("Markdown files", [".md"])
+        };
+
+        try
+        {
+            RunActualForm((UiForm)CreateOwnerFixture(), owner =>
+            {
+                Assert.That(owner.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+                ValueTask<UiFilePickerMultipleResult> operation = owner.PickFilesAsync(
+                    new UiFilePickerOptions(UiFilePickerMode.Open, startingDirectory: directory.FullName, filters: filters));
+                (UiWindow child, long revision) = GetCurrentPickerChild(owner);
+                ListBox list = UiNode.EnumerateAllElements(child.Content.Root).OfType<ListBox>().Single();
+                UiFileBrowser browser = UiNode.EnumerateAllElements(child.Content.Root).OfType<UiFileBrowser>().Single();
+                DrainPickerUntil(child, () => browser.CurrentDirectory == directory.FullName && !browser.NavigationPending &&
+                    list.Items.Any(item => item.Text == "a.txt") && list.Items.Any(item => item.Text == "b.md"));
+                ListItem first = list.Items.Single(item => item.Text == "a.txt");
+                ListItem markdown = list.Items.Single(item => item.Text == "b.md");
+                ClickPickerRow(child, list, first);
+                ClickPickerRow(child, list, markdown, shift: true);
+                Assert.That(list.SelectedItems.Select(item => item.Text), Is.EqualTo(new[] { "a.txt", "b.md" }),
+                    "A real shifted row gesture selects the displayed range.");
+
+                DropDownList filter = UiNode.EnumerateAllElements(child.Content.Root).OfType<DropDownList>().Single();
+                filter.SelectedIndex = 0;
+                DrainPickerUntil(child, () => list.Items.Any(item => item.Text == "a.txt") &&
+                    list.Items.Any(item => item.Text == "c.txt") && !list.Items.Any(item => item.Text == "b.md") &&
+                    list.SelectedItems.Select(item => item.Text).SequenceEqual(new[] { "a.txt" }));
+                string[] visibleTextFiles = list.Items.Select(item => item.Text)
+                    .Where(name => name.EndsWith(".txt", StringComparison.OrdinalIgnoreCase)).ToArray();
+                Assert.That(visibleTextFiles, Is.EqualTo(new[] { "a.txt", "c.txt" }));
+                Assert.That(list.Items.Any(item => item.Text == "nested"), Is.True,
+                    "The suffix filter applies to files while retaining navigable directories.");
+                Assert.That(list.Items.Any(item => item.Text == "b.md"), Is.False);
+                Assert.That(list.SelectedItems.Select(item => item.Text), Is.EqualTo(new[] { "a.txt" }),
+                    "Changing the filter drops the ineligible selection while retaining the eligible row.");
+
+                TextBox location = PickerPart<TextBox>(owner, child, revision, "FilePickerLocation", null);
+                location.Text = nested;
+                Assert.That(child.TryInvoke(PickerPart<Button>(owner, child, revision, "ButtonLabel", "Go")), Is.True);
+                DrainPickerUntil(child, () => browser.CurrentDirectory == nested && !browser.NavigationPending &&
+                    list.Items.Any(item => item.Text == "nested.txt"));
+                Assert.That(list.Items.Select(item => item.Text), Is.EqualTo(new[] { "nested.txt" }));
+                Assert.That(list.SelectedItems, Is.Empty, "Navigating to another directory clears the prior selection.");
+
+                location.Text = directory.FullName;
+                Assert.That(child.TryInvoke(PickerPart<Button>(owner, child, revision, "ButtonLabel", "Go")), Is.True);
+                DrainPickerUntil(child, () => browser.CurrentDirectory == directory.FullName && !browser.NavigationPending &&
+                    filter.SelectedIndex == 0 && list.Items.Any(item => item.Text == "a.txt") &&
+                    list.Items.Any(item => item.Text == "c.txt") && !list.Items.Any(item => item.Text == "b.md"));
+                filter.SelectedIndex = 2;
+                DrainPickerUntil(child, () => list.Items.Any(item => item.Text == "b.md") &&
+                    list.Items.Any(item => item.Text == "c.txt"));
+
+                first = list.Items.Single(item => item.Text == "a.txt");
+                ListItem last = list.Items.Single(item => item.Text == "c.txt");
+                ClickPickerRow(child, list, last);
+                ClickPickerRow(child, list, first, control: true);
+                Assert.That(list.SelectedItems, Is.EqualTo(new[] { first, last }),
+                    "The current selection is stored in displayed order even when rows are added in reverse order.");
+                string[] displayedPaths = list.Items.Where(item => list.SelectedItems.Contains(item))
+                    .Select(item => Path.Combine(directory.FullName, item.Text)).ToArray();
+
+                File.Delete(Path.Combine(directory.FullName, "c.txt"));
+                Assert.That(child.TryInvoke(PickerPart<Button>(owner, child, revision, "ButtonLabel", "Open")), Is.True);
+                DrainPickerUntil(child, () => child.State == UiWindowState.Open && !operation.IsCompleted &&
+                    UiNode.EnumerateAllElements(child.Content.Root).OfType<Label>()
+                        .Any(label => label.Text == "That file does not exist."));
+                Assert.That(operation.IsCompleted, Is.False,
+                    "One invalid member leaves the whole batch unaccepted and the chooser available for correction.");
+                Assert.That(owner.IsOwnerModalInputBlocked, Is.True);
+                Assert.That(owner.TryGetOwnerModalTestingChild(out UiWindow stillOpen, out OwnerModalTestingRole role,
+                    out long stillCurrentRevision), Is.True);
+                Assert.That((stillOpen, role, stillCurrentRevision), Is.EqualTo((child, OwnerModalTestingRole.FilePicker, revision)));
+                Assert.That(UiNode.EnumerateAllElements(child.Content.Root).OfType<Label>()
+                    .Any(label => label.Text == "That file does not exist."), Is.True,
+                    "The failed member has a visible validation explanation instead of returning a partial result.");
+
+                File.WriteAllText(Path.Combine(directory.FullName, "c.txt"), "charlie restored");
+                Assert.That(child.TryInvoke(PickerPart<Button>(owner, child, revision, "ButtonLabel", "Open")), Is.True);
+                DrainPickerUntil(child, () => operation.IsCompleted);
+                Assert.That(operation.IsCompleted, Is.True);
+                UiFilePickerMultipleResult result = operation.Result;
+                Assert.That(result.Status, Is.EqualTo(UiFilePickerStatus.Selected));
+                Assert.That(result.Paths, Is.EqualTo(displayedPaths),
+                    "Validation returns the full selected batch in current displayed order after the missing member is restored.");
+                Assert.Throws<NotSupportedException>(() => ((IList<string>)result.Paths)[0] = "changed",
+                    "The returned path order is a read-only snapshot.");
+                Assert.That(owner.IsOwnerModalInputBlocked, Is.False);
+                Assert.That(child.State, Is.EqualTo(UiWindowState.Closed));
+                Close(owner);
+            });
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [Test]
+    public void PickFilesAsync_rejects_save_mode_before_reservation_and_cancels_without_paths()
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("gubb-multiple-picker-cancel-");
+        try
+        {
+            RunActualForm((UiForm)CreateOwnerFixture(), owner =>
+            {
+                Assert.That(owner.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+                Assert.Throws<ArgumentException>(() => owner.PickFilesAsync(new UiFilePickerOptions(UiFilePickerMode.SaveAs)));
+                Assert.That(owner.IsOwnerModalInputBlocked, Is.False,
+                    "A multi-file Save As request is refused before reserving the owner.");
+
+                UiFilePickerMultipleResult unsupported = owner.PickFilesAsync(new UiFilePickerOptions(
+                    UiFilePickerMode.Open, UiFilePickerProvider.Native)).Result;
+                Assert.That(unsupported.Status, Is.EqualTo(UiFilePickerStatus.Unsupported));
+                Assert.That(unsupported.Detail, Is.EqualTo("Native file pickers are not available yet."));
+                Assert.That(unsupported.Paths, Is.Empty);
+                Assert.That(owner.IsOwnerModalInputBlocked, Is.False,
+                    "An unavailable native provider returns explicitly without opening a chooser.");
+
+                ValueTask<UiFilePickerMultipleResult> cancelled = owner.PickFilesAsync(
+                    new UiFilePickerOptions(UiFilePickerMode.Open, startingDirectory: directory.FullName));
+                (UiWindow child, long revision) = GetCurrentPickerChild(owner);
+                UiFileBrowser browser = UiNode.EnumerateAllElements(child.Content.Root).OfType<UiFileBrowser>().Single();
+                DrainPickerUntil(child, () => browser.CurrentDirectory == directory.FullName && !browser.NavigationPending);
+                Assert.That(child.TryInvoke(PickerPart<Button>(owner, child, revision, "ButtonLabel", "Cancel")), Is.True);
+                Assert.That(cancelled.IsCompleted, Is.True);
+                Assert.That(cancelled.Result.Status, Is.EqualTo(UiFilePickerStatus.Cancelled));
+                Assert.That(cancelled.Result.Paths, Is.Empty);
+                Assert.That(owner.IsOwnerModalInputBlocked, Is.False);
+
+                ValueTask<UiFilePickerMultipleResult> ownerClosed = owner.PickFilesAsync(
+                    new UiFilePickerOptions(UiFilePickerMode.Open, startingDirectory: directory.FullName));
+                (child, revision) = GetCurrentPickerChild(owner);
+                browser = UiNode.EnumerateAllElements(child.Content.Root).OfType<UiFileBrowser>().Single();
+                DrainPickerUntil(child, () => browser.CurrentDirectory == directory.FullName && !browser.NavigationPending);
+                Close(owner);
+                Assert.That(ownerClosed.IsCompleted, Is.True);
+                Assert.That(ownerClosed.Result.Status, Is.EqualTo(UiFilePickerStatus.Cancelled));
+                Assert.That(ownerClosed.Result.Paths, Is.Empty);
+                Assert.That(owner.State, Is.EqualTo(UiWindowState.Closed));
+            });
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [Test]
+    public void Hosted_picker_location_shortcuts_select_the_path_and_consume_repeat_without_refocusing()
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("gubb-picker-location-shortcuts-");
+        File.WriteAllText(Path.Combine(directory.FullName, "keep.txt"), "keep");
+        try
+        {
+            RunActualForm((UiForm)CreateOwnerFixture(), owner =>
+            {
+                UiWindow? child = null;
+                try
+                {
+                    Assert.That(owner.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+                    ValueTask<UiFilePickerResult> operation = owner.PickFileAsync(
+                        new UiFilePickerOptions(UiFilePickerMode.Open, startingDirectory: directory.FullName));
+                    (UiWindow currentChild, long revision) = GetCurrentPickerChild(owner);
+                    child = currentChild;
+                    UiFileBrowser browser = UiNode.EnumerateAllElements(child.Content.Root).OfType<UiFileBrowser>().Single();
+                    DrainPickerUntil(child, () => browser.CurrentDirectory == directory.FullName && !browser.NavigationPending &&
+                        browser.CurrentRows.Any(row => row.Entry.Name == "keep.txt"));
+
+                    TextBox location = PickerPart<TextBox>(owner, child, revision, "FilePickerLocation", null);
+                    TextBox fileName = PickerPart<TextBox>(owner, child, revision, "FileName", null);
+                    fileName.Text = "keep.txt";
+                    // The fake native host omits the normal WM_SETFOCUS notification; this does not choose a target.
+                    child.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
+                    Assert.That(child.TryFocus(fileName), Is.True);
+                    Assert.That(fileName.IsFocused, Is.True);
+
+                    Assert.That(child.PickerEditShortcutPressed('l', UiKeyModifiers.Control, repeat: false), Is.True);
+                    Assert.That(location.IsFocused, Is.True);
+                    Assert.That(fileName.IsFocused, Is.False);
+                    Assert.That(location.Text, Is.EqualTo(directory.FullName));
+                    Assert.That(location.SelectionStart, Is.Zero);
+                    Assert.That(location.SelectionLength, Is.EqualTo(directory.FullName.Length));
+                    Assert.That(fileName.Text, Is.EqualTo("keep.txt"));
+
+                    Assert.That(child.TryFocus(fileName), Is.True);
+                    fileName.Select(1, 2);
+                    location.Select(1, 2);
+                    Assert.That(child.PickerEditShortcutPressed('L', UiKeyModifiers.Control, repeat: true), Is.True);
+                    Assert.That(fileName.IsFocused, Is.True);
+                    Assert.That(location.IsFocused, Is.False);
+                    Assert.That(fileName.SelectionStart, Is.EqualTo(1));
+                    Assert.That(fileName.SelectionLength, Is.EqualTo(2));
+                    Assert.That(location.SelectionStart, Is.EqualTo(1));
+                    Assert.That(location.SelectionLength, Is.EqualTo(2));
+                    Assert.That(fileName.Text, Is.EqualTo("keep.txt"));
+                    Assert.That(location.Text, Is.EqualTo(directory.FullName));
+
+                    Assert.That(child.PickerEditShortcutPressed('d', UiKeyModifiers.Alt, repeat: false), Is.True);
+                    Assert.That(location.IsFocused, Is.True);
+                    Assert.That(fileName.IsFocused, Is.False);
+                    Assert.That(location.SelectionStart, Is.Zero);
+                    Assert.That(location.SelectionLength, Is.EqualTo(directory.FullName.Length));
+                    Assert.That(location.Text, Is.EqualTo(directory.FullName));
+
+                    Assert.That(child.TryFocus(fileName), Is.True);
+                    Assert.That(child.PickerEditShortcutPressed('D', UiKeyModifiers.Control, repeat: false), Is.False);
+                    Assert.That(child.PickerEditShortcutPressed('L', UiKeyModifiers.Control | UiKeyModifiers.Shift, repeat: false), Is.False);
+                    Assert.That(fileName.IsFocused, Is.True);
+                    Assert.That(location.IsFocused, Is.False);
+                    Assert.That(fileName.Text, Is.EqualTo("keep.txt"));
+                    Assert.That(location.Text, Is.EqualTo(directory.FullName));
+                    Assert.That(location.SelectionStart, Is.Zero);
+                    Assert.That(location.SelectionLength, Is.EqualTo(directory.FullName.Length));
+                    Assert.That(browser.CurrentDirectory, Is.EqualTo(directory.FullName));
+                    Assert.That(browser.NavigationPending, Is.False);
+                    Assert.That(operation.IsCompleted, Is.False);
+
+                    Assert.That(child.TryInvoke(PickerPart<Button>(owner, child, revision, "ButtonLabel", "Cancel")), Is.True);
+                    Assert.That(operation.IsCompleted, Is.True);
+                    Assert.That(operation.Result.Status, Is.EqualTo(UiFilePickerStatus.Cancelled));
+                    Assert.That(child.State, Is.EqualTo(UiWindowState.Closed));
+                    Assert.That(owner.IsOwnerModalInputBlocked, Is.False);
+                }
+                finally
+                {
+                    if (child is { State: UiWindowState.Open }) Close(child);
+                    if (owner.State == UiWindowState.Open) Close(owner);
+                }
+            });
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [Test]
+    public void Hosted_picker_history_shortcuts_follow_parent_history_and_old_retirement_keeps_successor_bindings()
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("gubb-picker-history-shortcuts-");
+        string nested = Directory.CreateDirectory(Path.Combine(directory.FullName, "nested")).FullName;
+        File.WriteAllText(Path.Combine(directory.FullName, "root.txt"), "root");
+        File.WriteAllText(Path.Combine(nested, "nested.txt"), "nested");
+        try
+        {
+            RunActualForm((UiForm)CreateOwnerFixture(), owner =>
+            {
+                UiWindow? child = null;
+                Func<char, UiKeyModifiers, bool, bool>? successorEdit = null;
+                Func<bool, UiKeyModifiers, bool, bool>? successorHistory = null;
+                try
+                {
+                    Assert.That(owner.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+                    ValueTask<UiFilePickerResult> operation = owner.PickFileAsync(
+                        new UiFilePickerOptions(UiFilePickerMode.Open, startingDirectory: nested));
+                    (UiWindow currentChild, long revision) = GetCurrentPickerChild(owner);
+                    child = currentChild;
+                    var list = UiNode.EnumerateAllElements(child.Content.Root).OfType<ListBox>().Single();
+                    UiFileBrowser browser = UiNode.EnumerateAllElements(child.Content.Root).OfType<UiFileBrowser>().Single();
+                    object request = Field(owner, "_filePickerRequest");
+                    UiFilePickerBrowser originalBrowser = (UiFilePickerBrowser)(request.GetType()
+                        .GetProperty("Browser", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(request)
+                        ?? throw new InvalidOperationException("The current file picker request has no browser."));
+                    DrainPickerUntil(child, () => browser.CurrentDirectory == nested && !browser.NavigationPending &&
+                        list.Items.Select(item => item.Text).SequenceEqual(["nested.txt"]));
+
+                    Assert.That(browser.CurrentDirectory, Is.EqualTo(nested));
+                    Assert.That(list.Items.Select(item => item.Text), Is.EqualTo(new[] { "nested.txt" }));
+                    Assert.That(operation.IsCompleted, Is.False);
+                    Assert.That(owner.IsOwnerModalInputBlocked, Is.True);
+                    Assert.That(child.PickerHistoryKeyPressed(repeat: false, modifiers: UiKeyModifiers.Alt, backward: true), Is.False);
+                    Assert.That(child.PickerHistoryKeyPressed(repeat: false, modifiers: UiKeyModifiers.Alt, backward: false), Is.False);
+                    Assert.That(browser.NavigationPending, Is.False);
+                    Assert.That(browser.CurrentDirectory, Is.EqualTo(nested));
+
+                    Assert.That(child.TryInvoke(PickerPart<Button>(owner, child, revision, "ButtonLabel", "Up")), Is.True);
+                    DrainPickerUntil(child, () => browser.CurrentDirectory == directory.FullName && !browser.NavigationPending &&
+                        list.Items.Select(item => item.Text).SequenceEqual(["nested", "root.txt"]));
+                    Assert.That(browser.CurrentDirectory, Is.EqualTo(directory.FullName));
+                    Assert.That(list.Items.Select(item => item.Text), Is.EqualTo(new[] { "nested", "root.txt" }));
+
+                    Assert.That(child.PickerHistoryKeyPressed(repeat: true, modifiers: UiKeyModifiers.Alt, backward: true), Is.False);
+                    Assert.That(child.PickerHistoryKeyPressed(repeat: false, modifiers: UiKeyModifiers.Control, backward: true), Is.False);
+                    Assert.That(browser.CurrentDirectory, Is.EqualTo(directory.FullName));
+                    Assert.That(browser.NavigationPending, Is.False);
+                    Assert.That(list.Items.Select(item => item.Text), Is.EqualTo(new[] { "nested", "root.txt" }));
+
+                    Assert.That(child.PickerHistoryKeyPressed(repeat: false, modifiers: UiKeyModifiers.Alt, backward: true), Is.True);
+                    DrainPickerUntil(child, () => browser.CurrentDirectory == nested && !browser.NavigationPending &&
+                        list.Items.Select(item => item.Text).SequenceEqual(["nested.txt"]));
+                    Assert.That(browser.CurrentDirectory, Is.EqualTo(nested));
+                    Assert.That(list.Items.Select(item => item.Text), Is.EqualTo(new[] { "nested.txt" }));
+
+                    Assert.That(child.PickerHistoryKeyPressed(repeat: false, modifiers: UiKeyModifiers.Alt, backward: false), Is.True);
+                    DrainPickerUntil(child, () => browser.CurrentDirectory == directory.FullName && !browser.NavigationPending &&
+                        list.Items.Select(item => item.Text).SequenceEqual(["nested", "root.txt"]));
+                    Assert.That(browser.CurrentDirectory, Is.EqualTo(directory.FullName));
+                    Assert.That(list.Items.Select(item => item.Text), Is.EqualTo(new[] { "nested", "root.txt" }));
+                    Assert.That(child.PickerHistoryKeyPressed(repeat: false, modifiers: UiKeyModifiers.Alt, backward: false), Is.False);
+                    Assert.That(browser.NavigationPending, Is.False);
+                    Assert.That(browser.CurrentDirectory, Is.EqualTo(directory.FullName));
+
+                    int editCalls = 0;
+                    (char Letter, UiKeyModifiers Modifiers, bool Repeat)? editArguments = null;
+                    successorEdit = (letter, modifiers, repeat) =>
+                    {
+                        editCalls++;
+                        editArguments = (letter, modifiers, repeat);
+                        return true;
+                    };
+                    int historyCalls = 0;
+                    (bool Repeat, UiKeyModifiers Modifiers, bool Backward)? historyArguments = null;
+                    successorHistory = (backward, modifiers, repeat) =>
+                    {
+                        historyCalls++;
+                        historyArguments = (repeat, modifiers, backward);
+                        return true;
+                    };
+                    child.BindPickerEditShortcutHandler(successorEdit);
+                    child.BindPickerHistoryHandler(successorHistory);
+                    originalBrowser.StopBrowsing();
+
+                    Assert.That(child.PickerEditShortcutPressed('Q', UiKeyModifiers.None, repeat: false), Is.True);
+                    Assert.That(editCalls, Is.EqualTo(1));
+                    Assert.That(editArguments, Is.EqualTo(('Q', UiKeyModifiers.None, false)));
+                    Assert.That(child.PickerHistoryKeyPressed(repeat: true, modifiers: UiKeyModifiers.Control, backward: false), Is.True);
+                    Assert.That(historyCalls, Is.EqualTo(1));
+                    Assert.That(historyArguments, Is.EqualTo((true, UiKeyModifiers.Control, false)));
+                    Assert.That(operation.IsCompleted, Is.False);
+                    Assert.That(owner.IsOwnerModalInputBlocked, Is.True);
+
+                    child.ClearPickerEditShortcutHandler(successorEdit);
+                    child.ClearPickerHistoryHandler(successorHistory);
+                    successorEdit = null;
+                    successorHistory = null;
+                    Close(child);
+                    Assert.That(operation.IsCompleted, Is.True);
+                    Assert.That(operation.Result.Status, Is.EqualTo(UiFilePickerStatus.Cancelled));
+                    Assert.That(child.State, Is.EqualTo(UiWindowState.Closed));
+                    Assert.That(owner.IsOwnerModalInputBlocked, Is.False);
+                }
+                finally
+                {
+                    if (child is not null)
+                    {
+                        if (successorEdit is not null) child.ClearPickerEditShortcutHandler(successorEdit);
+                        if (successorHistory is not null) child.ClearPickerHistoryHandler(successorHistory);
+                        if (child.State == UiWindowState.Open) Close(child);
+                    }
+                    if (owner.State == UiWindowState.Open) Close(owner);
+                }
+            });
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [Test]
+    public void Generated_file_picker_uses_only_supplied_author_sheet_and_resets_generated_parts()
+    {
+        RunActualForm((UiForm)CreateOwnerFixture(), owner =>
+        {
+            ValueTask<UiFilePickerResult> defaultOperation = owner.PickFileAsync(
+                new UiFilePickerOptions(UiFilePickerMode.Open, startingDirectory: Path.GetTempPath()));
+            (UiWindow defaultChild, _) = GetCurrentPickerChild(owner);
+            Assert.That(defaultChild.Content.Root.StyleSheets, Is.Empty,
+                "The generated picker has no author sheet when none was requested.");
+            Assert.That(defaultChild.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            defaultChild.RequestClose();
+            Assert.That(defaultOperation.IsCompleted, Is.True);
+            Assert.That(defaultOperation.Result.Status, Is.EqualTo(UiFilePickerStatus.Cancelled));
+
+            RgbColor authorColour = new(27, 83, 121);
+            const double authorFontSize = 19;
+            const double authorFilterWidth = 211;
+            const double authorActionGap = 17;
+            var authorSheet = new StyleSheet([
+                new StyleRule(".gubb-file-picker-status",
+                    new StyleDeclaration<RgbColor>(StyleProperties.Color, StyleValue<RgbColor>.From(authorColour)),
+                    new StyleDeclaration<double>(StyleProperties.FontSize, StyleValue<double>.From(authorFontSize))),
+                new StyleRule(".gubb-file-picker-filter",
+                    new StyleDeclaration<LayoutLength>(LayoutProperties.Width,
+                        StyleValue<LayoutLength>.From(LayoutLength.Pixels(authorFilterWidth)))),
+                new StyleRule(".gubb-file-picker-actions",
+                    new StyleDeclaration<double>(LayoutProperties.Gap,
+                        StyleValue<double>.From(authorActionGap)))
+            ]);
+            ValueTask<UiFilePickerResult> styledOperation = owner.PickFileAsync(
+                new UiFilePickerOptions(UiFilePickerMode.Open, startingDirectory: Path.GetTempPath(),
+                    authorStyleSheets: [authorSheet]));
+            if (styledOperation.IsCompleted)
+            {
+                UiFilePickerResult earlyResult = styledOperation.Result;
+                Assert.Fail($"The styled Gubb picker completed before its child was available: {earlyResult.Status}: {earlyResult.Detail ?? "no detail"}.");
+            }
+            (UiWindow child, _) = GetCurrentPickerChild(owner);
+            Assert.That(child.Content.Root.StyleSheets, Is.EqualTo(new[] { authorSheet }),
+                "The child receives the exact immutable sheet supplied to its options.");
+            Assert.That(child.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted),
+                "The ordinary child paint publishes the generated picker parts and style results.");
+
+            Label status = UiNode.EnumerateAllElements(child.Content.Root).OfType<Label>()
+                .Single(label => label.HasClass("gubb-file-picker-status"));
+            DropDownList filter = UiNode.EnumerateAllElements(child.Content.Root).OfType<DropDownList>()
+                .Single(dropDown => dropDown.HasClass("gubb-file-picker-filter"));
+            UiElement actions = UiNode.EnumerateAllElements(child.Content.Root)
+                .Single(element => element.HasClass("gubb-file-picker-actions"));
+            Assert.That(status.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> colour), Is.True);
+            Assert.That((colour.Value, colour.Source.Origin, colour.Source.Selector),
+                Is.EqualTo((authorColour, StyleOrigin.Author, ".gubb-file-picker-status")));
+            Assert.That(status.TryGetEffectiveStyle(StyleProperties.FontSize, out EffectiveStyle<double> fontSize), Is.True);
+            Assert.That((fontSize.Value, fontSize.Source.Origin), Is.EqualTo((authorFontSize, StyleOrigin.Author)));
+            Assert.That(filter.TryGetEffectiveStyle(LayoutProperties.Width, out EffectiveStyle<LayoutLength> filterWidth), Is.True);
+            Assert.That((filterWidth.Value, filterWidth.Source.Origin),
+                Is.EqualTo((LayoutLength.Pixels(authorFilterWidth), StyleOrigin.Author)));
+            Assert.That(actions.TryGetEffectiveStyle(LayoutProperties.Display,
+                out EffectiveStyle<LayoutDisplay> display), Is.True);
+            Assert.That((display.Value, display.Source.Origin),
+                Is.EqualTo((LayoutDisplay.Flex, StyleOrigin.Framework)));
+            Assert.That(actions.TryGetEffectiveStyle(LayoutProperties.Gap,
+                out EffectiveStyle<double> actionGap), Is.True);
+            Assert.That((actionGap.Value, actionGap.Source.Origin, actionGap.Source.Selector),
+                Is.EqualTo((authorActionGap, StyleOrigin.Author, ".gubb-file-picker-actions")));
+
+            child.Content.Root.SetStyleSheets([]);
+            Assert.That(child.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Assert.That(status.TryGetEffectiveStyle(StyleProperties.Color, out colour), Is.True);
+            Assert.That(colour.Source.Origin, Is.Not.EqualTo(StyleOrigin.Author));
+            Assert.That(colour.Value, Is.Not.EqualTo(authorColour));
+            Assert.That(status.TryGetEffectiveStyle(StyleProperties.FontSize, out fontSize), Is.True);
+            Assert.That(fontSize.Source.Origin, Is.Not.EqualTo(StyleOrigin.Author));
+            Assert.That(fontSize.Value, Is.Not.EqualTo(authorFontSize));
+            Assert.That(filter.TryGetEffectiveStyle(LayoutProperties.Width, out filterWidth), Is.True);
+            Assert.That(filterWidth.Source.Origin, Is.Not.EqualTo(StyleOrigin.Author));
+            Assert.That(filterWidth.Value, Is.Not.EqualTo(LayoutLength.Pixels(authorFilterWidth)));
+            Assert.That(actions.TryGetEffectiveStyle(LayoutProperties.Display, out display), Is.True);
+            Assert.That((display.Value, display.Source.Origin),
+                Is.EqualTo((LayoutDisplay.Flex, StyleOrigin.Framework)));
+            Assert.That(actions.TryGetEffectiveStyle(LayoutProperties.Gap, out actionGap), Is.True);
+            Assert.That((actionGap.Value, actionGap.Source.Origin), Is.EqualTo((8d, StyleOrigin.Framework)));
+
+            child.RequestClose();
+            Assert.That(styledOperation.IsCompleted, Is.True);
+            Assert.That(styledOperation.Result.Status, Is.EqualTo(UiFilePickerStatus.Cancelled));
+            Close(owner);
+        });
+    }
+
+
+
+    [Test]
+    public void Context_menu_anchor_detach_retires_old_capture_once_on_next_paint()
+    {
+        object form = CreateOwnerFixture();
+        int subsequentActions = 0;
+        RunActualForm((UiForm)form, window =>
+        {
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Button anchor = FormInstance(window).Find<Button>("button")!;
+            Assert.That(window.Content.Root.TryGetLayoutBounds(anchor, out LayoutBox bounds), Is.True);
+            using IDisposable registration = window.RegisterContextMenu(anchor,
+                () => [new UiMenuAction("Run", true, static () => { })]);
+            TestNativeWindow native = window.GetOpenNativeWindow<TestNativeWindow>();
+            Assert.That(window.TryOpenContextMenu(false, bounds.BorderBox.X + 4, bounds.BorderBox.Y + 4), Is.True);
+            ContextMenuSession session = OpenMenuSession(window);
+            Assert.That(session.Target, Is.SameAs(anchor));
+            Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true }));
+
+            UiElement anchorParent = (UiElement)anchor.Parent!;
+            Assert.That(anchorParent.RemoveChild(anchor), Is.True);
+            Assert.That(anchor.IsAttached, Is.False);
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Assert.That(session.IsOpen, Is.False);
+            Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true }));
+            Assert.That(native.EndMenuNativeOwnershipCount, Is.EqualTo(1));
+
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true }));
+            Assert.That(native.EndMenuNativeOwnershipCount, Is.EqualTo(1));
+
+            var subsequentButton = new Button { Caption = "Subsequent action" };
+            subsequentButton.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+            subsequentButton.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(28));
+            subsequentButton.Click += (_, _) => subsequentActions++;
+            anchorParent.AddChild(subsequentButton);
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Assert.That(window.TryInvoke(subsequentButton), Is.True);
+            Assert.That(subsequentActions, Is.EqualTo(1));
+            Close(window);
+            Assert.That(window.State, Is.EqualTo(UiWindowState.Closed));
+        });
+    }
+
+
 
     [TestCase("invalid")]
     [TestCase("missing")]
@@ -222,6 +2440,1206 @@ public sealed class ShippingBillingBindingAcceptanceTests
     }
 
     [Test]
+    public void Wayland_geometry_callback_failure_is_contextualised_once_before_independent_and_cleanup_errors()
+    {
+        var log = new List<string>();
+        var geometryFailure = new InvalidOperationException("Geometry invalidate sentinel E");
+        var independentFailure = new InvalidOperationException("Independent callback sentinel I");
+        var cleanupFailure = new InvalidOperationException("Owned cleanup sentinel C");
+        object form = Activator.CreateInstance(HostedFormFixture.Value,
+            "error-handover", log, null, cleanupFailure, null)!;
+        Exception? firstReported = null;
+        Exception? independentReported = null;
+
+        Exception failure = Assert.Catch<Exception>(() => RunActualForm((UiForm)form, (window, _) =>
+        {
+            TestNativeWindow native = window.GetOpenNativeWindow<TestNativeWindow>();
+            var client = new UiWindowNativeClient(window, observer: null, onInitialised: null);
+            native.NextInvalidateFailure = geometryFailure;
+            native.Resize(321, 201);
+            Exception callbackError = CaptureFailure(client.OnGeometryChanged)!;
+            Assert.That(callbackError, Is.SameAs(geometryFailure));
+            Assert.That(callbackError.StackTrace, Does.Contain(nameof(TestNativeWindow.Invalidate)));
+
+            WaylandCallbackFailure.CaptureSafeCallbackError(client, callbackError);
+            Exception contextualError = CaptureFailure(() => WaylandCallbackFailure.ThrowIfCallbackFailed(client, null))!;
+            firstReported = contextualError;
+            Assert.That(contextualError, Is.TypeOf<WaylandNativeContext.WaylandWindowCallbackException>());
+            Assert.That(contextualError.InnerException, Is.SameAs(geometryFailure));
+
+            WaylandCallbackFailure.CaptureSafeCallbackError(client, contextualError);
+            Assert.That(CaptureFailure(() => WaylandCallbackFailure.ThrowIfCallbackFailed(client, null)),
+                Is.SameAs(contextualError), "An already-reported contextual error must not be captured again.");
+
+            WaylandCallbackFailure.CaptureSafeCallbackError(client, independentFailure);
+            independentReported = CaptureFailure(() => WaylandCallbackFailure.ThrowIfCallbackFailed(client, null));
+            Assert.That(independentReported, Is.TypeOf<AggregateException>());
+            Assert.That(CountExceptionIdentity(independentReported!, geometryFailure), Is.EqualTo(1));
+            Assert.That(CountExceptionIdentity(independentReported!, independentFailure), Is.EqualTo(1));
+            WaylandNativeContext.WaylandWindowCallbackException[] contextualErrors =
+                EnumerateExceptions(independentReported!).OfType<WaylandNativeContext.WaylandWindowCallbackException>().ToArray();
+            Assert.That(contextualErrors, Has.Length.EqualTo(2));
+            Assert.That(contextualErrors[0], Is.SameAs(contextualError));
+            Assert.That(contextualErrors[1].InnerException, Is.SameAs(independentFailure));
+        }, captureNativeFailures: true))!;
+
+        Assert.That(firstReported, Is.Not.Null);
+        Assert.That(independentReported, Is.Not.Null);
+        Assert.That(CountExceptionIdentity(failure, geometryFailure), Is.EqualTo(1));
+        Assert.That(CountExceptionIdentity(failure, independentFailure), Is.EqualTo(1));
+        Assert.That(CountExceptionIdentity(failure, cleanupFailure), Is.EqualTo(1));
+        Exception[] errors = EnumerateExceptions(failure).ToArray();
+        int geometryIndex = Array.FindIndex(errors, error => ReferenceEquals(error, geometryFailure));
+        int independentIndex = Array.FindIndex(errors, error => ReferenceEquals(error, independentFailure));
+        int cleanupIndex = Array.FindIndex(errors, error => ReferenceEquals(error, cleanupFailure));
+        Assert.That(geometryIndex, Is.GreaterThanOrEqualTo(0));
+        Assert.That(independentIndex, Is.GreaterThan(geometryIndex));
+        Assert.That(cleanupIndex, Is.GreaterThan(independentIndex));
+        Assert.That(log, Is.EqualTo(new[] { "C", "A" }), "Owned cleanup continues after the throwing token.");
+    }
+
+    [Test]
+    public void Wayland_game_client_keeps_its_original_sticky_callback_error()
+    {
+        var original = new InvalidOperationException("Game callback sentinel E");
+        var client = new WaylandGameWindowClient(
+            new WaylandGameWindowOptions("callback failure", "org.gubb.test", 160, 90,
+                WaylandGameWindowFrameMode.GubbDrawn), UiFrameMode.GubbDrawn);
+        client.CaptureNativeFailure(original);
+
+        Exception first = Assert.Catch<Exception>(() => WaylandCallbackFailure.ThrowIfCallbackFailed(client,
+            new InvalidOperationException("A later callback error must not replace the sticky cause.")))!;
+        Exception second = Assert.Catch<Exception>(() => WaylandCallbackFailure.ThrowIfCallbackFailed(client, null))!;
+
+        Assert.That(first, Is.SameAs(original));
+        Assert.That(second, Is.SameAs(original));
+    }
+
+    [Test]
+    public void Paint_failure_and_owned_cleanup_are_each_reported_once()
+    {
+        var log = new List<string>();
+        var borrowed = new BorrowedProbe();
+        var paintFailure = new InvalidOperationException("Host paint sentinel E");
+        var cleanupFailure = new InvalidOperationException("Owned cleanup sentinel C");
+        object form = Activator.CreateInstance(HostedFormFixture.Value,
+            "error-handover", log, null, cleanupFailure, borrowed)!;
+
+        Exception failure = Assert.Catch<Exception>(() => RunActualForm((UiForm)form, (window, _) =>
+        {
+            TestRenderSession renderer = (TestRenderSession)Field(window, "_renderSession");
+            renderer.NextDrawFailure = paintFailure;
+            window.PaintWithOutcome();
+        }, captureNativeFailures: true))!;
+
+        Assert.That(CountExceptionIdentity(failure, paintFailure), Is.EqualTo(1));
+        Assert.That(CountExceptionIdentity(failure, cleanupFailure), Is.EqualTo(1));
+        Assert.That(log, Is.EqualTo(new[] { "C", "A" }),
+            "Owned cleanup continues after the throwing token and each token retires once.");
+        Assert.That(ReadFixtureProperty(form, "Borrowed"), Is.SameAs(borrowed));
+        Assert.That(borrowed.DisposeCount, Is.Zero);
+    }
+
+    [TestCase("accept", UiFormDialogOutcome.Accepted)]
+    [TestCase("cancel", UiFormDialogOutcome.Cancelled)]
+    [TestCase("window-close", UiFormDialogOutcome.Cancelled)]
+    public void OwnerModalForm_returns_handle_and_publishes_normal_outcome_after_retirement(
+        string closeMode, UiFormDialogOutcome expectedOutcome)
+    {
+        var cleanup = new List<string>();
+        object childForm = CreateOwnerModalFixture(cleanup);
+        UiWindow? childWindow = null;
+        SetFixtureAction(childForm, "LoadAction", (Action<UiWindow>)(window => childWindow = window));
+        if (closeMode == "accept")
+            SetFixtureAction(childForm, "ButtonAction", () => InvokeFixtureMethod(childForm, "AcceptFromButton"));
+
+        int callbackCount = 0;
+        UiFormDialogOutcome? callbackOutcome = null;
+        UiWindowState? callbackChildState = null;
+        bool? callbackOwnerBlocked = null;
+        string? acceptedDraft = null;
+        string? liveDraft = "original";
+        UiFormDialog? dialog = null;
+
+        RunActualForm((UiForm)CreateOwnerFixture(), owner =>
+        {
+            dialog = owner.OpenModalForm((UiForm)childForm, outcome =>
+            {
+                callbackCount++;
+                callbackOutcome = outcome;
+                callbackChildState = childWindow!.State;
+                callbackOwnerBlocked = owner.IsOwnerModalInputBlocked;
+                Assert.That(cleanup, Is.EqualTo(new[] { "modal" }), "Owned cleanup has finished before completion.");
+                if (outcome == UiFormDialogOutcome.Accepted) acceptedDraft = (string)ReadFixtureProperty(childForm, "DraftValue")!;
+            });
+
+            Assert.That(childWindow, Is.Not.Null);
+            Assert.That(childWindow!.State, Is.EqualTo(UiWindowState.Open));
+            Assert.That(owner.IsOwnerModalInputBlocked, Is.True);
+            Assert.That(dialog.Outcome, Is.Null);
+            Assert.That(callbackCount, Is.Zero, "Opening a non-blocking dialog does not wait for its completion.");
+
+            UiWindow independent = owner.Context.OpenWindow(UiContent.Automatic(new UiRoot()),
+                new UiWindowOptions("Independent", 320, 200));
+            Assert.That(independent.State, Is.EqualTo(UiWindowState.Open));
+            Assert.That(owner.IsOwnerModalInputBlocked, Is.True);
+            Assert.That(childWindow.State, Is.EqualTo(UiWindowState.Open));
+            independent.RequestClose();
+            Assert.That(independent.State, Is.EqualTo(UiWindowState.Closed));
+            Assert.That(owner.IsOwnerModalInputBlocked, Is.True,
+                "Closing an independent window does not release the owner's modal reservation.");
+            Assert.That(childWindow.State, Is.EqualTo(UiWindowState.Open));
+
+            TextBox draft = FormInstance(childWindow).Find<TextBox>("draft")!;
+            draft.Text = "edited draft";
+            if (closeMode == "accept")
+                Dispatch(FormInstance(childWindow).Find<Button>("button")!);
+            else if (closeMode == "cancel")
+                Assert.That(dialog.Cancel(), Is.True);
+            else
+                childWindow.RequestClose();
+
+            Assert.That(childWindow.State, Is.EqualTo(UiWindowState.Closed));
+            Assert.That(owner.IsOwnerModalInputBlocked, Is.False);
+            Assert.That(callbackCount, Is.EqualTo(1));
+            Assert.That(callbackOutcome, Is.EqualTo(expectedOutcome));
+            Assert.That(callbackChildState, Is.EqualTo(UiWindowState.Closed));
+            Assert.That(callbackOwnerBlocked, Is.False);
+            Assert.That(dialog.Outcome, Is.EqualTo(expectedOutcome));
+            Assert.That(dialog.Accept(), Is.False);
+            Assert.That(dialog.Cancel(), Is.False);
+            if (expectedOutcome == UiFormDialogOutcome.Accepted) liveDraft = acceptedDraft;
+        });
+
+        Assert.That(callbackCount, Is.EqualTo(1));
+        Assert.That(cleanup, Is.EqualTo(new[] { "modal" }), "The child-owned resource retires once.");
+        Assert.That(liveDraft, Is.EqualTo(expectedOutcome == UiFormDialogOutcome.Accepted ? "edited draft" : "original"));
+    }
+
+    [Test]
+    public void Owned_native_modal_blocks_owner_restores_focus_and_returns_the_show_result()
+    {
+        object form = CreateOwnerFixture();
+        int buttonActionCount = 0;
+        SetFixtureAction(form, "ButtonAction", () => buttonActionCount++);
+        RunActualForm((UiForm)form, owner =>
+        {
+            Assert.That(owner.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            // The managed native window fixture does not send the ordinary WM_SETFOCUS notification.
+            owner.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
+            Button priorFocus = FormInstance(owner).Find<Button>("button")!;
+            Assert.That(owner.TryFocus(priorFocus), Is.True);
+            TestNativeWindow native = owner.GetOpenNativeWindow<TestNativeWindow>();
+            bool enabled = true;
+            int cancelCount = 0;
+            int nestedShowCount = 0;
+            int nestedCancelCount = 0;
+            object expected = new();
+
+            object result = owner.RunOwnedNativeModal(() =>
+            {
+                Assert.That(owner.IsOwnerModalInputBlocked, Is.True);
+                Assert.That(enabled, Is.False);
+                Assert.That(native.DestroyCount, Is.Zero);
+                Assert.That(owner.TryInvoke(priorFocus), Is.False);
+                InvalidOperationException? nestedFailure = Assert.Throws<InvalidOperationException>(() =>
+                    owner.RunOwnedNativeModal(() => { nestedShowCount++; return new object(); },
+                        () => nestedCancelCount++, () => enabled, value => enabled = value));
+                Assert.That(nestedFailure, Is.Not.Null);
+                Assert.That(owner.IsOwnerModalInputBlocked, Is.True);
+                return expected;
+            }, () => cancelCount++, () => enabled, value => enabled = value);
+
+            Assert.That(result, Is.SameAs(expected));
+            Assert.That(cancelCount, Is.Zero);
+            Assert.That(nestedShowCount, Is.Zero);
+            Assert.That(nestedCancelCount, Is.Zero);
+            Assert.That(buttonActionCount, Is.Zero);
+            Assert.That(enabled, Is.True);
+            Assert.That(owner.IsOwnerModalInputBlocked, Is.False);
+            Assert.That(owner.Coordinator!.CaptureKeyboardFocus().Control, Is.SameAs(priorFocus));
+
+            owner.NotifyNativeClosing();
+            Assert.That(cancelCount, Is.Zero, "A late close notification cannot cancel a completed operation.");
+            Close(owner);
+        });
+    }
+
+    [Test]
+    public void Owned_native_modal_preserves_an_initially_disabled_native_owner()
+    {
+        RunActualForm((UiForm)CreateOwnerFixture(), owner =>
+        {
+            bool enabled = false;
+            int enableChanges = 0;
+            int cancelCount = 0;
+            object expected = new();
+
+            object result = owner.RunOwnedNativeModal(() =>
+            {
+                Assert.That(enabled, Is.False);
+                return expected;
+            }, () => cancelCount++, () => enabled, value => { enableChanges++; enabled = value; });
+
+            Assert.That(result, Is.SameAs(expected));
+            Assert.That(enabled, Is.False);
+            Assert.That(enableChanges, Is.Zero);
+            Assert.That(cancelCount, Is.Zero);
+            Assert.That(owner.IsOwnerModalInputBlocked, Is.False);
+            Close(owner);
+        });
+    }
+
+    [Test]
+    public void Owned_native_modal_admission_does_not_call_or_replace_an_existing_native_closing_callback()
+    {
+        RunActualForm((UiForm)CreateOwnerFixture(), owner =>
+        {
+            int existingCloseCount = 0;
+            int showCount = 0;
+            int cancelCount = 0;
+            int enableReadCount = 0;
+            Action existingClose = () => existingCloseCount++;
+            owner.RegisterNativeClosing(existingClose);
+
+            Assert.Throws<InvalidOperationException>(() => owner.RunOwnedNativeModal(() =>
+            {
+                showCount++;
+                return new object();
+            }, () => cancelCount++, () => { enableReadCount++; return true; }, _ => enableReadCount++));
+
+            owner.NotifyNativeClosing();
+            Assert.That(showCount, Is.Zero);
+            Assert.That(cancelCount, Is.Zero);
+            Assert.That(enableReadCount, Is.Zero);
+            Assert.That(existingCloseCount, Is.EqualTo(1));
+            owner.UnregisterNativeClosing(existingClose);
+            Close(owner);
+        });
+    }
+
+    [Test]
+    public void Owned_native_modal_close_veto_keeps_the_operation_open_without_cancelling()
+    {
+        RunActualForm((UiForm)CreateOwnerFixture(), owner =>
+        {
+            owner.CloseRequested += (_, args) => args.Cancel = true;
+            bool enabled = true;
+            int cancelCount = 0;
+            object expected = new();
+
+            object result = owner.RunOwnedNativeModal(() =>
+            {
+                owner.RequestClose();
+                Assert.That(owner.State, Is.EqualTo(UiWindowState.Open));
+                Assert.That(owner.IsOwnerModalInputBlocked, Is.True);
+                return expected;
+            }, () => cancelCount++, () => enabled, value => enabled = value);
+
+            Assert.That(result, Is.SameAs(expected));
+            Assert.That(cancelCount, Is.Zero);
+            Assert.That(enabled, Is.True);
+            Assert.That(owner.State, Is.EqualTo(UiWindowState.Open));
+            Assert.That(owner.IsOwnerModalInputBlocked, Is.False);
+            Close(owner);
+        });
+    }
+
+    [Test]
+    public void Owned_native_modal_approved_close_cancels_once_and_defers_owner_destruction()
+    {
+        RunActualForm((UiForm)CreateOwnerFixture(), owner =>
+        {
+            TestNativeWindow native = owner.GetOpenNativeWindow<TestNativeWindow>();
+            bool enabled = true;
+            int cancelCount = 0;
+            object expected = new();
+
+            object result = owner.RunOwnedNativeModal(() =>
+            {
+                owner.RequestClose();
+                owner.NotifyNativeClosing();
+                Assert.That(cancelCount, Is.EqualTo(1));
+                Assert.That(native.DestroyCount, Is.Zero, "The borrowed owner window remains alive while show is unwinding.");
+                return expected;
+            }, () => cancelCount++, () => enabled, value => enabled = value);
+
+            Assert.That(result, Is.SameAs(expected));
+            Assert.That(cancelCount, Is.EqualTo(1));
+            Assert.That(owner.State, Is.EqualTo(UiWindowState.Closed));
+            Assert.That(native.DestroyCount, Is.EqualTo(1), "Native destruction runs after the modal call releases its operation.");
+        });
+    }
+
+    [Test]
+    public void Owned_native_modal_reports_cancel_failure_after_releasing_the_owner()
+    {
+        RunActualForm((UiForm)CreateOwnerFixture(), owner =>
+        {
+            TestNativeWindow native = owner.GetOpenNativeWindow<TestNativeWindow>();
+            bool enabled = true;
+            int cancelCount = 0;
+            var cancelFailure = new InvalidOperationException("Native cancel sentinel C");
+
+            Exception failure = CaptureFailure(() => owner.RunOwnedNativeModal(() =>
+            {
+                owner.RequestClose();
+                Assert.That(cancelCount, Is.EqualTo(1));
+                Assert.That(native.DestroyCount, Is.Zero);
+                return new object();
+            }, () =>
+            {
+                cancelCount++;
+                throw cancelFailure;
+            }, () => enabled, value => enabled = value))!;
+
+            Assert.That(failure, Is.SameAs(cancelFailure));
+            Assert.That(cancelCount, Is.EqualTo(1));
+            Assert.That(owner.State, Is.EqualTo(UiWindowState.Closed));
+            Assert.That(native.DestroyCount, Is.EqualTo(1));
+            Assert.That(owner.IsOwnerModalInputBlocked, Is.False);
+        });
+    }
+
+    [Test]
+    public void Owned_native_modal_preserves_show_and_enable_restoration_errors_and_releases_reservation()
+    {
+        RunActualForm((UiForm)CreateOwnerFixture(), owner =>
+        {
+            var order = new List<string>();
+            bool enabled = true;
+            var showFailure = new InvalidOperationException("Native show sentinel E");
+            var restoreFailure = new InvalidOperationException("Owner enable restoration sentinel R");
+
+            Exception failure = CaptureFailure(() => owner.RunOwnedNativeModal<object>(() =>
+            {
+                order.Add("show");
+                throw showFailure;
+            }, static () => { }, () => enabled, value =>
+            {
+                order.Add(value ? "restore" : "disable");
+                enabled = value;
+                if (value) throw restoreFailure;
+            }))!;
+
+            Assert.That(ContainsExceptionIdentity(failure, showFailure), Is.True);
+            Assert.That(ContainsExceptionIdentity(failure, restoreFailure), Is.True);
+            Assert.That(CountExceptionIdentity(failure, showFailure), Is.EqualTo(1));
+            Assert.That(CountExceptionIdentity(failure, restoreFailure), Is.EqualTo(1));
+            Exception[] errors = EnumerateExceptions(failure).ToArray();
+            Assert.That(Array.FindIndex(errors, error => ReferenceEquals(error, showFailure)), Is.LessThan(
+                Array.FindIndex(errors, error => ReferenceEquals(error, restoreFailure))));
+            Assert.That(order, Is.EqualTo(new[] { "disable", "show", "restore" }));
+            Assert.That(enabled, Is.True);
+            Assert.That(owner.IsOwnerModalInputBlocked, Is.False);
+            owner.NotifyNativeClosing();
+            Close(owner);
+        });
+    }
+
+    [Test]
+    public void OwnerModalForm_vetoed_accept_does_not_leave_a_stale_accepted_outcome()
+    {
+        object childForm = CreateOwnerModalFixture(new List<string>());
+        UiWindow? childWindow = null;
+        bool allowClose = false;
+        SetFixtureAction(childForm, "LoadAction", (Action<UiWindow>)(window =>
+        {
+            childWindow = window;
+            window.CloseRequested += (_, args) => args.Cancel = !allowClose;
+        }));
+        int callbackCount = 0;
+        UiFormDialogOutcome? callbackOutcome = null;
+
+        RunActualForm((UiForm)CreateOwnerFixture(), owner =>
+        {
+            UiFormDialog dialog = owner.OpenModalForm((UiForm)childForm, outcome =>
+            {
+                callbackCount++;
+                callbackOutcome = outcome;
+            });
+
+            Assert.That(dialog.Accept(), Is.False);
+            Assert.That(dialog.Outcome, Is.Null);
+            Assert.That(childWindow!.State, Is.EqualTo(UiWindowState.Open));
+            Assert.That(owner.IsOwnerModalInputBlocked, Is.True);
+            allowClose = true;
+            childWindow.RequestClose();
+
+            Assert.That(dialog.Outcome, Is.EqualTo(UiFormDialogOutcome.Cancelled));
+            Assert.That(callbackOutcome, Is.EqualTo(UiFormDialogOutcome.Cancelled));
+            Assert.That(callbackCount, Is.EqualTo(1));
+            Assert.That(owner.IsOwnerModalInputBlocked, Is.False);
+        });
+    }
+
+    [TestCase(UiFormDialogOutcome.Accepted)]
+    [TestCase(UiFormDialogOutcome.Cancelled)]
+    public void OwnerModalForm_can_complete_during_OnLoad(UiFormDialogOutcome expectedOutcome)
+    {
+        var cleanup = new List<string>();
+        object childForm = CreateOwnerModalFixture(cleanup);
+        UiWindow? childWindow = null;
+        bool requestApproved = false;
+        SetFixtureAction(childForm, "LoadAction", (Action<UiWindow>)(window =>
+        {
+            childWindow = window;
+            requestApproved = (bool)InvokeFixtureMethod(childForm,
+                expectedOutcome == UiFormDialogOutcome.Accepted ? "AcceptFromButton" : "CancelFromButton")!;
+        }));
+        int callbackCount = 0;
+        UiFormDialogOutcome? callbackOutcome = null;
+        bool? callbackOwnerBlocked = null;
+        UiFormDialog? returnedDialog = null;
+
+        RunActualForm((UiForm)CreateOwnerFixture(), owner =>
+        {
+            returnedDialog = owner.OpenModalForm((UiForm)childForm, outcome =>
+            {
+                callbackCount++;
+                callbackOutcome = outcome;
+                callbackOwnerBlocked = owner.IsOwnerModalInputBlocked;
+                Assert.That(cleanup, Is.EqualTo(new[] { "modal" }), "Early completion follows owned cleanup.");
+                Assert.That(childWindow!.State, Is.EqualTo(UiWindowState.Closed), "Early completion follows child retirement.");
+            });
+
+            Assert.That(requestApproved, Is.True);
+            Assert.That(childWindow!.State, Is.EqualTo(UiWindowState.Closed));
+            Assert.That(owner.IsOwnerModalInputBlocked, Is.False);
+            Assert.That(returnedDialog.Outcome, Is.EqualTo(expectedOutcome));
+            Assert.That(callbackOutcome, Is.EqualTo(expectedOutcome));
+            Assert.That(callbackCount, Is.EqualTo(1));
+            Assert.That(callbackOwnerBlocked, Is.False);
+            Assert.That(cleanup, Is.EqualTo(new[] { "modal" }));
+        });
+    }
+
+    [Test]
+    public void Ordinary_primary_form_can_close_during_OnLoad_before_native_show()
+    {
+        var owned = new BorrowedProbe();
+        object form = CreateOwnerFixture();
+        SetFixtureAction(form, "LoadAction", (Action<UiWindow>)(window =>
+        {
+            _ = InvokeFixtureMethod(form, "OwnResource", owned);
+            window.RequestClose();
+        }));
+        var showCounts = new Dictionary<UiWindow, int>(ReferenceEqualityComparer.Instance);
+        Action<UiWindow> recordShow = window => showCounts[window] = showCounts.GetValueOrDefault(window) + 1;
+
+        RunActualForm((UiForm)form, (window, _) =>
+        {
+            Assert.That(window.State, Is.EqualTo(UiWindowState.Closed));
+            Assert.That(showCounts, Is.Empty, "A form retired during OnLoad must not enter native Show.");
+        }, nativeShowObserved: recordShow);
+
+        Assert.That(ReadFixtureInt(form, "LoadCalls"), Is.EqualTo(1));
+        Assert.That(owned.DisposeCount, Is.EqualTo(1));
+        Assert.That(showCounts, Is.Empty, "The ordinary primary window retires before native Show.");
+    }
+
+    [Test]
+    public void Ordinary_secondary_form_can_close_during_OnLoad_and_leave_owner_usable()
+    {
+        var owned = new BorrowedProbe();
+        object ownerForm = CreateOwnerFixture();
+        object childForm = CreateOwnerFixture();
+        UiWindow? childWindow = null;
+        SetFixtureAction(childForm, "LoadAction", (Action<UiWindow>)(window =>
+        {
+            childWindow = window;
+            _ = InvokeFixtureMethod(childForm, "OwnResource", owned);
+            window.RequestClose();
+        }));
+        var showCounts = new Dictionary<UiWindow, int>(ReferenceEqualityComparer.Instance);
+        Action<UiWindow> recordShow = window => showCounts[window] = showCounts.GetValueOrDefault(window) + 1;
+
+        RunActualForm((UiForm)ownerForm, owner =>
+        {
+            _ = OpenSecondary((UiForm)childForm, owner);
+            Assert.That(ReadFixtureInt(childForm, "LoadCalls"), Is.EqualTo(1));
+            Assert.That(childWindow, Is.Not.Null);
+            Assert.That(childWindow!.State, Is.EqualTo(UiWindowState.Closed));
+            Assert.That(owner.State, Is.EqualTo(UiWindowState.Open));
+            Assert.That(showCounts.Count, Is.EqualTo(1));
+            Assert.That(showCounts[owner], Is.EqualTo(1));
+            Assert.That(childWindow, Is.Not.SameAs(owner));
+            Assert.That(showCounts.ContainsKey(childWindow!), Is.False,
+                "The ordinary secondary retires during its own OnLoad without showing or closing its owner.");
+
+            object nextForm = CreateOwnerFixture();
+            UiWindow nextWindow = OpenSecondary((UiForm)nextForm, owner);
+            Assert.That(nextWindow.State, Is.EqualTo(UiWindowState.Open), "The surviving owner can open another secondary form.");
+            Assert.That(showCounts.Count, Is.EqualTo(2));
+            Assert.That(showCounts[owner], Is.EqualTo(1));
+            Assert.That(showCounts[nextWindow], Is.EqualTo(1));
+            nextWindow.RequestClose();
+            Assert.That(nextWindow.State, Is.EqualTo(UiWindowState.Closed));
+            Assert.That(owner.State, Is.EqualTo(UiWindowState.Open));
+        }, nativeShowObserved: recordShow);
+
+        Assert.That(ReadFixtureInt(childForm, "LoadCalls"), Is.EqualTo(1));
+        Assert.That(owned.DisposeCount, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void Ordinary_OnLoad_close_veto_shows_form_and_later_approved_close_retires_once()
+    {
+        var owned = new BorrowedProbe();
+        object form = CreateOwnerFixture();
+        int closeRequests = 0;
+        SetFixtureAction(form, "LoadAction", (Action<UiWindow>)(window =>
+        {
+            _ = InvokeFixtureMethod(form, "OwnResource", owned);
+            window.CloseRequested += (_, args) =>
+            {
+                closeRequests++;
+                if (closeRequests == 1) args.Cancel = true;
+            };
+            window.RequestClose();
+        }));
+        var showCounts = new Dictionary<UiWindow, int>(ReferenceEqualityComparer.Instance);
+        Action<UiWindow> recordShow = window => showCounts[window] = showCounts.GetValueOrDefault(window) + 1;
+
+        RunActualForm((UiForm)form, window =>
+        {
+            Assert.That(window.State, Is.EqualTo(UiWindowState.Open));
+            Assert.That(closeRequests, Is.EqualTo(1), "The OnLoad close request is vetoed before native Show.");
+            Assert.That(showCounts.Count, Is.EqualTo(1));
+            Assert.That(showCounts[window], Is.EqualTo(1));
+            Assert.That(owned.DisposeCount, Is.Zero, "Vetoing the opening close keeps the form-owned resource alive.");
+            window.RequestClose();
+            Assert.That(window.State, Is.EqualTo(UiWindowState.Closed));
+            Assert.That(closeRequests, Is.EqualTo(2));
+        }, nativeShowObserved: recordShow);
+
+        Assert.That(ReadFixtureInt(form, "LoadCalls"), Is.EqualTo(1));
+        Assert.That(owned.DisposeCount, Is.EqualTo(1), "The later approved close retires the owned resource once.");
+    }
+
+    [Test]
+    public void Ordinary_close_handler_title_change_does_not_veto_close_or_resource_retirement()
+    {
+        var owned = new BorrowedProbe();
+        object form = CreateOwnerFixture();
+        int closeRequests = 0;
+        string? titleDuringClose = null;
+        SetFixtureAction(form, "LoadAction", (Action<UiWindow>)(window =>
+        {
+            _ = InvokeFixtureMethod(form, "OwnResource", owned);
+            window.CloseRequested += (_, _) =>
+            {
+                closeRequests++;
+                window.Title = "Updated while closing";
+                titleDuringClose = window.Title;
+            };
+        }));
+
+        RunActualForm((UiForm)form, window =>
+        {
+            window.RequestClose();
+
+            Assert.That(closeRequests, Is.EqualTo(1));
+            Assert.That(titleDuringClose, Is.EqualTo("Updated while closing"));
+            Assert.That(window.State, Is.EqualTo(UiWindowState.Closed));
+        });
+
+        Assert.That(ReadFixtureInt(form, "LoadCalls"), Is.EqualTo(1));
+        Assert.That(owned.DisposeCount, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void OwnerModalForm_releases_reservation_before_completion_opens_a_successor()
+    {
+        object firstForm = CreateOwnerModalFixture(new List<string>());
+        object secondForm = CreateOwnerModalFixture(new List<string>());
+        UiFormDialog? firstDialog = null;
+        UiFormDialog? secondDialog = null;
+        UiWindow? secondWindow = null;
+        int firstCallbacks = 0;
+        int secondCallbacks = 0;
+
+        SetFixtureAction(secondForm, "LoadAction", (Action<UiWindow>)(window => secondWindow = window));
+        RunActualForm((UiForm)CreateOwnerFixture(), owner =>
+        {
+            firstDialog = owner.OpenModalForm((UiForm)firstForm, _ =>
+            {
+                firstCallbacks++;
+                Assert.That(owner.IsOwnerModalInputBlocked, Is.False);
+                secondDialog = owner.OpenModalForm((UiForm)secondForm, _ => secondCallbacks++);
+            });
+            Assert.That(firstDialog.Accept(), Is.True);
+
+            Assert.That(firstDialog.Outcome, Is.EqualTo(UiFormDialogOutcome.Accepted));
+            Assert.That(firstCallbacks, Is.EqualTo(1));
+            Assert.That(secondDialog, Is.Not.Null);
+            Assert.That(secondDialog!.Outcome, Is.Null);
+            Assert.That(secondWindow!.State, Is.EqualTo(UiWindowState.Open));
+            Assert.That(owner.IsOwnerModalInputBlocked, Is.True);
+            Assert.That(firstDialog.Accept(), Is.False);
+            Assert.That(firstDialog.Cancel(), Is.False);
+            Assert.That(owner.IsOwnerModalInputBlocked, Is.True, "An old handle cannot release its successor's reservation.");
+            Assert.That(secondDialog.Cancel(), Is.True);
+            Assert.That(secondDialog.Outcome, Is.EqualTo(UiFormDialogOutcome.Cancelled));
+            Assert.That(secondCallbacks, Is.EqualTo(1));
+            Assert.That(owner.IsOwnerModalInputBlocked, Is.False);
+        });
+    }
+
+    [Test]
+    public void Context_menu_capture_retires_before_blocking_prompt_and_prompt_action_is_exact()
+    {
+        object form = CreateOwnerFixture();
+        int backgroundActions = 0;
+        int menuActions = 0;
+        int promptActions = 0;
+        string? completedAction = null;
+        SetFixtureAction(form, "ButtonAction", () => backgroundActions++);
+
+        RunActualForm((UiForm)form, window =>
+        {
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Button background = FormInstance(window).Find<Button>("button")!;
+            Assert.That(window.TryDescribe(background, out ButtonDescription description), Is.True);
+            Assert.That(description.CanInvoke, Is.True);
+            Assert.That(window.Content.Root.TryGetLayoutBounds(background, out LayoutBox buttonBounds), Is.True);
+
+            using IDisposable registration = window.RegisterContextMenu(background,
+                () => [new UiMenuAction("Run", true, () => menuActions++)]);
+            TestNativeWindow native = window.GetOpenNativeWindow<TestNativeWindow>();
+            Assert.That(window.TryOpenContextMenu(false,
+                buttonBounds.BorderBox.X + buttonBounds.BorderBox.Width / 2,
+                buttonBounds.BorderBox.Y + buttonBounds.BorderBox.Height / 2), Is.True);
+            Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true }));
+
+            var prompt = new UiPromptOptions("Choose", [new UiPromptAction("ok", "OK")], "ok");
+            Assert.That(window.TryShowPrompt(prompt, action => { promptActions++; completedAction = action; }),
+                Is.EqualTo(UiPromptStartResult.Started));
+            Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true }),
+                "The menu acquired native capture once; retirement uses the native ownership end operation.");
+            Assert.That(native.EndMenuNativeOwnershipCount, Is.EqualTo(1),
+                "Starting the blocking prompt ends the popup's owned native capture exactly once.");
+            Assert.That(menuActions, Is.Zero, "Retiring the menu for a prompt does not invoke its action.");
+            Assert.That(window.TryInvoke(background), Is.False,
+                "The blocking prompt refuses semantic invocation of the background control.");
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted),
+                "The normal next paint publishes the prompt action's current geometry.");
+
+            TestingDialogPartLookup action = window.ResolveTestingPromptAction("ok", "OK", null);
+            Assert.That(action.Status, Is.EqualTo("ok"));
+            Assert.That(action.Control, Is.TypeOf<Button>());
+            Assert.That(window.TryInvoke((Button)action.Control!), Is.True);
+            Assert.That(promptActions, Is.EqualTo(1));
+            Assert.That(completedAction, Is.EqualTo("ok"));
+            Assert.That(window.TryInvoke((Button)action.Control!), Is.False,
+                "A retired prompt action cannot be invoked through its stale control reference.");
+            Assert.That(window.TryInvoke(background), Is.True);
+            Assert.That(backgroundActions, Is.EqualTo(1));
+        });
+    }
+
+    [Test]
+    public void Fresh_prompt_action_lookup_distinguishes_absence_from_a_retired_identity()
+    {
+        int completionCount = 0;
+        string? completedAction = null;
+        var prompt = new UiPromptOptions("Choose", [new UiPromptAction("ok", "OK")], "ok");
+
+        RunActualForm((UiForm)CreateOwnerFixture(), window =>
+        {
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+
+            TestingDialogPartLookup legacyAbsence = window.ResolveTestingPromptAction("ok", "OK", null);
+            Assert.That(legacyAbsence.Status, Is.EqualTo("stale"));
+            Assert.That(legacyAbsence.Control, Is.Null);
+
+            TestingDialogPartLookup freshAbsence = window.ResolveTestingPromptAction(
+                "ok", "OK", expectedIdentity: null, freshObservation: true);
+            Assert.That(freshAbsence.Status, Is.EqualTo("not-ready"));
+            Assert.That(freshAbsence.Control, Is.Null);
+            Assert.That(freshAbsence.Identity, Is.Null);
+
+            Assert.That(window.TryShowPrompt(prompt, action =>
+            {
+                completionCount++;
+                completedAction = action;
+            }), Is.EqualTo(UiPromptStartResult.Started));
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+
+            TestingDialogPartLookup current = window.ResolveTestingPromptAction(
+                "ok", "OK", expectedIdentity: null, freshObservation: true);
+            Assert.That(current.Status, Is.EqualTo("ok"));
+            Assert.That(current.ActionId, Is.EqualTo("ok"));
+            Assert.That(current.Identity, Is.Not.Null.And.Not.Empty);
+            Assert.That(current.Control, Is.TypeOf<Button>());
+            Button actionButton = (Button)current.Control!;
+            Assert.That(window.TryInvoke(actionButton), Is.True);
+            Assert.That(completionCount, Is.EqualTo(1));
+            Assert.That(completedAction, Is.EqualTo("ok"));
+
+            TestingDialogPartLookup retired = window.ResolveTestingPromptAction(
+                "ok", "OK", current.Identity, freshObservation: true);
+            Assert.That(retired.Status, Is.EqualTo("stale"));
+            Assert.That(retired.Control, Is.Null);
+        });
+    }
+
+    [Test]
+    public void Blocking_prompt_capture_release_callback_preserves_successor_prompt()
+    {
+        int firstCallbacks = 0;
+        int successorCallbacks = 0;
+        string? firstAction = null;
+        string? successorAction = null;
+        UiPromptStartResult successorStart = UiPromptStartResult.Unavailable;
+        bool releaseCallbackRoutedPrompt = false;
+        var first = new UiPromptOptions("First",
+            [new UiPromptAction("cancel", "Cancel"), new UiPromptAction("ok", "OK")], "cancel");
+        var successor = new UiPromptOptions("Successor", [new UiPromptAction("ok", "OK")], "ok",
+            blockOwnerInput: false);
+
+        RunActualForm((UiForm)CreateOwnerFixture(), window =>
+        {
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Button anchor = FormInstance(window).Find<Button>("button")!;
+            Assert.That(window.Content.Root.TryGetLayoutBounds(anchor, out LayoutBox bounds), Is.True);
+            using IDisposable registration = window.RegisterContextMenu(anchor,
+                () => [new UiMenuAction("Run", true, static () => { })]);
+            TestNativeWindow native = window.GetOpenNativeWindow<TestNativeWindow>();
+            Assert.That(window.TryOpenContextMenu(false,
+                bounds.BorderBox.X + bounds.BorderBox.Width / 2,
+                bounds.BorderBox.Y + bounds.BorderBox.Height / 2), Is.True);
+
+            var right = new MenuPointerButton(MenuPointerButtonKind.Right);
+            Assert.That(window.HasOwnedMenuPointerRelease(right), Is.True);
+            native.EndMenuNativeOwnershipCallback = () =>
+                releaseCallbackRoutedPrompt = window.RoutePromptKey(
+                    MenuKeyInput.Escape, repeat: false, UiKeyModifiers.None);
+
+            Assert.That(window.TryShowPrompt(first, action =>
+            {
+                firstCallbacks++;
+                firstAction = action;
+                successorStart = window.TryShowPrompt(successor, selected =>
+                {
+                    successorCallbacks++;
+                    successorAction = selected;
+                });
+            }), Is.EqualTo(UiPromptStartResult.Unavailable),
+                "The original open is superseded after its own prompt completes in the native release callback.");
+
+            Assert.That(releaseCallbackRoutedPrompt, Is.True);
+            Assert.That(firstCallbacks, Is.EqualTo(1));
+            Assert.That(firstAction, Is.EqualTo("cancel"));
+            Assert.That(successorStart, Is.EqualTo(UiPromptStartResult.Started));
+            Assert.That(successorCallbacks, Is.Zero);
+            Assert.That(successorAction, Is.Null);
+            Assert.That(native.EndMenuNativeOwnershipCount, Is.EqualTo(1));
+            Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true }));
+            Assert.That(window.HasOwnedMenuPointerRelease(right), Is.False);
+            Assert.That(window.ConsumePromptKeyRelease(MenuKeyInput.Escape), Is.True);
+            Assert.That(window.ConsumePromptKeyRelease(MenuKeyInput.Escape), Is.False);
+
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Button action = UiNode.EnumerateAllElements(window.Content.Root)
+                .Where(element => element.Classes.Contains("gubb-prompt-actions"))
+                .SelectMany(element => element.Children.OfType<Button>())
+                .Single(button => button.Caption == "OK");
+            Assert.That(window.TryInvoke(action), Is.True);
+            Assert.That(successorCallbacks, Is.EqualTo(1));
+            Assert.That(successorAction, Is.EqualTo("ok"));
+            Assert.That(window.TryInvoke(action), Is.False,
+                "A completed successor prompt retires its own action.");
+        });
+    }
+
+    [Test]
+    public void Prompt_pointer_release_from_retired_action_does_not_activate_successor()
+    {
+        int firstCallbacks = 0;
+        int successorCallbacks = 0;
+        string? firstAction = null;
+        string? successorAction = null;
+        UiPromptStartResult successorStart = UiPromptStartResult.Unavailable;
+        var first = new UiPromptOptions("First",
+            [new UiPromptAction("cancel", "Cancel"), new UiPromptAction("ok", "OK")], "cancel");
+        var successor = new UiPromptOptions("Successor", [new UiPromptAction("ok", "OK")], "ok",
+            blockOwnerInput: false);
+
+        RunActualForm((UiForm)CreateOwnerFixture(), window =>
+        {
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            window.HandleInput(input => input.SetKeyboardFocus(true));
+            Button priorFocus = FormInstance(window).Find<Button>("button")!;
+            Assert.That(window.TryFocus(priorFocus), Is.True);
+            ControlCoordinator coordinator = (ControlCoordinator)Field(window, "_coordinator");
+            Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(priorFocus));
+
+            Assert.That(window.TryShowPrompt(first, action =>
+            {
+                firstCallbacks++;
+                firstAction = action;
+                successorStart = window.TryShowPrompt(successor, selected =>
+                {
+                    successorCallbacks++;
+                    successorAction = selected;
+                });
+            }), Is.EqualTo(UiPromptStartResult.Started));
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+
+            TestingDialogPartLookup firstPart = window.ResolveTestingPromptAction("ok", "OK", null);
+            Assert.That(firstPart.Status, Is.EqualTo("ok"));
+            Assert.That(firstPart.Control, Is.TypeOf<Button>());
+            Button oldAction = (Button)firstPart.Control!;
+            Assert.That(window.Content.Root.TryGetLayoutBounds(oldAction, out LayoutBox oldBounds), Is.True);
+            double downX = oldBounds.BorderBox.X + oldBounds.BorderBox.Width / 2;
+            double downY = oldBounds.BorderBox.Y + oldBounds.BorderBox.Height / 2;
+
+            Assert.That(window.RoutePromptPointerDown(downX, downY, primary: true,
+                button: MenuPointerButtonKind.Left), Is.False,
+                "A primary press on the actual blocking-prompt action continues through the host's normal control route.");
+            Assert.That(coordinator.PointerPressed(downX, downY), Is.True);
+            Assert.That(oldAction.IsPressed, Is.True,
+                "The old prompt action owns a real pressed state before prompt replacement.");
+
+            Assert.That(window.RoutePromptKey(MenuKeyInput.Escape, repeat: false, UiKeyModifiers.None), Is.True);
+            Assert.That(firstCallbacks, Is.EqualTo(1));
+            Assert.That(firstAction, Is.EqualTo("cancel"));
+            Assert.That(successorStart, Is.EqualTo(UiPromptStartResult.Started));
+            Assert.That(successorCallbacks, Is.Zero);
+            Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(priorFocus),
+                "Replacing the blocking prompt restores the exact pre-prompt focus while its nonblocking successor remains open.");
+            Assert.That(window.ConsumePromptKeyRelease(MenuKeyInput.Escape), Is.True,
+                "The Escape key-up is consumed separately after its completion opens the successor.");
+            Assert.That(window.ConsumePromptKeyRelease(MenuKeyInput.Escape), Is.False);
+
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Button successorActionButton = UiNode.EnumerateAllElements(window.Content.Root)
+                .Where(element => element.Classes.Contains("gubb-prompt-actions"))
+                .SelectMany(element => element.Children.OfType<Button>())
+                .Single(button => button.Caption == "OK");
+            Assert.That(window.Content.Root.TryGetLayoutBounds(successorActionButton, out LayoutBox successorBounds), Is.True);
+            double upX = successorBounds.BorderBox.X + successorBounds.BorderBox.Width / 2;
+            double upY = successorBounds.BorderBox.Y + successorBounds.BorderBox.Height / 2;
+
+            Assert.That(window.RoutePromptPointerUp(upX, upY, MenuPointerButtonKind.Left), Is.True,
+                "The release belongs once to the retired blocking prompt action press.");
+            Assert.That(window.RoutePromptPointerUp(upX, upY, MenuPointerButtonKind.Left), Is.False,
+                "The retired action release cannot be consumed a second time by the nonblocking successor.");
+            Assert.That(oldAction.IsDisposed, Is.True);
+            Assert.That(coordinator.HasMouseInteraction, Is.False);
+            Assert.That(window.TryInvoke(oldAction), Is.False,
+                "The retired prompt action cannot be invoked through its old control reference.");
+            Assert.That(successorCallbacks, Is.Zero);
+            Assert.That(successorAction, Is.Null);
+
+            Assert.That(window.TryInvoke(successorActionButton), Is.True);
+            Assert.That(successorCallbacks, Is.EqualTo(1));
+            Assert.That(successorAction, Is.EqualTo("ok"));
+            Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(priorFocus),
+                "Completing the successor leaves focus on the exact control that was focused before the first prompt.");
+            Assert.That(window.TryInvoke(successorActionButton), Is.False,
+                "The completed successor action cannot be invoked again.");
+        });
+    }
+
+    [Test]
+    public void Popup_capture_acquisition_failure_rolls_back_and_allows_later_open()
+    {
+        object form = CreateOwnerFixture();
+        var sentinel = new InvalidOperationException("capture acquisition failed");
+        bool failNextAcquisition = true;
+
+        RunActualForm((UiForm)form, window =>
+        {
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Button anchor = FormInstance(window).Find<Button>("button")!;
+            Assert.That(window.Content.Root.TryGetLayoutBounds(anchor, out LayoutBox bounds), Is.True);
+            using IDisposable registration = window.RegisterContextMenu(anchor,
+                () => [new UiMenuAction("Run", true, static () => { })]);
+            TestNativeWindow native = window.GetOpenNativeWindow<TestNativeWindow>();
+            native.MenuPointerCaptureCallback = required =>
+            {
+                if (!required || !failNextAcquisition) return;
+                failNextAcquisition = false;
+                throw sentinel;
+            };
+            var right = new MenuPointerButton(MenuPointerButtonKind.Right);
+            double hitX = bounds.BorderBox.X + bounds.BorderBox.Width / 2;
+            double hitY = bounds.BorderBox.Y + bounds.BorderBox.Height / 2;
+
+            Exception failure = Assert.Catch<InvalidOperationException>(() =>
+                window.TryOpenContextMenu(false, hitX, hitY))!;
+            Assert.That(failure, Is.SameAs(sentinel));
+            Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true, false }),
+                "The failed native acquisition is retired through the matching release call.");
+            Assert.That(window.HasOwnedMenuPointerRelease(right), Is.False,
+                "A failed capture acquisition does not leave this window claiming popup capture.");
+            Assert.That(window.RouteMenuPointer(UiMenuPointerEvent.Release, right, hitX, hitY), Is.True,
+                "The failed menu opening still retires its consumed right-button release.");
+            window.CancelMenuInput(restoreFocus: false);
+
+            Assert.That(window.TryOpenContextMenu(false, hitX, hitY), Is.True,
+                "The same registration can acquire capture on a later opening.");
+            Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true, false, true }));
+            Assert.That(window.HasOwnedMenuPointerRelease(right), Is.True);
+            Assert.That(window.RouteMenuPointer(UiMenuPointerEvent.Release, right, hitX, hitY), Is.True);
+            Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true, false, true, false }));
+            Assert.That(window.HasOwnedMenuPointerRelease(right), Is.False);
+            window.CancelMenuInput(restoreFocus: false);
+            Assert.That(window.HasOwnedMenuPointerRelease(right), Is.False);
+        });
+    }
+
+    [Test]
+    public void Prompt_completion_debt_survives_a_nonblocking_successor_once()
+    {
+        int firstCallbacks = 0;
+        int successorCallbacks = 0;
+        UiPromptStartResult successorStart = UiPromptStartResult.Unavailable;
+        var first = new UiPromptOptions("First", [new UiPromptAction("ok", "OK")], "ok");
+        var successor = new UiPromptOptions("Next", [new UiPromptAction("ok", "OK")], "ok", blockOwnerInput: false);
+
+        RunActualForm((UiForm)CreateOwnerFixture(), window =>
+        {
+            Assert.That(window.TryShowPrompt(first, _ =>
+            {
+                firstCallbacks++;
+                successorStart = window.TryShowPrompt(successor, _ => successorCallbacks++);
+            }), Is.EqualTo(UiPromptStartResult.Started));
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+
+            Assert.That(window.RoutePromptKey(MenuKeyInput.Enter, repeat: false, UiKeyModifiers.None,
+                characterFollows: true), Is.True);
+            Assert.That(firstCallbacks, Is.EqualTo(1));
+            Assert.That(successorStart, Is.EqualTo(UiPromptStartResult.Started));
+            Assert.That(successorCallbacks, Is.Zero);
+            Assert.That(window.TryShowPrompt(first, _ => Assert.Fail("The active successor must keep the prompt slot busy.")),
+                Is.EqualTo(UiPromptStartResult.Busy));
+
+            Assert.That(window.ConsumePromptCharacter('\r'), Is.True);
+            Assert.That(window.ConsumePromptCharacter('\r'), Is.False);
+            Assert.That(window.ConsumePromptKeyRelease(MenuKeyInput.Enter), Is.True);
+            Assert.That(window.ConsumePromptKeyRelease(MenuKeyInput.Enter), Is.False);
+            Assert.That(successorCallbacks, Is.Zero);
+        });
+    }
+
+    [Test]
+    public void Prompt_successors_keep_semantic_admission_and_retired_enter_character_debt_scoped()
+    {
+        object form = CreateOwnerFixture();
+        int backgroundActions = 0;
+        int firstCompletions = 0;
+        int blockingSuccessorCompletions = 0;
+        int nonblockingSuccessorCompletions = 0;
+        int submitted = 0;
+        UiPromptStartResult blockingStart = UiPromptStartResult.Unavailable;
+        UiPromptStartResult nonblockingStart = UiPromptStartResult.Unavailable;
+        SetFixtureAction(form, "ButtonAction", () => backgroundActions++);
+
+        var first = new UiPromptOptions("First", [new UiPromptAction("ok", "OK")], "ok");
+        var blockingSuccessor = new UiPromptOptions("Blocking successor",
+            [new UiPromptAction("cancel", "Cancel")], "cancel");
+        var nonblockingSuccessor = new UiPromptOptions("Nonblocking successor",
+            [new UiPromptAction("ok", "OK")], "ok", blockOwnerInput: false);
+
+        RunActualForm((UiForm)form, window =>
+        {
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            UiInstance instance = FormInstance(window);
+            Button background = instance.Find<Button>("button")!;
+            TextBox draft = instance.Find<TextBox>("draft")!;
+            draft.Submitted += (_, _) => submitted++;
+            window.HandleInput(coordinator =>
+            {
+                coordinator.SetKeyboardFocus(true);
+                Assert.That(coordinator.SetKeyboardTarget(draft), Is.True);
+            });
+
+            Assert.That(window.TryShowPrompt(first, _ =>
+            {
+                firstCompletions++;
+                blockingStart = window.TryShowPrompt(blockingSuccessor, action =>
+                {
+                    Assert.That(action, Is.EqualTo("cancel"));
+                    blockingSuccessorCompletions++;
+                    nonblockingStart = window.TryShowPrompt(nonblockingSuccessor, _ => nonblockingSuccessorCompletions++);
+                });
+            }), Is.EqualTo(UiPromptStartResult.Started));
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+
+            TestingDialogPartLookup firstAction = window.ResolveTestingPromptAction("ok", "OK", null);
+            Assert.That(firstAction.Status, Is.EqualTo("ok"));
+            Assert.That(firstAction.Control, Is.TypeOf<Button>());
+            Assert.That(window.TryDescribe((Button)firstAction.Control!, out ButtonDescription firstDescription), Is.True);
+            Assert.That(firstDescription.CanInvoke, Is.True,
+                "The current blocking prompt action remains eligible even while the background is blocked.");
+            Assert.That(window.TryDescribe(background, out ButtonDescription backgroundDescription), Is.True);
+            Assert.That(backgroundDescription.CanInvoke, Is.False,
+                "Description stays available while a blocking prompt refuses background invocation.");
+            Assert.That(window.TryInvoke(background), Is.False);
+            Assert.That(backgroundActions, Is.Zero);
+
+            Assert.That(window.RoutePromptKey(MenuKeyInput.Enter, repeat: false, UiKeyModifiers.None,
+                characterFollows: true), Is.True);
+            Assert.That(firstCompletions, Is.EqualTo(1));
+            Assert.That(blockingStart, Is.EqualTo(UiPromptStartResult.Started));
+            Assert.That(window.IsPromptInputBlocked, Is.True,
+                "The completion callback's blocking successor remains active after the old Enter route returns.");
+            Assert.That(window.TryInvoke((Button)firstAction.Control!), Is.False,
+                "The old action cannot invoke through its blocking successor.");
+            TestingDialogPartLookup currentAction = window.ResolveTestingPromptAction("cancel", "Cancel", null);
+            Assert.That(currentAction.Status, Is.EqualTo("ok"));
+            Assert.That(window.TryDescribe((Button)currentAction.Control!, out ButtonDescription currentDescription), Is.True);
+            Assert.That(currentDescription.CanInvoke, Is.True,
+                "The exact current blocking successor action remains eligible.");
+
+            Assert.That(window.ConsumePromptCharacter('\r'), Is.True,
+                "The retired first prompt owns the matching character while its blocking successor is active.");
+            Assert.That(window.ConsumePromptKeyRelease(MenuKeyInput.Enter), Is.True,
+                "The matching Enter key-up is delivered after its character while the blocking successor is active.");
+
+            Assert.That(window.RoutePromptKey(MenuKeyInput.Escape, repeat: false, UiKeyModifiers.None), Is.True);
+            Assert.That(window.ConsumePromptKeyRelease(MenuKeyInput.Escape), Is.True,
+                "The matching Escape key-up is delivered after its completion opens the nonblocking successor.");
+            Assert.That(blockingSuccessorCompletions, Is.EqualTo(1));
+            Assert.That(nonblockingStart, Is.EqualTo(UiPromptStartResult.Started));
+            Assert.That(window.IsPromptInputBlocked, Is.False,
+                "The cancellation callback's nonblocking successor remains active without blocking the owner.");
+            Assert.That(window.ConsumePromptCharacter('\r'), Is.False,
+                "After the nonblocking successor opens, the retired Enter debt is already consumed.");
+            Assert.That(window.TryShowPrompt(first, _ => Assert.Fail("The replacement prompt must retain the prompt slot.")),
+                Is.EqualTo(UiPromptStartResult.Busy));
+            Assert.That(window.TryDescribe(background, out backgroundDescription), Is.True);
+            Assert.That(backgroundDescription.CanInvoke, Is.True);
+            Assert.That(window.TryInvoke(background), Is.True,
+                "A nonblocking prompt admits the appropriate background semantic action.");
+            Assert.That(backgroundActions, Is.EqualTo(1));
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted),
+                "The normal paint publishes geometry after the admitted background action.");
+
+            Button finalAction = UiNode.EnumerateAllElements(window.Content.Root).OfType<Button>()
+                .Single(button => button.Caption == "OK" && button.Parent?.HasClass("gubb-prompt-actions") == true);
+            Assert.That(window.TryInvoke(finalAction), Is.True);
+            Assert.That(nonblockingSuccessorCompletions, Is.EqualTo(1));
+            Assert.That(window.IsPromptInputBlocked, Is.False);
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+
+            window.HandleInput(coordinator =>
+            {
+                coordinator.SetKeyboardFocus(true);
+                Assert.That(coordinator.SetKeyboardTarget(draft), Is.True);
+            });
+            bool editorHandled = false;
+            bool editorSubmitted = false;
+            var submit = new NativeTextBoxSubmitIntent(IsRepeat: false, Shift: false, Control: false,
+                Alt: false, Super: false, LevelThree: false);
+            window.HandleInput(coordinator => editorHandled = coordinator.HandleFocusedKey(EditorKey.Enter,
+                out editorSubmitted, repeat: false, shift: false, control: false, alt: false, super: false,
+                shortcut: false, nativeSubmitIntent: submit));
+            Assert.That(editorHandled, Is.True,
+                "After all successors close, ordinary focused-editor Return reaches the existing TextBox route.");
+            Assert.That(editorSubmitted, Is.True);
+            Assert.That(submitted, Is.EqualTo(1));
+        });
+    }
+
+    [Test]
+    public void Prompt_retirement_invalidation_failure_completes_once_and_allows_a_new_prompt()
+    {
+        var sentinel = new InvalidOperationException("Prompt invalidate sentinel");
+        int completionCount = 0;
+        int subsequentCompletionCount = 0;
+        var options = new UiPromptOptions("First", [new UiPromptAction("ok", "OK")], "ok");
+        var next = new UiPromptOptions("Next", [new UiPromptAction("ok", "OK")], "ok");
+
+        RunActualForm((UiForm)CreateOwnerFixture(), window =>
+        {
+            TestNativeWindow native = window.GetOpenNativeWindow<TestNativeWindow>();
+            Assert.That(window.TryShowPrompt(options, _ => completionCount++), Is.EqualTo(UiPromptStartResult.Started));
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            TestingDialogPartLookup action = window.ResolveTestingPromptAction("ok", "OK", null);
+            Assert.That(action.Status, Is.EqualTo("ok"));
+
+            native.NextInvalidateFailure = sentinel;
+            Exception failure = Assert.Catch<Exception>(() =>
+                window.RoutePromptKey(MenuKeyInput.Enter, repeat: false, UiKeyModifiers.None))!;
+
+            Assert.That(failure, Is.SameAs(sentinel));
+            Assert.That(completionCount, Is.EqualTo(1), "The completion callback runs despite the captured retirement failure.");
+            Assert.That(window.TryInvoke((Button)action.Control!), Is.False,
+                "The old action is retired before the native invalidation failure is reported.");
+            Assert.That(window.TryShowPrompt(next, _ => subsequentCompletionCount++),
+                Is.EqualTo(UiPromptStartResult.Started));
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            TestingDialogPartLookup nextAction = window.ResolveTestingPromptAction("ok", "OK", null);
+            Assert.That(nextAction.Status, Is.EqualTo("ok"));
+            Assert.That(window.TryInvoke((Button)nextAction.Control!), Is.True);
+            Assert.That(subsequentCompletionCount, Is.EqualTo(1));
+        });
+    }
+
+    [Test]
+    public void OwnerModalForm_owner_shutdown_cancels_the_child_and_completes_once()
+    {
+        var cleanup = new List<string>();
+        object childForm = CreateOwnerModalFixture(cleanup);
+        UiWindow? childWindow = null;
+        SetFixtureAction(childForm, "LoadAction", (Action<UiWindow>)(window => childWindow = window));
+        int callbackCount = 0;
+        UiFormDialogOutcome? callbackOutcome = null;
+        UiFormDialog? dialog = null;
+
+        RunActualForm((UiForm)CreateOwnerFixture(), owner =>
+        {
+            dialog = owner.OpenModalForm((UiForm)childForm, outcome =>
+            {
+                callbackCount++;
+                callbackOutcome = outcome;
+                Assert.That(owner.IsOwnerModalInputBlocked, Is.False);
+                Assert.That(childWindow!.State, Is.EqualTo(UiWindowState.Closed));
+            });
+            Assert.That(owner.IsOwnerModalInputBlocked, Is.True);
+            owner.RequestClose();
+
+            Assert.That(owner.State, Is.EqualTo(UiWindowState.Closed));
+            Assert.That(childWindow!.State, Is.EqualTo(UiWindowState.Closed));
+            Assert.That(dialog.Outcome, Is.EqualTo(UiFormDialogOutcome.Cancelled));
+            Assert.That(callbackOutcome, Is.EqualTo(UiFormDialogOutcome.Cancelled));
+            Assert.That(callbackCount, Is.EqualTo(1));
+            Assert.That(cleanup, Is.EqualTo(new[] { "modal" }));
+        });
+    }
+
+    [Test]
+    public void OwnerModalForm_load_and_cleanup_failures_remain_faults_without_completion()
+    {
+        var cleanup = new List<string>();
+        var loadFailure = new InvalidOperationException("Owner-modal load sentinel E");
+        var cleanupFailure = new InvalidOperationException("Owner-modal cleanup sentinel C");
+        object childForm = Activator.CreateInstance(HostedFormFixture.Value,
+            "cleanup", cleanup, loadFailure, cleanupFailure, null)!;
+        int callbackCount = 0;
+
+        Exception? openFailure = null;
+        RunActualForm((UiForm)CreateOwnerFixture(), owner =>
+        {
+            openFailure = CaptureFailure(() => owner.OpenModalForm((UiForm)childForm, _ => callbackCount++));
+            Assert.That(owner.IsOwnerModalInputBlocked, Is.False, "A failed open releases its owner reservation.");
+            Assert.That(callbackCount, Is.Zero);
+        });
+
+        Assert.That(openFailure, Is.Not.Null);
+        Assert.That(ContainsExceptionIdentity(openFailure!, loadFailure), Is.True);
+        Assert.That(ContainsExceptionIdentity(openFailure!, cleanupFailure), Is.True);
+        Assert.That(CountExceptionIdentity(openFailure!, loadFailure), Is.EqualTo(1));
+        Assert.That(CountExceptionIdentity(openFailure!, cleanupFailure), Is.EqualTo(1));
+        Assert.That(cleanup, Is.EqualTo(new[] { "C", "action", "A" }));
+        Assert.That(callbackCount, Is.Zero, "Faults are not published as cancellation or success.");
+    }
+
+    [Test]
     public void Actual_form_loads_distinct_initial_addresses_and_one_way_summary()
     {
         RunForm((form, window) =>
@@ -378,6 +3796,194 @@ public sealed class ShippingBillingBindingAcceptanceTests
         });
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public void UiElement_context_menu_chooses_the_deepest_group_box_registration(bool keyboard)
+    {
+        int groupProviderCalls = 0;
+        int buttonProviderCalls = 0;
+        int groupActions = 0;
+        int buttonActions = 0;
+        RunActualForm((UiForm)CreateOwnerFixture(), window =>
+        {
+            window.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
+            GroupBox group = AddMenuFixtureGroupBox(window, withButton: true, out Button? child);
+            Button button = child!;
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Assert.That(window.Content.Root.TryGetLayoutBounds(button, out LayoutBox buttonBox), Is.True);
+            double hitX = buttonBox.BorderBox.X + buttonBox.BorderBox.Width / 2;
+            double hitY = buttonBox.BorderBox.Y + buttonBox.BorderBox.Height / 2;
+
+            using IDisposable groupRegistration = window.RegisterContextMenu((UiElement)group, () =>
+            {
+                groupProviderCalls++;
+                return [new UiMenuAction("Group action", true, () => groupActions++)];
+            });
+            using IDisposable buttonRegistration = window.RegisterContextMenu((UiElement)button, () =>
+            {
+                buttonProviderCalls++;
+                return [new UiMenuAction("Button action", true, () => buttonActions++)];
+            });
+
+            if (keyboard) Assert.That(window.TryFocus(button), Is.True);
+            Assert.That(window.TryOpenContextMenu(keyboard, hitX, hitY), Is.True);
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+
+            ContextMenuSession session = OpenMenuSession(window);
+            Assert.That(session.Target, Is.SameAs(button));
+            Assert.That((buttonProviderCalls, groupProviderCalls), Is.EqualTo((1, 0)));
+            Assert.That((buttonActions, groupActions), Is.EqualTo((0, 0)));
+            if (!keyboard)
+                Assert.That(window.RouteMenuPointer(UiMenuPointerEvent.Release,
+                    new MenuPointerButton(MenuPointerButtonKind.Right), hitX, hitY), Is.True);
+            Assert.That(window.RouteMenuKey(MenuKeyInput.Escape, repeat: false), Is.True);
+            Close(window);
+        });
+    }
+
+    [Test]
+    public void UiElement_context_menu_does_not_bubble_empty_child_provider_and_uses_parent_after_disposal()
+    {
+        int groupProviderCalls = 0;
+        int childProviderCalls = 0;
+        RunActualForm((UiForm)CreateOwnerFixture(), window =>
+        {
+            window.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
+            GroupBox group = AddMenuFixtureGroupBox(window, withButton: true, out Button? child);
+            Button button = child!;
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Assert.That(window.Content.Root.TryGetLayoutBounds(button, out LayoutBox buttonBox), Is.True);
+            double hitX = buttonBox.BorderBox.X + buttonBox.BorderBox.Width / 2;
+            double hitY = buttonBox.BorderBox.Y + buttonBox.BorderBox.Height / 2;
+
+            using IDisposable groupRegistration = window.RegisterContextMenu((UiElement)group, () =>
+            {
+                groupProviderCalls++;
+                return [new UiMenuAction("Group action", true, static () => { })];
+            });
+            IDisposable childRegistration = window.RegisterContextMenu((UiElement)button, () =>
+            {
+                childProviderCalls++;
+                return Array.Empty<UiMenuItem>();
+            });
+
+            Assert.That(window.TryOpenContextMenu(false, hitX, hitY), Is.False,
+                "An empty provider refuses this target; it must not fall back to an ancestor registration.");
+            Assert.That((childProviderCalls, groupProviderCalls), Is.EqualTo((1, 0)));
+            childRegistration.Dispose();
+
+            Assert.That(window.TryOpenContextMenu(false, hitX, hitY), Is.True);
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Assert.That(OpenMenuSession(window).Target, Is.SameAs(group));
+            Assert.That((childProviderCalls, groupProviderCalls), Is.EqualTo((1, 1)));
+            Assert.That(window.RouteMenuPointer(UiMenuPointerEvent.Release,
+                new MenuPointerButton(MenuPointerButtonKind.Right), hitX, hitY), Is.True);
+            Assert.That(window.RouteMenuKey(MenuKeyInput.Escape, repeat: false), Is.True);
+            Close(window);
+        });
+    }
+
+    [Test]
+    public void UiElement_context_menu_uses_tree_view_row_without_changing_selection()
+    {
+        int providerCalls = 0;
+        int selectionChanges = 0;
+        RunActualForm((UiForm)CreateOwnerFixture(), window =>
+        {
+            window.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
+            Button existingFocus = FormInstance(window).Find<Button>("button")!;
+            Assert.That(window.TryFocus(existingFocus), Is.True);
+            var tree = new TreeView();
+            SetMenuFixtureSize(tree, 280, 92);
+            tree.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(0));
+            tree.AddNode(new TreeNode("First row", "first"));
+            tree.SelectionChanged += (_, _) => selectionChanges++;
+            FormInstance(window).AddChild(tree);
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+
+            Button caption = UiNode.EnumerateAllElements(tree).OfType<Button>()
+                .Single(button => button.HasClass("tree-caption"));
+            Assert.That(window.Content.Root.TryGetLayoutBounds(caption, out LayoutBox captionBox), Is.True);
+            double hitX = captionBox.BorderBox.X + captionBox.BorderBox.Width / 2;
+            double hitY = captionBox.BorderBox.Y + captionBox.BorderBox.Height / 2;
+            using IDisposable registration = window.RegisterContextMenu((UiElement)tree, () =>
+            {
+                providerCalls++;
+                return [new UiMenuAction("Tree action", true, static () => { })];
+            });
+
+            Assert.That(window.TryOpenContextMenu(false, hitX, hitY), Is.True);
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Assert.That(OpenMenuSession(window).Target, Is.SameAs(tree));
+            Assert.That(providerCalls, Is.EqualTo(1));
+            Assert.That(tree.SelectedNode, Is.Null);
+            Assert.That(selectionChanges, Is.Zero);
+            Assert.That(window.RouteMenuPointer(UiMenuPointerEvent.Release,
+                new MenuPointerButton(MenuPointerButtonKind.Right), hitX, hitY), Is.True);
+            Assert.That(window.RouteMenuKey(MenuKeyInput.Escape, repeat: false), Is.True);
+            Assert.That(tree.SelectedNode, Is.Null);
+            Assert.That(selectionChanges, Is.Zero);
+            Close(window);
+        });
+    }
+
+    [Test]
+    public void UiElement_context_menu_opens_from_empty_group_box_content_geometry()
+    {
+        int providerCalls = 0;
+        RunActualForm((UiForm)CreateOwnerFixture(), window =>
+        {
+            window.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
+            GroupBox group = AddMenuFixtureGroupBox(window, withButton: false, out _);
+            group.Content.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Assert.That(window.Content.Root.TryGetLayoutBounds(group.Content, out LayoutBox contentBox), Is.True);
+            Assert.That(contentBox.BorderBox.Width, Is.GreaterThan(0));
+            Assert.That(contentBox.BorderBox.Height, Is.GreaterThan(0));
+            double hitX = contentBox.BorderBox.X + contentBox.BorderBox.Width / 2;
+            double hitY = contentBox.BorderBox.Y + contentBox.BorderBox.Height / 2;
+            using IDisposable registration = window.RegisterContextMenu((UiElement)group, () =>
+            {
+                providerCalls++;
+                return [new UiMenuAction("Group action", true, static () => { })];
+            });
+
+            Assert.That(window.TryOpenContextMenu(false, hitX, hitY), Is.True);
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Assert.That(OpenMenuSession(window).Target, Is.SameAs(group));
+            Assert.That(providerCalls, Is.EqualTo(1));
+            Assert.That(window.RouteMenuPointer(UiMenuPointerEvent.Release,
+                new MenuPointerButton(MenuPointerButtonKind.Right), hitX, hitY), Is.True);
+            Assert.That(window.RouteMenuKey(MenuKeyInput.Escape, repeat: false), Is.True);
+            Close(window);
+        });
+    }
+
+    private static GroupBox AddMenuFixtureGroupBox(UiWindow window, bool withButton, out Button? button)
+    {
+        var group = new GroupBox { Caption = "Container" };
+        SetMenuFixtureSize(group, 280, 92);
+        group.Content.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        button = null;
+        if (withButton)
+        {
+            button = new Button("Child action");
+            SetMenuFixtureSize(button, 150, 28);
+            group.Content.AddChild(button);
+        }
+        FormInstance(window).AddChild(group);
+        return group;
+    }
+
+    private static void SetMenuFixtureSize(UiElement element, double width, double height)
+    {
+        element.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        element.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(width));
+        element.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(height));
+        element.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(height));
+        element.LocalStyle.Set(LayoutProperties.FlexShrink, 0d);
+    }
+
     private static void RunForm(Action<object, UiWindow> exercise)
     {
         Assembly assembly = SampleAssembly.Value;
@@ -386,15 +3992,17 @@ public sealed class ShippingBillingBindingAcceptanceTests
         RunActualForm(form, window => exercise(form, window));
     }
 
-    internal static void RunActualForm(UiForm form, Action<UiWindow> exercise)
-        => RunActualForm(form, (window, _) => exercise(window));
+    internal static void RunActualForm(UiForm form, Action<UiWindow> exercise,
+        Action<UiWindow>? nativeShowObserved = null)
+        => RunActualForm(form, (window, _) => exercise(window), nativeShowObserved: nativeShowObserved);
 
     internal static void RunActualForm(UiForm form, Action<UiWindow, Func<int>> exercise,
-        Exception? independentLoopFailure = null, bool captureNativeFailures = false)
+        Exception? independentLoopFailure = null, bool captureNativeFailures = false,
+        Action<UiWindow>? nativeShowObserved = null)
     {
         ArgumentNullException.ThrowIfNull(form);
         ArgumentNullException.ThrowIfNull(exercise);
-        var native = new TestNativeContext(exercise, independentLoopFailure, captureNativeFailures);
+        var native = new TestNativeContext(exercise, independentLoopFailure, captureNativeFailures, nativeShowObserved);
         var rendering = new UiRendering(new TestRenderFactory());
         MethodInfo run = typeof(UiForm).GetMethod("Run", BindingFlags.Instance | BindingFlags.NonPublic)!;
         try
@@ -406,6 +4014,265 @@ public sealed class ShippingBillingBindingAcceptanceTests
             System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error.InnerException).Throw();
             throw;
         }
+    }
+
+    [Test]
+    public void Message_box_uses_its_authored_styles_without_inheriting_parent_or_prior_sheets()
+    {
+        static T ReadStyle<T>(UiElement element, StyleProperty<T> property, StyleOrigin origin)
+        {
+            Assert.That(element.TryGetEffectiveStyle(property, out EffectiveStyle<T> value), Is.True);
+            Assert.That(value.Source.Origin, Is.EqualTo(origin));
+            return value.Value;
+        }
+
+        var parentStyles = new StyleSheet([
+            new StyleRule(".gubb-message-dialog-shell",
+                new StyleDeclaration<double>(LayoutProperties.PaddingLeft, StyleValue<double>.From(3d)))
+        ]);
+        var dialogStyles = new StyleSheet([
+            new StyleRule(".gubb-message-dialog-shell",
+                new StyleDeclaration<double>(LayoutProperties.PaddingLeft, StyleValue<double>.From(23d)),
+                new StyleDeclaration<double>(LayoutProperties.PaddingRight, StyleValue<double>.From(21d)),
+                new StyleDeclaration<double>(LayoutProperties.PaddingTop, StyleValue<double>.From(12d)),
+                new StyleDeclaration<double>(LayoutProperties.PaddingBottom, StyleValue<double>.From(14d)),
+                new StyleDeclaration<double>(LayoutProperties.RowGap, StyleValue<double>.From(17d))),
+            new StyleRule(".gubb-message-dialog-actions",
+                new StyleDeclaration<double>(LayoutProperties.PaddingLeft, StyleValue<double>.From(7d)),
+                new StyleDeclaration<double>(LayoutProperties.ColumnGap, StyleValue<double>.From(13d)),
+                new StyleDeclaration<double>(LayoutProperties.RowGap, StyleValue<double>.From(15d)),
+                new StyleDeclaration<LayoutLength>(LayoutProperties.MaxWidth, StyleValue<LayoutLength>.From(LayoutLength.Pixels(144d)))),
+            new StyleRule(".gubb-message-dialog-cue",
+                new StyleDeclaration<FontWeight>(StyleProperties.FontWeight, StyleValue<FontWeight>.From(FontWeight.Normal))),
+            new StyleRule(".gubb-message-dialog-body",
+                new StyleDeclaration<WhiteSpaceMode>(StyleProperties.WhiteSpace, StyleValue<WhiteSpaceMode>.From(WhiteSpaceMode.PreWrap)),
+                new StyleDeclaration<OverflowWrapMode>(StyleProperties.OverflowWrap, StyleValue<OverflowWrapMode>.From(OverflowWrapMode.Normal)))
+        ]);
+
+        string? firstAction = null;
+        string? secondAction = null;
+        int firstCallbackCount = 0;
+        int secondCallbackCount = 0;
+        RunActualForm((UiForm)CreateOwnerFixture(), owner =>
+        {
+            owner.Content.Root.SetStyleSheets([parentStyles]);
+            var styledOptions = new UiMessageBoxOptions("Styled", new string('W', 180),
+                UiMessageBoxKind.Warning,
+                [new UiPromptAction("ok", "OK"), new UiPromptAction("cancel", "Cancel")],
+                "ok", "cancel", [dialogStyles]);
+            Assert.That(owner.TryShowMessageBox(styledOptions, action => { firstCallbackCount++; firstAction = action; }),
+                Is.EqualTo(UiPromptStartResult.Started));
+            Assert.That(owner.TryGetOwnerModalTestingChild(out UiWindow styled, out OwnerModalTestingRole styledRole, out _), Is.True);
+            Assert.That(styledRole, Is.EqualTo(OwnerModalTestingRole.MessageBox));
+            Assert.That(styled.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Assert.That(styled.Content.Root.StyleSheets.Count, Is.EqualTo(1));
+            Assert.That(styled.Content.Root.StyleSheets[0], Is.SameAs(dialogStyles));
+
+            UiElement shell = UiNode.EnumerateAllElements(styled.Content.Root)
+                .Single(element => element.Classes.Contains("gubb-message-dialog-shell"));
+            UiElement actions = UiNode.EnumerateAllElements(styled.Content.Root)
+                .Single(element => element.Classes.Contains("gubb-message-dialog-actions"));
+            UiElement cue = UiNode.EnumerateAllElements(styled.Content.Root)
+                .Single(element => element.Classes.Contains("gubb-message-dialog-cue"));
+            UiElement body = UiNode.EnumerateAllElements(styled.Content.Root)
+                .Single(element => element.Classes.Contains("gubb-message-dialog-body"));
+            Button[] buttons = actions.Children.OfType<Button>().ToArray();
+            Assert.That(buttons.Select(button => button.Caption), Is.EqualTo(new[] { "OK", "Cancel" }));
+
+            Assert.That(ReadStyle(shell, LayoutProperties.PaddingLeft, StyleOrigin.Author), Is.EqualTo(23d));
+            Assert.That(ReadStyle(shell, LayoutProperties.PaddingRight, StyleOrigin.Author), Is.EqualTo(21d));
+            Assert.That(ReadStyle(actions, LayoutProperties.PaddingLeft, StyleOrigin.Author), Is.EqualTo(7d));
+            Assert.That(ReadStyle(actions, LayoutProperties.ColumnGap, StyleOrigin.Author), Is.EqualTo(13d));
+            Assert.That(ReadStyle(actions, LayoutProperties.RowGap, StyleOrigin.Author), Is.EqualTo(15d));
+            Assert.That(ReadStyle(actions, LayoutProperties.JustifyContent, StyleOrigin.Framework), Is.EqualTo(FlexJustifyContent.Center));
+            Assert.That(ReadStyle(actions, LayoutProperties.MaxWidth, StyleOrigin.Author), Is.EqualTo(LayoutLength.Pixels(144d)));
+            Assert.That(ReadStyle(cue, StyleProperties.FontWeight, StyleOrigin.Author), Is.EqualTo(FontWeight.Normal));
+            Assert.That(ReadStyle(body, StyleProperties.WhiteSpace, StyleOrigin.Author), Is.EqualTo(WhiteSpaceMode.PreWrap));
+            Assert.That(ReadStyle(body, StyleProperties.OverflowWrap, StyleOrigin.Author), Is.EqualTo(OverflowWrapMode.Normal));
+
+            Assert.That(styled.Content.Root.TryGetLayoutBounds(shell, out LayoutBox shellBounds), Is.True);
+            Assert.That(styled.Content.Root.TryGetLayoutBounds(actions, out LayoutBox actionBounds), Is.True);
+            Assert.That(styled.Content.Root.TryGetLayoutBounds(buttons[0], out LayoutBox firstButton), Is.True);
+            Assert.That(styled.Content.Root.TryGetLayoutBounds(buttons[1], out LayoutBox secondButton), Is.True);
+            Assert.That(actionBounds.BorderBox.X - shellBounds.BorderBox.X, Is.EqualTo(23d).Within(0.01));
+            Assert.That(actionBounds.ContentBox.X - actionBounds.BorderBox.X, Is.EqualTo(7d).Within(0.01));
+            Assert.That(actionBounds.ContentBox.Width,
+                Is.LessThan(firstButton.MarginBox.Width + secondButton.MarginBox.Width + 13d),
+                "The authored content width cannot contain both buttons and their column gap on one row.");
+            double actionContentCentre = actionBounds.ContentBox.X + actionBounds.ContentBox.Width / 2;
+            Assert.That(firstButton.MarginBox.X + firstButton.MarginBox.Width / 2,
+                Is.EqualTo(actionContentCentre).Within(0.01), "The first wrapped action row is centred in the content box.");
+            Assert.That(secondButton.MarginBox.X + secondButton.MarginBox.Width / 2,
+                Is.EqualTo(actionContentCentre).Within(0.01), "The second wrapped action row is centred in the content box.");
+            Assert.That(secondButton.MarginBox.Y - (firstButton.MarginBox.Y + firstButton.MarginBox.Height),
+                Is.EqualTo(15d).Within(0.01));
+            Assert.That(firstButton.BorderBox.Width, Is.GreaterThan(0));
+            Assert.That(secondButton.BorderBox.Width, Is.GreaterThan(0));
+            foreach (LayoutBox buttonBounds in new[] { firstButton, secondButton })
+            {
+                Assert.That(buttonBounds.BorderBox.X, Is.GreaterThanOrEqualTo(shellBounds.BorderBox.X));
+                Assert.That(buttonBounds.BorderBox.X + buttonBounds.BorderBox.Width,
+                    Is.LessThanOrEqualTo(shellBounds.BorderBox.X + shellBounds.BorderBox.Width));
+                Assert.That(buttonBounds.BorderBox.Y, Is.GreaterThanOrEqualTo(shellBounds.BorderBox.Y));
+                Assert.That(buttonBounds.BorderBox.Y + buttonBounds.BorderBox.Height,
+                    Is.LessThanOrEqualTo(shellBounds.BorderBox.Y + shellBounds.BorderBox.Height));
+            }
+            Assert.That(styled.TryInvoke(buttons[0]), Is.True);
+            Assert.That(firstAction, Is.EqualTo("ok"));
+            Assert.That(styled.State, Is.EqualTo(UiWindowState.Closed));
+            Assert.That(owner.IsOwnerModalInputBlocked, Is.False);
+
+            UiMessageBoxOptions plainOptions = UiMessageBoxOptions.ForButtons(
+                "Plain", new string('W', 180), UiMessageBoxKind.Information, UiMessageBoxButtonSet.Ok);
+            Assert.That(owner.TryShowMessageBox(plainOptions, action => { secondCallbackCount++; secondAction = action; }),
+                Is.EqualTo(UiPromptStartResult.Started));
+            Assert.That(owner.TryGetOwnerModalTestingChild(out UiWindow plain, out OwnerModalTestingRole plainRole, out _), Is.True);
+            Assert.That(plainRole, Is.EqualTo(OwnerModalTestingRole.MessageBox));
+            Assert.That(plain.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Assert.That(owner.Content.Root.StyleSheets.Single(), Is.SameAs(parentStyles));
+            Assert.That(plain.Content.Root.StyleSheets, Is.Empty);
+
+            shell = UiNode.EnumerateAllElements(plain.Content.Root)
+                .Single(element => element.Classes.Contains("gubb-message-dialog-shell"));
+            actions = UiNode.EnumerateAllElements(plain.Content.Root)
+                .Single(element => element.Classes.Contains("gubb-message-dialog-actions"));
+            cue = UiNode.EnumerateAllElements(plain.Content.Root)
+                .Single(element => element.Classes.Contains("gubb-message-dialog-cue"));
+            body = UiNode.EnumerateAllElements(plain.Content.Root)
+                .Single(element => element.Classes.Contains("gubb-message-dialog-body"));
+            Assert.That(ReadStyle(shell, LayoutProperties.PaddingLeft, StyleOrigin.Framework), Is.EqualTo(16d));
+            Assert.That(ReadStyle(actions, LayoutProperties.Gap, StyleOrigin.Framework), Is.EqualTo(8d));
+            Assert.That(ReadStyle(cue, StyleProperties.FontWeight, StyleOrigin.Framework), Is.EqualTo(FontWeight.Bold));
+            Assert.That(ReadStyle(body, StyleProperties.WhiteSpace, StyleOrigin.Framework), Is.EqualTo(WhiteSpaceMode.PreWrap));
+            Assert.That(ReadStyle(body, StyleProperties.OverflowWrap, StyleOrigin.Framework), Is.EqualTo(OverflowWrapMode.Anywhere));
+            Button plainOk = actions.Children.OfType<Button>().Single(button => button.Caption == "OK");
+            Assert.That(ReadStyle(plainOk, LayoutProperties.Width, StyleOrigin.Framework), Is.EqualTo(LayoutLength.Pixels(88)));
+            Assert.That(plain.TryInvoke(plainOk), Is.True);
+            Assert.That(secondAction, Is.EqualTo("ok"));
+            Assert.That(plain.State, Is.EqualTo(UiWindowState.Closed));
+            Assert.That(owner.IsOwnerModalInputBlocked, Is.False);
+        });
+        Assert.That(firstCallbackCount, Is.EqualTo(1));
+        Assert.That(firstAction, Is.EqualTo("ok"));
+        Assert.That(secondCallbackCount, Is.EqualTo(1));
+        Assert.That(secondAction, Is.EqualTo("ok"));
+    }
+
+    [Test]
+    public void Prompt_card_uses_author_styles_then_restores_inherited_font_and_framework_layout_defaults()
+    {
+        static T ReadStyle<T>(UiElement element, StyleProperty<T> property, StyleOrigin origin)
+        {
+            Assert.That(element.TryGetEffectiveStyle(property, out EffectiveStyle<T> value), Is.True);
+            Assert.That(value.Source.Origin, Is.EqualTo(origin));
+            return value.Value;
+        }
+
+        var authorStyles = new StyleSheet([
+            new StyleRule(".gubb-prompt",
+                new StyleDeclaration<LayoutLength>(LayoutProperties.MaxWidth, StyleValue<LayoutLength>.From(LayoutLength.Pixels(280d))),
+                new StyleDeclaration<double>(LayoutProperties.PaddingLeft, StyleValue<double>.From(13d)),
+                new StyleDeclaration<double>(LayoutProperties.PaddingRight, StyleValue<double>.From(13d)),
+                new StyleDeclaration<double>(LayoutProperties.PaddingTop, StyleValue<double>.From(11d)),
+                new StyleDeclaration<double>(LayoutProperties.PaddingBottom, StyleValue<double>.From(11d))),
+            new StyleRule(".gubb-prompt-message",
+                new StyleDeclaration<double>(StyleProperties.FontSize, StyleValue<double>.From(17d))),
+            new StyleRule(".gubb-prompt-actions",
+                new StyleDeclaration<double>(LayoutProperties.Gap, StyleValue<double>.From(11d)))
+        ]);
+        string message = string.Join(" ", Enumerable.Repeat("ordinary prompt text", 12));
+        string? authoredAction = null;
+        string? frameworkAction = null;
+        int authoredCallbackCount = 0;
+        int frameworkCallbackCount = 0;
+
+        RunActualForm((UiForm)CreateOwnerFixture(), window =>
+        {
+            window.Content.Root.SetStyleSheets([authorStyles]);
+            var authoredOptions = new UiPromptOptions(message,
+                [new UiPromptAction("ok", "OK"), new UiPromptAction("cancel", "Cancel")], "cancel");
+            Assert.That(window.TryShowPrompt(authoredOptions, action =>
+            {
+                authoredCallbackCount++;
+                authoredAction = action;
+            }), Is.EqualTo(UiPromptStartResult.Started));
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+
+            UiElement card = UiNode.EnumerateAllElements(window.Content.Root)
+                .Single(element => element.Classes.Contains("gubb-prompt"));
+            UiElement body = UiNode.EnumerateAllElements(window.Content.Root)
+                .Single(element => element.Classes.Contains("gubb-prompt-message"));
+            UiElement actions = UiNode.EnumerateAllElements(window.Content.Root)
+                .Single(element => element.Classes.Contains("gubb-prompt-actions"));
+            Button[] buttons = actions.Children.OfType<Button>().ToArray();
+            Assert.That(buttons.Select(button => button.Caption), Is.EqualTo(new[] { "OK", "Cancel" }));
+            Assert.That(ReadStyle(card, LayoutProperties.MaxWidth, StyleOrigin.Author), Is.EqualTo(LayoutLength.Pixels(280d)));
+            Assert.That(ReadStyle(card, LayoutProperties.PaddingLeft, StyleOrigin.Author), Is.EqualTo(13d));
+            Assert.That(ReadStyle(card, LayoutProperties.PaddingTop, StyleOrigin.Author), Is.EqualTo(11d));
+            Assert.That(ReadStyle(body, StyleProperties.FontSize, StyleOrigin.Author), Is.EqualTo(17d));
+            Assert.That(ReadStyle(actions, LayoutProperties.Gap, StyleOrigin.Author), Is.EqualTo(11d));
+
+            Assert.That(window.Content.Root.TryGetLayoutBounds(card, out LayoutBox cardBounds), Is.True);
+            Assert.That(window.Content.Root.TryGetLayoutBounds(body, out LayoutBox bodyBounds), Is.True);
+            Assert.That(window.Content.Root.TryGetLayoutBounds(actions, out LayoutBox actionBounds), Is.True);
+            Assert.That(window.Content.Root.TryGetLayoutBounds(buttons[0], out LayoutBox firstButton), Is.True);
+            Assert.That(window.Content.Root.TryGetLayoutBounds(buttons[1], out LayoutBox secondButton), Is.True);
+            Assert.That(cardBounds.BorderBox.Width, Is.LessThanOrEqualTo(280d));
+            Assert.That(cardBounds.ContentBox.X - cardBounds.BorderBox.X, Is.EqualTo(13d).Within(0.01));
+            Assert.That(cardBounds.ContentBox.Y - cardBounds.BorderBox.Y, Is.EqualTo(11d).Within(0.01));
+            Assert.That(bodyBounds.BorderBox.Height, Is.GreaterThan(0));
+            Assert.That(secondButton.MarginBox.X - firstButton.MarginBox.X - firstButton.MarginBox.Width,
+                Is.EqualTo(11d).Within(0.01));
+
+            Assert.That(window.TryInvoke(buttons[0]), Is.True);
+            Assert.That(authoredCallbackCount, Is.EqualTo(1));
+            Assert.That(authoredAction, Is.EqualTo("ok"));
+            Assert.That(window.TryInvoke(buttons[0]), Is.False);
+
+            window.Content.Root.SetStyleSheets([]);
+            var frameworkOptions = new UiPromptOptions(message,
+                [new UiPromptAction("ok", "OK"), new UiPromptAction("cancel", "Cancel")], "cancel");
+            Assert.That(window.TryShowPrompt(frameworkOptions, action =>
+            {
+                frameworkCallbackCount++;
+                frameworkAction = action;
+            }), Is.EqualTo(UiPromptStartResult.Started));
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Assert.That(window.Content.Root.StyleSheets, Is.Empty);
+
+            card = UiNode.EnumerateAllElements(window.Content.Root)
+                .Single(element => element.Classes.Contains("gubb-prompt"));
+            body = UiNode.EnumerateAllElements(window.Content.Root)
+                .Single(element => element.Classes.Contains("gubb-prompt-message"));
+            actions = UiNode.EnumerateAllElements(window.Content.Root)
+                .Single(element => element.Classes.Contains("gubb-prompt-actions"));
+            buttons = actions.Children.OfType<Button>().ToArray();
+            Assert.That(ReadStyle(card, LayoutProperties.MaxWidth, StyleOrigin.Framework), Is.EqualTo(LayoutLength.Pixels(720d)));
+            Assert.That(ReadStyle(card, LayoutProperties.PaddingLeft, StyleOrigin.Framework), Is.EqualTo(24d));
+            Assert.That(ReadStyle(card, LayoutProperties.PaddingTop, StyleOrigin.Framework), Is.EqualTo(20d));
+            Assert.That(ReadStyle(body, StyleProperties.FontSize, StyleOrigin.Inherited), Is.EqualTo(12d));
+            Assert.That(body.TryGetEffectiveStyle(StyleProperties.FontSize,
+                out EffectiveStyle<double> inheritedFontSize), Is.True);
+            Assert.That(inheritedFontSize.Source.InheritedFrom, Is.SameAs(card),
+                "The supplied theme's inherit rule takes the reset message size from its prompt card.");
+            Assert.That(ReadStyle(actions, LayoutProperties.Gap, StyleOrigin.Framework), Is.EqualTo(8d));
+
+            Assert.That(window.Content.Root.TryGetLayoutBounds(card, out cardBounds), Is.True);
+            Assert.That(window.Content.Root.TryGetLayoutBounds(buttons[0], out firstButton), Is.True);
+            Assert.That(window.Content.Root.TryGetLayoutBounds(buttons[1], out secondButton), Is.True);
+            Assert.That(cardBounds.BorderBox.Width, Is.LessThanOrEqualTo(720d));
+            Assert.That(cardBounds.ContentBox.X - cardBounds.BorderBox.X, Is.EqualTo(24d).Within(0.01));
+            Assert.That(cardBounds.ContentBox.Y - cardBounds.BorderBox.Y, Is.EqualTo(20d).Within(0.01));
+            Assert.That(secondButton.MarginBox.X - firstButton.MarginBox.X - firstButton.MarginBox.Width,
+                Is.EqualTo(8d).Within(0.01));
+            Assert.That(window.TryInvoke(buttons[0]), Is.True);
+            Assert.That(frameworkCallbackCount, Is.EqualTo(1));
+            Assert.That(frameworkAction, Is.EqualTo("ok"));
+        });
+        Assert.That(authoredCallbackCount, Is.EqualTo(1));
+        Assert.That(authoredAction, Is.EqualTo("ok"));
+        Assert.That(frameworkCallbackCount, Is.EqualTo(1));
+        Assert.That(frameworkAction, Is.EqualTo("ok"));
     }
 
     private static Assembly CompileSample()
@@ -444,6 +4311,127 @@ public sealed class ShippingBillingBindingAcceptanceTests
     private static UiInstance FormInstance(UiWindow window) =>
         window.Content.Root.Children.OfType<UiInstance>().Single();
 
+    private static (UiWindow Child, long Revision) GetCurrentPickerChild(UiWindow owner)
+    {
+        Assert.That(owner.TryGetOwnerModalTestingChild(out UiWindow child, out OwnerModalTestingRole role,
+            out long revision), Is.True);
+        Assert.That(role, Is.EqualTo(OwnerModalTestingRole.FilePicker));
+        Assert.That(child.Owner, Is.SameAs(owner));
+        return (child, revision);
+    }
+
+    private static T PickerPart<T>(UiWindow owner, UiWindow child, long revision, string part, string? label)
+        where T : Control
+    {
+        Assert.That(child.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted),
+            "The fake-host picker must publish its ordinary child frame before observing a dialog part.");
+        TestingDialogPartLookup lookup = owner.ResolveTestingDialogPart(child, revision, part, label);
+        Assert.That(lookup.Status, Is.EqualTo("ok"), lookup.Detail);
+        return (T)(lookup.Control ?? throw new InvalidOperationException($"Picker testing part '{part}' returned no control."));
+    }
+
+    private static void DrainPickerUntil(UiWindow child, Func<bool> ready)
+    {
+        TestNativeWindow native = child.GetOpenNativeWindow<TestNativeWindow>();
+        bool reached = SpinWait.SpinUntil(() =>
+        {
+            if (ready()) return true;
+            if (!native.Posts.HasPending) return false;
+            _ = native.WaitAndDrainPosted();
+            if (child.State == UiWindowState.Open)
+                Assert.That(child.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            return ready();
+        }, TimeSpan.FromSeconds(5));
+        Assert.That(reached, Is.True, "The picker child did not reach the requested current listing or operation result.");
+    }
+
+    private static void ClickPickerRow(UiWindow child, ListBox list, ListItem item, bool shift = false, bool control = false)
+    {
+        Button row = list.Row(item) ?? throw new InvalidOperationException("The current picker item has no owned row button.");
+        Assert.That(child.Content.Root.TryGetLayoutBounds(row, out LayoutBox bounds), Is.True);
+        double x = bounds.BorderBox.X + bounds.BorderBox.Width / 2;
+        double y = bounds.BorderBox.Y + bounds.BorderBox.Height / 2;
+        var coordinator = (ControlCoordinator)Field(child, "_coordinator");
+        Assert.That(coordinator.PointerPressed(x, y, shift, control), Is.True,
+            "The row press is admitted by the current child coordinator.");
+        coordinator.PointerReleased(x, y, shift, control);
+    }
+
+    private static void SetPopupWitnessSize(UiElement element)
+    {
+        element.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(260));
+        element.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(36));
+        if (element is DropDownList)
+            element.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+    }
+
+    private static void OpenPopupBySpace(UiWindow window, UiElement owner)
+    {
+        // Win32 WM_SETFOCUS uses this normal UiWindow input callback before keyboard focus requests.
+        window.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
+        UiElement focusTarget = owner is DatePicker picker ? picker.Children.OfType<Button>().Single() : owner;
+        Assert.That(window.TryFocus(focusTarget), Is.True);
+        Assert.That(window.RouteDropDownKey(DropDownKey.Space, repeat: false, UiKeyModifiers.None), Is.True);
+        Assert.That(window.ConsumeDropDownKeyRelease(DropDownKey.Space), Is.True);
+        Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+    }
+
+    private static DropDownListSession CurrentDropDownSession(UiWindow window) =>
+        (DropDownListSession)Field(window, "_dropDownSession");
+
+    private static DatePickerSession CurrentDatePickerSession(UiWindow window) =>
+        (DatePickerSession)Field(window, "_datePickerSession");
+
+    private static (double X, double Y) PopupRowCentre(DropDownListSession session, string caption)
+    {
+        ControlCoordinator controls = session.Controls ?? throw new InvalidOperationException("The drop-down popup has no current controls.");
+        Button row = UiNode.EnumerateAllElements(controls.Root).OfType<Button>().Single(button => button.Caption == caption);
+        Assert.That(controls.TryGetDisplayPlacement(row, out LogicalBounds bounds, out LogicalBounds clip,
+            completedLayoutOnly: true), Is.True, "The popup row has current captured layout geometry.");
+        LogicalBounds visible = bounds.Intersect(clip).Intersect(session.Bounds);
+        Assert.That(visible.Width, Is.GreaterThan(0));
+        Assert.That(visible.Height, Is.GreaterThan(0));
+        return (visible.X + visible.Width / 2, visible.Y + visible.Height / 2);
+    }
+
+    private static (double X, double Y) PopupOutsidePoint(LogicalBounds popup, double width, double height)
+    {
+        (double X, double Y)[] candidates = [(2, 2), (width - 2, 2), (2, height - 2), (width - 2, height - 2)];
+        return candidates.First(point => !popup.Contains(point.X, point.Y));
+    }
+
+    private static ContextMenuSession OpenMenuSession(UiWindow window) =>
+        (ContextMenuSession)typeof(UiWindow).GetField("_menuSession", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
+
+    private static ContextMenuSession OpenSiblingContextMenu(UiWindow window, Control target)
+    {
+        Assert.That(window.Content.Root.TryGetLayoutBounds(target, out LayoutBox bounds), Is.True);
+        double x = bounds.BorderBox.X + bounds.BorderBox.Width / 2;
+        double y = bounds.BorderBox.Y + bounds.BorderBox.Height / 2;
+        Assert.That(window.TryOpenContextMenu(false, x, y), Is.True);
+        Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+        var right = new MenuPointerButton(MenuPointerButtonKind.Right);
+        Assert.That(window.RouteMenuPointer(UiMenuPointerEvent.Release, right, x, y), Is.True,
+            "The ordinary matching right release clears the pointer-opened menu's release debt.");
+        ContextMenuSession session = OpenMenuSession(window);
+        Assert.That(session.Target, Is.SameAs(target));
+        Assert.That(session.HasConsumedReleases, Is.False);
+        return session;
+    }
+
+    private static TestingMenuRowPlacement GetMenuActionPlacement(ContextMenuSession session, string label)
+    {
+        Assert.That(session.TryGetTestingSnapshot(out PopupMenuTestingSnapshot? snapshot), Is.True);
+        PopupMenuTestingRow row = snapshot!.Rows.Single(candidate => candidate.Label == label);
+        var target = new TestingMenuActionTarget("context", snapshot.SessionVersion, snapshot.OperationSerial,
+            snapshot.RegistrationId, snapshot.Attachment, row.Level, row.Index, label, "action", row.PaneGeneration,
+            row.PaneOpenerIndex, snapshot.ChildGeneration, snapshot.ChildOpenerIndex, snapshot.HasOpenSubmenu,
+            ExpectedPlacement: null, X: null, Y: null);
+        Assert.That(PopupTestingAdapter.TryGetMenuActionPlacement(session, target,
+            out TestingMenuRowPlacement? placement, out string? detail), Is.True, detail);
+        return placement!;
+    }
+
     private static UiInstance Partial(UiWindow window, string id) =>
         FormInstance(window).FindAll<UiInstance>(id).Single();
 
@@ -468,15 +4456,147 @@ public sealed class ShippingBillingBindingAcceptanceTests
 
     private static void Close(UiWindow window) => window.RequestClose();
 
+    private static object CreateOwnerFixture() => Activator.CreateInstance(HostedFormFixture.Value,
+        "valid", null, null, null, null)!;
+
+    private static object CreateOwnerModalFixture(List<string>? log = null) =>
+        Activator.CreateInstance(HostedFormFixture.Value, "owner-modal", log, null, null, null)!;
+
+    private static UiForm CreateInteractionFormFixture() =>
+        (UiForm)Activator.CreateInstance(InteractionFormFixture.Value)!;
+
+    private static Type CompileInteractionFormFixture(bool extendedResolverMenu = false)
+    {
+        string html = extendedResolverMenu ? """
+            <div style="display: flex; flex-direction: column; width: 320px; height: 200px">
+              <ul id="app-menu" data-gubb-menubar="true" role="menubar" aria-label="Application" style="display: flex; flex-direction: row; width: 320px; height: 32px; flex-basis: 32px; min-height: 32px; flex-shrink: 0">
+                <li role="none" style="display: flex; flex-direction: row; width: 72px; height: 32px; flex-basis: 72px; min-width: 72px; min-height: 32px; flex-shrink: 0">
+                  <button type="button" id="file-menu" role="menuitem" aria-haspopup="menu" aria-expanded="false" style="display: block; width: 72px; height: 32px; flex-basis: 72px; min-width: 72px; min-height: 32px; flex-shrink: 0">File</button>
+                  <ul role="menu" aria-labelledby="file-menu" hidden>
+                    <li role="separator"></li>
+                    <li role="none"><button type="button" role="menuitem" data-gubb-command="file.open">Open</button></li>
+                    <li role="separator"></li><li role="separator"></li>
+                    <li role="none"><button type="button" role="menuitem" aria-haspopup="menu">Recent</button>
+                      <ul role="menu"><li role="separator"></li><li role="none"><button type="button" role="menuitem" data-gubb-command="file.open">Open again</button></li><li role="separator"></li></ul>
+                    </li>
+                    <li role="none"><button type="button" role="menuitem" aria-haspopup="menu">Diagnostics</button>
+                      <ul role="menu"><li role="none"><button type="button" role="menuitem" data-gubb-command="file.hidden">Optional report</button></li></ul>
+                    </li>
+                    <li role="separator"></li>
+                  </ul>
+                </li>
+                <li role="none" style="display: flex; flex-direction: row; width: 72px; height: 32px; flex-basis: 72px; min-width: 72px; min-height: 32px; flex-shrink: 0">
+                  <button type="button" id="edit-menu" role="menuitem" aria-haspopup="menu" aria-expanded="false" style="display: block; width: 72px; height: 32px; flex-basis: 72px; min-width: 72px; min-height: 32px; flex-shrink: 0">Edit</button>
+                  <ul role="menu" aria-labelledby="edit-menu" hidden>
+                    <li role="none"><button type="button" role="menuitem" data-gubb-command="edit.copy">Copy</button></li>
+                  </ul>
+                </li>
+              </ul>
+              <button type="button" id="underlying-action" style="height: 28px; flex-basis: 28px; flex-shrink: 0">Underlying action</button>
+              <button type="button" id="outside-target" style="height: 28px; flex-basis: 28px; flex-shrink: 0">Outside target</button>
+              <input id="menu-focus-editor" type="text" value="original" style="height: 28px; flex-basis: 28px; flex-shrink: 0">
+            </div>
+            """ : """
+            <div style="display: flex; flex-direction: column; width: 320px; height: 200px">
+              <ul id="app-menu" data-gubb-menubar="true" role="menubar" aria-label="Application" style="display: flex; flex-direction: row; width: 320px; height: 32px; flex-basis: 32px; min-height: 32px; flex-shrink: 0">
+                <li role="none" style="display: flex; flex-direction: row; width: 72px; height: 32px; flex-basis: 72px; min-width: 72px; min-height: 32px; flex-shrink: 0">
+                  <button type="button" id="file-menu" role="menuitem" aria-haspopup="menu" aria-expanded="false" style="display: block; width: 72px; height: 32px; flex-basis: 72px; min-width: 72px; min-height: 32px; flex-shrink: 0">File</button>
+                  <ul role="menu" aria-labelledby="file-menu" hidden>
+                    <li role="none"><button type="button" role="menuitem" data-gubb-command="file.open">Open</button></li>
+                  </ul>
+                </li>
+                <li role="none" style="display: flex; flex-direction: row; width: 72px; height: 32px; flex-basis: 72px; min-width: 72px; min-height: 32px; flex-shrink: 0">
+                  <button type="button" id="edit-menu" role="menuitem" aria-haspopup="menu" aria-expanded="false" style="display: block; width: 72px; height: 32px; flex-basis: 72px; min-width: 72px; min-height: 32px; flex-shrink: 0">Edit</button>
+                  <ul role="menu" aria-labelledby="edit-menu" hidden>
+                    <li role="none"><button type="button" role="menuitem" data-gubb-command="edit.copy">Copy</button></li>
+                  </ul>
+                </li>
+              </ul>
+              <button type="button" id="underlying-action" style="height: 28px; flex-basis: 28px; flex-shrink: 0">Underlying action</button>
+              <button type="button" id="outside-target" style="height: 28px; flex-basis: 28px; flex-shrink: 0">Outside target</button>
+              <input id="menu-focus-editor" type="text" value="original" style="height: 28px; flex-basis: 28px; flex-shrink: 0">
+            </div>
+            """;
+        const string source = """
+            using System;
+            using System.Collections.Generic;
+            using Gubb.Controls;
+            using Gubb.Hosting;
+            using Gubb.Ui;
+            namespace HostedInteractionFixture;
+            public sealed class FixtureForm : UiForm
+            {
+                private readonly bool _omitEditCommand;
+                public bool UseResolver { get; set; }
+                public bool ReturnNullResolverSnapshot { get; set; }
+                public Action<UiWindow>? ResolverAction { get; set; }
+                public int ResolverCalls { get; private set; }
+                public List<string> ResolvedRoots { get; } = new();
+                public IReadOnlyDictionary<string, UiResolvedMenuCommand>? ResolverSnapshot { get; set; }
+                public Action? FileAction { get; set; }
+                public Action? EditAction { get; set; }
+                public int MenuCommandMapCalls { get; private set; }
+                public int OnLoadCalls { get; private set; }
+                public FixtureForm() : this(false) { }
+                public FixtureForm(bool omitEditCommand) : base("HostedInteraction.Form.gubb", new UiWindowOptions("Hosted interaction", 320, 200)) =>
+                    _omitEditCommand = omitEditCommand;
+                protected override IReadOnlyDictionary<string, UiMenuCommand> GetMenuCommands()
+                {
+                    MenuCommandMapCalls++;
+                    var commands = new Dictionary<string, UiMenuCommand>(StringComparer.Ordinal)
+                    {
+                        ["file.open"] = new(window => FileAction?.Invoke()),
+                        ["file.hidden"] = new(window => { }),
+                        ["edit.copy"] = new(window => EditAction?.Invoke())
+                    };
+                    if (_omitEditCommand) commands.Remove("edit.copy");
+                    return commands;
+                }
+                protected override Func<UiWindow, string, IReadOnlyDictionary<string, UiResolvedMenuCommand>?>? GetMenuOpeningResolver() =>
+                    UseResolver ? ResolveMenu : null;
+                private IReadOnlyDictionary<string, UiResolvedMenuCommand>? ResolveMenu(UiWindow window, string rootId)
+                {
+                    ResolverCalls++;
+                    ResolvedRoots.Add(rootId);
+                    ResolverAction?.Invoke(window);
+                    return ReturnNullResolverSnapshot ? null : ResolverSnapshot;
+                }
+                protected override void OnLoad(UiWindow window) => OnLoadCalls++;
+            }
+            """;
+
+        CompiledUiDescription compiled = HtmlUiCompiler.Compile(html, "HostedInteractionFixture.html");
+        using var resource = new MemoryStream();
+        CompiledUiCodec.Write(resource, compiled);
+        byte[] resourceBytes = resource.ToArray();
+        string[] paths = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
+            .Concat([typeof(UiForm).Assembly.Location, typeof(UiInstance).Assembly.Location,
+                typeof(HtmlUiCompiler).Assembly.Location])
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        MetadataReference[] references = paths.Select(path => MetadataReference.CreateFromFile(path)).ToArray();
+        CSharpCompilation compilation = CSharpCompilation.Create("HostedInteractionFixture_" + Guid.NewGuid().ToString("N"),
+            [CSharpSyntaxTree.ParseText(source)], references,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+        using var image = new MemoryStream();
+        EmitResult emitted = compilation.Emit(image, manifestResources:
+            [new ResourceDescription(InteractionResourceName,
+                () => new MemoryStream(resourceBytes, writable: false), isPublic: false)]);
+        Assert.That(emitted.Success, Is.True, string.Join(Environment.NewLine,
+            emitted.Diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)));
+        image.Position = 0;
+        return Assembly.Load(image.ToArray()).GetType("HostedInteractionFixture.FixtureForm", throwOnError: true)!;
+    }
+
     private static Type CompileHostedFormFixture()
     {
-        const string html = "<div style=\"display: flex; flex-direction: column; width: 320px; height: 200px\"><button id=\"button\" onclick=\"button-action\">Button</button><span id=\"link\" data-gubb-linklabel=\"true\" onclick=\"link-action\">Link</span><label id=\"model-value\" style=\"display: block; height: 24px; min-height: 24px; flex-shrink: 0\">0</label></div>";
+        const string html = "<div style=\"display: flex; flex-direction: column; width: 320px; height: 200px\"><button id=\"button\" onclick=\"button-action\">Button</button><span id=\"link\" data-gubb-linklabel=\"true\" onclick=\"link-action\">Link</span><label id=\"model-value\" style=\"display: block; height: 24px; min-height: 24px; flex-shrink: 0\">0</label><input id=\"draft\" type=\"text\" value=\"original\"><div id=\"owner-combo\" data-gubb-combobox=\"true\" data-gubb-text=\"Alpha\" style=\"display: none; height: 32px; flex-basis: 32px; min-height: 32px; flex-shrink: 0\"><option>Alpha</option></div><button id=\"default-action\" style=\"display: none\">Default</button><button id=\"cancel-action\" style=\"display: none\">Cancel</button></div>";
         const string source = """
             using System;
             using System.Collections.Generic;
             using System.ComponentModel;
             using Gubb.Controls;
             using Gubb.Hosting;
+            using Gubb.Layout;
             using Gubb.Ui;
             namespace FormLifetimeFixture;
             public sealed class FixtureForm : UiForm
@@ -489,15 +4609,24 @@ public sealed class ShippingBillingBindingAcceptanceTests
                 public int HandlerMapCalls { get; private set; }
                 public int LoadCalls { get; private set; }
                 public int DirectButtonCalls { get; private set; }
+                public int DefaultCalls { get; private set; }
+                public int CancelCalls { get; private set; }
                 public int ModelUpdateCount { get; private set; }
                 public Action ButtonAction { get; set; } = static () => { };
                 public Action LinkAction { get; set; } = static () => { };
+                public Action<UiWindow>? LoadAction { get; set; }
+                public IDisposable? DefaultToken { get; private set; }
+                public IDisposable? CancelToken { get; private set; }
+                public string DraftValue { get; private set; } = "original";
                 public object? Borrowed => _borrowed;
                 public UiInstance? InstanceDuringLoad { get; private set; }
                 public UiInstance ReadCurrentInstance() => Instance;
                 public IDisposable OwnResource(IDisposable resource) => Own(resource);
+                public bool AcceptFromButton() => RequestAccept();
+                public bool CancelFromButton() => RequestCancel();
                 public FixtureForm(string mode, List<string>? log, Exception? loadFailure, Exception? cleanupFailure, object? borrowed)
-                    : base("FormLifetime.Form.gubb", new UiWindowOptions("Form lifetime", 320, 200))
+                    : base("FormLifetime.Form.gubb", new UiWindowOptions("Form lifetime", 320, 200,
+                        Frame: mode == "native-theme" ? UiFrameMode.Native : UiFrameMode.GubbDrawn))
                 { _mode = mode; _log = log; _loadFailure = loadFailure; _cleanupFailure = cleanupFailure; _borrowed = borrowed; }
                 protected override IReadOnlyDictionary<string, EventHandler> GetEventHandlers()
                 {
@@ -514,6 +4643,8 @@ public sealed class ShippingBillingBindingAcceptanceTests
                 {
                     LoadCalls++;
                     InstanceDuringLoad = Instance;
+                    if (_mode == "middle")
+                        GetControl<ComboBox>("owner-combo").LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
                     if (_mode == "cleanup")
                     {
                         Probe first = Own(new Probe("A", _log!));
@@ -523,6 +4654,7 @@ public sealed class ShippingBillingBindingAcceptanceTests
                         Own(new Probe("C", _log!, _cleanupFailure));
                         throw _loadFailure!;
                     }
+                    if (_mode == "owner-modal") Own(new Probe("modal", _log ?? new List<string>()));
                     if (_mode == "error-handover")
                     {
                         Own(new Probe("A", _log!));
@@ -541,8 +4673,25 @@ public sealed class ShippingBillingBindingAcceptanceTests
                         Own((Action)(() => model.PropertyChanged -= changed));
                         if (_mode == "borrowed-fail") throw _loadFailure!;
                     }
+                    if (_mode is "roles" or "roles-modal")
+                    {
+                        Button defaultButton = GetControl<Button>("default-action");
+                        Button cancelButton = GetControl<Button>("cancel-action");
+                        defaultButton.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+                        cancelButton.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+                        defaultButton.Click += (_, _) => DefaultCalls++;
+                        cancelButton.Click += (_, _) => CancelCalls++;
+                        if (_mode == "roles") DefaultToken = Own(window.RegisterDefaultButton(defaultButton));
+                        else CancelToken = Own(window.RegisterCancelButton(cancelButton));
+                    }
                     GetControl<Button>("button").Click += (_, _) => DirectButtonCalls++;
                     _ = GetControl<LinkLabel>("link");
+                    TextBox draft = GetControl<TextBox>("draft");
+                    DraftValue = draft.Text;
+                    EventHandler draftChanged = (_, _) => DraftValue = draft.Text;
+                    draft.TextChanged += draftChanged;
+                    Own((Action)(() => draft.TextChanged -= draftChanged));
+                    LoadAction?.Invoke(window);
                 }
                 private sealed class Probe(string name, List<string> log, Exception? failure = null) : IDisposable
                 {
@@ -572,6 +4721,9 @@ public sealed class ShippingBillingBindingAcceptanceTests
     }
 
     private static void SetFixtureAction(object form, string name, Action action) =>
+        form.GetType().GetProperty(name)!.SetValue(form, action);
+
+    private static void SetFixtureAction(object form, string name, Action<UiWindow> action) =>
         form.GetType().GetProperty(name)!.SetValue(form, action);
 
     private static int ReadFixtureInt(object form, string name) =>
@@ -638,17 +4790,21 @@ public sealed class ShippingBillingBindingAcceptanceTests
     }
 
     private sealed class TestNativeContext(Action<UiWindow, Func<int>> exercise,
-        Exception? independentLoopFailure, bool captureNativeFailures) : IUiNativeContext
+        Exception? independentLoopFailure, bool captureNativeFailures, Action<UiWindow>? nativeShowObserved) : IUiNativeContext
     {
         private UiWindow? _window;
         private readonly List<UiWindow> _windows = [];
         private readonly Dictionary<UiWindow, TestNativeWindow> _nativeWindows = new(ReferenceEqualityComparer.Instance);
         public void Open(IUiNativeWindowClient client)
         {
-            var nativeWindow = new TestNativeWindow(client.CreationOptions.Width, client.CreationOptions.Height,
-                client.RunPosted, captureNativeFailures ? client.CaptureNativeFailure : null);
+            UiWindow? observedWindow = null;
+            var nativeWindow = new TestNativeWindow(client.CreationOptions,
+                client.RunPosted, captureNativeFailures ? client.CaptureNativeFailure : null,
+                () => nativeShowObserved?.Invoke(observedWindow ??
+                    throw new InvalidOperationException("Native Show ran before the ordinary form window was available.")));
             client.Initialise(nativeWindow);
             UiWindow window = client.OrdinaryWindow ?? throw new InvalidOperationException("Form did not open an ordinary window.");
+            observedWindow = window;
             _window ??= window;
             _windows.Add(window);
             _nativeWindows.Add(window, nativeWindow);
@@ -680,29 +4836,79 @@ public sealed class ShippingBillingBindingAcceptanceTests
         private readonly ManualResetEventSlim _postReady;
         public WindowPostQueue Posts { get; }
         public UiNativeTarget Target { get; } = new(UiNativeTargetKind.Win32, 0, 1);
+        public List<bool> MenuPointerCaptureChanges { get; } = [];
+        public bool IsMenuPointerCaptureHeld { get; private set; }
+        public Action<bool>? MenuPointerCaptureCallback { get; set; }
+        public Action? EndMenuNativeOwnershipCallback { get; set; }
+        public int EndMenuNativeOwnershipCount { get; private set; }
+        public int DestroyCount { get; private set; }
+        public Exception? NextInvalidateFailure { get; set; }
 
         private readonly Action<Exception>? _captureNativeFailure;
-        public TestNativeWindow(double width, double height, Action<Action> runPosted,
-            Action<Exception>? captureNativeFailure)
+        private readonly Action _showObserved;
+        private readonly UiFrameSnapshot? _minimumContentFrame;
+        public TestNativeWindow(UiWindowOptions options, Action<Action> runPosted,
+            Action<Exception>? captureNativeFailure, Action showObserved)
         {
             _postReady = new ManualResetEventSlim();
             Posts = new WindowPostQueue(() => { _postReady.Set(); return true; });
-            _width = width;
-            _height = height;
+            _width = Math.Max(options.Width, options.MinimumContentWidth ?? 0);
+            _height = Math.Max(options.Height, options.MinimumContentHeight ?? 0);
+            if (options.Frame == UiFrameMode.GubbDrawn &&
+                (options.MinimumContentWidth is not null || options.MinimumContentHeight is not null))
+            {
+                double border = UiFrameChromeLayout.DrawnFrameBorder;
+                double titleHeight = UiFrameChromeLayout.TitleHeight(options);
+                _minimumContentFrame = new UiFrameSnapshot(UiNativeTargetKind.Win32, options.Title,
+                    false, false, 0, 0, border, titleHeight, CaptionPolicy: options.CaptionPolicy);
+            }
             _runPosted = runPosted;
             _captureNativeFailure = captureNativeFailure;
+            _showObserved = showObserved;
         }
 
-        private readonly double _width;
-        private readonly double _height;
+        private double _width;
+        private double _height;
         private readonly Action<Action> _runPosted;
-        public UiGeometrySnapshot? ReadGeometry() => new(new WindowGeometry(new LogicalBounds(0, 0, _width, _height), 1),
-            checked((uint)_width), checked((uint)_height), ContentPixelWidth: checked((uint)_width), ContentPixelHeight: checked((uint)_height));
+        public void Resize(double width, double height) { _width = width; _height = height; }
+        public UiGeometrySnapshot? ReadGeometry()
+        {
+            if (_minimumContentFrame is not { } frame)
+                return new(new WindowGeometry(new LogicalBounds(0, 0, _width, _height), 1),
+                    checked((uint)_width), checked((uint)_height),
+                    ContentPixelWidth: checked((uint)_width), ContentPixelHeight: checked((uint)_height));
+
+            uint contentPixelWidth = checked((uint)Math.Ceiling(_width));
+            uint contentPixelHeight = checked((uint)Math.Ceiling(_height));
+            uint borderPixels = checked((uint)Math.Round(frame.Border, MidpointRounding.AwayFromZero));
+            uint titlePixels = checked((uint)Math.Round(frame.TitleHeight, MidpointRounding.AwayFromZero));
+            return new(new WindowGeometry(new LogicalBounds(0, 0, contentPixelWidth, contentPixelHeight), 1),
+                checked(contentPixelWidth + borderPixels * 2),
+                checked(contentPixelHeight + titlePixels + borderPixels),
+                borderPixels, titlePixels, frame, contentPixelWidth, contentPixelHeight);
+        }
         public void SetTitle(string title) { }
-        public void Show() { }
-        public void Invalidate() { }
+        public void Show() => _showObserved();
+        public void Invalidate()
+        {
+            Exception? failure = NextInvalidateFailure;
+            NextInvalidateFailure = null;
+            if (failure is not null) throw failure;
+        }
+        public void SetMenuPointerCapture(bool required)
+        {
+            MenuPointerCaptureChanges.Add(required);
+            IsMenuPointerCaptureHeld = required;
+            MenuPointerCaptureCallback?.Invoke(required);
+        }
+        public void EndMenuNativeOwnership()
+        {
+            EndMenuNativeOwnershipCount++;
+            IsMenuPointerCaptureHeld = false;
+            EndMenuNativeOwnershipCallback?.Invoke();
+        }
         public void SetContinuousRendering(bool enabled) { }
-        public void Destroy() => _postReady.Dispose();
+        public void Destroy() { DestroyCount++; _postReady.Dispose(); }
         public void CaptureCallbackError(Exception error)
         {
             if (_captureNativeFailure is { } capture) capture(error);
@@ -759,8 +4965,15 @@ public sealed class ShippingBillingBindingAcceptanceTests
         public TextContentMeasurer? MeasureText => (text, family, size, wrap, weight, _) => _text.MeasureText(text, family, size, wrap, weight);
         public InlineTextMaxContentMeasurer? MeasureInlineMaxContent => _text.MeasureInlineMaxContent;
         public InlineTextIntrinsicMeasurer? MeasureInlineIntrinsic => _text.MeasureInlineIntrinsic;
+        public Exception? NextDrawFailure { get; set; }
         public bool Draw(ICapturedDrawingFrame frame, ICapturedDrawingFrame? overlay, UiGeometrySnapshot geometry,
-            UiNativePaintTarget? paintTarget) => true;
+            UiNativePaintTarget? paintTarget)
+        {
+            Exception? failure = NextDrawFailure;
+            NextDrawFailure = null;
+            if (failure is not null) throw failure;
+            return true;
+        }
         public UiRetirementResult Retire() => new(UiRetirementState.Retired);
         public void Dispose() => _text.Dispose();
     }

@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark light">
+    <script src="../theme.js"></script>
+    <title>Class UiFrameCaptureSummary — Gubb API</title>
+    <link rel="stylesheet" href="styles/docfx.css">
+    <link rel="stylesheet" href="../docs.css">
+    <link rel="stylesheet" href="../code.css">
+    <link rel="stylesheet" href="styles/gubb-api.css">
+    <meta property="docfx:navrel" content="toc.html">
+    <meta property="docfx:tocrel" content="toc.html">
+  <meta property="docfx:rel" content="">
+  
+  </head>
+  <body class="api-reference" data-spy="scroll" data-target="#affix" data-offset="120">
+    <a class="skip-link" href="#content">Skip to content</a>
+    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.1</a></header>
+    <div class="docs-layout">
+      <div class="api-sidebar">
+        <div class="api-search">
+          <form role="search" id="search">
+            <label for="search-query">Search API</label>
+            <input type="search" id="search-query" autocomplete="off" placeholder="Search API">
+          </form>
+          <div id="search-results" class="api-search-results" aria-label="API search results">
+            <div class="search-list">Search Results for <span></span></div>
+            <div class="sr-items" role="region" aria-label="Search results" aria-live="polite" tabindex="0"><p class="api-search-loading">Loading search index…</p></div>
+            <ul id="pagination" data-first="First" data-prev="Previous" data-next="Next" data-last="Last"></ul>
+          </div>
+        </div>
+        <nav class="docs-nav" aria-label="Documentation">
+          <a href="../index.html">Docs home</a>
+          <a href="index.html" aria-current="page">API reference</a>
+          <details class="api-type-menu">
+            <summary>Browse API types</summary>
+            <div class="sidenav hide-when-search" id="sidetoggle">
+              <div id="sidetoc"></div>
+            </div>
+          </details>
+          <details class="guide-menu" open>
+            <summary>Guides</summary>
+            <details class="guide-group">
+              <summary>Get started</summary>
+              <a href="../first-application.html">Your first Gubb app</a>
+              <a href="../form-authoring.html">Three ways to build a form</a>
+              <a href="../layout.html">Let the form resize</a>
+              <a href="../settings-form.html">Settings form</a>
+              <a href="../calculator.html">Calculator</a>
+              <a href="../build-and-distribute.html">Build and distribute</a>
+            </details>
+            <details class="guide-group">
+              <summary>Basics</summary>
+              <a href="../button.html">Button</a>
+              <a href="../label.html">Label</a>
+              <a href="../link-label.html">LinkLabel</a>
+              <a href="../check-box.html">CheckBox</a>
+              <a href="../radio-button.html">RadioButton</a>
+              <a href="../toggle-button.html">ToggleButton</a>
+            </details>
+            <details class="guide-group">
+              <summary>Text &amp; input</summary>
+              <a href="../text-box.html">TextBox</a>
+              <a href="../text-editor.html">TextEditor</a>
+              <a href="../numeric-up-down.html">NumericUpDown</a>
+              <a href="../domain-up-down.html">DomainUpDown</a>
+              <a href="../combo-box.html">ComboBox</a>
+              <a href="../drop-down-list.html">DropDownList</a>
+              <a href="../date-picker.html">DatePicker</a>
+              <a href="../calendar.html">Calendar</a>
+              <a href="../time-picker.html">TimePicker</a>
+              <a href="../colour-field.html">ColourField</a>
+              <a href="../colour-picker.html">ColourPicker</a>
+              <a href="../slider.html">Slider</a>
+            </details>
+            <details class="guide-group">
+              <summary>Lists &amp; data</summary>
+              <a href="../list-box.html">ListBox</a>
+              <a href="../list-view.html">ListView</a>
+              <a href="../tree-view.html">TreeView</a>
+              <a href="../data-grid.html">DataGrid</a>
+              <a href="../property-grid.html">PropertyGrid</a>
+            </details>
+            <details class="guide-group">
+              <summary>Display &amp; commands</summary>
+              <a href="../progress-bar.html">ProgressBar</a>
+              <a href="../image.html">Image</a>
+              <a href="../rectangle.html">Rectangle</a>
+              <a href="../rich-text-view.html">RichTextView</a>
+              <a href="../tool-bar.html">ToolBar</a>
+              <a href="../status-bar.html">StatusBar</a>
+              <a href="../bar-chart.html">BarChart</a>
+            </details>
+            <details class="guide-group">
+              <summary>Containers &amp; custom views</summary>
+              <a href="../tab-view.html">TabView</a>
+              <a href="../group-box.html">GroupBox</a>
+              <a href="../expander.html">Expander</a>
+              <a href="../split-container.html">SplitContainer</a>
+              <a href="../scroll-panel.html">ScrollPanel</a>
+              <a href="../scroll-bar.html">ScrollBar</a>
+              <a href="../scroll-viewport.html">ScrollViewport</a>
+              <a href="../custom-control.html">CustomControl</a>
+              <a href="../ui-file-browser.html">UiFileBrowser</a>
+              <a href="../ui-preview.html">UiPreview</a>
+              <a href="../vulkan-canvas-control.html">VulkanCanvasControl</a>
+              <a href="../hosted-vulkan-control.html">HostedVulkanControl</a>
+            </details>
+            <details class="guide-group">
+              <summary>Application guides</summary>
+              <a href="../components.html">Components</a>
+              <a href="../events.html">Events</a>
+              <a href="../binding.html">Binding</a>
+              <a href="../styling.html">Styling</a>
+              <a href="../themes-and-frames.html">Themes and frames</a>
+              <a href="../windows.html">Windows</a>
+              <a href="../designer.html">Designer</a>
+              <a href="../testing.html">Testing with UiPilot</a>
+              <a href="../recipes.html">Application recipes</a>
+              <a href="../compiled-format.html">Compiled form format</a>
+              <a href="../reference.html">Quick reference</a>
+            </details>
+          </details>
+          <a href="third-party-notices.html">Third-party notices</a>
+          <div id="navbar" class="docfx-navbar-contract" aria-hidden="true" style="display:none"><ul></ul></div>
+        </nav>
+      </div>
+      <main id="content" tabindex="-1" role="main">
+        <div class="api-page">
+          <div class="api-content-layout">
+            <details class="api-member-menu">
+              <summary>On this page</summary>
+              <nav class="bs-docs-sidebar" id="affix" aria-label="Members on this page">
+                <h5>In this article</h5>
+                <div></div>
+              </nav>
+            </details>
+            <div class="article"><article class="content wrap" id="_content" data-uid="Gubb.Hosting.UiFrameCaptureSummary">
+
+
+
+  <h1 id="Gubb_Hosting_UiFrameCaptureSummary" data-uid="Gubb.Hosting.UiFrameCaptureSummary" class="text-break">Class UiFrameCaptureSummary</h1>
+  <div class="markdown level0 summary"><p>Immutable scalar results from one window frame capture.</p>
+</div>
+  <div class="markdown level0 conceptual"></div>
+  <div class="inheritance">
+    <h5>Inheritance</h5>
+    <div class="level0"><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object">object</a></div>
+    <div class="level1"><span class="xref">UiFrameCaptureSummary</span></div>
+  </div>
+  <div class="implements">
+    <h5>Implements</h5>
+    <div><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.iequatable-1">IEquatable</a>&lt;<a class="xref" href="Gubb.Hosting.UiFrameCaptureSummary.html">UiFrameCaptureSummary</a>&gt;</div>
+  </div>
+  <div class="inheritedMembers">
+    <h5>Inherited Members</h5>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals(system-object)">object.Equals(object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals(system-object-system-object)">object.Equals(object, object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.gethashcode">object.GetHashCode()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.gettype">object.GetType()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.referenceequals">object.ReferenceEquals(object, object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.tostring">object.ToString()</a>
+    </div>
+  </div>
+  <h6><strong>Namespace</strong>: <span class="xref">Gubb</span>.<a class="xref" href="Gubb.Hosting.html">Hosting</a></h6>
+  <h6><strong>Assembly</strong>: Gubb.Hosting.dll</h6>
+  <h5 id="Gubb_Hosting_UiFrameCaptureSummary_syntax">Syntax</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public sealed record UiFrameCaptureSummary : IEquatable&lt;UiFrameCaptureSummary&gt;</code></pre>
+  </div>
+  <h3 id="constructors">Constructors
+</h3>
+  <a id="Gubb_Hosting_UiFrameCaptureSummary__ctor_" data-uid="Gubb.Hosting.UiFrameCaptureSummary.#ctor*"></a>
+  <h4 id="Gubb_Hosting_UiFrameCaptureSummary__ctor_System_TimeSpan_System_Int32_System_Int32_System_Int32_System_Int32_Gubb_Hosting_UiFrameCaptureStatistic_Gubb_Hosting_UiFrameCaptureStatistic_Gubb_Hosting_UiFrameCaptureStatistic_System_Boolean_System_Int32_System_Int32_System_Nullable_System_TimeSpan__System_Int64_System_Int64_Gubb_Hosting_UiFrameCaptureStatistic_" data-uid="Gubb.Hosting.UiFrameCaptureSummary.#ctor(System.TimeSpan,System.Int32,System.Int32,System.Int32,System.Int32,Gubb.Hosting.UiFrameCaptureStatistic,Gubb.Hosting.UiFrameCaptureStatistic,Gubb.Hosting.UiFrameCaptureStatistic,System.Boolean,System.Int32,System.Int32,System.Nullable{System.TimeSpan},System.Int64,System.Int64,Gubb.Hosting.UiFrameCaptureStatistic)">UiFrameCaptureSummary(TimeSpan, int, int, int, int, UiFrameCaptureStatistic, UiFrameCaptureStatistic, UiFrameCaptureStatistic, bool, int, int, TimeSpan?, long, long, UiFrameCaptureStatistic)</h4>
+  <div class="markdown level1 summary"><p>Immutable scalar results from one window frame capture.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public UiFrameCaptureSummary(TimeSpan Elapsed, int SuccessfulHostDraws, int HostDrawRetries, int ThrownDraws, int StoppedInFlightDraws, UiFrameCaptureStatistic PaintToDrawStart, UiFrameCaptureStatistic DrawDuration, UiFrameCaptureStatistic SuccessfulDrawGap, bool RendererMetricsAvailable, int RendererMetricsDraws, int RendererMetricsOmitted, TimeSpan? RendererRecordingTimeTotal, long DrawCommandsTotal, long PreparedGlyphQuadsTotal, UiFrameCaptureStatistic RendererRecordingTime)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.timespan">TimeSpan</a></td>
+        <td><span class="parametername">Elapsed</span></td>
+        <td><p>Time from capture start to stop.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int32">int</a></td>
+        <td><span class="parametername">SuccessfulHostDraws</span></td>
+        <td><p>Host draw calls that completed with a submitted frame.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int32">int</a></td>
+        <td><span class="parametername">HostDrawRetries</span></td>
+        <td><p>Host draw calls that returned a retry result.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int32">int</a></td>
+        <td><span class="parametername">ThrownDraws</span></td>
+        <td><p>Host draw calls that threw while drawing.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int32">int</a></td>
+        <td><span class="parametername">StoppedInFlightDraws</span></td>
+        <td><p>Draw calls still in flight when capture stopped.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="Gubb.Hosting.UiFrameCaptureStatistic.html">UiFrameCaptureStatistic</a></td>
+        <td><span class="parametername">PaintToDrawStart</span></td>
+        <td><p>Paint-request to renderer-start durations, in milliseconds.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="Gubb.Hosting.UiFrameCaptureStatistic.html">UiFrameCaptureStatistic</a></td>
+        <td><span class="parametername">DrawDuration</span></td>
+        <td><p>Renderer draw-call durations, in milliseconds.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="Gubb.Hosting.UiFrameCaptureStatistic.html">UiFrameCaptureStatistic</a></td>
+        <td><span class="parametername">SuccessfulDrawGap</span></td>
+        <td><p>Gaps between consecutive successful draws, in milliseconds.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></td>
+        <td><span class="parametername">RendererMetricsAvailable</span></td>
+        <td><p>Whether renderer timing metrics were available from this window's renderer.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int32">int</a></td>
+        <td><span class="parametername">RendererMetricsDraws</span></td>
+        <td><p>Draws that supplied accepted renderer metrics.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int32">int</a></td>
+        <td><span class="parametername">RendererMetricsOmitted</span></td>
+        <td><p>Renderer metric records omitted because their values were invalid or outside accepted bounds.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.timespan">TimeSpan</a>?</td>
+        <td><span class="parametername">RendererRecordingTimeTotal</span></td>
+        <td><p>Total renderer command-recording time when metrics are available and at least one draw supplied them; otherwise null.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int64">long</a></td>
+        <td><span class="parametername">DrawCommandsTotal</span></td>
+        <td><p>Total renderer commands in accepted metrics, or zero when metrics are unavailable.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int64">long</a></td>
+        <td><span class="parametername">PreparedGlyphQuadsTotal</span></td>
+        <td><p>Total prepared glyph quads in accepted metrics, or zero when metrics are unavailable.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="Gubb.Hosting.UiFrameCaptureStatistic.html">UiFrameCaptureStatistic</a></td>
+        <td><span class="parametername">RendererRecordingTime</span></td>
+        <td><p>Per-draw renderer command-recording durations, in milliseconds.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h3 id="properties">Properties
+</h3>
+  <a id="Gubb_Hosting_UiFrameCaptureSummary_DrawCommandsTotal_" data-uid="Gubb.Hosting.UiFrameCaptureSummary.DrawCommandsTotal*"></a>
+  <h4 id="Gubb_Hosting_UiFrameCaptureSummary_DrawCommandsTotal" data-uid="Gubb.Hosting.UiFrameCaptureSummary.DrawCommandsTotal">DrawCommandsTotal</h4>
+  <div class="markdown level1 summary"><p>Total renderer commands in accepted metrics, or zero when metrics are unavailable.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public long DrawCommandsTotal { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_Hosting_UiFrameCaptureSummary_DrawDuration_" data-uid="Gubb.Hosting.UiFrameCaptureSummary.DrawDuration*"></a>
+  <h4 id="Gubb_Hosting_UiFrameCaptureSummary_DrawDuration" data-uid="Gubb.Hosting.UiFrameCaptureSummary.DrawDuration">DrawDuration</h4>
+  <div class="markdown level1 summary"><p>Renderer draw-call durations, in milliseconds.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public UiFrameCaptureStatistic DrawDuration { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_Hosting_UiFrameCaptureSummary_Elapsed_" data-uid="Gubb.Hosting.UiFrameCaptureSummary.Elapsed*"></a>
+  <h4 id="Gubb_Hosting_UiFrameCaptureSummary_Elapsed" data-uid="Gubb.Hosting.UiFrameCaptureSummary.Elapsed">Elapsed</h4>
+  <div class="markdown level1 summary"><p>Time from capture start to stop.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public TimeSpan Elapsed { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_Hosting_UiFrameCaptureSummary_HostDrawRetries_" data-uid="Gubb.Hosting.UiFrameCaptureSummary.HostDrawRetries*"></a>
+  <h4 id="Gubb_Hosting_UiFrameCaptureSummary_HostDrawRetries" data-uid="Gubb.Hosting.UiFrameCaptureSummary.HostDrawRetries">HostDrawRetries</h4>
+  <div class="markdown level1 summary"><p>Host draw calls that returned a retry result.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public int HostDrawRetries { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_Hosting_UiFrameCaptureSummary_PaintToDrawStart_" data-uid="Gubb.Hosting.UiFrameCaptureSummary.PaintToDrawStart*"></a>
+  <h4 id="Gubb_Hosting_UiFrameCaptureSummary_PaintToDrawStart" data-uid="Gubb.Hosting.UiFrameCaptureSummary.PaintToDrawStart">PaintToDrawStart</h4>
+  <div class="markdown level1 summary"><p>Paint-request to renderer-start durations, in milliseconds.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public UiFrameCaptureStatistic PaintToDrawStart { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_Hosting_UiFrameCaptureSummary_PreparedGlyphQuadsTotal_" data-uid="Gubb.Hosting.UiFrameCaptureSummary.PreparedGlyphQuadsTotal*"></a>
+  <h4 id="Gubb_Hosting_UiFrameCaptureSummary_PreparedGlyphQuadsTotal" data-uid="Gubb.Hosting.UiFrameCaptureSummary.PreparedGlyphQuadsTotal">PreparedGlyphQuadsTotal</h4>
+  <div class="markdown level1 summary"><p>Total prepared glyph quads in accepted metrics, or zero when metrics are unavailable.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public long PreparedGlyphQuadsTotal { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_Hosting_UiFrameCaptureSummary_RendererMetricsAvailable_" data-uid="Gubb.Hosting.UiFrameCaptureSummary.RendererMetricsAvailable*"></a>
+  <h4 id="Gubb_Hosting_UiFrameCaptureSummary_RendererMetricsAvailable" data-uid="Gubb.Hosting.UiFrameCaptureSummary.RendererMetricsAvailable">RendererMetricsAvailable</h4>
+  <div class="markdown level1 summary"><p>Whether renderer timing metrics were available from this window's renderer.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public bool RendererMetricsAvailable { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_Hosting_UiFrameCaptureSummary_RendererMetricsDraws_" data-uid="Gubb.Hosting.UiFrameCaptureSummary.RendererMetricsDraws*"></a>
+  <h4 id="Gubb_Hosting_UiFrameCaptureSummary_RendererMetricsDraws" data-uid="Gubb.Hosting.UiFrameCaptureSummary.RendererMetricsDraws">RendererMetricsDraws</h4>
+  <div class="markdown level1 summary"><p>Draws that supplied accepted renderer metrics.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public int RendererMetricsDraws { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_Hosting_UiFrameCaptureSummary_RendererMetricsOmitted_" data-uid="Gubb.Hosting.UiFrameCaptureSummary.RendererMetricsOmitted*"></a>
+  <h4 id="Gubb_Hosting_UiFrameCaptureSummary_RendererMetricsOmitted" data-uid="Gubb.Hosting.UiFrameCaptureSummary.RendererMetricsOmitted">RendererMetricsOmitted</h4>
+  <div class="markdown level1 summary"><p>Renderer metric records omitted because their values were invalid or outside accepted bounds.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public int RendererMetricsOmitted { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_Hosting_UiFrameCaptureSummary_RendererRecordingTime_" data-uid="Gubb.Hosting.UiFrameCaptureSummary.RendererRecordingTime*"></a>
+  <h4 id="Gubb_Hosting_UiFrameCaptureSummary_RendererRecordingTime" data-uid="Gubb.Hosting.UiFrameCaptureSummary.RendererRecordingTime">RendererRecordingTime</h4>
+  <div class="markdown level1 summary"><p>Per-draw renderer command-recording durations, in milliseconds.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public UiFrameCaptureStatistic RendererRecordingTime { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_Hosting_UiFrameCaptureSummary_RendererRecordingTimeTotal_" data-uid="Gubb.Hosting.UiFrameCaptureSummary.RendererRecordingTimeTotal*"></a>
+  <h4 id="Gubb_Hosting_UiFrameCaptureSummary_RendererRecordingTimeTotal" data-uid="Gubb.Hosting.UiFrameCaptureSummary.RendererRecordingTimeTotal">RendererRecordingTimeTotal</h4>
+  <div class="markdown level1 summary"><p>Total renderer command-recording time when metrics are available and at least one draw supplied them; otherwise null.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public TimeSpan? RendererRecordingTimeTotal { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_Hosting_UiFrameCaptureSummary_StoppedInFlightDraws_" data-uid="Gubb.Hosting.UiFrameCaptureSummary.StoppedInFlightDraws*"></a>
+  <h4 id="Gubb_Hosting_UiFrameCaptureSummary_StoppedInFlightDraws" data-uid="Gubb.Hosting.UiFrameCaptureSummary.StoppedInFlightDraws">StoppedInFlightDraws</h4>
+  <div class="markdown level1 summary"><p>Draw calls still in flight when capture stopped.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public int StoppedInFlightDraws { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_Hosting_UiFrameCaptureSummary_SuccessfulDrawGap_" data-uid="Gubb.Hosting.UiFrameCaptureSummary.SuccessfulDrawGap*"></a>
+  <h4 id="Gubb_Hosting_UiFrameCaptureSummary_SuccessfulDrawGap" data-uid="Gubb.Hosting.UiFrameCaptureSummary.SuccessfulDrawGap">SuccessfulDrawGap</h4>
+  <div class="markdown level1 summary"><p>Gaps between consecutive successful draws, in milliseconds.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public UiFrameCaptureStatistic SuccessfulDrawGap { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_Hosting_UiFrameCaptureSummary_SuccessfulHostDraws_" data-uid="Gubb.Hosting.UiFrameCaptureSummary.SuccessfulHostDraws*"></a>
+  <h4 id="Gubb_Hosting_UiFrameCaptureSummary_SuccessfulHostDraws" data-uid="Gubb.Hosting.UiFrameCaptureSummary.SuccessfulHostDraws">SuccessfulHostDraws</h4>
+  <div class="markdown level1 summary"><p>Host draw calls that completed with a submitted frame.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public int SuccessfulHostDraws { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_Hosting_UiFrameCaptureSummary_ThrownDraws_" data-uid="Gubb.Hosting.UiFrameCaptureSummary.ThrownDraws*"></a>
+  <h4 id="Gubb_Hosting_UiFrameCaptureSummary_ThrownDraws" data-uid="Gubb.Hosting.UiFrameCaptureSummary.ThrownDraws">ThrownDraws</h4>
+  <div class="markdown level1 summary"><p>Host draw calls that threw while drawing.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public int ThrownDraws { get; init; }</code></pre>
+  </div>
+  <h3 id="implements">Implements</h3>
+  <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.iequatable-1">IEquatable&lt;T&gt;</a>
+  </div>
+
+</article></div>
+          </div>
+        </div>
+        <footer>Gubb 0.8.1 · APIs and compiled form formats may change.</footer>
+      </main>
+    </div>
+    <script src="styles/docfx.vendor.min.js"></script>
+    <script src="styles/main.js"></script>
+    <script src="styles/docfx.js"></script>
+  </body>
+</html>

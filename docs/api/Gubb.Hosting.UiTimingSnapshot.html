@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark light">
+    <script src="../theme.js"></script>
+    <title>Class UiTimingSnapshot — Gubb API</title>
+    <link rel="stylesheet" href="styles/docfx.css">
+    <link rel="stylesheet" href="../docs.css">
+    <link rel="stylesheet" href="../code.css">
+    <link rel="stylesheet" href="styles/gubb-api.css">
+    <meta property="docfx:navrel" content="toc.html">
+    <meta property="docfx:tocrel" content="toc.html">
+  <meta property="docfx:rel" content="">
+  
+  </head>
+  <body class="api-reference" data-spy="scroll" data-target="#affix" data-offset="120">
+    <a class="skip-link" href="#content">Skip to content</a>
+    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.1</a></header>
+    <div class="docs-layout">
+      <div class="api-sidebar">
+        <div class="api-search">
+          <form role="search" id="search">
+            <label for="search-query">Search API</label>
+            <input type="search" id="search-query" autocomplete="off" placeholder="Search API">
+          </form>
+          <div id="search-results" class="api-search-results" aria-label="API search results">
+            <div class="search-list">Search Results for <span></span></div>
+            <div class="sr-items" role="region" aria-label="Search results" aria-live="polite" tabindex="0"><p class="api-search-loading">Loading search index…</p></div>
+            <ul id="pagination" data-first="First" data-prev="Previous" data-next="Next" data-last="Last"></ul>
+          </div>
+        </div>
+        <nav class="docs-nav" aria-label="Documentation">
+          <a href="../index.html">Docs home</a>
+          <a href="index.html" aria-current="page">API reference</a>
+          <details class="api-type-menu">
+            <summary>Browse API types</summary>
+            <div class="sidenav hide-when-search" id="sidetoggle">
+              <div id="sidetoc"></div>
+            </div>
+          </details>
+          <details class="guide-menu" open>
+            <summary>Guides</summary>
+            <details class="guide-group">
+              <summary>Get started</summary>
+              <a href="../first-application.html">Your first Gubb app</a>
+              <a href="../form-authoring.html">Three ways to build a form</a>
+              <a href="../layout.html">Let the form resize</a>
+              <a href="../settings-form.html">Settings form</a>
+              <a href="../calculator.html">Calculator</a>
+              <a href="../build-and-distribute.html">Build and distribute</a>
+            </details>
+            <details class="guide-group">
+              <summary>Basics</summary>
+              <a href="../button.html">Button</a>
+              <a href="../label.html">Label</a>
+              <a href="../link-label.html">LinkLabel</a>
+              <a href="../check-box.html">CheckBox</a>
+              <a href="../radio-button.html">RadioButton</a>
+              <a href="../toggle-button.html">ToggleButton</a>
+            </details>
+            <details class="guide-group">
+              <summary>Text &amp; input</summary>
+              <a href="../text-box.html">TextBox</a>
+              <a href="../text-editor.html">TextEditor</a>
+              <a href="../numeric-up-down.html">NumericUpDown</a>
+              <a href="../domain-up-down.html">DomainUpDown</a>
+              <a href="../combo-box.html">ComboBox</a>
+              <a href="../drop-down-list.html">DropDownList</a>
+              <a href="../date-picker.html">DatePicker</a>
+              <a href="../calendar.html">Calendar</a>
+              <a href="../time-picker.html">TimePicker</a>
+              <a href="../colour-field.html">ColourField</a>
+              <a href="../colour-picker.html">ColourPicker</a>
+              <a href="../slider.html">Slider</a>
+            </details>
+            <details class="guide-group">
+              <summary>Lists &amp; data</summary>
+              <a href="../list-box.html">ListBox</a>
+              <a href="../list-view.html">ListView</a>
+              <a href="../tree-view.html">TreeView</a>
+              <a href="../data-grid.html">DataGrid</a>
+              <a href="../property-grid.html">PropertyGrid</a>
+            </details>
+            <details class="guide-group">
+              <summary>Display &amp; commands</summary>
+              <a href="../progress-bar.html">ProgressBar</a>
+              <a href="../image.html">Image</a>
+              <a href="../rectangle.html">Rectangle</a>
+              <a href="../rich-text-view.html">RichTextView</a>
+              <a href="../tool-bar.html">ToolBar</a>
+              <a href="../status-bar.html">StatusBar</a>
+              <a href="../bar-chart.html">BarChart</a>
+            </details>
+            <details class="guide-group">
+              <summary>Containers &amp; custom views</summary>
+              <a href="../tab-view.html">TabView</a>
+              <a href="../group-box.html">GroupBox</a>
+              <a href="../expander.html">Expander</a>
+              <a href="../split-container.html">SplitContainer</a>
+              <a href="../scroll-panel.html">ScrollPanel</a>
+              <a href="../scroll-bar.html">ScrollBar</a>
+              <a href="../scroll-viewport.html">ScrollViewport</a>
+              <a href="../custom-control.html">CustomControl</a>
+              <a href="../ui-file-browser.html">UiFileBrowser</a>
+              <a href="../ui-preview.html">UiPreview</a>
+              <a href="../vulkan-canvas-control.html">VulkanCanvasControl</a>
+              <a href="../hosted-vulkan-control.html">HostedVulkanControl</a>
+            </details>
+            <details class="guide-group">
+              <summary>Application guides</summary>
+              <a href="../components.html">Components</a>
+              <a href="../events.html">Events</a>
+              <a href="../binding.html">Binding</a>
+              <a href="../styling.html">Styling</a>
+              <a href="../themes-and-frames.html">Themes and frames</a>
+              <a href="../windows.html">Windows</a>
+              <a href="../designer.html">Designer</a>
+              <a href="../testing.html">Testing with UiPilot</a>
+              <a href="../recipes.html">Application recipes</a>
+              <a href="../compiled-format.html">Compiled form format</a>
+              <a href="../reference.html">Quick reference</a>
+            </details>
+          </details>
+          <a href="third-party-notices.html">Third-party notices</a>
+          <div id="navbar" class="docfx-navbar-contract" aria-hidden="true" style="display:none"><ul></ul></div>
+        </nav>
+      </div>
+      <main id="content" tabindex="-1" role="main">
+        <div class="api-page">
+          <div class="api-content-layout">
+            <details class="api-member-menu">
+              <summary>On this page</summary>
+              <nav class="bs-docs-sidebar" id="affix" aria-label="Members on this page">
+                <h5>In this article</h5>
+                <div></div>
+              </nav>
+            </details>
+            <div class="article"><article class="content wrap" id="_content" data-uid="Gubb.Hosting.UiTimingSnapshot">
+
+
+
+  <h1 id="Gubb_Hosting_UiTimingSnapshot" data-uid="Gubb.Hosting.UiTimingSnapshot" class="text-break">Class UiTimingSnapshot</h1>
+  <div class="markdown level0 summary"><p>A point-in-time copy of the timing observations published by a window.</p>
+</div>
+  <div class="markdown level0 conceptual"></div>
+  <div class="inheritance">
+    <h5>Inheritance</h5>
+    <div class="level0"><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object">object</a></div>
+    <div class="level1"><span class="xref">UiTimingSnapshot</span></div>
+  </div>
+  <div class="implements">
+    <h5>Implements</h5>
+    <div><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.iequatable-1">IEquatable</a>&lt;<a class="xref" href="Gubb.Hosting.UiTimingSnapshot.html">UiTimingSnapshot</a>&gt;</div>
+  </div>
+  <div class="inheritedMembers">
+    <h5>Inherited Members</h5>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals(system-object)">object.Equals(object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals(system-object-system-object)">object.Equals(object, object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.gethashcode">object.GetHashCode()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.gettype">object.GetType()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.referenceequals">object.ReferenceEquals(object, object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.tostring">object.ToString()</a>
+    </div>
+  </div>
+  <h6><strong>Namespace</strong>: <span class="xref">Gubb</span>.<a class="xref" href="Gubb.Hosting.html">Hosting</a></h6>
+  <h6><strong>Assembly</strong>: Gubb.Hosting.dll</h6>
+  <h5 id="Gubb_Hosting_UiTimingSnapshot_syntax">Syntax</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public sealed record UiTimingSnapshot : IEquatable&lt;UiTimingSnapshot&gt;</code></pre>
+  </div>
+  <h3 id="constructors">Constructors
+</h3>
+  <a id="Gubb_Hosting_UiTimingSnapshot__ctor_" data-uid="Gubb.Hosting.UiTimingSnapshot.#ctor*"></a>
+  <h4 id="Gubb_Hosting_UiTimingSnapshot__ctor_System_Int64_System_Nullable_System_Int64__System_Nullable_System_Int64__System_Nullable_System_Double__System_Boolean_System_Nullable_System_TimeSpan__System_Nullable_System_TimeSpan__System_Nullable_System_TimeSpan__System_Nullable_System_TimeSpan__" data-uid="Gubb.Hosting.UiTimingSnapshot.#ctor(System.Int64,System.Nullable{System.Int64},System.Nullable{System.Int64},System.Nullable{System.Double},System.Boolean,System.Nullable{System.TimeSpan},System.Nullable{System.TimeSpan},System.Nullable{System.TimeSpan},System.Nullable{System.TimeSpan})">UiTimingSnapshot(long, long?, long?, double?, bool, TimeSpan?, TimeSpan?, TimeSpan?, TimeSpan?)</h4>
+  <div class="markdown level1 summary"><p>A point-in-time copy of the timing observations published by a window.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public UiTimingSnapshot(long PublishedAtTimestamp, long? LastSuccessfulDrawTimestamp, long? LastSampledPostTimestamp, double? SuccessfulHostDrawsPerSecond, bool DrawRateIsLowerBound, TimeSpan? LastSuccessfulDrawGap, TimeSpan? PaintPreparation, TimeSpan? DrawDuration, TimeSpan? SampledPostWait)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int64">long</a></td>
+        <td><span class="parametername">PublishedAtTimestamp</span></td>
+        <td><p>Stopwatch ticks at the observation that caused publication, for monotonic age calculation.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int64">long</a>?</td>
+        <td><span class="parametername">LastSuccessfulDrawTimestamp</span></td>
+        <td><p>Stopwatch ticks at the last successful host draw, or null when no draw has succeeded.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int64">long</a>?</td>
+        <td><span class="parametername">LastSampledPostTimestamp</span></td>
+        <td><p>Stopwatch ticks when the last sampled callback began, or null before one was observed.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.double">double</a>?</td>
+        <td><span class="parametername">SuccessfulHostDrawsPerSecond</span></td>
+        <td><p>Successful host draws per second over the current sample window, when available.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></td>
+        <td><span class="parametername">DrawRateIsLowerBound</span></td>
+        <td><p>Whether omitted samples mean the reported draw rate is a lower bound.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.timespan">TimeSpan</a>?</td>
+        <td><span class="parametername">LastSuccessfulDrawGap</span></td>
+        <td><p>Elapsed time between the two most recent successful host draws, when both exist.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.timespan">TimeSpan</a>?</td>
+        <td><span class="parametername">PaintPreparation</span></td>
+        <td><p>Elapsed time from paint request to renderer draw start for the latest sample.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.timespan">TimeSpan</a>?</td>
+        <td><span class="parametername">DrawDuration</span></td>
+        <td><p>Elapsed time spent in the latest renderer draw call.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.timespan">TimeSpan</a>?</td>
+        <td><span class="parametername">SampledPostWait</span></td>
+        <td><p>Elapsed time spent waiting for the latest sampled posted callback.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h3 id="properties">Properties
+</h3>
+  <a id="Gubb_Hosting_UiTimingSnapshot_DrawDuration_" data-uid="Gubb.Hosting.UiTimingSnapshot.DrawDuration*"></a>
+  <h4 id="Gubb_Hosting_UiTimingSnapshot_DrawDuration" data-uid="Gubb.Hosting.UiTimingSnapshot.DrawDuration">DrawDuration</h4>
+  <div class="markdown level1 summary"><p>Elapsed time spent in the latest renderer draw call.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public TimeSpan? DrawDuration { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_Hosting_UiTimingSnapshot_DrawRateIsLowerBound_" data-uid="Gubb.Hosting.UiTimingSnapshot.DrawRateIsLowerBound*"></a>
+  <h4 id="Gubb_Hosting_UiTimingSnapshot_DrawRateIsLowerBound" data-uid="Gubb.Hosting.UiTimingSnapshot.DrawRateIsLowerBound">DrawRateIsLowerBound</h4>
+  <div class="markdown level1 summary"><p>Whether omitted samples mean the reported draw rate is a lower bound.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public bool DrawRateIsLowerBound { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_Hosting_UiTimingSnapshot_LastSampledPostTimestamp_" data-uid="Gubb.Hosting.UiTimingSnapshot.LastSampledPostTimestamp*"></a>
+  <h4 id="Gubb_Hosting_UiTimingSnapshot_LastSampledPostTimestamp" data-uid="Gubb.Hosting.UiTimingSnapshot.LastSampledPostTimestamp">LastSampledPostTimestamp</h4>
+  <div class="markdown level1 summary"><p>Stopwatch ticks when the last sampled callback began, or null before one was observed.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public long? LastSampledPostTimestamp { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_Hosting_UiTimingSnapshot_LastSuccessfulDrawGap_" data-uid="Gubb.Hosting.UiTimingSnapshot.LastSuccessfulDrawGap*"></a>
+  <h4 id="Gubb_Hosting_UiTimingSnapshot_LastSuccessfulDrawGap" data-uid="Gubb.Hosting.UiTimingSnapshot.LastSuccessfulDrawGap">LastSuccessfulDrawGap</h4>
+  <div class="markdown level1 summary"><p>Elapsed time between the two most recent successful host draws, when both exist.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public TimeSpan? LastSuccessfulDrawGap { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_Hosting_UiTimingSnapshot_LastSuccessfulDrawTimestamp_" data-uid="Gubb.Hosting.UiTimingSnapshot.LastSuccessfulDrawTimestamp*"></a>
+  <h4 id="Gubb_Hosting_UiTimingSnapshot_LastSuccessfulDrawTimestamp" data-uid="Gubb.Hosting.UiTimingSnapshot.LastSuccessfulDrawTimestamp">LastSuccessfulDrawTimestamp</h4>
+  <div class="markdown level1 summary"><p>Stopwatch ticks at the last successful host draw, or null when no draw has succeeded.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public long? LastSuccessfulDrawTimestamp { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_Hosting_UiTimingSnapshot_PaintPreparation_" data-uid="Gubb.Hosting.UiTimingSnapshot.PaintPreparation*"></a>
+  <h4 id="Gubb_Hosting_UiTimingSnapshot_PaintPreparation" data-uid="Gubb.Hosting.UiTimingSnapshot.PaintPreparation">PaintPreparation</h4>
+  <div class="markdown level1 summary"><p>Elapsed time from paint request to renderer draw start for the latest sample.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public TimeSpan? PaintPreparation { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_Hosting_UiTimingSnapshot_PublishedAtTimestamp_" data-uid="Gubb.Hosting.UiTimingSnapshot.PublishedAtTimestamp*"></a>
+  <h4 id="Gubb_Hosting_UiTimingSnapshot_PublishedAtTimestamp" data-uid="Gubb.Hosting.UiTimingSnapshot.PublishedAtTimestamp">PublishedAtTimestamp</h4>
+  <div class="markdown level1 summary"><p>Stopwatch ticks at the observation that caused publication, for monotonic age calculation.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public long PublishedAtTimestamp { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_Hosting_UiTimingSnapshot_SampledPostWait_" data-uid="Gubb.Hosting.UiTimingSnapshot.SampledPostWait*"></a>
+  <h4 id="Gubb_Hosting_UiTimingSnapshot_SampledPostWait" data-uid="Gubb.Hosting.UiTimingSnapshot.SampledPostWait">SampledPostWait</h4>
+  <div class="markdown level1 summary"><p>Elapsed time spent waiting for the latest sampled posted callback.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public TimeSpan? SampledPostWait { get; init; }</code></pre>
+  </div>
+  <a id="Gubb_Hosting_UiTimingSnapshot_SuccessfulHostDrawsPerSecond_" data-uid="Gubb.Hosting.UiTimingSnapshot.SuccessfulHostDrawsPerSecond*"></a>
+  <h4 id="Gubb_Hosting_UiTimingSnapshot_SuccessfulHostDrawsPerSecond" data-uid="Gubb.Hosting.UiTimingSnapshot.SuccessfulHostDrawsPerSecond">SuccessfulHostDrawsPerSecond</h4>
+  <div class="markdown level1 summary"><p>Successful host draws per second over the current sample window, when available.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public double? SuccessfulHostDrawsPerSecond { get; init; }</code></pre>
+  </div>
+  <h3 id="implements">Implements</h3>
+  <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.iequatable-1">IEquatable&lt;T&gt;</a>
+  </div>
+
+</article></div>
+          </div>
+        </div>
+        <footer>Gubb 0.8.1 · APIs and compiled form formats may change.</footer>
+      </main>
+    </div>
+    <script src="styles/docfx.vendor.min.js"></script>
+    <script src="styles/main.js"></script>
+    <script src="styles/docfx.js"></script>
+  </body>
+</html>

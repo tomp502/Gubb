@@ -51,7 +51,7 @@ public sealed class ListViewSnapshotAcceptanceTests
         view.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(72));
         var item = new ListViewItem(["Alpha", "one"]);
         view.AddItem(item);
-        root.Add(view);
+        root.AddChild(view);
         using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
         coordinator.Update(Viewport);
 
@@ -69,7 +69,8 @@ public sealed class ListViewSnapshotAcceptanceTests
         Assert.That(beforeScroll.Extent, Is.GreaterThan(beforeScroll.ViewportLength));
         Assert.That(coordinator.SetKeyboardTarget(view.Row(item)!), Is.True);
         coordinator.SetKeyboardFocus(true);
-        Assert.That(coordinator.TreeNavigationKey(EditorKey.Right, false, false, false), Is.True);
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.Right, repeat: false, shift: false, control: false,
+            alt: false, super: false, shortcut: false), Is.True);
         coordinator.Update(Viewport);
         ScrollBarDrawing afterScroll = (ScrollBarDrawing)view.HorizontalScrollBar.CaptureDrawing();
         Assert.That(afterScroll.Offset, Is.GreaterThan(beforeScroll.Offset));
@@ -89,6 +90,84 @@ public sealed class ListViewSnapshotAcceptanceTests
         Assert.That(overflow, Is.SameAs(original));
         Assert.That(view.ColumnWidths, Is.SameAs(original));
         Assert.That(original.Widths, Is.EqualTo(new[] { 1e308, 1d }));
+    }
+
+    [Test]
+    public void PublicColumnWidthsAreCopiedAndResetWithoutReplacingRowsOrSelection()
+    {
+        using var root = new UiRoot();
+        var view = new ListView([new ListViewColumn("Name", 70), new ListViewColumn("Value", 100)]);
+        view.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(92));
+        view.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(72));
+        var item = new ListViewItem(["Alpha", "one"]);
+        view.AddItem(item);
+        ListViewRow rowControl = view.Row(item)!;
+        view.SelectedItem = item;
+        root.AddChild(view);
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
+        coordinator.Update(Viewport);
+
+        ListViewColumnWidths original = view.ColumnWidths;
+        double[] requested = [110, 150];
+        Assert.That(view.SetColumnWidths(requested), Is.True);
+        requested[0] = 999;
+
+        ListViewColumnWidths applied = view.ColumnWidths;
+        Assert.That(applied, Is.Not.SameAs(original));
+        Assert.That(applied.Widths, Is.EqualTo(new[] { 110d, 150d }));
+        Assert.That(view.SetColumnWidths(new[] { 110d, 150d }), Is.False);
+        Assert.That(view.ColumnWidths, Is.SameAs(applied), "an equal write must not publish a new snapshot");
+
+        coordinator.Update(Viewport);
+        ListViewRowDrawing header = (ListViewRowDrawing)view.Header.CaptureDrawing();
+        ListViewRowDrawing row = (ListViewRowDrawing)rowControl.CaptureDrawing();
+        Assert.That(header.Widths, Is.SameAs(applied.Widths));
+        Assert.That(row.Widths, Is.SameAs(applied.Widths));
+        Assert.That(((ScrollBarDrawing)view.HorizontalScrollBar.CaptureDrawing()).Extent, Is.EqualTo(260));
+        Assert.That(view.Items, Is.EqualTo(new[] { item }));
+        Assert.That(view.SelectedItem, Is.SameAs(item));
+
+        Assert.That(view.ResetColumnWidths(), Is.True);
+        Assert.That(view.CurrentColumnWidths, Is.EqualTo(new[] { 70d, 100d }));
+        Assert.That(view.SelectedItem, Is.SameAs(item));
+        Assert.That(view.Row(item), Is.SameAs(rowControl));
+        Assert.That(applied.Widths, Is.EqualTo(new[] { 110d, 150d }), "a retained snapshot must remain immutable after reset");
+    }
+
+    [Test]
+    public void PublicColumnWidthsRejectInvalidInputBeforeReplacingTheSnapshot()
+    {
+        var view = new ListView([new ListViewColumn("Wide", 1e308), new ListViewColumn("Small", 1)]);
+        ListViewColumnWidths original = view.ColumnWidths;
+
+        Assert.Throws<ArgumentNullException>(() => view.SetColumnWidths(null!));
+        Assert.Throws<ArgumentException>(() => view.SetColumnWidths([1]));
+        Assert.Throws<ArgumentOutOfRangeException>(() => view.SetColumnWidths([double.NaN, 1]));
+        Assert.Throws<ArgumentOutOfRangeException>(() => view.SetColumnWidths([1, double.PositiveInfinity]));
+        Assert.Throws<ArgumentOutOfRangeException>(() => view.SetColumnWidths([0, 1]));
+        Assert.Throws<ArgumentOutOfRangeException>(() => view.SetColumnWidths([-1, 1]));
+        Assert.Throws<ArgumentException>(() => view.SetColumnWidths([1e308, 1e308]));
+
+        Assert.That(view.ColumnWidths, Is.SameAs(original));
+        Assert.That(original.Widths, Is.EqualTo(new[] { 1e308, 1d }));
+    }
+
+    [Test]
+    public void PublicColumnWidthsRefuseAnActiveResizeWithoutCancellingIt()
+    {
+        using var fixture = new ResizeFixture();
+        ListViewColumnWidths original = fixture.View.ColumnWidths;
+        (double x, double y) = fixture.Divider;
+
+        Assert.That(fixture.Coordinator.PointerPressed(x, y), Is.True);
+        Assert.That(fixture.View.HasActiveColumnResizeOperation, Is.True);
+        Assert.Throws<InvalidOperationException>(() => fixture.View.SetColumnWidths([90, 110]));
+
+        Assert.That(fixture.View.ColumnWidths, Is.SameAs(original));
+        Assert.That(fixture.View.HasActiveColumnResizeOperation, Is.True);
+        Assert.That(fixture.Coordinator.HasMouseInteraction, Is.True);
+        fixture.Coordinator.CancelInput();
+        Assert.That(fixture.View.HasActiveColumnResizeOperation, Is.False);
     }
 
     [Test]
@@ -113,7 +192,7 @@ public sealed class ListViewSnapshotAcceptanceTests
         const string html = "<div><div id=\"rows\" data-gubb-listview=\"true\" data-gubb-listview-model='{&quot;columns&quot;:[{&quot;caption&quot;:&quot;Name&quot;,&quot;width&quot;:70},{&quot;caption&quot;:&quot;Value&quot;,&quot;width&quot;:100}],&quot;rows&quot;:[[&quot;Alpha&quot;,&quot;one&quot;],[&quot;Beta&quot;,&quot;two&quot;]],&quot;selectedIndex&quot;:0}'></div></div>";
         using PreparedUi prepared = CompiledUiLoader.Prepare(HtmlUiCompiler.Compile(html));
         using var root = new UiRoot();
-        root.Add(prepared.Instance);
+        root.AddChild(prepared.Instance);
         var view = prepared.Instance.Find<ListView>("rows")!;
         ListViewItem[] items = view.Items.ToArray();
         var placements = new[]
@@ -257,7 +336,7 @@ public sealed class ListViewSnapshotAcceptanceTests
         internal ResizeFixture()
         {
             View.AddItem(Item);
-            Root.Add(View);
+            Root.AddChild(View);
             _placements = [
                 new(View.Header, new(0, 0, 170, 28)),
                 new(View.Row(Item)!, new(0, 28, 170, 28)),
@@ -296,7 +375,12 @@ public sealed class ListViewSnapshotAcceptanceTests
             object? fontFamilyRequestIdentity = null, TextAlignment alignment = TextAlignment.Left, FontWeight fontWeight = FontWeight.Normal,
             bool verticalCenter = false) => Texts.Add((text, bounds));
         public void DrawPreparedText(PreparedTextLayout layout, RgbColor foreground, LogicalBounds bounds, TextAlignment alignment = TextAlignment.Left) => throw new NotSupportedException();
-        public void DrawEditableTextLine(string text, double fontSize, RgbColor foreground, LogicalBounds bounds, bool showCaret, string? fontFamily = null, FontWeight fontWeight = FontWeight.Normal) => throw new NotSupportedException();
+        public void DrawEditableTextLine(string text, double fontSize, RgbColor foreground, LogicalBounds bounds, bool showCaret,
+            string? fontFamily, FontWeight fontWeight, RgbColor caretColour, double caretWidth) => throw new NotSupportedException();
+        public void DrawTextEditor(TextEditorGeometry geometry, string text, int anchor, int caret, double scrollX, double scrollY,
+            RgbColor foreground, RgbColor selectionBackground, LogicalBounds bounds, bool hasFocus,
+            TextEditorHighlightingSnapshot? highlightingSnapshot, int caretVisualLine, RgbColor? selectedForeground,
+            RgbColor caretColour, double caretWidth) => throw new NotSupportedException();
 
         private sealed class Scope : IDisposable
         {

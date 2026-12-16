@@ -1,5 +1,6 @@
 using Gubb.Controls;
 using Gubb.Layout;
+using Gubb.Styling;
 using Gubb.Ui;
 using NUnit.Framework;
 
@@ -14,6 +15,8 @@ public sealed class StatusBarHostingLayoutTests
         var fixedPanel = new StatusBarPanel("Fixed", 40);
         var stretchPanel = new StatusBarPanel("Stretch");
         using var status = new StatusBar([fixedPanel, stretchPanel]);
+        var styleRoot = new UiRoot();
+        styleRoot.AddChild(status);
         status.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(320));
         status.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(35));
         status.LocalStyle.Set(LayoutProperties.BorderLeftWidth, LayoutLength.Pixels(3));
@@ -21,6 +24,10 @@ public sealed class StatusBarHostingLayoutTests
         Label stretchLabel = status.InternalChildren.OfType<Label>().Last();
 
         status.SetHostingLayout(vertical: true, borderTop: false, borderBottom: true, borderLeft: false, borderRight: true);
+        Assert.That(status.Classes, Does.Contain("gubb-status-bar-border-bottom"));
+        Assert.That(status.Classes, Does.Contain("gubb-status-bar-border-right"));
+        Assert.That(status.Classes, Does.Not.Contain("gubb-status-bar-border-left"));
+        Assert.That(new StyleResolver().Update(styleRoot), Is.True);
 
         Assert.That(status.LocalStyle.TryGet(LayoutProperties.Direction, out FlexDirection verticalDirection), Is.True);
         Assert.That(verticalDirection, Is.EqualTo(FlexDirection.Column));
@@ -28,10 +35,9 @@ public sealed class StatusBarHostingLayoutTests
         Assert.That(verticalWidth, Is.EqualTo(LayoutLength.Percentage(100)));
         Assert.That(status.LocalStyle.TryGet(LayoutProperties.Height, out LayoutLength verticalHeight), Is.True);
         Assert.That(verticalHeight, Is.EqualTo(LayoutLength.Auto));
-        Assert.That(status.LocalStyle.TryGet(LayoutProperties.BorderBottomWidth, out LayoutLength bottom), Is.True);
-        Assert.That(bottom, Is.EqualTo(LayoutLength.Pixels(1)));
-        Assert.That(status.LocalStyle.TryGet(LayoutProperties.BorderRightWidth, out LayoutLength right), Is.True);
-        Assert.That(right, Is.EqualTo(LayoutLength.Pixels(1)));
+        AssertResolvedBorder(status, LayoutProperties.BorderBottomWidth, LayoutLength.Pixels(1));
+        AssertResolvedBorder(status, LayoutProperties.BorderRightWidth, LayoutLength.Pixels(1));
+        AssertResolvedBorder(status, LayoutProperties.BorderLeftWidth, LayoutLength.Pixels(3));
         Assert.That(stretchLabel.LocalStyle.TryGet(LayoutProperties.FlexBasis, out LayoutLength verticalBasis), Is.True);
         Assert.That(verticalBasis, Is.EqualTo(LayoutLength.Auto));
         Assert.That(stretchLabel.LocalStyle.TryGet(LayoutProperties.FlexGrow, out double verticalGrow), Is.True);
@@ -40,15 +46,17 @@ public sealed class StatusBarHostingLayoutTests
         Assert.That(verticalShrink, Is.EqualTo(0));
 
         status.SetHostingLayout(vertical: false, borderTop: true, borderBottom: false, borderLeft: true, borderRight: false);
+        Assert.That(status.Classes, Does.Contain("gubb-status-bar-border-top"));
+        Assert.That(status.Classes, Does.Contain("gubb-status-bar-border-left"));
+        Assert.That(status.Classes, Does.Not.Contain("gubb-status-bar-border-bottom"));
+        Assert.That(new StyleResolver().Update(styleRoot), Is.True);
 
         Assert.That(status.LocalStyle.TryGet(LayoutProperties.Direction, out FlexDirection horizontalDirection), Is.True);
         Assert.That(horizontalDirection, Is.EqualTo(FlexDirection.Row));
         Assert.That(status.LocalStyle.TryGet(LayoutProperties.Height, out LayoutLength horizontalHeight), Is.True);
         Assert.That(horizontalHeight, Is.EqualTo(LayoutLength.Percentage(100)));
-        Assert.That(status.LocalStyle.TryGet(LayoutProperties.BorderTopWidth, out LayoutLength top), Is.True);
-        Assert.That(top, Is.EqualTo(LayoutLength.Pixels(1)));
-        Assert.That(status.LocalStyle.TryGet(LayoutProperties.BorderLeftWidth, out LayoutLength left), Is.True);
-        Assert.That(left, Is.EqualTo(LayoutLength.Pixels(1)));
+        AssertResolvedBorder(status, LayoutProperties.BorderTopWidth, LayoutLength.Pixels(1));
+        AssertResolvedBorder(status, LayoutProperties.BorderLeftWidth, LayoutLength.Pixels(3));
         Assert.That(stretchLabel.LocalStyle.TryGet(LayoutProperties.FlexBasis, out LayoutLength horizontalBasis), Is.True);
         Assert.That(horizontalBasis, Is.EqualTo(LayoutLength.Pixels(0)));
         Assert.That(stretchLabel.LocalStyle.TryGet(LayoutProperties.FlexGrow, out double horizontalGrow), Is.True);
@@ -59,6 +67,9 @@ public sealed class StatusBarHostingLayoutTests
         Assert.That(fixedBasis, Is.EqualTo(LayoutLength.Pixels(40)));
 
         status.RestoreHostStyle();
+        Assert.That(status.Classes, Does.Not.Contain("gubb-status-bar-border-top"));
+        Assert.That(status.Classes, Does.Not.Contain("gubb-status-bar-border-left"));
+        Assert.That(new StyleResolver().Update(styleRoot), Is.True);
 
         Assert.That(status.LocalStyle.TryGet(LayoutProperties.Width, out LayoutLength restoredWidth), Is.True);
         Assert.That(restoredWidth, Is.EqualTo(LayoutLength.Pixels(320)));
@@ -72,5 +83,16 @@ public sealed class StatusBarHostingLayoutTests
         Assert.That(restoredBasis, Is.EqualTo(LayoutLength.Pixels(0)));
         Assert.That(stretchLabel.LocalStyle.TryGet(LayoutProperties.FlexShrink, out double restoredShrink), Is.True);
         Assert.That(restoredShrink, Is.EqualTo(1));
+        Assert.That(styleRoot.RemoveChild(status), Is.True);
     }
+
+    private static void AssertResolvedBorder(StatusBar status, StyleProperty<LayoutLength> property,
+        LayoutLength expected)
+    {
+        Assert.That(status.TryGetEffectiveStyle(property, out EffectiveStyle<LayoutLength> effective), Is.True);
+        Assert.That(effective.Value, Is.EqualTo(expected));
+        if (expected == LayoutLength.Pixels(1))
+            Assert.That(effective.Source.Origin, Is.EqualTo(StyleOrigin.Framework));
+    }
+
 }

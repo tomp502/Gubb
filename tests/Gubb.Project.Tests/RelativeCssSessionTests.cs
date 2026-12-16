@@ -228,32 +228,72 @@ public sealed class RelativeCssSessionTests
     }
 
     [Test]
-    public void SyncKeepsDirtyOrphanAndItsActiveEditor()
+    public void SyncKeepsSameBasenameDirtyEditorsDistinctAndSelectsAnUnreferencedDraft()
     {
         using var temporary = new TemporaryDirectory();
         string htmlPath = Path.Combine(temporary.Path, "page.html");
-        File.WriteAllText(Path.Combine(temporary.Path, "one.css"), ".one { width: 1px; }");
-        File.WriteAllText(Path.Combine(temporary.Path, "two.css"), ".two { width: 2px; }");
+        string firstDirectory = Path.Combine(temporary.Path, "first");
+        string secondDirectory = Path.Combine(temporary.Path, "second");
+        Directory.CreateDirectory(firstDirectory);
+        Directory.CreateDirectory(secondDirectory);
+        string firstPath = Path.Combine(firstDirectory, "theme.css");
+        string secondPath = Path.Combine(secondDirectory, "theme.css");
+        File.WriteAllText(firstPath, ".first { width: 1px; }");
+        File.WriteAllText(secondPath, ".second { width: 2px; }");
         var session = new RelativeCssSession();
 
         try
         {
-            session.SyncAppliedInputs(Compile(htmlPath, HtmlFor("one.css", "two.css")).Inputs);
-            RelativeCssFile first = session.Files.Single(file => file.Path.EndsWith("one.css", StringComparison.Ordinal));
-            session.SetActivePath(first.Path);
-            first.Editor.Text = ".one { width: 9px; }";
+            session.SyncAppliedInputs(Compile(htmlPath, HtmlFor("first/theme.css", "second/theme.css")).Inputs);
+            RelativeCssFile first = session.Files.Single(file => file.Path == Path.GetFullPath(firstPath));
+            RelativeCssFile second = session.Files.Single(file => file.Path == Path.GetFullPath(secondPath));
+            Assert.That(Path.GetFileName(first.Path), Is.EqualTo(Path.GetFileName(second.Path)));
+            Assert.That(first.Editor, Is.Not.SameAs(second.Editor));
+            Assert.That(first.History, Is.Not.SameAs(second.History));
 
-            IReadOnlyList<RelativeCssFile> removed = session.SyncAppliedInputs(Compile(htmlPath, HtmlFor("two.css")).Inputs);
-
-            Assert.That(removed, Is.Empty);
-            Assert.That(session.Files, Has.Count.EqualTo(2));
-            Assert.That(session.ActiveFile, Is.SameAs(first));
+            const string firstDraft = ".first { width: 9px; }";
+            const string secondDraft = ".second { width: 8px; }";
+            first.Editor.Select(0, first.Editor.Text.Length);
+            first.Editor.ReplaceSelection(firstDraft);
+            second.Editor.Select(0, second.Editor.Text.Length);
+            second.Editor.ReplaceSelection(secondDraft);
             Assert.That(first.IsDirty, Is.True);
-            Assert.That(session.GetDirtyDrafts()[first.Path].Text, Is.EqualTo(".one { width: 9px; }"));
+            Assert.That(second.IsDirty, Is.True);
+            Assert.That(first.History.CanUndo, Is.True);
+            Assert.That(second.History.CanUndo, Is.True);
+            session.SetActivePath(first.Path);
+
+            IReadOnlyList<RelativeCssFile> removed = session.SyncAppliedInputs(
+                Compile(htmlPath, HtmlFor("second/theme.css")).Inputs);
+
+            Assert.That(removed, Is.Empty, "An unreferenced dirty editor remains in the actual file session.");
+            Assert.That(session.Files, Has.Count.EqualTo(2));
+            Assert.That(session.Files.Select(file => file.Path), Is.EquivalentTo(new[] { first.Path, second.Path }));
+            Assert.That(session.ActiveFile, Is.SameAs(first));
+            Assert.That(first.Editor.Text, Is.EqualTo(firstDraft));
+            Assert.That(second.Editor.Text, Is.EqualTo(secondDraft));
+            Assert.That(session.GetDirtyDrafts()[first.Path].Text, Is.EqualTo(firstDraft));
+            Assert.That(session.GetDirtyDrafts()[second.Path].Text, Is.EqualTo(secondDraft));
+
+            session.SetActivePath(second.Path);
+            Assert.That(session.ActiveFile, Is.SameAs(second), "The still-referenced same-basename file remains independently selectable.");
+            second.History.Undo();
+            Assert.That(second.Editor.Text, Is.EqualTo(".second { width: 2px; }"));
+            Assert.That(first.Editor.Text, Is.EqualTo(firstDraft), "Undo remains attached to the second same-basename file.");
+            Assert.That(second.History.CanRedo, Is.True);
+            second.History.Redo();
+            Assert.That(second.Editor.Text, Is.EqualTo(secondDraft));
+            session.SetActivePath(first.Path);
+            Assert.That(session.ActiveFile, Is.SameAs(first), "The removed-reference draft remains selectable from the retained file list.");
+            first.History.Undo();
+            Assert.That(first.Editor.Text, Is.EqualTo(".first { width: 1px; }"));
+            Assert.That(second.Editor.Text, Is.EqualTo(secondDraft), "Undo on the removed-reference file leaves its sibling draft intact.");
+            Assert.That(first.History.CanRedo, Is.True);
+            first.History.Redo();
+            Assert.That(first.Editor.Text, Is.EqualTo(firstDraft));
         }
         finally { DisposeSession(session); }
     }
-
     [Test]
     public void RecoveryMarksInvalidUtf8ReadOnlyThenRestoresUtf8BomState()
     {

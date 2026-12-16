@@ -1,6 +1,9 @@
 using Gubb.Compilation;
+using Gubb.Controls;
 using Gubb.Html;
+using Gubb.Ui;
 using NUnit.Framework;
+using static Gubb.Html.Conformance.AuthoredHtmlLoweringAssertions;
 
 namespace Gubb.Html.Conformance;
 
@@ -68,6 +71,80 @@ public sealed class CssAndPartialSourceConformanceTests
         Assert.That(result.Inputs.All(input => input.BaselineSha256 is { Length: 32 } && !input.IsSuppliedDraft), Is.True);
         Assert.That(result.Description.SourceMap!.Locations.Where(item => item.Kind == CompiledSourceRecordKind.RuleDeclaration)
             .Select(item => item.File).Distinct(), Is.EquivalentTo(new[] { basePath, palettePath }));
+    }
+
+    [Test]
+    public void Relative_pngs_are_embedded_once_for_root_and_partial_icons_before_loading()
+    {
+        using var project = new TemporaryProject();
+        const string html = "<div><img id=\"image\" src=\"../assets/pixel.png\"><button id=\"root-button\" type=\"button\"><img src=\"../assets/pixel.png\" alt=\"\">Root</button><div id=\"card\" data-gubb-include=\"../parts/card.html\"></div></div>";
+        string htmlPath = project.Write("forms/page.html", html);
+        const string partial = "<div><button id=\"partial-button\" type=\"button\"><img src=\"../assets/pixel.png\" alt=\"\">Partial button</button><label id=\"partial-label\"><img src=\"../assets/pixel.png\" alt=\"\">Partial label</label></div>";
+        string partialPath = project.Write("parts/card.html", partial);
+        byte[] pngBytes = Convert.FromBase64String(RetainedPickerAndLayoutConformanceTests.OnePixelPng);
+        string pngPath = Path.Combine(project.Root, "assets", "pixel.png");
+        Directory.CreateDirectory(Path.GetDirectoryName(pngPath)!);
+        File.WriteAllBytes(pngPath, pngBytes);
+        IReadOnlyList<RelativeImageInput>? imageInputsRead = null;
+
+        var result = CompileRelative(htmlPath, project.Root, imageInputsRead: inputs => imageInputsRead = inputs);
+        CompiledUiDescription decoded = RoundTrip(result.Description);
+
+        Assert.That(result.HtmlPartials.Select(input => input.Path), Is.EqualTo(new[] { partialPath }));
+        Assert.That(imageInputsRead, Has.Count.EqualTo(1));
+        Assert.That(imageInputsRead![0].Path, Is.EqualTo(pngPath));
+        Assert.That(imageInputsRead[0].Format, Is.EqualTo(RelativeImageFormat.Png));
+        Assert.That(imageInputsRead[0].Payload, Is.EqualTo(RetainedPickerAndLayoutConformanceTests.OnePixelPng));
+        Assert.That(imageInputsRead[0].SourceByteCount, Is.EqualTo(pngBytes.Length));
+        Assert.That(StringProperty(Node(decoded, "image"), "png-base64"),
+            Is.EqualTo(RetainedPickerAndLayoutConformanceTests.OnePixelPng));
+        foreach (string id in new[] { "image", "root-button", "partial-button", "partial-label" })
+        {
+            string property = id == "image" ? "png-base64" : "icon-png";
+            byte[] embeddedBytes = Convert.FromBase64String(StringProperty(Node(decoded, id), property));
+            Assert.That(embeddedBytes, Is.EqualTo(pngBytes), $"{id} retains the independently supplied PNG bytes");
+        }
+
+        File.Delete(pngPath);
+        using PreparedUi prepared = CompiledUiLoader.Prepare(decoded);
+        Image image = prepared.Instance.Find<Image>("image")!;
+        Button rootButton = prepared.Instance.Find<Button>("root-button")!;
+        UiInstance partialScope = prepared.Instance.FindAll<UiInstance>("card").Single();
+        Button partialButton = partialScope.Find<Button>("partial-button")!;
+        Label partialLabel = partialScope.Find<Label>("partial-label")!;
+
+        Assert.That((image.Source!.Width, image.Source!.Height), Is.EqualTo((1, 1)));
+        Assert.That(rootButton.Caption, Is.EqualTo("Root"));
+        Assert.That(rootButton.Icon, Is.TypeOf<Gubb.Assets.RasterImage>());
+        Gubb.Assets.RasterImage rootIcon = (Gubb.Assets.RasterImage)rootButton.Icon!;
+        Assert.That((rootIcon.Width, rootIcon.Height), Is.EqualTo((1, 1)));
+        Assert.That(partialButton.Caption, Is.EqualTo("Partial button"));
+        Assert.That(partialButton.Icon, Is.TypeOf<Gubb.Assets.RasterImage>());
+        Gubb.Assets.RasterImage partialButtonIcon = (Gubb.Assets.RasterImage)partialButton.Icon!;
+        Assert.That((partialButtonIcon.Width, partialButtonIcon.Height), Is.EqualTo((1, 1)));
+        Assert.That(partialLabel.Text, Is.EqualTo("Partial label"));
+        Assert.That(partialLabel.Icon, Is.TypeOf<Gubb.Assets.RasterImage>());
+        Gubb.Assets.RasterImage partialLabelIcon = (Gubb.Assets.RasterImage)partialLabel.Icon!;
+        Assert.That((partialLabelIcon.Width, partialLabelIcon.Height), Is.EqualTo((1, 1)));
+    }
+
+    [Test]
+    public void Relative_png_root_escape_reports_source_before_reading_outside_file()
+    {
+        using var project = new TemporaryProject();
+        string outsideName = Path.GetFileName(project.Root) + "-outside.png";
+        string reference = "../../" + outsideName;
+        string html = $"<div><label id=\"image\"><img src=\"{reference}\" alt=\"\">Outside</label></div>";
+        string htmlPath = project.Write("forms/page.html", html);
+        string outsidePath = Path.GetFullPath(Path.Combine(project.Root, "..", outsideName));
+        Assert.That(File.Exists(outsidePath), Is.False);
+
+        HtmlCompilationException error = Assert.Throws<HtmlCompilationException>(() => CompileRelative(htmlPath, project.Root))!;
+
+        Assert.That((error.File, error.Line, error.Column),
+            Is.EqualTo((htmlPath, 1, html.IndexOf(reference, StringComparison.Ordinal) + 1)));
+        Assert.That(error.Message, Does.Contain("escapes the project root"));
+        Assert.That(File.Exists(outsidePath), Is.False);
     }
 
     [Test]
@@ -186,7 +263,15 @@ public sealed class CssAndPartialSourceConformanceTests
         Assert.That(generated, Does.Contain("model_0 = model.ShippingAddress ??"));
         Assert.That(generated, Does.Contain("global::Samples.AddressModel model_1;"));
         Assert.That(generated, Does.Contain("model_1 = model.BillingAddress ??"));
-        Assert.That(generated, Does.Contain("UiBinding.BindText(partialTarget_1_1"));
+        int billingAttachStart = generated.IndexOf("private static void AttachPartial_billing(", StringComparison.Ordinal);
+        Assert.That(billingAttachStart, Is.GreaterThanOrEqualTo(0));
+        int billingAttachEnd = generated.IndexOf("\n    private static ", billingAttachStart + 1, StringComparison.Ordinal);
+        Assert.That(billingAttachEnd, Is.GreaterThan(billingAttachStart));
+        string billingAttach = generated[billingAttachStart..billingAttachEnd];
+        Assert.That(billingAttach, Does.Contain("FindAll<global::Gubb.Ui.UiInstance>(\"billing\")"));
+        Assert.That(billingAttach, Does.Contain("scope.Find<global::Gubb.Controls.TextBox>(\"street\")"));
+        Assert.That(billingAttach, Does.Contain("UiBinding.BindTextOwned(target_1, model, \"Street\", m => m.Street, (m, v) => m.Street = v,"));
+        Assert.That(billingAttach, Does.Contain("state.SetPartial(\"partial:billing\", model)"));
         Assert.That(generated, Does.Not.Contain("partialTarget_2_"));
         Assert.That(generated.IndexOf("GeneratedBindingCapture.Capture(form, scopes_0[0]", StringComparison.Ordinal),
             Is.LessThan(generated.IndexOf("model.ShippingAddress", StringComparison.Ordinal)));
@@ -285,9 +370,10 @@ public sealed class CssAndPartialSourceConformanceTests
 
     private static (CompiledUiDescription Description, IReadOnlyList<RelativeCssInput> Inputs,
         IReadOnlyList<RelativeHtmlPartialInput> HtmlPartials, IReadOnlyList<HtmlPartialNodeMetadata> PartialNodes) CompileRelative(
-        string htmlPath, string projectRoot, IReadOnlyDictionary<string, RelativeCssDraft>? drafts = null, bool requireDrafts = false)
+        string htmlPath, string projectRoot, IReadOnlyDictionary<string, RelativeCssDraft>? drafts = null, bool requireDrafts = false,
+        Action<IReadOnlyList<RelativeImageInput>>? imageInputsRead = null)
         => HtmlUiCompiler.CompileWithRelativeCss(File.ReadAllText(htmlPath), htmlPath, true,
-            resolvedCssDrafts: drafts, requireResolvedCssDrafts: requireDrafts, projectRoot: projectRoot);
+            resolvedCssDrafts: drafts, requireResolvedCssDrafts: requireDrafts, projectRoot: projectRoot, imageInputsRead: imageInputsRead);
 
     private sealed class TemporaryProject : IDisposable
     {

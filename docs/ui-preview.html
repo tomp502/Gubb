@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <script src="theme.js"></script>
+  <title>Show a second document in a UiPreview — Gubb 0.8.1</title>
+  <link rel="stylesheet" href="docs.css">
+  <link rel="stylesheet" href="code.css">
+  <script src="code.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8.1</a></header>
+  <div class="docs-layout">
+    <nav class="docs-nav" aria-label="Documentation">
+      <a href="index.html">Docs home</a>
+      <a href="api/index.html">API reference</a>
+      <details class="guide-menu" open>
+        <summary>Guides</summary>
+        <details class="guide-group">
+          <summary>Get started</summary>
+          <a href="first-application.html">Your first Gubb app</a>
+          <a href="form-authoring.html">Three ways to build a form</a>
+          <a href="layout.html">Let the form resize</a>
+          <a href="settings-form.html">Settings form</a>
+          <a href="calculator.html">Calculator</a>
+          <a href="build-and-distribute.html">Build and distribute</a>
+        </details>
+        <details class="guide-group">
+          <summary>Basics</summary>
+          <a href="button.html">Button</a>
+          <a href="label.html">Label</a>
+          <a href="link-label.html">LinkLabel</a>
+          <a href="check-box.html">CheckBox</a>
+          <a href="radio-button.html">RadioButton</a>
+          <a href="toggle-button.html">ToggleButton</a>
+        </details>
+        <details class="guide-group">
+          <summary>Text &amp; input</summary>
+          <a href="text-box.html">TextBox</a>
+          <a href="text-editor.html">TextEditor</a>
+          <a href="numeric-up-down.html">NumericUpDown</a>
+          <a href="domain-up-down.html">DomainUpDown</a>
+          <a href="combo-box.html">ComboBox</a>
+          <a href="drop-down-list.html">DropDownList</a>
+          <a href="date-picker.html">DatePicker</a>
+          <a href="calendar.html">Calendar</a>
+          <a href="time-picker.html">TimePicker</a>
+          <a href="colour-field.html">ColourField</a>
+          <a href="colour-picker.html">ColourPicker</a>
+          <a href="slider.html">Slider</a>
+        </details>
+        <details class="guide-group">
+          <summary>Lists &amp; data</summary>
+          <a href="list-box.html">ListBox</a>
+          <a href="list-view.html">ListView</a>
+          <a href="tree-view.html">TreeView</a>
+          <a href="data-grid.html">DataGrid</a>
+          <a href="property-grid.html">PropertyGrid</a>
+        </details>
+        <details class="guide-group">
+          <summary>Display &amp; commands</summary>
+          <a href="progress-bar.html">ProgressBar</a>
+          <a href="image.html">Image</a>
+          <a href="rectangle.html">Rectangle</a>
+          <a href="rich-text-view.html">RichTextView</a>
+          <a href="tool-bar.html">ToolBar</a>
+          <a href="status-bar.html">StatusBar</a>
+          <a href="bar-chart.html">BarChart</a>
+        </details>
+        <details class="guide-group" open>
+          <summary>Containers &amp; custom views</summary>
+          <a href="tab-view.html">TabView</a>
+          <a href="group-box.html">GroupBox</a>
+          <a href="expander.html">Expander</a>
+          <a href="split-container.html">SplitContainer</a>
+          <a href="scroll-panel.html">ScrollPanel</a>
+          <a href="scroll-bar.html">ScrollBar</a>
+          <a href="scroll-viewport.html">ScrollViewport</a>
+          <a href="custom-control.html">CustomControl</a>
+          <a href="ui-file-browser.html">UiFileBrowser</a>
+          <a href="ui-preview.html" aria-current="page">UiPreview</a>
+          <a href="vulkan-canvas-control.html">VulkanCanvasControl</a>
+          <a href="hosted-vulkan-control.html">HostedVulkanControl</a>
+        </details>
+        <details class="guide-group">
+          <summary>Application guides</summary>
+          <a href="components.html">Components</a>
+          <a href="events.html">Events</a>
+          <a href="binding.html">Binding</a>
+          <a href="styling.html">Styling</a>
+          <a href="themes-and-frames.html">Themes and frames</a>
+          <a href="windows.html">Windows</a>
+          <a href="designer.html">Designer</a>
+          <a href="testing.html">Testing with UiPilot</a>
+          <a href="recipes.html">Application recipes</a>
+          <a href="compiled-format.html">Compiled form format</a>
+          <a href="reference.html">Quick reference</a>
+        </details>
+      </details>
+    </nav>
+    <main id="content" tabindex="-1"><article>
+<h1>Show a second document in a UiPreview</h1>
+<p class="lede">Use a preview to select elements in a document without opening a second application window. The Designer uses this to connect a click in the document to an edit in the host.</p>
+
+<h2>Keep the two roots separate</h2>
+<p>In a Vulkan-hosted window, prepare a fresh document on the UI thread. Use the same <code>UiRendering</code> for the window and preview. Here <code>hostRoot</code> is the outer form’s automatic layout root.</p>
+<pre><code class="language-csharp">UiRendering rendering = VulkanHosting.CreateRendering();
+var document = new UiRoot();
+var title = new Label { Text = "Build settings" };
+document.AddChild(title);
+var preview = rendering.CreatePreview(document,
+    new LogicalBounds(0, 0, 480, 300));
+preview.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(480));
+preview.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(300));
+preview.ElementClicked += (_, e) =&gt; preview.HighlightedElement = e.Element;
+hostRoot.AddChild(preview);</code></pre>
+<p>Use <code>Gubb.Hosting</code>, <code>Gubb.Hosting.Vulkan</code>, <code>Gubb.Controls</code>, <code>Gubb.Ui</code> and <code>Gubb.Layout</code>. Pass <code>rendering</code> into the host’s <code>CreateContext</code>. The outer layout sets the space on screen. <code>preview.SetViewport(new LogicalBounds(0, 0, 400, 300))</code> changes the document’s layout area.</p>
+<h2>Mark an insertion and replace the document</h2>
+<pre><code class="language-csharp">preview.SetInsertionHint(document, title);
+// When the next document is ready:
+var next = new UiRoot();
+next.AddChild(new Label { Text = "Release settings" });
+preview.SetInsertionHint(null);
+preview.HighlightedElement = null;
+UiRoot previous = preview.ReplaceContent(next);
+previous.Dispose();</code></pre>
+<p>The marker after the title does not insert a control. Your application edits the source and supplies the replacement. Only use live elements from the current document for hints or highlighting. After a successful replacement the old root belongs to you. When the preview is disposed it also detaches its current root, so keep and dispose that document when finished.</p>
+<p class="note-box"><strong>N.B.</strong> A Vulkan preview needs a Vulkan parent window. You cannot embed a window-bound Vulkan canvas or hosted drawing control inside the preview.</p>
+<figure><img src="assets/02-designer-counter-preview.png" alt="Gubb Designer with the Increment button selected in the Counter preview"><figcaption>Gubb Designer with the Increment button selected in the Counter preview</figcaption></figure>
+<p class="note-box"><strong>N.B.</strong> Gubb XAML has no <code>UiPreview</code> element. Create it in C# with a renderer and a separate root.</p>
+<h2>Related reading</h2>
+<p>See <a href="designer.html">editing a form</a> and the <a href="https://github.com/tomp502/Gubb/blob/main/tools/Gubb.Designer/Program.cs">Designer source</a>. See the <a href="api/Gubb.Hosting.UiPreview.html">UiPreview API</a> for member details.</p>
+    </article></main>
+    <footer>Gubb 0.8.1 · APIs and compiled form formats may change.</footer>
+  </div>
+</body>
+</html>

@@ -6,17 +6,118 @@ using Gubb.Ui;
 namespace Gubb.Controls;
 
 /// <summary>A fixed row of text panels.</summary>
-/// <remarks>The labels and text runs are owned implementation details; do not mutate them through the inherited child tree.</remarks>
-public sealed class StatusBar : UiElement
+/// <remarks>The labels and text runs are owned implementation details; do not mutate them through the inherited child tree.
+/// Hosted edge borders can be styled with <c>.gubb-status-bar-border-top</c>,
+/// <c>.gubb-status-bar-border-right</c>, <c>.gubb-status-bar-border-bottom</c>, and
+/// <c>.gubb-status-bar-border-left</c>.</remarks>
+public class StatusBar : UiElement
 {
+    internal override string TestingControlKind => "StatusBar";
+    internal override bool AddFrameworkStyleContribution(UiElement element, StyleResolver.FrameworkStyleContribution contribution)
+    {
+        if (ReferenceEquals(element, this))
+        {
+            contribution.Discover(LayoutProperties.Display);
+            contribution.Discover(LayoutProperties.Direction);
+            contribution.Discover(LayoutProperties.AlignItems);
+            contribution.Discover(LayoutProperties.FlexShrink);
+            contribution.Discover(LayoutProperties.BoxSizing);
+            contribution.Discover(LayoutProperties.Height);
+            contribution.Discover(LayoutProperties.MinHeight);
+            contribution.Discover(LayoutProperties.PaddingLeft);
+            contribution.Discover(LayoutProperties.PaddingRight);
+            contribution.Discover(LayoutProperties.PaddingTop);
+            contribution.Discover(LayoutProperties.PaddingBottom);
+            contribution.Discover(LayoutProperties.Gap);
+            contribution.Discover(LayoutProperties.BorderTopWidth);
+            contribution.Discover(LayoutProperties.BorderTopStyle);
+            contribution.Discover(LayoutProperties.BorderRightWidth);
+            contribution.Discover(LayoutProperties.BorderRightStyle);
+            contribution.Discover(LayoutProperties.BorderBottomWidth);
+            contribution.Discover(LayoutProperties.BorderBottomStyle);
+            contribution.Discover(LayoutProperties.BorderLeftWidth);
+            contribution.Discover(LayoutProperties.BorderLeftStyle);
+            contribution.Discover(LayoutProperties.BorderTopColor);
+            contribution.Discover(LayoutProperties.BorderBottomColor);
+            contribution.Discover(LayoutProperties.BorderLeftColor);
+            contribution.Discover(LayoutProperties.BorderRightColor);
+            contribution.Add(FrameworkStyleDefaults.StatusBarDisplay);
+            contribution.Add(FrameworkStyleDefaults.StatusBarDirection);
+            contribution.Add(FrameworkStyleDefaults.StatusBarAlignItems);
+            contribution.Add(FrameworkStyleDefaults.StatusBarFlexShrink);
+            contribution.Add(FrameworkStyleDefaults.StatusBarBoxSizing);
+            contribution.Add(FrameworkStyleDefaults.StatusBarHeight);
+            contribution.Add(FrameworkStyleDefaults.StatusBarMinHeight);
+            contribution.Add(FrameworkStyleDefaults.StatusBarPaddingLeft);
+            contribution.Add(FrameworkStyleDefaults.StatusBarPaddingRight);
+            contribution.Add(FrameworkStyleDefaults.StatusBarPaddingTop);
+            contribution.Add(FrameworkStyleDefaults.StatusBarPaddingBottom);
+            contribution.AddProperty(FrameworkStyleDefaults.StatusBarGap);
+            if (HasClass(TopBorderClass))
+            {
+                contribution.Add(FrameworkStyleDefaults.StatusBarBorderTopWidth);
+                contribution.Add(FrameworkStyleDefaults.StatusBarBorderTopStyle);
+            }
+            else if (_hostClassRestore is null)
+            {
+                contribution.Add(FrameworkStyleDefaults.StatusBarTopBorderWidth);
+                contribution.Add(FrameworkStyleDefaults.StatusBarTopBorderStyle);
+            }
+            if (HasClass(RightBorderClass))
+            {
+                contribution.Add(FrameworkStyleDefaults.StatusBarBorderRightWidth);
+                contribution.Add(FrameworkStyleDefaults.StatusBarBorderRightStyle);
+            }
+            if (HasClass(BottomBorderClass))
+            {
+                contribution.Add(FrameworkStyleDefaults.StatusBarBorderBottomWidth);
+                contribution.Add(FrameworkStyleDefaults.StatusBarBorderBottomStyle);
+            }
+            if (HasClass(LeftBorderClass))
+            {
+                contribution.Add(FrameworkStyleDefaults.StatusBarBorderLeftWidth);
+                contribution.Add(FrameworkStyleDefaults.StatusBarBorderLeftStyle);
+            }
+            contribution.Add(FrameworkStyleDefaults.StatusBarTopEdgeColor);
+            contribution.Add(FrameworkStyleDefaults.StatusBarBottomEdgeColor);
+            contribution.Add(FrameworkStyleDefaults.StatusBarLeftSeparatorColor);
+            contribution.Add(FrameworkStyleDefaults.StatusBarRightSeparatorColor);
+        }
+        else if (element is Label label && _rows.Any(row => ReferenceEquals(row.Label, label)))
+        {
+            contribution.Discover(LayoutProperties.Display);
+            contribution.Discover(LayoutProperties.BoxSizing);
+            contribution.Discover(LayoutProperties.Height);
+            contribution.Discover(LayoutProperties.MinHeight);
+            contribution.Discover(StyleProperties.FontSize);
+            contribution.Add(FrameworkStyleDefaults.StatusBarPanelDisplay);
+            contribution.Add(FrameworkStyleDefaults.StatusBarPanelBoxSizing);
+            contribution.Add(FrameworkStyleDefaults.StatusBarPanelHeight);
+            contribution.Add(FrameworkStyleDefaults.StatusBarPanelMinHeight);
+            contribution.Add(FrameworkStyleDefaults.StatusBarPanelFontSize);
+        }
+        return false;
+    }
+
     internal const string PanelClassName = "gubb-status-bar-panel";
+    private const string TopBorderClass = "gubb-status-bar-border-top";
+    private const string RightBorderClass = "gubb-status-bar-border-right";
+    private const string BottomBorderClass = "gubb-status-bar-border-bottom";
+    private const string LeftBorderClass = "gubb-status-bar-border-left";
     internal static StatusBarLayoutMetrics LayoutMetrics => FrameworkStyleDefaults.StatusBarMetrics;
     private readonly List<StatusBarRow> _rows = [];
     private readonly Dictionary<StatusBarPanel, StatusBarRow> _rowsByPanel = new(ReferenceEqualityComparer.Instance);
     private ReadOnlyCollection<StatusBarPanel> _panels = Array.AsReadOnly(Array.Empty<StatusBarPanel>());
     private bool _partsReleased;
     private List<Action>? _hostStyleRestore;
+    private string[]? _hostClassRestore;
 
+    /// <summary>Creates a status bar from one or more text panels.</summary>
+    /// <param name="panels">Panels in display order. Only the final panel may omit its fixed width.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="panels"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">There are no panels, a panel is null or repeated, or a non-final panel has no fixed width.</exception>
+    /// <exception cref="InvalidOperationException">A panel already belongs to another status bar or is claimed while the sequence is being enumerated.</exception>
+    /// <remarks>Panels are owned by this bar until it is disposed; their text and width are exposed through <see cref="Panels"/>.</remarks>
     public StatusBar(IEnumerable<StatusBarPanel> panels)
     {
         ArgumentNullException.ThrowIfNull(panels);
@@ -31,12 +132,19 @@ public sealed class StatusBar : UiElement
             StatusBarRow row = CreateRow(panel, index == snapshot.Length - 1);
             _rows.Add(row);
             _rowsByPanel.Add(panel, row);
-            Add(row.Label);
+            AddChild(row.Label);
         }
         foreach (StatusBarPanel panel in snapshot) panel.Claim(this);
-        RegisterBeforeDispose(ReleasePanels);
+        RegisterBeforeDisposeCallback(ReleasePanels);
     }
 
+    /// <summary>Initialises a derived status bar from panel data in a compiled control construction.</summary>
+    /// <param name="construction">The construction supplied by the compiled-control factory.</param>
+    protected StatusBar(Gubb.Compilation.CompiledControlConstruction construction)
+        : this(construction.GetData<StatusBarCompiledModel>().Panels.Select(panel => new StatusBarPanel(panel.Text, panel.Width))) { }
+
+    /// <summary>Gets the panels in display order as a read-only snapshot.</summary>
+    /// <remarks>The panels remain owned by this bar while it is alive.</remarks>
     public IReadOnlyList<StatusBarPanel> Panels
     {
         get { VerifyPublicAccess(); return _panels; }
@@ -44,10 +152,6 @@ public sealed class StatusBar : UiElement
 
     internal void SetHostingLayout(bool vertical, bool borderTop, bool borderBottom,
         bool borderLeft, bool borderRight)
-        => SetHostingLayout(vertical, borderTop, borderBottom, borderLeft, borderRight, LayoutMetrics);
-
-    internal void SetHostingLayout(bool vertical, bool borderTop, bool borderBottom,
-        bool borderLeft, bool borderRight, StatusBarLayoutMetrics metrics)
     {
         VerifyPublicAccess();
         RestoreHostStyle();
@@ -57,14 +161,6 @@ public sealed class StatusBar : UiElement
         Save(LocalStyle, LayoutProperties.MinWidth, restore);
         Save(LocalStyle, LayoutProperties.Height, restore);
         Save(LocalStyle, LayoutProperties.MinHeight, restore);
-        Save(LocalStyle, LayoutProperties.BorderTopWidth, restore);
-        Save(LocalStyle, LayoutProperties.BorderBottomWidth, restore);
-        Save(LocalStyle, LayoutProperties.BorderLeftWidth, restore);
-        Save(LocalStyle, LayoutProperties.BorderRightWidth, restore);
-        Save(LocalStyle, LayoutProperties.BorderTopStyle, restore);
-        Save(LocalStyle, LayoutProperties.BorderBottomStyle, restore);
-        Save(LocalStyle, LayoutProperties.BorderLeftStyle, restore);
-        Save(LocalStyle, LayoutProperties.BorderRightStyle, restore);
         foreach (StatusBarRow row in _rows)
         {
             Save(row.Label.LocalStyle, LayoutProperties.FlexBasis, restore);
@@ -72,19 +168,17 @@ public sealed class StatusBar : UiElement
             Save(row.Label.LocalStyle, LayoutProperties.FlexShrink, restore);
         }
         _hostStyleRestore = restore;
+        _hostClassRestore = Classes.ToArray();
+        SetClasses(_hostClassRestore.Concat(
+            (borderTop ? new[] { TopBorderClass } : Array.Empty<string>())
+            .Concat(borderRight ? new[] { RightBorderClass } : Array.Empty<string>())
+            .Concat(borderBottom ? new[] { BottomBorderClass } : Array.Empty<string>())
+            .Concat(borderLeft ? new[] { LeftBorderClass } : Array.Empty<string>())));
         LocalStyle.Set(LayoutProperties.Direction, vertical ? FlexDirection.Column : FlexDirection.Row);
         LocalStyle.Set(LayoutProperties.Width, vertical ? LayoutLength.Percentage(100) : LayoutLength.Auto);
         LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(0));
         LocalStyle.Set(LayoutProperties.Height, vertical ? LayoutLength.Auto : LayoutLength.Percentage(100));
         LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(0));
-        LocalStyle.Set(LayoutProperties.BorderTopWidth, LayoutLength.Pixels(borderTop ? metrics.BorderWidth : 0));
-        LocalStyle.Set(LayoutProperties.BorderBottomWidth, LayoutLength.Pixels(borderBottom ? metrics.BorderWidth : 0));
-        LocalStyle.Set(LayoutProperties.BorderLeftWidth, LayoutLength.Pixels(borderLeft ? metrics.BorderWidth : 0));
-        LocalStyle.Set(LayoutProperties.BorderRightWidth, LayoutLength.Pixels(borderRight ? metrics.BorderWidth : 0));
-        LocalStyle.Set(LayoutProperties.BorderTopStyle, borderTop ? LayoutBorderStyle.Solid : LayoutBorderStyle.None);
-        LocalStyle.Set(LayoutProperties.BorderBottomStyle, borderBottom ? LayoutBorderStyle.Solid : LayoutBorderStyle.None);
-        LocalStyle.Set(LayoutProperties.BorderLeftStyle, borderLeft ? LayoutBorderStyle.Solid : LayoutBorderStyle.None);
-        LocalStyle.Set(LayoutProperties.BorderRightStyle, borderRight ? LayoutBorderStyle.Solid : LayoutBorderStyle.None);
         if (vertical)
             foreach (StatusBarRow row in _rows)
             {
@@ -105,6 +199,11 @@ public sealed class StatusBar : UiElement
         if (_hostStyleRestore is not { } restore) return;
         _hostStyleRestore = null;
         for (int index = restore.Count - 1; index >= 0; index--) restore[index]();
+        if (_hostClassRestore is { } classes)
+        {
+            _hostClassRestore = null;
+            SetClasses(classes);
+        }
     }
 
     internal void VerifyPanelAccess(StatusBarPanel panel)
@@ -146,7 +245,7 @@ public sealed class StatusBar : UiElement
         }
 
         var caption = new UiText(panel.TextCore);
-        label.Add(caption);
+        label.AddChild(caption);
         return new StatusBarRow(panel, label, caption);
     }
 
@@ -187,10 +286,10 @@ public sealed class StatusBar : UiElement
         _rows.Clear();
     }
 
-    protected override void DisposeCore()
+    internal override void ReleaseOwnedResources()
     {
         ReleasePanels();
-        base.DisposeCore();
+        base.ReleaseOwnedResources();
     }
 
     private sealed record StatusBarRow(StatusBarPanel Panel, Label Label, UiText Caption);
@@ -230,13 +329,20 @@ internal readonly record struct StatusBarLayoutMetrics(double BandExtent, double
     }
 }
 
-/// <summary>A text panel owned by at most one <see cref="StatusBar"/>.</summary>
+/// <summary>Single-line text and optional fixed width for one <see cref="StatusBar"/> panel.</summary>
+/// <remarks>A panel can belong to only one bar at a time. The bar releases its panels when disposed.</remarks>
 public sealed class StatusBarPanel
 {
     private string _text;
     private readonly double? _width;
     private StatusBar? _owner;
 
+    /// <summary>Creates a panel with the supplied text and optional fixed width.</summary>
+    /// <param name="text">The single-line text displayed in the panel.</param>
+    /// <param name="width">An optional finite, positive width in logical pixels. Omit it only for the final panel in a bar.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="text"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="text"/> is not single-line well-formed UTF-16.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="width"/> is supplied but is not finite and positive.</exception>
     public StatusBarPanel(string text, double? width = null)
     {
         ValidateText(text, nameof(text));
@@ -246,6 +352,10 @@ public sealed class StatusBarPanel
         _width = width;
     }
 
+    /// <summary>Gets or sets the panel's single-line text.</summary>
+    /// <remarks>When the panel belongs to a bar, changing the text updates its displayed label.</remarks>
+    /// <exception cref="ArgumentNullException">The assigned text is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">The text is not single-line well-formed UTF-16.</exception>
     public string Text
     {
         get { VerifyAccess(); return _text; }
@@ -257,6 +367,8 @@ public sealed class StatusBarPanel
         }
     }
 
+    /// <summary>Gets the optional fixed width in logical pixels.</summary>
+    /// <remarks>The width cannot be changed after construction. A panel without a width must be the final panel in its bar.</remarks>
     public double? Width { get { VerifyAccess(); return _width; } }
 
     internal string TextCore => _text;

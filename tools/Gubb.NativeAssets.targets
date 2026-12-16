@@ -1,0 +1,22 @@
+<Project>
+  <PropertyGroup>
+    <GubbNativeAssetsTargetsImported>true</GubbNativeAssetsTargetsImported>
+  </PropertyGroup>
+
+  <Target Name="FilterGubbNativeAssets" AfterTargets="ResolvePackageAssets" BeforeTargets="ResolveLockFileCopyLocalFiles">
+    <ItemGroup Condition="'$(GubbIncludeNativeDebugSymbols)' != 'true'">
+      <NativeCopyLocalItems Remove="@(NativeCopyLocalItems)" Condition="('%(NativeCopyLocalItems.Filename)%(NativeCopyLocalItems.Extension)' == 'libSkiaSharp.pdb' or '%(NativeCopyLocalItems.Filename)%(NativeCopyLocalItems.Extension)' == 'libHarfBuzzSharp.pdb')" />
+      <RuntimeTargetsCopyLocalItems Remove="@(RuntimeTargetsCopyLocalItems)" Condition="('%(RuntimeTargetsCopyLocalItems.Filename)%(RuntimeTargetsCopyLocalItems.Extension)' == 'libSkiaSharp.pdb' or '%(RuntimeTargetsCopyLocalItems.Filename)%(RuntimeTargetsCopyLocalItems.Extension)' == 'libHarfBuzzSharp.pdb')" />
+    </ItemGroup>
+
+    <ItemGroup Condition="'$(GubbBuildTool)' == 'true' and '$(RuntimeIdentifier)' == '' and '$(RuntimeIdentifiers)' == '' and '$(PlatformTarget)' != 'x86' and '$(PlatformTarget)' != 'arm' and '$(PlatformTarget)' != 'arm64'">
+      <RuntimeTargetsCopyLocalItems Remove="@(RuntimeTargetsCopyLocalItems)" Condition="'%(RuntimeTargetsCopyLocalItems.RuntimeIdentifier)' != 'win-x64' and '%(RuntimeTargetsCopyLocalItems.RuntimeIdentifier)' != 'linux-x64'" />
+      <NativeCopyLocalItems Remove="@(NativeCopyLocalItems)" Condition="'%(NativeCopyLocalItems.RuntimeIdentifier)' != '' and '%(NativeCopyLocalItems.RuntimeIdentifier)' != 'win-x64' and '%(NativeCopyLocalItems.RuntimeIdentifier)' != 'linux-x64'" />
+    </ItemGroup>
+
+    <ItemGroup Condition="'$(GubbNativePackageRuntimeIdentifier)' != '' and '$(RuntimeIdentifier)' == '' and '$(RuntimeIdentifiers)' == '' and '$(PlatformTarget)' != 'x86' and '$(PlatformTarget)' != 'arm' and '$(PlatformTarget)' != 'arm64'">
+      <RuntimeTargetsCopyLocalItems Remove="@(RuntimeTargetsCopyLocalItems)"
+                                    Condition="'%(RuntimeTargetsCopyLocalItems.AssetType)' == 'native' and ('%(RuntimeTargetsCopyLocalItems.NuGetPackageId)' == 'FreeTypeSharp' or $([System.String]::Copy('%(RuntimeTargetsCopyLocalItems.NuGetPackageId)').StartsWith('SkiaSharp.NativeAssets.')) or $([System.String]::Copy('%(RuntimeTargetsCopyLocalItems.NuGetPackageId)').StartsWith('HarfBuzzSharp.NativeAssets.'))) and '%(RuntimeTargetsCopyLocalItems.RuntimeIdentifier)' != '$(GubbNativePackageRuntimeIdentifier)'" />
+    </ItemGroup>
+  </Target>
+</Project>

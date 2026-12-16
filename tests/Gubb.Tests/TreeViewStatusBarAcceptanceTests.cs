@@ -116,7 +116,7 @@ public sealed class TreeViewAppendClearAcceptanceTests
         internal TreeFixture()
         {
             Root.SetThemeStyleSheets([]);
-            Root.Add(Tree);
+            Root.AddChild(Tree);
             Coordinator = new ControlCoordinator(Root, static () => { }, measureText: MeasureText);
             Coordinator.Update(new LogicalBounds(0, 0, 320, 220));
         }
@@ -144,7 +144,7 @@ public sealed class StatusBarPanelAcceptanceTests
         var bar = new StatusBar([first, second, final]);
         var root = new UiRoot();
         root.SetThemeStyleSheets([]);
-        root.Add(bar);
+        root.AddChild(bar);
         var notifications = 0;
         using var coordinator = new ControlCoordinator(root, () => notifications++, measureText: MeasureText);
         coordinator.Update(new LogicalBounds(0, 0, 176, 40));
@@ -153,11 +153,11 @@ public sealed class StatusBarPanelAcceptanceTests
 
         Assert.That(labels, Has.Length.EqualTo(3));
         Assert.That(captions.Select(caption => caption.Text), Is.EqualTo(new[] { "Open", "Line 2", "Ready" }));
-        Assert.That(root.TryGetLayout(bar, out LayoutBox barBox), Is.True);
+        Assert.That(root.TryGetLayoutBounds(bar, out LayoutBox barBox), Is.True);
         Assert.That(barBox.BorderBox.Width, Is.EqualTo(176));
         LayoutBox[] panelBoxes = labels.Select(label =>
         {
-            Assert.That(root.TryGetLayout(label, out LayoutBox box), Is.True);
+            Assert.That(root.TryGetLayoutBounds(label, out LayoutBox box), Is.True);
             return box;
         }).ToArray();
         Assert.That(panelBoxes.All(box => Math.Abs(box.BorderBox.Y - panelBoxes[0].BorderBox.Y) < 0.001), Is.True);
@@ -204,7 +204,7 @@ public sealed class StatusBarPanelAcceptanceTests
         Assert.That(captions[2].Text, Is.EqualTo("Saved \U0001F600"));
         Assert.That(notifications, Is.EqualTo(beforeChange));
 
-        root.Remove(bar);
+        root.RemoveChild(bar);
         bar.Dispose();
         final.Text = "Detached";
         Assert.That(final.Text, Is.EqualTo("Detached"));
@@ -212,7 +212,7 @@ public sealed class StatusBarPanelAcceptanceTests
         Assert.That(reused.Panels.Single(), Is.SameAs(final));
         Assert.That(reused.InternalChildren.OfType<Label>().Single().InternalChildren.OfType<UiText>().Single().Text, Is.EqualTo("Detached"));
 
-        root.Remove(foreignBar);
+        root.RemoveChild(foreignBar);
         foreignBar.Dispose();
         reused.Dispose();
         coordinator.Dispose();

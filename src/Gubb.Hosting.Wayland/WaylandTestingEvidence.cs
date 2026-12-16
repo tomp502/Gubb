@@ -1,4 +1,4 @@
-using Gubb.Testing.Protocol;
+using Gubb.UiPilot.Protocol;
 using Gubb.Platform.Wayland;
 using static Gubb.Platform.Wayland.WaylandProtocol;
 

@@ -39,7 +39,7 @@ public sealed class ColourControlTests
     }
 
     [Test]
-    public void ColourPickerPublishesEventSnapshotAndSynchronisesPartsAfterCallback()
+    public void ColourPickerSynchronisesPartsBeforePublishingEventSnapshot()
     {
         var picker = new ColourPicker(new RgbColor(0, 0, 0));
         var next = new RgbColor(17, 34, 51);
@@ -47,6 +47,7 @@ public sealed class ColourControlTests
         picker.SelectedColourChanged += (_, args) =>
         {
             Assert.That(picker.SelectedColour, Is.EqualTo(next));
+            AssertColourParts(picker, next);
             observed = args;
         };
 
@@ -92,6 +93,31 @@ public sealed class ColourControlTests
         Assert.That(changes[0].OldColour, Is.EqualTo(new RgbColor(10, 20, 30)));
         Assert.That(changes[0].NewColour, Is.EqualTo(new RgbColor(10, 88, 30)));
         AssertColourParts(picker, new RgbColor(10, 88, 30));
+    }
+
+    [Test]
+    public void ColourPicker_disposal_from_selected_colour_handler_stops_channel_notification()
+    {
+        var picker = new ColourPicker(new RgbColor(10, 20, 30));
+        Slider[] sliders = Descendants(picker).OfType<Slider>().ToArray();
+        Slider channel = sliders[1];
+        var changes = new List<ColourPickerSelectedColourChangedEventArgs>();
+        int channelNotifications = 0;
+        picker.SelectedColourChanged += (_, args) =>
+        {
+            changes.Add(args);
+            picker.Dispose();
+        };
+        channel.ValueChanged += (_, _) => channelNotifications++;
+
+        Assert.DoesNotThrow(() => channel.Value = 88);
+
+        Assert.That(changes, Has.Count.EqualTo(1));
+        Assert.That(changes[0].OldColour, Is.EqualTo(new RgbColor(10, 20, 30)));
+        Assert.That(changes[0].NewColour, Is.EqualTo(new RgbColor(10, 88, 30)));
+        Assert.That(picker.IsDisposed, Is.True);
+        Assert.That(sliders, Has.All.Property(nameof(Slider.IsDisposed)).True);
+        Assert.That(channelNotifications, Is.Zero);
     }
 
     [Test]

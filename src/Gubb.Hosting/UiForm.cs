@@ -8,13 +8,27 @@ using Gubb.Ui;
 namespace Gubb.Hosting;
 
 /// <summary>A form-owned action and optional per-opening state queries for an authored menu command.</summary>
+/// <param name="Invoke">The action run when the command is selected.</param>
+/// <param name="IsEnabled">Optional query for whether the command is enabled at menu-open time.</param>
+/// <param name="IsChecked">Optional query for whether the command is checked at menu-open time.</param>
 public sealed record UiMenuCommand(Action<UiWindow> Invoke,
     Func<UiWindow, bool>? IsEnabled = null, Func<UiWindow, bool>? IsChecked = null)
 {
+    /// <summary>Gets the action invoked when the authored menu command is selected.</summary>
     public Action<UiWindow> Invoke { get; } = Invoke ?? throw new ArgumentNullException(nameof(Invoke));
 }
 
+/// <summary>A command's presentation and action captured for one authored menu opening.</summary>
+/// <param name="Invoke">The action for this opening, or null to display the command without an action.</param>
+/// <param name="Caption">Optional caption replacing the authored command caption.</param>
+/// <param name="IsPresent">Whether the authored command appears in this opening.</param>
+/// <param name="IsEnabled">Whether the displayed command can be invoked.</param>
+/// <param name="IsChecked">Whether the command displays as checked.</param>
+public sealed record UiResolvedMenuCommand(Action<UiWindow>? Invoke, string? Caption = null,
+    bool IsPresent = true, bool IsEnabled = true, bool IsChecked = false);
+
 /// <summary>A single-use host for one compiled UI resource and its window.</summary>
+/// <remarks>A form prepares and owns its own root and registered resources, then retires them after its window detaches. A window opened with <see cref="UiContext.OpenWindow(UiContent, UiWindowOptions)"/> instead borrows the application's root.</remarks>
 public abstract class UiForm
 {
     private readonly string _resourceName;
@@ -25,9 +39,13 @@ public abstract class UiForm
     private bool _contentRetired;
     private UiRoot? _root;
     private PreparedUi? _preparedUi;
+    private OwnerModalFormSession? _ownerModalFormSession;
     private readonly List<IDisposable> _ownedResources = [];
     private readonly HashSet<IDisposable> _ownedResourceSet = new(ReferenceEqualityComparer.Instance);
 
+    /// <summary>Initialises a single-use form backed by an embedded compiled UI resource.</summary>
+    /// <param name="resourceName">Manifest resource name in the derived form's assembly.</param>
+    /// <param name="options">Window title, dimensions, frame and optional owner.</param>
     protected UiForm(string resourceName, UiWindowOptions options)
     {
         _resourceName = string.IsNullOrWhiteSpace(resourceName)
@@ -36,17 +54,45 @@ public abstract class UiForm
         _options = options ?? throw new ArgumentNullException(nameof(options));
     }
 
+    /// <summary>Runs on the window owner thread after the compiled controls and authored menu are connected, before authored initial focus is applied.</summary>
+    /// <param name="window">The opened window that owns this form's prepared content.</param>
     protected virtual void OnLoad(UiWindow window) { }
 
+    /// <summary>Requests acceptance when this form is open as an owner-modal dialog.</summary>
+    /// <returns>True when the close request was approved; false when it was vetoed.</returns>
+    protected bool RequestAccept() => CurrentOwnerModalFormSession().RequestClose(UiFormDialogOutcome.Accepted);
+
+    /// <summary>Requests cancellation when this form is open as an owner-modal dialog.</summary>
+    /// <returns>True when the close request was approved; false when it was vetoed.</returns>
+    protected bool RequestCancel() => CurrentOwnerModalFormSession().RequestClose(UiFormDialogOutcome.Cancelled);
+
+    /// <summary>Supplies compiled component registrations used while this form's resource is loaded.</summary>
+    /// <returns>The component registrations; the default is an empty list.</returns>
     protected virtual IReadOnlyList<CompiledComponentRegistration> GetCompiledComponents() =>
         Array.Empty<CompiledComponentRegistration>();
 
+    /// <summary>Replaces selected compiled controls before the form resource is read.</summary>
+    /// <param name="registry">The default compiled control registry for this form.</param>
+    protected virtual void ConfigureCompiledControls(CompiledUiRegistry registry) { }
+
+    /// <summary>Supplies handlers for authored menu command keys.</summary>
+    /// <returns>A map keyed by authored command key; the default is empty.</returns>
     protected virtual IReadOnlyDictionary<string, UiMenuCommand> GetMenuCommands() =>
         new Dictionary<string, UiMenuCommand>(StringComparer.Ordinal);
 
+    /// <summary>Resolves command presentation and actions once for each authored root menu opening.</summary>
+    protected virtual Func<UiWindow, string, IReadOnlyDictionary<string, UiResolvedMenuCommand>?>? GetMenuOpeningResolver() => null;
+
+    /// <summary>Supplies handlers for event attributes in the compiled resource.</summary>
+    /// <returns>A map keyed by event-handler name; the default is empty.</returns>
     protected virtual IReadOnlyDictionary<string, EventHandler> GetEventHandlers() =>
         new Dictionary<string, EventHandler>(StringComparer.Ordinal);
 
+    /// <summary>Finds a compiled element by its authored ID after the form UI has been prepared.</summary>
+    /// <typeparam name="T">Required element type.</typeparam>
+    /// <param name="id">The exact, case-sensitive authored ID.</param>
+    /// <returns>The matching element.</returns>
+    /// <exception cref="InvalidOperationException">The call is outside the form's owner-thread active lifetime, or the ID/type does not match.</exception>
     protected T GetControl<T>(string id) where T : UiElement
     {
         if (Environment.CurrentManagedThreadId != _runThread)
@@ -58,6 +104,7 @@ public abstract class UiForm
             throw new InvalidOperationException($"No control with id '{id}' has type {typeof(T).Name}.");
     }
 
+    /// <summary>Gets the prepared compiled instance while this form is active on its owner thread.</summary>
     protected UiInstance Instance
     {
         get
@@ -67,6 +114,10 @@ public abstract class UiForm
         }
     }
 
+    /// <summary>Registers a disposable resource for release when this form's prepared content retires.</summary>
+    /// <typeparam name="T">The resource type.</typeparam>
+    /// <param name="resource">The resource to retain; registering the same object twice does not duplicate disposal.</param>
+    /// <returns>The supplied resource.</returns>
     protected T Own<T>(T resource) where T : IDisposable
     {
         ArgumentNullException.ThrowIfNull(resource);
@@ -76,6 +127,9 @@ public abstract class UiForm
         return resource;
     }
 
+    /// <summary>Registers owner-thread cleanup for this form's prepared content.</summary>
+    /// <param name="cleanup">The cleanup action, invoked when the form's content retires.</param>
+    /// <returns>A one-shot handle. Disposing it runs the cleanup immediately; if left active, the form runs it when its content retires.</returns>
     protected IDisposable Own(Action cleanup)
     {
         ArgumentNullException.ThrowIfNull(cleanup);
@@ -162,6 +216,50 @@ public abstract class UiForm
         }
     }
 
+    internal UiWindowOptions Options => _options;
+
+    internal void ValidateOwnerModalOpen(UiWindow owner)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+        if (_options.Owner is not null && !ReferenceEquals(_options.Owner, owner))
+            throw new ArgumentException("The form's configured owner must be the window opening it as owner-modal.", nameof(owner));
+        owner.Context.ValidateFormOpen(owner, _options with { Owner = owner });
+        owner.ValidateOwnerModalFrame(_options.Frame);
+        EnsureNotStarted();
+    }
+
+    internal UiWindow OpenOwnerModal(UiWindow owner, OwnerModalFormSession session, Action<UiWindow> onInitialised)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(onInitialised);
+        ValidateOwnerModalOpen(owner);
+        UiContext context = owner.Context;
+        BeginUse();
+        _ownerModalFormSession = session;
+        try
+        {
+            PrepareContent();
+            return context.OpenWindowForOwnerModalForm(UiContent.Automatic(_root!),
+                _options with { Owner = owner }, this, session, onInitialised);
+        }
+        catch (Exception primary)
+        {
+            Exception? failure = primary;
+            if (!context.IsRetained && _root is { OwnerThreadId: null })
+            {
+                try { RetirePreparedContent(); }
+                catch (Exception cleanupError) { failure = Combine(failure, cleanupError); }
+            }
+            else if (_root is null) _runFinished = true;
+            _ownerModalFormSession = null;
+            ExceptionDispatchInfo.Capture(failure!).Throw();
+            throw;
+        }
+    }
+
+    internal void InitialiseOwnerModalWindow(UiWindow window) => OnWindowInitialised(window);
+
     internal void RetireAfterWindow() => RetirePreparedContent();
 
     private void OnWindowInitialised(UiWindow window)
@@ -170,6 +268,7 @@ public abstract class UiForm
         Control? initialFocusTarget = _preparedUi?.InitialFocusTarget;
         long initialAttachment = initialFocusTarget?.AttachmentVersion ?? 0;
         OnLoad(window);
+        if (window.ClosedCleanlyDuringOpening) return;
         if (initialFocusTarget is { IsDisposed: false, IsAttached: true } &&
             initialFocusTarget.AttachmentVersion == initialAttachment)
             window.ArmAuthoredAutofocus(initialFocusTarget, initialAttachment);
@@ -181,6 +280,8 @@ public abstract class UiForm
         using Stream resource = assembly.GetManifestResourceStream(_resourceName) ??
             throw new InvalidOperationException($"Embedded UI resource '{_resourceName}' was not found in {assembly.GetName().Name}.");
         CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault();
+        ConfigureCompiledControls(registry);
+        registry.ValidateControlFactoryType("filebrowser", typeof(UiFileBrowser));
         IReadOnlyList<CompiledComponentRegistration> suppliedComponents = GetCompiledComponents() ??
             throw new InvalidOperationException($"Form '{GetType().Name}' returned a null compiled component registration list.");
         CompiledComponentRegistration[] componentRegistrations = suppliedComponents.Count == 0
@@ -206,17 +307,35 @@ public abstract class UiForm
         _root = root;
         try
         {
-            _preparedUi = CompiledUiLoader.PrepareHostedForRoot(root, description, static () => new UiFileBrowser(), registry,
+            _preparedUi = CompiledUiLoader.PrepareHostedForRoot(root, description, CreateHostedFileBrowser, registry,
                 eventHandlerSnapshot);
         }
         catch (InvalidDataException error) when (error.Message.Contains("component key", StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidDataException($"Form '{GetType().Name}' could not prepare resource '{_resourceName}': {error.Message}", error);
         }
-        root.Add(_preparedUi.Instance);
+        root.AddChild(_preparedUi.Instance);
         root.SetStyleSheets(componentStyleSheets is null
             ? [_preparedUi.StyleSheet]
             : componentStyleSheets.Append(_preparedUi.StyleSheet).ToArray());
+    }
+
+    internal static UiElement CreateHostedFileBrowser(Func<UiElement>? selectedFactory)
+    {
+        UiElement? candidate = selectedFactory is null ? new UiFileBrowser() : selectedFactory();
+        if (candidate is null)
+            throw new InvalidOperationException("A compiled FileBrowser factory returned null.");
+        if (candidate is UiFileBrowser) return candidate;
+
+        var failure = new InvalidOperationException("A compiled FileBrowser factory must create a UiFileBrowser or subclass.");
+        if (candidate.IsDisposed || candidate.OwnerThreadId.HasValue || candidate.Parent is not null) throw failure;
+        try { candidate.Dispose(); }
+        catch (Exception cleanupError)
+        {
+            throw new AggregateException("The compiled FileBrowser factory returned an incompatible element and cleanup failed.",
+                failure, cleanupError);
+        }
+        throw failure;
     }
 
     private void RegisterAuthoredMenuBar(UiWindow window)
@@ -225,6 +344,7 @@ public abstract class UiForm
         IReadOnlyList<AuthoredMenuBinding> authoredMenus = prepared.AuthoredMenus;
         if (authoredMenus.Count != 0)
         {
+            Func<UiWindow, string, IReadOnlyDictionary<string, UiResolvedMenuCommand>?>? resolver = GetMenuOpeningResolver();
             IReadOnlyDictionary<string, UiMenuCommand> supplied = GetMenuCommands() ??
                 throw new InvalidOperationException($"Form '{GetType().Name}' returned a null menu command map.");
             var commands = new Dictionary<string, UiMenuCommand>(StringComparer.Ordinal);
@@ -241,14 +361,69 @@ public abstract class UiForm
                 AuthoredMenuHeader definition = menu.Model.Headers.Single();
                 if (!string.Equals(header.Id, definition.Id, StringComparison.Ordinal))
                     throw new InvalidOperationException($"Form '{GetType().Name}' menu metadata does not match header '{header.Id}'.");
-                foreach (AuthoredMenuAction action in EnumerateActions(definition.Items))
-                    if (!commands.ContainsKey(action.CommandKey))
-                        throw new InvalidOperationException($"Form '{GetType().Name}' is missing menu command handler '{action.CommandKey}'.");
-                entries.Add(new UiMenuBarEntry(header, () => AuthoredMenuProjection.CreateItems(definition.Items,
-                    action => MakeAction(action, window, commands))));
+                if (resolver is null)
+                {
+                    foreach (AuthoredMenuAction action in EnumerateActions(definition.Items))
+                        if (!commands.ContainsKey(action.CommandKey))
+                            throw new InvalidOperationException($"Form '{GetType().Name}' is missing menu command handler '{action.CommandKey}'.");
+                    entries.Add(new UiMenuBarEntry(header, () => AuthoredMenuProjection.CreateItems(definition.Items,
+                        action => MakeAction(action, window, commands))));
+                }
+                else
+                {
+                    entries.Add(new UiMenuBarEntry(header, () => CreateResolvedMenuItems(
+                        definition, resolver(window, definition.Id), window, commands)));
+                }
             }
             window.RegisterMenuBar(entries);
         }
+    }
+
+    private IReadOnlyList<UiMenuItem> CreateResolvedMenuItems(AuthoredMenuHeader definition,
+        IReadOnlyDictionary<string, UiResolvedMenuCommand>? supplied, UiWindow window,
+        IReadOnlyDictionary<string, UiMenuCommand> legacyCommands)
+    {
+        AuthoredMenuAction[] authoredActions = EnumerateActions(definition.Items).ToArray();
+        var authoredKeys = new HashSet<string>(authoredActions.Select(action => action.CommandKey), StringComparer.Ordinal);
+        if (supplied is null)
+        {
+            foreach (string key in authoredKeys)
+                if (!legacyCommands.ContainsKey(key))
+                    throw new InvalidOperationException($"Form '{GetType().Name}' is missing menu command handler '{key}'.");
+            return AuthoredMenuProjection.CreateItems(definition.Items,
+                action => MakeAction(action, window, legacyCommands));
+        }
+
+        var snapshot = new Dictionary<string, UiResolvedMenuCommand>(StringComparer.Ordinal);
+        foreach (KeyValuePair<string, UiResolvedMenuCommand> pair in supplied)
+        {
+            if (!AuthoredMenuModel.IsValidCommandKey(pair.Key) || pair.Value is null || !snapshot.TryAdd(pair.Key, pair.Value))
+                throw new InvalidOperationException($"Form '{GetType().Name}' returned an invalid or duplicate resolved menu command key '{pair.Key}'.");
+            if (!authoredKeys.Contains(pair.Key))
+                throw new InvalidOperationException($"Form '{GetType().Name}' returned menu command '{pair.Key}' outside root '{definition.Id}'.");
+            if (pair.Value.Caption is not null)
+            {
+                try { AuthoredMenuModel.ValidateLabel(pair.Value.Caption, "resolved command"); }
+                catch (InvalidDataException error)
+                {
+                    throw new InvalidOperationException($"Form '{GetType().Name}' returned an invalid caption for menu command '{pair.Key}'.", error);
+                }
+            }
+            if (pair.Value.IsPresent && pair.Value.Invoke is null)
+                throw new InvalidOperationException($"Form '{GetType().Name}' returned a present menu command '{pair.Key}' without an action.");
+        }
+
+        foreach (string key in authoredKeys)
+            if (!snapshot.ContainsKey(key))
+                throw new InvalidOperationException($"Form '{GetType().Name}' did not resolve authored menu command '{key}' for root '{definition.Id}'.");
+
+        return AuthoredMenuProjection.CreateResolvedItems(definition.Items, action =>
+        {
+            UiResolvedMenuCommand command = snapshot[action.CommandKey];
+            if (!command.IsPresent) return null;
+            return new UiMenuAction(command.Caption ?? action.Label, command.IsEnabled,
+                () => command.Invoke!(window)) { IsChecked = command.IsChecked };
+        });
     }
 
     private static IEnumerable<AuthoredMenuAction> EnumerateActions(IEnumerable<AuthoredMenuItem> items)
@@ -274,6 +449,9 @@ public abstract class UiForm
             throw new InvalidOperationException("A form can only be used once.");
         _runThread = Environment.CurrentManagedThreadId;
     }
+
+    private OwnerModalFormSession CurrentOwnerModalFormSession() => _ownerModalFormSession ??
+        throw new InvalidOperationException("This form is not open as an owner-modal dialog.");
 
     private void EnsureNotStarted()
     {

@@ -8,9 +8,18 @@ using System.Runtime.ExceptionServices;
 
 try
 {
+    if (args is ["--clipboard-options-check"])
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            Console.Error.WriteLine("The clipboard options check is supported only on Linux.");
+            return 2;
+        }
+        return RunClipboardOptionsCheck();
+    }
     if (args is ["--help"] or ["-h"])
     {
-        Console.WriteLine("Gubb.Proofs.Wayland --geometry-form | --frame-proof [--client-frame] | --vulkan-child");
+        Console.WriteLine("Gubb.Proofs.Wayland --clipboard-options-check | --geometry-form | --frame-proof [--client-frame] | --vulkan-child");
         return 0;
     }
     if (args is ["--vulkan-child"])
@@ -26,8 +35,37 @@ try
         return RunGeometryProof();
 }
 catch (Exception error) { Console.Error.WriteLine(error); return 1; }
-Console.Error.WriteLine("Use Gubb.Proofs.Wayland --geometry-form, --frame-proof [--client-frame], or --vulkan-child.");
+Console.Error.WriteLine("Use Gubb.Proofs.Wayland --clipboard-options-check, --geometry-form, --frame-proof [--client-frame], or --vulkan-child.");
 return 2;
+
+static int RunClipboardOptionsCheck()
+{
+    (string Name, UiContextOptions Options, string Parameter)[] cases =
+    [
+        ("clipboard maximum zero", new UiContextOptions { WaylandClipboardMaximumBytes = 0 }, "WaylandClipboardMaximumBytes"),
+        ("clipboard maximum negative", new UiContextOptions { WaylandClipboardMaximumBytes = -1 }, "WaylandClipboardMaximumBytes"),
+        ("clipboard maximum above array limit", new UiContextOptions { WaylandClipboardMaximumBytes = System.Array.MaxLength + 1L }, "WaylandClipboardMaximumBytes"),
+        ("clipboard maximum beyond int range", new UiContextOptions { WaylandClipboardMaximumBytes = long.MaxValue }, "WaylandClipboardMaximumBytes"),
+        ("clipboard timeout zero", new UiContextOptions { WaylandClipboardReadTimeout = TimeSpan.Zero }, "WaylandClipboardReadTimeout"),
+        ("clipboard timeout negative", new UiContextOptions { WaylandClipboardReadTimeout = TimeSpan.FromTicks(-1) }, "WaylandClipboardReadTimeout")
+    ];
+
+    foreach ((string name, UiContextOptions options, string parameter) in cases)
+    {
+        try
+        {
+            using UiContext context = WaylandHosting.CreateContext(VulkanHosting.CreateRendering(), options);
+            throw new InvalidOperationException($"The {name} value was accepted unexpectedly.");
+        }
+        catch (ArgumentOutOfRangeException error) when (error.ParamName == parameter)
+        {
+            Console.WriteLine($"PASS {name}: {error.ParamName}");
+        }
+    }
+
+    Console.WriteLine("Clipboard options check passed: 6/6.");
+    return 0;
+}
 
 static int RunGeometryProof()
 {

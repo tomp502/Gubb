@@ -20,7 +20,7 @@ public sealed class TreeViewCssWideKeywordConformanceTests
         CompiledUiDescription decoded = CompiledUiCodec.Read(stream);
         using PreparedUi prepared = CompiledUiLoader.Prepare(decoded);
         using var root = new UiRoot();
-        root.Add(prepared.Instance);
+        root.AddChild(prepared.Instance);
         root.SetStyleSheets([prepared.StyleSheet]);
         var resolver = new StyleResolver();
 

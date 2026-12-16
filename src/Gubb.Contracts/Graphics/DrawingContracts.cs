@@ -4,19 +4,21 @@ using Gubb.Styling;
 
 namespace Gubb.Drawing;
 
-internal readonly record struct PreviewInsertionMarker(LogicalBounds Bounds, LogicalBounds Clip);
-internal enum PreviewInsertionAxis { Horizontal, Vertical }
-internal enum PreviewInsertionPosition { Before, After, Append }
-internal readonly record struct PreviewDesignerInsertionMarker(LogicalBounds ParentBounds,
-    LogicalBounds InsertionLine, LogicalBounds Clip, PreviewInsertionAxis Axis, PreviewInsertionPosition Position);
-internal readonly record struct PreviewSelectionOutline(LogicalBounds Bounds, LogicalBounds Clip);
-
 internal interface IControlDrawingContext
 {
     bool SupportsRasterImages => false;
+    double? PixelScale => null;
     IDisposable BeginControl(LogicalBounds bounds);
     IDisposable BeginControl(LogicalBounds bounds, LogicalBounds clip) =>
         throw new NotSupportedException("This drawing context does not implement clipped control scopes.");
+    IDisposable BeginControl(LogicalBounds bounds, LogicalBounds clip, RoundedBoxContour? roundedClip)
+    {
+        if (roundedClip is null)
+            return bounds == clip ? BeginControl(bounds) : BeginControl(bounds, clip);
+        throw new NotSupportedException("This drawing context does not implement rounded control clipping.");
+    }
+    IDisposable BeginRoundedClip(RoundedBoxContour roundedClip) =>
+        throw new NotSupportedException("This drawing context does not implement nested rounded clipping.");
     void FillRectangle(LogicalBounds bounds, RgbColor colour);
     void FillRectangle(LogicalBounds bounds, RgbaColor colour)
     {
@@ -26,25 +28,35 @@ internal interface IControlDrawingContext
     }
     void DrawImage(DecodedRasterImage source, LogicalBounds bounds) =>
         throw new NotSupportedException("This drawing context does not support raster images.");
+    void DrawImage(CapturedIcon source, LogicalBounds bounds)
+    {
+        if (bounds.Width <= 0 || bounds.Height <= 0) return;
+        int width = Math.Max(1, (int)Math.Ceiling(bounds.Width));
+        int height = Math.Max(1, (int)Math.Ceiling(bounds.Height));
+        DrawImage(source.Resolve(width, height), bounds);
+    }
     void DrawRoundedBox(LogicalBounds bounds, double radius, RgbaColor? background, double borderWidth,
         RgbColor? borderColour, RgbColor? bottomBorderColour) =>
         throw new NotSupportedException("This drawing context does not support rounded box decorations.");
     void DrawText(string text, string? fontFamily, double fontSize, RgbColor foreground, LogicalBounds bounds,
         object? fontFamilyRequestIdentity = null, TextAlignment alignment = TextAlignment.Left, FontWeight fontWeight = FontWeight.Normal,
         bool verticalCenter = false);
+    void DrawItalicText(string text, string? fontFamily, double fontSize, RgbColor foreground, LogicalBounds bounds,
+        object? fontFamilyRequestIdentity = null, TextAlignment alignment = TextAlignment.Left, FontWeight fontWeight = FontWeight.Normal,
+        bool verticalCenter = false) =>
+        DrawText(text, fontFamily, fontSize, foreground, bounds, fontFamilyRequestIdentity, alignment, fontWeight, verticalCenter);
     void DrawPreparedText(PreparedTextLayout layout, RgbColor foreground, LogicalBounds bounds,
         TextAlignment alignment = TextAlignment.Left);
     void DrawInlinePreparedText(PreparedTextLayout layout, IReadOnlyList<RgbColor> palette,
         IReadOnlyList<bool> visibleOwners, LogicalBounds bounds) =>
         throw new NotSupportedException("This drawing context does not support inline prepared text.");
     void DrawEditableTextLine(string text, double fontSize, RgbColor foreground, LogicalBounds bounds, bool showCaret,
-        string? fontFamily = null, FontWeight fontWeight = FontWeight.Normal);
+        string? fontFamily, FontWeight fontWeight, RgbColor caretColour, double caretWidth);
     void DrawTextEditor(TextEditorGeometry geometry, string text, int anchor, int caret, double scrollX, double scrollY,
         RgbColor foreground, RgbColor selectionBackground, LogicalBounds bounds, bool hasFocus,
-        TextEditorHighlightingSnapshot? highlightingSnapshot = null, int caretVisualLine = -1) =>
-        throw new NotSupportedException("This drawing context does not support the TextEditor control.");
-    void DrawPreviewFrame(ICapturedDrawingFrame frame, double width, double height, PreviewSelectionOutline? selected,
-        PreviewInsertionMarker? insertion, PreviewDesignerInsertionMarker? designerInsertion = null) =>
+        TextEditorHighlightingSnapshot? highlightingSnapshot, int caretVisualLine, RgbColor? selectedForeground,
+        RgbColor caretColour, double caretWidth);
+    void DrawPreviewFrame(ICapturedDrawingFrame frame, double width, double height) =>
         throw new NotSupportedException("This drawing context does not support hosted UI previews.");
 }
 

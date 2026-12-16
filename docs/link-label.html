@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <script src="theme.js"></script>
+  <title>Open details with a LinkLabel — Gubb 0.8.1</title>
+  <link rel="stylesheet" href="docs.css">
+  <link rel="stylesheet" href="code.css">
+  <script src="code.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8.1</a></header>
+  <div class="docs-layout">
+    <nav class="docs-nav" aria-label="Documentation">
+      <a href="index.html">Docs home</a>
+      <a href="api/index.html">API reference</a>
+      <details class="guide-menu" open>
+        <summary>Guides</summary>
+        <details class="guide-group">
+          <summary>Get started</summary>
+          <a href="first-application.html">Your first Gubb app</a>
+          <a href="form-authoring.html">Three ways to build a form</a>
+          <a href="layout.html">Let the form resize</a>
+          <a href="settings-form.html">Settings form</a>
+          <a href="calculator.html">Calculator</a>
+          <a href="build-and-distribute.html">Build and distribute</a>
+        </details>
+        <details class="guide-group" open>
+          <summary>Basics</summary>
+          <a href="button.html">Button</a>
+          <a href="label.html">Label</a>
+          <a href="link-label.html" aria-current="page">LinkLabel</a>
+          <a href="check-box.html">CheckBox</a>
+          <a href="radio-button.html">RadioButton</a>
+          <a href="toggle-button.html">ToggleButton</a>
+        </details>
+        <details class="guide-group">
+          <summary>Text &amp; input</summary>
+          <a href="text-box.html">TextBox</a>
+          <a href="text-editor.html">TextEditor</a>
+          <a href="numeric-up-down.html">NumericUpDown</a>
+          <a href="domain-up-down.html">DomainUpDown</a>
+          <a href="combo-box.html">ComboBox</a>
+          <a href="drop-down-list.html">DropDownList</a>
+          <a href="date-picker.html">DatePicker</a>
+          <a href="calendar.html">Calendar</a>
+          <a href="time-picker.html">TimePicker</a>
+          <a href="colour-field.html">ColourField</a>
+          <a href="colour-picker.html">ColourPicker</a>
+          <a href="slider.html">Slider</a>
+        </details>
+        <details class="guide-group">
+          <summary>Lists &amp; data</summary>
+          <a href="list-box.html">ListBox</a>
+          <a href="list-view.html">ListView</a>
+          <a href="tree-view.html">TreeView</a>
+          <a href="data-grid.html">DataGrid</a>
+          <a href="property-grid.html">PropertyGrid</a>
+        </details>
+        <details class="guide-group">
+          <summary>Display &amp; commands</summary>
+          <a href="progress-bar.html">ProgressBar</a>
+          <a href="image.html">Image</a>
+          <a href="rectangle.html">Rectangle</a>
+          <a href="rich-text-view.html">RichTextView</a>
+          <a href="tool-bar.html">ToolBar</a>
+          <a href="status-bar.html">StatusBar</a>
+          <a href="bar-chart.html">BarChart</a>
+        </details>
+        <details class="guide-group">
+          <summary>Containers &amp; custom views</summary>
+          <a href="tab-view.html">TabView</a>
+          <a href="group-box.html">GroupBox</a>
+          <a href="expander.html">Expander</a>
+          <a href="split-container.html">SplitContainer</a>
+          <a href="scroll-panel.html">ScrollPanel</a>
+          <a href="scroll-bar.html">ScrollBar</a>
+          <a href="scroll-viewport.html">ScrollViewport</a>
+          <a href="custom-control.html">CustomControl</a>
+          <a href="ui-file-browser.html">UiFileBrowser</a>
+          <a href="ui-preview.html">UiPreview</a>
+          <a href="vulkan-canvas-control.html">VulkanCanvasControl</a>
+          <a href="hosted-vulkan-control.html">HostedVulkanControl</a>
+        </details>
+        <details class="guide-group">
+          <summary>Application guides</summary>
+          <a href="components.html">Components</a>
+          <a href="events.html">Events</a>
+          <a href="binding.html">Binding</a>
+          <a href="styling.html">Styling</a>
+          <a href="themes-and-frames.html">Themes and frames</a>
+          <a href="windows.html">Windows</a>
+          <a href="designer.html">Designer</a>
+          <a href="testing.html">Testing with UiPilot</a>
+          <a href="recipes.html">Application recipes</a>
+          <a href="compiled-format.html">Compiled form format</a>
+          <a href="reference.html">Quick reference</a>
+        </details>
+      </details>
+    </nav>
+    <main id="content" tabindex="-1"><article>
+<h1>Open details with a LinkLabel</h1>
+<p class="lede">Put a short action beside the project name. Activating the link fills in the project details without leaving the form.</p>
+
+<section aria-labelledby="place">
+  <h2 id="place">Place the LinkLabel</h2>
+  <p>In the <a href="first-application.html">starter project</a>, replace <code>Form.html</code> and <code>Form.css</code> with the following. Use a nested <code>span</code> with an ID, a single line of text and a handler name. The row sets the spacing between the name and the action.</p>
+  <pre><code class="language-html">&lt;link rel="stylesheet" href="Form.css"&gt;
+&lt;div class="form"&gt;
+  &lt;div class="row"&gt;
+    &lt;label id="project"&gt;North Pier&lt;/label&gt;
+    &lt;span id="open" data-gubb-linklabel="true"
+          onclick="show-details"&gt;Open details&lt;/span&gt;
+  &lt;/div&gt;
+  &lt;label id="details"&gt;Details hidden&lt;/label&gt;
+&lt;/div&gt;</code></pre>
+  <pre><code class="language-css">.form {
+  display: flex; flex-direction: column; gap: 8px;
+  box-sizing: border-box; width: 100%; height: 100%; padding: 16px;
+}
+.row { display: flex; align-items: center; gap: 12px; height: 40px; flex-basis: 40px; min-height: 40px; }
+#open { color: #287bb9; padding: 4px 6px; }
+#details { height: 28px; }</code></pre>
+</section>
+
+<section aria-labelledby="use">
+  <h2 id="use">Supply the action before loading</h2>
+  <p>In <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.Starter/StarterForm.cs">StarterForm.cs</a>, remove <code>_count</code> and replace the <code>OnLoad</code> method with this override.</p>
+  <pre><code class="language-csharp">protected override IReadOnlyDictionary&lt;string, EventHandler&gt; GetEventHandlers()
+    =&gt; new Dictionary&lt;string, EventHandler&gt;
+    {
+        ["show-details"] = (_, _) =&gt;
+            GetControl&lt;Label&gt;("details").Text = "North Pier · 12 open tasks"
+    };</code></pre>
+  <p>Gubb looks up <code>show-details</code> as it loads the form. The delegate only reads the Label when the user activates the link. A missing key stops the form loading. A LinkLabel runs your action and has no automatic URL navigation.</p>
+  <figure><img src="assets/41-starter-link.png" alt="the starter app showing “North Pier &#183; 12 open tasks” after Open details"><figcaption>the starter app showing “North Pier &#183; 12 open tasks” after Open details</figcaption></figure>
+</section>
+
+<section aria-labelledby="construct">
+  <h2 id="construct">Build it in C#</h2>
+  <p>Create <code>var open = new LinkLabel("Open details")</code>, add it to the row with <code>row.AddChild(open)</code> and set the details Label’s text from <code>open.Click</code>. The named handler is only needed for the compiled version.</p>
+  <p class="note-box"><strong>N.B.</strong> Gubb XAML has no <code>LinkLabel</code> element. Use the HTML above or the <a href="form-authoring.html">C# form setup</a>.</p>
+  <p>See <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/CustomCombined.html">the sample markup</a> and the <a href="api/Gubb.Controls.LinkLabel.html">LinkLabel API reference</a>.</p>
+</section>
+    </article></main>
+    <footer>Gubb 0.8.1 · APIs and compiled form formats may change.</footer>
+  </div>
+</body>
+</html>

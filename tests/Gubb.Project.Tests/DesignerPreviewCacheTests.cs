@@ -2,6 +2,7 @@ using Gubb.Controls;
 using Gubb.Contracts.Hosting;
 using Gubb.Drawing;
 using Gubb.Hosting;
+using Gubb.Hosting.Vulkan;
 using Gubb.Layout;
 using Gubb.Styling;
 using Gubb.Ui;
@@ -13,15 +14,56 @@ namespace Gubb.Project.Tests;
 public sealed class DesignerPreviewCacheTests
 {
     [Test]
-    public void Immutable_frame_is_reused_with_fresh_overlay_and_borrowed_provider_survives_invalidation()
+    public void Vulkan_preview_session_rejects_wrong_thread_disposal_and_stops_measurement_after_owner_disposal()
+    {
+        IUiPreviewRenderSession session = VulkanHosting.CreateRendering().Factory.CreatePreviewSession();
+        TextContentMeasurer measure = session.MeasureText!;
+
+        try
+        {
+            Assert.That(measure("preview", null, 12, wrap: false).LineHeight, Is.GreaterThan(0));
+            Exception? wrongThread = Task.Run(() => CaptureFailure(session.Dispose)).GetAwaiter().GetResult();
+            Assert.That(wrongThread, Is.TypeOf<InvalidOperationException>());
+            Assert.That(wrongThread!.Message, Is.EqualTo("The Vulkan preview renderer is owner-thread-only."));
+            Assert.That(measure("owner thread", null, 12, wrap: false).LineHeight, Is.GreaterThan(0));
+
+            session.Dispose();
+            Assert.That(() => measure("disposed", null, 12, wrap: false), Throws.TypeOf<ObjectDisposedException>());
+            session.Dispose();
+        }
+        finally
+        {
+            session.Dispose();
+        }
+
+        static Exception? CaptureFailure(Action action)
+        {
+            try
+            {
+                action();
+                return null;
+            }
+            catch (Exception error)
+            {
+                return error;
+            }
+        }
+    }
+
+    [Test]
+    public void Immutable_frame_reuses_overlays_and_borrows_survive_invalidation_and_preview_disposal()
     {
         var session = new PreviewSession();
         var rendering = new UiRendering(new PreviewFactory(session));
         using var root = new UiRoot();
+        using var outerRoot = new UiRoot();
+        var outerStyleResolver = new StyleResolver();
         var label = new Label { Text = "Before" };
         SetBoundedBlock(label);
-        root.Add(label);
+        root.AddChild(label);
         using var preview = rendering.CreatePreview(root, new LogicalBounds(0, 0, 240, 120));
+        outerRoot.AddChild(preview);
+        outerStyleResolver.Update(outerRoot, 240, 120);
 
         PreviewDrawing first = Capture(preview);
         Assert.That(first.Insertion, Is.Null);
@@ -29,17 +71,44 @@ public sealed class DesignerPreviewCacheTests
         PreviewDrawing second = Capture(preview);
         Assert.That(second.Frame, Is.SameAs(first.Frame));
         Assert.That(second.Insertion, Is.Not.Null);
-        Assert.That(session.OutstandingCaptureLeases, Is.EqualTo(3)); // cached owner plus two drawings
+        PreviewOverlayAppearance originalAppearance = second.Appearance;
+        preview.HighlightedElement = label;
+        preview.LocalStyle.Set(StyleProperties.PreviewSelectionColor, new RgbColor(0x12, 0x34, 0x56));
+        preview.LocalStyle.Set(StyleProperties.PreviewSelectionThickness, 3.5);
+        preview.LocalStyle.Set(StyleProperties.PreviewInsertionColor, new RgbColor(0x65, 0x43, 0x21));
+        preview.LocalStyle.Set(StyleProperties.PreviewInsertionThickness, 4.25);
+        outerStyleResolver.Update(outerRoot, 240, 120);
+        PreviewDrawing styled = Capture(preview);
+        Assert.That(styled.Frame, Is.SameAs(second.Frame), "Paint-only overlay styles reuse the captured content frame.");
+        Assert.That(styled.Selected, Is.Not.Null);
+        Assert.That(styled.Insertion, Is.Not.Null);
+        Assert.That(styled.Appearance.SelectionColor, Is.EqualTo(new RgbColor(0x12, 0x34, 0x56)));
+        Assert.That(styled.Appearance.SelectionThickness, Is.EqualTo(3.5));
+        Assert.That(styled.Appearance.InsertionColor, Is.EqualTo(new RgbColor(0x65, 0x43, 0x21)));
+        Assert.That(styled.Appearance.InsertionThickness, Is.EqualTo(4.25));
+        Assert.That(second.Appearance, Is.EqualTo(originalAppearance), "A retained preview drawing keeps its captured appearance.");
+
+        Assert.That(preview.LocalStyle.Clear(StyleProperties.PreviewSelectionColor), Is.True);
+        Assert.That(preview.LocalStyle.Clear(StyleProperties.PreviewSelectionThickness), Is.True);
+        Assert.That(preview.LocalStyle.Clear(StyleProperties.PreviewInsertionColor), Is.True);
+        Assert.That(preview.LocalStyle.Clear(StyleProperties.PreviewInsertionThickness), Is.True);
+        outerStyleResolver.Update(outerRoot, 240, 120);
+        PreviewDrawing reset = Capture(preview);
+        Assert.That(reset.Frame, Is.SameAs(second.Frame), "Resetting paint-only overlay styles keeps the same content frame.");
+        Assert.That(reset.Appearance.SelectionColor, Is.EqualTo(new RgbColor(0xff, 0xd2, 0x3c)));
+        Assert.That(reset.Appearance.SelectionThickness, Is.EqualTo(2));
+        Assert.That(reset.Appearance.InsertionColor, Is.EqualTo(new RgbColor(0x23, 0xdc, 0xeb)));
+        Assert.That(reset.Appearance.InsertionThickness, Is.EqualTo(2));
+        Assert.That(second.Appearance, Is.EqualTo(originalAppearance));
+        styled.Dispose();
+        reset.Dispose();
 
         label.Text = "After";
-        Assert.That(session.OutstandingCaptureLeases, Is.EqualTo(3), "Invalidation must retain the provider while drawings borrow the old frame.");
         PreviewDrawing third = Capture(preview);
         Assert.That(third.Frame, Is.Not.SameAs(first.Frame));
-        Assert.That(session.OutstandingCaptureLeases, Is.EqualTo(5));
 
         first.Dispose();
         second.Dispose();
-        Assert.That(session.OutstandingCaptureLeases, Is.EqualTo(2), "The old frame's provider lease retires after its final borrow.");
 
         preview.SetViewport(new LogicalBounds(0, 0, 260, 120));
         PreviewDrawing fourth = Capture(preview);
@@ -47,7 +116,7 @@ public sealed class DesignerPreviewCacheTests
         UiRoot replacement = new();
         var replacementLabel = new Label { Text = "Replacement" };
         SetBoundedBlock(replacementLabel);
-        replacement.Add(replacementLabel);
+        replacement.AddChild(replacementLabel);
         UiRoot detached = preview.ReplaceContentForDesigner(replacement, static () => { });
         Assert.That(detached, Is.SameAs(root));
         PreviewDrawing fifth = Capture(preview);
@@ -55,11 +124,16 @@ public sealed class DesignerPreviewCacheTests
 
         third.Dispose();
         fourth.Dispose();
-        fifth.Dispose();
-        Assert.That(session.OutstandingCaptureLeases, Is.EqualTo(1), "The current cache keeps its provider until preview disposal.");
+        Exception? wrongThreadBorrow = Task.Run(() =>
+        {
+            try { fifth.Dispose(); return null; }
+            catch (Exception error) { return error; }
+        }).GetAwaiter().GetResult();
+        Assert.That(wrongThreadBorrow, Is.TypeOf<InvalidOperationException>());
+        Assert.That(wrongThreadBorrow!.Message, Is.EqualTo("A cached preview frame must be released on its owning thread."));
         preview.Dispose();
-        Assert.That(session.OutstandingCaptureLeases, Is.Zero);
         Assert.That(session.SessionDisposeCount, Is.EqualTo(1));
+        fifth.Dispose();
         replacement.Dispose();
     }
 
@@ -71,7 +145,7 @@ public sealed class DesignerPreviewCacheTests
         using var comboRoot = new UiRoot();
         var comboBox = new ComboBox(["one", "two"]);
         SetBoundedSize(comboBox);
-        comboRoot.Add(comboBox);
+        comboRoot.AddChild(comboBox);
         using (UiPreview preview = comboRendering.CreatePreview(comboRoot, new LogicalBounds(0, 0, 240, 100)))
         {
             PreviewDrawing first = Capture(preview);
@@ -84,7 +158,7 @@ public sealed class DesignerPreviewCacheTests
         var customSession = new PreviewSession();
         var customRendering = new UiRendering(new PreviewFactory(customSession));
         using var customRoot = new UiRoot();
-        customRoot.Add(new ProbeControl());
+        customRoot.AddChild(new ProbeControl());
         using (UiPreview preview = customRendering.CreatePreview(customRoot, new LogicalBounds(0, 0, 180, 100)))
         {
             PreviewDrawing first = Capture(preview);
@@ -99,8 +173,8 @@ public sealed class DesignerPreviewCacheTests
         using var nestedRoot = new UiRoot();
         var nestedComposite = new UiElement();
         SetBoundedBlock(nestedComposite);
-        nestedComposite.Add(new ProbeControl());
-        nestedRoot.Add(nestedComposite);
+        nestedComposite.AddChild(new ProbeControl());
+        nestedRoot.AddChild(nestedComposite);
         using (UiPreview preview = nestedRendering.CreatePreview(nestedRoot, new LogicalBounds(0, 0, 240, 100)))
         {
             PreviewDrawing first = Capture(preview);
@@ -112,22 +186,60 @@ public sealed class DesignerPreviewCacheTests
     }
 
     [Test]
-    public void Transient_frame_and_provider_cleanup_failures_are_both_retained()
+    public void Designer_insertion_placements_keep_full_bounds_and_follow_replaced_content()
     {
-        var session = new PreviewSession { ThrowOnLeaseDispose = true };
+        var session = new PreviewSession();
+        var rendering = new UiRendering(new PreviewFactory(session));
+        using var root = new UiRoot();
+        var parent = new UiElement();
+        SetBoundedBlock(parent);
+        var label = new Label { Text = "Original" };
+        SetBoundedBlock(label);
+        parent.AddChild(label);
+        root.AddChild(parent);
+        using var replacement = new UiRoot();
+        using var preview = rendering.CreatePreview(root, new LogicalBounds(0, 0, 60, 80));
+
+        IReadOnlyDictionary<UiElement, (LogicalBounds Bounds, LogicalBounds Clip)> visible =
+            preview.GetDesignerInsertionPlacements(root)!;
+        Assert.That(visible.ContainsKey(parent), Is.True);
+        Assert.That(visible.ContainsKey(label), Is.True);
+        Assert.That(visible[parent].Bounds.Width, Is.EqualTo(120));
+        Assert.That(visible[parent].Clip.Width, Is.EqualTo(60));
+        Assert.That(visible[label].Bounds.Width, Is.EqualTo(120));
+        Assert.That(visible[label].Clip.Width, Is.EqualTo(60));
+        Assert.That(visible[label].Bounds.Contains(80, 10), Is.True);
+        Assert.That(visible[label].Clip.Contains(80, 10), Is.False);
+
+        var replacementLabel = new Label { Text = "Replacement" };
+        SetBoundedBlock(replacementLabel);
+        replacement.AddChild(replacementLabel);
+        Assert.That(preview.ReplaceContentForDesigner(replacement, static () => { }), Is.SameAs(root));
+        Assert.That(preview.GetDesignerInsertionPlacements(root), Is.Null);
+        IReadOnlyDictionary<UiElement, (LogicalBounds Bounds, LogicalBounds Clip)> current =
+            preview.GetDesignerInsertionPlacements(replacement)!;
+        Assert.That(current.ContainsKey(replacementLabel), Is.True);
+        Assert.That(current.ContainsKey(label), Is.False);
+    }
+
+    [Test]
+    public void Transient_frame_cleanup_is_direct_and_session_cleanup_occurs_on_preview_disposal()
+    {
+        var session = new PreviewSession { ThrowOnDispose = true };
         var rendering = new UiRendering(new PreviewFactory(session));
         using var root = new UiRoot();
         var transient = new ProbeControl();
-        root.Add(transient);
+        root.AddChild(transient);
         using UiPreview preview = rendering.CreatePreview(root, new LogicalBounds(0, 0, 180, 100));
         transient.ThrowOnDispose = true;
         PreviewDrawing drawing = Capture(preview);
 
-        AggregateException error = Assert.Throws<AggregateException>(drawing.Dispose)!;
-        Assert.That(error.InnerExceptions, Has.Count.EqualTo(2));
-        Assert.That(error.InnerExceptions.Select(exception => exception.Message),
-            Is.EquivalentTo(new[] { "transient drawing cleanup", "capture provider cleanup" }));
-        Assert.That(session.OutstandingCaptureLeases, Is.Zero);
+        InvalidOperationException error = Assert.Throws<InvalidOperationException>(drawing.Dispose)!;
+        Assert.That(error.Message, Is.EqualTo("transient drawing cleanup"));
+
+        InvalidOperationException sessionError = Assert.Throws<InvalidOperationException>(preview.Dispose)!;
+        Assert.That(sessionError.Message, Is.EqualTo("capture provider cleanup"));
+        Assert.That(session.SessionDisposeCount, Is.EqualTo(1));
     }
 
     private static PreviewDrawing Capture(UiPreview preview) =>
@@ -158,9 +270,8 @@ public sealed class DesignerPreviewCacheTests
 
     private sealed class PreviewSession : IUiPreviewRenderSession
     {
-        internal int OutstandingCaptureLeases { get; private set; }
         internal int SessionDisposeCount { get; private set; }
-        internal bool ThrowOnLeaseDispose { get; init; }
+        internal bool ThrowOnDispose { get; init; }
         public PlainTextPreparer? PrepareText => null;
         public InlineTextPreparer? PrepareInline => null;
         public TextEditorGeometryPreparer? PrepareEditor => null;
@@ -169,24 +280,10 @@ public sealed class DesignerPreviewCacheTests
         public InlineTextMaxContentMeasurer? MeasureInlineMaxContent => null;
         public InlineTextIntrinsicMeasurer? MeasureInlineIntrinsic => null;
 
-        public IDisposable AcquireCaptureLease()
+        public void Dispose()
         {
-            OutstandingCaptureLeases++;
-            return new CaptureLease(this);
-        }
-
-        public void Dispose() => SessionDisposeCount++;
-
-        private sealed class CaptureLease(PreviewSession owner) : IDisposable
-        {
-            private bool _disposed;
-            public void Dispose()
-            {
-                if (_disposed) return;
-                _disposed = true;
-                owner.OutstandingCaptureLeases--;
-                if (owner.ThrowOnLeaseDispose) throw new InvalidOperationException("capture provider cleanup");
-            }
+            SessionDisposeCount++;
+            if (ThrowOnDispose) throw new InvalidOperationException("capture provider cleanup");
         }
     }
 

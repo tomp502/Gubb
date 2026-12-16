@@ -2,15 +2,71 @@ using Gubb.Drawing;
 using Gubb.Layout;
 using Gubb.Styling;
 using Gubb.Ui;
+using System.Globalization;
 
 namespace Gubb.Controls;
 
-/// <summary>A drawn, single-date Gregorian calendar.</summary>
-public sealed partial class Calendar : UiElement
+/// <summary>A drawn Gregorian calendar that displays and selects one date.</summary>
+/// <remarks>The displayed month and selected date are separate: browsing changes the former without changing
+/// the latter. The allowed range defaults to all <see cref="DateOnly"/> values.</remarks>
+public partial class Calendar : UiElement
 {
+    private enum ViewLevel : byte { Days, Months, Years }
+    internal override string TestingControlKind => "Calendar";
+    internal override bool AddFrameworkStyleContribution(UiElement element, StyleResolver.FrameworkStyleContribution contribution)
+    {
+        if (element is Button day && OwnsPart(day) && ReferenceEquals(FindOwner(day), this) && IsSelectedDay(day))
+            contribution.Add(FrameworkStyleDefaults.CalendarDaySelectedBackground);
+
+        if (ReferenceEquals(element, this))
+        {
+            contribution.DiscoverLayoutProperties();
+            contribution.Add(FrameworkStyleDefaults.CalendarRootDisplay);
+            contribution.Add(FrameworkStyleDefaults.CalendarRootDirection);
+            contribution.AddProperty(FrameworkStyleDefaults.CalendarRootGap);
+            contribution.Add(FrameworkStyleDefaults.CalendarRootHeight);
+            contribution.Add(FrameworkStyleDefaults.CalendarRootFlexBasis);
+            contribution.Add(FrameworkStyleDefaults.CalendarRootMinHeight);
+            contribution.Add(FrameworkStyleDefaults.CalendarRootFlexShrink);
+            return false;
+        }
+        if (element.Parent is Calendar rowOwner && ReferenceEquals(rowOwner, this) && OwnsLayoutPart(element) &&
+            element.HasClass("calendar-layout-row"))
+        {
+            contribution.DiscoverLayoutProperties();
+            contribution.Add(FrameworkStyleDefaults.CalendarRowDisplay);
+            contribution.Add(FrameworkStyleDefaults.CalendarRowDirection);
+            contribution.AddProperty(FrameworkStyleDefaults.CalendarRowGap);
+            contribution.Add(FrameworkStyleDefaults.CalendarRowHeight);
+            contribution.Add(FrameworkStyleDefaults.CalendarRowFlexBasis);
+            contribution.Add(FrameworkStyleDefaults.CalendarRowMinHeight);
+            contribution.Add(FrameworkStyleDefaults.CalendarRowFlexShrink);
+            return false;
+        }
+        if (element.HasClass("calendar-layout-cell") && element.Parent is UiElement row &&
+            row.HasClass("calendar-layout-row") && ReferenceEquals(row.Parent, this) && OwnsLayoutPart(element))
+        {
+            contribution.DiscoverLayoutProperties();
+            contribution.Discover(StyleProperties.TextAlign);
+            contribution.Add(IsMonthLabel(element)
+                ? FrameworkStyleDefaults.CalendarMonthFlexGrow
+                : FrameworkStyleDefaults.CalendarCellFlexGrow);
+            contribution.Add(FrameworkStyleDefaults.CalendarCellFlexBasis);
+            contribution.Add(FrameworkStyleDefaults.CalendarCellMinWidth);
+            contribution.Add(FrameworkStyleDefaults.CalendarPartTextAlignment);
+            if (element is Button button && !ReferenceEquals(button, _monthLabel))
+            {
+                contribution.Add(FrameworkStyleDefaults.CalendarDayPaddingLeft);
+                contribution.Add(FrameworkStyleDefaults.CalendarDayPaddingRight);
+            }
+            return false;
+        }
+        return false;
+    }
+
     private readonly Button _previous = new("Prev");
     private readonly Button _next = new("Next");
-    private readonly Label _monthLabel = new();
+    private readonly Button _monthLabel = new();
     private readonly Button[] _days = new Button[42];
     private readonly Label[] _weekdays = new Label[7];
     private readonly UiElement[] _weeks = new UiElement[6];
@@ -18,29 +74,98 @@ public sealed partial class Calendar : UiElement
     private readonly UiElement _weekdayRow = Row();
     private readonly DateOnly?[] _mappedDates = new DateOnly?[42];
     private DateOnly _displayMonth;
+    private ViewLevel _viewLevel;
     private DateOnly? _selectedDate;
     private DateOnly _candidate;
     private DateOnly _minimumDate = DateOnly.MinValue;
     private DateOnly _maximumDate = DateOnly.MaxValue;
     private long _mappingRevision;
-    private long _selectionRevision;
     private DateOnly? _logicalFocusedDate;
     private EventHandler<CalendarSelectionChangedEventArgs>? _selectionChanged;
     internal Action<DateOnly>? DayActivated { get; set; }
     internal readonly record struct FocusSnapshot(object Binding, long OwnerAttachment, long OwnerDisableRevision,
         Button FocusedButton, long ButtonAttachment, DateOnly Date, long KeyboardFocusRevision, long InputRevision, long MappingRevision);
-    private object? _focusBinding;
-    private Func<FocusSnapshot?>? _captureFocusedDate;
-    private Action<FocusSnapshot?, long>? _reconcileFocusedDate;
-
-    internal void BindFocusCoordinator(object binding, Func<FocusSnapshot?> capture, Action<FocusSnapshot?, long> reconcile)
-    { _focusBinding = binding; _captureFocusedDate = capture; _reconcileFocusedDate = reconcile; }
-    internal void UnbindFocusCoordinator(object binding)
+    internal readonly record struct ButtonSnapshot(Calendar Owner, Button Part, DateOnly Date, long OwnerAttachment,
+        long OwnerDisableRevision, long PartAttachment, long MappingRevision, long FocusRevision, long InputRevision, long CaptureId);
+    private sealed class ButtonInputReceipt(ButtonSnapshot snapshot, bool pointer, ControlCoordinator coordinator,
+        ControlCoordinator.MenuInputState rootState, bool requireKeyboardFocus)
     {
-        if (!ReferenceEquals(_focusBinding, binding)) return;
-        _focusBinding = null; _captureFocusedDate = null; _reconcileFocusedDate = null; _logicalFocusedDate = null;
+        internal ButtonSnapshot Snapshot { get; set; } = snapshot;
+        internal bool Pointer { get; } = pointer;
+        internal ControlCoordinator Coordinator { get; } = coordinator;
+        internal ControlCoordinator.MenuInputState RootState { get; } = rootState;
+        internal bool RequireKeyboardFocus { get; } = requireKeyboardFocus;
+        internal long PressIdentity { get; set; }
+        internal bool Retired { get; set; }
+        internal bool RetiredRootFactsCurrent { get; set; }
+    }
+    internal readonly record struct FocusIntent(FocusSnapshot Snapshot, long MappingRevision);
+    internal readonly record struct NavigationPlan(Button Original, long OriginalAttachment, Button Target, DateOnly Date,
+        ButtonSnapshot TargetSnapshot, long OwnerAttachment, long OwnerDisableRevision, long ExpectedMappingRevision,
+        long FocusRevision, long InputRevision);
+    private ControlCoordinator? _inputCoordinator;
+    private long _inputCoordinatorAttachment;
+    private FocusIntent? _pendingFocusIntent;
+    private ButtonSnapshot? _activeButtonSnapshot;
+    private long _nextButtonSnapshotId;
+
+    internal override void BindInputCoordinator(ControlCoordinator root)
+    {
+        if (ReferenceEquals(_inputCoordinator, root) && _inputCoordinatorAttachment == AttachmentVersion) return;
+        if (_inputCoordinator is not null)
+            throw new InvalidOperationException("The Calendar is already bound to another control coordinator.");
+        _inputCoordinator = root;
+        _inputCoordinatorAttachment = AttachmentVersion;
+        _pendingFocusIntent = null;
+    }
+    internal override void UnbindInputCoordinator(ControlCoordinator root, long attachmentVersion)
+    {
+        if (!ReferenceEquals(_inputCoordinator, root) || _inputCoordinatorAttachment != attachmentVersion) return;
+        _inputCoordinator = null;
+        _inputCoordinatorAttachment = 0;
+        _logicalFocusedDate = null;
+        _pendingFocusIntent = null;
     }
 
+    internal override FocusReconciliationResult ReconcileOrdinaryFocusIntent(ControlCoordinator root, Control source,
+        long sourceAttachment, ControlCoordinator.MenuInputState passAuthority, bool afterLayout,
+        bool inputCancellationCompleted)
+    {
+        if (!ReferenceEquals(_inputCoordinator, root) || !ReferenceEquals(root.FocusedControlForOwner, source) ||
+            root.FocusedAttachmentVersion != sourceAttachment || !root.IsMenuInputStateCurrent(passAuthority))
+            return FocusReconciliationResult.Superseded;
+        if (!TryGetPendingFocusIntent(out FocusIntent intent)) return FocusReconciliationResult.Continue;
+        if (!ReferenceEquals(intent.Snapshot.FocusedButton, source) || intent.Snapshot.ButtonAttachment != sourceAttachment)
+            return FocusReconciliationResult.Continue;
+        if (!afterLayout) return FocusReconciliationResult.PreserveExactFocus;
+        if (!TryChoosePendingFocusTarget(intent, out Button? target) || target is null ||
+            !root.IsCalendarPendingFocusTargetEligible(target))
+        {
+            RetirePendingFocusIntent(intent);
+            return FocusReconciliationResult.Continue;
+        }
+        bool alreadyFocused = ReferenceEquals(root.FocusedControlForOwner, target);
+        if (alreadyFocused)
+        {
+            CompletePendingFocusIntent(intent, target, alreadyFocused: true);
+            return FocusReconciliationResult.Continue;
+        }
+        bool IsCurrentIntent() => root.IsMenuInputStateCurrent(passAuthority) &&
+            ReferenceEquals(root.FocusedControlForOwner, source) && root.FocusedAttachmentVersion == sourceAttachment &&
+            TryGetPendingFocusIntent(out FocusIntent current) && current == intent;
+        bool focused = root.TrySetFocusedControlFromOwner(target, IsCurrentIntent,
+            () => root.IsCalendarPendingFocusTargetEligible(target), ControlCoordinator.NumericFocusDisposition.Preserve);
+        if (!focused) return IsCurrentIntent()
+            ? FocusReconciliationResult.PreserveExactFocus : FocusReconciliationResult.Superseded;
+        CompletePendingFocusIntent(intent, target, alreadyFocused: false);
+        return FocusReconciliationResult.Continue;
+    }
+
+    internal override bool OwnsFocusReconciliationSource(Control source) =>
+        source is Button button && ReferenceEquals(button.CollectionOwner, this) || base.OwnsFocusReconciliationSource(source);
+
+    /// <summary>Creates a calendar displaying the month containing <paramref name="displayMonth"/>.</summary>
+    /// <param name="displayMonth">Any date in the month to display; its day is ignored.</param>
     public Calendar(DateOnly displayMonth)
     {
         Tag = "calendar";
@@ -49,16 +174,18 @@ public sealed partial class Calendar : UiElement
         _header.AddClass("calendar-layout-row");
         _weekdayRow.AddClass("calendar-layout-row");
         _weekdayRow.AddClass("calendar-weekday-row");
-        _header.Add(_previous); _header.Add(_monthLabel); _header.Add(_next);
+        _header.AddChild(_previous); _header.AddChild(_monthLabel); _header.AddChild(_next);
         _monthLabel.AddClass("calendar-month");
-        _previous.IsTabStop = _next.IsTabStop = true;
-        _previous.CalendarOwner = _next.CalendarOwner = this;
-        _previous.Click += PreviousClick;
-        _next.Click += NextClick;
-        Add(_header);
+        _monthLabel.SetFrameworkThemeFace(false);
+        _monthLabel.OwnerClick += HeaderClick;
+        _previous.IsTabStop = _next.IsTabStop = _monthLabel.IsTabStop = true;
+        _previous.CollectionOwner = _next.CollectionOwner = _monthLabel.CollectionOwner = this;
+        _previous.OwnerClick += PreviousClick;
+        _next.OwnerClick += NextClick;
+        AddChild(_header);
         string[] names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-        for (int i = 0; i < 7; i++) { _weekdays[i] = new Label { Text = names[i] }; _weekdayRow.Add(_weekdays[i]); }
-        Add(_weekdayRow);
+        for (int i = 0; i < 7; i++) { _weekdays[i] = new Label { Text = names[i] }; _weekdayRow.AddChild(_weekdays[i]); }
+        AddChild(_weekdayRow);
         for (int row = 0; row < 6; row++)
         {
             var week = _weeks[row] = Row();
@@ -67,20 +194,28 @@ public sealed partial class Calendar : UiElement
             {
                 int index = row * 7 + column;
                 var day = _days[index] = new Button();
+                day.CollectionOwner = this;
                 day.SetFrameworkThemeFace(false);
                 day.AddClass("calendar-day");
                 day.AddClass("calendar-layout-cell");
-                day.CalendarOwner = this;
                 SetEqualFlexCell(day);
                 day.IsTabStop = index == 0;
-                day.Click += DayClick;
-                week.Add(day);
+                day.OwnerClick += DayClick;
+                week.AddChild(day);
             }
-            Add(week);
+            AddChild(week);
         }
         RefreshParts();
     }
 
+    /// <summary>Initialises a derived calendar from the display month in compiled control data.</summary>
+    /// <param name="construction">Compiled construction context supplied by the UI loader.</param>
+    protected Calendar(Gubb.Compilation.CompiledControlConstruction construction)
+        : this(construction.GetData<CalendarCompiledModel>().DisplayMonth) { }
+
+    /// <summary>Gets or sets the first day of the month currently displayed.</summary>
+    /// <remarks>Assigning another day selects that day's month. The month must intersect the allowed date range.</remarks>
+    /// <exception cref="ArgumentOutOfRangeException">The assigned month does not intersect the allowed range.</exception>
     public DateOnly DisplayMonth
     {
         get { VerifyOwnerThread(); return _displayMonth; }
@@ -89,32 +224,46 @@ public sealed partial class Calendar : UiElement
             VerifyUsable();
             DateOnly month = FirstOfMonth(value);
             if (!MonthIntersects(month, _minimumDate, _maximumDate)) throw new ArgumentOutOfRangeException(nameof(value));
-            if (_displayMonth == month) return;
-            FocusSnapshot? focusedDate = _captureFocusedDate?.Invoke();
+            if (_displayMonth == month && _viewLevel == ViewLevel.Days) return;
+            FocusSnapshot? focusedDate = CaptureFocusedDate();
+            _viewLevel = ViewLevel.Days;
             _displayMonth = month;
             unchecked { _mappingRevision++; }
             long expectedMappingRevision = _mappingRevision;
-            ReconcileCandidate(); RefreshParts(); _reconcileFocusedDate?.Invoke(focusedDate, expectedMappingRevision);
+            ReconcileCandidate(); RefreshParts(); ReconcileFocusedDate(focusedDate, expectedMappingRevision);
         }
     }
 
+    /// <summary>Gets or sets the selected date, or null when no date is selected.</summary>
+    /// <remarks>Setting a date outside the allowed range throws. When the selection changes to a date in another month,
+    /// that month is displayed. Assigning the already selected date does not change the displayed month.</remarks>
+    /// <exception cref="ArgumentOutOfRangeException">The assigned date is outside the allowed range.</exception>
     public DateOnly? SelectedDate
     {
         get { VerifyOwnerThread(); return _selectedDate; }
         set { VerifyUsable(); if (value is { } date && !InRange(date)) throw new ArgumentOutOfRangeException(nameof(value)); SetSelection(value); }
     }
 
+    /// <summary>Gets the inclusive first date that can be selected.</summary>
     public DateOnly MinimumDate { get { VerifyOwnerThread(); return _minimumDate; } }
+    /// <summary>Gets the inclusive last date that can be selected.</summary>
     public DateOnly MaximumDate { get { VerifyOwnerThread(); return _maximumDate; } }
+    /// <summary>Occurs when the selected date changes through a property update or calendar interaction.</summary>
+    /// <remarks>Changing the range raises this event if it clears an out-of-range selection.</remarks>
     public event EventHandler<CalendarSelectionChangedEventArgs> SelectionChanged
     { add { VerifyOwnerThread(); _selectionChanged += value; } remove { VerifyOwnerThread(); _selectionChanged -= value; } }
 
+    /// <summary>Sets the inclusive selectable date range.</summary>
+    /// <remarks>The displayed month is moved to the nearest range edge when needed. A selection outside the new range is cleared.</remarks>
+    /// <param name="minimumDate">First selectable date.</param>
+    /// <param name="maximumDate">Last selectable date.</param>
+    /// <exception cref="ArgumentException"><paramref name="minimumDate"/> is later than <paramref name="maximumDate"/>.</exception>
     public void SetRange(DateOnly minimumDate, DateOnly maximumDate)
     {
         VerifyUsable();
         if (minimumDate > maximumDate) throw new ArgumentException("The minimum date must not exceed the maximum date.");
         if (_minimumDate == minimumDate && _maximumDate == maximumDate) return;
-        FocusSnapshot? focusedDate = _captureFocusedDate?.Invoke();
+        FocusSnapshot? focusedDate = CaptureFocusedDate();
         DateOnly? oldSelection = _selectedDate;
         _minimumDate = minimumDate; _maximumDate = maximumDate;
         DateOnly first = FirstOfMonth(minimumDate), last = FirstOfMonth(maximumDate);
@@ -122,64 +271,68 @@ public sealed partial class Calendar : UiElement
         else if (_displayMonth > last) _displayMonth = last;
         if (_selectedDate is { } value && (value < minimumDate || value > maximumDate)) _selectedDate = null;
         CalendarSelectionChangedEventArgs? change = oldSelection == _selectedDate ? null : new(oldSelection, _selectedDate);
-        if (change is not null) unchecked { _selectionRevision++; }
-        long expectedSelectionRevision = _selectionRevision;
         ReconcileCandidate(); unchecked { _mappingRevision++; }
         long expectedMappingRevision = _mappingRevision;
-        long expectedAttachment = AttachmentVersion;
-        int? expectedOwnerThread = OwnerThreadId;
-        UiNode? expectedParent = Parent;
-        object? expectedFocusBinding = _focusBinding;
-        RefreshParts(); _reconcileFocusedDate?.Invoke(focusedDate, expectedMappingRevision);
+        RefreshParts(); ReconcileFocusedDate(focusedDate, expectedMappingRevision);
         if (change is not null)
-            PublishSelectionChanged(change.OldDate, change.NewDate, expectedSelectionRevision, expectedAttachment,
-                expectedOwnerThread, expectedParent, expectedFocusBinding);
+            PublishSelectionChanged(change.OldDate, change.NewDate);
     }
 
     private bool InRange(DateOnly date) => date >= _minimumDate && date <= _maximumDate;
     private static DateOnly FirstOfMonth(DateOnly date) => new(date.Year, date.Month, 1);
-    private static bool MonthIntersects(DateOnly month, DateOnly min, DateOnly max) =>
-        month.AddDays(DateTime.DaysInMonth(month.Year, month.Month) - 1) >= min && month <= max;
+    private static bool MonthIntersects(DateOnly month, DateOnly min, DateOnly max)
+    {
+        month = FirstOfMonth(month);
+        return month.AddDays(DateTime.DaysInMonth(month.Year, month.Month) - 1) >= min && month <= max;
+    }
 
     private void SetSelection(DateOnly? value)
     {
         if (_selectedDate == value) return;
-        FocusSnapshot? focusedDate = _captureFocusedDate?.Invoke();
+        FocusSnapshot? focusedDate = CaptureFocusedDate();
         DateOnly? old = _selectedDate; _selectedDate = value;
+        _viewLevel = ViewLevel.Days;
         if (value is { } date) { _displayMonth = FirstOfMonth(date); _candidate = date; }
-        unchecked { _selectionRevision++; }
-        long expectedSelectionRevision = _selectionRevision;
+        else ReconcileCandidate();
         unchecked { _mappingRevision++; }
         long expectedMappingRevision = _mappingRevision;
-        long expectedAttachment = AttachmentVersion;
-        int? expectedOwnerThread = OwnerThreadId;
-        UiNode? expectedParent = Parent;
-        object? expectedFocusBinding = _focusBinding;
-        RefreshParts(); _reconcileFocusedDate?.Invoke(focusedDate, expectedMappingRevision);
-        PublishSelectionChanged(old, value, expectedSelectionRevision, expectedAttachment, expectedOwnerThread,
-            expectedParent, expectedFocusBinding);
+        RefreshParts(); ReconcileFocusedDate(focusedDate, expectedMappingRevision);
+        PublishSelectionChanged(old, value);
     }
 
-    private void PublishSelectionChanged(DateOnly? oldDate, DateOnly? newDate, long selectionRevision,
-        long attachment, int? ownerThread, UiNode? parent, object? focusBinding)
+    private void PublishSelectionChanged(DateOnly? oldDate, DateOnly? newDate)
     {
-        if (oldDate == newDate || _selectionChanged is not { } handlers) return;
+        if (oldDate == newDate) return;
+        EventHandler<CalendarSelectionChangedEventArgs>? handlers = _selectionChanged;
         var args = new CalendarSelectionChangedEventArgs(oldDate, newDate);
-        foreach (EventHandler<CalendarSelectionChangedEventArgs> handler in handlers.GetInvocationList())
-        {
-            if (!IsCurrentSelectionPublication(newDate, selectionRevision, attachment, ownerThread, parent, focusBinding)) return;
-            handler(this, args);
-        }
+        DispatchEvent(args, OnSelectionChanged, () => handlers?.Invoke(this, args));
     }
 
-    private bool IsCurrentSelectionPublication(DateOnly? date, long selectionRevision, long attachment,
-        int? ownerThread, UiNode? parent, object? focusBinding) => !IsDisposed && !HasDetachingSubtree() &&
-        _selectionRevision == selectionRevision && _selectedDate == date && AttachmentVersion == attachment &&
-        OwnerThreadId == ownerThread && ReferenceEquals(Parent, parent) && ReferenceEquals(_focusBinding, focusBinding);
+    /// <summary>Raises <see cref="SelectionChanged"/> after the effective selection changes.</summary>
+    /// <param name="args">The previous and new selected dates.</param>
+    protected virtual void OnSelectionChanged(CalendarSelectionChangedEventArgs args)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        if (!TryDeliverEvent(args)) _selectionChanged?.Invoke(this, args);
+    }
 
     internal void Browse(int delta)
     {
         VerifyUsable();
+        if (_viewLevel == ViewLevel.Months)
+        {
+            int targetYear = _displayMonth.Year + delta;
+            if (targetYear is < 1 or > 9999 || !YearIntersects(targetYear, _minimumDate, _maximumDate)) return;
+            ChangePeriodPage(CandidateForPeriod(new DateOnly(targetYear, _displayMonth.Month, 1)));
+            return;
+        }
+        if (_viewLevel == ViewLevel.Years)
+        {
+            int firstYear = YearPageStart(_candidate.Year) + delta * 12;
+            if (!CanShowYearPage(firstYear)) return;
+            ChangePeriodPage(CandidateForPeriod(new DateOnly(firstYear, 1, 1)));
+            return;
+        }
         int monthIndex = _displayMonth.Month - 1 + delta;
         int year = _displayMonth.Year + Math.DivRem(monthIndex, 12, out int remainder);
         if (remainder < 0) { year--; remainder += 12; }
@@ -192,10 +345,76 @@ public sealed partial class Calendar : UiElement
         unchecked { _mappingRevision++; } RefreshParts();
     }
 
+    private void HeaderClick(object? sender, EventArgs e)
+    {
+        if (_viewLevel == ViewLevel.Days) ChangeFocusedView(ViewLevel.Months, _candidate);
+        else if (_viewLevel == ViewLevel.Months) ChangeFocusedView(ViewLevel.Years, _candidate);
+    }
+
+    private void ChangeFocusedView(ViewLevel level, DateOnly candidate)
+    {
+        VerifyUsable();
+        if (_viewLevel == level && _candidate == candidate) return;
+        FocusSnapshot? focused = CaptureFocusedDate();
+        _viewLevel = level;
+        _candidate = Clamp(candidate);
+        if (level is ViewLevel.Days or ViewLevel.Months) _displayMonth = FirstOfMonth(_candidate);
+        unchecked { _mappingRevision++; }
+        long expectedMappingRevision = _mappingRevision;
+        RefreshParts();
+        ReconcileFocusedDate(focused, expectedMappingRevision);
+    }
+
+    private void ChangePeriodPage(DateOnly candidate)
+    {
+        _candidate = Clamp(candidate);
+        if (_viewLevel == ViewLevel.Months) _displayMonth = FirstOfMonth(_candidate);
+        _pendingFocusIntent = null;
+        unchecked { _mappingRevision++; }
+        RefreshParts();
+    }
+
+    private static int YearPageStart(int year) => ((year - 1) / 12) * 12 + 1;
+    private static bool YearIntersects(int year, DateOnly min, DateOnly max) =>
+        year >= min.Year && year <= max.Year;
+    private bool CanShowYearPage(int firstYear)
+    {
+        if (firstYear is < 1 or > 9999) return false;
+        int count = Math.Min(12, 10000 - firstYear);
+        for (int offset = 0; offset < count; offset++)
+            if (YearIntersects(firstYear + offset, _minimumDate, _maximumDate)) return true;
+        return false;
+    }
+
     internal bool Navigate(EditorKey key, out Button? focusTarget)
     {
         VerifyUsable(); focusTarget = null;
         if (key is not (EditorKey.Left or EditorKey.Right or EditorKey.Up or EditorKey.Down or EditorKey.Home or EditorKey.End)) return false;
+        if (_viewLevel != ViewLevel.Days)
+        {
+            DateOnly periodKey = PeriodKey(_candidate);
+            int current = -1;
+            for (int slot = 0; slot < 12; slot++)
+                if (_mappedDates[PeriodCellIndex(slot)] == periodKey) { current = slot; break; }
+            if (current < 0) return false;
+            int targetIndex = key switch
+            {
+                EditorKey.Left => current % 3 == 0 ? current : current - 1,
+                EditorKey.Right => current % 3 == 2 ? current : current + 1,
+                EditorKey.Up => current < 3 ? current : current - 3,
+                EditorKey.Down => current >= 9 ? current : current + 3,
+                EditorKey.Home => FirstAvailablePeriodCell(),
+                EditorKey.End => LastAvailablePeriodCell(),
+                _ => current
+            };
+            if (targetIndex == current || targetIndex is < 0 or >= 12 || !IsPartAvailable(PeriodCell(targetIndex))) return true;
+            _candidate = CandidateForPeriod(_mappedDates[PeriodCellIndex(targetIndex)]!.Value);
+            if (_viewLevel == ViewLevel.Months) _displayMonth = FirstOfMonth(_candidate);
+            unchecked { _mappingRevision++; }
+            RefreshParts();
+            focusTarget = PeriodCell(targetIndex);
+            return true;
+        }
         DateOnly requested = key switch
         {
             EditorKey.Left => SafeAdd(_candidate, -1), EditorKey.Right => SafeAdd(_candidate, 1),
@@ -211,7 +430,180 @@ public sealed partial class Calendar : UiElement
         return true;
     }
 
-    internal bool OwnsPart(Control control) => ReferenceEquals(control, _previous) || ReferenceEquals(control, _next) || _days.Contains(control, ReferenceEqualityComparer.Instance);
+    internal bool TryPrepareNavigation(EditorKey key, Button original, bool keyboardFocused, Control? focusedControl,
+        long focusRevision, long inputRevision, out NavigationPlan plan)
+    {
+        plan = default;
+        if (!IsOwnerEligible || !OwnsPart(original) || !IsNavigableCell(original) || !IsPartAvailable(original)) return false;
+        long ownerAttachment = AttachmentVersion, ownerDisable = DisableRevision;
+        long originalAttachment = original.AttachmentVersion;
+        long previousMapping = MappingRevision;
+        if (!Navigate(key, out Button? target) || target is null) return false;
+        long expectedMapping = unchecked(previousMapping + 1);
+        if (MappingRevision != expectedMapping) return true;
+        if (!TryGetCellValue(target, out DateOnly date) || !TryCaptureButtonSnapshot(target, false, keyboardFocused,
+            focusedControl, focusRevision, inputRevision, out ButtonSnapshot targetSnapshot) ||
+            targetSnapshot.MappingRevision != expectedMapping) return true;
+        plan = new(original, originalAttachment, target, date, targetSnapshot, ownerAttachment, ownerDisable,
+            expectedMapping, focusRevision, inputRevision);
+        return true;
+    }
+
+    internal bool OwnsPart(Control control) => ReferenceEquals(control, _previous) || ReferenceEquals(control, _next) ||
+        ReferenceEquals(control, _monthLabel) || _days.Contains(control, ReferenceEqualityComparer.Instance);
+    internal override UiElement? ResolvePublicHitOwner(Control hit) =>
+        ReferenceEquals(hit.Parent, this) && OwnsPart(hit) ? this : null;
+    internal static Calendar? FindOwner(UiNode node)
+    {
+        for (UiNode? current = node; current is not null; current = current.Parent)
+        {
+            if (current.IsDisposed) return null;
+            if (current is Calendar calendar) return calendar;
+        }
+        return null;
+    }
+    internal override bool OwnsInputPart(Control part) => OwnsPart(part);
+    internal override object? CaptureOwnedButtonStartState(Button button, OwnedButtonPressStart admission)
+    {
+        if (admission.Coordinator is not { } coordinator) return null;
+        ControlCoordinator.MenuInputState rootState = coordinator.CaptureMenuInputState();
+        if (rootState.InputRevision != admission.InputRevision || rootState.FocusRevision != admission.FocusRevision ||
+            rootState.InteractionGeneration != admission.InteractionGeneration || rootState.KeyboardFocused != admission.KeyboardFocused) return null;
+        bool requireKeyboardFocus = !admission.Pointer && !coordinator.OwnsRoot;
+        if (!TryCaptureButtonSnapshot(button, requireKeyboardFocus, rootState.KeyboardFocused, rootState.Focus,
+            rootState.FocusRevision, rootState.InputRevision, out ButtonSnapshot snapshot)) return null;
+        return new ButtonInputReceipt(snapshot, admission.Pointer, coordinator, rootState, requireKeyboardFocus);
+    }
+    internal override OwnedButtonStartAdmission CaptureOwnedButtonStartAdmission(Button button,
+        OwnedButtonPressStart admission)
+    {
+        object? receipt = CaptureOwnedButtonStartState(button, admission);
+        return !admission.Pointer && IsNavigableCell(button) && receipt is null
+            ? OwnedButtonStartAdmission.Refuse()
+            : OwnedButtonStartAdmission.Accept(receipt);
+    }
+    internal override bool IsOwnedButtonStartStateCurrent(Button button, object admission) =>
+        admission is ButtonInputReceipt receipt && ReferenceEquals(receipt.Snapshot.Part, button) &&
+        IsCurrentButtonSnapshot(receipt.Snapshot) && (receipt.Pointer ||
+            receipt.Coordinator.IsMenuInputStateCurrent(receipt.RootState) &&
+            (!receipt.RequireKeyboardFocus || receipt.RootState.KeyboardFocused && ReferenceEquals(receipt.RootState.Focus, button)));
+    internal override object? BeginOwnedButtonPress(Button button, long identity, OwnedButtonPressStart start)
+    {
+        if (start.Admission is not ButtonInputReceipt receipt || receipt.PressIdentity != 0 ||
+            receipt.Pointer != start.Pointer || !ReferenceEquals(receipt.Snapshot.Part, button) ||
+            !ReferenceEquals(receipt.Coordinator, start.Coordinator)) return null;
+        if (receipt.Pointer)
+            receipt.Snapshot = receipt.Snapshot with { InputRevision = start.InputRevision, FocusRevision = start.FocusRevision };
+        if (!IsCurrentButtonSnapshot(receipt.Snapshot)) return null;
+        receipt.PressIdentity = identity;
+        BeginButtonSnapshot(receipt.Snapshot);
+        return GetActiveButtonSnapshot(receipt.Snapshot.CaptureId) is { } active && Nullable.Equals(active, receipt.Snapshot)
+            ? receipt : null;
+    }
+    internal override object? CaptureOwnedButtonReleaseState(Button button, long identity, object receipt) =>
+        receipt is ButtonInputReceipt capture && capture.PressIdentity == identity && ReferenceEquals(capture.Snapshot.Part, button) &&
+        IsOwnedButtonPressCurrent(button, identity, capture) ? capture : null;
+    internal override bool IsOwnedButtonPressCurrent(Button button, long identity, object receipt) =>
+        receipt is ButtonInputReceipt capture && capture.PressIdentity == identity && ReferenceEquals(capture.Snapshot.Part, button) &&
+        IsCurrentButtonSnapshot(capture.Snapshot) && (capture.Retired
+            ? capture.RetiredRootFactsCurrent
+            : GetActiveButtonSnapshot(capture.Snapshot.CaptureId) is { } active && Nullable.Equals(active, capture.Snapshot) &&
+                (capture.Pointer || IsCurrentSpaceButtonRoot(capture, button, requireActivePress: true)));
+    internal override void ClearOwnedButtonPress(Button button, long identity, object receipt)
+    {
+        if (receipt is ButtonInputReceipt capture && capture.PressIdentity == identity && ReferenceEquals(capture.Snapshot.Part, button))
+            RetireButtonSnapshot(capture.Snapshot);
+    }
+    internal override void EndOwnedButtonPress(Button button, long identity, object receipt)
+    {
+        if (receipt is not ButtonInputReceipt capture || capture.PressIdentity != identity ||
+            !ReferenceEquals(capture.Snapshot.Part, button) || capture.Retired) return;
+        bool active = GetActiveButtonSnapshot(capture.Snapshot.CaptureId) is { } current && Nullable.Equals(current, capture.Snapshot);
+        capture.RetiredRootFactsCurrent = active && IsCurrentButtonSnapshot(capture.Snapshot) &&
+            (capture.Pointer || IsCurrentSpaceButtonRoot(capture, button, requireActivePress: true));
+        RetireButtonSnapshot(capture.Snapshot);
+        capture.Retired = true;
+    }
+    internal override void CompleteOwnedButtonPress(ControlCoordinator root, Button button, long identity,
+        object releaseSnapshot, object? releaseEligibility, bool activate, Func<bool> activationCurrent,
+        ControlCoordinator.InputOwner owner, long attachment, long focusRevision, long retiredInput,
+        long retiredInteraction, ControlCoordinator.DisableRevisionStamp? disableStamp,
+        double? releaseX, double? releaseY, bool checkMarkerReleased)
+    {
+        if (releaseSnapshot is not ButtonInputReceipt capture || capture.PressIdentity != identity ||
+            !ReferenceEquals(capture.Snapshot.Part, button) || !capture.Retired || !capture.RetiredRootFactsCurrent) return;
+        bool dispatch = activate && IsCurrentButtonSnapshot(capture.Snapshot) && activationCurrent();
+        if (dispatch && !button.IsDisposed) button.DispatchClick();
+    }
+
+    private static bool IsCurrentSpaceButtonRoot(ButtonInputReceipt capture, Button button, bool requireActivePress)
+    {
+        ControlCoordinator.MenuInputState current = capture.Coordinator.CaptureMenuInputState();
+        return current.InputRevision == capture.Snapshot.InputRevision && current.FocusRevision == capture.Snapshot.FocusRevision &&
+            current.KeyboardFocused && ReferenceEquals(current.Focus, button) && current.FocusAttachment == capture.Snapshot.PartAttachment &&
+            current.InteractionGeneration == unchecked(capture.RootState.InteractionGeneration + 1) &&
+            (!requireActivePress || current.InputOwnerValue == (int)ControlCoordinator.InputOwner.Space &&
+                ReferenceEquals(current.ActiveControl, button) && current.ActiveAttachment == capture.Snapshot.PartAttachment);
+    }
+
+    internal static bool AcceptsKeyboardCommandModifiers(bool shift, bool control, bool alt) => !shift && !control && !alt;
+    internal bool SuppressKeyboardActivationRepeat(bool repeat) => repeat;
+
+    internal override bool HandleFocusedKey(ControlCoordinator root, Control focusedPart, EditorKey key, bool repeat,
+        bool shift, bool control, bool alt, bool super, bool shortcut)
+    {
+        if (focusedPart is not Button button || !OwnsInputPart(button)) return false;
+        if (key is EditorKey.Left or EditorKey.Right or EditorKey.Up or EditorKey.Down or EditorKey.Home or EditorKey.End)
+            return IsGridCell(button) && NavigateFocusedDate(root, key, shift, control || super, alt);
+        if (key == EditorKey.Enter)
+            return ActivateFocusedDate(root, button, repeat, shift, control || super, alt);
+        return false;
+    }
+
+    private bool NavigateFocusedDate(ControlCoordinator root, EditorKey key, bool shift, bool control, bool alt)
+    {
+        if (!root.HasKeyboardFocus || !AcceptsKeyboardCommandModifiers(shift, control, alt) || !root.InputOwnerIsNone) return false;
+        root.EnsureCalendarCurrent();
+        if (!root.HasKeyboardFocus || !root.InputOwnerIsNone || root.FocusedControl is not Button focused ||
+            !IsGridCell(focused)) return false;
+        long focusRevision = root.KeyboardFocusRevision, inputRevision = root.InputRevision;
+        if (!TryPrepareNavigation(key, focused, root.HasKeyboardFocus, root.FocusedControl, focusRevision, inputRevision,
+            out NavigationPlan plan)) return false;
+        if (plan.Target is null) return true;
+        Button target = plan.Target;
+        long focusedAttachment = plan.OriginalAttachment, targetAttachment = target.AttachmentVersion;
+        if (!root.IsCalendarPartInCurrentRoot(this, target) || !IsCurrentButtonSnapshot(plan.TargetSnapshot)) return true;
+        root.EnsureCalendarCurrent();
+        bool focusRetained = root.IsCalendarNavigationFocusRetained(focused, focusRevision, inputRevision);
+        bool retiredByMapping = root.IsCalendarNavigationFocusRetired(focused, focusedAttachment, focusRevision, inputRevision);
+        if (IsDisposed || !root.HasKeyboardFocus || !root.InputOwnerIsNone || !IsOwnerEligible ||
+            AttachmentVersion != plan.OwnerAttachment || DisableRevision != plan.OwnerDisableRevision ||
+            MappingRevision != plan.ExpectedMappingRevision || focused.IsDisposed || focused.AttachmentVersion != focusedAttachment ||
+            !ReferenceEquals(FindOwner(focused), this) || target.IsDisposed || target.AttachmentVersion != targetAttachment ||
+            !TryGetCellValue(target, out DateOnly currentTargetDate) || currentTargetDate != plan.Date ||
+            !IsCurrentButtonSnapshot(plan.TargetSnapshot with { PartAttachment = targetAttachment }) ||
+            (!focusRetained && !retiredByMapping) || !root.IsCurrentCalendarKeyboardTarget(this, target, targetAttachment)) return true;
+        root.SetCalendarFocusedControl(target);
+        return true;
+    }
+
+    private bool ActivateFocusedDate(ControlCoordinator root, Button button, bool repeat, bool shift, bool control, bool alt)
+    {
+        if (!root.HasKeyboardFocus || !root.InputOwnerIsNone || !ReferenceEquals(root.FocusedControl, button) ||
+            !OwnsPart(button) || !IsNavigableCell(button) ||
+            !AcceptsKeyboardCommandModifiers(shift, control, alt)) return false;
+        if (!root.IsCalendarPartInCurrentRoot(this, button) ||
+            !TryCaptureButtonSnapshot(button, requireKeyboardFocus: true, root.HasKeyboardFocus, root.FocusedControl,
+                root.KeyboardFocusRevision, root.InputRevision, out ButtonSnapshot snapshot)) return true;
+        if (SuppressKeyboardActivationRepeat(repeat)) return true;
+        root.EnsureCalendarCurrent();
+        if (root.InputOwnerIsNone && IsCurrentButtonSnapshot(snapshot) &&
+            root.IsCurrentCalendarKeyboardFocus(this, button, snapshot.PartAttachment, snapshot.FocusRevision, snapshot.InputRevision))
+            button.DispatchClick();
+        return true;
+    }
+    internal override UiElement? ResolveOwnedButtonInputFocusTarget(Button button) => OwnsPart(button) ? button : null;
+    internal override bool IsOwnedButtonEnabled(Button button) => IsInputPartAvailable(button);
     internal bool IsMonthLabel(UiElement element) => ReferenceEquals(element, _monthLabel);
     internal bool OwnsLayoutPart(UiElement element) => ReferenceEquals(element, _header) || ReferenceEquals(element, _weekdayRow) ||
         ReferenceEquals(element, _weeks[0]) || ReferenceEquals(element, _weeks[1]) || ReferenceEquals(element, _weeks[2]) ||
@@ -219,13 +611,14 @@ public sealed partial class Calendar : UiElement
         ReferenceEquals(element, _monthLabel) || ReferenceEquals(element, _weekdays[0]) || ReferenceEquals(element, _weekdays[1]) ||
         ReferenceEquals(element, _weekdays[2]) || ReferenceEquals(element, _weekdays[3]) || ReferenceEquals(element, _weekdays[4]) ||
         ReferenceEquals(element, _weekdays[5]) || ReferenceEquals(element, _weekdays[6]) ||
-        element is Button button && ReferenceEquals(button.CalendarOwner, this);
-    internal bool HasCompiledInitialState(bool requireFresh) => !IsDisposed &&
+        element is Button button && OwnsPart(button);
+    internal bool HasCompiledInitialState(bool requireFresh) => !IsDisposed && _viewLevel == ViewLevel.Days &&
         (!requireFresh || !OwnerThreadId.HasValue && Parent is null && Tag == "calendar" && Id is null && Classes.Count == 0 && InlineStyle.Declarations.Count == 0) &&
         _selectedDate is null && _minimumDate == DateOnly.MinValue && _maximumDate == DateOnly.MaxValue && _mappingRevision == 0 &&
         _candidate == _displayMonth && IsEnabled && !IsHovered && !IsFocused && !IsActive && _selectionChanged is null &&
-        _focusBinding is null && _captureFocusedDate is null && _reconcileFocusedDate is null && DayActivated is null && IsCompositionValid &&
-        _previous.Caption == "Prev" && _next.Caption == "Next" && _monthLabel.Text == _displayMonth.ToString("MMMM yyyy", System.Globalization.CultureInfo.InvariantCulture) &&
+        _inputCoordinator is null &&
+        _pendingFocusIntent is null && _activeButtonSnapshot is null && DayActivated is null && IsCompositionValid &&
+        _previous.Caption == "Prev" && _next.Caption == "Next" && _monthLabel.Caption == _displayMonth.ToString("MMMM yyyy", CultureInfo.InvariantCulture) &&
         !LocalStyle.TryGet(LayoutProperties.Display, out _) &&
         !LocalStyle.TryGet(LayoutProperties.Direction, out _) && !LocalStyle.TryGet(LayoutProperties.Gap, out _) &&
         !LocalStyle.TryGet(LayoutProperties.Height, out _) && !LocalStyle.TryGet(LayoutProperties.FlexBasis, out _) &&
@@ -239,8 +632,9 @@ public sealed partial class Calendar : UiElement
 
     private bool PartsHaveDefaultInputState()
     {
-        if (!_previous.IsTabStop || !_next.IsTabStop || _previous.IsPressed || _next.IsPressed ||
-            _previous.IsHovered || _next.IsHovered || _previous.IsFocused || _next.IsFocused || _previous.IsActive || _next.IsActive) return false;
+        if (!_previous.IsTabStop || !_next.IsTabStop || !_monthLabel.IsTabStop || _previous.IsPressed || _next.IsPressed || _monthLabel.IsPressed ||
+            _previous.IsHovered || _next.IsHovered || _monthLabel.IsHovered || _previous.IsFocused || _next.IsFocused || _monthLabel.IsFocused ||
+            _previous.IsActive || _next.IsActive || _monthLabel.IsActive) return false;
         foreach (Button day in _days)
             if (day.IsPressed || day.IsHovered || day.IsFocused || day.IsActive) return false;
         return true;
@@ -253,7 +647,8 @@ public sealed partial class Calendar : UiElement
             !_weekdayRow.Classes.Contains("calendar-weekday-row", StringComparer.Ordinal)) return false;
         for (int index = 0; index < _weeks.Length; index++)
             if (!HasCalendarRowStyle(_weeks[index]) || !_weeks[index].Classes.Contains("calendar-layout-row", StringComparer.Ordinal)) return false;
-        if (!HasCalendarCellStyle(_previous) || !HasCalendarCellStyle(_next) || !HasCalendarCellStyle(_monthLabel)) return false;
+        if (!HasCalendarCellStyle(_previous) || !HasCalendarCellStyle(_next) || !HasCalendarCellStyle(_monthLabel) ||
+            !_monthLabel.Classes.Contains("calendar-month", StringComparer.Ordinal)) return false;
         foreach (Label weekday in _weekdays) if (!HasCalendarCellStyle(weekday)) return false;
         foreach (Button day in _days)
             if (!HasCalendarCellStyle(day) || !day.Classes.Contains("calendar-day", StringComparer.Ordinal)) return false;
@@ -270,60 +665,243 @@ public sealed partial class Calendar : UiElement
         !cell.LocalStyle.TryGet(LayoutProperties.FlexGrow, out _) && !cell.LocalStyle.TryGet(LayoutProperties.FlexBasis, out _) &&
         !cell.LocalStyle.TryGet(LayoutProperties.MinWidth, out _);
     internal bool TryGetPartDate(Control control, out DateOnly date)
-    { int index = Array.FindIndex(_days, day => ReferenceEquals(day, control)); date = index >= 0 ? _mappedDates[index] ?? default : default; return index >= 0 && _mappedDates[index] is not null; }
+    {
+        int index = _viewLevel == ViewLevel.Days ? Array.FindIndex(_days, day => ReferenceEquals(day, control)) : -1;
+        date = index >= 0 ? _mappedDates[index] ?? default : default;
+        return index >= 0 && _mappedDates[index] is not null;
+    }
+    internal bool TryCaptureButtonSnapshot(Button button, bool requireKeyboardFocus, bool keyboardFocused,
+        Control? focusedControl, long focusRevision, long inputRevision, out ButtonSnapshot snapshot)
+    {
+        snapshot = default;
+        if (!IsOwnerEligible || !OwnsPart(button) || !TryGetCellValue(button, out DateOnly date) || !IsPartAvailable(button) ||
+            requireKeyboardFocus && (!keyboardFocused || !ReferenceEquals(focusedControl, button))) return false;
+        snapshot = new(this, button, date, AttachmentVersion, DisableRevision, button.AttachmentVersion, MappingRevision,
+            focusRevision, inputRevision, unchecked(++_nextButtonSnapshotId));
+        return true;
+    }
+    internal bool IsCurrentButtonSnapshot(ButtonSnapshot snapshot, bool keyboardFocused = false, Control? focusedControl = null,
+        bool requireKeyboardFocus = false) => ReferenceEquals(snapshot.Owner, this) && !IsDisposed && IsOwnerEligible &&
+        AttachmentVersion == snapshot.OwnerAttachment && DisableRevision == snapshot.OwnerDisableRevision && IsInOwnedTree(snapshot.Part) &&
+        !snapshot.Part.IsDisposed && OwnsPart(snapshot.Part) && snapshot.Part.AttachmentVersion == snapshot.PartAttachment &&
+        MappingRevision == snapshot.MappingRevision && TryGetCellValue(snapshot.Part, out DateOnly date) && date == snapshot.Date &&
+        IsPartAvailable(snapshot.Part) && (!requireKeyboardFocus || keyboardFocused && ReferenceEquals(focusedControl, snapshot.Part));
+    private bool IsInOwnedTree(Control part)
+    {
+        for (UiNode? node = part; node is not null; node = node.Parent) if (ReferenceEquals(node, this)) return true;
+        return false;
+    }
+    internal void BeginButtonSnapshot(ButtonSnapshot snapshot) { if (IsCurrentButtonSnapshot(snapshot)) _activeButtonSnapshot = snapshot; }
+    internal ButtonSnapshot? GetActiveButtonSnapshot(long captureId) => _activeButtonSnapshot is { } snapshot &&
+        snapshot.CaptureId == captureId ? snapshot : null;
+    internal void RetireButtonSnapshot(ButtonSnapshot snapshot)
+    { if (Nullable.Equals(_activeButtonSnapshot, snapshot)) _activeButtonSnapshot = null; }
+    internal bool IsSelectedDay(Button button) => button.HasClass("calendar-day-selected") && TryGetPartDate(button, out DateOnly date) && SelectedDate == date;
+    private FocusSnapshot? CaptureFocusedDate()
+    {
+        ControlCoordinator? root = _inputCoordinator;
+        if (root is null || !root.TryCaptureCalendarFocus(this, out Button button, out long keyboardFocusRevision,
+            out long inputRevision) || !IsOwnerEligible || !OwnsPart(button) ||
+            ReferenceEquals(button, _previous) || ReferenceEquals(button, _next)) return null;
+        bool continuing = TryGetPendingFocusForButton(button, out FocusIntent intent, out bool stale);
+        if (stale) return null;
+        if (!continuing && (!root.IsCurrentCalendarKeyboardTarget(this, button, button.AttachmentVersion) || !IsPartAvailable(button))) return null;
+        DateOnly mappedDate;
+        if (continuing) mappedDate = intent.Snapshot.Date;
+        else if (!TryGetCellValue(button, out mappedDate)) return null;
+        DateOnly date = _logicalFocusedDate ?? mappedDate;
+        if (!continuing) _logicalFocusedDate = date;
+        return new FocusSnapshot(root, AttachmentVersion, DisableRevision, button, button.AttachmentVersion,
+            _logicalFocusedDate ?? date, keyboardFocusRevision, inputRevision, MappingRevision);
+    }
+
+    private bool IsFocusSnapshotCurrent(FocusSnapshot snapshot, bool checkMapping = true) =>
+        _inputCoordinator is { } root && ReferenceEquals(snapshot.Binding, root) && !IsDisposed && IsOwnerEligible &&
+        AttachmentVersion == snapshot.OwnerAttachment && DisableRevision == snapshot.OwnerDisableRevision && OwnsPart(snapshot.FocusedButton) &&
+        !snapshot.FocusedButton.IsDisposed && snapshot.FocusedButton.AttachmentVersion == snapshot.ButtonAttachment &&
+        ReferenceEquals(FindOwner(snapshot.FocusedButton), this) && _logicalFocusedDate == snapshot.Date &&
+        root.IsCurrentCalendarFocusSnapshot(this, snapshot.FocusedButton, snapshot.KeyboardFocusRevision, snapshot.InputRevision) &&
+        (!checkMapping || MappingRevision == snapshot.MappingRevision);
+
+    private void ReconcileFocusedDate(FocusSnapshot? snapshot, long mappingRevision)
+    {
+        if (MappingRevision != mappingRevision) return;
+        if (snapshot is not { } captured || !IsFocusSnapshotCurrent(captured, checkMapping: false) ||
+            !IsOwnerEligible || !TryGetCandidateCell(out _))
+        { _pendingFocusIntent = null; return; }
+        _pendingFocusIntent = new(captured, mappingRevision);
+    }
+    internal bool TryGetPendingFocusForButton(Button button, out FocusIntent intent, out bool stale)
+    {
+        intent = default;
+        stale = false;
+        if (_pendingFocusIntent is not { } pending || !ReferenceEquals(pending.Snapshot.FocusedButton, button)) return false;
+        if (IsFocusSnapshotCurrent(pending.Snapshot, checkMapping: false))
+        { intent = pending; return true; }
+        stale = true;
+        return false;
+    }
+    internal void SetFocusedPart(Control? part)
+    {
+        if (part is null) { _logicalFocusedDate = null; return; }
+        if (ReferenceEquals(part, _previous) || ReferenceEquals(part, _next)) { _logicalFocusedDate = null; return; }
+        if (TryGetCellValue(part, out DateOnly date) && IsPartAvailable(part)) OnDayFocused(date);
+    }
+    internal override void NotifyPartFocusChanged(Control part, bool focused)
+    {
+        if (OwnsPart(part)) SetFocusedPart(focused ? part : null);
+    }
+    internal bool TryGetPendingFocusIntent(out FocusIntent intent)
+    {
+        if (_pendingFocusIntent is { } pending && IsFocusSnapshotCurrent(pending.Snapshot, checkMapping: false) &&
+            MappingRevision == pending.MappingRevision && TryGetCandidateCell(out _)) { intent = pending; return true; }
+        _pendingFocusIntent = null; intent = default; return false;
+    }
+    internal bool TryChoosePendingFocusTarget(FocusIntent intent, out Button? target)
+    {
+        target = null;
+        if (!TryGetPendingFocusIntent(out FocusIntent current) || !Nullable.Equals(current, intent)) return false;
+        target = TryGetVisibleDay(intent.Snapshot.Date, out Button? preserved) ? preserved : null;
+        target ??= TryGetCandidateCell(out Button? candidate) ? candidate : null;
+        return target is not null;
+    }
+    internal void RetirePendingFocusIntent(FocusIntent intent)
+    { if (Nullable.Equals(_pendingFocusIntent, intent)) _pendingFocusIntent = null; }
+    internal void CompletePendingFocusIntent(FocusIntent intent, Button target, bool alreadyFocused)
+    {
+        if (!Nullable.Equals(_pendingFocusIntent, intent)) return;
+        _pendingFocusIntent = null;
+        if (alreadyFocused && TryGetCellValue(target, out DateOnly date)) OnDayFocused(date);
+    }
     internal long MappingRevision => _mappingRevision;
     internal DateOnly CandidateDate => _candidate;
-    internal bool IsPartAvailable(Control control) => ReferenceEquals(control, _previous) ? CanBrowse(-1) : ReferenceEquals(control, _next) ? CanBrowse(1) :
-        Array.FindIndex(_days, day => ReferenceEquals(day, control)) is int i && i >= 0 && _mappedDates[i] is { } date && InRange(date) && date.Month == _displayMonth.Month && date.Year == _displayMonth.Year;
+    internal bool IsPartAvailable(Control control)
+    {
+        if (ReferenceEquals(control, _previous)) return CanBrowse(-1);
+        if (ReferenceEquals(control, _next)) return CanBrowse(1);
+        if (ReferenceEquals(control, _monthLabel)) return _viewLevel != ViewLevel.Years;
+        int index = Array.FindIndex(_days, day => ReferenceEquals(day, control));
+        int slot = index >= 0 ? PeriodSlot(index) : -1;
+        if (index < 0 || _viewLevel != ViewLevel.Days && slot < 0 || _mappedDates[index] is not { } date) return false;
+        return _viewLevel switch
+        {
+            ViewLevel.Days => InRange(date) && date.Month == _displayMonth.Month && date.Year == _displayMonth.Year,
+            ViewLevel.Months => date.Year == _displayMonth.Year && MonthIntersects(date, _minimumDate, _maximumDate),
+            ViewLevel.Years => date.Year >= YearPageStart(_candidate.Year) && date.Year < YearPageStart(_candidate.Year) + 12 &&
+                YearIntersects(date.Year, _minimumDate, _maximumDate),
+            _ => false
+        };
+    }
+    internal bool IsNavigableDay(Control part) => OwnsPart(part) && TryGetPartDate(part, out _) && IsPartAvailable(part);
+    internal bool IsNavigableCell(Control part) => OwnsPart(part) && IsPartAvailable(part);
+    private bool IsGridCell(Control part) => Array.IndexOf(_days, part) >= 0 && IsNavigableCell(part);
+    internal bool IsInputPartAvailable(Button button) => OwnsPart(button) && IsOwnerEligible && IsPartAvailable(button);
     internal bool IsOwnerEligible => !IsDisposed && IsEnabled && IsCompositionValid;
     internal bool TryGetVisibleDay(DateOnly date, out Button? button)
     {
-        int index = Array.FindIndex(_mappedDates, mapped => mapped == date);
+        int index = _viewLevel == ViewLevel.Days ? Array.FindIndex(_mappedDates, mapped => mapped == date) : -1;
         button = index >= 0 && _days[index].IsEnabled ? _days[index] : null;
         return button is not null;
     }
     internal bool TryGetCandidateDay(out Button? button) => TryGetVisibleDay(_candidate, out button);
-    internal DateOnly? LogicalFocusedDate => _logicalFocusedDate;
-    internal void SetLogicalFocusedDate(DateOnly? date) => _logicalFocusedDate = date;
+    internal bool TryGetCandidateCell(out Button? button)
+    {
+        if (_viewLevel == ViewLevel.Days) return TryGetVisibleDay(_candidate, out button);
+        int index = Array.FindIndex(_mappedDates, mapped => mapped == PeriodKey(_candidate));
+        button = index >= 0 && PeriodSlot(index) >= 0 && IsPartAvailable(_days[index]) ? _days[index] : null;
+        return button is not null;
+    }
     internal void OnDayFocused(DateOnly date)
     {
         VerifyUsable();
-        if (!InRange(date) || date.Month != _displayMonth.Month || date.Year != _displayMonth.Year) return;
-        _candidate = date;
-        _logicalFocusedDate = date;
-        for (int i = 0; i < _days.Length; i++) _days[i].IsTabStop = _days[i].IsEnabled && _mappedDates[i] == date;
+        if (_viewLevel == ViewLevel.Days)
+        {
+            if (!InRange(date) || date.Month != _displayMonth.Month || date.Year != _displayMonth.Year) return;
+            _candidate = date;
+        }
+        else
+        {
+            if (_viewLevel == ViewLevel.Months && !MonthIntersects(date, _minimumDate, _maximumDate) ||
+                _viewLevel == ViewLevel.Years && !YearIntersects(date.Year, _minimumDate, _maximumDate)) return;
+            _candidate = CandidateForPeriod(date);
+            if (_viewLevel == ViewLevel.Months) _displayMonth = FirstOfMonth(_candidate);
+        }
+        _logicalFocusedDate = _candidate;
+        DateOnly focusedCell = PeriodKey(_candidate);
+        for (int i = 0; i < _days.Length; i++) _days[i].IsTabStop = _days[i].IsEnabled && _mappedDates[i] == focusedCell;
     }
 
     internal override void OnEnabledChanged(bool previous, bool current)
     { VerifyUsable(); RefreshParts(); base.OnEnabledChanged(previous, current); }
-    internal override void OnDetaching() { _focusBinding = null; _captureFocusedDate = null; _reconcileFocusedDate = null; _logicalFocusedDate = null; base.OnDetaching(); }
-    protected override void DisposeCore()
+    internal override void OnDetaching()
     {
-        if (!_previous.IsDisposed) _previous.Click -= PreviousClick;
-        if (!_next.IsDisposed) _next.Click -= NextClick;
-        _previous.CalendarOwner = _next.CalendarOwner = null;
+        if (_inputCoordinator is { } root)
+            UnbindInputCoordinator(root, _inputCoordinatorAttachment);
+        else
+        {
+            _pendingFocusIntent = null;
+            _logicalFocusedDate = null;
+        }
+        _activeButtonSnapshot = null;
+        base.OnDetaching();
+    }
+    internal override void ReleaseOwnedResources()
+    {
+        _pendingFocusIntent = null;
+        _activeButtonSnapshot = null;
+        if (!_previous.IsDisposed) _previous.OwnerClick -= PreviousClick;
+        if (!_next.IsDisposed) _next.OwnerClick -= NextClick;
+        if (!_monthLabel.IsDisposed) _monthLabel.OwnerClick -= HeaderClick;
+        _previous.CollectionOwner = _next.CollectionOwner = _monthLabel.CollectionOwner = null;
         foreach (var day in _days)
         {
-            if (!day.IsDisposed) day.Click -= DayClick;
-            day.CalendarOwner = null;
+            if (!day.IsDisposed) day.OwnerClick -= DayClick;
+            day.CollectionOwner = null;
         }
         _selectionChanged = null;
         DayActivated = null;
-        base.DisposeCore();
+        base.ReleaseOwnedResources();
     }
     private void PreviousClick(object? sender, EventArgs e) => Browse(-1);
     private void NextClick(object? sender, EventArgs e) => Browse(1);
     private void DayClick(object? sender, EventArgs e)
     {
-        if (sender is Button button && Array.IndexOf(_days, button) is int i && i >= 0 && _mappedDates[i] is { } date && InRange(date))
+        if (sender is not Button button || !IsPartAvailable(button)) return;
+        int i = Array.IndexOf(_days, button);
+        if (i >= 0 && _mappedDates[i] is { } date)
         {
-            SelectDate(date);
-            DayActivated?.Invoke(date);
+            if (_viewLevel == ViewLevel.Days)
+            {
+                SelectDate(date);
+                DayActivated?.Invoke(date);
+            }
+            else if (_viewLevel == ViewLevel.Months)
+            {
+                ChangeFocusedView(ViewLevel.Days, CandidateForPeriod(date));
+            }
+            else
+            {
+                ChangeFocusedView(ViewLevel.Months, CandidateForPeriod(date));
+            }
         }
     }
     private void SelectDate(DateOnly date) { VerifyUsable(); if (InRange(date)) SetSelection(date); }
     private bool CanBrowse(int delta)
     {
+        if (_viewLevel == ViewLevel.Months)
+        {
+            int targetYear = _displayMonth.Year + delta;
+            return targetYear is >= 1 and <= 9999 && YearIntersects(targetYear, _minimumDate, _maximumDate);
+        }
+        if (_viewLevel == ViewLevel.Years)
+        {
+            int firstYear = YearPageStart(_candidate.Year) + delta * 12;
+            if (firstYear is < 1 or > 9999) return false;
+            int count = Math.Min(12, 10000 - firstYear);
+            for (int offset = 0; offset < count; offset++)
+                if (YearIntersects(firstYear + offset, _minimumDate, _maximumDate)) return true;
+            return false;
+        }
         int index = _displayMonth.Month - 1 + delta;
         int year = _displayMonth.Year + Math.DivRem(index, 12, out int rem);
         if (rem < 0) { year--; rem += 12; }
@@ -335,8 +913,60 @@ public sealed partial class Calendar : UiElement
     private static DateOnly SafeAdd(DateOnly date, int days) { try { return date.AddDays(days); } catch (ArgumentOutOfRangeException) { return days < 0 ? DateOnly.MinValue : DateOnly.MaxValue; } }
     private void ReconcileCandidate()
     {
+        if (_viewLevel == ViewLevel.Years)
+        {
+            _candidate = Clamp(_candidate);
+            return;
+        }
         int day = Math.Min(_candidate.Day, DateTime.DaysInMonth(_displayMonth.Year, _displayMonth.Month));
         _candidate = Clamp(new DateOnly(_displayMonth.Year, _displayMonth.Month, day));
+    }
+    private DateOnly PeriodKey(DateOnly candidate) => _viewLevel switch
+    {
+        ViewLevel.Months => FirstOfMonth(candidate),
+        ViewLevel.Years => new DateOnly(candidate.Year, 1, 1),
+        _ => candidate
+    };
+    private DateOnly CandidateForPeriod(DateOnly period)
+    {
+        DateOnly candidate = _viewLevel == ViewLevel.Months
+            ? new DateOnly(period.Year, period.Month, Math.Min(_candidate.Day, DateTime.DaysInMonth(period.Year, period.Month)))
+            : _viewLevel == ViewLevel.Years
+                ? new DateOnly(period.Year, _candidate.Month, Math.Min(_candidate.Day, DateTime.DaysInMonth(period.Year, _candidate.Month)))
+                : period;
+        return Clamp(candidate);
+    }
+    private DateOnly? CellValueForIndex(int index) => _viewLevel switch
+    {
+        ViewLevel.Days => _mappedDates[index],
+        ViewLevel.Months or ViewLevel.Years => PeriodSlot(index) >= 0 ? _mappedDates[index] : null,
+        _ => null
+    };
+    private static int PeriodCellIndex(int slot) => (slot / 3) * 7 + slot % 3;
+    private Button PeriodCell(int slot) => _days[PeriodCellIndex(slot)];
+    private static int PeriodSlot(int cellIndex)
+    {
+        int row = cellIndex / 7, column = cellIndex % 7;
+        return row < 4 && column < 3 ? row * 3 + column : -1;
+    }
+    private bool TryGetCellValue(Control control, out DateOnly value)
+    {
+        if (ReferenceEquals(control, _monthLabel) || ReferenceEquals(control, _previous) || ReferenceEquals(control, _next))
+        { value = _candidate; return true; }
+        int index = Array.FindIndex(_days, day => ReferenceEquals(day, control));
+        DateOnly? mapped = index >= 0 ? CellValueForIndex(index) : null;
+        value = mapped ?? default;
+        return mapped.HasValue;
+    }
+    private int FirstAvailablePeriodCell()
+    {
+        for (int i = 0; i < 12; i++) if (IsPartAvailable(PeriodCell(i))) return i;
+        return -1;
+    }
+    private int LastAvailablePeriodCell()
+    {
+        for (int i = 11; i >= 0; i--) if (IsPartAvailable(PeriodCell(i))) return i;
+        return -1;
     }
     private static UiElement Row()
     {
@@ -348,11 +978,55 @@ public sealed partial class Calendar : UiElement
     }
     private void RefreshParts()
     {
-        _monthLabel.Text = _displayMonth.ToString("MMMM yyyy", System.Globalization.CultureInfo.InvariantCulture);
+        CultureInfo invariant = CultureInfo.InvariantCulture;
+        int yearPage = YearPageStart(_candidate.Year);
+        _monthLabel.Caption = _viewLevel switch
+        {
+            ViewLevel.Days => _displayMonth.ToString("MMMM yyyy", invariant),
+            ViewLevel.Months => _displayMonth.Year.ToString(invariant),
+            _ => $"{yearPage}–{Math.Min(9999, yearPage + 11)}"
+        };
+        _monthLabel.IsEnabled = IsEnabled && _viewLevel != ViewLevel.Years;
         _previous.IsEnabled = IsEnabled && CanBrowse(-1); _next.IsEnabled = IsEnabled && CanBrowse(1);
         SetEqualFlexCell(_previous); SetEqualFlexCell(_next);
         SetEqualFlexCell(_monthLabel);
+        bool showingDays = _viewLevel == ViewLevel.Days;
+        SetDisplayed(_weekdayRow, showingDays);
+        for (int row = 0; row < _weeks.Length; row++) SetDisplayed(_weeks[row], showingDays || row < 4);
         foreach (var weekday in _weekdays) SetEqualFlexCell(weekday);
+        if (_viewLevel != ViewLevel.Days)
+        {
+            for (int i = 0; i < 42; i++)
+            {
+                Button cell = _days[i];
+                int slot = PeriodSlot(i);
+                bool displayed = slot >= 0;
+                SetDisplayed(cell, displayed);
+                DateOnly? period = null;
+                string caption = string.Empty;
+                if (displayed && _viewLevel == ViewLevel.Months)
+                {
+                    period = new DateOnly(_displayMonth.Year, slot + 1, 1);
+                    caption = period.Value.ToString("MMM", invariant);
+                }
+                else if (displayed && _viewLevel == ViewLevel.Years)
+                {
+                    int year = yearPage + slot;
+                    if (year <= 9999)
+                    {
+                        period = new DateOnly(year, 1, 1);
+                        caption = year.ToString(invariant);
+                    }
+                }
+                _mappedDates[i] = period;
+                SetDayCaption(cell, caption);
+                cell.IsEnabled = IsEnabled && period.HasValue && IsPartAvailable(cell);
+                cell.IsTabStop = cell.IsEnabled && period == PeriodKey(_candidate);
+                cell.RemoveClass("calendar-day-today");
+                cell.RemoveClass("calendar-day-selected");
+            }
+            return;
+        }
         int offset = ((int)_displayMonth.DayOfWeek + 6) % 7;
         DateOnly first = SafeAdd(_displayMonth, -offset);
         DateOnly today = DateOnly.FromDateTime(DateTime.Today);
@@ -362,6 +1036,7 @@ public sealed partial class Calendar : UiElement
             DateOnly? date = dayNumber <= DateOnly.MaxValue.DayNumber ? DateOnly.FromDayNumber((int)dayNumber) : null;
             _mappedDates[i] = date;
             Button day = _days[i];
+            SetDisplayed(day, true);
             string caption = date is { } shown && shown.Month == _displayMonth.Month
                 ? shown.Day.ToString(System.Globalization.CultureInfo.InvariantCulture) : string.Empty;
             SetDayCaption(day, caption);
@@ -380,6 +1055,12 @@ public sealed partial class Calendar : UiElement
         }
     }
 
+    private static void SetDisplayed(UiElement element, bool displayed)
+    {
+        if (displayed) element.LocalStyle.Clear(LayoutProperties.Display);
+        else element.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
+    }
+
     private static void SetDayCaption(Button day, string caption)
     {
         IReadOnlyList<UiNode> children = day.InternalChildren;
@@ -396,7 +1077,8 @@ public sealed partial class Calendar : UiElement
             if (InternalChildren.Count != 8 || !ReferenceEquals(InternalChildren[0], _header) || !ReferenceEquals(InternalChildren[1], _weekdayRow) ||
                 _header.IsDisposed || _weekdayRow.IsDisposed || _header.InternalChildren.Count != 3 || _weekdayRow.InternalChildren.Count != 7 ||
                 !ReferenceEquals(_header.InternalChildren[0], _previous) || !ReferenceEquals(_header.InternalChildren[1], _monthLabel) ||
-                !ReferenceEquals(_header.InternalChildren[2], _next) || _previous.CalendarOwner != this || _next.CalendarOwner != this) return false;
+                !ReferenceEquals(_header.InternalChildren[2], _next) || _previous.CollectionOwner != this || _next.CollectionOwner != this ||
+                _monthLabel.CollectionOwner != this) return false;
             for (int i = 0; i < 7; i++) if (!ReferenceEquals(_weekdayRow.InternalChildren[i], _weekdays[i]) || _weekdays[i].IsDisposed) return false;
             for (int row = 0; row < 6; row++)
             {
@@ -404,7 +1086,7 @@ public sealed partial class Calendar : UiElement
                 for (int column = 0; column < 7; column++)
                 {
                     int index = row * 7 + column;
-                    if (!ReferenceEquals(_weeks[row].InternalChildren[column], _days[index]) || _days[index].IsDisposed || _days[index].CalendarOwner != this) return false;
+                    if (!ReferenceEquals(_weeks[row].InternalChildren[column], _days[index]) || _days[index].IsDisposed || _days[index].CollectionOwner != this) return false;
                 }
             }
             return !_previous.IsDisposed && !_next.IsDisposed && !_monthLabel.IsDisposed;

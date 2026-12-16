@@ -9,8 +9,12 @@ using Gubb.Ui;
 namespace Gubb.Hosting;
 
 /// <summary>A Gubb-drawn directory browser that can be inserted into a window's UI tree.</summary>
-public sealed class UiFileBrowser : UiElement
+/// <remarks>Name queries use ordinal-ignore-case literal substring matching on files and directories. Suffixes apply only to files.
+/// Each published listing contains at most 512 accepted entries; filtering can require inspecting more filesystem entries.</remarks>
+public class UiFileBrowser : UiElement
 {
+    internal override string TestingControlKind => "UiFileBrowser";
+
     private const int DirectoryEntryLimit = 512;
     private readonly TextBox _location;
     private readonly ListBox _entries;
@@ -21,8 +25,12 @@ public sealed class UiFileBrowser : UiElement
     private readonly Button _back;
     private readonly Button _forward;
     private readonly Button _openFolder;
+    private readonly List<UiElement> _layoutRows = [];
+    private Label? _status;
     private readonly string? _initialDirectory;
     private readonly bool _automaticMount;
+    private readonly bool _multipleSelection;
+    private Func<bool>? _compositionEnterHandler;
     private Button[] _testingButtons = [];
     private IReadOnlyList<string> _selectedExtensions = Array.Empty<string>();
     private string _selectedNameQuery = string.Empty;
@@ -50,6 +58,7 @@ public sealed class UiFileBrowser : UiElement
     private bool _canHistoryBack;
     private bool _canHistoryForward;
     private long _selectionRevision;
+    private string[] _criteriaSelectionPaths = [];
     private PickerClickCandidate? _clickCandidate;
     private EventHandler<UiFileBrowserSelectionChangedEventArgs>? _selectionChanged;
     private EventHandler<UiFileBrowserEntryEventArgs>? _fileActivated;
@@ -57,7 +66,7 @@ public sealed class UiFileBrowser : UiElement
     private sealed record PickerClickCandidate(ListItem Item, Button Row, long RowAttachment,
         long ListRevision, long SelectionRevision, long FocusRevision, double X, double Y, long Ticks);
     private sealed record NavigationIntent(string Path, bool Initial, bool PreserveStatus,
-        bool UserInitiated, bool HistoryTraversal, bool DriveAttempt);
+        bool UserInitiated, bool HistoryTraversal, bool DriveAttempt, bool PreserveSelection = false);
     private readonly record struct PublicEventIdentity(long Mount, long Navigation, long Selection,
         long Listing, long ListRevision, ListItem? SelectedItem, UiFileBrowserEntry? SelectedEntry);
 
@@ -73,71 +82,127 @@ public sealed class UiFileBrowser : UiElement
     internal event Func<FilePickerDirectoryEntry, Func<bool>, bool>? FileActivationRequested;
     internal event Action<string>? StatusChanged;
 
+    internal override bool AddFrameworkStyleContribution(UiElement element, StyleResolver.FrameworkStyleContribution contribution)
+    {
+        if (ReferenceEquals(element, this))
+        {
+            contribution.DiscoverLayoutProperties();
+            contribution.Add(FrameworkStyleDefaults.FileBrowserDisplay);
+            contribution.Add(FrameworkStyleDefaults.FileBrowserDirection);
+            contribution.AddProperty(FrameworkStyleDefaults.FileBrowserGap);
+            contribution.Add(FrameworkStyleDefaults.FileBrowserFlexGrow);
+            contribution.Add(FrameworkStyleDefaults.FileBrowserFlexShrink);
+            contribution.Add(FrameworkStyleDefaults.FileBrowserFlexBasis);
+        }
+        else if (OwnsLayoutRow(element))
+        {
+            contribution.DiscoverLayoutProperties();
+            contribution.Add(FrameworkStyleDefaults.FileBrowserRowDisplay);
+            contribution.Add(FrameworkStyleDefaults.FileBrowserRowDirection);
+            contribution.Add(FrameworkStyleDefaults.FileBrowserRowFlexShrink);
+            contribution.AddProperty(FrameworkStyleDefaults.FileBrowserRowGap);
+            contribution.Add(FrameworkStyleDefaults.FileBrowserRowAlignItems);
+        }
+        else if (ReferenceEquals(element, _location) && element.Parent is UiElement row && OwnsLayoutRow(row))
+        {
+            contribution.DiscoverLayoutProperties();
+            contribution.Add(FrameworkStyleDefaults.FileBrowserLocationFlexGrow);
+            contribution.Add(FrameworkStyleDefaults.FileBrowserLocationMinWidth);
+        }
+        else if (ReferenceEquals(element, _status) && ReferenceEquals(element.Parent, this))
+        {
+            contribution.DiscoverLayoutProperties();
+            contribution.Add(FrameworkStyleDefaults.FileBrowserStatusDisplay);
+            contribution.Add(FrameworkStyleDefaults.FileBrowserStatusMinHeight);
+            contribution.Add(FrameworkStyleDefaults.FileBrowserStatusMaxHeight);
+            contribution.Add(FrameworkStyleDefaults.FileBrowserStatusOverflowWrap);
+        }
+        else if (ReferenceEquals(element, _up) || ReferenceEquals(element, _go))
+        {
+            contribution.Discover(StyleProperties.ButtonArtworkImage);
+            contribution.Discover(StyleProperties.IconSlotWidth);
+            contribution.Discover(StyleProperties.IconSlotHeight);
+            contribution.Add(ReferenceEquals(element, _up)
+                ? FrameworkStyleDefaults.FileBrowserUpArtwork
+                : FrameworkStyleDefaults.FileBrowserGoArtwork);
+            contribution.Add(FrameworkStyleDefaults.TabArtworkSlotWidth);
+            contribution.Add(FrameworkStyleDefaults.TabArtworkSlotHeight);
+        }
+        return false;
+    }
+
     /// <summary>Creates a browser starting at the given absolute directory, or the user profile when omitted.</summary>
     public UiFileBrowser(string? initialDirectory = null) : this(NormaliseInitialDirectory(initialDirectory), automaticMount: true) { }
 
-    internal static UiFileBrowser CreateOwnedBrowser() => new(null, automaticMount: false);
+    internal static UiFileBrowser CreateOwnedBrowser(bool multipleSelection = false) =>
+        new(null, automaticMount: false, multipleSelection);
 
-    private UiFileBrowser(string? initialDirectory, bool automaticMount)
+    private UiFileBrowser(string? initialDirectory, bool automaticMount, bool multipleSelection = false)
     {
         _initialDirectory = initialDirectory;
         _automaticMount = automaticMount;
+        _multipleSelection = multipleSelection;
         AddClass("gubb-file-browser");
 
-        var locationRow = Row();
-        locationRow.Add(new Label { Text = "Location" });
+        var locationRow = CreateRow();
+        locationRow.AddChild(new Label { Text = "Location" });
         _back = new Button("Back") { IsEnabled = false };
         _forward = new Button("Forward") { IsEnabled = false };
         _back.LocalStyle.Set(LayoutProperties.Display, automaticMount ? LayoutDisplay.None : LayoutDisplay.Block);
         _forward.LocalStyle.Set(LayoutProperties.Display, automaticMount ? LayoutDisplay.None : LayoutDisplay.Block);
-        _back.Click += (_, _) => HistoryBackRequested?.Invoke();
-        _forward.Click += (_, _) => HistoryForwardRequested?.Invoke();
+        _back.OwnerClick += (_, _) => HistoryBackRequested?.Invoke();
+        _forward.OwnerClick += (_, _) => HistoryForwardRequested?.Invoke();
         _drives = new Button("Drives");
         _drives.LocalStyle.Set(LayoutProperties.Display, automaticMount || !OperatingSystem.IsWindows() ? LayoutDisplay.None : LayoutDisplay.Block);
-        _drives.Click += (_, _) => NavigateDrives(userInitiated: true);
-        var navigationRow = Row();
-        navigationRow.Add(_back);
-        navigationRow.Add(_forward);
-        navigationRow.Add(_drives);
-        _location = new TextBox { Placeholder = "Enter a full folder path" };
+        _drives.OwnerClick += (_, _) => NavigateDrives(userInitiated: true);
+        var navigationRow = CreateRow();
+        navigationRow.AddChild(_back);
+        navigationRow.AddChild(_forward);
+        navigationRow.AddChild(_drives);
+        _location = new TextBox(this) { Placeholder = "Enter a full folder path" };
         _location.AddClass("gubb-file-browser-location");
-        _location.TextChanged += OnLocationChanged;
+        _location.OwnerTextChanged += OnLocationChanged;
         _up = new Button("Up");
-        _up.Click += (_, _) => NavigateUp();
+        _up.UseButtonArtworkSlot = true;
+        _up.AddClass(Button.ButtonArtworkRoleClassName);
+        _up.OwnerClick += (_, _) => NavigateUp();
         _go = new Button("Go");
-        _go.Click += (_, _) => GoToLocation();
+        _go.UseButtonArtworkSlot = true;
+        _go.AddClass(Button.ButtonArtworkRoleClassName);
+        _go.OwnerClick += (_, _) => GoToLocation();
         _resetPath = new Button("Reset path");
-        _resetPath.Click += (_, _) => ResetPath();
-        locationRow.Add(_location);
-        locationRow.Add(_up);
-        locationRow.Add(_go);
-        locationRow.Add(_resetPath);
+        _resetPath.OwnerClick += (_, _) => ResetPath();
+        locationRow.AddChild(_location);
+        locationRow.AddChild(_up);
+        locationRow.AddChild(_go);
+        locationRow.AddChild(_resetPath);
 
-        _entries = new ListBox { SelectionMode = ListBoxSelectionMode.Single };
+        _entries = new ListBox { SelectionMode = multipleSelection ? ListBoxSelectionMode.Extended : ListBoxSelectionMode.Single };
+        _entries.EnterActivationRequested = DispatchEnter;
         _entries.UseFlexAssignedViewportHeight = true;
         _entries.ViewportStyle.Set(LayoutProperties.Height, LayoutLength.Percentage(100));
-        _entries.SelectionChanged += OnSelectionChanged;
+        _entries.OwnerSelectionChanged += OnSelectionChanged;
         _entries.CompletedPointerClick = OnCompletedRowClick;
         var entriesBand = new FileBrowserEntriesBand(_entries);
 
-        var folderRow = Row();
-        folderRow.Add(new Label { Text = "Folder contents" });
+        var folderRow = CreateRow();
+        folderRow.AddChild(new Label { Text = "Folder contents" });
         _openFolder = new Button("Open Folder") { IsEnabled = false };
-        _openFolder.Click += (_, _) => OpenSelectedFolder();
-        folderRow.Add(_openFolder);
+        _openFolder.OwnerClick += (_, _) => OpenSelectedFolder();
+        folderRow.AddChild(_openFolder);
         _testingButtons = [_back, _forward, _drives, _up, _go, _resetPath, _openFolder];
 
-        Add(locationRow);
-        if (!automaticMount) Add(navigationRow);
-        Add(folderRow);
+        AddChild(locationRow);
+        if (!automaticMount) AddChild(navigationRow);
+        AddChild(folderRow);
         if (_automaticMount)
         {
-            var status = new Label { Text = "Choose a folder." };
-            status.AddClass("gubb-file-browser-status");
-            Add(status);
-            StatusChanged += message => status.Text = message;
+            _status = new Label { Text = "Choose a folder." };
+            _status.AddClass("gubb-file-browser-status");
+            AddChild(_status);
+            StatusChanged += message => _status.Text = message;
         }
-        Add(entriesBand);
+        AddChild(entriesBand);
     }
 
     internal TextBox Location => _location;
@@ -157,11 +222,34 @@ public sealed class UiFileBrowser : UiElement
         add { VerifyOwnerThread(); _selectionChanged += value; }
         remove { VerifyOwnerThread(); _selectionChanged -= value; }
     }
+
+    /// <summary>Delivers a selection change after the selected entry changes.</summary>
+    /// <param name="args">The new selected entry, or <see langword="null"/> when selection was cleared.</param>
+    /// <remarks>Call the base method to retain delivery through the public <see cref="SelectionChanged"/> event.</remarks>
+    protected virtual void OnSelectionChanged(UiFileBrowserSelectionChangedEventArgs args)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        if (!TryDeliverEvent(args)) _selectionChanged?.Invoke(this, args);
+    }
+
     /// <summary>Raised when a file entry is activated.</summary>
     public event EventHandler<UiFileBrowserEntryEventArgs>? FileActivated
     {
         add { VerifyOwnerThread(); _fileActivated += value; }
         remove { VerifyOwnerThread(); _fileActivated -= value; }
+    }
+
+    /// <summary>Invokes the file activation handlers for a completed activation gesture.</summary>
+    /// <param name="args">The entry that was activated.</param>
+    /// <returns><see langword="true"/> when a file-activation handler is subscribed.</returns>
+    /// <remarks>Call the base method to retain delivery through the public <see cref="FileActivated"/> event and its handled result.</remarks>
+    protected virtual bool OnFileActivated(UiFileBrowserEntryEventArgs args)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        if (TryDeliverEvent(args)) return _fileActivated is not null;
+        bool hasSubscriber = _fileActivated is not null;
+        _fileActivated?.Invoke(this, args);
+        return hasSubscriber;
     }
 
     /// <summary>Starts an absolute directory navigation.</summary>
@@ -199,6 +287,51 @@ public sealed class UiFileBrowser : UiElement
     }
 
     internal string? DirectoryPath => _currentDirectory;
+    internal UiFileBrowserSelectionSnapshot? CaptureMultipleSelectionSnapshot()
+    {
+        VerifyOwnerThread();
+        if (!_multipleSelection || _disposed || _browsingStopped || NavigationPending ||
+            _child is not { State: UiWindowState.Open } child || _currentDirectory is null ||
+            _entries.IsDisposed || _entries.SelectionMode != ListBoxSelectionMode.Extended)
+            return null;
+
+        ListItem[] selectedRows = _entries.SelectedItems.ToArray();
+        var selectedEntries = new FilePickerDirectoryEntry[selectedRows.Length];
+        var rowAttachments = new long[selectedRows.Length];
+        for (int index = 0; index < selectedRows.Length; index++)
+        {
+            ListItem row = selectedRows[index];
+            if (!_entryByRow.TryGetValue(row, out FilePickerDirectoryEntry? entry) || !_entries.Owns(row)) return null;
+            selectedEntries[index] = entry;
+            rowAttachments[index] = _entries.Row(row)?.AttachmentVersion ?? -1;
+        }
+        return new UiFileBrowserSelectionSnapshot(_currentDirectory, child, _mountGeneration, _navigationGeneration,
+            _selectionRevision, _testingListingRevision, _entries.Revision, _entries.AttachmentVersion,
+            selectedRows, selectedEntries, rowAttachments);
+    }
+
+    internal bool IsCurrentMultipleSelectionSnapshot(UiFileBrowserSelectionSnapshot snapshot, UiWindow child)
+    {
+        VerifyOwnerThread();
+        if (!_multipleSelection || _disposed || _browsingStopped || NavigationPending ||
+            !ReferenceEquals(_child, child) || !ReferenceEquals(snapshot.Child, child) ||
+            _currentDirectory is null || !IsSameDirectory(snapshot.Directory, _currentDirectory) ||
+            snapshot.MountGeneration != _mountGeneration || snapshot.NavigationGeneration != _navigationGeneration ||
+            snapshot.SelectionRevision != _selectionRevision || snapshot.ListingRevision != _testingListingRevision ||
+            snapshot.ListRevision != _entries.Revision || snapshot.ListAttachment != _entries.AttachmentVersion ||
+            !_entries.SelectedItems.SequenceEqual(snapshot.SelectedRows, ReferenceEqualityComparer.Instance))
+            return false;
+
+        for (int index = 0; index < snapshot.SelectedRows.Length; index++)
+        {
+            ListItem row = snapshot.SelectedRows[index];
+            if (!_entries.Owns(row) || !_entryByRow.TryGetValue(row, out FilePickerDirectoryEntry? entry) ||
+                !ReferenceEquals(entry, snapshot.SelectedEntries[index]) ||
+                _entries.Row(row)?.AttachmentVersion != snapshot.RowAttachments[index]) return false;
+        }
+        return true;
+    }
+
     internal bool NavigateUserInitiated(string absolutePath)
     {
         VerifyOwnerThread();
@@ -217,14 +350,72 @@ public sealed class UiFileBrowser : UiElement
         return true;
     }
 
-    internal void SetFilterExtensions(IReadOnlyList<string> extensions)
+    internal void RefreshIcons(Func<DecodedRasterImage?> getFolderIcon,
+        Func<string, DecodedRasterImage?> getFileIcon)
+    {
+        ArgumentNullException.ThrowIfNull(getFolderIcon);
+        ArgumentNullException.ThrowIfNull(getFileIcon);
+        if (_disposed || _browsingStopped) return;
+
+        bool folderQueried = false;
+        DecodedRasterImage? folderImage = null;
+        foreach ((ListItem row, FilePickerDirectoryEntry entry) in _entryByRow)
+        {
+            if (entry.IsDirectory)
+            {
+                if (!folderQueried)
+                {
+                    folderImage = getFolderIcon();
+                    folderQueried = true;
+                }
+                if (folderImage is not null) SetRowIconIfCurrent(row, folderImage, folder: true);
+                continue;
+            }
+
+            string extension = Path.GetExtension(entry.Name);
+            if (extension.Length == 0) continue;
+            DecodedRasterImage? image = getFileIcon(extension);
+            if (image is not null) SetRowIconIfCurrent(row, image, folder: false);
+        }
+    }
+
+    internal void ApplyFolderIcon(DecodedRasterImage? image)
+    {
+        if (image is null || _disposed || _browsingStopped) return;
+        foreach ((ListItem row, FilePickerDirectoryEntry entry) in _entryByRow)
+            if (entry.IsDirectory) SetRowIconIfCurrent(row, image, folder: true);
+    }
+
+    internal void ApplyFileIcon(string extension, DecodedRasterImage? image)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(extension);
+        if (image is null || _disposed || _browsingStopped) return;
+        foreach ((ListItem row, FilePickerDirectoryEntry entry) in _entryByRow)
+            if (!entry.IsDirectory && string.Equals(Path.GetExtension(entry.Name), extension, StringComparison.OrdinalIgnoreCase))
+                SetRowIconIfCurrent(row, image, folder: false);
+    }
+
+    /// <summary>Sets literal dotted suffixes used to filter files in this browser. An empty list clears the suffix filter.</summary>
+    /// <param name="extensions">The suffixes to accept, such as <c>.cs</c> or <c>.tar.gz</c>. Text after the initial dot is literal; wildcard characters are not interpreted.</param>
+    /// <remarks>Literal suffix filtering applies only to files, compares case-insensitively and combines with the current name query. Wildcards are not interpreted.</remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="extensions"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">An entry is empty, does not start with a dot, or contains a path separator, control character or line separator.</exception>
+    public void SetFilterExtensions(IReadOnlyList<string> extensions)
     {
         VerifyOwnerThread();
-        _selectedExtensions = extensions.ToArray();
+        ArgumentNullException.ThrowIfNull(extensions);
+        string[] copy = extensions.ToArray();
+        if (copy.Any(extension => !UiFilePickerFilter.IsValidExtension(extension)))
+            throw new ArgumentException("Extensions must start with a dot and contain no path separators, control characters or line separators; use an empty list to clear the filter.", nameof(extensions));
+        _selectedExtensions = copy;
         ScheduleCriteriaRefresh();
     }
 
-    internal void SetNameQuery(string query)
+    /// <summary>Sets a literal, case-insensitive substring filter for file and directory names. An empty string clears it.</summary>
+    /// <param name="query">The name substring to find.</param>
+    /// <remarks>The query is not trimmed or interpreted as a glob, and combines with the current suffix filter.</remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="query"/> is <see langword="null"/>.</exception>
+    public void SetNameQuery(string query)
     {
         VerifyOwnerThread();
         ArgumentNullException.ThrowIfNull(query);
@@ -433,21 +624,55 @@ public sealed class UiFileBrowser : UiElement
         return false;
     }
 
-    internal void OnPointerTargetObserved(Control? target, bool unmodified)
+    internal override void ObserveInputPointerTarget(Control? target, bool unmodified)
     {
         if (_clickCandidate is { } candidate && (!unmodified || !ReferenceEquals(candidate.Row, target))) ClearClickCandidate();
     }
 
-    internal void OnPointerMoved(double x, double y)
+    internal override void ObserveInputPointerMove(double x, double y)
     {
         if (_clickCandidate is { } candidate && (!double.IsFinite(x) || !double.IsFinite(y) ||
             Math.Abs(x - candidate.X) > 8 || Math.Abs(y - candidate.Y) > 8)) ClearClickCandidate();
     }
 
+    internal override void InvalidatePendingInputActivation() => ClearClickCandidate();
+
     internal void ClearPendingActivation() => ClearClickCandidate();
 
+    internal void BindCompositionEnterHandler(Func<bool> handler)
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        if (_compositionEnterHandler is not null && !ReferenceEquals(_compositionEnterHandler, handler))
+            throw new InvalidOperationException("The browser already has an activation composition.");
+        _compositionEnterHandler = handler;
+    }
+
+    internal void ClearCompositionEnterHandler(Func<bool> handler)
+    {
+        if (ReferenceEquals(_compositionEnterHandler, handler)) _compositionEnterHandler = null;
+    }
+
+    internal override bool HandleFocusedKey(ControlCoordinator root, Control focusedPart, EditorKey key, bool repeat,
+        bool shift, bool control, bool alt, bool super, bool shortcut)
+    {
+        if (!ReferenceEquals(focusedPart, _location) || key != EditorKey.Enter || repeat || shift || control || alt || super)
+            return false;
+        return DispatchEnter();
+    }
+
+    private bool DispatchEnter()
+    {
+        UiWindow? child = _child;
+        if (child is null || _disposed || _browsingStopped || child.IsPickerActivationBlocked || child.HasEnterShortcutReleaseDebt) return false;
+        var focus = child.CapturePickerInputFocus();
+        if (focus.Control is not { } control || !child.IsPickerFocusCurrent(control, focus.AttachmentVersion, focus.FocusRevision))
+            return false;
+        using var operation = child.EnterNativeOperation();
+        return _compositionEnterHandler?.Invoke() ?? HandleEnter(child);
+    }
+
     private void Navigate(string path, bool initial, bool preserveStatus = false, bool userInitiated = false,
-        bool historyTraversal = false, bool driveAttempt = false)
+        bool historyTraversal = false, bool driveAttempt = false, bool preserveSelection = false)
     {
         if (_disposed || _browsingStopped || _child is not { } child) return;
         CancelCriteriaRefresh();
@@ -474,7 +699,15 @@ public sealed class UiFileBrowser : UiElement
         CancellationToken token = cancellation.Token;
         _requestedDirectory = requestedPath;
         _requestedNavigationIntent = new(requestedPath, initial, preserveStatus, userInitiated, historyTraversal, driveAttempt);
-        if (!historyTraversal)
+        if (_multipleSelection)
+        {
+            bool sameDirectoryRefresh = preserveSelection && _currentDirectory is not null &&
+                IsSameDirectory(_currentDirectory, requestedPath);
+            if (!sameDirectoryRefresh) _criteriaSelectionPaths = [];
+            else if (_criteriaSelectionPaths.Length == 0) _criteriaSelectionPaths = CaptureSelectedPaths();
+            _entries.SetSelectedItems(Array.Empty<ListItem>());
+        }
+        else if (!historyTraversal)
         {
             if (_automaticMount && _entries.SelectedItem is not null) _entries.SelectedItem = null;
             else PublishPublicSelection(null);
@@ -506,7 +739,12 @@ public sealed class UiFileBrowser : UiElement
         long generation = unchecked(++_navigationGeneration);
         _requestedDirectory = null;
         _requestedNavigationIntent = null;
-        if (!historyTraversal)
+        if (_multipleSelection)
+        {
+            _criteriaSelectionPaths = [];
+            _entries.SetSelectedItems(Array.Empty<ListItem>());
+        }
+        else if (!historyTraversal)
         {
             if (_automaticMount && _entries.SelectedItem is not null) _entries.SelectedItem = null;
             else PublishPublicSelection(null);
@@ -586,6 +824,7 @@ public sealed class UiFileBrowser : UiElement
             return;
         }
 
+        _criteriaSelectionPaths = [];
         string message = error?.Message ?? "The folder could not be read.";
         if (initial)
         {
@@ -636,6 +875,14 @@ public sealed class UiFileBrowser : UiElement
 
     private static bool IsSameDirectory(string? left, string right) => left is not null &&
         string.Equals(left, right, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+
+    private static StringComparer PathComparer => OperatingSystem.IsWindows()
+        ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+
+    private string[] CaptureSelectedPaths() => _entries.SelectedItems
+        .Where(_entryByRow.ContainsKey)
+        .Select(row => _entryByRow[row].FullPath)
+        .ToArray();
 
     private bool IsCurrentMount(long generation, UiWindow child) => !_disposed && !_browsingStopped &&
         generation == _mountGeneration && ReferenceEquals(_child, child);
@@ -698,6 +945,24 @@ public sealed class UiFileBrowser : UiElement
         finally { _suppressSelection = false; }
         bool IsPublishedSelectionCurrent() => IsCurrent() && publishedSelectionRevision == _selectionRevision;
         if (!snapshotPublished || !IsPublishedSelectionCurrent()) return;
+
+        if (_multipleSelection && _criteriaSelectionPaths.Length != 0)
+        {
+            var selectedPaths = new HashSet<string>(_criteriaSelectionPaths, PathComparer);
+            ListItem[] retained = rows.Where(row => nextEntryByRow.TryGetValue(row, out FilePickerDirectoryEntry? entry) &&
+                selectedPaths.Contains(entry.FullPath)).ToArray();
+            _criteriaSelectionPaths = [];
+            if (retained.Length != 0)
+            {
+                _entries.SetSelectedItems(retained);
+                if (!IsCurrent()) return;
+                UpdateOpenFolderState(_entries.SelectedItem);
+                RowsChanged?.Invoke();
+                return;
+            }
+        }
+        else _criteriaSelectionPaths = [];
+
         UpdateOpenFolderState(null);
         if (!IsPublishedSelectionCurrent()) return;
         SelectionChangedInternal?.Invoke(null);
@@ -753,15 +1018,20 @@ public sealed class UiFileBrowser : UiElement
         if (Equals(_selectedEntry, selected)) return;
         _selectedEntry = selected;
         EventHandler<UiFileBrowserSelectionChangedEventArgs>? handlers = _selectionChanged;
-        if (handlers is null) return;
         var args = new UiFileBrowserSelectionChangedEventArgs(selected);
         PublicEventIdentity identity = CapturePublicEventIdentity();
-        foreach (EventHandler<UiFileBrowserSelectionChangedEventArgs> handler in handlers.GetInvocationList())
+        if (!IsPublicEventIdentityCurrent(identity)) return;
+        void Deliver(UiFileBrowserSelectionChangedEventArgs eventArgs)
         {
-            if (!IsPublicEventIdentityCurrent(identity)) return;
-            handler(this, args);
-            if (!IsPublicEventIdentityCurrent(identity)) return;
+            if (handlers is not null)
+                foreach (EventHandler<UiFileBrowserSelectionChangedEventArgs> handler in handlers.GetInvocationList())
+                {
+                    if (!IsPublicEventIdentityCurrent(identity)) return;
+                    handler(this, eventArgs);
+                    if (!IsPublicEventIdentityCurrent(identity)) return;
+                }
         }
+        DispatchEvent(args, OnSelectionChanged, () => Deliver(args));
     }
 
     private PublicEventIdentity CapturePublicEventIdentity() => new(_mountGeneration, _navigationGeneration,
@@ -826,7 +1096,8 @@ public sealed class UiFileBrowser : UiElement
         ClearClickCandidate();
         if (_disposed || _browsingStopped || !ReferenceEquals(owner, _entries) || _child is not { } child ||
             child.IsPickerActivationBlocked || !TryGetCurrentRow(item, out Button? row) || row is null ||
-            !ReferenceEquals(_entries.SelectedItem, item)) return;
+            !(_multipleSelection ? _entries.SelectedItems.Contains(item, ReferenceEqualityComparer.Instance) :
+                ReferenceEquals(_entries.SelectedItem, item))) return;
         var focus = child.CapturePickerInputFocus();
         if (!ReferenceEquals(focus.Control, row) || focus.AttachmentVersion != row.AttachmentVersion ||
             !child.IsPickerFocusCurrent(row, focus.AttachmentVersion, focus.FocusRevision, completingPrimaryPointerRelease: true)) return;
@@ -886,7 +1157,9 @@ public sealed class UiFileBrowser : UiElement
 
         string identity = string.Create(System.Globalization.CultureInfo.InvariantCulture,
             $"{_mountGeneration:X}:{_testingListingRevision:X}:{_entries.AttachmentVersion:X}:{row.AttachmentVersion:X}:{matchIndex:X}");
-        return new("ok", row, ReferenceEquals(_entries.SelectedItem, match), identity);
+        return new("ok", row, _multipleSelection
+            ? _entries.SelectedItems.Contains(match, ReferenceEqualityComparer.Instance)
+            : ReferenceEquals(_entries.SelectedItem, match), identity);
     }
 
     private bool ActivateRow(ListItem item, Button row, bool completingPrimaryPointerRelease = false)
@@ -904,19 +1177,26 @@ public sealed class UiFileBrowser : UiElement
         FileActivating?.Invoke(entry);
         if (!IsCurrentMount(mount, child) || listing != _navigationGeneration) return false;
         EventHandler<UiFileBrowserEntryEventArgs>? handlers = _fileActivated;
-        bool hasPublicHandler = handlers is not null;
+        bool hasPublicHandler = false;
+        var args = new UiFileBrowserEntryEventArgs(ToPublicEntry(entry));
+        PublicEventIdentity identity = CapturePublicEventIdentity();
+        if (!IsCurrentMount(mount, child) || listing != _navigationGeneration || !IsPublicEventIdentityCurrent(identity)) return false;
+        void Deliver(UiFileBrowserEntryEventArgs eventArgs)
+        {
+            if (handlers is not null)
+                foreach (EventHandler<UiFileBrowserEntryEventArgs> handler in handlers.GetInvocationList())
+                {
+                    if (!IsCurrentMount(mount, child) || listing != _navigationGeneration || !IsPublicEventIdentityCurrent(identity))
+                        break;
+                    handler(this, eventArgs);
+                    if (!IsCurrentMount(mount, child) || listing != _navigationGeneration || !IsPublicEventIdentityCurrent(identity))
+                        break;
+                }
+        }
+        if (handlers is null) hasPublicHandler = OnFileActivated(args);
+        else DispatchEvent(args, eventArgs => hasPublicHandler = OnFileActivated(eventArgs), () => Deliver(args));
         if (handlers is not null)
         {
-            PublicEventIdentity identity = CapturePublicEventIdentity();
-            var args = new UiFileBrowserEntryEventArgs(ToPublicEntry(entry));
-            foreach (EventHandler<UiFileBrowserEntryEventArgs> handler in handlers.GetInvocationList())
-            {
-                if (!IsCurrentMount(mount, child) || listing != _navigationGeneration || !IsPublicEventIdentityCurrent(identity))
-                    break;
-                handler(this, args);
-                if (!IsCurrentMount(mount, child) || listing != _navigationGeneration || !IsPublicEventIdentityCurrent(identity))
-                    break;
-            }
             // Public activation is an input action even when a subscriber retires its source row.
             if (!IsCurrentMount(mount, child) || listing != _navigationGeneration || !IsPublicEventIdentityCurrent(identity))
                 return true;
@@ -962,6 +1242,7 @@ public sealed class UiFileBrowser : UiElement
                     UserInitiated: false, HistoryTraversal: false, DriveAttempt: false);
             }
         }
+        if (_multipleSelection) intent = intent with { PreserveSelection = true };
 
         CancelNavigation();
         long mount = _mountGeneration;
@@ -993,7 +1274,7 @@ public sealed class UiFileBrowser : UiElement
                     _criteriaRefreshIntent = null;
                     cancellation.Dispose();
                     Navigate(intent.Path, intent.Initial, intent.PreserveStatus, intent.UserInitiated,
-                        intent.HistoryTraversal, intent.DriveAttempt);
+                        intent.HistoryTraversal, intent.DriveAttempt, intent.PreserveSelection);
                 }))
             {
                 // The owner retires the browser and cancels this token when its post queue closes.
@@ -1021,12 +1302,16 @@ public sealed class UiFileBrowser : UiElement
 
     private void ClearClickCandidate() => _clickCandidate = null;
 
-    private static UiElement Row()
+    private UiElement CreateRow()
     {
         var row = new UiElement { Tag = "div" };
         row.AddClass("gubb-file-browser-row");
+        _layoutRows.Add(row);
         return row;
     }
+
+    private bool OwnsLayoutRow(UiElement element) => ReferenceEquals(element.Parent, this) &&
+        _layoutRows.Any(row => ReferenceEquals(row, element));
 
     private static string DisplayText(string value)
     {
@@ -1061,17 +1346,37 @@ public sealed class UiFileBrowser : UiElement
     }
 }
 
-/// <summary>An immutable entry reported by <see cref="UiFileBrowser"/>.</summary>
+/// <summary>An immutable file or directory entry reported by <see cref="UiFileBrowser"/>.</summary>
+/// <param name="Name">The entry name within its parent directory.</param>
+/// <param name="FullPath">The entry's absolute path.</param>
+/// <param name="IsDirectory">Whether the entry represents a directory.</param>
 public sealed record UiFileBrowserEntry(string Name, string FullPath, bool IsDirectory);
 
 /// <summary>Provides the new selection for a <see cref="UiFileBrowser.SelectionChanged"/> event.</summary>
+/// <param name="selectedEntry">The newly selected entry, or null when selection was cleared.</param>
 public sealed class UiFileBrowserSelectionChangedEventArgs(UiFileBrowserEntry? selectedEntry) : EventArgs
 {
+    /// <summary>Gets the newly selected entry, or <see langword="null"/> when selection was cleared.</summary>
     public UiFileBrowserEntry? SelectedEntry { get; } = selectedEntry;
 }
 
 /// <summary>Provides the activated file for a <see cref="UiFileBrowser.FileActivated"/> event.</summary>
+/// <param name="entry">The file or directory whose activation gesture completed.</param>
 public sealed class UiFileBrowserEntryEventArgs(UiFileBrowserEntry entry) : EventArgs
 {
+    /// <summary>Gets the file or directory activated by the user.</summary>
     public UiFileBrowserEntry Entry { get; } = entry ?? throw new ArgumentNullException(nameof(entry));
 }
+
+internal sealed record UiFileBrowserSelectionSnapshot(
+    string Directory,
+    UiWindow Child,
+    long MountGeneration,
+    long NavigationGeneration,
+    long SelectionRevision,
+    long ListingRevision,
+    long ListRevision,
+    long ListAttachment,
+    ListItem[] SelectedRows,
+    FilePickerDirectoryEntry[] SelectedEntries,
+    long[] RowAttachments);

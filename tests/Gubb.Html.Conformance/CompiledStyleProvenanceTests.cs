@@ -67,12 +67,12 @@ public sealed class CompiledStyleProvenanceTests
             if (prepared is null)
             {
                 target = new UiElement { Id = "target", Tag = "div" };
-                root.Add(target);
+                root.AddChild(target);
                 root.SetStyleSheets([CompiledUiLoader.LoadStyleSheet(decoded)]);
             }
             else
             {
-                root.Add(prepared.Instance);
+                root.AddChild(prepared.Instance);
                 root.SetStyleSheets([prepared.StyleSheet]);
                 target = prepared.Instance.Find<UiElement>("target")!;
             }
@@ -122,7 +122,7 @@ public sealed class CompiledStyleProvenanceTests
         stream.Position = 0;
         using PreparedUi prepared = CompiledUiLoader.Prepare(CompiledUiCodec.Read(stream));
         using var root = new UiRoot();
-        root.Add(prepared.Instance);
+        root.AddChild(prepared.Instance);
         root.SetStyleSheets([prepared.StyleSheet]);
         var resolver = new StyleResolver();
         resolver.Update(root);
@@ -186,7 +186,7 @@ public sealed class CompiledStyleProvenanceTests
 
         static void AssertColour(UiElement element, RgbColor expected, StyleSource expectedSource)
         {
-            Assert.That(element.TryGetEffective(StyleProperties.Color, out EffectiveStyle<RgbColor> effective), Is.True);
+            Assert.That(element.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> effective), Is.True);
             Assert.That(effective.Value, Is.EqualTo(expected));
             Assert.That(effective.Source, Is.EqualTo(expectedSource));
         }
@@ -199,7 +199,7 @@ public sealed class CompiledStyleProvenanceTests
             for (int index = 0; index < properties.Length; index++)
             {
                 StyleProperty<double> property = properties[index];
-                Assert.That(element.TryGetEffective(property, out EffectiveStyle<double> effective), Is.True);
+                Assert.That(element.TryGetEffectiveStyle(property, out EffectiveStyle<double> effective), Is.True);
                 Assert.That(effective.Value, Is.EqualTo(expected));
                 StyleSource source = declarationOrders is null
                     ? expectedSource

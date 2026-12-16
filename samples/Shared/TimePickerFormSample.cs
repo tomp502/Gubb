@@ -41,10 +41,10 @@ internal sealed class TimePickerFormSample
         Root.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         Root.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(760));
         Root.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(180));
-        Root.Add(heading);
-        Root.Add(instructions);
-        Root.Add(_picker);
-        Root.Add(_readout);
-        Root.Add(_assign);
+        Root.AddChild(heading);
+        Root.AddChild(instructions);
+        Root.AddChild(_picker);
+        Root.AddChild(_readout);
+        Root.AddChild(_assign);
     }
 }

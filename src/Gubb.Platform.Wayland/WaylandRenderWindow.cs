@@ -3,8 +3,23 @@ using static Gubb.Platform.Wayland.WaylandProtocol;
 
 namespace Gubb.Platform.Wayland;
 
+/// <summary>Initial title, application ID and logical client size for a <see cref="WaylandRenderWindow"/>.</summary>
+/// <param name="Title">The initial toplevel title.</param>
+/// <param name="AppId">The Wayland application ID.</param>
+/// <param name="Width">The requested client width in logical pixels.</param>
+/// <param name="Height">The requested client height in logical pixels.</param>
 public sealed record WaylandRenderWindowOptions(string Title, string AppId, int Width, int Height);
+
+/// <summary>Borrowed Wayland display and surface handles owned by a <see cref="WaylandRenderWindow"/>.</summary>
+/// <param name="Display">The connected Wayland display.</param>
+/// <param name="Surface">The window's <c>wl_surface</c>.</param>
 public readonly record struct WaylandWindowHandles(nint Display, nint Surface);
+
+/// <summary>A non-repeat key press and the modifier keys held when it was received.</summary>
+/// <param name="Keysym">The XKB keysym for the key.</param>
+/// <param name="Shift">Whether Shift was held.</param>
+/// <param name="Control">Whether Control was held.</param>
+/// <param name="Alt">Whether Alt was held.</param>
 public readonly record struct WaylandKeyPress(uint Keysym, bool Shift, bool Control, bool Alt);
 
 /// <summary>Owns a Wayland xdg-toplevel and its native event loop.</summary>
@@ -26,12 +41,20 @@ public sealed unsafe class WaylandRenderWindow : IDisposable
     private Exception? callbackError;
     private Action<WaylandKeyPress>? keyPressed;
 
+    /// <summary>Gets the borrowed display and surface handles while this window is open.</summary>
     public WaylandWindowHandles Handles { get { EnsureOwnerState(); return new(display, surface); } }
+    /// <summary>Gets the configured client width in physical pixels.</summary>
     public uint PixelWidth { get { EnsureOwnerState(); return checked((uint)(logicalWidth * scale)); } }
+    /// <summary>Gets the configured client height in physical pixels.</summary>
     public uint PixelHeight { get { EnsureOwnerState(); return checked((uint)(logicalHeight * scale)); } }
+    /// <summary>Gets the scale selected from the outputs currently containing the surface.</summary>
     public double Scale { get { EnsureOwnerState(); return scale; } }
+    /// <summary>Gets the maximised state most recently reported by the compositor.</summary>
     public bool IsMaximised { get { EnsureOwnerState(); return maximized; } }
+    /// <summary>Gets whether the window is configured and has no frame presentation in flight.</summary>
     public bool CanPresent { get { EnsureOwnerState(); return running && configured && !frameSubmitted && PixelWidth > 0 && PixelHeight > 0; } }
+    /// <summary>Raised on the creating thread for non-repeat key presses while this surface has keyboard focus.</summary>
+    /// <remarks>Callback failures are reported by <see cref="PumpEvents"/>.</remarks>
     public event Action<WaylandKeyPress>? KeyPressed
     {
         add { EnsureOwnerState(); keyPressed += value; }
@@ -51,6 +74,18 @@ public sealed unsafe class WaylandRenderWindow : IDisposable
         logicalWidth = savedWidth = options.Width; logicalHeight = savedHeight = options.Height;
         title = options.Title; appId = options.AppId;
     }
+    /// <summary>Connects to Wayland, creates a toplevel, and waits for its initial configure.</summary>
+    /// <param name="options">The title, app ID and requested logical client size.</param>
+    /// <returns>The window wrapper bound to the creating thread.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="options"/>, its title, or its app ID is null.</exception>
+    /// <exception cref="ArgumentException">A title or app ID contains a null character.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A client size is not positive.</exception>
+    /// <exception cref="PlatformNotSupportedException">The process is not running on Linux.</exception>
+    /// <exception cref="InvalidOperationException">The Wayland connection fails or the window closes during initial configuration.</exception>
+    /// <exception cref="NotSupportedException">A required Wayland global is unavailable.</exception>
+    /// <exception cref="TimeoutException">The compositor does not configure the toplevel within ten seconds.</exception>
+    /// <exception cref="AggregateException">Creation and cleanup both fail.</exception>
+    /// <remarks>The wrapper owns the display connection and window. Its handles are borrowed; destroy renderer resources that use them before disposing the wrapper.</remarks>
     public static WaylandRenderWindow Create(WaylandRenderWindowOptions options)
     {
         var result = new WaylandRenderWindow(options);
@@ -97,7 +132,8 @@ public sealed unsafe class WaylandRenderWindow : IDisposable
         if (!running) throw new InvalidOperationException("The Wayland window closed before its initial configure.");
     }
 
-    /// <summary>Retains at most one frame callback request until it is presented and completed.</summary>
+    /// <summary>Requests one Wayland frame callback when the current window can present.</summary>
+    /// <remarks>At most one callback is pending. No request is made when a prior frame remains submitted.</remarks>
     public void PrepareFrame()
     {
         EnsureOwnerState();
@@ -108,7 +144,8 @@ public sealed unsafe class WaylandRenderWindow : IDisposable
             throw new InvalidOperationException("wl_callback listener registration failed.");
     }
 
-    /// <summary>Call only after the renderer successfully submitted a presentation.</summary>
+    /// <summary>Marks the prepared frame as submitted to the renderer's presentation queue.</summary>
+    /// <exception cref="InvalidOperationException">No frame callback has been prepared.</exception>
     public void FramePresented()
     {
         EnsureOwnerState();
@@ -116,7 +153,11 @@ public sealed unsafe class WaylandRenderWindow : IDisposable
         frameSubmitted = true;
     }
 
-    /// <summary>Pumps native events on the creating thread. False means close was requested.</summary>
+    /// <summary>Dispatches Wayland events on the creating thread, waiting up to the supplied time.</summary>
+    /// <param name="waitMs">Maximum wait in milliseconds; -1 waits without a timeout and 0 polls.</param>
+    /// <returns>false after a close request or when the display loop stops.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="waitMs"/> is less than -1.</exception>
+    /// <exception cref="InvalidOperationException">The call is reentrant or a Wayland callback failed.</exception>
     public bool PumpEvents(int waitMs)
     {
         EnsureOwnerState();
@@ -283,12 +324,17 @@ public sealed unsafe class WaylandRenderWindow : IDisposable
         }
     });
 
+    /// <summary>Stops the event loop without releasing native resources.</summary>
+    /// <remarks>Call <see cref="Dispose"/> to destroy the surface and disconnect the display.</remarks>
     public void RequestClose()
     {
         EnsureOwnerState();
         running = false;
     }
 
+    /// <summary>Sends a maximise or restore request to the compositor.</summary>
+    /// <param name="maximised">true to request maximised state; false to request restoration.</param>
+    /// <remarks>The compositor reports the resulting state in a later configure.</remarks>
     public void RequestMaximised(bool maximised)
     {
         EnsureOwnerState();
@@ -388,6 +434,9 @@ public sealed unsafe class WaylandRenderWindow : IDisposable
     private nint Listen(nint proxy, params Delegate[] handlers)
         => listenerTable.Listen(proxy, handlers);
 
+    /// <summary>Destroys the window's Wayland objects and disconnects its display.</summary>
+    /// <remarks>If called while dispatching events, destruction is deferred until event pumping returns.</remarks>
+    /// <exception cref="InvalidOperationException">The call is not made on the creating thread.</exception>
     public void Dispose()
     {
         if (Environment.CurrentManagedThreadId != ownerThread)

@@ -3,7 +3,7 @@ using Gubb.Ui;
 
 namespace Gubb.Controls;
 
-public sealed partial class TabView
+public partial class TabView
 {
     private sealed class TestingIdentityValue(long value)
     {

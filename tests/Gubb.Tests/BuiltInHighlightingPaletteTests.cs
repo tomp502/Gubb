@@ -34,7 +34,10 @@ public sealed class BuiltInHighlightingPaletteTests
 
         Assert.That(snapshot.Diagnostic, Is.Null);
         Assert.That(Colour(snapshot, 2), Is.EqualTo(property));
+        Assert.That(Colour(snapshot, 6), Is.EqualTo(property), "The exact property role ends with the raw name.");
+        Assert.That(Colour(snapshot, 7), Is.Null, "The colon is foreground punctuation, not part of the property name.");
         Assert.That(Colour(snapshot, 21), Is.EqualTo(length));
+        Assert.That(Colour(snapshot, 24), Is.EqualTo(length), "The full generic dimension is a length role.");
     }
 
     [Test]
@@ -96,13 +99,13 @@ public sealed class BuiltInHighlightingPaletteTests
 
         int styleOpen = text.IndexOf("<style>", StringComparison.Ordinal);
         int cssStart = styleOpen + "<style>".Length;
-        int widthProperty = text.IndexOf(";width:", cssStart, StringComparison.Ordinal);
+        int widthProperty = text.IndexOf("width", cssStart, StringComparison.Ordinal);
         int closeStyle = text.IndexOf("</style>", cssStart, StringComparison.Ordinal);
         int paragraph = text.IndexOf("<p>", closeStyle, StringComparison.Ordinal);
         int entityStart = text.IndexOf("&amp;", paragraph, StringComparison.Ordinal);
         AssertRanges(text, snapshot, fallback,
             (styleOpen, 1, htmlPunctuation), (styleOpen + 1, 5, htmlTag), (styleOpen + 6, 1, htmlPunctuation),
-            (cssStart, "color:".Length, cssProperty), (widthProperty, ";width:".Length, cssProperty),
+            (cssStart, "color".Length, cssProperty), (widthProperty, "width".Length, cssProperty),
             (text.IndexOf("12px", cssStart, StringComparison.Ordinal), 4, cssLength),
             (text.IndexOf("/*c*/", cssStart, StringComparison.Ordinal), 5, cssComment),
             (text.IndexOf("\"s\"", cssStart, StringComparison.Ordinal), 3, cssString),
@@ -133,10 +136,10 @@ public sealed class BuiltInHighlightingPaletteTests
         Assert.That(firstOpen, Is.EqualTo(2), "The leading non-BMP character occupies two UTF-16 code units.");
         AssertRanges(text, snapshot, fallback,
             (firstOpen, 1, punctuation), (firstOpen + 1, 5, tag), (firstOpen + 6, 1, punctuation),
-            (firstCss, "color:".Length, property),
+            (firstCss, "color".Length, property),
             (firstClose, 2, punctuation), (firstClose + 2, 5, tag), (firstClose + 7, 1, punctuation),
             (secondOpen, 1, punctuation), (secondOpen + 1, 5, tag), (secondOpen + 6, 1, punctuation),
-            (secondCss, "width:".Length, property),
+            (secondCss, "width".Length, property),
             (text.IndexOf("12px", secondCss, StringComparison.Ordinal), 4, length),
             (secondClose, 2, punctuation), (secondClose + 2, 5, tag), (secondClose + 7, 1, punctuation));
     }
@@ -151,6 +154,8 @@ public sealed class BuiltInHighlightingPaletteTests
         var punctuation = new RgbColor(38, 50, 56);
         var tag = new RgbColor(7, 86, 168);
         var property = new RgbColor(0, 79, 158);
+        var comment = new RgbColor(7, 94, 69);
+        var literal = new RgbColor(143, 29, 20);
         int firstOpen = text.IndexOf("<style>", StringComparison.Ordinal);
         int firstCss = firstOpen + "<style>".Length;
         int firstClose = text.IndexOf("</style>", firstCss, StringComparison.Ordinal);
@@ -164,12 +169,15 @@ public sealed class BuiltInHighlightingPaletteTests
 
         AssertRanges(text, snapshot, fallback,
             (firstOpen, 1, punctuation), (firstOpen + 1, 5, tag), (firstOpen + 6, 1, punctuation),
-            (firstCss, "color:".Length, property),
+            (firstCss, "color".Length, property),
+            (text.IndexOf('"', firstCss), firstClose - text.IndexOf('"', firstCss), literal),
             (firstClose, 2, punctuation), (firstClose + 2, 5, tag), (firstClose + 7, 1, punctuation),
             (bold, 1, punctuation), (bold + 1, 1, tag), (bold + 2, 1, punctuation),
             (boldClose, 2, punctuation), (boldClose + 2, 1, tag), (boldClose + 3, 1, punctuation),
             (secondOpen, 1, punctuation), (secondOpen + 1, 5, tag), (secondOpen + 6, 1, punctuation),
-            (secondCss, "color:".Length, property),
+            (secondCss, "color".Length, property),
+            (text.IndexOf("/*", secondCss, StringComparison.Ordinal),
+                secondClose - text.IndexOf("/*", secondCss, StringComparison.Ordinal), comment),
             (secondClose, 2, punctuation), (secondClose + 2, 5, tag), (secondClose + 7, 1, punctuation),
             (italic, 1, punctuation), (italic + 1, 1, tag), (italic + 2, 1, punctuation),
             (italicClose, 2, punctuation), (italicClose + 2, 1, tag), (italicClose + 3, 1, punctuation));
@@ -236,7 +244,8 @@ public sealed class BuiltInHighlightingPaletteTests
     private static TextEditorHighlightingSnapshot Snapshot(TextEditorLanguage language,
         TextEditorHighlightingPalette palette, string text)
     {
-        TextEditorHighlightingSnapshot snapshot = TextEditorHighlighting.GetBuiltIn(language, palette).CreateSnapshot(text);
+        TextEditorHighlightingSnapshot snapshot = TextEditorHighlighting.CreateBuiltInTestProfile(
+            language, palette, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(10)).CreateSnapshot(text);
         Assert.That(snapshot.Diagnostic, Is.Null);
         return snapshot;
     }
@@ -272,7 +281,7 @@ public sealed class BuiltInHighlightingPaletteTests
         root.SetThemeStyleSheets([appearance == "Light" ? SuppliedThemes.GubbLight : SuppliedThemes.GubbDark]);
         var editor = new TextEditor { Text = "public class SelectionProof" };
         editor.Highlighting = TextEditorHighlighting.FollowTheme(TextEditorLanguage.CSharp);
-        root.Add(editor);
+        root.AddChild(editor);
         var resolver = new StyleResolver();
         resolver.Update(root);
         editor.Select(0, 6);

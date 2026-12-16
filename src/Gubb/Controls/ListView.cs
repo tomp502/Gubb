@@ -9,8 +9,15 @@ using System.Text;
 
 namespace Gubb.Controls;
 
+/// <summary>Defines the caption and initial logical width of a <see cref="ListView"/> column.</summary>
 public sealed class ListViewColumn
 {
+    /// <summary>Creates a column definition.</summary>
+    /// <param name="caption">The single-line header text.</param>
+    /// <param name="width">The initial positive column width in logical units.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="caption"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">The caption is not valid single-line text.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="width"/> is not positive and finite.</exception>
     public ListViewColumn(string caption, double width)
     {
         ArgumentNullException.ThrowIfNull(caption);
@@ -18,22 +25,34 @@ public sealed class ListViewColumn
         if (!double.IsFinite(width) || width <= 0) throw new ArgumentOutOfRangeException(nameof(width));
         Caption = caption; Width = width;
     }
+    /// <summary>Gets the column header text.</summary>
     public string Caption { get; }
+    /// <summary>Gets the initial column width in logical units.</summary>
     public double Width { get; }
 }
+/// <summary>A row of single-line cell text owned by at most one <see cref="ListView"/> at a time.</summary>
+/// <remarks>While inserted, read and change the item on its view's UI thread. Removing it, clearing the view, or disposing the view detaches it.</remarks>
 public sealed class ListViewItem
 {
     private readonly string[] _cells;
     private ListView? _listView;
     private bool _isChecked;
+    /// <summary>Creates a row from its cell values.</summary>
+    /// <param name="cells">The cell strings, copied into the item.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="cells"/> or one of its entries is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">A cell contains control characters, line separators, or malformed UTF-16.</exception>
     public ListViewItem(IEnumerable<string> cells)
     {
         ArgumentNullException.ThrowIfNull(cells);
         _cells = cells.Select(cell => ValidateCellText(cell, nameof(cells))).ToArray();
     }
+    /// <summary>Gets a read-only copy of the current cell values.</summary>
     public IReadOnlyList<string> Cells { get { VerifyOwner(); return Array.AsReadOnly((string[])_cells.Clone()); } }
+    /// <summary>Gets the owning list, or <see langword="null"/> while the item is not inserted.</summary>
     public ListView? ListView { get { VerifyOwner(); return _listView; } }
     internal ListView? RawListView { get => _listView; set => _listView = value; }
+    /// <summary>Gets or sets the row's check state.</summary>
+    /// <remarks>Changing the value while the item belongs to a list raises that list's <see cref="ListView.ItemCheckedChanged"/> event.</remarks>
     public bool IsChecked
     {
         get { VerifyOwner(); return _isChecked; }
@@ -50,6 +69,12 @@ public sealed class ListViewItem
     internal int CellCount => _cells.Length;
     internal string Cell(int index) => _cells[index];
     internal string[] CopyCells() => (string[])_cells.Clone();
+    /// <summary>Replaces one cell value and refreshes its row.</summary>
+    /// <param name="index">The zero-based cell index.</param>
+    /// <param name="text">The new single-line value.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="index"/> is outside the row.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="text"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">The value contains control characters, line separators, or malformed UTF-16.</exception>
     public void SetCellText(int index, string text)
     {
         VerifyOwner();
@@ -80,30 +105,56 @@ public sealed class ListViewItem
     }
 }
 
-public enum ListViewSelectionMode { Single, Extended }
+/// <summary>Controls how many rows a <see cref="ListView"/> can select.</summary>
+public enum ListViewSelectionMode
+{
+    /// <summary>At most one row is selected.</summary>
+    Single,
+    /// <summary>Keyboard and pointer gestures can select multiple rows.</summary>
+    Extended
+}
 
+/// <summary>Immutable old and new row selections.</summary>
+/// <remarks>The row lists are copied and read-only; they remain snapshots if the view changes later.</remarks>
 public sealed class ListViewSelectionChangedEventArgs : EventArgs
 {
+    /// <summary>Creates event data for a single-row selection change.</summary>
+    /// <param name="oldItem">The row selected before the change, or <see langword="null"/>.</param>
+    /// <param name="newItem">The row selected after the change, or <see langword="null"/>.</param>
     public ListViewSelectionChangedEventArgs(ListViewItem? oldItem, ListViewItem? newItem) : this(oldItem is null ? Array.Empty<ListViewItem>() : [oldItem], newItem is null ? Array.Empty<ListViewItem>() : [newItem]) { }
     internal ListViewSelectionChangedEventArgs(IEnumerable<ListViewItem> oldItems, IEnumerable<ListViewItem> newItems)
     {
         OldItems = Array.AsReadOnly(oldItems.ToArray()); NewItems = Array.AsReadOnly(newItems.ToArray());
     }
+    /// <summary>Gets the selected rows before the change, in list order.</summary>
     public IReadOnlyList<ListViewItem> OldItems { get; }
+    /// <summary>Gets the selected rows after the change, in list order.</summary>
     public IReadOnlyList<ListViewItem> NewItems { get; }
+    /// <summary>Gets the first previously selected row, or <see langword="null"/> when none was selected.</summary>
     public ListViewItem? OldItem => OldItems.FirstOrDefault();
+    /// <summary>Gets the first newly selected row, or <see langword="null"/> when selection is empty.</summary>
     public ListViewItem? NewItem => NewItems.FirstOrDefault();
 }
 
+/// <summary>Identifies the column whose header was activated.</summary>
+/// <param name="columnIndex">The zero-based column index.</param>
 public sealed class ListViewColumnClickedEventArgs(int columnIndex) : EventArgs
 {
+    /// <summary>Gets the zero-based column index.</summary>
     public int ColumnIndex { get; } = columnIndex;
 }
 
+/// <summary>Describes a row check-state change.</summary>
+/// <param name="item">The row whose check state changed.</param>
+/// <param name="oldValue">The check state before the change.</param>
+/// <param name="newValue">The check state after the change.</param>
 public sealed class ListViewItemCheckedChangedEventArgs(ListViewItem item, bool oldValue, bool newValue) : EventArgs
 {
+    /// <summary>Gets the affected row.</summary>
     public ListViewItem Item { get; } = item;
+    /// <summary>Gets the previous check state.</summary>
     public bool OldValue { get; } = oldValue;
+    /// <summary>Gets the new check state.</summary>
     public bool NewValue { get; } = newValue;
 }
 
@@ -113,9 +164,54 @@ internal readonly record struct ListViewFocusGuard(long KeyboardRevision, long I
     ListViewRow? TargetRow, long TargetRowEligibilityGeneration,
     long IntentGeneration);
 
-/// <summary>A retained report list with single or extended selection and fixed-width columns.</summary>
-public sealed partial class ListView : UiElement
+/// <summary>A retained report list with resizable columns, row checks and single or extended selection.</summary>
+/// <remarks>All members are accessed on the UI thread that owns this element. Column widths, selection and rows are owned by the view. Row and selection accessors return read-only snapshots. The viewport scrolls horizontally when total column width exceeds its available width; adjust columns with <see cref="SetColumnWidths(IReadOnlyList{double})"/>.</remarks>
+public partial class ListView : UiElement
 {
+    internal override string TestingControlKind => "ListView";
+    internal override bool AddFrameworkStyleContribution(UiElement element, StyleResolver.FrameworkStyleContribution contribution)
+    {
+        if (ReferenceEquals(element, this)) contribution.DiscoverLayoutProperties();
+        if (!element.IsDisposed && ReferenceEquals(element.Parent, this) && ReferenceEquals(element, _viewport))
+        {
+            contribution.Add(FrameworkStyleDefaults.ListViewViewportHeight);
+            contribution.Add(FrameworkStyleDefaults.ListViewViewportOverflowX);
+            contribution.Add(FrameworkStyleDefaults.ListViewViewportOverflowY);
+            contribution.Add(FrameworkStyleDefaults.ListViewViewportPaddingTop);
+            contribution.Add(FrameworkStyleDefaults.ListViewViewportPaddingRight);
+            contribution.Add(FrameworkStyleDefaults.ListViewViewportPaddingBottom);
+            contribution.Add(FrameworkStyleDefaults.ListViewViewportPaddingLeft);
+        }
+        if (element is ScrollBar bar && TryGetOwnedHorizontalScrollBar(bar, out ListView barOwner) && ReferenceEquals(barOwner, this))
+            contribution.Add(FrameworkStyleDefaults.ListViewScrollBarHeight);
+        if (element is Control row && TryGetOwnedRow(row, out ListView rowOwner, out ListViewItem? item, out bool header) &&
+            ReferenceEquals(rowOwner, this))
+        {
+            contribution.Discover(StyleProperties.ControlFocusMarkColor);
+            contribution.Add(FrameworkStyleDefaults.ListViewCellInsetLeft);
+            contribution.Add(FrameworkStyleDefaults.ListViewCellInsetRight);
+            contribution.Add(FrameworkStyleDefaults.ListViewCellInsetTop);
+            contribution.Add(FrameworkStyleDefaults.ListViewCellInsetBottom);
+            bool selected = !header && item is not null && IsSelected(item);
+            contribution.AddState(new FrameworkStateDefaults(
+                !ControlEnabledState.IsEnabled(row) ? FrameworkStyleDefaults.TreeDisabledForeground
+                : header ? FrameworkStyleDefaults.TabHeaderForeground
+                : selected || row is ListViewRow foregroundRow && foregroundRow.IsPressed
+                    ? FrameworkStyleDefaults.TreeSelectedForeground : FrameworkStyleDefaults.TreeCaptionForeground,
+                !ControlEnabledState.IsEnabled(row) ? FrameworkStyleDefaults.TreeDisabledBackground
+                : header ? FrameworkStyleDefaults.TabHeaderBackground
+                : selected || row is ListViewRow backgroundRow && backgroundRow.IsPressed
+                    ? FrameworkStyleDefaults.TreeSelectedBackground : FrameworkStyleDefaults.TreeCaptionBackground));
+            return true;
+        }
+        return false;
+    }
+
+    internal override UiElement? ResolvePublicHitOwner(Control hit) =>
+        ListView.TryGetOwnedRow(hit, out ListView owner, out _, out _) && ReferenceEquals(owner, this) ? this : null;
+    internal override bool AllowsDescendantScrollBarKeyboardFocus => false;
+    internal override bool? EnabledSelectorState => IsEnabledForSelector;
+    internal override bool IsEnabledForSelector => base.IsEnabledForSelector && SelectorAncestorsEnabled();
     private readonly IReadOnlyList<ListViewColumn> _columns;
     private readonly List<ListViewItem> _items = [];
     private readonly Dictionary<ListViewItem, ListViewRow> _rows = new(ReferenceEqualityComparer.Instance);
@@ -127,6 +223,9 @@ public sealed partial class ListView : UiElement
     private ListViewItem? _selectedItem;
     private ListViewItem[] _selectedItems = [];
     private ListViewItem? _selectionAnchor, _focusedItem, _revealItem;
+    private bool _hasLogicalFocus;
+    private ListViewItem? _logicalFocusedItem;
+    private ListViewRow? _logicalFocusedControl;
     private ListViewSelectionMode _selectionMode;
     private bool _isTabStop = true;
     private bool _checkBoxes;
@@ -139,10 +238,10 @@ public sealed partial class ListView : UiElement
     private long _selectionCommitSerial;
     private long _tabCandidateRevision;
     private bool _revealRequested;
+    private long _revealGeneration;
     private EventHandler<ListViewSelectionChangedEventArgs>? _selectionChanged;
     private EventHandler<ListViewColumnClickedEventArgs>? _columnClicked;
     private bool _sortingItems;
-    private bool _sortInvalidated;
     private EventHandler<ListViewItemCheckedChangedEventArgs>? _itemCheckedChanged;
     private bool _focusIntentPending;
     private bool _focusIntentReady;
@@ -159,13 +258,10 @@ public sealed partial class ListView : UiElement
     private long _typeAheadAttachment;
     private ListViewTypeAheadSnapshot? _typeAheadSnapshot;
 
-    internal Action<ListView, ListViewItem?, long, ListViewFocusGuard>? FocusRequested { get; set; }
-    internal Func<ListView, ListViewFocusGuard>? CaptureFocusGuardProvider { get; set; }
-    internal Func<ListView, bool>? HasLogicalFocus { get; set; }
-    internal Func<ListView, ListViewItem?>? GetLogicalFocusedItem { get; set; }
-    internal Func<ListView, Control?>? GetLogicalFocusedControl { get; set; }
-    internal Func<ListView, (IReadOnlyList<ListViewItem> EligibleItems, ListViewTypeAheadSnapshot Snapshot)>? GetTypeAheadEligibility { get; set; }
-
+    /// <summary>Creates a list view with the supplied columns and their initial widths.</summary>
+    /// <param name="columns">At least one non-null column definition.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="columns"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">The sequence is empty, contains a null column, or has widths whose positive finite sum cannot be represented.</exception>
     public ListView(IEnumerable<ListViewColumn> columns)
     {
         ArgumentNullException.ThrowIfNull(columns);
@@ -195,18 +291,86 @@ public sealed partial class ListView : UiElement
         _emptyRow = new ListViewRow(this, null, header: false, placeholder: "Empty list");
         _emptyRow.AddClass("listview-empty"); _emptyRow.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         _emptyRow.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Percentage(100)); _emptyRow.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(0)); _emptyRow.IsTabStop = true;
-        _content.Add(_header); _content.Add(_emptyRow); _viewport.Add(_content); Add(_viewport);
+        _content.AddChild(_header); _content.AddChild(_emptyRow); _viewport.AddChild(_content); AddChild(_viewport);
         _horizontalScrollBar = new ScrollBar(_viewport, ScrollBarOrientation.Horizontal);
         _horizontalScrollBar.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         _horizontalScrollBar.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Percentage(100));
         _horizontalScrollBar.IsTabStop = false;
-        Add(_horizontalScrollBar);
-        RegisterBeforeDispose(ReleaseItemsForDisposal);
+        AddChild(_horizontalScrollBar);
+        RegisterBeforeDisposeCallback(ReleaseItemsForDisposal);
     }
 
+    /// <summary>Initialises a list view from the compiled model supplied by Gubb's control factory.</summary>
+    /// <param name="construction">The factory construction data containing the column definitions.</param>
+    protected ListView(Gubb.Compilation.CompiledControlConstruction construction)
+        : this(construction.GetData<ListViewCompiledModel>().Columns.Select(column => new ListViewColumn(column.Caption, column.Width))) { }
+
+    internal void InitializeCompiledFactoryModel(ListViewCompiledModel model)
+    {
+        foreach (string[] cells in model.Rows) AddItem(new ListViewItem(cells));
+        if (model.SelectedIndex is int selected) SelectedItem = _items[selected];
+    }
+
+    /// <summary>Gets the immutable column definitions and their initial widths.</summary>
     public IReadOnlyList<ListViewColumn> Columns { get { VerifyListViewThread(); return _columns; } }
+    /// <summary>Gets a read-only snapshot of the currently applied column widths.</summary>
     public IReadOnlyList<double> CurrentColumnWidths { get { VerifyListViewThread(); return _columnWidths.Widths; } }
+    /// <summary>Replaces all current column widths as one update.</summary>
+    /// <param name="widths">One positive finite logical width per column. The list is copied before publication.</param>
+    /// <returns><see langword="true"/> if widths changed; otherwise <see langword="false"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="widths"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">The number of widths differs from <see cref="Columns"/>, or their sum is not finite.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A width is non-positive or non-finite.</exception>
+    /// <exception cref="InvalidOperationException">A column resize is currently active.</exception>
+    public bool SetColumnWidths(IReadOnlyList<double> widths)
+    {
+        VerifyListViewThread();
+        ArgumentNullException.ThrowIfNull(widths);
+        int columnCount = _columns.Count;
+        if (widths.Count != columnCount)
+            throw new ArgumentException("The width count must match the column count.", nameof(widths));
+
+        double[] copiedWidths = new double[columnCount];
+        for (int i = 0; i < copiedWidths.Length; i++) copiedWidths[i] = widths[i];
+        return PublishColumnWidths(copiedWidths);
+    }
+
+    /// <summary>Restores each column's width from its <see cref="ListViewColumn.Width"/> definition.</summary>
+    /// <returns><see langword="true"/> if the current widths changed; otherwise <see langword="false"/>.</returns>
+    /// <exception cref="InvalidOperationException">A column resize is currently active.</exception>
+    public bool ResetColumnWidths()
+    {
+        VerifyListViewThread();
+        double[] defaults = _columns.Select(column => column.Width).ToArray();
+        return PublishColumnWidths(defaults);
+    }
+
+    private bool PublishColumnWidths(double[] widths)
+    {
+        double total = 0;
+        foreach (double width in widths)
+        {
+            if (!double.IsFinite(width) || width <= 0)
+                throw new ArgumentOutOfRangeException(nameof(widths), "Column widths must be positive finite values.");
+            total += width;
+            if (!double.IsFinite(total))
+                throw new ArgumentException("The sum of column widths must be finite.", nameof(widths));
+        }
+
+        if (HasActiveColumnResizeOperation)
+            throw new InvalidOperationException("Column widths cannot be changed while a column resize is active.");
+
+        if (_columnWidths.Total == total && _columnWidths.Widths.SequenceEqual(widths)) return false;
+
+        _columnWidths = new ListViewColumnWidths(widths, total);
+        NotifyColumnWidthChanged();
+        return true;
+    }
+
+    /// <summary>Gets a read-only snapshot of the rows in display order.</summary>
     public IReadOnlyList<ListViewItem> Items { get { VerifyListViewThread(); return Array.AsReadOnly(_items.ToArray()); } }
+    /// <summary>Gets or sets the first selected row. Setting this property replaces any extended selection.</summary>
+    /// <exception cref="ArgumentException">A non-null row is not owned by this view.</exception>
     public ListViewItem? SelectedItem
     {
         get { VerifyListViewThread(); return _selectedItem; }
@@ -224,6 +388,9 @@ public sealed partial class ListView : UiElement
             CommitSelection(value is null ? [] : [value], requestFocus, value, value, setAnchor: true);
         }
     }
+    /// <summary>Gets or sets the selection mode.</summary>
+    /// <remarks>Changing to <see cref="ListViewSelectionMode.Single"/> retains the first selected row and clears the rest.</remarks>
+    /// <exception cref="ArgumentOutOfRangeException">The value is not a defined selection mode.</exception>
     public ListViewSelectionMode SelectionMode
     {
         get { VerifyListViewThread(); return _selectionMode; }
@@ -240,7 +407,13 @@ public sealed partial class ListView : UiElement
             else _selectionAnchor = anchor;
         }
     }
+    /// <summary>Gets a read-only snapshot of all selected rows in display order.</summary>
     public IReadOnlyList<ListViewItem> SelectedItems { get { VerifyListViewThread(); return Array.AsReadOnly((ListViewItem[])_selectedItems.Clone()); } }
+    /// <summary>Replaces the selection with unique rows owned by this view.</summary>
+    /// <param name="items">The rows to select; the resulting order follows the list, not enumeration order.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="items"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">An item is null, not owned by this view, duplicated, or exceeds the single-selection limit.</exception>
+    /// <exception cref="InvalidOperationException">The view changes while <paramref name="items"/> is being enumerated.</exception>
     public void SetSelectedItems(IEnumerable<ListViewItem> items)
     {
         ArgumentNullException.ThrowIfNull(items); VerifyListViewThread(); long revision = _revision, attachment = AttachmentVersion, lifecycle = _lifecycleGeneration; ListViewSelectionMode mode = _selectionMode; ListViewItem? anchor = _selectionAnchor;
@@ -252,7 +425,9 @@ public sealed partial class ListView : UiElement
         bool equal = _selectedItems.SequenceEqual(ordered, ReferenceEqualityComparer.Instance);
         CommitSelection(ordered, false, anchorAfterChange: equal ? null : ordered.FirstOrDefault(), setAnchor: !equal);
     }
+    /// <summary>Gets or sets whether the list participates in keyboard tab navigation.</summary>
     public bool IsTabStop { get { VerifyListViewThread(); return _isTabStop; } set { VerifyListViewThread(); if (_isTabStop != value) { _isTabStop = value; ++_tabCandidateRevision; UpdateTabCandidate(); } } }
+    /// <summary>Gets or sets whether rows display check boxes.</summary>
     public bool CheckBoxes
     {
         get { VerifyListViewThread(); return _checkBoxes; }
@@ -264,48 +439,66 @@ public sealed partial class ListView : UiElement
             NotifyChanged(UiChangeKind.Layout);
         }
     }
+    /// <summary>Gets the local style of the internal scrolling viewport.</summary>
     public LocalStyle ViewportStyle { get { VerifyListViewThread(); return _viewport.LocalStyle; } }
+    /// <summary>Raised synchronously after the selected rows change.</summary>
+    /// <remarks>The event arguments contain read-only copies of the old and new selections.</remarks>
     public event EventHandler<ListViewSelectionChangedEventArgs>? SelectionChanged { add { VerifyListViewThread(); _selectionChanged += value; } remove { VerifyListViewThread(); _selectionChanged -= value; } }
+    /// <summary>Raised when a column header is activated.</summary>
     public event EventHandler<ListViewColumnClickedEventArgs>? ColumnClicked { add { VerifyListViewThread(); _columnClicked += value; } remove { VerifyListViewThread(); _columnClicked -= value; } }
 
+    /// <summary>Raises <see cref="SelectionChanged"/>.</summary>
+    /// <param name="args">The immutable old and new selections.</param>
+    /// <remarks>Override to add behaviour; call <c>base.OnSelectionChanged(args)</c> to deliver the public event. The hook runs synchronously after the selection has been committed.</remarks>
+    protected virtual void OnSelectionChanged(ListViewSelectionChangedEventArgs args)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        if (!TryDeliverEvent(args)) _selectionChanged?.Invoke(this, args);
+    }
+
+    /// <summary>Raises <see cref="ColumnClicked"/>.</summary>
+    /// <param name="args">The activated column index.</param>
+    /// <remarks>Override to add behaviour; call <c>base.OnColumnClicked(args)</c> to deliver the public event.</remarks>
+    protected virtual void OnColumnClicked(ListViewColumnClickedEventArgs args)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        _columnClicked?.Invoke(this, args);
+    }
+
+    /// <summary>Sorts rows using the supplied comparison while keeping equal rows in their current relative order.</summary>
+    /// <param name="comparison">A comparison of two rows.</param>
+    /// <remarks>Selection follows row identity, while display order changes. Comparisons run synchronously on the owner thread and must not mutate the view.</remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="comparison"/> is <see langword="null"/>.</exception>
+    /// <exception cref="InvalidOperationException">Sorting is recursive, or the view's owned row structure or item sequence changes during comparison.</exception>
     public void SortItems(Comparison<ListViewItem> comparison)
     {
         ArgumentNullException.ThrowIfNull(comparison);
         VerifyListViewThread();
-        if (_sortingItems) { _sortInvalidated = true; throw new InvalidOperationException("A ListView cannot be sorted recursively."); }
-        if (!IsCurrentCorePartsTree || !HasCurrentItemRows()) throw new InvalidOperationException("The ListView private parts must remain in their owned positions before sorting items.");
+        if (_sortingItems) throw new InvalidOperationException("A ListView cannot be sorted recursively.");
+        if (IsDisposed || IsDetaching || !IsCurrentCorePartsTree || !HasCurrentItemRows())
+            throw new InvalidOperationException("The ListView private parts must remain in their owned positions before sorting items.");
         if (_items.Count < 2) return;
 
         ListViewItem[] original = _items.ToArray();
-        UiNode[] originalChildren = _content.InternalChildren.ToArray();
-        ListViewRow[] originalRows = original.Select(item => _rows[item]).ToArray();
-        long[] rowAttachments = originalRows.Select(row => row.AttachmentVersion).ToArray();
-        long[] rowStructureRevisions = originalRows.Select(row => row.ChildStructureRevision).ToArray();
-        long[] rowEligibility = originalRows.Select(row => row.EligibilityGeneration).ToArray();
-        long headerAttachment = _header.AttachmentVersion, contentAttachment = _content.AttachmentVersion, viewportAttachment = _viewport.AttachmentVersion;
-        long[] coreStructureRevisions = [ChildStructureRevision, _viewport.ChildStructureRevision, _content.ChildStructureRevision, _header.ChildStructureRevision];
-        long revision = _revision, lifecycle = _lifecycleGeneration, eligibility = _eligibilityGeneration;
-        long tabRevision = _tabCandidateRevision, attachment = AttachmentVersion;
-        ListViewColumnWidths widths = _columnWidths;
         _sortingItems = true;
-        _sortInvalidated = false;
         try
         {
             var sorted = original.Select((item, index) => (Item: item, Index: index)).ToArray();
             Array.Sort(sorted, (left, right) =>
             {
-                EnsureSortSnapshotCurrent(original, originalChildren, originalRows, rowAttachments, rowStructureRevisions, rowEligibility, coreStructureRevisions, headerAttachment, contentAttachment, viewportAttachment, revision, lifecycle, eligibility, tabRevision, attachment, widths);
                 int result = comparison(left.Item, right.Item);
-                EnsureSortSnapshotCurrent(original, originalChildren, originalRows, rowAttachments, rowStructureRevisions, rowEligibility, coreStructureRevisions, headerAttachment, contentAttachment, viewportAttachment, revision, lifecycle, eligibility, tabRevision, attachment, widths);
                 return result != 0 ? result : left.Index.CompareTo(right.Index);
             });
-            EnsureSortSnapshotCurrent(original, originalChildren, originalRows, rowAttachments, rowStructureRevisions, rowEligibility, coreStructureRevisions, headerAttachment, contentAttachment, viewportAttachment, revision, lifecycle, eligibility, tabRevision, attachment, widths);
+            VerifyListViewThread();
+            if (IsDisposed || IsDetaching || !IsCurrentCorePartsTree || !HasCurrentItemRows() ||
+                !_items.SequenceEqual(original, ReferenceEqualityComparer.Instance))
+                throw new InvalidOperationException("The ListView items or owned rows changed while the sort comparison was running.");
             ListViewItem[] nextItems = sorted.Select(entry => entry.Item).ToArray();
-            if (nextItems.Select((item, index) => ReferenceEquals(item, original[index])).All(unchanged => unchanged)) return;
             UiNode[] nextChildren = new UiNode[nextItems.Length + 1];
             nextChildren[0] = _header;
             for (int i = 0; i < nextItems.Length; i++) nextChildren[i + 1] = _rows[nextItems[i]];
             _content.ValidateChildPermutation(nextChildren);
+            if (nextItems.SequenceEqual(original, ReferenceEqualityComparer.Instance)) return;
             _items.Clear(); _items.AddRange(nextItems);
             _selectedItems = nextItems.Where(item => _selectedItems.Contains(item, ReferenceEqualityComparer.Instance)).ToArray();
             _selectedItem = _selectedItems.FirstOrDefault();
@@ -319,7 +512,7 @@ public sealed partial class ListView : UiElement
                 ReferenceEquals(_selectionAnchor, sortedAnchor) && ReferenceEquals(_selectedItems, sortedSelection) && IsCurrentCorePartsTree)
             { ++_tabCandidateRevision; UpdateTabCandidate(); }
         }
-        finally { _sortingItems = false; _sortInvalidated = false; }
+        finally { _sortingItems = false; }
     }
 
     private bool HasCurrentItemRows()
@@ -337,36 +530,24 @@ public sealed partial class ListView : UiElement
         return true;
     }
 
-    private void EnsureSortSnapshotCurrent(ListViewItem[] items, UiNode[] originalChildren, ListViewRow[] rows,
-        long[] rowAttachments, long[] rowStructureRevisions, long[] rowEligibility, long[] coreStructureRevisions,
-        long headerAttachment, long contentAttachment, long viewportAttachment, long revision,
-        long lifecycle, long eligibility, long tabRevision, long attachment, ListViewColumnWidths widths)
-    {
-        if (_sortInvalidated || IsDisposed || AttachmentVersion != attachment || _revision != revision ||
-            _lifecycleGeneration != lifecycle || _eligibilityGeneration != eligibility || _tabCandidateRevision != tabRevision ||
-            !ReferenceEquals(_columnWidths, widths) || !IsCurrentCorePartsTree || _header.AttachmentVersion != headerAttachment ||
-            _content.AttachmentVersion != contentAttachment || _viewport.AttachmentVersion != viewportAttachment ||
-            ChildStructureRevision != coreStructureRevisions[0] || _viewport.ChildStructureRevision != coreStructureRevisions[1] ||
-            _content.ChildStructureRevision != coreStructureRevisions[2] || _header.ChildStructureRevision != coreStructureRevisions[3] ||
-            _viewport.InternalChildren.Count != 1 || !ReferenceEquals(_viewport.InternalChildren[0], _content) || _header.InternalChildren.Count != 0 ||
-            _items.Count != items.Length || _rows.Count != items.Length ||
-            _content.InternalChildren.Count != originalChildren.Length)
-            throw new InvalidOperationException("The ListView changed while its item comparison was running.");
-        for (int i = 0; i < originalChildren.Length; i++)
-            if (!ReferenceEquals(_content.InternalChildren[i], originalChildren[i]))
-                throw new InvalidOperationException("The ListView changed while its item comparison was running.");
-        for (int i = 0; i < items.Length; i++)
-            if (!ReferenceEquals(_items[i], items[i]) || !ReferenceEquals(_content.InternalChildren[i + 1], rows[i]) ||
-                !ReferenceEquals(items[i].RawListView, this) || !ReferenceEquals(_rows.GetValueOrDefault(items[i]), rows[i]) ||
-                rows[i].IsDisposed || rows[i].IsDetaching || rows[i].AttachmentVersion != rowAttachments[i] ||
-                rows[i].ChildStructureRevision != rowStructureRevisions[i] ||
-                rows[i].EligibilityGeneration != rowEligibility[i] || rows[i].InternalChildren.Count != 0 ||
-                !ReferenceEquals(rows[i].Parent, _content))
-                throw new InvalidOperationException("The ListView changed while its item comparison was running.");
-        if (!ReferenceEquals(_content.InternalChildren[0], _header) || originalChildren.Length != items.Length + 1)
-            throw new InvalidOperationException("The ListView changed while its item comparison was running.");
-    }
+    /// <summary>Raised synchronously after an item's check state changes while it belongs to this view.</summary>
+    /// <remarks>Setting an item to its current check value does not raise the event.</remarks>
     public event EventHandler<ListViewItemCheckedChangedEventArgs>? ItemCheckedChanged { add { VerifyListViewThread(); _itemCheckedChanged += value; } remove { VerifyListViewThread(); _itemCheckedChanged -= value; } }
+
+    /// <summary>Raises <see cref="ItemCheckedChanged"/>.</summary>
+    /// <param name="args">The affected item and its old and new check states.</param>
+    /// <remarks>Override to add behaviour; call <c>base.OnItemCheckedChanged(args)</c> to deliver the public event.</remarks>
+    protected virtual void OnItemCheckedChanged(ListViewItemCheckedChangedEventArgs args)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        if (!TryDeliverEvent(args)) _itemCheckedChanged?.Invoke(this, args);
+    }
+
+    private void PublishSelectionChanged(EventHandler<ListViewSelectionChangedEventArgs>? handler,
+        ListViewSelectionChangedEventArgs args)
+    {
+        DispatchEvent(args, OnSelectionChanged, () => handler?.Invoke(this, args));
+    }
 
     internal void OnItemCheckedChanged(ListViewItem item, bool oldValue, bool newValue)
     {
@@ -376,14 +557,26 @@ public sealed partial class ListView : UiElement
         EventHandler<ListViewItemCheckedChangedEventArgs>? handler = _itemCheckedChanged;
         ListViewItemCheckedChangedEventArgs args = new(item, oldValue, newValue);
         NotifyChanged(UiChangeKind.State);
-        handler?.Invoke(this, args);
+        DispatchEvent(args, OnItemCheckedChanged, () => handler?.Invoke(this, args));
     }
 
+    /// <summary>Appends an unattached row.</summary>
+    /// <param name="item">The row to add.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="item"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">The row has a different number of cells than this view has columns.</exception>
+    /// <exception cref="InvalidOperationException">The row already belongs to a view or the view's owned row structure is invalid.</exception>
     public void AddItem(ListViewItem item)
     {
         VerifyListViewThread();
         InsertItem(_items.Count, item);
     }
+    /// <summary>Inserts an unattached row at a display index.</summary>
+    /// <param name="index">The zero-based insertion index, from zero through <see cref="Items"/> count.</param>
+    /// <param name="item">The row to insert.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="index"/> is outside the insertion range.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="item"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">The row has a different number of cells than this view has columns.</exception>
+    /// <exception cref="InvalidOperationException">The item already belongs to a view or the view's owned row structure is invalid.</exception>
     public void InsertItem(int index, ListViewItem item)
     {
         ArgumentNullException.ThrowIfNull(item); VerifyListViewThread(); item.VerifyOwner();
@@ -402,7 +595,7 @@ public sealed partial class ListView : UiElement
         long stagedFocusGeneration = transferFocus
             ? StageFocusIntent(item, FocusIntentKind.Structural, focusGuard, retiredRow: null)
             : 0;
-        try { _content.Insert(index + 1, row); }
+        try { _content.InsertChild(index + 1, row); }
         catch
         {
             if (stagedFocusGeneration != 0) ClearFocusIntent(stagedFocusGeneration, insertionAttachment);
@@ -421,6 +614,10 @@ public sealed partial class ListView : UiElement
             else ClearFocusIntent(stagedFocusGeneration, insertionAttachment);
         }
     }
+    /// <summary>Removes a row and detaches it from this view.</summary>
+    /// <param name="item">The row to remove.</param>
+    /// <returns><see langword="true"/> if the row belonged to this view; otherwise <see langword="false"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="item"/> is <see langword="null"/>.</exception>
     public bool RemoveItem(ListViewItem item)
     {
         ArgumentNullException.ThrowIfNull(item); VerifyListViewThread(); item.VerifyOwner();
@@ -446,15 +643,14 @@ public sealed partial class ListView : UiElement
             if (_selectionMode == ListViewSelectionMode.Single)
             {
                 _selectionAnchor = _selectedItem;
-                _revealItem = _selectedItem; _revealRequested = _revealItem is not null;
+                SetRevealRequest(_selectedItem);
             }
         }
         if (ReferenceEquals(_focusedItem, item)) _focusedItem = focusFallback;
         if (ReferenceEquals(_selectionAnchor, item)) _selectionAnchor = null;
         if (ReferenceEquals(_revealItem, item))
         {
-            _revealItem = focusedRemoved ? focusFallback : null;
-            _revealRequested = _revealItem is not null;
+            SetRevealRequest(focusedRemoved ? focusFallback : null);
         }
         long stagedFocusGeneration = 0;
         if (focusGuard.RequiresViewFocus && shouldRequestFocus && !IsDisposed && AttachmentVersion == mutationAttachment && _lifecycleGeneration == mutationLifecycle &&
@@ -463,7 +659,7 @@ public sealed partial class ListView : UiElement
                 FocusIntentKind.Structural, focusGuard, focusedRemoved ? row : null);
         else if (pendingRemoved && _focusIntentGeneration == focusGuard.IntentGeneration) CancelFocusIntent();
         if (IsCurrentCorePartsTree) ReconcileEmptyPlaceholder();
-        if (!row.IsDisposed && IsCurrentCorePartsTree && ReferenceEquals(row.Parent, _content)) _content.Remove(row);
+        if (!row.IsDisposed && IsCurrentCorePartsTree && ReferenceEquals(row.Parent, _content)) _content.RemoveChild(row);
         if (!row.IsDisposed && row.Parent is null) row.Dispose();
         if (!IsDisposed && IsCurrentCorePartsTree) { ReconcileEmptyPlaceholder(); if (!IsDisposed) UpdateTabCandidate(); }
         if (stagedFocusGeneration != 0)
@@ -472,9 +668,12 @@ public sealed partial class ListView : UiElement
                 DispatchFocusIntent(stagedFocusGeneration);
             else ClearFocusIntent(stagedFocusGeneration, mutationAttachment);
         }
-        if (selected) selectionHandler?.Invoke(this, selectionArgs!);
+        if (selected) PublishSelectionChanged(selectionHandler, selectionArgs!);
         return true;
     }
+    /// <summary>Removes and detaches all rows, clearing selection and checkable row ownership.</summary>
+    /// <remarks>If cleanup or notification fails, the first exception is rethrown; multiple failures are reported as an <see cref="AggregateException"/> after the rows have been retired as far as possible.</remarks>
+    /// <exception cref="AggregateException">Multiple failures occur while retiring rows or completing notifications.</exception>
     public void ClearItems()
     {
         VerifyListViewThread(); if (_items.Count == 0) return;
@@ -488,7 +687,7 @@ public sealed partial class ListView : UiElement
         EventHandler<ListViewSelectionChangedEventArgs>? selectionHandler = oldItems.Length != 0 ? _selectionChanged : null;
         ListViewSelectionChangedEventArgs? selectionArgs = oldItems.Length != 0 ? new(oldItems, []) : null;
         long selectionSerial = oldItems.Length != 0 ? ++_selectionCommitSerial : _selectionCommitSerial;
-        _rows.Clear(); _items.Clear(); _selectedItem = null; _selectedItems = []; _selectionAnchor = null; _focusedItem = null; _revealItem = null; _revealRequested = false;
+        _rows.Clear(); _items.Clear(); _selectedItem = null; _selectedItems = []; _selectionAnchor = null; _focusedItem = null; SetRevealRequest(null);
         List<Exception>? failures = null;
         void CaptureFailure(Action action)
         {
@@ -509,7 +708,7 @@ public sealed partial class ListView : UiElement
             if (IsCurrentCorePartsTree && ReferenceEquals(stamp.Parent, _content) && ReferenceEquals(row.Parent, stamp.Parent) &&
                 row.ParentLinkRevision == expectedLink && row.AttachmentVersion == expectedAttachment)
             {
-                try { _content.Remove(row); } catch (Exception error) { (failures ??= []).Add(error); }
+                try { _content.RemoveChild(row); } catch (Exception error) { (failures ??= []).Add(error); }
                 expectedLink = unchecked(expectedLink + 1);
                 if (stamp.WasAttached) expectedAttachment = unchecked(expectedAttachment + 1);
             }
@@ -527,7 +726,8 @@ public sealed partial class ListView : UiElement
                 CaptureFailure(() => DispatchFocusIntent(stagedFocusGeneration));
             else CaptureFailure(() => ClearFocusIntent(stagedFocusGeneration, mutationAttachment));
         }
-        if (selectionHandler is not null) CaptureFailure(() => selectionHandler(this, selectionArgs!));
+        if (selectionArgs is not null)
+            CaptureFailure(() => PublishSelectionChanged(selectionHandler, selectionArgs));
         if (failures is { Count: 1 }) ExceptionDispatchInfo.Capture(failures[0]).Throw();
         if (failures is { Count: > 1 }) throw new AggregateException("ListView.ClearItems encountered multiple failures while retiring rows and completing notifications.", failures);
     }
@@ -537,9 +737,11 @@ public sealed partial class ListView : UiElement
         internal static ClearRowStamp Capture(ListViewRow row) =>
             new(row.Parent, row.ParentLinkRevision, row.AttachmentVersion, row.OwnerThreadId.HasValue);
     }
+    /// <summary>Requests that the selected row be brought into the visible viewport.</summary>
+    /// <remarks>The request is applied when the view has current layout; it has no effect when there is no selected row.</remarks>
     public void RevealSelectedItem()
     {
-        VerifyListViewThread(); if (_selectedItem is null) return; _revealItem = _selectedItem; _revealRequested = true; ++_revision; NotifyChanged(UiChangeKind.Layout);
+        VerifyListViewThread(); if (_selectedItem is null) return; SetRevealRequest(_selectedItem); ++_revision; NotifyChanged(UiChangeKind.Layout);
     }
 
     internal void ResetTypeAhead()
@@ -555,7 +757,7 @@ public sealed partial class ListView : UiElement
         VerifyListViewThread();
         if (!TypeAheadText.IsValidInput(text)) { ResetTypeAhead(); return; }
         long modelRevision = _revision, attachment = AttachmentVersion; ListViewSelectionMode mode = _selectionMode; ListViewItem? anchor = _selectionAnchor;
-        if (GetTypeAheadEligibility?.Invoke(this) is not { } eligibility || IsDisposed || _revision != modelRevision || AttachmentVersion != attachment ||
+        if (CaptureTypeAheadEligibility() is not { } eligibility || IsDisposed || _revision != modelRevision || AttachmentVersion != attachment ||
             _selectionMode != mode || !ReferenceEquals(_selectionAnchor, anchor)) { ResetTypeAhead(); return; }
 
         long now = Stopwatch.GetTimestamp();
@@ -590,7 +792,7 @@ public sealed partial class ListView : UiElement
         ListViewItem? logicalFocus = LogicalFocusedItem();
         ListViewItem? selectedItem = _selectedItem;
         if (!double.IsFinite(viewportBox.ContentBox.Height) || viewportBox.ContentBox.Height <= 0 ||
-            GetTypeAheadEligibility?.Invoke(this) is not { } eligibility || IsDisposed || _revision != modelRevision || AttachmentVersion != attachment ||
+            CaptureTypeAheadEligibility() is not { } eligibility || IsDisposed || _revision != modelRevision || AttachmentVersion != attachment ||
             _selectionMode != mode || !ReferenceEquals(_selectionAnchor, selectionAnchor)) return;
 
         HashSet<ListViewItem> eligibleIdentities = new(eligibility.EligibleItems, ReferenceEqualityComparer.Instance);
@@ -654,6 +856,31 @@ public sealed partial class ListView : UiElement
     internal bool IsCurrentFocusRow(ListViewRow row, ListViewItem? item) => !row.IsDisposed && IsCurrentCorePartsTree &&
         ReferenceEquals(row.Parent, _content) && (item is null ? _items.Count == 0 && ReferenceEquals(row, _emptyRow) :
             ReferenceEquals(item.RawListView, this) && ReferenceEquals(row.Item, item) && ReferenceEquals(_rows.GetValueOrDefault(item), row));
+    internal override bool TryChooseFocusPart(Control? current, Func<Control, Func<bool>, bool> choose)
+    {
+        if (current is not null && !current.IsDisposed && current.OwnerThreadId == OwnerThreadId && current.IsAttached &&
+            TryGetOwnedRow(current, out ListView currentOwner, out ListViewItem? currentItem, out bool currentHeader) &&
+            ReferenceEquals(currentOwner, this) && !currentHeader && current is ListViewRow currentRow &&
+            IsCurrentPrivateRow(currentRow) && choose(current, () => IsCurrentFocusRow(currentRow, currentItem))) return true;
+        if (SelectedItem is { } selected)
+        {
+            ListViewRow? row = Row(selected);
+            if (row is not null && choose(row, () => ReferenceEquals(selected.RawListView, this) &&
+                IsCurrentFocusRow(row, selected) && ReferenceEquals(Row(selected), row))) return true;
+        }
+        foreach (ListViewItem item in Items)
+        {
+            ListViewRow? row = Row(item);
+            if (row is not null && choose(row, () => ReferenceEquals(item.RawListView, this) &&
+                IsCurrentFocusRow(row, item) && ReferenceEquals(Row(item), row))) return true;
+        }
+        if (Items.Count == 0)
+        {
+            ListViewRow empty = EmptyRow;
+            if (choose(empty, () => IsCurrentFocusRow(empty, null) && ReferenceEquals(EmptyRow, empty))) return true;
+        }
+        return true;
+    }
     internal bool IsFocusIntentTargetValid(ListViewItem? item) => item is null ? _items.Count == 0 && IsCurrentPrivateRow(_emptyRow) : Owns(item);
     internal bool IsStagedFocusIntentTargetValid(ListViewItem? item, ListViewRow row) => !IsDisposed && IsCurrentCorePartsTree && !row.IsDisposed &&
         (item is null ? _items.Count == 0 && ReferenceEquals(row, _emptyRow) : ReferenceEquals(row.Item, item) &&
@@ -662,6 +889,90 @@ public sealed partial class ListView : UiElement
     internal long LifecycleGeneration => _lifecycleGeneration;
     internal long EligibilityGeneration => _eligibilityGeneration;
     internal long Revision => _revision;
+    internal override long FocusModelRevision => Revision;
+    internal override long FocusLifecycleRevision => LifecycleGeneration;
+    internal override bool IsFocusModelCurrent(long modelRevision, long lifecycleRevision) =>
+        Revision == modelRevision && LifecycleGeneration == lifecycleRevision;
+    internal override bool IsCompositeFocusOwnerEnabled() => AreInputPartsEnabled;
+    internal override bool IsLogicalFocusOwnerEnabled(bool isCurrentRootMember) =>
+        AreInputPartsEnabled;
+    internal override bool AreInputPartsEnabled =>
+        !IsDisposed && IsEnabled && !ControlCoordinator.HasDisabledControlAncestor(this);
+    internal KeyboardState? CaptureKeyboardState(ListViewRow row) =>
+        TryGetRow(row, out _, out ListViewItem? item, out bool header)
+            ? new(this, row, item, header, _revision, AttachmentVersion, row.AttachmentVersion, _selectionMode)
+            : null;
+    internal bool IsCurrentKeyboardState(KeyboardState state) => ReferenceEquals(state.Owner, this) &&
+        !IsDisposed && !state.Row.IsDisposed && _revision == state.Revision && AttachmentVersion == state.AttachmentVersion &&
+        state.Row.AttachmentVersion == state.RowAttachment && _selectionMode == state.SelectionMode &&
+        TryGetRow(state.Row, out _, out ListViewItem? item, out bool header) && ReferenceEquals(item, state.Item) && header == state.Header;
+    internal bool SupportsSelectAll(KeyboardState state) => IsCurrentKeyboardState(state) && !state.Header &&
+        state.SelectionMode == ListViewSelectionMode.Extended;
+    internal void SelectAll(KeyboardState state) { if (SupportsSelectAll(state)) SelectAllEligible(); }
+    internal bool SupportsControlSpace(KeyboardState state) => SupportsSelectAll(state);
+    internal void ToggleSelection(KeyboardState state) { if (SupportsControlSpace(state)) ToggleFocusedSelection(); }
+    internal bool HandleControlSpace(KeyboardState state, ListViewRow row, bool control, bool alt, bool super,
+        bool currentKeyboardTarget, ListViewRowGestureAdmission? gesture)
+    {
+        if (!control || alt || super || !ReferenceEquals(state.Row, row) || !currentKeyboardTarget ||
+            !SupportsControlSpace(state)) return false;
+        if (gesture is { } admittedGesture && ReferenceEquals(admittedGesture.Row, row) && IsCurrentRowGesture(admittedGesture))
+            ToggleSelection(state);
+        return true;
+    }
+    internal override bool HandleFocusedKey(ControlCoordinator root, Control focusedPart, EditorKey key, bool repeat,
+        bool shift, bool control, bool alt, bool super, bool shortcut)
+    {
+        if (focusedPart is not ListViewRow row || !TryGetRow(row, out _, out _, out bool header) || header) return false;
+        if ((key == EditorKey.SelectAll || key is EditorKey.Up or EditorKey.Down or EditorKey.Home or EditorKey.End or EditorKey.Left or EditorKey.Right) &&
+            !root.IsCollectionNavigationEntryAvailableForOwner(row)) return false;
+        if (key == EditorKey.SelectAll)
+        {
+            if (!control || alt || super || CaptureKeyboardState(row) is not { } selectAllState || !SupportsSelectAll(selectAllState))
+                return false;
+            ControlCoordinator.CollectionKeyStamp selectAllStamp = root.CaptureCollectionKeyStampForOwner(row, captureDisable: true);
+            root.EnsureCurrentForOwner();
+            if (!root.IsCollectionKeyStampCurrentForOwner(selectAllStamp) || !IsCurrentKeyboardState(selectAllState)) return true;
+            SelectAll(selectAllState);
+            return true;
+        }
+        if (alt || super) return false;
+        if (key is EditorKey.Left or EditorKey.Right)
+        {
+            if (shift || control) return false;
+            root.EnsureCurrentForOwner();
+            if (!root.IsListViewInputCurrent(this, row)) return true;
+            HorizontalScrollBar.KeyPressed(key == EditorKey.Left ? RangeControlKey.Left : RangeControlKey.Right);
+            root.MarkCollectionOwnerChanged();
+            return true;
+        }
+        if (key is not (EditorKey.Up or EditorKey.Down or EditorKey.Home or EditorKey.End)) return false;
+        if (_selectionMode != ListViewSelectionMode.Extended && (shift || control)) return false;
+        if (row.Item is not { } item) return true;
+        ListViewRowGestureAdmission gesture = CaptureRowGesture(row, item);
+        ControlCoordinator.CollectionKeyStamp stamp = root.CaptureCollectionKeyStampForOwner(row, captureDisable: true);
+        root.EnsureCurrentForOwner();
+        if (!root.IsCollectionKeyStampCurrentForOwner(stamp) || !IsCurrentRowGesture(gesture) ||
+            !root.IsListViewInputCurrent(this, row)) return true;
+        Navigate(key, shift, control);
+        return true;
+    }
+    internal override bool HandleCollectionPageNavigation(ControlCoordinator root, Control focused, bool forward,
+        bool shift, bool control)
+    {
+        if (!root.IsCollectionNavigationEntryAvailableForOwner(focused) || !root.IsInputListViewOwnerEligible(this) ||
+            focused is not ListViewRow row || CaptureKeyboardState(row) is not { } state || state.Header || state.Item is null ||
+            state.SelectionMode != ListViewSelectionMode.Extended && (shift || control)) return false;
+        ControlCoordinator.CollectionPageNavigationStamp stamp =
+            root.CaptureCollectionPageNavigationStampForOwner(this, row);
+        root.EnsureCurrentForOwner();
+        if (!IsCurrentKeyboardState(state) || !root.IsInputListViewOwnerEligible(this) ||
+            !root.TryReserveCollectionPageNavigationForOwner(stamp, this, row, out BlockLayoutResult? layout)) return true;
+        PageNavigate(forward, layout, shift, control);
+        return true;
+    }
+    internal readonly record struct KeyboardState(ListView Owner, ListViewRow Row, ListViewItem? Item, bool Header,
+        long Revision, long AttachmentVersion, long RowAttachment, ListViewSelectionMode SelectionMode);
     internal ListViewItem? SelectionAnchor => _selectionAnchor;
     internal ListViewColumnWidths ColumnWidths => _columnWidths;
     internal bool HasActiveColumnResizeOperation => _activeColumnResizeOperation is { IsActive: true };
@@ -682,10 +993,11 @@ public sealed partial class ListView : UiElement
         _columnWidths = published;
         return true;
     }
-    internal ListViewColumnResizeOperation? BeginColumnResize(ListViewColumnWidths startWidths)
+    internal ListViewColumnResizeOperation? BeginColumnResize(ListViewColumnWidths startWidths, int column)
     {
-        if (IsDisposed || !ReferenceEquals(_columnWidths, startWidths) || _activeColumnResizeOperation is not null) return null;
-        var operation = new ListViewColumnResizeOperation(startWidths, unchecked(++_nextColumnResizeIdentity));
+        if (IsDisposed || !ReferenceEquals(_columnWidths, startWidths) || _activeColumnResizeOperation is not null ||
+            (uint)column >= (uint)startWidths.Widths.Count) return null;
+        var operation = new ListViewColumnResizeOperation(startWidths, unchecked(++_nextColumnResizeIdentity), column);
         _activeColumnResizeOperation = operation;
         return operation;
     }
@@ -724,10 +1036,37 @@ public sealed partial class ListView : UiElement
     internal ListViewRow? Row(ListViewItem item) => _rows.GetValueOrDefault(item);
     internal bool OwnsViewport(ScrollViewport viewport) => ReferenceEquals(viewport, _viewport) && IsCurrentCorePartsTree &&
         ReferenceEquals(_viewport.Parent, this) && ReferenceEquals(_content.Parent, _viewport);
+
+    internal override bool OwnsScrollBarViewport(ScrollViewport viewport) =>
+        ReferenceEquals(viewport, _viewport) && ReferenceEquals(_viewport.Parent, this);
+
+    internal override IScrollBarViewportOperation? BeginScrollBarViewportOperation(ScrollBar bar,
+        long inputRevision, long focusRevision, long interactionGeneration) =>
+        BeginScrollBarCapture(bar, inputRevision, focusRevision, interactionGeneration);
+
+    internal override bool AllowsHorizontalScrollForBringIntoView(UiElement viewport) =>
+        viewport is not ScrollViewport scrollViewport || !OwnsViewport(scrollViewport);
     internal ListViewRow EmptyRow => _emptyRow;
     internal ListViewRow Header => _header;
-    internal void RaiseColumnClicked(int columnIndex) => _columnClicked?.Invoke(this, new(columnIndex));
+    internal void RaiseColumnClicked(int columnIndex)
+    {
+        OnColumnClicked(new ListViewColumnClickedEventArgs(columnIndex));
+    }
     internal ScrollBar HorizontalScrollBar => _horizontalScrollBar;
+    internal override bool TryCollectScrollBarDisableDependencies(ScrollBar bar, Action<UiElement> add)
+    {
+        add(this);
+        for (UiNode? node = Parent; node is not null; node = node.Parent)
+            if (node is Control ancestor) add(ancestor);
+        return true;
+    }
+    internal override bool TryGetScrollInputEnabled(UiElement scrollPart, ControlCoordinator coordinator, out bool enabled)
+    {
+        bool owns = ReferenceEquals(scrollPart, this) || ReferenceEquals(scrollPart, _viewport) ||
+            scrollPart is ScrollBar bar && ReferenceEquals(bar.Viewport, _viewport);
+        enabled = owns && coordinator.IsListViewScrollOwnerEnabled(this);
+        return owns;
+    }
     internal bool IsSelected(ListViewItem item) => _selectedItems.Contains(item, ReferenceEqualityComparer.Instance);
     internal ListViewRow TabCandidate
     {
@@ -748,6 +1087,34 @@ public sealed partial class ListView : UiElement
         { view = this; item = row.Item; header = ReferenceEquals(row, _header); return true; }
         view = null!; item = null; header = false; return false;
     }
+    internal override void RecordLogicalFocus(Control control)
+    {
+        VerifyListViewThread();
+        if (control is not ListViewRow row || !TryGetRow(row, out _, out ListViewItem? item, out bool header) || header) return;
+        _hasLogicalFocus = true;
+        _logicalFocusedItem = item;
+        _logicalFocusedControl = row;
+    }
+    internal override void ClearLogicalFocus()
+    {
+        VerifyListViewThread();
+        _hasLogicalFocus = false;
+        _logicalFocusedItem = null;
+        _logicalFocusedControl = null;
+    }
+    internal override void ResetLogicalFocusTypeAhead() => ResetTypeAhead();
+    internal override bool IsTypeAheadFocusCandidate(Control focused, bool rootEligible)
+    {
+        bool eligible = rootEligible && focused is ListViewRow row &&
+            TryGetRow(row, out _, out ListViewItem? item, out bool header) && item is not null && !header;
+        if (!eligible) ResetTypeAhead();
+        return eligible;
+    }
+    internal override void RouteTypeAheadText(Control focused, string text)
+    {
+        if (focused is ListViewRow row && TryGetRow(row, out _, out ListViewItem? item, out bool header) && item is not null && !header)
+            TypeAhead(text);
+    }
     internal static bool TryGetOwnedRow(Control control, out ListView view, out ListViewItem? item, out bool header)
     {
         if (control.IsDisposed) { view = null!; item = null; header = false; return false; }
@@ -755,11 +1122,21 @@ public sealed partial class ListView : UiElement
             if (current is ListView candidate && candidate.TryGetRow(control, out view, out item, out header)) return true;
         view = null!; item = null; header = false; return false;
     }
-    internal static bool TryGetOwnedViewport(UiElement viewport, out ListView view)
+    internal override bool TryGetOwnedPartSelectorEnabled(UiElement part, out bool enabled)
     {
-        if (!viewport.IsDisposed && viewport.Parent is ListView candidate && ReferenceEquals(candidate._viewport, viewport))
-        { view = candidate; return true; }
-        view = null!; return false;
+        if (part is Control control && TryGetOwnedRow(control, out ListView owner, out _, out _) && ReferenceEquals(owner, this))
+        {
+            enabled = IsEnabledForSelector;
+            return true;
+        }
+        enabled = false;
+        return false;
+    }
+    private bool SelectorAncestorsEnabled()
+    {
+        for (UiElement? ancestor = Parent; ancestor is not null; ancestor = ancestor.Parent)
+            if (ancestor is Control control && !control.IsEnabled) return false;
+        return true;
     }
     internal static bool TryGetOwnedHorizontalScrollBar(ScrollBar bar, out ListView view)
     {
@@ -800,7 +1177,24 @@ public sealed partial class ListView : UiElement
     }
     internal bool RevealPending => _revealRequested && _revealItem is not null;
     internal ListViewItem? RevealTarget => _revealItem;
-    internal void ClearRevealRequest(long revision) { if (_revision == revision) _revealRequested = false; }
+    private void SetRevealRequest(ListViewItem? item)
+    {
+        _revealItem = item;
+        _revealRequested = item is not null;
+        unchecked { _revealGeneration++; }
+    }
+    internal bool TakeRevealRequest(long generation, long revision, long attachment, ListViewItem item)
+    {
+        if (!_revealRequested || _revealGeneration != generation || _revision != revision ||
+            AttachmentVersion != attachment || !ReferenceEquals(_revealItem, item) || !Owns(item)) return false;
+        _revealRequested = false;
+        _revealItem = null;
+        return true;
+    }
+    internal void ClearRevealRequest(long revision)
+    {
+        if (_revision == revision) SetRevealRequest(null);
+    }
     internal void Navigate(EditorKey key)
     {
         Navigate(key, false, false);
@@ -816,7 +1210,7 @@ public sealed partial class ListView : UiElement
     }
     private void FocusOnly(ListViewItem target)
     {
-        _focusedItem = target; _revealItem = target; _revealRequested = true;
+        _focusedItem = target; SetRevealRequest(target);
         long revision = _revision, attachment = AttachmentVersion, lifecycle = _lifecycleGeneration, serial = _selectionCommitSerial;
         ListViewSelectionMode mode = _selectionMode; ListViewItem? anchor = _selectionAnchor;
         ListViewFocusGuard guard = CaptureFocusGuard();
@@ -842,7 +1236,7 @@ public sealed partial class ListView : UiElement
         VerifyListViewThread();
         if (_selectionMode != ListViewSelectionMode.Extended) return;
         long revision = _revision, attachment = AttachmentVersion; ListViewSelectionMode mode = _selectionMode; ListViewItem? anchor = _selectionAnchor;
-        if (GetTypeAheadEligibility?.Invoke(this) is not { } eligibility || IsDisposed || _revision != revision || AttachmentVersion != attachment ||
+        if (CaptureTypeAheadEligibility() is not { } eligibility || IsDisposed || _revision != revision || AttachmentVersion != attachment ||
             _selectionMode != mode || !ReferenceEquals(_selectionAnchor, anchor)) return;
         CommitSelection(eligibility.EligibleItems, false);
     }
@@ -852,7 +1246,7 @@ public sealed partial class ListView : UiElement
         if (_selectionMode != ListViewSelectionMode.Extended) return;
         ListViewItem? focused = LogicalFocusedItem() ?? _focusedItem ?? _selectedItem;
         if (focused is null || !Owns(focused)) return;
-        _focusedItem = focused; _revealItem = focused; _revealRequested = true;
+        _focusedItem = focused; SetRevealRequest(focused);
         _selectionAnchor ??= focused;
         CommitSelection(_selectedItems.Contains(focused, ReferenceEqualityComparer.Instance)
             ? _selectedItems.Where(item => !ReferenceEquals(item, focused)).ToArray() : _selectedItems.Append(focused).ToArray(), false, focused);
@@ -860,7 +1254,7 @@ public sealed partial class ListView : UiElement
     internal void SelectFromInput(ListViewItem item, bool shift, bool control, Action<int>? notificationCheckpoint = null)
     {
         if (!Owns(item)) return;
-        _focusedItem = item; _revealItem = item; _revealRequested = true;
+        _focusedItem = item; SetRevealRequest(item);
         if (_selectionMode != ListViewSelectionMode.Extended || (!shift && !control))
             CommitSelection([item], true, item, item, setAnchor: true, notificationCheckpoint: notificationCheckpoint);
         else if (shift)
@@ -898,7 +1292,7 @@ public sealed partial class ListView : UiElement
         bool anchorChanged = setAnchor && !ReferenceEquals(_selectionAnchor, anchorAfterChange);
         if (!changed && !anchorChanged)
         {
-            if (focusTarget is not null) { _focusedItem = focusTarget; _revealItem = focusTarget; _revealRequested = true; }
+            if (focusTarget is not null) { _focusedItem = focusTarget; SetRevealRequest(focusTarget); }
             if (focusTarget is not null)
             {
                 long focusRevision = _revision, focusAttachment = AttachmentVersion, focusLifecycle = _lifecycleGeneration, focusSerial = _selectionCommitSerial;
@@ -916,7 +1310,7 @@ public sealed partial class ListView : UiElement
         ListViewSelectionChangedEventArgs? args = changed ? new(old, next) : null;
         _selectedItems = next; _selectedItem = next.FirstOrDefault(); if (setAnchor) _selectionAnchor = anchorAfterChange;
         if (focusTarget is not null) _focusedItem = focusTarget;
-        _revealItem = focusTarget is not null && Owns(focusTarget) ? focusTarget : _selectedItem; _revealRequested = _revealItem is not null;
+        SetRevealRequest(focusTarget is not null && Owns(focusTarget) ? focusTarget : _selectedItem);
         ++_revision; ++_tabCandidateRevision; long selectionSerial = ++_selectionCommitSerial; long attachment = AttachmentVersion; long lifecycle = _lifecycleGeneration;
         long commitRevision = _revision;
         ListViewSelectionMode commitMode = _selectionMode;
@@ -927,24 +1321,39 @@ public sealed partial class ListView : UiElement
         UpdateTabCandidate(notificationCheckpoint);
         bool current = !IsDisposed && AttachmentVersion == attachment && _lifecycleGeneration == lifecycle && _selectionCommitSerial == selectionSerial &&
             _revision == commitRevision && _selectionMode == commitMode && ReferenceEquals(_selectionAnchor, commitAnchor) && ReferenceEquals(_selectedItems, next);
-        if (!current) { handler?.Invoke(this, args!); notificationCheckpoint?.Invoke(0); return; }
+        if (!current)
+        {
+            if (args is not null) PublishSelectionChanged(handler, args);
+            notificationCheckpoint?.Invoke(0);
+            return;
+        }
         NotifyChanged(UiChangeKind.Layout); notificationCheckpoint?.Invoke(1);
         current = !IsDisposed && AttachmentVersion == attachment && _lifecycleGeneration == lifecycle && _selectionCommitSerial == selectionSerial &&
             _revision == commitRevision && _selectionMode == commitMode && ReferenceEquals(_selectionAnchor, commitAnchor) && ReferenceEquals(_selectedItems, next);
         if (current && stagedFocusGeneration != 0) DispatchFocusIntent(stagedFocusGeneration);
-        handler?.Invoke(this, args!); notificationCheckpoint?.Invoke(0);
+        if (args is not null) PublishSelectionChanged(handler, args);
+        notificationCheckpoint?.Invoke(0);
     }
-    private void RaiseSelection(ListViewItem? old, ListViewItem? next) => _selectionChanged?.Invoke(this, new(old, next));
     private ListViewItem? NeighborAtOldIndex(int index) => index + 1 < _items.Count ? _items[index + 1] : index > 0 ? _items[index - 1] : null;
-    private bool HasViewFocus() => HasLogicalFocus?.Invoke(this) ?? _rows.Values.Any(row => row.IsFocused) || _emptyRow.IsFocused;
-    private ListViewItem? LogicalFocusedItem() => GetLogicalFocusedItem?.Invoke(this) ?? _rows.FirstOrDefault(pair => pair.Value.IsFocused).Key;
-    private Control? LogicalFocusedControl() => GetLogicalFocusedControl?.Invoke(this) ?? _rows.Values.Cast<Control>().Append(_emptyRow).FirstOrDefault(row => row.IsFocused);
+    private bool HasViewFocus() => _inputCoordinator is not null && _inputCoordinatorAttachment == AttachmentVersion
+        ? _hasLogicalFocus
+        : _rows.Values.Any(row => row.IsFocused) || _emptyRow.IsFocused;
+    private ListViewItem? LogicalFocusedItem() => _logicalFocusedItem ?? _rows.FirstOrDefault(pair => pair.Value.IsFocused).Key;
+    private Control? LogicalFocusedControl() => _logicalFocusedControl ??
+        _rows.Values.Cast<Control>().Append(_emptyRow).FirstOrDefault(row => row.IsFocused);
     private ListViewFocusGuard CaptureFocusGuard()
     {
-        if (CaptureFocusGuardProvider is { } provider) return provider(this);
-        ListViewRow? origin = LogicalFocusedControl() is ListViewRow row && IsCurrentPrivateRow(row) ? row : null;
-        return new(0, 0, 0, HasViewFocus() && origin is not null, AttachmentVersion, _lifecycleGeneration, _eligibilityGeneration,
-            origin, origin?.AttachmentVersion ?? 0, origin?.EligibilityGeneration ?? 0, null, 0, _focusIntentGeneration);
+        if (_inputCoordinator is { } root && _inputCoordinatorAttachment == AttachmentVersion)
+        {
+            ListViewRow? origin = root.HasKeyboardFocus && root.IsLogicalFocusOwner(this) && root.FocusedControl is ListViewRow focusedRow &&
+                TryGetRow(focusedRow, out _, out _, out bool header) && !header ? focusedRow : null;
+            return new(root.KeyboardFocusRevision, root.InputRevision, root.InteractionGeneration, origin is not null,
+                AttachmentVersion, _lifecycleGeneration, _eligibilityGeneration, origin,
+                origin?.AttachmentVersion ?? 0, origin?.EligibilityGeneration ?? 0, null, 0, _focusIntentGeneration);
+        }
+        ListViewRow? fallbackOrigin = LogicalFocusedControl() is ListViewRow row && IsCurrentPrivateRow(row) ? row : null;
+        return new(0, 0, 0, HasViewFocus() && fallbackOrigin is not null, AttachmentVersion, _lifecycleGeneration, _eligibilityGeneration,
+            fallbackOrigin, fallbackOrigin?.AttachmentVersion ?? 0, fallbackOrigin?.EligibilityGeneration ?? 0, null, 0, _focusIntentGeneration);
     }
     private long StageFocusIntent(ListViewItem? item, FocusIntentKind kind, ListViewFocusGuard guard, ListViewRow? retiredRow,
         SelectionFocusAuthority? selectionAuthority = null)
@@ -962,7 +1371,14 @@ public sealed partial class ListView : UiElement
     private void DispatchFocusIntent(long generation)
     {
         if (_focusIntentPending && _focusIntentGeneration == generation)
-        { _focusIntentReady = true; FocusRequested?.Invoke(this, _focusIntentItem, generation, _focusIntentGuard); }
+        {
+            _focusIntentReady = true;
+            if (_inputCoordinator is not { } root || _inputCoordinatorAttachment != AttachmentVersion || IsDisposed ||
+                !HasCurrentFocusIntent(out _, out long currentGeneration, out long attachment, out ListViewFocusGuard currentGuard, out _) ||
+                currentGeneration != generation || attachment != _inputCoordinatorAttachment || attachment != _focusIntentGuard.AttachmentVersion ||
+                currentGuard != _focusIntentGuard) return;
+            if (root.CanApplyPendingInputFocus) ApplyPendingInputFocus(root);
+        }
     }
     private void RequestFocus(ListViewItem? item, FocusIntentKind kind, ListViewFocusGuard guard, SelectionFocusAuthority? selectionAuthority = null)
     { long generation = StageFocusIntent(item, kind, guard, retiredRow: null, selectionAuthority); if (generation != 0) DispatchFocusIntent(generation); }
@@ -1009,11 +1425,22 @@ public sealed partial class ListView : UiElement
     {
         if (IsDisposed || !IsCurrentCorePartsTree || _emptyRow.IsDisposed) return;
         bool shouldExist = _items.Count == 0;
-        if (shouldExist && _emptyRow.Parent is null) _content.Insert(1, _emptyRow);
-        else if (!shouldExist && ReferenceEquals(_emptyRow.Parent, _content)) _content.Remove(_emptyRow);
+        if (shouldExist && _emptyRow.Parent is null) _content.InsertChild(1, _emptyRow);
+        else if (!shouldExist && ReferenceEquals(_emptyRow.Parent, _content)) _content.RemoveChild(_emptyRow);
     }
     internal override void OnAttached() { ResetTypeAhead(); ++_lifecycleGeneration; base.OnAttached(); }
-    internal override void OnDetaching() { ResetTypeAhead(); RetireActiveColumnResize(); ++_lifecycleGeneration; _revealRequested = false; CancelFocusIntent(); ++_revision; FocusRequested = null; CaptureFocusGuardProvider = null; HasLogicalFocus = null; GetLogicalFocusedItem = null; GetLogicalFocusedControl = null; GetTypeAheadEligibility = null; base.OnDetaching(); }
+    internal override void OnDetaching()
+    {
+        ResetTypeAhead(); RetireActiveColumnResize(); ++_lifecycleGeneration; SetRevealRequest(null);
+        if (_inputCoordinator is { } root)
+            UnbindInputCoordinator(root, _inputCoordinatorAttachment);
+        else if (_focusIntentPending)
+            CancelFocusIntent();
+        ++_revision;
+        _rowInputCapture = null; _resizeCapture = null; _headerClickCapture = null;
+        _hasLogicalFocus = false; _logicalFocusedItem = null; _logicalFocusedControl = null;
+        base.OnDetaching();
+    }
     internal override void OnEnabledChanged(bool previous, bool current)
     {
         ++_eligibilityGeneration;
@@ -1035,18 +1462,24 @@ public sealed partial class ListView : UiElement
         if (IsDisposed || AttachmentVersion != attachment || _lifecycleGeneration != lifecycle) return;
         if (!_horizontalScrollBar.IsDisposed && IsCurrentCorePartsTree) _horizontalScrollBar.IsEnabled = IsEnabled;
     }
-    protected override void DisposeCore()
+    internal override void ReleaseOwnedResources()
     {
         ReleaseItemsForDisposal();
         if (!_horizontalScrollBar.IsDisposed && _horizontalScrollBar.Parent is null) _horizontalScrollBar.Dispose();
-        base.DisposeCore();
+        base.ReleaseOwnedResources();
     }
     private void ReleaseItemsForDisposal()
     {
         RetireActiveColumnResize();
+        _rowInputCapture = null; _resizeCapture = null; _headerClickCapture = null;
         ResetTypeAhead();
-        _revealRequested = false; CancelFocusIntent(); ++_revision; _selectionChanged = null; _columnClicked = null; _itemCheckedChanged = null;
-        FocusRequested = null; CaptureFocusGuardProvider = null; HasLogicalFocus = null; GetLogicalFocusedItem = null; GetLogicalFocusedControl = null; GetTypeAheadEligibility = null;
+        SetRevealRequest(null);
+        if (_inputCoordinator is { } root)
+            UnbindInputCoordinator(root, _inputCoordinatorAttachment);
+        else if (_focusIntentPending)
+            CancelFocusIntent();
+        ++_revision; _selectionChanged = null; _columnClicked = null; _itemCheckedChanged = null;
+        _hasLogicalFocus = false; _logicalFocusedItem = null; _logicalFocusedControl = null;
         ListViewRow[] rows = _rows.Values.ToArray();
         foreach (ListViewItem item in _items) item.RawListView = null;
         _rows.Clear(); _items.Clear(); _selectedItem = null; _selectedItems = []; _selectionAnchor = null; _focusedItem = null; _revealItem = null;
@@ -1086,16 +1519,27 @@ internal sealed class ListViewColumnWidths
     internal double Total { get; }
 }
 
-internal sealed class ListViewColumnResizeOperation(ListViewColumnWidths startWidths, long identity)
+internal sealed class ListViewColumnResizeOperation(ListViewColumnWidths startWidths, long identity, int column)
 {
     internal ListViewColumnWidths StartWidths { get; } = startWidths;
     internal long Identity { get; } = identity;
+    internal int Column { get; } = column;
     internal bool IsActive { get; private set; } = true;
     internal void Retire() => IsActive = false;
 }
 
 internal sealed class ListViewRow : Control
 {
+    internal override bool? EnabledSelectorState => IsEnabledForSelector;
+    internal override bool IsCompositeFocusTarget => IsCurrentDataRow;
+    internal override bool IsTabTraversalCandidate => IsCurrentDataRow;
+    private bool IsCurrentDataRow => ListView.TryGetOwnedRow(this, out _, out _, out bool header) && !header;
+    internal override Control ResolveTabFocusCandidate() =>
+        ListView.TryGetOwnedRow(this, out ListView view, out _, out bool header) && !header
+            ? view.ResolveTabNavigationTarget(this) : this;
+    internal override UiElement? ResolvePressTarget() =>
+        ListView.TryGetOwnedRow(this, out _, out _, out bool header) && !header && _item is not null ? this : null;
+    internal override UiElement? ResolveInputFocusTarget() => ResolvePressTarget();
     private readonly ListView _owner;
     private readonly ListViewItem? _item;
     private readonly IReadOnlyList<ListViewColumn> _columns;
@@ -1108,6 +1552,7 @@ internal sealed class ListViewRow : Control
     internal ListViewRow(ListView owner, ListViewItem? item, bool header, string placeholder = "")
     {
         _owner = owner; _item = item; _header = header; _placeholder = placeholder;
+        AddClass("listview-row");
         _columns = owner.Columns;
         string[] cells = header ? _columns.Select(column => column.Caption).ToArray() : item?.CopyCells() ??
             [placeholder, .. Enumerable.Repeat(string.Empty, Math.Max(0, _columns.Count - 1))];
@@ -1115,6 +1560,56 @@ internal sealed class ListViewRow : Control
     }
     internal ListView Owner => _owner;
     internal ListViewItem? Item => _item;
+    internal override void CollectDisableDependencies(UiElement dependent,
+        DisableRevisionDependencyContext context, Action<UiElement> add)
+    {
+        if (!ReferenceEquals(this, dependent)) return;
+        if (context != DisableRevisionDependencyContext.Direct)
+        {
+            base.CollectDisableDependencies(dependent, context, add);
+            return;
+        }
+        add(this);
+        add(_owner);
+        for (UiNode? node = _owner.Parent; node is not null; node = node.Parent)
+            if (node is Control ancestor) add(ancestor);
+    }
+    internal override bool TryGetOwnedPartInputEnabled(Control part, ControlCoordinator root, out bool enabled)
+    {
+        enabled = false;
+        if (!ReferenceEquals(part, this)) return false;
+        enabled = ListView.TryGetOwnedRow(this, out ListView owner, out _, out _) &&
+            IsEnabled && root.IsInRootForOwner(owner) && owner.AreInputPartsEnabled && root.ContainsCurrentElement(owner);
+        return true;
+    }
+    internal override UiElement? ResolveLogicalFocusOwner() =>
+        ListView.TryGetOwnedRow(this, out ListView view, out _, out bool header) && !header ? view : null;
+    internal override void BeginOwnedInputPress(ControlCoordinator root, long identity, ControlCoordinator.InputOwner owner,
+        InputPressRootStamp rootStamp, object? admission, OwnedButtonPressStart? buttonStart) =>
+        _owner.BeginOwnedRowInputPress(root, this, identity, owner, rootStamp, admission);
+    internal override bool CanContinueInputPress(long identity, InputPressRootStamp expected, InputPressRootStamp current) =>
+        _owner.InputCoordinatorForOwner is { } root && _owner.IsOwnedRowInputPressCurrent(root, this, identity, expected, current);
+    internal override bool CanContinueInputPress(Control? proposedFocusTarget) => ReferenceEquals(this, proposedFocusTarget);
+    internal override void UpdateOwnedInputPress(ControlCoordinator root, long identity, bool pressed) =>
+        _owner.UpdateOwnedRowInputPress(root, this, identity, pressed);
+    internal override bool TryAdvanceInputPressRootStamp(long identity, InputPressRootStamp previous, InputPressRootStamp current) =>
+        _owner.InputCoordinatorForOwner is { } root && _owner.TryAdvanceOwnedRowInputPressRootStamp(root, this, identity, previous, current);
+    internal override bool TryCompleteOwnedInputPress(ControlCoordinator root, long identity, double? x, double? y) =>
+        _owner.CompleteOwnedRowInputPress(root, this, identity, x, y);
+    internal override bool TryCancelOwnedInputPress(ControlCoordinator root, long identity, bool reconciliation) =>
+        _owner.CancelOwnedRowInputPress(root, this, identity, reconciliation);
+    internal override object? CaptureInputPressAdmission(ControlCoordinator root, bool pointer, double? x, double? y,
+        bool shift, bool control, bool alt, bool super) =>
+        _owner.CaptureRowInputPressAdmission(root, this, pointer, x, y, shift, control, alt, super);
+    internal override bool IsInputPressAdmissionCurrent(object? admission, ControlCoordinator root, bool afterFocus) =>
+        _owner.IsCurrentRowInputPressAdmission(admission, root, afterFocus);
+    internal override bool TryHandleInputPressWithoutCapture(object? admission, ControlCoordinator root) =>
+        _owner.TryHandleRowInputPressWithoutCapture(admission, root);
+    internal override bool HandleFocusedKey(ControlCoordinator root, Control focusedPart, EditorKey key, bool repeat,
+        bool shift, bool control, bool alt, bool super, bool shortcut) =>
+        ReferenceEquals(focusedPart, this) && ListView.TryGetOwnedRow(this, out ListView view, out _, out bool header) && !header
+            ? view.HandleFocusedKey(root, this, key, repeat, shift, control, alt, super, shortcut)
+            : false;
     internal bool IsPressed => _pressed;
     internal long EligibilityGeneration => _eligibilityGeneration;
     internal bool SetSelected(bool value)
@@ -1126,20 +1621,26 @@ internal sealed class ListViewRow : Control
     internal void SetPressed(bool value) { if (_pressed == value) return; _pressed = value; NotifyChanged(UiChangeKind.State); }
     internal void SetCells(string[] cells) => _cells = Array.AsReadOnly(cells);
     internal void InvalidateCells() => NotifyChanged(UiChangeKind.Layout);
+    internal override bool SupportsWhiteSpace(WhiteSpaceMode mode)
+    {
+        VerifyOwnerThread();
+        return mode == WhiteSpaceMode.Normal;
+    }
+
     internal override ContentMeasurement MeasureContent(ContentMeasurementContext context, double availableWidth)
     {
         VerifyOwnerThread(); TextContentMeasurer measure = context.MeasureText ?? throw new NotSupportedException("ListView intrinsic sizing requires a text measurement provider.");
         ListViewColumnWidths widths = _owner.ColumnWidths;
-        double font = TryGetEffective(StyleProperties.FontSize, out EffectiveStyle<double> size) ? size.Value : FrameworkStyleDefaults.FontSizeFor(this);
-        string? family = TryGetEffective(StyleProperties.FontFamily, out EffectiveStyle<string?> effectiveFamily) ? effectiveFamily.Value : null;
-        FontWeight weight = TryGetEffective(StyleProperties.FontWeight, out EffectiveStyle<FontWeight> effectiveWeight) ? effectiveWeight.Value : FontWeight.Normal;
+        double font = TryGetEffectiveStyle(StyleProperties.FontSize, out EffectiveStyle<double> size) ? size.Value : FrameworkFontSizeDeclaration.Value.Value;
+        string? family = TryGetEffectiveStyle(StyleProperties.FontFamily, out EffectiveStyle<string?> effectiveFamily) ? effectiveFamily.Value : null;
+        FontWeight weight = TryGetEffectiveStyle(StyleProperties.FontWeight, out EffectiveStyle<FontWeight> effectiveWeight) ? effectiveWeight.Value : FontWeight.Normal;
         double lineHeight = 0;
         for (int i = 0; i < _columns.Count; i++)
         {
             string text = _header ? _columns[i].Caption : _item is null ? (i == 0 ? _placeholder : string.Empty) : i < _cells.Count ? _cells[i] : string.Empty;
             lineHeight = Math.Max(lineHeight, measure(text.Length == 0 ? "0" : text, family, font, wrap: false, weight).LineHeight);
         }
-        ListViewCellInsets insets = FrameworkStyleDefaults.ListViewCellInsets;
+        ListViewCellInsets insets = CaptureCellInsets();
         return new ContentMeasurement(0, widths.Total, lineHeight + insets.Top + insets.Bottom);
     }
     internal override ControlDrawing CaptureDrawing(ControlDrawingCaptureContext context = default)
@@ -1151,22 +1652,32 @@ internal sealed class ListViewRow : Control
         RgbaColor? defaultBackground = !ControlEnabledState.IsEnabled(this) ? FrameworkStyleDefaults.TreeDisabledBackground.Value.Value :
             _header ? FrameworkStyleDefaults.TabHeaderBackground.Value.Value : _selected || _pressed
                 ? FrameworkStyleDefaults.TreeSelectedBackground.Value.Value : FrameworkStyleDefaults.TreeCaptionBackground.Value.Value;
-        RgbColor foreground = TryGetEffective(StyleProperties.Color, out EffectiveStyle<RgbColor> color) ? color.Value : defaultForeground;
-        RgbaColor? background = TryGetEffective(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> bg) ? bg.Value : defaultBackground;
-        double font = TryGetEffective(StyleProperties.FontSize, out EffectiveStyle<double> size) ? size.Value : FrameworkStyleDefaults.FontSizeFor(this);
-        ListViewCellInsets insets = FrameworkStyleDefaults.ListViewCellInsets;
-        RgbColor focus = TryGetEffective(StyleProperties.SliderFocusOutlineColor, out EffectiveStyle<RgbColor> focusColour)
+        RgbColor foreground = TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> color) ? color.Value : defaultForeground;
+        RgbaColor? background = TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> bg) ? bg.Value : defaultBackground;
+        double font = TryGetEffectiveStyle(StyleProperties.FontSize, out EffectiveStyle<double> size) ? size.Value : FrameworkFontSizeDeclaration.Value.Value;
+        RgbColor sliderFocus = TryGetEffectiveStyle(StyleProperties.SliderFocusOutlineColor, out EffectiveStyle<RgbColor> focusColour)
             ? focusColour.Value : StyleProperties.SliderFocusOutlineColor.InitialValue;
+        RgbColor focus = FrameworkStyleDefaults.FocusMarkColorFor(this, sliderFocus);
+        RgbColor checkFocus = FrameworkStyleDefaults.FocusMarkColorFor(this, FrameworkStyleDefaults.ListViewCheckFocusInkValue);
+        ListViewCellInsets insets = CaptureCellInsets();
         ListViewColumnWidths widths = _owner.ColumnWidths;
         return new ListViewRowDrawing(_columns, widths.Widths, _cells, !_header && _item is not null && _owner.CheckBoxes ? _item.RawIsChecked : null, _selected, IsFocused, foreground, background, font, focus,
-            TryGetEffective(StyleProperties.FontFamily, out EffectiveStyle<string?> family) ? family.Value : null,
-            TryGetEffective(StyleProperties.FontWeight, out EffectiveStyle<FontWeight> weight) ? weight.Value : FontWeight.Normal,
-            context.ChoiceArtwork, FrameworkStyleDefaults.ListViewCheckFocusInkValue, insets);
+            TryGetEffectiveStyle(StyleProperties.FontFamily, out EffectiveStyle<string?> family) ? family.Value : null,
+            TryGetEffectiveStyle(StyleProperties.FontWeight, out EffectiveStyle<FontWeight> weight) ? weight.Value : FontWeight.Normal,
+            _owner.CheckBoxes ? DrawingStyleCapture.CaptureChoiceArtwork(this, explicitChoiceGeometry: false) : null,
+            checkFocus, insets);
     }
+    internal ListViewCellInsets CaptureCellInsets() => new(
+        EffectiveInset(StyleProperties.ListViewCellInsetLeft, FrameworkStyleDefaults.ListViewCellInsets.Left),
+        EffectiveInset(StyleProperties.ListViewCellInsetRight, FrameworkStyleDefaults.ListViewCellInsets.Right),
+        EffectiveInset(StyleProperties.ListViewCellInsetTop, FrameworkStyleDefaults.ListViewCellInsets.Top),
+        EffectiveInset(StyleProperties.ListViewCellInsetBottom, FrameworkStyleDefaults.ListViewCellInsets.Bottom));
+    private double EffectiveInset(StyleProperty<double> property, double fallback) =>
+        TryGetEffectiveStyle(property, out EffectiveStyle<double> style) ? style.Value : fallback;
     internal override void OnDetaching() { _pressed = false; base.OnDetaching(); }
     internal override void OnEnabledChanged(bool previous, bool current) { ++_eligibilityGeneration; base.OnEnabledChanged(previous, current); }
     internal override void ValidateLayoutContent() { VerifyOwnerThread(); if (InternalChildren.Count != 0) throw new NotSupportedException("ListView rows cannot contain child content."); }
-    protected override void DisposeCore() { _pressed = false; base.DisposeCore(); }
+    internal override void ReleaseOwnedResources() { _pressed = false; base.ReleaseOwnedResources(); }
 }
 
 internal sealed record ListViewRowDrawing(IReadOnlyList<ListViewColumn> Columns, IReadOnlyList<double> Widths, IReadOnlyList<string> Cells, bool? CheckState, bool Selected,
@@ -1178,7 +1689,7 @@ internal sealed record ListViewRowDrawing(IReadOnlyList<ListViewColumn> Columns,
         var bounds = new LogicalBounds(0, 0, width, height);
         if (Background is { } background) context.FillRectangle(bounds, background);
         LogicalBounds markerSlot = CheckState.HasValue && Widths.Count != 0
-            ? CheckMarkerGeometry.FirstCellContentSlot(bounds, Widths[0])
+            ? CheckMarkerGeometry.FirstCellContentSlot(bounds, Widths[0], CellInsets)
             : default;
         if (CheckState is { } checkedValue && markerSlot.Width > 0 && markerSlot.Height > 0)
             new CheckBoxDrawing(checkedValue, false, false, Foreground, CheckFocusColour, null, ChoiceArtwork)

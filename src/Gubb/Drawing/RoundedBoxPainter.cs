@@ -1,0 +1,504 @@
+using Gubb.Controls;
+using Gubb.Contracts.Hosting;
+using Gubb.Styling;
+
+namespace Gubb.Drawing;
+
+internal static class RoundedBoxPainter
+{
+    internal static void DrawDecoration(IControlDrawingContext context, LogicalBounds bounds,
+        CapturedBoxDecoration decoration, double? pixelScale = null)
+    {
+        RoundedBoxContour outer = RoundedBoxContour.FromUniformRadius(bounds, decoration.Radius);
+        if (decoration.RoundedCorners != GradientPainter.RoundedCorners.All)
+        {
+            outer = outer with
+            {
+                TopLeft = decoration.RoundedCorners.HasFlag(GradientPainter.RoundedCorners.TopLeft)
+                    ? outer.TopLeft : default,
+                TopRight = decoration.RoundedCorners.HasFlag(GradientPainter.RoundedCorners.TopRight)
+                    ? outer.TopRight : default,
+                BottomRight = decoration.RoundedCorners.HasFlag(GradientPainter.RoundedCorners.BottomRight)
+                    ? outer.BottomRight : default,
+                BottomLeft = decoration.RoundedCorners.HasFlag(GradientPainter.RoundedCorners.BottomLeft)
+                    ? outer.BottomLeft : default
+            };
+        }
+        RoundedBoxContour padding = Inset(outer, decoration.Left, decoration.Top, decoration.Right, decoration.Bottom);
+
+        if (decoration.BackgroundImage is { } gradient)
+            GradientPainter.DrawVertical(context, gradient, padding);
+        else if (decoration.Background is { } background)
+            FillContour(context, outer, background, pixelScale);
+
+        double scale = pixelScale.GetValueOrDefault();
+        bool antialias = outer.IsRounded && scale > 0 && double.IsFinite(scale);
+        DrawBorderRing(context, outer, padding, decoration.Left, decoration.Top, decoration.Right, decoration.Bottom,
+            drawCurves: !antialias, topBorderOpening: decoration.TopBorderOpening);
+        if (antialias)
+            DrawAntialiasedFrameCurves(context, outer, padding, decoration.Left, decoration.Top,
+                decoration.Right, decoration.Bottom, scale);
+
+        if (decoration.Shadow is { Spread: > 0 } shadow)
+        {
+            RoundedBoxContour shadowInner = padding.Inset(shadow.Spread, shadow.Spread, shadow.Spread, shadow.Spread);
+            var edge = new CapturedBorderEdge(shadow.Spread, shadow.Colour);
+            DrawBorderRing(context, padding, shadowInner, edge, edge, edge, edge);
+        }
+    }
+
+    internal static void DrawFrameBorder(IControlDrawingContext context, LogicalBounds bounds,
+        CapturedBoxDecoration decoration, double scale)
+    {
+        RoundedBoxContour outer = RoundedBoxContour.FromUniformRadius(bounds, decoration.Radius);
+        RoundedBoxContour inner = Inset(outer, decoration.Left, decoration.Top, decoration.Right, decoration.Bottom);
+        if (!outer.IsRounded || scale <= 0 || !double.IsFinite(scale))
+        {
+            DrawBorderRing(context, outer, inner, decoration.Left, decoration.Top, decoration.Right, decoration.Bottom);
+            return;
+        }
+
+        DrawBorderRing(context, outer, inner, decoration.Left, decoration.Top, decoration.Right, decoration.Bottom,
+            drawCurves: false);
+        DrawAntialiasedFrameCurves(context, outer, inner, decoration.Left, decoration.Top,
+            decoration.Right, decoration.Bottom, scale);
+    }
+
+    internal static void DrawEditorFrame(IControlDrawingContext context, RoundedBoxContour contour,
+        double width, RgbColor left, RgbColor top, RgbColor right, RgbColor bottom)
+    {
+        CapturedBorderEdge leftEdge = new(width, left), topEdge = new(width, top),
+            rightEdge = new(width, right), bottomEdge = new(width, bottom);
+        DrawBorderRing(context, contour, contour.Inset(left: width, top: width, right: width, bottom: width),
+            leftEdge, topEdge, rightEdge, bottomEdge);
+    }
+
+    private static RoundedBoxContour Inset(RoundedBoxContour contour, CapturedBorderEdge left,
+        CapturedBorderEdge top, CapturedBorderEdge right, CapturedBorderEdge bottom) =>
+        contour.Inset(left.Width, top.Width, right.Width, bottom.Width);
+
+    private static void FillContour(IControlDrawingContext context, RoundedBoxContour contour, RgbaColor colour,
+        double? pixelScale)
+    {
+        if (contour.IsEmpty) return;
+        double topEnd = Math.Min(contour.Bounds.Bottom,
+            contour.Bounds.Y + Math.Max(contour.TopLeft.Vertical, contour.TopRight.Vertical));
+        double bottomStart = Math.Max(topEnd,
+            contour.Bounds.Bottom - Math.Max(contour.BottomLeft.Vertical, contour.BottomRight.Vertical));
+        DrawRows(context, contour, contour.Bounds.Y, topEnd, colour, pixelScale);
+        if (bottomStart > topEnd && contour.TryGetHorizontalSpan((topEnd + bottomStart) / 2, out double left, out double right))
+            context.FillRectangle(new LogicalBounds(left, topEnd, right - left, bottomStart - topEnd), colour);
+        DrawRows(context, contour, bottomStart, contour.Bounds.Bottom, colour, pixelScale);
+    }
+
+    private static void DrawRows(IControlDrawingContext context, RoundedBoxContour contour,
+        double start, double end, RgbaColor colour, double? pixelScale)
+    {
+        double scale = pixelScale.GetValueOrDefault();
+        if (scale > 0 && double.IsFinite(scale))
+        {
+            int firstRow = FramePixelEdge.Round(start, scale), lastRow = FramePixelEdge.Round(end, scale);
+            Span<double> leftEdges = stackalloc double[4];
+            Span<double> rightEdges = stackalloc double[4];
+            for (int row = firstRow; row < lastRow; row++)
+            {
+                double minimumLeft = double.PositiveInfinity, maximumRight = double.NegativeInfinity;
+                double interiorLeft = double.NegativeInfinity, interiorRight = double.PositiveInfinity;
+                for (int sample = 0; sample < 4; sample++)
+                {
+                    double y = (row + (sample + .5) / 4) / scale;
+                    if (!contour.TryGetHorizontalSpan(y, out double left, out double right))
+                    {
+                        leftEdges[sample] = double.PositiveInfinity;
+                        rightEdges[sample] = double.NegativeInfinity;
+                        continue;
+                    }
+                    leftEdges[sample] = left * scale;
+                    rightEdges[sample] = right * scale;
+                    minimumLeft = Math.Min(minimumLeft, leftEdges[sample]);
+                    maximumRight = Math.Max(maximumRight, rightEdges[sample]);
+                    interiorLeft = Math.Max(interiorLeft, leftEdges[sample]);
+                    interiorRight = Math.Min(interiorRight, rightEdges[sample]);
+                }
+                if (minimumLeft == double.PositiveInfinity) continue;
+                int edgeStart = (int)Math.Floor(minimumLeft), edgeEnd = (int)Math.Ceiling(maximumRight);
+                int fullStart = Math.Clamp((int)Math.Ceiling(interiorLeft), edgeStart, edgeEnd);
+                int fullEnd = Math.Clamp((int)Math.Floor(interiorRight), fullStart, edgeEnd);
+                if (fullEnd > fullStart)
+                    context.FillRectangle(new LogicalBounds(fullStart / scale, row / scale,
+                        (fullEnd - fullStart) / scale, 1 / scale), colour);
+                FillContourBoundary(context, row, edgeStart, fullStart, scale, colour, leftEdges, rightEdges);
+                FillContourBoundary(context, row, fullEnd, edgeEnd, scale, colour, leftEdges, rightEdges);
+            }
+            return;
+        }
+        for (double y = start; y < end;)
+        {
+            double height = Math.Min(1, end - y);
+            if (contour.TryGetHorizontalSpan(y + height / 2, out double left, out double right))
+                context.FillRectangle(new LogicalBounds(left, y, right - left, height), colour);
+            y += height;
+        }
+    }
+
+    private static void FillContourBoundary(IControlDrawingContext context, int row, int first, int last,
+        double scale, RgbaColor colour, ReadOnlySpan<double> leftEdges, ReadOnlySpan<double> rightEdges)
+    {
+        for (int pixel = first; pixel < last; pixel++)
+        {
+            double coveredWidth = 0;
+            for (int sample = 0; sample < 4; sample++)
+                coveredWidth += Math.Max(0, Math.Min(pixel + 1, rightEdges[sample]) -
+                    Math.Max(pixel, leftEdges[sample]));
+            double coverage = Math.Clamp(coveredWidth / 4, 0, 1);
+            if (coverage <= 0) continue;
+            byte alpha = (byte)Math.Round(colour.A * coverage);
+            if (alpha > 0)
+                context.FillRectangle(new LogicalBounds(pixel / scale, row / scale, 1 / scale, 1 / scale),
+                    new RgbaColor(colour.R, colour.G, colour.B, alpha));
+        }
+    }
+
+    private static void DrawBorderRing(IControlDrawingContext context, RoundedBoxContour outer,
+        RoundedBoxContour inner, CapturedBorderEdge leftEdge, CapturedBorderEdge topEdge,
+        CapturedBorderEdge rightEdge, CapturedBorderEdge bottomEdge, bool drawCurves = true,
+        LogicalBounds? topBorderOpening = null)
+    {
+        if (outer.IsEmpty) return;
+        double leftWidth = Math.Max(0, inner.Bounds.X - outer.Bounds.X);
+        double topWidth = Math.Max(0, inner.Bounds.Y - outer.Bounds.Y);
+        double rightWidth = Math.Max(0, outer.Bounds.Right - inner.Bounds.Right);
+        double bottomWidth = Math.Max(0, outer.Bounds.Bottom - inner.Bounds.Bottom);
+        if (leftWidth == 0) leftEdge = leftEdge with { Width = 0, Colour = null };
+        if (topWidth == 0) topEdge = topEdge with { Width = 0, Colour = null };
+        if (rightWidth == 0) rightEdge = rightEdge with { Width = 0, Colour = null };
+        if (bottomWidth == 0) bottomEdge = bottomEdge with { Width = 0, Colour = null };
+
+        double outerTopEnd = outer.Bounds.Y + Math.Max(outer.TopLeft.Vertical, outer.TopRight.Vertical);
+        double innerTopEnd = inner.Bounds.Y + Math.Max(inner.TopLeft.Vertical, inner.TopRight.Vertical);
+        double outerBottomStart = outer.Bounds.Bottom - Math.Max(outer.BottomLeft.Vertical, outer.BottomRight.Vertical);
+        double innerBottomStart = inner.Bounds.Bottom - Math.Max(inner.BottomLeft.Vertical, inner.BottomRight.Vertical);
+        double middleTop = Math.Clamp(Math.Max(Math.Max(outerTopEnd, innerTopEnd), inner.Bounds.Y),
+            outer.Bounds.Y, outer.Bounds.Bottom);
+        double middleBottom = Math.Clamp(Math.Min(Math.Min(outerBottomStart, innerBottomStart), inner.Bounds.Bottom),
+            middleTop, outer.Bounds.Bottom);
+
+        if (drawCurves) DrawRows(outer.Bounds.Y, middleTop);
+        DrawMiddle();
+        if (drawCurves) DrawRows(middleBottom, outer.Bounds.Bottom);
+
+        void DrawRows(double start, double end)
+        {
+            for (double y = start; y < end;)
+            {
+                double height = Math.Min(1, end - y);
+                double centreY = y + height / 2;
+                if (outer.TryGetHorizontalSpan(centreY, out double outerLeft, out double outerRight))
+                {
+                    bool hasInner = inner.TryGetHorizontalSpan(centreY, out double innerLeft, out double innerRight);
+                    double topRatio = topWidth > 0 ? (centreY - outer.Bounds.Y) / topWidth : double.PositiveInfinity;
+                    double bottomRatio = bottomWidth > 0 ? (outer.Bounds.Bottom - centreY) / bottomWidth : double.PositiveInfinity;
+                    bool fromTop = topRatio <= bottomRatio;
+                    double k = Math.Min(topRatio, bottomRatio);
+                    double leftCut = outer.Bounds.X + leftWidth * k;
+                    double rightCut = outer.Bounds.Right - rightWidth * k;
+                    double rowTop = y, rowBottom = y + height;
+                    if (leftCut <= rightCut)
+                    {
+                        PaintRingRange(outerLeft, outerRight, hasInner, innerLeft, innerRight,
+                            double.NegativeInfinity, leftCut, leftEdge.Colour, rowTop, rowBottom);
+                        if (fromTop && topBorderOpening is { } opening)
+                        {
+                            double openingLeft = outer.Bounds.X + opening.X;
+                            double openingRight = outer.Bounds.X + opening.Right;
+                            PaintRingRange(outerLeft, outerRight, hasInner, innerLeft, innerRight,
+                                leftCut, Math.Min(rightCut, openingLeft), topEdge.Colour, rowTop, rowBottom);
+                            PaintRingRange(outerLeft, outerRight, hasInner, innerLeft, innerRight,
+                                Math.Max(leftCut, openingRight), rightCut, topEdge.Colour, rowTop, rowBottom);
+                        }
+                        else
+                        {
+                            PaintRingRange(outerLeft, outerRight, hasInner, innerLeft, innerRight,
+                                leftCut, rightCut, fromTop ? topEdge.Colour : bottomEdge.Colour, rowTop, rowBottom);
+                        }
+                        PaintRingRange(outerLeft, outerRight, hasInner, innerLeft, innerRight,
+                            rightCut, double.PositiveInfinity, rightEdge.Colour, rowTop, rowBottom);
+                    }
+                    else
+                    {
+                        double split = SideSplit(outer.Bounds.X, outer.Bounds.Width, leftWidth, rightWidth);
+                        PaintRingRange(outerLeft, outerRight, hasInner, innerLeft, innerRight,
+                            double.NegativeInfinity, split, leftEdge.Colour, rowTop, rowBottom);
+                        PaintRingRange(outerLeft, outerRight, hasInner, innerLeft, innerRight,
+                            split, double.PositiveInfinity, rightEdge.Colour, rowTop, rowBottom);
+                    }
+                }
+                y += height;
+            }
+        }
+
+        void DrawMiddle()
+        {
+            if (middleBottom <= middleTop) return;
+            double centreY = (middleTop + middleBottom) / 2;
+            if (!outer.TryGetHorizontalSpan(centreY, out double outerLeft, out double outerRight)) return;
+            if (inner.TryGetHorizontalSpan(centreY, out double innerLeft, out double innerRight))
+            {
+                Fill(outerLeft, innerLeft, middleTop, middleBottom, leftEdge.Colour);
+                Fill(innerRight, outerRight, middleTop, middleBottom, rightEdge.Colour);
+            }
+            else
+            {
+                double split = SideSplit(outer.Bounds.X, outer.Bounds.Width, leftWidth, rightWidth);
+                Fill(outerLeft, split, middleTop, middleBottom, leftEdge.Colour);
+                Fill(split, outerRight, middleTop, middleBottom, rightEdge.Colour);
+            }
+        }
+
+        void PaintRingRange(double outerLeft, double outerRight, bool hasInner,
+            double innerLeft, double innerRight, double start, double end,
+            RgbColor? colour, double rowTop, double rowBottom)
+        {
+            if (!hasInner)
+            {
+                Fill(Math.Max(outerLeft, start), Math.Min(outerRight, end), rowTop, rowBottom, colour);
+                return;
+            }
+            Fill(Math.Max(outerLeft, start), Math.Min(innerLeft, end), rowTop, rowBottom, colour);
+            Fill(Math.Max(innerRight, start), Math.Min(outerRight, end), rowTop, rowBottom, colour);
+        }
+
+        void Fill(double left, double right, double top, double bottom, RgbColor? colour)
+        {
+            if (colour is { } value && right > left && bottom > top)
+                context.FillRectangle(new LogicalBounds(left, top, right - left, bottom - top), value);
+        }
+    }
+
+    private static void DrawAntialiasedFrameCurves(IControlDrawingContext context, RoundedBoxContour outer,
+        RoundedBoxContour inner, CapturedBorderEdge leftEdge, CapturedBorderEdge topEdge,
+        CapturedBorderEdge rightEdge, CapturedBorderEdge bottomEdge, double scale)
+    {
+        double leftWidth = Math.Max(0, inner.Bounds.X - outer.Bounds.X);
+        double topWidth = Math.Max(0, inner.Bounds.Y - outer.Bounds.Y);
+        double rightWidth = Math.Max(0, outer.Bounds.Right - inner.Bounds.Right);
+        double bottomWidth = Math.Max(0, outer.Bounds.Bottom - inner.Bounds.Bottom);
+        if (leftWidth == 0) leftEdge = leftEdge with { Width = 0, Colour = null };
+        if (topWidth == 0) topEdge = topEdge with { Width = 0, Colour = null };
+        if (rightWidth == 0) rightEdge = rightEdge with { Width = 0, Colour = null };
+        if (bottomWidth == 0) bottomEdge = bottomEdge with { Width = 0, Colour = null };
+        double outerTopEnd = outer.Bounds.Y + Math.Max(outer.TopLeft.Vertical, outer.TopRight.Vertical);
+        double innerTopEnd = inner.Bounds.Y + Math.Max(inner.TopLeft.Vertical, inner.TopRight.Vertical);
+        double outerBottomStart = outer.Bounds.Bottom - Math.Max(outer.BottomLeft.Vertical, outer.BottomRight.Vertical);
+        double innerBottomStart = inner.Bounds.Bottom - Math.Max(inner.BottomLeft.Vertical, inner.BottomRight.Vertical);
+        double topEnd = Math.Clamp(Math.Max(Math.Max(outerTopEnd, innerTopEnd), inner.Bounds.Y),
+            outer.Bounds.Y, outer.Bounds.Bottom);
+        double bottomStart = Math.Clamp(Math.Min(Math.Min(outerBottomStart, innerBottomStart), inner.Bounds.Bottom),
+            topEnd, outer.Bounds.Bottom);
+
+        DrawRows(outer.Bounds.Y, topEnd);
+        DrawRows(bottomStart, outer.Bounds.Bottom);
+
+        void DrawRows(double start, double end)
+        {
+            if (end <= start) return;
+            int firstRow = FramePixelEdge.Round(start, scale);
+            int lastRow = FramePixelEdge.Round(end, scale);
+            int firstPixel = FramePixelEdge.Round(outer.Bounds.X, scale);
+            int lastPixel = FramePixelEdge.Round(outer.Bounds.Right, scale);
+            Span<int> intervalStarts = stackalloc int[8];
+            Span<int> intervalEnds = stackalloc int[8];
+            for (int row = firstRow; row < lastRow; row++)
+            {
+                int intervalCount = 0;
+                for (int sample = 0; sample < 4; sample++)
+                {
+                    double sampleY = (row + (sample + 0.5) / 4) / scale;
+                    if (!outer.TryGetHorizontalSpan(sampleY, out double outerLeft, out double outerRight)) continue;
+                    bool hasInner = inner.TryGetHorizontalSpan(sampleY, out double innerLeft, out double innerRight);
+                    if (!hasInner)
+                        AddPixelInterval(intervalStarts, intervalEnds, ref intervalCount,
+                            outerLeft, outerRight, scale, firstPixel, lastPixel);
+                    else
+                    {
+                        AddPixelInterval(intervalStarts, intervalEnds, ref intervalCount,
+                            outerLeft, Math.Min(innerLeft, outerRight), scale, firstPixel, lastPixel);
+                        AddPixelInterval(intervalStarts, intervalEnds, ref intervalCount,
+                            Math.Max(innerRight, outerLeft), outerRight, scale, firstPixel, lastPixel);
+                    }
+                }
+
+                intervalCount = MergePixelIntervals(intervalStarts, intervalEnds, intervalCount);
+                for (int interval = 0; interval < intervalCount; interval++)
+                {
+                    int runStart = -1;
+                    RgbColor runColour = default;
+                    for (int pixel = intervalStarts[interval]; pixel < intervalEnds[interval]; pixel++)
+                    {
+                        double coverage = 0, red = 0, green = 0, blue = 0;
+                        for (int sample = 0; sample < 4; sample++)
+                        {
+                            double sampleY = (row + (sample + 0.5) / 4) / scale;
+                            AccumulateSample(outer, inner, sampleY, pixel, scale,
+                                leftWidth, topWidth, rightWidth, bottomWidth,
+                                leftEdge.Colour, topEdge.Colour, rightEdge.Colour, bottomEdge.Colour,
+                                ref coverage, ref red, ref green, ref blue);
+                        }
+
+                        coverage /= 4;
+                        if (coverage >= 0.999999)
+                        {
+                            var colour = new RgbColor(ToByte(red / (coverage * 4)),
+                                ToByte(green / (coverage * 4)), ToByte(blue / (coverage * 4)));
+                            if (runStart < 0)
+                            {
+                                runStart = pixel;
+                                runColour = colour;
+                            }
+                            else if (runColour != colour)
+                            {
+                                FillSolidRun(runStart, pixel, row, runColour);
+                                runStart = pixel;
+                                runColour = colour;
+                            }
+                        }
+                        else
+                        {
+                            if (runStart >= 0)
+                            {
+                                FillSolidRun(runStart, pixel, row, runColour);
+                                runStart = -1;
+                            }
+                            if (coverage > 0)
+                            {
+                                var colour = new RgbaColor(ToByte(red / (coverage * 4)),
+                                    ToByte(green / (coverage * 4)), ToByte(blue / (coverage * 4)),
+                                    ToByte(coverage * 255));
+                                context.FillRectangle(new LogicalBounds(pixel / scale, row / scale,
+                                    1 / scale, 1 / scale), colour);
+                            }
+                        }
+                    }
+                    if (runStart >= 0) FillSolidRun(runStart, intervalEnds[interval], row, runColour);
+                }
+            }
+        }
+
+        void FillSolidRun(int from, int to, int row, RgbColor colour)
+        {
+            if (to <= from) return;
+            context.FillRectangle(new LogicalBounds(from / scale, row / scale,
+                (to - from) / scale, 1 / scale), colour);
+        }
+    }
+
+    private static void AddPixelInterval(Span<int> starts, Span<int> ends, ref int count,
+        double left, double right, double scale, int minPixel, int maxPixel)
+    {
+        if (right <= left) return;
+        int start = Math.Clamp(checked((int)Math.Floor(left * scale)), minPixel, maxPixel);
+        int end = Math.Clamp(checked((int)Math.Ceiling(right * scale)), minPixel, maxPixel);
+        if (end <= start) return;
+        starts[count] = start;
+        ends[count] = end;
+        count++;
+    }
+
+    private static int MergePixelIntervals(Span<int> starts, Span<int> ends, int count)
+    {
+        for (int i = 1; i < count; i++)
+        {
+            int start = starts[i], end = ends[i], j = i;
+            while (j > 0 && starts[j - 1] > start)
+            {
+                starts[j] = starts[j - 1];
+                ends[j] = ends[j - 1];
+                j--;
+            }
+            starts[j] = start;
+            ends[j] = end;
+        }
+
+        if (count == 0) return 0;
+        int merged = 0;
+        for (int i = 1; i < count; i++)
+        {
+            if (starts[i] <= ends[merged]) ends[merged] = Math.Max(ends[merged], ends[i]);
+            else
+            {
+                merged++;
+                starts[merged] = starts[i];
+                ends[merged] = ends[i];
+            }
+        }
+        return merged + 1;
+    }
+
+    private static void AccumulateSample(RoundedBoxContour outer, RoundedBoxContour inner,
+        double y, int pixel, double scale, double leftWidth, double topWidth,
+        double rightWidth, double bottomWidth, RgbColor? leftColour, RgbColor? topColour,
+        RgbColor? rightColour, RgbColor? bottomColour,
+        ref double coverage, ref double red, ref double green, ref double blue)
+    {
+        if (!outer.TryGetHorizontalSpan(y, out double outerLeft, out double outerRight)) return;
+        bool hasInner = inner.TryGetHorizontalSpan(y, out double innerLeft, out double innerRight);
+        double topRatio = topWidth > 0 ? (y - outer.Bounds.Y) / topWidth : double.PositiveInfinity;
+        double bottomRatio = bottomWidth > 0 ? (outer.Bounds.Bottom - y) / bottomWidth : double.PositiveInfinity;
+        bool fromTop = topRatio <= bottomRatio;
+        double k = Math.Min(topRatio, bottomRatio);
+        double leftCut = outer.Bounds.X + leftWidth * k;
+        double rightCut = outer.Bounds.Right - rightWidth * k;
+        if (leftCut <= rightCut)
+        {
+            AccumulateRingRange(outerLeft, outerRight, hasInner, innerLeft, innerRight,
+                double.NegativeInfinity, leftCut, leftColour, pixel, scale, ref coverage, ref red, ref green, ref blue);
+            AccumulateRingRange(outerLeft, outerRight, hasInner, innerLeft, innerRight,
+                leftCut, rightCut, fromTop ? topColour : bottomColour, pixel, scale, ref coverage, ref red, ref green, ref blue);
+            AccumulateRingRange(outerLeft, outerRight, hasInner, innerLeft, innerRight,
+                rightCut, double.PositiveInfinity, rightColour, pixel, scale, ref coverage, ref red, ref green, ref blue);
+        }
+        else
+        {
+            double split = SideSplit(outer.Bounds.X, outer.Bounds.Width, leftWidth, rightWidth);
+            AccumulateRingRange(outerLeft, outerRight, hasInner, innerLeft, innerRight,
+                double.NegativeInfinity, split, leftColour, pixel, scale, ref coverage, ref red, ref green, ref blue);
+            AccumulateRingRange(outerLeft, outerRight, hasInner, innerLeft, innerRight,
+                split, double.PositiveInfinity, rightColour, pixel, scale, ref coverage, ref red, ref green, ref blue);
+        }
+    }
+
+    private static void AccumulateRingRange(double outerLeft, double outerRight, bool hasInner,
+        double innerLeft, double innerRight, double start, double end, RgbColor? colour,
+        int pixel, double scale, ref double coverage, ref double red, ref double green, ref double blue)
+    {
+        if (colour is not { } value) return;
+        double left = Math.Max(outerLeft, start);
+        double right = Math.Min(outerRight, end);
+        if (hasInner)
+        {
+            AccumulateSpan(left, Math.Min(innerLeft, right), value, pixel, scale,
+                ref coverage, ref red, ref green, ref blue);
+            AccumulateSpan(Math.Max(innerRight, left), right, value, pixel, scale,
+                ref coverage, ref red, ref green, ref blue);
+        }
+        else AccumulateSpan(left, right, value, pixel, scale,
+            ref coverage, ref red, ref green, ref blue);
+    }
+
+    private static void AccumulateSpan(double from, double to, RgbColor colour, int pixel, double scale,
+        ref double coverage, ref double red, ref double green, ref double blue)
+    {
+        if (to <= from) return;
+        double overlap = Math.Max(0, Math.Min(pixel + 1, to * scale) - Math.Max(pixel, from * scale));
+        if (overlap <= 0) return;
+        coverage += overlap;
+        red += colour.R * overlap;
+        green += colour.G * overlap;
+        blue += colour.B * overlap;
+    }
+
+    private static byte ToByte(double value) => (byte)Math.Clamp((int)Math.Round(value), 0, byte.MaxValue);
+
+    private static double SideSplit(double x, double width, double left, double right) =>
+        left + right > 0 ? x + width * left / (left + right) : x + width / 2;
+}

@@ -15,23 +15,40 @@ internal sealed class OneWayElementBinding<TTarget, TValue, TSource> : IDisposab
     private IDisposable? _targetDisposalRegistration;
     private TSource? _source;
     private PropertyChangedEventHandler? _handler;
+    private Func<bool>? _ownerCurrent;
+    private UiBindingFaultReporter? _faultReporter;
     private long _generation, _refreshAttempt;
     private bool _active = true, _sourceSubscriptionAttempted, _sourceSubscriptionInProgress, _deferredSourceUnsubscribe;
+    private bool _faultReportingEnabled;
 
     internal OneWayElementBinding(TTarget target, TSource source, string propertyName,
-        Func<TSource, TValue> getValue, Action<TTarget, TValue> setValue)
+        Func<TSource, TValue> getValue, Action<TTarget, TValue> setValue, Func<bool>? ownerCurrent = null,
+        UiBindingFaultReporter? faultReporter = null)
     {
         ArgumentNullException.ThrowIfNull(target); ArgumentNullException.ThrowIfNull(source);
         ArgumentException.ThrowIfNullOrEmpty(propertyName); ArgumentNullException.ThrowIfNull(getValue); ArgumentNullException.ThrowIfNull(setValue);
         _target = target; _source = source; _propertyName = propertyName; _getValue = getValue; _setValue = setValue;
+        _ownerCurrent = ownerCurrent;
+        _faultReporter = faultReporter;
         try
         {
-            _targetDisposalRegistration = target.RegisterBeforeDispose(Disconnect);
+            _targetDisposalRegistration = target.RegisterBeforeDisposeCallback(Disconnect);
             ReplaceSource(source);
+            _faultReportingEnabled = true;
         }
         catch (Exception error)
         {
-            try { Dispose(); } catch (Exception cleanupError) { throw new AggregateException("Binding setup and cleanup both failed.", error, cleanupError); }
+            Exception original = error;
+            List<Exception> cleanupErrors = [];
+            if (faultReporter is not null && error is UiBindingSetupFailure setupFailure)
+            {
+                original = setupFailure.Error;
+                cleanupErrors.Add(setupFailure.CleanupError);
+            }
+            try { Dispose(); } catch (Exception cleanupError) { cleanupErrors.Add(cleanupError); }
+            if (faultReporter is not null) faultReporter.Rethrow(original, UiBindingFaultDirection.Setup, [.. cleanupErrors]);
+            if (cleanupErrors.Count == 1) error = new AggregateException("Binding setup and cleanup both failed.", error, cleanupErrors[0]);
+            else if (cleanupErrors.Count > 1) error = new AggregateException("Binding setup and cleanup both failed.", new[] { original }.Concat(cleanupErrors));
             ExceptionDispatchInfo.Capture(error).Throw(); throw;
         }
     }
@@ -39,7 +56,8 @@ internal sealed class OneWayElementBinding<TTarget, TValue, TSource> : IDisposab
     internal void ReplaceSource(TSource source)
     {
         ArgumentNullException.ThrowIfNull(source); VerifyThread();
-        if (!_active) throw new ObjectDisposedException(nameof(OneWayElementBinding<TTarget, TValue, TSource>));
+        bool diagnosticsEnabled = _faultReporter is not null;
+        if (!_active || !OwnerCurrent) throw new ObjectDisposedException(nameof(OneWayElementBinding<TTarget, TValue, TSource>));
         TSource? oldSource = _source; PropertyChangedEventHandler? oldHandler = _handler;
         _generation++; _source = null; _handler = null;
         if (oldSource is not null && oldHandler is not null)
@@ -64,11 +82,19 @@ internal sealed class OneWayElementBinding<TTarget, TValue, TSource> : IDisposab
             }
         }
         if (addError is not null && deferredRemovalError is not null)
+        {
+            if (diagnosticsEnabled) throw new UiBindingSetupFailure(addError, deferredRemovalError);
             throw new AggregateException("Binding subscription and cleanup both failed.", addError, deferredRemovalError);
+        }
         if (deferredRemovalError is not null) ExceptionDispatchInfo.Capture(deferredRemovalError).Throw();
         if (addError is not null)
         {
-            try { Disconnect(); } catch (Exception cleanupError) { throw new AggregateException("Binding setup and cleanup both failed.", addError, cleanupError); }
+            try { Disconnect(); }
+            catch (Exception cleanupError)
+            {
+                if (diagnosticsEnabled) throw new UiBindingSetupFailure(addError, cleanupError);
+                throw new AggregateException("Binding setup and cleanup both failed.", addError, cleanupError);
+            }
             ExceptionDispatchInfo.Capture(addError).Throw();
         }
         Refresh(source, generation);
@@ -79,31 +105,25 @@ internal sealed class OneWayElementBinding<TTarget, TValue, TSource> : IDisposab
     private void OnPropertyChanged(TSource source, long generation, string? propertyName)
     {
         VerifyThread();
-        if (!_active || generation != _generation || !ReferenceEquals(_source, source)) return;
+        if (!_active || !OwnerCurrent || generation != _generation || !ReferenceEquals(_source, source)) return;
         if (!string.IsNullOrEmpty(propertyName) && !StringComparer.Ordinal.Equals(propertyName, _propertyName)) return;
-        Refresh(source, generation);
+        try { Refresh(source, generation); }
+        catch (Exception error)
+        {
+            if (_faultReportingEnabled) _faultReporter?.Rethrow(error, UiBindingFaultDirection.ModelToTarget);
+            throw;
+        }
     }
 
     private void Refresh(TSource source, long generation)
     {
-        if (!_active || generation != _generation || !ReferenceEquals(_source, source)) return;
+        if (!_active || !OwnerCurrent || generation != _generation || !ReferenceEquals(_source, source)) return;
         long attempt = ++_refreshAttempt;
-        TValue value;
-        try { value = _getValue!(source); }
-        catch (Exception error)
-        {
-            try { Disconnect(); } catch (Exception cleanupError) { throw new AggregateException("Binding getter and cleanup both failed.", error, cleanupError); }
-            ExceptionDispatchInfo.Capture(error).Throw(); throw;
-        }
-        if (!_active || generation != _generation || attempt != _refreshAttempt ||
+        TValue value = _getValue!(source);
+        if (!_active || !OwnerCurrent || generation != _generation || attempt != _refreshAttempt ||
             !ReferenceEquals(_source, source) || _target is not { IsDisposed: false } target) return;
         VerifyThread();
-        try { _setValue!(target, value); }
-        catch (Exception error)
-        {
-            try { Disconnect(); } catch (Exception cleanupError) { throw new AggregateException("Binding setter and cleanup both failed.", error, cleanupError); }
-            ExceptionDispatchInfo.Capture(error).Throw();
-        }
+        _setValue!(target, value);
     }
 
     private void Disconnect()
@@ -115,7 +135,7 @@ internal sealed class OneWayElementBinding<TTarget, TValue, TSource> : IDisposab
         bool unsubscribeSource = _sourceSubscriptionAttempted;
         bool deferUnsubscribe = unsubscribeSource && _sourceSubscriptionInProgress;
         if (deferUnsubscribe) _deferredSourceUnsubscribe = true;
-        _target = null; _source = null; _handler = null; _getValue = null; _setValue = null; _targetDisposalRegistration = null;
+        _target = null; _source = null; _handler = null; _getValue = null; _setValue = null; _targetDisposalRegistration = null; _ownerCurrent = null; _faultReporter = null;
         _sourceSubscriptionAttempted = false;
         List<Exception>? errors = null;
         Attempt(() => registration?.Dispose());
@@ -131,4 +151,6 @@ internal sealed class OneWayElementBinding<TTarget, TValue, TSource> : IDisposab
         if (Environment.CurrentManagedThreadId != _threadId)
             throw new InvalidOperationException("A one-way binding can only be accessed from its creating UI thread.");
     }
+
+    private bool OwnerCurrent => _ownerCurrent?.Invoke() ?? true;
 }

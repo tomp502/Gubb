@@ -1,7 +1,9 @@
 using System.Reflection;
+using Gubb.Compilation;
 using Gubb.Controls;
 using Gubb.Drawing;
 using Gubb.Hosting;
+using Gubb.Html;
 using Gubb.Layout;
 using Gubb.Styling;
 using Gubb.Ui;
@@ -12,6 +14,64 @@ namespace Gubb.Project.Tests;
 [TestFixture]
 public sealed class FilePickerPlacesLayoutRegressionTests
 {
+    [Test]
+    public void EmptyAuthoredUlListBoxLaysOutThenReflowsAfterStockRowsAreAdded()
+    {
+        const string html = "<style>#surface { display: block; width: 240px; height: 160px; box-sizing: border-box; } #choices { display: block; width: 200px; height: 120px; box-sizing: border-box; }</style><div id=\"surface\"><ul id=\"choices\" data-gubb-listbox=\"true\"></ul></div>";
+        using var stream = new MemoryStream();
+        CompiledUiCodec.Write(stream, HtmlUiCompiler.Compile(html, "empty-authored-listbox-layout.html"));
+        stream.Position = 0;
+        CompiledUiDescription decoded = CompiledUiCodec.Read(stream);
+        CompiledNodeDefinition authored = decoded.Nodes.Single(node => node.Id == "choices");
+        Assert.That(authored.Tag, Is.EqualTo("ul"));
+        Assert.That(authored.Kind, Is.EqualTo("listbox"));
+
+        using PreparedUi prepared = CompiledUiLoader.Prepare(decoded);
+        ListBox list = prepared.Instance.Find<ListBox>("choices")!;
+        var root = new UiRoot();
+        root.SetStyleSheets([prepared.StyleSheet]);
+        root.AddChild(prepared.Instance);
+        TextContentMeasurer measureText = static (text, _, size, _, _, _) =>
+            new TextContentMetrics(text.Length * size * 0.5, text.Length * size * 0.5, size * 1.2);
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            prepareInline: MeasureInline, measureText: measureText, measureInlineIntrinsic: MeasureInlineIntrinsic);
+        var viewport = new LogicalBounds(0, 0, 240, 160);
+
+        Assert.That(list.Tag, Is.EqualTo("ul"));
+        Assert.That(list.Items, Is.Empty);
+        coordinator.Update(viewport);
+        using ControlFrame initialFrame = coordinator.Capture();
+        Assert.That(root.TryGetLayoutBounds(list, out LayoutBox emptyBox), Is.True,
+            "An initially empty authored ListBox must participate in ordinary root layout and frame capture.");
+        Assert.That(emptyBox.BorderBox.Width, Is.EqualTo(200));
+        Assert.That(emptyBox.BorderBox.Height, Is.EqualTo(120));
+
+        ListItem first = new("First");
+        ListItem selected = new("Selected");
+        list.AddItem(first);
+        list.AddItem(selected);
+        list.SelectedItem = selected;
+
+        coordinator.Update(viewport);
+        using ControlFrame populatedFrame = coordinator.Capture();
+        Assert.That(list.Tag, Is.EqualTo("ul"));
+        Assert.That(list.Items, Is.EqualTo(new[] { first, selected }));
+        Assert.That(list.SelectedItem, Is.SameAs(selected));
+        Assert.That(root.TryGetLayoutBounds(list, out LayoutBox populatedBox), Is.True);
+        Assert.That(populatedBox.BorderBox, Is.EqualTo(emptyBox.BorderBox));
+        Button firstRow = Descendants(list).OfType<Button>()
+            .Single(button => button.Classes.Contains("listbox-item") && button.Caption == first.Text);
+        Button selectedRow = Descendants(list).OfType<Button>()
+            .Single(button => button.Classes.Contains("listbox-item") && button.Caption == selected.Text);
+        Assert.That(root.TryGetLayoutBounds(firstRow, out LayoutBox firstRowBox), Is.True);
+        Assert.That(root.TryGetLayoutBounds(selectedRow, out LayoutBox selectedRowBox), Is.True);
+        Assert.That(firstRowBox.BorderBox.Width, Is.GreaterThan(0));
+        Assert.That(firstRowBox.BorderBox.Height, Is.GreaterThan(0));
+        Assert.That(selectedRowBox.BorderBox.Width, Is.GreaterThan(0));
+        Assert.That(selectedRowBox.BorderBox.Height, Is.GreaterThan(0));
+        Assert.That(selectedRowBox.BorderBox.Y, Is.GreaterThan(firstRowBox.BorderBox.Y));
+    }
+
     [Test]
     public void EmptyPlacesStayHiddenAndUnplacedAfterTheInitialDefiniteLayout()
     {
@@ -28,14 +88,14 @@ public sealed class FilePickerPlacesLayoutRegressionTests
 
         Assert.That(row, Is.SameAs(content.Children[0]));
         Assert.That(row.Children, Has.Count.EqualTo(1), "The label remains in the empty places row.");
-        Assert.That(root.TryGetLayout(row, out _), Is.False,
+        Assert.That(root.TryGetLayoutBounds(row, out _), Is.False,
             "A display:none places row must not consume layout space before places arrive.");
 
         UiFilePickerPlaces presenter = SetPlaces(browser, Array.Empty<FilePickerPlace>());
         Assert.That(presenter.Element, Is.SameAs(row));
         coordinator.Update(new LogicalBounds(0, 0, 760, 590));
 
-        Assert.That(root.TryGetLayout(row, out _), Is.False,
+        Assert.That(root.TryGetLayoutBounds(row, out _), Is.False,
             "An empty resolved places list must leave the row hidden and unplaced.");
     }
 
@@ -63,15 +123,15 @@ public sealed class FilePickerPlacesLayoutRegressionTests
         Assert.That(presenter.Element, Is.SameAs(row));
         Assert.That(content.Children[0], Is.SameAs(presenter.Element));
         Assert.That(row.Children, Has.Count.EqualTo(4));
-        Assert.That(root.TryGetLayout(row, out LayoutBox firstLayout), Is.True);
+        Assert.That(root.TryGetLayoutBounds(row, out LayoutBox firstLayout), Is.True);
         Assert.That(firstLayout.BorderBox.Height, Is.GreaterThan(0));
         Assert.That(firstLayout.BorderBox.Height, Is.LessThanOrEqualTo(590));
         foreach (UiNode child in row.Children.Skip(1))
-            Assert.That(root.TryGetLayout((UiElement)child, out LayoutBox buttonLayout) && buttonLayout.BorderBox.Width > 0,
+            Assert.That(root.TryGetLayoutBounds((UiElement)child, out LayoutBox buttonLayout) && buttonLayout.BorderBox.Width > 0,
                 Is.True, "Every resolved place button needs a usable placement.");
 
         coordinator.Update(new LogicalBounds(0, 0, 760, 300));
-        Assert.That(root.TryGetLayout(row, out LayoutBox shorterLayout), Is.True);
+        Assert.That(root.TryGetLayoutBounds(row, out LayoutBox shorterLayout), Is.True);
         Assert.That(shorterLayout.BorderBox.Height, Is.EqualTo(firstLayout.BorderBox.Height),
             "A definite-height chooser viewport must not shrink the non-flexing places row.");
     }
@@ -90,6 +150,13 @@ public sealed class FilePickerPlacesLayoutRegressionTests
             ? size * 0.5
             : 0;
         return new(minContentWidth, maxContentWidth);
+    }
+
+    private static IEnumerable<UiNode> Descendants(UiNode node)
+    {
+        yield return node;
+        foreach (UiNode child in node.Children)
+            foreach (UiNode descendant in Descendants(child)) yield return descendant;
     }
 
     private static UiFilePickerBrowser CreateBrowser() => new(

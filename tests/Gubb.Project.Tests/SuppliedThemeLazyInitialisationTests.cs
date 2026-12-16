@@ -9,8 +9,7 @@ public sealed class SuppliedThemeLazyInitialisationTests
 {
     private static readonly string[] SuppliedThemeFields =
     [
-        "GubbSheet", "GubbLightSheet", "GubbDarkSheet", "WinFormsLightSheet",
-        "WinFormsDarkSheet", "WindowsXpBlueSheet", "Windows7Sheet"
+        "GubbLightSheet", "GubbDarkSheet", "WindowsXpBlueSheet", "Windows7Sheet"
     ];
 
     [Test]

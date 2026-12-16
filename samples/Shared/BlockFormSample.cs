@@ -39,7 +39,7 @@ internal sealed class BlockFormSample : IDisposable
         _instance = _prepared.Instance;
         eventInstance = _instance;
         _root.SetStyleSheets([_prepared.StyleSheet]);
-        _root.Add(_instance);
+        _root.AddChild(_instance);
 
         _panel = _instance.Find<UiElement>("panel")!;
         _fieldRow = _instance.Find<UiElement>("field-row")!;
@@ -100,13 +100,13 @@ internal sealed class BlockFormSample : IDisposable
         {
             if (_rowDetached)
             {
-                _panel.Insert(_fieldRowIndex, _fieldRow);
+                _panel.InsertChild(_fieldRowIndex, _fieldRow);
                 _rowDetached = false;
                 _status.Text = "Field row restored; its text is retained.";
             }
             else
             {
-                _panel.Remove(_fieldRow);
+                _panel.RemoveChild(_fieldRow);
                 _rowDetached = true;
                 _status.Text = "Field row detached; press Read to check retained state.";
             }
@@ -120,7 +120,7 @@ internal sealed class BlockFormSample : IDisposable
         };
     }
 
-    private string BoundsText(UiElement element) => _root.TryGetLayout(element, out LayoutBox box)
+    private string BoundsText(UiElement element) => _root.TryGetLayoutBounds(element, out LayoutBox box)
         ? $"({box.BorderBox.X:0},{box.BorderBox.Y:0} {box.BorderBox.Width:0}x{box.BorderBox.Height:0})"
         : "unavailable";
 

@@ -1,0 +1,176 @@
+using System.Text;
+using Gubb.UiPilot;
+
+internal static class WorkbenchCase
+{
+    private const string InitialText = "Welcome to your sample project.\n\nEdit this file to get started.\n";
+    private const string InitialOverviewText = "# Sample project\n\nThis project is stored locally on this device.\n";
+    private const string SavedText = "Saved by Workbench fixture.";
+    private const string DraftText = "Draft to revert.";
+    private const string FileCancelDraftText = "Keep this draft after cancelling the file switch.";
+    private const string OverviewSavedText = "Saved overview by Workbench fixture.";
+    private const string CloseCancelDraftText = "Keep this draft after cancelling close.";
+
+    internal static async Task<GubbTestReceipt> RunAsync(string executable, CancellationToken cancellationToken)
+    {
+        string app = Path.GetFullPath(executable);
+        if (!File.Exists(app))
+            throw new FileNotFoundException("Workbench executable not found.", app);
+
+        DirectoryInfo fixture = Directory.CreateTempSubdirectory("Gubb-Workbench-fixture-");
+        string fixtureRoot = fixture.FullName;
+        try
+        {
+            string notesPath = Path.Combine(fixtureRoot, "SampleProject", "notes.txt");
+            string overviewPath = Path.Combine(fixtureRoot, "SampleProject", "docs", "overview.txt");
+            byte[] savedBytes = new UTF8Encoding(false, true).GetBytes(SavedText);
+            byte[] initialOverviewBytes = new UTF8Encoding(false, true).GetBytes(InitialOverviewText);
+            byte[] overviewSavedBytes = new UTF8Encoding(false, true).GetBytes(OverviewSavedText);
+            var options = new GubbTestOptions
+            {
+                Arguments = ["--test-fixture-root", fixtureRoot],
+                WorkingDirectory = Path.GetDirectoryName(app)!,
+                AllowInitialCaptionClick = true
+            };
+            GubbTestReceipt receipt = await GubbTest.RunAsync(app, async (testApp, token) =>
+            {
+                GubbTestWindow window = testApp.MainWindow;
+                GubbTestElement editor = window.ById("editor");
+                await window.ById("active").ExpectTextAsync("Active: notes.txt • saved snapshot", token);
+                await RequireEditorTextAsync(editor, InitialText, token);
+
+                await editor.ClickAsync(token);
+                await window.PressChordAsync(GubbTestChord.ControlA, token);
+                await editor.TypeTextAsync(SavedText, token);
+                await RequireEditorTextAsync(editor, SavedText, token);
+
+                await window.PressChordAsync(GubbTestChord.ControlF, token);
+                await window.ById("find-query").TypeTextAsync("Workbench", token);
+                GubbTestTextState selection = await editor.ReadTextStateAsync(token);
+                if (selection.Text != SavedText || selection.SelectionStart != 9 || selection.SelectionLength != 9)
+                    throw new InvalidOperationException("Workbench Find did not select the exact 'Workbench' match in the typed draft.");
+
+                await window.ById("find-close").ClickAsync(token);
+                await editor.ClickAsync(token);
+                await editor.ExpectFocusedAsync(token);
+                byte[] initialBytes = new UTF8Encoding(false, true).GetBytes(InitialText);
+                using (new FileStream(notesPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+                {
+                    await window.PressChordAsync(GubbTestChord.ControlS, token);
+                    await RequireSaveFailureStatusAsync(window.ById("status"), token);
+                    await RequireEditorTextAsync(editor, SavedText, token);
+                    await editor.ExpectFocusedAsync(token);
+                    RequireBytes(notesPath, initialBytes, "A locked Save changed notes.txt");
+                }
+                await window.PressChordAsync(GubbTestChord.ControlS, token);
+                await window.ById("status").ExpectTextAsync("Saved notes.txt.", token);
+                await RequireEditorTextAsync(editor, SavedText, token);
+                RequireBytes(notesPath, savedBytes, "Save");
+
+                await editor.ClickAsync(token);
+                await window.PressChordAsync(GubbTestChord.ControlA, token);
+                await editor.TypeTextAsync(DraftText, token);
+                await RequireEditorTextAsync(editor, DraftText, token);
+                await window.ById("revert").ClickAsync(token);
+                await window.ById("status").ExpectTextAsync("Reverted to the loaded snapshot of notes.txt.", token);
+                await RequireEditorTextAsync(editor, SavedText, token);
+                RequireBytes(notesPath, savedBytes, "Revert");
+
+                await editor.ClickAsync(token);
+                await window.PressChordAsync(GubbTestChord.ControlA, token);
+                await editor.TypeTextAsync(FileCancelDraftText, token);
+                await RequireEditorTextAsync(editor, FileCancelDraftText, token);
+                GubbTestTreeViewLeafLocator overviewLeaf = await window.ReadTreeViewLeafLocatorAsync(
+                    "tree", ["docs", "overview.txt"], token);
+                await window.ClickTreeViewLeafAsync("tree", overviewLeaf, token);
+                GubbTestPromptAction cancelSwitch = await window.ObservePromptActionAsync("cancel", "Cancel", token);
+                await cancelSwitch.ClickAsync(token);
+                await window.ById("status").ExpectTextAsync("File selection cancelled. Changes remain in the editor.", token);
+                await window.ById("active").ExpectTextAsync("Active: notes.txt • modified", token);
+                await RequireEditorTextAsync(editor, FileCancelDraftText, token);
+                RequireBytes(notesPath, savedBytes, "cancelled file switch");
+                RequireBytes(overviewPath, initialOverviewBytes, "cancelled file switch");
+
+                overviewLeaf = await window.ReadTreeViewLeafLocatorAsync("tree", ["docs", "overview.txt"], token);
+                await window.ClickTreeViewLeafAsync("tree", overviewLeaf, token);
+                GubbTestPromptAction discardSwitch = await window.ObservePromptActionAsync("discard", "Discard", token);
+                await discardSwitch.ClickAsync(token);
+                await window.ById("status").ExpectTextAsync("Opened docs/overview.txt.", token);
+                await window.ById("active").ExpectTextAsync("Active: docs/overview.txt • saved snapshot", token);
+                await RequireEditorTextAsync(editor, InitialOverviewText, token);
+                RequireBytes(notesPath, savedBytes, "discarded file switch");
+                RequireBytes(overviewPath, initialOverviewBytes, "discarded file switch");
+
+                await editor.ClickAsync(token);
+                await window.PressChordAsync(GubbTestChord.ControlA, token);
+                await editor.TypeTextAsync(OverviewSavedText, token);
+                await RequireEditorTextAsync(editor, OverviewSavedText, token);
+                GubbTestTreeViewLeafLocator notesLeaf = await window.ReadTreeViewLeafLocatorAsync("tree", ["notes.txt"], token);
+                await window.ClickTreeViewLeafAsync("tree", notesLeaf, token);
+                GubbTestPromptAction saveSwitch = await window.ObservePromptActionAsync("save", "Save", token);
+                await saveSwitch.ClickAsync(token);
+                await window.ById("status").ExpectTextAsync("Opened notes.txt.", token);
+                await window.ById("active").ExpectTextAsync("Active: notes.txt • saved snapshot", token);
+                await RequireEditorTextAsync(editor, SavedText, token);
+                RequireBytes(notesPath, savedBytes, "save-before-file-switch");
+                RequireBytes(overviewPath, overviewSavedBytes, "save-before-file-switch");
+
+                await editor.ClickAsync(token);
+                await window.PressChordAsync(GubbTestChord.ControlA, token);
+                await editor.TypeTextAsync(CloseCancelDraftText, token);
+                await RequireEditorTextAsync(editor, CloseCancelDraftText, token);
+                GubbTestWindowGeometry closeGeometry = await window.ReadGeometryAsync(token);
+                if (closeGeometry.Host != "Win32" || closeGeometry.Handle <= 0 || closeGeometry.ProcessId == 0)
+                    throw new InvalidOperationException("Workbench close cancellation requires a fresh authenticated Win32 window identity.");
+                nint closeWindow = checked((nint)closeGeometry.Handle);
+                Win32TestDesktop.VerifyWindow(closeWindow, closeGeometry.ProcessId);
+                Win32TestDesktop.VerifyForeground(closeWindow, closeGeometry.ProcessId);
+                Win32TestDesktop.RequestClose(closeWindow, closeGeometry.ProcessId);
+                GubbTestPromptAction cancelClose = await window.ObservePromptActionAsync("cancel", "Cancel", token);
+                await cancelClose.ClickAsync(token);
+                await window.ById("status").ExpectTextAsync("Close cancelled. Changes remain in the editor.", token);
+                GubbTestWindowGeometry afterCancelGeometry = await window.ReadGeometryAsync(token);
+                if (afterCancelGeometry.Id != closeGeometry.Id || afterCancelGeometry.Handle != closeGeometry.Handle ||
+                    afterCancelGeometry.ProcessId != closeGeometry.ProcessId)
+                    throw new InvalidOperationException("Cancel closed or replaced the Workbench window.");
+                await window.ById("active").ExpectTextAsync("Active: notes.txt • modified", token);
+                await RequireEditorTextAsync(editor, CloseCancelDraftText, token);
+                RequireBytes(notesPath, savedBytes, "cancelled close");
+                RequireBytes(overviewPath, overviewSavedBytes, "cancelled close");
+                await editor.ExpectFocusedAsync(token);
+                await window.ById("revert").ClickAsync(token);
+                await window.ById("status").ExpectTextAsync("Reverted to the loaded snapshot of notes.txt.", token);
+                await window.ById("active").ExpectTextAsync("Active: notes.txt • saved snapshot", token);
+                await RequireEditorTextAsync(editor, SavedText, token);
+                RequireBytes(notesPath, savedBytes, "revert after cancelled close");
+            }, options, cancellationToken).ConfigureAwait(false);
+            return receipt;
+        }
+        finally
+        {
+            Directory.Delete(fixtureRoot, recursive: true);
+        }
+    }
+
+    private static void RequireBytes(string path, byte[] expected, string stage)
+    {
+        if (!File.Exists(path) || !File.ReadAllBytes(path).AsSpan().SequenceEqual(expected))
+            throw new InvalidOperationException($"The exact bytes for '{Path.GetFileName(path)}' did not match after {stage}.");
+    }
+
+    private static async Task RequireEditorTextAsync(GubbTestElement editor, string expected, CancellationToken token)
+    {
+        GubbTestTextState state = await editor.ReadTextStateAsync(token);
+        if (state.Text != expected)
+            throw new InvalidOperationException("The Workbench editor text did not match the expected fixture value.");
+    }
+
+    private static async Task RequireSaveFailureStatusAsync(GubbTestElement status, CancellationToken token)
+    {
+        GubbTestElementObservation observation = await status.ObserveForCaseAsync(token);
+        if (observation.Kind != "Label" || observation.Text is not { } text ||
+            !text.StartsWith("Could not save notes.txt:", StringComparison.Ordinal) ||
+            !text.EndsWith("Changes remain in the editor.", StringComparison.Ordinal))
+            throw new InvalidOperationException("The locked Workbench Save did not report a retained-draft failure.");
+    }
+}

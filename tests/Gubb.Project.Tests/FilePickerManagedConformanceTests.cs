@@ -66,7 +66,7 @@ public sealed class FilePickerManagedConformanceTests
     [Test]
     public void Picker_options_and_filters_keep_read_only_snapshots()
     {
-        var extensions = new List<string> { ".txt", ".tar.gz" };
+        var extensions = new List<string> { ".txt", ".tar..gz", ".*?[x]" };
         var filter = new UiFilePickerFilter("Text documents", extensions);
         extensions[0] = ".bin";
         var filters = new List<UiFilePickerFilter> { filter };
@@ -74,7 +74,7 @@ public sealed class FilePickerManagedConformanceTests
             startingDirectory: Path.GetTempPath(), suggestedFileName: "report.tar.gz", filters: filters);
         filters.Clear();
 
-        Assert.That(filter.Extensions, Is.EqualTo(new[] { ".txt", ".tar.gz" }));
+        Assert.That(filter.Extensions, Is.EqualTo(new[] { ".txt", ".tar..gz", ".*?[x]" }));
         Assert.That(options.Filters, Has.Count.EqualTo(1));
         Assert.That((options.Mode, options.Provider, options.SuggestedFileName),
             Is.EqualTo((UiFilePickerMode.SaveAs, UiFilePickerProvider.Gubb, "report.tar.gz")));
@@ -130,7 +130,6 @@ public sealed class FilePickerManagedConformanceTests
     [TestCase("", new[] { ".txt" })]
     [TestCase("Documents\n", new[] { ".txt" })]
     [TestCase("Text", new[] { "txt" })]
-    [TestCase("Text", new[] { ".tar..gz" })]
     public void Invalid_filter_labels_or_suffixes_are_rejected(string label, string[] extensions)
     {
         Assert.Throws<ArgumentException>(() => new UiFilePickerFilter(label, extensions));

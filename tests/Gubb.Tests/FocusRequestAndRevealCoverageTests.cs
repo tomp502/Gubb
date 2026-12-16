@@ -20,7 +20,7 @@ public sealed class FocusRequestAndRevealCoverageTests
         list.AddItem(first);
         list.AddItem(selected);
         list.SelectedItem = selected;
-        root.Add(list);
+        root.AddChild(list);
         using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
         coordinator.Update(new LogicalBounds(0, 0, 240, 280));
         coordinator.SetKeyboardFocus(true);
@@ -40,9 +40,9 @@ public sealed class FocusRequestAndRevealCoverageTests
         UiElement column = FlexColumn(260, 280);
         var list = new ListBox();
         list.AddItem(new ListItem("Requested item"));
-        column.Add(source);
-        column.Add(list);
-        root.Add(column);
+        column.AddChild(source);
+        column.AddChild(list);
+        root.AddChild(column);
         using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
         coordinator.Update(new LogicalBounds(0, 0, 260, 280));
         coordinator.SetKeyboardFocus(true);
@@ -63,7 +63,7 @@ public sealed class FocusRequestAndRevealCoverageTests
     {
         var root = new UiRoot();
         var disabled = new ListBox { IsEnabled = false };
-        root.Add(disabled);
+        root.AddChild(disabled);
         using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
         coordinator.Update(new LogicalBounds(0, 0, 240, 280));
         coordinator.SetKeyboardFocus(true);
@@ -73,7 +73,7 @@ public sealed class FocusRequestAndRevealCoverageTests
 
         var foreignRoot = new UiRoot();
         var foreign = new ListBox();
-        foreignRoot.Add(foreign);
+        foreignRoot.AddChild(foreign);
         Assert.That(coordinator.TryRequestFocus((UiElement)foreign, static () => true), Is.False);
         Assert.That(coordinator.HasTypeAheadFocus, Is.False);
     }
@@ -86,10 +86,10 @@ public sealed class FocusRequestAndRevealCoverageTests
         UiElement oldAncestor = Block(width: 240, height: 32);
         var oldEditor = BlockEditor("old");
         var target = BlockEditor();
-        oldAncestor.Add(oldEditor);
-        column.Add(oldAncestor);
-        column.Add(target);
-        root.Add(column);
+        oldAncestor.AddChild(oldEditor);
+        column.AddChild(oldAncestor);
+        column.AddChild(target);
+        root.AddChild(column);
         using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
         coordinator.Update(new LogicalBounds(0, 0, 260, 180));
         coordinator.SetKeyboardFocus(true);
@@ -109,14 +109,14 @@ public sealed class FocusRequestAndRevealCoverageTests
         var root = new UiRoot();
         UiElement firstPage = Block(width: 260, height: 140);
         var oldEditor = BlockEditor("old");
-        firstPage.Add(oldEditor);
+        firstPage.AddChild(oldEditor);
         UiElement secondPage = Block(width: 260, height: 140);
         var target = BlockEditor();
-        secondPage.Add(target);
+        secondPage.AddChild(target);
         var tabs = new TabView([("A", firstPage), ("B", secondPage)]);
         tabs.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(260));
         tabs.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(180));
-        root.Add(tabs);
+        root.AddChild(tabs);
         using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
         coordinator.Update(new LogicalBounds(0, 0, 260, 180));
         coordinator.SetKeyboardFocus(true);
@@ -138,10 +138,10 @@ public sealed class FocusRequestAndRevealCoverageTests
         UiElement oldAncestor = Block(width: 240, height: 32);
         var oldEditor = BlockEditor();
         var hiddenTarget = BlockEditor();
-        oldAncestor.Add(oldEditor);
-        column.Add(oldAncestor);
-        column.Add(hiddenTarget);
-        root.Add(column);
+        oldAncestor.AddChild(oldEditor);
+        column.AddChild(oldAncestor);
+        column.AddChild(hiddenTarget);
+        root.AddChild(column);
         using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
         coordinator.Update(new LogicalBounds(0, 0, 260, 180));
         coordinator.SetKeyboardFocus(true);
@@ -161,10 +161,10 @@ public sealed class FocusRequestAndRevealCoverageTests
         UiElement oldAncestor = Block(width: 240, height: 32);
         var oldEditor = BlockEditor();
         var target = BlockEditor();
-        oldAncestor.Add(oldEditor);
-        column.Add(oldAncestor);
-        column.Add(target);
-        root.Add(column);
+        oldAncestor.AddChild(oldEditor);
+        column.AddChild(oldAncestor);
+        column.AddChild(target);
+        root.AddChild(column);
         using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
         coordinator.Update(new LogicalBounds(0, 0, 260, 180));
         coordinator.SetKeyboardFocus(true);
@@ -186,11 +186,11 @@ public sealed class FocusRequestAndRevealCoverageTests
         var oldEditor = BlockEditor("old");
         var requested = BlockEditor();
         var replacement = BlockEditor();
-        oldAncestor.Add(oldEditor);
-        column.Add(oldAncestor);
-        column.Add(requested);
-        column.Add(replacement);
-        root.Add(column);
+        oldAncestor.AddChild(oldEditor);
+        column.AddChild(oldAncestor);
+        column.AddChild(requested);
+        column.AddChild(replacement);
+        root.AddChild(column);
         using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
         coordinator.Update(new LogicalBounds(0, 0, 260, 180));
         coordinator.SetKeyboardFocus(true);
@@ -220,30 +220,30 @@ public sealed class FocusRequestAndRevealCoverageTests
         var source = new Button("Start");
         source.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(80));
         source.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(30));
-        sourceRow.Add(source);
-        page.Add(sourceRow);
+        sourceRow.AddChild(source);
+        page.AddChild(sourceRow);
 
         UiElement outer = Block(height: 80);
         outer.LocalStyle.Set(LayoutProperties.FlexShrink, 0d);
         outer.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
         UiElement outerContent = Block();
-        outerContent.Add(Block(height: 100));
+        outerContent.AddChild(Block(height: 100));
 
         UiElement inner = Block(height: 50);
         inner.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
         UiElement innerContent = Block();
-        innerContent.Add(Block(height: 120));
+        innerContent.AddChild(Block(height: 120));
         var target = new TextBox();
         target.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         target.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
         target.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
         target.IsTabStop = true;
-        innerContent.Add(target);
-        inner.Add(innerContent);
-        outerContent.Add(inner);
-        outer.Add(outerContent);
-        page.Add(outer);
-        root.Add(page);
+        innerContent.AddChild(target);
+        inner.AddChild(innerContent);
+        outerContent.AddChild(inner);
+        outer.AddChild(outerContent);
+        page.AddChild(outer);
+        root.AddChild(page);
 
         using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
         var viewport = new LogicalBounds(0, 0, 260, 200);
@@ -262,6 +262,226 @@ public sealed class FocusRequestAndRevealCoverageTests
         Assert.That(targetBounds.BorderBox.Bottom, Is.LessThanOrEqualTo(innerBounds.ContentBox.Bottom));
         Assert.That(targetBounds.BorderBox.Y, Is.GreaterThanOrEqualTo(outerBounds.ContentBox.Y));
         Assert.That(targetBounds.BorderBox.Bottom, Is.LessThanOrEqualTo(outerBounds.ContentBox.Bottom));
+    }
+
+    [Test]
+    public void ComboBox_disables_and_restores_owned_parts_with_owner_state()
+    {
+        var root = new UiRoot();
+        var combo = new ComboBox(["one", "two"], "one");
+        Assert.That(combo.SelectedIndex, Is.EqualTo(-1));
+        combo.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+        combo.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(180));
+        combo.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        root.AddChild(combo);
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
+        coordinator.Update(new LogicalBounds(0, 0, 220, 80));
+        coordinator.SetKeyboardFocus(true);
+
+        AssertComboPartsEnabledSelector(combo, enabled: true);
+        Assert.That(coordinator.TryRequestFocus(combo.Editor, static () => true), Is.True);
+        combo.Editor.Select(combo.Text.Length, 0);
+        int changes = 0;
+        ComboBoxValueChangedEventArgs? change = null;
+        combo.ValueChanged += (_, args) => { changes++; change = args; };
+
+        combo.IsEnabled = false;
+        coordinator.Update(new LogicalBounds(0, 0, 220, 80));
+        AssertComboPartsEnabledSelector(combo, enabled: false);
+        Assert.That(combo.Editor.IsEnabled, Is.False);
+        Assert.That(combo.Arrow.IsEnabled, Is.False);
+        Assert.That(coordinator.TryRequestFocus(combo.Editor, static () => true), Is.False);
+        long disabledRevision = combo.Editor.InputRevision;
+        coordinator.InputText("x");
+        Assert.That(combo.Text, Is.EqualTo("one"));
+        Assert.That(combo.Editor.InputRevision, Is.EqualTo(disabledRevision));
+        Assert.That(changes, Is.Zero);
+
+        combo.IsEnabled = true;
+        coordinator.Update(new LogicalBounds(0, 0, 220, 80));
+        AssertComboPartsEnabledSelector(combo, enabled: true);
+        Assert.That(combo.Editor.IsEnabled, Is.True);
+        Assert.That(combo.Arrow.IsEnabled, Is.True);
+        Assert.That(coordinator.TryRequestFocus(combo.Editor, static () => true), Is.True);
+        combo.Editor.Select(combo.Text.Length, 0);
+        coordinator.InputText("two");
+
+        Assert.That(combo.Text, Is.EqualTo("onetwo"));
+        Assert.That(changes, Is.EqualTo(1));
+        Assert.That(change, Is.Not.Null);
+        Assert.That((change!.OldText, change.NewText, change.OldSelectedIndex, change.NewSelectedIndex),
+            Is.EqualTo(("one", "onetwo", -1, -1)));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Pending_tree_and_list_reveals_follow_retained_form_order(bool reverseTreeAndList)
+    {
+        var root = new UiRoot();
+        UiElement pane = Block(height: 80);
+        pane.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+        UiElement content = Block();
+        var treeNode = new TreeNode("Tree target", "tree-target");
+        var tree = new TreeView();
+        tree.AddNode(treeNode);
+        tree.SelectedNode = treeNode;
+        var listItem = new ListItem("List target");
+        var list = new ListBox();
+        list.AddItem(listItem);
+        list.SelectedItem = listItem;
+        UiElement spacer = Block(height: 100);
+        tree.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        tree.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        tree.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(100));
+        list.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        list.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        list.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(100));
+
+        if (reverseTreeAndList)
+        {
+            content.AddChild(list);
+            content.AddChild(spacer);
+            content.AddChild(tree);
+        }
+        else
+        {
+            content.AddChild(tree);
+            content.AddChild(spacer);
+            content.AddChild(list);
+        }
+        pane.AddChild(content);
+        root.AddChild(pane);
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
+        var viewport = new LogicalBounds(0, 0, 120, 80);
+        coordinator.Update(viewport);
+        pane.ScrollTo(0, 60);
+        coordinator.Update(viewport);
+        Assert.That(pane.ScrollOffsetY, Is.EqualTo(60));
+
+        tree.RevealSelectedNode();
+        list.RevealSelectedItem();
+        coordinator.Update(viewport);
+
+        Assert.That(tree.SelectedNode, Is.SameAs(treeNode));
+        Assert.That(list.SelectedItem, Is.SameAs(listItem));
+        Assert.That(tree.Caption(treeNode), Is.Not.Null);
+        bool treeVisible = coordinator.TryGetDisplayPlacement(tree.Caption(treeNode)!, out _, out _, requireEnabled: false);
+        Button listRow = list.Row(listItem)!;
+        bool listVisible = coordinator.TryGetDisplayPlacement(listRow, out _, out _, requireEnabled: false);
+        Assert.That(treeVisible, Is.EqualTo(reverseTreeAndList));
+        Assert.That(listVisible, Is.EqualTo(!reverseTreeAndList));
+        Assert.That(pane.ScrollOffsetY, Is.GreaterThan(0));
+    }
+
+    [Test]
+    public void ListView_reveal_moves_outer_horizontal_viewport_without_changing_its_own_offset()
+    {
+        var root = new UiRoot();
+        UiElement outer = Block(height: 80);
+        outer.LocalStyle.Set(LayoutProperties.OverflowX, OverflowMode.Auto);
+        outer.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+        UiElement content = Block(width: 420);
+        var view = new ListView([new ListViewColumn("Name", 70), new ListViewColumn("Value", 100)]);
+        view.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        view.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(92));
+        view.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(72));
+        view.LocalStyle.Set(LayoutProperties.MarginLeft, 160d);
+        var item = new ListViewItem(["Alpha", "one"]);
+        view.AddItem(item);
+        view.SelectedItem = item;
+        content.AddChild(view);
+        outer.AddChild(content);
+        root.AddChild(outer);
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
+        var viewport = new LogicalBounds(0, 0, 120, 80);
+        coordinator.Update(viewport);
+        outer.ScrollTo(160, 0);
+        coordinator.Update(viewport);
+        Assert.That(outer.ScrollOffsetX, Is.EqualTo(160));
+        Assert.That(coordinator.SetKeyboardTarget(view.Row(item)!), Is.True);
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.Right, repeat: false, shift: false, control: false,
+            alt: false, super: false, shortcut: false), Is.True);
+        coordinator.Update(viewport);
+        double ownOffset = ((ScrollBarDrawing)view.HorizontalScrollBar.CaptureDrawing()).Offset;
+        Assert.That(ownOffset, Is.GreaterThan(0));
+        Assert.That(outer.ScrollOffsetX, Is.EqualTo(160));
+        outer.ScrollTo(0, 0);
+        coordinator.Update(viewport);
+        Assert.That(outer.ScrollOffsetX, Is.Zero);
+
+        view.RevealSelectedItem();
+        coordinator.Update(viewport);
+
+        Assert.That(view.SelectedItem, Is.SameAs(item));
+        Assert.That(outer.ScrollOffsetX, Is.GreaterThan(0));
+        Assert.That(((ScrollBarDrawing)view.HorizontalScrollBar.CaptureDrawing()).Offset, Is.EqualTo(ownOffset));
+        Assert.That(view.ScrollOffsetY, Is.Zero);
+        Assert.That(coordinator.TryGetDisplayPlacement(view.Row(item)!, out _, out LogicalBounds rowClip,
+            requireEnabled: false), Is.True);
+        Assert.That(rowClip.Width, Is.GreaterThan(0));
+    }
+
+    private static void AssertComboPartsEnabledSelector(ComboBox combo, bool enabled)
+    {
+        Assert.That(Selector.Parse(":disabled").TryMatch(combo.Editor, out _), Is.EqualTo(!enabled));
+        Assert.That(Selector.Parse(":enabled").TryMatch(combo.Editor, out _), Is.EqualTo(enabled));
+        Assert.That(Selector.Parse(":disabled").TryMatch(combo.Arrow, out _), Is.EqualTo(!enabled));
+        Assert.That(Selector.Parse(":enabled").TryMatch(combo.Arrow, out _), Is.EqualTo(enabled));
+    }
+
+    [Test]
+    public void ListViewRowEnabledSelectorDistinguishesControlFromUiElementAncestors()
+    {
+        var root = new UiRoot();
+        var disabledUiElement = new UiElement { IsEnabled = false };
+        ListView underUiElement = CreateSelectorListView(out ListViewItem uiItem);
+        disabledUiElement.AddChild(underUiElement);
+        root.AddChild(disabledUiElement);
+
+        var disabledControl = new SelectorContainerControl { IsEnabled = false };
+        ListView underControl = CreateSelectorListView(out ListViewItem controlItem);
+        disabledControl.AddChild(underControl);
+        root.AddChild(disabledControl);
+
+        RgbColor enabledColour = new(0, 120, 40);
+        RgbColor disabledColour = new(160, 20, 20);
+        root.SetStyleSheets([new StyleSheet([
+            new StyleRule(":enabled", new StyleDeclaration<RgbColor>(StyleProperties.Color,
+                StyleValue<RgbColor>.From(enabledColour))),
+            new StyleRule(":disabled", new StyleDeclaration<RgbColor>(StyleProperties.Color,
+                StyleValue<RgbColor>.From(disabledColour)))
+        ])]);
+        _ = new StyleResolver().Update(root);
+
+        ListViewRow uiRow = underUiElement.Row(uiItem)!;
+        ListViewRow controlRow = underControl.Row(controlItem)!;
+        Assert.That(underUiElement.IsEnabled, Is.True);
+        Assert.That(underControl.IsEnabled, Is.True);
+        Assert.That(uiRow.IsEnabled, Is.True);
+        Assert.That(controlRow.IsEnabled, Is.True);
+        Assert.That(uiRow.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> uiRowStyle), Is.True);
+        Assert.That(uiRowStyle.Value, Is.EqualTo(enabledColour),
+            "A disabled non-Control UiElement ancestor does not disable the ListView row selector state.");
+        Assert.That(controlRow.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> controlRowStyle), Is.True);
+        Assert.That(controlRowStyle.Value, Is.EqualTo(disabledColour),
+            "A disabled Control ancestor does affect the ListView row selector state.");
+    }
+
+    private static ListView CreateSelectorListView(out ListViewItem item)
+    {
+        var view = new ListView([new ListViewColumn("Name", 80)]);
+        item = new ListViewItem(["Row"]);
+        view.AddItem(item);
+        return view;
+    }
+
+    private sealed class SelectorContainerControl : Control
+    {
+        internal override ControlDrawing CaptureDrawing(ControlDrawingCaptureContext context = default) =>
+            new RectangleDrawing(RgbColor.White);
+
+        internal override void ValidateLayoutContent() { }
     }
 
     private static UiElement Block(double? width = null, double? height = null)

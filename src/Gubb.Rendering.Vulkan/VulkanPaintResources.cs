@@ -22,6 +22,7 @@ internal sealed unsafe class VulkanPaintResources
     private Pipeline _recordingRectanglePipeline;
     private Pipeline _recordingGlyphPipeline;
     private bool _collectFrameMetrics;
+    private RoundedBoxContour? _activeRoundedClip;
     private int _frameDrawCommands;
     private int _framePreparedGlyphQuads;
     private readonly string _traceOwner;
@@ -213,37 +214,47 @@ internal sealed unsafe class VulkanPaintResources
     internal void RecordOperation(VulkanDrawOperation operation)
     {
         if (!SetClip(operation.Clip, out Rect2D scissor)) return;
-        if (operation is VulkanFill fill)
-            DrawQuad(fill.Bounds, new Vector4(fill.R, fill.G, fill.B, fill.A), default, false);
-        else if (operation is VulkanRoundedBox rounded)
+        RoundedBoxContour? previousClip = _activeRoundedClip;
+        _activeRoundedClip = operation.RoundedClip;
+        try
         {
-            Vector4 background = rounded.Background is { } bg ? new(bg.R / 255f, bg.G / 255f, bg.B / 255f, bg.A / 255f) : default;
-            Vector4 border = rounded.BorderColour is { } edge ? new(edge.R / 255f, edge.G / 255f, edge.B / 255f, rounded.BorderWidth) : default;
-            Vector4 bottom = rounded.BottomBorderColour is { } bottomEdge ? new(bottomEdge.R / 255f, bottomEdge.G / 255f, bottomEdge.B / 255f, 1) : default;
-            float? mode = rounded.Radius == 0 && rounded.BorderWidth > 0 && rounded.BorderColour.HasValue ? 2f : null;
-            DrawQuad(rounded.Bounds, background, border, false, rounded.Radius, bottom, mode);
+            if (operation is VulkanFill fill)
+                DrawQuad(fill.Bounds, new Vector4(fill.R, fill.G, fill.B, fill.A), default, false);
+            else if (operation is VulkanRoundedBox rounded)
+            {
+                Vector4 background = rounded.Background is { } bg ? new(bg.R / 255f, bg.G / 255f, bg.B / 255f, bg.A / 255f) : default;
+                Vector4 border = rounded.BorderColour is { } edge ? new(edge.R / 255f, edge.G / 255f, edge.B / 255f, rounded.BorderWidth) : default;
+                Vector4 bottom = rounded.BottomBorderColour is { } bottomEdge ? new(bottomEdge.R / 255f, bottomEdge.G / 255f, bottomEdge.B / 255f, 1) : default;
+                float? mode = rounded.Radius == 0 && rounded.BorderWidth > 0 && rounded.BorderColour.HasValue ? 2f : null;
+                DrawQuad(rounded.Bounds, background, border, false, rounded.Radius, bottom, mode);
+            }
+            else if (operation is VulkanImageDraw image)
+            {
+                if (!_rasterCache.TryGet(image.Source, out VulkanImageTexture texture))
+                    throw new InvalidOperationException("The raster image was not retained by frame preparation.");
+                DescriptorSet set = texture.DescriptorSet;
+                _vk.CmdBindDescriptorSets(_recordingCommandBuffer, PipelineBindPoint.Graphics, _recordingPipelineLayout, 0, 1, &set, 0, null);
+                DrawQuad(image.Bounds, Vector4.One, new Vector4(0, 0, 1, 1), true, modeOverride: 3);
+                DescriptorSet atlas = _atlasSet;
+                _vk.CmdBindDescriptorSets(_recordingCommandBuffer, PipelineBindPoint.Graphics, _recordingPipelineLayout, 0, 1, &atlas, 0, null);
+            }
+            else if (operation is VulkanText text)
+                DrawTextLine(text.Text, text.FontSize, text.Colour, text.Bounds, text.Clip, showCaret: false, editable: false,
+                    text.FontFamily, text.Alignment, text.Weight, text.VerticalCenter, italic: text.Italic);
+            else if (operation is VulkanPreparedText prepared)
+                DrawPreparedText(prepared);
+            else if (operation is VulkanPreparedInlineText inline)
+                DrawPreparedInlineText(inline);
+            else if (operation is VulkanEditableLine line)
+                DrawTextLine(line.Text, line.FontSize, line.Colour, line.Bounds, line.Clip, line.ShowCaret, editable: true,
+                    line.FontFamily, weight: line.Weight, caretColour: line.CaretColour ?? line.Colour, caretWidth: line.CaretWidth);
+            else if (operation is VulkanTextEditor editor)
+                DrawTextEditor(editor, scissor);
         }
-        else if (operation is VulkanImageDraw image)
+        finally
         {
-            if (!_rasterCache.TryGet(image.Source, out VulkanImageTexture texture))
-                throw new InvalidOperationException("The raster image was not retained by frame preparation.");
-            DescriptorSet set = texture.DescriptorSet;
-            _vk.CmdBindDescriptorSets(_recordingCommandBuffer, PipelineBindPoint.Graphics, _recordingPipelineLayout, 0, 1, &set, 0, null);
-            DrawQuad(image.Bounds, Vector4.One, new Vector4(0, 0, 1, 1), true, modeOverride: 3);
-            DescriptorSet atlas = _atlasSet;
-            _vk.CmdBindDescriptorSets(_recordingCommandBuffer, PipelineBindPoint.Graphics, _recordingPipelineLayout, 0, 1, &atlas, 0, null);
+            _activeRoundedClip = previousClip;
         }
-        else if (operation is VulkanText text)
-            DrawTextLine(text.Text, text.FontSize, text.Colour, text.Bounds, text.Clip, showCaret: false, editable: false,
-                text.FontFamily, text.Alignment, text.Weight, text.VerticalCenter);
-        else if (operation is VulkanPreparedText prepared)
-            DrawPreparedText(prepared);
-        else if (operation is VulkanPreparedInlineText inline)
-            DrawPreparedInlineText(inline);
-        else if (operation is VulkanEditableLine line)
-            DrawTextLine(line.Text, line.FontSize, line.Colour, line.Bounds, line.Clip, line.ShowCaret, editable: true, line.FontFamily, weight: line.Weight);
-        else if (operation is VulkanTextEditor editor)
-            DrawTextEditor(editor, scissor);
     }
 
     internal void RecordCanvas(VulkanCanvasImageLease? lease, PixelBounds bounds, PixelBounds clip)
@@ -291,16 +302,44 @@ internal sealed unsafe class VulkanPaintResources
         Vector4 bottomBorder = default, float? modeOverride = null)
     {
         if (bounds.IsEmpty) return;
-        var constants = new RectangleConstants
-        {
-            Bounds = new Vector4(bounds.X, bounds.Y, bounds.Width, bounds.Height), Colour = colour,
-            Viewport = new Vector4(_recordingExtent.Width, _recordingExtent.Height, modeOverride ?? (radius > 0 ? 2 : textured ? 1 : 0), radius), Texture = uv,
-            BottomBorder = bottomBorder
-        };
-        _vk.CmdPushConstants(_recordingCommandBuffer, _recordingPipelineLayout, ShaderStageFlags.VertexBit,
+        RectangleConstants constants = CreateRectangleConstants(bounds, colour, uv, textured, radius, bottomBorder, modeOverride);
+        _vk.CmdPushConstants(_recordingCommandBuffer, _recordingPipelineLayout,
+            ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit,
             0, (uint)sizeof(RectangleConstants), &constants);
         if (_collectFrameMetrics) _frameDrawCommands++;
         _vk.CmdDraw(_recordingCommandBuffer, 6, 1, 0, 0);
+    }
+
+    private RectangleConstants CreateRectangleConstants(PixelBounds bounds, Vector4 colour, Vector4 uv,
+        bool textured, float radius, Vector4 bottomBorder, float? modeOverride)
+    {
+        Vector4 clipBounds = new(0, 0, -1, 0), topRadii = default, bottomRadii = default;
+        if (_activeRoundedClip is { } clip)
+        {
+            clipBounds = new Vector4((float)clip.Bounds.X, (float)clip.Bounds.Y,
+                (float)clip.Bounds.Width, (float)clip.Bounds.Height);
+            topRadii = new Vector4((float)clip.TopLeft.Horizontal, (float)clip.TopLeft.Vertical,
+                (float)clip.TopRight.Horizontal, (float)clip.TopRight.Vertical);
+            bottomRadii = new Vector4((float)clip.BottomRight.Horizontal, (float)clip.BottomRight.Vertical,
+                (float)clip.BottomLeft.Horizontal, (float)clip.BottomLeft.Vertical);
+        }
+        return new RectangleConstants
+        {
+            Bounds = new Vector4(bounds.X, bounds.Y, bounds.Width, bounds.Height), Colour = colour,
+            Viewport = new Vector4(_recordingExtent.Width, _recordingExtent.Height,
+                modeOverride ?? (radius > 0 ? 2 : textured ? 1 : 0), radius),
+            Texture = uv, BottomBorder = bottomBorder,
+            ClipBounds = clipBounds, ClipTopRadii = topRadii, ClipBottomRadii = bottomRadii
+        };
+    }
+
+    private void PushRoundedClipConstants()
+    {
+        RectangleConstants constants = CreateRectangleConstants(default, default, default,
+            textured: false, radius: 0, default, modeOverride: 0);
+        _vk.CmdPushConstants(_recordingCommandBuffer, _recordingPipelineLayout,
+            ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit,
+            0, (uint)sizeof(RectangleConstants), &constants);
     }
 
     private bool SetClip(PixelBounds clip, out Rect2D scissor)
@@ -481,7 +520,7 @@ internal sealed unsafe class VulkanPaintResources
             if (!_shapedRuns.ContainsKey(key)) _shapedRuns.Add(key, _textProvider!.Shape(key.Text, key.Size, key.FontFamily, key.Weight));
 
         GlyphKey[] requiredKeys = _shapedRuns
-            .SelectMany(pair => pair.Value.Glyphs.Select(glyph => new GlyphKey(glyph.FaceId, glyph.Index, pair.Key.Size)))
+            .SelectMany(pair => pair.Value.Glyphs.Select(glyph => new GlyphKey(glyph.FaceId, glyph.Index, pair.Key.Size, pair.Key.Italic)))
             .Concat(preparedKeys).Concat(editorKeys).Distinct().ToArray();
         bool missingGlyph = _textAtlas is null || !ReferenceEquals(_textAtlas.Provider, _textProvider) ||
             !ReferenceEquals(_textAtlas.EditorProvider, _editorTextProvider) ||
@@ -735,12 +774,10 @@ internal sealed unsafe class VulkanPaintResources
         }
     }
 
-    private void DestroyEvictedTextures(IEnumerable<VulkanImageTexture> textures, bool rendererRetirement = false)
+    private void DestroyEvictedTextures(List<VulkanImageTexture> batch, bool rendererRetirement = false)
     {
-        // Materialise one batch and build submitted-staging membership once. The old per-texture
-        // Any scan made large eviction batches quadratic in the retained staging ledger.
-        List<VulkanImageTexture> batch = textures as List<VulkanImageTexture> ?? textures.ToList();
-        if (batch.Count == 0) return;
+        if (batch.Count == 0 && !rendererRetirement) return;
+
         var batchMembership = new HashSet<VulkanImageTexture>(batch, ReferenceEqualityComparer.Instance);
         foreach (StagingPair pair in _submittedStaging)
         {
@@ -748,38 +785,24 @@ internal sealed unsafe class VulkanPaintResources
                 throw new InvalidOperationException("A raster texture cannot be evicted while its submitted upload staging is retained.");
         }
 
-        var completed = new HashSet<VulkanImageTexture>(ReferenceEqualityComparer.Instance);
-        completed.EnsureCapacity(batch.Count);
-        Predicate<VulkanImageTexture> removePending = texture => completed.Contains(texture);
-        Predicate<StagingPair> removeRecordedStaging = pair => pair.Texture is not null && completed.Contains(pair.Texture);
-        Predicate<StagingPair> removeSubmittedStaging = pair => pair.Texture is not null && completed.Contains(pair.Texture);
-        try
+        Predicate<VulkanImageTexture> removePending = batchMembership.Contains;
+        Predicate<StagingPair> removeStaging = pair => pair.Texture is not null && batchMembership.Contains(pair.Texture);
+        _rasterCache.RemoveEvictions(batch, clear: rendererRetirement);
+
+        _pendingImageUploads.RemoveAll(removePending);
+        for (int index = 0; index < batch.Count; index++)
+            _recordedImageUploads.Remove(batch[index]);
+        _recordedStaging.RemoveAll(removeStaging);
+        if (rendererRetirement) _submittedStaging.RemoveAll(removeStaging);
+        for (int index = 0; index < batch.Count; index++)
         {
-            foreach (VulkanImageTexture texture in batch)
-            {
-                DestroyImageTexture(texture);
-                _rasterCache.AcknowledgeEviction(texture);
-                completed.Add(texture);
-            }
-        }
-        finally
-        {
-            // Remove only the successfully destroyed prefix in one pass. If cleanup throws,
-            // the cache still owns the unacknowledged suffix for the next safe point or teardown.
-            if (completed.Count != 0)
-            {
-                _pendingImageUploads.RemoveAll(removePending);
-                _recordedImageUploads.ExceptWith(completed);
-                _recordedStaging.RemoveAll(removeRecordedStaging);
-                if (rendererRetirement)
-                    _submittedStaging.RemoveAll(removeSubmittedStaging);
-            }
+            DestroyImageTexture(batch[index]);
         }
     }
 
     private void DestroyImageTextures()
     {
-        DestroyEvictedTextures(_rasterCache.Clear(), rendererRetirement: true);
+        DestroyEvictedTextures(_rasterCache.PrepareClear(), rendererRetirement: true);
         _pendingImageUploads.Clear();
         _recordedImageUploads.Clear();
     }
@@ -903,6 +926,7 @@ internal sealed unsafe class VulkanPaintResources
 
     private void DrawPreparedGlyphInstances(int count)
     {
+        PushRoundedClipConstants();
         _vk.CmdBindPipeline(_recordingCommandBuffer, PipelineBindPoint.Graphics, _recordingGlyphPipeline);
         Buffer buffer = _glyphInstanceBuffer;
         ulong offset = (ulong)_glyphInstanceCursor * (ulong)sizeof(GlyphInstance);
@@ -1009,9 +1033,10 @@ internal sealed unsafe class VulkanPaintResources
 
     private void DrawTextLine(string text, float fontSize, Gubb.Styling.RgbColor colourValue, PixelBounds area,
         PixelBounds clip, bool showCaret, bool editable, string? fontFamily, TextAlignment alignment = TextAlignment.Left,
-        Gubb.Styling.FontWeight weight = Gubb.Styling.FontWeight.Normal, bool verticalCenter = false)
+        Gubb.Styling.FontWeight weight = Gubb.Styling.FontWeight.Normal, bool verticalCenter = false,
+        Gubb.Styling.RgbColor? caretColour = null, float caretWidth = 1, bool italic = false)
     {
-        var key = new TextKey(text, checked((int)Math.Round(fontSize * 64d)), fontFamily, weight);
+        var key = new TextKey(text, checked((int)Math.Round(fontSize * 64d)), fontFamily, weight, italic);
         TextAtlas atlas = _textAtlas!;
         ShapedText run = _shapedRuns[key];
         float totalAdvance = 0;
@@ -1020,8 +1045,8 @@ internal sealed unsafe class VulkanPaintResources
         float alignmentOffset = editable ? 0 : (float)AlignmentOffset(alignment, area.Width, totalAdvance);
         float originX = editable ? Math.Max(area.X, clip.X) : area.X + alignmentOffset;
         float visibleWidth = Math.Max(0, Math.Min(area.X + area.Width, clip.X + clip.Width) - originX);
-        float caretWidth = Math.Min(1, visibleWidth);
-        float offset = showCaret ? Math.Max(0, totalAdvance - Math.Max(0, visibleWidth - caretWidth)) : 0;
+        float caretPixels = caretWidth <= 0 ? 0 : Math.Min(AlignedCaretPixels(caretWidth), visibleWidth);
+        float offset = showCaret ? Math.Max(0, totalAdvance - Math.Max(0, visibleWidth - caretPixels)) : 0;
         float baseline = area.Y + run.Ascender;
         if (verticalCenter)
         {
@@ -1033,7 +1058,7 @@ internal sealed unsafe class VulkanPaintResources
         var colour = new Vector4(colourValue.R / 255f, colourValue.G / 255f, colourValue.B / 255f, 1);
         foreach (var shaped in run.Glyphs)
         {
-            AtlasGlyph glyph = atlas.Glyphs[new GlyphKey(shaped.FaceId, shaped.Index, key.Size)];
+            AtlasGlyph glyph = atlas.Glyphs[new GlyphKey(shaped.FaceId, shaped.Index, key.Size, italic)];
             var bitmap = glyph.Bitmap;
             if (bitmap.Width > 0 && bitmap.Height > 0)
             {
@@ -1046,11 +1071,13 @@ internal sealed unsafe class VulkanPaintResources
             x += shaped.XAdvance;
             baseline -= shaped.YAdvance;
         }
-        if (showCaret && visibleWidth > 0 && area.Height > 0)
+        if (showCaret && caretPixels > 0 && visibleWidth > 0 && area.Height > 0)
         {
             float caretX = Math.Clamp(originX + totalAdvance - offset, originX,
-                originX + visibleWidth - caretWidth);
-            DrawQuad(new PixelBounds(caretX, area.Y, Math.Min(caretWidth, area.Width), area.Height), colour, default, false);
+                originX + visibleWidth - caretPixels);
+            Gubb.Styling.RgbColor ink = caretColour ?? colourValue;
+            DrawQuad(new PixelBounds(caretX, area.Y, Math.Min(caretPixels, area.Width), area.Height),
+                new Vector4(ink.R / 255f, ink.G / 255f, ink.B / 255f, 1), default, false);
         }
     }
 
@@ -1107,7 +1134,9 @@ internal sealed unsafe class VulkanPaintResources
                     if (!IsOutsideScissor(bounds, scissor))
                     {
                         Vector4 glyphTint = colour;
-                        if (editor.HighlightingSnapshot is { } highlighting &&
+                        if (selected && editor.SelectedForeground is { } selectedForeground)
+                            glyphTint = new Vector4(selectedForeground.R / 255f, selectedForeground.G / 255f, selectedForeground.B / 255f, 1);
+                        else if (editor.HighlightingSnapshot is { } highlighting &&
                             !(selected && highlighting.UseEditorForegroundForSelectedSpans))
                         {
                             RgbColor glyphColour = highlighting.GetForeground(sourceIndex, editor.Colour);
@@ -1122,11 +1151,19 @@ internal sealed unsafe class VulkanPaintResources
                 x += shaped.XAdvance * scale;
             }
         }
-        if (editor.ShowCaret && editor.Geometry.TryLocate(editor.Caret, out int caretLine, out double caretX, out _, out _, editor.CaretVisualLine))
-            DrawQuad(new PixelBounds(Math.Clamp(originX + (float)(caretX * scale), editor.Area.X, Math.Max(editor.Area.X, editor.Area.X + editor.Area.Width - 1)),
+        float caretWidth = editor.CaretWidth <= 0 ? 0 : Math.Min(AlignedCaretPixels(editor.CaretWidth), editor.Area.Width);
+        if (editor.ShowCaret && caretWidth > 0 && editor.Geometry.TryLocate(editor.Caret, out int caretLine, out double caretX, out _, out _, editor.CaretVisualLine))
+        {
+            Gubb.Styling.RgbColor caretInk = editor.CaretColour ?? editor.Colour;
+            DrawQuad(new PixelBounds(Math.Clamp(originX + (float)(caretX * scale), editor.Area.X, Math.Max(editor.Area.X, editor.Area.X + editor.Area.Width - caretWidth)),
                 originY + caretLine * (float)(editor.Geometry.LineHeight * scale),
-                Math.Min(1, editor.Area.Width), (float)(editor.Geometry.LineHeight * scale)), colour, default, false);
+                caretWidth, (float)(editor.Geometry.LineHeight * scale)),
+                new Vector4(caretInk.R / 255f, caretInk.G / 255f, caretInk.B / 255f, 1), default, false);
+        }
     }
+
+    private static float AlignedCaretPixels(float requestedWidth) => requestedWidth <= 0
+        ? 0 : MathF.Max(1, MathF.Round(requestedWidth, MidpointRounding.AwayFromZero));
 
     private static (int First, int End) VisibleEditorRows(VulkanTextEditor editor)
     {
@@ -1196,5 +1233,8 @@ internal sealed unsafe class VulkanPaintResources
         internal Vector4 Viewport;
         internal Vector4 Texture;
         internal Vector4 BottomBorder;
+        internal Vector4 ClipBounds;
+        internal Vector4 ClipTopRadii;
+        internal Vector4 ClipBottomRadii;
     }
 }

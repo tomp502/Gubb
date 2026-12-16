@@ -29,8 +29,8 @@ internal sealed class HostedLabelWindow : IDisposable
         var button = new Button();
         try
         {
-            root.Add(label);
-            root.Add(button);
+            root.AddChild(label);
+            root.AddChild(button);
             var window = context.OpenWindow(UiContent.Manual(root, bounds =>
                 [new(label, new LogicalBounds(24, 24, 752, 452)), new(button, default)]), new("Gubb PlatformHarness", 800, 500, Frame: UiFrameMode.Native));
             var host = new HostedLabelWindow(context, root, label, window, factory);
@@ -45,7 +45,7 @@ internal sealed class HostedLabelWindow : IDisposable
             try
             {
                 if (root.OwnerThreadId.HasValue) throw new InvalidOperationException("Failed opening left the supplied root attached to a native window.");
-                root.Remove(label);
+                root.RemoveChild(label);
                 root.Dispose();
             }
             catch (Exception error) { cleanup = Combine(cleanup, error); }
@@ -79,7 +79,7 @@ internal sealed class HostedLabelWindow : IDisposable
         if (_cleaned) return;
         _cleaned = true;
         Exception? failure = null;
-        try { _root.Remove(_label); } catch (Exception error) { failure = error; }
+        try { _root.RemoveChild(_label); } catch (Exception error) { failure = error; }
         try { _root.Dispose(); } catch (Exception error) { failure = Combine(failure, error); }
         try { _context.Dispose(); } catch (Exception error) { failure = Combine(failure, error); }
         if (failure is not null) throw failure;

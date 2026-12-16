@@ -13,13 +13,41 @@ namespace Gubb.Controls;
 /// <see cref="Content"/>; do not remove or reorder the composed children. Caption and content remain
 /// available when this control is detached. This control does not assign native fieldset semantics.
 /// </remarks>
-public sealed class GroupBox : UiElement
+public class GroupBox : UiElement
 {
+    internal override string TestingControlKind => "GroupBox";
+    internal override bool AddFrameworkStyleContribution(UiElement element, StyleResolver.FrameworkStyleContribution contribution)
+    {
+        if (element.Parent is UiElement frame && ReferenceEquals(frame.Parent, this) && OwnsFrame(frame) && OwnsCaption(element))
+        {
+            contribution.Add(FrameworkStyleDefaults.GroupBoxCaptionMarginBottom);
+            contribution.Add(FrameworkStyleDefaults.GroupBoxCaptionWhiteSpace);
+        }
+        else if (ReferenceEquals(element.Parent, this) && OwnsFrame(element))
+        {
+            contribution.Add(FrameworkStyleDefaults.GroupBoxFramePaddingTop);
+            contribution.Add(FrameworkStyleDefaults.GroupBoxFramePaddingRight);
+            contribution.Add(FrameworkStyleDefaults.GroupBoxFramePaddingBottom);
+            contribution.Add(FrameworkStyleDefaults.GroupBoxFramePaddingLeft);
+            contribution.Add(FrameworkStyleDefaults.GroupBoxFrameBorderTopWidth);
+            contribution.Add(FrameworkStyleDefaults.GroupBoxFrameBorderRightWidth);
+            contribution.Add(FrameworkStyleDefaults.GroupBoxFrameBorderBottomWidth);
+            contribution.Add(FrameworkStyleDefaults.GroupBoxFrameBorderLeftWidth);
+            contribution.Add(FrameworkStyleDefaults.GroupBoxFrameBorderTopStyle);
+            contribution.Add(FrameworkStyleDefaults.GroupBoxFrameBorderRightStyle);
+            contribution.Add(FrameworkStyleDefaults.GroupBoxFrameBorderBottomStyle);
+            contribution.Add(FrameworkStyleDefaults.GroupBoxFrameBorderLeftStyle);
+        }
+        if (ReferenceEquals(element, this)) contribution.DiscoverLayoutProperties();
+        return false;
+    }
+
     private readonly UiText _captionText = new(string.Empty);
     private readonly UiElement _content = new();
     private readonly UiElement _frame;
     private readonly Label _caption;
 
+    /// <summary>Creates a drawn frame with an empty caption and a stable content root.</summary>
     public GroupBox()
     {
         _frame = new UiElement { Tag = "div" };
@@ -28,18 +56,18 @@ public sealed class GroupBox : UiElement
 
         _caption = new Label();
         Label caption = _caption;
+        caption.AddClass("group-box-caption");
         caption.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
-        caption.LocalStyle.Set(StyleProperties.WhiteSpace, WhiteSpaceMode.Normal);
-        caption.Add(_captionText);
+        caption.AddChild(_captionText);
 
         var host = new UiElement { Tag = "div" };
         host.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         _content.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
-        host.Add(_content);
+        host.AddChild(_content);
 
-        frame.Add(caption);
-        frame.Add(host);
-        Add(frame);
+        frame.AddChild(caption);
+        frame.AddChild(host);
+        AddChild(frame);
     }
 
     internal bool OwnsFrame(UiElement element) => ReferenceEquals(_frame, element);

@@ -1,6 +1,9 @@
+using System.Reflection;
 using System.Text.Json;
 using Gubb.Compilation;
+using Gubb.Controls;
 using Gubb.Html;
+using Gubb.Ui;
 using NUnit.Framework;
 
 namespace Gubb.Html.Conformance;
@@ -41,6 +44,188 @@ public sealed class RemainingAuthoredControlLoweringCoverageTests
         Assert.That(richModel.RootElement.GetProperty("runs")[0].GetProperty("foreground").GetString(), Is.EqualTo("#AABBCC"));
         Assert.That(richModel.RootElement.GetProperty("runs")[1].GetProperty("foreground").ValueKind, Is.EqualTo(JsonValueKind.Null));
         Assert.That(richModel.RootElement.GetProperty("runs")[1].GetProperty("fontSize").ValueKind, Is.EqualTo(JsonValueKind.Null));
+    }
+
+    [Test]
+    public void AuthoredRangeProgressAndChoiceInputsLoadTheirDefaultsAndSelectedValues()
+    {
+        const string html = """
+            <div>
+              <input id="slider-default" type="range">
+              <input id="slider-authored" type="range" min="5" max="95" value="27">
+              <progress id="progress" value="31" max="100" data-gubb-is-enabled="false"></progress>
+              <input id="check-default" type="checkbox">
+              <input id="check-authored" type="checkbox" checked>
+              <input id="radio-standard" type="radio" data-gubb-group="speed">
+              <input id="radio-fast" type="radio" data-gubb-group="speed" checked>
+            </div>
+            """;
+
+        CompiledUiDescription compiled = RoundTrip(HtmlUiCompiler.Compile(html));
+        using var owner = new UiRoot();
+        using PreparedUi prepared = CompiledUiLoader.PrepareForRoot(owner, compiled);
+
+        Slider defaultSlider = prepared.Instance.Find<Slider>("slider-default")!;
+        Slider authoredSlider = prepared.Instance.Find<Slider>("slider-authored")!;
+        ProgressBar progress = prepared.Instance.Find<ProgressBar>("progress")!;
+        CheckBox defaultCheck = prepared.Instance.Find<CheckBox>("check-default")!;
+        CheckBox authoredCheck = prepared.Instance.Find<CheckBox>("check-authored")!;
+        RadioButton standardRadio = prepared.Instance.Find<RadioButton>("radio-standard")!;
+        RadioButton fastRadio = prepared.Instance.Find<RadioButton>("radio-fast")!;
+
+        Assert.That((defaultSlider.Minimum, defaultSlider.Maximum, defaultSlider.Value), Is.EqualTo((0, 100, 50)));
+        Assert.That((authoredSlider.Minimum, authoredSlider.Maximum, authoredSlider.Value), Is.EqualTo((5, 95, 27)));
+        Assert.That(progress.Value, Is.EqualTo(31));
+        Assert.That(progress.IsEnabled, Is.False);
+        Assert.That(defaultCheck.IsChecked, Is.False);
+        Assert.That(authoredCheck.IsChecked, Is.True);
+        Assert.That(standardRadio.IsChecked, Is.False);
+        Assert.That(fastRadio.IsChecked, Is.True);
+    }
+
+    [Test]
+    public void AuthoredDateNumericAndColourValuesSurviveCompileCodecAndRetainedLoad()
+    {
+        const string html = """
+            <div>
+              <div id="date" data-gubb-datepicker="true" data-gubb-selected-date="2024-02-29"></div>
+              <div id="amount" data-gubb-numericupdown="true" data-gubb-value="12.50" data-gubb-minimum="0.25" data-gubb-maximum="30" data-gubb-increment="0.25"></div>
+              <div id="colour" data-gubb-colourfield="true" data-gubb-text="#12AB34"></div>
+            </div>
+            """;
+
+        CompiledUiDescription compiled = RoundTrip(HtmlUiCompiler.Compile(html));
+        using PreparedUi prepared = CompiledUiLoader.Prepare(compiled);
+
+        DatePicker date = prepared.Instance.Find<DatePicker>("date")!;
+        NumericUpDown amount = prepared.Instance.Find<NumericUpDown>("amount")!;
+        ColourField colour = prepared.Instance.Find<ColourField>("colour")!;
+
+        Assert.That(date.SelectedDate, Is.EqualTo(new DateOnly(2024, 2, 29)));
+        Assert.That((amount.Minimum, amount.Maximum, amount.Increment, amount.Value),
+            Is.EqualTo((0.25m, 30m, 0.25m, 12.50m)));
+        Assert.That(colour.Editor.Text, Is.EqualTo("#12AB34"));
+    }
+
+    [Test]
+    public void NumericUpDownAuthoredStateAndValueChangedHandlerSurviveCompileAndLoad()
+    {
+        const string html = """
+            <div>
+              <div id="amount" data-gubb-numericupdown="true" data-gubb-value="12.5" data-gubb-minimum="0" data-gubb-maximum="30" data-gubb-increment="0.25" data-gubb-on-value-changed="amount.changed"></div>
+              <div id="disabled-amount" data-gubb-numericupdown="true" data-gubb-value="3" data-gubb-is-enabled="false" data-gubb-is-tab-stop="false"></div>
+            </div>
+            """;
+        int calls = 0;
+        object? observedSender = null;
+        NumericValueChangedEventArgs? observedArgs = null;
+        var handlers = new Dictionary<string, EventHandler>(StringComparer.Ordinal)
+        {
+            ["amount.changed"] = (sender, args) =>
+            {
+                calls++;
+                observedSender = sender;
+                observedArgs = (NumericValueChangedEventArgs)args;
+            }
+        };
+
+        CompiledUiDescription compiled = RoundTrip(HtmlUiCompiler.Compile(html));
+        CompiledNodeDefinition amountDefinition = Node(compiled, "amount");
+        Assert.That(amountDefinition.Events, Is.EqualTo(new[] { new CompiledEventBinding("ValueChanged", "amount.changed") }));
+        using PreparedUi prepared = CompiledUiLoader.Prepare(compiled, handlers);
+
+        NumericUpDown amount = prepared.Instance.Find<NumericUpDown>("amount")!;
+        NumericUpDown disabledAmount = prepared.Instance.Find<NumericUpDown>("disabled-amount")!;
+        Assert.That(amount.Value, Is.EqualTo(12.5m));
+        Assert.That(calls, Is.Zero, "Loading the authored value binds the handler without raising ValueChanged.");
+        Assert.That((disabledAmount.IsEnabled, disabledAmount.IsTabStop), Is.EqualTo((false, false)));
+
+        amount.Value = 17.75m;
+
+        Assert.That(calls, Is.EqualTo(1));
+        Assert.That(observedSender, Is.SameAs(amount));
+        Assert.That(observedArgs, Is.Not.Null);
+        Assert.That((observedArgs!.OldValue, observedArgs.NewValue), Is.EqualTo((12.5m, 17.75m)));
+    }
+
+    [Test]
+    public void TextBoxAuthoredLengthSizeAndTextChangedHandlerSurviveCompileAndLoad()
+    {
+        const string html = """
+            <div>
+              <input id="limited" type="text" value="start" maxlength="8" size="6" data-gubb-on-text-changed="text.changed">
+              <input id="defaulted" type="text">
+            </div>
+            """;
+        int calls = 0;
+        object? observedSender = null;
+        var handlers = new Dictionary<string, EventHandler>(StringComparer.Ordinal)
+        {
+            ["text.changed"] = (sender, _) =>
+            {
+                calls++;
+                observedSender = sender;
+            }
+        };
+
+        CompiledUiDescription compiled = RoundTrip(HtmlUiCompiler.Compile(html));
+        CompiledNodeDefinition limitedDefinition = Node(compiled, "limited");
+        Assert.That(limitedDefinition.Events, Is.EqualTo(new[] { new CompiledEventBinding("TextChanged", "text.changed") }));
+        using PreparedUi prepared = CompiledUiLoader.Prepare(compiled, handlers);
+
+        TextBox limited = prepared.Instance.Find<TextBox>("limited")!;
+        TextBox defaulted = prepared.Instance.Find<TextBox>("defaulted")!;
+        Assert.That((limited.MaxLength, limited.SizeInCharacters, limited.Text), Is.EqualTo(((int?)8, 6, "start")));
+        Assert.That((defaulted.MaxLength, defaulted.SizeInCharacters), Is.EqualTo(((int?)null, 20)));
+        Assert.That(calls, Is.Zero, "Loading authored text does not raise TextChanged.");
+
+        limited.Text = "updated";
+
+        Assert.That(calls, Is.EqualTo(1));
+        Assert.That(observedSender, Is.SameAs(limited));
+    }
+
+    [Test]
+    public void AuthoredScrollTabToggleAndLinkRoutesLoadStructureStateAndHandler()
+    {
+        const string html = """
+            <div>
+              <div id="scroll" data-gubb-scrollpanel="true" data-gubb-viewport-height="84"><label id="scroll-content">Scrollable</label></div>
+              <div id="tabs" data-gubb-tabview="true" data-gubb-selected-index="1">
+                <div data-gubb-tab-title="First"><label id="first-page">First page</label></div>
+                <div data-gubb-tab-title="Second"><label id="second-page">Second page</label></div>
+              </div>
+              <button id="toggle" data-gubb-togglebutton="true" data-gubb-is-checked="true">Pinned</button>
+              <span id="link" data-gubb-linklabel="true" data-gubb-on-click="OpenHelp">Help</span>
+            </div>
+            """;
+        int openHelpCalls = 0;
+        var handlers = new Dictionary<string, EventHandler>(StringComparer.Ordinal)
+        {
+            ["OpenHelp"] = (_, _) => openHelpCalls++
+        };
+
+        CompiledUiDescription compiled = RoundTrip(HtmlUiCompiler.Compile(html));
+        CompiledNodeDefinition linkDefinition = Node(compiled, "link");
+        Assert.That(linkDefinition.Events, Is.EqualTo(new[] { new CompiledEventBinding("Click", "OpenHelp") }));
+        using PreparedUi prepared = CompiledUiLoader.Prepare(compiled, handlers);
+
+        ScrollPanel scroll = prepared.Instance.Find<ScrollPanel>("scroll")!;
+        TabView tabs = prepared.Instance.Find<TabView>("tabs")!;
+        ToggleButton toggle = prepared.Instance.Find<ToggleButton>("toggle")!;
+        LinkLabel link = prepared.Instance.Find<LinkLabel>("link")!;
+
+        Assert.That(scroll.ViewportHeight, Is.EqualTo(84));
+        Assert.That(scroll.Content.Children.OfType<Label>().Single().Text, Is.EqualTo("Scrollable"));
+        Assert.That((tabs.PageCount, tabs.SelectedIndex), Is.EqualTo((2, 1)));
+        Assert.That(tabs.GetPage(0).Children.OfType<Label>().Single().Text, Is.EqualTo("First page"));
+        Assert.That(tabs.GetPage(1).Children.OfType<Label>().Single().Text, Is.EqualTo("Second page"));
+        Assert.That((toggle.Caption, toggle.IsChecked), Is.EqualTo(("Pinned", true)));
+        Assert.That(link.Text, Is.EqualTo("Help"));
+        Assert.That(openHelpCalls, Is.Zero, "Loading binds the LinkLabel action without invoking it.");
+        typeof(LinkLabel).GetMethod("DispatchClick", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(link, null);
+        Assert.That(openHelpCalls, Is.EqualTo(1), "The loaded LinkLabel dispatches its authored handler once.");
     }
 
     [TestCase("data-gubb-propertygrid", "data-gubb-propertygrid-model", "{&quot;items&quot;:[{&quot;key&quot;:&quot;k&quot;,&quot;name&quot;:&quot;A&quot;,&quot;value&quot;:&quot;1&quot;,&quot;isReadOnly&quot;:false},{&quot;key&quot;:&quot;k&quot;,&quot;name&quot;:&quot;B&quot;,&quot;value&quot;:&quot;2&quot;,&quot;isReadOnly&quot;:true}]}", "Compiled model has invalid fields or values")]

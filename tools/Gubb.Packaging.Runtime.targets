@@ -31,8 +31,17 @@
     <ItemGroup>
       <_GubbProjectReferenceAssembly Include="@(_GubbProjectReferenceTargetPath)"
                                      Condition="'%(_GubbProjectReferenceTargetPath.Extension)' == '.dll' and '%(_GubbProjectReferenceTargetPath.Filename)' != '$(AssemblyName)' and '%(_GubbProjectReferenceTargetPath.Filename)' != 'Gubb.Build'" />
+      <_GubbProjectReferenceXml Include="@(_GubbProjectReferenceAssembly->'%(RootDir)%(Directory)%(Filename).xml')" />
       <TfmSpecificPackageFile Include="@(_GubbProjectReferenceAssembly)">
         <PackagePath>lib/$(TargetFramework)/%(_GubbProjectReferenceAssembly.Filename)%(_GubbProjectReferenceAssembly.Extension)</PackagePath>
+        <BuildAction>None</BuildAction>
+      </TfmSpecificPackageFile>
+    </ItemGroup>
+    <Error Condition="!Exists('%(_GubbProjectReferenceXml.Identity)')"
+           Text="A direct ProjectReference XML documentation file is missing at '%(_GubbProjectReferenceXml.Identity)'. Enable XML documentation output for the referenced project before packing." />
+    <ItemGroup>
+      <TfmSpecificPackageFile Include="@(_GubbProjectReferenceXml)">
+        <PackagePath>lib/$(TargetFramework)/%(_GubbProjectReferenceXml.Filename).xml</PackagePath>
         <BuildAction>None</BuildAction>
       </TfmSpecificPackageFile>
     </ItemGroup>
@@ -44,7 +53,7 @@
     </PropertyGroup>
     <MSBuild Projects="$(MSBuildThisFileDirectory)Gubb.Build/Gubb.Build.csproj" Targets="Publish" BuildInParallel="false"
              Properties="Configuration=$(Configuration);PublishDir=$(_GubbBuildToolPublishDir);UseAppHost=false;SelfContained=false"
-             RemoveProperties="TargetFramework;RuntimeIdentifier" />
+             RemoveProperties="TargetFramework;RuntimeIdentifier;RuntimeIdentifiers" />
     <Error Condition="!Exists('$(_GubbBuildToolPublishDir)Gubb.Build.dll') or !Exists('$(_GubbBuildToolPublishDir)Gubb.Build.deps.json') or !Exists('$(_GubbBuildToolPublishDir)Gubb.Build.runtimeconfig.json')"
            Text="The RID-neutral framework-dependent Gubb.Build publish is incomplete at '$(_GubbBuildToolPublishDir)'." />
     <ItemGroup>
@@ -59,6 +68,10 @@
       </TfmSpecificPackageFile>
       <TfmSpecificPackageFile Include="$(MSBuildThisFileDirectory)Gubb.Packaging.Forms.targets">
         <PackagePath>build/Gubb.Packaging.Forms.targets</PackagePath>
+        <BuildAction>None</BuildAction>
+      </TfmSpecificPackageFile>
+      <TfmSpecificPackageFile Include="$(MSBuildThisFileDirectory)Gubb.NativeAssets.targets">
+        <PackagePath>build/Gubb.NativeAssets.targets</PackagePath>
         <BuildAction>None</BuildAction>
       </TfmSpecificPackageFile>
     </ItemGroup>

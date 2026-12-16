@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <script src="theme.js"></script>
+  <title>Render a Vulkan canvas beside a text field — Gubb 0.8.1</title>
+  <link rel="stylesheet" href="docs.css">
+  <link rel="stylesheet" href="code.css">
+  <script src="code.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8.1</a></header>
+  <div class="docs-layout">
+    <nav class="docs-nav" aria-label="Documentation">
+      <a href="index.html">Docs home</a>
+      <a href="api/index.html">API reference</a>
+      <details class="guide-menu" open>
+        <summary>Guides</summary>
+        <details class="guide-group">
+          <summary>Get started</summary>
+          <a href="first-application.html">Your first Gubb app</a>
+          <a href="form-authoring.html">Three ways to build a form</a>
+          <a href="layout.html">Let the form resize</a>
+          <a href="settings-form.html">Settings form</a>
+          <a href="calculator.html">Calculator</a>
+          <a href="build-and-distribute.html">Build and distribute</a>
+        </details>
+        <details class="guide-group">
+          <summary>Basics</summary>
+          <a href="button.html">Button</a>
+          <a href="label.html">Label</a>
+          <a href="link-label.html">LinkLabel</a>
+          <a href="check-box.html">CheckBox</a>
+          <a href="radio-button.html">RadioButton</a>
+          <a href="toggle-button.html">ToggleButton</a>
+        </details>
+        <details class="guide-group">
+          <summary>Text &amp; input</summary>
+          <a href="text-box.html">TextBox</a>
+          <a href="text-editor.html">TextEditor</a>
+          <a href="numeric-up-down.html">NumericUpDown</a>
+          <a href="domain-up-down.html">DomainUpDown</a>
+          <a href="combo-box.html">ComboBox</a>
+          <a href="drop-down-list.html">DropDownList</a>
+          <a href="date-picker.html">DatePicker</a>
+          <a href="calendar.html">Calendar</a>
+          <a href="time-picker.html">TimePicker</a>
+          <a href="colour-field.html">ColourField</a>
+          <a href="colour-picker.html">ColourPicker</a>
+          <a href="slider.html">Slider</a>
+        </details>
+        <details class="guide-group">
+          <summary>Lists &amp; data</summary>
+          <a href="list-box.html">ListBox</a>
+          <a href="list-view.html">ListView</a>
+          <a href="tree-view.html">TreeView</a>
+          <a href="data-grid.html">DataGrid</a>
+          <a href="property-grid.html">PropertyGrid</a>
+        </details>
+        <details class="guide-group">
+          <summary>Display &amp; commands</summary>
+          <a href="progress-bar.html">ProgressBar</a>
+          <a href="image.html">Image</a>
+          <a href="rectangle.html">Rectangle</a>
+          <a href="rich-text-view.html">RichTextView</a>
+          <a href="tool-bar.html">ToolBar</a>
+          <a href="status-bar.html">StatusBar</a>
+          <a href="bar-chart.html">BarChart</a>
+        </details>
+        <details class="guide-group" open>
+          <summary>Containers &amp; custom views</summary>
+          <a href="tab-view.html">TabView</a>
+          <a href="group-box.html">GroupBox</a>
+          <a href="expander.html">Expander</a>
+          <a href="split-container.html">SplitContainer</a>
+          <a href="scroll-panel.html">ScrollPanel</a>
+          <a href="scroll-bar.html">ScrollBar</a>
+          <a href="scroll-viewport.html">ScrollViewport</a>
+          <a href="custom-control.html">CustomControl</a>
+          <a href="ui-file-browser.html">UiFileBrowser</a>
+          <a href="ui-preview.html">UiPreview</a>
+          <a href="vulkan-canvas-control.html" aria-current="page">VulkanCanvasControl</a>
+          <a href="hosted-vulkan-control.html">HostedVulkanControl</a>
+        </details>
+        <details class="guide-group">
+          <summary>Application guides</summary>
+          <a href="components.html">Components</a>
+          <a href="events.html">Events</a>
+          <a href="binding.html">Binding</a>
+          <a href="styling.html">Styling</a>
+          <a href="themes-and-frames.html">Themes and frames</a>
+          <a href="windows.html">Windows</a>
+          <a href="designer.html">Designer</a>
+          <a href="testing.html">Testing with UiPilot</a>
+          <a href="recipes.html">Application recipes</a>
+          <a href="compiled-format.html">Compiled form format</a>
+          <a href="reference.html">Quick reference</a>
+        </details>
+      </details>
+    </nav>
+    <main id="content" tabindex="-1"><article>
+<h1>Render a Vulkan canvas beside a text field</h1>
+<p class="lede">Use <code>VulkanCanvasControl</code> for a scene drawn on a worker thread. Gubb composites the resulting image into the clipped control area, at the cost of a separate offscreen image.</p>
+
+<h2>Start with the Playground triangle</h2>
+<p>From the source checkout on Windows with Vulkan available, run the canvas sample. Press Shift to move the triangle and try typing in the neighbouring field.</p>
+<pre><code class="language-shell">dotnet run --project samples/Gubb.Playground.Win32 -- --vulkan-canvas</code></pre>
+<p>In <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/VulkanCanvasSample.cs">VulkanCanvasSample.cs</a>, keep the nested <code>CanvasTriangleScene</code> and its shader resources. This is a smaller layout for that class, using an existing Win32 Vulkan <code>UiContext</code>.</p>
+<pre><code class="language-csharp">var scene = new CanvasTriangleScene(Environment.CurrentManagedThreadId);
+var canvas = new VulkanCanvasControl(scene.Create, scene.Draw, scene.Release);
+var notes = new TextBox { Placeholder = "Notes" };
+var root = new UiRoot();
+root.AddChild(notes);
+root.AddChild(canvas);
+
+UiContent content = UiContent.Manual(root, bounds =&gt;
+[
+    new ControlPlacement(notes, new LogicalBounds(12, 12, 220, 36)),
+    new ControlPlacement(canvas, new LogicalBounds(244, 12,
+        Math.Max(0, bounds.Width - 256), Math.Max(0, bounds.Height - 24)))
+]);
+context.OpenWindow(content, new UiWindowOptions("Scene", 800, 480));</code></pre>
+<p>Import <code>Gubb.Hosting</code> for <code>UiContent</code> and <code>UiWindowOptions</code>. Follow the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Gubb.Playground.Win32/HostedPlayground.cs">Playground host</a> for context creation, the event loop and cleanup. Add the canvas before opening the window. A window can reserve one canvas or one hosted Vulkan control. Neither belongs in a preview or a GDI window.</p>
+<h2>Keep resources on the drawing side</h2>
+<ul>
+<li><code>Create</code> builds the application pipeline for the supplied device, render pass and image size. Treat each resource generation as a new lifetime.</li>
+<li><code>Draw</code> records into the borrowed command buffer. Use the draw context’s cancellation token for lengthy work. Never keep the buffer, submit it or end the pass.</li>
+<li><code>Release</code> frees the resources your scene owns, including anything created before a failed setup. Leave the device and render pass to Gubb.</li>
+</ul>
+<p>These callbacks run on the canvas worker. Keep UI controls on the UI thread. The sample passes a small scene change across threads with <code>Interlocked</code> and <code>Volatile</code>. Add <code>--start-clipped</code> and press Reveal to see what happens when a canvas moves into view.</p>
+<figure><img src="assets/22-playground-vulkan-canvas.png" alt="the Win32 Playground Vulkan canvas after pressing Shift, with text in the adjacent field"><figcaption>the Win32 Playground Vulkan canvas after pressing Shift, with text in the adjacent field</figcaption></figure>
+<p class="note-box"><strong>N.B.</strong> Gubb XAML has no <code>VulkanCanvasControl</code> element. Create the control in C# so it has the three callbacks before the window opens.</p>
+<h2>Related reading</h2>
+<p>Compare <a href="hosted-vulkan-control.html">drawing in the window pass</a> and the <a href="api/Gubb.Hosting.Vulkan.VulkanCanvasDrawContext.html">canvas draw context</a>. See the <a href="api/Gubb.Hosting.Vulkan.VulkanCanvasControl.html">VulkanCanvasControl API</a> for member details.</p>
+    </article></main>
+    <footer>Gubb 0.8.1 · APIs and compiled form formats may change.</footer>
+  </div>
+</body>
+</html>

@@ -9,10 +9,21 @@ using static Gubb.Platform.Wayland.WaylandProtocol;
 
 namespace Gubb.Hosting.Wayland;
 
+/// <summary>Creates Gubb UI contexts backed by a Wayland compositor.</summary>
 public static class WaylandHosting
 {
     internal const string DefaultAppId = "org.gubb";
 
+    /// <summary>Creates a UI context on the current thread and connects it to the Wayland display.</summary>
+    /// <param name="rendering">The renderer used for Gubb content.</param>
+    /// <param name="options">Context options, including the Wayland application ID and clipboard limits.</param>
+    /// <returns>A context whose native windows and event processing belong to the calling thread.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="rendering"/> or <paramref name="options"/> is null.</exception>
+    /// <exception cref="PlatformNotSupportedException">The process is not running on Linux.</exception>
+    /// <exception cref="NotSupportedException">The compositor lacks a required Wayland global.</exception>
+    /// <exception cref="ArgumentException">The Wayland application ID is blank or contains invalid characters.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A clipboard limit or timeout is invalid.</exception>
+    /// <remarks>Wayland decoration modes are requests. The compositor's later configure determines the effective mode; this method does not promise that a requested frame style will be honoured.</remarks>
     public static UiContext CreateContext(UiRendering rendering, UiContextOptions options)
     {
         ArgumentNullException.ThrowIfNull(rendering);
@@ -274,13 +285,12 @@ internal sealed partial class WaylandNativeContext : IUiNativeContext
             ControlCoordinator.DisableRevisionStamp? DisableStamp) before,
         uint key, string? text, EditorKey? action, bool shift)
     {
-        if (!CanRepeatKey(key) || (text is null) == (action is null) || before.Control is not (TextBox or TextEditor)) return;
-        if (!coordinator.IsOrdinaryTextRepeatTarget(before.Control) || coordinator.HasInputInteraction) return;
-        bool levelThreeText = text is not null && before.Control is TextEditor && keymap.HasLevelThreeModifier;
-        if (text is not null && (keymap.HasShortcutModifier && !levelThreeText ||
-            levelThreeText && (keymap.HasAltModifier || keymap.HasSuperModifier))) return;
-        if (before.Control is TextBox { IsReadOnly: true } or TextEditor { IsReadOnly: true } &&
-            (text is not null || action is EditorKey.Backspace or EditorKey.Delete)) return;
+        if (!CanRepeatKey(key) || before.Control is not { } target || !target.AcceptsTextRepeat(text, action)) return;
+        if (!coordinator.IsOrdinaryTextRepeatTarget(target) || coordinator.HasInputInteraction) return;
+        bool acceptsKeymapText = target.AcceptsKeymapText(keymap.HasShortcutModifier, keymap.HasLevelThreeModifier,
+            keymap.HasAltModifier, keymap.HasSuperModifier, out bool usesLevelThree);
+        bool levelThreeText = text is not null && usesLevelThree;
+        if (text is not null && (!acceptsKeymapText || levelThreeText && (keymap.HasAltModifier || keymap.HasSuperModifier))) return;
         if (before.DisableStamp is { IsCurrent: false }) return;
         var after = coordinator.CaptureTextRepeatTarget();
         if (!ReferenceEquals(after.Control, before.Control) || after.AttachmentVersion != before.AttachmentVersion ||
@@ -702,19 +712,31 @@ internal sealed partial class WaylandNativeContext : IUiNativeContext
         RetireSeatInput(ref keyboard, ref keyboardListener, proxy, listener, 0);
     }
     private void RetireSeatInput(ref nint proxySlot, ref nint listenerSlot, nint originalProxy, nint originalListener, uint releaseOpcode)
+        => RetireSeatInput(ref proxySlot, ref listenerSlot, originalProxy, originalListener, releaseOpcode,
+            wl_proxy_get_version,
+            (ref nint value, uint opcode) => Destroy(ref value, opcode),
+            (ref nint value) => Destroy(ref value, false),
+            listeners.Release);
+
+    internal delegate void RefDestroy(ref nint proxy);
+    internal delegate void RefDestroyWithOpcode(ref nint proxy, uint opcode);
+
+    internal static void RetireSeatInput(ref nint proxySlot, ref nint listenerSlot, nint originalProxy, nint originalListener,
+        uint releaseOpcode, Func<nint, uint> getVersion, RefDestroyWithOpcode destroyWithOpcode, RefDestroy destroy,
+        Action<nint> releaseListener)
     {
         nint proxy = originalProxy;
         if (proxy != 0)
         {
-            if (wl_proxy_get_version(proxy) >= 3) Destroy(ref proxy, releaseOpcode);
-            else Destroy(ref proxy, false);
+            if (getVersion(proxy) >= 3) destroyWithOpcode(ref proxy, releaseOpcode);
+            else destroy(ref proxy);
         }
         if (proxy == 0)
         {
             if (proxySlot == originalProxy) proxySlot = 0;
             if (originalListener != 0)
             {
-                listeners.Release(originalListener);
+                releaseListener(originalListener);
                 if (listenerSlot == originalListener) listenerSlot = 0;
             }
         }
@@ -888,14 +910,14 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
             new SurfaceOutput((_, _, output) => Safe(() => { enteredOutputs.Remove(output); UpdateScale(); })));
         shellSurface = Request(context.Wm, 2, WaylandProtocol.XdgSurface, 1, Arg.P(0), Arg.P(surface));
         Listen(shellSurface, new SerialEvent((_, _, serial) => Safe(() => Configure(serial))));
-        toplevel = Request(shellSurface, 1, WaylandProtocol.Toplevel, 1, Arg.P(0));
-        if (toplevel == 0) throw new InvalidOperationException("xdg_toplevel creation failed.");
-        if (window.CreationOptions.Owner is { } owner)
-        {
-            WaylandNativeWindow parent = context.FindWindow(owner)
-                ?? throw new InvalidOperationException("The Wayland owner has no live native toplevel in this context.");
-            Request(toplevel, 1, args: [Arg.P(parent.Toplevel)]);
-        }
+        Func<nint>? resolveParent = window.CreationOptions.Owner is { } owner
+            ? () => (context.FindWindow(owner)
+                ?? throw new InvalidOperationException("The Wayland owner has no live native toplevel in this context.")).Toplevel
+            : null;
+        CreateToplevel(ref toplevel,
+            () => Request(shellSurface, 1, WaylandProtocol.Toplevel, 1, Arg.P(0)),
+            resolveParent,
+            (child, parent) => Request(child, 1, args: [Arg.P(parent)]));
         Listen(toplevel, new ToplevelConfigure((_, _, w, h, states) => Safe(() =>
         {
             pendingWidth = w; pendingHeight = h; pendingMaximised = false; pendingActive = false;
@@ -947,7 +969,7 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
     }
     public void Invalidate() => dirty = true;
     public void NotifyHostedChildGeometryChanged() => nativeChild?.ParentGeometryChanged();
-    public void PrepareStatusBarGeometryChange()
+    public void PrepareWindowMinimumContentSizeChange()
     {
         SendMinimumSize();
     }
@@ -1065,10 +1087,10 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
     {
         if (window.OrdinaryWindow is not { } ordinary ||
             !(pendingClientFrame || decorationProtocolAvailable && requestedFrame != UiFrameMode.Frameless)) return;
-        ValidateStatusBarMinimumSize(ordinary.CreationOptions.MinimumContentWidth, ordinary.CreationOptions.MinimumContentHeight);
+        ValidateWindowMinimumContentSize(ordinary.EffectiveMinimumContentWidth, ordinary.EffectiveMinimumContentHeight);
     }
 
-    public void ValidateStatusBarMinimumSize(double? minimumWidth, double? minimumHeight)
+    public void ValidateWindowMinimumContentSize(double? minimumWidth, double? minimumHeight)
     {
         bool restoredChromeCanOccur = pendingClientFrame ||
             decorationProtocolAvailable && requestedFrame != UiFrameMode.Frameless;
@@ -1145,27 +1167,37 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
         FrameBorder, FrameTitleHeight, EffectiveCaptionLayout, window.CreationOptions.CaptionPolicy);
 
     private void EnsureFrameCallback()
+        => EnsureFrameCallback(ref frameCallback, ref frameListener,
+            () => Request(surface, 3, WaylandProtocol.Callback, 1, Arg.P(0)),
+            candidate => Listen(candidate, new UintEvent(FrameDone)),
+            (candidate, listener) => wl_proxy_add_listener(candidate, listener, 0),
+            (ref nint candidate) => WaylandProtocol.Destroy(ref candidate, false));
+
+    internal delegate void RefDestroy(ref nint proxy);
+
+    internal static void EnsureFrameCallback(ref nint frameCallback, ref nint frameListener, Func<nint> requestCallback,
+        Func<nint, nint> listen, Func<nint, nint, int> addListener, RefDestroy destroy)
     {
         if (frameCallback != 0) return;
-        nint candidate = Request(surface, 3, WaylandProtocol.Callback, 1, Arg.P(0));
+        nint candidate = requestCallback();
         if (candidate == 0) throw new InvalidOperationException("wl_surface frame callback creation failed.");
 
         nint candidateListener = 0;
         bool ownsListener = frameListener == 0;
         try
         {
-            if (ownsListener) candidateListener = Listen(candidate, new UintEvent(FrameDone));
+            if (ownsListener) candidateListener = listen(candidate);
             else
             {
                 candidateListener = frameListener;
-                if (wl_proxy_add_listener(candidate, candidateListener, 0) != 0)
+                if (addListener(candidate, candidateListener) != 0)
                     throw new InvalidOperationException("wl_callback listener registration failed.");
             }
         }
         catch (Exception error)
         {
             Exception? cleanupError = null;
-            try { WaylandProtocol.Destroy(ref candidate, false); }
+            try { destroy(ref candidate); }
             catch (Exception failure) { cleanupError = failure; }
             if (cleanupError is not null)
                 throw new AggregateException("Wayland frame callback reservation failed and cleanup also failed.", error, cleanupError);
@@ -1174,6 +1206,14 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
 
         if (ownsListener) frameListener = candidateListener;
         frameCallback = candidate;
+    }
+
+    internal static void CreateToplevel(ref nint toplevel, Func<nint> create, Func<nint>? resolveParent,
+        Action<nint, nint> setParent)
+    {
+        toplevel = create();
+        if (toplevel == 0) throw new InvalidOperationException("xdg_toplevel creation failed.");
+        if (resolveParent is not null) setParent(toplevel, resolveParent());
     }
 
     private void UpdateCursor()
@@ -1279,16 +1319,11 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
         if (window.OrdinaryWindow?.IsOwnerModalInputBlocked == true)
         {
             window.OrdinaryWindow.RetireToolTipForInput();
-            UpdatePointerRoute(null);
+            UpdatePointerRoute();
             dirty = true;
             return;
         }
-        UiWindow? offeredWindow = VisibleContentWindow;
-        bool menuHandled = offeredWindow?.RouteMenuPointer(UiMenuPointerEvent.Move, default, ContentX, ContentY) == true;
-        bool dropDownHandled = !menuHandled && offeredWindow?.RouteDropDownPointer(DropDownPointerEvent.Move, default, ContentX, ContentY) == true;
-        if (!menuHandled && !dropDownHandled)
-            UpdatePointerRoute(offeredWindow);
-        else window.OrdinaryWindow?.RetireToolTipForInput();
+        UpdatePointerRoute();
         dirty = true;
     });
     internal void PointerLeft() => Safe(() =>
@@ -1297,7 +1332,7 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
         bool modalBlocked = window.OrdinaryWindow?.IsOwnerModalInputBlocked == true;
         bool promptHandled = !modalBlocked && window.OrdinaryWindow?.RoutePromptPointerLeave() == true;
         bool menuHandled = !modalBlocked && !promptHandled && window.OrdinaryWindow?.RouteMenuPointer(UiMenuPointerEvent.Leave, default, 0, 0) == true;
-        bool dropDownHandled = !modalBlocked && !promptHandled && window.OrdinaryWindow?.RouteDropDownPointer(DropDownPointerEvent.Leave, default, 0, 0) == true;
+        bool dropDownHandled = !modalBlocked && !promptHandled && window.OrdinaryWindow?.RoutePopupPointer(DropDownPointerEvent.Leave, default, 0, 0) == true;
         pointerInside = false; enterSerial = 0; pointerContent = false; context.Cursor?.Clear(0, 0);
         if (!modalBlocked && !promptHandled && !menuHandled && !dropDownHandled) window.HandleInput(c => c.PointerLeft());
         if (pendingTitleMove)
@@ -1311,13 +1346,8 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
     {
         int oldButton = FrameButton;
         pointerX = x / 256d; pointerY = y / 256d;
-        bool modalBlocked = window.OrdinaryWindow?.IsOwnerModalInputBlocked == true;
-        UiWindow? offeredWindow = modalBlocked ? null : VisibleContentWindow;
-        bool menuHandled = offeredWindow?.RouteMenuPointer(UiMenuPointerEvent.Move, default, ContentX, ContentY) == true;
-        bool dropDownHandled = !menuHandled && offeredWindow?.RouteDropDownPointer(DropDownPointerEvent.Move, default, ContentX, ContentY) == true;
-        if (menuHandled || dropDownHandled) window.OrdinaryWindow?.RetireToolTipForInput();
         if (pendingTitleMove && (Math.Abs(pointerX - pendingTitleX) > 8 || Math.Abs(pointerY - pendingTitleY) > 8)) BeginTitleMove();
-        if (!menuHandled && !dropDownHandled) UpdatePointerRoute(offeredWindow);
+        UpdatePointerRoute();
         if (pressedButton != 0 || oldButton != FrameButton) dirty = true;
         UpdateCursor();
     });
@@ -1332,33 +1362,38 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
         ? !IsFrameTarget()
         : contentArea.Contains(pointerX, pointerY));
     private bool IsFrameTarget() => IsTitleArea || ResizeEdge() != 0 || FrameButton != 0;
-    private void UpdatePointerRoute(UiWindow? initiallyOfferedWindow)
+    private void UpdatePointerRoute()
     {
-        window.OrdinaryWindow?.MiddleClickPointerMoved(ContentX, ContentY);
-        if (window.OrdinaryWindow?.IsOwnerModalInputBlocked == true)
+        UiWindow? ordinary = window.OrdinaryWindow;
+        if (ordinary?.IsOwnerModalInputBlocked == true)
         {
+            ordinary.MiddleClickPointerMoved(ContentX, ContentY);
             pointerContent = false;
-            window.OrdinaryWindow.RetireToolTipForInput();
+            ordinary.RetireToolTipForInput();
             return;
         }
-        UiWindow? ordinary = window.OrdinaryWindow;
         if (!contentGesture && ordinary?.IsStatusBarBandPoint(ContentX, ContentY) == true)
         {
             pointerContent = false;
-            if (ordinary.RoutePromptPointerMove(ContentX, ContentY)) return;
-            bool alreadyOffered = ReferenceEquals(initiallyOfferedWindow, ordinary) && !ordinary.IsMenuInputBlocked;
-            bool menuHandled = !alreadyOffered && ordinary.RouteMenuPointer(UiMenuPointerEvent.Move, default, ContentX, ContentY);
-            bool dropDownHandled = !alreadyOffered && !menuHandled && ordinary.RouteDropDownPointer(DropDownPointerEvent.Move, default, ContentX, ContentY);
+            ordinary.MiddleClickPointerMoved(ContentX, ContentY);
+            bool overlayHandled = ordinary.RouteOrdinaryPointerMove(ContentX, ContentY,
+                out bool statusPromptHandled, out _);
+            if (statusPromptHandled) return;
             ordinary.RetireToolTipForInput();
-            if (!menuHandled && !dropDownHandled) window.HandleInput(c => c.PointerLeft());
+            if (!overlayHandled) window.HandleInput(c => c.PointerLeft());
             return;
         }
         bool contentHit = PointerHitsContent;
-        if (VisibleContentWindow?.RoutePromptPointerMove(ContentX, ContentY) == true)
+        bool promptHandled = false;
+        bool ordinaryOverlayHandled = VisibleContentWindow is { } contentWindow &&
+            contentWindow.RouteOrdinaryPointerMove(ContentX, ContentY, out promptHandled, out _);
+        if (promptHandled || !ordinaryOverlayHandled) ordinary?.MiddleClickPointerMoved(ContentX, ContentY);
+        if (promptHandled)
         {
             pointerContent = false;
             return;
         }
+        if (ordinaryOverlayHandled) { window.OrdinaryWindow?.RetireToolTipForInput(); return; }
         if (!frameGesture && !nativeFrameGesture && pressedButton == 0 && (contentGesture || contentHit))
         {
             pointerContent = contentHit;
@@ -1400,7 +1435,7 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
         if (button != 0x110) window.OrdinaryWindow?.Coordinator?.InvalidateTextWordClickCandidate();
         if (down) window.OrdinaryWindow?.NoteUserInput(preserveMiddleClick: button == 0x112);
         window.OrdinaryWindow?.RetireToolTipForInput();
-        if (down && button is 0x111 or 0x112) window.OrdinaryWindow?.InvalidatePickerActivation();
+        if (down && button is 0x111 or 0x112) window.OrdinaryWindow?.InvalidatePendingInputActivations();
         if (window.OrdinaryWindow?.IsOwnerModalInputBlocked == true)
         {
             window.OrdinaryWindow.CancelMiddleClickGesture();
@@ -1420,7 +1455,7 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
                 if (ordinary?.RoutePromptPointerUp(ContentX, ContentY, MenuPointerButtonKind.Right) == true) return;
                 bool wasModal = ordinary?.IsMenuInputBlocked == true;
                 if (ordinary?.RouteMenuPointer(UiMenuPointerEvent.Release, new MenuPointerButton(MenuPointerButtonKind.Right), ContentX, ContentY) == true) return;
-                if (ordinary?.RouteDropDownPointer(DropDownPointerEvent.Release, new MenuPointerButton(MenuPointerButtonKind.Right), ContentX, ContentY) == true) return;
+                if (ordinary?.RoutePopupPointer(DropDownPointerEvent.Release, new MenuPointerButton(MenuPointerButtonKind.Right), ContentX, ContentY) == true) return;
                 if (wasModal) return;
                 if (PointerHitsContent && !frameGesture && !nativeFrameGesture && !pendingTitleMove && pressedButton == 0 && spaceKey is null &&
                     ordinary?.TryOpenContextMenu(false, ContentX, ContentY) == true)
@@ -1428,7 +1463,7 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
                 return;
             }
             if (ordinary?.RouteMenuPointer(UiMenuPointerEvent.Press, new MenuPointerButton(MenuPointerButtonKind.Right), ContentX, ContentY) != true)
-                ordinary?.RouteDropDownPointer(DropDownPointerEvent.Press, new MenuPointerButton(MenuPointerButtonKind.Right), ContentX, ContentY);
+                ordinary?.RoutePopupPointer(DropDownPointerEvent.Press, new MenuPointerButton(MenuPointerButtonKind.Right), ContentX, ContentY);
             if (down && ordinary?.IsStatusBarBandPoint(ContentX, ContentY) == true) return;
             return;
         }
@@ -1456,11 +1491,8 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
         {
             if (frameGesture || nativeFrameGesture || pressedButton != 0) return;
             if (!PointerHitsContent) window.OrdinaryWindow?.Coordinator?.InvalidateTextWordClickCandidate();
-            if (VisibleContentWindow?.RoutePromptPointerDown(ContentX, ContentY, primary: true) == true) return;
-            if (VisibleContentWindow?.RouteMenuPointer(UiMenuPointerEvent.Press,
-                new MenuPointerButton(MenuPointerButtonKind.Left), ContentX, ContentY) == true) return;
-            if (VisibleContentWindow?.RouteDropDownPointer(DropDownPointerEvent.Press,
-                new MenuPointerButton(MenuPointerButtonKind.Left), ContentX, ContentY) == true) return;
+            if (VisibleContentWindow is { } contentWindow && contentWindow.RouteOrdinaryPointerDown(ContentX, ContentY,
+                new MenuPointerButton(MenuPointerButtonKind.Left))) return;
             if (window.OrdinaryWindow?.IsDiagnosticsFooterPoint(ContentX, ContentY) == true)
             { window.OrdinaryWindow.Coordinator?.InvalidateTextWordClickCandidate(); return; }
             if (window.OrdinaryWindow?.IsStatusBarBandPoint(ContentX, ContentY) == true)
@@ -1542,11 +1574,8 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
             return;
         }
         if (frameGesture || nativeFrameGesture) { frameGesture = nativeFrameGesture = false; return; }
-        if (window.OrdinaryWindow?.RouteMenuPointer(UiMenuPointerEvent.Release,
-            new MenuPointerButton(MenuPointerButtonKind.Left), ContentX, ContentY) == true) return;
-        if (window.OrdinaryWindow?.RouteDropDownPointer(DropDownPointerEvent.Release,
-            new MenuPointerButton(MenuPointerButtonKind.Left), ContentX, ContentY) == true) return;
-        if (window.OrdinaryWindow?.RoutePromptPointerUp(ContentX, ContentY) == true) return;
+        if (window.OrdinaryWindow?.RouteOrdinaryPointerUp(ContentX, ContentY,
+            new MenuPointerButton(MenuPointerButtonKind.Left)) == true) return;
         if (contentGesture)
         {
             contentGesture = false;
@@ -1573,7 +1602,10 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
         if (axis is 0 or 1 && PointerHitsContent &&
             window.OrdinaryWindow?.IsStatusBarBandPoint(ContentX, ContentY) != true &&
             !frameGesture && !nativeFrameGesture && pressedButton == 0)
-            window.HandleInput(c => c.PointerWheelDistance(ContentX, ContentY, horizontal, vertical, context.Keymap.HasShiftModifier));
+            window.HandleInput(c => c.PointerWheelDistance(ContentX, ContentY, horizontal, vertical,
+                context.Keymap.HasShiftModifier, context.Keymap.HasControlModifier,
+                context.Keymap.HasAltModifier, context.Keymap.HasSuperModifier,
+                nativeEligibility: () => window.OrdinaryWindow!.IsPointerWheelInputCurrent(c)));
     });
     internal void Key(uint key, bool down)
         => Safe(() =>
@@ -1614,6 +1646,9 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
                 return;
             }
             if (context.Keymap.IsReturn(key) && window.OrdinaryWindow?.ConsumeDropDownKeyRelease(DropDownKey.Enter) == true)
+                return;
+            if ((context.Keymap.IsReturn(key) && window.OrdinaryWindow?.ConsumeFormActionKeyRelease(MenuKeyInput.Enter) == true) ||
+                (context.Keymap.IsEscape(key) && window.OrdinaryWindow?.ConsumeFormActionKeyRelease(MenuKeyInput.Escape) == true))
                 return;
             if (spaceKey == key)
             {
@@ -1656,14 +1691,14 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
             (controlDown ? UiKeyModifiers.Control : UiKeyModifiers.None) | (altDown ? UiKeyModifiers.Alt : UiKeyModifiers.None) |
             (superDown ? UiKeyModifiers.Super : UiKeyModifiers.None);
         if (ordinary?.IsOwnerModalInputBlocked == true) { context.ResetCompose(); CancelRepeatForConsumedInput(); return; }
-        if ((context.Keymap.IsLeft(key) || context.Keymap.IsRight(key)) && altDown && !shiftDown && !controlDown && !superDown &&
-            ordinary?.PickerHistoryKeyPressed(repeat: false, modifiers: UiKeyModifiers.Alt, backward: context.Keymap.IsLeft(key)) == true)
+        if ((context.Keymap.IsLeft(key) || context.Keymap.IsRight(key)) &&
+            ordinary?.PickerHistoryKeyPressed(repeat: false, modifiers: dropDownModifiers, backward: context.Keymap.IsLeft(key)) == true)
         { CancelRepeatForConsumedInput(); return; }
         if (ordinary?.RoutePromptKey(menuKey, repeat: false, dropDownModifiers) == true)
         { CancelRepeatForConsumedInput(); return; }
         uint activeKeysym = context.Keymap.KeysymForKey(key);
         if (ordinary is not null && !context.Keymap.HasLevelThreeModifier && activeKeysym is 0x44 or 0x64 &&
-            ordinary.PickerEditShortcutPressed('D', dropDownModifiers, repeat: false))
+            ordinary.PickerEditShortcutPressed(checked((char)activeKeysym), dropDownModifiers, repeat: false))
         { CancelRepeatForConsumedInput(); return; }
         string? translatedText = null;
         string TextForKeyOnce() => translatedText ??= context.TextForInputKey(this, key);
@@ -1688,48 +1723,56 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
             if (ordinary.RouteDropDownKey(dropDownKey, repeat: false, dropDownModifiers))
             { CancelRepeatForConsumedInput(); return; }
         }
-        if (ordinary?.IsMenuInputBlocked == true || ordinary?.IsPromptInputBlocked == true || ordinary?.IsDropDownInputBlocked == true)
+        if (ordinary?.IsMenuInputBlocked == true || ordinary?.IsPromptInputBlocked == true ||
+            ordinary?.IsDropDownInputBlocked == true && !ordinary.CanContinueSuggestionsEditorInput)
         { CancelRepeatForConsumedInput(); return; }
-        bool gridHandled = false;
-        window.HandleInput(c =>
+        EditorKey? focusedKey = context.Keymap.IsTab(key) ? EditorKey.Tab :
+            context.Keymap.IsLeft(key) ? EditorKey.Left : context.Keymap.IsRight(key) ? EditorKey.Right :
+            context.Keymap.IsUp(key) ? EditorKey.Up : context.Keymap.IsDown(key) ? EditorKey.Down :
+            context.Keymap.IsHome(key) ? EditorKey.Home : context.Keymap.IsEnd(key) ? EditorKey.End :
+            context.Keymap.IsReturn(key) ? EditorKey.Enter : context.Keymap.IsEscape(key) ? EditorKey.Escape :
+            context.Keymap.FunctionNumber(key) == 2 ? EditorKey.F2 : null;
+        bool focusedKeyHandled = false;
+        if (focusedKey is EditorKey ownerKey)
+            window.HandleInput(c => focusedKeyHandled = c.HandleFocusedKey(ownerKey, repeat: false,
+                shiftDown || ownerKey == EditorKey.Tab && context.Keymap.IsBackTab(key),
+                controlDown, altDown, superDown, context.Keymap.HasShortcutModifier, ownerOnly: true));
+        if (focusedKeyHandled) { CancelRepeatForConsumedInput(); return; }
+        bool priorityCommandHandled = false;
+        if (context.Keymap.IsReturn(key) || context.Keymap.IsEscape(key))
         {
-            if (context.Keymap.IsTab(key) && ControlCoordinator.IsTabNavigationModifierAllowed(
-                context.Keymap.HasShortcutModifier, context.Keymap.HasAltModifier, context.Keymap.HasSuperModifier))
-                gridHandled = c.DataGridTabPressed(context.Keymap.HasShiftModifier || context.Keymap.IsBackTab(key));
-            else if (!context.Keymap.HasShortcutModifier && !context.Keymap.HasAltModifier)
-            {
-                EditorKey? gridKey = context.Keymap.IsLeft(key) ? EditorKey.Left : context.Keymap.IsRight(key) ? EditorKey.Right :
-                    context.Keymap.IsUp(key) ? EditorKey.Up : context.Keymap.IsDown(key) ? EditorKey.Down :
-                    context.Keymap.IsReturn(key) ? EditorKey.Enter : context.Keymap.IsEscape(key) ? EditorKey.Escape :
-                    context.Keymap.FunctionNumber(key) == 2 ? EditorKey.F2 : null;
-                if (gridKey is EditorKey value) gridHandled = c.DataGridKeyPressed(value, shiftDown, repeat: false);
-            }
-        });
-        if (gridHandled) { CancelRepeatForConsumedInput(); return; }
-        if (ordinary?.IsOwnerModalChild == true && context.Keymap.IsEscape(key) && !shiftDown && !controlDown && !altDown && !superDown)
-        {
-            bool escapePriorityHandled = false;
-            window.HandleInput(c => escapePriorityHandled = c.TabReorderEscapePressed() || c.SplitterEscapePressed());
-            if (escapePriorityHandled) { CancelRepeatForConsumedInput(); return; }
-            if (ordinary?.CloseOwnerModalChildOnEscape(repeat: false, dropDownModifiers) == true)
-            { CancelRepeatForConsumedInput(); return; }
+            window.HandleInput(c => priorityCommandHandled = c.PriorityCommandKeyPressed(
+                context.Keymap.IsReturn(key) ? EditorKey.Enter : EditorKey.Escape, false, shiftDown,
+                context.Keymap.HasControlModifier, context.Keymap.HasAltModifier, context.Keymap.HasSuperModifier));
         }
-        if (ordinary is not null && controlDown && !shiftDown && !altDown && !superDown && !context.Keymap.HasLevelThreeModifier &&
-            activeKeysym is 0x4C or 0x6C && ordinary.PickerEditShortcutPressed('L', UiKeyModifiers.Control, repeat: false))
+        if (priorityCommandHandled) { CancelRepeatForConsumedInput(); return; }
+        if (ordinary is not null && !context.Keymap.HasLevelThreeModifier && activeKeysym is 0x4C or 0x6C &&
+            ordinary.PickerEditShortcutPressed(checked((char)activeKeysym), dropDownModifiers, repeat: false))
+        { CancelRepeatForConsumedInput(); return; }
+        char? controlSymbol = activeKeysym switch
+        {
+            0x2B or 0xFFAB => '+', // plus or keypad Add
+            0x2D or 0xFFAD => '-', // minus or keypad Subtract
+            0x30 or 0xFFB0 => '0', // zero or keypad zero (not keypad Insert)
+            _ => null
+        };
+        if (ordinary is not null && controlSymbol is { } symbol && controlDown && !altDown && !superDown &&
+            !context.Keymap.HasLevelThreeModifier &&
+            ordinary.DispatchControlShortcut(symbol,
+                UiKeyModifiers.Control | (shiftDown ? UiKeyModifiers.Shift : UiKeyModifiers.None), repeat: false))
         { CancelRepeatForConsumedInput(); return; }
         if (ordinary is not null && controlDown && !altDown && !superDown && !context.Keymap.HasLevelThreeModifier &&
             activeKeysym is >= 0x41 and <= 0x5A or >= 0x61 and <= 0x7A)
         {
             UiKeyModifiers letterModifiers = UiKeyModifiers.Control | (shiftDown ? UiKeyModifiers.Shift : UiKeyModifiers.None);
-            if (ordinary.DispatchControlLetterShortcut(checked((char)activeKeysym), letterModifiers, repeat: false))
+            if (ordinary.DispatchControlShortcut(checked((char)activeKeysym), letterModifiers, repeat: false))
             { CancelRepeatForConsumedInput(); return; }
         }
         int namedShortcut = context.Keymap.IsReturn(key) ? 13 :
             context.Keymap.IsEscape(key) ? 14 : context.Keymap.IsBackspace(key) ? 15 : 0;
         if (namedShortcut != 0 && !(namedShortcut == 13 && ordinary?.HasEnterShortcutReleaseDebt == true) &&
             !shiftDown && !controlDown && !altDown && !superDown &&
-            (namedShortcut == 13 && ordinary?.PickerEnterKeyPressed(repeat: false, modifiers: UiKeyModifiers.None) == true ||
-             ordinary?.DispatchFunctionKey(namedShortcut, UiKeyModifiers.None, repeat: false) == true))
+            ordinary?.DispatchFunctionKey(namedShortcut, UiKeyModifiers.None, repeat: false) == true)
         { CancelRepeatForConsumedInput(); return; }
         if ((context.Keymap.IsF10(key) && shiftDown && !controlDown && !altDown && !superDown) ||
             (context.Keymap.IsMenuKey(key) && !controlDown && !altDown && !superDown))
@@ -1762,10 +1805,13 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
             context.CancelTextRepeat(this);
             return;
         }
+        if (context.Keymap.IsReturn(key) && !shiftDown && !controlDown && !altDown && !superDown &&
+            ordinary?.TryHandleDefaultButtonEnter(repeat: false, characterFollows: false) == true)
+        { CancelRepeatForConsumedInput(); return; }
         window.HandleInput(c =>
         {
             if (ordinary is not null && controlDown && !shiftDown && !altDown && !superDown &&
-                !context.Keymap.HasLevelThreeModifier && (c.HasDataGridFocus || c.HasEditorFocus || c.HasTextBoxFocus))
+                !context.Keymap.HasLevelThreeModifier)
             {
                 EditorKey? clipboardKey = context.Keymap.IsCopyKey(key) ? EditorKey.Copy :
                     context.Keymap.IsCutKey(key) ? EditorKey.Cut : context.Keymap.IsPasteKey(key) ? EditorKey.Paste : null;
@@ -1776,14 +1822,24 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
             bool shift = context.Keymap.HasShiftModifier;
             bool super = context.Keymap.HasSuperModifier;
             bool printableEditorLevelThreeText = false;
-            if (c.HasEditorFocus && context.Keymap.HasLevelThreeModifier && !context.Keymap.HasAltModifier &&
-                !context.Keymap.HasSuperModifier)
+            bool keymapTextAccepted = false;
+            bool usesLevelThree = false;
+            if (c.HasTextFocus && context.Keymap.HasLevelThreeModifier)
             {
-                string text = TextForKeyOnce();
-                printableEditorLevelThreeText = text.Length != 0 && !text.Any(char.IsControl) &&
-                    !text.Contains('\u2028') && !text.Contains('\u2029');
+                keymapTextAccepted = c.AcceptsFocusedKeymapText(
+                    context.Keymap.HasShortcutModifier, context.Keymap.HasLevelThreeModifier,
+                    context.Keymap.HasAltModifier, context.Keymap.HasSuperModifier, out usesLevelThree);
+                if (keymapTextAccepted && usesLevelThree && !context.Keymap.HasAltModifier && !context.Keymap.HasSuperModifier)
+                {
+                    string text = TextForKeyOnce();
+                    printableEditorLevelThreeText = text.Length != 0 && !text.Any(char.IsControl) &&
+                        !text.Contains('\u2028') && !text.Contains('\u2029');
+                }
             }
-            if (context.Keymap.IsSelectAllKey(key) && c.ListBoxSelectAllKey(control, context.Keymap.HasAltModifier, super)) return;
+            if (context.Keymap.IsSelectAllKey(key) && c.HandleFocusedKey(EditorKey.SelectAll, repeat: false,
+                shift, control, context.Keymap.HasAltModifier, super, context.Keymap.HasShortcutModifier,
+                allowTextSelectAllFallback: control && !context.Keymap.HasAltModifier && !super &&
+                    !printableEditorLevelThreeText)) return;
             uint pageSymbol = context.Keymap.KeysymForKey(key);
             if ((pageSymbol is 0xFF55 or 0xFF56) && c.KeyboardNavigationKeyPressed(
                 pageSymbol == 0xFF55 ? EditorKey.PageUp : EditorKey.PageDown, isRepeat: false, shiftDown,
@@ -1794,33 +1850,36 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
             if (rangeKey is RangeControlKey rangeAction && c.RouteFocusedRangeKey(
                 rangeAction, false, shiftDown, controlDown, altDown, superDown)) return;
             if (context.Keymap.IsEscape(key) && !shiftDown && !controlDown && !altDown && !superDown &&
-                (c.TabReorderEscapePressed() || c.SplitterEscapePressed())) return;
+                (c.TabReorderEscapePressed() || c.OwnedPointerOperationEscapePressed())) return;
+            if (context.Keymap.IsEscape(key) && !shiftDown && !controlDown && !altDown && !superDown)
+            {
+                if (ordinary?.TryHandleCancelButtonEscape(repeat: false) == true)
+                { CancelRepeatForConsumedInput(); return; }
+                if (ordinary is { IsOwnerModalChild: true } && ordinary.CloseOwnerModalChildOnEscape(repeat: false, dropDownModifiers))
+                { CancelRepeatForConsumedInput(); return; }
+            }
             if (control && !context.Keymap.HasAltModifier && !printableEditorLevelThreeText)
             {
                 bool undoKey = context.Keymap.IsUndoKey(key);
                 bool redoKey = context.Keymap.IsRedoKey(key);
                 if (undoKey || redoKey)
                 {
-                    if (c.HasReadOnlyTextFocus) return;
                     bool redo = redoKey || shift;
                     if (window.OrdinaryWindow?.DispatchUndoRedo(redo) == true)
                     { CancelRepeatForConsumedInput(); return; }
-                    if (c.HasEditorFocus || c.HasTextBoxFocus) c.EditorKeyPressed(redo ? EditorKey.Redo : EditorKey.Undo, shift, control: true);
+                    c.HandleFocusedKey(redo ? EditorKey.Redo : EditorKey.Undo, repeat: false, shift,
+                        control: true, context.Keymap.HasAltModifier, super, shortcut: true);
                     return;
                 }
-                if (c.HasTextBoxFocus)
+                if (!context.Keymap.HasAltModifier && !context.Keymap.HasSuperModifier && c.HasTextFocus)
                 {
                     EditorKey? controlEditKey = context.Keymap.IsLeft(key) ? EditorKey.Left : context.Keymap.IsRight(key) ? EditorKey.Right :
                         context.Keymap.IsHome(key) ? EditorKey.Home : context.Keymap.IsEnd(key) ? EditorKey.End :
                         context.Keymap.IsBackspace(key) ? EditorKey.Backspace : context.Keymap.IsDelete(key) ? EditorKey.Delete : null;
-                    if (controlEditKey is EditorKey controlValue) { c.EditorKeyPressed(controlValue, shiftDown, control: true); return; }
-                    if (context.Keymap.IsSelectAllKey(key)) { c.EditorKeyPressed(EditorKey.SelectAll, shift, control: true); return; }
+                    if (controlEditKey is EditorKey controlValue)
+                    { c.HandleFocusedKey(controlValue, repeat: false, shift, control: true, false, false, shortcut: true); return; }
                     return;
                 }
-                if (!context.Keymap.HasAltModifier && !context.Keymap.HasSuperModifier &&
-                    !context.Keymap.HasLevelThreeModifier && c.HasEditorFocus &&
-                    context.Keymap.IsSelectAllKey(key))
-                { c.EditorKeyPressed(EditorKey.SelectAll, shift, control: true); return; }
             }
             if (context.Keymap.IsTab(key) && !context.Keymap.HasShortcutModifier && c.KeyboardNavigationKeyPressed(EditorKey.Tab, isRepeat: false,
                 context.Keymap.HasShiftModifier, context.Keymap.HasControlModifier, context.Keymap.HasAltModifier,
@@ -1829,79 +1888,70 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
                 c.KeyboardNavigationKeyPressed(context.Keymap.IsLeft(key) ? EditorKey.Left : EditorKey.Right, isRepeat: false,
                     context.Keymap.HasShiftModifier, context.Keymap.HasControlModifier, context.Keymap.HasAltModifier,
                     context.Keymap.HasSuperModifier)) return;
-            else if ((context.Keymap.IsLeft(key) || context.Keymap.IsRight(key) || context.Keymap.IsUp(key) || context.Keymap.IsDown(key)) &&
-                c.RadioArrowPressed(context.Keymap.IsLeft(key) || context.Keymap.IsUp(key), isRepeat: false,
-                    shift: context.Keymap.HasShiftModifier, control: context.Keymap.HasShortcutModifier, alt: context.Keymap.HasAltModifier)) { }
-            else if ((context.Keymap.IsLeft(key) || context.Keymap.IsRight(key) || context.Keymap.IsHome(key) || context.Keymap.IsEnd(key)) &&
-                c.ToolBarNavigationKeyPressed(context.Keymap.IsLeft(key) ? EditorKey.Left : context.Keymap.IsRight(key) ? EditorKey.Right :
-                    context.Keymap.IsHome(key) ? EditorKey.Home : EditorKey.End, isRepeat: false,
-                    shift: context.Keymap.HasShiftModifier, control: context.Keymap.HasControlModifier,
-                    alt: context.Keymap.HasAltModifier, super: context.Keymap.HasSuperModifier)) { }
-            else if ((context.Keymap.IsUp(key) || context.Keymap.IsDown(key) || context.Keymap.IsHome(key) || context.Keymap.IsEnd(key) ||
-                context.Keymap.IsLeft(key) || context.Keymap.IsRight(key)) &&
-                c.CalendarNavigationKey(context.Keymap.IsUp(key) ? EditorKey.Up : context.Keymap.IsDown(key) ? EditorKey.Down :
-                    context.Keymap.IsHome(key) ? EditorKey.Home : context.Keymap.IsEnd(key) ? EditorKey.End :
-                    context.Keymap.IsLeft(key) ? EditorKey.Left : EditorKey.Right,
-                    context.Keymap.HasShiftModifier, context.Keymap.HasControlModifier || context.Keymap.HasSuperModifier, context.Keymap.HasAltModifier)) { }
-            else if (context.Keymap.IsReturn(key) && c.CalendarEnterPressed(isRepeat: false,
-                shift: context.Keymap.HasShiftModifier, control: context.Keymap.HasControlModifier || context.Keymap.HasSuperModifier,
-                alt: context.Keymap.HasAltModifier)) { }
-            else if (context.Keymap.IsReturn(key) && c.CustomControlEnterPressed(isRepeat: false,
-                shift: context.Keymap.HasShiftModifier, control: context.Keymap.HasControlModifier || context.Keymap.HasSuperModifier,
-                alt: context.Keymap.HasAltModifier)) { }
-            else if ((context.Keymap.IsUp(key) || context.Keymap.IsDown(key) || context.Keymap.IsHome(key) || context.Keymap.IsEnd(key) ||
-                context.Keymap.IsLeft(key) || context.Keymap.IsRight(key)) &&
-                c.TreeNavigationKey(context.Keymap.IsUp(key) ? EditorKey.Up : context.Keymap.IsDown(key) ? EditorKey.Down :
-                    context.Keymap.IsHome(key) ? EditorKey.Home : context.Keymap.IsEnd(key) ? EditorKey.End :
-                    context.Keymap.IsLeft(key) ? EditorKey.Left : EditorKey.Right,
-                    context.Keymap.HasShiftModifier, context.Keymap.HasControlModifier, context.Keymap.HasAltModifier, context.Keymap.HasSuperModifier)) { }
-            else if ((context.Keymap.IsUp(key) || context.Keymap.IsDown(key) || context.Keymap.IsHome(key) || context.Keymap.IsEnd(key) ||
-                context.Keymap.IsLeft(key) || context.Keymap.IsRight(key)) &&
-                c.SplitterKeyPressed(context.Keymap.IsUp(key) ? EditorKey.Up : context.Keymap.IsDown(key) ? EditorKey.Down :
-                    context.Keymap.IsHome(key) ? EditorKey.Home : context.Keymap.IsEnd(key) ? EditorKey.End :
-                    context.Keymap.IsLeft(key) ? EditorKey.Left : EditorKey.Right,
-                    shift, control || context.Keymap.HasSuperModifier, context.Keymap.HasAltModifier)) { }
-            else if ((context.Keymap.IsReturn(key) || context.Keymap.IsEscape(key) || context.Keymap.IsUp(key) || context.Keymap.IsDown(key)) &&
-                c.NumericKeyPressed(context.Keymap.IsReturn(key) ? NumericKey.Enter : context.Keymap.IsEscape(key) ? NumericKey.Escape :
-                    context.Keymap.IsUp(key) ? NumericKey.Up : NumericKey.Down, shift, control, context.Keymap.HasAltModifier, super)) { }
-            else if (c.HasTextFocus)
+            else
             {
-                if (context.Keymap.HasShortcutModifier && !printableEditorLevelThreeText)
+                EditorKey? focusedOwnerKey = context.Keymap.IsLeft(key) ? EditorKey.Left : context.Keymap.IsRight(key) ? EditorKey.Right :
+                    context.Keymap.IsUp(key) ? EditorKey.Up : context.Keymap.IsDown(key) ? EditorKey.Down :
+                    context.Keymap.IsHome(key) ? EditorKey.Home : context.Keymap.IsEnd(key) ? EditorKey.End :
+                    context.Keymap.IsReturn(key) ? EditorKey.Enter : context.Keymap.IsEscape(key) ? EditorKey.Escape : null;
+                NativeTextBoxSubmitIntent? submitIntent = focusedOwnerKey == EditorKey.Enter
+                    ? new NativeTextBoxSubmitIntent(false, shiftDown, controlDown, altDown, superDown, controlDown && altDown)
+                    : null;
+                if (focusedOwnerKey is EditorKey ownerKey)
                 {
-                    if (!context.Keymap.HasAltModifier && !context.Keymap.HasSuperModifier && c.HasEditorFocus)
+                    bool handled = c.HandleFocusedKey(ownerKey, out bool submitted, out bool textCommandHandled,
+                        repeat: false, shift, control, context.Keymap.HasAltModifier, super,
+                        context.Keymap.HasShortcutModifier, submitIntent, ownerOnly: false);
+                    if (handled)
+                    {
+                        if (ownerKey == EditorKey.Enter && textCommandHandled && !submitted)
+                            ordinary?.TryHandleDefaultButtonAfterTextEnter(submitted, submitIntent);
+                        return;
+                    }
+                }
+            }
+            if (c.HasTextFocus)
+            {
+                if (context.Keymap.HasShortcutModifier && !(keymapTextAccepted && printableEditorLevelThreeText))
+                {
+                    if (!context.Keymap.HasAltModifier && !context.Keymap.HasSuperModifier)
                     {
                         EditorKey? editorKey = context.Keymap.IsLeft(key) ? EditorKey.Left : context.Keymap.IsRight(key) ? EditorKey.Right :
                             context.Keymap.IsHome(key) ? EditorKey.Home : context.Keymap.IsEnd(key) ? EditorKey.End :
                             context.Keymap.IsBackspace(key) ? EditorKey.Backspace : context.Keymap.IsDelete(key) ? EditorKey.Delete : null;
-                        if (editorKey is EditorKey value) { c.EditorKeyPressed(value, shift, control: true); return; }
+                        if (editorKey is EditorKey value)
+                        { c.HandleFocusedKey(value, repeat: false, shift, control: true, false, super, shortcut: true); return; }
                     }
                     return;
                 }
                 if (context.Keymap.IsBackspace(key))
                 {
                     var repeatBefore = c.CaptureTextRepeatTarget();
-                    c.Backspace();
-                    if (!controlDown && !altDown && !superDown && !context.Keymap.HasLevelThreeModifier)
+                    bool handled = c.HandleFocusedKey(EditorKey.Backspace, repeat: false, shift, control, altDown, super,
+                        context.Keymap.HasShortcutModifier);
+                    if (handled && !controlDown && !altDown && !superDown && !context.Keymap.HasLevelThreeModifier)
                         context.ArmTextRepeat(this, c, repeatBefore, key, null, EditorKey.Backspace, shiftDown);
+                    return;
                 }
-                else if (c.HasTextBoxFocus)
+                EditorKey? editKey = context.Keymap.IsLeft(key) ? EditorKey.Left : context.Keymap.IsRight(key) ? EditorKey.Right :
+                    context.Keymap.IsUp(key) ? EditorKey.Up : context.Keymap.IsDown(key) ? EditorKey.Down :
+                    context.Keymap.IsHome(key) ? EditorKey.Home : context.Keymap.IsEnd(key) ? EditorKey.End :
+                    context.Keymap.IsDelete(key) ? EditorKey.Delete : context.Keymap.IsReturn(key) ? EditorKey.Enter : null;
+                if (editKey is EditorKey editingCommand)
                 {
-                    EditorKey? editKey = context.Keymap.IsLeft(key) ? EditorKey.Left : context.Keymap.IsRight(key) ? EditorKey.Right :
-                        context.Keymap.IsHome(key) ? EditorKey.Home : context.Keymap.IsEnd(key) ? EditorKey.End :
-                        context.Keymap.IsDelete(key) ? EditorKey.Delete : context.Keymap.IsReturn(key) ? EditorKey.Enter : null;
-                    if (editKey is EditorKey value)
-                    {
-                        var repeatBefore = c.CaptureTextRepeatTarget();
-                        NativeTextBoxSubmitIntent? submitIntent = context.Keymap.IsReturn(key)
-                            ? new NativeTextBoxSubmitIntent(false, shiftDown, controlDown, altDown, superDown,
-                                context.Keymap.HasLevelThreeModifier)
-                            : null;
-                        c.EditorKeyPressed(value, shift, control: false, nativeSubmitIntent: submitIntent);
-                        if ((value is EditorKey.Left or EditorKey.Right or EditorKey.Home or EditorKey.End or EditorKey.Delete) &&
-                            !controlDown && !altDown && !superDown && !context.Keymap.HasLevelThreeModifier)
-                            context.ArmTextRepeat(this, c, repeatBefore, key, null, value, shiftDown);
-                        return;
-                    }
+                    var repeatBefore = c.CaptureTextRepeatTarget();
+                    NativeTextBoxSubmitIntent? submitIntent = context.Keymap.IsReturn(key)
+                        ? new NativeTextBoxSubmitIntent(false, shiftDown, controlDown, altDown, superDown,
+                            context.Keymap.HasLevelThreeModifier)
+                        : null;
+                    bool handled = c.HandleFocusedKey(editingCommand, repeat: false, shift, control: false, altDown, super,
+                        context.Keymap.HasShortcutModifier, submitIntent);
+                    if (handled && !controlDown && !altDown && !superDown && !context.Keymap.HasLevelThreeModifier)
+                        context.ArmTextRepeat(this, c, repeatBefore, key, null, editingCommand, shiftDown);
+                    return;
+                }
+                if (c.HasTextBoxFocus)
+                {
                     string text = TextForKeyOnce();
                     if (text.Length != 0)
                     {
@@ -1913,20 +1963,6 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
                 }
                 else
                 {
-                    EditorKey? editKey = context.Keymap.IsLeft(key) ? EditorKey.Left : context.Keymap.IsRight(key) ? EditorKey.Right :
-                        context.Keymap.IsUp(key) ? EditorKey.Up : context.Keymap.IsDown(key) ? EditorKey.Down :
-                        context.Keymap.IsHome(key) ? EditorKey.Home : context.Keymap.IsEnd(key) ? EditorKey.End :
-                        context.Keymap.IsBackspace(key) ? EditorKey.Backspace : context.Keymap.IsDelete(key) ? EditorKey.Delete :
-                        context.Keymap.IsReturn(key) ? EditorKey.Enter : null;
-                    if (editKey is EditorKey value)
-                    {
-                        var repeatBefore = c.CaptureTextRepeatTarget();
-                        c.EditorKeyPressed(value, shift, control: false);
-                        if ((value is EditorKey.Left or EditorKey.Right or EditorKey.Up or EditorKey.Down or EditorKey.Home or EditorKey.End or EditorKey.Delete) &&
-                            !controlDown && !altDown && !superDown && !context.Keymap.HasLevelThreeModifier)
-                            context.ArmTextRepeat(this, c, repeatBefore, key, null, value, shiftDown);
-                        return;
-                    }
                     string text = TextForKeyOnce();
                     if (text.Length != 0 && !text.Any(char.IsControl) && !text.Contains('\u2028') && !text.Contains('\u2029'))
                     {
@@ -1951,7 +1987,7 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
     });
     internal void KeyboardEnter(nint keys) => Safe(() => { context.ResetCompose(); keyboardFocused = true; heldKeys.Clear(); if (window.OrdinaryWindow?.IsOwnerModalInputBlocked != true) { window.HandleInput(c => c.SetKeyboardFocus(true)); window.OrdinaryWindow?.RestoreOwnerModalFocusIfEligible(); } var array = (WaylandProtocol.Array*)keys; for (nuint offset = 0; offset + 4 <= array->Size; offset += 4) heldKeys.Add(*(uint*)((byte*)array->Data + offset)); });
     internal void RestoreKeyboardFocus() => Safe(() => { context.ResetCompose(); keyboardFocused = true; if (window.OrdinaryWindow?.IsOwnerModalInputBlocked != true) { window.HandleInput(c => c.SetKeyboardFocus(true)); window.OrdinaryWindow?.RestoreOwnerModalFocusIfEligible(); } });
-    internal void KeyboardLeave() => Safe(() => { context.ResetCompose(); keyboardFocused = false; context.NativeWindowKeyboardLost(this); window.OrdinaryWindow?.ClearMiddleClickAutoScrollEscapeKeyState(); window.OrdinaryWindow?.ClearPromptKeyReleaseDebtOnKeyboardFocusLoss(); window.OrdinaryWindow?.CancelMenuInput(restoreFocus: false); CancelNativeInput(clearPointer: false, clearKeyboard: true); window.HandleInput(c => c.SetKeyboardFocus(false)); });
+    internal void KeyboardLeave() => Safe(() => { context.ResetCompose(); keyboardFocused = false; context.NativeWindowKeyboardLost(this); window.OrdinaryWindow?.ClearMiddleClickAutoScrollEscapeKeyState(); window.OrdinaryWindow?.ClearPromptKeyReleaseDebtOnKeyboardFocusLoss(); window.OrdinaryWindow?.ClearFormActionKeyDebts(); window.OrdinaryWindow?.CancelMenuInput(restoreFocus: false); CancelNativeInput(clearPointer: false, clearKeyboard: true); window.HandleInput(c => c.SetKeyboardFocus(false)); });
     internal void CancelKeyboard() => KeyboardLeave();
     internal void CancelInput() => Safe(() => CancelNativeInput(clearPointer: true, clearKeyboard: false));
     private void CancelNativeInput(bool clearPointer, bool clearKeyboard)
@@ -2006,10 +2042,10 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
             };
         }
         if (string.IsNullOrEmpty(text) || text.Any(char.IsControl) || text.Contains('\u2028') || text.Contains('\u2029')) return false;
-        bool levelThreeEditorText = target is TextEditor && context.Keymap.HasLevelThreeModifier;
-        if (levelThreeText && !levelThreeEditorText) return false;
-        if (target is TextBox && context.Keymap.HasShortcutModifier) return false;
-        if (context.Keymap.HasShortcutModifier && (!levelThreeEditorText || context.Keymap.HasAltModifier || context.Keymap.HasSuperModifier)) return false;
+        bool acceptsKeymapText = target.AcceptsKeymapText(context.Keymap.HasShortcutModifier,
+            context.Keymap.HasLevelThreeModifier, context.Keymap.HasAltModifier, context.Keymap.HasSuperModifier,
+            out bool usesLevelThree);
+        if (!acceptsKeymapText || levelThreeText && !usesLevelThree) return false;
         return context.Keymap.HasShortcutModifier || text.Length != 1 ||
             text[0] is < '!' or > '~' || !ordinary.HasCharacterShortcut(text[0]);
     }

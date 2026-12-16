@@ -45,4 +45,15 @@
       <Compile Include="$(_GubbQuoteFormBindingFile)" Condition="'$(GubbQuoteFormBindingClass)' != ''" />
     </ItemGroup>
   </Target>
+
+  <Target Name="IncludeExistingQuoteFormBindingsForDesignTime" BeforeTargets="CoreCompile"
+          Condition="'$(DesignTimeBuild)' == 'true' and '$(IsCrossTargetingBuild)' != 'true' and '$(GubbQuoteFormBindingClass)' != ''">
+    <PropertyGroup>
+      <_GubbQuoteFormDesignTimeBindingFile>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'QuoteForm.bindings.g.cs'))</_GubbQuoteFormDesignTimeBindingFile>
+    </PropertyGroup>
+
+    <ItemGroup>
+      <Compile Include="$(_GubbQuoteFormDesignTimeBindingFile)" Condition="Exists('$(_GubbQuoteFormDesignTimeBindingFile)')" />
+    </ItemGroup>
+  </Target>
 </Project>

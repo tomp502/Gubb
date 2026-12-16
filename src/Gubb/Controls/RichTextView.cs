@@ -6,8 +6,23 @@ using Gubb.Ui;
 namespace Gubb.Controls;
 
 /// <summary>A read-only, vertically scrollable view of one formatted paragraph.</summary>
-public sealed class RichTextView : UiElement
+public class RichTextView : UiElement
 {
+    internal override string TestingControlKind => "RichTextView";
+    internal override bool AddFrameworkStyleContribution(UiElement element, StyleResolver.FrameworkStyleContribution contribution)
+    {
+        if (ReferenceEquals(element, this))
+        {
+            contribution.DiscoverLayoutProperties();
+            contribution.Add(FrameworkStyleDefaults.RichTextViewWidth);
+            contribution.Add(FrameworkStyleDefaults.RichTextViewHeight);
+            contribution.Add(FrameworkStyleDefaults.RichTextViewMinHeight);
+        }
+        else if (OwnsScrollPanel(element))
+            contribution.Add(FrameworkStyleDefaults.RichTextViewScrollWidth);
+        return false;
+    }
+
     private readonly ScrollPanel _scrollPanel = new(FrameworkStyleDefaults.RichTextViewViewportHeight);
     private IReadOnlyList<RichTextRun> _runs = Array.AsReadOnly(Array.Empty<RichTextRun>());
     private UiElement _paragraph;
@@ -18,15 +33,42 @@ public sealed class RichTextView : UiElement
     {
         Tag = "div";
         _scrollPanel.VerticalScrollBar.IsTabStop = false;
-        Add(_scrollPanel);
+        AddChild(_scrollPanel);
 
         RichTextRun[] snapshot = SnapshotAndValidate(runs);
         _runs = Array.AsReadOnly(snapshot);
         _paragraph = CreateParagraph(snapshot);
-        _scrollPanel.Content.Add(_paragraph);
+        _scrollPanel.Content.AddChild(_paragraph);
     }
 
     internal bool OwnsScrollPanel(UiElement element) => ReferenceEquals(_scrollPanel, element);
+
+    internal override UiElement? GetLayoutChildHeightOwner(double? definiteContentHeight) =>
+        definiteContentHeight is double height && double.IsFinite(height) && height >= 0 && HasExactLayoutScaffold()
+            ? _scrollPanel
+            : null;
+
+    internal bool OwnsCurrentScrollComposition(ScrollPanel panel) => ReferenceEquals(_scrollPanel, panel) && HasExactLayoutScaffold();
+
+    private bool HasExactLayoutScaffold()
+    {
+        ScrollPanel panel = _scrollPanel;
+        if (IsDisposed || panel.IsDisposed || !ReferenceEquals(panel.Parent, this)) return false;
+        ScrollViewport viewport = panel.Viewport;
+        UiElement? wrapper = viewport.Parent;
+        UiElement content = panel.Content;
+        ScrollBar bar = panel.VerticalScrollBar;
+        return wrapper is not null && !viewport.IsDisposed && !wrapper.IsDisposed && !content.IsDisposed && !bar.IsDisposed &&
+            panel.HorizontalScrollBar is null && panel.InternalChildren.Count == 2 &&
+            ReferenceEquals(panel.InternalChildren[0], wrapper) && ReferenceEquals(panel.InternalChildren[1], bar) &&
+            ReferenceEquals(wrapper.Parent, panel) && wrapper.InternalChildren.Count == 1 &&
+            ReferenceEquals(wrapper.InternalChildren[0], viewport) && ReferenceEquals(viewport.Parent, wrapper) &&
+            viewport.InternalChildren.Count == 1 && ReferenceEquals(viewport.InternalChildren[0], content) &&
+            ReferenceEquals(content.Parent, viewport) && content.InternalChildren.Count == 1 &&
+            ReferenceEquals(content.InternalChildren[0], _paragraph) && ReferenceEquals(_paragraph.Parent, content) &&
+            !_paragraph.IsDisposed && ReferenceEquals(bar.Viewport, viewport) &&
+            bar.Orientation == ScrollBarOrientation.Vertical;
+    }
 
     /// <summary>Gets the immutable snapshot currently displayed by this view.</summary>
     public IReadOnlyList<RichTextRun> Runs
@@ -162,8 +204,8 @@ public sealed class RichTextView : UiElement
                 span.LocalStyle.Set(StyleProperties.Color, foreground);
             if (run.FontSize is double fontSize)
                 span.LocalStyle.Set(StyleProperties.FontSize, fontSize);
-            span.Add(new UiText(run.Text));
-            paragraph.Add(span);
+            span.AddChild(new UiText(run.Text));
+            paragraph.AddChild(span);
         }
         return paragraph;
     }

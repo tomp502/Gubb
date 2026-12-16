@@ -25,6 +25,12 @@ internal sealed class CssCatalogueFileReader
 
     internal string Read(string path, string label) => BoundedSourceFile.Decode(ReadBytes(path, label));
 
+    internal ArraySegment<byte> ReadBinary(string path, string label, int maximumBytes)
+    {
+        if (maximumBytes <= 0 || maximumBytes > MaximumFileBytes) throw new ArgumentOutOfRangeException(nameof(maximumBytes));
+        return ReadBytes(path, label, maximumBytes);
+    }
+
     internal string ReadStrictUtf8(string path, string label)
     {
         ReadOnlySpan<byte> bytes = ReadBytes(path, label).AsSpan();
@@ -54,9 +60,12 @@ internal sealed class CssCatalogueFileReader
         return new CssCatalogueFileReadResult(draft.Text, null, true, draft.HasUtf8Bom);
     }
 
-    private ArraySegment<byte> ReadBytes(string path, string label)
+    private ArraySegment<byte> ReadBytes(string path, string label, int maximumBytes = MaximumFileBytes)
     {
-        ArraySegment<byte> bytes = BoundedSourceFile.Read(path, MaximumFileBytes, $"{label} exceeds the 1 MiB input limit.",
+        string limitMessage = maximumBytes == MaximumFileBytes
+            ? $"{label} exceeds the 1 MiB input limit."
+            : $"{label} exceeds the supported {maximumBytes}-byte input limit.";
+        ArraySegment<byte> bytes = BoundedSourceFile.Read(path, maximumBytes, limitMessage,
             remainingTotalBytes: MaximumTotalBytes - _totalBytes, totalLimitMessage: _totalLimitMessage);
         _totalBytes += bytes.Count;
         return bytes;

@@ -78,12 +78,12 @@ public sealed class TreeViewGuideCaptureAcceptanceTests
         Assert.That(drawing.Icon, Is.Not.Null);
         Assert.That(drawing.IconSlotReserved, Is.True);
 
-        DecodedRasterImage decoded = drawing.Icon!;
+        DecodedRasterImage decoded = drawing.Icon!.Value.Resolve(1, 1);
         var recorder = new FillRecorder();
         frame.Draw(recorder, new LogicalBounds(0, 0, 180, 80));
         Assert.That(recorder.Images.Select(image => image.Image), Does.Contain(decoded));
         Assert.That(recorder.Images.Single(image => ReferenceEquals(image.Image, decoded)).Bounds.Width,
-            Is.EqualTo(Button.IconSlotHeight));
+            Is.EqualTo(FrameworkStyleDefaults.IconSlotHeightValue));
         return recorder.Images.Single(image => ReferenceEquals(image.Image, decoded)).Image;
     }
 
@@ -231,7 +231,7 @@ public sealed class TreeViewGuideCaptureAcceptanceTests
         tree.LocalStyle.Set(StyleProperties.TreeViewBranchHaloColor, new RgbColor(220, 230, 240));
         tree.LocalStyle.Set(StyleProperties.TreeViewBranchLineWidth, 1d);
         foreach (TreeNode node in nodes) tree.AddNode(node);
-        root.Add(tree);
+        root.AddChild(tree);
         InlineTextPreparer prepareInline = (runs, family, size, width, alignment, whiteSpace, weight) =>
             new PreparedInlineTextLayout(new PreparedTextLayout(size, width, 0, Array.Empty<PreparedTextLine>()),
                 new Dictionary<int, IReadOnlyList<LogicalBounds>>());
@@ -273,7 +273,11 @@ public sealed class TreeViewGuideCaptureAcceptanceTests
             bool verticalCenter = false) { }
         public void DrawPreparedText(PreparedTextLayout layout, RgbColor foreground, LogicalBounds bounds, TextAlignment alignment = TextAlignment.Left) { }
         public void DrawEditableTextLine(string text, double fontSize, RgbColor foreground, LogicalBounds bounds, bool showCaret,
-            string? fontFamily = null, FontWeight fontWeight = FontWeight.Normal) { }
+            string? fontFamily, FontWeight fontWeight, RgbColor caretColour, double caretWidth) => throw new NotSupportedException();
+        public void DrawTextEditor(TextEditorGeometry geometry, string text, int anchor, int caret, double scrollX, double scrollY,
+            RgbColor foreground, RgbColor selectionBackground, LogicalBounds bounds, bool hasFocus,
+            TextEditorHighlightingSnapshot? highlightingSnapshot, int caretVisualLine, RgbColor? selectedForeground,
+            RgbColor caretColour, double caretWidth) => throw new NotSupportedException();
 
         private sealed class Scope : IDisposable
         {

@@ -1,6 +1,7 @@
 using System.Reflection;
 using Gubb.Controls;
 using Gubb.Hosting;
+using Gubb.Layout;
 using Gubb.Ui;
 using NUnit.Framework;
 
@@ -71,6 +72,39 @@ public sealed class SampleFormAcceptanceTests
             Button increment = root.Find<Button>("increment")!;
 
             Assert.That(count.Text, Is.EqualTo("Count: 7"));
+            increment.DispatchClick();
+            Assert.That(count.Text, Is.EqualTo("Count: 8"));
+            increment.DispatchClick();
+            Assert.That(count.Text, Is.EqualTo("Count: 9"));
+        });
+    }
+
+    [TestCase("Xaml", 140d, "Gubb.Counter.CounterForm.Xaml.gubb")]
+    [TestCase("Mixed", 150d, "Gubb.Counter.CounterForm.Mixed.gubb")]
+    public void Counter_xaml_and_mixed_forms_load_bind_and_increment(string authoring, double expectedButtonWidth,
+        string expectedResourceName)
+    {
+        Assembly assembly = Assembly.Load("Gubb.Counter.Win32");
+        Type type = assembly.GetType("Gubb.Counter.CounterForm", throwOnError: true)!;
+        Type authoringType = assembly.GetType("Gubb.Counter.CounterAuthoring", throwOnError: true)!;
+        object authoringValue = Enum.Parse(authoringType, authoring);
+        var form = (UiForm)Activator.CreateInstance(type, InstanceMembers, binder: null,
+            args: [null, authoringValue], culture: null)!;
+        string selectedResourceName = (string)typeof(UiForm).GetField("_resourceName", InstanceMembers)!.GetValue(form)!;
+        Assert.That(selectedResourceName, Is.EqualTo(expectedResourceName));
+
+        ShippingBillingBindingAcceptanceTests.RunActualForm(form, window =>
+        {
+            UiInstance root = window.Content.Root.Children.OfType<UiInstance>().Single();
+            Label count = root.Find<Label>("count")!;
+            Button increment = root.Find<Button>("increment")!;
+
+            Assert.That(count.Text, Is.EqualTo("Count: 7"));
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Assert.That(increment.TryGetEffectiveStyle(LayoutProperties.Width, out var width), Is.True);
+            Assert.That(width.Value, Is.EqualTo(LayoutLength.Pixels(expectedButtonWidth)),
+                $"The {authoring} resource must contribute its own button width.");
+
             increment.DispatchClick();
             Assert.That(count.Text, Is.EqualTo("Count: 8"));
             increment.DispatchClick();

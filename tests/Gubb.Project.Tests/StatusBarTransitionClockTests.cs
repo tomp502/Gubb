@@ -1,3 +1,9 @@
+using System.Diagnostics;
+using System.ComponentModel;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Threading;
+using Gubb.Assets;
 using Gubb.Controls;
 using Gubb.Drawing;
 using Gubb.Hosting;
@@ -5,6 +11,9 @@ using Gubb.Layout;
 using Gubb.Styling;
 using Gubb.Themes;
 using Gubb.Ui;
+using Gubb.Hosting.Win32;
+using Gubb.Hosting.Wayland;
+using Gubb.Platform.Win32;
 using NUnit.Framework;
 
 namespace Gubb.Project.Tests;
@@ -12,6 +21,73 @@ namespace Gubb.Project.Tests;
 [TestFixture]
 public sealed class StatusBarTransitionClockTests
 {
+    [Test]
+    public void TextEditor_font_family_picker_uses_renderer_canonical_names_and_refuses_without_mutating_the_editor()
+    {
+        var prepared = new List<(string Family, double Size, FontWeight Weight, bool NeedsBold)>();
+        var preparedGeometryFamilies = new List<string?>();
+        using var fixture = new ManagedWindowFixture(prepareEditor: (text, size, _, _, _, _, fontFamily) =>
+        {
+            preparedGeometryFamilies.Add(fontFamily);
+            return new TextEditorGeometry(size, 10, 5, []);
+        },
+            supportedFontFamilies: ["JetBrains Mono", "Fixture Serif"],
+            prepareEditorFontFamily: (family, size, weight, needsBold) =>
+            {
+                prepared.Add((family, size, weight, needsBold));
+                return family == "Fixture Serif" ? (true, null) : (false, "The renderer face budget is full.");
+            });
+        var editor = new TextEditor { Text = "unchanged text" };
+        editor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        editor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+        editor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(30));
+        editor.LocalStyle.Set(StyleProperties.FontSize, 14d);
+        fixture.Root.AddChild(editor);
+        fixture.Window.Paint();
+        Assert.That(preparedGeometryFamilies, Does.Contain("JetBrains Mono"),
+            "The framework default keeps the existing monospace editor appearance.");
+        editor.Select(2, 4);
+
+        IReadOnlyList<string> families = fixture.Window.GetSupportedTextEditorFontFamilies();
+        Assert.That(families, Is.EqualTo(new[] { "JetBrains Mono", "Fixture Serif" }));
+        Assert.That(prepared, Is.Empty, "Reading the catalogue must not prepare or allocate a font face.");
+        Assert.That(families, Is.InstanceOf<IList<string>>());
+        Assert.That(() => ((IList<string>)families)[0] = "changed", Throws.TypeOf<NotSupportedException>());
+        TextEditorGeometry priorGeometry = editor.AccessibilityGeometry!;
+
+        Assert.That(fixture.Window.TrySetTextEditorFontFamily(editor, "not a renderer family", out string? missingError), Is.False);
+        Assert.That(missingError, Does.Contain("does not report"));
+        Assert.That(prepared, Is.Empty, "An unsupported name must be refused before renderer preparation.");
+
+        Assert.That(fixture.Window.TrySetTextEditorFontFamily(editor, "jetbrains mono", out string? refusal), Is.False);
+        Assert.That(refusal, Is.EqualTo("The renderer face budget is full."));
+        Assert.That(editor.LocalStyle.TryGet(StyleProperties.FontFamily, out string? refusedLocalFamily), Is.False);
+        Assert.That(editor.Text, Is.EqualTo("unchanged text"));
+        Assert.That((editor.SelectionStart, editor.SelectionLength), Is.EqualTo((2, 4)));
+        Assert.That(editor.AccessibilityGeometry, Is.SameAs(priorGeometry));
+
+        Assert.That(fixture.Window.TrySetTextEditorFontFamily(editor, "fixture serif", out string? acceptedError), Is.True);
+        Assert.That(acceptedError, Is.Null);
+        Assert.That(editor.LocalStyle.TryGet(StyleProperties.FontFamily, out string? localFamily), Is.True);
+        Assert.That(localFamily, Is.EqualTo("\"Fixture Serif\""));
+        fixture.Window.Paint();
+        Assert.That(preparedGeometryFamilies[^1], Is.EqualTo("\"Fixture Serif\""),
+            "The successful local request reaches the renderer geometry preparer as one quoted family.");
+        Assert.That(editor.Text, Is.EqualTo("unchanged text"));
+        Assert.That((editor.SelectionStart, editor.SelectionLength), Is.EqualTo((2, 4)));
+        Assert.That(prepared, Is.EqualTo(new[] { ("JetBrains Mono", 14d, FontWeight.Normal, false),
+            ("Fixture Serif", 14d, FontWeight.Normal, false) }));
+        Assert.That(fixture.Window.Coordinator!.HasKeyboardFocus, Is.False,
+            "Changing a font family does not require editor focus.");
+
+        editor.LocalStyle.Clear(StyleProperties.FontFamily);
+        fixture.Window.Paint();
+        Assert.That(preparedGeometryFamilies[^1], Is.EqualTo("JetBrains Mono"),
+            "Clearing the local request returns to the CSS-backed framework default.");
+        Assert.That(editor.Text, Is.EqualTo("unchanged text"));
+        Assert.That((editor.SelectionStart, editor.SelectionLength), Is.EqualTo((2, 4)));
+    }
+
     [Test]
     public void Drawable_status_bar_transition_requests_paint_and_retires_when_the_band_is_removed()
     {
@@ -54,6 +130,276 @@ public sealed class StatusBarTransitionClockTests
         fixture.Window.Paint();
         Assert.That(fixture.Native.LastContinuousRendering, Is.False);
     }
+
+    [Test]
+    public void Status_bar_keyframe_clock_captures_start_midpoint_and_end_colour_before_demand_retires()
+    {
+        using var fixture = new ManagedWindowFixture();
+        fixture.Root.SetStyleSheets([ClockColourAnimationSheet()]);
+        var bar = new StatusBar([new StatusBarPanel("Ready")]);
+        bar.AddClass("clock-band-animation");
+        fixture.Window.SetStatusBar(bar);
+
+        fixture.Window.Paint();
+
+        Assert.That(fixture.Native.LastContinuousRendering, Is.True,
+            "The current status-band keyframe keeps the host paint demand active.");
+        long start = ReadBackgroundAnimationStart(bar);
+        Assert.That(CaptureStatusBarBackground(fixture.Window, bar, start), Is.EqualTo(ClockFrom));
+        Assert.That(CaptureStatusBarBackground(fixture.Window, bar, start + Stopwatch.Frequency / 2),
+            Is.EqualTo(ClockMidpoint));
+        Assert.That(CaptureStatusBarBackground(fixture.Window, bar, start + Stopwatch.Frequency), Is.EqualTo(ClockTo));
+        Assert.That(bar.HasActiveBackgroundColorTransition, Is.False);
+        fixture.Window.Paint();
+        Assert.That(fixture.Native.LastContinuousRendering, Is.False,
+            "The expired status-band keyframe no longer requests continuous frames.");
+
+        fixture.Window.SetStatusBar(null);
+        Assert.That(fixture.Native.LastContinuousRendering, Is.False,
+            "Retiring the animated band clears its host paint demand.");
+    }
+
+    [Test]
+    public void Tool_tip_keyframe_clock_captures_start_midpoint_and_end_colour_then_retires_demand()
+    {
+        using var fixture = new ManagedWindowFixture(syntheticMeasurement: true);
+        fixture.Root.SetStyleSheets([ClockColourAnimationSheet()]);
+        fixture.MainTarget.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(100));
+        var target = new Button("Target");
+        target.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        target.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        target.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(28));
+        fixture.MainTarget.AddChild(target);
+        using IDisposable registration = fixture.Window.RegisterToolTip(target, "Clock tooltip");
+        fixture.Window.Paint();
+        Assert.That(fixture.Window.Coordinator!.TryGetDisplayBounds(target, out LogicalBounds bounds), Is.True);
+
+        fixture.Window.ObserveToolTipPointerMove(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
+        CompletePendingToolTipDelay(fixture.Window);
+        Label label = CurrentToolTipLabel(fixture.Window);
+        long start = ReadBackgroundAnimationStart(label);
+
+        (RgbaColor Colour, bool Active) initial = CaptureToolTipBackground(fixture.Window, label, start);
+        Assert.That(initial.Colour, Is.EqualTo(ClockFrom));
+        Assert.That(initial.Active, Is.True);
+
+        fixture.Window.Paint();
+        Assert.That(fixture.Native.LastContinuousRendering, Is.True,
+            "The drawable tooltip keyframe contributes to the host paint demand.");
+
+        (RgbaColor Colour, bool Active) midpoint = CaptureToolTipBackground(
+            fixture.Window, label, start + Stopwatch.Frequency / 2);
+        Assert.That(midpoint.Colour, Is.EqualTo(ClockMidpoint));
+        Assert.That(midpoint.Active, Is.True);
+
+        (RgbaColor Colour, bool Active) endpoint = CaptureToolTipBackground(
+            fixture.Window, label, start + Stopwatch.Frequency);
+        Assert.That(endpoint.Colour, Is.EqualTo(ClockTo));
+        Assert.That(endpoint.Active, Is.False);
+
+        fixture.Window.Paint();
+        Assert.That(fixture.Native.LastContinuousRendering, Is.False,
+            "The expired tooltip keyframe no longer requests continuous frames.");
+    }
+
+    [Test]
+    public void Tool_tip_width_and_padding_follow_framework_defaults_and_owner_author_rules()
+    {
+        using var fixture = new ManagedWindowFixture(syntheticMeasurement: true);
+        fixture.MainTarget.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(100));
+        var target = new Button("Target");
+        target.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        target.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        target.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(28));
+        fixture.MainTarget.AddChild(target);
+        const string text = "alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima";
+        using IDisposable registration = fixture.Window.RegisterToolTip(target, text);
+
+        Label defaultLabel = ShowToolTip(fixture, target);
+        AssertToolTipLayout(defaultLabel, maxWidth: 320, left: 8, right: 8, StyleOrigin.Framework,
+            fixture.Window, expectedColour: null, expectedOuterWidth: 320);
+        Assert.That(defaultLabel.Text, Is.EqualTo(text));
+
+        RgbColor authorColour = new(23, 51, 79);
+        fixture.Root.SetStyleSheets([ToolTipAuthorSheet(120, 12, 10, authorColour)]);
+        Label authoredLabel = ShowToolTip(fixture, target);
+        AssertToolTipLayout(authoredLabel, maxWidth: 120, left: 12, right: 10, StyleOrigin.Author,
+            fixture.Window, authorColour, expectedOuterWidth: 120);
+        Assert.That(authoredLabel.Text, Is.EqualTo(text));
+
+        fixture.Root.SetStyleSheets([ToolTipAuthorSheet(480, 12, 10, authorColour)]);
+        Label ownerCappedLabel = ShowToolTip(fixture, target);
+        AssertToolTipLayout(ownerCappedLabel, maxWidth: 480, left: 12, right: 10, StyleOrigin.Author,
+            fixture.Window, authorColour, expectedOuterWidth: 320);
+
+        fixture.Root.SetStyleSheets([]);
+        Label resetLabel = ShowToolTip(fixture, target);
+        AssertToolTipLayout(resetLabel, maxWidth: 320, left: 8, right: 8, StyleOrigin.Framework,
+            fixture.Window, expectedColour: null, expectedOuterWidth: 320);
+
+        fixture.MainTarget.RemoveChild(target);
+        fixture.Window.Paint();
+        Assert.That(CaptureVisibleToolTip(fixture.Window), Is.False,
+            "Detaching the registered target must retire its tooltip on the ordinary owner paint.");
+    }
+
+    [Test]
+    public void Tool_tip_registration_unlinks_before_invalidate_failure_and_cannot_retire_same_target_successor()
+    {
+        using var fixture = new ManagedWindowFixture(syntheticMeasurement: true);
+        fixture.MainTarget.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(100));
+        var target = new Button("Target");
+        target.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        target.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        target.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(28));
+        fixture.MainTarget.AddChild(target);
+        IDisposable original = fixture.Window.RegisterToolTip(target, "Original tooltip");
+        fixture.Window.Paint();
+        Assert.That(fixture.Window.Coordinator!.TryGetDisplayBounds(target, out LogicalBounds bounds), Is.True);
+        fixture.Window.ObserveToolTipPointerMove(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
+        CompletePendingToolTipDelay(fixture.Window);
+        Assert.That(CaptureVisibleToolTip(fixture.Window), Is.True,
+            "The registration must own an actual current tooltip overlay before native invalidation is made to fail.");
+
+        var sentinel = new InvalidOperationException("tooltip invalidate sentinel");
+        fixture.Native.NextInvalidateFailure = sentinel;
+        AssertSameException(() => original.Dispose(), sentinel);
+
+        IDisposable successor = fixture.Window.RegisterToolTip(target, "Successor tooltip");
+        Assert.That(() => original.Dispose(), Throws.Nothing);
+        Assert.That(() => fixture.Window.RegisterToolTip(target, "Duplicate tooltip"), Throws.TypeOf<InvalidOperationException>());
+        successor.Dispose();
+        using IDisposable replacement = fixture.Window.RegisterToolTip(target, "Replacement tooltip");
+    }
+
+    [Test]
+    public void Win32AccessibilityTextProjectionUsesTheAuthoredEditorFrameWidth()
+    {
+        using var fixture = new ManagedWindowFixture(syntheticMeasurement: true,
+            prepareEditor: PrepareAccessibilityEditorGeometry);
+        var editor = new TextEditor { Text = "abcd", WordWrap = false };
+        editor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        editor.LocalStyle.Set(LayoutProperties.BoxSizing, LayoutBoxSizing.BorderBox);
+        editor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        editor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(60));
+        editor.LocalStyle.Set(StyleProperties.TextEditorFrameWidth, 5);
+        fixture.Root.AddChild(editor);
+
+        fixture.Window.Paint();
+
+        var projection = new Win32AccessibilityProjection(fixture.Window, new Win32AccessibilityOptions
+        {
+            Names = new Dictionary<UiElement, string> { [editor] = "Exact editor" }
+        });
+        Win32AccessibleSnapshot snapshot = projection.Capture();
+        Win32AccessibleNode document = snapshot.Nodes.Values.Single(node =>
+            node.Role == Win32AccessibleRole.Document && node.Name == "Exact editor");
+        Assert.That(document.Text, Is.Not.Null);
+        Assert.That(document.Text!.Geometry, Is.Not.Null,
+            "The snapshot must carry the geometry prepared during the ordinary paint/layout pass.");
+        Assert.That(document.Text.TextBounds, Is.EqualTo(new LogicalBounds(
+            document.Bounds.X + 5, document.Bounds.Y + 5,
+            document.Bounds.Width - 10, document.Bounds.Height - 10)));
+        Assert.That((document.Text.OriginX, document.Text.OriginY),
+            Is.EqualTo((document.Bounds.X + 5, document.Bounds.Y + 5)));
+    }
+
+    [Test]
+    public void Win32AccessibilityProjectionNamesSameKindTextBoxesAndProtectsTheirValues()
+    {
+        using var fixture = new ManagedWindowFixture(syntheticMeasurement: true);
+        fixture.MainTarget.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(150));
+        TextBox billing = AddAccessibilityTextBox(fixture, "billing@example.test");
+        TextBox shipping = AddAccessibilityTextBox(fixture, "shipping@example.test", isReadOnly: true);
+        TextBox password = AddAccessibilityTextBox(fixture, "secret-value", isPassword: true);
+        fixture.Window.Paint();
+
+        var projection = CreateTextBoxProjection(fixture.Window,
+            (billing, "Billing email"), (shipping, "Shipping email"), (password, "Account password"));
+        Win32AccessibleSnapshot snapshot = projection.Capture();
+        Win32AccessibleNode billingNode = ProjectedTextBox(snapshot, "Billing email");
+        Win32AccessibleNode shippingNode = ProjectedTextBox(snapshot, "Shipping email");
+        Win32AccessibleNode passwordNode = ProjectedTextBox(snapshot, "Account password");
+
+        Assert.That(billingNode.Role, Is.EqualTo(Win32AccessibleRole.Edit));
+        Assert.That(shippingNode.Role, Is.EqualTo(Win32AccessibleRole.Edit));
+        Assert.That(passwordNode.Role, Is.EqualTo(Win32AccessibleRole.Edit));
+        Assert.That(new[] { billingNode.Id, shippingNode.Id, passwordNode.Id }.Distinct().Count(), Is.EqualTo(3));
+        Assert.That(billingNode.Text!.Value, Is.EqualTo("billing@example.test"));
+        Assert.That(shippingNode.Text!.Value, Is.EqualTo("shipping@example.test"));
+        Assert.That(shippingNode.Text.IsReadOnly, Is.True);
+        Assert.That(passwordNode.IsPassword, Is.True);
+        Assert.That(passwordNode.Text, Is.Null, "A password field keeps its name and protected state but exposes no text value.");
+
+        Assert.That(projection.TryAct(shippingNode.Id, Win32AccessibleAction.SetValue, snapshot.DocumentGeneration,
+            textRevision: shippingNode.Text.Revision, value: "blocked@example.test"), Is.False);
+        Assert.That(projection.TryAct(passwordNode.Id, Win32AccessibleAction.SetValue, snapshot.DocumentGeneration,
+            textRevision: password.InputRevision, value: "replacement-secret"), Is.False);
+        Assert.That(shipping.Text, Is.EqualTo("shipping@example.test"));
+        Assert.That(password.Text, Is.EqualTo("secret-value"));
+
+        Assert.That(projection.TryAct(billingNode.Id, Win32AccessibleAction.SetValue, snapshot.DocumentGeneration,
+            textRevision: billingNode.Text.Revision, value: "billing+changed@example.test"), Is.True);
+        Assert.That(billing.Text, Is.EqualTo("billing+changed@example.test"));
+        Assert.That(shipping.Text, Is.EqualTo("shipping@example.test"));
+        Assert.That(password.Text, Is.EqualTo("secret-value"));
+        fixture.Window.Paint();
+        Win32AccessibleNode updatedBilling = ProjectedTextBox(projection.Capture(), "Billing email");
+        Assert.That(updatedBilling.Id, Is.EqualTo(billingNode.Id), "Changing one value keeps that attached field's identity.");
+        Assert.That(updatedBilling.Text!.Value, Is.EqualTo("billing+changed@example.test"));
+    }
+
+    [Test]
+    public void Win32AccessibilityProjectionRejectsDetachedTextBoxIdentityAfterReattach()
+    {
+        using var fixture = new ManagedWindowFixture(syntheticMeasurement: true);
+        fixture.MainTarget.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(80));
+        TextBox field = AddAccessibilityTextBox(fixture, "before@example.test");
+        fixture.Window.Paint();
+        var projection = CreateTextBoxProjection(fixture.Window, (field, "Contact email"));
+        Win32AccessibleNode original = ProjectedTextBox(projection.Capture(), "Contact email");
+        int retiredId = original.Id;
+
+        fixture.MainTarget.RemoveChild(field);
+        fixture.Window.Paint();
+        Win32AccessibleSnapshot detached = projection.Capture();
+        Assert.That(detached.Nodes.ContainsKey(retiredId), Is.False);
+        Assert.That(projection.TryAct(retiredId, Win32AccessibleAction.SetValue, detached.DocumentGeneration,
+            textRevision: original.Text!.Revision, value: "stale@example.test"), Is.False);
+        Assert.That(field.Text, Is.EqualTo("before@example.test"));
+
+        fixture.MainTarget.AddChild(field);
+        fixture.Window.Paint();
+        Win32AccessibleSnapshot reattached = projection.Capture();
+        Win32AccessibleNode current = ProjectedTextBox(reattached, "Contact email");
+        Assert.That(current.Id, Is.Not.EqualTo(retiredId));
+        Assert.That(current.Text!.Value, Is.EqualTo("before@example.test"));
+        Assert.That(projection.TryAct(current.Id, Win32AccessibleAction.SetValue, reattached.DocumentGeneration,
+            textRevision: current.Text.Revision, value: "current@example.test"), Is.True);
+        Assert.That(field.Text, Is.EqualTo("current@example.test"));
+        fixture.Window.Paint();
+        Assert.That(ProjectedTextBox(projection.Capture(), "Contact email").Id, Is.EqualTo(current.Id));
+    }
+
+    private static TextBox AddAccessibilityTextBox(ManagedWindowFixture fixture, string value,
+        bool isPassword = false, bool isReadOnly = false)
+    {
+        var textBox = new TextBox { Text = value, IsPassword = isPassword, IsReadOnly = isReadOnly };
+        textBox.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        textBox.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(220));
+        textBox.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        fixture.MainTarget.AddChild(textBox);
+        return textBox;
+    }
+
+    private static Win32AccessibilityProjection CreateTextBoxProjection(UiWindow window,
+        params (TextBox TextBox, string Name)[] namedTextBoxes) => new(window, new Win32AccessibilityOptions
+        {
+            Names = namedTextBoxes.ToDictionary(item => (UiElement)item.TextBox, item => item.Name)
+        });
+
+    private static Win32AccessibleNode ProjectedTextBox(Win32AccessibleSnapshot snapshot, string name) =>
+        snapshot.Nodes.Values.Single(node => node.Role == Win32AccessibleRole.Edit && node.Name == name);
 
     [Test]
     public void Hidden_status_bar_transition_does_not_request_continuous_paint()
@@ -234,7 +580,7 @@ public sealed class StatusBarTransitionClockTests
         });
         control.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         control.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(20));
-        fixture.Root.Add(control);
+        fixture.Root.AddChild(control);
 
         Assert.That(fixture.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Skipped));
         Assert.That(control.CaptureCount, Is.EqualTo(1), "The change must happen during drawing capture.");
@@ -303,10 +649,1302 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(fixture.Native.AccessibilityChangeCount, Is.EqualTo(accessibilityChanges + 1));
     }
 
+    [Test]
+    public void Fixed_context_uses_the_validated_theme_snapshot_after_the_input_list_changes()
+    {
+        StyleSheet light = SuppliedThemes.GubbLight;
+        StyleSheet dark = SuppliedThemes.GubbDark;
+        var backing = new List<StyleSheet> { light };
+        var supplied = new CountingStyleSheetList(backing);
+        var options = new UiContextOptions(UiExitMode.Explicit)
+        {
+            Theme = new UiThemeOptions { Mode = UiThemeMode.Fixed, FixedStyleSheets = supplied }
+        };
+
+        StyleSheet[] snapshot = UiContext.ValidateOptions(options)!;
+        Assert.That(snapshot, Has.Length.EqualTo(1));
+        Assert.That(snapshot[0], Is.SameAs(light));
+        Assert.That(supplied.EnumerationCount, Is.EqualTo(1));
+
+        backing[0] = dark;
+        var native = new FakeNativeContext(UiSystemAppearance.Unavailable);
+        using var context = UiContext.CreateWithNative(() => native,
+            new UiRendering(new FakeRenderFactory()), options, snapshot);
+        using var root = new UiRoot();
+        using var window = context.OpenWindow(UiContent.Automatic(root), new UiWindowOptions("fixed snapshot", 320, 240));
+
+        Assert.That(root.ThemeStyleSheets, Has.Count.EqualTo(1));
+        Assert.That(root.ThemeStyleSheets[0], Is.SameAs(light),
+            "The opened root must receive the copied validated list, not the caller's later mutation.");
+        Assert.That(supplied.EnumerationCount, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void Public_hosts_reject_null_fixed_theme_entries_before_platform_admission()
+    {
+        var options = new UiContextOptions(UiExitMode.Explicit)
+        {
+            Theme = new UiThemeOptions
+            {
+                Mode = UiThemeMode.Fixed,
+                FixedStyleSheets = new StyleSheet[] { null! }
+            }
+        };
+        var rendering = new UiRendering(new FakeRenderFactory());
+
+        Assert.Throws<ArgumentException>(() => Win32Hosting.CreateContext(rendering, options));
+        Assert.Throws<ArgumentException>(() => WaylandHosting.CreateContext(rendering, options));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Native_setup_failure_disposes_the_acquired_context_once(bool disposeAlsoFails)
+    {
+        var appearanceFailure = new InvalidOperationException("system appearance read sentinel");
+        var disposeFailure = new InvalidOperationException("native disposal sentinel");
+        var native = new FakeNativeContext(UiSystemAppearance.Unavailable)
+        {
+            AppearanceReadFailure = appearanceFailure,
+            DisposeFailure = disposeAlsoFails ? disposeFailure : null
+        };
+        int factoryCalls = 0;
+
+        Exception? observed = Assert.Catch(() => UiContext.CreateWithNative(() =>
+        {
+            factoryCalls++;
+            return native;
+        }, new UiRendering(new FakeRenderFactory()), new UiContextOptions(UiExitMode.Explicit), null));
+
+        Assert.That(factoryCalls, Is.EqualTo(1));
+        Assert.That(native.DisposeCount, Is.EqualTo(1));
+        Assert.That(native.OpenCount, Is.Zero);
+        Assert.That(native.HasPendingCleanup, Is.False);
+        Assert.That(native.RetainCount, Is.Zero);
+        if (!disposeAlsoFails)
+        {
+            Assert.That(observed, Is.SameAs(appearanceFailure));
+            return;
+        }
+
+        Assert.That(observed, Is.TypeOf<AggregateException>());
+        var aggregate = (AggregateException)observed!;
+        Assert.That(aggregate.InnerExceptions, Has.Count.EqualTo(2));
+        Assert.That(aggregate.InnerExceptions[0], Is.SameAs(appearanceFailure));
+        Assert.That(aggregate.InnerExceptions[1], Is.SameAs(disposeFailure));
+    }
+
+    [Test]
+    public void FileBrowserIconSessionIsRetiredWhenClosedSubscriberThrowsAndIgnoresLateCallbacks()
+    {
+        string directory = Directory.CreateTempSubdirectory("gubb-file-browser-icons-").FullName;
+        var closedFailure = new InvalidOperationException("closed subscriber failure");
+        ManagedWindowFixture? fixture = null;
+        bool callbackFailureObserved = false;
+        try
+        {
+            File.WriteAllText(Path.Combine(directory, "sample.txt"), "file");
+
+            var native = new FakeIconNativeWindow();
+            fixture = new ManagedWindowFixture(nativeWindow: native, supportsRasterImages: true);
+            var browser = UiFileBrowser.CreateOwnedBrowser();
+            browser.Navigate(directory);
+            fixture.MainTarget.AddChild(browser);
+
+            int rowsChanged = 0;
+            browser.RowsChanged += () => rowsChanged++;
+            fixture.Window.Closed += (_, _) => throw closedFailure;
+
+            fixture.Window.MountFileBrowser(browser);
+            Assert.That(SpinWait.SpinUntil(() => native.Posts.HasPending, TimeSpan.FromSeconds(5)), Is.True,
+                "The initial directory listing should post through the existing window queue.");
+            native.DrainPostedCallbacks(fixture.Window);
+
+            var fileRow = browser.CurrentRows.Single(row => !row.Entry.IsDirectory);
+            Assert.That(fileRow.Entry.Name, Is.EqualTo("sample.txt"));
+            ListBox list = UiNode.EnumerateAllElements(browser).OfType<ListBox>().Single();
+            Assert.That(list.TryGetAccessibilityRow(fileRow.Row, out Button fileButton), Is.True);
+            Assert.That(native.SessionCreateCount, Is.EqualTo(1));
+            Assert.That(native.Session.FileCallbacks, Has.Count.EqualTo(1));
+            Assert.That(fileButton.ListRowImage, Is.Null);
+            int rowsBeforeClose = rowsChanged;
+
+            fixture.Window.RequestClose();
+            AssertSameException(fixture.Context.ThrowIfCallbackFailed, closedFailure);
+            callbackFailureObserved = true;
+
+            Assert.That(fixture.Window.State, Is.EqualTo(UiWindowState.Closed));
+            Assert.That(fixture.Root.OwnerThreadId, Is.Null);
+            Assert.That(browser.OwnerThreadId, Is.Null);
+            Assert.That(native.Session.DisposeCount, Is.EqualTo(1));
+
+            native.Session.CompleteFile(0, new DecodedRasterImage(1, 1, [1, 2, 3, 255]));
+
+            Assert.That(native.Posts.HasPending, Is.False);
+            Assert.That(native.SessionCreateCount, Is.EqualTo(1));
+            Assert.That(native.Session.DisposeCount, Is.EqualTo(1));
+            Assert.That(rowsChanged, Is.EqualTo(rowsBeforeClose));
+            Assert.That(fileButton.ListRowImage, Is.Null,
+                "A callback retained by the retired native session must not update its former row.");
+        }
+        finally
+        {
+            try
+            {
+                if (fixture is not null)
+                {
+                    try { fixture.Window.Dispose(); }
+                    finally
+                    {
+                        try { fixture.Context.Dispose(); }
+                        catch (Exception error) when (callbackFailureObserved && ReferenceEquals(error, closedFailure)) { }
+                        finally { fixture.Root.Dispose(); }
+                    }
+                }
+            }
+            finally
+            {
+                if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
+    [Test]
+    [Platform("Win")]
+    [Apartment(ApartmentState.STA)]
+    [Explicit("Opens real Win32 windows; run only in a selected native acceptance session.")]
+    [NonParallelizable]
+    public void ReentrantNativeButtonPressKeepsNewPointerCaptureUntilItsRelease()
+    {
+        using var fixture = new Win32NativeMessageFixture("reentrant native pointer capture");
+        var first = CreateNativeMessageButton("First");
+        var second = CreateNativeMessageButton("Second");
+        fixture.Root.AddChild(first);
+        fixture.Root.AddChild(second);
+        fixture.Paint();
+
+        int firstClicks = 0, secondClicks = 0;
+        first.Click += (_, _) =>
+        {
+            firstClicks++;
+            SendMouse(fixture, WmLeftButtonDown, MkLeftButton, fixture.ContentPoint(second));
+        };
+        second.Click += (_, _) => secondClicks++;
+        Assert.That(GetFocus(), Is.EqualTo(fixture.Handle), "The opened native window must own real thread focus before this message route.");
+        Assert.That(GetCapture(), Is.EqualTo(IntPtr.Zero), "The test must begin without another HWND's mouse capture.");
+
+        nint firstPoint = fixture.ContentPoint(first);
+        SendMouse(fixture, WmLeftButtonDown, MkLeftButton, firstPoint);
+        Assert.That(GetFocus(), Is.EqualTo(fixture.Handle));
+        Assert.That(GetCapture(), Is.EqualTo(fixture.Handle));
+        Assert.That(first.IsPressed, Is.True);
+
+        SendMouse(fixture, WmLeftButtonUp, 0, firstPoint);
+        fixture.Window.ThrowIfCallbackFailed();
+        Assert.That(firstClicks, Is.EqualTo(1));
+        Assert.That(secondClicks, Is.Zero);
+        Assert.That(second.IsPressed, Is.True, "The nested native down must leave the successor button pressed after the outer up returns.");
+        Assert.That(GetCapture(), Is.EqualTo(fixture.Handle), "The nested press owns capture after the outer release completes.");
+
+        SendMouse(fixture, WmMouseMove, MkLeftButton, PackClientPoint(-12, -9));
+        SendMouse(fixture, WmMouseMove, MkLeftButton, fixture.ContentPoint(second));
+        Assert.That(GetCapture(), Is.EqualTo(fixture.Handle));
+        SendMouse(fixture, WmLeftButtonUp, 0, fixture.ContentPoint(second));
+        Assert.That(secondClicks, Is.EqualTo(1));
+        Assert.That(second.IsPressed, Is.False);
+        Assert.That(GetCapture(), Is.EqualTo(IntPtr.Zero));
+
+        int firstClicksBeforeCaptureLoss = firstClicks;
+        SendMouse(fixture, WmLeftButtonDown, MkLeftButton, firstPoint);
+        Assert.That(GetCapture(), Is.EqualTo(fixture.Handle));
+        Assert.That(ReleaseCapture(), Is.True, "ReleaseCapture must retire this test window's real capture.");
+        Assert.That(GetCapture(), Is.EqualTo(IntPtr.Zero));
+        SendMouse(fixture, WmLeftButtonUp, 0, firstPoint);
+        Assert.That(firstClicks, Is.EqualTo(firstClicksBeforeCaptureLoss), "Capture loss must retire the press without invoking the button.");
+        Assert.That(GetCapture(), Is.EqualTo(IntPtr.Zero));
+    }
+
+    [Test]
+    [Platform("Win")]
+    [Apartment(ApartmentState.STA)]
+    [Explicit("Opens real Win32 windows; run only in a selected native acceptance session.")]
+    [NonParallelizable]
+    public void ContextMenuPressReleasedOverStatusBandRetiresCaptureWithoutInvokingActions()
+    {
+        using var fixture = new Win32NativeMessageFixture("menu status-band pointer capture");
+        var target = CreateNativeMessageButton("Menu target");
+        var underlying = CreateNativeMessageButton("Underlying action");
+        fixture.Root.AddChild(target);
+        fixture.Root.AddChild(underlying);
+        int providerCalls = 0, menuActions = 0, underlyingActions = 0;
+        underlying.Click += (_, _) => underlyingActions++;
+        Assert.That(fixture.Window.SetStatusBar(new StatusBar([new StatusBarPanel("Ready")]),
+            UiStatusBarEdge.Bottom, thickness: 32), Is.Null);
+        fixture.Paint();
+
+        using IDisposable registration = fixture.Window.RegisterContextMenu(target, () =>
+        {
+            providerCalls++;
+            return [new UiMenuAction("Run menu action", true, () => menuActions++)];
+        });
+        Assert.That(GetFocus(), Is.EqualTo(fixture.Handle), "The native menu route requires actual focus on its host HWND.");
+        Assert.That(GetCapture(), Is.EqualTo(IntPtr.Zero), "The menu route must begin with no active native capture.");
+
+        nint targetPoint = fixture.ContentPoint(target);
+        SendMouse(fixture, WmRightButtonDown, MkRightButton, targetPoint);
+        SendMouse(fixture, WmRightButtonUp, 0, targetPoint);
+        fixture.Paint();
+        Assert.That(providerCalls, Is.EqualTo(1));
+        Assert.That(GetCapture(), Is.EqualTo(IntPtr.Zero), "The opening right-up is consumed and an idle menu releases native pointer capture.");
+
+        ContextMenuSession session = ReadActiveContentMenu(fixture.Window);
+        Assert.That(session.TryGetTestingSnapshot(out PopupMenuTestingSnapshot? snapshot), Is.True);
+        PopupMenuTestingRow row = snapshot!.Rows.Single(item => item.Label == "Run menu action");
+        Assert.That(row.Enabled, Is.True);
+        nint menuItemPoint = fixture.ContentPoint(row.Bounds.X + row.Bounds.Width / 2, row.Bounds.Y + row.Bounds.Height / 2);
+        SendMouse(fixture, WmLeftButtonDown, MkLeftButton, menuItemPoint);
+        Assert.That(GetCapture(), Is.EqualTo(fixture.Handle), "The actual menu-row press must retain the host HWND capture.");
+        Assert.That(menuActions, Is.Zero);
+        Assert.That(underlyingActions, Is.Zero);
+
+        UiGeometrySnapshot geometry = fixture.Window.CachedTestingGeometry
+            ?? throw new InvalidOperationException("The native window has not published current geometry.");
+        LogicalBounds statusBand = geometry.StatusBarBounds;
+        Assert.That(statusBand.Height, Is.GreaterThan(0));
+        nint statusPoint = fixture.ContentPoint(statusBand.X + statusBand.Width / 2,
+            statusBand.Y + statusBand.Height / 2);
+        SendMouse(fixture, WmMouseMove, MkLeftButton, statusPoint);
+        Assert.That(GetCapture(), Is.EqualTo(fixture.Handle));
+        SendMouse(fixture, WmLeftButtonUp, 0, statusPoint);
+        Assert.That(menuActions, Is.Zero, "Releasing the menu-row gesture over the status band must not invoke its action.");
+        Assert.That(underlyingActions, Is.Zero, "The modal menu gesture must not fall through to content beneath the status band.");
+        Assert.That(GetCapture(), Is.EqualTo(IntPtr.Zero), "The completed gesture must retire this window's native capture.");
+
+        if (fixture.Window.IsMenuInputBlocked)
+        {
+            Assert.That(GetFocus(), Is.EqualTo(fixture.Handle));
+            SendKey(fixture.Handle, WmKeyDown, VkEscape, KeyDownLParam);
+            SendKey(fixture.Handle, WmKeyUp, VkEscape, KeyUpLParam);
+        }
+        Assert.That(fixture.Window.IsMenuInputBlocked, Is.False);
+        nint underlyingPoint = fixture.ContentPoint(underlying);
+        SendMouse(fixture, WmLeftButtonDown, MkLeftButton, underlyingPoint);
+        Assert.That(GetCapture(), Is.EqualTo(fixture.Handle));
+        SendMouse(fixture, WmLeftButtonUp, 0, underlyingPoint);
+        Assert.That(underlyingActions, Is.EqualTo(1), "A fresh ordinary content click must work after the menu closes.");
+        Assert.That(menuActions, Is.Zero);
+        Assert.That(GetCapture(), Is.EqualTo(IntPtr.Zero));
+    }
+
+    [Test]
+    [Platform("Win")]
+    [Apartment(ApartmentState.STA)]
+    [Explicit("Opens real Win32 windows; run only in a selected native acceptance session.")]
+    [NonParallelizable]
+    public void PromptEscapeReleaseDebtIgnoresUnrelatedKeyUpAndClearsOnMatchingKeyUp()
+    {
+        using var fixture = new Win32NativeMessageFixture("prompt escape release debt", syntheticMeasurement: true);
+        Assert.That(GetFocus(), Is.EqualTo(fixture.Handle), "The native prompt-key route requires actual focus on its host HWND.");
+        Assert.That(GetCapture(), Is.EqualTo(IntPtr.Zero));
+        var completed = new List<string>();
+        UiPromptOptions options = PromptOptions();
+        Assert.That(fixture.Window.TryShowPrompt(options, completed.Add), Is.EqualTo(UiPromptStartResult.Started));
+        fixture.Paint();
+        Assert.That(fixture.Window.IsPromptInputBlocked, Is.True);
+
+        SendKey(fixture.Handle, WmKeyDown, VkEscape, KeyDownLParam);
+        Assert.That(completed, Is.EqualTo(new[] { "cancel" }));
+        Assert.That(fixture.Window.IsPromptInputBlocked, Is.False);
+        Assert.That(fixture.Window.RoutePromptKey(MenuKeyInput.Escape, repeat: false, UiKeyModifiers.None), Is.True,
+            "The cancelled prompt must retain its Escape release debt after retiring its overlay.");
+
+        SendKey(fixture.Handle, WmKeyUp, VkA, KeyUpLParam);
+        Assert.That(fixture.Window.RoutePromptKey(MenuKeyInput.Escape, repeat: true, UiKeyModifiers.None), Is.True,
+            "An unrelated key-up must not clear the outstanding Escape debt.");
+        SendKey(fixture.Handle, WmKeyDown, VkEscape, RepeatKeyDownLParam);
+        Assert.That(completed, Has.Count.EqualTo(1), "A repeated Escape-down after dismissal must not complete the prompt twice.");
+
+        SendKey(fixture.Handle, WmKeyUp, VkEscape, KeyUpLParam);
+        Assert.That(fixture.Window.RoutePromptKey(MenuKeyInput.Escape, repeat: false, UiKeyModifiers.None), Is.False,
+            "The matching Escape-up must clear the retired prompt's release debt.");
+
+        Assert.That(GetFocus(), Is.EqualTo(fixture.Handle));
+        Assert.That(fixture.Window.TryShowPrompt(options, completed.Add), Is.EqualTo(UiPromptStartResult.Started));
+        fixture.Paint();
+        SendKey(fixture.Handle, WmKeyDown, VkEscape, KeyDownLParam);
+        Assert.That(completed, Is.EqualTo(new[] { "cancel", "cancel" }), "A fresh prompt must accept a normal Escape after the matching key-up.");
+        SendKey(fixture.Handle, WmKeyUp, VkEscape, KeyUpLParam);
+        Assert.That(fixture.Window.IsPromptInputBlocked, Is.False);
+    }
+
+    [Test]
+    [Platform("Win")]
+    [Apartment(ApartmentState.STA)]
+    [Explicit("Opens real Win32 windows; run only in a selected native acceptance session.")]
+    [NonParallelizable]
+    public void Win32GdiTextBoxCaretDamageMatchesFullRepaintAcrossExposeAndResize()
+    {
+        using var fixture = new Win32NativeMessageFixture("native GDI caret repaint", useGdiRendering: true);
+        var editor = new TextBox { Text = "caret damage" };
+        editor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        editor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(220));
+        editor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(36));
+        fixture.Root.AddChild(editor);
+        fixture.Paint();
+
+        GdiRenderSession renderer = ReadGdiRenderSession(fixture.Window);
+        Assert.That(NativeMethods.GetClientRect(fixture.Handle, out NativeMethods.Rect initialClient), Is.True);
+        int initialWidth = initialClient.Right - initialClient.Left;
+        int initialHeight = initialClient.Bottom - initialClient.Top;
+        Assert.That(initialWidth, Is.GreaterThan(0));
+        Assert.That(initialHeight, Is.GreaterThan(0));
+        Assert.That(fixture.Window.Coordinator!.TryGetDisplayBounds(editor, out LogicalBounds initialBounds), Is.True);
+        Assert.That(initialBounds.Width, Is.EqualTo(220).Within(0.01));
+        Assert.That(initialBounds.Height, Is.EqualTo(36).Within(0.01));
+        AssertFullPaint(renderer, initialWidth, initialHeight);
+
+        _ = NativeMethods.SetFocus(fixture.Handle);
+        nint editorPoint = fixture.ContentPoint(editor);
+        SendMouse(fixture, WmMouseMove, 0, editorPoint);
+        SendMouse(fixture, WmLeftButtonDown, MkLeftButton, editorPoint);
+        SendMouse(fixture, WmLeftButtonUp, 0, editorPoint);
+        fixture.Paint();
+        Assert.That(GetFocus(), Is.EqualTo(fixture.Handle));
+        Assert.That(fixture.Window.Coordinator.CaptureKeyboardFocus().Control, Is.SameAs(editor));
+        int oldCaret = editor.Caret;
+        Assert.That(editor.Geometry.TryLocate(oldCaret, out _, out double oldCaretX, out _, out _), Is.True,
+            "The focused TextBox must publish the old caret's measured text geometry.");
+        uint[] beforeMove = CaptureClientPixels(fixture.Handle, initialWidth, initialHeight);
+
+        SendKey(fixture.Handle, WmKeyDown, 0x25, KeyDownLParam);
+        SendKey(fixture.Handle, WmKeyUp, 0x25, KeyUpLParam);
+        Assert.That(editor.Caret, Is.Not.EqualTo(oldCaret), "The native Left key must move the focused TextBox caret.");
+        fixture.Paint();
+        Assert.That(editor.Geometry.TryLocate(editor.Caret, out _, out double newCaretX, out _, out _), Is.True,
+            "The moved caret must have current measured text geometry.");
+        Assert.That(newCaretX, Is.Not.EqualTo(oldCaretX), "The Left key must move the caret along the measured line.");
+        Assert.That(renderer.LastDamageReplayCount, Is.GreaterThan(0), "A caret-only frame must replay clipped GDI damage.");
+        Assert.That(renderer.LastDamagePixelArea, Is.GreaterThan(0).And.LessThan((long)initialWidth * initialHeight / 16),
+            "The admitted dirty rectangle must remain a small part of the client surface.");
+        uint[] partialPixels = CaptureClientPixels(fixture.Handle, initialWidth, initialHeight);
+        int changedPixels = 0, left = initialWidth, top = initialHeight, right = 0, bottom = 0;
+        for (int y = 0; y < initialHeight; y++)
+        for (int x = 0; x < initialWidth; x++)
+            if (beforeMove[y * initialWidth + x] != partialPixels[y * initialWidth + x])
+            {
+                changedPixels++;
+                left = Math.Min(left, x); top = Math.Min(top, y);
+                right = Math.Max(right, x + 1); bottom = Math.Max(bottom, y + 1);
+            }
+        Assert.That(changedPixels, Is.GreaterThan(0), "The actual HWND client pixels must show the caret move.");
+        Assert.That((long)(right - left) * (bottom - top), Is.LessThan((long)initialWidth * initialHeight / 16),
+            "Changed client pixels must stay local to the old/new caret ink.");
+
+        fixture.Paint();
+        AssertFullPaint(renderer, initialWidth, initialHeight);
+        uint[] fullReference = CaptureClientPixels(fixture.Handle, initialWidth, initialHeight);
+        Assert.That(partialPixels, Is.EqualTo(fullReference),
+            "The same caret state after full repaint must match the pixels presented by clipped replay.");
+
+        fixture.Paint(); // InvalidateRect + UpdateWindow exercise an ordinary full-client exposure repaint.
+        AssertFullPaint(renderer, initialWidth, initialHeight);
+        Assert.That(CaptureClientPixels(fixture.Handle, initialWidth, initialHeight), Is.EqualTo(fullReference));
+
+        const uint resizeFlags = 0x0002 | 0x0004 | 0x0010; // SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE
+        Assert.That(NativeMethods.SetWindowPos(fixture.Handle, 0, 0, 0, initialWidth + 32, initialHeight + 24, resizeFlags), Is.True);
+        fixture.Paint();
+        Assert.That(NativeMethods.GetClientRect(fixture.Handle, out NativeMethods.Rect resizedClient), Is.True);
+        int resizedWidth = resizedClient.Right - resizedClient.Left;
+        int resizedHeight = resizedClient.Bottom - resizedClient.Top;
+        Assert.That(resizedWidth, Is.GreaterThan(initialWidth));
+        Assert.That(resizedHeight, Is.GreaterThan(initialHeight));
+        AssertFullPaint(renderer, resizedWidth, resizedHeight);
+        Assert.That(NativeMethods.SetWindowPos(fixture.Handle, 0, 0, 0, initialWidth, initialHeight, resizeFlags), Is.True);
+        fixture.Paint();
+        AssertFullPaint(renderer, initialWidth, initialHeight);
+        Assert.That(fixture.Window.Coordinator.TryGetDisplayBounds(editor, out LogicalBounds restoredBounds), Is.True);
+        Assert.That(restoredBounds, Is.EqualTo(initialBounds), "Restoring the client size must restore the same editor geometry.");
+        Assert.That(CaptureClientPixels(fixture.Handle, initialWidth, initialHeight), Is.EqualTo(fullReference),
+            "The restored window must repaint the same caret state without trails.");
+    }
+
+    private static void AssertFullPaint(GdiRenderSession renderer, int width, int height)
+    {
+        Assert.That(renderer.LastDamageReplayCount, Is.Zero, "This frame must use the full GDI draw fallback.");
+        Assert.That(renderer.LastDamagePixelArea, Is.EqualTo((long)width * height));
+    }
+
+    private static GdiRenderSession ReadGdiRenderSession(UiWindow window)
+    {
+        FieldInfo field = typeof(UiWindow).GetField("_renderSession", BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException("The existing GDI render-session diagnostics are unavailable.");
+        return field.GetValue(window) as GdiRenderSession
+            ?? throw new InvalidOperationException("The native fixture did not create its expected GDI render session.");
+    }
+
+    private static uint[] CaptureClientPixels(nint window, int width, int height)
+    {
+        nint dc = NativeMethods.GetDC(window);
+        if (dc == 0) throw new Win32Exception(Marshal.GetLastPInvokeError(), "GetDC failed while capturing the real HWND client.");
+        try
+        {
+            if (!NativeMethods.GdiFlush())
+                throw new Win32Exception(Marshal.GetLastPInvokeError(), "GdiFlush failed before capturing the real HWND client.");
+            var pixels = new uint[checked(width * height)];
+            for (int y = 0; y < height; y++)
+            for (int x = 0; x < width; x++)
+            {
+                uint pixel = NativeGetPixel(dc, x, y);
+                if (pixel == uint.MaxValue)
+                    throw new Win32Exception(Marshal.GetLastPInvokeError(), $"GetPixel failed at client point ({x}, {y}).");
+                pixels[y * width + x] = pixel;
+            }
+            return pixels;
+        }
+        finally
+        {
+            if (NativeMethods.ReleaseDC(window, dc) != 1)
+                throw new Win32Exception(Marshal.GetLastPInvokeError(), "ReleaseDC failed after capturing the real HWND client.");
+        }
+    }
+
+    [DllImport("gdi32.dll", EntryPoint = "GetPixel", ExactSpelling = true, SetLastError = true)]
+    private static extern uint NativeGetPixel(nint deviceContext, int x, int y);
+
+    [Test]
+    [Platform("Win")]
+    [Apartment(ApartmentState.STA)]
+    [Explicit("Opens real Win32 windows; run only in a selected native acceptance session.")]
+    [NonParallelizable]
+    public void NativeTextRangeScrollUsesTheLastIncludedLineAndRejectsItsRetiredRevision()
+    {
+        string[] paragraphs = Enumerable.Range(0, 20)
+            .Select(index => $"Section{index:D2} alpha beta gamma delta echo foxtrot golf hotel")
+            .ToArray();
+        string text = string.Join('\n', paragraphs);
+        using var fixture = new Win32NativeMessageFixture("native text-range scroll", useGdiRendering: true);
+        var editor = CreateNativeAccessibilityEditor(text);
+        fixture.Root.AddChild(editor);
+        fixture.Paint();
+        Win32AccessibilitySession session = EnableTextAccessibility(fixture, editor, "Long document");
+        ITextProvider provider = TextPattern(session, "Long document", out Win32AccessibleNode initialNode);
+        Win32AccessibleText initialText = initialNode.Text!;
+        TextEditorGeometry geometry = initialText.Geometry!;
+        LogicalBounds viewport = initialText.TextBounds!.Value;
+        Assert.That(geometry.Lines.Count, Is.GreaterThan(Math.Floor(viewport.Height / geometry.LineHeight)),
+            "The authored document must exceed the actual GDI-measured editor viewport.");
+
+        const int firstParagraph = 3;
+        const int nextParagraph = 13;
+        int exclusiveStart = text.IndexOf(paragraphs[firstParagraph], StringComparison.Ordinal);
+        int exclusiveEnd = text.IndexOf(paragraphs[nextParagraph], StringComparison.Ordinal);
+        string requested = text[exclusiveStart..exclusiveEnd];
+        Assert.That(requested.EndsWith('\n'), Is.True, "The range ends at the next paragraph's start.");
+        ITextRangeProvider range = provider.DocumentRange.FindText(requested, backward: false, ignoreCase: false)
+            ?? throw new AssertionException("The real text provider did not find the requested paragraph range.");
+        Assert.That(range.GetText(-1), Is.EqualTo(requested));
+        Assert.That(editor.SelectionStart, Is.Zero);
+        Assert.That(editor.SelectionLength, Is.Zero);
+        int originalFocus = session.Snapshot.FocusedId;
+        long originalRevision = initialText.Revision;
+        Assert.That(editor.AccessibilityVerticalScroll, Is.EqualTo(0), "The new editor must initially show its document start.");
+
+        int firstIncludedLineIndex = Array.FindIndex(geometry.Lines.ToArray(), line => line.Start == exclusiveStart);
+        Assert.That(firstIncludedLineIndex, Is.GreaterThan(0));
+        double maximumScroll = Math.Max(0, geometry.ContentHeight - viewport.Height);
+        double expectedTop = Math.Clamp(firstIncludedLineIndex * geometry.LineHeight, 0, maximumScroll);
+        Assert.That(expectedTop, Is.GreaterThan(0));
+        Assert.That(expectedTop, Is.LessThan(maximumScroll));
+
+        range.ScrollIntoView(alignToTop: true);
+        fixture.PaintAndDrainAccessibility();
+        Assert.That(editor.AccessibilityVerticalScroll, Is.EqualTo(expectedTop).Within(0.01),
+            "Top alignment must reveal the first included visual line at its measured position.");
+        Assert.That(editor.SelectionStart, Is.Zero);
+        Assert.That(editor.SelectionLength, Is.Zero);
+        Assert.That(session.Snapshot.FocusedId, Is.EqualTo(originalFocus));
+
+        TextEditorLineGeometry nextLine = geometry.Lines.Single(line => line.Start == exclusiveEnd);
+        int nextLineIndex = Array.FindIndex(geometry.Lines.ToArray(), line => ReferenceEquals(line, nextLine));
+        Assert.That(nextLineIndex, Is.GreaterThan(0));
+        int lastIncludedLineIndex = nextLineIndex - 1;
+        double expectedBottom = Math.Clamp(lastIncludedLineIndex * geometry.LineHeight + geometry.LineHeight - viewport.Height,
+            0, maximumScroll);
+        Assert.That(expectedBottom, Is.GreaterThan(0));
+        Assert.That(expectedBottom, Is.LessThan(maximumScroll));
+
+        range.ScrollIntoView(alignToTop: false);
+        fixture.PaintAndDrainAccessibility();
+        Assert.That(editor.AccessibilityVerticalScroll, Is.EqualTo(expectedBottom).Within(0.01),
+            "Bottom alignment must use the line before the exclusive end at the next paragraph start.");
+        Assert.That(session.Snapshot.FocusedId, Is.EqualTo(originalFocus));
+        Assert.That(editor.SelectionStart, Is.Zero);
+        Assert.That(editor.SelectionLength, Is.Zero);
+
+        ITextRangeProvider stale = provider.DocumentRange.FindText(paragraphs[2], backward: false, ignoreCase: false)
+            ?? throw new AssertionException("The provider did not find the text range retained for the revision check.");
+        string changedText = text + "\nChanged after the range was captured.";
+        editor.Text = changedText;
+        fixture.PaintAndDrainAccessibility();
+        ITextProvider updatedProvider = TextPattern(session, "Long document", out Win32AccessibleNode updatedNode);
+        Assert.That(updatedNode.Text!.Revision, Is.Not.EqualTo(originalRevision));
+        Assert.That(updatedProvider.DocumentRange.GetText(-1), Is.EqualTo(changedText));
+        double beforeStaleAction = editor.AccessibilityVerticalScroll;
+        COMException staleError = Assert.Throws<COMException>(() => stale.ScrollIntoView(alignToTop: false))!;
+        Assert.That(staleError.HResult, Is.EqualTo(Win32AccessibilityConstants.UiaEElementNotAvailable));
+        Assert.That(editor.AccessibilityVerticalScroll, Is.EqualTo(beforeStaleAction));
+    }
+
+    [Test]
+    [Platform("Win")]
+    [Apartment(ApartmentState.STA)]
+    [Explicit("Opens real Win32 windows; run only in a selected native acceptance session.")]
+    [NonParallelizable]
+    public void NativeCollapsedTextRangesRevealTheirSoftWrapLineAndDocumentEnd()
+    {
+        string[] tokens = Enumerable.Range(0, 70).Select(index => $"token{index:D3}").ToArray();
+        string text = string.Join(' ', tokens);
+        using var fixture = new Win32NativeMessageFixture("native collapsed text-range affinity", useGdiRendering: true);
+        var editor = CreateNativeAccessibilityEditor(text);
+        fixture.Root.AddChild(editor);
+        fixture.Paint();
+        Win32AccessibilitySession session = EnableTextAccessibility(fixture, editor, "Wrapped document");
+        ITextProvider provider = TextPattern(session, "Wrapped document", out Win32AccessibleNode initialNode);
+        Win32AccessibleText initialText = initialNode.Text!;
+        TextEditorGeometry geometry = initialText.Geometry!;
+        LogicalBounds viewport = initialText.TextBounds!.Value;
+        int visibleLines = (int)Math.Floor(viewport.Height / geometry.LineHeight);
+        Assert.That(geometry.Lines.Count, Is.GreaterThan(visibleLines + 3));
+
+        int boundaryLineIndex = Enumerable.Range(visibleLines + 1, geometry.Lines.Count - visibleLines - 2)
+            .FirstOrDefault(index => geometry.Lines[index - 1].BreakEnd == geometry.Lines[index].Start &&
+                geometry.Lines[index].Start > 0 && text[geometry.Lines[index].Start - 1] != '\n' &&
+                tokens.Any(token => text.IndexOf(token, StringComparison.Ordinal) == geometry.Lines[index].Start), -1);
+        Assert.That(boundaryLineIndex, Is.GreaterThan(visibleLines),
+            "The measured text must contain a real soft-wrap boundary below the initial viewport.");
+        TextEditorLineGeometry boundaryLine = geometry.Lines[boundaryLineIndex];
+        string boundaryToken = tokens.Single(token => text.IndexOf(token, StringComparison.Ordinal) == boundaryLine.Start);
+        ITextRangeProvider tokenRange = provider.DocumentRange.FindText(boundaryToken, backward: false, ignoreCase: false)
+            ?? throw new AssertionException("The actual text provider did not find the token at the measured wrap boundary.");
+        Assert.That(tokenRange.GetText(-1), Is.EqualTo(boundaryToken));
+        tokenRange.MoveEndpointByRange(Win32UiaTextEndpoint.End, tokenRange, Win32UiaTextEndpoint.Start);
+        Assert.That(tokenRange.GetText(-1), Is.Empty);
+
+        int originalFocus = session.Snapshot.FocusedId;
+        int originalSelectionStart = editor.SelectionStart;
+        int originalSelectionLength = editor.SelectionLength;
+        tokenRange.ScrollIntoView(alignToTop: true);
+        fixture.PaintAndDrainAccessibility();
+        AssertTextRangeCaretOnLine(session, tokenRange, editor, boundaryLineIndex);
+        Assert.That(editor.AccessibilityVerticalScroll, Is.EqualTo(Math.Clamp(boundaryLineIndex * geometry.LineHeight,
+            0, geometry.ContentHeight - viewport.Height)).Within(0.01));
+        Assert.That(editor.SelectionStart, Is.EqualTo(originalSelectionStart));
+        Assert.That(editor.SelectionLength, Is.EqualTo(originalSelectionLength));
+        Assert.That(session.Snapshot.FocusedId, Is.EqualTo(originalFocus));
+
+        ITextRangeProvider eof = provider.DocumentRange;
+        eof.MoveEndpointByRange(Win32UiaTextEndpoint.Start, eof, Win32UiaTextEndpoint.End);
+        Assert.That(eof.GetText(-1), Is.Empty);
+        int finalLineIndex = geometry.Lines.Count - 1;
+        eof.ScrollIntoView(alignToTop: true);
+        fixture.PaintAndDrainAccessibility();
+        AssertTextRangeCaretOnLine(session, eof, editor, finalLineIndex);
+        Assert.That(editor.AccessibilityVerticalScroll, Is.EqualTo(Math.Clamp(finalLineIndex * geometry.LineHeight,
+            0, geometry.ContentHeight - viewport.Height)).Within(0.01));
+        Assert.That(editor.SelectionStart, Is.EqualTo(originalSelectionStart));
+        Assert.That(editor.SelectionLength, Is.EqualTo(originalSelectionLength));
+        Assert.That(session.Snapshot.FocusedId, Is.EqualTo(originalFocus));
+    }
+
+    [Test]
+    [Platform("Win")]
+    [Apartment(ApartmentState.STA)]
+    [NonParallelizable]
+    [Explicit("Opens real Win32 windows; run only in a selected native acceptance session.")]
+    public void NativeEmptyTextRangeScrollKeepsTheEditorAtTheOrigin()
+    {
+        using var fixture = new Win32NativeMessageFixture("native empty text-range scroll", useGdiRendering: true);
+        var editor = CreateNativeAccessibilityEditor(string.Empty);
+        fixture.Root.AddChild(editor);
+        fixture.Paint();
+        Win32AccessibilitySession session = EnableTextAccessibility(fixture, editor, "Empty document");
+        ITextProvider provider = TextPattern(session, "Empty document", out _);
+        ITextRangeProvider document = provider.DocumentRange;
+
+        Assert.That(document.GetText(-1), Is.Empty);
+        Assert.That(editor.AccessibilityHorizontalScroll, Is.Zero);
+        Assert.That(editor.AccessibilityVerticalScroll, Is.Zero);
+        Assert.That(editor.SelectionStart, Is.Zero);
+        Assert.That(editor.SelectionLength, Is.Zero);
+        int originalFocus = session.Snapshot.FocusedId;
+
+        document.ScrollIntoView(alignToTop: true);
+        fixture.PaintAndDrainAccessibility();
+        Assert.That(editor.AccessibilityHorizontalScroll, Is.Zero);
+        Assert.That(editor.AccessibilityVerticalScroll, Is.Zero);
+        Assert.That(editor.SelectionStart, Is.Zero);
+        Assert.That(editor.SelectionLength, Is.Zero);
+        Assert.That(session.Snapshot.FocusedId, Is.EqualTo(originalFocus));
+
+        document.ScrollIntoView(alignToTop: false);
+        fixture.PaintAndDrainAccessibility();
+        Assert.That(editor.AccessibilityHorizontalScroll, Is.Zero);
+        Assert.That(editor.AccessibilityVerticalScroll, Is.Zero);
+        Assert.That(editor.SelectionStart, Is.Zero);
+        Assert.That(editor.SelectionLength, Is.Zero);
+        Assert.That(session.Snapshot.FocusedId, Is.EqualTo(originalFocus));
+    }
+
+    [Test]
+    [Platform("Win")]
+    [Apartment(ApartmentState.STA)]
+    [Explicit("Opens a real Win32 window; run only in a selected native acceptance session.")]
+    [NonParallelizable]
+    public void NativeInvokeProvidersActivateOnlyTheirNamedButtonAndExposeReadyText()
+    {
+        using var fixture = new Win32NativeMessageFixture("native invoke providers", useGdiRendering: true);
+        var first = CreateNativeMessageButton("First action");
+        var second = CreateNativeMessageButton("Second action");
+        var ready = new Label { Text = "Ready" };
+        SetNativeAccessibilitySize(ready, 180, 28);
+        int firstCalls = 0;
+        int secondCalls = 0;
+        first.Click += (_, _) => firstCalls++;
+        second.Click += (_, _) => secondCalls++;
+        fixture.Root.AddChild(first);
+        fixture.Root.AddChild(second);
+        fixture.Root.AddChild(ready);
+        fixture.Paint();
+        Win32AccessibilitySession session = EnableElementAccessibility(fixture,
+            (first, "First action"), (second, "Second action"), (ready, "Ready"));
+
+        Win32AccessibilityElement firstElement = AccessibilityElement(session, "First action", Win32AccessibleRole.Button);
+        Win32AccessibilityElement secondElement = AccessibilityElement(session, "Second action", Win32AccessibleRole.Button);
+        Win32AccessibilityElement readyElement = AccessibilityElement(session, "Ready", Win32AccessibleRole.Text);
+        IInvokeProviderNative firstInvoke = AccessibilityPattern<IInvokeProviderNative>(firstElement,
+            Win32AccessibilityConstants.PatternInvoke);
+        IInvokeProviderNative secondInvoke = AccessibilityPattern<IInvokeProviderNative>(secondElement,
+            Win32AccessibilityConstants.PatternInvoke);
+
+        Assert.That(firstInvoke, Is.SameAs(firstElement));
+        Assert.That(secondInvoke, Is.SameAs(secondElement));
+        Assert.That(firstCalls, Is.Zero);
+        Assert.That(secondCalls, Is.Zero);
+        AssertElementProperty(readyElement, Win32AccessibilityConstants.PropertyControlType,
+            Win32AccessibilityConstants.ControlTypeText);
+        AssertElementProperty(readyElement, Win32AccessibilityConstants.PropertyName, "Ready");
+        Assert.That(firstInvoke.Invoke(), Is.EqualTo(Win32AccessibilityConstants.S_OK));
+        fixture.PaintAndDrainAccessibility();
+        Assert.That((firstCalls, secondCalls), Is.EqualTo((1, 0)));
+        Assert.That(secondInvoke.Invoke(), Is.EqualTo(Win32AccessibilityConstants.S_OK));
+        fixture.PaintAndDrainAccessibility();
+        Assert.That((firstCalls, secondCalls), Is.EqualTo((1, 1)));
+    }
+
+    [Test]
+    [Platform("Win")]
+    [Apartment(ApartmentState.STA)]
+    [Explicit("Opens a real Win32 window; run only in a selected native acceptance session.")]
+    [NonParallelizable]
+    public void NativeTreeSelectionAndTextRangesStayWithTheirNamedOwners()
+    {
+        using var fixture = new Win32NativeMessageFixture("native tree and text providers", useGdiRendering: true);
+        var firstTree = new TreeView();
+        var firstSelected = new TreeNode("First selected");
+        var firstChoice = new TreeNode("First choice");
+        firstTree.AddNode(firstSelected);
+        firstTree.AddNode(firstChoice);
+        SetNativeAccessibilitySize(firstTree, 400, 88);
+
+        var secondTree = new TreeView();
+        var secondSelected = new TreeNode("Second selected");
+        var secondChoice = new TreeNode("Second choice");
+        secondTree.AddNode(secondSelected);
+        secondTree.AddNode(secondChoice);
+        SetNativeAccessibilitySize(secondTree, 400, 88);
+
+        TextEditor firstEditor = CreateNativeAccessibilityEditor("First document");
+        TextEditor secondEditor = CreateNativeAccessibilityEditor("Second document");
+        firstEditor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(64));
+        secondEditor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(64));
+        fixture.Root.AddChild(firstTree);
+        fixture.Root.AddChild(secondTree);
+        fixture.Root.AddChild(firstEditor);
+        fixture.Root.AddChild(secondEditor);
+        firstTree.SelectedNode = firstSelected;
+        secondTree.SelectedNode = secondSelected;
+        fixture.Paint();
+        Win32AccessibilitySession session = EnableElementAccessibility(fixture,
+            (firstTree, "First tree"), (secondTree, "Second tree"),
+            (firstEditor, "First document"), (secondEditor, "Second document"));
+
+        Win32AccessibilityElement firstTreeElement = AccessibilityElement(session, "First tree", Win32AccessibleRole.Tree);
+        Win32AccessibilityElement secondTreeElement = AccessibilityElement(session, "Second tree", Win32AccessibleRole.Tree);
+        Win32AccessibilityElement firstSelectedElement = AccessibilityElement(session, "First selected", Win32AccessibleRole.TreeItem);
+        Win32AccessibilityElement firstChoiceElement = AccessibilityElement(session, "First choice", Win32AccessibleRole.TreeItem);
+        Win32AccessibilityElement secondSelectedElement = AccessibilityElement(session, "Second selected", Win32AccessibleRole.TreeItem);
+        Win32AccessibilityElement secondChoiceElement = AccessibilityElement(session, "Second choice", Win32AccessibleRole.TreeItem);
+        ITextProvider firstText = TextPattern(session, "First document", out Win32AccessibleNode firstDocumentNode);
+        ITextProvider secondText = TextPattern(session, "Second document", out Win32AccessibleNode secondDocumentNode);
+        Win32AccessibilityElement firstDocument = session.Element(firstDocumentNode.Id);
+        Win32AccessibilityElement secondDocument = session.Element(secondDocumentNode.Id);
+        Win32AccessibilityElement[] elements = [firstTreeElement, secondTreeElement, firstSelectedElement,
+            firstChoiceElement, secondSelectedElement, secondChoiceElement, firstDocument, secondDocument];
+        Assert.That(elements.Select(element => element.Id).Distinct().Count(), Is.EqualTo(elements.Length),
+            "Each named tree, row and document must retain its own native element identity.");
+
+        ISelectionProviderNative firstSelection = AccessibilityPattern<ISelectionProviderNative>(firstTreeElement,
+            Win32AccessibilityConstants.PatternSelection);
+        ISelectionProviderNative secondSelection = AccessibilityPattern<ISelectionProviderNative>(secondTreeElement,
+            Win32AccessibilityConstants.PatternSelection);
+        ISelectionItemProviderNative firstSelectedProvider = AccessibilityPattern<ISelectionItemProviderNative>(firstSelectedElement,
+            Win32AccessibilityConstants.PatternSelectionItem);
+        ISelectionItemProviderNative firstChoiceProvider = AccessibilityPattern<ISelectionItemProviderNative>(firstChoiceElement,
+            Win32AccessibilityConstants.PatternSelectionItem);
+        ISelectionItemProviderNative secondSelectedProvider = AccessibilityPattern<ISelectionItemProviderNative>(secondSelectedElement,
+            Win32AccessibilityConstants.PatternSelectionItem);
+        ISelectionItemProviderNative secondChoiceProvider = AccessibilityPattern<ISelectionItemProviderNative>(secondChoiceElement,
+            Win32AccessibilityConstants.PatternSelectionItem);
+        Assert.That(firstSelection, Is.SameAs(firstTreeElement));
+        Assert.That(secondSelection, Is.SameAs(secondTreeElement));
+        Assert.That(firstSelectedProvider, Is.SameAs(firstSelectedElement));
+        Assert.That(firstChoiceProvider, Is.SameAs(firstChoiceElement));
+        Assert.That(secondSelectedProvider, Is.SameAs(secondSelectedElement));
+        Assert.That(secondChoiceProvider, Is.SameAs(secondChoiceElement));
+        AssertTreeSelectionContainer(firstSelectedProvider, firstTreeElement);
+        AssertTreeSelectionContainer(firstChoiceProvider, firstTreeElement);
+        AssertTreeSelectionContainer(secondSelectedProvider, secondTreeElement);
+        AssertTreeSelectionContainer(secondChoiceProvider, secondTreeElement);
+        AssertTreeSelection(firstSelection, firstSelectedElement);
+        AssertTreeSelection(secondSelection, secondSelectedElement);
+
+        Assert.That(firstText, Is.SameAs(firstDocument));
+        Assert.That(secondText, Is.SameAs(secondDocument));
+        AssertElementProperty(firstDocument, Win32AccessibilityConstants.PropertyName, "First document");
+        AssertElementProperty(secondDocument, Win32AccessibilityConstants.PropertyName, "Second document");
+        Assert.That(firstEditor.Text, Is.EqualTo("First document"));
+        Assert.That(secondEditor.Text, Is.EqualTo("Second document"));
+        Assert.That((firstEditor.SelectionStart, firstEditor.SelectionLength), Is.EqualTo((0, 0)));
+        Assert.That((secondEditor.SelectionStart, secondEditor.SelectionLength), Is.EqualTo((0, 0)));
+
+        Assert.That(firstChoiceProvider.Select(), Is.EqualTo(Win32AccessibilityConstants.S_OK));
+        fixture.PaintAndDrainAccessibility();
+        Assert.That(firstTree.SelectedNode, Is.SameAs(firstChoice));
+        Assert.That(secondTree.SelectedNode, Is.SameAs(secondSelected),
+            "Selecting a row in the first tree must not change the second tree.");
+        AssertTreeSelection(firstSelection, firstChoiceElement);
+        AssertTreeSelection(secondSelection, secondSelectedElement);
+
+        ITextRangeProvider firstRange = firstText.DocumentRange.FindText("First", backward: false, ignoreCase: false)
+            ?? throw new AssertionException("The first document provider did not find its literal leading text.");
+        firstRange.Select();
+        fixture.PaintAndDrainAccessibility();
+        Assert.That((firstEditor.SelectionStart, firstEditor.SelectionLength), Is.EqualTo((0, 5)));
+        Assert.That((secondEditor.SelectionStart, secondEditor.SelectionLength), Is.EqualTo((0, 0)),
+            "Selecting text in the first document must not change the second editor.");
+        ITextRangeProvider[] firstTextSelection = firstText.GetSelection();
+        Assert.That(firstTextSelection, Has.Length.EqualTo(1));
+        Assert.That(firstTextSelection[0].GetText(-1), Is.EqualTo("First"));
+    }
+
+    private static void AssertTreeSelectionContainer(ISelectionItemProviderNative item, Win32AccessibilityElement tree)
+    {
+        Assert.That(item.get_SelectionContainer(out IRawElementProviderSimpleNative? container),
+            Is.EqualTo(Win32AccessibilityConstants.S_OK));
+        Assert.That(container, Is.SameAs(tree));
+    }
+
+    private static void AssertTreeSelection(ISelectionProviderNative tree, Win32AccessibilityElement selectedItem)
+    {
+        Assert.That(tree.GetSelection(out object[]? selection), Is.EqualTo(Win32AccessibilityConstants.S_OK));
+        Assert.That(selection, Has.Length.EqualTo(1));
+        Assert.That(selection![0], Is.SameAs(selectedItem));
+    }
+
+    [Test]
+    [Platform("Win")]
+    [Apartment(ApartmentState.STA)]
+    [Explicit("Opens a real Win32 window; run only in a selected native acceptance session.")]
+    [NonParallelizable]
+    public void NativeCheckBoxProvidersOperateOnlyOnTheirCurrentEnabledOwner()
+    {
+        using var fixture = new Win32NativeMessageFixture("native checkbox providers", useGdiRendering: true);
+        var first = new CheckBox();
+        var sibling = new CheckBox();
+        SetNativeAccessibilitySize(first, 180, 32);
+        SetNativeAccessibilitySize(sibling, 180, 32);
+        fixture.Root.AddChild(first);
+        fixture.Root.AddChild(sibling);
+        fixture.Paint();
+        Win32AccessibilitySession session = EnableElementAccessibility(fixture,
+            (first, "First checkbox"), (sibling, "Sibling checkbox"));
+        Win32AccessibilityElement firstElement = AccessibilityElement(session, "First checkbox", Win32AccessibleRole.CheckBox);
+        Win32AccessibilityElement siblingElement = AccessibilityElement(session, "Sibling checkbox", Win32AccessibleRole.CheckBox);
+        IToggleProviderNative firstToggle = AccessibilityPattern<IToggleProviderNative>(firstElement,
+            Win32AccessibilityConstants.PatternToggle);
+        IToggleProviderNative siblingToggle = AccessibilityPattern<IToggleProviderNative>(siblingElement,
+            Win32AccessibilityConstants.PatternToggle);
+
+        Assert.That(first.IsChecked, Is.False);
+        Assert.That(sibling.IsChecked, Is.False);
+        Assert.That(firstToggle.Toggle(), Is.EqualTo(Win32AccessibilityConstants.S_OK));
+        fixture.PaintAndDrainAccessibility();
+        Assert.That(first.IsChecked, Is.True);
+        Assert.That(sibling.IsChecked, Is.False, "The action must change only its named checkbox.");
+        Assert.That(firstToggle.get_ToggleState(out int state), Is.EqualTo(Win32AccessibilityConstants.S_OK));
+        Assert.That(state, Is.EqualTo(1));
+
+        IRawElementProviderFragmentNative firstFragment = firstElement;
+        Assert.That(firstFragment.SetFocus(), Is.EqualTo(Win32AccessibilityConstants.S_OK));
+        fixture.PaintAndDrainAccessibility();
+        AssertElementProperty(firstElement, Win32AccessibilityConstants.PropertyHasKeyboardFocus, true);
+        AssertElementProperty(firstElement, Win32AccessibilityConstants.PropertyIsOffscreen, false);
+        Assert.That(firstFragment.get_BoundingRectangle(out UiaRect bounds), Is.EqualTo(Win32AccessibilityConstants.S_OK));
+        Assert.That(bounds.Width, Is.GreaterThan(0));
+        Assert.That(bounds.Height, Is.GreaterThan(0));
+
+        first.IsEnabled = false;
+        fixture.PaintAndDrainAccessibility();
+        Assert.That(firstToggle.Toggle(), Is.EqualTo(Win32AccessibilityConstants.UiaEElementNotEnabled));
+        Assert.That(first.IsChecked, Is.True, "A disabled provider action must leave the control unchanged.");
+        first.IsEnabled = true;
+        fixture.PaintAndDrainAccessibility();
+
+        UiMessageBoxOptions options = UiMessageBoxOptions.ForButtons("Block owner", "Owner input is blocked.",
+            UiMessageBoxKind.Information, UiMessageBoxButtonSet.Ok);
+        Assert.That(fixture.Window.TryShowMessageBox(options, _ => { }), Is.EqualTo(UiPromptStartResult.Started));
+        Assert.That(fixture.Window.TryGetOwnerModalTestingChild(out UiWindow child,
+            out OwnerModalTestingRole role, out _), Is.True);
+        Assert.That(role, Is.EqualTo(OwnerModalTestingRole.MessageBox));
+        Assert.That(firstToggle.Toggle(), Is.EqualTo(Win32AccessibilityConstants.UiaEElementNotEnabled));
+        Assert.That(first.IsChecked, Is.True, "The owner-modal reservation must block provider input.");
+        child.RequestClose();
+        Assert.That(child.State, Is.EqualTo(UiWindowState.Closed));
+        Assert.That(fixture.Window.IsOwnerModalInputBlocked, Is.False);
+        fixture.PaintAndDrainAccessibility();
+        Assert.That(firstToggle.Toggle(), Is.EqualTo(Win32AccessibilityConstants.S_OK));
+        Assert.That(first.IsChecked, Is.False, "The same current provider works after the owner reservation retires.");
+        Assert.That(sibling.IsChecked, Is.False);
+
+        fixture.Root.RemoveChild(first);
+        fixture.PaintAndDrainAccessibility();
+        AssertProviderUnavailable(firstElement);
+        Assert.That(firstToggle.Toggle(), Is.EqualTo(Win32AccessibilityConstants.UiaEElementNotAvailable));
+        fixture.Root.AddChild(first);
+        fixture.PaintAndDrainAccessibility();
+        Win32AccessibilityElement replacement = AccessibilityElement(session, "First checkbox", Win32AccessibleRole.CheckBox);
+        Assert.That(replacement.Id, Is.Not.EqualTo(firstElement.Id), "Reattachment must publish a new element identity.");
+        IToggleProviderNative replacementToggle = AccessibilityPattern<IToggleProviderNative>(replacement,
+            Win32AccessibilityConstants.PatternToggle);
+        Assert.That(replacementToggle.Toggle(), Is.EqualTo(Win32AccessibilityConstants.S_OK));
+        fixture.PaintAndDrainAccessibility();
+        Assert.That(first.IsChecked, Is.True);
+        Assert.That(sibling.IsChecked, Is.False);
+
+        fixture.Window.RequestClose();
+        AssertProviderUnavailable(replacement);
+        Assert.That(replacementToggle.Toggle(), Is.EqualTo(Win32AccessibilityConstants.UiaEElementNotAvailable));
+    }
+
+    [Test]
+    [Platform("Win")]
+    [Apartment(ApartmentState.STA)]
+    [Explicit("Opens a real Win32 window; run only in a selected native acceptance session.")]
+    [NonParallelizable]
+    public void NativeSelectionProvidersUpdateTheirExactRadioAndListOwners()
+    {
+        using var fixture = new Win32NativeMessageFixture("native selection providers", useGdiRendering: true);
+        using var group = new RadioButtonGroup(fixture.Root);
+        var standard = new RadioButton(group);
+        var express = new RadioButton(group);
+        group.SelectedButton = standard;
+        var regions = new ListBox { SelectionMode = ListBoxSelectionMode.Single };
+        ListItem north = new("North");
+        ListItem south = new("South");
+        regions.AddItem(north);
+        regions.AddItem(south);
+        regions.SelectedItem = north;
+        SetNativeAccessibilitySize(standard, 180, 32);
+        SetNativeAccessibilitySize(express, 180, 32);
+        SetNativeAccessibilitySize(regions, 240, 100);
+        fixture.Root.AddChild(standard);
+        fixture.Root.AddChild(express);
+        fixture.Root.AddChild(regions);
+        fixture.Paint();
+        Win32AccessibilitySession session = EnableElementAccessibility(fixture,
+            (standard, "Standard"), (express, "Express"), (regions, "Regions"));
+
+        Win32AccessibilityElement expressElement = AccessibilityElement(session, "Express", Win32AccessibleRole.RadioButton);
+        ISelectionItemProviderNative expressItem = AccessibilityPattern<ISelectionItemProviderNative>(expressElement,
+            Win32AccessibilityConstants.PatternSelectionItem);
+        Win32AccessibilityElement groupElement = AccessibilityElement(session, "Options", Win32AccessibleRole.RadioGroup);
+        ISelectionProviderNative groupSelection = AccessibilityPattern<ISelectionProviderNative>(groupElement,
+            Win32AccessibilityConstants.PatternSelection);
+        Assert.That(expressItem.get_SelectionContainer(out IRawElementProviderSimpleNative? radioContainer),
+            Is.EqualTo(Win32AccessibilityConstants.S_OK));
+        Assert.That(radioContainer, Is.SameAs(groupElement));
+        Assert.That(standard.IsChecked, Is.True);
+        Assert.That(express.IsChecked, Is.False);
+        Assert.That(expressItem.Select(), Is.EqualTo(Win32AccessibilityConstants.S_OK));
+        fixture.PaintAndDrainAccessibility();
+        Assert.That(group.SelectedButton, Is.SameAs(express));
+        Assert.That(standard.IsChecked, Is.False);
+        Assert.That(express.IsChecked, Is.True);
+        Assert.That(groupSelection.GetSelection(out object[]? radioSelection), Is.EqualTo(Win32AccessibilityConstants.S_OK));
+        Assert.That(radioSelection, Has.Length.EqualTo(1));
+        Assert.That(radioSelection![0], Is.SameAs(expressElement));
+
+        Win32AccessibilityElement listElement = AccessibilityElement(session, "Regions", Win32AccessibleRole.List);
+        Win32AccessibilityElement southElement = AccessibilityElement(session, "South", Win32AccessibleRole.ListItem);
+        ISelectionProviderNative listSelection = AccessibilityPattern<ISelectionProviderNative>(listElement,
+            Win32AccessibilityConstants.PatternSelection);
+        ISelectionItemProviderNative southItem = AccessibilityPattern<ISelectionItemProviderNative>(southElement,
+            Win32AccessibilityConstants.PatternSelectionItem);
+        Assert.That(southItem.get_SelectionContainer(out IRawElementProviderSimpleNative? listContainer),
+            Is.EqualTo(Win32AccessibilityConstants.S_OK));
+        Assert.That(listContainer, Is.SameAs(listElement));
+        Assert.That(regions.SelectedItem, Is.SameAs(north));
+        Assert.That(southItem.Select(), Is.EqualTo(Win32AccessibilityConstants.S_OK));
+        fixture.PaintAndDrainAccessibility();
+        Assert.That(regions.SelectedItem, Is.SameAs(south));
+        Assert.That(standard.IsChecked, Is.False);
+        Assert.That(express.IsChecked, Is.True, "List selection must not alter the separate radio group.");
+        Assert.That(listSelection.GetSelection(out object[]? listSelectionItems), Is.EqualTo(Win32AccessibilityConstants.S_OK));
+        Assert.That(listSelectionItems, Has.Length.EqualTo(1));
+        Assert.That(listSelectionItems![0], Is.SameAs(southElement));
+    }
+
+    [Test]
+    [Platform("Win")]
+    [Apartment(ApartmentState.STA)]
+    [Explicit("Opens a real Win32 window; run only in a selected native acceptance session.")]
+    [NonParallelizable]
+    public void NativeDropDownProvidersExposeOnlyTheEditableValueAndRetirePopupRows()
+    {
+        using var fixture = new Win32NativeMessageFixture("native dropdown providers", useGdiRendering: true);
+        var route = new DropDownList([new DropDownOption("Route A", "A"), new DropDownOption("Route B", "B")], selectedIndex: 0);
+        var editable = new ComboBox(["Draft", "Saved"], "Draft");
+        SetNativeAccessibilitySize(route, 220, 32);
+        SetNativeAccessibilitySize(editable, 240, 34, block: false);
+        fixture.Root.AddChild(route);
+        fixture.Root.AddChild(editable);
+        fixture.Paint();
+        Win32AccessibilitySession session = EnableElementAccessibility(fixture,
+            (route, "Delivery route"), (editable, "Editable search"));
+
+        Win32AccessibilityElement routeElement = AccessibilityElement(session, "Delivery route", Win32AccessibleRole.DropDownList);
+        Win32AccessibilityElement editableElement = AccessibilityElement(session, "Editable search", Win32AccessibleRole.ComboBox);
+        AssertPatternUnavailable(routeElement, Win32AccessibilityConstants.PatternValue);
+        IValueProvider valuePattern = AccessibilityPattern<IValueProvider>(editableElement,
+            Win32AccessibilityConstants.PatternValue);
+        Assert.That(valuePattern, Is.SameAs(editableElement), "The supported editable Value pattern must return the actual provider.");
+        Assert.That(valuePattern.Value, Is.EqualTo("Draft"));
+        AssertElementProperty(editableElement, Win32AccessibilityConstants.PropertyValue, "Draft");
+        Assert.That(route.SelectedIndex, Is.Zero);
+        Assert.That(editable.Text, Is.EqualTo("Draft"));
+
+        IExpandCollapseProviderNative expandCollapse = AccessibilityPattern<IExpandCollapseProviderNative>(routeElement,
+            Win32AccessibilityConstants.PatternExpandCollapse);
+        Assert.That(expandCollapse.Expand(), Is.EqualTo(Win32AccessibilityConstants.S_OK));
+        fixture.PaintAndDrainAccessibility();
+        Assert.That(expandCollapse.get_ExpandCollapseState(out int expandedState), Is.EqualTo(Win32AccessibilityConstants.S_OK));
+        Assert.That(expandedState, Is.EqualTo(1));
+        Win32AccessibilityElement popupChoice = AccessibilityElement(session, "Route B", Win32AccessibleRole.ComboBoxItem);
+        Assert.That(popupChoice.RequireNode().IsOffscreen, Is.False, "The selected provider must represent the live visible popup row.");
+        ISelectionItemProviderNative popupItem = AccessibilityPattern<ISelectionItemProviderNative>(popupChoice,
+            Win32AccessibilityConstants.PatternSelectionItem);
+        Assert.That(popupItem.get_SelectionContainer(out IRawElementProviderSimpleNative? container),
+            Is.EqualTo(Win32AccessibilityConstants.S_OK));
+        Assert.That(container, Is.SameAs(routeElement));
+        Assert.That(popupItem.Select(), Is.EqualTo(Win32AccessibilityConstants.S_OK));
+        fixture.PaintAndDrainAccessibility();
+        Assert.That(route.SelectedIndex, Is.EqualTo(1));
+        Assert.That(route.SelectedValue, Is.EqualTo("B"));
+        Assert.That(expandCollapse.get_ExpandCollapseState(out int collapsedState), Is.EqualTo(Win32AccessibilityConstants.S_OK));
+        Assert.That(collapsedState, Is.Zero);
+        AssertProviderUnavailable(popupChoice);
+        Assert.That(popupItem.Select(), Is.EqualTo(Win32AccessibilityConstants.UiaEElementNotAvailable));
+        Assert.That(editable.Text, Is.EqualTo("Draft"), "Selecting a DropDownList row must not change the independent editable ComboBox.");
+    }
+
+    private static TextEditor CreateNativeAccessibilityEditor(string text)
+    {
+        var editor = new TextEditor { Text = text, WordWrap = true, ShowVerticalScrollBar = true };
+        editor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        editor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(230));
+        editor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(88));
+        return editor;
+    }
+
+    private static Win32AccessibilitySession EnableTextAccessibility(Win32NativeMessageFixture fixture,
+        TextEditor editor, string name)
+    {
+        Win32Hosting.EnableAccessibility(fixture.Window, new Win32AccessibilityOptions
+        {
+            Names = new Dictionary<UiElement, string> { [editor] = name }
+        });
+        FieldInfo field = typeof(Win32NativeWindow).GetField("_accessibility", BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException("The actual native accessibility session field is unavailable.");
+        return (Win32AccessibilitySession?)field.GetValue(fixture.NativeWindow)
+            ?? throw new InvalidOperationException("Enabling accessibility did not install the window session.");
+    }
+
+    private static Win32AccessibilitySession EnableElementAccessibility(Win32NativeMessageFixture fixture,
+        params (UiElement Element, string Name)[] namedElements)
+    {
+        Win32Hosting.EnableAccessibility(fixture.Window, new Win32AccessibilityOptions
+        {
+            Names = namedElements.ToDictionary(entry => entry.Element, entry => entry.Name)
+        });
+        FieldInfo field = typeof(Win32NativeWindow).GetField("_accessibility", BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException("The actual native accessibility session field is unavailable.");
+        return (Win32AccessibilitySession?)field.GetValue(fixture.NativeWindow)
+            ?? throw new InvalidOperationException("Enabling accessibility did not install the window session.");
+    }
+
+    private static void SetNativeAccessibilitySize(UiElement element, double width, double height, bool block = true)
+    {
+        if (block) element.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        element.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(width));
+        element.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(height));
+    }
+
+    private static Win32AccessibilityElement AccessibilityElement(Win32AccessibilitySession session,
+        string name, Win32AccessibleRole role)
+    {
+        Win32AccessibleNode node = session.Snapshot.Nodes.Values.Single(candidate =>
+            candidate.Role == role && string.Equals(candidate.Name, name, StringComparison.Ordinal));
+        return session.Element(node.Id);
+    }
+
+    private static T AccessibilityPattern<T>(IRawElementProviderSimpleNative element, int patternId) where T : class
+    {
+        Assert.That(element.GetPatternProvider(patternId, out object? provider), Is.EqualTo(Win32AccessibilityConstants.S_OK));
+        Assert.That(provider, Is.Not.Null, "A supported pattern must return a provider instance.");
+        Assert.That(provider, Is.InstanceOf<T>(), "The returned pattern must implement its declared native interface.");
+        return (T)provider!;
+    }
+
+    private static void AssertPatternUnavailable(IRawElementProviderSimpleNative element, int patternId)
+    {
+        Assert.That(element.GetPatternProvider(patternId, out object? provider), Is.EqualTo(Win32AccessibilityConstants.S_OK));
+        Assert.That(provider, Is.Null, "An unsupported pattern must not return an untyped provider.");
+    }
+
+    private static void AssertElementProperty(IRawElementProviderSimpleNative element, int propertyId, object expected)
+    {
+        Assert.That(element.GetPropertyValue(propertyId, out object? value), Is.EqualTo(Win32AccessibilityConstants.S_OK));
+        Assert.That(value, Is.EqualTo(expected));
+    }
+
+    private static void AssertProviderUnavailable(IRawElementProviderSimpleNative element)
+    {
+        Assert.That(element.GetPropertyValue(Win32AccessibilityConstants.PropertyName, out _),
+            Is.EqualTo(Win32AccessibilityConstants.UiaEElementNotAvailable));
+    }
+
+    private static ITextProvider TextPattern(Win32AccessibilitySession session, string name,
+        out Win32AccessibleNode document)
+    {
+        document = session.Snapshot.Nodes.Values.Single(node => node.Role == Win32AccessibleRole.Document && node.Name == name);
+        IRawElementProviderSimpleNative element = session.Element(document.Id);
+        Assert.That(element.GetPatternProvider(Win32AccessibilityConstants.PatternText, out object? pattern),
+            Is.EqualTo(Win32AccessibilityConstants.S_OK));
+        return pattern as ITextProvider
+            ?? throw new AssertionException("The actual Document element did not return its text provider.");
+    }
+
+    private static void AssertTextRangeCaretOnLine(Win32AccessibilitySession session, ITextRangeProvider range,
+        TextEditor editor, int lineIndex)
+    {
+        Win32AccessibleText text = session.Snapshot.Nodes.Values.Single(node => node.Text is not null &&
+            node.Role == Win32AccessibleRole.Document && node.Text.Value == editor.Text).Text!;
+        TextEditorGeometry geometry = text.Geometry!;
+        Assert.That(text.OriginY, Is.Not.Null);
+        double expectedContentY = text.OriginY!.Value + lineIndex * geometry.LineHeight;
+        LogicalBounds expectedScreen = session.ToScreen(new LogicalBounds(0, expectedContentY, 1, geometry.LineHeight));
+        double[] rectangles = range.GetBoundingRectangles();
+        Assert.That(rectangles, Has.Length.EqualTo(4), "The requested caret line must be inside the actual editor viewport.");
+        Assert.That(rectangles[1], Is.EqualTo(expectedScreen.Y).Within(1), "The provider caret must resolve to the requested visual line.");
+    }
+
+    private static UiPromptOptions PromptOptions() => new("Confirm this action?",
+        [new UiPromptAction("cancel", "Cancel"), new UiPromptAction("continue", "Continue")], "cancel");
+
+    private static Button CreateNativeMessageButton(string text)
+    {
+        var button = new Button(text);
+        button.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        button.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(140));
+        button.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(36));
+        return button;
+    }
+
+    private static ContextMenuSession ReadActiveContentMenu(UiWindow window)
+    {
+        FieldInfo field = typeof(UiWindow).GetField("_menuSession", BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException("The existing content-menu session snapshot is unavailable.");
+        return (ContextMenuSession?)field.GetValue(window)
+            ?? throw new InvalidOperationException("The registered content menu did not retain its active session.");
+    }
+
+    private static void SendMouse(Win32NativeMessageFixture fixture, uint message, nuint buttons, nint packedPoint) =>
+        SendMessageW(fixture.Handle, message, buttons, packedPoint);
+
+    private static void SendKey(nint window, uint message, nuint key, nint lParam) =>
+        SendMessageW(window, message, key, lParam);
+
+    private static nint PackClientPoint(int x, int y)
+    {
+        uint packed = unchecked((ushort)(short)x | ((uint)(ushort)(short)y << 16));
+        return unchecked((nint)packed);
+    }
+
+    private static nint SendMessageW(nint window, uint message, nuint wParam, nint lParam) =>
+        NativeSendMessageW(window, message, wParam, lParam);
+
+    private const uint WmMouseMove = 0x0200;
+    private const uint WmLeftButtonDown = 0x0201;
+    private const uint WmLeftButtonUp = 0x0202;
+    private const uint WmRightButtonDown = 0x0204;
+    private const uint WmRightButtonUp = 0x0205;
+    private const uint WmKeyDown = 0x0100;
+    private const uint WmKeyUp = 0x0101;
+    private const nuint MkLeftButton = 0x0001;
+    private const nuint MkRightButton = 0x0002;
+    private const nuint VkA = 0x41;
+    private const nuint VkEscape = 0x1B;
+    private static readonly nint KeyDownLParam = (nint)1;
+    private static readonly nint RepeatKeyDownLParam = (nint)(1L | (1L << 30));
+    private static readonly nint KeyUpLParam = unchecked((nint)(1L | (1L << 30) | (1L << 31)));
+
+    [DllImport("user32.dll", EntryPoint = "SendMessageW", ExactSpelling = true)]
+    private static extern nint NativeSendMessageW(nint window, uint message, nuint wParam, nint lParam);
+
+    [DllImport("user32.dll", EntryPoint = "GetCapture", ExactSpelling = true)]
+    private static extern nint GetCapture();
+
+    [DllImport("user32.dll", EntryPoint = "GetFocus", ExactSpelling = true)]
+    private static extern nint GetFocus();
+
+    [DllImport("user32.dll", EntryPoint = "ReleaseCapture", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ReleaseCapture();
+
+    private sealed class Win32NativeMessageFixture : IDisposable
+    {
+        private readonly Win32NativeContext _native;
+        private readonly UiContext _context;
+        private readonly UiRendering _rendering;
+        private readonly UiRoot _root = new();
+        private readonly nint _handle;
+
+        internal UiRoot Root => _root;
+        internal UiWindow Window { get; }
+        internal Win32NativeWindow NativeWindow => Window.GetOpenNativeWindow<Win32NativeWindow>();
+        internal nint Handle => _handle;
+
+        internal Win32NativeMessageFixture(string title, bool syntheticMeasurement = true, bool useGdiRendering = false)
+        {
+            Win32NativeContext? native = null;
+            UiContext? context = null;
+            try
+            {
+                _native = native = new Win32NativeContext();
+                _rendering = useGdiRendering ? Win32Hosting.CreateGdiRendering() :
+                    new UiRendering(new FakeRenderFactory(syntheticMeasurement));
+                _context = context = new UiContext(_native, _rendering, new UiContextOptions(UiExitMode.Explicit));
+                Window = _context.OpenWindow(UiContent.Automatic(_root),
+                    new UiWindowOptions(title, 440, 360, Frame: UiFrameMode.Frameless));
+                _handle = Window.TestingNativeTarget is { Kind: UiNativeTargetKind.Win32 } target
+                    ? target.Window : throw new InvalidOperationException("The opened window has no Win32 HWND.");
+                Paint();
+            }
+            catch (Exception setupError)
+            {
+                List<Exception>? cleanupErrors = null;
+                if (context is not null)
+                {
+                    try { context.Dispose(); }
+                    catch (Exception cleanupError)
+                    {
+                        if (!ReferenceEquals(cleanupError, setupError)) (cleanupErrors ??= []).Add(cleanupError);
+                    }
+                }
+                else if (native is not null)
+                {
+                    try { native.Dispose(); }
+                    catch (Exception cleanupError)
+                    {
+                        if (!ReferenceEquals(cleanupError, setupError)) (cleanupErrors ??= []).Add(cleanupError);
+                    }
+                }
+
+                try { _root.Dispose(); }
+                catch (Exception cleanupError)
+                {
+                    if (!ReferenceEquals(cleanupError, setupError)) (cleanupErrors ??= []).Add(cleanupError);
+                }
+
+                if (cleanupErrors is null) throw;
+                cleanupErrors.Insert(0, setupError);
+                throw new AggregateException("Creating the Win32 native-message fixture and cleaning up its partial state both failed.", cleanupErrors);
+            }
+        }
+
+        internal void PaintAndDrainAccessibility()
+        {
+            Paint();
+            _native.PumpGameEvents(64, out bool quitRequested);
+            if (quitRequested) throw new InvalidOperationException("The owned UI context received WM_QUIT during the bounded post drain.");
+            NativeWindow.RunPosted();
+        }
+
+        internal void Paint()
+        {
+            if (!NativeMethods.InvalidateRect(_handle, 0, false))
+                throw new Win32Exception(Marshal.GetLastPInvokeError(), "InvalidateRect failed for the native-message fixture.");
+            if (!NativeMethods.UpdateWindow(_handle))
+                throw new Win32Exception(Marshal.GetLastPInvokeError(), "UpdateWindow failed for the native-message fixture.");
+            Window.ThrowIfCallbackFailed();
+        }
+
+        internal nint ContentPoint(Control control)
+        {
+            if (Window.Coordinator?.TryGetDisplayBounds(control, out LogicalBounds bounds) != true)
+                throw new InvalidOperationException("The control has no current native display bounds.");
+            return ContentPoint(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
+        }
+
+        internal nint ContentPoint(double x, double y)
+        {
+            UiGeometrySnapshot geometry = Window.CachedTestingGeometry
+                ?? throw new InvalidOperationException("The native window has not published current geometry.");
+            (double originX, double originY) = Window.ContentSurfaceOrigin(geometry);
+            int pixelX = checked((int)Math.Round((x + originX) * geometry.Public.Scale, MidpointRounding.AwayFromZero));
+            int pixelY = checked((int)Math.Round((y + originY) * geometry.Public.Scale, MidpointRounding.AwayFromZero));
+            return PackClientPoint(pixelX, pixelY);
+        }
+
+        public void Dispose()
+        {
+            nint handle = Handle;
+            if (handle != 0 && GetCapture() == handle) ReleaseCapture();
+            try
+            {
+                if (Window.State == UiWindowState.Open) Window.RequestClose();
+            }
+            finally
+            {
+                try { _context.Dispose(); }
+                finally { _root.Dispose(); }
+            }
+        }
+    }
+
     private sealed class ManagedWindowFixture : IDisposable
     {
         private readonly FakeNativeContext _contextNative;
-        private readonly FakeRenderFactory _factory = new();
+        private readonly FakeRenderFactory _factory;
         private readonly UiRoot _root = new();
         private readonly UiContext _context;
         private readonly UiRendering _rendering;
@@ -319,12 +1957,17 @@ public sealed class StatusBarTransitionClockTests
         internal UiWindow Window { get; }
 
         internal ManagedWindowFixture(UiSystemAppearance appearance = UiSystemAppearance.Unavailable,
-            bool openThroughContext = false)
+            bool openThroughContext = false, bool syntheticMeasurement = false,
+            TextEditorGeometryPreparer? prepareEditor = null, FakeNativeWindow? nativeWindow = null,
+            bool supportsRasterImages = false, IReadOnlyList<string>? supportedFontFamilies = null,
+            Func<string, double, FontWeight, bool, (bool Success, string? Error)>? prepareEditorFontFamily = null)
         {
             _contextNative = new FakeNativeContext(appearance);
+            _factory = new FakeRenderFactory(syntheticMeasurement, prepareEditor, supportsRasterImages,
+                supportedFontFamilies, prepareEditorFontFamily);
             MainTarget.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
             MainTarget.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(20));
-            _root.Add(MainTarget);
+            _root.AddChild(MainTarget);
             _rendering = new UiRendering(_factory);
             _context = new UiContext(_contextNative, _rendering, new UiContextOptions(UiExitMode.Explicit));
             if (openThroughContext)
@@ -334,7 +1977,7 @@ public sealed class StatusBarTransitionClockTests
             }
             else
             {
-                Native = new FakeNativeWindow();
+                Native = nativeWindow ?? new FakeNativeWindow();
                 Window = new UiWindow(_context, _rendering, UiContent.Automatic(_root),
                     new UiWindowOptions("status band", 320, 240), new EmptyBinding());
                 Window.Initialise(Native);
@@ -362,6 +2005,264 @@ public sealed class StatusBarTransitionClockTests
         }
     }
 
+    [Test]
+    public void DataGrid_copy_writes_the_selected_read_only_cell_only_with_native_input_authority()
+    {
+        var native = new FakeClipboardNativeWindow();
+        using var fixture = new ManagedWindowFixture(nativeWindow: native, syntheticMeasurement: true);
+        var grid = new DataGrid([new DataGridColumn("Value", 120)],
+            [(IReadOnlyList<string>)[" kept whitespace "]]);
+        fixture.Root.AddChild(grid);
+        grid.SetCellReadOnly(0, 0, true);
+        Assert.That(grid.IsCellReadOnly(0, 0), Is.True);
+
+        ControlCoordinator coordinator = fixture.Window.Coordinator!;
+        coordinator.SetKeyboardFocus(true);
+        fixture.Window.Paint();
+        Assert.That(grid.SelectCell(0, 0), Is.True);
+        fixture.Window.Paint();
+        Control target = grid.GetFocusCellTarget(0, 0)!;
+        Assert.That(coordinator.SetKeyboardTarget(target), Is.True);
+        Assert.That(coordinator.HasTextFocus, Is.False);
+        Assert.That(coordinator.HasDataGridFocus, Is.True);
+
+        int changes = 0;
+        grid.CellChanged += (_, _) => changes++;
+        Assert.That(native.KeyboardFocused, Is.True);
+        Assert.That(native.Writes, Is.Empty);
+        Assert.That(fixture.Window.HandleEditorClipboardKey(coordinator, EditorKey.Copy), Is.True);
+        Assert.That(native.Writes, Is.EqualTo(new[] { " kept whitespace " }));
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(target));
+        Assert.That(grid.SelectedCell, Is.EqualTo((0, 0)));
+        Assert.That(grid.GetCellText(0, 0), Is.EqualTo(" kept whitespace "));
+        Assert.That(grid.HasPendingEdit, Is.False);
+        Assert.That(grid.TestingMountedCellEditorCount, Is.Zero);
+        Assert.That(changes, Is.Zero);
+
+        native.KeyboardFocused = false;
+        Assert.That(coordinator.HasDataGridFocus, Is.True,
+            "Changing only the native input facts does not move managed keyboard focus.");
+        Assert.That(fixture.Window.HandleEditorClipboardKey(coordinator, EditorKey.Copy), Is.False);
+        Assert.That(native.Writes, Is.EqualTo(new[] { " kept whitespace " }));
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(target));
+        Assert.That(grid.SelectedCell, Is.EqualTo((0, 0)));
+        Assert.That(grid.GetCellText(0, 0), Is.EqualTo(" kept whitespace "));
+        Assert.That(grid.HasPendingEdit, Is.False);
+        Assert.That(grid.TestingMountedCellEditorCount, Is.Zero);
+        Assert.That(changes, Is.Zero);
+    }
+
+    private static bool CaptureVisibleToolTip(UiWindow window)
+    {
+        MethodInfo method = typeof(UiWindow).GetMethod("CaptureToolTipOverlay", BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException("The tool-tip capture method is unavailable.");
+        object? capture = method.Invoke(window, [Stopwatch.GetTimestamp()]);
+        if (capture is null) return false;
+        ControlFrame frame = (ControlFrame)(capture.GetType().GetProperty("Frame", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)?.GetValue(capture)
+            ?? throw new InvalidOperationException("The tool-tip capture has no drawing frame."));
+        using (frame) return frame.Controls.Any(item => item.Drawing is not null || item.Decoration is not null);
+    }
+
+    private static Label ShowToolTip(ManagedWindowFixture fixture, Control target)
+    {
+        fixture.Window.ObserveToolTipPointerLeave();
+        fixture.Window.Paint();
+        Assert.That(fixture.Window.Coordinator!.TryGetDisplayBounds(target, out LogicalBounds bounds), Is.True);
+        fixture.Window.ObserveToolTipPointerMove(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
+        CompletePendingToolTipDelay(fixture.Window);
+        return CurrentToolTipLabel(fixture.Window);
+    }
+
+    private static void AssertToolTipLayout(Label label, double maxWidth, double left, double right,
+        StyleOrigin expectedOrigin, UiWindow owner, RgbColor? expectedColour, double expectedOuterWidth)
+    {
+        Assert.That(label.TryGetEffectiveStyle(LayoutProperties.MaxWidth, out EffectiveStyle<LayoutLength> width), Is.True);
+        Assert.That(width.Value, Is.EqualTo(LayoutLength.Pixels(maxWidth)));
+        Assert.That(width.Source.Origin, Is.EqualTo(expectedOrigin));
+        Assert.That(label.TryGetEffectiveStyle(LayoutProperties.PaddingLeft, out EffectiveStyle<double> paddingLeft), Is.True);
+        Assert.That(paddingLeft.Value, Is.EqualTo(left));
+        Assert.That(paddingLeft.Source.Origin, Is.EqualTo(expectedOrigin));
+        Assert.That(label.TryGetEffectiveStyle(LayoutProperties.PaddingRight, out EffectiveStyle<double> paddingRight), Is.True);
+        Assert.That(paddingRight.Value, Is.EqualTo(right));
+        Assert.That(paddingRight.Source.Origin, Is.EqualTo(expectedOrigin));
+        Assert.That(label.TryGetEffectiveStyle(LayoutProperties.BoxSizing, out EffectiveStyle<LayoutBoxSizing> boxSizing), Is.True);
+        Assert.That(boxSizing.Value, Is.EqualTo(LayoutBoxSizing.BorderBox));
+        Assert.That(boxSizing.Source.Origin, Is.EqualTo(StyleOrigin.Framework));
+
+        UiRoot overlayRoot = CurrentToolTipRoot(owner);
+        Assert.That(overlayRoot.TryGetLayoutBounds(label, out LayoutBox box), Is.True);
+        Assert.That(box.BorderBox.Width, Is.EqualTo(expectedOuterWidth).Within(0.001));
+        Assert.That(box.ContentBox.Width, Is.EqualTo(expectedOuterWidth - left - right).Within(0.001));
+        Assert.That(box.BorderBox.X, Is.GreaterThanOrEqualTo(0));
+        Assert.That(box.BorderBox.Right, Is.LessThanOrEqualTo(320));
+        Assert.That(box.BorderBox.Y, Is.GreaterThanOrEqualTo(0));
+        Assert.That(box.BorderBox.Bottom, Is.LessThanOrEqualTo(240));
+
+        if (expectedColour is { } colour)
+        {
+            Assert.That(label.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> foreground), Is.True);
+            Assert.That(foreground.Value, Is.EqualTo(colour));
+            Assert.That(foreground.Source.Origin, Is.EqualTo(StyleOrigin.Author));
+            LabelDrawing drawing = CaptureToolTipLabelDrawing(owner, label);
+            Assert.That(drawing.Text, Is.EqualTo(label.Text));
+            Assert.That(drawing.Foreground, Is.EqualTo(colour));
+        }
+    }
+
+    private static UiRoot CurrentToolTipRoot(UiWindow window)
+    {
+        FieldInfo overlayField = typeof(UiWindow).GetField("_toolTipOverlay", BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException("The current tooltip overlay is unavailable.");
+        object overlay = overlayField.GetValue(window)
+            ?? throw new InvalidOperationException("The pointer move did not create a tooltip overlay.");
+        FieldInfo rootField = overlay.GetType().GetField("_root", BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException("The tooltip overlay root is unavailable.");
+        return (UiRoot)(rootField.GetValue(overlay)
+            ?? throw new InvalidOperationException("The tooltip overlay has no root."));
+    }
+
+    private static LabelDrawing CaptureToolTipLabelDrawing(UiWindow window, Label label)
+    {
+        MethodInfo method = typeof(UiWindow).GetMethod("CaptureToolTipOverlay", BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException("The tooltip capture method is unavailable.");
+        object capture = method.Invoke(window, [Stopwatch.GetTimestamp()])
+            ?? throw new InvalidOperationException("The current tooltip did not produce a capture.");
+        ControlFrame frame = (ControlFrame)(capture.GetType().GetProperty("Frame", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)?.GetValue(capture)
+            ?? throw new InvalidOperationException("The tooltip capture has no drawing frame."));
+        using (frame)
+            return frame.Controls.Select(item => item.Drawing).OfType<LabelDrawing>().Single(drawing => drawing.Text == label.Text);
+    }
+
+    private static StyleSheet ToolTipAuthorSheet(double maxWidth, double left, double right, RgbColor colour) => new([
+        new StyleRule(".gubb-tooltip",
+            new StyleDeclaration<LayoutLength>(LayoutProperties.MaxWidth, StyleValue<LayoutLength>.From(LayoutLength.Pixels(maxWidth))),
+            new StyleDeclaration<double>(LayoutProperties.PaddingLeft, StyleValue<double>.From(left)),
+            new StyleDeclaration<double>(LayoutProperties.PaddingRight, StyleValue<double>.From(right)),
+            new StyleDeclaration<RgbColor>(StyleProperties.Color, StyleValue<RgbColor>.From(colour)))
+    ]);
+
+    private static (RgbaColor Colour, bool Active) CaptureToolTipBackground(UiWindow window, Label label, long timestamp)
+    {
+        FieldInfo overlayField = typeof(UiWindow).GetField("_toolTipOverlay", BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException("The current tooltip overlay is unavailable.");
+        object overlay = overlayField.GetValue(window)
+            ?? throw new InvalidOperationException("The pointer move did not create a tooltip overlay.");
+        FieldInfo rootField = overlay.GetType().GetField("_root", BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException("The tooltip overlay root is unavailable.");
+        UiRoot root = (UiRoot)(rootField.GetValue(overlay)
+            ?? throw new InvalidOperationException("The tooltip overlay has no root."));
+        Assert.That(root.TryGetLayoutBounds(label, out LayoutBox layout), Is.True,
+            "The tooltip label must have current completed layout bounds.");
+        LogicalBounds targetBounds = layout.BorderBox;
+
+        MethodInfo method = typeof(UiWindow).GetMethod("CaptureToolTipOverlay", BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException("The tool-tip capture method is unavailable.");
+        object capture = method.Invoke(window, [timestamp])
+            ?? throw new InvalidOperationException("The current tooltip did not produce a capture.");
+        ControlFrame frame = (ControlFrame)(capture.GetType().GetProperty("Frame", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)?.GetValue(capture)
+            ?? throw new InvalidOperationException("The tool-tip capture has no drawing frame."));
+        using (frame)
+        {
+            CapturedControl labelBackground = frame.DrawOrder.Single(item => item.Bounds == targetBounds
+                && item.Decoration?.Background is not null);
+            RgbaColor colour = labelBackground.Decoration!.Background
+                ?? throw new InvalidOperationException("The prepared tooltip frame has no captured background.");
+            return (colour, frame.HasActiveTransitions);
+        }
+    }
+
+    private static RgbaColor CaptureStatusBarBackground(UiWindow window, StatusBar bar, long timestamp)
+    {
+        FieldInfo rootField = typeof(UiWindow).GetField("_statusBarRoot", BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException("The current status-band root is unavailable.");
+        UiRoot root = (UiRoot)(rootField.GetValue(window)
+            ?? throw new InvalidOperationException("The window has no current status-band root."));
+        Assert.That(root.TryGetLayoutBounds(bar, out LayoutBox layout), Is.True,
+            "The status bar must have current completed layout bounds.");
+        LogicalBounds targetBounds = layout.BorderBox;
+
+        FieldInfo geometryField = typeof(UiWindow).GetField("_geometry", BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException("The current window geometry is unavailable.");
+        object geometry = geometryField.GetValue(window)
+            ?? throw new InvalidOperationException("The window has no current geometry.");
+        MethodInfo method = typeof(UiWindow).GetMethod("CaptureWindowContentFrame", BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException("The window-content capture method is unavailable.");
+        using ICapturedDrawingFrame frame = (ICapturedDrawingFrame)(method.Invoke(window, [geometry, timestamp])
+            ?? throw new InvalidOperationException("The window produced no content frame."));
+        FieldInfo bandField = frame.GetType().GetField("_band", BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException("The current status-band frame is unavailable.");
+        ControlFrame band = (ControlFrame)(bandField.GetValue(frame)
+            ?? throw new InvalidOperationException("The window frame contains no status band."));
+        CapturedControl[] backgrounds = band.DrawOrder.Where(item => item.Bounds == targetBounds
+            && item.Decoration?.Background is not null).ToArray();
+        Assert.That(backgrounds, Is.Not.Empty, "The captured status band must contain a background at its committed bounds.");
+        // The composite draws content first, then replays the band in draw-order. Its final matching opaque background is visible.
+        CapturedControl captured = backgrounds[^1];
+        Assert.That(captured.Clip.Intersect(targetBounds), Is.EqualTo(targetBounds),
+            "The selected background must cover the committed status-bar bounds after clipping.");
+        RgbaColor colour = captured.Decoration!.Background
+            ?? throw new InvalidOperationException("The prepared status-band frame has no captured background.");
+        Assert.That(colour.A, Is.EqualTo(byte.MaxValue));
+        return colour;
+    }
+
+    private static Label CurrentToolTipLabel(UiWindow window)
+    {
+        FieldInfo overlayField = typeof(UiWindow).GetField("_toolTipOverlay", BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException("The current tooltip overlay is unavailable.");
+        object overlay = overlayField.GetValue(window)
+            ?? throw new InvalidOperationException("The pointer move did not create a tooltip overlay.");
+        FieldInfo labelField = overlay.GetType().GetField("_label", BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException("The tooltip overlay has no label.");
+        return (Label)(labelField.GetValue(overlay) ?? throw new InvalidOperationException("The tooltip label is unavailable."));
+    }
+
+    private static long ReadBackgroundAnimationStart(UiElement element)
+    {
+        FieldInfo transitionField = typeof(UiElement).GetField("_backgroundTransition", BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException("The background animation clock state is unavailable.");
+        object transition = transitionField.GetValue(element)!;
+        Type type = transition.GetType();
+        bool active = (bool)(type.GetProperty("Active", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)?.GetValue(transition)
+            ?? throw new InvalidOperationException("The background animation state has no active flag."));
+        Assert.That(active, Is.True, "The finite keyframe must be active after ordinary style publication.");
+        return (long)(type.GetProperty("StartTimestamp", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)?.GetValue(transition)
+            ?? throw new InvalidOperationException("The background animation state has no start timestamp."));
+    }
+
+    private static void CompletePendingToolTipDelay(UiWindow window)
+    {
+        FieldInfo attemptField = typeof(UiWindow).GetField("_toolTipAttempt", BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException("The pending tool-tip attempt is unavailable.");
+        object attempt = attemptField.GetValue(window)
+            ?? throw new InvalidOperationException("The pointer move did not create a tool-tip attempt.");
+        long generation = (long)(attempt.GetType().GetProperty("Generation", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)?.GetValue(attempt)
+            ?? throw new InvalidOperationException("The pending tool-tip attempt has no generation."));
+        MethodInfo complete = typeof(UiWindow).GetMethod("CompleteToolTipDelay", BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException("The tool-tip delay completion method is unavailable.");
+        complete.Invoke(window, [generation]);
+    }
+    private static void AssertSameException(Action action, Exception expected)
+    {
+        Exception? observed = null;
+        try { action(); }
+        catch (Exception exception) { observed = exception; }
+        Assert.That(observed, Is.SameAs(expected));
+    }
+
+    private static TextEditorGeometry PrepareAccessibilityEditorGeometry(string text, double fontSize,
+        double availableWidth, bool wrap, FontWeight weight = FontWeight.Normal,
+        IReadOnlyList<(int Start, int Length)>? boldRuns = null, string? fontFamily = "JetBrains Mono")
+    {
+        int end = text.IndexOfAny(['\r', '\n']);
+        if (end < 0) end = text.Length;
+        int[] boundaries = Enumerable.Range(0, end + 1).ToArray();
+        double[] positions = Enumerable.Range(0, end + 1).Select(index => index * 8d).ToArray();
+        var line = new TextEditorLineGeometry(0, end, end, fontSize, end * 8d,
+            boundaries, positions, Array.Empty<PreparedGlyph>());
+        return new TextEditorGeometry(fontSize, fontSize * 1.25, 8, [line]);
+    }
+
     private static StyleSheet TransitionSheet() => new([
         new StyleRule(".clock-from", new StyleDeclaration<RgbaColor?>(StyleProperties.BackgroundColor,
             StyleValue<RgbaColor?>.From(new RgbaColor(38, 74, 112, 255)))),
@@ -372,6 +2273,25 @@ public sealed class StatusBarTransitionClockTests
         new StyleRule(".clock-no-transition", new StyleDeclaration<BorderRadiusTransition>(StyleProperties.Transition,
             StyleValue<BorderRadiusTransition>.From(BorderRadiusTransition.None)))
     ]);
+
+    private static readonly RgbaColor ClockFrom = new(20, 40, 60, 255);
+    private static readonly RgbaColor ClockMidpoint = new(70, 90, 110, 255);
+    private static readonly RgbaColor ClockTo = new(120, 140, 160, 255);
+
+    private static StyleSheet ClockColourAnimationSheet()
+    {
+        var animation = new BackgroundColorKeyframeAnimation("test-clock", 1,
+            TransitionEasing.Linear, ClockFrom, ClockTo);
+        IReadOnlyList<object> declarations = [
+            new StyleDeclaration<BackgroundColorKeyframeAnimation?>(StyleProperties.BackgroundAnimation,
+                StyleValue<BackgroundColorKeyframeAnimation?>.From(animation)),
+            new StyleDeclaration<RgbaColor?>(StyleProperties.BackgroundColor,
+                StyleValue<RgbaColor?>.From(ClockTo))
+        ];
+        return StyleSheetParser.Parse([
+            (".clock-band-animation", declarations), (".gubb-tooltip", declarations)
+        ]).StyleSheet;
+    }
 
     private static StyleSheet PairTheme(ThemeAppearance appearance, byte blue) => new([
         new StyleRule(".pair-marker", new StyleDeclaration<RgbaColor?>(StyleProperties.BackgroundColor,
@@ -403,10 +2323,17 @@ public sealed class StatusBarTransitionClockTests
     {
         private UiSystemAppearance _appearance;
         internal FakeNativeWindow? LastOpenedWindow { get; private set; }
+        internal int OpenCount { get; private set; }
+        internal int DisposeCount { get; private set; }
+        internal int RetainCount { get; private set; }
+        public bool HasPendingCleanup { get; set; }
+        internal Exception? AppearanceReadFailure { get; set; }
+        internal Exception? DisposeFailure { get; set; }
 
         internal FakeNativeContext(UiSystemAppearance appearance) => _appearance = appearance;
         public void Open(IUiNativeWindowClient window)
         {
+            OpenCount++;
             var nativeWindow = new FakeNativeWindow();
             LastOpenedWindow = nativeWindow;
             window.Initialise(nativeWindow);
@@ -414,13 +2341,34 @@ public sealed class StatusBarTransitionClockTests
         }
         public void Run(IUiNativeLoopClient context) => throw new InvalidOperationException("This fixture does not run a native loop.");
         public bool Wake() => true;
-        public UiSystemAppearance ReadSystemAppearance() => _appearance;
-        public void RetainUntilProcessExit() => throw new InvalidOperationException("This fixture does not retain the process.");
+        public UiSystemAppearance ReadSystemAppearance() => AppearanceReadFailure is { } failure ? throw failure : _appearance;
+        public void RetainUntilProcessExit()
+        {
+            RetainCount++;
+            throw new InvalidOperationException("This fixture does not retain the process.");
+        }
         internal void SetAppearance(UiSystemAppearance appearance) => _appearance = appearance;
-        public void Dispose() { }
+        public void Dispose()
+        {
+            DisposeCount++;
+            if (DisposeFailure is { } failure) throw failure;
+        }
     }
 
-    private sealed class FakeNativeWindow : IUiNativeWindow
+    private sealed class CountingStyleSheetList(List<StyleSheet> values) : IReadOnlyList<StyleSheet>
+    {
+        internal int EnumerationCount { get; private set; }
+        public int Count => values.Count;
+        public StyleSheet this[int index] => values[index];
+        public IEnumerator<StyleSheet> GetEnumerator()
+        {
+            EnumerationCount++;
+            return values.GetEnumerator();
+        }
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    private class FakeNativeWindow : IUiNativeWindow
     {
         private UiGeometrySnapshot _geometry = CreateGeometry(320);
         internal string? Title { get; private set; } = "status band";
@@ -432,8 +2380,10 @@ public sealed class StatusBarTransitionClockTests
         internal Exception? NextTitleFailure { get; set; }
         internal Action<string>? AfterTitleWrite { get; set; }
         internal bool LastContinuousRendering { get; private set; }
+        internal Exception? NextInvalidateFailure { get; set; }
         public WindowPostQueue Posts { get; } = new(() => true);
         public UiNativeTarget Target { get; } = new(UiNativeTargetKind.Win32, 0, 1);
+        internal void DrainPostedCallbacks(UiWindow window) => Posts.AcknowledgeWake(() => Posts.RunBatch(window.RunPosted));
         public UiGeometrySnapshot? ReadGeometry() => _geometry;
         internal void SetGeometry(WindowGeometry geometry) => _geometry = CreateGeometry((int)geometry.ContentBounds.Width, geometry);
         private static UiGeometrySnapshot CreateGeometry(int width, WindowGeometry? geometry = null) => new(
@@ -451,7 +2401,15 @@ public sealed class StatusBarTransitionClockTests
             AfterTitleWrite?.Invoke(title);
         }
         public void Show() { }
-        public void Invalidate() => InvalidateCount++;
+        public void Invalidate()
+        {
+            InvalidateCount++;
+            if (NextInvalidateFailure is { } failure)
+            {
+                NextInvalidateFailure = null;
+                throw failure;
+            }
+        }
         public void CaptionLayoutChanged(long generation)
         {
             CaptionLayoutChangeCount++;
@@ -463,14 +2421,62 @@ public sealed class StatusBarTransitionClockTests
         public void CaptureCallbackError(Exception error) => throw error;
     }
 
-    private sealed class FakeRenderFactory : IUiRenderFactory
+    private sealed class FakeIconNativeWindow : FakeNativeWindow, IUiNativeFileIconSource
+    {
+        internal FakeFileIconSession Session { get; } = new();
+        internal int SessionCreateCount { get; private set; }
+
+        public IUiNativeFileIconSession CreateFileIconSession()
+        {
+            SessionCreateCount++;
+            return Session;
+        }
+    }
+
+    private sealed class FakeClipboardNativeWindow : FakeNativeWindow, IUiNativeWindow, IUiNativeClipboard
+    {
+        internal List<string> Writes { get; } = [];
+        internal bool KeyboardFocused { get; set; } = true;
+
+        UiNativeInputFacts IUiNativeWindow.ReadInputFacts() =>
+            new(true, true, KeyboardFocused, false, false);
+
+        ClipboardWriteResult IUiNativeClipboard.WriteClipboardText(string text)
+        {
+            Writes.Add(text);
+            return new(ClipboardStatus.Success);
+        }
+
+        void IUiNativeClipboard.ReadClipboardText(Action<ClipboardReadResult> completed) =>
+            throw new InvalidOperationException("Clipboard reads are not part of this copy-only test.");
+    }
+
+    private sealed class FakeFileIconSession : IUiNativeFileIconSession
+    {
+        internal List<Action<DecodedRasterImage?>> FileCallbacks { get; } = [];
+        internal int DisposeCount { get; private set; }
+
+        public void RequestFolderIcon(Action<DecodedRasterImage?> completed) { }
+        public void RequestFileIcon(string? extension, Action<DecodedRasterImage?> completed) => FileCallbacks.Add(completed);
+        // Keep handed-off callbacks available after disposal to model late native completion.
+        public void Dispose() => DisposeCount++;
+        internal void CompleteFile(int index, DecodedRasterImage image) => FileCallbacks[index](image);
+    }
+
+    private sealed class FakeRenderFactory(bool syntheticMeasurement = false,
+        TextEditorGeometryPreparer? prepareEditor = null, bool supportsRasterImages = false,
+        IReadOnlyList<string>? supportedFontFamilies = null,
+        Func<string, double, FontWeight, bool, (bool Success, string? Error)>? prepareEditorFontFamily = null) : IUiRenderFactory
     {
         internal int DrawCount { get; private set; }
+        public bool SupportsRasterImages => supportsRasterImages;
         public void Validate(UiNativeTargetKind kind, UiFrameMode frame) { }
         public void ValidatePreview(UiNativeTargetKind kind) { }
         public void ValidatePreviewCompatible(IUiRenderFactory parentFactory, UiNativeTargetKind kind) { }
         public IUiContentBinding PrepareContent(UiRoot root) => new EmptyBinding();
-        public IUiRenderSession Create(UiNativeTarget target, IUiContentBinding binding) => new FakeRenderSession(() => DrawCount++);
+        public IUiRenderSession Create(UiNativeTarget target, IUiContentBinding binding) =>
+            new FakeRenderSession(() => DrawCount++, syntheticMeasurement, prepareEditor, supportedFontFamilies,
+                prepareEditorFontFamily);
         public IUiDirectRenderSession CreateDirect(UiNativeTarget target) => throw new NotSupportedException();
         public IUiPreviewRenderSession CreatePreviewSession() => throw new NotSupportedException();
     }
@@ -482,13 +2488,28 @@ public sealed class StatusBarTransitionClockTests
         public void ReleaseReservation() { }
     }
 
-    private sealed class FakeRenderSession(Action drew) : IUiRenderSession
+    private sealed class FakeRenderSession(Action drew, bool syntheticMeasurement, TextEditorGeometryPreparer? prepareEditor,
+        IReadOnlyList<string>? supportedFontFamilies,
+        Func<string, double, FontWeight, bool, (bool Success, string? Error)>? prepareEditorFontFamily) : IUiRenderSession
     {
         public PlainTextPreparer? PrepareText => null;
         public InlineTextPreparer? PrepareInline => null;
-        public TextEditorGeometryPreparer? PrepareEditor => null;
+        public TextEditorGeometryPreparer? PrepareEditor => prepareEditor;
+        public IReadOnlyList<string> GetSupportedTextEditorFontFamilies() =>
+            Array.AsReadOnly((supportedFontFamilies ?? Array.Empty<string>()).ToArray());
+        public bool TryPrepareTextEditorFontFamily(string singleFamilyRequest, double fontSize, FontWeight weight,
+            bool needsBold, out string? error)
+        {
+            if (prepareEditorFontFamily is null) { error = "No test font was configured."; return false; }
+            var result = prepareEditorFontFamily(singleFamilyRequest, fontSize, weight, needsBold);
+            error = result.Error;
+            return result.Success;
+        }
         public TextBoxGeometryPreparer? PrepareTextBox => null;
-        public TextContentMeasurer? MeasureText => null;
+        public TextContentMeasurer? MeasureText => syntheticMeasurement
+            ? (text, _, size, _, _, _) => new TextContentMetrics(text.Length * size * 0.5,
+                text.Length * size * 0.5, size * 1.2)
+            : null;
         public InlineTextMaxContentMeasurer? MeasureInlineMaxContent => null;
         public InlineTextIntrinsicMeasurer? MeasureInlineIntrinsic => null;
         public bool Draw(ICapturedDrawingFrame frame, ICapturedDrawingFrame? overlay,

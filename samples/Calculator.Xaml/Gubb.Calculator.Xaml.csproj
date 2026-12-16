@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Configurations>Debug;Release;WaylandDebug</Configurations>
+    <RuntimeIdentifier Condition="'$(Configuration)' == 'WaylandDebug' and '$(RuntimeIdentifier)' == ''">linux-x64</RuntimeIdentifier>
+    <TargetFramework></TargetFramework>
+    <TargetFramework Condition="'$(RuntimeIdentifier)' == 'win-x64'">net10.0-windows</TargetFramework>
+    <TargetFramework Condition="'$(RuntimeIdentifier)' == 'linux-x64'">net10.0</TargetFramework>
+    <TargetFramework Condition="'$(TargetFramework)' == '' and '$(OS)' == 'Windows_NT'">net10.0-windows</TargetFramework>
+    <TargetFramework Condition="'$(TargetFramework)' == ''">net10.0</TargetFramework>
+    <RootNamespace>Gubb.Calculator.Xaml</RootNamespace>
+    <_GubbStarterFormAuthoringRoot>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '../Calculator'))</_GubbStarterFormAuthoringRoot>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0-windows'">
+    <OutputType>WinExe</OutputType>
+    <ApplicationManifest>../Calculator/app.manifest</ApplicationManifest>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0'">
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <GubbStarterForm Include="calculator.xaml" OutputFile="calculator.gubb" ResourceName="Gubb.Calculator.Xaml.calculator.gubb" />
+    <None Include="../Calculator/calculator.xaml" Link="calculator.xaml" />
+    <None Include="../Calculator/calculator.css" Link="calculator.css" />
+    <ProjectReference Include="../Calculator/Gubb.Calculator.csproj" SetTargetFramework="TargetFramework=$(TargetFramework)" />
+  </ItemGroup>
+  <Import Project="../Shared/Gubb.SourceForms.targets" />
+</Project>

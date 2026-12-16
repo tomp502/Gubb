@@ -26,9 +26,9 @@ public sealed class UiDragDropTests
 
         internal Fixture(Func<object?>? payloadFactory = null)
         {
-            Root.Add(Source);
-            Root.Add(FirstTarget);
-            Root.Add(SecondTarget);
+            Root.AddChild(Source);
+            Root.AddChild(FirstTarget);
+            Root.AddChild(SecondTarget);
             Coordinator = new ControlCoordinator(
                 [new(Source, SourceBounds), new(FirstTarget, FirstTargetBounds), new(SecondTarget, SecondTargetBounds)],
                 null, static () => { }, Root);
@@ -93,6 +93,7 @@ public sealed class UiDragDropTests
         fixture.BeginAndStart(65, 10);
         fixture.DragDrop.PointerMoved(66, 10);
         fixture.DragDrop.PointerMoved(125, 10);
+        fixture.DragDrop.PointerMoved(126, 10);
         fixture.DragDrop.PointerReleased(125, 10);
 
         Assert.That(phases, Is.EqualTo(["first:Enter", "first:Over", "first:Leave", "second:Enter", "second:Over", "second:Leave"]));
@@ -155,14 +156,18 @@ public sealed class UiDragDropTests
     public void FinalCanDropRejectionDoesNotCommit()
     {
         using var fixture = new Fixture();
-        int checks = 0;
         int commits = 0;
-        fixture.DragDrop.RegisterTarget(fixture.FirstTarget, _ => ++checks < 3,
+        bool checkedAfterCaptureRelease = false;
+        fixture.DragDrop.RegisterTarget(fixture.FirstTarget, _ =>
+        {
+            if (fixture.CaptureReleases != 0) checkedAfterCaptureRelease = true;
+            return fixture.CaptureReleases == 0;
+        },
             _ => { commits++; return true; });
         fixture.BeginAndStart();
         fixture.Coordinator.PointerReleased(66, 10);
 
-        Assert.That(checks, Is.EqualTo(3));
+        Assert.That(checkedAfterCaptureRelease, Is.True);
         Assert.That(commits, Is.Zero);
         Assert.That(fixture.Completions.Single(), Is.EqualTo(new DragCompletion(DragCompletionKind.Rejected, DragCompletionReason.Rejected)));
         Assert.That(fixture.CaptureReleases, Is.EqualTo(1));
@@ -271,34 +276,58 @@ public sealed class UiDragDropTests
     }
 
     [Test]
-    public void RemovingSourceDuringActiveDragCancelsAndClearsTargetFeedback()
+    public void RemovingPickedUpSourceKeepsPayloadAndAllowsDropOnLiveTarget()
     {
         using var fixture = new Fixture();
         var feedback = new List<DragFeedback>();
-        fixture.DragDrop.RegisterTarget(fixture.FirstTarget, _ => true, _ => true, feedback.Add);
+        var deliveries = new List<DragContext>();
+        fixture.DragDrop.RegisterTarget(fixture.FirstTarget, _ => true,
+            context => { deliveries.Add(context); return true; }, feedback.Add);
         fixture.BeginAndStart();
 
-        fixture.Root.Remove(fixture.Source);
+        fixture.Root.RemoveChild(fixture.Source);
         fixture.DragDrop.PointerMoved(66, 10);
 
-        Assert.That(fixture.Completions.Single(), Is.EqualTo(new DragCompletion(DragCompletionKind.Cancelled, DragCompletionReason.Invalidated)));
-        Assert.That(feedback.Select(item => item.Kind).ToArray(), Is.EqualTo([DragFeedbackKind.Enter, DragFeedbackKind.Leave]));
+        Assert.That(fixture.Completions, Is.Empty);
+        Assert.That(fixture.CaptureReleases, Is.Zero);
+        Assert.That(fixture.DragDrop.CaptureVisual(Viewport), Is.Not.Null);
+
+        fixture.DragDrop.PointerReleased(66, 10);
+
+        Assert.That(deliveries, Has.Count.EqualTo(1));
+        Assert.That(deliveries[0].Payload, Is.EqualTo("payload"));
+        Assert.That(deliveries[0].Source, Is.SameAs(fixture.Source));
+        Assert.That(fixture.Completions.Single(), Is.EqualTo(new DragCompletion(DragCompletionKind.Dropped, DragCompletionReason.None)));
+        Assert.That(feedback.Select(item => item.Kind).ToArray(), Is.EqualTo([DragFeedbackKind.Enter, DragFeedbackKind.Over, DragFeedbackKind.Leave]));
         Assert.That(fixture.CaptureReleases, Is.EqualTo(1));
         Assert.That(fixture.DragDrop.HasInputOperation, Is.False);
     }
 
     [Test]
-    public void RetiringActiveTargetRegistrationCancelsWithoutCallingRetiredFeedback()
+    public void RetiringActiveTargetAllowsCurrentReplacementWithoutCallingRetiredFeedback()
     {
         using var fixture = new Fixture();
-        var feedback = new List<DragFeedback>();
-        IDisposable target = fixture.DragDrop.RegisterTarget(fixture.FirstTarget, _ => true, _ => true, feedback.Add);
+        var retiredFeedback = new List<DragFeedback>();
+        var replacementFeedback = new List<DragFeedback>();
+        int retiredDrops = 0;
+        int replacementDrops = 0;
+        IDisposable target = fixture.DragDrop.RegisterTarget(fixture.FirstTarget, _ => true,
+            _ => { retiredDrops++; return true; }, retiredFeedback.Add);
         fixture.BeginAndStart();
 
         target.Dispose();
+        fixture.DragDrop.RegisterTarget(fixture.SecondTarget, _ => true,
+            _ => { replacementDrops++; return true; }, replacementFeedback.Add);
+        fixture.DragDrop.PointerMoved(125, 10);
+        Assert.That(fixture.Completions, Is.Empty);
+        Assert.That(fixture.CaptureReleases, Is.Zero);
+        fixture.DragDrop.PointerReleased(125, 10);
 
-        Assert.That(fixture.Completions.Single(), Is.EqualTo(new DragCompletion(DragCompletionKind.Cancelled, DragCompletionReason.Invalidated)));
-        Assert.That(feedback.Select(item => item.Kind).ToArray(), Is.EqualTo([DragFeedbackKind.Enter]));
+        Assert.That(retiredDrops, Is.Zero);
+        Assert.That(retiredFeedback.Select(item => item.Kind).ToArray(), Is.EqualTo([DragFeedbackKind.Enter]));
+        Assert.That(replacementDrops, Is.EqualTo(1));
+        Assert.That(replacementFeedback.Select(item => item.Kind).ToArray(), Is.EqualTo([DragFeedbackKind.Enter, DragFeedbackKind.Leave]));
+        Assert.That(fixture.Completions.Single(), Is.EqualTo(new DragCompletion(DragCompletionKind.Dropped, DragCompletionReason.None)));
         Assert.That(fixture.CaptureReleases, Is.EqualTo(1));
         Assert.That(fixture.DragDrop.HasInputOperation, Is.False);
     }

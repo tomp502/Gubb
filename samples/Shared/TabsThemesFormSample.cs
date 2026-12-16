@@ -14,7 +14,7 @@ internal sealed class TabsThemesFormSample : IDisposable
     private readonly Button _themeButton;
     private readonly Label _themeState;
     private readonly (string Name, StyleSheet Sheet)[] _themes;
-    private int _themeIndex = 2;
+    private int _themeIndex = 0;
 
     internal UiRoot Root => _root;
 
@@ -41,16 +41,13 @@ internal sealed class TabsThemesFormSample : IDisposable
             [
                 ("Gubb Light", SuppliedThemes.GubbLight),
                 ("Gubb Dark", SuppliedThemes.GubbDark),
-                ("WinForms Light", SuppliedThemes.WinFormsLight),
                 ("Windows XP Blue", SuppliedThemes.WindowsXpBlue),
                 ("Windows 7", SuppliedThemes.Windows7),
-                ("Custom theme", customTheme),
-                ("WinForms Dark", SuppliedThemes.WinFormsDark),
-                ("Gubb", SuppliedThemes.Gubb)
+                ("Custom theme", customTheme)
             ];
 
             _root.SetStyleSheets([_prepared.StyleSheet]);
-            _root.Add(_prepared.Instance);
+            _root.AddChild(_prepared.Instance);
             _tabs = _prepared.Instance.Find<TabView>("tabs-theme-view")
                 ?? throw new InvalidOperationException("The authored Tabs themes TabView is missing.");
             _tabs.PageCloseRequested += (_, args) => _tabs.RemovePage(args.Page);

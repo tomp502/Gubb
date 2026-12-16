@@ -8,19 +8,20 @@ namespace Gubb.Html.Conformance;
 public sealed class GeneratedBindingCaptureTests
 {
     [Test]
-    public void Prepared_capture_rejects_same_object_remove_and_reinsert()
+    public void Prepared_capture_requires_current_membership_and_accepts_the_same_object_when_restored()
     {
         var form = new UiInstance { Id = "form" };
         var target = new Label { Id = "caption" };
-        form.Add(target);
+        form.AddChild(target);
 
         GeneratedBindingCapture capture = GeneratedBindingCapture.Capture(form, target, "caption");
         Assert.That(capture.IsCurrent(form, target), Is.True);
 
-        Assert.That(form.Remove(target), Is.True);
-        form.Add(target);
-
+        Assert.That(form.RemoveChild(target), Is.True);
         Assert.That(capture.IsCurrent(form, target), Is.False);
+        form.AddChild(target);
+
+        Assert.That(capture.IsCurrent(form, target), Is.True);
     }
 
     [Test]
@@ -28,12 +29,12 @@ public sealed class GeneratedBindingCaptureTests
     {
         var form = new UiInstance { Id = "form" };
         var captured = new Label { Id = "caption" };
-        form.Add(captured);
+        form.AddChild(captured);
         GeneratedBindingCapture capture = GeneratedBindingCapture.Capture(form, captured, "caption");
 
-        form.Remove(captured);
+        form.RemoveChild(captured);
         var replacement = new Label { Id = "caption" };
-        form.Add(replacement);
+        form.AddChild(replacement);
 
         Assert.That(capture.IsCurrent(form, captured), Is.False);
         Assert.That(capture.IsCurrent(form, replacement), Is.False);
@@ -44,10 +45,10 @@ public sealed class GeneratedBindingCaptureTests
     {
         var form = new UiInstance { Id = "form" };
         var target = new Label { Id = "caption" };
-        form.Add(target);
+        form.AddChild(target);
         GeneratedBindingCapture capture = GeneratedBindingCapture.Capture(form, target, "caption");
 
-        form.Add(new Label { Id = "other" });
+        form.AddChild(new Label { Id = "other" });
 
         Assert.That(capture.IsCurrent(form, target), Is.True);
     }

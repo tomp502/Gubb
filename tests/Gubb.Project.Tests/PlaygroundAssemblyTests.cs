@@ -43,16 +43,6 @@ public sealed class PlaygroundAssemblyTests
 
     [TestCase("Win32")]
     [TestCase("Wayland")]
-    public void CombinedThemeGalleryCanBeConstructedAndDisposedWithoutStartingAWindow(string backend)
-    {
-        Assembly assembly = backend == "Win32" ? typeof(Win32Model).Assembly : typeof(WaylandModel).Assembly;
-        Type sampleType = assembly.GetType("Gubb.Playground.CombinedThemesFormSample", throwOnError: true)!;
-        using IDisposable sample = (IDisposable?)Activator.CreateInstance(sampleType, nonPublic: true)
-            ?? throw new AssertionException($"{backend} combined theme gallery could not be constructed.");
-    }
-
-    [TestCase("Win32")]
-    [TestCase("Wayland")]
     public void RasterResourceReaderVerifiesEmbeddedPng(string backend)
     {
         Assembly assembly;

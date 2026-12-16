@@ -25,7 +25,7 @@ public sealed class SearchField : UiElement
             _submit = prepared.Instance.Find<Button>("submit") ?? throw new InvalidDataException("The SearchField asset has no submit Button.");
             _previous = prepared.Instance.Find<Button>("previous") ?? throw new InvalidDataException("The SearchField asset has no previous Button.");
             _next = prepared.Instance.Find<Button>("next") ?? throw new InvalidDataException("The SearchField asset has no next Button.");
-            Add(prepared.Instance);
+            AddChild(prepared.Instance);
             _submit.Click += OnSubmit;
             _previous.Click += OnPrevious;
             _next.Click += OnNext;

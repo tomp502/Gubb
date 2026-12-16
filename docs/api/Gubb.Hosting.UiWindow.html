@@ -1,0 +1,1859 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark light">
+    <script src="../theme.js"></script>
+    <title>Class UiWindow — Gubb API</title>
+    <link rel="stylesheet" href="styles/docfx.css">
+    <link rel="stylesheet" href="../docs.css">
+    <link rel="stylesheet" href="../code.css">
+    <link rel="stylesheet" href="styles/gubb-api.css">
+    <meta property="docfx:navrel" content="toc.html">
+    <meta property="docfx:tocrel" content="toc.html">
+  <meta property="docfx:rel" content="">
+  
+  </head>
+  <body class="api-reference" data-spy="scroll" data-target="#affix" data-offset="120">
+    <a class="skip-link" href="#content">Skip to content</a>
+    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.1</a></header>
+    <div class="docs-layout">
+      <div class="api-sidebar">
+        <div class="api-search">
+          <form role="search" id="search">
+            <label for="search-query">Search API</label>
+            <input type="search" id="search-query" autocomplete="off" placeholder="Search API">
+          </form>
+          <div id="search-results" class="api-search-results" aria-label="API search results">
+            <div class="search-list">Search Results for <span></span></div>
+            <div class="sr-items" role="region" aria-label="Search results" aria-live="polite" tabindex="0"><p class="api-search-loading">Loading search index…</p></div>
+            <ul id="pagination" data-first="First" data-prev="Previous" data-next="Next" data-last="Last"></ul>
+          </div>
+        </div>
+        <nav class="docs-nav" aria-label="Documentation">
+          <a href="../index.html">Docs home</a>
+          <a href="index.html" aria-current="page">API reference</a>
+          <details class="api-type-menu">
+            <summary>Browse API types</summary>
+            <div class="sidenav hide-when-search" id="sidetoggle">
+              <div id="sidetoc"></div>
+            </div>
+          </details>
+          <details class="guide-menu" open>
+            <summary>Guides</summary>
+            <details class="guide-group">
+              <summary>Get started</summary>
+              <a href="../first-application.html">Your first Gubb app</a>
+              <a href="../form-authoring.html">Three ways to build a form</a>
+              <a href="../layout.html">Let the form resize</a>
+              <a href="../settings-form.html">Settings form</a>
+              <a href="../calculator.html">Calculator</a>
+              <a href="../build-and-distribute.html">Build and distribute</a>
+            </details>
+            <details class="guide-group">
+              <summary>Basics</summary>
+              <a href="../button.html">Button</a>
+              <a href="../label.html">Label</a>
+              <a href="../link-label.html">LinkLabel</a>
+              <a href="../check-box.html">CheckBox</a>
+              <a href="../radio-button.html">RadioButton</a>
+              <a href="../toggle-button.html">ToggleButton</a>
+            </details>
+            <details class="guide-group">
+              <summary>Text &amp; input</summary>
+              <a href="../text-box.html">TextBox</a>
+              <a href="../text-editor.html">TextEditor</a>
+              <a href="../numeric-up-down.html">NumericUpDown</a>
+              <a href="../domain-up-down.html">DomainUpDown</a>
+              <a href="../combo-box.html">ComboBox</a>
+              <a href="../drop-down-list.html">DropDownList</a>
+              <a href="../date-picker.html">DatePicker</a>
+              <a href="../calendar.html">Calendar</a>
+              <a href="../time-picker.html">TimePicker</a>
+              <a href="../colour-field.html">ColourField</a>
+              <a href="../colour-picker.html">ColourPicker</a>
+              <a href="../slider.html">Slider</a>
+            </details>
+            <details class="guide-group">
+              <summary>Lists &amp; data</summary>
+              <a href="../list-box.html">ListBox</a>
+              <a href="../list-view.html">ListView</a>
+              <a href="../tree-view.html">TreeView</a>
+              <a href="../data-grid.html">DataGrid</a>
+              <a href="../property-grid.html">PropertyGrid</a>
+            </details>
+            <details class="guide-group">
+              <summary>Display &amp; commands</summary>
+              <a href="../progress-bar.html">ProgressBar</a>
+              <a href="../image.html">Image</a>
+              <a href="../rectangle.html">Rectangle</a>
+              <a href="../rich-text-view.html">RichTextView</a>
+              <a href="../tool-bar.html">ToolBar</a>
+              <a href="../status-bar.html">StatusBar</a>
+              <a href="../bar-chart.html">BarChart</a>
+            </details>
+            <details class="guide-group">
+              <summary>Containers &amp; custom views</summary>
+              <a href="../tab-view.html">TabView</a>
+              <a href="../group-box.html">GroupBox</a>
+              <a href="../expander.html">Expander</a>
+              <a href="../split-container.html">SplitContainer</a>
+              <a href="../scroll-panel.html">ScrollPanel</a>
+              <a href="../scroll-bar.html">ScrollBar</a>
+              <a href="../scroll-viewport.html">ScrollViewport</a>
+              <a href="../custom-control.html">CustomControl</a>
+              <a href="../ui-file-browser.html">UiFileBrowser</a>
+              <a href="../ui-preview.html">UiPreview</a>
+              <a href="../vulkan-canvas-control.html">VulkanCanvasControl</a>
+              <a href="../hosted-vulkan-control.html">HostedVulkanControl</a>
+            </details>
+            <details class="guide-group">
+              <summary>Application guides</summary>
+              <a href="../components.html">Components</a>
+              <a href="../events.html">Events</a>
+              <a href="../binding.html">Binding</a>
+              <a href="../styling.html">Styling</a>
+              <a href="../themes-and-frames.html">Themes and frames</a>
+              <a href="../windows.html">Windows</a>
+              <a href="../designer.html">Designer</a>
+              <a href="../testing.html">Testing with UiPilot</a>
+              <a href="../recipes.html">Application recipes</a>
+              <a href="../compiled-format.html">Compiled form format</a>
+              <a href="../reference.html">Quick reference</a>
+            </details>
+          </details>
+          <a href="third-party-notices.html">Third-party notices</a>
+          <div id="navbar" class="docfx-navbar-contract" aria-hidden="true" style="display:none"><ul></ul></div>
+        </nav>
+      </div>
+      <main id="content" tabindex="-1" role="main">
+        <div class="api-page">
+          <div class="api-content-layout">
+            <details class="api-member-menu">
+              <summary>On this page</summary>
+              <nav class="bs-docs-sidebar" id="affix" aria-label="Members on this page">
+                <h5>In this article</h5>
+                <div></div>
+              </nav>
+            </details>
+            <div class="article"><article class="content wrap" id="_content" data-uid="Gubb.Hosting.UiWindow">
+
+
+
+  <h1 id="Gubb_Hosting_UiWindow" data-uid="Gubb.Hosting.UiWindow" class="text-break">Class UiWindow</h1>
+  <div class="markdown level0 summary"><p>A native window, its attached content root and window-scoped input services.</p>
+</div>
+  <div class="markdown level0 conceptual"></div>
+  <div class="inheritance">
+    <h5>Inheritance</h5>
+    <div class="level0"><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object">object</a></div>
+    <div class="level1"><span class="xref">UiWindow</span></div>
+  </div>
+  <div class="implements">
+    <h5>Implements</h5>
+    <div><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.idisposable">IDisposable</a></div>
+  </div>
+  <div class="inheritedMembers">
+    <h5>Inherited Members</h5>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals(system-object)">object.Equals(object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals(system-object-system-object)">object.Equals(object, object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.gethashcode">object.GetHashCode()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.gettype">object.GetType()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.referenceequals">object.ReferenceEquals(object, object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.tostring">object.ToString()</a>
+    </div>
+  </div>
+  <h6><strong>Namespace</strong>: <span class="xref">Gubb</span>.<a class="xref" href="Gubb.Hosting.html">Hosting</a></h6>
+  <h6><strong>Assembly</strong>: Gubb.Hosting.dll</h6>
+  <h5 id="Gubb_Hosting_UiWindow_syntax">Syntax</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public sealed class UiWindow : IDisposable</code></pre>
+  </div>
+  <h5 id="Gubb_Hosting_UiWindow_remarks"><strong>Remarks</strong></h5>
+  <div class="markdown level0 remarks"><p>The window borrows the content root: closing or disposing the window detaches the root but does not dispose the app-owned tree.</p>
+</div>
+  <h3 id="properties">Properties
+</h3>
+  <a id="Gubb_Hosting_UiWindow_Clipboard_" data-uid="Gubb.Hosting.UiWindow.Clipboard*"></a>
+  <h4 id="Gubb_Hosting_UiWindow_Clipboard" data-uid="Gubb.Hosting.UiWindow.Clipboard">Clipboard</h4>
+  <div class="markdown level1 summary"><p>Gets the plain-text clipboard service owned by this window.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public UiClipboard Clipboard { get; }</code></pre>
+  </div>
+  <a id="Gubb_Hosting_UiWindow_Content_" data-uid="Gubb.Hosting.UiWindow.Content*"></a>
+  <h4 id="Gubb_Hosting_UiWindow_Content" data-uid="Gubb.Hosting.UiWindow.Content">Content</h4>
+  <div class="markdown level1 summary"><p>Gets the content and layout policy attached to this window.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public UiContent Content { get; }</code></pre>
+  </div>
+  <a id="Gubb_Hosting_UiWindow_Context_" data-uid="Gubb.Hosting.UiWindow.Context*"></a>
+  <h4 id="Gubb_Hosting_UiWindow_Context" data-uid="Gubb.Hosting.UiWindow.Context">Context</h4>
+  <div class="markdown level1 summary"><p>Gets the context that owns this window.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public UiContext Context { get; }</code></pre>
+  </div>
+  <a id="Gubb_Hosting_UiWindow_DragDrop_" data-uid="Gubb.Hosting.UiWindow.DragDrop*"></a>
+  <h4 id="Gubb_Hosting_UiWindow_DragDrop" data-uid="Gubb.Hosting.UiWindow.DragDrop">DragDrop</h4>
+  <div class="markdown level1 summary"><p>Gets the stable same-window drag and drop service for the outer content root.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public UiDragDrop DragDrop { get; }</code></pre>
+  </div>
+  <a id="Gubb_Hosting_UiWindow_Geometry_" data-uid="Gubb.Hosting.UiWindow.Geometry*"></a>
+  <h4 id="Gubb_Hosting_UiWindow_Geometry" data-uid="Gubb.Hosting.UiWindow.Geometry">Geometry</h4>
+  <div class="markdown level1 summary"><p>Gets the latest observed client and frame geometry, or null before the host reports geometry.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public WindowGeometry? Geometry { get; }</code></pre>
+  </div>
+  <a id="Gubb_Hosting_UiWindow_Posts_" data-uid="Gubb.Hosting.UiWindow.Posts*"></a>
+  <h4 id="Gubb_Hosting_UiWindow_Posts" data-uid="Gubb.Hosting.UiWindow.Posts">Posts</h4>
+  <div class="markdown level1 summary"><p>Gets the queue for work that must run on this window's owner thread.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public UiPostHandle Posts { get; }</code></pre>
+  </div>
+  <a id="Gubb_Hosting_UiWindow_State_" data-uid="Gubb.Hosting.UiWindow.State*"></a>
+  <h4 id="Gubb_Hosting_UiWindow_State" data-uid="Gubb.Hosting.UiWindow.State">State</h4>
+  <div class="markdown level1 summary"><p>Gets the current lifetime state of this window.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public UiWindowState State { get; }</code></pre>
+  </div>
+  <a id="Gubb_Hosting_UiWindow_ThemeAppearance_" data-uid="Gubb.Hosting.UiWindow.ThemeAppearance*"></a>
+  <h4 id="Gubb_Hosting_UiWindow_ThemeAppearance" data-uid="Gubb.Hosting.UiWindow.ThemeAppearance">ThemeAppearance</h4>
+  <div class="markdown level1 summary"><p>Gets the appearance declared by the last applied root theme sheet, or <a class="xref" href="Gubb.Styling.ThemeAppearance.html#Gubb_Styling_ThemeAppearance_Unspecified">Unspecified</a>.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public ThemeAppearance ThemeAppearance { get; }</code></pre>
+  </div>
+  <a id="Gubb_Hosting_UiWindow_Title_" data-uid="Gubb.Hosting.UiWindow.Title*"></a>
+  <h4 id="Gubb_Hosting_UiWindow_Title" data-uid="Gubb.Hosting.UiWindow.Title">Title</h4>
+  <div class="markdown level1 summary"><p>Gets or sets the native window title.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public string Title { get; set; }</code></pre>
+  </div>
+  <h3 id="methods">Methods
+</h3>
+  <a id="Gubb_Hosting_UiWindow_BeginFrameCapture_" data-uid="Gubb.Hosting.UiWindow.BeginFrameCapture*"></a>
+  <h4 id="Gubb_Hosting_UiWindow_BeginFrameCapture" data-uid="Gubb.Hosting.UiWindow.BeginFrameCapture">BeginFrameCapture()</h4>
+  <div class="markdown level1 summary"><p>Starts bounded timing capture for actual renderer Draw calls on this window.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public UiFrameCapture BeginFrameCapture()</code></pre>
+  </div>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Hosting.UiFrameCapture.html">UiFrameCapture</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Hosting_UiWindow_Dispose_" data-uid="Gubb.Hosting.UiWindow.Dispose*"></a>
+  <h4 id="Gubb_Hosting_UiWindow_Dispose" data-uid="Gubb.Hosting.UiWindow.Dispose">Dispose()</h4>
+  <div class="markdown level1 summary"><p>Force-closes this window and its owned child windows.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public void Dispose()</code></pre>
+  </div>
+  <h5 id="Gubb_Hosting_UiWindow_Dispose_remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>This path bypasses <a class="xref" href="Gubb.Hosting.UiWindow.html#Gubb_Hosting_UiWindow_CloseRequested">CloseRequested</a> veto handlers. Call <a class="xref" href="Gubb.Hosting.UiWindow.html#Gubb_Hosting_UiWindow_RequestClose">RequestClose()</a> when the application must be able to approve or cancel the close.</p>
+</div>
+  <a id="Gubb_Hosting_UiWindow_GetSupportedTextEditorFontFamilies_" data-uid="Gubb.Hosting.UiWindow.GetSupportedTextEditorFontFamilies*"></a>
+  <h4 id="Gubb_Hosting_UiWindow_GetSupportedTextEditorFontFamilies" data-uid="Gubb.Hosting.UiWindow.GetSupportedTextEditorFontFamilies">GetSupportedTextEditorFontFamilies()</h4>
+  <div class="markdown level1 summary"><p>Gets the canonical TextEditor font families supported by this window's current renderer.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public IReadOnlyList&lt;string&gt; GetSupportedTextEditorFontFamilies()</code></pre>
+  </div>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1">IReadOnlyList</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a>&gt;</td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Hosting_UiWindow_GetSupportedTextEditorFontFamilies_remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>The returned snapshot does not reserve renderer resources or promise glyph coverage for every script.</p>
+</div>
+  <a id="Gubb_Hosting_UiWindow_GetTimingReadHandle_" data-uid="Gubb.Hosting.UiWindow.GetTimingReadHandle*"></a>
+  <h4 id="Gubb_Hosting_UiWindow_GetTimingReadHandle" data-uid="Gubb.Hosting.UiWindow.GetTimingReadHandle">GetTimingReadHandle()</h4>
+  <div class="markdown level1 summary"><p>Allocates a read handle for timing snapshots on a timing-enabled open window.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public UiTimingReadHandle GetTimingReadHandle()</code></pre>
+  </div>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Hosting.UiTimingReadHandle.html">UiTimingReadHandle</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Hosting_UiWindow_LinkTabViews_" data-uid="Gubb.Hosting.UiWindow.LinkTabViews*"></a>
+  <h4 id="Gubb_Hosting_UiWindow_LinkTabViews_Gubb_Controls_TabView_Gubb_Controls_TabView_" data-uid="Gubb.Hosting.UiWindow.LinkTabViews(Gubb.Controls.TabView,Gubb.Controls.TabView)">LinkTabViews(TabView, TabView)</h4>
+  <div class="markdown level1 summary"><p>Links two attached TabViews so their page headers can be dragged between groups.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public TabViewDockLink LinkTabViews(TabView first, TabView second)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.TabView.html">TabView</a></td>
+        <td><span class="parametername">first</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.TabView.html">TabView</a></td>
+        <td><span class="parametername">second</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.TabViewDockLink.html">TabViewDockLink</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Hosting_UiWindow_LinkTabViews_Gubb_Controls_TabView_Gubb_Controls_TabView__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>The returned link is app-owned and retires automatically when either TabView detaches.</p>
+</div>
+  <a id="Gubb_Hosting_UiWindow_OpenForm_" data-uid="Gubb.Hosting.UiWindow.OpenForm*"></a>
+  <h4 id="Gubb_Hosting_UiWindow_OpenForm_Gubb_Hosting_UiForm_" data-uid="Gubb.Hosting.UiWindow.OpenForm(Gubb.Hosting.UiForm)">OpenForm(UiForm)</h4>
+  <div class="markdown level1 summary"><p>Opens a single-use compiled form as a modeless window in this window's context.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public UiWindow OpenForm(UiForm form)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Hosting.UiForm.html">UiForm</a></td>
+        <td><span class="parametername">form</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Hosting.UiWindow.html">UiWindow</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Hosting_UiWindow_OpenForm_Gubb_Hosting_UiForm__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>The form's <a class="xref" href="Gubb.Hosting.UiWindowOptions.html#Gubb_Hosting_UiWindowOptions_Owner">Owner</a> controls ownership; a null owner creates an independent window.</p>
+</div>
+  <a id="Gubb_Hosting_UiWindow_OpenModalForm_" data-uid="Gubb.Hosting.UiWindow.OpenModalForm*"></a>
+  <h4 id="Gubb_Hosting_UiWindow_OpenModalForm_Gubb_Hosting_UiForm_System_Action_Gubb_Hosting_UiFormDialogOutcome__" data-uid="Gubb.Hosting.UiWindow.OpenModalForm(Gubb.Hosting.UiForm,System.Action{Gubb.Hosting.UiFormDialogOutcome})">OpenModalForm(UiForm, Action&lt;UiFormDialogOutcome&gt;)</h4>
+  <div class="markdown level1 summary"><p>Opens a compiled form as a non-blocking owner-modal dialog.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public UiFormDialog OpenModalForm(UiForm form, Action&lt;UiFormDialogOutcome&gt; completed)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Hosting.UiForm.html">UiForm</a></td>
+        <td><span class="parametername">form</span></td>
+        <td><p>The single-use form to open.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.action-1">Action</a>&lt;<a class="xref" href="Gubb.Hosting.UiFormDialogOutcome.html">UiFormDialogOutcome</a>&gt;</td>
+        <td><span class="parametername">completed</span></td>
+        <td><p>Called once after successful retirement and reservation release.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Hosting.UiFormDialog.html">UiFormDialog</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Hosting_UiWindow_PickFileAsync_" data-uid="Gubb.Hosting.UiWindow.PickFileAsync*"></a>
+  <h4 id="Gubb_Hosting_UiWindow_PickFileAsync_Gubb_Hosting_UiFilePickerOptions_System_Threading_CancellationToken_" data-uid="Gubb.Hosting.UiWindow.PickFileAsync(Gubb.Hosting.UiFilePickerOptions,System.Threading.CancellationToken)">PickFileAsync(UiFilePickerOptions, CancellationToken)</h4>
+  <div class="markdown level1 summary"><p>Opens a Gubb-drawn file picker owned by this window.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public ValueTask&lt;UiFilePickerResult&gt; PickFileAsync(UiFilePickerOptions options, CancellationToken cancellationToken = default)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Hosting.UiFilePickerOptions.html">UiFilePickerOptions</a></td>
+        <td><span class="parametername">options</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken">CancellationToken</a></td>
+        <td><span class="parametername">cancellationToken</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.tasks.valuetask-1">ValueTask</a>&lt;<a class="xref" href="Gubb.Hosting.UiFilePickerResult.html">UiFilePickerResult</a>&gt;</td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Hosting_UiWindow_PickFilesAsync_" data-uid="Gubb.Hosting.UiWindow.PickFilesAsync*"></a>
+  <h4 id="Gubb_Hosting_UiWindow_PickFilesAsync_Gubb_Hosting_UiFilePickerOptions_System_Threading_CancellationToken_" data-uid="Gubb.Hosting.UiWindow.PickFilesAsync(Gubb.Hosting.UiFilePickerOptions,System.Threading.CancellationToken)">PickFilesAsync(UiFilePickerOptions, CancellationToken)</h4>
+  <div class="markdown level1 summary"><p>Opens a Gubb-drawn picker that returns several files from its current directory.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public ValueTask&lt;UiFilePickerMultipleResult&gt; PickFilesAsync(UiFilePickerOptions options, CancellationToken cancellationToken = default)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Hosting.UiFilePickerOptions.html">UiFilePickerOptions</a></td>
+        <td><span class="parametername">options</span></td>
+        <td><p>Open-mode picker options.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken">CancellationToken</a></td>
+        <td><span class="parametername">cancellationToken</span></td>
+        <td><p>Cancels this picker operation.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.tasks.valuetask-1">ValueTask</a>&lt;<a class="xref" href="Gubb.Hosting.UiFilePickerMultipleResult.html">UiFilePickerMultipleResult</a>&gt;</td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Hosting_UiWindow_PickFilesAsync_Gubb_Hosting_UiFilePickerOptions_System_Threading_CancellationToken__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>The Gubb picker selects files from its current directory. It returns at most 512 distinct paths.
+Native providers currently return <a class="xref" href="Gubb.Hosting.UiFilePickerStatus.html#Gubb_Hosting_UiFilePickerStatus_Unsupported">Unsupported</a>.</p>
+</div>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p><code class="paramref">options</code> is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentexception">ArgumentException</a></td>
+        <td><p><code class="paramref">options</code> does not request Open mode.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Hosting_UiWindow_RegisterCancelButton_" data-uid="Gubb.Hosting.UiWindow.RegisterCancelButton*"></a>
+  <h4 id="Gubb_Hosting_UiWindow_RegisterCancelButton_Gubb_Controls_Button_" data-uid="Gubb.Hosting.UiWindow.RegisterCancelButton(Gubb.Controls.Button)">RegisterCancelButton(Button)</h4>
+  <div class="markdown level1 summary"><p>Registers the button invoked by an otherwise unhandled plain Escape key.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public IDisposable RegisterCancelButton(Button button)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.Button.html">Button</a></td>
+        <td><span class="parametername">button</span></td>
+        <td><p>A live button in this window's content tree.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.idisposable">IDisposable</a></td>
+        <td><p>A token that removes the registration when disposed.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Hosting_UiWindow_RegisterContextMenu_" data-uid="Gubb.Hosting.UiWindow.RegisterContextMenu*"></a>
+  <h4 id="Gubb_Hosting_UiWindow_RegisterContextMenu_Gubb_Controls_Control_System_Func_System_Collections_Generic_IReadOnlyList_Gubb_Hosting_UiMenuAction___" data-uid="Gubb.Hosting.UiWindow.RegisterContextMenu(Gubb.Controls.Control,System.Func{System.Collections.Generic.IReadOnlyList{Gubb.Hosting.UiMenuAction}})">RegisterContextMenu(Control, Func&lt;IReadOnlyList&lt;UiMenuAction&gt;&gt;)</h4>
+  <div class="markdown level1 summary"><p>Registers context-menu actions for a control in this window.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public IDisposable RegisterContextMenu(Control target, Func&lt;IReadOnlyList&lt;UiMenuAction&gt;&gt; actions)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.Control.html">Control</a></td>
+        <td><span class="parametername">target</span></td>
+        <td><p>A live control in the window's content tree.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-1">Func</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1">IReadOnlyList</a>&lt;<a class="xref" href="Gubb.Hosting.UiMenuAction.html">UiMenuAction</a>&gt;&gt;</td>
+        <td><span class="parametername">actions</span></td>
+        <td><p>A provider called when the context menu opens.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.idisposable">IDisposable</a></td>
+        <td><p>A registration token; disposing it removes this menu.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Hosting_UiWindow_RegisterContextMenu_" data-uid="Gubb.Hosting.UiWindow.RegisterContextMenu*"></a>
+  <h4 id="Gubb_Hosting_UiWindow_RegisterContextMenu_Gubb_Controls_Control_System_Func_System_Collections_Generic_IReadOnlyList_Gubb_Hosting_UiMenuItem___" data-uid="Gubb.Hosting.UiWindow.RegisterContextMenu(Gubb.Controls.Control,System.Func{System.Collections.Generic.IReadOnlyList{Gubb.Hosting.UiMenuItem}})">RegisterContextMenu(Control, Func&lt;IReadOnlyList&lt;UiMenuItem&gt;&gt;)</h4>
+  <div class="markdown level1 summary"><p>Registers menu items for a control in this window's content.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public IDisposable RegisterContextMenu(Control target, Func&lt;IReadOnlyList&lt;UiMenuItem&gt;&gt; actions)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.Control.html">Control</a></td>
+        <td><span class="parametername">target</span></td>
+        <td><p>A live control in the window's content tree.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-1">Func</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1">IReadOnlyList</a>&lt;<a class="xref" href="Gubb.Hosting.UiMenuItem.html">UiMenuItem</a>&gt;&gt;</td>
+        <td><span class="parametername">actions</span></td>
+        <td><p>A provider called for each opening; returned items are captured for that opening.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.idisposable">IDisposable</a></td>
+        <td><p>A token that removes the registration when disposed.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Hosting_UiWindow_RegisterContextMenu_" data-uid="Gubb.Hosting.UiWindow.RegisterContextMenu*"></a>
+  <h4 id="Gubb_Hosting_UiWindow_RegisterContextMenu_Gubb_Ui_UiElement_System_Func_System_Collections_Generic_IReadOnlyList_Gubb_Hosting_UiMenuAction___" data-uid="Gubb.Hosting.UiWindow.RegisterContextMenu(Gubb.Ui.UiElement,System.Func{System.Collections.Generic.IReadOnlyList{Gubb.Hosting.UiMenuAction}})">RegisterContextMenu(UiElement, Func&lt;IReadOnlyList&lt;UiMenuAction&gt;&gt;)</h4>
+  <div class="markdown level1 summary"><p>Registers context-menu actions for an element, including a composite container.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public IDisposable RegisterContextMenu(UiElement target, Func&lt;IReadOnlyList&lt;UiMenuAction&gt;&gt; actions)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Ui.UiElement.html">UiElement</a></td>
+        <td><span class="parametername">target</span></td>
+        <td><p>A live element in the window's content tree.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-1">Func</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1">IReadOnlyList</a>&lt;<a class="xref" href="Gubb.Hosting.UiMenuAction.html">UiMenuAction</a>&gt;&gt;</td>
+        <td><span class="parametername">actions</span></td>
+        <td><p>A provider called when the context menu opens.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.idisposable">IDisposable</a></td>
+        <td><p>A registration token; disposing it removes this menu.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Hosting_UiWindow_RegisterContextMenu_" data-uid="Gubb.Hosting.UiWindow.RegisterContextMenu*"></a>
+  <h4 id="Gubb_Hosting_UiWindow_RegisterContextMenu_Gubb_Ui_UiElement_System_Func_System_Collections_Generic_IReadOnlyList_Gubb_Hosting_UiMenuItem___" data-uid="Gubb.Hosting.UiWindow.RegisterContextMenu(Gubb.Ui.UiElement,System.Func{System.Collections.Generic.IReadOnlyList{Gubb.Hosting.UiMenuItem}})">RegisterContextMenu(UiElement, Func&lt;IReadOnlyList&lt;UiMenuItem&gt;&gt;)</h4>
+  <div class="markdown level1 summary"><p>Registers menu items for an element, including a composite container.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public IDisposable RegisterContextMenu(UiElement target, Func&lt;IReadOnlyList&lt;UiMenuItem&gt;&gt; actions)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Ui.UiElement.html">UiElement</a></td>
+        <td><span class="parametername">target</span></td>
+        <td><p>A live element in the window's content tree.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-1">Func</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1">IReadOnlyList</a>&lt;<a class="xref" href="Gubb.Hosting.UiMenuItem.html">UiMenuItem</a>&gt;&gt;</td>
+        <td><span class="parametername">actions</span></td>
+        <td><p>A provider called for each opening; returned items are captured for that opening.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.idisposable">IDisposable</a></td>
+        <td><p>A token that removes the registration when disposed.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Hosting_UiWindow_RegisterDefaultButton_" data-uid="Gubb.Hosting.UiWindow.RegisterDefaultButton*"></a>
+  <h4 id="Gubb_Hosting_UiWindow_RegisterDefaultButton_Gubb_Controls_Button_" data-uid="Gubb.Hosting.UiWindow.RegisterDefaultButton(Gubb.Controls.Button)">RegisterDefaultButton(Button)</h4>
+  <div class="markdown level1 summary"><p>Registers the button invoked by an otherwise unhandled plain Enter key.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public IDisposable RegisterDefaultButton(Button button)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.Button.html">Button</a></td>
+        <td><span class="parametername">button</span></td>
+        <td><p>A live button in this window's content tree.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.idisposable">IDisposable</a></td>
+        <td><p>A token that removes the registration when disposed.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Hosting_UiWindow_RegisterFileDrop_" data-uid="Gubb.Hosting.UiWindow.RegisterFileDrop*"></a>
+  <h4 id="Gubb_Hosting_UiWindow_RegisterFileDrop_System_Action_System_Collections_Generic_IReadOnlyList_System_String___" data-uid="Gubb.Hosting.UiWindow.RegisterFileDrop(System.Action{System.Collections.Generic.IReadOnlyList{System.String}})">RegisterFileDrop(Action&lt;IReadOnlyList&lt;string&gt;&gt;)</h4>
+  <div class="markdown level1 summary"><p>Registers one owner-thread callback for files dropped inside this window's content.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public IDisposable RegisterFileDrop(Action&lt;IReadOnlyList&lt;string&gt;&gt; onDropped)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.action-1">Action</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1">IReadOnlyList</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a>&gt;&gt;</td>
+        <td><span class="parametername">onDropped</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.idisposable">IDisposable</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Hosting_UiWindow_RegisterFileDrop_System_Action_System_Collections_Generic_IReadOnlyList_System_String____remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>The callback receives the ordered, read-only path snapshot for one inbound drop. This does not start operating-system file drags.</p>
+</div>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.notsupportedexception">NotSupportedException</a></td>
+        <td><p>The current native host does not support file drops.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Hosting_UiWindow_RegisterMenuBar_" data-uid="Gubb.Hosting.UiWindow.RegisterMenuBar*"></a>
+  <h4 id="Gubb_Hosting_UiWindow_RegisterMenuBar_Gubb_Controls_Button_System_Func_System_Collections_Generic_IReadOnlyList_Gubb_Hosting_UiMenuAction___" data-uid="Gubb.Hosting.UiWindow.RegisterMenuBar(Gubb.Controls.Button,System.Func{System.Collections.Generic.IReadOnlyList{Gubb.Hosting.UiMenuAction}})">RegisterMenuBar(Button, Func&lt;IReadOnlyList&lt;UiMenuAction&gt;&gt;)</h4>
+  <div class="markdown level1 summary"><p>Registers menu actions for one menu-bar header.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public IDisposable RegisterMenuBar(Button header, Func&lt;IReadOnlyList&lt;UiMenuAction&gt;&gt; actions)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.Button.html">Button</a></td>
+        <td><span class="parametername">header</span></td>
+        <td><p>A live eligible button in this window's content tree.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-1">Func</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1">IReadOnlyList</a>&lt;<a class="xref" href="Gubb.Hosting.UiMenuAction.html">UiMenuAction</a>&gt;&gt;</td>
+        <td><span class="parametername">actions</span></td>
+        <td><p>A provider called when the header opens its menu.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.idisposable">IDisposable</a></td>
+        <td><p>A token that removes the menu-bar registration when disposed.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Hosting_UiWindow_RegisterMenuBar_" data-uid="Gubb.Hosting.UiWindow.RegisterMenuBar*"></a>
+  <h4 id="Gubb_Hosting_UiWindow_RegisterMenuBar_Gubb_Controls_Button_System_Func_System_Collections_Generic_IReadOnlyList_Gubb_Hosting_UiMenuItem___" data-uid="Gubb.Hosting.UiWindow.RegisterMenuBar(Gubb.Controls.Button,System.Func{System.Collections.Generic.IReadOnlyList{Gubb.Hosting.UiMenuItem}})">RegisterMenuBar(Button, Func&lt;IReadOnlyList&lt;UiMenuItem&gt;&gt;)</h4>
+  <div class="markdown level1 summary"><p>Registers an ordinary application button as this window's menu-bar header.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public IDisposable RegisterMenuBar(Button header, Func&lt;IReadOnlyList&lt;UiMenuItem&gt;&gt; actions)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.Button.html">Button</a></td>
+        <td><span class="parametername">header</span></td>
+        <td><p>A live eligible button in this window's content tree.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-1">Func</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1">IReadOnlyList</a>&lt;<a class="xref" href="Gubb.Hosting.UiMenuItem.html">UiMenuItem</a>&gt;&gt;</td>
+        <td><span class="parametername">actions</span></td>
+        <td><p>A provider called when the header opens its menu.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.idisposable">IDisposable</a></td>
+        <td><p>A token that removes the menu-bar registration when disposed.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Hosting_UiWindow_RegisterMenuBar_" data-uid="Gubb.Hosting.UiWindow.RegisterMenuBar*"></a>
+  <h4 id="Gubb_Hosting_UiWindow_RegisterMenuBar_System_Collections_Generic_IReadOnlyList_Gubb_Hosting_UiMenuBarEntry__" data-uid="Gubb.Hosting.UiWindow.RegisterMenuBar(System.Collections.Generic.IReadOnlyList{Gubb.Hosting.UiMenuBarEntry})">RegisterMenuBar(IReadOnlyList&lt;UiMenuBarEntry&gt;)</h4>
+  <div class="markdown level1 summary"><p>Registers an ordered set of menu-bar headers and their item providers.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public IDisposable RegisterMenuBar(IReadOnlyList&lt;UiMenuBarEntry&gt; entries)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1">IReadOnlyList</a>&lt;<a class="xref" href="Gubb.Hosting.UiMenuBarEntry.html">UiMenuBarEntry</a>&gt;</td>
+        <td><span class="parametername">entries</span></td>
+        <td><p>A non-empty list of distinct live header buttons.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.idisposable">IDisposable</a></td>
+        <td><p>A token that removes the menu-bar registration when disposed.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Hosting_UiWindow_RegisterToolTip_" data-uid="Gubb.Hosting.UiWindow.RegisterToolTip*"></a>
+  <h4 id="Gubb_Hosting_UiWindow_RegisterToolTip_Gubb_Controls_Control_System_String_" data-uid="Gubb.Hosting.UiWindow.RegisterToolTip(Gubb.Controls.Control,System.String)">RegisterToolTip(Control, string)</h4>
+  <div class="markdown level1 summary"><p>Registers a tooltip for a live control in this window.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public IDisposable RegisterToolTip(Control target, string text)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.Control.html">Control</a></td>
+        <td><span class="parametername">target</span></td>
+        <td><p>The control whose visible placement triggers the tooltip.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">text</span></td>
+        <td><p>The tooltip text.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.idisposable">IDisposable</a></td>
+        <td><p>A token that removes the tooltip when disposed.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Hosting_UiWindow_RequestClose_" data-uid="Gubb.Hosting.UiWindow.RequestClose*"></a>
+  <h4 id="Gubb_Hosting_UiWindow_RequestClose" data-uid="Gubb.Hosting.UiWindow.RequestClose">RequestClose()</h4>
+  <div class="markdown level1 summary"><p>Requests the normal close sequence, including <a class="xref" href="Gubb.Hosting.UiWindow.html#Gubb_Hosting_UiWindow_CloseRequested">CloseRequested</a> veto handling.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public void RequestClose()</code></pre>
+  </div>
+  <a id="Gubb_Hosting_UiWindow_SetFrameThemeStyleSheets_" data-uid="Gubb.Hosting.UiWindow.SetFrameThemeStyleSheets*"></a>
+  <h4 id="Gubb_Hosting_UiWindow_SetFrameThemeStyleSheets_System_Collections_Generic_IEnumerable_Gubb_Styling_StyleSheet__" data-uid="Gubb.Hosting.UiWindow.SetFrameThemeStyleSheets(System.Collections.Generic.IEnumerable{Gubb.Styling.StyleSheet})">SetFrameThemeStyleSheets(IEnumerable&lt;StyleSheet&gt;)</h4>
+  <div class="markdown level1 summary"><p>Sets the style sheets used to draw this window's Gubb frame.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public void SetFrameThemeStyleSheets(IEnumerable&lt;StyleSheet&gt; styleSheets)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ienumerable-1">IEnumerable</a>&lt;<a class="xref" href="Gubb.Styling.StyleSheet.html">StyleSheet</a>&gt;</td>
+        <td><span class="parametername">styleSheets</span></td>
+        <td><p>The ordered frame style sheets, validated before replacing the current set.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Hosting_UiWindow_SetStatusBar_" data-uid="Gubb.Hosting.UiWindow.SetStatusBar*"></a>
+  <h4 id="Gubb_Hosting_UiWindow_SetStatusBar_Gubb_Controls_StatusBar_Gubb_Hosting_UiStatusBarEdge_System_Nullable_System_Double__" data-uid="Gubb.Hosting.UiWindow.SetStatusBar(Gubb.Controls.StatusBar,Gubb.Hosting.UiStatusBarEdge,System.Nullable{System.Double})">SetStatusBar(StatusBar?, UiStatusBarEdge, double?)</h4>
+  <div class="markdown level1 summary"><p>Attaches an application-owned status bar outside the window content and returns the previous bar.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public StatusBar? SetStatusBar(StatusBar? statusBar, UiStatusBarEdge edge = UiStatusBarEdge.Bottom, double? thickness = null)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.StatusBar.html">StatusBar</a></td>
+        <td><span class="parametername">statusBar</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="Gubb.Hosting.UiStatusBarEdge.html">UiStatusBarEdge</a></td>
+        <td><span class="parametername">edge</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.double">double</a>?</td>
+        <td><span class="parametername">thickness</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.StatusBar.html">StatusBar</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Hosting_UiWindow_TryDescribe_" data-uid="Gubb.Hosting.UiWindow.TryDescribe*"></a>
+  <h4 id="Gubb_Hosting_UiWindow_TryDescribe_Gubb_Controls_Button_Gubb_Controls_ButtonDescription__" data-uid="Gubb.Hosting.UiWindow.TryDescribe(Gubb.Controls.Button,Gubb.Controls.ButtonDescription@)">TryDescribe(Button, out ButtonDescription)</h4>
+  <div class="markdown level1 summary"><p>Gets the current semantic role, name, enabled state and invocation eligibility for a button in this window.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public bool TryDescribe(Button button, out ButtonDescription description)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.Button.html">Button</a></td>
+        <td><span class="parametername">button</span></td>
+        <td><p>The button to inspect.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.ButtonDescription.html">ButtonDescription</a></td>
+        <td><span class="parametername">description</span></td>
+        <td><p>The current description when the button can be described; otherwise the default value. Its name is semantic and can differ from the visible caption.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></td>
+        <td><p><a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> when the button is a current placed member of this window's content.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Hosting_UiWindow_TryDescribe_Gubb_Controls_Button_Gubb_Controls_ButtonDescription___remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>The description does not include checked state or visual caption. <a class="xref" href="Gubb.Controls.ButtonDescription.html#Gubb_Controls_ButtonDescription_CanInvoke">CanInvoke</a> can be false while another input owner or a menu, prompt or owner-modal interaction blocks invocation.</p>
+</div>
+  <a id="Gubb_Hosting_UiWindow_TryFocus_" data-uid="Gubb.Hosting.UiWindow.TryFocus*"></a>
+  <h4 id="Gubb_Hosting_UiWindow_TryFocus_Gubb_Controls_Control_" data-uid="Gubb.Hosting.UiWindow.TryFocus(Gubb.Controls.Control)">TryFocus(Control)</h4>
+  <div class="markdown level1 summary"><p>Requests keyboard focus for an eligible control in this window's current content.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public bool TryFocus(Control target)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.Control.html">Control</a></td>
+        <td><span class="parametername">target</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></td>
+        <td><p><a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> when the control receives focus; otherwise <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">false</a>.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Hosting_UiWindow_TryFocus_" data-uid="Gubb.Hosting.UiWindow.TryFocus*"></a>
+  <h4 id="Gubb_Hosting_UiWindow_TryFocus_Gubb_Ui_UiElement_" data-uid="Gubb.Hosting.UiWindow.TryFocus(Gubb.Ui.UiElement)">TryFocus(UiElement)</h4>
+  <div class="markdown level1 summary"><p>Requests keyboard focus for an eligible element or its existing composite focus part.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public bool TryFocus(UiElement target)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Ui.UiElement.html">UiElement</a></td>
+        <td><span class="parametername">target</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></td>
+        <td><p><a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> when an eligible control receives focus; otherwise <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">false</a>.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Hosting_UiWindow_TryInvoke_" data-uid="Gubb.Hosting.UiWindow.TryInvoke*"></a>
+  <h4 id="Gubb_Hosting_UiWindow_TryInvoke_Gubb_Controls_Button_" data-uid="Gubb.Hosting.UiWindow.TryInvoke(Gubb.Controls.Button)">TryInvoke(Button)</h4>
+  <div class="markdown level1 summary"><p>Invokes a current enabled button through this window's normal input path.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public bool TryInvoke(Button button)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.Button.html">Button</a></td>
+        <td><span class="parametername">button</span></td>
+        <td><p>The button to invoke.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></td>
+        <td><p><a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> when the invocation was accepted.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Hosting_UiWindow_TrySetTextEditorFontFamily_" data-uid="Gubb.Hosting.UiWindow.TrySetTextEditorFontFamily*"></a>
+  <h4 id="Gubb_Hosting_UiWindow_TrySetTextEditorFontFamily_Gubb_Controls_TextEditor_System_String_System_String__" data-uid="Gubb.Hosting.UiWindow.TrySetTextEditorFontFamily(Gubb.Controls.TextEditor,System.String,System.String@)">TrySetTextEditorFontFamily(TextEditor, string, out string?)</h4>
+  <div class="markdown level1 summary"><p>Changes the local font-family request for an editor attached to this window when its renderer can prepare it.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public bool TrySetTextEditorFontFamily(TextEditor editor, string family, out string? error)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.TextEditor.html">TextEditor</a></td>
+        <td><span class="parametername">editor</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">family</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">error</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Hosting_UiWindow_TrySetTextEditorFontFamily_Gubb_Controls_TextEditor_System_String_System_String___remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Pass one canonical family name from <a class="xref" href="Gubb.Hosting.UiWindow.html#Gubb_Hosting_UiWindow_GetSupportedTextEditorFontFamilies">GetSupportedTextEditorFontFamilies()</a>. A successful change does not imply focus or reserve future face capacity.</p>
+</div>
+  <a id="Gubb_Hosting_UiWindow_TryShowMessageBox_" data-uid="Gubb.Hosting.UiWindow.TryShowMessageBox*"></a>
+  <h4 id="Gubb_Hosting_UiWindow_TryShowMessageBox_Gubb_Hosting_UiMessageBoxOptions_System_Action_System_String__" data-uid="Gubb.Hosting.UiWindow.TryShowMessageBox(Gubb.Hosting.UiMessageBoxOptions,System.Action{System.String})">TryShowMessageBox(UiMessageBoxOptions, Action&lt;string&gt;)</h4>
+  <div class="markdown level1 summary"><p>Starts an owned, blocking message box and reports its chosen action after normal retirement.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public UiPromptStartResult TryShowMessageBox(UiMessageBoxOptions options, Action&lt;string&gt; onCompleted)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Hosting.UiMessageBoxOptions.html">UiMessageBoxOptions</a></td>
+        <td><span class="parametername">options</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.action-1">Action</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a>&gt;</td>
+        <td><span class="parametername">onCompleted</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Hosting.UiPromptStartResult.html">UiPromptStartResult</a></td>
+        <td><p>Whether the message box started, an owner operation was already active, or the window is unavailable.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p>The options or completion callback is null.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.invalidoperationexception">InvalidOperationException</a></td>
+        <td><p>The call is made off the owner thread.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Hosting_UiWindow_TryShowMessageDialog_" data-uid="Gubb.Hosting.UiWindow.TryShowMessageDialog*"></a>
+  <h4 id="Gubb_Hosting_UiWindow_TryShowMessageDialog_System_String_System_String_" data-uid="Gubb.Hosting.UiWindow.TryShowMessageDialog(System.String,System.String)">TryShowMessageDialog(string, string)</h4>
+  <div class="markdown level1 summary"><p>Starts an owned, blocking message window with one OK action.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public UiPromptStartResult TryShowMessageDialog(string title, string message)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">title</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">message</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Hosting.UiPromptStartResult.html">UiPromptStartResult</a></td>
+        <td><p>Whether the message window started, an owner operation was already active, or the window is unavailable.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentexception">ArgumentException</a></td>
+        <td><p>The title is blank or contains a null character.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p>The message is null.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.invalidoperationexception">InvalidOperationException</a></td>
+        <td><p>The call is made off the owner thread.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Hosting_UiWindow_TryShowPrompt_" data-uid="Gubb.Hosting.UiWindow.TryShowPrompt*"></a>
+  <h4 id="Gubb_Hosting_UiWindow_TryShowPrompt_Gubb_Hosting_UiPromptOptions_System_Action_System_String__" data-uid="Gubb.Hosting.UiWindow.TryShowPrompt(Gubb.Hosting.UiPromptOptions,System.Action{System.String})">TryShowPrompt(UiPromptOptions, Action&lt;string&gt;)</h4>
+  <div class="markdown level1 summary"><p>Shows a prompt in this window and reports the selected action ID once its UI has retired.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public UiPromptStartResult TryShowPrompt(UiPromptOptions options, Action&lt;string&gt; onCompleted)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Hosting.UiPromptOptions.html">UiPromptOptions</a></td>
+        <td><span class="parametername">options</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.action-1">Action</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a>&gt;</td>
+        <td><span class="parametername">onCompleted</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Hosting.UiPromptStartResult.html">UiPromptStartResult</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h3 id="events">Events
+</h3>
+  <h4 id="Gubb_Hosting_UiWindow_Closed" data-uid="Gubb.Hosting.UiWindow.Closed">Closed</h4>
+  <div class="markdown level1 summary"><p>Raised on the owner thread after the window's close lifecycle finishes.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public event EventHandler? Closed</code></pre>
+  </div>
+  <h5 class="eventType">Event Type</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.eventhandler">EventHandler</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h4 id="Gubb_Hosting_UiWindow_CloseRequested" data-uid="Gubb.Hosting.UiWindow.CloseRequested">CloseRequested</h4>
+  <div class="markdown level1 summary"><p>Raised on the owner thread before close approval; set <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.componentmodel.canceleventargs.cancel">Cancel</a> to veto the request.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public event EventHandler&lt;CancelEventArgs&gt;? CloseRequested</code></pre>
+  </div>
+  <h5 class="eventType">Event Type</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.eventhandler-1">EventHandler</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.componentmodel.canceleventargs">CancelEventArgs</a>&gt;</td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h4 id="Gubb_Hosting_UiWindow_Closing" data-uid="Gubb.Hosting.UiWindow.Closing">Closing</h4>
+  <div class="markdown level1 summary"><p>Raised on the owner thread after close approval and before native resources are retired.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public event EventHandler? Closing</code></pre>
+  </div>
+  <h5 class="eventType">Event Type</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.eventhandler">EventHandler</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h4 id="Gubb_Hosting_UiWindow_GeometryChanged" data-uid="Gubb.Hosting.UiWindow.GeometryChanged">GeometryChanged</h4>
+  <div class="markdown level1 summary"><p>Raised on the owner thread when a native geometry observation is committed.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public event EventHandler? GeometryChanged</code></pre>
+  </div>
+  <h5 class="eventType">Event Type</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.eventhandler">EventHandler</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h4 id="Gubb_Hosting_UiWindow_MiddleClick" data-uid="Gubb.Hosting.UiWindow.MiddleClick">MiddleClick</h4>
+  <div class="markdown level1 summary"><p>Raised after a valid middle-button press and release over the same eligible element.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public event EventHandler&lt;UiMiddleClickEventArgs&gt;? MiddleClick</code></pre>
+  </div>
+  <h5 class="eventType">Event Type</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.eventhandler-1">EventHandler</a>&lt;<a class="xref" href="Gubb.Hosting.UiMiddleClickEventArgs.html">UiMiddleClickEventArgs</a>&gt;</td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h4 id="Gubb_Hosting_UiWindow_RedoRequested" data-uid="Gubb.Hosting.UiWindow.RedoRequested">RedoRequested</h4>
+  <div class="markdown level1 summary"><p>Raised when this window receives an unhandled Redo command.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public event EventHandler? RedoRequested</code></pre>
+  </div>
+  <h5 class="eventType">Event Type</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.eventhandler">EventHandler</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h4 id="Gubb_Hosting_UiWindow_ThemeAppearanceChanged" data-uid="Gubb.Hosting.UiWindow.ThemeAppearanceChanged">ThemeAppearanceChanged</h4>
+  <div class="markdown level1 summary"><p>Raised on the owner thread when the effective root theme appearance changes.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public event EventHandler&lt;UiWindowThemeAppearanceChangedEventArgs&gt;? ThemeAppearanceChanged</code></pre>
+  </div>
+  <h5 class="eventType">Event Type</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.eventhandler-1">EventHandler</a>&lt;<a class="xref" href="Gubb.Hosting.UiWindowThemeAppearanceChangedEventArgs.html">UiWindowThemeAppearanceChangedEventArgs</a>&gt;</td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h4 id="Gubb_Hosting_UiWindow_UndoRequested" data-uid="Gubb.Hosting.UiWindow.UndoRequested">UndoRequested</h4>
+  <div class="markdown level1 summary"><p>Raised when this window receives an unhandled Undo command.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public event EventHandler? UndoRequested</code></pre>
+  </div>
+  <h5 class="eventType">Event Type</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.eventhandler">EventHandler</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h3 id="implements">Implements</h3>
+  <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.idisposable">IDisposable</a>
+  </div>
+
+</article></div>
+          </div>
+        </div>
+        <footer>Gubb 0.8.1 · APIs and compiled form formats may change.</footer>
+      </main>
+    </div>
+    <script src="styles/docfx.vendor.min.js"></script>
+    <script src="styles/main.js"></script>
+    <script src="styles/docfx.js"></script>
+  </body>
+</html>

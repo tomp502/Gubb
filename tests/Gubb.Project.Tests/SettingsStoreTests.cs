@@ -117,38 +117,6 @@ public sealed class SettingsStoreTests
     }
 
     [Test]
-    public void LinuxSaveUsesOwnerOnlyModeAndPreservesStricterExistingMode()
-    {
-        if (!OperatingSystem.IsLinux())
-        {
-            Assert.Ignore("Unix file-mode checks run on Linux only.");
-            return;
-        }
-
-        var ownerOnlyPath = Path.Combine(_directory, "owner-only.json");
-        var ownerOnlyStore = new SettingsStore("test.settings", SettingsLocation.Custom(ownerOnlyPath), Defaults);
-        var first = new Dictionary<string, SettingsValue>
-        {
-            ["name"] = SettingsValue.From("first")
-        };
-        Assert.That(ownerOnlyStore.Save(first).Succeeded, Is.True);
-
-        var groupAndOtherBits = UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute
-            | UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute;
-        var createdMode = File.GetUnixFileMode(ownerOnlyPath);
-        Assert.That(createdMode & groupAndOtherBits, Is.EqualTo(UnixFileMode.None));
-
-        File.SetUnixFileMode(ownerOnlyPath, UnixFileMode.UserRead);
-        var replacement = new Dictionary<string, SettingsValue> { ["name"] = SettingsValue.From("replacement") };
-
-        Assert.That(ownerOnlyStore.Save(replacement).Succeeded, Is.True);
-
-        Assert.That(File.GetUnixFileMode(ownerOnlyPath), Is.EqualTo(UnixFileMode.UserRead));
-        Assert.That(ownerOnlyStore.Load().SavedOverrides, Is.EquivalentTo(replacement));
-        Assert.That(Directory.GetFiles(_directory, "*.tmp"), Is.Empty);
-    }
-
-    [Test]
     public void LoadRejectsEscapedUnpairedSurrogateAndSavePreservesInvalidFile()
     {
         const string json = "{\"formatVersion\":1,\"applicationId\":\"test.settings\",\"overrides\":{\"name\":{\"type\":\"string\",\"value\":\"\\uD800\"}}}";

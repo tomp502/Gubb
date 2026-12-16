@@ -1,0 +1,422 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark light">
+    <script src="../theme.js"></script>
+    <title>Class VulkanChromeRecorder — Gubb API</title>
+    <link rel="stylesheet" href="styles/docfx.css">
+    <link rel="stylesheet" href="../docs.css">
+    <link rel="stylesheet" href="../code.css">
+    <link rel="stylesheet" href="styles/gubb-api.css">
+    <meta property="docfx:navrel" content="toc.html">
+    <meta property="docfx:tocrel" content="toc.html">
+  <meta property="docfx:rel" content="">
+  
+  </head>
+  <body class="api-reference" data-spy="scroll" data-target="#affix" data-offset="120">
+    <a class="skip-link" href="#content">Skip to content</a>
+    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.1</a></header>
+    <div class="docs-layout">
+      <div class="api-sidebar">
+        <div class="api-search">
+          <form role="search" id="search">
+            <label for="search-query">Search API</label>
+            <input type="search" id="search-query" autocomplete="off" placeholder="Search API">
+          </form>
+          <div id="search-results" class="api-search-results" aria-label="API search results">
+            <div class="search-list">Search Results for <span></span></div>
+            <div class="sr-items" role="region" aria-label="Search results" aria-live="polite" tabindex="0"><p class="api-search-loading">Loading search index…</p></div>
+            <ul id="pagination" data-first="First" data-prev="Previous" data-next="Next" data-last="Last"></ul>
+          </div>
+        </div>
+        <nav class="docs-nav" aria-label="Documentation">
+          <a href="../index.html">Docs home</a>
+          <a href="index.html" aria-current="page">API reference</a>
+          <details class="api-type-menu">
+            <summary>Browse API types</summary>
+            <div class="sidenav hide-when-search" id="sidetoggle">
+              <div id="sidetoc"></div>
+            </div>
+          </details>
+          <details class="guide-menu" open>
+            <summary>Guides</summary>
+            <details class="guide-group">
+              <summary>Get started</summary>
+              <a href="../first-application.html">Your first Gubb app</a>
+              <a href="../form-authoring.html">Three ways to build a form</a>
+              <a href="../layout.html">Let the form resize</a>
+              <a href="../settings-form.html">Settings form</a>
+              <a href="../calculator.html">Calculator</a>
+              <a href="../build-and-distribute.html">Build and distribute</a>
+            </details>
+            <details class="guide-group">
+              <summary>Basics</summary>
+              <a href="../button.html">Button</a>
+              <a href="../label.html">Label</a>
+              <a href="../link-label.html">LinkLabel</a>
+              <a href="../check-box.html">CheckBox</a>
+              <a href="../radio-button.html">RadioButton</a>
+              <a href="../toggle-button.html">ToggleButton</a>
+            </details>
+            <details class="guide-group">
+              <summary>Text &amp; input</summary>
+              <a href="../text-box.html">TextBox</a>
+              <a href="../text-editor.html">TextEditor</a>
+              <a href="../numeric-up-down.html">NumericUpDown</a>
+              <a href="../domain-up-down.html">DomainUpDown</a>
+              <a href="../combo-box.html">ComboBox</a>
+              <a href="../drop-down-list.html">DropDownList</a>
+              <a href="../date-picker.html">DatePicker</a>
+              <a href="../calendar.html">Calendar</a>
+              <a href="../time-picker.html">TimePicker</a>
+              <a href="../colour-field.html">ColourField</a>
+              <a href="../colour-picker.html">ColourPicker</a>
+              <a href="../slider.html">Slider</a>
+            </details>
+            <details class="guide-group">
+              <summary>Lists &amp; data</summary>
+              <a href="../list-box.html">ListBox</a>
+              <a href="../list-view.html">ListView</a>
+              <a href="../tree-view.html">TreeView</a>
+              <a href="../data-grid.html">DataGrid</a>
+              <a href="../property-grid.html">PropertyGrid</a>
+            </details>
+            <details class="guide-group">
+              <summary>Display &amp; commands</summary>
+              <a href="../progress-bar.html">ProgressBar</a>
+              <a href="../image.html">Image</a>
+              <a href="../rectangle.html">Rectangle</a>
+              <a href="../rich-text-view.html">RichTextView</a>
+              <a href="../tool-bar.html">ToolBar</a>
+              <a href="../status-bar.html">StatusBar</a>
+              <a href="../bar-chart.html">BarChart</a>
+            </details>
+            <details class="guide-group">
+              <summary>Containers &amp; custom views</summary>
+              <a href="../tab-view.html">TabView</a>
+              <a href="../group-box.html">GroupBox</a>
+              <a href="../expander.html">Expander</a>
+              <a href="../split-container.html">SplitContainer</a>
+              <a href="../scroll-panel.html">ScrollPanel</a>
+              <a href="../scroll-bar.html">ScrollBar</a>
+              <a href="../scroll-viewport.html">ScrollViewport</a>
+              <a href="../custom-control.html">CustomControl</a>
+              <a href="../ui-file-browser.html">UiFileBrowser</a>
+              <a href="../ui-preview.html">UiPreview</a>
+              <a href="../vulkan-canvas-control.html">VulkanCanvasControl</a>
+              <a href="../hosted-vulkan-control.html">HostedVulkanControl</a>
+            </details>
+            <details class="guide-group">
+              <summary>Application guides</summary>
+              <a href="../components.html">Components</a>
+              <a href="../events.html">Events</a>
+              <a href="../binding.html">Binding</a>
+              <a href="../styling.html">Styling</a>
+              <a href="../themes-and-frames.html">Themes and frames</a>
+              <a href="../windows.html">Windows</a>
+              <a href="../designer.html">Designer</a>
+              <a href="../testing.html">Testing with UiPilot</a>
+              <a href="../recipes.html">Application recipes</a>
+              <a href="../compiled-format.html">Compiled form format</a>
+              <a href="../reference.html">Quick reference</a>
+            </details>
+          </details>
+          <a href="third-party-notices.html">Third-party notices</a>
+          <div id="navbar" class="docfx-navbar-contract" aria-hidden="true" style="display:none"><ul></ul></div>
+        </nav>
+      </div>
+      <main id="content" tabindex="-1" role="main">
+        <div class="api-page">
+          <div class="api-content-layout">
+            <details class="api-member-menu">
+              <summary>On this page</summary>
+              <nav class="bs-docs-sidebar" id="affix" aria-label="Members on this page">
+                <h5>In this article</h5>
+                <div></div>
+              </nav>
+            </details>
+            <div class="article"><article class="content wrap" id="_content" data-uid="Gubb.Hosting.Vulkan.VulkanChromeRecorder">
+
+
+
+  <h1 id="Gubb_Hosting_Vulkan_VulkanChromeRecorder" data-uid="Gubb.Hosting.Vulkan.VulkanChromeRecorder" class="text-break">Class VulkanChromeRecorder</h1>
+  <div class="markdown level0 summary"><p>Records Gubb drawn frame chrome into an application's Vulkan command buffer.</p>
+</div>
+  <div class="markdown level0 conceptual"></div>
+  <div class="inheritance">
+    <h5>Inheritance</h5>
+    <div class="level0"><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object">object</a></div>
+    <div class="level1"><span class="xref">VulkanChromeRecorder</span></div>
+  </div>
+  <div class="implements">
+    <h5>Implements</h5>
+    <div><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.idisposable">IDisposable</a></div>
+  </div>
+  <div class="inheritedMembers">
+    <h5>Inherited Members</h5>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals(system-object)">object.Equals(object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals(system-object-system-object)">object.Equals(object, object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.gethashcode">object.GetHashCode()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.gettype">object.GetType()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.referenceequals">object.ReferenceEquals(object, object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.tostring">object.ToString()</a>
+    </div>
+  </div>
+  <h6><strong>Namespace</strong>: <span class="xref">Gubb</span>.<a class="xref" href="Gubb.Hosting.html">Hosting</a>.<a class="xref" href="Gubb.Hosting.Vulkan.html">Vulkan</a></h6>
+  <h6><strong>Assembly</strong>: Gubb.Hosting.Vulkan.dll</h6>
+  <h5 id="Gubb_Hosting_Vulkan_VulkanChromeRecorder_syntax">Syntax</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public sealed class VulkanChromeRecorder : IDisposable</code></pre>
+  </div>
+  <h5 id="Gubb_Hosting_Vulkan_VulkanChromeRecorder_remarks"><strong>Remarks</strong></h5>
+  <div class="markdown level0 remarks"><p>The borrowed render pass must be inline, with one blend-capable colour attachment in subpass 0,
+using the declared optimal-tiling format at one sample, and no depth/stencil attachment. The recorder
+cannot inspect a render pass, framebuffer or queue family, so the caller must ensure compatibility
+and use one graphics queue family. Uploads belong before the pass; chrome commands belong inside it,
+after the application's drawing.
+Calls must stay on the creating thread and only one frame token may be outstanding. Skip preparation
+when the framebuffer or window snapshot has zero extent; both extents must fit within 2^24 pixels.</p>
+</div>
+  <h3 id="methods">Methods
+</h3>
+  <a id="Gubb_Hosting_Vulkan_VulkanChromeRecorder_Create_" data-uid="Gubb.Hosting.Vulkan.VulkanChromeRecorder.Create*"></a>
+  <h4 id="Gubb_Hosting_Vulkan_VulkanChromeRecorder_Create_Silk_NET_Vulkan_Vk_Silk_NET_Vulkan_PhysicalDevice_Silk_NET_Vulkan_Device_Silk_NET_Vulkan_RenderPass_Silk_NET_Vulkan_Format_" data-uid="Gubb.Hosting.Vulkan.VulkanChromeRecorder.Create(Silk.NET.Vulkan.Vk,Silk.NET.Vulkan.PhysicalDevice,Silk.NET.Vulkan.Device,Silk.NET.Vulkan.RenderPass,Silk.NET.Vulkan.Format)">Create(Vk, PhysicalDevice, Device, RenderPass, Format)</h4>
+  <div class="markdown level1 summary"><p>Creates a recorder that borrows the Vulkan handles and owns only its painter resources.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static VulkanChromeRecorder Create(Vk vk, PhysicalDevice physicalDevice, Device device, RenderPass renderPass, Format colourFormat)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="xref">Vk</span></td>
+        <td><span class="parametername">vk</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><span class="xref">PhysicalDevice</span></td>
+        <td><span class="parametername">physicalDevice</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><span class="xref">Device</span></td>
+        <td><span class="parametername">device</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><span class="xref">RenderPass</span></td>
+        <td><span class="parametername">renderPass</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><span class="xref">Format</span></td>
+        <td><span class="parametername">colourFormat</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Hosting.Vulkan.VulkanChromeRecorder.html">VulkanChromeRecorder</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Hosting_Vulkan_VulkanChromeRecorder_Dispose_" data-uid="Gubb.Hosting.Vulkan.VulkanChromeRecorder.Dispose*"></a>
+  <h4 id="Gubb_Hosting_Vulkan_VulkanChromeRecorder_Dispose" data-uid="Gubb.Hosting.Vulkan.VulkanChromeRecorder.Dispose">Dispose()</h4>
+  <div class="markdown level1 summary"><p>Destroys owned painter resources. Borrowed Vulkan handles remain caller-owned.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public void Dispose()</code></pre>
+  </div>
+  <a id="Gubb_Hosting_Vulkan_VulkanChromeRecorder_Prepare_" data-uid="Gubb.Hosting.Vulkan.VulkanChromeRecorder.Prepare*"></a>
+  <h4 id="Gubb_Hosting_Vulkan_VulkanChromeRecorder_Prepare_Gubb_Hosting_GameWindowFrame_Silk_NET_Vulkan_Extent2D_" data-uid="Gubb.Hosting.Vulkan.VulkanChromeRecorder.Prepare(Gubb.Hosting.GameWindowFrame,Silk.NET.Vulkan.Extent2D)">Prepare(GameWindowFrame, Extent2D)</h4>
+  <div class="markdown level1 summary"><p>Captures and prepares the frame chrome once for the supplied framebuffer extent.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public VulkanChromeRecorder.Frame Prepare(GameWindowFrame frame, Extent2D actualExtent)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Hosting.GameWindowFrame.html">GameWindowFrame</a></td>
+        <td><span class="parametername">frame</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><span class="xref">Extent2D</span></td>
+        <td><span class="parametername">actualExtent</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Hosting.Vulkan.VulkanChromeRecorder.html">VulkanChromeRecorder</a>.<a class="xref" href="Gubb.Hosting.Vulkan.VulkanChromeRecorder.Frame.html">Frame</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Hosting_Vulkan_VulkanChromeRecorder_Record_" data-uid="Gubb.Hosting.Vulkan.VulkanChromeRecorder.Record*"></a>
+  <h4 id="Gubb_Hosting_Vulkan_VulkanChromeRecorder_Record_Silk_NET_Vulkan_CommandBuffer_Gubb_Hosting_Vulkan_VulkanChromeRecorder_Frame_" data-uid="Gubb.Hosting.Vulkan.VulkanChromeRecorder.Record(Silk.NET.Vulkan.CommandBuffer,Gubb.Hosting.Vulkan.VulkanChromeRecorder.Frame)">Record(CommandBuffer, Frame)</h4>
+  <div class="markdown level1 summary"><p>Records chrome after game drawing while the caller's compatible render pass is active.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public void Record(CommandBuffer commands, VulkanChromeRecorder.Frame frame)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="xref">CommandBuffer</span></td>
+        <td><span class="parametername">commands</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="Gubb.Hosting.Vulkan.VulkanChromeRecorder.html">VulkanChromeRecorder</a>.<a class="xref" href="Gubb.Hosting.Vulkan.VulkanChromeRecorder.Frame.html">Frame</a></td>
+        <td><span class="parametername">frame</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Hosting_Vulkan_VulkanChromeRecorder_Record_Silk_NET_Vulkan_CommandBuffer_Gubb_Hosting_Vulkan_VulkanChromeRecorder_Frame__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>This changes the command buffer's bound graphics pipeline, descriptor sets, viewport, scissor and push constants.</p>
+</div>
+  <a id="Gubb_Hosting_Vulkan_VulkanChromeRecorder_RecordUploads_" data-uid="Gubb.Hosting.Vulkan.VulkanChromeRecorder.RecordUploads*"></a>
+  <h4 id="Gubb_Hosting_Vulkan_VulkanChromeRecorder_RecordUploads_Silk_NET_Vulkan_CommandBuffer_Gubb_Hosting_Vulkan_VulkanChromeRecorder_Frame_" data-uid="Gubb.Hosting.Vulkan.VulkanChromeRecorder.RecordUploads(Silk.NET.Vulkan.CommandBuffer,Gubb.Hosting.Vulkan.VulkanChromeRecorder.Frame)">RecordUploads(CommandBuffer, Frame)</h4>
+  <div class="markdown level1 summary"><p>Records painter uploads before the caller begins its compatible render pass.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public void RecordUploads(CommandBuffer commands, VulkanChromeRecorder.Frame frame)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="xref">CommandBuffer</span></td>
+        <td><span class="parametername">commands</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="Gubb.Hosting.Vulkan.VulkanChromeRecorder.html">VulkanChromeRecorder</a>.<a class="xref" href="Gubb.Hosting.Vulkan.VulkanChromeRecorder.Frame.html">Frame</a></td>
+        <td><span class="parametername">frame</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Hosting_Vulkan_VulkanChromeRecorder_ReleaseFrame_" data-uid="Gubb.Hosting.Vulkan.VulkanChromeRecorder.ReleaseFrame*"></a>
+  <h4 id="Gubb_Hosting_Vulkan_VulkanChromeRecorder_ReleaseFrame_Gubb_Hosting_Vulkan_VulkanChromeRecorder_Frame_Gubb_Hosting_Vulkan_VulkanChromeFrameRelease_" data-uid="Gubb.Hosting.Vulkan.VulkanChromeRecorder.ReleaseFrame(Gubb.Hosting.Vulkan.VulkanChromeRecorder.Frame,Gubb.Hosting.Vulkan.VulkanChromeFrameRelease)">ReleaseFrame(Frame, VulkanChromeFrameRelease)</h4>
+  <div class="markdown level1 summary"><p>Releases a frame after completion, safe pre-submit discard, or confirmed device loss.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public void ReleaseFrame(VulkanChromeRecorder.Frame frame, VulkanChromeFrameRelease reason)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Hosting.Vulkan.VulkanChromeRecorder.html">VulkanChromeRecorder</a>.<a class="xref" href="Gubb.Hosting.Vulkan.VulkanChromeRecorder.Frame.html">Frame</a></td>
+        <td><span class="parametername">frame</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="Gubb.Hosting.Vulkan.VulkanChromeFrameRelease.html">VulkanChromeFrameRelease</a></td>
+        <td><span class="parametername">reason</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h3 id="implements">Implements</h3>
+  <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.idisposable">IDisposable</a>
+  </div>
+
+</article></div>
+          </div>
+        </div>
+        <footer>Gubb 0.8.1 · APIs and compiled form formats may change.</footer>
+      </main>
+    </div>
+    <script src="styles/docfx.vendor.min.js"></script>
+    <script src="styles/main.js"></script>
+    <script src="styles/docfx.js"></script>
+  </body>
+</html>

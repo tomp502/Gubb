@@ -1,7 +1,11 @@
 using System.Diagnostics;
 using System.Reflection;
+using System.Runtime.Loader;
 using System.Security.Cryptography;
 using System.Text;
+using Gubb.Styling;
+using Gubb.Controls;
+using Gubb.Compilation;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using NUnit.Framework;
@@ -213,6 +217,108 @@ public sealed class HeadlessToolCliTests
     }
 
     [Test]
+    public async Task BuildImportedCssErrorReportsPhysicalSourceAndExactLocationWithoutReplacingOutputs()
+    {
+        using var temporary = new TemporaryDirectory();
+        string html = Path.Combine(temporary.Path, "forms", "page.html");
+        string linkedCss = Path.Combine(temporary.Path, "styles", "base.css");
+        string importedCss = Path.Combine(temporary.Path, "styles", "parts", "details.css");
+        Directory.CreateDirectory(Path.GetDirectoryName(html)!);
+        Directory.CreateDirectory(Path.GetDirectoryName(importedCss)!);
+        File.WriteAllText(html, "<link rel=\"stylesheet\" href=\"../styles/base.css\"><div></div>");
+        File.WriteAllText(linkedCss, "@import \"parts/details.css\";");
+        File.WriteAllText(importedCss, "div { width: 10px; }");
+        string output = Path.Combine(temporary.Path, "obj", "form.gubb");
+        string expectation = Path.Combine(temporary.Path, "obj", "form.g.cs");
+
+        CliResult good = await InvokeEntryPointAsync("Gubb.Build", "compile-html", html, output,
+            "--expectation", expectation, "--project-root", temporary.Path);
+        Assert.That(good.ExitCode, Is.EqualTo(0), good.StandardError);
+        byte[] lastGoodOutput = File.ReadAllBytes(output);
+        byte[] lastGoodExpectation = File.ReadAllBytes(expectation);
+
+        File.WriteAllText(importedCss, "div {\n  not-a-property: 1px;\n}");
+        CliResult failed = await InvokeEntryPointAsync("Gubb.Build", "compile-html", html, output,
+            "--expectation", expectation, "--project-root", temporary.Path);
+
+        Assert.That(failed.ExitCode, Is.EqualTo(1));
+        AssertGubb1001(failed.StandardError, importedCss, 2, 3, "Unsupported or invalid CSS value '1px' for 'not-a-property'");
+        Assert.That(File.ReadAllBytes(output), Is.EqualTo(lastGoodOutput));
+        Assert.That(File.ReadAllBytes(expectation), Is.EqualTo(lastGoodExpectation));
+    }
+
+    [Test]
+    public async Task BuildHtmlPartialErrorReportsPartialSourceAndExactLocationWithoutReplacingOutputs()
+    {
+        using var temporary = new TemporaryDirectory();
+        string html = Path.Combine(temporary.Path, "forms", "page.html");
+        string partial = Path.Combine(temporary.Path, "forms", "parts", "menu.html");
+        Directory.CreateDirectory(Path.GetDirectoryName(partial)!);
+        File.WriteAllText(html, "<div>\n  <div id=\"menu\" data-gubb-include=\"parts/menu.html\"></div>\n</div>");
+        File.WriteAllText(partial, "<div class=\"menu\"><span>Ready</span></div>");
+        string output = Path.Combine(temporary.Path, "obj", "form.gubb");
+        string expectation = Path.Combine(temporary.Path, "obj", "form.g.cs");
+
+        CliResult good = await InvokeEntryPointAsync("Gubb.Build", "compile-html", html, output,
+            "--expectation", expectation, "--project-root", temporary.Path);
+        Assert.That(good.ExitCode, Is.EqualTo(0), good.StandardError);
+        byte[] lastGoodOutput = File.ReadAllBytes(output);
+        byte[] lastGoodExpectation = File.ReadAllBytes(expectation);
+
+        File.WriteAllText(partial, "<div>\n  <ul data-gubb-menubar></ul>\n</div>");
+        CliResult failed = await InvokeEntryPointAsync("Gubb.Build", "compile-html", html, output,
+            "--expectation", expectation, "--project-root", temporary.Path);
+
+        Assert.That(failed.ExitCode, Is.EqualTo(1));
+        AssertGubb1001(failed.StandardError, partial, 2, 7, "authored menu bar");
+        Assert.That(File.ReadAllBytes(output), Is.EqualTo(lastGoodOutput));
+        Assert.That(File.ReadAllBytes(expectation), Is.EqualTo(lastGoodExpectation));
+    }
+
+    [Test]
+    public async Task BuildCaseDistinctCssIdentitiesReportTheMappedPhysicalErrorSourceWithoutReplacingOutputs()
+    {
+        using var temporary = new TemporaryDirectory();
+        string html = Path.Combine(temporary.Path, "page.html");
+        string upperCss = Path.Combine(temporary.Path, "physical", "upper", "sheet.css");
+        string lowerCss = Path.Combine(temporary.Path, "physical", "lower", "sheet.css");
+        Directory.CreateDirectory(Path.GetDirectoryName(upperCss)!);
+        Directory.CreateDirectory(Path.GetDirectoryName(lowerCss)!);
+        File.WriteAllText(html, "<link rel=\"stylesheet\" href=\"../styles/A.css\"><link rel=\"stylesheet\" href=\"../styles/a.css\"><div></div>");
+        File.WriteAllText(upperCss, "div { width: 10px; }");
+        File.WriteAllText(lowerCss, "div { color: #123456; }");
+        string output = Path.Combine(temporary.Path, "obj", "form.gubb");
+        string expectation = Path.Combine(temporary.Path, "obj", "form.g.cs");
+
+        CliResult good = await InvokeEntryPointAsync("Gubb.Build", "compile-html", html, output,
+            "--expectation", expectation, "--document-id", "forms/page.html",
+            "--css", "styles/A.css", upperCss, "--css", "styles/a.css", lowerCss);
+        Assert.That(good.ExitCode, Is.EqualTo(0), good.StandardError);
+        byte[] lastGoodOutput = File.ReadAllBytes(output);
+        byte[] lastGoodExpectation = File.ReadAllBytes(expectation);
+
+        File.WriteAllText(lowerCss, "div {\n  not-a-property: 1px;\n}");
+        CliResult failed = await InvokeEntryPointAsync("Gubb.Build", "compile-html", html, output,
+            "--expectation", expectation, "--document-id", "forms/page.html",
+            "--css", "styles/A.css", upperCss, "--css", "styles/a.css", lowerCss);
+
+        Assert.That(failed.ExitCode, Is.EqualTo(1));
+        AssertGubb1001(failed.StandardError, lowerCss, 2, 3, "Unsupported or invalid CSS value '1px' for 'not-a-property'");
+        Assert.That(File.ReadAllBytes(output), Is.EqualTo(lastGoodOutput));
+        Assert.That(File.ReadAllBytes(expectation), Is.EqualTo(lastGoodExpectation));
+    }
+
+    private static void AssertGubb1001(string standardError, string sourcePath, int line, int column, string diagnostic)
+    {
+        string[] diagnostics = standardError.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries)
+            .Where(value => value.Contains("error GUBB1001:", StringComparison.Ordinal)).ToArray();
+        Assert.That(diagnostics, Has.Length.EqualTo(1), standardError);
+        string prefix = $"{Path.GetFullPath(sourcePath)}({line},{column}): error GUBB1001:";
+        Assert.That(diagnostics[0], Does.StartWith(prefix));
+        Assert.That(diagnostics[0], Does.Contain(diagnostic));
+    }
+
+    [Test]
     public async Task BuildProjectRootRejectsLinkedStylesheetOutsideRootAndPreservesPriorOutput()
     {
         using var temporary = new TemporaryDirectory();
@@ -317,6 +423,526 @@ public sealed class HeadlessToolCliTests
     }
 
     [Test]
+    public async Task BuildXamlTracksCssAndPngEditsAndPreservesLastGoodCompiledBytes()
+    {
+        using var temporary = new TemporaryDirectory();
+        string forms = Path.Combine(temporary.Path, "forms");
+        string styles = Path.Combine(temporary.Path, "styles");
+        string assets = Path.Combine(temporary.Path, "assets");
+        Directory.CreateDirectory(forms);
+        Directory.CreateDirectory(styles);
+        Directory.CreateDirectory(assets);
+        string xaml = Path.Combine(forms, "form.xaml");
+        string css = Path.Combine(styles, "form.css");
+        string png = Path.Combine(assets, "mark.png");
+        string output = Path.Combine(temporary.Path, "obj", "form.gubb");
+        File.WriteAllText(xaml, """
+            <View xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Css="../styles/form.css">
+              <Button x:Name="action" Text="Save" Width="160" />
+            </View>
+            """);
+        File.WriteAllText(css, "#action { width: 120px; -gubb-button-artwork-image: url(\"../assets/mark.png\"); }");
+        const string firstPng = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/sXcAAAAASUVORK5CYII=";
+        const string secondPng = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/nWQAAAAASUVORK5CYII=";
+        File.WriteAllBytes(png, Convert.FromBase64String(firstPng));
+
+        async Task<byte[]> Compile()
+        {
+            CliResult result = await InvokeEntryPointAsync("Gubb.Build", "compile-html", xaml, output,
+                "--no-source-map", "--project-root", temporary.Path);
+            Assert.That(result.ExitCode, Is.EqualTo(0), result.StandardError);
+            Assert.That(result.StandardError, Is.Empty);
+            return File.ReadAllBytes(output);
+        }
+
+        byte[] initial = await Compile();
+        AssertCompiledWidth(initial, 120);
+        AssertArtworkPayload(initial, firstPng);
+
+        File.WriteAllText(xaml, File.ReadAllText(xaml).Replace("Width=\"160\"", "Width=\"180\"", StringComparison.Ordinal));
+        byte[] afterXamlEdit = await Compile();
+        Assert.That(afterXamlEdit, Is.Not.EqualTo(initial), "an XAML-only edit updates the compiled form");
+        AssertCompiledWidth(afterXamlEdit, 120);
+        using (var stream = new MemoryStream(afterXamlEdit))
+        {
+            var description = Gubb.Compilation.CompiledUiCodec.Read(stream);
+            Assert.That(description.Nodes.Single(node => node.Id == "action").InlineStyle
+                .Single(style => style.Key == "width").Value.Value,
+                Is.EqualTo(Gubb.Layout.LayoutLength.Pixels(180)));
+        }
+
+        File.WriteAllText(css, "#action { width: 130px; -gubb-button-artwork-image: url(\"../assets/mark.png\"); }");
+        byte[] afterCssEdit = await Compile();
+        Assert.That(afterCssEdit, Is.Not.EqualTo(afterXamlEdit), "a CSS-only edit updates the compiled form");
+        AssertCompiledWidth(afterCssEdit, 130);
+        AssertArtworkPayload(afterCssEdit, firstPng);
+
+        File.WriteAllBytes(png, Convert.FromBase64String(secondPng));
+        byte[] afterPngEdit = await Compile();
+        Assert.That(afterPngEdit, Is.Not.EqualTo(afterCssEdit), "a PNG-only edit updates the embedded form payload");
+        AssertCompiledWidth(afterPngEdit, 130);
+        AssertArtworkPayload(afterPngEdit, secondPng);
+
+        File.WriteAllText(css, "#action { width: nope; }");
+        CliResult malformed = await InvokeEntryPointAsync("Gubb.Build", "compile-html", xaml, output,
+            "--no-source-map", "--project-root", temporary.Path);
+        Assert.That(malformed.ExitCode, Is.EqualTo(1));
+        Assert.That(malformed.StandardError, Does.Contain("form.css"));
+        Assert.That(File.ReadAllBytes(output), Is.EqualTo(afterPngEdit),
+            "a malformed stylesheet must leave the last successful XAML form intact");
+    }
+
+    [Test]
+    public async Task SourceFormsMsbuildRecompilesXamlCssPngAndSvgInputsAndKeepsLastGoodResourceOnFailure()
+    {
+        using var temporary = new TemporaryDirectory();
+        string repositoryRoot = FindRepositoryRoot();
+        string sharedTargets = Path.Combine(repositoryRoot, "samples", "Shared", "Gubb.SourceForms.targets");
+        string projectPath = Path.Combine(temporary.Path, "AuthoringInputFixture.csproj");
+        string xamlPath = Path.Combine(temporary.Path, "Forms", "form.xaml");
+        string htmlPath = Path.Combine(temporary.Path, "Forms", "image.html");
+        string cssPath = Path.Combine(temporary.Path, "Styles", "form.css");
+        string pngPath = Path.Combine(temporary.Path, "Assets", "mark.png");
+        string svgPath = Path.Combine(temporary.Path, "Assets", "mark.svg");
+        string htmlPngPath = Path.Combine(temporary.Path, "Assets", "html-mark.png");
+        Directory.CreateDirectory(Path.GetDirectoryName(xamlPath)!);
+        Directory.CreateDirectory(Path.GetDirectoryName(cssPath)!);
+        Directory.CreateDirectory(Path.GetDirectoryName(pngPath)!);
+
+        File.WriteAllText(projectPath, $"""
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net10.0</TargetFramework>
+                <Nullable>enable</Nullable>
+                <ImplicitUsings>enable</ImplicitUsings>
+              </PropertyGroup>
+              <ItemGroup>
+                <GubbStarterForm Include="Forms/image.html">
+                  <OutputFile>ImageForm.gubb</OutputFile>
+                  <ResourceName>AuthoringInputFixture.ImageForm.gubb</ResourceName>
+                </GubbStarterForm>
+                <GubbStarterForm Include="Forms/form.xaml">
+                  <OutputFile>Form.gubb</OutputFile>
+                  <ResourceName>AuthoringInputFixture.Form.gubb</ResourceName>
+                </GubbStarterForm>
+              </ItemGroup>
+              <Import Project="{Xml(sharedTargets)}" />
+            </Project>
+            """);
+        const string originalXaml = """
+            <View xmlns="urn:gubb" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Css="../Styles/form.css">
+              <Button x:Name="action" Text="Save" Width="160" />
+            </View>
+            """;
+        File.WriteAllText(xamlPath, originalXaml);
+        File.WriteAllText(cssPath, "#action { width: 120px; -gubb-button-artwork-image: url(\"../Assets/mark.png\"); -gubb-caption-artwork-image: url(\"../Assets/mark.svg\") currentColor; }");
+        File.WriteAllText(htmlPath, "<div><img id=\"image\" src=\"../Assets/html-mark.png\"></div>");
+
+        const string firstPng = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/sXcAAAAASUVORK5CYII=";
+        const string secondPng = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/nWQAAAAASUVORK5CYII=";
+        const string firstSvg = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><path d=\"M4 4h16v16H4z\" fill=\"currentColor\"/></svg>";
+        const string secondSvg = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><path d=\"M4 12a8 8 0 1 0 16 0a8 8 0 1 0-16 0\" fill=\"currentColor\"/></svg>";
+        File.WriteAllBytes(pngPath, Convert.FromBase64String(firstPng));
+        File.WriteAllText(svgPath, firstSvg);
+        File.WriteAllBytes(htmlPngPath, Convert.FromBase64String(firstPng));
+
+        string generatedPath = Path.Combine(temporary.Path, "obj", "Release", "net10.0", "Form.gubb");
+        string generatedHtmlPath = Path.Combine(temporary.Path, "obj", "Release", "net10.0", "ImageForm.gubb");
+        string assemblyPath = Path.Combine(temporary.Path, "bin", "Release", "net10.0", "AuthoringInputFixture.dll");
+
+        async Task<(int ExitCode, string Output)> Build(bool noRestore)
+        {
+            var start = new ProcessStartInfo("dotnet")
+            {
+                WorkingDirectory = temporary.Path,
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true
+            };
+            start.ArgumentList.Add("build");
+            start.ArgumentList.Add(projectPath);
+            start.ArgumentList.Add("--configuration");
+            start.ArgumentList.Add("Release");
+            start.ArgumentList.Add("--nologo");
+            start.ArgumentList.Add("--verbosity");
+            start.ArgumentList.Add("minimal");
+            start.ArgumentList.Add("--disable-build-servers");
+            start.ArgumentList.Add("-m:1");
+            if (noRestore) start.ArgumentList.Add("--no-restore");
+            using Process process = Process.Start(start)
+                ?? throw new InvalidOperationException("Could not start the ordinary source-form MSBuild.");
+            Task<string> standardOutput = process.StandardOutput.ReadToEndAsync();
+            Task<string> standardError = process.StandardError.ReadToEndAsync();
+            using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+            try
+            {
+                await process.WaitForExitAsync(timeout.Token);
+            }
+            catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+            {
+                try
+                {
+                    if (!process.HasExited) process.Kill(entireProcessTree: true);
+                }
+                catch (InvalidOperationException) when (process.HasExited)
+                {
+                    // The process exited between the check and Kill.
+                }
+
+                await process.WaitForExitAsync(CancellationToken.None);
+                throw;
+            }
+            return (process.ExitCode, (await standardOutput) + (await standardError));
+        }
+
+        byte[] ReadEmbeddedForm(string resourceName)
+        {
+            byte[] assemblyBytes = File.ReadAllBytes(assemblyPath);
+            var loadContext = new AssemblyLoadContext($"AuthoringInputFixture-{Guid.NewGuid():N}", isCollectible: true);
+            try
+            {
+                using var assemblyStream = new MemoryStream(assemblyBytes, writable: false);
+                Assembly assembly = loadContext.LoadFromStream(assemblyStream);
+                using Stream resource = assembly.GetManifestResourceStream(resourceName)
+                    ?? throw new InvalidOperationException("The ordinary build did not embed the source form resource.");
+                using var payload = new MemoryStream();
+                resource.CopyTo(payload);
+                return payload.ToArray();
+            }
+            finally { loadContext.Unload(); }
+        }
+
+        Gubb.Compilation.CompiledUiDescription ReadDescription(byte[] bytes)
+        {
+            using var stream = new MemoryStream(bytes, writable: false);
+            return Gubb.Compilation.CompiledUiCodec.Read(stream);
+        }
+
+        byte[] AssertEmbeddedForm(double cssWidth, double xamlWidth, string expectedPng, string? expectedSvg = null)
+        {
+            byte[] generated = File.ReadAllBytes(generatedPath);
+            byte[] embedded = ReadEmbeddedForm("AuthoringInputFixture.Form.gubb");
+            Assert.That(embedded, Is.EqualTo(generated), "The built assembly must contain the generated source form.");
+            AssertCompiledWidth(embedded, cssWidth);
+            AssertArtworkPayload(embedded, expectedPng);
+
+            Gubb.Compilation.CompiledUiDescription description = ReadDescription(embedded);
+            Assert.That(description.Nodes.Single(node => node.Id == "action").InlineStyle
+                .Single(style => style.Key == "width").Value.Value,
+                Is.EqualTo(Gubb.Layout.LayoutLength.Pixels(xamlWidth)));
+            using PreparedUi prepared = Gubb.Compilation.CompiledUiLoader.Prepare(description);
+            using var root = new Gubb.Ui.UiRoot();
+            root.AddChild(prepared.Instance);
+            root.SetStyleSheets([prepared.StyleSheet]);
+            new Gubb.Styling.StyleResolver().Update(root);
+            Button action = prepared.Instance.Find<Button>("action")!;
+            Assert.That(action.TryGetEffectiveStyle(Gubb.Styling.StyleProperties.ButtonArtworkImage,
+                out EffectiveStyle<Gubb.Assets.CssArtworkImage?> artwork), Is.True);
+            Assert.That(artwork.Value, Is.Not.Null);
+            Assert.That(artwork.Value!.TintWithCurrentColor, Is.False);
+            Assert.That(artwork.Value.Image, Is.TypeOf<Gubb.Assets.RasterImage>());
+            var png = (Gubb.Assets.RasterImage)artwork.Value.Image;
+            Assert.That(png.Width, Is.EqualTo(1));
+            Assert.That(png.Height, Is.EqualTo(1));
+            AssertSvgArtwork(description, expectedSvg ?? firstSvg);
+            return embedded;
+        }
+        void AssertSvgArtwork(Gubb.Compilation.CompiledUiDescription description, string expectedSvg)
+        {
+            string payload = (string)description.Rules.SelectMany(rule => rule.Declarations)
+                .Single(style => style.Key == "-gubb-caption-artwork-image").Value.Value!;
+            Assert.That(payload, Is.EqualTo("mask:svg:" + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(expectedSvg))));
+        }
+
+        byte[] AssertEmbeddedHtmlForm(string expectedPng)
+        {
+            byte[] generated = File.ReadAllBytes(generatedHtmlPath);
+            byte[] embedded = ReadEmbeddedForm("AuthoringInputFixture.ImageForm.gubb");
+            Assert.That(embedded, Is.EqualTo(generated), "The built assembly must contain the generated HTML form.");
+            Gubb.Compilation.CompiledUiDescription description = ReadDescription(embedded);
+            string pngPayload = (string)description.Nodes.Single(node => node.Id == "image").Properties
+                .Single(property => property.Key == "png-base64").Value.Value!;
+            Assert.That(pngPayload, Is.EqualTo(expectedPng));
+            using PreparedUi prepared = Gubb.Compilation.CompiledUiLoader.Prepare(description);
+            Gubb.Controls.Image image = prepared.Instance.Find<Gubb.Controls.Image>("image")!;
+            Assert.That(image.Source, Is.Not.Null);
+            Assert.That((image.Source!.Width, image.Source.Height), Is.EqualTo((1, 1)));
+            return embedded;
+        }
+        void AssertLastGoodForms(byte[] expectedXaml, byte[] expectedHtml, byte[] expectedAssembly)
+        {
+            Assert.That(File.ReadAllBytes(generatedPath), Is.EqualTo(expectedXaml));
+            Assert.That(File.ReadAllBytes(generatedHtmlPath), Is.EqualTo(expectedHtml));
+            Assert.That(File.ReadAllBytes(assemblyPath), Is.EqualTo(expectedAssembly));
+            Assert.That(ReadEmbeddedForm("AuthoringInputFixture.Form.gubb"), Is.EqualTo(expectedXaml));
+            Assert.That(ReadEmbeddedForm("AuthoringInputFixture.ImageForm.gubb"), Is.EqualTo(expectedHtml));
+        }
+
+        (int ExitCode, string Output) initialBuild = await Build(noRestore: false);
+        Assert.That(initialBuild.ExitCode, Is.EqualTo(0), initialBuild.Output);
+        Assert.That(initialBuild.Output, Does.Contain("Build succeeded."));
+        byte[] initial = AssertEmbeddedForm(120, 160, firstPng);
+        byte[] initialHtml = AssertEmbeddedHtmlForm(firstPng);
+        Assert.That(initialHtml, Is.Not.EqualTo(initial), "The HTML and XAML inputs produce distinct compiled forms.");
+        byte[] initialAssembly = File.ReadAllBytes(assemblyPath);
+
+        File.WriteAllText(xamlPath, originalXaml.Replace("Width=\"160\"", "Width=\"180\"", StringComparison.Ordinal));
+        (int ExitCode, string Output) xamlBuild = await Build(noRestore: true);
+        Assert.That(xamlBuild.ExitCode, Is.EqualTo(0), xamlBuild.Output);
+        byte[] afterXaml = AssertEmbeddedForm(120, 180, firstPng);
+        byte[] afterXamlHtml = AssertEmbeddedHtmlForm(firstPng);
+        Assert.That(afterXaml, Is.Not.EqualTo(initial), "An XAML-only source edit must replace the generated and embedded resource.");
+        Assert.That(afterXamlHtml, Is.EqualTo(initialHtml), "An XAML-only edit must leave the HTML form unchanged.");
+
+        File.WriteAllText(cssPath, "#action { width: 130px; -gubb-button-artwork-image: url(\"../Assets/mark.png\"); -gubb-caption-artwork-image: url(\"../Assets/mark.svg\") currentColor; }");
+        (int ExitCode, string Output) cssBuild = await Build(noRestore: true);
+        Assert.That(cssBuild.ExitCode, Is.EqualTo(0), cssBuild.Output);
+        byte[] afterCss = AssertEmbeddedForm(130, 180, firstPng);
+        byte[] afterCssHtml = AssertEmbeddedHtmlForm(firstPng);
+        Assert.That(afterCss, Is.Not.EqualTo(afterXaml), "A linked CSS-only source edit must be compiled by MSBuild.");
+        Assert.That(afterCssHtml, Is.EqualTo(afterXamlHtml), "A CSS-only edit must leave the HTML form unchanged.");
+
+        File.WriteAllBytes(pngPath, Convert.FromBase64String(secondPng));
+        File.WriteAllBytes(htmlPngPath, Convert.FromBase64String(secondPng));
+        (int ExitCode, string Output) pngBuild = await Build(noRestore: true);
+        Assert.That(pngBuild.ExitCode, Is.EqualTo(0), pngBuild.Output);
+        byte[] afterPng = AssertEmbeddedForm(130, 180, secondPng);
+        byte[] afterPngHtml = AssertEmbeddedHtmlForm(secondPng);
+        Assert.That(afterPng, Is.Not.EqualTo(afterCss), "A relative PNG-only source edit must update the XAML artwork.");
+        Assert.That(afterPngHtml, Is.Not.EqualTo(afterCssHtml), "A relative PNG-only source edit must update the HTML image.");
+        byte[] lastGoodAssembly = File.ReadAllBytes(assemblyPath);
+        Assert.That(lastGoodAssembly, Is.Not.EqualTo(initialAssembly));
+
+        File.WriteAllText(svgPath, secondSvg);
+        (int ExitCode, string Output) svgBuild = await Build(noRestore: true);
+        Assert.That(svgBuild.ExitCode, Is.EqualTo(0), svgBuild.Output);
+        byte[] afterSvg = AssertEmbeddedForm(130, 180, secondPng, secondSvg);
+        Assert.That(afterSvg, Is.Not.EqualTo(afterPng), "A relative SVG-only source edit must update the compiled XAML artwork.");
+        lastGoodAssembly = File.ReadAllBytes(assemblyPath);
+
+        File.WriteAllBytes(pngPath, [0x01, 0x02, 0x03]);
+        (int ExitCode, string Output) invalidCssPngBuild = await Build(noRestore: true);
+        Assert.That(invalidCssPngBuild.ExitCode, Is.Not.EqualTo(0));
+        Assert.That(invalidCssPngBuild.Output, Does.Contain("form.css").And.Contain("mark.png"));
+        AssertLastGoodForms(afterSvg, afterPngHtml, lastGoodAssembly);
+
+        File.WriteAllBytes(pngPath, Convert.FromBase64String(secondPng));
+        (int ExitCode, string Output) recoveredCssPngBuild = await Build(noRestore: true);
+        Assert.That(recoveredCssPngBuild.ExitCode, Is.EqualTo(0), recoveredCssPngBuild.Output);
+        Assert.That(AssertEmbeddedForm(130, 180, secondPng, secondSvg), Is.EqualTo(afterSvg));
+        Assert.That(AssertEmbeddedHtmlForm(secondPng), Is.EqualTo(afterPngHtml));
+
+        File.WriteAllBytes(htmlPngPath, [0x01, 0x02, 0x03]);
+        (int ExitCode, string Output) invalidHtmlPngBuild = await Build(noRestore: true);
+        Assert.That(invalidHtmlPngBuild.ExitCode, Is.Not.EqualTo(0));
+        Assert.That(invalidHtmlPngBuild.Output, Does.Contain("image.html").And.Contain("html-mark.png"));
+        AssertLastGoodForms(afterSvg, afterPngHtml, lastGoodAssembly);
+
+        File.WriteAllBytes(htmlPngPath, Convert.FromBase64String(secondPng));
+        (int ExitCode, string Output) recoveredHtmlPngBuild = await Build(noRestore: true);
+        Assert.That(recoveredHtmlPngBuild.ExitCode, Is.EqualTo(0), recoveredHtmlPngBuild.Output);
+        Assert.That(AssertEmbeddedForm(130, 180, secondPng, secondSvg), Is.EqualTo(afterSvg));
+        Assert.That(AssertEmbeddedHtmlForm(secondPng), Is.EqualTo(afterPngHtml));
+
+        File.WriteAllText(xamlPath, "<View xmlns=\"urn:gubb\"><Button");
+        (int ExitCode, string Output) invalidXamlBuild = await Build(noRestore: true);
+        Assert.That(invalidXamlBuild.ExitCode, Is.Not.EqualTo(0));
+        Assert.That(invalidXamlBuild.Output, Does.Contain("form.xaml"));
+        Assert.That(File.ReadAllBytes(generatedPath), Is.EqualTo(afterSvg));
+        Assert.That(File.ReadAllBytes(generatedHtmlPath), Is.EqualTo(afterPngHtml));
+        Assert.That(File.ReadAllBytes(assemblyPath), Is.EqualTo(lastGoodAssembly));
+        Assert.That(ReadEmbeddedForm("AuthoringInputFixture.Form.gubb"), Is.EqualTo(afterSvg));
+        Assert.That(ReadEmbeddedForm("AuthoringInputFixture.ImageForm.gubb"), Is.EqualTo(afterPngHtml));
+
+        File.WriteAllText(xamlPath, originalXaml.Replace("Width=\"160\"", "Width=\"180\"", StringComparison.Ordinal));
+        (int ExitCode, string Output) recoveredXamlBuild = await Build(noRestore: true);
+        Assert.That(recoveredXamlBuild.ExitCode, Is.EqualTo(0), recoveredXamlBuild.Output);
+        Assert.That(AssertEmbeddedForm(130, 180, secondPng, secondSvg), Is.EqualTo(afterSvg));
+        Assert.That(AssertEmbeddedHtmlForm(secondPng), Is.EqualTo(afterPngHtml));
+    }
+
+    [TestCase("root-html")]
+    [TestCase("linked-css")]
+    [TestCase("imported-css")]
+    [TestCase("included-partial")]
+    public async Task SourceFormsMsbuildBuildAndPublishReportPhysicalDiagnosticsAndKeepLastGoodOutputs(string sourceKind)
+    {
+        using var temporary = new TemporaryDirectory();
+        string repositoryRoot = FindRepositoryRoot();
+        string projectDirectory = temporary.Path;
+        File.Copy(Path.Combine(repositoryRoot, "global.json"), Path.Combine(projectDirectory, "global.json"));
+
+        string html = Path.Combine(projectDirectory, "Form.html");
+        string linkedCss = Path.Combine(projectDirectory, "form.css");
+        string importedCss = Path.Combine(projectDirectory, "details.css");
+        string partial = Path.Combine(projectDirectory, "menu.html");
+        string targets = Path.Combine(repositoryRoot, "samples", "Shared", "Gubb.SourceForms.targets");
+        File.WriteAllText(html, "<div><label id=\"message\">Source form</label></div>");
+        File.WriteAllText(linkedCss, "#message { width: 80px; }");
+        File.WriteAllText(importedCss, "#message { height: 24px; }");
+        File.WriteAllText(partial, "<div class=\"menu\"><span>Ready</span></div>");
+
+        if (sourceKind is "linked-css" or "imported-css")
+            File.WriteAllText(html, "<link rel=\"stylesheet\" href=\"form.css\"><div><label id=\"message\">Source form</label></div>");
+        if (sourceKind == "imported-css")
+            File.WriteAllText(linkedCss, "@import \"details.css\";\n#message { width: 80px; }");
+        if (sourceKind == "included-partial")
+            File.WriteAllText(html, "<div>\n  <div id=\"menu\" data-gubb-include=\"menu.html\"></div>\n</div>");
+
+        string projectPath = Path.Combine(projectDirectory, "SourceDiagnosticFixture.csproj");
+        File.WriteAllText(projectPath, $"""
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net10.0</TargetFramework>
+                <Nullable>enable</Nullable>
+                <ImplicitUsings>enable</ImplicitUsings>
+              </PropertyGroup>
+              <ItemGroup>
+                <GubbStarterForm Include="Form.html">
+                  <OutputFile>Form.gubb</OutputFile>
+                  <ResourceName>SourceDiagnosticFixture.Form.gubb</ResourceName>
+                </GubbStarterForm>
+              </ItemGroup>
+              <Import Project="{Xml(targets)}" />
+            </Project>
+            """);
+        File.WriteAllText(Path.Combine(projectDirectory, "Fixture.cs"), "namespace SourceDiagnosticFixture; internal sealed class Fixture { }");
+
+        string generatedForm = Path.Combine(projectDirectory, "obj", "Release", "net10.0", "Form.gubb");
+        string builtAssembly = Path.Combine(projectDirectory, "bin", "Release", "net10.0", "SourceDiagnosticFixture.dll");
+        string publishedAssembly = Path.Combine(projectDirectory, "bin", "Release", "net10.0", "publish", "SourceDiagnosticFixture.dll");
+
+        async Task<ProcessResult> RunDotnetAsync(string operation)
+        {
+            var start = new ProcessStartInfo("dotnet")
+            {
+                WorkingDirectory = projectDirectory,
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true
+            };
+            start.ArgumentList.Add(operation);
+            start.ArgumentList.Add(projectPath);
+            start.ArgumentList.Add("--configuration");
+            start.ArgumentList.Add("Release");
+            start.ArgumentList.Add("--nologo");
+            start.ArgumentList.Add("--verbosity");
+            start.ArgumentList.Add("minimal");
+            start.ArgumentList.Add("--disable-build-servers");
+            start.ArgumentList.Add("-m:1");
+            using Process process = Process.Start(start)
+                ?? throw new InvalidOperationException($"Could not start dotnet {operation} for the source-form fixture.");
+            Task<string> standardOutput = process.StandardOutput.ReadToEndAsync();
+            Task<string> standardError = process.StandardError.ReadToEndAsync();
+            using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+            try
+            {
+                await process.WaitForExitAsync(timeout.Token);
+            }
+            catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+            {
+                try
+                {
+                    if (!process.HasExited) process.Kill(entireProcessTree: true);
+                }
+                catch (InvalidOperationException) when (process.HasExited)
+                {
+                    // The process exited between the check and Kill.
+                }
+
+                await process.WaitForExitAsync(CancellationToken.None);
+                throw;
+            }
+            return new ProcessResult(process.ExitCode, (await standardOutput) + (await standardError));
+        }
+
+        byte[][] CaptureLastGoodOutputs()
+        {
+            Assert.That(File.Exists(generatedForm), Is.True, "The successful source build must leave its compiled form.");
+            Assert.That(File.Exists(builtAssembly), Is.True, "The successful source build must leave its assembly.");
+            Assert.That(File.Exists(publishedAssembly), Is.True, "The successful source publish must leave its assembly.");
+            return [
+                File.ReadAllBytes(generatedForm),
+                File.ReadAllBytes(builtAssembly),
+                File.ReadAllBytes(publishedAssembly)
+            ];
+        }
+
+        void AssertLastGoodOutputs(byte[][] expected)
+        {
+            Assert.That(File.ReadAllBytes(generatedForm), Is.EqualTo(expected[0]));
+            Assert.That(File.ReadAllBytes(builtAssembly), Is.EqualTo(expected[1]));
+            Assert.That(File.ReadAllBytes(publishedAssembly), Is.EqualTo(expected[2]));
+        }
+
+        (string SourcePath, string Malformed, int Line, int Column, string Diagnostic) failure = sourceKind switch
+        {
+            "root-html" => (html, "<div>\n  <ul data-gubb-menubar></ul>\n</div>", 2, 7,
+                "data-gubb-menubar must be exactly \"true\"."),
+            "linked-css" => (linkedCss, "div {\n  not-a-property: 1px;\n}", 2, 3,
+                "Unsupported or invalid CSS value '1px' for 'not-a-property'"),
+            "imported-css" => (importedCss, "div {\n  not-a-property: 1px;\n}", 2, 3,
+                "Unsupported or invalid CSS value '1px' for 'not-a-property'"),
+            "included-partial" => (partial, "<div>\n  <ul data-gubb-menubar></ul>\n</div>", 2, 7,
+                "An authored menu bar must be the single direct-child ul of the form root"),
+            _ => throw new ArgumentOutOfRangeException(nameof(sourceKind))
+        };
+
+        ProcessResult build = await RunDotnetAsync("build");
+        Assert.That(build.ExitCode, Is.Zero, build.Output);
+        ProcessResult publish = await RunDotnetAsync("publish");
+        Assert.That(publish.ExitCode, Is.Zero, publish.Output);
+        byte[][] lastGood = CaptureLastGoodOutputs();
+
+        File.WriteAllText(failure.SourcePath, failure.Malformed);
+        ProcessResult invalidBuild = await RunDotnetAsync("build");
+        Assert.That(invalidBuild.ExitCode, Is.Not.EqualTo(0), invalidBuild.Output);
+        AssertMsbuildGubb1001(invalidBuild.Output, failure.SourcePath, failure.Line, failure.Column, failure.Diagnostic, projectPath);
+        AssertLastGoodOutputs(lastGood);
+
+        ProcessResult invalidPublish = await RunDotnetAsync("publish");
+        Assert.That(invalidPublish.ExitCode, Is.Not.EqualTo(0), invalidPublish.Output);
+        AssertMsbuildGubb1001(invalidPublish.Output, failure.SourcePath, failure.Line, failure.Column, failure.Diagnostic, projectPath);
+        AssertLastGoodOutputs(lastGood);
+    }
+
+    private static void AssertMsbuildGubb1001(string output, string sourcePath, int line, int column,
+        string diagnostic, string projectPath)
+    {
+        string fullProjectPath = Path.GetFullPath(projectPath);
+        string prefix = $"{Path.GetFullPath(sourcePath)}({line},{column}): error GUBB1001:";
+        string suffix = $" [{fullProjectPath}]";
+        string[] recognized = output.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries)
+            .Distinct(StringComparer.Ordinal)
+            .Where(value => value.StartsWith(prefix, StringComparison.Ordinal) && value.EndsWith(suffix, StringComparison.Ordinal))
+            .ToArray();
+        Assert.That(recognized, Has.Length.EqualTo(1), output);
+        Assert.That(recognized[0], Does.Contain(diagnostic));
+        Assert.That(recognized[0], Does.EndWith(suffix),
+            "MSBuild must recognise the compiler line as an error and attach its consumer project context.");
+    }
+
+    private static void AssertCompiledWidth(byte[] payload, double expected)
+    {
+        using var stream = new MemoryStream(payload);
+        var description = Gubb.Compilation.CompiledUiCodec.Read(stream);
+        Assert.That(description.Rules.SelectMany(rule => rule.Declarations)
+            .Single(style => style.Key == "width").Value.Value,
+            Is.EqualTo(Gubb.Layout.LayoutLength.Pixels(expected)));
+    }
+
+    private static void AssertArtworkPayload(byte[] payload, string expected)
+    {
+        using var stream = new MemoryStream(payload);
+        var description = Gubb.Compilation.CompiledUiCodec.Read(stream);
+        Assert.That(description.Rules.SelectMany(rule => rule.Declarations)
+            .Single(style => style.Key == "-gubb-button-artwork-image").Value.Value,
+            Is.EqualTo(expected));
+    }
+
+    [Test]
     public async Task StarterMsbuildValidationRejectsResourceAndPathConflictsThenAcceptsCorrectedMetadata()
     {
         using var temporary = new TemporaryDirectory();
@@ -400,13 +1026,13 @@ public sealed class HeadlessToolCliTests
     }
 
     [Test]
-    public async Task TestScripterHelpAndUnknownCaseReturnBeforeAnyTargetLaunch()
+    public async Task UiPilotRunnerHelpAndUnknownCaseReturnBeforeAnyTargetLaunch()
     {
-        CliResult help = await InvokeEntryPointAsync("Gubb.TestScripter", "--help");
+        CliResult help = await InvokeEntryPointAsync("Gubb.UiPilot.Runner", "--help");
         Assert.That(help.ExitCode, Is.EqualTo(0));
-        Assert.That(help.StandardOutput, Does.Contain("Usage: Gubb.TestScripter"));
+        Assert.That(help.StandardOutput, Does.Contain("Usage: Gubb.UiPilot.Runner"));
 
-        CliResult unknown = await InvokeEntryPointAsync("Gubb.TestScripter", "unknown-case", "--app", "safe-nonexistent-target");
+        CliResult unknown = await InvokeEntryPointAsync("Gubb.UiPilot.Runner", "unknown-case", "--app", "safe-nonexistent-target");
         Assert.That(unknown.ExitCode, Is.EqualTo(2));
         Assert.That(unknown.StandardError, Does.Contain("Unknown test case 'unknown-case'"));
     }
@@ -432,9 +1058,9 @@ public sealed class HeadlessToolCliTests
     }
 
     [Test]
-    public async Task TestScripterRejectsIncompleteWslgOptionsBeforeCallingTheRunner()
+    public async Task UiPilotRunnerRejectsIncompleteWslgOptionsBeforeCallingTheRunner()
     {
-        CliResult result = await InvokeEntryPointAsync("Gubb.TestScripter", "calculator", "--wslg", "--distribution", "",
+        CliResult result = await InvokeEntryPointAsync("Gubb.UiPilot.Runner", "calculator", "--wslg", "--distribution", "",
             "--app", "/safe/app", "--relay", "/safe/relay");
 
         Assert.That(result.ExitCode, Is.EqualTo(2));
@@ -442,9 +1068,9 @@ public sealed class HeadlessToolCliTests
     }
 
     [Test]
-    public async Task TestScripterRejectsChildArgumentsForOrdinarySampleStartupBeforeLaunching()
+    public async Task UiPilotRunnerRejectsChildArgumentsForOrdinarySampleStartupBeforeLaunching()
     {
-        CliResult result = await InvokeEntryPointAsync("Gubb.TestScripter", "sample-startup", "--app",
+        CliResult result = await InvokeEntryPointAsync("Gubb.UiPilot.Runner", "sample-startup", "--app",
             @"C:\safe\missing-sample.exe", "--", "--ui", "csharp");
 
         Assert.That(result.ExitCode, Is.EqualTo(2));
@@ -457,9 +1083,9 @@ public sealed class HeadlessToolCliTests
     [TestCase("--app-vulkan")]
     [TestCase("--two-windows")]
     [TestCase("--post-result")]
-    public async Task TestScripterRejectsUnsupportedCatalogueStartupModesBeforeLaunching(string mode)
+    public async Task UiPilotRunnerRejectsUnsupportedCatalogueStartupModesBeforeLaunching(string mode)
     {
-        CliResult result = await InvokeEntryPointAsync("Gubb.TestScripter", "catalogue-startup", "--app",
+        CliResult result = await InvokeEntryPointAsync("Gubb.UiPilot.Runner", "catalogue-startup", "--app",
             @"C:\safe\missing-playground.exe", "--", mode);
 
         Assert.That(result.ExitCode, Is.EqualTo(2));
@@ -467,14 +1093,14 @@ public sealed class HeadlessToolCliTests
     }
 
     [Test]
-    public async Task TestScripterRejectsStartupCasesOnTheWrongHostRouteBeforeLaunching()
+    public async Task UiPilotRunnerRejectsStartupCasesOnTheWrongHostRouteBeforeLaunching()
     {
-        CliResult wslgCaseOnWin32 = await InvokeEntryPointAsync("Gubb.TestScripter", "wslg-sample-startup", "--app",
+        CliResult wslgCaseOnWin32 = await InvokeEntryPointAsync("Gubb.UiPilot.Runner", "wslg-sample-startup", "--app",
             @"C:\safe\missing-playground.exe");
         Assert.That(wslgCaseOnWin32.ExitCode, Is.EqualTo(2));
         Assert.That(wslgCaseOnWin32.StandardError, Does.Contain("The wslg-sample-startup case requires the WSLg target form."));
 
-        CliResult win32CaseOnWslg = await InvokeEntryPointAsync("Gubb.TestScripter", "sample-startup", "--wslg",
+        CliResult win32CaseOnWslg = await InvokeEntryPointAsync("Gubb.UiPilot.Runner", "sample-startup", "--wslg",
             "--distribution", "safe-distro", "--app", "/safe/missing-playground", "--relay", "/safe/missing-relay");
         Assert.That(win32CaseOnWslg.ExitCode, Is.EqualTo(2));
         Assert.That(win32CaseOnWslg.StandardError, Does.Contain(
@@ -482,16 +1108,16 @@ public sealed class HeadlessToolCliTests
     }
 
     [Test]
-    public async Task TestScripterRejectsUnsupportedOrMissingWslgCatalogueModeBeforeLaunching()
+    public async Task UiPilotRunnerRejectsUnsupportedOrMissingWslgCatalogueModeBeforeLaunching()
     {
         string[] target = ["--wslg", "--distribution", "safe-distro", "--app", "/safe/missing-playground", "--relay", "/safe/missing-relay"];
 
-        CliResult missing = await InvokeEntryPointAsync("Gubb.TestScripter", ["wslg-catalogue-startup", .. target]);
+        CliResult missing = await InvokeEntryPointAsync("Gubb.UiPilot.Runner", ["wslg-catalogue-startup", .. target]);
         Assert.That(missing.ExitCode, Is.EqualTo(2));
         Assert.That(missing.StandardError, Does.Contain(
             "The wslg-catalogue-startup case accepts exactly one checked-in Wayland catalogue mode."));
 
-        CliResult unsupported = await InvokeEntryPointAsync("Gubb.TestScripter",
+        CliResult unsupported = await InvokeEntryPointAsync("Gubb.UiPilot.Runner",
             ["wslg-catalogue-startup", .. target, "--", "--font-label"]);
         Assert.That(unsupported.ExitCode, Is.EqualTo(2));
         Assert.That(unsupported.StandardError, Does.Contain(
@@ -499,9 +1125,9 @@ public sealed class HeadlessToolCliTests
     }
 
     [Test]
-    public async Task TestScripterRejectsOrdinaryPlaygroundStartupBecauseItCanOpenMultipleWindows()
+    public async Task UiPilotRunnerRejectsOrdinaryPlaygroundStartupBecauseItCanOpenMultipleWindows()
     {
-        CliResult result = await InvokeEntryPointAsync("Gubb.TestScripter", "sample-startup", "--app",
+        CliResult result = await InvokeEntryPointAsync("Gubb.UiPilot.Runner", "sample-startup", "--app",
             @"C:\safe\Gubb.Playground.Win32.exe");
 
         Assert.That(result.ExitCode, Is.EqualTo(2));

@@ -1,7 +1,9 @@
 using System.Collections.Generic;
 using System.Threading;
 using Gubb.Controls;
+using Gubb.Drawing;
 using Gubb.Styling;
+using Gubb.Ui;
 using NUnit.Framework;
 
 namespace Gubb.Tests;
@@ -25,7 +27,7 @@ public sealed class LabelTests
     {
         var label = new Label { Text = "starting text", FontSize = 18 };
         var notifications = 0;
-        label.Attach(() => notifications++);
+        label.AttachTreeWithChangeDetails((_, _) => notifications++);
 
         string maximumText = new('x', 4096);
         label.Text = maximumText;
@@ -72,11 +74,64 @@ public sealed class LabelTests
     }
 
     [Test]
+    public void FontFamilyRequestsKeepDrawingIdentityAcrossConvenienceStyleAndThemeReset()
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([new StyleSheet([
+            new StyleRule(".font-family-capture",
+                new StyleDeclaration<string?>(StyleProperties.FontFamily,
+                    StyleValue<string?>.From("Theme Sans")))
+        ], ThemeAppearance.Light)]);
+        var label = new Label { Text = "font family request" };
+        label.AddClass("font-family-capture");
+        root.AddChild(label);
+        var resolver = new StyleResolver();
+        resolver.Update(root);
+
+        LabelDrawing themeDrawing = (LabelDrawing)label.CaptureDrawing();
+        Assert.That(themeDrawing.FontFamily, Is.EqualTo("Theme Sans"));
+        Assert.That(themeDrawing.FontFamilyRequestIdentity, Is.SameAs(themeDrawing.FontFamily));
+
+        label.FontFamily = "Convenience Sans";
+        LabelDrawing convenienceDrawing = (LabelDrawing)label.CaptureDrawing();
+        Assert.That(convenienceDrawing.FontFamily, Is.EqualTo("Convenience Sans"));
+        Assert.That(convenienceDrawing.FontFamilyRequestIdentity, Is.Not.SameAs(themeDrawing.FontFamilyRequestIdentity));
+
+        label.FontFamily = "Convenience Sans";
+        LabelDrawing equalConvenienceDrawing = (LabelDrawing)label.CaptureDrawing();
+        Assert.That(equalConvenienceDrawing.FontFamilyRequestIdentity,
+            Is.SameAs(convenienceDrawing.FontFamilyRequestIdentity), "An equal convenience assignment retains its request identity.");
+
+        label.LocalStyle.Set(StyleProperties.FontFamily, "Direct Sans");
+        LabelDrawing directStyleDrawing = (LabelDrawing)label.CaptureDrawing();
+        Assert.That(directStyleDrawing.FontFamily, Is.EqualTo("Direct Sans"));
+        Assert.That(directStyleDrawing.FontFamilyRequestIdentity,
+            Is.Not.SameAs(convenienceDrawing.FontFamilyRequestIdentity), "A changed direct local style gets a new font request identity.");
+
+        label.LocalStyle.Set(StyleProperties.FontFamily, "Direct Sans");
+        LabelDrawing equalDirectStyleDrawing = (LabelDrawing)label.CaptureDrawing();
+        Assert.That(equalDirectStyleDrawing.FontFamilyRequestIdentity, Is.SameAs(directStyleDrawing.FontFamilyRequestIdentity));
+
+        label.FontFamily = null;
+        resolver.Update(root);
+        LabelDrawing restoredThemeDrawing = (LabelDrawing)label.CaptureDrawing();
+        Assert.That(label.HasLocalFontFamily, Is.False);
+        Assert.That(label.ActiveFontFamily, Is.EqualTo("Theme Sans"));
+        Assert.That(restoredThemeDrawing.FontFamily, Is.EqualTo("Theme Sans"));
+        Assert.That(restoredThemeDrawing.FontFamilyRequestIdentity, Is.SameAs(themeDrawing.FontFamilyRequestIdentity));
+
+        Assert.That(themeDrawing.FontFamily, Is.EqualTo("Theme Sans"));
+        Assert.That(convenienceDrawing.FontFamily, Is.EqualTo("Convenience Sans"));
+        Assert.That(directStyleDrawing.FontFamily, Is.EqualTo("Direct Sans"));
+        Assert.That(themeDrawing.FontFamilyRequestIdentity, Is.SameAs(themeDrawing.FontFamily));
+    }
+
+    [Test]
     public void AttachedLabelNotifiesOnlyForChangedTextAndForeground()
     {
         var label = new Label { Foreground = RgbColor.White };
         var notifications = new List<(string Text, RgbColor Foreground)>();
-        label.Attach(() => notifications.Add((label.Text, label.Foreground)));
+        label.AttachTreeWithChangeDetails((_, _) => notifications.Add((label.Text, label.Foreground)));
         var attachedNotifications = notifications.Count;
 
         label.Text = string.Empty;
@@ -118,7 +173,7 @@ public sealed class LabelTests
     {
         var label = new Label { Text = "initial", FontFamily = "Initial", FontSize = 14, Foreground = new RgbColor(4, 5, 6) };
         var notifications = 0;
-        label.Attach(() => notifications++);
+        label.AttachTreeWithChangeDetails((_, _) => notifications++);
 
         Action[] accesses =
         [
@@ -152,10 +207,10 @@ public sealed class LabelTests
     public void AttachValidationAndDetachedCrossThreadUse()
     {
         var label = new Label();
-        Assert.That(() => label.Attach(null!), Throws.TypeOf<ArgumentNullException>());
+        Assert.That(() => label.AttachTreeWithChangeDetails(null!), Throws.TypeOf<ArgumentNullException>());
 
-        label.Attach(() => { });
-        Assert.That(() => label.Attach(() => { }), Throws.TypeOf<InvalidOperationException>());
+        label.AttachTreeWithChangeDetails((_, _) => { });
+        Assert.That(() => label.AttachTreeWithChangeDetails((_, _) => { }), Throws.TypeOf<InvalidOperationException>());
         Assert.That(RunOnWorker(label.Detach), Is.TypeOf<InvalidOperationException>());
         label.Detach();
 

@@ -22,7 +22,7 @@ public sealed class CompiledMenuViewportCoverageTests
         CompiledUiDescription roundTrip = RoundTrip(description);
         using PreparedUi prepared = CompiledUiLoader.Prepare(roundTrip);
         var root = new UiRoot();
-        root.Add(prepared.Instance);
+        root.AddChild(prepared.Instance);
         root.SetStyleSheets([CompiledUiLoader.LoadStyleSheet(roundTrip)]);
         UiElement target = UiNode.EnumerateAllElements(root).Single(element => element.Id == "target");
 
@@ -106,7 +106,7 @@ public sealed class CompiledMenuViewportCoverageTests
         using PreparedUi prepared = CompiledUiLoader.Prepare(roundTrip);
         using var root = new UiRoot();
         root.SetThemeStyleSheets([]);
-        root.Add(prepared.Instance);
+        root.AddChild(prepared.Instance);
         root.SetStyleSheets([prepared.StyleSheet]);
 
         Calendar calendar = UiNode.EnumerateAllElements(root).OfType<Calendar>().Single();

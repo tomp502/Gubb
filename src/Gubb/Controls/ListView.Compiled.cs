@@ -118,7 +118,7 @@ internal sealed record ListViewCompiledModel(ListViewCompiledColumn[] Columns, s
     }
 }
 
-public sealed partial class ListView
+public partial class ListView
 {
     internal sealed record CompiledCapture(ListView View, UiElement Viewport, ScrollBar HorizontalBar, UiElement Content, ListViewRow Header,
         ListViewRow EmptyRow, ListViewItem[] Items, ListViewRow[] Rows, string[][] Cells, ListViewColumn[] Columns,
@@ -222,6 +222,8 @@ public sealed partial class ListView
 
     internal void CleanupFailedCompiledLoad(CompiledCapture? capture)
     {
+        RetireActiveColumnResize();
+        _rowInputCapture = null; _resizeCapture = null; _headerClickCapture = null;
         List<ListViewRow> rows = [];
         if (capture is not null) rows.AddRange(capture.Rows);
         rows.AddRange(_rows.Values);
@@ -247,14 +249,19 @@ public sealed partial class ListView
                 bool expected = ReferenceEquals(parent, this) ? ReferenceEquals(child, _viewport) || ReferenceEquals(child, _horizontalScrollBar) :
                     ReferenceEquals(parent, _viewport) ? ReferenceEquals(child, _content) :
                     ReferenceEquals(parent, _content) ? ReferenceEquals(child, _header) || ReferenceEquals(child, _emptyRow) || rows.Any(row => ReferenceEquals(row, child)) : false;
-                if (!expected) try { if (ReferenceEquals(child.Parent, parent)) parent.Remove(child); } catch { }
+                if (!expected) try { if (ReferenceEquals(child.Parent, parent)) parent.RemoveChild(child); } catch { }
             }
         }
         IEnumerable<ListViewItem> trackedItems = capture is null ? _items.ToArray() :
             capture.Items.Concat(_items).Distinct<ListViewItem>(ReferenceEqualityComparer.Instance);
         foreach (ListViewItem item in trackedItems)
             if (ReferenceEquals(item.RawListView, this)) item.RawListView = null;
-        if (!IsDisposed) { _items.Clear(); _rows.Clear(); _selectedItem = null; _selectedItems = []; _selectionAnchor = null; _focusedItem = null; _revealItem = null; }
+        _hasLogicalFocus = false; _logicalFocusedItem = null; _logicalFocusedControl = null;
+        if (!IsDisposed)
+        {
+            _items.Clear(); _rows.Clear(); _selectedItem = null; _selectedItems = []; _selectionAnchor = null;
+            _focusedItem = null; _revealItem = null;
+        }
         foreach (UiElement part in distinctParts.Skip(1))
             if (!preserved.Contains(part) && !part.IsDisposed && part.Parent is null) try { part.Dispose(); } catch { }
 
@@ -283,12 +290,12 @@ public sealed partial class ListView
             HasLocalStyle(horizontalBar, barStyle) &&
             viewport.Tag is null && viewport.Id is null && viewport.Classes.SequenceEqual(["listview-viewport"]) && viewport.InlineStyle.Declarations.Count == 0 &&
             content.Tag is null && content.Id is null && content.Classes.Count == 0 && content.InlineStyle.Declarations.Count == 0 &&
-            header.Tag is null && header.Id is null && header.Classes.SequenceEqual(["listview-header"]) && !header.IsTabStop && header.InternalChildren.Count == 0 && header.InlineStyle.Declarations.Count == 0 &&
-            emptyRow.Tag is null && emptyRow.Id is null && emptyRow.Classes.SequenceEqual(["listview-empty"]) && emptyRow.IsTabStop == (!empty || isTabStop) && emptyRow.InternalChildren.Count == 0 && emptyRow.InlineStyle.Declarations.Count == 0 &&
+            header.Tag is null && header.Id is null && header.Classes.SequenceEqual(["listview-row", "listview-header"]) && !header.IsTabStop && header.InternalChildren.Count == 0 && header.InlineStyle.Declarations.Count == 0 &&
+            emptyRow.Tag is null && emptyRow.Id is null && emptyRow.Classes.SequenceEqual(["listview-row", "listview-empty"]) && emptyRow.IsTabStop == (!empty || isTabStop) && emptyRow.InternalChildren.Count == 0 && emptyRow.InlineStyle.Declarations.Count == 0 &&
             HasLocalStyle(viewport, viewportStyle) && HasLocalStyle(content, contentStyle) && HasLocalStyle(header, rowStyle) && HasLocalStyle(emptyRow, rowStyle) &&
             rows.Select((row, index) =>
             {
-                string[] classes = row.Item is not null && row.Owner.IsSelected(row.Item) ? ["listview-item", "listview-selected"] : ["listview-item"];
+                string[] classes = row.Item is not null && row.Owner.IsSelected(row.Item) ? ["listview-row", "listview-item", "listview-selected"] : ["listview-row", "listview-item"];
                 return row.Tag is null && row.Id is null && row.Classes.SequenceEqual(classes, StringComparer.Ordinal) &&
                     row.IsTabStop == (isTabStop && index == candidateIndex) && row.InternalChildren.Count == 0 &&
                     row.InlineStyle.Declarations.Count == 0 && HasLocalStyle(row, rowStyle);

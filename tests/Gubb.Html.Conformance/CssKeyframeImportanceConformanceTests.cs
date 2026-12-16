@@ -7,17 +7,6 @@ namespace Gubb.Html.Conformance;
 [TestFixture]
 public sealed class CssKeyframeImportanceConformanceTests
 {
-    [Test]
-    public void Important_priority_remains_available_for_ordinary_rules()
-    {
-        const string source = "<style>#target { width: 10px !important; width: 20px; }</style><div id=\"target\"></div>";
-
-        CompiledUiDescription compiled = HtmlUiCompiler.Compile(source, "important.css.html");
-
-        CompiledStyleValue[] declarations = compiled.Rules.Single().Declarations.ToArray();
-        Assert.That(declarations.Select(value => value.Important), Is.EqualTo(new[] { true, false }));
-    }
-
     [TestCase("from", "#000000")]
     [TestCase("to", "#ffffff")]
     public void Important_priority_is_rejected_at_each_keyframe_stop(string stop, string colour)

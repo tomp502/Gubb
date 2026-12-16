@@ -18,7 +18,7 @@ public sealed class CalendarDatePickerTests
         var calendar = new Calendar(selectedDate) { SelectedDate = selectedDate };
         var root = new UiRoot();
         root.SetThemeStyleSheets([]);
-        root.Add(calendar);
+        root.AddChild(calendar);
         var resolver = new StyleResolver();
         Assert.That(calendar.TryGetVisibleDay(selectedDate, out Button? day), Is.True);
         Button selectedDay = day!;
@@ -31,25 +31,27 @@ public sealed class CalendarDatePickerTests
 
         StyleSheet[] suppliedThemes =
         [
-            SuppliedThemes.Gubb, SuppliedThemes.GubbLight, SuppliedThemes.GubbDark,
-            SuppliedThemes.WinFormsLight, SuppliedThemes.WinFormsDark,
+            SuppliedThemes.GubbLight, SuppliedThemes.GubbDark,
             SuppliedThemes.WindowsXpBlue, SuppliedThemes.Windows7
         ];
         foreach (StyleSheet suppliedTheme in suppliedThemes)
         {
+            RgbaColor expectedThemeColour = ReferenceEquals(suppliedTheme, SuppliedThemes.GubbLight)
+                ? new RgbaColor(49, 93, 146, 255)
+                : new RgbaColor(51, 102, 204, 255);
             root.SetThemeStyleSheets([suppliedTheme]);
             resolver.Update(root);
-            AssertBackground(selectedDay, new RgbaColor(51, 102, 204, 255), StyleOrigin.Theme);
+            AssertBackground(selectedDay, expectedThemeColour, StyleOrigin.Theme);
 
-            selectedDay.SetState(focused: true);
+            selectedDay.SetInteractionState(focused: true);
             resolver.Update(root);
-            AssertBackground(selectedDay, new RgbaColor(51, 102, 204, 255), StyleOrigin.Theme);
-            selectedDay.SetState(focused: false);
+            AssertBackground(selectedDay, expectedThemeColour, StyleOrigin.Theme);
+            selectedDay.SetInteractionState(focused: false);
             resolver.Update(root);
 
             calendar.IsEnabled = false;
             resolver.Update(root);
-            AssertBackground(selectedDay, new RgbaColor(51, 102, 204, 255), StyleOrigin.Theme);
+            AssertBackground(selectedDay, expectedThemeColour, StyleOrigin.Theme);
             calendar.IsEnabled = true;
         }
 
@@ -101,6 +103,61 @@ public sealed class CalendarDatePickerTests
         Assert.That(calendar.DisplayMonth, Is.EqualTo(new DateOnly(2024, 3, 1)));
         Assert.That(calendar.TryGetCandidateDay(out Button? marchDay), Is.True);
         Assert.That(marchDay!.Caption, Is.EqualTo("29"));
+    }
+
+    [Test]
+    public void CalendarSpaceReleaseCannotSelectAFormerlyEligibleDayAfterRangeChanges()
+    {
+        DateOnly initial = new(2026, 1, 10);
+        DateOnly focusedDate = new(2026, 1, 15);
+        DateOnly firstAllowed = new(2026, 1, 20);
+        var calendar = new Calendar(initial) { SelectedDate = initial };
+        var selectionChanges = new List<CalendarSelectionChangedEventArgs>();
+        calendar.SelectionChanged += (_, args) => selectionChanges.Add(args);
+        using var root = new UiRoot();
+        root.AddChild(calendar);
+        TextContentMeasurer measureText = (text, _, size, _, _, _) =>
+            new TextContentMetrics(text.Length * size * 0.5, text.Length * size * 0.5, size * 1.2);
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: measureText);
+        var viewport = new LogicalBounds(0, 0, 420, 360);
+        coordinator.Update(viewport);
+
+        Assert.That(calendar.TryGetVisibleDay(focusedDate, out Button? oldDay), Is.True);
+        Assert.That(oldDay, Is.Not.Null);
+        Assert.That(calendar.TryGetPartDate(oldDay!, out DateOnly mappedBeforePress), Is.True);
+        Assert.That(mappedBeforePress, Is.EqualTo(focusedDate));
+        Assert.That(coordinator.SetKeyboardTarget(oldDay!), Is.True);
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(oldDay));
+        coordinator.SpacePressed(isRepeat: false);
+        Assert.That(coordinator.HasInputInteraction, Is.True);
+
+        calendar.SetRange(firstAllowed, new DateOnly(2026, 2, 28));
+        coordinator.Update(viewport);
+        Assert.That(calendar.SelectedDate, Is.Null);
+        Assert.That(oldDay!.IsEnabled, Is.False);
+        Assert.That(calendar.TryGetVisibleDay(firstAllowed, out Button? currentDay), Is.True);
+        Assert.That(currentDay!.IsEnabled, Is.True);
+        Assert.That(selectionChanges.Select(change => (change.OldDate, change.NewDate)), Is.EqualTo(new[] { ((DateOnly?)initial, (DateOnly?)null) }));
+
+        coordinator.SpaceReleased();
+        Assert.That(calendar.SelectedDate, Is.Null,
+            "Releasing the Space press captured for the now unavailable day must not select another date.");
+        Assert.That(coordinator.HasInputInteraction, Is.False);
+        Assert.That(selectionChanges.Select(change => (change.OldDate, change.NewDate)), Is.EqualTo(new[] { ((DateOnly?)initial, (DateOnly?)null) }));
+
+        Assert.That(coordinator.SetKeyboardTarget(currentDay), Is.True);
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(currentDay));
+        coordinator.SpacePressed(isRepeat: false);
+        coordinator.SpaceReleased();
+        Assert.That(calendar.SelectedDate, Is.EqualTo(firstAllowed),
+            "A fresh Space press on the explicitly focused, in-range day remains eligible.");
+        Assert.That(selectionChanges.Select(change => (change.OldDate, change.NewDate)), Is.EqualTo(new[]
+        {
+            ((DateOnly?)initial, (DateOnly?)null),
+            ((DateOnly?)null, (DateOnly?)firstAllowed)
+        }));
     }
 
     [Test]
@@ -172,6 +229,56 @@ public sealed class CalendarDatePickerTests
         Assert.That(picker.MinimumDate, Is.EqualTo(new DateOnly(2026, 8, 1)));
         Assert.That(picker.MaximumDate, Is.EqualTo(new DateOnly(2026, 8, 31)));
         Assert.That(changes, Is.Zero);
+    }
+
+    [Test]
+    public void MaskedDatePickerRejectsOutOfRangeDraftAndEnterClearsSelectionOnce()
+    {
+        DateOnly initial = new(2026, 6, 15);
+        var picker = new DatePicker(initial, PickerInputMode.Masked);
+        var editor = picker.Children.OfType<TextBox>().Single();
+        picker.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(180));
+        picker.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(36));
+        picker.SetRange(new DateOnly(2026, 6, 1), new DateOnly(2026, 6, 30));
+        var otherTarget = new Button("Other target");
+        otherTarget.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        otherTarget.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        otherTarget.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        using var root = new UiRoot();
+        root.AddChild(picker);
+        root.AddChild(otherTarget);
+        TextContentMeasurer measureText = (text, _, size, _, _, _) =>
+            new TextContentMetrics(text.Length * size * 0.5, text.Length * size * 0.5, size * 1.2);
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: measureText);
+        coordinator.Update(new LogicalBounds(0, 0, 420, 160));
+        var changes = new List<CalendarSelectionChangedEventArgs>();
+        picker.SelectionChanged += (_, args) => changes.Add(args);
+
+        Assert.That(coordinator.SetKeyboardTarget(editor), Is.True);
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.EditorKeyPressed(EditorKey.SelectAll, shift: false, control: true), Is.True);
+        coordinator.InputText("20260701");
+        Assert.That(editor.Text, Is.EqualTo("2026-07-01"));
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.Enter, repeat: false, shift: false, control: false,
+            alt: false, super: false, shortcut: false), Is.True);
+        Assert.That(picker.SelectedDate, Is.EqualTo(initial), "A complete date outside the inclusive range must not commit.");
+        Assert.That(changes, Is.Empty);
+
+        Assert.That(coordinator.SetKeyboardTarget(otherTarget), Is.True,
+            "Moving ordinary focus away must restore the rejected draft from the committed value.");
+        Assert.That(editor.Text, Is.EqualTo("2026-06-15"));
+        Assert.That(coordinator.SetKeyboardTarget(editor), Is.True);
+        Assert.That(coordinator.EditorKeyPressed(EditorKey.SelectAll, shift: false, control: true), Is.True);
+        Assert.That(coordinator.EditorKeyPressed(EditorKey.Delete, shift: false, control: false), Is.True);
+        Assert.That(editor.Text, Is.EqualTo("____-__-__"));
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.Enter, repeat: false, shift: false, control: false,
+            alt: false, super: false, shortcut: false), Is.True);
+
+        Assert.That(picker.SelectedDate, Is.Null);
+        Assert.That(editor.Text, Is.EqualTo("____-__-__"));
+        Assert.That(changes.Select(change => (change.OldDate, change.NewDate)),
+            Is.EqualTo(new[] { ((DateOnly?)initial, (DateOnly?)null) }),
+            "Clearing the masked value must publish exactly one selection change.");
     }
 
     [Test]
@@ -393,7 +500,7 @@ public sealed class CalendarDatePickerTests
             Picker.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(160));
             Picker.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(36));
             var root = new UiRoot();
-            root.Add(Picker);
+            root.AddChild(Picker);
             _coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
             _coordinator.Update(Content);
             Assert.That(_coordinator.SetKeyboardTarget(Picker.Part), Is.True);
@@ -437,7 +544,7 @@ public sealed class CalendarDatePickerTests
 
     private static void AssertBackground(Button day, RgbaColor expected, StyleOrigin origin)
     {
-        Assert.That(day.TryGetEffective(StyleProperties.BackgroundColor, out var effective), Is.True);
+        Assert.That(day.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out var effective), Is.True);
         Assert.That(effective.Value, Is.EqualTo(new RgbaColor?(expected)));
         Assert.That(effective.Source.Origin, Is.EqualTo(origin));
     }

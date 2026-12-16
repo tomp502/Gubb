@@ -71,11 +71,109 @@ internal sealed class GdiTextShapingProvider : ITextShapingProvider
         return previous;
     }
 
+    internal void ProcessSystemTextSettingsChange()
+    {
+        VerifyAccess();
+        Exception? failure = null;
+        foreach ((FontKey key, FontEntry font) in _fonts.ToArray())
+        {
+            try
+            {
+                int cacheResult = font.ScriptCache == 0 ? 0 : _native.ScriptFreeCache(ref font.ScriptCache);
+                if (cacheResult < 0)
+                    failure = Combine(failure, ScriptCacheFailure("ScriptFreeCache failed while refreshing native text settings.", cacheResult));
+                if (font.ScriptCache == 0 && font.Handle != 0 && !_native.DeleteObject(font.Handle))
+                    failure = Combine(failure, LastError("DeleteObject failed while refreshing native text settings."));
+                else if (font.ScriptCache == 0 && font.Handle != 0)
+                    font.Handle = 0;
+                if (font.ScriptCache == 0 && font.Handle == 0) _fonts.Remove(key);
+            }
+            catch (Exception error) { failure = Combine(failure, error); }
+        }
+
+        FontKey[] priorFontOrder = _fontOrder.ToArray();
+        _fontOrder.Clear();
+        var ordered = new HashSet<FontKey>();
+        foreach (FontKey key in priorFontOrder)
+            if (_fonts.ContainsKey(key) && ordered.Add(key)) _fontOrder.Enqueue(key);
+        foreach (FontKey key in _fonts.Keys)
+            if (ordered.Add(key)) _fontOrder.Enqueue(key);
+        _shapeCache.Clear();
+        _shapeOrder.Clear();
+        if (failure is not null) throw failure;
+    }
+
     internal nint MeasurementDeviceContext
     {
         get { VerifyAccess(); return _dc; }
     }
     internal bool IsReleased => _dc == 0 && _fonts.Count == 0;
+
+    internal IReadOnlyList<string> GetSupportedTextEditorFontFamilies()
+    {
+        VerifyAccess();
+        return _families.EnumerateRepresentableFamilies(_dc);
+    }
+
+    internal bool TryPrepareTextEditorFontFamily(string family, double fontSize, FontWeight weight, bool needsBold,
+        out string? error)
+    {
+        VerifyAccess();
+        ArgumentNullException.ThrowIfNull(family);
+        error = null;
+        double requestedSize26 = Math.Round(fontSize * 64d, MidpointRounding.AwayFromZero);
+        if (!double.IsFinite(fontSize) || requestedSize26 < 1 || requestedSize26 > int.MaxValue)
+        {
+            error = "The TextEditor font size is outside the GDI shaping range.";
+            return false;
+        }
+        IReadOnlyList<string> available = _families.EnumerateRepresentableFamilies(_dc);
+        string? canonical = available.FirstOrDefault(candidate => candidate.Equals(family, StringComparison.OrdinalIgnoreCase));
+        if (canonical is null)
+        {
+            error = $"The GDI renderer does not report '{family}' as an available text family.";
+            return false;
+        }
+
+        FontWeight[] requiredWeights = needsBold && weight == FontWeight.Normal
+            ? [FontWeight.Normal, FontWeight.Bold] : [weight];
+        int newFaces = requiredWeights.Count(required => !_faceIds.ContainsKey((canonical, required)));
+        if (_faces.Count + newFaces > MaximumFaces)
+        {
+            error = $"The GDI text session uses {_faces.Count} of 32 retained font faces; selecting '{canonical}' needs {newFaces} new face(s).";
+            return false;
+        }
+
+        try
+        {
+            int size = (int)requestedSize26;
+            foreach (FontWeight required in requiredWeights)
+            {
+                int faceId = ResolveExactFaceId(canonical, required);
+                ShapeResolved(" ", size, faceId);
+            }
+            return true;
+        }
+        catch (NotSupportedException refusal)
+        {
+            error = refusal.Message;
+            return false;
+        }
+    }
+
+    private int ResolveExactFaceId(string canonicalFamily, FontWeight weight)
+    {
+        if (!_families.IsFamilyAvailable(_dc, canonicalFamily))
+            throw new NotSupportedException($"The GDI font family '{canonicalFamily}' is no longer available.");
+        var key = (canonicalFamily, weight);
+        if (_faceIds.TryGetValue(key, out int existing)) return existing;
+        if (_faces.Count == MaximumFaces)
+            throw new NotSupportedException("A GDI text session can retain at most 32 resolved font faces.");
+        int id = _faces.Count + 1;
+        _faces.Add(new Face(canonicalFamily, weight));
+        _faceIds.Add(key, id);
+        return id;
+    }
 
     internal void AdoptFontForCleanupCheck(nint handle, nint scriptCache)
     {
@@ -346,12 +444,12 @@ internal sealed class GdiTextShapingProvider : ITextShapingProvider
         NativeMethods.LogFont logFont = face.Family is null ? GetMessageFont(dpi) : new NativeMethods.LogFont
         {
             FaceName = face.Family,
-            CharacterSet = 1,
-            Quality = 5
+            CharacterSet = 1
         };
         logFont.Height = -ScaleLogicalPixels(size26Dot6 / 64d, dpi);
         logFont.Width = 0;
         logFont.Weight = (int)face.Weight;
+        logFont.Quality = 0;
         nint handle = NativeMethods.CreateFontIndirectW(ref logFont);
         if (handle == 0) throw LastError("CreateFontIndirectW failed for native text shaping.");
         var entry = new FontEntry(handle);

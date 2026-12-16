@@ -11,6 +11,7 @@ using Gubb.Hosting.Win32;
 using Gubb.Layout;
 using Gubb.Styling;
 using Gubb.Themes;
+using Gubb.TextLayout;
 using Gubb.Ui;
 
 namespace Gubb.Proofs.Win32;
@@ -34,6 +35,8 @@ internal static class GdiTextProof
         object xpCaptionFrame = RunXpCaptionFrameProof();
         object groupedCaptionFrame = RunGroupedCaptionFrameProof();
         object frameGradientClip = RunFrameGradientClipProof();
+        object frameSideBorders = RunFrameSideBorderProof();
+        object nativeFamilyAliases = RunNativeFamilyAliasProof(retainedSurface);
         int beforeObjects = GdiTextProofSurface.LiveGdiObjects();
         var nativeWeightsByDpi = new Dictionary<uint, HashSet<int>>();
         foreach (string family in new[] { "Arial" })
@@ -91,6 +94,8 @@ internal static class GdiTextProof
             xpCaptionFrame,
             groupedCaptionFrame,
             frameGradientClip,
+            frameSideBorders,
+            nativeFamilyAliases,
             fixtures = evidence
         }));
         return 0;
@@ -382,6 +387,162 @@ internal static class GdiTextProof
             roundedCorner, client, liveGdiObjectsBefore = beforeObjects, liveGdiObjectsAfter = afterObjects };
     }
 
+    private static object RunNativeFamilyAliasProof(GdiTextProofSurface retainedSurface)
+    {
+        const string sample = "Gubb Arial alias 0123";
+        const int size26Dot6 = 18 * 64;
+        int beforeObjects = GdiTextProofSurface.LiveGdiObjects();
+        int normalFace, normalAliasFace, boldFace, boldAliasFace;
+        ShapedText normal, normalAlias, bold, boldAlias;
+        using (var provider = new GdiTextShapingProvider(retainedSurface.DeviceContext, new GdiFontFamilyResolver()))
+        {
+            normalFace = provider.ResolveFaceId("Arial", FontWeight.Normal);
+            normalAliasFace = provider.ResolveFaceId("ARIAL", FontWeight.Normal);
+            boldFace = provider.ResolveFaceId("Arial", FontWeight.Bold);
+            boldAliasFace = provider.ResolveFaceId("ARIAL", FontWeight.Bold);
+            Require(normalFace == normalAliasFace && boldFace == boldAliasFace,
+                $"Case aliases did not resolve to stable native face ids: normal={normalFace}/{normalAliasFace}, bold={boldFace}/{boldAliasFace}.");
+            Require(normalFace != boldFace,
+                $"Normal and bold Arial shared a native face id ({normalFace}).");
+            normal = provider.ShapeResolved(sample, size26Dot6, normalFace);
+            normalAlias = provider.ShapeResolved(sample, size26Dot6, normalAliasFace);
+            bold = provider.ShapeResolved(sample, size26Dot6, boldFace);
+            boldAlias = provider.ShapeResolved(sample, size26Dot6, boldAliasFace);
+        }
+        int afterObjects = GdiTextProofSurface.LiveGdiObjects();
+        Require(afterObjects == beforeObjects,
+            $"Disposing the native GDI text provider changed live GDI objects: {beforeObjects} before, {afterObjects} after.");
+
+        static bool SameShape(ShapedText first, ShapedText second) =>
+            first.Ascender == second.Ascender && first.Descender == second.Descender && first.LineGap == second.LineGap &&
+            first.Glyphs.Select(glyph => (glyph.Index, glyph.XAdvance, glyph.YAdvance))
+                .SequenceEqual(second.Glyphs.Select(glyph => (glyph.Index, glyph.XAdvance, glyph.YAdvance)));
+
+        Require(SameShape(normal, normalAlias), "Arial/ARIAL normal shaping differed in native glyph indices, advances or metrics.");
+        Require(SameShape(bold, boldAlias), "Arial/ARIAL bold shaping differed in native glyph indices, advances or metrics.");
+        return new { fixture = "actual GDI shaping-provider family alias resolution", sample, size26Dot6,
+            normalFace, normalAliasFace, boldFace, boldAliasFace,
+            normalGlyphs = normal.Glyphs.Length, boldGlyphs = bold.Glyphs.Length,
+            normalAndBoldFaceIdsDistinct = normalFace != boldFace,
+            caseAliasesMatchNativeShape = SameShape(normal, normalAlias) && SameShape(bold, boldAlias),
+            liveGdiObjectsBefore = beforeObjects, liveGdiObjectsAfter = afterObjects, noWindow = true };
+    }
+
+    private static object RunFrameSideBorderProof()
+    {
+        const double logicalWidth = 420, logicalHeight = 260, titleHeight = 32, frameBorder = 4;
+        var leftPink = new RgbColor(239, 45, 169);
+        var rightBlue = new RgbColor(35, 91, 239);
+        int beforeObjects = GdiTextProofSurface.LiveGdiObjects();
+        var receipts = new List<object>();
+
+        foreach (uint dpi in new uint[] { 96, 144 })
+        foreach (bool leftOnly in new[] { true, false })
+        {
+            double scale = dpi / 96d;
+            int pixelWidth = checked((int)Math.Round(logicalWidth * scale, MidpointRounding.AwayFromZero));
+            int pixelHeight = checked((int)Math.Round(logicalHeight * scale, MidpointRounding.AwayFromZero));
+            using var surface = new GdiTextProofSurface("Arial", 18, FontWeight.Normal, dpi, pixelWidth, pixelHeight);
+            using var renderer = new GdiRenderSession(0);
+            using var root = new UiRoot();
+            root.SetThemeStyleSheets([]);
+            using var coordinator = new ControlCoordinator(root, static () => { },
+                prepareEditor: renderer.PrepareEditor, prepareTextBox: renderer.PrepareTextBox,
+                measureText: renderer.MeasureText);
+            using var sampler = new FrameThemeSampler();
+            StyleSheet styles = CreateFrameSideBorderStyles(leftOnly);
+            FrameThemePalette palette = sampler.Sample([styles], UiNativeTargetKind.Win32, true, 0, 0,
+                logicalWidth, logicalHeight);
+            FrameThemeEdge? selected = leftOnly ? palette.Border?.Left : palette.Border?.Right;
+            FrameThemeEdge? opposite = leftOnly ? palette.Border?.Right : palette.Border?.Left;
+            RgbColor selectedColour = leftOnly ? leftPink : rightBlue;
+            double authoredWidth = leftOnly ? 3 : 5;
+            double expectedLogicalWidth = Math.Min(frameBorder, authoredWidth);
+            Require(selected is { } edge && edge.Width == authoredWidth && edge.Color == selectedColour,
+                $"The authored {(leftOnly ? "left" : "right")} edge was not selected: {selected}.");
+            Require(opposite is null && palette.Border?.Top is null && palette.Border?.Bottom is null,
+                $"The {(leftOnly ? "left" : "right")}-only sheet retained an opposite or vertical edge.");
+
+            var viewport = new LogicalBounds(0, 0, logicalWidth, logicalHeight);
+            var frame = new UiFrameSnapshot(UiNativeTargetKind.Win32, string.Empty, true, false,
+                0, 0, frameBorder, titleHeight, palette, UiFrameCaptionPolicy.Standard,
+                CaptionLayout: palette.CaptionLayout);
+            var contentBounds = new LogicalBounds(0, 0, logicalWidth - frameBorder * 2,
+                logicalHeight - titleHeight - frameBorder);
+            var geometry = new UiGeometrySnapshot(new WindowGeometry(contentBounds, scale),
+                checked((uint)pixelWidth), checked((uint)pixelHeight), frameBorder, titleHeight, Frame: frame);
+            coordinator.Update(contentBounds);
+            surface.Clear();
+            using (ControlFrame content = coordinator.Capture())
+                renderer.Draw(content, null, geometry, new UiNativePaintTarget(surface.DeviceContext));
+
+            uint[] pixels = surface.ReadPixels();
+            uint At(int x, int y) => pixels[checked(y * pixelWidth + x)];
+            int sampleY = checked((int)Math.Round(72 * scale, MidpointRounding.AwayFromZero));
+            int expectedPixels = checked((int)Math.Round(expectedLogicalWidth * scale,
+                MidpointRounding.AwayFromZero));
+            int sampleX = leftOnly
+                ? checked((int)Math.Round((expectedLogicalWidth / 2) * scale, MidpointRounding.AwayFromZero))
+                : pixelWidth - checked((int)Math.Round((expectedLogicalWidth / 2) * scale,
+                    MidpointRounding.AwayFromZero));
+            uint expected = Pixel(selectedColour);
+            uint selectedPixel = At(sampleX, sampleY);
+            Require(selectedPixel == expected,
+                $"The authored {(leftOnly ? "left" : "right")} edge missed its independent sample at {dpi} DPI: " +
+                $"pixel=({sampleX},{sampleY}), expected={expected:X8}, actual={selectedPixel:X8}.");
+
+            int outsideX = leftOnly ? expectedPixels : pixelWidth - expectedPixels - 1;
+            uint outsideEdgePixel = At(outsideX, sampleY);
+            int oppositeX = leftOnly ? pixelWidth - 2 : 1;
+            uint oppositePixel = At(oppositeX, sampleY);
+            int clientX = checked((int)Math.Round((leftOnly ? 12 : logicalWidth - 12) * scale,
+                MidpointRounding.AwayFromZero));
+            int clientY = checked((int)Math.Round(100 * scale, MidpointRounding.AwayFromZero));
+            uint clientPixel = At(clientX, clientY);
+            Require(outsideEdgePixel != expected && oppositePixel != expected && clientPixel != expected,
+                $"The {(leftOnly ? "left" : "right")} edge leaked past its clipped strip at {dpi} DPI: " +
+                $"outer={outsideEdgePixel:X8}, opposite={oppositePixel:X8}, client={clientPixel:X8}, expected={expected:X8}.");
+            receipts.Add(new { dpi, side = leftOnly ? "left" : "right", authoredWidth,
+                frameBorderClamp = frameBorder, expectedPixelWidth = expectedPixels,
+                selectedPixel = new { x = sampleX, y = sampleY, colour = selectedPixel },
+                clippedStripPixel = outsideEdgePixel, oppositeSidePixel = oppositePixel,
+                clientPixel, expectedColour = expected });
+        }
+
+        int afterObjects = GdiTextProofSurface.LiveGdiObjects();
+        Require(afterObjects == beforeObjects,
+            $"Frame side-border DIB rendering changed live GDI objects: {beforeObjects} before, {afterObjects} after.");
+        return new { fixture = "authored one-sided frame borders rendered through GDI to a DIB", noWindow = true,
+            scales = receipts, liveGdiObjectsBefore = beforeObjects, liveGdiObjectsAfter = afterObjects };
+    }
+
+    private static StyleSheet CreateFrameSideBorderStyles(bool leftOnly)
+    {
+        static StyleDeclaration<T> Value<T>(StyleProperty<T> property, T value) =>
+            new(property, StyleValue<T>.From(value));
+
+        var declarations = new List<object>
+        {
+            Value(LayoutProperties.BorderTopStyle, LayoutBorderStyle.None),
+            Value(LayoutProperties.BorderRightStyle, LayoutBorderStyle.None),
+            Value(LayoutProperties.BorderBottomStyle, LayoutBorderStyle.None),
+            Value(LayoutProperties.BorderLeftStyle, LayoutBorderStyle.None)
+        };
+        if (leftOnly)
+        {
+            declarations.Add(Value(LayoutProperties.BorderLeftStyle, LayoutBorderStyle.Solid));
+            declarations.Add(Value(LayoutProperties.BorderLeftWidth, LayoutLength.Pixels(3)));
+            declarations.Add(Value(LayoutProperties.BorderLeftColor, (RgbColor?)new(239, 45, 169)));
+        }
+        else
+        {
+            declarations.Add(Value(LayoutProperties.BorderRightStyle, LayoutBorderStyle.Solid));
+            declarations.Add(Value(LayoutProperties.BorderRightWidth, LayoutLength.Pixels(5)));
+            declarations.Add(Value(LayoutProperties.BorderRightColor, (RgbColor?)new(35, 91, 239)));
+        }
+        return new StyleSheet([new StyleRule(".gubb-frame", [.. declarations])], ThemeAppearance.Light);
+    }
+
     private static StyleSheet CreateFrameGradientStyles()
     {
         static StyleDeclaration<T> Value<T>(StyleProperty<T> property, T value) =>
@@ -438,7 +599,7 @@ internal static class GdiTextProof
         SetBorder(LayoutProperties.BorderRightWidth, LayoutProperties.BorderRightStyle, LayoutProperties.BorderRightColor);
         SetBorder(LayoutProperties.BorderBottomWidth, LayoutProperties.BorderBottomStyle, LayoutProperties.BorderBottomColor);
         SetBorder(LayoutProperties.BorderLeftWidth, LayoutProperties.BorderLeftStyle, LayoutProperties.BorderLeftColor);
-        root.Add(button);
+        root.AddChild(button);
         var viewport = new LogicalBounds(0, 0, surface.Width, surface.Height);
         using var coordinator = new ControlCoordinator(root, static () => { },
             prepareEditor: renderer.PrepareEditor, prepareTextBox: renderer.PrepareTextBox, measureText: renderer.MeasureText);
@@ -659,7 +820,7 @@ internal static class GdiTextProof
         textBox.LocalStyle.Set(StyleProperties.BackgroundColor, new RgbaColor(220, 220, 220, 128));
         var button = new Button("Button");
         var label = new Label { Text = "Label" };
-        root.Add(background); root.Add(textBox); root.Add(button); root.Add(label);
+        root.AddChild(background); root.AddChild(textBox); root.AddChild(button); root.AddChild(label);
         ControlPlacement[] placements =
         [
             new(background, new LogicalBounds(88, 45, 76, 46)),
@@ -791,7 +952,7 @@ internal static class GdiTextProof
         textBox.LocalStyle.Set(StyleProperties.BackgroundColor, new RgbaColor(220, 220, 220, 128));
         var button = new Button("Button");
         var label = new Label { Text = "Label" };
-        root.Add(background); root.Add(textBox); root.Add(button); root.Add(label);
+        root.AddChild(background); root.AddChild(textBox); root.AddChild(button); root.AddChild(label);
         ControlPlacement[] placements =
         [
             new(background, new LogicalBounds(88, 45, 76, 46)),

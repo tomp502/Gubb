@@ -7,6 +7,8 @@ using Gubb.Playground;
 
 namespace Gubb.Playground.Win32;
 
+internal enum OsAppearanceState { Light, Dark, NoPreference, Unavailable }
+
 internal sealed class Win32AppearanceObserver : IDisposable
 {
     private const string PersonalizePath = @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";

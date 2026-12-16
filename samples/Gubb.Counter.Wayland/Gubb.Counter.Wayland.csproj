@@ -1,7 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <GubbPackageVersion Condition="'$(GubbPackageVersion)' == '' and !Exists('$(MSBuildThisFileDirectory)..\Shared\Counter\CounterForm.cs')">0.8.0</GubbPackageVersion>
+    <GubbPackageVersion Condition="'$(GubbPackageVersion)' == '' and !Exists('$(MSBuildThisFileDirectory)..\Shared\Counter\CounterForm.cs')">0.8.1</GubbPackageVersion>
     <OutputType>Exe</OutputType>
+    <GubbNativePlatform>Wayland</GubbNativePlatform>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
@@ -13,7 +14,11 @@
   <ItemGroup>
     <Compile Include="../Shared/Counter/CounterForm.cs" Link="CounterForm.cs" Condition="'$(GubbPackageVersion)' == ''" />
     <GubbStarterForm Include="Counter/CounterForm.html" OutputFile="Counter/CounterForm.gubb" ResourceName="Gubb.Counter.CounterForm.gubb" Condition="'$(GubbPackageVersion)' == ''" />
+    <GubbStarterForm Include="Counter/CounterForm.xaml" OutputFile="Counter/CounterForm.Xaml.gubb" ResourceName="Gubb.Counter.CounterForm.Xaml.gubb" Condition="'$(GubbPackageVersion)' == ''" />
+    <GubbStarterForm Include="Counter/CounterForm.Mixed.xaml" OutputFile="Counter/CounterForm.Mixed.gubb" ResourceName="Gubb.Counter.CounterForm.Mixed.gubb" Condition="'$(GubbPackageVersion)' == ''" />
     <GubbForm Include="Forms/CounterForm.html" OutputFile="CounterForm.gubb" ResourceName="Gubb.Counter.CounterForm.gubb" Condition="'$(GubbPackageVersion)' != ''" />
+    <GubbForm Include="Forms/CounterForm.xaml" OutputFile="CounterForm.Xaml.gubb" ResourceName="Gubb.Counter.CounterForm.Xaml.gubb" Condition="'$(GubbPackageVersion)' != '' and Exists('Forms/CounterForm.xaml')" />
+    <GubbForm Include="Forms/CounterForm.Mixed.xaml" OutputFile="CounterForm.Mixed.gubb" ResourceName="Gubb.Counter.CounterForm.Mixed.gubb" Condition="'$(GubbPackageVersion)' != '' and Exists('Forms/CounterForm.Mixed.xaml')" />
     <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Wayland/Gubb.Hosting.Desktop.Wayland.csproj" Condition="'$(GubbPackageVersion)' == ''" />
     <PackageReference Include="Gubb.Wayland" Version="[$(GubbPackageVersion)]" Condition="'$(GubbPackageVersion)' != ''" />
   </ItemGroup>

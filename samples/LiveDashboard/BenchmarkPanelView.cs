@@ -53,9 +53,9 @@ internal sealed class BenchmarkPanelView : IDisposable
             };
             prepared = CompiledUiLoader.PrepareForRoot(_root, description, handlers);
             _prepared = prepared;
-            _root.SetThemeStyleSheets([SuppliedThemes.WinFormsLight]);
+            _root.SetThemeStyleSheets([SuppliedThemes.GubbLight]);
             _root.SetStyleSheets([prepared.StyleSheet]);
-            _root.Add(prepared.Instance);
+            _root.AddChild(prepared.Instance);
 
             UiInstance ui = prepared.Instance;
             workload = new DropDownList(Presets.Select(value => new DropDownOption(ScenarioCaption(value), value.ToString())),
@@ -150,7 +150,7 @@ internal sealed class BenchmarkPanelView : IDisposable
         for (int i = 0; i < children.Count; i++)
             if (ReferenceEquals(children[i], slot)) { index = i; break; }
         if (index < 0) throw new InvalidOperationException("An authored insertion point is not in its parent.");
-        parent.Insert(index, replacement);
+        parent.InsertChild(index, replacement);
         slot.Dispose();
     }
 

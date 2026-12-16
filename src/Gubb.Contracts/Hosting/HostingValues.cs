@@ -5,21 +5,52 @@ using Gubb.Styling;
 
 namespace Gubb.Hosting;
 
-public enum UiFrameMode { Native = 0, GubbDrawn = 1, Frameless = 2 }
+/// <summary>Selects whether the operating system or Gubb supplies the window frame.</summary>
+public enum UiFrameMode
+{
+    /// <summary>Use the frame supplied by the window system.</summary>
+    Native = 0,
+    /// <summary>Draw the frame and caption controls with Gubb.</summary>
+    GubbDrawn = 1,
+    /// <summary>Draw no frame; the content occupies the client area.</summary>
+    Frameless = 2
+}
 /// <summary>Which outer edge receives an optional application status bar.</summary>
-public enum UiStatusBarEdge { Bottom = 0, Top = 1, Left = 2, Right = 3 }
+public enum UiStatusBarEdge
+{
+    /// <summary>Place the status bar along the bottom edge.</summary>
+    Bottom = 0,
+    /// <summary>Place the status bar along the top edge.</summary>
+    Top = 1,
+    /// <summary>Place the status bar along the left edge.</summary>
+    Left = 2,
+    /// <summary>Place the status bar along the right edge.</summary>
+    Right = 3
+}
 internal enum UiFrameCaptionPolicy { Standard, CloseOnly }
 internal enum CaptionLayout { Ordinary, Grouped }
 
+/// <summary>Describes the current logical content rectangle and logical-to-pixel scale.</summary>
+/// <param name="ContentBounds">The content rectangle in logical units.</param>
+/// <param name="Scale">The number of physical pixels per logical unit.</param>
 public sealed record WindowGeometry(LogicalBounds ContentBounds, double Scale);
 
 internal sealed record UiDiagnosticsFooter(string Platform, string Renderer, string Theme, string Frame,
     double Height, string? Resize = null, string? Timing = null);
 
+/// <summary>The physical pixel dimensions of a game window's drawing surface.</summary>
+/// <param name="Width">The surface width in pixels.</param>
+/// <param name="Height">The surface height in pixels.</param>
 public readonly record struct GameWindowPixelExtent(uint Width, uint Height);
 /// <summary>A pixel rectangle in the surface; X and Y are its physical offsets from the surface origin.</summary>
+/// <param name="X">The left offset in pixels.</param>
+/// <param name="Y">The top offset in pixels.</param>
+/// <param name="Width">The rectangle width in pixels.</param>
+/// <param name="Height">The rectangle height in pixels.</param>
 public readonly record struct GameWindowPixelBounds(int X, int Y, uint Width, uint Height);
 
+/// <summary>A captured description of a game window's surface and content geometry.</summary>
+/// <remarks>The frame is a snapshot. Read <see cref="GeometryRevision"/> to compare it with a later capture.</remarks>
 public sealed class GameWindowFrame
 {
     internal GameWindowFrame(UiGeometrySnapshot geometry, long geometryRevision)
@@ -34,9 +65,13 @@ public sealed class GameWindowFrame
     }
 
     internal UiGeometrySnapshot Geometry { get; }
+    /// <summary>Gets the number of physical pixels per logical unit for this frame.</summary>
     public double Scale { get; }
+    /// <summary>Gets the full drawing surface size in physical pixels.</summary>
     public GameWindowPixelExtent SurfaceExtent { get; }
+    /// <summary>Gets the content rectangle's pixel bounds relative to the surface origin.</summary>
     public GameWindowPixelBounds ContentPixelBounds { get; }
+    /// <summary>Gets the geometry revision captured with this frame.</summary>
     public long GeometryRevision { get; }
 }
 
@@ -79,7 +114,8 @@ internal readonly record struct FrameThemeButtonPalette(RgbColor Glyph, RgbaColo
     CssVerticalGradient? FillGradient = null, bool FillWinner = false, bool ImageWinner = false, string? CloseArtwork = null,
     bool CloseArtworkWinner = false, double Radius = 0, FrameThemeBorder? Border = null,
     string? FrameArtwork = null, bool FrameArtworkWinner = false, double Width = 0, double Height = 0,
-    double FontSize = 12, FontWeight GlyphWeight = global::Gubb.Styling.FontWeight.Normal);
+    double FontSize = 12, FontWeight GlyphWeight = global::Gubb.Styling.FontWeight.Normal,
+    CapturedIcon? GlyphImage = null, bool GlyphImageWinner = false);
 internal readonly record struct FrameThemePartPalette(string? Artwork, bool ArtworkWinner,
     RgbaColor? Fill, bool FillWinner, CssVerticalGradient? FillGradient, bool ImageWinner,
     double Radius, FrameThemeBorder? Border, double PaddingTop = 0, double PaddingBottom = 0);
@@ -90,5 +126,7 @@ internal readonly record struct FrameThemePalette(RgbaColor? Surface, RgbColor T
     FrameThemeButtonPalette Minimise, FrameThemeButtonPalette Maximise, FrameThemeButtonPalette Close,
     FrameThemeTreatment Treatment = FrameThemeTreatment.Generic, FrameThemeBorder? Border = null,
     FrameThemePartPalette? SurfacePart = null, FrameThemePartPalette? CaptionBand = null,
-    CaptionLayout CaptionLayout = CaptionLayout.Ordinary);
+    CaptionLayout CaptionLayout = CaptionLayout.Ordinary,
+    string? TitleFontFamily = null, double TitleFontSize = 16,
+    FontWeight TitleFontWeight = global::Gubb.Styling.FontWeight.Normal);
 internal enum FrameThemeTreatment { Generic, WindowsXpBlue, Windows7 }

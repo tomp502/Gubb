@@ -5,6 +5,10 @@ using Gubb.Ui;
 
 namespace Gubb.Controls;
 
+internal enum TextCommandRoute { FocusedFallback, Direct }
+
+/// <summary>Base for focusable or drawn controls.</summary>
+/// <remarks>Control input and drawing are handled by the owning UI tree; subclasses provide their content and behaviour.</remarks>
 public abstract class Control : UiElement
 {
     private bool _forceDrawWhenOffscreen;
@@ -12,7 +16,74 @@ public abstract class Control : UiElement
 
     internal Control() { }
 
-    /// <summary>Controls inclusion in sequential Tab navigation; it does not make a control focusable.</summary>
+    internal virtual StyleDeclaration<double> FrameworkFontSizeDeclaration => FrameworkStyleDefaults.ControlFontSize;
+
+    internal RgbaColor? GetUnresolvedFrameworkBackground()
+    {
+        IStyleDeclaration? declaration = GetFrameworkStateStyle(StyleProperties.BackgroundColor);
+        return declaration?.Keyword == StyleKeyword.Value ? (RgbaColor?)declaration.ValueUntyped : null;
+    }
+
+    internal RgbColor GetUnresolvedFrameworkForeground()
+    {
+        IStyleDeclaration? declaration = GetFrameworkStateStyle(StyleProperties.Color);
+        return declaration?.Keyword == StyleKeyword.Value && declaration.ValueUntyped is RgbColor colour
+            ? colour : throw new InvalidOperationException("The control has no unresolved framework foreground fallback.");
+    }
+
+    private IStyleDeclaration? GetFrameworkStateStyle(IStyleProperty property)
+    {
+        FrameworkStateDefaults defaults = GetFrameworkStateDefaults();
+        if (ReferenceEquals(defaults.First?.PropertyUntyped, property)) return defaults.First;
+        if (ReferenceEquals(defaults.Second?.PropertyUntyped, property)) return defaults.Second;
+        if (ReferenceEquals(defaults.Third?.PropertyUntyped, property)) return defaults.Third;
+        return null;
+    }
+
+    internal virtual bool IsCompositeFocusTarget => false;
+    internal virtual bool IsTabTraversalCandidate => ResolveInputFocusTarget() is not null;
+    internal virtual bool IsTabTraversalStop => IsTabStop;
+    internal virtual Control ResolveTabFocusCandidate() => this;
+    internal virtual UiElement? ResolveTabTraversalGroupOwner() => null;
+
+    internal override UiChangeKind ChildContentChangeKind => UiChangeKind.Content;
+
+    internal virtual bool ContinuePointerPressAfterFocus(bool focusRequestSucceeded) => true;
+
+    internal virtual bool TryContinueLabelAssociationCapture(ControlCoordinator root, Label label, object token,
+        ControlCoordinator.PhysicalPointerCaptureState capture,
+        out ControlCoordinator.PhysicalPointerCaptureState continued) =>
+        root.RefreshOwnedPhysicalPointerCapture(label, token, label, capture, out continued);
+
+    internal virtual bool HandleTextKeyCommand(ControlCoordinator coordinator, EditorKey key, bool shift, bool control,
+        Func<string?>? readClipboard, Action<string>? writeClipboard, NativeTextBoxSubmitIntent? submitIntent,
+        bool allowSelectAllFallback, TextCommandRoute route) => false;
+    internal virtual bool HandleTextClipboardCommand(ControlCoordinator coordinator, EditorKey key,
+        Action<Action<string?, string?>>? readClipboard, Func<string, string?>? writeClipboard,
+        Control? expectedEditor, Func<bool>? stillAdmissible) => false;
+
+    internal virtual bool ApplyCommittedTextInput(string text, Func<bool> ordinaryInputIsCurrent,
+        Func<bool> fixedInputTargetIsCurrent, Func<bool>? nativeEditorInputIsCurrent, Action changed) => false;
+    internal virtual bool IsCurrentCommittedTextInputRevision(long revision) => true;
+    internal virtual bool CanExecuteClipboardCommand(EditorKey key) => false;
+    internal virtual void ClipboardKeyPressed(EditorKey key,
+        Action<Action<string?, string?, Action<bool>>>? readClipboard,
+        Func<string, string?>? writeClipboard, Func<bool> stillCurrent) { }
+    internal virtual bool HandlesDocumentPageNavigation => false;
+    internal virtual bool HandleDocumentPageNavigation(ControlCoordinator coordinator, EditorKey key,
+        bool shift, bool control, bool alt, bool super) => false;
+
+    internal override void CollectDisableDependencies(UiElement dependent,
+        DisableRevisionDependencyContext context, Action<UiElement> add)
+    {
+        if (!ReferenceEquals(this, dependent)) return;
+        add(this);
+        for (UiNode? node = Parent; node is not null; node = node.Parent)
+            if (node is UiElement owner) owner.CollectDisableDependencies(this, context, add);
+    }
+
+    /// <summary>Gets or sets whether this control is included as a stop in sequential Tab navigation.</summary>
+    /// <remarks>The default is <see langword="true"/>. This property does not make an otherwise ineligible control focusable.</remarks>
     public bool IsTabStop
     {
         get
@@ -29,7 +100,8 @@ public abstract class Control : UiElement
         }
     }
 
-    /// <summary>Attempts drawing during a scheduled paint even when offscreen. Clipping and drawable availability still apply.</summary>
+    /// <summary>Gets or sets whether scheduled drawing is attempted while this control is offscreen.</summary>
+    /// <remarks>The default is <see langword="false"/>. This does not bypass clipping or make an unavailable drawable available.</remarks>
     public bool ForceDrawWhenOffscreen
     {
         get
@@ -46,12 +118,6 @@ public abstract class Control : UiElement
         }
     }
 
-    internal void Attach(Action changed)
-    {
-        ArgumentNullException.ThrowIfNull(changed);
-        AttachTree(Environment.CurrentManagedThreadId, changed);
-    }
-
     internal void Detach()
     {
         VerifyOwnerThread();
@@ -66,6 +132,75 @@ public abstract class Control : UiElement
     }
 
     internal abstract ControlDrawing CaptureDrawing(ControlDrawingCaptureContext context = default);
+    internal virtual DrawingSurfaceCapture? CaptureDrawingSurface(LogicalBounds borderBounds, LogicalBounds contentBounds) => null;
+
+    internal virtual bool IsCaptureEligible(BlockLayoutResult? completedLayout) => true;
+
+    internal virtual (ControlDrawing Drawing, CapturedBoxDecoration? Decoration, RoundedBoxContour? RoundedClip)
+        CaptureDragRepresentation(LogicalBounds bounds, TextContentMeasurer? measureText)
+    {
+        CapturedBoxDecoration? decoration = DrawingStyleCapture.CaptureBoxDecoration(this);
+        ControlDrawing drawing = CaptureDrawing(new ControlDrawingCaptureContext(MeasureText: measureText));
+        return (drawing, decoration, null);
+    }
+
+    internal virtual (ControlDrawing Drawing, CapturedBoxDecoration? Decoration, RoundedBoxContour? RoundedClip)
+        CaptureDragRepresentation(LogicalBounds bounds, TextContentMeasurer? measureText,
+            TextBoxGeometryPreparer? prepareTextBox)
+    {
+        if (!HasCustomContentDrawing) return CaptureDragRepresentation(bounds, measureText);
+
+        CustomContentDrawingCapture capture = CaptureContentDrawing(
+            new LogicalBounds(0, 0, bounds.Width, bounds.Height), prepareTextBox,
+            hasFocus: false, isPressed: false, isEnabled: ControlEnabledState.IsEnabled(this));
+        var drawings = new List<ControlDrawing>();
+        ControlDrawing? stockDrawing = null;
+        CapturedBoxDecoration? stockDecoration = null;
+        RoundedBoxContour? stockRoundedClip = null;
+        bool stockCaptured = false;
+        try
+        {
+            foreach (IReadOnlyList<CustomDrawingCommand>? part in CustomContentDrawingParts.Split(capture.Commands))
+            {
+                if (part is not null)
+                {
+                    drawings.Add(new CustomControlDrawing(part, capture.Padding.Left, capture.Padding.Top));
+                    continue;
+                }
+                if (!stockCaptured)
+                {
+                    (stockDrawing, stockDecoration, stockRoundedClip) =
+                        CaptureDragRepresentation(bounds, measureText);
+                    stockCaptured = true;
+                }
+                // Reuse the one stock capture at each base marker to preserve base/custom/base ordering.
+                drawings.Add(stockDrawing!);
+            }
+            ControlDrawing drawing = drawings.Count switch
+            {
+                0 => new CustomControlDrawing(Array.Empty<CustomDrawingCommand>(),
+                    capture.Padding.Left, capture.Padding.Top),
+                1 => drawings[0],
+                _ => new SequentialControlDrawing(Array.AsReadOnly(drawings.ToArray()))
+            };
+            return (drawing, stockCaptured ? stockDecoration : DrawingStyleCapture.CaptureBoxDecoration(this),
+                stockCaptured ? stockRoundedClip : null);
+        }
+        catch (Exception captureError)
+        {
+            List<Exception>? cleanupErrors = null;
+            foreach (ControlDrawing drawing in drawings)
+            {
+                if (drawing is not IDisposable disposable) continue;
+                try { disposable.Dispose(); }
+                catch (Exception error) { (cleanupErrors ??= []).Add(error); }
+            }
+            if (cleanupErrors is { Count: > 0 })
+                throw new AggregateException("Drag drawing capture and resource cleanup both failed.",
+                    [captureError, .. cleanupErrors]);
+            throw;
+        }
+    }
 
     internal virtual ContentMeasurement MeasureContent(ContentMeasurementContext context, double availableWidth)
     {
@@ -94,7 +229,7 @@ public abstract class Control : UiElement
     internal void EnsureSupportedWhiteSpace()
     {
         VerifyOwnerThread();
-        if (TryGetEffective(StyleProperties.WhiteSpace, out EffectiveStyle<WhiteSpaceMode> value) && value.Value != WhiteSpaceMode.Normal)
+        if (TryGetEffectiveStyle(StyleProperties.WhiteSpace, out EffectiveStyle<WhiteSpaceMode> value) && !SupportsWhiteSpace(value.Value))
             throw new FlexRowLayoutException($"Control '{GetType().Name}' does not support white-space: {value.Value switch
             {
                 WhiteSpaceMode.NoWrap => "nowrap",
@@ -102,5 +237,11 @@ public abstract class Control : UiElement
                 WhiteSpaceMode.PreWrap => "pre-wrap",
                 _ => throw new ArgumentOutOfRangeException(nameof(value))
             }}.", this, "white-space");
+    }
+
+    internal virtual bool SupportsWhiteSpace(WhiteSpaceMode mode)
+    {
+        VerifyOwnerThread();
+        return true;
     }
 }

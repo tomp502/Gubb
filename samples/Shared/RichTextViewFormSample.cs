@@ -41,11 +41,11 @@ internal sealed class RichTextViewFormSample
             _view.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(_narrow ? 320 : 480));
             _status.Text = $"Paragraph width: {(_narrow ? 320 : 480)} logical pixels · toggle width to change wrapping";
         };
-        Root.Add(title);
-        Root.Add(_view);
-        Root.Add(replace);
-        Root.Add(width);
-        Root.Add(_status);
+        Root.AddChild(title);
+        Root.AddChild(_view);
+        Root.AddChild(replace);
+        Root.AddChild(width);
+        Root.AddChild(_status);
     }
 
     private static RichTextRun[] FirstRuns() =>

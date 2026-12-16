@@ -8,31 +8,44 @@ internal static class Win32Clipboard
 {
     private const uint UnicodeText = 13;
     private const uint GlobalMoveable = 0x0002;
+    private static readonly Win32ClipboardReadOperations NativeReadOperations = new(
+        NativeMethods.OpenClipboard,
+        NativeMethods.GetClipboardData,
+        NativeMethods.IsClipboardFormatAvailable,
+        NativeMethods.GlobalSize,
+        NativeMethods.GlobalLock,
+        NativeMethods.GlobalUnlock,
+        NativeMethods.CloseClipboard,
+        NativeMethods.EnumClipboardFormats);
 
-    internal static Win32ClipboardReadResult ReadText(nint owner)
+    internal static Win32ClipboardReadResult ReadText(nint owner) => ReadText(owner, NativeReadOperations);
+
+    internal static Win32ClipboardReadResult ReadText(nint owner, Win32ClipboardReadOperations native)
     {
-        if (!NativeMethods.OpenClipboard(owner))
+        ArgumentNullException.ThrowIfNull(native);
+
+        if (!native.OpenClipboard(owner))
             return new(Win32ClipboardStatus.Busy, Detail: Detail("OpenClipboard failed"));
 
         try
         {
-            nint data = NativeMethods.GetClipboardData(UnicodeText);
+            nint data = native.GetClipboardData(UnicodeText);
             if (data == 0)
             {
                 int getError = Marshal.GetLastPInvokeError();
-                if (!NativeMethods.IsClipboardFormatAvailable(UnicodeText))
-                    return ClipboardWithoutUnicodeText();
+                if (!native.IsClipboardFormatAvailable(UnicodeText))
+                    return ClipboardWithoutUnicodeText(native);
                 return new(Win32ClipboardStatus.Failed, Detail: new Win32Exception(getError, "GetClipboardData failed for Unicode text").Message);
             }
 
-            nuint size = NativeMethods.GlobalSize(data);
+            nuint size = native.GlobalSize(data);
             int sizeError = Marshal.GetLastPInvokeError();
             if (size == 0 && sizeError != 0)
                 return new(Win32ClipboardStatus.Failed, Detail: new Win32Exception(sizeError, "GlobalSize failed for clipboard text").Message);
             if (size < sizeof(char) || (size & 1) != 0 || size > (nuint)nint.MaxValue)
                 return new(Win32ClipboardStatus.InvalidText, Detail: "The Unicode clipboard block has an invalid size.");
 
-            nint memory = NativeMethods.GlobalLock(data);
+            nint memory = native.GlobalLock(data);
             if (memory == 0)
                 return new(Win32ClipboardStatus.Failed, Detail: Detail("GlobalLock failed for clipboard text"));
 
@@ -69,12 +82,12 @@ internal static class Win32Clipboard
             }
             finally
             {
-                NativeMethods.GlobalUnlock(data);
+                native.GlobalUnlock(data);
             }
         }
         finally
         {
-            NativeMethods.CloseClipboard();
+            native.CloseClipboard();
         }
     }
 
@@ -174,9 +187,9 @@ internal static class Win32Clipboard
     private static string Detail(string operation) =>
         new Win32Exception(Marshal.GetLastPInvokeError(), operation).Message;
 
-    private static Win32ClipboardReadResult ClipboardWithoutUnicodeText()
+    private static Win32ClipboardReadResult ClipboardWithoutUnicodeText(Win32ClipboardReadOperations native)
     {
-        if (NativeMethods.EnumClipboardFormats(0) != 0)
+        if (native.EnumClipboardFormats(0) != 0)
             return new(Win32ClipboardStatus.UnsupportedFormat);
 
         int error = Marshal.GetLastPInvokeError();
@@ -186,6 +199,26 @@ internal static class Win32Clipboard
     }
 
     private static readonly UnicodeEncoding StrictUnicode = new(false, false, true);
+}
+
+internal sealed class Win32ClipboardReadOperations(
+    Func<nint, bool> openClipboard,
+    Func<uint, nint> getClipboardData,
+    Func<uint, bool> isClipboardFormatAvailable,
+    Func<nint, nuint> globalSize,
+    Func<nint, nint> globalLock,
+    Func<nint, bool> globalUnlock,
+    Func<bool> closeClipboard,
+    Func<uint, uint> enumClipboardFormats)
+{
+    internal Func<nint, bool> OpenClipboard { get; } = openClipboard;
+    internal Func<uint, nint> GetClipboardData { get; } = getClipboardData;
+    internal Func<uint, bool> IsClipboardFormatAvailable { get; } = isClipboardFormatAvailable;
+    internal Func<nint, nuint> GlobalSize { get; } = globalSize;
+    internal Func<nint, nint> GlobalLock { get; } = globalLock;
+    internal Func<nint, bool> GlobalUnlock { get; } = globalUnlock;
+    internal Func<bool> CloseClipboard { get; } = closeClipboard;
+    internal Func<uint, uint> EnumClipboardFormats { get; } = enumClipboardFormats;
 }
 
 internal enum Win32ClipboardStatus

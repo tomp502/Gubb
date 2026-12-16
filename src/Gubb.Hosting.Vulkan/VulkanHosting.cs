@@ -11,8 +11,11 @@ using Gubb.Ui;
 
 namespace Gubb.Hosting.Vulkan;
 
+/// <summary>Creates the Vulkan renderer used by desktop Gubb contexts.</summary>
 public static class VulkanHosting
 {
+    /// <summary>Creates a renderer for Gubb controls and application Vulkan content.</summary>
+    /// <returns>A new Vulkan renderer configuration.</returns>
     public static UiRendering CreateRendering() => new(new VulkanRenderFactory());
 }
 
@@ -90,8 +93,7 @@ internal sealed class VulkanPreviewRenderSession : IUiPreviewRenderSession
 {
     private readonly VulkanTextPreparation _text = new();
     private readonly int _ownerThread = Environment.CurrentManagedThreadId;
-    private int _activeCaptures;
-    private bool _disposed, _disposePending;
+    private bool _disposed;
     public PlainTextPreparer PrepareText => _text.Prepare;
     public InlineTextPreparer PrepareInline => _text.PrepareInline;
     public TextEditorGeometryPreparer PrepareEditor => _text.PrepareEditor;
@@ -99,26 +101,12 @@ internal sealed class VulkanPreviewRenderSession : IUiPreviewRenderSession
     public TextContentMeasurer MeasureText => _text.MeasureText;
     public InlineTextMaxContentMeasurer MeasureInlineMaxContent => _text.MeasureInlineMaxContent;
     public InlineTextIntrinsicMeasurer MeasureInlineIntrinsic => _text.MeasureInlineIntrinsic;
-    public IDisposable AcquireCaptureLease()
-    {
-        VerifyAccess();
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        _activeCaptures++;
-        return new CaptureLease(this);
-    }
     public void Dispose()
     {
         VerifyAccess();
         if (_disposed) return;
         _disposed = true;
-        if (_activeCaptures != 0) { _disposePending = true; return; }
         _text.Dispose();
-    }
-
-    private void ReleaseCapture()
-    {
-        VerifyAccess();
-        if (--_activeCaptures == 0 && _disposePending) _text.Dispose();
     }
 
     private void VerifyAccess()
@@ -127,18 +115,6 @@ internal sealed class VulkanPreviewRenderSession : IUiPreviewRenderSession
             throw new InvalidOperationException("The Vulkan preview renderer is owner-thread-only.");
     }
 
-    private sealed class CaptureLease(VulkanPreviewRenderSession owner) : IDisposable
-    {
-        private VulkanPreviewRenderSession? _owner = owner;
-        public void Dispose()
-        {
-            VulkanPreviewRenderSession? owner = Volatile.Read(ref _owner);
-            if (owner is null) return;
-            owner.VerifyAccess();
-            if (ReferenceEquals(Interlocked.CompareExchange(ref _owner, null, owner), owner))
-                owner.ReleaseCapture();
-        }
-    }
 }
 
 internal sealed unsafe class VulkanRenderSession : IUiRenderSession, IUiDirectRenderSession, IUiFrameMetricsSource, IVulkanCanvasSession
@@ -227,6 +203,35 @@ internal sealed unsafe class VulkanRenderSession : IUiRenderSession, IUiDirectRe
     public PlainTextPreparer PrepareText => _text.Prepare;
     public InlineTextPreparer PrepareInline => _text.PrepareInline;
     public TextEditorGeometryPreparer PrepareEditor => _text.PrepareEditor;
+    public IReadOnlyList<string> GetSupportedTextEditorFontFamilies() => _text.TextProvider.GetSupportedTextEditorFontFamilies();
+    public bool TryPrepareTextEditorFontFamily(string singleFamilyRequest, double fontSize, FontWeight weight,
+        bool needsBold, out string? error)
+    {
+        IReadOnlyList<string> supported = _text.TextProvider.GetSupportedTextEditorFontFamilies();
+        string? canonical = supported.FirstOrDefault(family => family.Equals(singleFamilyRequest, StringComparison.OrdinalIgnoreCase));
+        if (canonical is null)
+        {
+            error = $"The Vulkan renderer does not report '{singleFamilyRequest}' as an available text family.";
+            return false;
+        }
+        try
+        {
+            IReadOnlyList<(int Start, int Length)>? boldRuns = needsBold ? [(0, 1)] : null;
+            _text.PrepareEditor(" ", fontSize, 0, false, weight, boldRuns, $"\"{canonical}\"");
+            error = null;
+            return true;
+        }
+        catch (NotSupportedException refusal)
+        {
+            error = refusal.Message;
+            return false;
+        }
+        catch (FileNotFoundException refusal)
+        {
+            error = refusal.Message;
+            return false;
+        }
+    }
     public TextBoxGeometryPreparer PrepareTextBox => _text.PrepareTextBox;
     public TextContentMeasurer MeasureText => _text.MeasureText;
     public InlineTextMaxContentMeasurer MeasureInlineMaxContent => _text.MeasureInlineMaxContent;
@@ -248,7 +253,7 @@ internal sealed unsafe class VulkanRenderSession : IUiRenderSession, IUiDirectRe
         WindowGeometry observed = geometry.Public;
         var viewport = geometry.DrawingContentBounds;
         using var drawing = new VulkanDrawingContext(observed.Scale, 0, 0, geometry.SurfaceBounds);
-        if (geometry.Frame is { } chrome) UiFrameDrawing.DrawFrame(drawing, geometry, chrome);
+        if (geometry.Frame is { } chrome) UiFrameDrawing.DrawFrame(drawing, geometry, chrome, deferBorder: true);
         using var content = new VulkanDrawingContext(observed.Scale,
             geometry.ContentOffsetX, geometry.ContentOffsetY, viewport);
         if (frame is not null) frame.Draw(content, viewport);
@@ -264,6 +269,7 @@ internal sealed unsafe class VulkanRenderSession : IUiRenderSession, IUiDirectRe
             diagnosticsFooter.DrawFooter(footer, geometry.DiagnosticsContentBounds, geometry.FullContentBounds);
             drawing.Append(footer);
         }
+        if (geometry.Frame is { } finalFrame) UiFrameDrawing.DrawFinalFrameBorder(drawing, geometry, finalFrame);
         _renderer.CollectFrameMetrics = CollectFrameMetrics;
         bool drawn = _renderer.TryDraw(geometry.PixelWidth, geometry.PixelHeight, drawing.Operations);
         LastFrameMetrics = _renderer.LastFrameMetrics;

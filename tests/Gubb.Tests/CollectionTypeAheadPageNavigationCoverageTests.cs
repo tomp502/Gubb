@@ -24,7 +24,7 @@ public sealed class CollectionTypeAheadPageNavigationCoverageTests
         var amber = new TreeNode("Amber");
         var zulu = new TreeNode("Zulu");
         foreach (TreeNode node in new[] { azure, disabled, hidden, collapsed, amber, zulu }) tree.AddNode(node);
-        root.Add(tree);
+        root.AddChild(tree);
         using var coordinator = CreateCoordinator(root, 220, 180);
         Assert.That(tree.TryGetAccessibilityCaption(disabled, out Button disabledCaption), Is.True);
         disabledCaption.IsEnabled = false;
@@ -52,7 +52,7 @@ public sealed class CollectionTypeAheadPageNavigationCoverageTests
         var alpine = new ListViewItem(["Alpine"]);
         var beta = new ListViewItem(["Beta"]);
         view.AddItem(alpha); view.AddItem(alpine); view.AddItem(beta); view.SelectedItem = beta;
-        root.Add(view);
+        root.AddChild(view);
         using var coordinator = CreateCoordinator(root, 180, 180);
         coordinator.SetKeyboardFocus(true);
         Assert.That(coordinator.SetKeyboardTarget(view.Row(beta)!), Is.True);
@@ -74,16 +74,16 @@ public sealed class CollectionTypeAheadPageNavigationCoverageTests
         var alpha = new ListViewItem(["Alpha"]);
         var beta = new ListViewItem(["Beta"]);
         view.AddItem(alpha); view.AddItem(beta);
-        root.Add(view);
+        root.AddChild(view);
         using var coordinator = CreateCoordinator(root, 180, 180);
         coordinator.SetKeyboardFocus(true);
         Assert.That(coordinator.SetKeyboardTarget(view.Row(alpha)!), Is.True);
 
-        Assert.That(root.Remove(view), Is.True);
+        Assert.That(root.RemoveChild(view), Is.True);
         var host = new UiElement();
         host.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
-        host.Add(view);
-        root.Add(host);
+        host.AddChild(view);
+        root.AddChild(host);
         coordinator.Update(new LogicalBounds(0, 0, 180, 180));
 
         Assert.That(coordinator.SetKeyboardTarget(view.Row(alpha)!), Is.True);
@@ -102,11 +102,11 @@ public sealed class CollectionTypeAheadPageNavigationCoverageTests
         var alpha = new ListViewItem(["Alpha"]);
         var beta = new ListViewItem(["Beta"]);
         view.AddItem(alpha); view.AddItem(beta); view.SelectedItem = alpha;
-        root.Add(view);
+        root.AddChild(view);
         using var coordinator = CreateCoordinator(root, 180, 180);
         coordinator.SetKeyboardFocus(true);
         Assert.That(coordinator.SetKeyboardTarget(view.Row(alpha)!), Is.True);
-        Assert.That(root.TryGetLayout(view, out LayoutBox prior), Is.True);
+        Assert.That(root.TryGetLayoutBounds(view, out LayoutBox prior), Is.True);
 
         var invalidPane = new UiElement();
         invalidPane.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
@@ -116,13 +116,13 @@ public sealed class CollectionTypeAheadPageNavigationCoverageTests
         {
             var child = new UiElement();
             child.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
-            invalidPane.Add(child);
+            invalidPane.AddChild(child);
         }
-        root.Add(invalidPane);
+        root.AddChild(invalidPane);
         InvalidOperationException layoutError = Assert.Throws<InvalidOperationException>(
             () => coordinator.Update(new LogicalBounds(0, 0, 180, 180)))!;
         Assert.That(layoutError.Message, Does.Contain("one ordinary block content element"));
-        Assert.That(root.TryGetLayout(view, out LayoutBox retained), Is.True);
+        Assert.That(root.TryGetLayoutBounds(view, out LayoutBox retained), Is.True);
         Assert.That(retained.BorderBox, Is.EqualTo(prior.BorderBox));
 
         InvalidOperationException inputError = Assert.Throws<InvalidOperationException>(() => coordinator.TypeAheadText("b"))!;
@@ -131,7 +131,7 @@ public sealed class CollectionTypeAheadPageNavigationCoverageTests
 
         invalidPane.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Visible);
         coordinator.Update(new LogicalBounds(0, 0, 180, 180));
-        Assert.That(root.TryGetLayout(view, out LayoutBox recovered), Is.True);
+        Assert.That(root.TryGetLayoutBounds(view, out LayoutBox recovered), Is.True);
         Assert.That(recovered.BorderBox, Is.EqualTo(prior.BorderBox));
         Assert.That(coordinator.SetKeyboardTarget(view.Row(alpha)!), Is.True);
         coordinator.TypeAheadText("b");
@@ -148,7 +148,7 @@ public sealed class CollectionTypeAheadPageNavigationCoverageTests
         var view = new ListView([new ListViewColumn("Name", 120)]);
         var items = Enumerable.Range(0, 12).Select(index => new ListViewItem([$"Row {index}"])).ToArray();
         foreach (ListViewItem item in items) view.AddItem(item);
-        root.Add(view);
+        root.AddChild(view);
         using var coordinator = CreateCoordinator(root, 180, 180);
         for (int index = 0; index < items.Length; index++)
             view.Row(items[index])!.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(index % 2 == 0 ? 24 : 36));
@@ -156,11 +156,11 @@ public sealed class CollectionTypeAheadPageNavigationCoverageTests
         view.SelectedItem = items[0];
         coordinator.SetKeyboardFocus(true);
         Assert.That(coordinator.SetKeyboardTarget(view.Row(items[0])!), Is.True);
-        Assert.That(root.TryGetLayout((UiElement)view.Children[0], out LayoutBox viewport), Is.True);
-        Assert.That(root.TryGetLayout(view.Row(items[0])!, out LayoutBox firstRow), Is.True);
+        Assert.That(root.TryGetLayoutBounds((UiElement)view.Children[0], out LayoutBox viewport), Is.True);
+        Assert.That(root.TryGetLayoutBounds(view.Row(items[0])!, out LayoutBox firstRow), Is.True);
         double targetCentre = firstRow.BorderBox.Y + firstRow.BorderBox.Height / 2 + viewport.ContentBox.Height;
         ListViewItem expected = items.Skip(1)
-            .OrderBy(item => Math.Abs(root.TryGetLayout(view.Row(item)!, out LayoutBox row)
+            .OrderBy(item => Math.Abs(root.TryGetLayoutBounds(view.Row(item)!, out LayoutBox row)
                 ? row.BorderBox.Y + row.BorderBox.Height / 2 - targetCentre : double.PositiveInfinity))
             .First();
 
@@ -176,7 +176,7 @@ public sealed class CollectionTypeAheadPageNavigationCoverageTests
         var list = new ListBox { SelectionMode = ListBoxSelectionMode.Extended };
         var items = Enumerable.Range(0, 12).Select(index => new ListItem($"Row {index}")).ToArray();
         foreach (ListItem item in items) list.AddItem(item);
-        root.Add(list);
+        root.AddChild(list);
         using var coordinator = CreateCoordinator(root, 180, 180);
         for (int index = 0; index < items.Length; index++)
             list.Row(items[index])!.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(index % 2 == 0 ? 24 : 36));
@@ -184,11 +184,11 @@ public sealed class CollectionTypeAheadPageNavigationCoverageTests
         list.SetSelectedItems([items[0], items[^1]]);
         coordinator.SetKeyboardFocus(true);
         Assert.That(coordinator.SetKeyboardTarget(list.Row(items[0])!), Is.True);
-        Assert.That(root.TryGetLayout((UiElement)list.Children[0], out LayoutBox viewport), Is.True);
-        Assert.That(root.TryGetLayout(list.Row(items[0])!, out LayoutBox firstRow), Is.True);
+        Assert.That(root.TryGetLayoutBounds((UiElement)list.Children[0], out LayoutBox viewport), Is.True);
+        Assert.That(root.TryGetLayoutBounds(list.Row(items[0])!, out LayoutBox firstRow), Is.True);
         double targetCentre = firstRow.BorderBox.Y + firstRow.BorderBox.Height / 2 + viewport.ContentBox.Height;
         ListItem expected = items.Skip(1)
-            .OrderBy(item => Math.Abs(root.TryGetLayout(list.Row(item)!, out LayoutBox row)
+            .OrderBy(item => Math.Abs(root.TryGetLayoutBounds(list.Row(item)!, out LayoutBox row)
                 ? row.BorderBox.Y + row.BorderBox.Height / 2 - targetCentre : double.PositiveInfinity))
             .First();
         int expectedIndex = Array.IndexOf(items, expected);
@@ -208,7 +208,7 @@ public sealed class CollectionTypeAheadPageNavigationCoverageTests
         var tree = new TreeView();
         var nodes = Enumerable.Range(0, 12).Select(index => new TreeNode($"Node {index}")).ToArray();
         foreach (TreeNode node in nodes) tree.AddNode(node);
-        root.Add(tree);
+        root.AddChild(tree);
         using var coordinator = CreateCoordinator(root, 220, 180);
         for (int index = 0; index < nodes.Length; index++)
         {
@@ -220,11 +220,11 @@ public sealed class CollectionTypeAheadPageNavigationCoverageTests
         coordinator.SetKeyboardFocus(true);
         Assert.That(tree.TryGetAccessibilityCaption(nodes[0], out Button firstCaption), Is.True);
         Assert.That(coordinator.SetKeyboardTarget(firstCaption), Is.True);
-        Assert.That(root.TryGetLayout((UiElement)tree.Children[0], out LayoutBox viewport), Is.True);
-        Assert.That(root.TryGetLayout(firstCaption, out LayoutBox firstRow), Is.True);
+        Assert.That(root.TryGetLayoutBounds((UiElement)tree.Children[0], out LayoutBox viewport), Is.True);
+        Assert.That(root.TryGetLayoutBounds(firstCaption, out LayoutBox firstRow), Is.True);
         double targetCentre = firstRow.BorderBox.Y + firstRow.BorderBox.Height / 2 + viewport.ContentBox.Height;
         TreeNode expected = nodes.Skip(1)
-            .OrderBy(node => Math.Abs(tree.TryGetAccessibilityCaption(node, out Button caption) && root.TryGetLayout(caption, out LayoutBox row)
+            .OrderBy(node => Math.Abs(tree.TryGetAccessibilityCaption(node, out Button caption) && root.TryGetLayoutBounds(caption, out LayoutBox row)
                 ? row.BorderBox.Y + row.BorderBox.Height / 2 - targetCentre : double.PositiveInfinity))
             .First();
 
@@ -239,7 +239,7 @@ public sealed class CollectionTypeAheadPageNavigationCoverageTests
         var root = new UiRoot(); root.SetThemeStyleSheets([]);
         var tree = new TreeView();
         var first = new TreeNode("First"); var second = new TreeNode("Second");
-        tree.AddNode(first); tree.AddNode(second); root.Add(tree);
+        tree.AddNode(first); tree.AddNode(second); root.AddChild(tree);
         using var coordinator = CreateCoordinator(root, 220, 180);
         tree.SelectedNode = first;
         coordinator.SetKeyboardFocus(true);

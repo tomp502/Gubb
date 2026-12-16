@@ -41,10 +41,10 @@ internal sealed class BinaryFormSample : IDisposable
             _first = first;
             _second = second;
             _root.SetStyleSheets([_first.StyleSheet]);
-            _root.Add(_first.Instance);
-            _root.Add(_second.Instance);
-            _root.Add(_firstHeading);
-            _root.Add(_secondHeading);
+            _root.AddChild(_first.Instance);
+            _root.AddChild(_second.Instance);
+            _root.AddChild(_firstHeading);
+            _root.AddChild(_secondHeading);
             InitialPlacements = Layout(new LogicalBounds(0, 0, 800, 500));
             Console.WriteLine($"Binary UI: {path} ({bytes} bytes); prepared 2 independent instances from two file reads.");
         }

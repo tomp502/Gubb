@@ -17,7 +17,7 @@ public sealed class InteractionLifetimeTests
     {
         using var root = new UiRoot();
         CheckBox checkBox = MakeCheckBox();
-        root.Add(checkBox);
+        root.AddChild(checkBox);
         using var coordinator = new ControlCoordinator(root, () => { }, prepareInline: MeasureInline, measureText: MeasureText);
         coordinator.Update(Viewport);
         coordinator.SetKeyboardFocus(true);
@@ -44,8 +44,8 @@ public sealed class InteractionLifetimeTests
         using var root = new UiRoot();
         CheckBox checkBox = MakeCheckBox();
         CheckBox? successor = mutation == "successor" ? null : MakeCheckBox();
-        root.Add(checkBox);
-        if (successor is not null) root.Add(successor);
+        root.AddChild(checkBox);
+        if (successor is not null) root.AddChild(successor);
 
         bool watchPressedClear = false;
         bool callbackEntered = false;
@@ -63,11 +63,11 @@ public sealed class InteractionLifetimeTests
                     focusTransferred = coordinator!.SetKeyboardTarget(successor!);
                 else
                 {
-                    Assert.That(root.Remove(checkBox), Is.True);
+                    Assert.That(root.RemoveChild(checkBox), Is.True);
                     if (mutation == "successor")
                     {
                         successor = MakeCheckBox();
-                        root.Add(successor);
+                        root.AddChild(successor);
                     }
                 }
             });
@@ -140,6 +140,25 @@ public sealed class InteractionLifetimeTests
         new(new PreparedTextLayout(size, width, 0, Array.Empty<PreparedTextLine>()),
             new Dictionary<int, IReadOnlyList<LogicalBounds>>());
 
+    private sealed class LayoutCandidateFailureProbe(UiElement viewport, Exception failure) : UiElement
+    {
+        internal bool Armed { get; set; }
+        internal bool SawPendingReveal { get; private set; }
+
+        internal override object? PrepareLayoutCandidateAdjustment(BlockLayoutResult? previous,
+            BlockLayoutResult candidate, Control? focusedControl, UiElement? physicalOwner, object? physicalToken)
+        {
+            if (Armed && viewport.HasScrollOffsetXCandidate &&
+                viewport.ScrollOffsetXForLayout > viewport.ScrollOffsetX)
+            {
+                SawPendingReveal = true;
+                Armed = false;
+                throw failure;
+            }
+            return null;
+        }
+    }
+
     private sealed class TabsHarness : IDisposable
     {
         internal UiRoot Root { get; } = new();
@@ -151,26 +170,27 @@ public sealed class InteractionLifetimeTests
 
         internal void NestTabs()
         {
-            Assert.That(Root.Remove(Tabs), Is.True);
+            Assert.That(Root.RemoveChild(Tabs), Is.True);
             var container = new UiElement();
             container.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
             container.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(Viewport.Width));
             container.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(Viewport.Height));
-            container.Add(Tabs);
-            Root.Add(container);
+            container.AddChild(Tabs);
+            Root.AddChild(container);
             Coordinator.Update(Viewport);
         }
 
-        internal TabsHarness(bool showCloseButtons = false, bool allowReordering = false)
+        internal TabsHarness(bool showCloseButtons = false, bool allowReordering = false, int pageCount = 3)
         {
-            Tabs = new([("One", FirstPage), ("Two", SecondPage), ("Three", ThirdPage)])
+            Assert.That(pageCount, Is.InRange(0, 3));
+            Tabs = new(new[] { ("One", FirstPage), ("Two", SecondPage), ("Three", ThirdPage) }.Take(pageCount))
             {
                 ShowCloseButtons = showCloseButtons,
                 AllowReordering = allowReordering
             };
             Tabs.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(Viewport.Width));
             Tabs.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(Viewport.Height));
-            Root.Add(Tabs);
+            Root.AddChild(Tabs);
             Coordinator = new(Root, () => { }, prepareInline: MeasureInline, measureText: MeasureText);
             Coordinator.Update(Viewport);
         }
@@ -202,6 +222,207 @@ public sealed class InteractionLifetimeTests
             Coordinator.Dispose();
             Root.Dispose();
         }
+    }
+
+    private static StyleDeclaration<T> Declaration<T>(StyleProperty<T> property, T value) =>
+        new(property, StyleValue<T>.From(value));
+
+    private static StyleSheet TabHeaderStyle(double width, double height, double margin, double fontSize, double borderWidth,
+        double closeWidth, double closeHeight, bool includeCloseWidth = true)
+    {
+        var closeDeclarations = new List<object>
+        {
+            Declaration(LayoutProperties.BoxSizing, LayoutBoxSizing.BorderBox),
+            Declaration(LayoutProperties.Height, LayoutLength.Pixels(closeHeight)),
+            Declaration(LayoutProperties.MarginLeft, 0d),
+            Declaration(LayoutProperties.MarginRight, 0d),
+            Declaration(LayoutProperties.MarginTop, 0d),
+            Declaration(LayoutProperties.MarginBottom, 0d),
+            Declaration(LayoutProperties.BorderLeftWidth, LayoutLength.Pixels(0)),
+            Declaration(LayoutProperties.BorderRightWidth, LayoutLength.Pixels(0)),
+            Declaration(LayoutProperties.BorderTopWidth, LayoutLength.Pixels(0)),
+            Declaration(LayoutProperties.BorderBottomWidth, LayoutLength.Pixels(0))
+        };
+        if (includeCloseWidth)
+            closeDeclarations.Insert(1, Declaration(LayoutProperties.Width, LayoutLength.Pixels(closeWidth)));
+
+        return new([
+            new StyleRule(".gubb-tab-header-row > .tab-header",
+                Declaration(LayoutProperties.BoxSizing, LayoutBoxSizing.BorderBox),
+                Declaration(LayoutProperties.Width, LayoutLength.Pixels(width)),
+                Declaration(LayoutProperties.Height, LayoutLength.Pixels(height)),
+                Declaration(LayoutProperties.MarginLeft, margin),
+                Declaration(LayoutProperties.MarginRight, margin),
+                Declaration(LayoutProperties.MarginTop, 0d),
+                Declaration(LayoutProperties.MarginBottom, 0d),
+                Declaration(LayoutProperties.BorderLeftWidth, LayoutLength.Pixels(borderWidth)),
+                Declaration(LayoutProperties.BorderRightWidth, LayoutLength.Pixels(borderWidth)),
+                Declaration(LayoutProperties.BorderTopWidth, LayoutLength.Pixels(borderWidth)),
+                Declaration(LayoutProperties.BorderBottomWidth, LayoutLength.Pixels(borderWidth)),
+                Declaration(StyleProperties.FontSize, fontSize)),
+            new StyleRule(".gubb-tab-header-row > .tab-close-button", closeDeclarations.ToArray())
+        ]);
+    }
+
+    private static LogicalBounds BorderBounds(UiRoot root, UiElement element)
+    {
+        Assert.That(root.TryGetLayoutBounds(element, out LayoutBox box), Is.True);
+        return box.BorderBox;
+    }
+
+    [Test]
+    public void NewerSelectionCallbackReplacesPendingKeyboardHeaderFocusAndReveal()
+    {
+        using var fixture = new TabsHarness();
+        fixture.Tabs.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(160));
+        fixture.Coordinator.Update(Viewport);
+        fixture.Coordinator.SetKeyboardFocus(true);
+        Assert.That(fixture.Coordinator.SetKeyboardTarget(fixture.Tabs.Headers[0]), Is.True);
+
+        var changes = new List<(UiElement? Old, UiElement? New)>();
+        fixture.Tabs.SelectionChanged += (_, args) =>
+        {
+            changes.Add((args.OldPage, args.NewPage));
+            if (!ReferenceEquals(args.NewPage, fixture.SecondPage)) return;
+            fixture.Tabs.SelectedIndex = 2;
+            Assert.That(fixture.Coordinator.SetKeyboardTarget(fixture.Tabs.Headers[2]), Is.True);
+        };
+
+        Assert.That(fixture.Coordinator.HandleFocusedKey(EditorKey.Right, repeat: false, shift: false, control: false,
+            alt: false, super: false, shortcut: false), Is.True);
+        fixture.Coordinator.Update(Viewport);
+
+        Assert.That(fixture.Tabs.SelectedIndex, Is.EqualTo(2));
+        Assert.That(fixture.Tabs.SelectedPage, Is.SameAs(fixture.ThirdPage));
+        Assert.That(changes, Is.EqualTo(new[]
+        {
+            ((UiElement?)fixture.FirstPage, (UiElement?)fixture.SecondPage),
+            ((UiElement?)fixture.SecondPage, (UiElement?)fixture.ThirdPage)
+        }));
+        Assert.That(fixture.Coordinator.CaptureKeyboardFocus().Control, Is.SameAs(fixture.Tabs.Headers[2]));
+        Assert.That(fixture.Tabs.HeaderViewport, Is.Not.Null);
+        Assert.That(fixture.Root.TryGetDisplayBounds(fixture.Tabs.HeaderViewport!, out LayoutBox viewportDisplay), Is.True);
+        Assert.That(fixture.Root.TryGetDisplayBounds(fixture.Tabs.Headers[2], out LayoutBox selectedDisplay), Is.True);
+        Assert.That(selectedDisplay.BorderBox.X, Is.GreaterThanOrEqualTo(viewportDisplay.ContentBox.X));
+        Assert.That(selectedDisplay.BorderBox.Right, Is.LessThanOrEqualTo(viewportDisplay.ContentBox.Right));
+    }
+
+    [Test]
+    public void TabHeaderCss_controls_geometry_priority_reset_and_pointer_selection()
+    {
+        using var fixture = new TabsHarness(showCloseButtons: true);
+        fixture.Root.SetThemeStyleSheets([Gubb.Themes.SuppliedThemes.GubbLight]);
+        StyleSheet original = TabHeaderStyle(60, 32, 5, 10, 0, 18, 32);
+        fixture.Root.SetStyleSheets([original]);
+        fixture.Coordinator.Update(Viewport);
+
+        LogicalBounds first = BorderBounds(fixture.Root, fixture.Tabs.Headers[0]);
+        LogicalBounds second = BorderBounds(fixture.Root, fixture.Tabs.Headers[1]);
+        LogicalBounds close = BorderBounds(fixture.Root, fixture.CloseButton(0));
+        Assert.That(first.Width, Is.EqualTo(60));
+        Assert.That(first.Height, Is.EqualTo(32));
+        Assert.That(close.Width, Is.EqualTo(18));
+        Assert.That(close.Height, Is.EqualTo(32));
+        Assert.That(second.X - first.Right, Is.EqualTo(28));
+
+        var changes = new List<(UiElement? Old, UiElement? New)>();
+        fixture.Tabs.SelectionChanged += (_, args) => changes.Add((args.OldPage, args.NewPage));
+        fixture.Click(fixture.Tabs.Headers[1]);
+        Assert.That(fixture.Tabs.SelectedPage, Is.SameAs(fixture.SecondPage));
+        Assert.That(changes, Is.EqualTo(new[] { ((UiElement?)fixture.FirstPage, (UiElement?)fixture.SecondPage) }));
+
+        fixture.Root.SetStyleSheets([TabHeaderStyle(90, 40, 7, 20, 2, 22, 40)]);
+        fixture.Coordinator.Update(Viewport);
+        first = BorderBounds(fixture.Root, fixture.Tabs.Headers[0]);
+        second = BorderBounds(fixture.Root, fixture.Tabs.Headers[1]);
+        close = BorderBounds(fixture.Root, fixture.CloseButton(0));
+        Assert.That(first.Width, Is.EqualTo(90));
+        Assert.That(first.Height, Is.EqualTo(40));
+        Assert.That(close.Width, Is.EqualTo(22));
+        Assert.That(close.Height, Is.EqualTo(40));
+        Assert.That(second.X - first.Right, Is.EqualTo(36));
+        Assert.That(fixture.Tabs.Headers[0].TryGetEffectiveStyle(StyleProperties.FontSize,
+            out EffectiveStyle<double> fontSize), Is.True);
+        Assert.That(fontSize.Value, Is.EqualTo(20));
+        Assert.That(fixture.Tabs.Headers[0].TryGetEffectiveStyle(LayoutProperties.BorderRightWidth,
+            out EffectiveStyle<LayoutLength> border), Is.True);
+        Assert.That(border.Value, Is.EqualTo(LayoutLength.Pixels(2)));
+
+        fixture.Tabs.GetHeaderStyle(0).Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+        fixture.Coordinator.Update(Viewport);
+        Assert.That(BorderBounds(fixture.Root, fixture.Tabs.Headers[0]).Width, Is.EqualTo(100));
+        Assert.That(fixture.Tabs.GetHeaderStyle(0).Clear(LayoutProperties.Width), Is.True);
+        fixture.Coordinator.Update(Viewport);
+        Assert.That(BorderBounds(fixture.Root, fixture.Tabs.Headers[0]).Width, Is.EqualTo(90));
+
+        fixture.Root.SetStyleSheets([original]);
+        fixture.Coordinator.Update(Viewport);
+        first = BorderBounds(fixture.Root, fixture.Tabs.Headers[0]);
+        second = BorderBounds(fixture.Root, fixture.Tabs.Headers[1]);
+        close = BorderBounds(fixture.Root, fixture.CloseButton(0));
+        Assert.That(first.Width, Is.EqualTo(60));
+        Assert.That(first.Height, Is.EqualTo(32));
+        Assert.That(close.Width, Is.EqualTo(18));
+        Assert.That(second.X - first.Right, Is.EqualTo(28));
+        Assert.That(fixture.Tabs.Headers[0].TryGetEffectiveStyle(StyleProperties.FontSize,
+            out fontSize), Is.True);
+        Assert.That(fontSize.Value, Is.EqualTo(10));
+        Assert.That(fixture.Tabs.Headers[0].TryGetEffectiveStyle(LayoutProperties.BorderRightWidth,
+            out border), Is.True);
+        Assert.That(border.Value, Is.EqualTo(LayoutLength.Pixels(0)));
+
+        fixture.Tabs.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(200));
+        fixture.Coordinator.Update(Viewport);
+        fixture.Tabs.SelectedIndex = 2;
+        fixture.Coordinator.Update(Viewport);
+        UiElement headerViewport = fixture.Tabs.HeaderViewport!;
+        Assert.That(headerViewport.ScrollOffsetX, Is.GreaterThan(0));
+        Assert.That(fixture.Root.TryGetDisplayBounds(headerViewport, out LayoutBox viewportDisplay), Is.True);
+        Assert.That(fixture.Root.TryGetDisplayBounds(fixture.Tabs.Headers[2], out LayoutBox selectedDisplay), Is.True);
+        Assert.That(selectedDisplay.BorderBox.X, Is.GreaterThanOrEqualTo(viewportDisplay.ContentBox.X));
+        Assert.That(selectedDisplay.BorderBox.Right, Is.LessThanOrEqualTo(viewportDisplay.ContentBox.Right));
+
+        fixture.Root.SetStyleSheets([TabHeaderStyle(60, 32, 5, 10, 0, 18, 32, includeCloseWidth: false)]);
+        fixture.Coordinator.Update(Viewport);
+        Assert.That(BorderBounds(fixture.Root, fixture.Tabs.Headers[0]).Width, Is.EqualTo(60));
+        Assert.That(BorderBounds(fixture.Root, fixture.CloseButton(0)).Width, Is.EqualTo(28));
+    }
+
+    [TestCase(0, 0d)]
+    [TestCase(1, 60d)]
+    public void TabNewButton_hidden_and_shown_tracks_empty_or_single_header_content(int pageCount, double expectedExtent)
+    {
+        using var fixture = new TabsHarness(pageCount: pageCount);
+        fixture.Root.SetStyleSheets([TabHeaderStyle(60, 32, 0, 10, 0, 18, 32)]);
+        fixture.Tabs.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(180));
+        fixture.Tabs.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(100));
+        UiElement strip = fixture.Tabs.HeaderStrip!;
+        Assert.That(strip.InternalChildren.Count, Is.GreaterThan(2));
+        Assert.That(strip.InternalChildren[2], Is.TypeOf<Button>());
+        Button newButton = (Button)strip.InternalChildren[2];
+        UiElement viewport = fixture.Tabs.HeaderViewport!;
+        UiElement? selectedPage = fixture.Tabs.SelectedPage;
+        Assert.That(fixture.Tabs.PageCount, Is.EqualTo(pageCount));
+        Assert.That(selectedPage, Is.SameAs(pageCount == 0 ? null : fixture.FirstPage));
+
+        fixture.Coordinator.Update(Viewport);
+        Assert.That(fixture.Coordinator.TryGetDisplayPlacement(newButton, out _, out _), Is.False);
+        Assert.That(viewport.CommittedScrollExtentX, Is.EqualTo(expectedExtent));
+
+        fixture.Tabs.ShowNewTabButton = true;
+        fixture.Coordinator.Update(Viewport);
+        Assert.That(fixture.Root.TryGetLayoutBounds(newButton, out LayoutBox newButtonBox), Is.True);
+        Assert.That(newButtonBox.BorderBox.Width, Is.EqualTo(24));
+        Assert.That(fixture.Root.TryGetLayoutBounds(viewport, out LayoutBox viewportBox), Is.True);
+        Assert.That(newButtonBox.BorderBox.X, Is.EqualTo(viewportBox.BorderBox.Right));
+        Assert.That(viewport.CommittedScrollExtentX, Is.EqualTo(expectedExtent));
+        Assert.That(fixture.Tabs.SelectedPage, Is.SameAs(selectedPage));
+
+        fixture.Tabs.ShowNewTabButton = false;
+        fixture.Coordinator.Update(Viewport);
+        Assert.That(fixture.Coordinator.TryGetDisplayPlacement(newButton, out _, out _), Is.False);
+        Assert.That(viewport.CommittedScrollExtentX, Is.EqualTo(expectedExtent));
+        Assert.That(fixture.Tabs.SelectedPage, Is.SameAs(selectedPage));
     }
 
     [Test]
@@ -298,6 +519,170 @@ public sealed class InteractionLifetimeTests
     }
 
     [Test]
+    public void RemovingSourcePageDuringHeaderDragRetiresOldReleaseWithoutRestoringPage()
+    {
+        using var fixture = new TabsHarness(allowReordering: true);
+        Button removedHeader = fixture.Tabs.Headers[0];
+        (double sourceX, double sourceY) = fixture.Centre(removedHeader);
+        (double destinationX, double destinationY) = fixture.Centre(fixture.Tabs.Headers[2]);
+
+        Assert.That(fixture.Coordinator.PointerPressed(sourceX, sourceY), Is.True);
+        fixture.Coordinator.PointerMoved(destinationX, destinationY);
+        Assert.That(fixture.Coordinator.HasMouseInteraction, Is.True);
+
+        Assert.That(fixture.Tabs.RemovePage(fixture.FirstPage), Is.True);
+        fixture.FirstPage.Dispose();
+        Assert.That(removedHeader.IsDisposed, Is.True);
+        Assert.That(fixture.Tabs.PageCount, Is.EqualTo(2));
+        Assert.That(fixture.Tabs.GetPage(0), Is.SameAs(fixture.SecondPage));
+        Assert.That(fixture.Tabs.GetPage(1), Is.SameAs(fixture.ThirdPage));
+        Assert.That(fixture.Tabs.SelectedPage, Is.SameAs(fixture.SecondPage));
+
+        fixture.Coordinator.PointerReleased(destinationX, destinationY);
+
+        Assert.That(fixture.Coordinator.HasMouseInteraction, Is.False);
+        Assert.That(fixture.Tabs.PageCount, Is.EqualTo(2));
+        Assert.That(fixture.Tabs.GetPage(0), Is.SameAs(fixture.SecondPage));
+        Assert.That(fixture.Tabs.GetPage(1), Is.SameAs(fixture.ThirdPage));
+        Assert.That(fixture.Tabs.SelectedPage, Is.SameAs(fixture.SecondPage));
+        Assert.That(fixture.Tabs.Headers, Does.Not.Contain(removedHeader));
+
+        fixture.Click(fixture.Tabs.Headers[1]);
+        Assert.That(fixture.Tabs.SelectedPage, Is.SameAs(fixture.ThirdPage));
+        Assert.That(fixture.Tabs.GetPage(0), Is.SameAs(fixture.SecondPage));
+        Assert.That(fixture.Tabs.GetPage(1), Is.SameAs(fixture.ThirdPage));
+    }
+
+    [Test]
+    public void Selected_tab_header_remains_visible_when_viewport_shrinks_into_overflow()
+    {
+        using var root = new UiRoot();
+        UiElement[] pages = Enumerable.Range(0, 4).Select(_ => new UiElement()).ToArray();
+        string[] titles = ["One", "Two", "Three", "Four"];
+        var tabs = new TabView(pages.Select((page, index) => (titles[index], page)))
+        {
+            ShowCloseButtons = false,
+            SelectedIndex = 3
+        };
+        tabs.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        tabs.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Percentage(100));
+        tabs.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(180));
+        root.AddChild(tabs);
+        root.SetStyleSheets([TabHeaderStyle(80, 28, 0, 12, 0, 20, 28)]);
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            prepareInline: MeasureInline, measureText: MeasureText);
+
+        coordinator.Update(new LogicalBounds(0, 0, 600, 200));
+        UiElement viewport = tabs.HeaderViewport!;
+        Assert.That(root.TryGetLayoutBounds(viewport, out LayoutBox initialViewport), Is.True);
+        Assert.That(viewport.CommittedScrollExtentX, Is.LessThanOrEqualTo(viewport.CommittedScrollViewportWidth));
+        Assert.That(viewport.ScrollOffsetX, Is.Zero);
+        Assert.That(tabs.SelectedIndex, Is.EqualTo(3));
+        Assert.That(tabs.SelectedPage, Is.SameAs(pages[3]));
+        Assert.That(coordinator.TryGetDisplayPlacement(tabs.Headers[3], out LogicalBounds initialHeader, out _), Is.True);
+        Assert.That(initialHeader.Width, Is.EqualTo(80));
+        Assert.That(viewport.CommittedScrollViewportWidth, Is.EqualTo(initialViewport.ContentBox.Width).Within(0.001));
+
+        int selectionChanges = 0;
+        tabs.SelectionChanged += (_, _) => selectionChanges++;
+        coordinator.Update(new LogicalBounds(0, 0, 240, 200));
+
+        Assert.That(viewport.CommittedScrollExtentX, Is.GreaterThan(viewport.CommittedScrollViewportWidth));
+        Assert.That(viewport.CommittedScrollViewportWidth, Is.LessThan(initialViewport.ContentBox.Width));
+        Assert.That(viewport.ScrollOffsetX, Is.GreaterThan(0));
+        Assert.That(viewport.ScrollOffsetX,
+            Is.LessThanOrEqualTo(viewport.CommittedScrollExtentX - viewport.CommittedScrollViewportWidth + 0.001));
+        Assert.That(tabs.SelectedIndex, Is.EqualTo(3));
+        Assert.That(tabs.SelectedPage, Is.SameAs(pages[3]));
+        Assert.That(selectionChanges, Is.Zero);
+
+        Assert.That(root.TryGetLayoutBounds(viewport, out LayoutBox viewportBox), Is.True);
+        Assert.That(coordinator.TryGetDisplayPlacement(tabs.Headers[3], out LogicalBounds selectedHeader, out LogicalBounds headerClip), Is.True);
+        double visibleLeft = Math.Max(viewportBox.ContentBox.X, headerClip.X);
+        double visibleRight = Math.Min(viewportBox.ContentBox.Right, headerClip.Right);
+        Assert.That(viewport.CommittedScrollViewportWidth, Is.GreaterThan(0));
+        Assert.That(selectedHeader.Width, Is.EqualTo(80));
+        Assert.That(selectedHeader.X, Is.GreaterThanOrEqualTo(visibleLeft - 0.001));
+        Assert.That(selectedHeader.Right, Is.LessThanOrEqualTo(visibleRight + 0.001));
+    }
+
+    [Test]
+    public void Failed_candidate_header_reveal_retains_committed_layout_then_recovers()
+    {
+        using var root = new UiRoot();
+        UiElement[] pages = Enumerable.Range(0, 4).Select(_ => new UiElement()).ToArray();
+        string[] titles = ["One", "Two", "Three", "Four"];
+        var tabs = new TabView(pages.Select((page, index) => (titles[index], page)))
+        {
+            ShowCloseButtons = false,
+            SelectedIndex = 3
+        };
+        tabs.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        tabs.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Percentage(100));
+        tabs.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(180));
+        root.AddChild(tabs);
+        root.SetStyleSheets([TabHeaderStyle(80, 28, 0, 12, 0, 20, 28)]);
+
+        UiElement viewport = tabs.HeaderViewport!;
+        var sentinel = new InvalidOperationException("layout candidate failed after tab header reveal");
+        var probe = new LayoutCandidateFailureProbe(viewport, sentinel);
+        root.AddChild(probe);
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            prepareInline: MeasureInline, measureText: MeasureText);
+        LogicalBounds initialViewportSize = new(0, 0, 600, 200);
+        coordinator.Update(initialViewportSize);
+        Assert.That(root.TryGetLayoutBounds(viewport, out LayoutBox initialViewport), Is.True);
+        Assert.That(viewport.CommittedScrollExtentX, Is.LessThanOrEqualTo(viewport.CommittedScrollViewportWidth));
+        Assert.That(viewport.ScrollOffsetX, Is.Zero);
+        Assert.That(viewport.HasScrollOffsetXCandidate, Is.False);
+        Assert.That(tabs.SelectedIndex, Is.EqualTo(3));
+        Assert.That(tabs.SelectedPage, Is.SameAs(pages[3]));
+        Button selectedHeader = tabs.Headers[3];
+        Assert.That(coordinator.TryGetDisplayPlacement(selectedHeader, out LogicalBounds initialHeader, out _), Is.True);
+        Assert.That(initialHeader.Width, Is.EqualTo(80));
+        Assert.That(root.TryGetLayoutBounds(selectedHeader, out LayoutBox initialHeaderLayout), Is.True);
+        Assert.That(initialHeaderLayout.BorderBox, Is.EqualTo(initialHeader));
+
+        int selectionChanges = 0;
+        tabs.SelectionChanged += (_, _) => selectionChanges++;
+        probe.Armed = true;
+        Exception? observed = null;
+        try { coordinator.Update(new LogicalBounds(0, 0, 240, 200)); }
+        catch (Exception error) { observed = error; }
+
+        Assert.That(observed, Is.SameAs(sentinel));
+        Assert.That(probe.SawPendingReveal, Is.True,
+            "The later tree element must observe the real TabView pending offset before it throws.");
+        Assert.That(viewport.HasScrollOffsetXCandidate, Is.False,
+            "The abandoned pending reveal must be cleared after candidate-layout failure.");
+        Assert.That(viewport.ScrollOffsetX, Is.Zero);
+        Assert.That(viewport.CommittedScrollExtentX, Is.LessThanOrEqualTo(viewport.CommittedScrollViewportWidth));
+        Assert.That(viewport.CommittedScrollViewportWidth, Is.EqualTo(initialViewport.ContentBox.Width).Within(0.001));
+        Assert.That(root.TryGetLayoutBounds(viewport, out LayoutBox retainedViewport), Is.True);
+        Assert.That(retainedViewport, Is.EqualTo(initialViewport));
+        Assert.That(root.TryGetLayoutBounds(selectedHeader, out LayoutBox retainedHeaderLayout), Is.True);
+        Assert.That(retainedHeaderLayout, Is.EqualTo(initialHeaderLayout));
+        Assert.That(tabs.SelectedIndex, Is.EqualTo(3));
+        Assert.That(tabs.SelectedPage, Is.SameAs(pages[3]));
+        Assert.That(selectionChanges, Is.Zero);
+
+        coordinator.Update(new LogicalBounds(0, 0, 240, 200));
+        Assert.That(viewport.CommittedScrollExtentX, Is.GreaterThan(viewport.CommittedScrollViewportWidth));
+        Assert.That(viewport.ScrollOffsetX, Is.GreaterThan(0));
+        Assert.That(root.TryGetLayoutBounds(viewport, out _), Is.True);
+        Assert.That(coordinator.TryGetDisplayPlacement(selectedHeader, out LogicalBounds recoveredHeader,
+            out LogicalBounds recoveredClip), Is.True);
+        Assert.That(root.TryGetLayoutBounds(viewport, out LayoutBox recoveredViewport), Is.True);
+        double visibleLeft = Math.Max(recoveredViewport.ContentBox.X, recoveredClip.X);
+        double visibleRight = Math.Min(recoveredViewport.ContentBox.Right, recoveredClip.Right);
+        Assert.That(recoveredHeader.X, Is.GreaterThanOrEqualTo(visibleLeft - 0.001));
+        Assert.That(recoveredHeader.Right, Is.LessThanOrEqualTo(visibleRight + 0.001));
+        Assert.That(tabs.SelectedIndex, Is.EqualTo(3));
+        Assert.That(tabs.SelectedPage, Is.SameAs(pages[3]));
+        Assert.That(selectionChanges, Is.Zero);
+    }
+
+    [Test]
     public void TabOverflowArrowsScrollOneViewportAndClampWithoutChangingSelection()
     {
         using var root = new UiRoot();
@@ -307,11 +692,11 @@ public sealed class InteractionLifetimeTests
         var tabs = new TabView(pages.Select((page, index) => ($"Long tab title {index:00}", page)));
         tabs.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(260));
         tabs.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(180));
-        root.Add(tabs);
+        root.AddChild(tabs);
         using var coordinator = new ControlCoordinator(root, () => { }, prepareInline: MeasureInline, measureText: MeasureText);
         coordinator.Update(new LogicalBounds(0, 0, 300, 200));
         UiElement viewport = tabs.HeaderViewport!;
-        Assert.That(root.TryGetLayout(viewport, out LayoutBox viewportBox), Is.True);
+        Assert.That(root.TryGetLayoutBounds(viewport, out LayoutBox viewportBox), Is.True);
         Assert.That(viewport.CommittedScrollExtentX, Is.GreaterThan(viewport.CommittedScrollViewportWidth));
         Assert.That(tabs.NextHeaderButton, Is.Not.Null);
         Assert.That(coordinator.TryGetDisplayPlacement(tabs.NextHeaderButton!, out LogicalBounds nextBounds, out _), Is.True);
@@ -342,6 +727,46 @@ public sealed class InteractionLifetimeTests
     }
 
     [Test]
+    public void TabOverflowArrowReentersPressedStateAndScrollsOnlyOnValidRelease()
+    {
+        using var root = new UiRoot();
+        var pages = Enumerable.Range(0, 10).Select(_ => new UiElement()).ToArray();
+        var tabs = new TabView(pages.Select((page, index) => ($"Long tab title {index:00}", page)));
+        tabs.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(260));
+        tabs.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(180));
+        root.AddChild(tabs);
+        using var coordinator = new ControlCoordinator(root, () => { }, prepareInline: MeasureInline, measureText: MeasureText);
+        var viewport = new LogicalBounds(0, 0, 300, 200);
+        coordinator.Update(viewport);
+        Button next = tabs.NextHeaderButton!;
+        Assert.That(coordinator.TryGetDisplayPlacement(next, out LogicalBounds bounds, out _), Is.True);
+        double x = bounds.X + bounds.Width / 2, y = bounds.Y + bounds.Height / 2;
+        UiElement? selected = tabs.SelectedPage;
+        UiElement headerViewport = tabs.HeaderViewport!;
+        double initialOffset = headerViewport.ScrollOffsetX;
+
+        Assert.That(coordinator.PointerPressed(x, y), Is.True);
+        Assert.That(next.IsPressed, Is.True);
+        coordinator.PointerLeft();
+        Assert.That(next.IsPressed, Is.False);
+        coordinator.PointerMoved(x, y);
+        Assert.That(next.IsPressed, Is.True);
+        Assert.That(headerViewport.ScrollOffsetX, Is.EqualTo(initialOffset));
+        coordinator.PointerReleased(x, y);
+        coordinator.Update(viewport);
+        Assert.That(next.IsPressed, Is.False);
+        Assert.That(headerViewport.ScrollOffsetX, Is.GreaterThan(initialOffset));
+        Assert.That(tabs.SelectedPage, Is.SameAs(selected));
+
+        double afterValidRelease = headerViewport.ScrollOffsetX;
+        Assert.That(coordinator.PointerPressed(x, y), Is.True);
+        coordinator.PointerLeft();
+        coordinator.PointerReleased(bounds.Right + 40, bounds.Bottom + 40);
+        coordinator.Update(viewport);
+        Assert.That(headerViewport.ScrollOffsetX, Is.EqualTo(afterValidRelease));
+        Assert.That(next.IsPressed, Is.False);
+    }
+    [Test]
     public void LinkedTabHeaderDragTransfersSelectedPageEvenWhenReorderingIsDisabled()
     {
         using var root = new UiRoot();
@@ -356,8 +781,8 @@ public sealed class InteractionLifetimeTests
             tabs.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(180));
         }
         source.SelectedIndex = 1;
-        root.Add(source);
-        root.Add(destination);
+        root.AddChild(source);
+        root.AddChild(destination);
         using var coordinator = new ControlCoordinator(root, () => { }, prepareInline: MeasureInline, measureText: MeasureText);
         coordinator.Update(new LogicalBounds(0, 0, 300, 400));
         TabView.CreateDockLink(source, destination, coordinator, root);
@@ -381,6 +806,191 @@ public sealed class InteractionLifetimeTests
         Assert.That(transferPage.IsDisposed, Is.False);
     }
 
+    [Test]
+    public void LinkedTabTransferCueUsesAuthorStyleThenRestoresStockStyleWithoutChangingCapturedFrame()
+    {
+        using var root = new UiRoot();
+        var sourceKept = new UiElement();
+        var transferPage = new UiElement();
+        var destinationPage = new UiElement();
+        var source = new TabView([("Keep", sourceKept), ("Transfer", transferPage)]) { AllowReordering = false };
+        var destination = new TabView([("Destination", destinationPage)]);
+        foreach (TabView tabs in new[] { source, destination })
+        {
+            tabs.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(260));
+            tabs.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(180));
+        }
+        source.SelectedIndex = 1;
+        root.SetStyleSheets([new StyleSheet([new StyleRule(".gubb-tab-transfer-cue", [
+            new StyleDeclaration<LayoutLength>(LayoutProperties.BorderBottomWidth,
+                StyleValue<LayoutLength>.From(LayoutLength.Pixels(5))),
+            new StyleDeclaration<LayoutBorderStyle>(LayoutProperties.BorderBottomStyle,
+                StyleValue<LayoutBorderStyle>.From(LayoutBorderStyle.Solid)),
+            new StyleDeclaration<RgbColor?>(LayoutProperties.BorderBottomColor,
+                StyleValue<RgbColor?>.From(new RgbColor(18, 52, 86)))
+        ])])]);
+        root.AddChild(source);
+        root.AddChild(destination);
+        using var coordinator = new ControlCoordinator(root, static () => { }, prepareInline: MeasureInline, measureText: MeasureText);
+        coordinator.Update(new LogicalBounds(0, 0, 300, 400));
+        TabView.CreateDockLink(source, destination, coordinator, root);
+
+        void StartTransferDrag()
+        {
+            Assert.That(coordinator.TryGetDisplayPlacement(source.Headers[source.SelectedIndex], out LogicalBounds sourceBounds, out _), Is.True);
+            Assert.That(coordinator.TryGetDisplayPlacement(destination.Headers[0], out LogicalBounds destinationBounds, out _), Is.True);
+            Assert.That(coordinator.PointerPressed(sourceBounds.X + sourceBounds.Width / 2,
+                sourceBounds.Y + sourceBounds.Height / 2), Is.True);
+            coordinator.PointerMoved(destinationBounds.X + destinationBounds.Width / 2,
+                destinationBounds.Y + destinationBounds.Height / 2);
+        }
+
+        CapturedControl InspectCue(ControlFrame frame, RgbaColor expectedColour, double expectedHeight)
+        {
+            CapturedControl[] matches = frame.DrawOrder.Where(item => item.Origin is null && item.Drawing is null &&
+                item.Decoration?.Background == expectedColour).ToArray();
+            Assert.That(matches, Has.Length.EqualTo(1));
+            CapturedControl cue = matches[0];
+            Assert.That(cue.Bounds.Height, Is.EqualTo(expectedHeight));
+            Assert.That(cue.Bounds.Width, Is.GreaterThan(0));
+            Assert.That(Math.Min(cue.Bounds.Right, cue.Clip.Right), Is.GreaterThan(Math.Max(cue.Bounds.X, cue.Clip.X)));
+            Assert.That(Math.Min(cue.Bounds.Bottom, cue.Clip.Bottom), Is.GreaterThan(Math.Max(cue.Bounds.Y, cue.Clip.Y)));
+            Assert.That(root.TryGetLayoutBounds(destination.HeaderViewport!, out LayoutBox viewportBox), Is.True);
+            Assert.That(cue.Bounds.Bottom, Is.EqualTo(viewportBox.BorderBox.Bottom).Within(0.001));
+            Assert.That(cue.Bounds.Width, Is.EqualTo(viewportBox.BorderBox.Width).Within(0.001));
+
+            CapturedControl[] drawOrder = frame.DrawOrder.ToArray();
+            int cueIndex = Array.IndexOf(drawOrder, cue);
+            foreach (Button header in destination.Headers)
+            {
+                int headerIndex = Array.FindIndex(drawOrder, item => ReferenceEquals(item.Origin, header));
+                Assert.That(headerIndex, Is.GreaterThanOrEqualTo(0));
+                Assert.That(cueIndex, Is.GreaterThan(headerIndex));
+            }
+            return cue;
+        }
+
+        StartTransferDrag();
+        using ControlFrame authoredFrame = coordinator.Capture();
+        CapturedControl authoredCue = InspectCue(authoredFrame, new RgbaColor(18, 52, 86, 255), 5);
+
+        coordinator.CancelInput();
+        root.SetStyleSheets([]);
+        coordinator.Update(new LogicalBounds(0, 0, 300, 400));
+        StartTransferDrag();
+        using ControlFrame stockFrame = coordinator.Capture();
+        InspectCue(stockFrame, new RgbaColor(230, 168, 23, 255), 2);
+
+        CapturedControl retainedAuthoredCue = authoredFrame.DrawOrder.Single(item => item.Origin is null && item.Drawing is null &&
+            item.Decoration?.Background == new RgbaColor(18, 52, 86, 255));
+        Assert.That(retainedAuthoredCue, Is.EqualTo(authoredCue));
+        Assert.That(retainedAuthoredCue.Bounds.Height, Is.EqualTo(5));
+        Assert.That(retainedAuthoredCue.Decoration!.Background, Is.EqualTo(new RgbaColor(18, 52, 86, 255)));
+        coordinator.CancelInput();
+    }
+
+    [Test]
+    public void DisabledLinkedDestinationDoesNotDisableLocalHeaderReordering()
+    {
+        using var root = new UiRoot();
+        var firstPage = new UiElement();
+        var secondPage = new UiElement();
+        var thirdPage = new UiElement();
+        var destinationPage = new UiElement();
+        var source = new TabView([("First", firstPage), ("Second", secondPage), ("Third", thirdPage)])
+        {
+            AllowReordering = true
+        };
+        var destination = new TabView([("Destination", destinationPage)]);
+        foreach (TabView tabs in new[] { source, destination })
+        {
+            tabs.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(260));
+            tabs.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(180));
+        }
+        root.AddChild(source);
+        root.AddChild(destination);
+        using var coordinator = new ControlCoordinator(root, () => { }, prepareInline: MeasureInline, measureText: MeasureText);
+        coordinator.Update(new LogicalBounds(0, 0, 300, 400));
+        TabView.CreateDockLink(source, destination, coordinator, root);
+        destination.IsEnabled = false;
+        var selectionChanges = new List<(UiElement? Old, UiElement? New)>();
+        source.SelectionChanged += (_, args) => selectionChanges.Add((args.OldPage, args.NewPage));
+
+        Assert.That(coordinator.TryGetDisplayPlacement(source.Headers[0], out LogicalBounds sourceBounds, out _), Is.True);
+        Assert.That(coordinator.TryGetDisplayPlacement(source.Headers[2], out LogicalBounds destinationBounds, out _), Is.True);
+        double sourceX = sourceBounds.X + sourceBounds.Width / 2;
+        double sourceY = sourceBounds.Y + sourceBounds.Height / 2;
+        double destinationX = destinationBounds.X + destinationBounds.Width / 2;
+        double destinationY = destinationBounds.Y + destinationBounds.Height / 2;
+
+        Assert.That(coordinator.PointerPressed(sourceX, sourceY), Is.True);
+        coordinator.PointerMoved(destinationX, destinationY);
+        coordinator.PointerReleased(destinationX, destinationY);
+
+        Assert.That(source.PageCount, Is.EqualTo(3));
+        Assert.That(source.GetPage(0), Is.SameAs(secondPage));
+        Assert.That(source.GetPage(1), Is.SameAs(thirdPage));
+        Assert.That(source.GetPage(2), Is.SameAs(firstPage));
+        Assert.That(source.SelectedIndex, Is.EqualTo(2));
+        Assert.That(source.SelectedPage, Is.SameAs(firstPage));
+        Assert.That(selectionChanges, Is.Empty);
+        Assert.That(destination.PageCount, Is.EqualTo(1));
+        Assert.That(destination.GetPage(0), Is.SameAs(destinationPage));
+        Assert.That(destination.SelectedPage, Is.SameAs(destinationPage));
+        Assert.That(firstPage.IsDisposed, Is.False);
+    }
+
+    [Test]
+    public void LinkedPeerEnabledDuringLocalHeaderPressCanTransferOnSameGesture()
+    {
+        using var root = new UiRoot();
+        var sourceKept = new UiElement();
+        var transferPage = new UiElement();
+        var destinationPage = new UiElement();
+        var source = new TabView([("Keep", sourceKept), ("Transfer", transferPage)]) { AllowReordering = true };
+        var destination = new TabView([("Destination", destinationPage)]);
+        foreach (TabView tabs in new[] { source, destination })
+        {
+            tabs.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(260));
+            tabs.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(180));
+        }
+        source.SelectedIndex = 1;
+        root.AddChild(source);
+        root.AddChild(destination);
+        using var coordinator = new ControlCoordinator(root, () => { }, prepareInline: MeasureInline, measureText: MeasureText);
+        coordinator.Update(new LogicalBounds(0, 0, 300, 400));
+        TabView.CreateDockLink(source, destination, coordinator, root);
+        destination.IsEnabled = false;
+        var sourceChanges = new List<(UiElement? Old, UiElement? New)>();
+        var destinationChanges = new List<(UiElement? Old, UiElement? New)>();
+        source.SelectionChanged += (_, args) => sourceChanges.Add((args.OldPage, args.NewPage));
+        destination.SelectionChanged += (_, args) => destinationChanges.Add((args.OldPage, args.NewPage));
+
+        Assert.That(coordinator.TryGetDisplayPlacement(source.Headers[1], out LogicalBounds sourceBounds, out _), Is.True);
+        Assert.That(coordinator.TryGetDisplayPlacement(destination.Headers[0], out LogicalBounds destinationBounds, out _,
+            requireEnabled: false), Is.True);
+        double sourceX = sourceBounds.X + sourceBounds.Width / 2;
+        double sourceY = sourceBounds.Y + sourceBounds.Height / 2;
+        double destinationX = destinationBounds.X + destinationBounds.Width / 2;
+        double destinationY = destinationBounds.Y + destinationBounds.Height / 2;
+
+        Assert.That(coordinator.PointerPressed(sourceX, sourceY), Is.True);
+        destination.IsEnabled = true;
+        coordinator.PointerMoved(destinationX, destinationY);
+        coordinator.PointerReleased(destinationX, destinationY);
+
+        Assert.That(source.PageCount, Is.EqualTo(1));
+        Assert.That(source.GetPage(0), Is.SameAs(sourceKept));
+        Assert.That(source.SelectedPage, Is.SameAs(sourceKept));
+        Assert.That(destination.PageCount, Is.EqualTo(2));
+        Assert.That(destination.GetPage(0), Is.SameAs(destinationPage));
+        Assert.That(destination.GetPage(1), Is.SameAs(transferPage));
+        Assert.That(destination.SelectedPage, Is.SameAs(transferPage));
+        Assert.That(sourceChanges, Is.EqualTo(new[] { ((UiElement?)transferPage, (UiElement?)sourceKept) }));
+        Assert.That(destinationChanges, Is.EqualTo(new[] { ((UiElement?)destinationPage, (UiElement?)transferPage) }));
+        Assert.That(transferPage.IsDisposed, Is.False);
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public void Linked_tab_transfer_cue_removal_callback_cannot_reuse_retired_release(bool beginSuccessorDrag)
@@ -397,8 +1007,8 @@ public sealed class InteractionLifetimeTests
             tabs.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(180));
         }
         source.SelectedIndex = 1;
-        root.Add(source);
-        root.Add(destination);
+        root.AddChild(source);
+        root.AddChild(destination);
 
         ControlCoordinator coordinator = null!;
         TabViewDockLink? link = null;
@@ -412,7 +1022,7 @@ public sealed class InteractionLifetimeTests
             releaseContentPointerCapture: () => captureReleases++,
             classifiedChanged: (node, kind) =>
             {
-                if (!armed || callbackHandled || !ReferenceEquals(node, root) || kind != UiChangeKind.Paint) return;
+                if (!armed || callbackHandled || !ReferenceEquals(node, source) || kind != UiChangeKind.Paint) return;
                 using ControlFrame current = coordinator.Capture();
                 if (HasTabTransferCue(current)) return;
                 callbackHandled = true;

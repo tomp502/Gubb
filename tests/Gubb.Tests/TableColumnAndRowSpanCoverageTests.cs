@@ -14,23 +14,23 @@ public sealed class TableColumnAndRowSpanCoverageTests
     {
         var root = new UiRoot();
         UiElement table = Table(200);
-        root.Add(table);
+        root.AddChild(table);
 
         UiElement group = Role(LayoutDisplay.TableColumnGroup);
         UiElement firstColumn = Role(LayoutDisplay.TableColumn);
         firstColumn.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(30));
         UiElement secondColumn = Role(LayoutDisplay.TableColumn);
         secondColumn.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(70));
-        group.Add(firstColumn);
-        group.Add(secondColumn);
-        table.Add(group);
+        group.AddChild(firstColumn);
+        group.AddChild(secondColumn);
+        table.AddChild(group);
 
         UiElement firstCell = Cell(10);
         UiElement secondCell = Cell(10);
         UiElement row = Role(LayoutDisplay.TableRow);
-        row.Add(firstCell);
-        row.Add(secondCell);
-        table.Add(row);
+        row.AddChild(firstCell);
+        row.AddChild(secondCell);
+        table.AddChild(row);
 
         BlockLayoutResult result = Layout(root, 200, 100);
 
@@ -46,20 +46,20 @@ public sealed class TableColumnAndRowSpanCoverageTests
     {
         var root = new UiRoot();
         UiElement table = Table(120);
-        root.Add(table);
+        root.AddChild(table);
 
         UiElement spanningCell = Cell(90);
         spanningCell.TableRowSpan = 2;
         UiElement firstRowCompanion = Cell(10);
         UiElement firstRow = Role(LayoutDisplay.TableRow);
-        firstRow.Add(spanningCell);
-        firstRow.Add(firstRowCompanion);
+        firstRow.AddChild(spanningCell);
+        firstRow.AddChild(firstRowCompanion);
 
         UiElement secondRowCell = Cell(20);
         UiElement secondRow = Role(LayoutDisplay.TableRow);
-        secondRow.Add(secondRowCell);
-        table.Add(firstRow);
-        table.Add(secondRow);
+        secondRow.AddChild(secondRowCell);
+        table.AddChild(firstRow);
+        table.AddChild(secondRow);
 
         BlockLayoutResult result = Layout(root, 120, 120);
 

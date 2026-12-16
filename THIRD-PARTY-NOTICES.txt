@@ -13,6 +13,13 @@ use them:
 - src/Gubb.Assets/THIRD-PARTY-NOTICES/StbImageSharp-MIT.txt
 - src/Gubb.Assets/THIRD-PARTY-NOTICES/StbImageSharp-Unlicense.txt
 - src/Gubb.Assets/THIRD-PARTY-NOTICES/StbImageSharp-SOURCE.txt
+- src/Gubb.Assets/THIRD-PARTY-NOTICES/Svg.Skia-MIT.txt
+- src/Gubb.Assets/THIRD-PARTY-NOTICES/Svg.Custom-MS-PL.txt
+- src/Gubb.Assets/THIRD-PARTY-NOTICES/ExCSS-MIT.txt
+- src/Gubb.Assets/THIRD-PARTY-NOTICES/Gubb.Assets-HarfBuzzSharp-MIT.txt
+- src/Gubb.Assets/THIRD-PARTY-NOTICES/SkiaSharp-MIT.txt
+- src/Gubb.Assets/THIRD-PARTY-NOTICES/SkiaSharp-THIRD-PARTY-NOTICES.txt
+- src/Gubb.Assets/THIRD-PARTY-NOTICES/Tabler-Icons-MIT.txt (Tabler Icons 3.58.0; bundled stock assets: minus, square, squares, x, plus, chevron-left and chevron-right; authored SVG examples in icon tests)
 - src/Gubb.Html/THIRD-PARTY-NOTICES/WHATWG-CC-BY-4.0.txt
 - src/Gubb.Html/THIRD-PARTY-NOTICES/WHATWG-ENTITIES-SOURCE.txt
 - src/Gubb.Rendering.Vulkan/THIRD-PARTY-NOTICES/FreeType-FTL.txt

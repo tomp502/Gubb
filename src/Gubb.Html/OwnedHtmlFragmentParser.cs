@@ -7,13 +7,13 @@ internal sealed class OwnedHtmlFragmentParser(string source, Action<int, string>
     bool allowEnvelope = true)
 {
     enum TokenizerState { Data, TagOpen, EndTagOpen, TagName, BeforeAttributeName, AttributeName, AfterAttributeName, BeforeAttributeValue, AttributeValueDoubleQuoted, AttributeValueSingleQuoted, AttributeValueUnquoted, AfterAttributeValueQuoted, SelfClosingStartTag, MarkupDeclarationOpen, CommentStart, CommentStartDash, Comment, CommentLessThan, CommentLessThanBang, CommentLessThanBangDash, CommentLessThanBangDashDash, CommentEndDash, CommentEnd, CommentEndBang, RawText }
-    internal sealed record Result(HtmlUiCompiler.Element? Root, IReadOnlyList<HtmlUiCompiler.StyleSource> Styles, bool IsEnvelope);
+    internal sealed record Result(HtmlUiCompiler.Element? Root, IReadOnlyList<CssCompiler.StyleSource> Styles, bool IsEnvelope);
     readonly record struct StartTagToken(int StartOffset, string Name,
         Dictionary<string, HtmlUiCompiler.Attribute> Attributes, bool SelfClosing);
     internal sealed record CommentBoundary(int Offset);
     readonly List<HtmlUiCompiler.Element> stack = [];
     HtmlUiCompiler.Element? root;
-    readonly List<HtmlUiCompiler.StyleSource> styles = [];
+    readonly List<CssCompiler.StyleSource> styles = [];
     int position;
     int elementCount;
     TokenizerState state = TokenizerState.Data;
@@ -332,7 +332,7 @@ internal sealed class OwnedHtmlFragmentParser(string source, Action<int, string>
             int contentStart = position;
             int close = FindRawEndTag("style", position);
             if (close < 0) ErrorAt(source.Length, "EOF in style RAWTEXT.");
-            styles.Add(new HtmlUiCompiler.InlineStyleSource(contentStart, source[contentStart..close]));
+            styles.Add(new CssCompiler.InlineStyleSource(contentStart, source[contentStart..close]));
             position = close;
             ConsumeRawEndTag("style");
             return;
@@ -346,7 +346,7 @@ internal sealed class OwnedHtmlFragmentParser(string source, Action<int, string>
             foreach (var attribute in attrs)
                 if (attribute.Key is not ("rel" or "href")) FailAt(attribute.Value.Offset, $"Unsupported stylesheet link attribute '{attribute.Key}'.");
             if (string.IsNullOrWhiteSpace(href!.Value)) FailAt(href.Offset, "A stylesheet link href must not be blank.");
-            styles.Add(new HtmlUiCompiler.LinkedStyleSource(href.Value, href.Offset));
+            styles.Add(new CssCompiler.LinkedStyleSource(href.Value, href.Offset));
             return;
         }
         if (!Supported(name)) FailAt(start, $"Unsupported element <{name}>.");

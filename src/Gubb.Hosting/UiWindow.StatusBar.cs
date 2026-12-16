@@ -40,13 +40,13 @@ public sealed partial class UiWindow
         if (ReferenceEquals(_statusBar, statusBar) && (statusBar is null || _statusBarEdge == edge && _statusBarThickness == effectiveThickness)) return _statusBar;
         if (statusBar is not null)
         {
-            double? minimumWidth = AddReservation(_creationOptions.MinimumContentWidth,
+            double? minimumWidth = AddReservation(_minimumContentWidth,
                 effectiveEdge is UiStatusBarEdge.Left or UiStatusBarEdge.Right ? effectiveThickness : 0,
                 nameof(UiWindowOptions.MinimumContentWidth));
-            double? minimumHeight = AddReservation(_creationOptions.MinimumContentHeight,
+            double? minimumHeight = AddReservation(_minimumContentHeight,
                 effectiveEdge is UiStatusBarEdge.Top or UiStatusBarEdge.Bottom ? effectiveThickness : 0,
                 nameof(UiWindowOptions.MinimumContentHeight));
-            _native?.ValidateStatusBarMinimumSize(minimumWidth, minimumHeight);
+            _native?.ValidateWindowMinimumContentSize(minimumWidth, minimumHeight);
         }
         if (statusBar is not null && ReferenceEquals(_statusBar, statusBar))
         {
@@ -54,10 +54,10 @@ public sealed partial class UiWindow
             long moveGeneration = ++_statusBarGeneration;
             original.SetHostingLayout(edge is UiStatusBarEdge.Left or UiStatusBarEdge.Right,
                 edge == UiStatusBarEdge.Bottom,
-                edge == UiStatusBarEdge.Top, edge == UiStatusBarEdge.Right, edge == UiStatusBarEdge.Left, statusBarMetrics);
+                edge == UiStatusBarEdge.Top, edge == UiStatusBarEdge.Right, edge == UiStatusBarEdge.Left);
             _statusBarEdge = edge;
             _statusBarThickness = effectiveThickness;
-            _native?.PrepareStatusBarGeometryChange();
+            _native?.PrepareWindowMinimumContentSizeChange();
             if (_state != UiWindowState.Open || moveGeneration != _statusBarGeneration ||
                 !ReferenceEquals(_statusBar, original) || _statusBarEdge != edge || _statusBarThickness != effectiveThickness)
                 return original;
@@ -79,10 +79,10 @@ public sealed partial class UiWindow
             {
                 statusBar.SetHostingLayout(edge is UiStatusBarEdge.Left or UiStatusBarEdge.Right,
                     edge == UiStatusBarEdge.Bottom,
-                    edge == UiStatusBarEdge.Top, edge == UiStatusBarEdge.Right, edge == UiStatusBarEdge.Left, statusBarMetrics);
+                    edge == UiStatusBarEdge.Top, edge == UiStatusBarEdge.Right, edge == UiStatusBarEdge.Left);
                 root.SetStyleSheets(Content.Root.StyleSheets);
                 root.SetInheritedThemeStyleSheets(Content.Root.ThemeStyleSheets);
-                root.Add(statusBar);
+                root.AddChild(statusBar);
                 nextRoot = root;
                 nextCoordinator = new ControlCoordinator(root, () => StatusBarBandChanged(root),
                     _renderSession!.PrepareText, _renderSession.PrepareInline, _renderSession.PrepareEditor,
@@ -92,7 +92,7 @@ public sealed partial class UiWindow
             catch
             {
                 try { nextCoordinator?.Dispose(); } catch { }
-                if (root.OwnerThreadId is null && ReferenceEquals(statusBar.Parent, root)) root.Remove(statusBar);
+                if (root.OwnerThreadId is null && ReferenceEquals(statusBar.Parent, root)) root.RemoveChild(statusBar);
                 statusBar.RestoreHostStyle();
                 try { root.Dispose(); } catch { }
                 throw;
@@ -105,7 +105,7 @@ public sealed partial class UiWindow
             StatusBar attached = statusBar;
             try
             {
-                nextBeforeDispose = attached.RegisterBeforeDispose(() =>
+                nextBeforeDispose = attached.RegisterBeforeDisposeCallback(() =>
                 {
                     if (_state == UiWindowState.Open && ReferenceEquals(_statusBar, attached)) SetStatusBar(null);
                 });
@@ -114,7 +114,7 @@ public sealed partial class UiWindow
             {
                 try { nextCoordinator?.Dispose(); } catch { }
                 if (nextRoot is { OwnerThreadId: null } root && ReferenceEquals(attached.Parent, root))
-                    try { root.Remove(attached); } catch { }
+                    try { root.RemoveChild(attached); } catch { }
                 attached.RestoreHostStyle();
                 try { nextRoot?.Dispose(); } catch { }
                 throw;
@@ -143,7 +143,7 @@ public sealed partial class UiWindow
         if (_state == UiWindowState.Open && generation == _statusBarGeneration &&
             ReferenceEquals(_statusBar, statusBar) && _native is not null)
         {
-            _native.PrepareStatusBarGeometryChange();
+            _native.PrepareWindowMinimumContentSizeChange();
             if (_state != UiWindowState.Open || generation != _statusBarGeneration ||
                 !ReferenceEquals(_statusBar, statusBar) || _statusBarEdge != effectiveEdge || _statusBarThickness != effectiveThickness)
                 return previous;
@@ -191,7 +191,6 @@ public sealed partial class UiWindow
     private void StatusBarBandChanged(UiRoot root)
     {
         if (!ReferenceEquals(root, _statusBarRoot) || _state != UiWindowState.Open) return;
-        _context.NotifyChanged();
         _native?.Invalidate();
     }
 
@@ -204,7 +203,7 @@ public sealed partial class UiWindow
         try { coordinator?.Dispose(); }
         catch (Exception error) { failure = Combine(failure, error); }
         if (bar is not null && ReferenceEquals(bar.Parent, root))
-            try { root.Remove(bar); }
+            try { root.RemoveChild(bar); }
             catch (Exception error) { failure = Combine(failure, error); }
         if (!root.IsDisposed)
             try { root.Dispose(); }
@@ -345,10 +344,10 @@ public sealed partial class UiWindow
     internal double StatusBarTopInset => _geometry?.StatusBarTopInset ?? 0;
     internal double StatusBarLeftInset => _geometry?.StatusBarLeftInset ?? 0;
 
-    internal double? EffectiveMinimumContentWidth => _creationOptions.MinimumContentWidth is double width
+    internal double? EffectiveMinimumContentWidth => _minimumContentWidth is double width
         ? width + (_statusBarEdge is UiStatusBarEdge.Left or UiStatusBarEdge.Right ? _statusBarThickness ?? 0 : 0)
         : null;
-    internal double? EffectiveMinimumContentHeight => _creationOptions.MinimumContentHeight is double height
+    internal double? EffectiveMinimumContentHeight => _minimumContentHeight is double height
         ? height + (_statusBarEdge is UiStatusBarEdge.Top or UiStatusBarEdge.Bottom ? _statusBarThickness ?? 0 : 0)
         : null;
 

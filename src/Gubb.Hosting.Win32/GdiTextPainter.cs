@@ -22,7 +22,7 @@ internal static class GdiTextPainter
             dpi = 96;
         }
 
-        nint font = CreateFont(deviceContext, dpi, options.FontFamily, options.FontSize, options.FontWeight, familyResolver, familyRequestIdentity);
+        nint font = CreateFont(deviceContext, dpi, options.FontFamily, options.FontSize, options.FontWeight, familyResolver, familyRequestIdentity, options.Italic);
         if (font == 0)
         {
             throw new Win32Exception(Marshal.GetLastPInvokeError(), "CreateFontIndirectW failed for the control text.");
@@ -203,7 +203,7 @@ internal static class GdiTextPainter
     }
 
     private static nint CreateFont(nint deviceContext, uint dpi, string? requestedFamily, double fontSize, FontWeight fontWeight,
-        GdiFontFamilyResolver familyResolver, object? familyRequestIdentity)
+        GdiFontFamilyResolver familyResolver, object? familyRequestIdentity, bool italic = false)
     {
         NativeMethods.LogFont logFont = GetMessageFont(dpi);
         string? effectiveFamily = familyResolver.Resolve(deviceContext, requestedFamily, familyRequestIdentity);
@@ -211,6 +211,8 @@ internal static class GdiTextPainter
         logFont.Height = -ScaleLogicalPixels(fontSize, dpi);
         logFont.Width = 0;
         logFont.Weight = (int)fontWeight;
+        if (italic) logFont.Italic = 1;
+        logFont.Quality = 0;
         return NativeMethods.CreateFontIndirectW(ref logFont);
     }
 

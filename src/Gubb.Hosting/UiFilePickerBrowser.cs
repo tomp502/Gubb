@@ -13,6 +13,7 @@ internal sealed class UiFilePickerBrowser : IDisposable
 {
     private const int HistoryLimit = 64;
     private readonly UiFilePickerMode _mode;
+    private readonly bool _multipleSelection;
     private readonly string? _startDirectory;
     private readonly string? _rememberedStartDirectory;
     private readonly Action<string>? _onRememberedStartFailed;
@@ -21,7 +22,7 @@ internal sealed class UiFilePickerBrowser : IDisposable
     private readonly Func<UiFilePickerBrowser, UiWindow, bool> _isCurrentRequest;
     private readonly Func<bool> _saveValidationPending;
     private readonly UiRoot _root;
-    private readonly UiElement _contentRoot;
+    private readonly PickerInputOwner _contentRoot;
     private readonly UiFileBrowser _browser;
     private readonly UiFilePickerPlaces _places;
     private readonly TextBox _nameQuery;
@@ -44,6 +45,9 @@ internal sealed class UiFilePickerBrowser : IDisposable
     private readonly Dictionary<string, List<ListItem>> _fileRowsByExtension = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<ListItem> _folderRows = [];
     private UiWindow? _child;
+    private Func<bool>? _compositionEnterHandler;
+    private Func<bool, UiKeyModifiers, bool, bool>? _historyShortcutHandler;
+    private Func<char, UiKeyModifiers, bool, bool>? _editShortcutHandler;
     private UiPostHandle? _ownerPosts;
     private CancellationTokenSource? _placesResolutionCancellation;
     private IUiNativeFileIconSession? _iconSession;
@@ -75,7 +79,8 @@ internal sealed class UiFilePickerBrowser : IDisposable
     internal UiFilePickerBrowser(UiFilePickerMode mode, string acceptCaption, string? startDirectory,
         string? rememberedStartDirectory, Action<string>? onRememberedStartFailed, string? suggestedFileName,
         IReadOnlyList<FilePickerBrowserFilter> filters, Action<UiFilePickerBrowser> onAccept,
-        Func<UiFilePickerBrowser, UiWindow, bool> isCurrentRequest, Func<bool> saveValidationPending)
+        Func<UiFilePickerBrowser, UiWindow, bool> isCurrentRequest, Func<bool> saveValidationPending,
+        bool multipleSelection = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(acceptCaption);
         ArgumentNullException.ThrowIfNull(filters);
@@ -84,6 +89,7 @@ internal sealed class UiFilePickerBrowser : IDisposable
         ArgumentNullException.ThrowIfNull(saveValidationPending);
         if (!Enum.IsDefined(mode)) throw new ArgumentOutOfRangeException(nameof(mode));
         _mode = mode;
+        _multipleSelection = multipleSelection;
         _startDirectory = startDirectory;
         _rememberedStartDirectory = rememberedStartDirectory;
         _onRememberedStartFailed = onRememberedStartFailed;
@@ -107,12 +113,22 @@ internal sealed class UiFilePickerBrowser : IDisposable
 
         _root = new UiRoot { Tag = "div" };
         _root.AddClass("gubb-file-picker-root");
-        _contentRoot = new UiElement { Tag = "div" };
+        _root.InstallFrameworkStyleDefaults(
+            [FrameworkStyleDefaults.FilePickerRootWidth, FrameworkStyleDefaults.FilePickerRootHeight], discoverLayoutProperties: true);
+        _contentRoot = new PickerInputOwner(this) { Tag = "div" };
         _contentRoot.AddClass("gubb-file-picker-content");
-        _root.Add(_contentRoot);
+        _contentRoot.InstallFrameworkStyleDefaults(
+            [FrameworkStyleDefaults.FilePickerContentDisplay, FrameworkStyleDefaults.FilePickerContentDirection,
+                FrameworkStyleDefaults.FilePickerContentGap, FrameworkStyleDefaults.FilePickerContentWidth,
+                FrameworkStyleDefaults.FilePickerContentHeight, FrameworkStyleDefaults.FilePickerContentMinWidth,
+                FrameworkStyleDefaults.FilePickerContentBoxSizing, FrameworkStyleDefaults.FilePickerContentPaddingLeft,
+                FrameworkStyleDefaults.FilePickerContentPaddingRight, FrameworkStyleDefaults.FilePickerContentPaddingTop,
+                FrameworkStyleDefaults.FilePickerContentPaddingBottom], discoverLayoutProperties: true);
+        _root.AddChild(_contentRoot);
 
-        _browser = UiFileBrowser.CreateOwnedBrowser();
+        _browser = UiFileBrowser.CreateOwnedBrowser(multipleSelection);
         _browser.AddClass("gubb-file-picker-browser-fit");
+        _browser.InstallFrameworkStyleDefaults([FrameworkStyleDefaults.FilePickerBrowserFitMinHeight], discoverLayoutProperties: true);
         _browser.SelectionRevisionChanged += AdvanceSelectionRevision;
         _browser.LocationPublished += OnLocationPublished;
         _browser.NavigationFailed += OnNavigationFailed;
@@ -130,61 +146,74 @@ internal sealed class UiFilePickerBrowser : IDisposable
         _places.PlaceSelected += path => _browser.NavigateUserInitiated(path);
 
         var searchRow = Row();
-        searchRow.Add(new Label { Text = "Find by name" });
+        searchRow.AddChild(new Label { Text = "Find by name" });
         _nameQuery = new TextBox { Placeholder = "Search this folder" };
         _nameQuery.AddClass("gubb-file-picker-edit");
-        _nameQuery.TextChanged += (_, _) => _browser.SetNameQuery(_nameQuery.Text);
-        searchRow.Add(_nameQuery);
+        _nameQuery.InstallFrameworkStyleDefaults(
+            [FrameworkStyleDefaults.FilePickerEditFlexGrow, FrameworkStyleDefaults.FilePickerEditMinWidth], discoverLayoutProperties: true);
+        _nameQuery.OwnerTextChanged += (_, _) => _browser.SetNameQuery(_nameQuery.Text);
+        searchRow.AddChild(_nameQuery);
 
         var nameRow = Row();
-        nameRow.Add(new Label { Text = "File name" });
-        _fileName = new TextBox { Placeholder = "File name" };
+        nameRow.AddChild(new Label { Text = "File name" });
+        _fileName = new TextBox(_contentRoot) { Placeholder = "File name" };
         _fileName.AddClass("gubb-file-picker-edit");
-        _fileName.TextChanged += OnFileNameChanged;
-        nameRow.Add(_fileName);
-        nameRow.Add(new Label { Text = "File type" });
+        _fileName.InstallFrameworkStyleDefaults(
+            [FrameworkStyleDefaults.FilePickerEditFlexGrow, FrameworkStyleDefaults.FilePickerEditMinWidth], discoverLayoutProperties: true);
+        _fileName.OwnerTextChanged += OnFileNameChanged;
+        nameRow.AddChild(_fileName);
+        nameRow.AddChild(new Label { Text = "File type" });
         _filter = new DropDownList(_filters.Select(filter => new DropDownOption(filter.Label, filter.Label)),
             selectedIndex: _allFilesFilterIndex);
         _filter.AddClass("gubb-file-picker-filter");
-        _filter.SelectionChanged += (_, _) => OnFilterChanged();
-        nameRow.Add(_filter);
+        _filter.InstallFrameworkStyleDefaults(
+            [FrameworkStyleDefaults.FilePickerFilterWidth, FrameworkStyleDefaults.FilePickerFilterMinWidth,
+                FrameworkStyleDefaults.FilePickerFilterFlexShrink], discoverLayoutProperties: true);
+        _filter.OwnerSelectionChanged += (_, _) => OnFilterChanged();
+        nameRow.AddChild(_filter);
 
         _status = new Label { Text = "Choose a folder." };
         _status.AddClass("gubb-file-picker-status");
+        _status.InstallFrameworkStyleDefaults(
+            [FrameworkStyleDefaults.FilePickerStatusDisplay, FrameworkStyleDefaults.FilePickerStatusMinHeight,
+                FrameworkStyleDefaults.FilePickerStatusMaxHeight, FrameworkStyleDefaults.FilePickerStatusOverflowWrap],
+            discoverLayoutProperties: true);
         _browser.StatusChanged += message => _status.Text = message;
-        var actionRow = Row();
+        var actionRow = Row(FrameworkStyleDefaults.FilePickerActionsJustifyContent);
         actionRow.AddClass("gubb-file-picker-actions");
         _newFolderButton = new Button("New folder");
-        _newFolderButton.Click += (_, _) => ShowNewFolderRow();
+        _newFolderButton.OwnerClick += (_, _) => ShowNewFolderRow();
         _acceptButton = new Button(acceptCaption);
         _acceptButton.IsEnabled = false;
-        _acceptButton.Click += (_, _) => AcceptCurrent();
+        _acceptButton.OwnerClick += (_, _) => AcceptCurrent();
         _cancelButton = new Button("Cancel");
-        _cancelButton.Click += (_, _) => _child?.RequestClose();
+        _cancelButton.OwnerClick += (_, _) => _child?.RequestClose();
         _testingButtons = [.. _browser.TestingButtons, _acceptButton, _cancelButton];
         _newFolderRow = Row();
         _newFolderRow.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
-        _newFolderName = new TextBox { Placeholder = "Folder name" };
+        _newFolderName = new TextBox(_contentRoot) { Placeholder = "Folder name" };
         _newFolderName.AddClass("gubb-file-picker-edit");
+        _newFolderName.InstallFrameworkStyleDefaults(
+            [FrameworkStyleDefaults.FilePickerEditFlexGrow, FrameworkStyleDefaults.FilePickerEditMinWidth], discoverLayoutProperties: true);
         _createFolderButton = new Button("Create");
-        _createFolderButton.Click += (_, _) => BeginCreateFolder();
+        _createFolderButton.OwnerClick += (_, _) => BeginCreateFolder();
         _cancelFolderButton = new Button("Cancel");
-        _cancelFolderButton.Click += (_, _) => HideNewFolderRow();
-        _newFolderRow.Add(new Label { Text = "New folder" });
-        _newFolderRow.Add(_newFolderName);
-        _newFolderRow.Add(_createFolderButton);
-        _newFolderRow.Add(_cancelFolderButton);
-        if (mode == UiFilePickerMode.SaveAs) actionRow.Add(_newFolderButton);
-        actionRow.Add(_acceptButton);
-        actionRow.Add(_cancelButton);
+        _cancelFolderButton.OwnerClick += (_, _) => HideNewFolderRow();
+        _newFolderRow.AddChild(new Label { Text = "New folder" });
+        _newFolderRow.AddChild(_newFolderName);
+        _newFolderRow.AddChild(_createFolderButton);
+        _newFolderRow.AddChild(_cancelFolderButton);
+        if (mode == UiFilePickerMode.SaveAs) actionRow.AddChild(_newFolderButton);
+        actionRow.AddChild(_acceptButton);
+        actionRow.AddChild(_cancelButton);
 
-        _contentRoot.Add(_places.Element);
-        _contentRoot.Add(searchRow);
-        _contentRoot.Add(_browser);
-        _contentRoot.Add(nameRow);
-        _contentRoot.Add(_status);
-        if (mode == UiFilePickerMode.SaveAs) _contentRoot.Add(_newFolderRow);
-        _contentRoot.Add(actionRow);
+        _contentRoot.AddChild(_places.Element);
+        _contentRoot.AddChild(searchRow);
+        _contentRoot.AddChild(_browser);
+        _contentRoot.AddChild(nameRow);
+        _contentRoot.AddChild(_status);
+        if (mode == UiFilePickerMode.SaveAs) _contentRoot.AddChild(_newFolderRow);
+        _contentRoot.AddChild(actionRow);
         Content = UiContent.Automatic(_root);
     }
 
@@ -195,6 +224,11 @@ internal sealed class UiFilePickerBrowser : IDisposable
     internal long SelectionRevision => _selectionRevision;
     internal bool IsCurrentFor(UiWindow child) => !_disposed && !_browsingStopped &&
         ReferenceEquals(_child, child) && !_childRetired;
+    internal UiFileBrowserSelectionSnapshot? CaptureMultipleSelectionSnapshot() =>
+        _multipleSelection ? _browser.CaptureMultipleSelectionSnapshot() : null;
+    internal bool IsCurrentMultipleSelectionSnapshot(UiFileBrowserSelectionSnapshot snapshot) =>
+        _multipleSelection && _child is { } child && _isCurrentRequest(this, child) &&
+        _browser.IsCurrentMultipleSelectionSnapshot(snapshot, child);
     internal TextBox FileNameControl => _fileName;
     internal TextBox LocationControl => _browser.Location;
     internal IReadOnlyList<Button> TestingButtons => _testingButtons;
@@ -216,10 +250,12 @@ internal sealed class UiFilePickerBrowser : IDisposable
         }
         child.Closing += OnChildClosing;
         child.Closed += OnChildClosed;
-        child.BindPickerEnterHandler(() => OnEnter(child));
-        child.BindPickerHistoryHandler(HandleHistoryShortcut);
-        child.BindPickerEditShortcutHandler(letter => FocusLocation(child));
-        child.BindPickerInputObservers(_browser.OnPointerTargetObserved, _browser.OnPointerMoved, _browser.ClearPendingActivation);
+        _compositionEnterHandler = () => OnEnter(child);
+        _browser.BindCompositionEnterHandler(_compositionEnterHandler);
+        _historyShortcutHandler = HandleHistoryShortcut;
+        _editShortcutHandler = HandleEditShortcut;
+        child.BindPickerHistoryHandler(_historyShortcutHandler);
+        child.BindPickerEditShortcutHandler(_editShortcutHandler);
         string initial = _startDirectory ?? _rememberedStartDirectory ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         bool initialPathIsValid = !string.IsNullOrWhiteSpace(initial);
         _browser.Attach(child, initial, initialPathIsValid);
@@ -300,12 +336,22 @@ internal sealed class UiFilePickerBrowser : IDisposable
         _browser.NavigateHistory(_history[target]);
     }
 
-    private bool HandleHistoryShortcut(bool backward)
+    private bool HandleHistoryShortcut(bool backward, UiKeyModifiers modifiers, bool repeat)
     {
+        if (repeat || modifiers != UiKeyModifiers.Alt || _child is not { } child || !IsCurrentFor(child)) return false;
         bool wasPending = _browser.NavigationPending;
         if (backward) NavigateBack();
         else NavigateForward();
         return !wasPending && _browser.NavigationPending;
+    }
+
+    private bool HandleEditShortcut(char letter, UiKeyModifiers modifiers, bool repeat)
+    {
+        char key = char.ToUpperInvariant(letter);
+        if (!(key == 'L' && modifiers == UiKeyModifiers.Control || key == 'D' && modifiers == UiKeyModifiers.Alt) ||
+            _child is not { } child || !IsCurrentFor(child)) return false;
+        if (repeat) return true;
+        return FocusLocation(child);
     }
 
     private void UpdateHistoryAvailability() => _browser.SetHistoryAvailability(_historyCursor > 0,
@@ -355,10 +401,18 @@ internal sealed class UiFilePickerBrowser : IDisposable
         _placesResolutionCancellation?.Cancel();
         _placesResolutionCancellation?.Dispose();
         _placesResolutionCancellation = null;
-        _child?.ClearPickerEnterHandler();
-        _child?.ClearPickerHistoryHandler();
-        _child?.ClearPickerEditShortcutHandler();
-        _child?.ClearPickerInputObservers();
+        if (_child is { } child)
+        {
+            if (_historyShortcutHandler is { } historyHandler) child.ClearPickerHistoryHandler(historyHandler);
+            if (_editShortcutHandler is { } editHandler) child.ClearPickerEditShortcutHandler(editHandler);
+        }
+        _historyShortcutHandler = null;
+        _editShortcutHandler = null;
+        if (_compositionEnterHandler is { } enterHandler)
+        {
+            _browser.ClearCompositionEnterHandler(enterHandler);
+            _compositionEnterHandler = null;
+        }
         Interlocked.Exchange(ref _iconCallbacksEnabled, 0);
         _browser.StopBrowsing();
         _iconSession?.Dispose();
@@ -546,18 +600,41 @@ internal sealed class UiFilePickerBrowser : IDisposable
         if (_disposed || _browsingStopped || child.IsPickerActivationBlocked) return false;
         var focus = child.CapturePickerInputFocus();
         if (focus.Control is TextBox textBox && textBox.IsAttached && textBox.AttachmentVersion == focus.AttachmentVersion &&
+            child.IsPickerFocusCurrent(textBox, focus.AttachmentVersion, focus.FocusRevision) &&
             ReferenceEquals(textBox, _fileName))
         {
             AcceptCurrent();
             return true;
         }
         if (focus.Control is TextBox folderBox && folderBox.IsAttached && folderBox.AttachmentVersion == focus.AttachmentVersion &&
+            child.IsPickerFocusCurrent(folderBox, focus.AttachmentVersion, focus.FocusRevision) &&
             ReferenceEquals(folderBox, _newFolderName))
         {
             BeginCreateFolder();
             return true;
         }
         return _browser.HandleEnter(child);
+    }
+
+    private bool HandleOwnedEnter(ControlCoordinator root, Control focusedPart, EditorKey key, bool repeat,
+        bool shift, bool control, bool alt, bool super)
+    {
+        if (key != EditorKey.Enter || repeat || shift || control || alt || super ||
+            !ReferenceEquals(focusedPart, _fileName) && !ReferenceEquals(focusedPart, _newFolderName) ||
+            _child is not { } child || !IsCurrentFor(child) || child.IsPickerActivationBlocked || child.HasEnterShortcutReleaseDebt) return false;
+        var focus = child.CapturePickerInputFocus();
+        if (!ReferenceEquals(focus.Control, focusedPart) || focusedPart.IsDisposed || !focusedPart.IsAttached ||
+            focus.AttachmentVersion != focusedPart.AttachmentVersion ||
+            !child.IsPickerFocusCurrent(focusedPart, focus.AttachmentVersion, focus.FocusRevision)) return false;
+        using var operation = child.EnterNativeOperation();
+        return OnEnter(child);
+    }
+
+    private sealed class PickerInputOwner(UiFilePickerBrowser browser) : UiElement
+    {
+        internal override bool HandleFocusedKey(ControlCoordinator root, Control focusedPart, EditorKey key, bool repeat,
+            bool shift, bool control, bool alt, bool super, bool shortcut) =>
+            browser.HandleOwnedEnter(root, focusedPart, key, repeat, shift, control, alt, super);
     }
 
     private bool FocusLocation(UiWindow child)
@@ -579,7 +656,7 @@ internal sealed class UiFilePickerBrowser : IDisposable
         string extension = Path.GetExtension(fileName);
         int stemLength = fileName.Length - extension.Length;
         if (extension.Length == 0 || stemLength <= 0) return fileName.Length;
-        int alignedLength = TextEditor.SnapBoundary(fileName, stemLength);
+        int alignedLength = TextBoundary.SnapBoundary(fileName, stemLength);
         return alignedLength > 0 && alignedLength < fileName.Length ? alignedLength : fileName.Length;
     }
 
@@ -773,10 +850,14 @@ internal sealed class UiFilePickerBrowser : IDisposable
         if (cancellation is not null) ReleaseFolderCreationCancellation(cancellation, cancel: true);
     }
 
-    private static UiElement Row()
+    private static UiElement Row(params IStyleDeclaration[] additionalDefaults)
     {
         var row = new UiElement { Tag = "div" };
         row.AddClass("gubb-file-picker-row");
+        row.InstallFrameworkStyleDefaults(
+            [FrameworkStyleDefaults.FilePickerRowDisplay, FrameworkStyleDefaults.FilePickerRowDirection,
+                FrameworkStyleDefaults.FilePickerRowFlexShrink, FrameworkStyleDefaults.FilePickerRowGap,
+                FrameworkStyleDefaults.FilePickerRowAlignItems, .. additionalDefaults], discoverLayoutProperties: true);
         return row;
     }
 }

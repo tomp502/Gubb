@@ -33,7 +33,8 @@ internal sealed unsafe class VulkanDrawPipelines : IDisposable
 
     private void Create()
     {
-        var pushConstants = new PushConstantRange(ShaderStageFlags.VertexBit, 0, (uint)sizeof(VulkanPaintResources.RectangleConstants));
+        var pushConstants = new PushConstantRange(ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit,
+            0, (uint)sizeof(VulkanPaintResources.RectangleConstants));
         DescriptorSetLayout atlasLayout = _atlasLayout;
         var layout = new PipelineLayoutCreateInfo
         {

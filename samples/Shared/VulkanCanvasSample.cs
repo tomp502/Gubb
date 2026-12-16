@@ -1,5 +1,6 @@
 using Gubb.Controls;
 using Gubb.Hosting.Vulkan;
+using Gubb.Layout;
 using Gubb.Ui;
 using Gubb.Playground.Shared;
 using Silk.NET.Vulkan;
@@ -9,7 +10,7 @@ namespace Gubb.Playground;
 internal sealed class VulkanCanvasSample
 {
     private readonly VulkanCanvasControl _canvas;
-    private readonly TextBox _notes = new() { Placeholder = "Ordinary Gubb TextBox" };
+    private readonly TextBox _notes = new() { Placeholder = "Scene notes" };
     private readonly Button _sceneButton = new("Shift");
     private readonly Button _slowButton = new("Slow: off");
     private readonly Label _details;
@@ -22,9 +23,17 @@ internal sealed class VulkanCanvasSample
     {
         _startClipped = startClipped;
         int uiThread = Environment.CurrentManagedThreadId;
+        _notes.Id = "vulkan-canvas-notes";
+        _notes.LocalStyle.Set(LayoutProperties.PaddingLeft, 10d);
+        _notes.LocalStyle.Set(LayoutProperties.PaddingRight, 10d);
+        _sceneButton.Id = "vulkan-canvas-shift";
         var scene = new CanvasTriangleScene(uiThread);
         _canvas = new VulkanCanvasControl(scene.Create, scene.Draw, scene.Release);
-        _details = new Label { Text = $"UI thread {uiThread}. The canvas owns its pipeline per Vulkan generation." };
+        _details = new Label
+        {
+            Id = "vulkan-canvas-status",
+            Text = "Shift moves the triangle; Reset returns it to the starting position."
+        };
         _sceneButton.Click += (_, _) =>
         {
             if (_startClipped && !_canvasRevealed)
@@ -35,6 +44,7 @@ internal sealed class VulkanCanvasSample
             }
             bool shifted = scene.ToggleScene();
             _sceneButton.Caption = shifted ? "Reset" : "Shift";
+            _details.Text = shifted ? "Triangle shifted to the right." : "Triangle returned to its starting position.";
         };
         if (_startClipped) _sceneButton.Caption = "Reveal";
         _slowButton.Click += (_, _) =>
@@ -42,11 +52,11 @@ internal sealed class VulkanCanvasSample
             bool slow = scene.ToggleSlowDraw();
             _slowButton.Caption = slow ? "Slow: on" : "Slow: off";
         };
-        Root.Add(_notes);
-        Root.Add(_sceneButton);
-        Root.Add(_slowButton);
-        Root.Add(_details);
-        Root.Add(_canvas);
+        Root.AddChild(_notes);
+        Root.AddChild(_sceneButton);
+        Root.AddChild(_slowButton);
+        Root.AddChild(_details);
+        Root.AddChild(_canvas);
         Console.WriteLine($"Vulkan canvas proof UI thread: {uiThread}.");
     }
 

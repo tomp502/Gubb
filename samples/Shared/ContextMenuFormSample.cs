@@ -35,14 +35,14 @@ internal sealed class ContextMenuFormSample : IDisposable
     internal Label Status => _status;
     internal IReadOnlyList<ControlPlacement> InitialPlacements { get; }
     internal IReadOnlyList<UiMenuItem> Actions => Array.AsReadOnly<UiMenuItem>([
-        MenuAction("Update status", () => SetStatus($"Menu action invoked {++_count} time(s)."), first: true) with { IsChecked = _checkedChoice },
+        MenuAction("Update status", () => SetStatus($"Menu action invoked {++_count} time(s)."), first: true) with { IsChecked = _checkedChoice, IsCheckable = true },
         new UiMenuSeparator() with { Label = "ignored", Enabled = true },
         new UiSubmenu("Status and count", _actionMode != 2, Array.AsReadOnly<UiMenuItem>([
-            MenuAction("Update status", () => SetStatus($"Menu action invoked {++_count} time(s)."), first: true) with { IsChecked = _checkedChoice },
+            MenuAction("Update status", () => SetStatus($"Menu action invoked {++_count} time(s)."), first: true) with { IsChecked = _checkedChoice, IsCheckable = true },
             new UiMenuSeparator(),
             new UiMenuSeparator(),
-            MenuAction("Checked choice (callback leaves it unchanged)", () => SetStatus($"Checked choice remains {(_checkedChoice ? "checked" : "unchecked")}.")) with { IsChecked = _checkedChoice },
-            MenuAction("Toggle sample checked choice", () => { _checkedChoice = !_checkedChoice; SetStatus("Sample checked choice changed; reopen the menu to see it."); }) with { IsChecked = _checkedChoice },
+            MenuAction("Checked choice (callback leaves it unchanged)", () => SetStatus($"Checked choice remains {(_checkedChoice ? "checked" : "unchecked")}.")) with { IsChecked = _checkedChoice, IsCheckable = true },
+            MenuAction("Toggle sample checked choice", () => { _checkedChoice = !_checkedChoice; SetStatus("Sample checked choice changed; reopen the menu to see it."); }) with { IsChecked = _checkedChoice, IsCheckable = true },
             MenuAction("Show current action count", () => SetStatus($"Menu actions invoked {_count} time(s).")),
             MenuAction("Record a sample change", () => SetStatus($"Sample change recorded {++_count} time(s).")),
             MenuAction("Reset action count", () => { _count = 0; SetStatus("Menu action count reset."); }),
@@ -106,9 +106,9 @@ internal sealed class ContextMenuFormSample : IDisposable
             _fileHeader = new Button("File");
             _editHeader = new Button("Edit");
             _viewHeader = new Button("View");
-            Root.Add(_fileHeader);
-            Root.Add(_editHeader);
-            Root.Add(_viewHeader);
+            Root.AddChild(_fileHeader);
+            Root.AddChild(_editHeader);
+            Root.AddChild(_viewHeader);
         }
         if (shortInitial)
         {
@@ -116,13 +116,13 @@ internal sealed class ContextMenuFormSample : IDisposable
             _status.Id = "menu-status";
             _target.Id = "menu-target";
         }
-        Root.Add(_status);
-        Root.Add(_target);
-        Root.Add(_restore);
+        Root.AddChild(_status);
+        Root.AddChild(_target);
+        Root.AddChild(_restore);
         if (_includeEditorViews)
         {
-            Root.Add(_firstEditor);
-            Root.Add(_secondEditor);
+            Root.AddChild(_firstEditor);
+            Root.AddChild(_secondEditor);
         }
         _target.Click += (_, _) =>
         {
@@ -134,8 +134,8 @@ internal sealed class ContextMenuFormSample : IDisposable
         {
             if (!ReferenceEquals(_target.Parent, _targetContainer))
             {
-                (_target.Parent as UiElement)?.Remove(_target);
-                _targetContainer.Add(_target);
+                (_target.Parent as UiElement)?.RemoveChild(_target);
+                _targetContainer.AddChild(_target);
             }
             SetStatus("Target restored.");
         };
@@ -156,7 +156,7 @@ internal sealed class ContextMenuFormSample : IDisposable
         new UiMenuAction("Undo sample change", true, () => SetStatus("There is no sample change to undo.")),
         new UiMenuAction("Redo sample change", true, () => SetStatus("There is no sample change to redo.")),
         new UiMenuSeparator(),
-        new UiMenuAction("Toggle checked choice", true, () => { _checkedChoice = !_checkedChoice; SetStatus("Checked choice changed; reopen the menu to see it."); }) { IsChecked = _checkedChoice }]);
+        new UiMenuAction("Toggle checked choice", true, () => { _checkedChoice = !_checkedChoice; SetStatus("Checked choice changed; reopen the menu to see it."); }) { IsChecked = _checkedChoice, IsCheckable = true }]);
 
     private IReadOnlyList<UiMenuItem> ViewItems() => Array.AsReadOnly<UiMenuItem>([
         new UiMenuAction("Show action count", true, () => SetStatus($"Menu actions invoked {_count} time(s).")),
@@ -201,15 +201,15 @@ internal sealed class ContextMenuFormSample : IDisposable
     {
         if (!TargetAvailable)
         {
-            (_target.Parent as UiElement)?.Remove(_target);
-            _targetContainer.Add(_target);
+            (_target.Parent as UiElement)?.RemoveChild(_target);
+            _targetContainer.AddChild(_target);
         }
         SetStatus("Target restored.");
     }
 
     private void RemoveTarget()
     {
-        (_target.Parent as UiElement)?.Remove(_target);
+        (_target.Parent as UiElement)?.RemoveChild(_target);
         SetStatus("Target removed; menu closed safely.");
     }
 

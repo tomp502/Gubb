@@ -22,8 +22,8 @@ public sealed class DatePickerOwnerRemovalCoverageTests
         editor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(220));
         editor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(80));
         var picker = Picker();
-        root.Add(editor);
-        root.Add(picker);
+        root.AddChild(editor);
+        root.AddChild(picker);
         using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
         coordinator.Update(Content);
         Assert.That(coordinator.SetKeyboardTarget(picker.Part), Is.True);
@@ -32,7 +32,7 @@ public sealed class DatePickerOwnerRemovalCoverageTests
         Assert.That(session.IsOpen, Is.True);
         Assert.That(coordinator.CaptureMenuInputState().KeyboardFocused, Is.False);
 
-        Assert.That(root.Remove(picker), Is.True);
+        Assert.That(root.RemoveChild(picker), Is.True);
         Assert.That(session.Observe(context), Is.False);
         coordinator.Update(Content);
 
@@ -50,8 +50,8 @@ public sealed class DatePickerOwnerRemovalCoverageTests
         using var root = new UiRoot();
         var removedPicker = Picker();
         var currentPicker = Picker();
-        root.Add(removedPicker);
-        root.Add(currentPicker);
+        root.AddChild(removedPicker);
+        root.AddChild(currentPicker);
         using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
         coordinator.Update(Content);
         Assert.That(coordinator.SetKeyboardTarget(removedPicker.Part), Is.True);
@@ -60,7 +60,7 @@ public sealed class DatePickerOwnerRemovalCoverageTests
         DropDownOpenRequest oldRequest = oldSession.Request!;
         Assert.That(oldSession.IsOpen, Is.True);
 
-        Assert.That(root.Remove(removedPicker), Is.True);
+        Assert.That(root.RemoveChild(removedPicker), Is.True);
         Assert.That(oldSession.Observe(oldContext), Is.False);
         Assert.That(oldSession.IsOpen, Is.False);
         coordinator.Update(Content);
@@ -77,6 +77,73 @@ public sealed class DatePickerOwnerRemovalCoverageTests
             Assert.That(coordinator.CaptureMenuInputState().KeyboardFocused, Is.True);
             Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(currentPicker.Part));
         }
+    }
+
+    [Test]
+    public void RootDatePickerSpaceOpensAndCancelsWhileDeleteClearsOnlyOnce()
+    {
+        DateOnly initial = new(2026, 11, 3);
+        using var root = new UiRoot();
+        DatePicker picker = Picker();
+        root.AddChild(picker);
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
+        coordinator.Update(Content);
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(picker.Part), Is.True);
+        var changes = new List<CalendarSelectionChangedEventArgs>();
+        picker.SelectionChanged += (_, change) => changes.Add(change);
+
+        Assert.That(coordinator.RouteClosedDropDownKey(DropDownKey.Space, repeat: true,
+            shift: false, control: false, alt: false, super: false, out bool repeatedActivation), Is.True);
+        Assert.That(repeatedActivation, Is.True);
+        Assert.That(coordinator.TakeDropDownOpenRequest(), Is.Null);
+        Assert.That(coordinator.RouteClosedDropDownKey(DropDownKey.Space, repeat: false,
+            shift: false, control: true, alt: false, super: false, out bool modifiedActivation), Is.False);
+        Assert.That(modifiedActivation, Is.False);
+        Assert.That(coordinator.TakeDropDownOpenRequest(), Is.Null);
+
+        Assert.That(coordinator.RouteClosedDropDownKey(DropDownKey.Space, repeat: false,
+            shift: false, control: false, alt: false, super: false, out bool activation), Is.True);
+        Assert.That(activation, Is.True);
+        DropDownOpenRequest? request = coordinator.TakeDropDownOpenRequest();
+        Assert.That(request, Is.Not.Null);
+        Assert.That(request!.Owner, Is.SameAs(picker));
+        Assert.That(request.FocusTarget, Is.SameAs(picker.Part));
+        Assert.That(coordinator.IsDropDownRequestCurrent(request), Is.True);
+        using var session = new DatePickerSession(request, null, MeasureText, static () => { });
+        DropDownOperationContext context = new(coordinator, Content, true, 1,
+            static () => new(true, true, true, false, false, true, 1),
+            () => coordinator.Update(Content), static () => { }, static () => { }, static () => { });
+        Assert.That(session.TryOpen(context), Is.EqualTo(DropDownOpenResult.Opened));
+        Assert.That(session.RouteKey(context, DropDownKey.Escape, repeat: false,
+            shift: false, control: false, alt: false, super: false).Route,
+            Is.EqualTo(DatePickerRoute.Cancel));
+        session.Dismiss(context, restoreFocus: true);
+
+        Assert.That(session.IsOpen, Is.False);
+        Assert.That(picker.SelectedDate, Is.EqualTo(initial));
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(picker.Part));
+        Assert.That(changes, Is.Empty);
+
+        Assert.That(coordinator.RouteClosedDropDownKey(DropDownKey.Delete, repeat: true,
+            shift: false, control: false, alt: false, super: false, out bool repeatedDelete), Is.False);
+        Assert.That(repeatedDelete, Is.False);
+        Assert.That(coordinator.RouteClosedDropDownKey(DropDownKey.Delete, repeat: false,
+            shift: false, control: true, alt: false, super: false, out bool modifiedDelete), Is.False);
+        Assert.That(modifiedDelete, Is.False);
+        Assert.That(picker.SelectedDate, Is.EqualTo(initial));
+        Assert.That(changes, Is.Empty);
+
+        Assert.That(coordinator.RouteClosedDropDownKey(DropDownKey.Delete, repeat: false,
+            shift: false, control: false, alt: false, super: false, out bool cleared), Is.True);
+        Assert.That(cleared, Is.False);
+        Assert.That(picker.SelectedDate, Is.Null);
+        Assert.That(changes.Select(change => (change.OldDate, change.NewDate)),
+            Is.EqualTo(new[] { ((DateOnly?)initial, (DateOnly?)null) }));
+        _ = coordinator.RouteClosedDropDownKey(DropDownKey.Delete, repeat: false,
+            shift: false, control: false, alt: false, super: false, out _);
+        Assert.That(picker.SelectedDate, Is.Null);
+        Assert.That(changes, Has.Count.EqualTo(1));
     }
 
     private static DatePicker Picker()

@@ -1,5 +1,6 @@
 using Gubb.Controls;
 using Gubb.Ui;
+using System.Runtime.ExceptionServices;
 
 namespace Gubb.Hosting;
 
@@ -13,14 +14,16 @@ public sealed partial class UiWindow
     private Control? _ownerModalRestoreFocus;
     private long _ownerModalRestoreAttachment;
     private bool _ownerModalRestorePending;
+    private bool _ownerModalRestorePreserveCurrentFocus;
     private (OwnerModalTestingRole Role, long Revision, nint Handle)? _verifiedOwnerModalTestingRetirement;
     internal long OwnerModalInputRevision { get; private set; }
 
-    private sealed class OwnerModalReservation(OwnerModalTestingRole testingRole,
-        Action<UiWindow, OwnerModalChildRetirement>? onRetired)
+    private sealed class OwnerModalReservation(OwnerModalTestingRole? testingRole,
+        Action<UiWindow, OwnerModalChildRetirement>? onRetired, OwnerModalFormSession? formSession = null)
     {
-        internal OwnerModalTestingRole TestingRole { get; } = testingRole;
+        internal OwnerModalTestingRole? TestingRole { get; } = testingRole;
         internal Action<UiWindow, OwnerModalChildRetirement>? OnRetired { get; } = onRetired;
+        internal OwnerModalFormSession? FormSession { get; } = formSession;
         internal UiWindow? Child { get; set; }
         internal bool Started { get; set; }
     }
@@ -45,7 +48,14 @@ public sealed partial class UiWindow
             ReferenceEquals(current.Owner, this))
         {
             child = current;
-            role = reservation.TestingRole;
+            if (reservation.TestingRole is not { } testingRole)
+            {
+                child = null!;
+                role = default;
+                revision = OwnerModalInputRevision;
+                return false;
+            }
+            role = testingRole;
             revision = OwnerModalInputRevision;
             return true;
         }
@@ -74,6 +84,124 @@ public sealed partial class UiWindow
     internal bool HasOwnerModalTestingReservation
     {
         get { VerifyOwnerThread(); return _ownerModalReservation is not null; }
+    }
+
+    internal TResult RunOwnedNativeModal<TResult>(Func<TResult> show, Action cancel,
+        Func<bool> isEnabled, Action<bool> setEnabled)
+    {
+        ArgumentNullException.ThrowIfNull(show);
+        ArgumentNullException.ThrowIfNull(cancel);
+        ArgumentNullException.ThrowIfNull(isEnabled);
+        ArgumentNullException.ThrowIfNull(setEnabled);
+        VerifyOpen();
+        if (_context.IsRetained || _context.FormOpeningCancelled || _geometry is null ||
+            _coordinator is null || _interactionsStopped || IsNativePickerAdmissionBlocked)
+            throw new InvalidOperationException("A native modal operation cannot start while the owner is unavailable or another input operation is active.");
+
+        ControlCoordinator coordinator = _coordinator;
+        var reservation = new OwnerModalReservation(null, null);
+        Action? nativeClosing = null;
+        bool showActive = false;
+        bool initiallyEnabled = false;
+        Exception? cancelFailure = null;
+        Exception? failure = null;
+        TResult result = default!;
+
+        bool Current() => ReferenceEquals(_ownerModalReservation, reservation) &&
+            ReferenceEquals(_coordinator, coordinator) && _state == UiWindowState.Open &&
+            !_context.IsRetained && !_context.FormOpeningCancelled && !_interactionsStopped &&
+            ReferenceEquals(_nativeClosing, nativeClosing);
+
+        nativeClosing = () =>
+        {
+            if (!showActive) return;
+            showActive = false;
+            try { cancel(); }
+            catch (Exception error) { cancelFailure = Combine(cancelFailure, error); }
+        };
+
+        Operation operation = EnterNativeOperation();
+
+        try
+        {
+            _ownerModalReservation = reservation;
+            OwnerModalInputRevision = unchecked(OwnerModalInputRevision + 1);
+            _ownerModalRestoreFocus = null;
+            _ownerModalRestoreAttachment = 0;
+            _ownerModalRestorePending = false;
+            _ownerModalRestorePreserveCurrentFocus = false;
+
+            RegisterNativeClosing(nativeClosing);
+
+            var focus = coordinator.CaptureKeyboardFocus();
+            if (!Current()) throw new InvalidOperationException("The owner changed while preparing the native modal operation.");
+            _ownerModalRestoreFocus = focus.Control;
+            _ownerModalRestoreAttachment = focus.AttachmentVersion;
+
+            CancelMiddleClickGesture();
+            if (!Current()) throw new InvalidOperationException("The owner changed while preparing the native modal operation.");
+            coordinator.InvalidatePendingEditorClipboardRead();
+            RetireToolTipForInput();
+            if (!Current()) throw new InvalidOperationException("The owner changed while preparing the native modal operation.");
+            CancelMenuInput(restoreFocus: false);
+            if (!Current()) throw new InvalidOperationException("The owner changed while preparing the native modal operation.");
+            coordinator.CancelInput(cancelDrag: false);
+            if (!Current()) throw new InvalidOperationException("The owner changed while preparing the native modal operation.");
+            _dragDrop.Cancel(DragCompletionReason.CompetingInput);
+            if (!Current()) throw new InvalidOperationException("The owner changed while preparing the native modal operation.");
+
+            initiallyEnabled = isEnabled();
+            if (initiallyEnabled)
+            {
+                setEnabled(false);
+                if (!Current() || isEnabled())
+                    throw new InvalidOperationException("The native owner could not be disabled for the modal operation.");
+            }
+
+            showActive = true;
+            result = show();
+            showActive = false;
+            if (cancelFailure is not null) failure = cancelFailure;
+        }
+        catch (Exception error)
+        {
+            showActive = false;
+            failure = Combine(failure, error);
+            if (cancelFailure is not null) failure = Combine(failure, cancelFailure);
+        }
+        finally
+        {
+            showActive = false;
+            try { UnregisterNativeClosing(nativeClosing!); }
+            catch (Exception error) { failure = Combine(failure, error); }
+
+            if (ReferenceEquals(_ownerModalReservation, reservation) &&
+                _state == UiWindowState.Open && initiallyEnabled)
+            {
+                try
+                {
+                    if (!isEnabled())
+                    {
+                        setEnabled(true);
+                        if (_state == UiWindowState.Open && ReferenceEquals(_ownerModalReservation, reservation) && !isEnabled())
+                            throw new InvalidOperationException("The native owner could not be re-enabled after the modal operation.");
+                    }
+                }
+                catch (Exception error) { failure = Combine(failure, error); }
+            }
+
+            if (ReferenceEquals(_ownerModalReservation, reservation))
+            {
+                try { ClearOwnerModalReservation(reservation, restoreFocus: true, preserveCurrentFocus: true); }
+                catch (Exception error) { failure = Combine(failure, error); }
+            }
+
+            try { operation.Dispose(); }
+            catch (Exception error) { failure = Combine(failure, error); }
+        }
+
+        if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
+        return result;
     }
 
     // The callback runs after normal unlink, or once the host can no longer retire the child.
@@ -106,6 +234,7 @@ public sealed partial class UiWindow
             _ownerModalRestoreFocus = null;
             _ownerModalRestoreAttachment = 0;
             _ownerModalRestorePending = false;
+            _ownerModalRestorePreserveCurrentFocus = false;
             coordinator.InvalidatePendingEditorClipboardRead();
             RetireToolTipForInput();
             if (!Current()) return null;
@@ -132,6 +261,7 @@ public sealed partial class UiWindow
             _ownerModalRestoreFocus = focus.Control;
             _ownerModalRestoreAttachment = focus.AttachmentVersion;
             _ownerModalRestorePending = false;
+            _ownerModalRestorePreserveCurrentFocus = false;
             reservation.Started = true;
             started = true;
             return child;
@@ -149,18 +279,20 @@ public sealed partial class UiWindow
         }
     }
 
-    internal void OnOwnedWindowRetired(UiWindow child)
+    internal void OnOwnedWindowRetired(UiWindow child, bool retirementSucceeded)
     {
         if (_ownerModalReservation is { } reservation && ReferenceEquals(reservation.Child, child))
         {
             bool normal = _state == UiWindowState.Open && !_context.IsRetained && !_context.FormOpeningCancelled;
             ClearOwnerModalReservation(reservation, restoreFocus: normal,
-                retirement: normal ? OwnerModalChildRetirement.Normal : OwnerModalChildRetirement.OwnerClosing);
+                retirement: normal ? OwnerModalChildRetirement.Normal : OwnerModalChildRetirement.OwnerClosing,
+                retirementSucceeded: retirementSucceeded);
         }
     }
 
     private void ClearOwnerModalReservation(OwnerModalReservation reservation, bool restoreFocus,
-        OwnerModalChildRetirement? retirement = null)
+        OwnerModalChildRetirement? retirement = null, bool retirementSucceeded = false,
+        bool preserveCurrentFocus = false)
     {
         if (!ReferenceEquals(_ownerModalReservation, reservation)) return;
         _ownerModalReservation = null;
@@ -169,6 +301,7 @@ public sealed partial class UiWindow
         _ownerModalRestoreFocus = null;
         _ownerModalRestoreAttachment = 0;
         _ownerModalRestorePending = false;
+        _ownerModalRestorePreserveCurrentFocus = false;
         if (restoreFocus && _state == UiWindowState.Open && !_context.IsRetained &&
             _coordinator is { } coordinator && IsFocusRequestHostEligible(coordinator))
         {
@@ -176,22 +309,31 @@ public sealed partial class UiWindow
             bool focused = Invoke(() => coordinator.SetKeyboardFocus(true));
             if (focused && revision == OwnerModalInputRevision && _ownerModalReservation is null &&
                 _state == UiWindowState.Open && !_context.IsRetained && ReferenceEquals(_coordinator, coordinator) &&
-                IsFocusRequestHostEligible(coordinator) && prior is not null && !prior.IsDisposed &&
-                prior.IsAttached && prior.AttachmentVersion == attachment)
-                Invoke(() => coordinator.TryRequestFocus(prior, () => revision == OwnerModalInputRevision &&
-                    _ownerModalReservation is null && IsFocusRequestHostEligible(coordinator)));
+                IsFocusRequestHostEligible(coordinator))
+            {
+                bool keepCurrentFocus = preserveCurrentFocus && HasDifferentEligibleFocus(coordinator, prior, attachment);
+                if (revision == OwnerModalInputRevision && _ownerModalReservation is null &&
+                    _state == UiWindowState.Open && !_context.IsRetained && ReferenceEquals(_coordinator, coordinator) &&
+                    IsFocusRequestHostEligible(coordinator) && !keepCurrentFocus && prior is not null && !prior.IsDisposed &&
+                    prior.IsAttached && prior.AttachmentVersion == attachment)
+                    Invoke(() => coordinator.TryRestoreKeyboardFocus(prior, attachment, () => revision == OwnerModalInputRevision &&
+                        _ownerModalReservation is null && IsFocusRequestHostEligible(coordinator)));
+            }
         }
         else if (restoreFocus && _state == UiWindowState.Open && !_context.IsRetained)
         {
             _ownerModalRestoreFocus = prior;
             _ownerModalRestoreAttachment = attachment;
             _ownerModalRestorePending = true;
+            _ownerModalRestorePreserveCurrentFocus = preserveCurrentFocus;
         }
         if (retirement is { } reason && reservation.Started && reservation.OnRetired is { } callback)
         {
             if (_context.IsRetained) callback(reservation.Child!, OwnerModalChildRetirement.ContextRetained);
             else Invoke(() => callback(reservation.Child!, reason));
         }
+        if (retirement is { } formReason && reservation.Child is not null && reservation.FormSession is { } formSession)
+            formSession.Retired(formReason != OwnerModalChildRetirement.Normal, retirementSucceeded);
     }
 
     internal void OwnerModalContextRetained()
@@ -208,15 +350,28 @@ public sealed partial class UiWindow
         Control? prior = _ownerModalRestoreFocus;
         long attachment = _ownerModalRestoreAttachment;
         long revision = OwnerModalInputRevision;
+        bool preserveCurrentFocus = _ownerModalRestorePreserveCurrentFocus;
         if (!Invoke(() => coordinator.SetKeyboardFocus(true))) return;
+        if (revision != OwnerModalInputRevision || _ownerModalReservation is not null || _state != UiWindowState.Open ||
+            _context.IsRetained || !ReferenceEquals(_coordinator, coordinator) || !IsFocusRequestHostEligible(coordinator)) return;
+        bool keepCurrentFocus = preserveCurrentFocus && HasDifferentEligibleFocus(coordinator, prior, attachment);
         if (revision != OwnerModalInputRevision || _ownerModalReservation is not null || _state != UiWindowState.Open ||
             _context.IsRetained || !ReferenceEquals(_coordinator, coordinator) || !IsFocusRequestHostEligible(coordinator)) return;
         _ownerModalRestoreFocus = null;
         _ownerModalRestoreAttachment = 0;
         _ownerModalRestorePending = false;
-        if (prior is not null && !prior.IsDisposed && prior.IsAttached && prior.AttachmentVersion == attachment)
-            Invoke(() => coordinator.TryRequestFocus(prior, () => revision == OwnerModalInputRevision &&
+        _ownerModalRestorePreserveCurrentFocus = false;
+        if (!keepCurrentFocus && prior is not null && !prior.IsDisposed && prior.IsAttached && prior.AttachmentVersion == attachment)
+            Invoke(() => coordinator.TryRestoreKeyboardFocus(prior, attachment, () => revision == OwnerModalInputRevision &&
                 _ownerModalReservation is null && IsFocusRequestHostEligible(coordinator)));
+    }
+
+    private static bool HasDifferentEligibleFocus(ControlCoordinator coordinator, Control? prior, long attachment)
+    {
+        var current = coordinator.CaptureKeyboardFocus();
+        return current.Control is { } control &&
+            (!ReferenceEquals(control, prior) || current.AttachmentVersion != attachment) &&
+            !control.IsDisposed && control.IsAttached && control.AttachmentVersion == current.AttachmentVersion;
     }
 
     private void ClearPendingOwnerModalFocus()
@@ -224,6 +379,7 @@ public sealed partial class UiWindow
         _ownerModalRestoreFocus = null;
         _ownerModalRestoreAttachment = 0;
         _ownerModalRestorePending = false;
+        _ownerModalRestorePreserveCurrentFocus = false;
     }
 
     internal bool CloseOwnerModalChildOnEscape(bool repeat, UiKeyModifiers modifiers)

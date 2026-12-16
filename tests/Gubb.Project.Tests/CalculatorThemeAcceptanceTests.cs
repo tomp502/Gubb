@@ -20,9 +20,8 @@ public sealed class CalculatorThemeAcceptanceTests
 {
     private static readonly (string Name, StyleSheet Sheet)[] ThemeCases =
     [
-        ("Gubb", SuppliedThemes.Gubb), ("GubbLight", SuppliedThemes.GubbLight),
-        ("GubbDark", SuppliedThemes.GubbDark), ("WinFormsLight", SuppliedThemes.WinFormsLight),
-        ("WinFormsDark", SuppliedThemes.WinFormsDark), ("WindowsXpBlue", SuppliedThemes.WindowsXpBlue),
+        ("GubbLight", SuppliedThemes.GubbLight), ("GubbDark", SuppliedThemes.GubbDark),
+        ("WindowsXpBlue", SuppliedThemes.WindowsXpBlue),
         ("Windows7", SuppliedThemes.Windows7)
     ];
 
@@ -30,10 +29,12 @@ public sealed class CalculatorThemeAcceptanceTests
     [TestCase("html", "Dark")]
     [TestCase("csharp", "Light")]
     [TestCase("csharp", "Dark")]
+    [TestCase("xaml", "Light")]
+    [TestCase("xaml", "Dark")]
     public void Calculator_startup_follows_system_appearance_and_keeps_label_and_button_text_readable(string ui, string appearance)
     {
         using var fixture = CalculatorFixture.Open(ui, appearance == "Dark" ? UiSystemAppearance.Dark : UiSystemAppearance.Light);
-        StyleSheet expected = appearance == "Dark" ? SuppliedThemes.WinFormsDark : SuppliedThemes.WinFormsLight;
+        StyleSheet expected = appearance == "Dark" ? SuppliedThemes.GubbDark : SuppliedThemes.GubbLight;
         Assert.That(fixture.Root.ThemeStyleSheets, Has.Count.EqualTo(1));
         Assert.That(fixture.Root.ThemeStyleSheets[0], Is.SameAs(expected), "The default context must select the OS appearance at first window open.");
         AssertReadable(fixture.Root, fixture.Display, fixture.Buttons, 420, 500, fixture.Window, fixture.Captures);
@@ -43,42 +44,44 @@ public sealed class CalculatorThemeAcceptanceTests
     [TestCase("html", "Dark")]
     [TestCase("csharp", "Light")]
     [TestCase("csharp", "Dark")]
-    public void Registered_F6_cycles_all_six_appearances_and_preserves_the_live_calculation(string ui, string appearance)
+    [TestCase("xaml", "Light")]
+    [TestCase("xaml", "Dark")]
+    public void Registered_F6_cycles_all_five_appearances_and_preserves_the_live_calculation(string ui, string appearance)
     {
         using var fixture = CalculatorFixture.Open(ui, appearance == "Dark" ? UiSystemAppearance.Dark : UiSystemAppearance.Light);
         bool dark = appearance == "Dark";
         StyleSheet[] themes = dark
-            ? [SuppliedThemes.WinFormsDark, SuppliedThemes.WindowsXpBlue, SuppliedThemes.Windows7,
-                SuppliedThemes.Gubb, SuppliedThemes.WinFormsLight, SuppliedThemes.WinFormsDark]
-            : [SuppliedThemes.WinFormsDark, SuppliedThemes.WinFormsDark, SuppliedThemes.WindowsXpBlue,
-                SuppliedThemes.Windows7, SuppliedThemes.Gubb, SuppliedThemes.WinFormsLight];
-        int[] indices = dark ? [2, 3, 4, 5, 0, 1] : [1, 2, 3, 4, 5, 0];
-        bool[] instrument = dark ? [true, false, false, false, false, false] : [false, true, false, false, false, false];
+            ? [SuppliedThemes.GubbDark, SuppliedThemes.WindowsXpBlue, SuppliedThemes.Windows7,
+                SuppliedThemes.GubbLight, SuppliedThemes.GubbDark]
+            : [SuppliedThemes.GubbDark, SuppliedThemes.GubbDark, SuppliedThemes.WindowsXpBlue,
+                SuppliedThemes.Windows7, SuppliedThemes.GubbLight];
+        int[] indices = dark ? [2, 3, 4, 0, 1] : [1, 2, 3, 4, 0];
+        bool[] instrument = dark ? [true, false, false, false, false] : [false, true, false, false, false];
         Button[] originalButtons = fixture.Buttons.ToArray();
         foreach (char digit in "12") Assert.That(fixture.Window.DispatchCharacterShortcut(digit, UiKeyModifiers.None, repeat: false), Is.True);
         Assert.That(fixture.Window.DispatchCharacterShortcut('+', UiKeyModifiers.None, repeat: false), Is.True);
         Assert.That(fixture.Display.Text, Is.EqualTo("12"));
 
-        for (int stop = 0; stop < 12; stop++)
+        for (int stop = 0; stop < 10; stop++)
         {
             Assert.That(fixture.Window.DispatchFunctionKey((int)Hotkey.F6, UiKeyModifiers.None, repeat: false), Is.True,
                 $"F6 must be registered at cycle stop {stop + 1}.");
-            int appearanceIndex = indices[stop % 6];
+            int appearanceIndex = indices[stop % 5];
             Assert.That(fixture.Root.ThemeStyleSheets, Has.Count.EqualTo(1));
-            Assert.That(fixture.Root.ThemeStyleSheets[0], Is.SameAs(themes[stop % 6]), $"Wrong framework theme at stop {stop + 1}.");
+            Assert.That(fixture.Root.ThemeStyleSheets[0], Is.SameAs(themes[stop % 5]), $"Wrong framework theme at stop {stop + 1}.");
             Assert.That(CalculatorFixture.ReadAppearanceIndex(fixture.Root, fixture.InstrumentStyleSheet), Is.EqualTo(appearanceIndex));
-            Assert.That(fixture.Root.StyleSheets, Has.Count.EqualTo(instrument[stop % 6] ? 2 : 1));
+            Assert.That(fixture.Root.StyleSheets, Has.Count.EqualTo(instrument[stop % 5] ? 2 : 1));
             Assert.That(fixture.Root.StyleSheets[0], Is.SameAs(fixture.CalculatorStyleSheet));
-            if (instrument[stop % 6]) Assert.That(fixture.Root.StyleSheets[1], Is.SameAs(fixture.InstrumentStyleSheet));
+            if (instrument[stop % 5]) Assert.That(fixture.Root.StyleSheets[1], Is.SameAs(fixture.InstrumentStyleSheet));
             Assert.That(fixture.Display.Text, Is.EqualTo("12"), "Theme changes must preserve the pending calculation.");
             Assert.That(fixture.LiveDisplay, Is.SameAs(fixture.Display), "Theme changes must preserve the display control instance.");
             Button[] liveButtons = fixture.LiveButtons.ToArray();
             Assert.That(liveButtons.Length, Is.EqualTo(originalButtons.Length));
             for (int index = 0; index < liveButtons.Length; index++) Assert.That(liveButtons[index], Is.SameAs(originalButtons[index]));
             AssertReadable(fixture.Root, fixture.Display, fixture.Buttons, 420, 500, fixture.Window, fixture.Captures);
-            if (stop % 6 == 5)
+            if (stop % 5 == 4)
             {
-                Assert.That(fixture.Root.ThemeStyleSheets[0], Is.SameAs(dark ? SuppliedThemes.WinFormsDark : SuppliedThemes.WinFormsLight));
+                Assert.That(fixture.Root.ThemeStyleSheets[0], Is.SameAs(dark ? SuppliedThemes.GubbDark : SuppliedThemes.GubbLight));
                 Assert.That(fixture.Root.StyleSheets, Has.Count.EqualTo(1), "A full cycle must restore the starting author composition.");
             }
         }
@@ -94,15 +97,142 @@ public sealed class CalculatorThemeAcceptanceTests
         Assert.That(Contrast(RgbColor.White, RgbColor.White), Is.EqualTo(1).Within(.001));
     }
 
+    [Test]
+    public void Xaml_and_html_calculators_keep_the_same_controls_layout_drawing_and_input()
+    {
+        (string Id, string Kind, string Caption, string? Handler)[] expected =
+        [
+            ("display", "label", "0", null),
+            ("clear", "button", "C", "clear"), ("backspace", "button", "Del", "backspace"),
+            ("sign", "button", "+/-", "sign"), ("divide", "button", "÷", "divide"),
+            ("digit7", "button", "7", "digit7"), ("digit8", "button", "8", "digit8"),
+            ("digit9", "button", "9", "digit9"), ("multiply", "button", "×", "multiply"),
+            ("digit4", "button", "4", "digit4"), ("digit5", "button", "5", "digit5"),
+            ("digit6", "button", "6", "digit6"), ("subtract", "button", "-", "subtract"),
+            ("digit1", "button", "1", "digit1"), ("digit2", "button", "2", "digit2"),
+            ("digit3", "button", "3", "digit3"), ("add", "button", "+", "add"),
+            ("digit0", "button", "0", "digit0"), ("decimal", "button", ".", "decimal"),
+            ("equals", "button", "=", "equals")
+        ];
+
+        foreach ((int width, int height) in new[] { (420, 500), (560, 620) })
+        foreach ((string _, StyleSheet theme) in ThemeCases)
+        {
+            using var html = CalculatorFixture.Open("html", UiSystemAppearance.Light, width, height);
+            using var xaml = CalculatorFixture.Open("xaml", UiSystemAppearance.Light, width, height);
+            AssertCalculatorDefinition(html, expected);
+            AssertCalculatorDefinition(xaml, expected);
+            html.Root.SetThemeStyleSheets([theme]);
+            xaml.Root.SetThemeStyleSheets([theme]);
+            PaintFresh(html.Window, html.Captures);
+            PaintFresh(xaml.Window, xaml.Captures);
+
+            UiElement[] htmlElements = html.OrderedElements();
+            UiElement[] xamlElements = xaml.OrderedElements();
+            Assert.That(htmlElements.Select(element => element.Id ?? "$root"), Is.EqualTo(expected.Select(item => item.Id).Prepend("$root")));
+            Assert.That(xamlElements.Select(element => element.Id ?? "$root"), Is.EqualTo(expected.Select(item => item.Id).Prepend("$root")));
+            for (int index = 0; index < htmlElements.Length; index++)
+            {
+                UiElement htmlElement = htmlElements[index], xamlElement = xamlElements[index];
+                Assert.That(html.Root.TryGetLayoutBounds(htmlElement, out var htmlBox), Is.True, $"HTML #{htmlElement.Id} has completed bounds.");
+                Assert.That(xaml.Root.TryGetLayoutBounds(xamlElement, out var xamlBox), Is.True, $"XAML #{xamlElement.Id} has completed bounds.");
+                Assert.That(htmlBox.BorderBox.Width, Is.GreaterThan(0));
+                Assert.That(htmlBox.BorderBox.Height, Is.GreaterThan(0));
+                Assert.That(xamlBox, Is.EqualTo(htmlBox), $"XAML bounds differ for #{htmlElement.Id ?? "calculator"} at {width}x{height}.");
+                bool htmlCaptured = html.Captures.TryGet(htmlElement, out CapturedVisual htmlVisual);
+                bool xamlCaptured = xaml.Captures.TryGet(xamlElement, out CapturedVisual xamlVisual);
+                Assert.That(xamlCaptured, Is.EqualTo(htmlCaptured),
+                    $"Capture presence differs for #{htmlElement.Id ?? "calculator"} in {theme} at {width}x{height}.");
+                if (index > 0)
+                    Assert.That(htmlCaptured, Is.True, $"The Calculator leaf #{htmlElement.Id} must have a captured visual.");
+                if (htmlCaptured)
+                    Assert.That(xamlVisual, Is.EqualTo(htmlVisual),
+                        $"Captured text, drawing, decoration, clip or geometry differs for #{htmlElement.Id ?? "calculator"} in {theme} at {width}x{height}.");
+            }
+        }
+
+        using var htmlInput = CalculatorFixture.Open("html", UiSystemAppearance.Light);
+        using var xamlInput = CalculatorFixture.Open("xaml", UiSystemAppearance.Light);
+        foreach (CalculatorFixture fixture in new[] { htmlInput, xamlInput })
+        {
+            PaintFresh(fixture.Window, fixture.Captures);
+            Assert.That(fixture.Display.Text, Is.EqualTo("0"));
+            Assert.That(fixture.Captures.Get(fixture.Display).Drawing, Is.TypeOf<LabelDrawing>());
+            Assert.That(((LabelDrawing)fixture.Captures.Get(fixture.Display).Drawing!).FontSize, Is.EqualTo(28d));
+        }
+        Click(htmlInput, "digit7");
+        Click(xamlInput, "digit7");
+        foreach (CalculatorFixture fixture in new[] { htmlInput, xamlInput })
+        {
+            Assert.That(fixture.Display.Text, Is.EqualTo("7"));
+            Assert.That(fixture.Window.DispatchCharacterShortcut('+', UiKeyModifiers.None, repeat: false), Is.True);
+            Assert.That(fixture.Window.DispatchCharacterShortcut('5', UiKeyModifiers.None, repeat: false), Is.True);
+            Assert.That(fixture.Window.DispatchFunctionKey((int)Hotkey.Enter, UiKeyModifiers.None, repeat: false), Is.True);
+            Assert.That(fixture.Display.Text, Is.EqualTo("12"));
+        }
+
+        foreach (CalculatorFixture fixture in new[] { htmlInput, xamlInput })
+        {
+            foreach (char digit in "12345678901234567")
+                Assert.That(fixture.Window.DispatchCharacterShortcut(digit, UiKeyModifiers.None, repeat: false), Is.True);
+            Assert.That(fixture.Display.Text, Has.Length.EqualTo(17));
+            PaintFresh(fixture.Window, fixture.Captures);
+            Assert.That(fixture.Captures.Get(fixture.Display).Drawing, Is.TypeOf<LabelDrawing>());
+            Assert.That(((LabelDrawing)fixture.Captures.Get(fixture.Display).Drawing!).FontSize, Is.EqualTo(20d));
+            Assert.That(fixture.Window.DispatchFunctionKey((int)Hotkey.Escape, UiKeyModifiers.None, repeat: false), Is.True);
+            foreach (char digit in "1234567890123456789012345")
+                Assert.That(fixture.Window.DispatchCharacterShortcut(digit, UiKeyModifiers.None, repeat: false), Is.True);
+            Assert.That(fixture.Display.Text, Has.Length.EqualTo(25));
+            PaintFresh(fixture.Window, fixture.Captures);
+            Assert.That(fixture.Captures.Get(fixture.Display).Drawing, Is.TypeOf<LabelDrawing>());
+            Assert.That(((LabelDrawing)fixture.Captures.Get(fixture.Display).Drawing!).FontSize, Is.EqualTo(16d));
+        }
+    }
+
+    private static void AssertCalculatorDefinition(CalculatorFixture fixture,
+        IReadOnlyList<(string Id, string Kind, string Caption, string? Handler)> expected)
+    {
+        CompiledNodeDefinition[] identified = fixture.Description.Nodes.Where(node => node.Id is not null).ToArray();
+        Assert.That(identified, Has.Length.EqualTo(expected.Count));
+        Assert.That(identified.Select(node => node.Id), Is.EqualTo(expected.Select(item => item.Id)));
+        Assert.That(identified.Select(node => node.Kind), Is.EqualTo(expected.Select(item => item.Kind)));
+        Assert.That(identified.Select(node => node.Content.OfType<CompiledContent.Text>().Single().Value),
+            Is.EqualTo(expected.Select(item => item.Caption)));
+        Assert.That(fixture.OrderedElements().Skip(1).Select(element => element switch
+        {
+            Label label => label.Text,
+            Button button => button.Caption,
+            _ => throw new AssertionException($"Unexpected Calculator element {element.GetType().Name}.")
+        }), Is.EqualTo(expected.Select(item => item.Caption)));
+        for (int index = 0; index < expected.Count; index++)
+        {
+            CompiledEventBinding? binding = identified[index].Events.SingleOrDefault();
+            if (expected[index].Handler is null) Assert.That(binding, Is.Null);
+            else Assert.That(binding, Is.EqualTo(new CompiledEventBinding("Click", expected[index].Handler!)));
+        }
+    }
+
+    private static void Click(CalculatorFixture fixture, string id)
+    {
+        PaintFresh(fixture.Window, fixture.Captures);
+        Button button = fixture.Buttons.Single(candidate => candidate.Id == id);
+        Assert.That(fixture.Root.TryGetLayoutBounds(button, out var box), Is.True);
+        double x = box.BorderBox.X + box.BorderBox.Width / 2;
+        double y = box.BorderBox.Y + box.BorderBox.Height / 2;
+        ControlCoordinator coordinator = fixture.Window.Coordinator!;
+        coordinator.PointerMoved(x, y);
+        Assert.That(coordinator.PointerPressed(x, y), Is.True);
+        coordinator.PointerReleased(x, y);
+    }
+
     [TestCaseSource(nameof(CoreThemes))]
     public void Supplied_theme_has_readable_plain_label_and_button_text((string Name, StyleSheet Sheet) theme)
     {
         using var root = new UiRoot();
         var label = new Label { Text = "Readable sample" };
         var button = new Button("Action");
-        if (theme.Name is "GubbLight" or "GubbDark") root.AddClass("gubb-surface");
-        root.Add(label);
-        root.Add(button);
+        root.AddChild(label);
+        root.AddChild(button);
         root.SetThemeStyleSheets([theme.Sheet]);
         new StyleResolver().Update(root, 420, 500);
         AssertTextContrast(root, label, theme.Name + " label");
@@ -186,7 +316,7 @@ public sealed class CalculatorThemeAcceptanceTests
         }
         else
         {
-            Assert.That(element.TryGetEffective(StyleProperties.Color, out EffectiveStyle<RgbColor> resolved), Is.True,
+            Assert.That(element.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> resolved), Is.True,
                 $"{description} has no resolved foreground.");
             foreground = resolved.Value;
             backgrounds = CompositeBackground(element);
@@ -225,9 +355,9 @@ public sealed class CalculatorThemeAcceptanceTests
         List<RgbColor> result = [RgbColor.White];
         while (chain.TryPop(out UiElement? current))
         {
-            if (current.TryGetEffective(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> background) && background.Value is { } colour)
+            if (current.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> background) && background.Value is { } colour)
                 result = result.Select(background => Composite(colour, background)).ToList();
-            if (current.TryGetEffective(StyleProperties.BackgroundImage, out EffectiveStyle<CssVerticalGradient?> gradient) && gradient.Value is { } image)
+            if (current.TryGetEffectiveStyle(StyleProperties.BackgroundImage, out EffectiveStyle<CssVerticalGradient?> gradient) && gradient.Value is { } image)
                 result = GradientSamples(image).ToList();
         }
         return result.ToArray();
@@ -250,8 +380,8 @@ public sealed class CalculatorThemeAcceptanceTests
         for (UiNode? node = element; node is UiElement current; node = current.Parent) chain.Push(current);
         return string.Join(" -> ", chain.Select(current =>
         {
-            string colour = current.TryGetEffective(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> bg) ? $"{bg.Value?.ToString() ?? "transparent"}({bg.Source})" : "unset";
-            string gradient = current.TryGetEffective(StyleProperties.BackgroundImage, out EffectiveStyle<CssVerticalGradient?> image) ? $"{image.Value?.ToString() ?? "none"}({image.Source})" : "unset";
+            string colour = current.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> bg) ? $"{bg.Value?.ToString() ?? "transparent"}({bg.Source})" : "unset";
+            string gradient = current.TryGetEffectiveStyle(StyleProperties.BackgroundImage, out EffectiveStyle<CssVerticalGradient?> image) ? $"{image.Value?.ToString() ?? "none"}({image.Source})" : "unset";
             return $"{current.Tag ?? current.GetType().Name}[{current.Id}]:bg={colour},image={gradient}";
         }));
     }
@@ -290,43 +420,49 @@ public sealed class CalculatorThemeAcceptanceTests
         internal UiRoot Root => _root;
         internal Label Display { get; }
         internal IReadOnlyList<Button> Buttons { get; }
+        internal CompiledUiDescription Description { get; }
+        private UiInstance ContentInstance { get; }
 
-        private CalculatorFixture(string ui, UiSystemAppearance appearance)
+        private CalculatorFixture(string ui, UiSystemAppearance appearance, int width, int height)
         {
-            Assembly assembly = typeof(CalculatorState).Assembly;
-            using Stream resource = assembly.GetManifestResourceStream("Gubb.Calculator.calculator.gubb")
+            Assembly calculatorAssembly = typeof(CalculatorState).Assembly;
+            Assembly formAssembly = ui == "xaml" ? Assembly.Load("Gubb.Calculator.Xaml") : calculatorAssembly;
+            string resourceName = ui == "xaml" ? "Gubb.Calculator.Xaml.calculator.gubb" : "Gubb.Calculator.calculator.gubb";
+            using Stream resource = formAssembly.GetManifestResourceStream(resourceName)
                 ?? throw new InvalidOperationException("Missing embedded compiled Calculator UI.");
             Assert.That(resource.Length, Is.GreaterThan(0), "Calculator compiled UI bytes must be present in its sample assembly.");
-            CompiledUiDescription description = CompiledUiCodec.Read(resource);
+            Description = CompiledUiCodec.Read(resource);
             StyleSheet instrument;
-            using (Stream stream = assembly.GetManifestResourceStream("Gubb.Calculator.calculator-instrument.gubb")
+            using (Stream stream = calculatorAssembly.GetManifestResourceStream("Gubb.Calculator.calculator-instrument.gubb")
                 ?? throw new InvalidOperationException("Missing embedded compiled Calculator Instrument sheet."))
                 instrument = CompiledUiLoader.LoadStyleSheet(CompiledUiCodec.Read(stream));
             State = new CalculatorState();
             Label? display = null;
-            Action<Action> perform = action => { action(); if (display is not null) display.Text = State.Display; };
+            Action<Action> perform = action => { action(); if (display is not null) InvokeVoid("RefreshDisplay", State, display); };
             var handlers = Invoke<IReadOnlyDictionary<string, EventHandler>>("CreateHandlers", State, perform);
-            StyleSheet calculatorSheet = CompiledUiLoader.LoadStyleSheet(description);
+            StyleSheet calculatorSheet = CompiledUiLoader.LoadStyleSheet(Description);
             InstrumentStyleSheet = instrument;
             _root = new UiRoot();
             UiInstance instance;
             if (ui == "csharp") instance = Invoke<UiInstance>("CreateCSharpUi", (IReadOnlyDictionary<string, EventHandler>)handlers);
             else
             {
-                _prepared = CompiledUiLoader.PrepareForRoot(_root, description, handlers);
+                _prepared = CompiledUiLoader.PrepareForRoot(_root, Description, handlers);
                 instance = _prepared.Instance;
                 calculatorSheet = _prepared.StyleSheet;
             }
-            _root.Add(instance);
+            ContentInstance = instance;
+            _root.AddChild(instance);
             CalculatorStyleSheet = calculatorSheet;
             InvokeVoid("ApplyAppearance", _root, CalculatorStyleSheet, InstrumentStyleSheet, null);
             Display = instance.Find<Label>("display") ?? throw new InvalidOperationException("Calculator display is missing.");
             display = Display;
+            InvokeVoid("RefreshDisplay", State, Display);
             Buttons = FindControls<Button>(instance).ToArray();
             Assert.That(Buttons, Has.Count.EqualTo(19), "Both authoring routes must materialise all compiled Calculator controls.");
             var rendering = new UiRendering(new HeadlessRenderFactory(_captures));
-            _context = new UiContext(new HeadlessNativeContext(appearance), rendering, new UiContextOptions(UiExitMode.Explicit));
-            Window = _context.OpenWindow(UiContent.Automatic(_root), new UiWindowOptions("Calculator acceptance", 420, 500));
+            _context = new UiContext(new HeadlessNativeContext(appearance, width, height), rendering, new UiContextOptions(UiExitMode.Explicit));
+            Window = _context.OpenWindow(UiContent.Automatic(_root), new UiWindowOptions("Calculator acceptance", width, height));
             InvokeVoid("RegisterKeyboard", _root, Window, _keyRegistrations, perform, State, CalculatorStyleSheet, InstrumentStyleSheet);
         }
 
@@ -337,7 +473,8 @@ public sealed class CalculatorThemeAcceptanceTests
         internal CaptureState Captures => _captures;
         internal Label LiveDisplay => FindControls<Label>(_root).Single(label => label.Id == "display");
         internal IReadOnlyList<Button> LiveButtons => FindControls<Button>(_root).ToArray();
-        internal static CalculatorFixture Open(string ui, UiSystemAppearance appearance) => new(ui, appearance);
+        internal UiElement[] OrderedElements() => [ContentInstance, Display, .. Buttons];
+        internal static CalculatorFixture Open(string ui, UiSystemAppearance appearance, int width = 420, int height = 500) => new(ui, appearance, width, height);
         internal static int ReadAppearanceIndex(UiRoot root, StyleSheet instrument) => Invoke<int>("ReadAppearanceIndex", root, instrument);
         private static T Invoke<T>(string name, params object[] args)
         {
@@ -361,9 +498,9 @@ public sealed class CalculatorThemeAcceptanceTests
         }
     }
 
-    private sealed class HeadlessNativeContext(UiSystemAppearance appearance) : IUiNativeContext
+    private sealed class HeadlessNativeContext(UiSystemAppearance appearance, int width, int height) : IUiNativeContext
     {
-        private readonly HeadlessNativeWindow _window = new();
+        private readonly HeadlessNativeWindow _window = new(width, height);
         public void Open(IUiNativeWindowClient window) { window.Initialise(_window); window.Show(); }
         public void Run(IUiNativeLoopClient context) => throw new NotSupportedException();
         public bool Wake() => true;
@@ -372,11 +509,11 @@ public sealed class CalculatorThemeAcceptanceTests
         public void Dispose() { }
     }
 
-    private sealed class HeadlessNativeWindow : IUiNativeWindow
+    private sealed class HeadlessNativeWindow(int width, int height) : IUiNativeWindow
     {
         public WindowPostQueue Posts { get; } = new(() => true);
         public UiNativeTarget Target { get; } = new(UiNativeTargetKind.Win32, 0, 1);
-        public UiGeometrySnapshot? ReadGeometry() => new(new WindowGeometry(new LogicalBounds(0, 0, 420, 500), 1), 420, 500, ContentPixelWidth: 420, ContentPixelHeight: 500);
+        public UiGeometrySnapshot? ReadGeometry() => new(new WindowGeometry(new LogicalBounds(0, 0, width, height), 1), (uint)width, (uint)height, ContentPixelWidth: (uint)width, ContentPixelHeight: (uint)height);
         public void SetTitle(string title) { }
         public void Show() { }
         public void Invalidate() { }
@@ -431,7 +568,9 @@ public sealed class CalculatorThemeAcceptanceTests
         public void Dispose() { }
     }
 
-    private sealed record CapturedVisual(RgbColor? Foreground, RgbaColor? Background, CssVerticalGradient? Gradient);
+    private sealed record CapturedVisual(LogicalBounds Bounds, LogicalBounds ContentBounds, LogicalBounds Clip,
+        RoundedBoxContour? RoundedClip, CapturedBoxDecoration? Decoration, ControlDrawing? Drawing,
+        RgbColor? Foreground, RgbaColor? Background, CssVerticalGradient? Gradient);
 
     private sealed class CaptureState
     {
@@ -474,8 +613,10 @@ public sealed class CalculatorThemeAcceptanceTests
                     foreground ??= previous.Foreground;
                     background ??= previous.Background;
                     gradient ??= previous.Gradient;
+                    box ??= previous.Decoration;
                 }
-                next[origin] = new CapturedVisual(foreground, background, gradient);
+                next[origin] = new CapturedVisual(control.Bounds, control.ContentBounds, control.Clip, control.RoundedClip,
+                    box, control.Drawing, foreground, background, gradient);
             }
             _visuals = next;
             Generation++;
@@ -489,7 +630,7 @@ public sealed class CalculatorThemeAcceptanceTests
             var chain = new Stack<UiNode>();
             for (UiNode? node = element; node is not null; node = node.Parent) chain.Push(node);
             return string.Join(" -> ", chain.Select(node => _visuals.TryGetValue(node, out CapturedVisual? visual)
-                ? $"{node.GetType().Name}[{(node as UiElement)?.Id}]:fg={visual.Foreground},bg={visual.Background},image={visual.Gradient}"
+                ? $"{node.GetType().Name}[{(node as UiElement)?.Id}]:fg={visual.Foreground},bg={visual.Background},image={visual.Gradient},drawing={visual.Drawing}"
                 : $"{node.GetType().Name}:no captured drawing"));
         }
     }

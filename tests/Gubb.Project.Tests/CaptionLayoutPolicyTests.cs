@@ -1,7 +1,13 @@
 using Gubb.Compilation;
+using Gubb.Contracts;
+using Gubb.Controls;
+using Gubb.Drawing;
+using Gubb.Layout;
 using Gubb.Hosting;
 using Gubb.Html;
 using Gubb.Styling;
+using Gubb.Themes;
+using Gubb.Ui;
 using NUnit.Framework;
 
 namespace Gubb.Project.Tests;
@@ -65,6 +71,60 @@ public sealed class CaptionLayoutPolicyTests
         Assert.That(resolver.Resolve([mixed]), Is.EqualTo(CaptionLayout.Grouped));
     }
 
+    [Test]
+    public void Compiled_theme_override_changes_only_the_text_editor_far_edge_capture()
+    {
+        CompiledUiDescription editorDescription = HtmlUiCompiler.Compile("""<div><textarea id="editor"></textarea></div>""");
+        using (var stream = new MemoryStream())
+        {
+            CompiledUiCodec.Write(stream, editorDescription);
+            stream.Position = 0;
+            editorDescription = CompiledUiCodec.Read(stream);
+        }
+
+        using PreparedUi prepared = CompiledUiLoader.Prepare(editorDescription);
+        using var root = new UiRoot();
+        root.AddChild(prepared.Instance);
+        root.SetStyleSheets([prepared.StyleSheet]);
+
+        using Stream xpResource = typeof(SuppliedThemes).Assembly.GetManifestResourceStream("Gubb.Themes.WindowsXpBlue.gubb")
+            ?? throw new InvalidOperationException("The Windows XP Blue compiled theme resource is missing.");
+        StyleSheet loadedXp = CompiledUiLoader.LoadStyleSheet(CompiledUiCodec.Read(xpResource));
+        var independentXp = new StyleSheet(loadedXp.Rules, ThemeAppearance.Light);
+        Assert.That(independentXp, Is.Not.SameAs(SuppliedThemes.WindowsXpBlue));
+
+        root.SetThemeStyleSheets([independentXp]);
+        var resolver = new StyleResolver();
+        resolver.Update(root);
+        TextEditor editor = prepared.Instance.Find<TextEditor>("editor")!;
+        TextEditorDrawing before = (TextEditorDrawing)editor.CaptureDrawing(new ControlDrawingCaptureContext(HasFocus: false));
+        LogicalBounds editorBounds = new(0, 0, 100, 40);
+        LogicalBounds beforeViewport = TextEditorDrawing.GetViewportLayout(editorBounds, false, false,
+            before.ScrollBarMetrics ?? TextEditorScrollBarMetrics.CompiledDefaults, before.FrameWidth).Text;
+
+        Assert.That((before.FrameColor, before.FarEdgeColor, before.FrameWidth),
+            Is.EqualTo((new RgbColor(127, 157, 185), (RgbColor?)new RgbColor(219, 228, 235), 1d)));
+        Assert.That(beforeViewport, Is.EqualTo(new LogicalBounds(1, 1, 98, 38)));
+
+        StyleSheet compiledDeclaration = CompileSheet("textarea { -gubb-text-editor-far-edge-color: #5a5046; }");
+        var compiledThemeOverride = new StyleSheet(compiledDeclaration.Rules, ThemeAppearance.Light);
+        root.SetThemeStyleSheets([independentXp, compiledThemeOverride]);
+        resolver.Update(root);
+        TextEditorDrawing after = (TextEditorDrawing)editor.CaptureDrawing(new ControlDrawingCaptureContext(HasFocus: false));
+        LogicalBounds afterViewport = TextEditorDrawing.GetViewportLayout(editorBounds, false, false,
+            after.ScrollBarMetrics ?? TextEditorScrollBarMetrics.CompiledDefaults, after.FrameWidth).Text;
+
+        Assert.That(after.FrameColor, Is.EqualTo(new RgbColor(127, 157, 185)));
+        Assert.That(after.FarEdgeColor, Is.EqualTo(new RgbColor(90, 80, 70)));
+        Assert.That(after.FrameWidth, Is.EqualTo(1));
+        Assert.That(editor.TryGetEffectiveStyle(StyleProperties.TextEditorFarEdgeColor, out EffectiveStyle<RgbColor?> effectiveFarEdge), Is.True);
+        Assert.That(effectiveFarEdge.Value, Is.EqualTo(new RgbColor(90, 80, 70)));
+        Assert.That(effectiveFarEdge.Source.Origin, Is.EqualTo(StyleOrigin.Theme));
+        Assert.That(afterViewport, Is.EqualTo(new LogicalBounds(1, 1, 98, 38)));
+        Assert.That(afterViewport, Is.EqualTo(beforeViewport));
+        Assert.That(before.FarEdgeColor, Is.EqualTo(new RgbColor(219, 228, 235)),
+            "The earlier drawing capture remains an immutable snapshot after the theme replacement.");
+    }
     private static StyleSheet CompileSheet(string rules)
     {
         CompiledUiDescription description = HtmlUiCompiler.Compile($"<style>{rules}</style><div></div>");

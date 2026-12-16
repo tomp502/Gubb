@@ -1,4 +1,4 @@
-namespace Gubb.Testing.Protocol;
+namespace Gubb.UiPilot.Protocol;
 
 internal static class TestingRelayProtocol
 {

@@ -1,0 +1,1131 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark light">
+    <script src="../theme.js"></script>
+    <title>Class UiElement — Gubb API</title>
+    <link rel="stylesheet" href="styles/docfx.css">
+    <link rel="stylesheet" href="../docs.css">
+    <link rel="stylesheet" href="../code.css">
+    <link rel="stylesheet" href="styles/gubb-api.css">
+    <meta property="docfx:navrel" content="toc.html">
+    <meta property="docfx:tocrel" content="toc.html">
+  <meta property="docfx:rel" content="">
+  
+  </head>
+  <body class="api-reference" data-spy="scroll" data-target="#affix" data-offset="120">
+    <a class="skip-link" href="#content">Skip to content</a>
+    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.1</a></header>
+    <div class="docs-layout">
+      <div class="api-sidebar">
+        <div class="api-search">
+          <form role="search" id="search">
+            <label for="search-query">Search API</label>
+            <input type="search" id="search-query" autocomplete="off" placeholder="Search API">
+          </form>
+          <div id="search-results" class="api-search-results" aria-label="API search results">
+            <div class="search-list">Search Results for <span></span></div>
+            <div class="sr-items" role="region" aria-label="Search results" aria-live="polite" tabindex="0"><p class="api-search-loading">Loading search index…</p></div>
+            <ul id="pagination" data-first="First" data-prev="Previous" data-next="Next" data-last="Last"></ul>
+          </div>
+        </div>
+        <nav class="docs-nav" aria-label="Documentation">
+          <a href="../index.html">Docs home</a>
+          <a href="index.html" aria-current="page">API reference</a>
+          <details class="api-type-menu">
+            <summary>Browse API types</summary>
+            <div class="sidenav hide-when-search" id="sidetoggle">
+              <div id="sidetoc"></div>
+            </div>
+          </details>
+          <details class="guide-menu" open>
+            <summary>Guides</summary>
+            <details class="guide-group">
+              <summary>Get started</summary>
+              <a href="../first-application.html">Your first Gubb app</a>
+              <a href="../form-authoring.html">Three ways to build a form</a>
+              <a href="../layout.html">Let the form resize</a>
+              <a href="../settings-form.html">Settings form</a>
+              <a href="../calculator.html">Calculator</a>
+              <a href="../build-and-distribute.html">Build and distribute</a>
+            </details>
+            <details class="guide-group">
+              <summary>Basics</summary>
+              <a href="../button.html">Button</a>
+              <a href="../label.html">Label</a>
+              <a href="../link-label.html">LinkLabel</a>
+              <a href="../check-box.html">CheckBox</a>
+              <a href="../radio-button.html">RadioButton</a>
+              <a href="../toggle-button.html">ToggleButton</a>
+            </details>
+            <details class="guide-group">
+              <summary>Text &amp; input</summary>
+              <a href="../text-box.html">TextBox</a>
+              <a href="../text-editor.html">TextEditor</a>
+              <a href="../numeric-up-down.html">NumericUpDown</a>
+              <a href="../domain-up-down.html">DomainUpDown</a>
+              <a href="../combo-box.html">ComboBox</a>
+              <a href="../drop-down-list.html">DropDownList</a>
+              <a href="../date-picker.html">DatePicker</a>
+              <a href="../calendar.html">Calendar</a>
+              <a href="../time-picker.html">TimePicker</a>
+              <a href="../colour-field.html">ColourField</a>
+              <a href="../colour-picker.html">ColourPicker</a>
+              <a href="../slider.html">Slider</a>
+            </details>
+            <details class="guide-group">
+              <summary>Lists &amp; data</summary>
+              <a href="../list-box.html">ListBox</a>
+              <a href="../list-view.html">ListView</a>
+              <a href="../tree-view.html">TreeView</a>
+              <a href="../data-grid.html">DataGrid</a>
+              <a href="../property-grid.html">PropertyGrid</a>
+            </details>
+            <details class="guide-group">
+              <summary>Display &amp; commands</summary>
+              <a href="../progress-bar.html">ProgressBar</a>
+              <a href="../image.html">Image</a>
+              <a href="../rectangle.html">Rectangle</a>
+              <a href="../rich-text-view.html">RichTextView</a>
+              <a href="../tool-bar.html">ToolBar</a>
+              <a href="../status-bar.html">StatusBar</a>
+              <a href="../bar-chart.html">BarChart</a>
+            </details>
+            <details class="guide-group">
+              <summary>Containers &amp; custom views</summary>
+              <a href="../tab-view.html">TabView</a>
+              <a href="../group-box.html">GroupBox</a>
+              <a href="../expander.html">Expander</a>
+              <a href="../split-container.html">SplitContainer</a>
+              <a href="../scroll-panel.html">ScrollPanel</a>
+              <a href="../scroll-bar.html">ScrollBar</a>
+              <a href="../scroll-viewport.html">ScrollViewport</a>
+              <a href="../custom-control.html">CustomControl</a>
+              <a href="../ui-file-browser.html">UiFileBrowser</a>
+              <a href="../ui-preview.html">UiPreview</a>
+              <a href="../vulkan-canvas-control.html">VulkanCanvasControl</a>
+              <a href="../hosted-vulkan-control.html">HostedVulkanControl</a>
+            </details>
+            <details class="guide-group">
+              <summary>Application guides</summary>
+              <a href="../components.html">Components</a>
+              <a href="../events.html">Events</a>
+              <a href="../binding.html">Binding</a>
+              <a href="../styling.html">Styling</a>
+              <a href="../themes-and-frames.html">Themes and frames</a>
+              <a href="../windows.html">Windows</a>
+              <a href="../designer.html">Designer</a>
+              <a href="../testing.html">Testing with UiPilot</a>
+              <a href="../recipes.html">Application recipes</a>
+              <a href="../compiled-format.html">Compiled form format</a>
+              <a href="../reference.html">Quick reference</a>
+            </details>
+          </details>
+          <a href="third-party-notices.html">Third-party notices</a>
+          <div id="navbar" class="docfx-navbar-contract" aria-hidden="true" style="display:none"><ul></ul></div>
+        </nav>
+      </div>
+      <main id="content" tabindex="-1" role="main">
+        <div class="api-page">
+          <div class="api-content-layout">
+            <details class="api-member-menu">
+              <summary>On this page</summary>
+              <nav class="bs-docs-sidebar" id="affix" aria-label="Members on this page">
+                <h5>In this article</h5>
+                <div></div>
+              </nav>
+            </details>
+            <div class="article"><article class="content wrap" id="_content" data-uid="Gubb.Ui.UiElement">
+
+
+
+  <h1 id="Gubb_Ui_UiElement" data-uid="Gubb.Ui.UiElement" class="text-break">Class UiElement</h1>
+  <div class="markdown level0 summary"><p>A styled UI-tree node that can contain elements and text runs.</p>
+</div>
+  <div class="markdown level0 conceptual"></div>
+  <div class="inheritance">
+    <h5>Inheritance</h5>
+    <div class="level0"><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object">object</a></div>
+    <div class="level1"><a class="xref" href="Gubb.Ui.UiNode.html">UiNode</a></div>
+    <div class="level2"><span class="xref">UiElement</span></div>
+      <div class="level3"><a class="xref" href="Gubb.Controls.Calendar.html">Calendar</a></div>
+      <div class="level3"><a class="xref" href="Gubb.Controls.ColourField.html">ColourField</a></div>
+      <div class="level3"><a class="xref" href="Gubb.Controls.ColourPicker.html">ColourPicker</a></div>
+      <div class="level3"><a class="xref" href="Gubb.Controls.ComboBox.html">ComboBox</a></div>
+      <div class="level3"><a class="xref" href="Gubb.Controls.Control.html">Control</a></div>
+      <div class="level3"><a class="xref" href="Gubb.Controls.DataGrid.html">DataGrid</a></div>
+      <div class="level3"><a class="xref" href="Gubb.Controls.DatePicker.html">DatePicker</a></div>
+      <div class="level3"><a class="xref" href="Gubb.Controls.DomainUpDown.html">DomainUpDown</a></div>
+      <div class="level3"><a class="xref" href="Gubb.Controls.Expander.html">Expander</a></div>
+      <div class="level3"><a class="xref" href="Gubb.Controls.GroupBox.html">GroupBox</a></div>
+      <div class="level3"><a class="xref" href="Gubb.Controls.ListBox.html">ListBox</a></div>
+      <div class="level3"><a class="xref" href="Gubb.Controls.ListView.html">ListView</a></div>
+      <div class="level3"><a class="xref" href="Gubb.Controls.NumericUpDown.html">NumericUpDown</a></div>
+      <div class="level3"><a class="xref" href="Gubb.Controls.PropertyGrid.html">PropertyGrid</a></div>
+      <div class="level3"><a class="xref" href="Gubb.Controls.RichTextView.html">RichTextView</a></div>
+      <div class="level3"><a class="xref" href="Gubb.Controls.ScrollPanel.html">ScrollPanel</a></div>
+      <div class="level3"><a class="xref" href="Gubb.Controls.SplitContainer.html">SplitContainer</a></div>
+      <div class="level3"><a class="xref" href="Gubb.Controls.StatusBar.html">StatusBar</a></div>
+      <div class="level3"><a class="xref" href="Gubb.Controls.TabView.html">TabView</a></div>
+      <div class="level3"><a class="xref" href="Gubb.Controls.TimePicker.html">TimePicker</a></div>
+      <div class="level3"><a class="xref" href="Gubb.Controls.ToolBar.html">ToolBar</a></div>
+      <div class="level3"><a class="xref" href="Gubb.Controls.TreeView.html">TreeView</a></div>
+      <div class="level3"><a class="xref" href="Gubb.Hosting.UiFileBrowser.html">UiFileBrowser</a></div>
+      <div class="level3"><a class="xref" href="Gubb.Ui.ScrollViewport.html">ScrollViewport</a></div>
+      <div class="level3"><a class="xref" href="Gubb.Ui.UiInstance.html">UiInstance</a></div>
+      <div class="level3"><a class="xref" href="Gubb.Ui.UiRoot.html">UiRoot</a></div>
+  </div>
+  <div class="implements">
+    <h5>Implements</h5>
+    <div><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.idisposable">IDisposable</a></div>
+  </div>
+  <div class="inheritedMembers">
+    <h5>Inherited Members</h5>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiNode.html#Gubb_Ui_UiNode_Parent">UiNode.Parent</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiNode.html#Gubb_Ui_UiNode_Children">UiNode.Children</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiNode.html#Gubb_Ui_UiNode_IsDisposed">UiNode.IsDisposed</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiNode.html#Gubb_Ui_UiNode_AddChild_Gubb_Ui_UiNode_">UiNode.AddChild(UiNode)</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiNode.html#Gubb_Ui_UiNode_InsertChild_System_Int32_Gubb_Ui_UiNode_">UiNode.InsertChild(int, UiNode)</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiNode.html#Gubb_Ui_UiNode_RemoveChild_Gubb_Ui_UiNode_">UiNode.RemoveChild(UiNode)</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiNode.html#Gubb_Ui_UiNode_Dispose">UiNode.Dispose()</a>
+    </div>
+    <div>
+      <a class="xref" href="Gubb.Ui.UiNode.html#Gubb_Ui_UiNode_DisposeCore">UiNode.DisposeCore()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals(system-object)">object.Equals(object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals(system-object-system-object)">object.Equals(object, object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.gethashcode">object.GetHashCode()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.gettype">object.GetType()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.memberwiseclone">object.MemberwiseClone()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.referenceequals">object.ReferenceEquals(object, object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.tostring">object.ToString()</a>
+    </div>
+  </div>
+  <h6><strong>Namespace</strong>: <span class="xref">Gubb</span>.<a class="xref" href="Gubb.Ui.html">Ui</a></h6>
+  <h6><strong>Assembly</strong>: Gubb.dll</h6>
+  <h5 id="Gubb_Ui_UiElement_syntax">Syntax</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public class UiElement : UiNode, IDisposable</code></pre>
+  </div>
+  <h5 id="Gubb_Ui_UiElement_remarks"><strong>Remarks</strong></h5>
+  <div class="markdown level0 remarks"><p>Tree attachment assigns an owning thread. Read and change an attached element on that thread.</p>
+</div>
+  <h3 id="constructors">Constructors
+</h3>
+  <a id="Gubb_Ui_UiElement__ctor_" data-uid="Gubb.Ui.UiElement.#ctor*"></a>
+  <h4 id="Gubb_Ui_UiElement__ctor" data-uid="Gubb.Ui.UiElement.#ctor">UiElement()</h4>
+  <div class="markdown level1 summary"><p>Creates a detached element with empty inline and local styles.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public UiElement()</code></pre>
+  </div>
+  <h3 id="properties">Properties
+</h3>
+  <a id="Gubb_Ui_UiElement_Classes_" data-uid="Gubb.Ui.UiElement.Classes*"></a>
+  <h4 id="Gubb_Ui_UiElement_Classes" data-uid="Gubb.Ui.UiElement.Classes">Classes</h4>
+  <div class="markdown level1 summary"><p>Gets a read-only snapshot of the element's class names.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public IReadOnlyCollection&lt;string&gt; Classes { get; }</code></pre>
+  </div>
+  <a id="Gubb_Ui_UiElement_Id_" data-uid="Gubb.Ui.UiElement.Id*"></a>
+  <h4 id="Gubb_Ui_UiElement_Id" data-uid="Gubb.Ui.UiElement.Id">Id</h4>
+  <div class="markdown level1 summary"><p>Gets or sets the element's optional identifier used by selectors and lookups.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public string? Id { get; set; }</code></pre>
+  </div>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.invalidoperationexception">InvalidOperationException</a></td>
+        <td><p>The identifier is already used within this element's root or UI-instance scope.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Ui_UiElement_InlineStyle_" data-uid="Gubb.Ui.UiElement.InlineStyle*"></a>
+  <h4 id="Gubb_Ui_UiElement_InlineStyle" data-uid="Gubb.Ui.UiElement.InlineStyle">InlineStyle</h4>
+  <div class="markdown level1 summary"><p>Gets declarations authored directly on this element through inline-style operations.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public InlineStyle InlineStyle { get; }</code></pre>
+  </div>
+  <a id="Gubb_Ui_UiElement_IsActive_" data-uid="Gubb.Ui.UiElement.IsActive*"></a>
+  <h4 id="Gubb_Ui_UiElement_IsActive" data-uid="Gubb.Ui.UiElement.IsActive">IsActive</h4>
+  <div class="markdown level1 summary"><p>Gets whether the element is in its active input state.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public bool IsActive { get; }</code></pre>
+  </div>
+  <a id="Gubb_Ui_UiElement_IsEnabled_" data-uid="Gubb.Ui.UiElement.IsEnabled*"></a>
+  <h4 id="Gubb_Ui_UiElement_IsEnabled" data-uid="Gubb.Ui.UiElement.IsEnabled">IsEnabled</h4>
+  <div class="markdown level1 summary"><p>Gets or sets whether this element accepts enabled-state input and styling.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public bool IsEnabled { get; set; }</code></pre>
+  </div>
+  <h5 id="Gubb_Ui_UiElement_IsEnabled_remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Changing this value notifies the owning tree. A control may also be disabled by an ancestor.</p>
+</div>
+  <a id="Gubb_Ui_UiElement_IsFocused_" data-uid="Gubb.Ui.UiElement.IsFocused*"></a>
+  <h4 id="Gubb_Ui_UiElement_IsFocused" data-uid="Gubb.Ui.UiElement.IsFocused">IsFocused</h4>
+  <div class="markdown level1 summary"><p>Gets whether the element currently owns input focus.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public bool IsFocused { get; }</code></pre>
+  </div>
+  <a id="Gubb_Ui_UiElement_IsHovered_" data-uid="Gubb.Ui.UiElement.IsHovered*"></a>
+  <h4 id="Gubb_Ui_UiElement_IsHovered" data-uid="Gubb.Ui.UiElement.IsHovered">IsHovered</h4>
+  <div class="markdown level1 summary"><p>Gets whether the element is currently under the pointer.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public bool IsHovered { get; }</code></pre>
+  </div>
+  <a id="Gubb_Ui_UiElement_LocalStyle_" data-uid="Gubb.Ui.UiElement.LocalStyle*"></a>
+  <h4 id="Gubb_Ui_UiElement_LocalStyle" data-uid="Gubb.Ui.UiElement.LocalStyle">LocalStyle</h4>
+  <div class="markdown level1 summary"><p>Gets local style overrides used by imperative properties on controls.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public LocalStyle LocalStyle { get; }</code></pre>
+  </div>
+  <a id="Gubb_Ui_UiElement_ScrollOffsetX_" data-uid="Gubb.Ui.UiElement.ScrollOffsetX*"></a>
+  <h4 id="Gubb_Ui_UiElement_ScrollOffsetX" data-uid="Gubb.Ui.UiElement.ScrollOffsetX">ScrollOffsetX</h4>
+  <div class="markdown level1 summary"><p>Gets the horizontal scroll offset from the most recently completed layout.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public double ScrollOffsetX { get; }</code></pre>
+  </div>
+  <a id="Gubb_Ui_UiElement_ScrollOffsetY_" data-uid="Gubb.Ui.UiElement.ScrollOffsetY*"></a>
+  <h4 id="Gubb_Ui_UiElement_ScrollOffsetY" data-uid="Gubb.Ui.UiElement.ScrollOffsetY">ScrollOffsetY</h4>
+  <div class="markdown level1 summary"><p>Gets the vertical scroll offset from the most recently completed layout.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public double ScrollOffsetY { get; }</code></pre>
+  </div>
+  <a id="Gubb_Ui_UiElement_TableColumnSpan_" data-uid="Gubb.Ui.UiElement.TableColumnSpan*"></a>
+  <h4 id="Gubb_Ui_UiElement_TableColumnSpan" data-uid="Gubb.Ui.UiElement.TableColumnSpan">TableColumnSpan</h4>
+  <div class="markdown level1 summary"><p>Gets or sets the number of consecutive fixed table columns occupied by a cell, column or column group.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public int TableColumnSpan { get; set; }</code></pre>
+  </div>
+  <h5 class="propertyValue">Property Value</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int32">int</a></td>
+        <td><p>A value from 1 through 1000; the default is 1.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Ui_UiElement_TableRowSpan_" data-uid="Gubb.Ui.UiElement.TableRowSpan*"></a>
+  <h4 id="Gubb_Ui_UiElement_TableRowSpan" data-uid="Gubb.Ui.UiElement.TableRowSpan">TableRowSpan</h4>
+  <div class="markdown level1 summary"><p>Gets or sets the requested number of consecutive table rows occupied by a cell.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public int TableRowSpan { get; set; }</code></pre>
+  </div>
+  <h5 class="propertyValue">Property Value</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int32">int</a></td>
+        <td><p>A value from 1 through 65534; the default is 1.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Ui_UiElement_Tag_" data-uid="Gubb.Ui.UiElement.Tag*"></a>
+  <h4 id="Gubb_Ui_UiElement_Tag" data-uid="Gubb.Ui.UiElement.Tag">Tag</h4>
+  <div class="markdown level1 summary"><p>Gets or sets the element's optional tag used by style selectors.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public string? Tag { get; set; }</code></pre>
+  </div>
+  <h3 id="methods">Methods
+</h3>
+  <a id="Gubb_Ui_UiElement_AddClass_" data-uid="Gubb.Ui.UiElement.AddClass*"></a>
+  <h4 id="Gubb_Ui_UiElement_AddClass_System_String_" data-uid="Gubb.Ui.UiElement.AddClass(System.String)">AddClass(string)</h4>
+  <div class="markdown level1 summary"><p>Adds a selector class to the element.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public bool AddClass(string className)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">className</span></td>
+        <td><p>A single non-empty token containing no whitespace.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></td>
+        <td><p><a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> if the class was added; otherwise, <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">false</a>.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentexception">ArgumentException</a></td>
+        <td><p><code class="paramref">className</code> is empty, whitespace, or contains whitespace.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Ui_UiElement_BuildContentDrawing_" data-uid="Gubb.Ui.UiElement.BuildContentDrawing*"></a>
+  <h4 id="Gubb_Ui_UiElement_BuildContentDrawing_Gubb_Controls_CustomControlPaintInput_Gubb_Controls_CustomDrawingBuilder_" data-uid="Gubb.Ui.UiElement.BuildContentDrawing(Gubb.Controls.CustomControlPaintInput,Gubb.Controls.CustomDrawingBuilder)">BuildContentDrawing(CustomControlPaintInput, CustomDrawingBuilder)</h4>
+  <div class="markdown level1 summary"><p>Records content drawing for this element.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">protected virtual void BuildContentDrawing(CustomControlPaintInput input, CustomDrawingBuilder drawing)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.CustomControlPaintInput.html">CustomControlPaintInput</a></td>
+        <td><span class="parametername">input</span></td>
+        <td><p>The captured content bounds and visual state.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.CustomDrawingBuilder.html">CustomDrawingBuilder</a></td>
+        <td><span class="parametername">drawing</span></td>
+        <td><p>The builder that records drawing commands.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Ui_UiElement_BuildContentDrawing_Gubb_Controls_CustomControlPaintInput_Gubb_Controls_CustomDrawingBuilder__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>The default calls <span class="xref">Gubb.Controls.CustomDrawingBuilder.DrawBaseContent()</span>. Call base to keep ordinary content in its position, or omit it when replacing that content. The builder is sealed when this callback returns, and the captured commands are used for that paint rather than rereading live element state.</p>
+</div>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p><code class="paramref">input</code> or <code class="paramref">drawing</code> is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Ui_UiElement_GetPlainTextContent_" data-uid="Gubb.Ui.UiElement.GetPlainTextContent*"></a>
+  <h4 id="Gubb_Ui_UiElement_GetPlainTextContent" data-uid="Gubb.Ui.UiElement.GetPlainTextContent">GetPlainTextContent()</h4>
+  <div class="markdown level1 summary"><p>Reads text recursively from this element's text runs and descendants.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">protected string GetPlainTextContent()</code></pre>
+  </div>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><p>The concatenated text in child order.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Ui_UiElement_InvalidateMeasure_" data-uid="Gubb.Ui.UiElement.InvalidateMeasure*"></a>
+  <h4 id="Gubb_Ui_UiElement_InvalidateMeasure" data-uid="Gubb.Ui.UiElement.InvalidateMeasure">InvalidateMeasure()</h4>
+  <div class="markdown level1 summary"><p>Requests layout and paint after changing subclass-owned measured state.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">protected void InvalidateMeasure()</code></pre>
+  </div>
+  <a id="Gubb_Ui_UiElement_InvalidatePaint_" data-uid="Gubb.Ui.UiElement.InvalidatePaint*"></a>
+  <h4 id="Gubb_Ui_UiElement_InvalidatePaint" data-uid="Gubb.Ui.UiElement.InvalidatePaint">InvalidatePaint()</h4>
+  <div class="markdown level1 summary"><p>Requests another paint after changing subclass-owned visual state.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">protected void InvalidatePaint()</code></pre>
+  </div>
+  <a id="Gubb_Ui_UiElement_MeasureIntrinsicContent_" data-uid="Gubb.Ui.UiElement.MeasureIntrinsicContent*"></a>
+  <h4 id="Gubb_Ui_UiElement_MeasureIntrinsicContent_Gubb_Controls_CustomControlMeasureInput_" data-uid="Gubb.Ui.UiElement.MeasureIntrinsicContent(Gubb.Controls.CustomControlMeasureInput)">MeasureIntrinsicContent(CustomControlMeasureInput)</h4>
+  <div class="markdown level1 summary"><p>Measures content owned by a derived element outside its child arrangement.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">protected virtual CustomContentMeasurement MeasureIntrinsicContent(CustomControlMeasureInput input)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.CustomControlMeasureInput.html">CustomControlMeasureInput</a></td>
+        <td><span class="parametername">input</span></td>
+        <td><p>The available layout constraints and base measurement.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.CustomContentMeasurement.html">CustomContentMeasurement</a></td>
+        <td><p>The desired content measurement. The default returns <a class="xref" href="Gubb.Controls.CustomControlMeasureInput.html#Gubb_Controls_CustomControlMeasureInput_BaseMeasurement">BaseMeasurement</a>.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Ui_UiElement_MeasureIntrinsicContent_Gubb_Controls_CustomControlMeasureInput__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>The returned measurement is consumed by the shared layout engine. Use the input only during this callback; call <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_InvalidateMeasure">InvalidateMeasure()</a> when subclass-owned measured state changes.</p>
+</div>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p><code class="paramref">input</code> is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Ui_UiElement_OnPointerWheel_" data-uid="Gubb.Ui.UiElement.OnPointerWheel*"></a>
+  <h4 id="Gubb_Ui_UiElement_OnPointerWheel_Gubb_Ui_UiPointerWheelEventArgs_" data-uid="Gubb.Ui.UiElement.OnPointerWheel(Gubb.Ui.UiPointerWheelEventArgs)">OnPointerWheel(UiPointerWheelEventArgs)</h4>
+  <div class="markdown level1 summary"><p>Handles an admitted wheel operation. Call base to raise <a class="xref" href="Gubb.Ui.UiElement.html#Gubb_Ui_UiElement_PointerWheel">PointerWheel</a>.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">protected virtual void OnPointerWheel(UiPointerWheelEventArgs args)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Ui.UiPointerWheelEventArgs.html">UiPointerWheelEventArgs</a></td>
+        <td><span class="parametername">args</span></td>
+        <td><p>The immutable wheel facts and mutable handled result.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p><code class="paramref">args</code> is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Ui_UiElement_OnTreeAttached_" data-uid="Gubb.Ui.UiElement.OnTreeAttached*"></a>
+  <h4 id="Gubb_Ui_UiElement_OnTreeAttached" data-uid="Gubb.Ui.UiElement.OnTreeAttached">OnTreeAttached()</h4>
+  <div class="markdown level1 summary"><p>Runs after this element receives its tree owner during attachment.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">protected virtual void OnTreeAttached()</code></pre>
+  </div>
+  <h5 id="Gubb_Ui_UiElement_OnTreeAttached_remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Override to initialise state that requires attachment. The owner thread is assigned before this hook, but child attachment runs after it; do not assume resolved styles or completed layout.</p>
+</div>
+  <a id="Gubb_Ui_UiElement_OnTreeDetaching_" data-uid="Gubb.Ui.UiElement.OnTreeDetaching*"></a>
+  <h4 id="Gubb_Ui_UiElement_OnTreeDetaching" data-uid="Gubb.Ui.UiElement.OnTreeDetaching">OnTreeDetaching()</h4>
+  <div class="markdown level1 summary"><p>Runs while this element is still associated with its UI tree, before detachment completes.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">protected virtual void OnTreeDetaching()</code></pre>
+  </div>
+  <h5 id="Gubb_Ui_UiElement_OnTreeDetaching_remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Override to release attachment-specific state. Do not assume the element remains attached after this callback returns.</p>
+</div>
+  <a id="Gubb_Ui_UiElement_RemoveClass_" data-uid="Gubb.Ui.UiElement.RemoveClass*"></a>
+  <h4 id="Gubb_Ui_UiElement_RemoveClass_System_String_" data-uid="Gubb.Ui.UiElement.RemoveClass(System.String)">RemoveClass(string)</h4>
+  <div class="markdown level1 summary"><p>Removes a selector class from the element.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public bool RemoveClass(string className)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">className</span></td>
+        <td><p>A single non-empty token containing no whitespace.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></td>
+        <td><p><a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> if the class was present; otherwise, <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">false</a>.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentexception">ArgumentException</a></td>
+        <td><p><code class="paramref">className</code> is empty, whitespace, or contains whitespace.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Ui_UiElement_ScrollBy_" data-uid="Gubb.Ui.UiElement.ScrollBy*"></a>
+  <h4 id="Gubb_Ui_UiElement_ScrollBy_System_Double_" data-uid="Gubb.Ui.UiElement.ScrollBy(System.Double)">ScrollBy(double)</h4>
+  <div class="markdown level1 summary"><p>Requests a vertical scroll by a signed logical-pixel distance when vertical overflow is automatic.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public void ScrollBy(double distance)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.double">double</a></td>
+        <td><span class="parametername">distance</span></td>
+        <td><p>The distance to add to the current requested offset; non-finite values are ignored.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Ui_UiElement_ScrollBy_" data-uid="Gubb.Ui.UiElement.ScrollBy*"></a>
+  <h4 id="Gubb_Ui_UiElement_ScrollBy_System_Double_System_Double_" data-uid="Gubb.Ui.UiElement.ScrollBy(System.Double,System.Double)">ScrollBy(double, double)</h4>
+  <div class="markdown level1 summary"><p>Requests horizontal and vertical scrolling by signed logical-pixel distances where automatic overflow is enabled.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public void ScrollBy(double dx, double dy)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.double">double</a></td>
+        <td><span class="parametername">dx</span></td>
+        <td><p>The horizontal distance. If either coordinate is non-finite, the request is ignored.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.double">double</a></td>
+        <td><span class="parametername">dy</span></td>
+        <td><p>The vertical distance. If either coordinate is non-finite, the request is ignored.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Ui_UiElement_ScrollTo_" data-uid="Gubb.Ui.UiElement.ScrollTo*"></a>
+  <h4 id="Gubb_Ui_UiElement_ScrollTo_System_Double_" data-uid="Gubb.Ui.UiElement.ScrollTo(System.Double)">ScrollTo(double)</h4>
+  <div class="markdown level1 summary"><p>Sets the requested vertical scroll offset in logical pixels when vertical overflow is automatic.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public void ScrollTo(double offset)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.double">double</a></td>
+        <td><span class="parametername">offset</span></td>
+        <td><p>The requested offset, clamped to the last completed scroll range; non-finite values are ignored.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Ui_UiElement_ScrollTo_" data-uid="Gubb.Ui.UiElement.ScrollTo*"></a>
+  <h4 id="Gubb_Ui_UiElement_ScrollTo_System_Double_System_Double_" data-uid="Gubb.Ui.UiElement.ScrollTo(System.Double,System.Double)">ScrollTo(double, double)</h4>
+  <div class="markdown level1 summary"><p>Requests horizontal and vertical offsets in logical pixels for axes with automatic overflow.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public void ScrollTo(double x, double y)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.double">double</a></td>
+        <td><span class="parametername">x</span></td>
+        <td><p>The requested horizontal offset. If either coordinate is non-finite, the request is ignored.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.double">double</a></td>
+        <td><span class="parametername">y</span></td>
+        <td><p>The requested vertical offset. If either coordinate is non-finite, the request is ignored.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Ui_UiElement_SetClasses_" data-uid="Gubb.Ui.UiElement.SetClasses*"></a>
+  <h4 id="Gubb_Ui_UiElement_SetClasses_System_Collections_Generic_IEnumerable_System_String__" data-uid="Gubb.Ui.UiElement.SetClasses(System.Collections.Generic.IEnumerable{System.String})">SetClasses(IEnumerable&lt;string&gt;)</h4>
+  <div class="markdown level1 summary"><p>Replaces the element's selector classes with the supplied set.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public void SetClasses(IEnumerable&lt;string&gt; classNames)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ienumerable-1">IEnumerable</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a>&gt;</td>
+        <td><span class="parametername">classNames</span></td>
+        <td><p>Class tokens to copy. Each token must be non-empty and contain no whitespace.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p><code class="paramref">classNames</code> is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentexception">ArgumentException</a></td>
+        <td><p>A class token is invalid.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Ui_UiElement_SetPlainTextContent_" data-uid="Gubb.Ui.UiElement.SetPlainTextContent*"></a>
+  <h4 id="Gubb_Ui_UiElement_SetPlainTextContent_System_String_" data-uid="Gubb.Ui.UiElement.SetPlainTextContent(System.String)">SetPlainTextContent(string)</h4>
+  <div class="markdown level1 summary"><p>Replaces all children with a single text run, or removes all children for an empty value.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">protected void SetPlainTextContent(string value)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">value</span></td>
+        <td><p>The replacement text.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p><code class="paramref">value</code> is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Ui_UiElement_TryGetEffectiveStyle_" data-uid="Gubb.Ui.UiElement.TryGetEffectiveStyle*"></a>
+  <h4 id="Gubb_Ui_UiElement_TryGetEffectiveStyle__1_Gubb_Styling_StyleProperty___0__Gubb_Styling_EffectiveStyle___0___" data-uid="Gubb.Ui.UiElement.TryGetEffectiveStyle``1(Gubb.Styling.StyleProperty{``0},Gubb.Styling.EffectiveStyle{``0}@)">TryGetEffectiveStyle&lt;T&gt;(StyleProperty&lt;T&gt;, out EffectiveStyle&lt;T&gt;)</h4>
+  <div class="markdown level1 summary"><p>Looks up the effective value and source of a resolved style property.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public bool TryGetEffectiveStyle&lt;T&gt;(StyleProperty&lt;T&gt; property, out EffectiveStyle&lt;T&gt; style)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Styling.StyleProperty-1.html">StyleProperty</a>&lt;T&gt;</td>
+        <td><span class="parametername">property</span></td>
+        <td><p>The style property to look up.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="Gubb.Styling.EffectiveStyle-1.html">EffectiveStyle</a>&lt;T&gt;</td>
+        <td><span class="parametername">style</span></td>
+        <td><p>Receives the resolved value and source when found.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></td>
+        <td><p><a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> when an effective value is available.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="typeParameters">Type Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="parametername">T</span></td>
+        <td><p>The value type of the property.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p><code class="paramref">property</code> is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Ui_UiElement_VerifyOwnerThreadAccess_" data-uid="Gubb.Ui.UiElement.VerifyOwnerThreadAccess*"></a>
+  <h4 id="Gubb_Ui_UiElement_VerifyOwnerThreadAccess" data-uid="Gubb.Ui.UiElement.VerifyOwnerThreadAccess">VerifyOwnerThreadAccess()</h4>
+  <div class="markdown level1 summary"><p>Checks that this element is not disposed and that access is on its attached tree's owning thread.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">protected void VerifyOwnerThreadAccess()</code></pre>
+  </div>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.objectdisposedexception">ObjectDisposedException</a></td>
+        <td><p>This element has been disposed.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.invalidoperationexception">InvalidOperationException</a></td>
+        <td><p>The attached tree is owned by another thread.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h3 id="events">Events
+</h3>
+  <h4 id="Gubb_Ui_UiElement_PointerWheel" data-uid="Gubb.Ui.UiElement.PointerWheel">PointerWheel</h4>
+  <div class="markdown level1 summary"><p>Raised for an admitted wheel operation over this element.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public event EventHandler&lt;UiPointerWheelEventArgs&gt;? PointerWheel</code></pre>
+  </div>
+  <h5 class="eventType">Event Type</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.eventhandler-1">EventHandler</a>&lt;<a class="xref" href="Gubb.Ui.UiPointerWheelEventArgs.html">UiPointerWheelEventArgs</a>&gt;</td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Ui_UiElement_PointerWheel_remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Set <a class="xref" href="Gubb.Ui.UiPointerWheelEventArgs.html#Gubb_Ui_UiPointerWheelEventArgs_Handled">Handled</a> to prevent the host's unhandled wheel action.</p>
+</div>
+  <h3 id="implements">Implements</h3>
+  <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.idisposable">IDisposable</a>
+  </div>
+
+</article></div>
+          </div>
+        </div>
+        <footer>Gubb 0.8.1 · APIs and compiled form formats may change.</footer>
+      </main>
+    </div>
+    <script src="styles/docfx.vendor.min.js"></script>
+    <script src="styles/main.js"></script>
+    <script src="styles/docfx.js"></script>
+  </body>
+</html>

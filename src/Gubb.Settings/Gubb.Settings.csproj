@@ -2,5 +2,6 @@
   <PropertyGroup>
     <AssemblyName>Gubb.Settings</AssemblyName>
     <RootNamespace>Gubb.Settings</RootNamespace>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
   </PropertyGroup>
 </Project>

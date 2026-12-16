@@ -26,16 +26,37 @@ public sealed class UiDragDrop
     private readonly Action _invalidateVisual;
     private DragVisualSnapshot? _visual;
     private TextContentMeasurer? _measureText;
+    private TextBoxGeometryPreparer? _prepareTextBox;
 
     internal UiDragDrop(UiRoot root, int ownerThreadId, Action releaseCapture, Action<Exception> reportFailure, Action invalidateVisual)
     { _root = root; _ownerThreadId = ownerThreadId; _releaseCapture = releaseCapture; _reportFailure = reportFailure; _invalidateVisual = invalidateVisual; }
 
-    /// <summary>Registers a dedicated drag handle and its payload factory.</summary>
+    /// <summary>Registers a live element in the outer root as a drag source.</summary>
+    /// <remarks>
+    /// Registration and token disposal are restricted to the window's owning UI thread. The payload factory runs
+    /// only after pointer movement crosses the drag threshold. The completion callback receives a terminal result
+    /// for the session, including cancellation when the pointer is released below that threshold.
+    /// </remarks>
+    /// <param name="handle">The attached source element.</param>
+    /// <param name="createPayload">Creates the payload when a drag starts; returning null declines the drag.</param>
+    /// <param name="completed">Receives the session's final dropped, rejected, cancelled or faulted result.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="handle"/> or <paramref name="createPayload"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">The element is not in the live outer root, the call is on the wrong thread, or it already has a source registration.</exception>
     public IDisposable RegisterSource(UiElement handle, Func<object?> createPayload,
         Action<DragCompletion>? completed = null)
         => RegisterSourceCore(handle, createPayload, completed, null);
 
-    /// <summary>Registers a source with an optional detached control used as its drag representation.</summary>
+    /// <summary>Registers a drag source with an optional detached control used as its drag representation.</summary>
+    /// <remarks>The representation must be a detached, live Button or Image with positive logical bounds. The registration is owned by the window's UI thread.</remarks>
+    /// <param name="handle">The attached source element.</param>
+    /// <param name="createPayload">Creates the payload after movement crosses the drag threshold.</param>
+    /// <param name="completed">Receives the session's terminal result, including a below-threshold cancellation.</param>
+    /// <param name="representation">The detached Button or Image and its bounds, or null to use the default representation.</param>
+    /// <exception cref="ArgumentException">The representation control is attached or has non-positive bounds.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="handle"/> or <paramref name="createPayload"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">The element is not in the live outer root, the call is on the wrong thread, or it already has a source registration.</exception>
+    /// <exception cref="NotSupportedException">The representation is not a Button or Image.</exception>
+    /// <exception cref="ObjectDisposedException">The representation control has been disposed.</exception>
     public IDisposable RegisterSource(UiElement handle, Func<object?> createPayload,
         Action<DragCompletion>? completed, ControlPlacement? representation)
         => RegisterSourceCore(handle, createPayload, completed, representation);
@@ -63,7 +84,18 @@ public sealed class UiDragDrop
         return Add(new Registration(this, handle, true, createPayload, completed, null, null, null, representation, clicked));
     }
 
-    /// <summary>Registers an element that can accept a dragged payload.</summary>
+    /// <summary>Registers a live element in the outer root as a drop target.</summary>
+    /// <remarks>
+    /// Registration and token disposal are restricted to the window's owning UI thread. <paramref name="canDrop"/>
+    /// is called as the pointer moves over the target and checked again on release. <paramref name="tryDrop"/>
+    /// runs only after that final check accepts the payload and the same target remains current.
+    /// </remarks>
+    /// <param name="element">The attached drop-target element.</param>
+    /// <param name="canDrop">Checks whether the current payload may be dropped.</param>
+    /// <param name="tryDrop">Commits an accepted drop; return false if the operation declines at commit time.</param>
+    /// <param name="feedback">Receives enter, over and leave feedback for this target.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="element"/>, <paramref name="canDrop"/> or <paramref name="tryDrop"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">The element is not in the live outer root, the call is on the wrong thread, or it already has a target registration.</exception>
     public IDisposable RegisterTarget(UiElement element, Func<DragContext, bool> canDrop,
         Func<DragContext, bool> tryDrop, Action<DragFeedback>? feedback = null)
     {
@@ -118,10 +150,10 @@ public sealed class UiDragDrop
     internal bool HasInteraction => _session is not null;
     internal bool HasInputOperation => _session is not null || _terminatingSession is not null;
     internal long SessionId => _session?.Id ?? _terminatingSession?.Id ?? 0;
-    internal bool HasOperationForEligibility => _session is not null || _terminatingSession is { Committing: false };
 
-    internal void Bind(Gubb.Controls.ControlCoordinator coordinator, TextContentMeasurer? measureText)
-    { _coordinator = coordinator; _measureText = measureText; }
+    internal void Bind(Gubb.Controls.ControlCoordinator coordinator, TextContentMeasurer? measureText,
+        TextBoxGeometryPreparer? prepareTextBox)
+    { _coordinator = coordinator; _measureText = measureText; _prepareTextBox = prepareTextBox; }
 
     internal bool PointerPressed(double x, double y)
     {
@@ -132,9 +164,9 @@ public sealed class UiDragDrop
         }
         if (_closed || _dispatchingTerminal || _session is not null || _coordinator is null) return false;
         if (!_coordinator.TryResolveDragElement(x, y, out UiElement? hit, out _, out _)) return false;
-        Registration? source = FindNearest(hit!, source: true, x, y);
-        if (source is null || !_coordinator.IsDragRegistrationEligible(source.Element, out _)) return false;
-        _session = new Session(++_nextSessionId, source, x, y, _root, CaptureValidity(source.Element));
+        Registration? source = FindNearest(hit!, source: true, x, y, out _);
+        if (source is null || !_coordinator.IsDragRegistrationEligible(source.Element, out _) || !IsRegistrationCurrent(source)) return false;
+        _session = new Session(++_nextSessionId, source, x, y, _root);
         return true;
     }
 
@@ -166,19 +198,22 @@ public sealed class UiDragDrop
             if (!session.Started)
             {
                 if (Math.Max(Math.Abs(x - session.StartX), Math.Abs(y - session.StartY)) < PointerThreshold) return;
+                DragVisualSnapshot visual;
+                try
+                {
+                    visual = session.Source.Representation is { } representation
+                        ? CaptureRepresentation(representation, _measureText, _prepareTextBox)
+                        : new DragVisualSnapshot(new RectangleDrawing(new RgbColor(68, 112, 174)), null, 12, 12, 24, 24);
+                }
+                catch (Exception error) { Terminate(session, DragCompletionKind.Faulted, DragCompletionReason.CallbackFault, error); return; }
+                if (!ValidateSession(session)) { Terminate(session, DragCompletionKind.Cancelled, DragCompletionReason.Invalidated); return; }
                 session.Started = true;
                 try { session.Payload = InvokeCallback(session, session.Source.PayloadFactory!); }
                 catch (Exception error) { Terminate(session, DragCompletionKind.Faulted, DragCompletionReason.CallbackFault, error); return; }
                 if (!ContinueAfterCallback(session)) return;
                 if (session.Payload is null) { Terminate(session, DragCompletionKind.Cancelled, DragCompletionReason.PayloadDeclined); return; }
-                try
-                {
-                    _visual = session.Source.Representation is { } representation
-                        ? CaptureRepresentation(representation, _measureText)
-                        : new DragVisualSnapshot(new RectangleDrawing(new RgbColor(68, 112, 174)), null, 12, 12, 24, 24);
-                    NotifyVisualChanged();
-                }
-                catch (Exception error) { Terminate(session, DragCompletionKind.Faulted, DragCompletionReason.CallbackFault, error); return; }
+                _visual = visual;
+                NotifyVisualChanged();
             }
             else if (_visual is not null) NotifyVisualChanged();
             ReconcileTarget(session, x, y, over: true);
@@ -186,20 +221,15 @@ public sealed class UiDragDrop
         catch (Exception error) { Terminate(session, DragCompletionKind.Faulted, DragCompletionReason.CallbackFault, error); }
     }
 
-    private static DragVisualSnapshot CaptureRepresentation(ControlPlacement placement, TextContentMeasurer? measureText)
+    private static DragVisualSnapshot CaptureRepresentation(ControlPlacement placement, TextContentMeasurer? measureText,
+        TextBoxGeometryPreparer? prepareTextBox)
     {
         ValidateRepresentation(placement);
         Control control = placement.Control;
-        CapturedBoxDecoration? decoration = DrawingStyleCapture.CaptureBoxDecoration(control);
-        ControlDrawing drawing = control.CaptureDrawing(new ControlDrawingCaptureContext(MeasureText: measureText));
-        if (drawing is ButtonDrawing button && decoration is not null)
-        {
-            if (decoration.Background is null && button.BackgroundColor is { } background)
-                decoration = decoration with { Background = background };
-            drawing = button with { BackgroundColor = null };
-        }
+        (ControlDrawing drawing, CapturedBoxDecoration? decoration, RoundedBoxContour? roundedClip) =
+            control.CaptureDragRepresentation(placement.Bounds, measureText, prepareTextBox);
         return new DragVisualSnapshot(drawing, decoration,
-            placement.Bounds.X, placement.Bounds.Y, placement.Bounds.Width, placement.Bounds.Height);
+            placement.Bounds.X, placement.Bounds.Y, placement.Bounds.Width, placement.Bounds.Height, roundedClip);
     }
 
     internal CapturedControl? CaptureVisual(LogicalBounds viewport)
@@ -210,7 +240,8 @@ public sealed class UiDragDrop
         if (!double.IsFinite(x) || !double.IsFinite(y) || !double.IsFinite(x + visual.Width) ||
             !double.IsFinite(y + visual.Height)) return null;
         return new CapturedControl(visual.Drawing, new LogicalBounds(x, y, visual.Width, visual.Height),
-            new LogicalBounds(0, 0, visual.Width, visual.Height), visual.Decoration, false, viewport);
+            new LogicalBounds(0, 0, visual.Width, visual.Height), visual.Decoration, false, viewport,
+            RoundedClip: visual.RoundedClip);
     }
 
     private void ClearVisual()
@@ -252,9 +283,7 @@ public sealed class UiDragDrop
                 return;
             }
             if (!ValidateSession(session)) { Terminate(session, DragCompletionKind.Cancelled, DragCompletionReason.Invalidated); return; }
-            session.TargetAccepted = false;
-            ReconcileTarget(session, x, y, over: true);
-            if (ReferenceEquals(_session, session)) CompleteRelease(session, x, y);
+            CompleteRelease(session, x, y);
         }
         catch (Exception error) { Terminate(session, DragCompletionKind.Faulted, DragCompletionReason.CallbackFault, error); }
     }
@@ -270,122 +299,115 @@ public sealed class UiDragDrop
         DragCompletionKind kind = DragCompletionKind.Rejected;
         DragCompletionReason reason = DragCompletionReason.NoTarget;
         Exception? fault = null;
-        List<Exception>? failures = fault is null ? null : [fault];
-        Registration? target = session.FeedbackTarget;
+        List<Exception>? failures = null;
+        Registration? previousFeedback = session.FeedbackTarget;
         session.Target = null;
         session.FeedbackTarget = null;
         try
         {
             try { _releaseCapture(); }
-            catch (Exception error) { failures = [error]; kind = DragCompletionKind.Faulted; reason = DragCompletionReason.CallbackFault; fault = error; }
-
-            if (kind != DragCompletionKind.Faulted && session.PendingTermination is { } captureCancellation)
+            catch (Exception error)
             {
-                kind = captureCancellation.Kind; reason = captureCancellation.Reason;
-                fault = session.PendingFault;
-                if (fault is not null && session.PendingFaultReport) (failures ??= []).Add(fault);
-                if (target is not null && target.Live && _coordinator?.IsDragRegistrationEligible(target.Element, out _) == true)
-                {
-                    try { InvokeCallback(session, () => target.Feedback?.Invoke(new DragFeedback(DragFeedbackKind.Leave, false))); }
-                    catch (Exception error)
-                    {
-                        (failures ??= []).Add(error); kind = DragCompletionKind.Faulted;
-                        reason = DragCompletionReason.CallbackFault; fault ??= error;
-                    }
-                }
+                (failures ??= []).Add(error);
+                kind = DragCompletionKind.Faulted;
+                reason = DragCompletionReason.CallbackFault;
+                fault = error;
             }
-            else if (target is not null && target.Live && _coordinator?.IsDragRegistrationEligible(target.Element, out _) == true)
+
+            if (previousFeedback is not null && IsRegistrationCurrent(previousFeedback) &&
+                _coordinator?.IsDragRegistrationEligible(previousFeedback.Element, out _) == true &&
+                IsRegistrationCurrent(previousFeedback))
             {
-                try { InvokeCallback(session, () => target.Feedback?.Invoke(new DragFeedback(DragFeedbackKind.Leave, false))); }
+                try { InvokeCallback(session, () => previousFeedback.Feedback?.Invoke(new DragFeedback(DragFeedbackKind.Leave, false))); }
                 catch (Exception error)
                 {
                     (failures ??= []).Add(error); kind = DragCompletionKind.Faulted;
                     reason = DragCompletionReason.CallbackFault; fault ??= error;
                 }
-                if (kind != DragCompletionKind.Faulted && session.PendingTermination is { } leaveCancellation)
-                { AdoptPendingTermination(session, ref kind, ref reason, ref fault, ref failures); }
-                else if (kind != DragCompletionKind.Faulted && !session.TargetAccepted)
-                { kind = DragCompletionKind.Rejected; reason = DragCompletionReason.Rejected; }
-                else if (kind != DragCompletionKind.Faulted)
+            }
+
+            if (kind != DragCompletionKind.Faulted &&
+                AdoptPendingTermination(session, ref kind, ref reason, ref fault, ref failures)) { }
+            else if (kind != DragCompletionKind.Faulted && !IsSessionRootCurrent(session))
+            {
+                kind = DragCompletionKind.Cancelled;
+                reason = DragCompletionReason.Invalidated;
+            }
+            else if (kind != DragCompletionKind.Faulted)
+            {
+                Registration? target = CurrentTarget(x, y, out LogicalBounds targetBounds);
+                if (AdoptPendingTermination(session, ref kind, ref reason, ref fault, ref failures)) { }
+                else if (!IsSessionRootCurrent(session))
                 {
-                    bool identityCurrent = IsCommitIdentityCurrent(session, target);
-                    if (AdoptPendingTermination(session, ref kind, ref reason, ref fault, ref failures)) { }
-                    else if (!identityCurrent)
-                    { kind = DragCompletionKind.Cancelled; reason = DragCompletionReason.Invalidated; }
-                    else
+                    kind = DragCompletionKind.Cancelled;
+                    reason = DragCompletionReason.Invalidated;
+                }
+                else if (target is null)
+                {
+                    kind = DragCompletionKind.Rejected;
+                    reason = DragCompletionReason.NoTarget;
+                }
+                else if (!IsRegistrationCurrent(target))
+                {
+                    kind = DragCompletionKind.Rejected;
+                    reason = DragCompletionReason.Rejected;
+                }
+                else
+                {
+                    DragContext context = new(session.Payload, session.Source.Element, target.Element,
+                        x, y, x - targetBounds.X, y - targetBounds.Y);
+                    bool accepted = false;
+                    try { accepted = InvokeCallback(session, () => target.CanDrop!(context)); }
+                    catch (Exception error)
                     {
-                        DragContext refreshed = default;
-                        bool refreshedCurrent = _coordinator is not null && TryContext(session, target, x, y, out refreshed) &&
-                            ReferenceEquals(CurrentTarget(x, y), target.Element);
+                        (failures ??= []).Add(error);
+                        kind = DragCompletionKind.Faulted;
+                        reason = DragCompletionReason.CallbackFault;
+                        fault = error;
+                    }
+
+                    if (kind != DragCompletionKind.Faulted &&
+                        AdoptPendingTermination(session, ref kind, ref reason, ref fault, ref failures)) { }
+                    else if (kind != DragCompletionKind.Faulted && !accepted)
+                    {
+                        kind = DragCompletionKind.Rejected;
+                        reason = DragCompletionReason.Rejected;
+                    }
+                    else if (kind != DragCompletionKind.Faulted)
+                    {
+                        Registration? current = CurrentTarget(x, y, out LogicalBounds finalBounds);
                         if (AdoptPendingTermination(session, ref kind, ref reason, ref fault, ref failures)) { }
-                        else if (!refreshedCurrent)
-                        { kind = DragCompletionKind.Rejected; reason = DragCompletionReason.Rejected; }
-                        else if (!IsCommitIdentityStampCurrent(session, target))
-                        { kind = DragCompletionKind.Cancelled; reason = DragCompletionReason.Invalidated; }
+                        else if (!IsSessionRootCurrent(session))
+                        {
+                            kind = DragCompletionKind.Cancelled;
+                            reason = DragCompletionReason.Invalidated;
+                        }
+                        else if (!ReferenceEquals(current, target) || !IsRegistrationCurrent(target))
+                        {
+                            kind = DragCompletionKind.Rejected;
+                            reason = DragCompletionReason.Rejected;
+                        }
                         else
                         {
-                            bool accepted = false;
-                            try { accepted = InvokeCallback(session, () => target.CanDrop!(refreshed)); }
+                            DragContext finalContext = new(session.Payload, session.Source.Element, target.Element,
+                                x, y, x - finalBounds.X, y - finalBounds.Y);
+                            session.Committing = true;
+                            try
+                            {
+                                bool committed = InvokeCallback(session, () => target.TryDrop!(finalContext));
+                                kind = committed ? DragCompletionKind.Dropped : DragCompletionKind.Rejected;
+                                reason = committed ? DragCompletionReason.None : DragCompletionReason.Rejected;
+                            }
                             catch (Exception error)
                             {
-                                (failures ??= []).Add(error); kind = DragCompletionKind.Faulted;
-                                reason = DragCompletionReason.CallbackFault; fault = error;
-                            }
-                            if (kind != DragCompletionKind.Faulted)
-                            {
-                                if (AdoptPendingTermination(session, ref kind, ref reason, ref fault, ref failures)) { }
-                                else
-                                {
-                                    bool acceptedIdentity = IsCommitIdentityCurrent(session, target);
-                                    if (AdoptPendingTermination(session, ref kind, ref reason, ref fault, ref failures)) { }
-                                    else if (!acceptedIdentity)
-                                    { kind = DragCompletionKind.Cancelled; reason = DragCompletionReason.Invalidated; }
-                                    else if (!accepted)
-                                    { kind = DragCompletionKind.Rejected; reason = DragCompletionReason.Rejected; }
-                                    else
-                                    {
-                                        bool sameTarget = ReferenceEquals(CurrentTarget(x, y), target.Element);
-                                        if (AdoptPendingTermination(session, ref kind, ref reason, ref fault, ref failures)) { }
-                                        else if (!sameTarget)
-                                        { kind = DragCompletionKind.Rejected; reason = DragCompletionReason.Rejected; }
-                                        else
-                                        {
-                                            bool finalGeometry = TryContext(session, target, x, y, out DragContext finalContext) &&
-                                                ReferenceEquals(CurrentTarget(x, y), target.Element);
-                                            if (AdoptPendingTermination(session, ref kind, ref reason, ref fault, ref failures)) { }
-                                            else if (!finalGeometry)
-                                            { kind = DragCompletionKind.Rejected; reason = DragCompletionReason.Rejected; }
-                                            else if (!IsCommitIdentityStampCurrent(session, target))
-                                            { kind = DragCompletionKind.Cancelled; reason = DragCompletionReason.Invalidated; }
-                                            else
-                                            {
-                                                session.Committing = true;
-                                                bool committed = false;
-                                                try { committed = InvokeCallback(session, () => target.TryDrop!(finalContext)); }
-                                                catch (Exception error)
-                                                {
-                                                    (failures ??= []).Add(error); kind = DragCompletionKind.Faulted;
-                                                    reason = DragCompletionReason.CallbackFault; fault = error;
-                                                }
-                                                if (kind != DragCompletionKind.Faulted)
-                                                {
-                                                    kind = committed ? DragCompletionKind.Dropped : DragCompletionKind.Rejected;
-                                                    reason = committed ? DragCompletionReason.None : DragCompletionReason.Rejected;
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
+                                (failures ??= []).Add(error);
+                                kind = DragCompletionKind.Faulted;
+                                reason = DragCompletionReason.CallbackFault;
+                                fault = error;
                             }
                         }
                     }
                 }
-            }
-            else if (kind != DragCompletionKind.Faulted && target is not null) { kind = DragCompletionKind.Cancelled; reason = DragCompletionReason.Invalidated; }
-            else if (kind != DragCompletionKind.Faulted)
-            {
-                kind = DragCompletionKind.Rejected;
-                reason = DragCompletionReason.NoTarget;
             }
         }
         catch (Exception error)
@@ -407,27 +429,17 @@ public sealed class UiDragDrop
         ReportFailures(failures);
     }
 
-    private bool IsCommitIdentityCurrent(Session session, Registration target)
-    {
-        // Refresh first: eligibility checks may run application layout callbacks which can
-        // invalidate registrations or request cancellation. The final identity check is pure.
-        if (_coordinator is null || !_coordinator.IsDragRegistrationEligible(session.Source.Element, out _) ||
-            !_coordinator.IsDragRegistrationEligible(target.Element, out _)) return false;
-        return session.PendingTermination is null && !_closed && ReferenceEquals(session.Root, _root) && _root.AttachmentVersion == session.RootVersion &&
-            session.Source.Live && session.Source.Element.AttachmentVersion == session.SourceVersion && IsValidityCurrent(session.SourceStamps) &&
-            target.Live && target.Element.AttachmentVersion == session.TargetVersion && IsValidityCurrent(session.TargetStamps);
-    }
-
-    private bool IsCommitIdentityStampCurrent(Session session, Registration target) =>
-        session.PendingTermination is null && !_closed && ReferenceEquals(session.Root, _root) && _root.AttachmentVersion == session.RootVersion &&
-        session.Source.Live && session.Source.Element.AttachmentVersion == session.SourceVersion && IsValidityCurrent(session.SourceStamps) &&
-        target.Live && target.Element.AttachmentVersion == session.TargetVersion && IsValidityCurrent(session.TargetStamps);
-
     private bool IsSessionIdentityCurrent(Session session, Registration? target = null) =>
-        ReferenceEquals(_session, session) && session.PendingTermination is null && !_closed &&
-        ReferenceEquals(session.Root, _root) && _root.AttachmentVersion == session.RootVersion &&
-        session.Source.Live && session.Source.Element.AttachmentVersion == session.SourceVersion && IsValidityCurrent(session.SourceStamps) &&
-        (target is null || target.Live && target.Element.AttachmentVersion == session.TargetVersion && IsValidityCurrent(session.TargetStamps));
+        ReferenceEquals(_session, session) && session.PendingTermination is null && IsSessionRootCurrent(session) &&
+        (session.Started || IsRegistrationCurrent(session.Source)) &&
+        (target is null || IsRegistrationCurrent(target));
+
+    private bool IsSessionRootCurrent(Session session) => !_closed &&
+        ReferenceEquals(session.Root, _root) && _root.AttachmentVersion == session.RootVersion;
+
+    private bool IsRegistrationCurrent(Registration registration) => registration.Live &&
+        !registration.Element.IsDisposed && !registration.Element.IsDetaching &&
+        registration.Element.AttachmentVersion == registration.AttachmentVersion && IsWithinRoot(registration.Element);
 
     private static bool AdoptPendingTermination(Session session, ref DragCompletionKind kind,
         ref DragCompletionReason reason, ref Exception? fault, ref List<Exception>? failures)
@@ -522,38 +534,35 @@ public sealed class UiDragDrop
     }
 
     private bool ValidateSession(Session session) => IsCurrent(session) && _coordinator is not null &&
-        _coordinator.IsDragRegistrationEligible(session.Source.Element, out _) &&
-        (session.Target is null || session.Target.Live && IsValidityCurrent(session.TargetStamps) &&
-            _coordinator.IsDragRegistrationEligible(session.Target.Element, out _));
+        (session.Started || _coordinator.IsDragRegistrationEligible(session.Source.Element, out _) && IsRegistrationCurrent(session.Source));
 
-    private bool IsCurrent(Session session) => ReferenceEquals(_session, session) && !_closed &&
-        ReferenceEquals(session.Root, _root) && _root.AttachmentVersion == session.RootVersion && session.Source.Live &&
-        session.Source.Element.AttachmentVersion == session.SourceVersion && IsValidityCurrent(session.SourceStamps);
+    private bool IsCurrent(Session session) => ReferenceEquals(_session, session) && IsSessionRootCurrent(session) &&
+        (session.Started || IsRegistrationCurrent(session.Source));
 
     private bool IsClickCurrent(Session session) => !_closed && session.Source.Live && session.Source.Clicked is not null &&
         ReferenceEquals(session.Root, _root) && _root.AttachmentVersion == session.RootVersion &&
-        session.Source.Element.AttachmentVersion == session.SourceVersion && IsValidityCurrent(session.SourceStamps) &&
+        IsRegistrationCurrent(session.Source) &&
         Math.Max(Math.Abs(session.X - session.StartX), Math.Abs(session.Y - session.StartY)) < PointerThreshold &&
-        _coordinator is not null && _coordinator.IsDragRegistrationEligible(session.Source.Element, out _) &&
+        _coordinator is not null && _coordinator.IsDragRegistrationEligible(session.Source.Element, out _) && IsRegistrationCurrent(session.Source) &&
         _coordinator.TryResolveDragElement(session.X, session.Y, out UiElement? hit, out _, out _) &&
-        ReferenceEquals(hit, session.Source.Element);
+        ReferenceEquals(hit, session.Source.Element) && IsRegistrationCurrent(session.Source);
 
     private void ReconcileTarget(Session session, double x, double y, bool over)
     {
         if (!IsCurrent(session) || _coordinator is null) return;
         Registration? next = null;
         if (double.IsFinite(x) && _coordinator.TryResolveDragElement(x, y, out UiElement? hit, out _, out _))
-            next = FindNearest(hit!, source: false, x, y);
+            next = FindNearest(hit!, source: false, x, y, out _);
         if (ReferenceEquals(session.Target, next))
         {
             if (!over || !ReferenceEquals(session.FeedbackTarget, next)) return;
             if (next is null || !TryContext(session, next, x, y, out DragContext sameContext)) return;
+            if (!ReferenceEquals(CurrentTarget(x, y, out _), next)) return;
             bool accepted;
             if (!IsSessionIdentityCurrent(session, next)) { RequestTermination(session, DragCompletionKind.Cancelled, DragCompletionReason.Invalidated); return; }
             try { accepted = InvokeCallback(session, () => next.CanDrop!(sameContext)); }
             catch (Exception error) { Terminate(session, DragCompletionKind.Faulted, DragCompletionReason.CallbackFault, error); return; }
-            session.TargetAccepted = accepted;
-            if (!ContinueAfterCallback(session) || !ReferenceEquals(CurrentTarget(x, y), next.Element) || !IsSessionIdentityCurrent(session, next)) return;
+            if (!ContinueAfterCallback(session) || !ReferenceEquals(CurrentTarget(x, y, out _), next) || !IsSessionIdentityCurrent(session, next)) return;
             try { InvokeCallback(session, () => next.Feedback?.Invoke(new DragFeedback(DragFeedbackKind.Over, accepted))); }
             catch (Exception error) { Terminate(session, DragCompletionKind.Faulted, DragCompletionReason.CallbackFault, error); }
             ContinueAfterCallback(session);
@@ -562,26 +571,24 @@ public sealed class UiDragDrop
         Registration? previous = session.FeedbackTarget;
         session.FeedbackTarget = null;
         session.Target = null;
-        if (previous is not null && previous.Live)
+        if (previous is not null && IsRegistrationCurrent(previous) &&
+            _coordinator.IsDragRegistrationEligible(previous.Element, out _) && IsRegistrationCurrent(previous))
         {
             try { InvokeCallback(session, () => previous.Feedback?.Invoke(new DragFeedback(DragFeedbackKind.Leave, false))); }
             catch (Exception error) { Terminate(session, DragCompletionKind.Faulted, DragCompletionReason.CallbackFault, error); return; }
             if (!ContinueAfterCallback(session)) return;
         }
         if (next is null || !next.Live || !_coordinator.IsDragRegistrationEligible(next.Element, out _) ||
-            !ReferenceEquals(CurrentTarget(x, y), next.Element)) return;
+            !ReferenceEquals(CurrentTarget(x, y, out _), next)) return;
         session.Target = next;
-        session.TargetVersion = next.Element.AttachmentVersion;
-        session.TargetStamps = CaptureValidity(next.Element);
         if (!TryContext(session, next, x, y, out DragContext context)) { session.Target = null; return; }
-        if (!ReferenceEquals(CurrentTarget(x, y), next.Element) || !IsSessionIdentityCurrent(session, next))
+        if (!ReferenceEquals(CurrentTarget(x, y, out _), next) || !IsSessionIdentityCurrent(session, next))
         { session.Target = null; return; }
         bool canDrop;
         try { canDrop = InvokeCallback(session, () => next.CanDrop!(context)); }
         catch (Exception error) { Terminate(session, DragCompletionKind.Faulted, DragCompletionReason.CallbackFault, error); return; }
-        session.TargetAccepted = canDrop;
         if (!ContinueAfterCallback(session) || !ReferenceEquals(session.Target, next) ||
-            !ReferenceEquals(CurrentTarget(x, y), next.Element) || !IsSessionIdentityCurrent(session, next))
+            !ReferenceEquals(CurrentTarget(x, y, out _), next) || !IsSessionIdentityCurrent(session, next))
         {
             if (ReferenceEquals(session.Target, next)) session.Target = null;
             return;
@@ -595,48 +602,38 @@ public sealed class UiDragDrop
     private bool TryContext(Session session, Registration target, double x, double y, out DragContext context)
     {
         context = default;
-        if (_coordinator is null || !target.Live || !_coordinator.TryGetDragElementGeometry(target.Element, x, y, out LogicalBounds bounds)) return false;
+        if (_coordinator is null || !IsRegistrationCurrent(target) ||
+            !_coordinator.TryGetDragElementGeometry(target.Element, x, y, out LogicalBounds bounds) ||
+            !IsRegistrationCurrent(target)) return false;
         context = new DragContext(session.Payload, session.Source.Element, target.Element, x, y, x - bounds.X, y - bounds.Y);
         return true;
     }
 
-    private UiElement? CurrentTarget(double x, double y)
+    private Registration? CurrentTarget(double x, double y, out LogicalBounds bounds)
     {
+        bounds = default;
         if (_coordinator is null || !_coordinator.TryResolveDragElement(x, y, out UiElement? hit, out _, out _)) return null;
-        return FindNearest(hit!, source: false, x, y)?.Element;
+        return FindNearest(hit!, source: false, x, y, out bounds);
     }
 
-    private Registration? FindNearest(UiElement element, bool source, double x, double y)
+    private Registration? FindNearest(UiElement element, bool source, double x, double y, out LogicalBounds bounds)
     {
+        bounds = default;
         for (UiElement? current = element; current is not null; current = current.Parent)
         {
             for (int i = _registrations.Count - 1; i >= 0; i--)
             {
                 Registration registration = _registrations[i];
-                if (!registration.Live || registration.Source != source || !ReferenceEquals(registration.Element, current)) continue;
-                if (_coordinator!.IsDragRegistrationEligible(current, out _) &&
-                    _coordinator.TryGetDragElementGeometry(current, x, y, out _)) return registration;
+                if (registration.Source != source || !ReferenceEquals(registration.Element, current) ||
+                    !IsRegistrationCurrent(registration)) continue;
+                if (_coordinator!.IsDragRegistrationEligible(current, out _) && IsRegistrationCurrent(registration) &&
+                    _coordinator.TryGetDragElementGeometry(current, x, y, out bounds) && IsRegistrationCurrent(registration)) return registration;
                 break;
             }
         }
+        bounds = default;
         return null;
     }
-
-    private ElementStamp[] CaptureValidity(UiElement element)
-    {
-        var stamps = new List<ElementStamp>();
-        for (UiElement? current = element; current is not null; current = current.Parent)
-        {
-            stamps.Add(new ElementStamp(current, current.AttachmentVersion, current.DisableRevision, current.DragEligibilityRevision));
-            if (ReferenceEquals(current, _root)) break;
-        }
-        return stamps.ToArray();
-    }
-
-    private static bool IsValidityCurrent(ElementStamp[] stamps) => stamps.Length != 0 &&
-        stamps.All(stamp => !stamp.Element.IsDisposed && !stamp.Element.IsDetaching &&
-            stamp.Element.AttachmentVersion == stamp.AttachmentVersion && stamp.Element.DisableRevision == stamp.DisableRevision &&
-            stamp.Element.DragEligibilityRevision == stamp.DragEligibilityRevision);
 
     private T InvokeCallback<T>(Session session, Func<T> callback)
     {
@@ -659,7 +656,7 @@ public sealed class UiDragDrop
             Terminate(session, pending.Kind, pending.Reason, session.PendingFault, session.PendingFaultReport);
             return false;
         }
-        if (_treeChangedPending) DrainPending(reconcileGeometry: false);
+        if (_treeChangedPending && !_dispatchingTerminal) DrainPending(reconcileGeometry: false);
         if (!ValidateSession(session))
         {
             RequestTermination(session, DragCompletionKind.Cancelled, DragCompletionReason.Invalidated);
@@ -727,7 +724,8 @@ public sealed class UiDragDrop
             Registration? target = session.FeedbackTarget;
             session.Target = null;
             session.FeedbackTarget = null;
-            if (target is not null && target.Live && _coordinator?.IsDragRegistrationEligible(target.Element, out _) == true)
+            if (target is not null && target.Live && _coordinator?.IsDragRegistrationEligible(target.Element, out _) == true &&
+                IsRegistrationCurrent(target))
             {
                 try { InvokeCallback(session, () => target.Feedback?.Invoke(new DragFeedback(DragFeedbackKind.Leave, false))); }
                 catch (Exception error) { (failures ??= []).Add(error); kind = DragCompletionKind.Faulted; reason = DragCompletionReason.CallbackFault; fault ??= error; }
@@ -755,11 +753,24 @@ public sealed class UiDragDrop
         if (!registration.Live) return;
         registration.Live = false;
         _registrations.Remove(registration);
-        if (_session is { } session && (ReferenceEquals(session.Source, registration) || ReferenceEquals(session.Target, registration)))
-            RequestTermination(session, DragCompletionKind.Cancelled, DragCompletionReason.Invalidated);
-        if (_terminatingSession is { Committing: false } terminating &&
-            (ReferenceEquals(terminating.Source, registration) || ReferenceEquals(terminating.Target, registration)))
-            terminating.PendingTermination ??= (DragCompletionKind.Cancelled, DragCompletionReason.Invalidated);
+        if (_session is { } session)
+        {
+            if (ReferenceEquals(session.Source, registration) && !session.Started)
+                RequestTermination(session, DragCompletionKind.Cancelled, DragCompletionReason.Invalidated);
+            if (ReferenceEquals(session.Target, registration) || ReferenceEquals(session.FeedbackTarget, registration))
+            {
+                session.Target = null;
+                session.FeedbackTarget = null;
+            }
+        }
+        if (_terminatingSession is { } terminating)
+        {
+            if (ReferenceEquals(terminating.Target, registration) || ReferenceEquals(terminating.FeedbackTarget, registration))
+            {
+                terminating.Target = null;
+                terminating.FeedbackTarget = null;
+            }
+        }
     }
 
     internal void Close()
@@ -788,31 +799,24 @@ public sealed class UiDragDrop
         _reportFailure(error);
     }
 
-    private sealed class Session(long id, Registration source, double x, double y, UiRoot root, ElementStamp[] sourceStamps)
+    private sealed class Session(long id, Registration source, double x, double y, UiRoot root)
     {
         internal readonly long Id = id;
         internal readonly Registration Source = source;
         internal readonly UiRoot Root = root;
         internal readonly long RootVersion = root.AttachmentVersion;
-        internal readonly long SourceVersion = source.Element.AttachmentVersion;
-        internal readonly ElementStamp[] SourceStamps = sourceStamps;
         internal readonly double StartX = x, StartY = y;
         internal double X, Y;
         internal bool Started, Terminal;
         internal bool ClickEligible;
         internal bool Committing;
-        internal bool TargetAccepted;
         internal Exception? PendingFault;
         internal bool PendingFaultReport = true;
         internal object? Payload;
         internal Registration? Target;
         internal Registration? FeedbackTarget;
-        internal long TargetVersion;
-        internal ElementStamp[] TargetStamps = [];
         internal (DragCompletionKind Kind, DragCompletionReason Reason)? PendingTermination;
     }
-
-    private readonly record struct ElementStamp(UiElement Element, long AttachmentVersion, long DisableRevision, long DragEligibilityRevision);
 
     private sealed class Registration(UiDragDrop owner, UiElement element, bool source,
         Func<object?>? payloadFactory, Action<DragCompletion>? completed, Func<DragContext, bool>? canDrop,
@@ -835,21 +839,81 @@ public sealed class UiDragDrop
 }
 
 internal sealed record DragVisualSnapshot(ControlDrawing Drawing, CapturedBoxDecoration? Decoration,
-    double OffsetX, double OffsetY, double Width, double Height);
+    double OffsetX, double OffsetY, double Width, double Height, RoundedBoxContour? RoundedClip = null);
 
 /// <summary>Data supplied to a drop target.</summary>
+/// <param name="Payload">The source-produced payload.</param>
+/// <param name="Source">The registered source element.</param>
+/// <param name="Target">The selected registered target.</param>
+/// <param name="WindowX">The pointer's horizontal coordinate in the window.</param>
+/// <param name="WindowY">The pointer's vertical coordinate in the window.</param>
+/// <param name="TargetX">The pointer's horizontal coordinate relative to the target.</param>
+/// <param name="TargetY">The pointer's vertical coordinate relative to the target.</param>
 public readonly record struct DragContext(object? Payload, UiElement Source, UiElement Target,
     double WindowX, double WindowY, double TargetX, double TargetY);
 
 /// <summary>Target feedback state.</summary>
+/// <param name="Kind">Whether the pointer entered, remains over, or left the target.</param>
+/// <param name="Accepted">Whether the current target accepts the payload.</param>
 public readonly record struct DragFeedback(DragFeedbackKind Kind, bool Accepted);
 
 /// <summary>Drag target feedback phases.</summary>
-public enum DragFeedbackKind { Enter, Over, Leave }
+public enum DragFeedbackKind
+{
+    /// <summary>The pointer entered the target.</summary>
+    Enter,
+    /// <summary>The pointer moved within the target.</summary>
+    Over,
+    /// <summary>The pointer left the target.</summary>
+    Leave
+}
 
 /// <summary>One terminal result for an armed drag.</summary>
+/// <param name="Kind">Whether the payload was dropped, rejected, cancelled or faulted.</param>
+/// <param name="Reason">The terminal path taken by the drag.</param>
+/// <param name="Fault">The callback exception for a faulted drag, when available.</param>
 public readonly record struct DragCompletion(DragCompletionKind Kind, DragCompletionReason Reason, Exception? Fault = null);
 
-public enum DragCompletionKind { Dropped, Rejected, Cancelled, Faulted }
+/// <summary>The outcome of a drag session after it has ended.</summary>
+public enum DragCompletionKind
+{
+    /// <summary>The target accepted and completed the drop.</summary>
+    Dropped,
+    /// <summary>No target accepted the payload.</summary>
+    Rejected,
+    /// <summary>The session ended before a drop.</summary>
+    Cancelled,
+    /// <summary>A source, target or notification callback failed.</summary>
+    Faulted
+}
 
-public enum DragCompletionReason { None, BelowThreshold, PayloadDeclined, NoTarget, Rejected, Invalidated, Cancelled, Escape, Deactivated, CaptureLost, CompetingInput, WindowClosed, CallbackFault }
+/// <summary>The event or condition that ended a drag session.</summary>
+public enum DragCompletionReason
+{
+    /// <summary>No additional reason was recorded.</summary>
+    None,
+    /// <summary>The pointer movement did not cross the drag threshold.</summary>
+    BelowThreshold,
+    /// <summary>The source payload factory returned no payload.</summary>
+    PayloadDeclined,
+    /// <summary>No registered target was under the pointer.</summary>
+    NoTarget,
+    /// <summary>The selected target declined the payload.</summary>
+    Rejected,
+    /// <summary>A source or target registration was invalidated.</summary>
+    Invalidated,
+    /// <summary>The session was explicitly cancelled.</summary>
+    Cancelled,
+    /// <summary>Escape cancelled the session.</summary>
+    Escape,
+    /// <summary>The window was deactivated.</summary>
+    Deactivated,
+    /// <summary>Pointer capture was lost.</summary>
+    CaptureLost,
+    /// <summary>Another input operation took ownership.</summary>
+    CompetingInput,
+    /// <summary>The window closed.</summary>
+    WindowClosed,
+    /// <summary>A drag callback threw an exception.</summary>
+    CallbackFault
+}

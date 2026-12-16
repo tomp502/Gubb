@@ -83,7 +83,7 @@ internal sealed class StatusBarBandSample : IDisposable
         _compiled = CompiledUiLoader.Prepare(HtmlUiCompiler.Compile(source));
         _compiledBar = _compiled.Instance.Find<StatusBar>("compiled-status-band") ??
             throw new InvalidOperationException("The compiled status bar was not created.");
-        _compiledBar.Parent!.Remove(_compiledBar);
+        _compiledBar.Parent!.RemoveChild(_compiledBar);
         _compiledPanel = _compiledBar.Panels[0];
         _active = _codeBar;
 
@@ -120,15 +120,15 @@ internal sealed class StatusBarBandSample : IDisposable
         _toggle.Click += (_, _) => ToggleAttachment();
         _switch.Click += (_, _) => SwitchSource();
         _move.Click += (_, _) => MoveBand();
-        actions.Add(_update);
-        actions.Add(_toggle);
-        actions.Add(_switch);
-        actions.Add(_move);
-        contentRoot.Add(heading);
-        contentRoot.Add(content);
-        contentRoot.Add(_status);
-        contentRoot.Add(actions);
-        _root.Add(contentRoot);
+        actions.AddChild(_update);
+        actions.AddChild(_toggle);
+        actions.AddChild(_switch);
+        actions.AddChild(_move);
+        contentRoot.AddChild(heading);
+        contentRoot.AddChild(content);
+        contentRoot.AddChild(_status);
+        contentRoot.AddChild(actions);
+        _root.AddChild(contentRoot);
     }
 
     internal void Attach(UiWindow window)

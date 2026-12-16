@@ -5,26 +5,41 @@ using Gubb.Ui;
 
 namespace Gubb.Hosting;
 
+/// <summary>Base data for an item displayed by a Gubb context or menu-bar menu.</summary>
+/// <param name="Label">The caption displayed for the item.</param>
+/// <param name="Enabled">Whether the item can be selected.</param>
 public abstract record UiMenuItem(string Label, bool Enabled);
+/// <summary>An invokable menu item, optionally shown with a checked mark.</summary>
+/// <param name="Label">The item caption.</param>
+/// <param name="Enabled">Whether the item can be selected.</param>
+/// <param name="Invoke">The action called after the item is selected.</param>
 public sealed record UiMenuAction(string Label, bool Enabled, Action Invoke) : UiMenuItem(Label, Enabled)
 {
+    /// <summary>Gets or sets whether the item is displayed as checked.</summary>
     public bool IsChecked { get; init; }
+
+    /// <summary>Gets or sets whether the item reserves a checkbox when it is unchecked.</summary>
+    /// <remarks>A checked item always displays its checkbox, even when this property is false. The menu does not toggle the value automatically.</remarks>
+    public bool IsCheckable { get; init; }
 }
+/// <summary>A non-interactive separator between menu items.</summary>
 public sealed record UiMenuSeparator() : UiMenuItem(string.Empty, false);
+/// <summary>A menu item whose child items open as a submenu.</summary>
+/// <param name="Label">The submenu caption.</param>
+/// <param name="Enabled">Whether the submenu can be opened.</param>
+/// <param name="Items">The submenu's ordered actions and separators.</param>
 public sealed record UiSubmenu(string Label, bool Enabled, IReadOnlyList<UiMenuItem> Items) : UiMenuItem(Label, Enabled);
+/// <summary>Associates a menu-bar header button with the items produced for its menu.</summary>
+/// <param name="Header">A live ordinary button in the window content tree.</param>
+/// <param name="Items">A provider called when this header's menu opens.</param>
 public sealed record UiMenuBarEntry(Button Header, Func<IReadOnlyList<UiMenuItem>> Items);
 
 public sealed partial class UiWindow
 {
-    private Control? _menuTarget;
-    private Func<IReadOnlyList<UiMenuItem>?>? _menuActions;
+    private readonly Dictionary<UiElement, ContentMenuRegistration> _contentMenuRegistrations = new(ReferenceEqualityComparer.Instance);
+    private long _contentMenuRegistrationId;
+    private ContentMenuOpening? _activeContentMenuOpening;
     private ContextMenuSession? _menuSession;
-    private bool _menuRegistrationAlive;
-    private long _menuRegistrationId;
-    private MenuRegistration? _menuRegistrationToken;
-    private Button? _menuBarHeader;
-    private Func<IReadOnlyList<UiMenuItem>?>? _menuBarActions;
-    private IReadOnlyList<UiMenuBarEntry> _menuBarEntries = [];
     private ContextMenuSession? _menuBarSession;
     private ContextMenuSession? _menuBarOpenSession;
     private Button? _menuBarOpenHeader;
@@ -35,10 +50,26 @@ public sealed partial class UiWindow
     private long _menuBarDispatchSequence;
     private ClipboardAvailabilityScope? _clipboardAvailabilityScope;
     private (Control? Control, long AttachmentVersion)? _menuBarOpeningAvailabilityFocus;
+    private FormActionRegistration? _defaultButtonRegistration;
+    private FormActionRegistration? _cancelButtonRegistration;
+    private bool _formEnterReleaseDebt;
+    private bool _formEnterCharacterDebt;
+    private bool _formEscapeReleaseDebt;
 
     private sealed record ClipboardAvailabilityScope(ControlCoordinator Coordinator, ContextMenuSession Session,
         Control? ReturnFocus, long AttachmentVersion, long OperationSerial, long RegistrationId,
-        bool MenuBar, long OpenGeneration);
+        bool MenuBar, long OpenGeneration, ContentMenuOpening? ContentOpening = null);
+
+    private readonly record struct ContentMenuPathStamp(UiNode Node, UiElement? Parent,
+        long AttachmentVersion, long ParentLinkRevision);
+
+    private sealed record ContentMenuOpening(ContentMenuRegistration Registration, UiElement Target,
+        long TargetAttachment, ContentMenuPathStamp[] Path, UiElement Source, long SourceAttachment,
+        (Control? Control, long AttachmentVersion) OriginalFocus,
+        long FocusRevision, long InputRevision, long InteractionGeneration, bool Keyboard,
+        double PointerX, double PointerY, long Generation, ContextMenuSession Session);
+
+    private long _contentMenuOpeningGeneration;
 
     private sealed record MenuBarActivationSnapshot(long DispatchId, long OperationSerial, Button Header, long RegistrationId, long Attachment,
         Control? Focus, long FocusAttachment, long FocusRevision, long InputRevision, long InteractionGeneration, long GeometryRevision,
@@ -46,29 +77,280 @@ public sealed partial class UiWindow
     private (Button Header, long Attachment, long RegistrationId, (Control? Control, long AttachmentVersion) Focus)? _menuBarPointerHandoff;
     private long _interactionGeometryRevision;
     private bool _interactionsStopped;
+    private bool IsMenuBarModeActive => _menuBarRegistrationToken?.IsModeActive == true;
 
+    /// <summary>Registers context-menu actions for a control in this window.</summary>
+    /// <param name="target">A live control in the window's content tree.</param>
+    /// <param name="actions">A provider called when the context menu opens.</param>
+    /// <returns>A registration token; disposing it removes this menu.</returns>
     public IDisposable RegisterContextMenu(Control target, Func<IReadOnlyList<UiMenuAction>> actions)
+    {
+        ArgumentNullException.ThrowIfNull(actions);
+        return RegisterContextMenu((UiElement)target, () => actions() is { } items ? items.Cast<UiMenuItem>().ToArray() : null!);
+    }
+
+    /// <summary>Registers context-menu actions for an element, including a composite container.</summary>
+    /// <param name="target">A live element in the window's content tree.</param>
+    /// <param name="actions">A provider called when the context menu opens.</param>
+    /// <returns>A registration token; disposing it removes this menu.</returns>
+    public IDisposable RegisterContextMenu(UiElement target, Func<IReadOnlyList<UiMenuAction>> actions)
     {
         ArgumentNullException.ThrowIfNull(actions);
         return RegisterContextMenu(target, () => actions() is { } items ? items.Cast<UiMenuItem>().ToArray() : null!);
     }
 
+    /// <summary>Registers the button invoked by an otherwise unhandled plain Enter key.</summary>
+    /// <param name="button">A live button in this window's content tree.</param>
+    /// <returns>A token that removes the registration when disposed.</returns>
+    public IDisposable RegisterDefaultButton(Button button) => RegisterFormAction(button, cancel: false);
+
+    /// <summary>Registers the button invoked by an otherwise unhandled plain Escape key.</summary>
+    /// <param name="button">A live button in this window's content tree.</param>
+    /// <returns>A token that removes the registration when disposed.</returns>
+    public IDisposable RegisterCancelButton(Button button) => RegisterFormAction(button, cancel: true);
+
+    private IDisposable RegisterFormAction(Button button, bool cancel)
+    {
+        ArgumentNullException.ThrowIfNull(button);
+        Verify();
+        VerifyInteractionThread();
+        VerifyOpen();
+        if (_state != UiWindowState.Open || button.IsDisposed || button.OwnerThreadId != _ownerThread ||
+            !BelongsToContent(button))
+            throw new ArgumentException("The form-action button must be a live control in this window's content tree.", nameof(button));
+        if (cancel ? _cancelButtonRegistration is not null : _defaultButtonRegistration is not null)
+            throw new InvalidOperationException(cancel
+                ? "This window already has a cancel button."
+                : "This window already has a default button.");
+        var registration = new FormActionRegistration(this, button, cancel);
+        if (cancel) _cancelButtonRegistration = registration;
+        else _defaultButtonRegistration = registration;
+        RefreshFormDefaultCue();
+        return registration;
+    }
+
+    private bool IsCurrentFormAction(FormActionRegistration registration) =>
+        _state == UiWindowState.Open && !_interactionsStopped && !registration.Button.IsDisposed &&
+        registration.Button.OwnerThreadId == _ownerThread && BelongsToContent(registration.Button) &&
+        ReferenceEquals(registration.IsCancel ? _cancelButtonRegistration : _defaultButtonRegistration, registration);
+
+    private bool IsEligibleFormAction(FormActionRegistration? registration, ControlCoordinator coordinator)
+    {
+        if (registration is null || !IsCurrentFormAction(registration)) return false;
+        Button button = registration.Button;
+        return coordinator.TryDescribe(button, out ButtonDescription description) && description.IsEnabled &&
+            coordinator.TryGetDisplayPlacement(button, out _, out _);
+    }
+
+    private void RefreshFormDefaultCue()
+    {
+        FormActionRegistration? registration = _defaultButtonRegistration;
+        if (registration is null) return;
+        Button button = registration.Button;
+        ControlCoordinator? coordinator = _coordinator;
+        bool showCue = coordinator is not null && IsEligibleFormAction(registration, coordinator);
+        if (showCue)
+        {
+            Control? focused = coordinator!.CaptureKeyboardFocus().Control;
+            showCue = !ReferenceEquals(focused, button) &&
+                (focused is not Button focusedButton || !coordinator.IsMenuBarHeaderCandidate(focusedButton));
+        }
+        if (!button.IsDisposed) button.SetFrameworkDefaultActionCue(showCue);
+    }
+
+    private bool InvokeFormAction(FormActionRegistration? registration, bool characterFollows)
+    {
+        if (_coordinator is not { } coordinator || registration is null) return false;
+        Button button = registration!.Button;
+        long attachment = button.AttachmentVersion;
+        if (!IsEligibleFormAction(registration, coordinator) || button.AttachmentVersion != attachment ||
+            !TryInvoke(button, () => button.AttachmentVersion == attachment && IsCurrentFormAction(registration))) return false;
+        RecordFormActionKeyDebt(registration.IsCancel, characterFollows);
+        RefreshFormDefaultCue();
+        return true;
+    }
+
+    private void RecordFormActionKeyDebt(bool cancel, bool characterFollows)
+    {
+        if (cancel) _formEscapeReleaseDebt = true;
+        else
+        {
+            _formEnterReleaseDebt = true;
+            _formEnterCharacterDebt |= characterFollows;
+        }
+    }
+
+    private bool InvokeFocusedOrdinaryButton(Button button, bool characterFollows)
+    {
+        if (_coordinator is not { } coordinator) return false;
+        long attachment = button.AttachmentVersion;
+        ControlCoordinator.MenuInputState originalInput = coordinator.CaptureMenuInputState();
+        bool OriginalInputCurrent() => coordinator.IsMenuInputStateCurrent(originalInput) &&
+            button.AttachmentVersion == attachment && !button.IsDisposed &&
+            ReferenceEquals(originalInput.Focus, button) && originalInput.FocusAttachment == attachment;
+        if (!originalInput.KeyboardFocused || !ReferenceEquals(originalInput.Focus, button) ||
+            originalInput.FocusAttachment != attachment || !coordinator.IsMenuBarHeaderCandidate(button) ||
+            !coordinator.TryDescribe(button, out ButtonDescription description) || !description.IsEnabled ||
+            !coordinator.TryGetDisplayPlacement(button, out _, out _) || !OriginalInputCurrent()) return false;
+        if (!TryInvoke(button, () => _state == UiWindowState.Open && !button.IsDisposed &&
+            OriginalInputCurrent() && button.IsAttached && ReferenceEquals(coordinator, _coordinator) &&
+            coordinator.IsMenuBarHeaderCandidate(button) && OriginalInputCurrent())) return false;
+        RecordFormActionKeyDebt(cancel: false, characterFollows);
+        RefreshFormDefaultCue();
+        return true;
+    }
+
+    internal bool TryHandleDefaultButtonEnter(bool repeat, bool characterFollows)
+    {
+        if (_formEnterReleaseDebt) return true;
+        if (repeat || _state != UiWindowState.Open || _interactionsStopped || _coordinator is not { } coordinator) return false;
+        Control? focused = coordinator.CaptureKeyboardFocus().Control;
+        if (focused is TextBox or TextEditor) return false;
+        if (focused is Button focusedButton && coordinator.IsMenuBarHeaderCandidate(focusedButton))
+            return InvokeFocusedOrdinaryButton(focusedButton, characterFollows);
+        return InvokeFormAction(_defaultButtonRegistration, characterFollows);
+    }
+
+    internal void ClearFormActionKeyDebts() =>
+        _formEnterReleaseDebt = _formEnterCharacterDebt = _formEscapeReleaseDebt = false;
+
+    internal bool TryHandleDefaultButtonAfterTextEnter(bool submitted, NativeTextBoxSubmitIntent? submitIntent)
+    {
+        if (submitted || submitIntent is not { } intent ||
+            intent.Shift ||
+            !TextBox.IsSubmitIntent(EditorKey.Enter, intent.Shift, intent.Control, intent)) return false;
+        return InvokeFormAction(_defaultButtonRegistration, characterFollows: false);
+    }
+
+    internal bool TryHandleCancelButtonEscape(bool repeat)
+    {
+        if (_formEscapeReleaseDebt) return true;
+        return repeat || _cancelButtonRegistration is null ? false : InvokeFormAction(_cancelButtonRegistration, characterFollows: false);
+    }
+
+    internal bool ConsumeFormActionKeyRelease(MenuKeyInput key)
+    {
+        bool debt = key switch
+        {
+            MenuKeyInput.Enter => _formEnterReleaseDebt,
+            MenuKeyInput.Escape => _formEscapeReleaseDebt,
+            _ => false
+        };
+        if (key == MenuKeyInput.Enter) _formEnterReleaseDebt = _formEnterCharacterDebt = false;
+        else if (key == MenuKeyInput.Escape) _formEscapeReleaseDebt = false;
+        return debt;
+    }
+
+    internal bool ConsumeFormActionCharacter(char value)
+    {
+        if (!_formEnterCharacterDebt || value is not ('\r' or '\n')) return false;
+        _formEnterCharacterDebt = false;
+        return true;
+    }
+
+    /// <summary>Registers menu items for a control in this window's content.</summary>
+    /// <param name="target">A live control in the window's content tree.</param>
+    /// <param name="actions">A provider called for each opening; returned items are captured for that opening.</param>
+    /// <returns>A token that removes the registration when disposed.</returns>
     public IDisposable RegisterContextMenu(Control target, Func<IReadOnlyList<UiMenuItem>> actions)
+        => RegisterContextMenu((UiElement)target, actions);
+
+    /// <summary>Registers menu items for an element, including a composite container.</summary>
+    /// <param name="target">A live element in the window's content tree.</param>
+    /// <param name="actions">A provider called for each opening; returned items are captured for that opening.</param>
+    /// <returns>A token that removes the registration when disposed.</returns>
+    public IDisposable RegisterContextMenu(UiElement target, Func<IReadOnlyList<UiMenuItem>> actions)
     {
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(actions);
         VerifyOpen();
         if (target.IsDisposed || target.OwnerThreadId != _ownerThread || !BelongsToContent(target))
-            throw new ArgumentException("The context-menu target must be a live control in this window's content tree.", nameof(target));
-        if (_menuRegistrationAlive) throw new InvalidOperationException("This window already has a content context menu.");
-        _menuRegistrationAlive = true;
-        long registrationId = ++_menuRegistrationId;
-        _menuTarget = target;
-        _menuActions = actions;
-        return _menuRegistrationToken = new MenuRegistration(this, registrationId);
+            throw new ArgumentException("The context-menu target must be a live UI element in this window's content tree.", nameof(target));
+        if (_contentMenuRegistrations.ContainsKey(target))
+            throw new InvalidOperationException("This UI element already has a context menu.");
+        long registrationId = checked(++_contentMenuRegistrationId);
+        var registration = new ContentMenuRegistration(this, target, actions, registrationId);
+        _contentMenuRegistrations.Add(target, registration);
+        return registration;
+    }
+
+    private bool IsCurrentContentMenuRegistration(ContentMenuRegistration registration) =>
+        registration.IsOwnedBy(this) && !registration.Target.IsDisposed &&
+        _contentMenuRegistrations.TryGetValue(registration.Target, out ContentMenuRegistration? current) &&
+        ReferenceEquals(current, registration);
+
+    private bool TrySelectContentMenuRegistration(UiElement source, out ContentMenuRegistration? registration,
+        out ContentMenuPathStamp[] path)
+    {
+        var captured = new List<ContentMenuPathStamp>();
+        var visited = new HashSet<UiNode>(ReferenceEqualityComparer.Instance);
+        for (UiNode? node = source; node is not null && visited.Add(node); node = node.Parent)
+        {
+            captured.Add(new(node, node.Parent, node.AttachmentVersion, node.ParentLinkRevision));
+            if (node is UiElement element && _contentMenuRegistrations.TryGetValue(element, out registration))
+            {
+                if (registration is null || !IsCurrentContentMenuRegistration(registration))
+                {
+                    registration = null;
+                    path = [];
+                    return false;
+                }
+                path = captured.ToArray();
+                return true;
+            }
+        }
+        registration = null;
+        path = [];
+        return false;
+    }
+
+    private static bool IsContentMenuPathCurrent(IReadOnlyList<ContentMenuPathStamp> path)
+    {
+        foreach (ContentMenuPathStamp stamp in path)
+            if (stamp.Node.IsDisposed || stamp.Node.AttachmentVersion != stamp.AttachmentVersion ||
+                stamp.Node.ParentLinkRevision != stamp.ParentLinkRevision || !ReferenceEquals(stamp.Node.Parent, stamp.Parent))
+                return false;
+        return path.Count > 0 && path[^1].Node is UiElement;
+    }
+
+    private bool IsCurrentContentMenuOpeningIdentity(ContentMenuOpening opening)
+    {
+        return _state == UiWindowState.Open && !_interactionsStopped &&
+            ReferenceEquals(_activeContentMenuOpening, opening) && ReferenceEquals(_menuSession, opening.Session) &&
+            ReferenceEquals(opening.Session.Target, opening.Target) &&
+            opening.Session.TargetRegistrationId == opening.Registration.RegistrationId &&
+            IsCurrentContentMenuRegistration(opening.Registration) && !opening.Target.IsDisposed &&
+            opening.Target.AttachmentVersion == opening.TargetAttachment && BelongsToContent(opening.Target) &&
+            IsContentMenuPathCurrent(opening.Path) && ReferenceEquals(opening.Path[^1].Node, opening.Target) &&
+            !opening.Source.IsDisposed && opening.Source.AttachmentVersion == opening.SourceAttachment;
+    }
+
+    private bool IsCurrentContentMenuOpening(ContentMenuOpening opening)
+    {
+        ControlCoordinator? coordinator = _coordinator;
+        if (coordinator is null || !IsCurrentContentMenuOpeningIdentity(opening)) return false;
+
+        var focus = coordinator.CaptureKeyboardFocus();
+        if (!ReferenceEquals(focus.Control, opening.OriginalFocus.Control) ||
+            focus.AttachmentVersion != opening.OriginalFocus.AttachmentVersion ||
+            focus.FocusRevision != opening.FocusRevision || focus.InputRevision != opening.InputRevision ||
+            coordinator.InteractionGeneration != opening.InteractionGeneration) return false;
+        if (opening.Keyboard) return ReferenceEquals(opening.Source, focus.Control) &&
+            IsCurrentContentMenuOpeningIdentity(opening);
+        if (!coordinator.TryGetActualElementHitPlacement(opening.PointerX, opening.PointerY,
+                out UiElement? hit, out _, out _, out _) || !ReferenceEquals(hit, opening.Source) ||
+            !IsCurrentContentMenuOpeningIdentity(opening)) return false;
+        var focusAfterHit = coordinator.CaptureKeyboardFocus();
+        return ReferenceEquals(focusAfterHit.Control, opening.OriginalFocus.Control) &&
+            focusAfterHit.AttachmentVersion == opening.OriginalFocus.AttachmentVersion &&
+            focusAfterHit.FocusRevision == opening.FocusRevision && focusAfterHit.InputRevision == opening.InputRevision &&
+            coordinator.InteractionGeneration == opening.InteractionGeneration;
     }
 
     /// <summary>Registers an ordinary application button as this window's menu-bar header.</summary>
+    /// <param name="header">A live eligible button in this window's content tree.</param>
+    /// <param name="actions">A provider called when the header opens its menu.</param>
+    /// <returns>A token that removes the menu-bar registration when disposed.</returns>
     public IDisposable RegisterMenuBar(Button header, Func<IReadOnlyList<UiMenuItem>> actions)
     {
         ArgumentNullException.ThrowIfNull(header);
@@ -76,6 +358,9 @@ public sealed partial class UiWindow
         return RegisterMenuBar([new UiMenuBarEntry(header, actions)]);
     }
 
+    /// <summary>Registers an ordered set of menu-bar headers and their item providers.</summary>
+    /// <param name="entries">A non-empty list of distinct live header buttons.</param>
+    /// <returns>A token that removes the menu-bar registration when disposed.</returns>
     public IDisposable RegisterMenuBar(IReadOnlyList<UiMenuBarEntry> entries)
     {
         ArgumentNullException.ThrowIfNull(entries);
@@ -101,17 +386,21 @@ public sealed partial class UiWindow
             _menuBarRegistrationAlive = false;
             throw new ArgumentException("The menu-bar headers could not be registered with this window's coordinator.", nameof(entries));
         }
-        _menuBarEntries = Array.AsReadOnly(snapshot);
-        _menuBarHeader = snapshot[0].Header;
-        _menuBarActions = snapshot[0].Items;
+        var registration = new MenuRegistration(this, registrationId);
+        registration.SetMenuBarEntries(snapshot);
+        _menuBarRegistrationToken = registration;
         foreach (UiMenuBarEntry entry in snapshot)
         {
             entry.Header.ClickDispatching = OnMenuBarClickDispatching;
             entry.Header.ClickDispatched = OnMenuBarClickDispatched;
         }
-        return _menuBarRegistrationToken = new MenuRegistration(this, registrationId, menuBar: true);
+        return _menuBarRegistrationToken = registration;
     }
 
+    /// <summary>Registers menu actions for one menu-bar header.</summary>
+    /// <param name="header">A live eligible button in this window's content tree.</param>
+    /// <param name="actions">A provider called when the header opens its menu.</param>
+    /// <returns>A token that removes the menu-bar registration when disposed.</returns>
     public IDisposable RegisterMenuBar(Button header, Func<IReadOnlyList<UiMenuAction>> actions)
     {
         ArgumentNullException.ThrowIfNull(actions);
@@ -129,7 +418,8 @@ public sealed partial class UiWindow
             switch (item)
             {
                 case UiMenuAction { Invoke: not null } action:
-                    result[i] = new MenuAction(action.Label, action.Enabled, action.Invoke, IsChecked: action.IsChecked);
+                    result[i] = new MenuAction(action.Label, action.Enabled, action.Invoke,
+                        IsChecked: action.IsChecked, IsCheckable: action.IsCheckable);
                     break;
                 case UiMenuSeparator:
                     result[i] = new MenuAction("", false, null, IsSeparator: true);
@@ -141,7 +431,8 @@ public sealed partial class UiWindow
                     result[i] = new MenuAction(submenu.Label, submenu.Enabled, null,
                         children.Select(child => child switch
                         {
-                            UiMenuAction action => new MenuAction(action.Label, action.Enabled, action.Invoke, IsChecked: action.IsChecked),
+                            UiMenuAction action => new MenuAction(action.Label, action.Enabled, action.Invoke,
+                                IsChecked: action.IsChecked, IsCheckable: action.IsCheckable),
                             UiMenuSeparator => new MenuAction("", false, null, IsSeparator: true),
                             _ => throw new InvalidOperationException()
                         }).ToArray());
@@ -156,12 +447,12 @@ public sealed partial class UiWindow
     private MenuAction[] SnapshotMenuItemsForClipboardProvider(
         Func<IReadOnlyList<UiMenuItem>?>? provider, ControlCoordinator? coordinator,
         ContextMenuSession session, (Control? Control, long AttachmentVersion) returnFocus,
-        bool menuBar, long registrationId, long openGeneration)
+        bool menuBar, long registrationId, long openGeneration, ContentMenuOpening? contentOpening = null)
     {
         if (coordinator is null) return SnapshotMenuItems(provider?.Invoke());
         ClipboardAvailabilityScope? prior = _clipboardAvailabilityScope;
         _clipboardAvailabilityScope = new(coordinator, session, returnFocus.Control, returnFocus.AttachmentVersion,
-            coordinator.MenuOperationSerial, registrationId, menuBar, openGeneration);
+            coordinator.MenuOperationSerial, registrationId, menuBar, openGeneration, contentOpening);
         IReadOnlyList<UiMenuItem>? items;
         try { items = provider?.Invoke(); }
         finally { _clipboardAvailabilityScope = prior; }
@@ -175,16 +466,16 @@ public sealed partial class UiWindow
         return scope.MenuBar
             ? _menuBarRegistrationAlive && _menuBarRegistrationId == scope.RegistrationId &&
                 _menuBarOpenGeneration == scope.OpenGeneration && ReferenceEquals(_menuBarSession, scope.Session) &&
-                ReferenceEquals(_menuBarHeader, scope.Session.Target)
-            : _menuRegistrationAlive && _menuRegistrationId == scope.RegistrationId &&
-                ReferenceEquals(_menuSession, scope.Session) && ReferenceEquals(_menuTarget, scope.Session.Target);
+                ReferenceEquals(_menuBarRegistrationToken?.CurrentMenuBarHeader, scope.Session.Target)
+            : scope.ContentOpening is { } opening && ReferenceEquals(opening.Session, scope.Session) &&
+                IsCurrentContentMenuOpening(opening);
     }
 
     private long OnMenuBarClickDispatching(Button button)
     {
         long dispatchId = unchecked(++_menuBarDispatchSequence);
         if (_menuBarDispatchSnapshot is { } prior && prior.DispatchId != dispatchId) _menuBarDispatchSnapshot = null;
-        UiMenuBarEntry? entry = FindMenuBarEntry(button);
+        UiMenuBarEntry? entry = _menuBarRegistrationToken?.FindMenuBarEntry(button);
         if (!_menuBarRegistrationAlive || entry is null || _coordinator is null ||
             _state != UiWindowState.Open || _interactionsStopped || _menuSession?.IsModal == true ||
             _menuBarSession?.IsModal == true || _dropDownSession?.IsModal == true || IsDatePickerInputBlocked) return dispatchId;
@@ -192,20 +483,17 @@ public sealed partial class UiWindow
         var focus = _coordinator.CaptureMenuInputState();
         bool ownedSpaceActivation = _coordinator.IsCompletingMenuBarSpaceActivation(button, _menuBarRegistrationId,
             focus.OperationSerial);
-        if (_menuBarMode && !ownedSpaceActivation && (focus.FocusRevision != _menuBarModeFocusRevision ||
-            focus.InputRevision != _menuBarModeInputRevision || focus.InteractionGeneration != _menuBarModeInteractionGeneration))
+        if ((_menuBarRegistrationToken?.IsModeActive == true) && !ownedSpaceActivation &&
+            _menuBarRegistrationToken?.IsMenuBarModeFocusCurrent(focus) != true)
         {
-            _menuBarMode = false;
-            _menuBarReturnFocus = default;
-            _menuBarModeOperationSerial = 0;
+            _menuBarRegistrationToken?.RetireMenuBarMode();
         }
         if (!ReferenceEquals(focus.Focus, button) || focus.FocusAttachment != button.AttachmentVersion ||
             !_coordinator.IsMenuInputStateCurrent(focus)) return dispatchId;
         (Control? Control, long AttachmentVersion)? originalReturnFocus =
             _coordinator.TryTakeMenuBarPointerReturnFocusReceipt(button, _menuBarRegistrationId, out var pointerFocus)
                 ? pointerFocus : null;
-        _menuBarHeader = button;
-        _menuBarActions = entry.Items;
+        _menuBarRegistrationToken?.SelectMenuBarHeader(button);
         _menuBarDispatchSnapshot = new(dispatchId, focus.OperationSerial, button, _menuBarRegistrationId, button.AttachmentVersion, focus.Focus,
             focus.FocusAttachment, focus.FocusRevision, focus.InputRevision, focus.InteractionGeneration, _interactionGeometryRevision,
             originalReturnFocus);
@@ -220,7 +508,7 @@ public sealed partial class UiWindow
         if (!dispatchCompleted) return;
         if (!ReferenceEquals(button, snapshot.Header) ||
             !_menuBarRegistrationAlive || _menuBarRegistrationId != snapshot.RegistrationId ||
-            FindMenuBarEntry(button) is null || _state != UiWindowState.Open || _coordinator is null ||
+            _menuBarRegistrationToken?.FindMenuBarEntry(button) is null || _state != UiWindowState.Open || _coordinator is null ||
             button.IsDisposed || button.AttachmentVersion != snapshot.Attachment || !BelongsToContent(button)) return;
         var focus = _coordinator.CaptureMenuInputState();
         if (!ReferenceEquals(focus.Focus, snapshot.Focus) || focus.FocusAttachment != snapshot.FocusAttachment ||
@@ -228,8 +516,7 @@ public sealed partial class UiWindow
             focus.InteractionGeneration != snapshot.InteractionGeneration ||
             _coordinator.MenuOperationSerial != snapshot.OperationSerial ||
             _interactionGeometryRevision != snapshot.GeometryRevision) return;
-        _menuBarHeader = button;
-        _menuBarActions = FindMenuBarEntry(button)!.Items;
+        _menuBarRegistrationToken?.SelectMenuBarHeader(button);
         if (_menuBarPointerHandoff is { } handoff && ReferenceEquals(handoff.Header, button) &&
             handoff.Attachment == button.AttachmentVersion && handoff.RegistrationId == snapshot.RegistrationId)
         {
@@ -239,20 +526,18 @@ public sealed partial class UiWindow
         QueueMenuBarOpen(button, MenuInvocation.Keyboard, snapshot);
     }
 
-    private UiMenuBarEntry? FindMenuBarEntry(Button header)
-    {
-        foreach (UiMenuBarEntry entry in _menuBarEntries)
-            if (ReferenceEquals(entry.Header, header)) return entry;
-        return null;
-    }
-
-    private bool BelongsToContent(Control target)
+    private bool BelongsToContent(UiElement target)
     {
         for (UiNode? current = target; current is not null; current = current.Parent)
             if (ReferenceEquals(current, Content.Root)) return true;
         return false;
     }
 
+    /// <summary>Gets the current semantic role, name, enabled state and invocation eligibility for a button in this window.</summary>
+    /// <param name="button">The button to inspect.</param>
+    /// <param name="description">The current description when the button can be described; otherwise the default value. Its name is semantic and can differ from the visible caption.</param>
+    /// <returns><see langword="true"/> when the button is a current placed member of this window's content.</returns>
+    /// <remarks>The description does not include checked state or visual caption. <see cref="ButtonDescription.CanInvoke"/> can be false while another input owner or a menu, prompt or owner-modal interaction blocks invocation.</remarks>
     public bool TryDescribe(Button button, out ButtonDescription description)
     {
         ArgumentNullException.ThrowIfNull(button);
@@ -267,7 +552,13 @@ public sealed partial class UiWindow
         return described && _state == UiWindowState.Open && ReferenceEquals(coordinator, _coordinator);
     }
 
+    /// <summary>Invokes a current enabled button through this window's normal input path.</summary>
+    /// <param name="button">The button to invoke.</param>
+    /// <returns><see langword="true"/> when the invocation was accepted.</returns>
     public bool TryInvoke(Button button)
+        => TryInvoke(button, null);
+
+    private bool TryInvoke(Button button, Func<bool>? lastAdmission)
     {
         ArgumentNullException.ThrowIfNull(button);
         Verify();
@@ -280,25 +571,15 @@ public sealed partial class UiWindow
         bool PromptAdmissionCurrent()
         {
             if (_state != UiWindowState.Open || _context.IsRetained || !ReferenceEquals(coordinator, _coordinator)) return false;
-            if (!blockingPromptAtAdmission) return !IsPromptInputBlocked;
-            return ReferenceEquals(_prompt, promptAtAdmission) && promptIdentity == _promptIdentity &&
-                IsCurrentBlockingPromptAction(button);
+            bool promptCurrent = !blockingPromptAtAdmission
+                ? !IsPromptInputBlocked
+                : ReferenceEquals(_prompt, promptAtAdmission) && promptIdentity == _promptIdentity &&
+                    IsCurrentBlockingPromptAction(button);
+            return promptCurrent && lastAdmission?.Invoke() != false;
         }
         if (blockingPromptAtAdmission && !IsCurrentBlockingPromptAction(button)) return false;
-        if (_menuBarRegistrationAlive && FindMenuBarEntry(button) is { } menuEntry)
-        {
-            if (!TryReserveMenuBarActivation(button, _menuBarRegistrationId, out long operationSerial,
-                out ControlCoordinator.MenuInputState expected)) return false;
-            _menuBarHeader = button;
-            _menuBarActions = menuEntry.Items;
-            if (_menuBarMode) _menuBarModeOperationSerial = operationSerial;
-            if (coordinator.TryFocusMenuBarHeader(button, _menuBarRegistrationId, expected, operationSerial,
-                out ControlCoordinator.MenuInputState focusedState) != ControlCoordinator.MenuInputCompletion.Completed ||
-                !coordinator.IsMenuInputStateCurrent(focusedState)) return false;
-            bool invoked = coordinator.TryInvoke(button, lastAdmission: PromptAdmissionCurrent);
-            CompleteMenuBarOpen();
-            return invoked;
-        }
+        if (_menuBarRegistrationAlive && _menuBarRegistrationToken?.FindMenuBarEntry(button) is not null)
+            return _menuBarRegistrationToken!.TryInvokeHeader(button, PromptAdmissionCurrent);
         return coordinator.TryInvoke(button, lastAdmission: PromptAdmissionCurrent);
     }
 
@@ -315,6 +596,8 @@ public sealed partial class UiWindow
         return coordinator.TryInvoke(custom, interactionGeneration, AdmissionCurrent);
     }
 
+    /// <summary>Sets the style sheets used to draw this window's Gubb frame.</summary>
+    /// <param name="styleSheets">The ordered frame style sheets, validated before replacing the current set.</param>
     public void SetFrameThemeStyleSheets(IEnumerable<StyleSheet> styleSheets)
     {
         ArgumentNullException.ThrowIfNull(styleSheets);
@@ -355,6 +638,15 @@ public sealed partial class UiWindow
     internal bool IsMenuInputBlocked => _interactionsStopped || _dropDownActivationInProgress ||
         _menuSession?.IsModal == true || _menuBarSession?.IsModal == true || _dropDownSession?.IsModal == true || IsDatePickerInputBlocked;
 
+    internal bool IsPointerWheelInputCurrent(ControlCoordinator coordinator)
+    {
+        if (_state != UiWindowState.Open || _context.IsRetained || _geometry is null ||
+            !ReferenceEquals(_coordinator, coordinator) || _interactionsStopped || IsOwnerModalInputBlocked ||
+            IsPromptInputBlocked || IsMenuInputBlocked) return false;
+        UiNativeInputFacts facts = _native?.ReadInputFacts() ?? default;
+        return facts.HostAlive && !facts.NativeGestureActive;
+    }
+
     private ContextMenuSession? ActiveMenuSession => _menuBarSession?.IsModal == true || _menuBarSession?.HasConsumedReleases == true
         ? _menuBarSession
         : _menuSession?.IsModal == true || _menuSession?.HasConsumedReleases == true ? _menuSession : null;
@@ -362,31 +654,75 @@ public sealed partial class UiWindow
     internal bool TryOpenContextMenu(bool keyboard, double x, double y)
     {
         CancelMiddleClickGesture();
-        InvalidatePickerActivation();
+        InvalidatePendingInputActivations();
         RetireToolTipForInput();
         if (_state != UiWindowState.Open || _interactionsStopped || _dropDownActivationInProgress || _menuKeyDebt is not null ||
             (!keyboard && (IsDiagnosticsFooterPoint(x, y) || IsStatusBarBandPoint(x, y))) ||
             _dropDownSession?.IsModal == true || _dropDownSession?.HasConsumedReleases == true || IsDatePickerInputBlocked ||
             _menuSession?.HasConsumedReleases == true || _pendingMenuBarOpen is not null || _menuBarSession?.IsModal == true ||
-            _menuBarSession?.HasConsumedReleases == true || !_menuRegistrationAlive ||
-            _menuTarget is not { IsDisposed: false } target || _menuActions is null || _coordinator is null || _geometry is null ||
+            _menuBarSession?.HasConsumedReleases == true || _coordinator is null || _geometry is null ||
             _renderSession is not { } renderSession) return false;
-        var session = _menuSession ??= new ContextMenuSession(target,
+
+        ControlCoordinator coordinator = _coordinator;
+        var originalFocus = coordinator.CaptureKeyboardFocus();
+        long originalInteractionGeneration = coordinator.InteractionGeneration;
+        UiElement? source;
+        if (keyboard)
+        {
+            source = originalFocus.Control;
+            if (source is null) return false;
+        }
+        else
+        {
+            if (!double.IsFinite(x) || !double.IsFinite(y) ||
+                !coordinator.TryGetActualElementHitPlacement(x, y, out source, out _, out _, out _) || source is null) return false;
+            var focusAfterHit = coordinator.CaptureKeyboardFocus();
+            if (!ReferenceEquals(focusAfterHit.Control, originalFocus.Control) ||
+                focusAfterHit.AttachmentVersion != originalFocus.AttachmentVersion ||
+                focusAfterHit.FocusRevision != originalFocus.FocusRevision ||
+                focusAfterHit.InputRevision != originalFocus.InputRevision ||
+                coordinator.InteractionGeneration != originalInteractionGeneration) return false;
+            originalFocus = focusAfterHit;
+        }
+        if (!TrySelectContentMenuRegistration(source, out ContentMenuRegistration? registration,
+                out ContentMenuPathStamp[] path) || registration is null) return false;
+        UiElement target = registration.Target;
+        if (!IsContentMenuPathCurrent(path) || !BelongsToContent(target)) return false;
+
+        long registrationId = registration.RegistrationId;
+        if (_menuSession is { } priorSession)
+        {
+            if (ReferenceEquals(_activeContentMenuOpening?.Session, priorSession)) _activeContentMenuOpening = null;
+            priorSession.Dispose();
+            _menuSession = null;
+        }
+        ContextMenuSession? session = null;
+        ContentMenuOpening? opening = null;
+        session = new ContextMenuSession(target,
             focus => SnapshotMenuItemsForClipboardProvider(
-                _menuRegistrationAlive ? _menuActions : null, _coordinator, _menuSession!, focus,
-                false, _menuRegistrationId, 0),
-            () => Content.Root.ThemeStyleSheets, () => _native?.Invalidate(), renderSession.PrepareText, renderSession.MeasureText,
-            targetRegistrationId: _menuRegistrationId);
-        long registrationId = _menuRegistrationId;
+                opening is not null && IsCurrentContentMenuOpening(opening) ? registration.Actions : null,
+                _coordinator, session!, focus, false, registrationId, opening?.Generation ?? 0, opening),
+            () => Content.Root.ThemeStyleSheets, () => Content.Root.StyleSheets, () => _native?.Invalidate(),
+            renderSession.PrepareText, renderSession.MeasureText, targetRegistrationId: registrationId);
+        _menuSession = session;
+        long generation = checked(++_contentMenuOpeningGeneration);
+        opening = new(registration, target, target.AttachmentVersion, path, source, source.AttachmentVersion,
+            (originalFocus.Control, originalFocus.AttachmentVersion), originalFocus.FocusRevision,
+            originalFocus.InputRevision, originalInteractionGeneration, keyboard, x, y, generation, session);
+        _activeContentMenuOpening = opening;
         long captureGeneration = _nativePointerCaptureGeneration;
-        long operationSerial = _coordinator.ReserveMenuOperation();
+        long operationSerial = coordinator.ReserveMenuOperation();
         MenuOperationContext context = CreateMenuOperationContext(keyboard ? MenuInvocation.Keyboard : MenuInvocation.Pointer, x, y, session) with
         {
             OperationSerial = operationSerial,
+            ValidateOpeningActivation = () => IsCurrentContentMenuOpening(opening),
+            ValidateOpeningFocus = (focus, attachment) => IsCurrentContentMenuOpening(opening) &&
+                ReferenceEquals(focus, opening.OriginalFocus.Control) && attachment == opening.OriginalFocus.AttachmentVersion,
             RetireInvalidMenuTarget = target is Button menuButton ? receipt => RetireMenuForHeaderReconciliation(
-                session, menuButton, registrationId, menuBar: false, openingGeneration: null, receipt: receipt) : null
+                session, menuButton, registrationId, menuBar: false, openingGeneration: generation, receipt: receipt) : null
         };
         bool opened = session.TryOpen(context) == MenuOpenResult.Opened;
+        if (!opened && ReferenceEquals(_activeContentMenuOpening, opening)) _activeContentMenuOpening = null;
         if (opened && !keyboard)
         {
             session.RememberConsumedRelease(new MenuPointerButton(MenuPointerButtonKind.Right));
@@ -406,221 +742,15 @@ public sealed partial class UiWindow
         bool ReleasePending, bool CharacterPending, ContextMenuSession? Session);
     private MenuKeyDebt? _menuKeyDebt;
     private MenuKeyDebt? _menuActionInvocationDebt;
-    private bool _menuBarMode;
-    private (Control? Control, long AttachmentVersion) _menuBarReturnFocus;
-    private long _menuBarModeFocusRevision;
-    private long _menuBarModeInputRevision;
-    private long _menuBarModeInteractionGeneration;
-    private long _menuBarModeOperationSerial;
     private object? _nativePointerCaptureOwner;
     private long _nativePointerCaptureGeneration;
 
-    private bool TryReserveMenuBarActivation(Button header, long registrationId, out long operationSerial,
-        out ControlCoordinator.MenuInputState state)
-    {
-        operationSerial = 0;
-        state = default;
-        if (_coordinator is not { } coordinator || !_menuBarRegistrationAlive ||
-            registrationId != _menuBarRegistrationId || FindMenuBarEntry(header) is null) return false;
-        ControlCoordinator.MenuInputState before = coordinator.CaptureMenuInputState();
-        if (before.InputOwnerValue != 0 || before.ActiveControl is not null ||
-            _menuBarMode && !ReferenceEquals(before.Focus, header)) return false;
-        bool eligible = coordinator.IsMenuBarHeaderEligible(header);
-        if (!eligible || !coordinator.IsMenuInputStateCurrent(before)) return false;
-        operationSerial = coordinator.ReserveMenuOperation();
-        state = coordinator.CaptureMenuInputState();
-        if (state != (before with { OperationSerial = operationSerial }))
-        {
-            operationSerial = 0;
-            state = default;
-            return false;
-        }
-        return true;
-    }
-
-    internal bool HandleMenuBarAccess(bool repeat)
-    {
-        if (repeat || _menuKeyDebt is not null || !_menuBarRegistrationAlive || _menuBarEntries.Count == 0 ||
-            _state != UiWindowState.Open || _interactionsStopped || _menuSession?.IsModal == true ||
-            _menuSession?.HasConsumedReleases == true || _dropDownSession?.IsModal == true ||
-            _dropDownSession?.HasConsumedReleases == true || IsDatePickerInputBlocked || _pendingMenuBarOpen is not null || _coordinator is null) return false;
-        UiNativeInputFacts facts = _native?.ReadInputFacts() ?? default;
-        if (!facts.HostAlive || !facts.Active || !facts.KeyboardFocused || facts.NativeGestureActive || facts.NativeInputBlocked) return false;
-        if (_menuBarSession?.IsModal == true)
-        {
-            if (!_menuBarMode) return false;
-            DismissMenu(restoreFocus: true);
-            ExitMenuBarMode(restoreTarget: true);
-            return true;
-        }
-        if (_menuBarMode) { ExitMenuBarMode(restoreTarget: true); return true; }
-        Button? firstEligible = FirstEligibleMenuBarHeader();
-        if (firstEligible is null) return true;
-        Button header = firstEligible;
-        if (!TryReserveMenuBarActivation(header, _menuBarRegistrationId, out long operationSerial,
-            out ControlCoordinator.MenuInputState expected)) return true;
-        ControlCoordinator.MenuInputCompletion focusResult = _coordinator.TryFocusMenuBarHeader(
-            header, _menuBarRegistrationId, expected, operationSerial, out ControlCoordinator.MenuInputState focusedState);
-        if (focusResult != ControlCoordinator.MenuInputCompletion.Completed || !_coordinator.IsMenuInputStateCurrent(focusedState) ||
-            _state != UiWindowState.Open ||
-            !_menuBarRegistrationAlive || FindMenuBarEntry(header) is null || header.IsDisposed) return true;
-        _menuBarHeader = header;
-        _menuBarActions = FindMenuBarEntry(header)!.Items;
-        _menuBarReturnFocus = (expected.Focus, expected.FocusAttachment);
-        var enteredFocus = _coordinator.CaptureKeyboardFocus();
-        _menuBarModeFocusRevision = enteredFocus.FocusRevision;
-        _menuBarModeInputRevision = enteredFocus.InputRevision;
-        _menuBarModeInteractionGeneration = _coordinator.InteractionGeneration;
-        _menuBarModeOperationSerial = operationSerial;
-        _menuBarMode = true;
-        _native?.Invalidate();
-        return true;
-    }
+    internal bool HandleMenuBarAccess(bool repeat) => _menuBarRegistrationToken?.HandleAccess(repeat) ?? false;
 
     internal bool HandleMenuBarModeKey(MenuKeyInput key, bool repeat, UiKeyModifiers modifiers)
     {
         if (_menuKeyDebt is not null && key is (MenuKeyInput.Enter or MenuKeyInput.Down or MenuKeyInput.Space)) return true;
-        if (_menuSession?.IsModal == true || _dropDownSession?.IsModal == true || IsDatePickerInputBlocked) return false;
-        if (_menuBarSession?.IsModal == true) return false;
-        UiNativeInputFacts nativeFacts = _native?.ReadInputFacts() ?? default;
-        if (_state != UiWindowState.Open || _interactionsStopped || !nativeFacts.HostAlive || !nativeFacts.Active ||
-            !nativeFacts.KeyboardFocused || nativeFacts.NativeGestureActive || nativeFacts.NativeInputBlocked) return false;
-        ControlCoordinator.MenuInputState currentFocus = _coordinator?.CaptureMenuInputState() ?? default;
-        bool focusedHeader = currentFocus.Focus is Button currentHeader && FindMenuBarEntry(currentHeader) is not null && !currentHeader.IsDisposed &&
-            ReferenceEquals(currentFocus.Focus, currentHeader) && currentFocus.FocusAttachment == currentHeader.AttachmentVersion;
-        if (focusedHeader) { _menuBarHeader = (Button)currentFocus.Focus!; _menuBarActions = FindMenuBarEntry(_menuBarHeader)!.Items; }
-        bool modeCurrent = focusedHeader && _coordinator is { } modeCoordinator &&
-            currentFocus.FocusRevision == _menuBarModeFocusRevision && currentFocus.InputRevision == _menuBarModeInputRevision &&
-            currentFocus.InteractionGeneration == _menuBarModeInteractionGeneration &&
-            currentFocus.OperationSerial == _menuBarModeOperationSerial && modeCoordinator.IsMenuInputStateCurrent(currentFocus);
-        bool ownedSpaceRepeat = _menuBarMode && key == MenuKeyInput.Space && repeat && modifiers == UiKeyModifiers.None &&
-            focusedHeader && _coordinator is { } spaceCoordinator &&
-            spaceCoordinator.IsOwnedMenuBarSpaceCapture(_menuBarHeader!, _menuBarRegistrationId,
-                _menuBarModeOperationSerial, _menuBarModeFocusRevision, _menuBarModeInputRevision,
-                _menuBarModeInteractionGeneration);
-        if (_menuBarMode && !modeCurrent && !ownedSpaceRepeat)
-        {
-            _menuBarMode = false;
-            _menuBarReturnFocus = default;
-            _menuBarModeOperationSerial = 0;
-            return false;
-        }
-        if (_menuBarMode && !focusedHeader)
-        {
-            _menuBarMode = false;
-            _menuBarReturnFocus = default;
-            _menuBarModeOperationSerial = 0;
-            return false;
-        }
-        if (!_menuBarMode && focusedHeader && key == MenuKeyInput.Down && !repeat && modifiers == UiKeyModifiers.None)
-        {
-            QueueMenuBarOpen(_menuBarHeader!, MenuInvocation.Keyboard);
-            CompleteMenuBarOpen();
-            return true;
-        }
-        if (!_menuBarMode && focusedHeader && key == MenuKeyInput.Enter && !repeat && modifiers == UiKeyModifiers.None)
-        {
-            InvokeMenuBarHeaderFromEnter(_menuBarHeader!);
-            return true;
-        }
-        if (!_menuBarMode && focusedHeader && key is (MenuKeyInput.Left or MenuKeyInput.Right) && !repeat && modifiers == UiKeyModifiers.None)
-        {
-            MoveMenuBarFocus(key == MenuKeyInput.Right);
-            return true;
-        }
-        if (!_menuBarMode) return false;
-        if (key == MenuKeyInput.Space && modifiers == UiKeyModifiers.None) return false;
-        if (repeat || modifiers != UiKeyModifiers.None && !(key == MenuKeyInput.Tab && modifiers == UiKeyModifiers.Shift)) return true;
-        switch (key)
-        {
-            case MenuKeyInput.Escape:
-                ExitMenuBarMode(restoreTarget: true);
-                return true;
-            case MenuKeyInput.Down:
-                if (_menuBarHeader is { IsDisposed: false } downHeader) QueueMenuBarOpen(downHeader, MenuInvocation.Keyboard);
-                CompleteMenuBarOpen();
-                return true;
-            case MenuKeyInput.Enter:
-                if (_menuBarHeader is { IsDisposed: false } enterHeader) InvokeMenuBarHeaderFromEnter(enterHeader);
-                return true;
-            case MenuKeyInput.Tab:
-                Button? tabHeader = _menuBarHeader;
-                ControlCoordinator? coordinator = _coordinator;
-                ControlCoordinator.MenuInputState tabState = coordinator?.CaptureMenuInputState() ?? default;
-                bool tabCurrent = tabHeader is { IsDisposed: false } && coordinator is not null &&
-                    ReferenceEquals(tabState.Focus, tabHeader) && tabState.FocusRevision == _menuBarModeFocusRevision &&
-                    tabState.InputRevision == _menuBarModeInputRevision &&
-                    tabState.InteractionGeneration == _menuBarModeInteractionGeneration &&
-                    tabState.OperationSerial == _menuBarModeOperationSerial && coordinator.IsMenuInputStateCurrent(tabState);
-                _menuBarMode = false;
-                _menuBarReturnFocus = default;
-                _menuBarModeOperationSerial = 0;
-                if (tabCurrent) coordinator!.FocusNextFromMenu(tabState,
-                    (modifiers & UiKeyModifiers.Shift) != 0, tabState.OperationSerial, out _);
-                return true;
-            case MenuKeyInput.Left:
-            case MenuKeyInput.Right:
-                if (!repeat && modifiers == UiKeyModifiers.None) MoveMenuBarFocus(key == MenuKeyInput.Right);
-                return true;
-            case MenuKeyInput.Up:
-            case MenuKeyInput.Other:
-                return true;
-            case MenuKeyInput.Space:
-                return false;
-            default:
-                return false;
-        }
-    }
-
-    private void ExitMenuBarMode(bool restoreTarget)
-    {
-        var saved = _menuBarReturnFocus;
-        bool continuationCurrent = false;
-        ControlCoordinator.MenuInputState currentState = default;
-        if (_state == UiWindowState.Open && _coordinator is { } current && _menuBarHeader is { IsDisposed: false } currentHeader)
-        {
-            currentState = current.CaptureMenuInputState();
-            continuationCurrent = ReferenceEquals(currentState.Focus, currentHeader) &&
-                currentState.FocusRevision == _menuBarModeFocusRevision && currentState.InputRevision == _menuBarModeInputRevision &&
-                currentState.InteractionGeneration == _menuBarModeInteractionGeneration &&
-                currentState.OperationSerial == _menuBarModeOperationSerial && current.IsMenuInputStateCurrent(currentState);
-        }
-        long operationSerial = _menuBarModeOperationSerial;
-        _menuBarMode = false;
-        _menuBarReturnFocus = default;
-        _menuBarModeOperationSerial = 0;
-        _native?.Invalidate();
-        if (restoreTarget && continuationCurrent && _coordinator is { } coordinator)
-            coordinator.TryRestoreMenuFocus(currentState, saved.Control, saved.AttachmentVersion, operationSerial, out _);
-    }
-
-    private Button? FirstEligibleMenuBarHeader() => _coordinator is { } coordinator
-        ? _menuBarEntries.Select(entry => entry.Header).FirstOrDefault(coordinator.IsMenuBarHeaderEligible)
-        : null;
-
-    private void MoveMenuBarFocus(bool next)
-    {
-        if (_coordinator is not { } coordinator || _menuBarHeader is not { } current) return;
-        Button[] eligible = _menuBarEntries.Select(entry => entry.Header).Where(coordinator.IsMenuBarHeaderEligible).ToArray();
-        if (eligible.Length == 0) return;
-        int index = Array.FindIndex(eligible, header => ReferenceEquals(header, current));
-        int destination = index < 0 ? 0 : (index + (next ? 1 : eligible.Length - 1)) % eligible.Length;
-        Button header = eligible[destination];
-        if (ReferenceEquals(header, current)) return;
-        ControlCoordinator.MenuInputState before = coordinator.CaptureMenuInputState();
-        long operation = coordinator.ReserveMenuOperation();
-        ControlCoordinator.MenuInputState expected = coordinator.CaptureMenuInputState();
-        if (expected != (before with { OperationSerial = operation })) return;
-        if (coordinator.TryFocusMenuBarHeader(header, _menuBarRegistrationId, expected, operation, out var focused) !=
-            ControlCoordinator.MenuInputCompletion.Completed || !coordinator.IsMenuInputStateCurrent(focused)) return;
-        _menuBarHeader = header;
-        _menuBarActions = FindMenuBarEntry(header)!.Items;
-        var state = coordinator.CaptureKeyboardFocus();
-        _menuBarModeFocusRevision = state.FocusRevision;
-        _menuBarModeInputRevision = state.InputRevision;
-        _menuBarModeInteractionGeneration = coordinator.InteractionGeneration;
-        _menuBarModeOperationSerial = operation;
-        _native?.Invalidate();
+        return _menuBarRegistrationToken?.HandleModeKey(key, repeat, modifiers) ?? false;
     }
 
     private void ObserveMenuBarState()
@@ -628,27 +758,15 @@ public sealed partial class UiWindow
         if (_menuBarOpenSession is { } openSession &&
             (!ReferenceEquals(openSession, _menuBarSession) || !openSession.IsOpen))
             ClearMenuBarPopupOpen(openSession);
-        if (_menuBarRegistrationAlive && _coordinator is { } currentCoordinator)
-            foreach (UiMenuBarEntry entry in _menuBarEntries)
-                if (!entry.Header.IsMenuBarHeaderRole)
-                    currentCoordinator.IsMenuBarHeaderEligible(entry.Header);
-        if (!_menuBarRegistrationAlive || _menuBarHeader is not { IsDisposed: false } header || _coordinator is not { } coordinator ||
-            !coordinator.IsMenuBarHeaderEligible(header))
-        {
-            if (_pendingMenuBarOpen is not null) { _pendingMenuBarOpen = null; _pendingMenuBarSnapshot = null; _menuBarOpenGeneration++; }
-            _menuBarMode = false;
-            _menuBarReturnFocus = default;
-            _menuBarModeOperationSerial = 0;
-            return;
-        }
-        if (_menuBarMode && _menuBarSession?.IsModal != true &&
-            !ReferenceEquals(coordinator.CaptureMenuInputState().Focus, header))
-        {
-            _menuBarMode = false;
-            _menuBarReturnFocus = default;
-            _menuBarModeOperationSerial = 0;
-        }
-        else if (!_menuBarMode) _menuBarModeOperationSerial = 0;
+        _menuBarRegistrationToken?.ObserveState();
+    }
+
+    private void CancelPendingMenuBarOpen()
+    {
+        if (_pendingMenuBarOpen is null) return;
+        _pendingMenuBarOpen = null;
+        _pendingMenuBarSnapshot = null;
+        _menuBarOpenGeneration++;
     }
 
     private void ClearMenuBarPopupOpen(ContextMenuSession? expectedSession)
@@ -667,13 +785,12 @@ public sealed partial class UiWindow
         return true;
     }
 
-    private void InvokeMenuBarHeaderFromEnter(Button header)
+    private void InvokeMenuBarHeaderFromEnter(MenuRegistration registration, Button header, long operationSerial)
     {
         if (_coordinator is not { } coordinator || _menuKeyDebt is not null ||
-            !TryReserveMenuBarActivation(header, _menuBarRegistrationId, out long operationSerial, out _)) return;
-        if (_menuBarMode) _menuBarModeOperationSerial = operationSerial;
-        _menuKeyDebt = new(operationSerial, _menuBarRegistrationId, MenuKeyDebtSource.HeaderEnter,
-            true, true, null);
+            !ReferenceEquals(_menuBarRegistrationToken, registration) || !_menuBarRegistrationAlive ||
+            _state != UiWindowState.Open) return;
+        _menuKeyDebt = new(operationSerial, _menuBarRegistrationId, MenuKeyDebtSource.HeaderEnter, true, true, null);
         if (!coordinator.TryInvoke(header)) RetireMenuKeyDebt(operationSerial);
         else CompleteMenuBarOpen();
     }
@@ -698,18 +815,19 @@ public sealed partial class UiWindow
         RetireToolTipForInput();
         if (snapshot is null)
         {
-            if (!TryReserveMenuBarActivation(header, _menuBarRegistrationId, out long operationSerial,
+            MenuRegistration? registration = _menuBarRegistrationToken;
+            if (registration is null || !registration.TryReserveActivation(header, out long operationSerial,
                 out ControlCoordinator.MenuInputState focus)) return;
             snapshot = new(0, operationSerial, header, _menuBarRegistrationId, header.AttachmentVersion, focus.Focus,
                 focus.FocusAttachment, focus.FocusRevision, focus.InputRevision, focus.InteractionGeneration,
                 _interactionGeometryRevision);
         }
+        _menuBarRegistrationToken?.RecordQueuedOpen(snapshot);
         _pendingMenuBarOpen = header;
         _pendingMenuBarAttachment = header.AttachmentVersion;
         _pendingMenuBarInvocation = invocation;
         _pendingMenuBarSnapshot = snapshot;
         _menuBarOpenGeneration++;
-        if (_menuBarMode && snapshot is not null) _menuBarModeOperationSerial = snapshot.OperationSerial;
     }
 
     private void CompleteMenuBarOpen()
@@ -724,7 +842,7 @@ public sealed partial class UiWindow
         ControlCoordinator.MenuInputState activationState = _coordinator?.CaptureMenuInputState() ?? default;
         if (header is null || generation != _menuBarOpenGeneration || _state != UiWindowState.Open ||
             !_menuBarRegistrationAlive || renderSession is null || !ReferenceEquals(renderSession, _renderSession) ||
-            !ReferenceEquals(header, _menuBarHeader) || header.IsDisposed ||
+            !ReferenceEquals(header, _menuBarRegistrationToken?.CurrentMenuBarHeader) || header.IsDisposed ||
             header.AttachmentVersion != attachment || !BelongsToContent(header) || _coordinator is null || _geometry is null ||
             snapshot is null || snapshot.RegistrationId != _menuBarRegistrationId || snapshot.Attachment != attachment ||
             _coordinator.MenuOperationSerial != snapshot.OperationSerial ||
@@ -745,22 +863,21 @@ public sealed partial class UiWindow
             _menuBarSession = null;
             retiredSession.Dispose();
         }
-        (Control? Control, long AttachmentVersion) menuReturnFocus = _menuBarMode
-            ? _menuBarReturnFocus
-            : snapshot.OriginalReturnFocus ?? (snapshot.Focus, snapshot.FocusAttachment);
+        (Control? Control, long AttachmentVersion) menuReturnFocus = _menuBarRegistrationToken?.ReturnFocusForOpen(snapshot)
+            ?? snapshot.OriginalReturnFocus ?? (snapshot.Focus, snapshot.FocusAttachment);
         _menuBarSession ??= new ContextMenuSession(header,
             focus => SnapshotMenuItemsForClipboardProvider(
-                _menuBarRegistrationAlive && ReferenceEquals(header, _menuBarHeader) ? _menuBarActions : null,
+                _menuBarRegistrationAlive && ReferenceEquals(header, _menuBarRegistrationToken?.CurrentMenuBarHeader) ? _menuBarRegistrationToken?.CurrentMenuBarActions : null,
                 _coordinator, _menuBarSession!, _menuBarOpeningAvailabilityFocus ?? focus,
                 true, _menuBarRegistrationId, _menuBarOpenGeneration),
-            () => Content.Root.ThemeStyleSheets, () => _native?.Invalidate(), renderSession.PrepareText, renderSession.MeasureText, menuBarHeader: true,
+            () => Content.Root.ThemeStyleSheets, () => Content.Root.StyleSheets, () => _native?.Invalidate(), renderSession.PrepareText, renderSession.MeasureText, menuBarHeader: true,
             targetRegistrationId: _menuBarRegistrationId);
         ContextMenuSession session = _menuBarSession!;
         long operationSerial = snapshot.OperationSerial;
         bool ActivationIsCurrent()
         {
             if (_state != UiWindowState.Open || !_menuBarRegistrationAlive || _menuBarRegistrationId != snapshot.RegistrationId ||
-                !ReferenceEquals(_menuBarHeader, header) || !ReferenceEquals(_menuBarSession, session) ||
+                !ReferenceEquals(_menuBarRegistrationToken?.CurrentMenuBarHeader, header) || !ReferenceEquals(_menuBarSession, session) ||
                 header.IsDisposed || header.AttachmentVersion != snapshot.Attachment ||
                 _interactionGeometryRevision != snapshot.GeometryRevision || _coordinator is null || _geometry is null) return false;
             var focus = _coordinator.CaptureMenuInputState();
@@ -772,7 +889,7 @@ public sealed partial class UiWindow
         bool SuspensionIsCurrent(ControlCoordinator.MenuSuspension receipt)
         {
             if (_state != UiWindowState.Open || !_menuBarRegistrationAlive || _menuBarRegistrationId != snapshot.RegistrationId ||
-                !ReferenceEquals(_menuBarHeader, header) || !ReferenceEquals(_menuBarSession, session) || header.IsDisposed ||
+                !ReferenceEquals(_menuBarRegistrationToken?.CurrentMenuBarHeader, header) || !ReferenceEquals(_menuBarSession, session) || header.IsDisposed ||
                 header.AttachmentVersion != snapshot.Attachment || _interactionGeometryRevision != snapshot.GeometryRevision ||
                 _coordinator is null || _geometry is null || !ReferenceEquals(receipt.Coordinator, _coordinator) ||
                 !ReferenceEquals(receipt.LastOwnedState.Coordinator, _coordinator) ||
@@ -785,6 +902,9 @@ public sealed partial class UiWindow
         MenuOperationContext context = CreateMenuOperationContext(_pendingMenuBarInvocation, 0, 0, session) with
         {
             ValidateOpeningActivation = ActivationIsCurrent,
+            ResolvePlacementBounds = bounds => ActivationIsCurrent()
+                ? _menuBarRegistrationToken?.ResolvePopupPlacement(_coordinator!, bounds)
+                : null,
             OperationSerial = operationSerial,
             ValidateOpeningSuspension = SuspensionIsCurrent,
             RetireInvalidMenuTarget = receipt => RetireMenuForHeaderReconciliation(
@@ -812,10 +932,12 @@ public sealed partial class UiWindow
         ControlCoordinator? coordinator = _coordinator;
         bool registrationCurrent = menuBar
             ? _menuBarRegistrationAlive && _menuBarRegistrationId == registrationId &&
-                ReferenceEquals(_menuBarHeader, header) && ReferenceEquals(_menuBarSession, session) &&
+                ReferenceEquals(_menuBarRegistrationToken?.CurrentMenuBarHeader, header) && ReferenceEquals(_menuBarSession, session) &&
                 openingGeneration == _menuBarOpenGeneration
-            : _menuRegistrationAlive && _menuRegistrationId == registrationId &&
-                ReferenceEquals(_menuTarget, header) && ReferenceEquals(_menuSession, session);
+            : _contentMenuRegistrations.TryGetValue(header, out ContentMenuRegistration? contentRegistration) &&
+                contentRegistration is not null && contentRegistration.RegistrationId == registrationId && ReferenceEquals(_menuSession, session) &&
+                _activeContentMenuOpening is { } contentOpening && ReferenceEquals(contentOpening.Registration, contentRegistration) &&
+                contentOpening.Generation == openingGeneration && ReferenceEquals(contentOpening.Target, header);
         long sessionVersion = session.SessionVersion;
         if (_state != UiWindowState.Open || _interactionsStopped || coordinator is null || _geometry is null ||
             !registrationCurrent || !ReferenceEquals(session.Target, header) || !ReferenceEquals(receipt.Coordinator, coordinator) ||
@@ -832,9 +954,7 @@ public sealed partial class UiWindow
             _pendingMenuBarOpen = null;
             _pendingMenuBarSnapshot = null;
             _menuBarDispatchSnapshot = null;
-            _menuBarMode = false;
-            _menuBarReturnFocus = default;
-            _menuBarModeOperationSerial = 0;
+            _menuBarRegistrationToken?.RetireMenuBarMode();
             retiredGeneration = ++_menuBarOpenGeneration;
             if (_menuKeyDebt is { } barDebt && barDebt.RegistrationId == registrationId &&
                 ReferenceEquals(barDebt.Session, session)) _menuKeyDebt = null;
@@ -842,16 +962,18 @@ public sealed partial class UiWindow
         else
         {
             _menuSession = null;
+            _activeContentMenuOpening = null;
             if (_menuKeyDebt is { Source: MenuKeyDebtSource.MenuActionEnter } contextDebt &&
                 ReferenceEquals(contextDebt.Session, session)) _menuKeyDebt = null;
         }
 
         bool StillSameRegistration() => menuBar
-            ? _menuBarRegistrationAlive && _menuBarRegistrationId == registrationId && ReferenceEquals(_menuBarHeader, header)
-            : _menuRegistrationAlive && _menuRegistrationId == registrationId && ReferenceEquals(_menuTarget, header);
+            ? _menuBarRegistrationAlive && _menuBarRegistrationId == registrationId && ReferenceEquals(_menuBarRegistrationToken?.CurrentMenuBarHeader, header)
+            : _contentMenuRegistrations.TryGetValue(header, out ContentMenuRegistration? currentContentRegistration) &&
+                currentContentRegistration is not null && currentContentRegistration.RegistrationId == registrationId;
         bool NoReplacement() => menuBar
             ? _menuBarSession is null && _pendingMenuBarOpen is null && _menuBarOpenGeneration == retiredGeneration
-            : _menuSession is null;
+            : _menuSession is null && _activeContentMenuOpening is null;
         object? expectedCaptureOwner = ReferenceEquals(priorCaptureOwner, session) ? null : priorCaptureOwner;
         long expectedCaptureGeneration = ReferenceEquals(priorCaptureOwner, session)
             ? unchecked(priorCaptureGeneration + 1) : priorCaptureGeneration;
@@ -895,10 +1017,13 @@ public sealed partial class UiWindow
         bool menuBarSession = ReferenceEquals(session, _menuBarSession);
         long sessionVersion = session.SessionVersion;
         long operationSerial = session.OperationSerial;
-        long registrationId = menuBarSession ? _menuBarRegistrationId : _menuRegistrationId;
+        ContentMenuOpening? contentOpening = menuBarSession ? null : _activeContentMenuOpening;
+        long registrationId = menuBarSession ? _menuBarRegistrationId : contentOpening?.Registration.RegistrationId ?? 0;
+        MenuRegistration? menuBarOwner = menuBarSession ? _menuBarRegistrationToken : null;
         bool registrationCurrent = menuBarSession
-            ? _menuBarRegistrationAlive && ReferenceEquals(_menuBarSession, session) && ReferenceEquals(_menuBarHeader, session.Target)
-            : _menuRegistrationAlive && ReferenceEquals(_menuSession, session) && ReferenceEquals(_menuTarget, session.Target);
+            ? _menuBarRegistrationAlive && ReferenceEquals(_menuBarSession, session) && ReferenceEquals(_menuBarRegistrationToken?.CurrentMenuBarHeader, session.Target)
+            : contentOpening is not null && ReferenceEquals(contentOpening.Session, session) &&
+                IsCurrentContentMenuOpeningIdentity(contentOpening);
         if (key == MenuKeyInput.Enter && !repeat && _menuKeyDebt is null && session.IsEnabledSubmenuSelected &&
             registrationCurrent && session.TargetRegistrationId == registrationId &&
             ReferenceEquals(ActiveMenuSession, session) && session.SessionVersion == sessionVersion &&
@@ -908,28 +1033,29 @@ public sealed partial class UiWindow
                 MenuKeyDebtSource.MenuActionEnter, true, true, session);
         }
         MenuRouteResult route = session.RouteKey(key, repeat, ReadMenuFacts());
+        if (!ReferenceEquals(ActiveMenuSession, session) ||
+            menuBarSession && (!ReferenceEquals(menuBarOwner, _menuBarRegistrationToken) ||
+                !_menuBarRegistrationAlive || _menuBarRegistrationId != registrationId)) return true;
         if (menuBarSession && !repeat && modifiers == UiKeyModifiers.None &&
             route.Route is (MenuRoute.PreviousHeader or MenuRoute.NextHeader))
         {
-            SwitchMenuBarHeader(session, route.Route == MenuRoute.NextHeader);
+            menuBarOwner?.SwitchHeader(session, route.Route == MenuRoute.NextHeader);
         }
         else if (route.Route == MenuRoute.Dismissed)
         {
-            bool menuBar = ReferenceEquals(session, _menuBarSession);
-            if (menuBar && _menuBarMode)
+            if (menuBarSession && menuBarOwner?.IsModeActive == true)
             {
-                _menuBarMode = false;
-                _menuBarReturnFocus = default;
-                _menuBarModeOperationSerial = 0;
+                menuBarOwner?.RetireMenuBarMode();
             }
             DismissMenu(restoreFocus: true);
         }
+        else if (route.Route == MenuRoute.DismissedContinueNative && key == MenuKeyInput.Tab && menuBarSession)
+        {
+            menuBarOwner?.DismissForTab(session, (modifiers & UiKeyModifiers.Shift) != 0);
+            return true;
+        }
         else if (route.Route == MenuRoute.DismissedContinueNative && key == MenuKeyInput.Tab)
         {
-            if (ReferenceEquals(session, _menuBarSession))
-                session.SetSavedFocus(session.Target, session.Target.AttachmentVersion);
-            if (ReferenceEquals(session, _menuBarSession))
-            { _menuBarMode = false; _menuBarReturnFocus = default; _menuBarModeOperationSerial = 0; }
             bool dismissed = DismissMenu(restoreFocus: true);
             if (dismissed && ReferenceEquals(session.LastDismissedState.Focus, session.Target) &&
                 _state == UiWindowState.Open && ActiveMenuSession?.IsModal != true && _coordinator is { } coordinator &&
@@ -948,11 +1074,9 @@ public sealed partial class UiWindow
                     MenuKeyDebtSource.MenuActionEnter, true, true, session);
                 _menuKeyDebt = actionEnterDebt;
             }
-            if (ReferenceEquals(session, _menuBarSession) && _menuBarMode)
+            if (ReferenceEquals(session, _menuBarSession) && (menuBarOwner?.IsModeActive == true))
             {
-                _menuBarMode = false;
-                _menuBarReturnFocus = default;
-                _menuBarModeOperationSerial = 0;
+                menuBarOwner?.RetireMenuBarMode();
             }
             bool invoked = InvokeMenuAction(session, route.Action!, route.SessionVersion);
             if (!invoked && actionEnterDebt is not null && ReferenceEquals(_menuKeyDebt, actionEnterDebt))
@@ -961,46 +1085,11 @@ public sealed partial class UiWindow
         return route.Route != MenuRoute.ContinueContent;
     }
 
-    private void SwitchMenuBarHeader(ContextMenuSession session, bool next)
-    {
-        if (_coordinator is not { } coordinator || !_menuBarRegistrationAlive ||
-            !ReferenceEquals(_menuBarSession, session) || !session.IsModal) return;
-        Button[] eligible = _menuBarEntries.Select(entry => entry.Header).Where(coordinator.IsMenuBarHeaderEligible).ToArray();
-        if (eligible.Length < 2) return;
-        int index = Array.FindIndex(eligible, header => ReferenceEquals(header, session.Target));
-        if (index < 0) return;
-        Button destination = eligible[(index + (next ? 1 : eligible.Length - 1)) % eligible.Length];
-        if (ReferenceEquals(destination, session.Target)) return;
-        var savedFocus = session.SavedFocus;
-        long registrationId = _menuBarRegistrationId;
-        if (!DismissMenu(restoreFocus: false) || !coordinator.IsMenuInputStateCurrent(session.LastDismissedState) ||
-            !_menuBarRegistrationAlive || _menuBarRegistrationId != registrationId || !ReferenceEquals(_menuBarSession, session)) return;
-        _menuBarSession = null;
-        session.Dispose();
-        _menuBarHeader = destination;
-        _menuBarActions = FindMenuBarEntry(destination)!.Items;
-        _menuBarMode = false;
-        ControlCoordinator.MenuInputState before = coordinator.CaptureMenuInputState();
-        long operation = coordinator.ReserveMenuOperation();
-        ControlCoordinator.MenuInputState expected = coordinator.CaptureMenuInputState();
-        if (expected != (before with { OperationSerial = operation })) return;
-        if (coordinator.TryFocusMenuBarHeader(destination, registrationId, expected, operation, out var focused) !=
-            ControlCoordinator.MenuInputCompletion.Completed || !coordinator.IsMenuInputStateCurrent(focused)) return;
-        _menuBarReturnFocus = savedFocus;
-        var entered = coordinator.CaptureKeyboardFocus();
-        _menuBarModeFocusRevision = entered.FocusRevision;
-        _menuBarModeInputRevision = entered.InputRevision;
-        _menuBarModeInteractionGeneration = coordinator.InteractionGeneration;
-        _menuBarModeOperationSerial = operation;
-        _menuBarMode = true;
-        QueueMenuBarOpen(destination, MenuInvocation.Keyboard);
-        CompleteMenuBarOpen();
-    }
-
     internal bool RouteMenuPointer(UiMenuPointerEvent input, MenuPointerButton button, double x, double y)
     {
         if (input == UiMenuPointerEvent.Press) _menuBarPointerHandoff = null;
         ContextMenuSession? session = ActiveMenuSession;
+        MenuRegistration? menuBarOwner = ReferenceEquals(session, _menuBarSession) ? _menuBarRegistrationToken : null;
         if (session?.IsModal == true) _coordinator?.InvalidateTextWordClickCandidate();
         if (input == UiMenuPointerEvent.Release && session?.ConsumeMatchingRelease(button) == true)
         {
@@ -1010,27 +1099,15 @@ public sealed partial class UiWindow
         if (session?.IsModal != true) return false;
         if (_interactionsStopped || _state != UiWindowState.Open) return true;
         if (input == UiMenuPointerEvent.Press && button.Kind == MenuPointerButtonKind.Left &&
-            ReferenceEquals(session, _menuBarSession) && _coordinator is { } coordinator &&
-            !session.Contains(x, y) && coordinator.TryGetActualHitPlacement(x, y, out Control? hit, out _, out _, out long contentRevision) &&
-            hit is Button destination && !ReferenceEquals(destination, session.Target) && FindMenuBarEntry(destination) is not null &&
-            coordinator.IsMenuBarHeaderEligible(destination) && coordinator.IsCurrentActualHit(destination, x, y, contentRevision))
+            menuBarOwner is not null && menuBarOwner.TryHandoffPointer(session!, x, y, out bool handoffResult))
+            return handoffResult;
+        long captureGeneration = _nativePointerCaptureGeneration;
+        if (input == UiMenuPointerEvent.Move)
         {
-            var savedFocus = session.SavedFocus;
-            long registrationId = _menuBarRegistrationId;
-            if (DismissMenu(restoreFocus: false) && coordinator.IsMenuInputStateCurrent(session.LastDismissedState) &&
-                _menuBarRegistrationAlive && _menuBarRegistrationId == registrationId && ReferenceEquals(_menuBarSession, session))
-            {
-                _menuBarSession = null;
-                session.Dispose();
-                _menuBarMode = false;
-                _menuBarReturnFocus = default;
-                _menuBarPointerHandoff = (destination, destination.AttachmentVersion, registrationId, savedFocus);
-                return false;
-            }
+            if (menuBarOwner is not null && menuBarOwner.TrySwitchHeaderOnPointerMove(session!, x, y)) return true;
+            session.PointerMoved(x, y);
             return true;
         }
-        long captureGeneration = _nativePointerCaptureGeneration;
-        if (input == UiMenuPointerEvent.Move) { session.PointerMoved(x, y); return true; }
         if (input == UiMenuPointerEvent.Leave) { session.PointerMoved(double.NegativeInfinity, double.NegativeInfinity); return true; }
         MenuOperationContext context = CreateMenuOperationContext(MenuInvocation.Pointer, x, y, session);
         MenuRouteResult route = input == UiMenuPointerEvent.Press
@@ -1047,7 +1124,7 @@ public sealed partial class UiWindow
         else if (route.Route == MenuRoute.Invoke)
         {
             if (ReferenceEquals(session, _menuBarSession))
-            { _menuBarMode = false; _menuBarReturnFocus = default; _menuBarModeOperationSerial = 0; }
+            { _menuBarRegistrationToken?.RetireMenuBarMode(); }
             InvokeMenuAction(session, route.Action!, route.SessionVersion);
         }
         if (input == UiMenuPointerEvent.Press && session.HasConsumedReleases)
@@ -1085,12 +1162,10 @@ public sealed partial class UiWindow
             _pendingMenuBarSnapshot = null;
             _menuBarOpenGeneration++;
         }
-        bool retireMode = _menuBarMode;
+        bool retireMode = (_menuBarRegistrationToken?.IsModeActive == true);
         if (retireMode)
         {
-            _menuBarMode = false;
-            _menuBarReturnFocus = default;
-            _menuBarModeOperationSerial = 0;
+            _menuBarRegistrationToken?.RetireMenuBarMode();
         }
         ContextMenuSession? session = ActiveMenuSession;
         _menuBarDispatchSnapshot = null;
@@ -1120,18 +1195,21 @@ public sealed partial class UiWindow
         if (_coordinator is null || _geometry is null)
         {
             if (ReferenceEquals(session, _menuBarSession))
-            { _menuBarSession = null; _menuBarMode = false; _menuBarReturnFocus = default; _menuBarModeOperationSerial = 0; }
-            else _menuSession = null;
+            { _menuBarSession = null; _menuBarRegistrationToken?.RetireMenuBarMode(); }
+            else
+            {
+                _menuSession = null;
+                if (ReferenceEquals(_activeContentMenuOpening?.Session, session)) _activeContentMenuOpening = null;
+            }
             session.Dispose();
             return true;
         }
-        if (ReferenceEquals(session, _menuBarSession) && _menuBarMode)
+        if (ReferenceEquals(session, _menuBarSession) && (_menuBarRegistrationToken?.IsModeActive == true))
         {
-            _menuBarMode = false;
-            _menuBarReturnFocus = default;
-            _menuBarModeOperationSerial = 0;
+            _menuBarRegistrationToken?.RetireMenuBarMode();
         }
         bool completed = session.Dismiss(CreateMenuOperationContext(MenuInvocation.Pointer, 0, 0, session), restoreFocus);
+        if (!session.IsOpen && ReferenceEquals(_activeContentMenuOpening?.Session, session)) _activeContentMenuOpening = null;
         if (ActiveMenuSession is null || ReferenceEquals(ActiveMenuSession, session))
         {
             if (!restoreFocus) session.CancelConsumedReleases();
@@ -1143,13 +1221,18 @@ public sealed partial class UiWindow
 
     private bool InvokeMenuAction(ContextMenuSession session, Action action, long version)
     {
-        if (_state != UiWindowState.Open || !ReferenceEquals(ActiveMenuSession, session)) return false;
+        ContentMenuOpening? contentOpening = ReferenceEquals(session, _menuSession) ? _activeContentMenuOpening : null;
+        bool contentCurrent = !ReferenceEquals(session, _menuSession) ||
+            contentOpening is not null && ReferenceEquals(contentOpening.Session, session) &&
+                IsCurrentContentMenuOpeningIdentity(contentOpening);
+        if (_state != UiWindowState.Open || !contentCurrent || !ReferenceEquals(ActiveMenuSession, session)) return false;
         MenuKeyDebt? actionDebt = _menuKeyDebt is { Source: MenuKeyDebtSource.MenuActionEnter } debt &&
             ReferenceEquals(debt.Session, session) && debt.OperationSerial == session.OperationSerial ? debt : null;
         return session.Dismiss(CreateMenuOperationContext(MenuInvocation.Pointer, 0, 0, session), restoreSavedControl: true,
             finalAction: () =>
             {
                 MenuKeyDebt? prior = _menuActionInvocationDebt;
+                if (contentOpening is not null && !IsCurrentContentMenuOpeningIdentity(contentOpening)) return;
                 _menuActionInvocationDebt = actionDebt;
                 try { action(); }
                 finally { _menuActionInvocationDebt = prior; }
@@ -1252,20 +1335,606 @@ public sealed partial class UiWindow
             OperationSerial: coordinator.MenuOperationSerial);
     }
 
-    private sealed partial class MenuRegistration(UiWindow owner, long registrationId, bool menuBar = false) : IDisposable
+    private sealed partial class MenuRegistration(UiWindow owner, long registrationId) : IDisposable
     {
         private UiWindow? _owner = owner;
+        private IReadOnlyList<UiMenuBarEntry> _menuBarEntries = [];
+        private Button? _currentMenuBarHeader;
+        private Func<IReadOnlyList<UiMenuItem>?>? _currentMenuBarActions;
+        private MenuBarModeState _modeState;
+
+        internal readonly record struct MenuBarModeState(bool Active,
+            (Control? Control, long AttachmentVersion) ReturnFocus, long FocusRevision,
+            long InputRevision, long InteractionGeneration, long OperationSerial);
+        internal enum MenuBarKeyAction { NotHandled, Open, Invoke, MovePrevious, MoveNext, Exit, FocusNext, Consume, Pass }
+
+        internal bool IsModeActive => _modeState.Active;
+
+        internal void RetireMenuBarMode() => _modeState = default;
+
+        internal bool IsMenuBarModeCurrent(ControlCoordinator.MenuInputState state,
+            ControlCoordinator coordinator) => _modeState.Active &&
+            IsMenuBarModeStateCurrent(_modeState, state, coordinator);
+
+        internal bool IsMenuBarModeFocusCurrent(ControlCoordinator.MenuInputState state) => _modeState.Active &&
+            state.FocusRevision == _modeState.FocusRevision && state.InputRevision == _modeState.InputRevision &&
+            state.InteractionGeneration == _modeState.InteractionGeneration;
+
+        internal static bool IsMenuBarModeStateCurrent(MenuBarModeState mode,
+            ControlCoordinator.MenuInputState state, ControlCoordinator coordinator) =>
+            state.FocusRevision == mode.FocusRevision && state.InputRevision == mode.InputRevision &&
+            state.InteractionGeneration == mode.InteractionGeneration && state.OperationSerial == mode.OperationSerial &&
+            coordinator.IsMenuInputStateCurrent(state);
+
+        private bool IsCurrentOwner(UiWindow window, ControlCoordinator? coordinator = null) =>
+            ReferenceEquals(_owner, window) && ReferenceEquals(window._menuBarRegistrationToken, this) &&
+            window._menuBarRegistrationAlive && window._menuBarRegistrationId == registrationId &&
+            window._state == UiWindowState.Open && (coordinator is null || ReferenceEquals(window._coordinator, coordinator));
+
+        private bool IsCurrentHeader(UiWindow window, Button header, long attachment, ControlCoordinator coordinator) =>
+            IsCurrentOwner(window, coordinator) && FindMenuBarEntry(header) is not null && !header.IsDisposed &&
+            header.AttachmentVersion == attachment && coordinator.IsMenuBarHeaderEligible(header);
+
+        internal bool TryReserveActivation(Button header, out long operationSerial,
+            out ControlCoordinator.MenuInputState state)
+        {
+            operationSerial = 0;
+            state = default;
+            UiWindow? window = _owner;
+            if (window?._coordinator is not { } coordinator || !IsCurrentOwner(window, coordinator) ||
+                FindMenuBarEntry(header) is null) return false;
+            long attachment = header.AttachmentVersion;
+            ControlCoordinator.MenuInputState before = coordinator.CaptureMenuInputState();
+            if (before.InputOwnerValue != 0 || before.ActiveControl is not null ||
+                _modeState.Active && !ReferenceEquals(before.Focus, header)) return false;
+            MenuBarModeState modeBeforeReservation = _modeState;
+            bool eligible = coordinator.IsMenuBarHeaderEligible(header);
+            if (!eligible || _modeState != modeBeforeReservation || !IsCurrentHeader(window, header, attachment, coordinator) ||
+                !coordinator.IsMenuInputStateCurrent(before)) return false;
+            long reserved = coordinator.ReserveMenuOperation();
+            ControlCoordinator.MenuInputState reservedState = coordinator.CaptureMenuInputState();
+            if (_modeState != modeBeforeReservation || !IsCurrentHeader(window, header, attachment, coordinator) ||
+                reservedState != (before with { OperationSerial = reserved })) return false;
+            if (_modeState.Active) _modeState = _modeState with { OperationSerial = reserved };
+            operationSerial = reserved;
+            state = reservedState;
+            return true;
+        }
+
+        private bool BeginMode(Button header, long attachment,
+            (Control? Control, long AttachmentVersion) returnFocus,
+            ControlCoordinator.MenuInputState focused, ControlCoordinator coordinator, long operationSerial)
+        {
+            UiWindow? window = _owner;
+            if (window is null || !IsCurrentHeader(window, header, attachment, coordinator) ||
+                !ReferenceEquals(focused.Focus, header) || focused.FocusAttachment != attachment ||
+                focused.OperationSerial != operationSerial || !coordinator.IsMenuInputStateCurrent(focused)) return false;
+            var focus = coordinator.CaptureKeyboardFocus();
+            if (!ReferenceEquals(focus.Control, header) || focus.AttachmentVersion != attachment ||
+                !IsCurrentHeader(window, header, attachment, coordinator) || !coordinator.IsMenuInputStateCurrent(focused)) return false;
+            _currentMenuBarHeader = header;
+            _currentMenuBarActions = FindMenuBarEntry(header)!.Items;
+            _modeState = new(true, returnFocus, focus.FocusRevision, focus.InputRevision,
+                coordinator.InteractionGeneration, operationSerial);
+            window._native?.Invalidate();
+            return IsCurrentOwner(window, coordinator) && _modeState.Active &&
+                IsMenuBarModeCurrent(coordinator.CaptureMenuInputState(), coordinator);
+        }
+
+        internal (Control? Control, long AttachmentVersion) ReturnFocusForOpen(MenuBarActivationSnapshot snapshot) =>
+            _modeState.Active ? _modeState.ReturnFocus :
+                snapshot.OriginalReturnFocus ?? (snapshot.Focus, snapshot.FocusAttachment);
+
+        internal void RecordQueuedOpen(MenuBarActivationSnapshot snapshot)
+        {
+            if (!_modeState.Active) return;
+            UiWindow? window = _owner;
+            if (window?._coordinator is not { } coordinator || !IsCurrentOwner(window, coordinator) ||
+                snapshot.RegistrationId != registrationId || !ReferenceEquals(snapshot.Header, _currentMenuBarHeader) ||
+                snapshot.GeometryRevision != window._interactionGeometryRevision ||
+                !IsCurrentHeader(window, snapshot.Header, snapshot.Attachment, coordinator)) return;
+            ControlCoordinator.MenuInputState current = coordinator.CaptureMenuInputState();
+            if (!ReferenceEquals(current.Focus, snapshot.Focus) || current.FocusAttachment != snapshot.FocusAttachment ||
+                current.FocusRevision != snapshot.FocusRevision || current.InputRevision != snapshot.InputRevision ||
+                current.InteractionGeneration != snapshot.InteractionGeneration ||
+                current.OperationSerial != snapshot.OperationSerial || coordinator.MenuOperationSerial != snapshot.OperationSerial ||
+                !coordinator.IsMenuInputStateCurrent(current)) return;
+            _modeState = _modeState with { OperationSerial = snapshot.OperationSerial };
+        }
+
+        internal bool HandleAccess(bool repeat)
+        {
+            UiWindow? window = _owner;
+            if (window is null || repeat || window._menuKeyDebt is not null ||
+                _menuBarEntries.Count == 0 || window._state != UiWindowState.Open || window._interactionsStopped ||
+                window._menuSession?.IsModal == true || window._menuSession?.HasConsumedReleases == true ||
+                window._dropDownSession?.IsModal == true || window._dropDownSession?.HasConsumedReleases == true ||
+                window.IsDatePickerInputBlocked || window._pendingMenuBarOpen is not null ||
+                window._coordinator is not { } coordinator || !IsCurrentOwner(window, coordinator)) return false;
+            UiNativeInputFacts facts = window._native?.ReadInputFacts() ?? default;
+            if (!facts.HostAlive || !facts.Active || !facts.KeyboardFocused || facts.NativeGestureActive || facts.NativeInputBlocked)
+                return false;
+
+            if (window._menuBarSession is { IsModal: true } session)
+            {
+                if (!_modeState.Active) return false;
+                MenuBarModeState mode = _modeState;
+                Button? header = _currentMenuBarHeader;
+                ControlCoordinator.MenuInputState beforeDismiss = coordinator.CaptureMenuInputState();
+                bool modeCurrent = header is not null && IsMenuBarModeCurrent(beforeDismiss, coordinator) &&
+                    ReferenceEquals(beforeDismiss.Focus, header);
+                bool dismissed = window.DismissMenu(restoreFocus: true);
+                if (dismissed && modeCurrent && _modeState == default && IsCurrentOwner(window, coordinator) && ReferenceEquals(window._menuBarSession, session) &&
+                    coordinator.IsMenuInputStateCurrent(session.LastDismissedState) &&
+                    ReferenceEquals(session.LastDismissedState.Focus, header) && window.ActiveMenuSession?.IsModal != true)
+                {
+                    coordinator.TryRestoreMenuFocus(session.LastDismissedState, mode.ReturnFocus.Control,
+                        mode.ReturnFocus.AttachmentVersion, session.LastDismissedState.OperationSerial, out _);
+                }
+                return true;
+            }
+
+            if (_modeState.Active)
+            {
+                ExitMode(restoreTarget: true);
+                return true;
+            }
+
+            Button? first = FirstEligibleMenuBarHeader(coordinator.IsMenuBarHeaderEligible);
+            if (first is null) return IsCurrentOwner(window, coordinator);
+            long attachment = first.AttachmentVersion;
+            if (!TryReserveActivation(first, out long operationSerial, out ControlCoordinator.MenuInputState expected)) return true;
+            ControlCoordinator.MenuInputCompletion result = coordinator.TryFocusMenuBarHeader(first, registrationId,
+                expected, operationSerial, out ControlCoordinator.MenuInputState focused);
+            if (result != ControlCoordinator.MenuInputCompletion.Completed || !IsCurrentHeader(window, first, attachment, coordinator) ||
+                !coordinator.IsMenuInputStateCurrent(focused)) return true;
+            BeginMode(first, attachment, (expected.Focus, expected.FocusAttachment), focused, coordinator, operationSerial);
+            return true;
+        }
+
+        internal bool HandleModeKey(MenuKeyInput key, bool repeat, UiKeyModifiers modifiers)
+        {
+            UiWindow? window = _owner;
+            if (window is null) return false;
+            if (window._menuSession?.IsModal == true || window._dropDownSession?.IsModal == true || window.IsDatePickerInputBlocked)
+                return false;
+            if (window._menuBarSession?.IsModal == true) return false;
+            UiNativeInputFacts nativeFacts = window._native?.ReadInputFacts() ?? default;
+            if (window._state != UiWindowState.Open || window._interactionsStopped || !nativeFacts.HostAlive || !nativeFacts.Active ||
+                !nativeFacts.KeyboardFocused || nativeFacts.NativeGestureActive || nativeFacts.NativeInputBlocked ||
+                window._coordinator is not { } coordinator || !IsCurrentOwner(window, coordinator)) return false;
+            ControlCoordinator.MenuInputState currentFocus = coordinator.CaptureMenuInputState();
+            bool focusedHeader = currentFocus.Focus is Button currentHeader && FindMenuBarEntry(currentHeader) is not null &&
+                !currentHeader.IsDisposed && currentFocus.FocusAttachment == currentHeader.AttachmentVersion;
+            if (focusedHeader) SelectMenuBarHeader((Button)currentFocus.Focus!);
+            bool modeCurrent = focusedHeader && IsMenuBarModeCurrent(currentFocus, coordinator);
+            bool ownedSpaceRepeat = _modeState.Active && key == MenuKeyInput.Space && repeat && modifiers == UiKeyModifiers.None &&
+                focusedHeader && coordinator.IsOwnedMenuBarSpaceCapture(_currentMenuBarHeader!, registrationId,
+                    _modeState.OperationSerial, _modeState.FocusRevision, _modeState.InputRevision, _modeState.InteractionGeneration);
+            MenuBarModeState modeBeforeKey = _modeState;
+            MenuBarKeyAction decision = DecideMenuBarKey(key, repeat, modifiers, focusedHeader, modeCurrent, ownedSpaceRepeat);
+            switch (decision)
+            {
+                case MenuBarKeyAction.Open:
+                    if (_currentMenuBarHeader is { IsDisposed: false } openHeader)
+                    {
+                        window.QueueMenuBarOpen(openHeader, MenuInvocation.Keyboard);
+                        window.CompleteMenuBarOpen();
+                    }
+                    return true;
+                case MenuBarKeyAction.Invoke:
+                    if (_currentMenuBarHeader is { IsDisposed: false } invokeHeader) InvokeHeaderFromEnter(invokeHeader);
+                    return true;
+                case MenuBarKeyAction.MovePrevious:
+                case MenuBarKeyAction.MoveNext:
+                    MoveFocus(decision == MenuBarKeyAction.MoveNext);
+                    return true;
+                case MenuBarKeyAction.Exit:
+                    ExitMode(restoreTarget: true);
+                    return true;
+                case MenuBarKeyAction.FocusNext:
+                    ControlCoordinator.MenuInputState tabState = coordinator.CaptureMenuInputState();
+                    if (IsMenuBarModeStateCurrent(modeBeforeKey, tabState, coordinator))
+                        coordinator.FocusNextFromMenu(tabState, (modifiers & UiKeyModifiers.Shift) != 0,
+                            tabState.OperationSerial, out _);
+                    return true;
+                case MenuBarKeyAction.Consume:
+                    return true;
+                case MenuBarKeyAction.NotHandled:
+                case MenuBarKeyAction.Pass:
+                default:
+                    return false;
+            }
+        }
+
+        private void ExitMode(bool restoreTarget)
+        {
+            UiWindow? window = _owner;
+            if (window is null || !_modeState.Active) return;
+            MenuBarModeState mode = _modeState;
+            bool continuationCurrent = false;
+            ControlCoordinator.MenuInputState currentState = default;
+            if (window._state == UiWindowState.Open && window._coordinator is { } coordinator &&
+                _currentMenuBarHeader is { IsDisposed: false } currentHeader)
+            {
+                currentState = coordinator.CaptureMenuInputState();
+                continuationCurrent = ReferenceEquals(currentState.Focus, currentHeader) &&
+                    IsMenuBarModeStateCurrent(mode, currentState, coordinator);
+            }
+            RetireMenuBarMode();
+            window._native?.Invalidate();
+            if (restoreTarget && continuationCurrent && IsCurrentOwner(window, window._coordinator) &&
+                window._coordinator is { } restoreCoordinator && restoreCoordinator.IsMenuInputStateCurrent(currentState))
+                restoreCoordinator.TryRestoreMenuFocus(currentState, mode.ReturnFocus.Control,
+                    mode.ReturnFocus.AttachmentVersion, mode.OperationSerial, out _);
+        }
+
+        private void MoveFocus(bool next)
+        {
+            UiWindow? window = _owner;
+            if (window?._coordinator is not { } coordinator ||
+                _currentMenuBarHeader is not { } current || !IsCurrentOwner(window, coordinator)) return;
+            MenuBarModeState beforeMode = _modeState;
+            ControlCoordinator.MenuInputState before = coordinator.CaptureMenuInputState();
+            if (!ReferenceEquals(before.Focus, current) || before.FocusAttachment != current.AttachmentVersion ||
+                beforeMode.Active && !IsMenuBarModeStateCurrent(beforeMode, before, coordinator)) return;
+            Button? destination = NextEligibleMenuBarHeader(current, next, coordinator.IsMenuBarHeaderEligible);
+            if (destination is null || ReferenceEquals(destination, current) || !IsCurrentOwner(window, coordinator) ||
+                _modeState != beforeMode || !ReferenceEquals(_currentMenuBarHeader, current) ||
+                !coordinator.IsMenuInputStateCurrent(before)) return;
+            long attachment = destination.AttachmentVersion;
+            long operation = coordinator.ReserveMenuOperation();
+            ControlCoordinator.MenuInputState expected = coordinator.CaptureMenuInputState();
+            if (!IsCurrentHeader(window, destination, attachment, coordinator) ||
+                expected != (before with { OperationSerial = operation })) return;
+            if (coordinator.TryFocusMenuBarHeader(destination, registrationId, expected, operation, out var focused) !=
+                ControlCoordinator.MenuInputCompletion.Completed || !IsCurrentHeader(window, destination, attachment, coordinator) ||
+                !coordinator.IsMenuInputStateCurrent(focused) || _modeState != beforeMode ||
+                !ReferenceEquals(_currentMenuBarHeader, current)) return;
+            var state = coordinator.CaptureKeyboardFocus();
+            if (!IsCurrentHeader(window, destination, attachment, coordinator) ||
+                !ReferenceEquals(state.Control, destination) || state.AttachmentVersion != attachment ||
+                !coordinator.IsMenuInputStateCurrent(focused)) return;
+            _currentMenuBarHeader = destination;
+            _currentMenuBarActions = FindMenuBarEntry(destination)!.Items;
+            if (beforeMode.Active)
+                _modeState = beforeMode with { FocusRevision = state.FocusRevision, InputRevision = state.InputRevision,
+                    InteractionGeneration = coordinator.InteractionGeneration, OperationSerial = operation };
+            window._native?.Invalidate();
+        }
+
+        internal void ObserveState()
+        {
+            UiWindow? window = _owner;
+            if (window is null || !IsCurrentOwner(window, window._coordinator)) return;
+            if (window._menuBarRegistrationAlive && window._coordinator is { } currentCoordinator)
+                foreach (UiMenuBarEntry entry in _menuBarEntries)
+                    if (!entry.Header.IsMenuBarHeaderRole) currentCoordinator.IsMenuBarHeaderEligible(entry.Header);
+            if (!IsCurrentOwner(window, window._coordinator) || _currentMenuBarHeader is not { IsDisposed: false } header ||
+                window._coordinator is not { } coordinator || !coordinator.IsMenuBarHeaderEligible(header))
+            {
+                if (IsCurrentOwner(window, window._coordinator)) window.CancelPendingMenuBarOpen();
+                RetireMenuBarMode();
+                return;
+            }
+            if (_modeState.Active && window._menuBarSession?.IsModal != true &&
+                !ReferenceEquals(coordinator.CaptureMenuInputState().Focus, header)) RetireMenuBarMode();
+        }
+
+        internal void InvokeHeaderFromEnter(Button header)
+        {
+            UiWindow? window = _owner;
+            if (window?._coordinator is not { } coordinator || window._menuKeyDebt is not null ||
+                !TryReserveActivation(header, out long operationSerial, out _) || !IsCurrentOwner(window, coordinator)) return;
+            window.InvokeMenuBarHeaderFromEnter(this, header, operationSerial);
+        }
+
+        internal bool TryInvokeHeader(Button header, Func<bool> lastAdmission)
+        {
+            UiWindow? window = _owner;
+            if (window?._coordinator is not { } coordinator || !IsCurrentOwner(window, coordinator) ||
+                !TryReserveActivation(header, out long operationSerial, out ControlCoordinator.MenuInputState expected)) return false;
+            long attachment = header.AttachmentVersion;
+            SelectMenuBarHeader(header);
+            if (coordinator.TryFocusMenuBarHeader(header, registrationId, expected, operationSerial,
+                    out ControlCoordinator.MenuInputState focused) != ControlCoordinator.MenuInputCompletion.Completed ||
+                !IsCurrentHeader(window, header, attachment, coordinator) || !coordinator.IsMenuInputStateCurrent(focused)) return false;
+            bool invoked = coordinator.TryInvoke(header, lastAdmission: lastAdmission);
+            window.CompleteMenuBarOpen();
+            return invoked;
+        }
+
+        internal bool SwitchHeader(ContextMenuSession session, bool next)
+        {
+            UiWindow? window = _owner;
+            if (window?._coordinator is not { } coordinator || !IsCurrentOwner(window, coordinator) ||
+                !ReferenceEquals(window._menuBarSession, session) || !session.IsModal ||
+                session.Target is not Button source || !ReferenceEquals(_currentMenuBarHeader, source)) return false;
+            long sessionVersion = session.SessionVersion;
+            Button? destination = NextEligibleMenuBarHeader(source, next, coordinator.IsMenuBarHeaderEligible, requireCurrent: true);
+            return destination is not null && _menuBarEntries.Count >= 2 && !ReferenceEquals(destination, source) &&
+                ReferenceEquals(window._menuBarSession, session) && session.IsModal &&
+                session.SessionVersion == sessionVersion && ReferenceEquals(_currentMenuBarHeader, source) &&
+                SwitchHeaderTo(session, destination, sessionVersion);
+        }
+
+        private bool SwitchHeaderTo(ContextMenuSession session, Button destination, long sessionVersion)
+        {
+            UiWindow? window = _owner;
+            if (window?._coordinator is not { } coordinator || !IsCurrentOwner(window, coordinator) ||
+                !ReferenceEquals(window._menuBarSession, session) || !session.IsModal ||
+                session.SessionVersion != sessionVersion || session.Target is not Button source ||
+                !ReferenceEquals(_currentMenuBarHeader, source)) return false;
+            long sourceAttachment = source.AttachmentVersion;
+            if (session.TargetAttachment != sourceAttachment) return false;
+            if (ReferenceEquals(destination, source) || FindMenuBarEntry(destination) is null) return false;
+            long destinationAttachment = destination.AttachmentVersion;
+            var savedFocus = session.SavedFocus;
+            if (!window.DismissMenu(restoreFocus: false)) return false;
+            ControlCoordinator.MenuInputState dismissedState = session.LastDismissedState;
+            bool OwnsDismissal() => IsCurrentOwner(window, coordinator) &&
+                ReferenceEquals(window._menuBarSession, session) && session.SessionVersion == sessionVersion &&
+                !session.IsModal && session.LastDismissedState == dismissedState &&
+                ReferenceEquals(_currentMenuBarHeader, source) && !source.IsDisposed &&
+                source.AttachmentVersion == sourceAttachment && coordinator.IsMenuInputStateCurrent(dismissedState);
+            if (!OwnsDismissal() ||
+                session.Target.IsDisposed || source.AttachmentVersion != sourceAttachment ||
+                !IsCurrentHeader(window, destination, destinationAttachment, coordinator) || !OwnsDismissal()) return false;
+            window._menuBarSession = null;
+            session.Dispose();
+            bool OwnsEmptySlot() => IsCurrentOwner(window, coordinator) && window._menuBarSession is null &&
+                session.SessionVersion == sessionVersion && !session.IsModal &&
+                session.LastDismissedState == dismissedState;
+            if (!OwnsEmptySlot() || !coordinator.IsMenuInputStateCurrent(dismissedState)) return false;
+            RetireMenuBarMode();
+            bool destinationCurrent = IsCurrentHeader(window, destination, destinationAttachment, coordinator);
+            if (!destinationCurrent || !OwnsEmptySlot() || !coordinator.IsMenuInputStateCurrent(dismissedState)) return false;
+            SelectMenuBarHeader(destination);
+            ControlCoordinator.MenuInputState before = coordinator.CaptureMenuInputState();
+            long operation = coordinator.ReserveMenuOperation();
+            ControlCoordinator.MenuInputState expected = coordinator.CaptureMenuInputState();
+            if (expected != (before with { OperationSerial = operation }) || !OwnsEmptySlot() ||
+                !IsCurrentHeader(window, destination, destinationAttachment, coordinator) || !OwnsEmptySlot()) return false;
+            ControlCoordinator.MenuInputCompletion focusResult = coordinator.TryFocusMenuBarHeader(destination,
+                registrationId, expected, operation, out var focused);
+            bool focusedHeaderCurrent = IsCurrentHeader(window, destination, destinationAttachment, coordinator);
+            if (focusResult != ControlCoordinator.MenuInputCompletion.Completed || !focusedHeaderCurrent ||
+                !OwnsEmptySlot() || !coordinator.IsMenuInputStateCurrent(focused)) return false;
+            var entered = coordinator.CaptureKeyboardFocus();
+            if (!ReferenceEquals(entered.Control, destination) || entered.AttachmentVersion != destinationAttachment ||
+                !coordinator.IsMenuInputStateCurrent(focused) ||
+                !IsCurrentHeader(window, destination, destinationAttachment, coordinator) || !OwnsEmptySlot() ||
+                !coordinator.IsMenuInputStateCurrent(focused)) return false;
+            _modeState = new(true, savedFocus, entered.FocusRevision, entered.InputRevision,
+                coordinator.InteractionGeneration, operation);
+            var snapshot = new MenuBarActivationSnapshot(0, operation, destination, registrationId, destinationAttachment,
+                focused.Focus, focused.FocusAttachment, focused.FocusRevision, focused.InputRevision,
+                focused.InteractionGeneration, window._interactionGeometryRevision, savedFocus);
+            if (!OwnsEmptySlot() || !IsCurrentHeader(window, destination, destinationAttachment, coordinator) ||
+                !OwnsEmptySlot() || !coordinator.IsMenuInputStateCurrent(focused)) return false;
+            window.QueueMenuBarOpen(destination, MenuInvocation.Keyboard, snapshot);
+            window.CompleteMenuBarOpen();
+            return true;
+        }
+
+        private bool TryGetPointerHeaderDestination(ContextMenuSession session, double x, double y,
+            out Button? destination, out long contentRevision)
+        {
+            destination = null;
+            contentRevision = 0;
+            UiWindow? window = _owner;
+            if (window?._coordinator is not { } coordinator || !IsCurrentOwner(window, coordinator) ||
+                !ReferenceEquals(window._menuBarSession, session) || !session.IsModal || session.Contains(x, y) ||
+                !coordinator.TryGetActualHitPlacement(x, y, out Control? hit, out _, out _, out contentRevision) ||
+                hit is not Button header || ReferenceEquals(header, session.Target) || FindMenuBarEntry(header) is null ||
+                !coordinator.IsMenuBarHeaderEligible(header) || !coordinator.IsCurrentActualHit(header, x, y, contentRevision))
+                return false;
+            destination = header;
+            return true;
+        }
+
+        internal bool TrySwitchHeaderOnPointerMove(ContextMenuSession session, double x, double y)
+        {
+            UiWindow? window = _owner;
+            if (window?._coordinator is not { } coordinator || !IsCurrentOwner(window, coordinator) ||
+                !ReferenceEquals(window._menuBarSession, session) || !session.IsOpen ||
+                session.HasTrackedPointerPress || session.HasConsumedReleases ||
+                ReferenceEquals(window._nativePointerCaptureOwner, session) ||
+                session.Target is not Button source || !ReferenceEquals(_currentMenuBarHeader, source)) return false;
+            long sessionVersion = session.SessionVersion;
+            long sourceAttachment = source.AttachmentVersion;
+            if (session.TargetAttachment != sourceAttachment) return false;
+            if (!TryGetPointerHeaderDestination(session, x, y, out Button? destination, out long contentRevision))
+            {
+                // Hit resolution can complete layout and invoke application callbacks.
+                return !IsCurrentOwner(window, coordinator) || !ReferenceEquals(window._menuBarSession, session) ||
+                    !session.IsModal || session.SessionVersion != sessionVersion ||
+                    !ReferenceEquals(_currentMenuBarHeader, source) || source.IsDisposed ||
+                    source.AttachmentVersion != sourceAttachment || session.TargetAttachment != sourceAttachment;
+            }
+            if (!IsCurrentOwner(window, coordinator) || !ReferenceEquals(window._menuBarSession, session) ||
+                !session.IsModal || session.SessionVersion != sessionVersion || !ReferenceEquals(session.Target, source) ||
+                !ReferenceEquals(_currentMenuBarHeader, source) || source.IsDisposed ||
+                source.AttachmentVersion != sourceAttachment || session.TargetAttachment != sourceAttachment)
+                return true;
+            long destinationAttachment = destination!.AttachmentVersion;
+            bool destinationCurrent = IsCurrentHeader(window, destination, destinationAttachment, coordinator);
+            bool hitCurrent = coordinator.IsCurrentActualHit(destination, x, y, contentRevision);
+            if (!IsCurrentOwner(window, coordinator) || !ReferenceEquals(window._menuBarSession, session) ||
+                !session.IsModal || session.SessionVersion != sessionVersion || !ReferenceEquals(session.Target, source) ||
+                !ReferenceEquals(_currentMenuBarHeader, source) || source.IsDisposed ||
+                source.AttachmentVersion != sourceAttachment || session.TargetAttachment != sourceAttachment) return true;
+            if (!destinationCurrent || !hitCurrent) return false;
+            _ = SwitchHeaderTo(session, destination, sessionVersion);
+            return true;
+        }
+
+        internal bool TryHandoffPointer(ContextMenuSession session, double x, double y, out bool outerResult)
+        {
+            outerResult = true;
+            UiWindow? window = _owner;
+            if (window?._coordinator is not { } coordinator || !TryGetPointerHeaderDestination(session, x, y,
+                out Button? destination, out _) || destination is null) return false;
+            if (session.Target is not Button source) return false;
+            long sourceAttachment = source.AttachmentVersion;
+            if (session.TargetAttachment != sourceAttachment) return false;
+            long destinationAttachment = destination.AttachmentVersion;
+            var savedFocus = session.SavedFocus;
+            if (!window.DismissMenu(restoreFocus: false) || !coordinator.IsMenuInputStateCurrent(session.LastDismissedState) ||
+                !IsCurrentOwner(window, coordinator) || !ReferenceEquals(window._menuBarSession, session) ||
+                source.IsDisposed || source.AttachmentVersion != sourceAttachment ||
+                !IsCurrentHeader(window, destination, destinationAttachment, coordinator)) return true;
+            window._menuBarSession = null;
+            session.Dispose();
+            if (!IsCurrentOwner(window, coordinator) || window._menuBarSession is not null ||
+                !coordinator.IsMenuInputStateCurrent(session.LastDismissedState) ||
+                !IsCurrentHeader(window, destination, destinationAttachment, coordinator)) return true;
+            RetireMenuBarMode();
+            window._menuBarPointerHandoff = (destination, destinationAttachment, registrationId, savedFocus);
+            outerResult = false;
+            return true;
+        }
+
+        internal void DismissForTab(ContextMenuSession session, bool reverse)
+        {
+            UiWindow? window = _owner;
+            if (window is null || !ReferenceEquals(window._menuBarSession, session) || !session.IsModal ||
+                !IsCurrentOwner(window, window._coordinator) || session.Target is not Button header ||
+                !ReferenceEquals(_currentMenuBarHeader, header)) return;
+            long attachment = header.AttachmentVersion;
+            ControlCoordinator? coordinator = window._coordinator;
+            session.SetSavedFocus(header, attachment);
+            RetireMenuBarMode();
+            bool dismissed = window.DismissMenu(restoreFocus: true);
+            if (!dismissed || !IsCurrentOwner(window, coordinator) || !ReferenceEquals(window._menuBarSession, session) ||
+                _modeState != default ||
+                !ReferenceEquals(session.Target, header) || header.IsDisposed || header.AttachmentVersion != attachment ||
+                !ReferenceEquals(session.LastDismissedState.Focus, header) ||
+                session.LastDismissedState.FocusAttachment != attachment || window._state != UiWindowState.Open ||
+                window.ActiveMenuSession?.IsModal == true || coordinator is null ||
+                !coordinator.IsMenuInputStateCurrent(session.LastDismissedState) ||
+                !IsCurrentHeader(window, header, attachment, coordinator) ||
+                !coordinator.IsMenuInputStateCurrent(session.LastDismissedState)) return;
+            coordinator.FocusNextFromMenu(session.LastDismissedState, reverse,
+                session.LastDismissedState.OperationSerial, out _);
+        }
+
+        internal MenuBarKeyAction DecideMenuBarKey(MenuKeyInput key, bool repeat, UiKeyModifiers modifiers,
+            bool focusedHeader, bool modeCurrent, bool ownedSpaceRepeat)
+        {
+            bool active = _modeState.Active;
+            if (active && !modeCurrent && !ownedSpaceRepeat)
+            {
+                RetireMenuBarMode();
+                return MenuBarKeyAction.NotHandled;
+            }
+            if (active && !focusedHeader)
+            {
+                RetireMenuBarMode();
+                return MenuBarKeyAction.NotHandled;
+            }
+            if (!active && focusedHeader && key == MenuKeyInput.Down && !repeat && modifiers == UiKeyModifiers.None)
+                return MenuBarKeyAction.Open;
+            if (!active && focusedHeader && key == MenuKeyInput.Enter && !repeat && modifiers == UiKeyModifiers.None)
+                return MenuBarKeyAction.Invoke;
+            if (!active && focusedHeader && key is (MenuKeyInput.Left or MenuKeyInput.Right) && !repeat && modifiers == UiKeyModifiers.None)
+                return key == MenuKeyInput.Right ? MenuBarKeyAction.MoveNext : MenuBarKeyAction.MovePrevious;
+            if (!active) return MenuBarKeyAction.NotHandled;
+            if (key == MenuKeyInput.Space && modifiers == UiKeyModifiers.None) return MenuBarKeyAction.Pass;
+            if (repeat || modifiers != UiKeyModifiers.None && !(key == MenuKeyInput.Tab && modifiers == UiKeyModifiers.Shift))
+                return MenuBarKeyAction.Consume;
+            switch (key)
+            {
+                case MenuKeyInput.Escape: return MenuBarKeyAction.Exit;
+                case MenuKeyInput.Down: return MenuBarKeyAction.Open;
+                case MenuKeyInput.Enter: return MenuBarKeyAction.Invoke;
+                case MenuKeyInput.Tab:
+                    RetireMenuBarMode();
+                    return MenuBarKeyAction.FocusNext;
+                case MenuKeyInput.Left: return MenuBarKeyAction.MovePrevious;
+                case MenuKeyInput.Right: return MenuBarKeyAction.MoveNext;
+                case MenuKeyInput.Up:
+                case MenuKeyInput.Other: return MenuBarKeyAction.Consume;
+                case MenuKeyInput.Space: return MenuBarKeyAction.Pass;
+                default: return MenuBarKeyAction.NotHandled;
+            }
+        }
+
+        internal IReadOnlyList<UiMenuBarEntry> MenuBarEntries => _menuBarEntries;
+        internal Button? CurrentMenuBarHeader => _currentMenuBarHeader;
+        internal Func<IReadOnlyList<UiMenuItem>?>? CurrentMenuBarActions => _currentMenuBarActions;
+
+        internal void SetMenuBarEntries(IReadOnlyList<UiMenuBarEntry> entries)
+        {
+            _menuBarEntries = Array.AsReadOnly(entries.ToArray());
+            if (_menuBarEntries.Count != 0) SelectMenuBarHeader(_menuBarEntries[0].Header);
+        }
+
+        internal UiMenuBarEntry? FindMenuBarEntry(Button header) =>
+            _menuBarEntries.FirstOrDefault(entry => ReferenceEquals(entry.Header, header));
+
+        internal LogicalBounds? ResolvePopupPlacement(ControlCoordinator coordinator, LogicalBounds client)
+        {
+            UiWindow? window = _owner;
+            if (window is null || !IsCurrentOwner(window, coordinator)) return null;
+            double headerBottom = client.Y;
+            bool foundVisibleHeader = false;
+            foreach (UiMenuBarEntry entry in _menuBarEntries)
+            {
+                if (!coordinator.TryGetDisplayPlacement(entry.Header, out LogicalBounds bounds, out LogicalBounds clip,
+                    completedLayoutOnly: true, requireEnabled: false)) continue;
+                LogicalBounds visible = bounds.Intersect(clip).Intersect(client);
+                if (visible.Width <= 0 || visible.Height <= 0) continue;
+                foundVisibleHeader = true;
+                headerBottom = Math.Max(headerBottom, visible.Bottom);
+            }
+            return foundVisibleHeader
+                ? new LogicalBounds(client.X, headerBottom, client.Width, Math.Max(0, client.Bottom - headerBottom))
+                : null;
+        }
+
+        internal bool SelectMenuBarHeader(Button header)
+        {
+            UiMenuBarEntry? entry = FindMenuBarEntry(header);
+            if (entry is null) return false;
+            _currentMenuBarHeader = header;
+            _currentMenuBarActions = entry.Items;
+            return true;
+        }
+
+        internal void ClearMenuBarEntries()
+        {
+            RetireMenuBarMode();
+            _menuBarEntries = [];
+            _currentMenuBarHeader = null;
+            _currentMenuBarActions = null;
+        }
+
+        internal Button? FirstEligibleMenuBarHeader(Func<Button, bool> isEligible) =>
+            _menuBarEntries.Select(entry => entry.Header).FirstOrDefault(isEligible);
+
+        internal Button? NextEligibleMenuBarHeader(Button current, bool next, Func<Button, bool> isEligible,
+            bool requireCurrent = false)
+        {
+            Button[] eligible = _menuBarEntries.Select(entry => entry.Header).Where(isEligible).ToArray();
+            if (eligible.Length == 0) return null;
+            int index = Array.FindIndex(eligible, header => ReferenceEquals(header, current));
+            if (requireCurrent && index < 0) return null;
+            int destination = index < 0 ? 0 : (index + (next ? 1 : eligible.Length - 1)) % eligible.Length;
+            return eligible[destination];
+        }
+
         public void Dispose()
         {
             UiWindow? window = _owner;
             if (window is null) return;
             window.VerifyInteractionThread();
-            long currentId = menuBar ? window._menuBarRegistrationId : window._menuRegistrationId;
+            long currentId = window._menuBarRegistrationId;
             if (currentId != registrationId)
             { Interlocked.Exchange(ref _owner, null); return; }
             using var operation = window.EnterOperation();
             Interlocked.Exchange(ref _owner, null);
-            ContextMenuSession? session = menuBar ? window._menuBarSession : window._menuSession;
+            ContextMenuSession? session = window._menuBarSession;
             ControlCoordinator? retirementCoordinator = window._coordinator;
             ControlCoordinator.MenuSuspension? retirementReceipt = session?.Suspension;
             var retirementFocus = session?.SavedFocus ?? default;
@@ -1273,35 +1942,31 @@ public sealed partial class UiWindow
             long retirementCaptureGeneration = window._nativePointerCaptureGeneration;
             bool transferredSuspension = retirementReceipt is { WasSuspended: true } receipt &&
                 retirementCoordinator?.TakeMenuSuspensionForRetirement(receipt) == true;
-            if (menuBar)
-            {
-                bool restoreModeTarget = window._menuBarMode && session?.IsModal != true;
-                var savedModeTarget = window._menuBarReturnFocus;
+                MenuBarModeState mode = _modeState;
+                bool restoreModeTarget = mode.Active && session?.IsModal != true;
+                var savedModeTarget = mode.ReturnFocus;
                 ControlCoordinator? modeCoordinator = window._coordinator;
                 ControlCoordinator.MenuInputState modeCheckpoint = modeCoordinator?.CaptureMenuInputState() ?? default;
-                restoreModeTarget &= modeCoordinator is not null && window._menuBarHeader is { } modeHeader &&
+                restoreModeTarget &= modeCoordinator is not null && _currentMenuBarHeader is { } modeHeader &&
                     ReferenceEquals(modeCheckpoint.Focus, modeHeader) &&
-                    modeCheckpoint.FocusRevision == window._menuBarModeFocusRevision &&
-                    modeCheckpoint.InputRevision == window._menuBarModeInputRevision &&
-                    modeCheckpoint.InteractionGeneration == window._menuBarModeInteractionGeneration &&
-                    modeCheckpoint.OperationSerial == window._menuBarModeOperationSerial &&
+                    modeCheckpoint.FocusRevision == mode.FocusRevision &&
+                    modeCheckpoint.InputRevision == mode.InputRevision &&
+                    modeCheckpoint.InteractionGeneration == mode.InteractionGeneration &&
+                    modeCheckpoint.OperationSerial == mode.OperationSerial &&
                     modeCoordinator.IsMenuInputStateCurrent(modeCheckpoint);
-                long modeOperationSerial = window._menuBarModeOperationSerial;
-                window._menuBarMode = false;
-                window._menuBarReturnFocus = default;
-                foreach (UiMenuBarEntry entry in window._menuBarEntries)
+                long modeOperationSerial = mode.OperationSerial;
+                RetireMenuBarMode();
+                foreach (UiMenuBarEntry entry in _menuBarEntries)
                 {
                     if (entry.Header.ClickDispatching == window.OnMenuBarClickDispatching) entry.Header.ClickDispatching = null;
                     if (entry.Header.ClickDispatched == window.OnMenuBarClickDispatched) entry.Header.ClickDispatched = null;
                 }
-                Button? header = window._menuBarHeader;
+                Button? header = _currentMenuBarHeader;
                 window.ClearMenuBarPopupOpen(session);
                 window._menuBarSession = null;
-                window._menuBarRegistrationToken = null;
                 window._menuBarRegistrationAlive = false;
-                window._menuBarHeader = null;
-                window._menuBarActions = null;
-                window._menuBarEntries = [];
+                ClearMenuBarEntries();
+                window._menuBarRegistrationToken = null;
                 window._menuBarPointerHandoff = null;
                 window._pendingMenuBarOpen = null;
                 window._pendingMenuBarSnapshot = null;
@@ -1312,31 +1977,18 @@ public sealed partial class UiWindow
                 if (window._menuKeyDebt is { Source: MenuKeyDebtSource.MenuActionEnter } barActionDebt &&
                     barActionDebt.RegistrationId == registrationId)
                     window._menuKeyDebt = null;
-                window._menuBarModeOperationSerial = 0;
                 if (header is not null) modeCoordinator?.ClearMenuBarHeader(header, registrationId);
                 if (restoreModeTarget && modeCoordinator is not null)
                     modeCoordinator.TryRestoreMenuFocus(modeCheckpoint, savedModeTarget.Control, savedModeTarget.AttachmentVersion,
                         modeOperationSerial, out _);
-            }
-            else
-            {
-                if (window._menuKeyDebt is { Source: MenuKeyDebtSource.MenuActionEnter } menuDebt &&
-                    ReferenceEquals(menuDebt.Session, session)) window._menuKeyDebt = null;
-                window._menuSession = null;
-                window._menuRegistrationToken = null;
-                window._menuRegistrationAlive = false;
-                window._menuTarget = null;
-                window._menuActions = null;
-            }
             Exception? failure = null;
             if (transferredSuspension && retirementReceipt is { } ownedReceipt && session is not null)
             {
                 try
                 {
                     ControlCoordinator? coordinator = window._coordinator;
-                    bool RegistrationRetired() => menuBar
-                        ? !window._menuBarRegistrationAlive && window._menuBarRegistrationId == registrationId && window._menuBarHeader is null
-                        : !window._menuRegistrationAlive && window._menuRegistrationId == registrationId && window._menuTarget is null;
+                    bool RegistrationRetired() => !window._menuBarRegistrationAlive &&
+                        window._menuBarRegistrationId == registrationId && window._menuBarRegistrationToken?.CurrentMenuBarHeader is null;
                     bool captureUnchanged = ReferenceEquals(window._nativePointerCaptureOwner, retirementCaptureOwner) &&
                         window._nativePointerCaptureGeneration == retirementCaptureGeneration;
                     if (RegistrationRetired() && captureUnchanged && coordinator is not null && ReferenceEquals(coordinator, retirementCoordinator) &&
@@ -1389,39 +2041,175 @@ public sealed partial class UiWindow
             throw new InvalidOperationException("Window interactions are owner-thread-only.");
     }
 
+    private void DisposeContentMenuRegistration(ContentMenuRegistration registration)
+    {
+        VerifyInteractionThread();
+        if (!_contentMenuRegistrations.TryGetValue(registration.Target, out ContentMenuRegistration? current) ||
+            !ReferenceEquals(current, registration))
+        {
+            registration.Invalidate();
+            return;
+        }
+
+        using var operation = EnterOperation();
+        registration.Invalidate();
+        _contentMenuRegistrations.Remove(registration.Target);
+        ContentMenuOpening? opening = _activeContentMenuOpening;
+        if (opening is null || !ReferenceEquals(opening.Registration, registration) ||
+            !ReferenceEquals(_menuSession, opening.Session)) return;
+
+        ContextMenuSession session = opening.Session;
+        ControlCoordinator? retirementCoordinator = _coordinator;
+        ControlCoordinator.MenuSuspension? retirementReceipt = session.Suspension;
+        var retirementFocus = session.SavedFocus;
+        object? retirementCaptureOwner = _nativePointerCaptureOwner;
+        long retirementCaptureGeneration = _nativePointerCaptureGeneration;
+        bool transferredSuspension = retirementReceipt is { WasSuspended: true } receipt &&
+            retirementCoordinator?.TakeMenuSuspensionForRetirement(receipt) == true;
+        if (_menuKeyDebt is { Source: MenuKeyDebtSource.MenuActionEnter } menuDebt &&
+            ReferenceEquals(menuDebt.Session, session)) _menuKeyDebt = null;
+        _menuSession = null;
+        if (ReferenceEquals(_activeContentMenuOpening, opening)) _activeContentMenuOpening = null;
+
+        Exception? failure = null;
+        if (transferredSuspension && retirementReceipt is { } ownedReceipt)
+        {
+            try
+            {
+                ControlCoordinator? coordinator = _coordinator;
+                bool RegistrationRetired() => !_contentMenuRegistrations.TryGetValue(registration.Target,
+                    out ContentMenuRegistration? candidate) || !ReferenceEquals(candidate, registration);
+                bool captureUnchanged = ReferenceEquals(_nativePointerCaptureOwner, retirementCaptureOwner) &&
+                    _nativePointerCaptureGeneration == retirementCaptureGeneration;
+                if (RegistrationRetired() && captureUnchanged && coordinator is not null &&
+                    ReferenceEquals(coordinator, retirementCoordinator) && _state == UiWindowState.Open && _geometry is not null)
+                {
+                    object? expectedCleanupOwner = ReferenceEquals(retirementCaptureOwner, session) ? null : retirementCaptureOwner;
+                    long expectedCleanupGeneration = ReferenceEquals(retirementCaptureOwner, session)
+                        ? unchecked(retirementCaptureGeneration + 1) : retirementCaptureGeneration;
+                    bool RetirementStillOwned() => _state == UiWindowState.Open && !_interactionsStopped &&
+                        ReferenceEquals(_coordinator, coordinator) && RegistrationRetired() &&
+                        _menuSession is null && _activeContentMenuOpening is null &&
+                        ReferenceEquals(_nativePointerCaptureOwner, expectedCleanupOwner) &&
+                        _nativePointerCaptureGeneration == expectedCleanupGeneration &&
+                        coordinator.IsMenuInputStateCurrent(ownedReceipt.LastOwnedState);
+                    ControlCoordinator.MenuInputCompletion retired = session.RetireForHeaderReconciliation(ownedReceipt,
+                        CreateMenuOperationContext(MenuInvocation.Pointer, 0, 0, session), RetirementStillOwned);
+                    bool captureStillOwned = ReferenceEquals(retirementCaptureOwner, session)
+                        ? _nativePointerCaptureOwner is null && _nativePointerCaptureGeneration == unchecked(retirementCaptureGeneration + 1)
+                        : ReferenceEquals(_nativePointerCaptureOwner, retirementCaptureOwner) &&
+                            _nativePointerCaptureGeneration == retirementCaptureGeneration;
+                    if (retired == ControlCoordinator.MenuInputCompletion.Completed && captureStillOwned && RetirementStillOwned())
+                    {
+                        MenuHostFacts facts = ReadMenuFacts();
+                        if (facts.HostAlive && facts.MainCoordinatorCurrent && ReferenceEquals(_coordinator, coordinator) &&
+                            RetirementStillOwned())
+                            coordinator.TryResumeMenuInput(ownedReceipt, facts.KeyboardFocused,
+                                retirementFocus.Control, retirementFocus.AttachmentVersion, out _);
+                    }
+                }
+            }
+            catch (Exception error) { failure = error; }
+        }
+        else if (session.IsModal && _state == UiWindowState.Open && _coordinator is not null && _geometry is not null)
+        {
+            try { session.Dismiss(CreateMenuOperationContext(MenuInvocation.Pointer, 0, 0, session), restoreSavedControl: true); }
+            catch (Exception error) { failure = error; }
+        }
+        session.CancelConsumedReleases();
+        try { session.Dispose(); }
+        catch (Exception error) { failure = failure is null ? error : new AggregateException(failure, error); }
+        try { ReleaseOwnedPopupPointerCapture(session); }
+        catch (Exception error) { failure = failure is null ? error : new AggregateException(failure, error); }
+        try { _native?.Invalidate(); }
+        catch (Exception error) { failure = failure is null ? error : new AggregateException(failure, error); }
+        if (failure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
+    }
+
     private void InvalidateMenuRegistration()
     {
-        _menuRegistrationToken?.Invalidate();
-        _menuRegistrationToken = null;
-        _menuRegistrationAlive = false;
-        _menuTarget = null;
-        _menuActions = null;
-        _menuBarRegistrationToken?.Invalidate();
+        FormActionRegistration? defaultAction = _defaultButtonRegistration;
+        FormActionRegistration? cancelAction = _cancelButtonRegistration;
+        _defaultButtonRegistration = null;
+        _cancelButtonRegistration = null;
+        if (defaultAction is not null && !defaultAction.Button.IsDisposed)
+            defaultAction.Button.SetFrameworkDefaultActionCue(false);
+        defaultAction?.Invalidate();
+        cancelAction?.Invalidate();
+        ClearFormActionKeyDebts();
+        foreach (ContentMenuRegistration registration in _contentMenuRegistrations.Values)
+            registration.Invalidate();
+        _contentMenuRegistrations.Clear();
+        _activeContentMenuOpening = null;
+        MenuRegistration? menuBarRegistration = _menuBarRegistrationToken;
+        menuBarRegistration?.Invalidate();
+        menuBarRegistration?.RetireMenuBarMode();
         _menuBarRegistrationToken = null;
         _menuBarRegistrationAlive = false;
         ClearMenuBarPopupOpen(_menuBarOpenSession);
-        if (_menuBarHeader is { } registeredHeader)
+        if (menuBarRegistration?.CurrentMenuBarHeader is { } registeredHeader)
             _coordinator?.ClearMenuBarHeader(registeredHeader, _menuBarRegistrationId);
-        foreach (UiMenuBarEntry entry in _menuBarEntries)
+        foreach (UiMenuBarEntry entry in menuBarRegistration?.MenuBarEntries ?? Array.Empty<UiMenuBarEntry>())
         {
             if (entry.Header.ClickDispatching == OnMenuBarClickDispatching) entry.Header.ClickDispatching = null;
             if (entry.Header.ClickDispatched == OnMenuBarClickDispatched) entry.Header.ClickDispatched = null;
         }
-        _menuBarHeader = null;
-        _menuBarActions = null;
-        _menuBarEntries = [];
+        menuBarRegistration?.ClearMenuBarEntries();
         _menuBarPointerHandoff = null;
         _pendingMenuBarOpen = null;
         _pendingMenuBarSnapshot = null;
         _menuBarDispatchSnapshot = null;
         _menuBarOpenGeneration++;
-        _menuBarMode = false;
-        _menuBarModeOperationSerial = 0;
         _menuKeyDebt = null;
     }
 
     private sealed partial class MenuRegistration
     {
         internal void Invalidate() => Interlocked.Exchange(ref _owner, null);
+    }
+
+    private sealed class ContentMenuRegistration(UiWindow owner, UiElement target,
+        Func<IReadOnlyList<UiMenuItem>?> actions, long registrationId) : IDisposable
+    {
+        private UiWindow? _owner = owner;
+        internal UiElement Target { get; } = target;
+        internal Func<IReadOnlyList<UiMenuItem>?> Actions { get; } = actions;
+        internal long RegistrationId { get; } = registrationId;
+        internal bool IsOwnedBy(UiWindow window) => ReferenceEquals(_owner, window);
+
+        internal void Invalidate() => Interlocked.Exchange(ref _owner, null);
+
+        public void Dispose()
+        {
+            UiWindow? window = _owner;
+            if (window is null) return;
+            window.DisposeContentMenuRegistration(this);
+        }
+    }
+
+    private sealed class FormActionRegistration(UiWindow owner, Button button, bool isCancel) : IDisposable
+    {
+        private UiWindow? _owner = owner;
+        internal Button Button { get; } = button;
+        internal bool IsCancel { get; } = isCancel;
+
+        internal void Invalidate() => Interlocked.Exchange(ref _owner, null);
+
+        public void Dispose()
+        {
+            UiWindow? window = _owner;
+            if (window is null) return;
+            window.VerifyInteractionThread();
+            if (IsCancel)
+            {
+                if (ReferenceEquals(window._cancelButtonRegistration, this)) window._cancelButtonRegistration = null;
+            }
+            else if (ReferenceEquals(window._defaultButtonRegistration, this))
+            {
+                window._defaultButtonRegistration = null;
+                if (!Button.IsDisposed) Button.SetFrameworkDefaultActionCue(false);
+            }
+            _owner = null;
+        }
     }
 }

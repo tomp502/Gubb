@@ -1,4 +1,8 @@
 using Gubb.Controls;
+using Gubb.Drawing;
+using Gubb.Hosting;
+using Gubb.Layout;
+using Gubb.UiPilot.Protocol;
 using Gubb.Ui;
 using NUnit.Framework;
 
@@ -9,6 +13,8 @@ public sealed class PopupInputRoutingTests
 {
     private static readonly LogicalBounds Content = new(0, 0, 500, 180);
     private static readonly LogicalBounds OwnerBounds = new(20, 20, 160, 36);
+    private static readonly TextContentMeasurer MeasureText = (text, _, size, _, _, _) =>
+        new TextContentMetrics(text.Length * size * 0.5, text.Length * size * 0.5, size * 1.2);
 
     private sealed class MenuHarness : IDisposable
     {
@@ -21,7 +27,7 @@ public sealed class PopupInputRoutingTests
         {
             _content = content ?? Content;
             Coordinator = new([new ControlPlacement(Target, OwnerBounds)], Target, () => { });
-            Session = new(Target, _ => actions, () => null, () => { });
+            Session = new(Target, _ => actions, () => null, () => null, () => { });
         }
 
         internal MenuOperationContext Context(double x = 30, double y = 30)
@@ -56,18 +62,19 @@ public sealed class PopupInputRoutingTests
 
         internal DropDownHarness(string[] captions)
         {
-            Owner = new(captions.Select(caption => new DropDownOption(caption, caption)).ToArray(), 0);
+            Owner = new(captions.Select(caption => new DropDownOption(caption, caption)).ToArray(),
+                captions.Length == 0 ? -1 : 0);
             Coordinator = new([new ControlPlacement(Owner, OwnerBounds)], null, () => { });
             Coordinator.Update(Content, _ => [new ControlPlacement(Owner, OwnerBounds)]);
             Assert.That(Coordinator.SetKeyboardTarget(Owner), Is.True);
             Coordinator.SetKeyboardFocus(true);
             Assert.That(Coordinator.TryGetDisplayPlacement(Owner, out LogicalBounds bounds, out LogicalBounds clip), Is.True);
-            Request = new(Owner, Coordinator, DropDownInvocation.Pointer, bounds, clip, Coordinator.KeyboardFocusRevision);
+            Request = new(Owner, Owner, Coordinator, DropDownInvocation.Pointer, bounds, clip, Coordinator.KeyboardFocusRevision);
             Session = new(Request, null, null, () => { });
         }
 
-        internal DropDownOperationContext Context() => new(Coordinator, Content, true, 1,
-            () => new(true, true, true, false, false, true, 1),
+        internal DropDownOperationContext Context(DropDownHostFacts? hostFacts = null) => new(Coordinator, Content, true, 1,
+            () => hostFacts ?? new DropDownHostFacts(true, true, true, false, false, true, 1),
             () => Coordinator.Update(Content, _ => [new ControlPlacement(Owner, OwnerBounds)]),
             () => { }, () => { }, () => { });
 
@@ -136,6 +143,135 @@ public sealed class PopupInputRoutingTests
         Assert.That(fixture.Owner.SelectedIndex, Is.Zero);
     }
 
+    [TestCase(true, false, false, false, false)]
+    [TestCase(false, true, false, false, false)]
+    [TestCase(false, false, true, false, false)]
+    [TestCase(false, false, false, true, false)]
+    [TestCase(false, false, false, false, true)]
+    public void DropDownPageDownWithRepeatOrModifierIsConsumedWithoutChangingTentativeSelection(
+        bool repeat, bool shift, bool control, bool alt, bool super)
+    {
+        using var fixture = new DropDownHarness(["Ax", "Ab", "Beta",
+            .. Enumerable.Range(3, 9).Select(i => $"Choice {i}")]);
+        fixture.Open();
+        Assert.That(fixture.Session.RouteText(fixture.Context(), "a", repeat: false,
+                control: false, alt: false, super: false).Route,
+            Is.EqualTo(DropDownRoute.Consumed));
+        Assert.That(fixture.Session.TestingTentativeIndex, Is.EqualTo(1));
+
+        DropDownRouteResult page = fixture.Session.RouteKey(fixture.Context(), DropDownKey.PageDown, repeat,
+            shift, control, alt, super);
+
+        Assert.That(page.Route, Is.EqualTo(DropDownRoute.Consumed));
+        Assert.That(fixture.Session.TestingTentativeIndex, Is.EqualTo(1));
+        Assert.That(fixture.Owner.SelectedIndex, Is.Zero);
+        Assert.That(fixture.Session.IsOpen, Is.True);
+
+        Assert.That(fixture.Session.RouteText(fixture.Context(), "x", repeat: false,
+                control: false, alt: false, super: false).Route,
+            Is.EqualTo(DropDownRoute.Consumed));
+        Assert.That(fixture.Session.TestingTentativeIndex, Is.Zero);
+        Assert.That(fixture.Owner.SelectedIndex, Is.Zero);
+    }
+
+    [TestCase(true, false, false, false)]
+    [TestCase(false, true, false, false)]
+    [TestCase(false, false, true, false)]
+    [TestCase(false, false, false, true)]
+    public void DropDownRejectedTextRepeatOrModifierPreservesTypeAheadPrefix(
+        bool repeat, bool control, bool alt, bool super)
+    {
+        using var fixture = new DropDownHarness(["Ax", "Ab", "Beta"]);
+        fixture.Open();
+
+        Assert.That(fixture.Session.RouteText(fixture.Context(), "a", repeat: false,
+                control: false, alt: false, super: false).Route,
+            Is.EqualTo(DropDownRoute.Consumed));
+        Assert.That(fixture.Session.TestingTentativeIndex, Is.EqualTo(1));
+
+        Assert.That(fixture.Session.RouteText(fixture.Context(), "b", repeat, control, alt, super).Route,
+            Is.EqualTo(DropDownRoute.Consumed));
+        Assert.That(fixture.Session.TestingTentativeIndex, Is.EqualTo(1));
+
+        Assert.That(fixture.Session.RouteText(fixture.Context(), "x", repeat: false,
+                control: false, alt: false, super: false).Route,
+            Is.EqualTo(DropDownRoute.Consumed));
+        Assert.That(fixture.Session.TestingTentativeIndex, Is.Zero);
+        Assert.That(fixture.Owner.SelectedIndex, Is.Zero);
+        Assert.That(fixture.Session.IsOpen, Is.True);
+    }
+
+    [Test]
+    public void DropDownUnreadyHostConsumesTextAndRetiresThePopupWithoutChangingSelection()
+    {
+        using var fixture = new DropDownHarness(["Alpha", "Beta", "Gamma"]);
+        fixture.Open();
+        DropDownHostFacts unreadyHost = new(true, false, true, false, false, true, 1);
+
+        DropDownRouteResult result = fixture.Session.RouteText(fixture.Context(unreadyHost), "b", repeat: false,
+            control: false, alt: false, super: false);
+
+        Assert.That(result.Route, Is.EqualTo(DropDownRoute.Consumed));
+        Assert.That(fixture.Owner.SelectedIndex, Is.Zero);
+        Assert.That(fixture.Session.IsOpen, Is.False);
+        Assert.That(fixture.Session.TestingTentativeIndex, Is.EqualTo(-1));
+        Assert.That(fixture.Session.TakeRetiredRequest(), Is.SameAs(fixture.Request));
+    }
+
+    [Test]
+    public void DropDownWithNoChoicesDeclinesToOpen()
+    {
+        using var fixture = new DropDownHarness([]);
+
+        Assert.That(fixture.Session.TryOpen(fixture.Context()), Is.EqualTo(DropDownOpenResult.NoItems));
+
+        Assert.That(fixture.Session.IsOpen, Is.False);
+        Assert.That(fixture.Owner.SelectedIndex, Is.EqualTo(-1));
+    }
+
+    [Test]
+    public void DropDownDownWithControlModifierRetainsExistingNavigationBehaviour()
+    {
+        using var fixture = new DropDownHarness(["Alpha", "Beta", "Gamma"]);
+        fixture.Open();
+
+        DropDownRouteResult down = fixture.Session.RouteKey(fixture.Context(), DropDownKey.Down, repeat: false,
+            control: true);
+
+        Assert.That(down.Route, Is.EqualTo(DropDownRoute.Consumed));
+        Assert.That(fixture.Session.TestingTentativeIndex, Is.EqualTo(1));
+        Assert.That(fixture.Owner.SelectedIndex, Is.Zero);
+    }
+
+    [Test]
+    public void DropDownMalformedTypeAheadResetsPrefixBeforeNextValidCharacter()
+    {
+        using var fixture = new DropDownHarness(["Alpha", "Beta", "Gamma"]);
+        fixture.Open();
+
+        Assert.That(fixture.Session.RouteText(fixture.Context(), "b", repeat: false,
+                control: false, alt: false, super: false).Route,
+            Is.EqualTo(DropDownRoute.Consumed));
+        Assert.That(fixture.Session.TestingTentativeIndex, Is.EqualTo(1));
+
+        Assert.That(fixture.Session.RouteText(fixture.Context(), "\uD800", repeat: false,
+                control: false, alt: false, super: false).Route,
+            Is.EqualTo(DropDownRoute.Consumed));
+        Assert.That(fixture.Session.TestingTentativeIndex, Is.EqualTo(1));
+
+        Assert.That(fixture.Session.RouteText(fixture.Context(), "g", repeat: false,
+                control: false, alt: false, super: false).Route,
+            Is.EqualTo(DropDownRoute.Consumed));
+        Assert.That(fixture.Session.TestingTentativeIndex, Is.EqualTo(2));
+        Assert.That(fixture.Owner.SelectedIndex, Is.Zero);
+
+        DropDownRouteResult commit = fixture.Session.RouteKey(fixture.Context(), DropDownKey.Enter, repeat: false);
+        Assert.That(commit.Route, Is.EqualTo(DropDownRoute.Commit));
+        Assert.That(commit.Index, Is.EqualTo(2));
+        Assert.That(fixture.Session.Commit(fixture.Context(), commit.Index, commit.SessionVersion), Is.True);
+        Assert.That(fixture.Owner.SelectedIndex, Is.EqualTo(2));
+    }
+
     [Test]
     public void DropDownWheelOutsidePopupIsConsumedWithoutChangingTentativeChoice()
     {
@@ -168,7 +304,8 @@ public sealed class PopupInputRoutingTests
             Is.EqualTo(MenuRoute.SubmenuOpened));
         Assert.That(fixture.Session.Observe(fixture.Context()), Is.True);
         Assert.That(fixture.Session.HasOpenSubmenu, Is.True);
-        Assert.That(fixture.Session.SnapshotForTesting(null)!.Rows.Any(row => row.Level == 1 && row.Label == "Nested"), Is.True);
+        Assert.That(PopupTestingAdapter.CreateMenuSnapshot(fixture.Session, null, includePaneIdentity: false)!
+            .Rows.Any(row => row.Level == 1 && row.Label == "Nested"), Is.True);
 
         double childX = 20;
         double childY = fixture.Session.Bounds.Y + 26;
@@ -186,19 +323,193 @@ public sealed class PopupInputRoutingTests
         using var fixture = new MenuHarness(Enumerable.Range(0, 8)
             .Select(i => new MenuAction($"Action {i}", true, () => { })).ToArray(), new(0, 0, 500, 120));
         fixture.Open();
-        string[] before = fixture.Session.SnapshotForTesting(null)!.Rows.Select(row => row.Label).ToArray();
+        string[] before = PopupTestingAdapter.CreateMenuSnapshot(fixture.Session, null, includePaneIdentity: false)!
+            .Rows.Select(row => row.Label).ToArray();
         Assert.That(before.Length, Is.LessThan(8));
 
         Assert.That(fixture.Session.RouteWheel(fixture.Context(), fixture.Session.Bounds.X + 100,
             fixture.Session.Bounds.Y + 50, 0, 60, shift: false), Is.True);
         Assert.That(fixture.Session.Observe(fixture.Context()), Is.True);
-        string[] after = fixture.Session.SnapshotForTesting(null)!.Rows.Select(row => row.Label).ToArray();
+        string[] after = PopupTestingAdapter.CreateMenuSnapshot(fixture.Session, null, includePaneIdentity: false)!
+            .Rows.Select(row => row.Label).ToArray();
 
         Assert.That(after, Is.Not.EqualTo(before));
         Assert.That(after[0], Is.EqualTo("Action 1"));
         LogicalBounds pane = fixture.Session.Bounds;
         fixture.Session.PointerMoved(pane.X + 20, pane.Y + 58);
-        Assert.That(fixture.Session.TestingObservedPointer, Is.EqualTo((pane.X + 20, pane.Y + 58)));
+        Assert.That(PopupTestingAdapter.ReadMenuPointer(fixture.Session), Is.EqualTo((pane.X + 20, pane.Y + 58)));
+    }
+
+    [Test]
+    public void MenuAdapterRejectsAnotherObservedRowAndPartiallyVisibleSubmenuRows()
+    {
+        MenuAction[] children = Enumerable.Range(0, 4)
+            .Select(index => new MenuAction($"Child {index}", true, static () => { })).ToArray();
+        using var fixture = new MenuHarness([
+            new MenuAction("More", true, null, children),
+            new MenuAction("Other", true, static () => { })
+        ], new(0, 0, 500, 100));
+        MenuOperationContext constrained = fixture.Context() with { ContentBounds = new(0, 0, 500, 100) };
+        Assert.That(fixture.Session.TryOpen(constrained), Is.EqualTo(MenuOpenResult.Opened));
+        Assert.That(fixture.Session.Observe(constrained), Is.True);
+        TestingMenuSnapshot rootSnapshot = PopupTestingAdapter.CreateMenuSnapshot(fixture.Session, "Menu", includePaneIdentity: true)!;
+        TestingMenuRow more = rootSnapshot.Rows.Single(row => row.Level == 0 && row.Label == "More");
+        TestingMenuRow other = rootSnapshot.Rows.Single(row => row.Level == 0 && row.Label == "Other");
+        TestingMenuActionTarget moreTarget = new("Menu", rootSnapshot.SessionVersion, rootSnapshot.OperationSerial,
+            fixture.Session.TargetRegistrationId, fixture.Session.TargetAttachment, more.Level, more.Index, more.Label,
+            more.Kind, more.PaneGeneration!.Value, more.PaneOpenerIndex!.Value, rootSnapshot.ChildGeneration,
+            rootSnapshot.ChildOpenerIndex, rootSnapshot.HasOpenSubmenu, null, null, null);
+        TestingMenuActionTarget otherTarget = new("Menu", rootSnapshot.SessionVersion, rootSnapshot.OperationSerial,
+            fixture.Session.TargetRegistrationId, fixture.Session.TargetAttachment, other.Level, other.Index, other.Label,
+            other.Kind, other.PaneGeneration!.Value, other.PaneOpenerIndex!.Value, rootSnapshot.ChildGeneration,
+            rootSnapshot.ChildOpenerIndex, rootSnapshot.HasOpenSubmenu, null, null, null);
+        Assert.That(PopupTestingAdapter.TryGetMenuActionPlacement(fixture.Session, moreTarget,
+            out TestingMenuRowPlacement? morePlacement, out string? moreDetail), Is.True, moreDetail);
+        Assert.That(PopupTestingAdapter.TryGetMenuActionPlacement(fixture.Session, otherTarget,
+            out TestingMenuRowPlacement? otherPlacement, out string? otherDetail), Is.True, otherDetail);
+        TestingMenuRowPlacement currentMore = morePlacement ?? throw new AssertionException("The current More row has no placement.");
+        TestingMenuRowPlacement currentOther = otherPlacement ?? throw new AssertionException("The current Other row has no placement.");
+        fixture.Session.PointerMoved(currentOther.HitX!.Value, currentOther.HitY!.Value);
+        Assert.That(PopupTestingAdapter.ValidateMenuAction(fixture.Session, moreTarget, currentMore,
+            currentOther.HitX.Value, currentOther.HitY.Value, out string? wrongRowDetail),
+            Is.EqualTo(PopupTestingActionValidation.Refused), wrongRowDetail);
+
+        fixture.Session.PointerMoved(currentMore.HitX!.Value, currentMore.HitY!.Value);
+        Assert.That(fixture.Session.HasOpenSubmenu, Is.True,
+            "Hovering the exact enabled submenu row opens its child without a click or keyboard command.");
+        Assert.That(fixture.Session.Observe(constrained), Is.True);
+        TestingMenuSnapshot childSnapshot = PopupTestingAdapter.CreateMenuSnapshot(fixture.Session, "Menu", includePaneIdentity: true)!;
+        Assert.That(childSnapshot.ChildGeneration, Is.GreaterThan(rootSnapshot.ChildGeneration));
+        Assert.That(childSnapshot.ChildOpenerIndex, Is.EqualTo(more.Index));
+        TestingMenuRow partialChild = childSnapshot.Rows.Single(row => row.Level == 1 && row.Index == 2);
+        var partialTarget = new TestingMenuActionTarget("Menu", childSnapshot.SessionVersion, childSnapshot.OperationSerial,
+            fixture.Session.TargetRegistrationId, fixture.Session.TargetAttachment, partialChild.Level, partialChild.Index,
+            partialChild.Label, partialChild.Kind, partialChild.PaneGeneration!.Value, partialChild.PaneOpenerIndex!.Value,
+            childSnapshot.ChildGeneration, childSnapshot.ChildOpenerIndex, childSnapshot.HasOpenSubmenu, null, null, null);
+        Assert.That(PopupTestingAdapter.TryGetMenuActionPlacement(fixture.Session, partialTarget,
+            out TestingMenuRowPlacement? partialPlacement, out string? partialDetail), Is.True, partialDetail);
+        Assert.That(partialPlacement!.Visible, Is.True);
+        Assert.That(partialPlacement.FullyVisible, Is.False);
+        Assert.That(PopupTestingAdapter.ValidateMenuAction(fixture.Session, partialTarget, partialPlacement,
+            partialPlacement.HitX!.Value, partialPlacement.HitY!.Value, out string? visibilityDetail),
+            Is.EqualTo(PopupTestingActionValidation.Refused), visibilityDetail);
+    }
+
+    [Test]
+    public void RootPointerReleaseQueuesCurrentListRequestAndSessionCommitsTheChoice()
+    {
+        using var root = new UiRoot();
+        var list = new DropDownList([
+            new DropDownOption("Alpha", "alpha"),
+            new DropDownOption("Beta", "beta")
+        ], 0);
+        list.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        list.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(180));
+        list.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+        root.AddChild(list);
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
+        coordinator.Update(Content);
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(list), Is.True);
+        Assert.That(coordinator.TryGetDisplayPlacement(list, out LogicalBounds bounds, out _), Is.True);
+        var changes = new List<DropDownListSelectionChangedEventArgs>();
+        list.SelectionChanged += (_, change) => changes.Add(change);
+        double x = bounds.X + bounds.Width / 2;
+        double y = bounds.Y + bounds.Height / 2;
+
+        Assert.That(coordinator.PointerPressed(x, y), Is.True);
+        Assert.That(list.IsPressed, Is.True);
+        Assert.That(coordinator.TakeDropDownOpenRequest(), Is.Null);
+
+        coordinator.PointerReleased(x, y);
+
+        Assert.That(list.IsPressed, Is.False);
+        DropDownOpenRequest? request = coordinator.TakeDropDownOpenRequest();
+        Assert.That(request, Is.Not.Null);
+        Assert.That(coordinator.TakeDropDownOpenRequest(), Is.Null);
+        Assert.That(request!.Owner, Is.SameAs(list));
+        Assert.That(request.FocusTarget, Is.SameAs(list));
+        Assert.That(coordinator.IsDropDownRequestCurrent(request), Is.True);
+        using var session = new DropDownListSession(request, null, MeasureText, static () => { });
+        DropDownOperationContext context = new(coordinator, Content, true, 1,
+            static () => new(true, true, true, false, false, true, 1),
+            () => coordinator.Update(Content), static () => { }, static () => { }, static () => { });
+        Assert.That(session.TryOpen(context), Is.EqualTo(DropDownOpenResult.Opened));
+
+        DropDownRouteResult down = session.RouteKey(context, DropDownKey.Down, repeat: false);
+        Assert.That(down.Route, Is.EqualTo(DropDownRoute.Consumed));
+        DropDownRouteResult commit = session.RouteKey(context, DropDownKey.Enter, repeat: false);
+        Assert.That(commit.Route, Is.EqualTo(DropDownRoute.Commit));
+        Assert.That(commit.Index, Is.EqualTo(1));
+        Assert.That(session.Commit(context, commit.Index, commit.SessionVersion), Is.True);
+
+        Assert.That(list.SelectedIndex, Is.EqualTo(1));
+        Assert.That(list.SelectedValue, Is.EqualTo("beta"));
+        Assert.That(changes.Select(change => (change.OldIndex, change.OldValue, change.NewIndex, change.NewValue)),
+            Is.EqualTo(new[] { (0, "alpha", 1, "beta") }));
+        Assert.That(session.IsOpen, Is.False);
+    }
+
+    [Test]
+    public void ReplacingListOptionsCancelsPressedOpenAndFreshRequestUsesReplacementOptions()
+    {
+        using var root = new UiRoot();
+        var list = new DropDownList([
+            new DropDownOption("Alpha", "alpha"),
+            new DropDownOption("Beta", "beta")
+        ], 0);
+        list.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        list.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(180));
+        list.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+        root.AddChild(list);
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
+        coordinator.Update(Content);
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(list), Is.True);
+        Assert.That(coordinator.TryGetDisplayPlacement(list, out LogicalBounds bounds, out _), Is.True);
+        var changes = new List<DropDownListSelectionChangedEventArgs>();
+        list.SelectionChanged += (_, change) => changes.Add(change);
+        double x = bounds.X + bounds.Width / 2;
+        double y = bounds.Y + bounds.Height / 2;
+
+        Assert.That(coordinator.PointerPressed(x, y), Is.True);
+        Assert.That(list.IsPressed, Is.True);
+        Assert.That(list.ReplaceOptions([
+            new DropDownOption("Alpha revised", "alpha"),
+            new DropDownOption("Beta revised", "beta")
+        ], selectedIndex: 0), Is.True);
+        coordinator.PointerReleased(x, y);
+        Assert.That(list.IsPressed, Is.False);
+        Assert.That(coordinator.TakeDropDownOpenRequest(), Is.Null);
+        Assert.That(changes, Is.Empty);
+
+        Assert.That(coordinator.PointerPressed(x, y), Is.True);
+        coordinator.PointerReleased(x, y);
+        DropDownOpenRequest? request = coordinator.TakeDropDownOpenRequest();
+        Assert.That(request, Is.Not.Null);
+        Assert.That(coordinator.TakeDropDownOpenRequest(), Is.Null);
+        Assert.That(request!.Owner, Is.SameAs(list));
+        Assert.That(request.FocusTarget, Is.SameAs(list));
+        Assert.That(coordinator.IsDropDownRequestCurrent(request), Is.True);
+        Assert.That(list.Options.Select(option => (option.Text, option.Value)), Is.EqualTo(new[]
+        {
+            ("Alpha revised", "alpha"), ("Beta revised", "beta")
+        }));
+        using var session = new DropDownListSession(request, null, MeasureText, static () => { });
+        DropDownOperationContext context = new(coordinator, Content, true, 1,
+            static () => new(true, true, true, false, false, true, 1),
+            () => coordinator.Update(Content), static () => { }, static () => { }, static () => { });
+        Assert.That(session.TryOpen(context), Is.EqualTo(DropDownOpenResult.Opened));
+        Assert.That(session.TestingTentativeIndex, Is.Zero);
+        DropDownRouteResult cancel = session.RouteKey(context, DropDownKey.Escape, repeat: false);
+        Assert.That(cancel.Route, Is.EqualTo(DropDownRoute.Cancel));
+        Assert.That(session.Dismiss(context, restoreFocus: true), Is.True);
+
+        Assert.That(session.IsOpen, Is.False);
+        Assert.That(list.SelectedIndex, Is.Zero);
+        Assert.That(list.SelectedValue, Is.EqualTo("alpha"));
+        Assert.That(coordinator.CaptureKeyboardFocus().Control, Is.SameAs(list));
+        Assert.That(changes, Is.Empty);
     }
 
 }

@@ -1,6 +1,6 @@
 namespace Gubb.Controls;
 
-public sealed partial class ComboBox
+public partial class ComboBox
 {
     private static long _nextTestingIdentity;
     private long _testingIdentity;

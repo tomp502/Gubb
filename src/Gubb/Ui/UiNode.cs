@@ -20,13 +20,16 @@ internal enum UiChangeKind
     Caret = 1024,
 }
 
-/// <summary>A node in an ordered logical UI tree.</summary>
+/// <summary>Base for elements and text runs in an ordered UI tree.</summary>
+/// <remarks>Attached nodes are accessed on their tree's owning thread. Removing a child runs detachment and clears its parent link; call <see cref="Dispose()"/> separately when the node should no longer be used.</remarks>
 public abstract class UiNode : IDisposable
 {
+    internal readonly record struct RetainedTransferChildOrder(UiElement Parent, UiNode[] FinalChildren);
+    internal readonly record struct RetainedTransferNodeMove(UiNode Node, UiElement OriginalParent, UiElement DestinationParent);
+
     private readonly List<UiNode> _children = [];
     private UiElement? _parent;
     private int? _ownerThreadId;
-    private Action? _changed;
     private Action<UiNode, UiChangeKind>? _classifiedChanged;
     private List<Action>? _beforeDispose;
     private long _attachmentVersion;
@@ -36,13 +39,17 @@ public abstract class UiNode : IDisposable
     private bool _detaching;
     private bool _disposeDrainInProgress;
     private bool _deferChangeNotifications;
-    private bool _guardChildAdoptionDuringDispose;
 
+    /// <summary>Initialises a detached UI node.</summary>
     protected UiNode() { }
+    /// <summary>Gets the parent element, or <see langword="null"/> when this node has no parent.</summary>
     public UiElement? Parent { get { VerifyOwnerThread(); return _parent; } }
+    /// <summary>Gets a read-only snapshot of this node's children in tree order.</summary>
+    /// <remarks>The returned collection does not change when the tree changes. Only <see cref="UiElement"/> nodes can contain children.</remarks>
     public IReadOnlyList<UiNode> Children { get { VerifyOwnerThread(); return Array.AsReadOnly(_children.ToArray()); } }
     // This live view is for synchronous reads; do not retain it across callbacks.
     internal IReadOnlyList<UiNode> InternalChildren { get { VerifyOwnerThread(); return _children; } }
+    /// <summary>Gets whether disposal has begun releasing this node.</summary>
     public bool IsDisposed => _isDisposed;
     internal int? OwnerThreadId => _ownerThreadId;
     internal long AttachmentVersion => _attachmentVersion;
@@ -58,23 +65,8 @@ public abstract class UiNode : IDisposable
             return false;
         }
     }
-    internal Action? ChangeCallback => _changed;
 
-    internal void GuardSubtreeChildAdoptionDuringDispose(IReadOnlySet<UiNode> ownedNodes)
-    {
-        ArgumentNullException.ThrowIfNull(ownedNodes);
-        if (!ownedNodes.Contains(this)) return;
-        var pending = new Stack<UiNode>();
-        pending.Push(this);
-        while (pending.TryPop(out UiNode? node))
-        {
-            node._guardChildAdoptionDuringDispose = true;
-            foreach (UiNode child in node._children)
-                if (ownedNodes.Contains(child) && ReferenceEquals(child._parent, node)) pending.Push(child);
-        }
-    }
-
-    internal IDisposable RegisterBeforeDispose(Action callback)
+    internal IDisposable RegisterBeforeDisposeCallback(Action callback)
     {
         ArgumentNullException.ThrowIfNull(callback);
         VerifyOwnerThread();
@@ -83,8 +75,18 @@ public abstract class UiNode : IDisposable
         return new DisposeRegistration(this, callback);
     }
 
-    public void Add(UiNode child) { VerifyOwnerThread(); Insert(_children.Count, child); }
-    public void Insert(int index, UiNode child)
+    /// <summary>Adds a detached node after the element's current children.</summary>
+    /// <param name="child">The node to attach.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="child"/> is <see langword="null"/>.</exception>
+    /// <exception cref="InvalidOperationException">This node is not an element, or <paramref name="child"/> is already parented, attached to a tree, is a root, or would create an invalid tree.</exception>
+    public void AddChild(UiNode child) { VerifyOwnerThread(); InsertChild(_children.Count, child); }
+    /// <summary>Inserts a detached node at a position in this element's child order.</summary>
+    /// <param name="index">The zero-based insertion position, from zero through the current child count.</param>
+    /// <param name="child">The node to attach.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="child"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="index"/> is outside the insertion range.</exception>
+    /// <exception cref="InvalidOperationException">This node is not an element, or <paramref name="child"/> is already parented, attached to a tree, is a root, or would create an invalid tree.</exception>
+    public void InsertChild(int index, UiNode child)
     {
         ArgumentNullException.ThrowIfNull(child);
         VerifyOwnerThread(); child.VerifyOwnerThread();
@@ -95,17 +97,18 @@ public abstract class UiNode : IDisposable
         if (child is UiRoot) throw new InvalidOperationException("A UI root cannot be nested inside another tree.");
         if (ReferenceEquals(child, this) || IsDescendantOf(this, child)) throw new InvalidOperationException("A UI tree cannot contain a cycle.");
         ValidateInsertionScopes(parent, child);
-        if (_ownerThreadId is int insertionThreadId) ValidateTextEditorHistoryThreads(child, insertionThreadId);
+        if (_ownerThreadId is int insertionThreadId) ValidateSubtreeForAttachment(child, insertionThreadId);
         _children.Insert(index, child); child._parent = parent; child._parentLinkRevision++; ++_childStructureRevision;
         long parentLinkRevision = child._parentLinkRevision;
         long attachmentVersion = child._attachmentVersion;
         if (_ownerThreadId is int threadId)
         {
-            try { child.AttachTreeCore(threadId, _changed, _classifiedChanged); }
+            try { child.AttachTreeCore(threadId, _classifiedChanged!); }
             catch (Exception attachError)
             {
                 List<Exception> errors = [attachError];
-                if (RemoveOwnedChildLink(child, parentLinkRevision, attachmentVersion))
+                if (child._parentLinkRevision == parentLinkRevision && child._attachmentVersion == attachmentVersion &&
+                    RemoveOwnedChildLink(child))
                     try { NotifyChanged(UiChangeKind.Structure); } catch (Exception error) { errors.Add(error); }
                 if (errors.Count == 1) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(errors[0]).Throw();
                 throw new AggregateException("UI tree insertion and rollback both failed.", errors);
@@ -113,40 +116,40 @@ public abstract class UiNode : IDisposable
         }
         NotifyChanged(UiChangeKind.Structure);
     }
-    public bool Remove(UiNode child)
+    /// <summary>Detaches a direct child without disposing it.</summary>
+    /// <param name="child">The node to remove.</param>
+    /// <returns><see langword="true"/> if <paramref name="child"/> was a direct child and was detached; otherwise, <see langword="false"/>.</returns>
+    /// <remarks>For an attached child, tree-detach callbacks run before the parent link is removed. Detachment can clear interaction state and release attachment-specific resources; it does not dispose the child.</remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="child"/> is <see langword="null"/>.</exception>
+    public bool RemoveChild(UiNode child)
     {
         ArgumentNullException.ThrowIfNull(child);
         VerifyOwnerThread();
-        if (FindChildReference(child) < 0) return false;
+        if (!ReferenceEquals(child._parent, this)) return false;
         // A re-entrant Remove from an OnDetaching callback must leave the
         // parent link intact until the in-flight detach has finished.
         if (child._detaching) return false;
-        long parentLinkRevision = child._parentLinkRevision;
-        long attachmentVersion = child._attachmentVersion;
-        bool wasAttached = child._ownerThreadId.HasValue;
         List<Exception>? errors = null;
-        if (wasAttached)
+        if (child._ownerThreadId.HasValue)
             try { child.DetachTree(); } catch (Exception error) { (errors ??= []).Add(error); }
-        long detachedAttachmentVersion = wasAttached ? unchecked(attachmentVersion + 1) : attachmentVersion;
-        if (RemoveOwnedChildLink(child, parentLinkRevision, detachedAttachmentVersion))
+        if (RemoveOwnedChildLink(child))
             try { NotifyChanged(UiChangeKind.Structure); } catch (Exception error) { (errors ??= []).Add(error); }
         if (errors is { Count: 1 }) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(errors[0]).Throw();
         if (errors is { Count: > 1 }) throw new AggregateException("One or more errors occurred while removing a UI node.", errors);
         return true;
     }
 
-    private int FindChildReference(UiNode child)
+    private int FindChildIndexByReference(UiNode child)
     {
         for (int i = 0; i < _children.Count; i++)
             if (ReferenceEquals(_children[i], child)) return i;
         return -1;
     }
 
-    private bool RemoveOwnedChildLink(UiNode child, long parentLinkRevision, long attachmentVersion)
+    private bool RemoveOwnedChildLink(UiNode child)
     {
-        if (!ReferenceEquals(child._parent, this) || child._parentLinkRevision != parentLinkRevision ||
-            child._attachmentVersion != attachmentVersion) return false;
-        int index = FindChildReference(child);
+        if (!ReferenceEquals(child._parent, this) || child._ownerThreadId.HasValue) return false;
+        int index = FindChildIndexByReference(child);
         if (index < 0) return false;
         _children.RemoveAt(index);
         child._parent = null;
@@ -164,21 +167,21 @@ public abstract class UiNode : IDisposable
         VerifyOwnerThread();
         expected.VerifyOwnerThread();
         replacement.VerifyOwnerThread();
-        if (this is not UiElement parent || _isDisposed || _detaching || _disposeDrainInProgress || HasDisposeDrainSubtree() ||
+        if (this is not UiElement parent || _isDisposed || _detaching || _disposeDrainInProgress || HasBeforeDisposeCallbacksRunningInSubtree() ||
             expected._isDisposed || expected._detaching || expected._disposeDrainInProgress ||
-            FindChildReference(expected) < 0 || !ReferenceEquals(expected._parent, parent))
+            FindChildIndexByReference(expected) < 0 || !ReferenceEquals(expected._parent, parent))
             throw new InvalidOperationException("A child replacement requires the exact live current child.");
         if (replacement._isDisposed || replacement._detaching || replacement._parent is not null || replacement._ownerThreadId.HasValue ||
             replacement is UiRoot || ReferenceEquals(replacement, this) || IsDescendantOf(this, replacement))
             throw new InvalidOperationException("A child replacement requires a fresh detached node.");
         ValidateInsertionScopes(parent, replacement);
-        if (_ownerThreadId is int ownerThreadId) ValidateTextEditorHistoryThreads(replacement, ownerThreadId);
+        if (_ownerThreadId is int ownerThreadId) ValidateSubtreeForAttachment(replacement, ownerThreadId);
         if (!canCommit()) return false;
 
         bool attached = false;
         if (_ownerThreadId is int threadId)
         {
-            replacement.AttachTreeCore(threadId, _changed, _classifiedChanged);
+            replacement.AttachTreeCore(threadId, _classifiedChanged!);
             attached = true;
         }
 
@@ -188,8 +191,8 @@ public abstract class UiNode : IDisposable
             return false;
         }
 
-        int index = FindChildReference(expected);
-        if (_isDisposed || _detaching || _disposeDrainInProgress || HasDisposeDrainSubtree() ||
+        int index = FindChildIndexByReference(expected);
+        if (_isDisposed || _detaching || _disposeDrainInProgress || HasBeforeDisposeCallbacksRunningInSubtree() ||
             expected._isDisposed || expected._detaching || expected._disposeDrainInProgress ||
             index < 0 || !ReferenceEquals(expected._parent, parent) || expected._ownerThreadId != _ownerThreadId ||
             replacement._isDisposed || replacement._detaching || replacement._parent is not null ||
@@ -287,70 +290,116 @@ public abstract class UiNode : IDisposable
         if (errors is { Count: > 1 }) throw new AggregateException("One or more child permutation notifications failed.", errors);
     }
 
-    internal static void CommitRetainedTabPageTransferBatch(
-        UiElement sourceTabs, UiNode[] sourceTabChildren,
-        UiElement sourceHeaders, UiNode[] sourceHeaderChildren,
-        UiElement destinationTabs, UiNode[] destinationTabChildren,
-        UiElement destinationHeaders, UiNode[] destinationHeaderChildren,
-        UiNode wrapper, UiNode header, UiNode closeButton, UiNode[] deferredStyleNodes, Action commitMetadataAndStyles)
+    internal static void CommitRetainedTreeTransferBatch(
+        RetainedTransferChildOrder[] parentOrders, RetainedTransferNodeMove[] moves,
+        UiNode[] deferredStyleNodes, Action commitMetadataAndStyles)
     {
+        ArgumentNullException.ThrowIfNull(parentOrders);
+        ArgumentNullException.ThrowIfNull(moves);
+        ArgumentNullException.ThrowIfNull(deferredStyleNodes);
         ArgumentNullException.ThrowIfNull(commitMetadataAndStyles);
-        UiElement[] parents = [sourceTabs, sourceHeaders, destinationTabs, destinationHeaders];
-        if (parents.Distinct(ReferenceEqualityComparer.Instance).Count() != parents.Length)
-            throw new ArgumentException("A retained TabView transfer requires four distinct parents.");
+        if (parentOrders.Length == 0 || moves.Length == 0)
+            throw new ArgumentException("A retained tree transfer requires affected parents and moved nodes.");
+        UiElement[] parents = parentOrders.Select(order => order.Parent).ToArray();
+        if (parents.Any(parent => parent is null) || parents.Distinct(ReferenceEqualityComparer.Instance).Count() != parents.Length)
+            throw new ArgumentException("A retained tree transfer requires distinct affected parents.");
         foreach (UiElement parent in parents)
         {
             parent.VerifyOwnerThread();
-            if (parent._isDisposed || parent._detaching || parent.IsInDisposeDrain || parent.HasDisposeDrainSubtree() ||
+            if (parent._isDisposed || parent._detaching || parent.IsInDisposeDrain || parent.HasBeforeDisposeCallbacksRunningInSubtree() ||
                 parent._ownerThreadId != Environment.CurrentManagedThreadId)
-                throw new InvalidOperationException("A retained TabView transfer requires live parents on the current attached UI thread.");
+                throw new InvalidOperationException("A retained tree transfer requires live parents on the current attached UI thread.");
         }
-        UiRoot? root = FindOwnerRoot(sourceTabs);
-        UiElement? scope = FindScopeRoot(sourceTabs);
+        UiRoot? root = FindOwnerRoot(parents[0]);
+        UiElement? scope = FindScopeRoot(parents[0]);
         if (root is null || scope is null || parents.Any(parent => !ReferenceEquals(FindOwnerRoot(parent), root) || !ReferenceEquals(FindScopeRoot(parent), scope)))
-            throw new InvalidOperationException("A retained TabView transfer must stay within one attached root and instance scope.");
+            throw new InvalidOperationException("A retained tree transfer must stay within one attached root and instance scope.");
 
-        UiNode[] moved = [wrapper, header, closeButton];
-        UiElement[] from = [sourceTabs, sourceHeaders, sourceHeaders];
-        UiElement[] to = [destinationTabs, destinationHeaders, destinationHeaders];
-        for (int i = 0; i < moved.Length; i++)
+        UiNode[] moved = moves.Select(move => move.Node).ToArray();
+        if (moved.Any(node => node is null) || moved.Distinct(ReferenceEqualityComparer.Instance).Count() != moved.Length)
+            throw new ArgumentException("A retained tree transfer cannot move a node more than once.");
+        if (moves.Any(move => move.OriginalParent is null || move.DestinationParent is null ||
+            !parents.Contains(move.OriginalParent, ReferenceEqualityComparer.Instance) ||
+            !parents.Contains(move.DestinationParent, ReferenceEqualityComparer.Instance) ||
+            ReferenceEquals(move.OriginalParent, move.DestinationParent)))
+            throw new ArgumentException("Each retained tree move must name distinct affected original and destination parents.");
+        var resultingParents = new Dictionary<UiNode, UiElement>(ReferenceEqualityComparer.Instance);
+        foreach (RetainedTransferNodeMove move in moves) resultingParents.Add(move.Node, move.DestinationParent);
+        for (int i = 0; i < moves.Length; i++)
         {
-            UiNode node = moved[i];
+            RetainedTransferNodeMove move = moves[i];
+            UiNode node = move.Node;
             if (node._isDisposed || node._detaching || node.IsInDisposeDrain || node._ownerThreadId != root._ownerThreadId ||
-                !ReferenceEquals(node._parent, from[i]))
-                throw new InvalidOperationException("A retained TabView transfer requires the live page wrapper and its owned header pair.");
-        }
-        if (IsDescendantOf(destinationTabs, wrapper))
-            throw new InvalidOperationException("A retained TabView transfer cannot move a page into its own subtree.");
+                !ReferenceEquals(node._parent, move.OriginalParent))
+                throw new InvalidOperationException("A retained tree transfer requires each live node at its original parent.");
 
-        UiNode[][] desired = [sourceTabChildren, sourceHeaderChildren, destinationTabChildren, destinationHeaderChildren];
-        for (int i = 0; i < parents.Length; i++)
-            ValidateTransferChildren(parents[i], desired[i], moved, from, to);
+            var ancestors = new HashSet<UiNode>(ReferenceEqualityComparer.Instance);
+            UiNode? ancestor = move.DestinationParent;
+            while (ancestor is not null)
+            {
+                if (ReferenceEquals(ancestor, node))
+                    throw new InvalidOperationException("A retained tree transfer cannot create a cycle.");
+                if (!ancestors.Add(ancestor))
+                    throw new InvalidOperationException("A retained tree transfer requires an acyclic resulting parent tree.");
+                ancestor = resultingParents.TryGetValue(ancestor, out UiElement? destinationParent)
+                    ? destinationParent
+                    : ancestor._parent;
+            }
+        }
+
+        for (int i = 0; i < parentOrders.Length; i++)
+        {
+            UiNode[] desired = parentOrders[i].FinalChildren;
+            UiElement parent = parents[i];
+            if (desired is null || desired.Distinct(ReferenceEqualityComparer.Instance).Count() != desired.Length)
+                throw new InvalidOperationException("A retained tree transfer cannot duplicate a child.");
+            var expected = new HashSet<UiNode>(parent._children, ReferenceEqualityComparer.Instance);
+            foreach (RetainedTransferNodeMove move in moves)
+            {
+                if (ReferenceEquals(move.OriginalParent, parent)) expected.Remove(move.Node);
+                if (ReferenceEquals(move.DestinationParent, parent)) expected.Add(move.Node);
+            }
+            if (expected.Count != desired.Length || desired.Any(node => !expected.Contains(node)) ||
+                desired.Any(node => !ReferenceEquals(node._parent, parent) &&
+                    !moves.Any(move => ReferenceEquals(move.Node, node) && ReferenceEquals(move.DestinationParent, parent))))
+                throw new InvalidOperationException("A retained tree transfer child list changed before commit.");
+        }
 
         if (deferredStyleNodes.Distinct(ReferenceEqualityComparer.Instance).Count() != deferredStyleNodes.Length ||
             deferredStyleNodes.Any(node => node._isDisposed || node._detaching || node.IsInDisposeDrain ||
                 node._ownerThreadId != root._ownerThreadId || node._deferChangeNotifications))
-            throw new InvalidOperationException("A retained TabView transfer requires live, unshared style targets.");
+            throw new InvalidOperationException("A retained tree transfer requires live, unshared style targets.");
 
-        long[] revisions = parents.Select(parent => checked(parent._childStructureRevision + 1)).ToArray();
-        for (int i = 0; i < parents.Length; i++) parents[i]._children.EnsureCapacity(desired[i].Length);
+        bool[] changedParents = parentOrders.Select((order, i) => !IsCurrentChildOrder(parents[i]._children, order.FinalChildren)).ToArray();
+        long[] revisions = parents.Select((parent, i) => changedParents[i]
+            ? checked(parent._childStructureRevision + 1)
+            : parent._childStructureRevision).ToArray();
+        long[] parentLinkRevisions = moves.Select(move => unchecked(move.Node._parentLinkRevision + 1)).ToArray();
+        for (int i = 0; i < parents.Length; i++)
+            if (changedParents[i]) parents[i]._children.EnsureCapacity(parentOrders[i].FinalChildren.Length);
 
         foreach (UiNode node in deferredStyleNodes) node._deferChangeNotifications = true;
         for (int i = 0; i < parents.Length; i++)
         {
+            if (!changedParents[i]) continue;
             List<UiNode> children = parents[i]._children;
             children.Clear();
-            children.AddRange(desired[i]);
+            children.AddRange(parentOrders[i].FinalChildren);
             parents[i]._childStructureRevision = revisions[i];
         }
-        for (int i = 0; i < moved.Length; i++) { moved[i]._parent = to[i]; moved[i]._parentLinkRevision++; }
+        for (int i = 0; i < moves.Length; i++)
+        {
+            moves[i].Node._parent = moves[i].DestinationParent;
+            moves[i].Node._parentLinkRevision = parentLinkRevisions[i];
+        }
         List<Exception>? errors = null;
         try { commitMetadataAndStyles(); } catch (Exception error) { (errors ??= []).Add(error); }
         finally { foreach (UiNode node in deferredStyleNodes) node._deferChangeNotifications = false; }
-        foreach (UiElement parent in parents)
-            try { parent.NotifyChanged(UiChangeKind.Structure); } catch (Exception error) { (errors ??= []).Add(error); }
+        for (int i = 0; i < parents.Length; i++)
+            if (changedParents[i])
+                try { parents[i].NotifyChanged(UiChangeKind.Structure); } catch (Exception error) { (errors ??= []).Add(error); }
         if (errors is { Count: 1 }) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(errors[0]).Throw();
-        if (errors is { Count: > 1 }) throw new AggregateException("A retained TabView transfer completed with errors.", errors);
+        if (errors is { Count: > 1 }) throw new AggregateException("A retained tree transfer completed with errors.", errors);
     }
 
     internal static bool ShareAttachedInstanceScope(UiElement first, UiElement second)
@@ -363,74 +412,42 @@ public abstract class UiNode : IDisposable
             ReferenceEquals(scope, FindScopeRoot(second));
     }
 
-    private static void ValidateTransferChildren(UiElement parent, IReadOnlyList<UiNode> desired,
-        UiNode[] moved, UiElement[] from, UiElement[] to)
-    {
-        if (desired.Count != desired.Distinct(ReferenceEqualityComparer.Instance).Count())
-            throw new InvalidOperationException("A retained TabView transfer cannot duplicate a child.");
-        var expected = new HashSet<UiNode>(parent._children, ReferenceEqualityComparer.Instance);
-        for (int i = 0; i < moved.Length; i++)
-        {
-            if (ReferenceEquals(from[i], parent)) expected.Remove(moved[i]);
-            if (ReferenceEquals(to[i], parent)) expected.Add(moved[i]);
-        }
-        if (expected.Count != desired.Count || desired.Any(node => !expected.Contains(node)) ||
-            desired.Any(node => !ReferenceEquals(node._parent, parent) && !moved.Contains(node, ReferenceEqualityComparer.Instance)))
-            throw new InvalidOperationException("The retained TabView transfer child lists changed before commit.");
-    }
-
     private static bool IsCurrentChildOrder(List<UiNode> current, IReadOnlyList<UiNode> permutation)
     {
+        if (current.Count != permutation.Count) return false;
         for (int i = 0; i < permutation.Count; i++)
             if (!ReferenceEquals(current[i], permutation[i])) return false;
         return true;
     }
 
-    internal void AttachTree(int ownerThreadId, Action? changed)
-    {
-        ThrowIfDisposed();
-        if (_ownerThreadId.HasValue) throw new InvalidOperationException("The UI node is already attached.");
-        ValidateTextEditorHistoryThreads(this, ownerThreadId);
-        AttachTreeCore(ownerThreadId, changed, null);
-    }
-
-    internal void AttachTreeClassified(int ownerThreadId, Action<UiChangeKind> classifiedChanged)
-    {
-        ArgumentNullException.ThrowIfNull(classifiedChanged);
-        ThrowIfDisposed();
-        if (_ownerThreadId.HasValue) throw new InvalidOperationException("The UI node is already attached.");
-        ValidateTextEditorHistoryThreads(this, ownerThreadId);
-        AttachTreeCore(ownerThreadId, null, (_, kind) => classifiedChanged(kind));
-    }
-
-    internal void AttachTreeClassified(Action<UiNode, UiChangeKind> changed)
+    internal void AttachTreeWithChangeDetails(Action<UiNode, UiChangeKind> changed)
     {
         ArgumentNullException.ThrowIfNull(changed);
         ThrowIfDisposed();
         if (_ownerThreadId.HasValue) throw new InvalidOperationException("The UI node is already attached.");
-        ValidateTextEditorHistoryThreads(this, Environment.CurrentManagedThreadId);
-        AttachTreeCore(Environment.CurrentManagedThreadId, null, changed);
+        ValidateSubtreeForAttachment(this, Environment.CurrentManagedThreadId);
+        AttachTreeCore(Environment.CurrentManagedThreadId, changed);
     }
 
-    private static void ValidateTextEditorHistoryThreads(UiNode subtree, int ownerThreadId)
+    private static void ValidateSubtreeForAttachment(UiNode subtree, int ownerThreadId)
     {
         foreach (UiElement element in EnumerateAllElements(subtree))
-            if (element is TextEditor editor) editor.ValidateHistoryOwnerThread(ownerThreadId);
+            element.ValidateForAttachment(ownerThreadId);
     }
 
-    private void AttachTreeCore(int ownerThreadId, Action? changed, Action<UiNode, UiChangeKind>? classifiedChanged)
+    private void AttachTreeCore(int ownerThreadId, Action<UiNode, UiChangeKind> classifiedChanged)
     {
         ThrowIfDisposed();
         if (_ownerThreadId.HasValue) throw new InvalidOperationException("The UI node is already attached.");
-        _ownerThreadId = ownerThreadId; _changed = changed; _classifiedChanged = classifiedChanged;
+        _ownerThreadId = ownerThreadId; _classifiedChanged = classifiedChanged;
         List<UiNode>? attachedChildren = null;
         var ownerAttached = false;
         try
         {
-            if (this is UiElement element) { ownerAttached = true; element.OnOwnerAttached(changed); }
+            if (this is UiElement element) { ownerAttached = true; element.OnOwnerAttached(); }
             foreach (UiNode child in _children)
             {
-                child.AttachTreeCore(ownerThreadId, changed, classifiedChanged);
+                child.AttachTreeCore(ownerThreadId, classifiedChanged);
                 (attachedChildren ??= []).Add(child);
             }
             _attachmentVersion++;
@@ -443,7 +460,7 @@ public abstract class UiNode : IDisposable
                     try { attachedChildren[i].DetachTree(); } catch (Exception error) { errors.Add(error); }
             if (ownerAttached && this is UiElement element)
                 try { element.OnOwnerDetaching(); } catch (Exception error) { errors.Add(error); }
-            _changed = null; _classifiedChanged = null; _ownerThreadId = null;
+            _classifiedChanged = null; _ownerThreadId = null;
             if (errors.Count == 1) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(errors[0]).Throw();
             throw new AggregateException("UI tree attachment and rollback both failed.", errors);
         }
@@ -480,7 +497,7 @@ public abstract class UiNode : IDisposable
         }
         finally
         {
-            _changed = null; _classifiedChanged = null; _ownerThreadId = null;
+            _classifiedChanged = null; _ownerThreadId = null;
             _attachmentVersion++;
             _detaching = false;
         }
@@ -494,270 +511,184 @@ public abstract class UiNode : IDisposable
         if (_ownerThreadId is int owner && owner != Environment.CurrentManagedThreadId)
             throw new InvalidOperationException("The attached UI tree can only be accessed from its owning thread.");
     }
-    internal bool HasDetachingSubtree()
+    internal bool HasDetachingNodeInSubtree()
     {
         if (_detaching) return true;
         foreach (UiNode child in _children)
-            if (ReferenceEquals(child._parent, this) && child.HasDetachingSubtree()) return true;
+            if (ReferenceEquals(child._parent, this) && child.HasDetachingNodeInSubtree()) return true;
         return false;
     }
-    internal bool HasDisposeDrainSubtree()
+    internal bool HasBeforeDisposeCallbacksRunningInSubtree()
     {
         if (_disposeDrainInProgress) return true;
         foreach (UiNode child in _children)
-            if (ReferenceEquals(child._parent, this) && child.HasDisposeDrainSubtree()) return true;
+            if (ReferenceEquals(child._parent, this) && child.HasBeforeDisposeCallbacksRunningInSubtree()) return true;
         return false;
     }
     internal void NotifyChanged(UiChangeKind kind = UiChangeKind.Unknown)
     {
         if (_deferChangeNotifications) return;
         _classifiedChanged?.Invoke(this, kind);
-        _changed?.Invoke();
     }
 
-    public void Dispose() => Dispose(null);
+    /// <summary>Detaches and disposes this node and its remaining child nodes.</summary>
+    /// <remarks>Attached nodes must be disposed on their owning thread. A <see cref="UiRoot"/> cannot be disposed while attached to a host. Resource release runs before <see cref="DisposeCore"/>; disposal errors are reported after cleanup attempts complete.</remarks>
+    /// <exception cref="InvalidOperationException">The node is a hosted root or is accessed from the wrong thread.</exception>
+    public void Dispose() => Dispose(skipApplicationCleanup: false);
 
-    private void Dispose(GuardedDisposalContext? inheritedContext)
+    internal void DisposeFailedConstruction() => Dispose(skipApplicationCleanup: true);
+
+    private void Dispose(bool skipApplicationCleanup)
     {
         if (_isDisposed) return;
+        if (_disposeDrainInProgress) return;
         if (this is UiRoot && _ownerThreadId.HasValue)
             throw new InvalidOperationException("A UI root cannot be disposed while attached to a host.");
         VerifyOwnerThread();
         if (ShouldDeferDispose()) return;
-        GuardedDisposalContext? context = inheritedContext;
-        if (context is null && _guardChildAdoptionDuringDispose)
-            context = GuardedDisposalContext.Capture(this);
-        UiNode[]? guardedChildren = context?.GetChildren(this);
+        UiElement? expectedParent = _parent;
+        int? expectedOwnerThreadId = _ownerThreadId;
         List<Exception>? errors = null;
-        if (context is null) DrainBeforeDisposeSubtree(ref errors);
-        else DrainBeforeDisposeSubtree(ref errors, context);
-        if (context is not null && !context.OwnsCurrentState(this))
+        bool StopIfOwnershipChanged()
         {
+            if (StillOwnedForDisposal(expectedParent, expectedOwnerThreadId)) return false;
+            CancelAcceptedDispose();
             if (errors is { Count: 1 }) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(errors[0]).Throw();
             if (errors is { Count: > 1 }) throw new AggregateException("One or more errors occurred while disposing the UI node tree.", errors);
-            return;
+            return true;
         }
-        try
+        RunBeforeDisposeCallbacksInSubtree(ref errors, new HashSet<UiNode>(ReferenceEqualityComparer.Instance));
+        if (StopIfOwnershipChanged()) return;
+        if (_parent is not null)
         {
-            if (_parent is not null)
+            UiElement parent = _parent;
+            try { parent.RemoveChild(this); }
+            catch (Exception error) { (errors ??= []).Add(error); }
+            if (_parent is not null || _ownerThreadId.HasValue)
             {
-                UiElement parent = _parent;
-                try { parent.Remove(this); }
-                finally { context?.AcceptRemoval(this, parent); }
+                CancelAcceptedDispose();
+                if (errors is { Count: 1 }) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(errors[0]).Throw();
+                if (errors is { Count: > 1 }) throw new AggregateException("One or more errors occurred while disposing the UI node tree.", errors);
+                return;
             }
-            else if (_ownerThreadId.HasValue)
-            {
-                try { DetachTree(); }
-                finally { context?.AcceptDetachment(this); }
-            }
+            expectedParent = null;
+            expectedOwnerThreadId = _ownerThreadId;
         }
-        catch (Exception error) { (errors ??= []).Add(error); }
-        if (context is not null && !context.OwnsCurrentState(this))
+        else if (_ownerThreadId.HasValue)
         {
+            CancelAcceptedDispose();
             if (errors is { Count: 1 }) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(errors[0]).Throw();
             if (errors is { Count: > 1 }) throw new AggregateException("One or more errors occurred while disposing the UI node tree.", errors);
             return;
         }
 
-        if (context is null)
+        while (_children.Count != 0)
         {
-            foreach (UiNode child in _children.ToArray())
+            if (StopIfOwnershipChanged()) return;
+            UiNode child = _children[0];
+            if (this is not UiElement parent || !ReferenceEquals(child._parent, parent)) break;
+            try { parent.RemoveChild(child); }
+            catch (Exception error) { (errors ??= []).Add(error); }
+            if (StopIfOwnershipChanged()) return;
+            if (_children.Count != 0 && ReferenceEquals(_children[0], child) && ReferenceEquals(child._parent, parent)) break;
+            if (child._parent is null && !child._ownerThreadId.HasValue && !child._isDisposed)
             {
-                try { Remove(child); }
-                catch (Exception error) { (errors ??= []).Add(error); }
                 try { child.Dispose(); }
                 catch (Exception error) { (errors ??= []).Add(error); }
-            }
-        }
-        else
-        {
-            foreach (UiNode child in guardedChildren ?? [])
-            {
-                if (!context!.OwnsCurrentState(this)) break;
-                if (this is not UiElement parent || !context!.OwnsCurrentLink(parent, child)) continue;
-                try { parent.Remove(child); }
-                catch (Exception error) { (errors ??= []).Add(error); }
-                if (!context.AcceptRemoval(child, parent)) continue;
-                try { child.Dispose(context); }
-                catch (Exception error) { (errors ??= []).Add(error); }
-                if (!context.OwnsCurrentState(this)) break;
+                if (StopIfOwnershipChanged()) return;
             }
         }
 
-        if (context is not null && !context.OwnsCurrentState(this))
+        if (_children.Count != 0)
         {
-            if (errors is { Count: 1 }) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(errors[0]).Throw();
-            if (errors is { Count: > 1 }) throw new AggregateException("One or more errors occurred while disposing the UI node tree.", errors);
-            return;
-        }
-        if (context is not null && _children.Count != 0)
-        {
-            if (errors is { Count: 1 }) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(errors[0]).Throw();
-            if (errors is { Count: > 1 }) throw new AggregateException("One or more errors occurred while disposing the UI node tree.", errors);
+            CancelAcceptedDispose();
+            ThrowDisposalErrors(errors);
             return;
         }
 
+        if (StopIfOwnershipChanged()) return;
         _isDisposed = true;
-        try { DisposeCore(); }
+        try { ReleaseOwnedResources(); }
         catch (Exception error) { (errors ??= []).Add(error); }
+        finally
+        {
+            if (this is UiElement element) element.ClearPointerWheelSubscribers();
+        }
+        if (!skipApplicationCleanup)
+        {
+            try { DisposeCore(); }
+            catch (Exception error) { (errors ??= []).Add(error); }
+        }
         GC.SuppressFinalize(this);
+        ThrowDisposalErrors(errors);
+    }
 
+    private static void ThrowDisposalErrors(List<Exception>? errors)
+    {
         if (errors is { Count: 1 }) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(errors[0]).Throw();
         if (errors is { Count: > 1 }) throw new AggregateException("One or more errors occurred while disposing the UI node tree.", errors);
     }
+    private bool StillOwnedForDisposal(UiElement? expectedParent, int? expectedOwnerThreadId) =>
+        !_isDisposed && ReferenceEquals(_parent, expectedParent) && _ownerThreadId == expectedOwnerThreadId;
 
-    private sealed class NodeDisposeStamp(UiElement? parent, long parentLinkRevision,
-        long attachmentVersion, bool wasAttached, UiNode[] children)
+    private void CancelAcceptedDispose()
     {
-        internal UiElement? Parent { get; set; } = parent;
-        internal long ParentLinkRevision { get; set; } = parentLinkRevision;
-        internal long AttachmentVersion { get; set; } = attachmentVersion;
-        internal bool WasAttached { get; set; } = wasAttached;
-        internal UiNode[] Children { get; } = children;
+        if (!_isDisposed) OnDisposeAbandoned();
     }
 
-    private sealed class GuardedDisposalContext
+    internal virtual void OnDisposeAbandoned() { }
+
+    private void RunBeforeDisposeCallbacksInSubtree(ref List<Exception>? errors, HashSet<UiNode> visited)
     {
-        private readonly Dictionary<UiNode, NodeDisposeStamp> _stamps = new(ReferenceEqualityComparer.Instance);
-
-        private GuardedDisposalContext(UiNode root)
+        if (_isDisposed || !visited.Add(this)) return;
+        UiElement? expectedParent = _parent;
+        int? expectedOwnerThreadId = _ownerThreadId;
+        bool wasDraining = _disposeDrainInProgress;
+        _disposeDrainInProgress = true;
+        try
         {
-            var pending = new Stack<UiNode>();
-            var visited = new HashSet<UiNode>(ReferenceEqualityComparer.Instance);
-            pending.Push(root);
-            while (pending.TryPop(out UiNode? node))
+            var callbacks = _beforeDispose;
+            _beforeDispose = null;
+            if (callbacks is not null)
             {
-                if (!visited.Add(node)) continue;
-                UiNode[] children = node._children.ToArray();
-                _stamps[node] = new NodeDisposeStamp(node._parent, node._parentLinkRevision,
-                    node._attachmentVersion, node._ownerThreadId.HasValue, children);
-                foreach (UiNode child in children) pending.Push(child);
-            }
-        }
-
-        internal static GuardedDisposalContext Capture(UiNode root) => new(root);
-        internal UiNode[]? GetChildren(UiNode node) => _stamps.TryGetValue(node, out NodeDisposeStamp? stamp) ? stamp.Children : null;
-
-        internal bool OwnsCurrentLink(UiNode parent, UiNode child) =>
-            _stamps.TryGetValue(child, out NodeDisposeStamp? stamp) &&
-            ReferenceEquals(stamp.Parent, parent) && ReferenceEquals(child._parent, parent) &&
-            child._parentLinkRevision == stamp.ParentLinkRevision &&
-            child._attachmentVersion == stamp.AttachmentVersion &&
-            child._ownerThreadId.HasValue == stamp.WasAttached;
-
-        internal bool OwnsCurrentState(UiNode node) =>
-            _stamps.TryGetValue(node, out NodeDisposeStamp? stamp) &&
-            ReferenceEquals(node._parent, stamp.Parent) &&
-            node._parentLinkRevision == stamp.ParentLinkRevision &&
-            node._attachmentVersion == stamp.AttachmentVersion &&
-            node._ownerThreadId.HasValue == stamp.WasAttached;
-
-        internal bool AcceptRemoval(UiNode child, UiElement parent)
-        {
-            if (!_stamps.TryGetValue(child, out NodeDisposeStamp? stamp) ||
-                !ReferenceEquals(stamp.Parent, parent) ||
-                child._parent is not null ||
-                child._parentLinkRevision != unchecked(stamp.ParentLinkRevision + 1)) return false;
-            return NormalizeDetachedSubtree(child, stamp, unchecked(stamp.ParentLinkRevision + 1));
-        }
-
-        internal bool AcceptDetachment(UiNode root)
-        {
-            if (!_stamps.TryGetValue(root, out NodeDisposeStamp? stamp) || root._parent is not null ||
-                !ReferenceEquals(stamp.Parent, null) || root._parentLinkRevision != stamp.ParentLinkRevision) return false;
-            return NormalizeDetachedSubtree(root, stamp, stamp.ParentLinkRevision);
-        }
-
-        private bool NormalizeDetachedSubtree(UiNode root, NodeDisposeStamp rootStamp, long rootParentLinkRevision)
-        {
-            long rootExpectedAttachmentVersion = rootStamp.WasAttached
-                ? unchecked(rootStamp.AttachmentVersion + 1)
-                : rootStamp.AttachmentVersion;
-            if (root._attachmentVersion != rootExpectedAttachmentVersion || root._ownerThreadId.HasValue) return false;
-            rootStamp.Parent = null;
-            rootStamp.ParentLinkRevision = rootParentLinkRevision;
-            rootStamp.AttachmentVersion = rootExpectedAttachmentVersion;
-            rootStamp.WasAttached = false;
-            var pending = new Stack<UiNode>();
-            var visited = new HashSet<UiNode>(ReferenceEqualityComparer.Instance);
-            pending.Push(root);
-            while (pending.TryPop(out UiNode? node))
-            {
-                if (!visited.Add(node) || !_stamps.TryGetValue(node, out NodeDisposeStamp? stamp)) continue;
-                bool stillOwned = ReferenceEquals(node._parent, stamp.Parent) &&
-                    node._parentLinkRevision == stamp.ParentLinkRevision;
-                long expectedAttachmentVersion = stamp.WasAttached
-                    ? unchecked(stamp.AttachmentVersion + 1)
-                    : stamp.AttachmentVersion;
-                if (stillOwned && node._attachmentVersion == expectedAttachmentVersion && !node._ownerThreadId.HasValue)
+                for (int i = 0; i < callbacks.Count; i++)
                 {
-                    stamp.AttachmentVersion = expectedAttachmentVersion;
-                    stamp.WasAttached = false;
-                    foreach (UiNode child in stamp.Children) pending.Push(child);
+                    try { callbacks[i](); }
+                    catch (Exception error) { (errors ??= []).Add(error); }
+                    if (!StillOwnedForDisposal(expectedParent, expectedOwnerThreadId))
+                    {
+                        if (!_isDisposed)
+                        {
+                            var pending = callbacks.Skip(i + 1).ToList();
+                            if (_beforeDispose is { Count: > 0 } newlyRegistered) pending.AddRange(newlyRegistered);
+                            _beforeDispose = pending.Count == 0 ? null : pending;
+                        }
+                        return;
+                    }
                 }
             }
-            return true;
+
+            if (!StillOwnedForDisposal(expectedParent, expectedOwnerThreadId)) return;
+            while (true)
+            {
+                UiNode? child = _children.FirstOrDefault(candidate => ReferenceEquals(candidate._parent, this) && !visited.Contains(candidate));
+                if (child is null) break;
+                child.RunBeforeDisposeCallbacksInSubtree(ref errors, visited);
+                if (!StillOwnedForDisposal(expectedParent, expectedOwnerThreadId)) return;
+            }
         }
+        finally { _disposeDrainInProgress = wasDraining; }
     }
 
     internal virtual bool ShouldDeferDispose() => false;
 
+    internal virtual void ReleaseOwnedResources() { }
+
+    /// <summary>Releases resources owned by a derived node after the tree and base resources have been released.</summary>
+    /// <remarks><see cref="IsDisposed"/> is already <see langword="true"/> when this hook runs. Override this method to release subclass resources; do not use it to keep the node in its former tree.</remarks>
     protected virtual void DisposeCore() { }
 
-    private void DrainBeforeDisposeSubtree(ref List<Exception>? errors)
-    {
-        bool wasDraining = _disposeDrainInProgress;
-        _disposeDrainInProgress = true;
-        try
-        {
-            var callbacks = _beforeDispose;
-            _beforeDispose = null;
-            if (callbacks is not null)
-            {
-                foreach (var callback in callbacks)
-                {
-                    try { callback(); }
-                    catch (Exception error) { (errors ??= []).Add(error); }
-                }
-            }
-
-            foreach (var child in _children.ToArray()) child.DrainBeforeDisposeSubtree(ref errors);
-        }
-        finally { _disposeDrainInProgress = wasDraining; }
-    }
-
-    private void DrainBeforeDisposeSubtree(ref List<Exception>? errors, GuardedDisposalContext context)
-    {
-        if (!context.OwnsCurrentState(this)) return;
-        bool wasDraining = _disposeDrainInProgress;
-        _disposeDrainInProgress = true;
-        try
-        {
-            var callbacks = _beforeDispose;
-            _beforeDispose = null;
-            if (callbacks is not null)
-            {
-                foreach (var callback in callbacks)
-                {
-                    try { callback(); }
-                    catch (Exception error) { (errors ??= []).Add(error); }
-                    if (!context.OwnsCurrentState(this)) break;
-                }
-            }
-
-            if (!context.OwnsCurrentState(this)) return;
-            if (this is not UiElement parent) return;
-            foreach (UiNode child in context.GetChildren(this) ?? [])
-            {
-                if (!context.OwnsCurrentLink(parent, child)) continue;
-                child.DrainBeforeDisposeSubtree(ref errors, context);
-                if (!context.OwnsCurrentState(this)) return;
-            }
-        }
-        finally { _disposeDrainInProgress = wasDraining; }
-    }
-
-    private void RemoveBeforeDispose(Action callback) => _beforeDispose?.Remove(callback);
+    private void RemoveBeforeDisposeCallback(Action callback) => _beforeDispose?.Remove(callback);
 
     private sealed class DisposeRegistration(UiNode owner, Action callback) : IDisposable
     {
@@ -765,7 +696,7 @@ public abstract class UiNode : IDisposable
         public void Dispose()
         {
             var current = Interlocked.Exchange(ref _owner, null);
-            current?.RemoveBeforeDispose(callback);
+            current?.RemoveBeforeDisposeCallback(callback);
         }
     }
 
@@ -774,7 +705,7 @@ public abstract class UiNode : IDisposable
         if (id is null) return;
         var scope = FindScopeRoot(element);
         if (scope is null) return;
-        foreach (var candidate in EnumerateScope(scope))
+        foreach (var candidate in EnumerateScopeElements(scope))
             if (!ReferenceEquals(candidate, element) && candidate.Id == id)
                 throw new InvalidOperationException($"The id '{id}' is already used in this UI instance scope.");
     }
@@ -804,28 +735,28 @@ public abstract class UiNode : IDisposable
 
             if (!hasElementChild)
             {
-                string? incomingId = root.Id;
-                bool duplicate = false;
-                foreach (UiElement element in EnumerateScope(destinationScope))
+                if (root.Id is { } incomingId)
                 {
-                    string? existingId = element.Id;
-                    if (incomingId is not null && StringComparer.Ordinal.Equals(existingId, incomingId))
-                        duplicate = true;
+                    bool duplicate = false;
+                    foreach (UiElement element in EnumerateScopeElements(destinationScope))
+                    {
+                        string? existingId = element.Id;
+                        if (StringComparer.Ordinal.Equals(existingId, incomingId)) duplicate = true;
+                    }
+                    if (duplicate)
+                        throw new InvalidOperationException($"The id '{incomingId}' is already used in this UI instance scope.");
                 }
-                if (duplicate)
-                    throw new InvalidOperationException($"The id '{incomingId}' is already used in this UI instance scope.");
             }
             else
             {
                 var ids = new HashSet<string>(StringComparer.Ordinal);
-                foreach (var element in EnumerateScope(destinationScope))
+                foreach (var element in EnumerateScopeElements(destinationScope))
                     if (element.Id is { } id) ids.Add(id);
-                foreach (var element in EnumerateSubtreeScope(child))
+                foreach (var element in EnumerateSubtreeScopeElements(child))
                     if (element.Id is { } id && !ids.Add(id))
                         throw new InvalidOperationException($"The id '{id}' is already used in this UI instance scope.");
             }
         }
-        ValidateNestedInstanceScopes(child);
     }
 
     private static UiRoot? FindOwnerRoot(UiElement element)
@@ -834,20 +765,6 @@ public abstract class UiNode : IDisposable
         for (UiElement? current = element; current is not null; current = current.Parent)
             if (current is UiRoot owner) return owner;
         return null;
-    }
-
-    private static void ValidateNestedInstanceScopes(UiNode node)
-    {
-        if (node is UiInstance instance) ValidateScope(instance);
-        foreach (var child in node._children) ValidateNestedInstanceScopes(child);
-    }
-
-    private static void ValidateScope(UiElement root)
-    {
-        var ids = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var element in EnumerateScope(root))
-            if (element.Id is { } id && !ids.Add(id))
-                throw new InvalidOperationException($"The id '{id}' is already used in this UI instance scope.");
     }
 
     private static UiElement? FindScopeRoot(UiElement element)
@@ -861,33 +778,33 @@ public abstract class UiNode : IDisposable
         return null;
     }
 
-    internal static IEnumerable<UiElement> EnumerateScope(UiElement root)
+    internal static IEnumerable<UiElement> EnumerateScopeElements(UiElement root)
     {
         yield return root;
         foreach (var child in root._children)
         {
             if (child is UiInstance) continue;
             if (child is UiElement element) yield return element;
-            foreach (var descendant in EnumerateScopeChildren(child)) yield return descendant;
+            foreach (var descendant in EnumerateScopeDescendants(child)) yield return descendant;
         }
     }
 
-    private static IEnumerable<UiElement> EnumerateScopeChildren(UiNode node)
+    private static IEnumerable<UiElement> EnumerateScopeDescendants(UiNode node)
     {
         foreach (var child in node._children)
         {
             if (child is UiInstance) continue;
             if (child is UiElement element) yield return element;
-            foreach (var descendant in EnumerateScopeChildren(child)) yield return descendant;
+            foreach (var descendant in EnumerateScopeDescendants(child)) yield return descendant;
         }
     }
 
-    private static IEnumerable<UiElement> EnumerateSubtreeScope(UiNode node)
+    private static IEnumerable<UiElement> EnumerateSubtreeScopeElements(UiNode node)
     {
         if (node is UiInstance) yield break;
         if (node is UiElement element) yield return element;
         foreach (var child in node._children)
-            foreach (var descendant in EnumerateSubtreeScope(child)) yield return descendant;
+            foreach (var descendant in EnumerateSubtreeScopeElements(child)) yield return descendant;
     }
 
     internal static IEnumerable<UiElement> EnumerateAllElements(UiNode root)
@@ -903,19 +820,37 @@ public abstract class UiNode : IDisposable
     }
 }
 
-/// <summary>A text run in the logical tree. Text is content, not a selector target.</summary>
+/// <summary>A text run stored as content in a <see cref="UiElement"/>; it participates in layout and drawing but is not an element target for selectors or input.</summary>
 public sealed class UiText : UiNode
 {
     private string _text;
     private readonly Dictionary<object, IEffectiveStyle> _effective = new(ReferenceEqualityComparer.Instance);
+    /// <summary>Gets or replaces the run's text.</summary>
+    /// <remarks>Setting a different value notifies the parent tree so its content can be remeasured and redrawn. The value cannot be <see langword="null"/>.</remarks>
     public string Text
     {
         get { VerifyOwnerThread(); return _text; }
-        set { VerifyOwnerThread(); ArgumentNullException.ThrowIfNull(value); if (_text == value) return; _text = value; NotifyChanged(Parent is Label or Button or LinkLabel ? UiChangeKind.LabelContent : Parent is UiElement and not Control ? UiChangeKind.InlineContent : UiChangeKind.Content); }
+        set
+        {
+            VerifyOwnerThread();
+            ArgumentNullException.ThrowIfNull(value);
+            if (_text == value) return;
+            _text = value;
+            NotifyChanged(Parent is UiElement parent ? parent.ChildContentChangeKind : UiChangeKind.Content);
+        }
     }
+    /// <summary>Creates a detached text run.</summary>
+    /// <param name="text">The run's initial text.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="text"/> is <see langword="null"/>.</exception>
     public UiText(string text) => _text = text ?? throw new ArgumentNullException(nameof(text));
 
-    public bool TryGetEffective<T>(StyleProperty<T> property, out EffectiveStyle<T> style)
+    /// <summary>Gets the effective value and source of a style property resolved for this text run.</summary>
+    /// <typeparam name="T">The value type of <paramref name="property"/>.</typeparam>
+    /// <param name="property">The property to look up.</param>
+    /// <param name="style">Receives the effective value and its source when one has been resolved.</param>
+    /// <returns><see langword="true"/> when the run has a resolved value for the property.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="property"/> is <see langword="null"/>.</exception>
+    public bool TryGetEffectiveStyle<T>(StyleProperty<T> property, out EffectiveStyle<T> style)
     {
         VerifyOwnerThread(); ArgumentNullException.ThrowIfNull(property);
         if (_effective.TryGetValue(property, out var value))
@@ -934,10 +869,10 @@ public sealed class UiText : UiNode
             foreach (var property in _effective.Keys) yield return (IStyleProperty)property;
         }
     }
-    internal bool TryGetEffectiveBoxed(object property, out IEffectiveStyle value)
+    internal bool TryGetEffectiveStyleBoxed(object property, out IEffectiveStyle value)
     {
         if (_effective.TryGetValue(property, out var boxed)) { value = boxed; return true; }
         value = default!; return false;
     }
-    internal void SetEffectiveUntyped(IStyleProperty property, IEffectiveStyle value) => _effective[property] = value;
+    internal void SetEffectiveStyleUntyped(IStyleProperty property, IEffectiveStyle value) => _effective[property] = value;
 }

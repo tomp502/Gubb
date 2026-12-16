@@ -4,8 +4,24 @@ using Gubb.Platform.Wayland;
 
 namespace Gubb.Hosting.Wayland;
 
-public enum WaylandGameWindowFrameMode { Native, GubbDrawn, Frameless }
+/// <summary>Selects a requested decoration mode for a direct-rendering Wayland toplevel.</summary>
+/// <remarks>Wayland clients request decoration modes; the compositor reports the effective mode later.</remarks>
+public enum WaylandGameWindowFrameMode
+{
+    /// <summary>Requests compositor-provided server-side decorations.</summary>
+    Native,
+    /// <summary>Requests client-side decoration so the application can draw its own frame.</summary>
+    GubbDrawn,
+    /// <summary>Requests client-side decoration without Gubb frame artwork.</summary>
+    Frameless
+}
 
+/// <summary>Initial title, application ID, size and requested frame for a direct-rendering Wayland window.</summary>
+/// <param name="Title">The initial toplevel title.</param>
+/// <param name="AppId">The Wayland application ID.</param>
+/// <param name="Width">The requested initial width in logical pixels.</param>
+/// <param name="Height">The requested initial height in logical pixels.</param>
+/// <param name="Frame">The requested frame mode; the compositor may reject it.</param>
 public sealed record WaylandGameWindowOptions(string Title, string AppId, int Width, int Height,
     WaylandGameWindowFrameMode Frame);
 
@@ -24,6 +40,17 @@ public sealed class WaylandGameWindow : IDisposable
         this.client = client;
     }
 
+    /// <summary>Creates a Wayland context and opens an app-owned toplevel for direct rendering.</summary>
+    /// <param name="options">The title, application ID, initial logical size and requested frame mode.</param>
+    /// <returns>An owner-thread-bound wrapper after the initial configure and requested decoration mode are ready.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="options"/>, its title, or its application ID is null.</exception>
+    /// <exception cref="ArgumentException">A title or application ID is blank.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A size is not positive or the frame mode is invalid.</exception>
+    /// <exception cref="PlatformNotSupportedException">The process is not running on Linux.</exception>
+    /// <exception cref="NotSupportedException">The requested native frame is unavailable or the compositor reports an incompatible decoration mode.</exception>
+    /// <exception cref="TimeoutException">The compositor does not configure the window and requested decoration mode within ten seconds.</exception>
+    /// <exception cref="AggregateException">Opening the window fails and disposing its context also fails.</exception>
+    /// <remarks>The call waits for up to ten seconds for the compositor's initial configure and a compatible decoration mode. The wrapper owns the context and native window. Later configure events can change presentation readiness, which <see cref="CanPresent"/> reports.</remarks>
     public static WaylandGameWindow Create(WaylandGameWindowOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -39,35 +66,36 @@ public sealed class WaylandGameWindow : IDisposable
             WaylandGameWindowFrameMode.Frameless => UiFrameMode.Frameless,
             _ => throw new ArgumentOutOfRangeException(nameof(options.Frame))
         };
-        var context = new WaylandNativeContext();
-        try
-        {
-            try { WaylandGameWindowTraceSource.Log.Requested(options.Frame.ToString()); }
-            catch { }
-            if (options.Frame == WaylandGameWindowFrameMode.Native && context.DecorationManager == 0)
-                throw new NotSupportedException("Wayland frame mode Native is unavailable because the compositor does not advertise xdg-decoration.");
-            var client = new WaylandGameWindowClient(options, uiFrame);
-            var window = new WaylandGameWindow(context, client);
-            window.native = context.OpenGame(client);
-            return window;
-        }
-        catch (Exception primary)
-        {
-            try { context.Dispose(); }
-            catch (Exception cleanup)
+        return OwnedWindowOpening.CreateAndOpen(
+            static () => new WaylandNativeContext(),
+            context =>
             {
-                throw new AggregateException("Opening the Wayland game window and disposing its context both failed.", primary, cleanup);
-            }
-            throw;
-        }
+                try { WaylandGameWindowTraceSource.Log.Requested(options.Frame.ToString()); }
+                catch { }
+                if (options.Frame == WaylandGameWindowFrameMode.Native && context.DecorationManager == 0)
+                    throw new NotSupportedException("Wayland frame mode Native is unavailable because the compositor does not advertise xdg-decoration.");
+                var client = new WaylandGameWindowClient(options, uiFrame);
+                var window = new WaylandGameWindow(context, client);
+                window.native = context.OpenGame(client);
+                return window;
+            },
+            static context => context.Dispose(),
+            "Opening the Wayland game window and disposing its context both failed.");
     }
 
     /// <summary>Borrowed Wayland display and surface handles. Destroy graphics surfaces before disposing this window.</summary>
     public WaylandWindowHandles Handles { get { Verify(); return native is null ? default : new(context.Display, native.Surface); } }
 
+    /// <summary>Gets whether the current configured geometry and frame mode permit presenting a frame.</summary>
     public bool CanPresent { get { Verify(); return !client.CloseRequested && native?.CanPresent == true && client.Ready; } }
+    /// <summary>Gets the maximised state most recently reported by the compositor.</summary>
     public bool IsMaximised { get { Verify(); return native?.IsMaximised == true; } }
 
+    /// <summary>Dispatches Wayland events on the creating thread, waiting up to the supplied time.</summary>
+    /// <param name="waitMs">Maximum wait in milliseconds; -1 waits without a timeout and 0 polls.</param>
+    /// <returns>false when the window has received a close request.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="waitMs"/> is less than -1.</exception>
+    /// <exception cref="InvalidOperationException">A frame is prepared but has not been completed, or a native callback failed.</exception>
     public bool PumpEvents(int waitMs)
     {
         Verify();
@@ -89,6 +117,8 @@ public sealed class WaylandGameWindow : IDisposable
     }
 
     /// <summary>Arms one frame callback for this current geometry snapshot. Returns false for a stale or unavailable frame.</summary>
+    /// <param name="frame">The frame previously returned by <see cref="ReadFrame"/>.</param>
+    /// <returns>true when the exact current frame is prepared for presentation.</returns>
     public bool PrepareFrame(GameWindowFrame frame)
     {
         Verify();
@@ -97,7 +127,11 @@ public sealed class WaylandGameWindow : IDisposable
         return native.PrepareGameFrame(frame);
     }
 
-    /// <summary>Reports whether this exact frame reached vkQueuePresentKHR successfully or with suboptimal status.</summary>
+    /// <summary>Completes preparation for this frame after the renderer's presentation attempt.</summary>
+    /// <param name="frame">The frame previously accepted by <see cref="PrepareFrame"/>.</param>
+    /// <param name="presentQueued">true when the renderer queued presentation; false when it abandoned the prepared frame.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="frame"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">The frame was not prepared or the window is not configured.</exception>
     public void CompleteFrame(GameWindowFrame frame, bool presentQueued)
     {
         Verify();
@@ -107,24 +141,35 @@ public sealed class WaylandGameWindow : IDisposable
         if (presentQueued) client.PublishPresentQueuedReceipt(frame);
     }
 
+    /// <summary>Reads the next queued non-repeat key press.</summary>
+    /// <param name="keyPress">Receives the key symbol and modifier state, or the default value when no key press is queued.</param>
+    /// <returns>true when a key press was available.</returns>
     public bool TryReadKeyPress(out WaylandKeyPress keyPress)
     {
         Verify();
         return client.TryReadKeyPress(out keyPress);
     }
 
+    /// <summary>Requests that the compositor maximise or restore the toplevel.</summary>
+    /// <param name="value">true to request maximised state; false to request restoration.</param>
+    /// <remarks>The compositor reports the resulting state in a later configure.</remarks>
     public void RequestMaximised(bool value)
     {
         Verify();
         native?.RequestMaximised(value);
     }
 
+    /// <summary>Stops this window's event loop.</summary>
+    /// <remarks>The native resources remain owned until <see cref="Dispose"/>.</remarks>
     public void RequestClose()
     {
         Verify();
         native?.RequestClose();
     }
 
+    /// <summary>Closes the Wayland window and releases its context on the creating thread.</summary>
+    /// <remarks>This calls <see cref="IDisposable.Dispose"/> on the owned context on the creating thread. Cleanup exceptions propagate to the caller.</remarks>
+    /// <exception cref="InvalidOperationException">The call is not made on the creating thread.</exception>
     public void Dispose()
     {
         if (disposed) return;

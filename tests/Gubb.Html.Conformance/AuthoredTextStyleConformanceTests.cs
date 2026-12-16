@@ -9,16 +9,16 @@ namespace Gubb.Html.Conformance;
 [TestFixture]
 public sealed class AuthoredTextStyleConformanceTests
 {
-    [TestCase("border-radius", "border-radius 0.25s linear")]
-    [TestCase("background-color", "background-color 0.25s linear")]
-    public void Authored_supported_transition_survives_compile_codec_and_load(string property, string expected)
+    [TestCase("border-radius 0.25s linear")]
+    [TestCase("background-color 0.25s linear")]
+    public void Authored_supported_transition_survives_compile_codec_and_load(string expected)
     {
         string source = $"<style>#target {{ transition: {expected}; }}</style><div id=\"target\"></div>";
         CompiledUiDescription compiled = RoundTrip(HtmlUiCompiler.Compile(source, "transition.html"));
         CompiledStyleValue authored = compiled.Rules.Single().Declarations.Single(declaration => declaration.Key == "transition");
         using PreparedUi prepared = CompiledUiLoader.Prepare(compiled);
         using var root = new UiRoot();
-        root.Add(prepared.Instance);
+        root.AddChild(prepared.Instance);
         root.SetStyleSheets([prepared.StyleSheet]);
         var resolver = new StyleResolver();
 
@@ -27,17 +27,8 @@ public sealed class AuthoredTextStyleConformanceTests
         UiElement target = prepared.Instance.Find<UiElement>("target")!;
         Assert.That(authored.Value.Value, Is.EqualTo(expected));
         BorderRadiusTransition loaded = resolver.GetEffective(target, StyleProperties.Transition);
-        if (property == "border-radius")
-        {
-            Assert.That(loaded.Kind, Is.EqualTo(BorderRadiusTransitionKind.Linear));
-            Assert.That(loaded.DurationSeconds, Is.EqualTo(0.25));
-        }
-        else
-        {
-            // Background-colour transition metadata is kept internally; the public
-            // transition style value deliberately resolves to none.
-            Assert.That(loaded.Kind, Is.EqualTo(BorderRadiusTransitionKind.None));
-        }
+        Assert.That(loaded.Kind, Is.EqualTo(BorderRadiusTransitionKind.Linear));
+        Assert.That(loaded.DurationSeconds, Is.EqualTo(0.25));
         Assert.That(root.StyleDiagnostics, Is.Empty);
     }
 
@@ -48,7 +39,7 @@ public sealed class AuthoredTextStyleConformanceTests
         CompiledUiDescription compiled = RoundTrip(HtmlUiCompiler.Compile(source, "weight.html"));
         using PreparedUi prepared = CompiledUiLoader.Prepare(compiled);
         using var root = new UiRoot();
-        root.Add(prepared.Instance);
+        root.AddChild(prepared.Instance);
         root.SetStyleSheets([prepared.StyleSheet]);
 
         new StyleResolver().Update(root);
@@ -73,7 +64,7 @@ public sealed class AuthoredTextStyleConformanceTests
 
     private static void AssertWeight(UiElement element, FontWeight expected, StyleOrigin origin)
     {
-        Assert.That(element.TryGetEffective(StyleProperties.FontWeight, out var effective), Is.True);
+        Assert.That(element.TryGetEffectiveStyle(StyleProperties.FontWeight, out var effective), Is.True);
         Assert.That(effective.Value, Is.EqualTo(expected));
         Assert.That(effective.Source.Origin, Is.EqualTo(origin));
     }

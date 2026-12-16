@@ -75,14 +75,14 @@ internal sealed class DomainUpDownFormSample : IDisposable
         _armHeldPressCheck.Click += (_, _) => ArmHeldPressCheck();
 
         UpdateSelectionReadout();
-        actions.Add(_replaceItems);
-        actions.Add(_clearSelection);
-        actions.Add(_armHeldPressCheck);
-        _root.Add(heading);
-        _root.Add(_selection);
-        _root.Add(_selector);
-        _root.Add(_eventReadout);
-        _root.Add(actions);
+        actions.AddChild(_replaceItems);
+        actions.AddChild(_clearSelection);
+        actions.AddChild(_armHeldPressCheck);
+        _root.AddChild(heading);
+        _root.AddChild(_selection);
+        _root.AddChild(_selector);
+        _root.AddChild(_eventReadout);
+        _root.AddChild(actions);
     }
 
     internal void AttachWindow(UiWindow window)

@@ -26,8 +26,6 @@ internal sealed class VulkanRasterTextureCache<TSource, TTexture>
     private readonly HashSet<TSource> _previousCandidate = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<TSource> _lastSubmitted = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<TTexture> _recorded = new(ReferenceEqualityComparer.Instance);
-    private readonly List<TTexture> _pendingEvictions = [];
-    private int _pendingEvictionIndex;
     private bool _trimPending;
     private readonly long _spareByteLimit;
     private readonly int _spareEntryLimit;
@@ -132,7 +130,7 @@ internal sealed class VulkanRasterTextureCache<TSource, TTexture>
         bool candidateChanged = !_candidate.SetEquals(_previousCandidate);
         _previousCandidate.Clear();
         if (candidateChanged) _trimPending = true;
-        return _trimPending ? Trim() : PendingEvictionsOrNone();
+        return _trimPending ? Trim() : NoEvictions;
     }
 
     internal IEnumerable<TTexture> PendingUploads => _candidateOrder
@@ -172,7 +170,7 @@ internal sealed class VulkanRasterTextureCache<TSource, TTexture>
         _lastSubmitted.Clear();
         _lastSubmitted.UnionWith(_candidate);
         if (!unchanged) _trimPending = true;
-        return _trimPending ? Trim() : PendingEvictionsOrNone();
+        return _trimPending ? Trim() : NoEvictions;
     }
 
     /// <summary>Clears a confirmed pre-submit candidate, leaving its uploads eligible for bounded retention.</summary>
@@ -184,7 +182,7 @@ internal sealed class VulkanRasterTextureCache<TSource, TTexture>
         _candidateOrder.Clear();
         _previousCandidate.Clear();
         if (!alreadyEmpty) _trimPending = true;
-        return _trimPending ? Trim() : PendingEvictionsOrNone();
+        return _trimPending ? Trim() : NoEvictions;
     }
 
     internal void RetireStaging(TTexture texture, long stagingAllocationBytes)
@@ -201,33 +199,44 @@ internal sealed class VulkanRasterTextureCache<TSource, TTexture>
 
     internal List<TTexture> TrimSpares() => Trim();
 
-    internal List<TTexture> Clear()
+    internal List<TTexture> PrepareClear()
     {
-        int pendingCount = _pendingEvictions.Count - _pendingEvictionIndex;
-        var textures = new List<TTexture>(checked(pendingCount + _entries.Count));
-        for (int index = _pendingEvictionIndex; index < _pendingEvictions.Count; index++)
-            textures.Add(_pendingEvictions[index]);
+        if (_entries.Count == 0) return NoEvictions;
+        var textures = new List<TTexture>(_entries.Count);
         foreach (Entry entry in _entries.Values) textures.Add(entry.Texture);
-        _pendingEvictions.EnsureCapacity(textures.Count);
-        _pendingEvictions.Clear();
-        _pendingEvictions.AddRange(textures);
-        _pendingEvictionIndex = 0;
-        _entries.Clear();
-        _byTexture.Clear();
-        _candidate.Clear();
-        _candidateOrder.Clear();
-        _previousCandidate.Clear();
-        _lastSubmitted.Clear();
-        _recorded.Clear();
-        _trimPending = false;
         return textures;
+    }
+
+    internal void RemoveEvictions(List<TTexture> batch, bool clear = false)
+    {
+        ArgumentNullException.ThrowIfNull(batch);
+        if (batch.Count == 0 && !clear) return;
+        BeforeEvictionHandoffForTesting?.Invoke();
+
+        foreach (TTexture texture in batch)
+        {
+            if (!_byTexture.TryGetValue(texture, out Entry? entry)) continue;
+            _entries.Remove(entry.Source);
+            _byTexture.Remove(texture);
+            _recorded.Remove(texture);
+        }
+
+        if (clear)
+        {
+            _entries.Clear();
+            _byTexture.Clear();
+            _candidate.Clear();
+            _candidateOrder.Clear();
+            _previousCandidate.Clear();
+            _lastSubmitted.Clear();
+            _recorded.Clear();
+        }
+        _trimPending = false;
     }
 
     private List<TTexture> Trim()
     {
         _trimPending = true;
-        List<TTexture> pending = PendingEvictionsOrNone();
-        if (pending.Count != 0) return pending;
         if (_entries.Count == 0) { _trimPending = false; return NoEvictions; }
         int count = 0;
         long bytes = 0;
@@ -257,46 +266,10 @@ internal sealed class VulkanRasterTextureCache<TSource, TTexture>
             bytes -= entry.Bytes;
         }
 
-        // Secure the complete ordered handoff before removing cache ownership. In particular,
-        // List.Add must not be able to fail halfway through the ownership transfer.
         var evicted = new List<TTexture>(evictionCount);
         for (int index = 0; index < evictionCount; index++)
             evicted.Add(spares[index].Texture);
-
-        BeforeEvictionHandoffForTesting?.Invoke();
-
-        // Keep an authoritative retry suffix until the renderer confirms each destruction.
-        _pendingEvictions.EnsureCapacity(evictionCount);
-        _pendingEvictions.AddRange(evicted);
-        _pendingEvictionIndex = 0;
-
-        for (int index = 0; index < evictionCount; index++)
-        {
-            Entry entry = spares[index];
-            _entries.Remove(entry.Source);
-            _byTexture.Remove(entry.Texture);
-            _recorded.Remove(entry.Texture);
-        }
-        _trimPending = false;
         return evicted;
-    }
-
-    private List<TTexture> PendingEvictionsOrNone() =>
-        _pendingEvictionIndex < _pendingEvictions.Count
-            ? _pendingEvictions.GetRange(_pendingEvictionIndex, _pendingEvictions.Count - _pendingEvictionIndex)
-            : NoEvictions;
-
-    internal void AcknowledgeEviction(TTexture texture)
-    {
-        if (_pendingEvictionIndex >= _pendingEvictions.Count ||
-            !ReferenceEquals(_pendingEvictions[_pendingEvictionIndex], texture))
-            throw new InvalidOperationException("Raster eviction acknowledgement is out of order.");
-        _pendingEvictions[_pendingEvictionIndex++] = null!;
-        if (_pendingEvictionIndex == _pendingEvictions.Count)
-        {
-            _pendingEvictions.Clear();
-            _pendingEvictionIndex = 0;
-        }
     }
 
     private bool IsEligibleSpare(Entry entry) =>

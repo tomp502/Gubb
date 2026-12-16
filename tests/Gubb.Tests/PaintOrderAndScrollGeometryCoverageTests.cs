@@ -18,7 +18,7 @@ public sealed class PositionedPaintAndHitOrderCoverageTests
         Button laterHigh = PositionedButton("later-high", 3);
         Button low = PositionedButton("low", 1);
         Button firstHigh = PositionedButton("first-high", 3);
-        root.Add(laterHigh); root.Add(low); root.Add(firstHigh);
+        root.AddChild(laterHigh); root.AddChild(low); root.AddChild(firstHigh);
         using var coordinator = Coordinator(root, 100, 60);
 
         using ControlFrame frame = coordinator.Capture();
@@ -35,7 +35,7 @@ public sealed class PositionedPaintAndHitOrderCoverageTests
         var root = new UiRoot(); root.SetThemeStyleSheets([]);
         Button lower = PositionedButton("lower", 1);
         Button upper = PositionedButton("upper", 2);
-        root.Add(upper); root.Add(lower);
+        root.AddChild(upper); root.AddChild(lower);
         using var coordinator = Coordinator(root, 100, 60);
         int lowerClicks = 0, upperClicks = 0;
         lower.Click += (_, _) => lowerClicks++;
@@ -61,10 +61,10 @@ public sealed class PositionedPaintAndHitOrderCoverageTests
         var nested = PositionedButton("nested-high", 100);
         nested.LocalStyle.Set(LayoutProperties.Left, LayoutInset.Pixels(10));
         nested.LocalStyle.Set(LayoutProperties.Top, LayoutInset.Pixels(10));
-        autoGroup.Add(nested);
+        autoGroup.AddChild(nested);
         Button sibling = PositionedButton("sibling-low", 2);
-        root.Add(autoGroup);
-        root.Add(sibling);
+        root.AddChild(autoGroup);
+        root.AddChild(sibling);
         using var coordinator = Coordinator(root, 100, 60);
         int nestedClicks = 0, siblingClicks = 0;
         nested.Click += (_, _) => nestedClicks++;
@@ -118,7 +118,7 @@ public sealed class ScrollSnapshotGeometryCoverageTests
         content.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Auto);
         var first = Block(100, 30);
         var second = Block(100, 30);
-        content.Add(first); content.Add(second); viewport.Add(content); root.Add(viewport);
+        content.AddChild(first); content.AddChild(second); viewport.AddChild(content); root.AddChild(viewport);
         var resolver = new StyleResolver(); resolver.Update(root);
         BlockLayoutResult initial = BlockLayout.Calculate(root, new LogicalBounds(0, 0, 100, 40));
         Assert.That(initial.TryGetScrollState(viewport, out var initialScroll), Is.True);
@@ -162,7 +162,7 @@ public sealed class TreeViewBranchGuideCaptureCoverageTests
         var parent = new TreeNode("parent") { IsExpanded = true };
         parent.AddNode(new TreeNode("first"));
         parent.AddNode(new TreeNode("second"));
-        tree.AddNode(parent); root.Add(tree);
+        tree.AddNode(parent); root.AddChild(tree);
         InlineTextPreparer prepareInline = (runs, family, size, width, alignment, whiteSpace, weight) =>
             new PreparedInlineTextLayout(new PreparedTextLayout(size, width, 0, Array.Empty<PreparedTextLine>()),
                 new Dictionary<int, IReadOnlyList<LogicalBounds>>());
@@ -181,14 +181,14 @@ public sealed class TreeViewBranchGuideCaptureCoverageTests
     }
 
     [Test]
-    public void ExpandedTreeOmitsBranchDrawingWhenLineColourIsUnset()
+    public void ExpandedTreeDrawsBranchGuidesByDefaultAndNullSuppressesThem()
     {
         var root = new UiRoot(); root.SetThemeStyleSheets([]);
         var tree = new TreeView();
         tree.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(180));
         tree.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(80));
         var parent = new TreeNode("parent") { IsExpanded = true };
-        parent.AddNode(new TreeNode("child")); tree.AddNode(parent); root.Add(tree);
+        parent.AddNode(new TreeNode("child")); tree.AddNode(parent); root.AddChild(tree);
         InlineTextPreparer prepareInline = (runs, family, size, width, alignment, whiteSpace, weight) =>
             new PreparedInlineTextLayout(new PreparedTextLayout(size, width, 0, Array.Empty<PreparedTextLine>()),
                 new Dictionary<int, IReadOnlyList<LogicalBounds>>());
@@ -196,7 +196,16 @@ public sealed class TreeViewBranchGuideCaptureCoverageTests
         using var coordinator = new ControlCoordinator(root, () => { }, prepareInline: prepareInline, measureText: measure);
         coordinator.Update(new LogicalBounds(0, 0, 180, 80));
 
-        using ControlFrame frame = coordinator.Capture();
-        Assert.That(frame.DrawOrder.Select(entry => entry.Drawing).OfType<TreeViewBranchGuidesDrawing>(), Is.Empty);
+        using (ControlFrame frame = coordinator.Capture())
+        {
+            TreeViewBranchGuidesDrawing guides = frame.DrawOrder.Select(entry => entry.Drawing)
+                .OfType<TreeViewBranchGuidesDrawing>().Single();
+            Assert.That(guides.CoreColour, Is.EqualTo(new RgbColor(0x80, 0x88, 0x8c)));
+        }
+
+        tree.LocalStyle.Set(StyleProperties.TreeViewBranchLineColor, (RgbColor?)null);
+        coordinator.Update(new LogicalBounds(0, 0, 180, 80));
+        using ControlFrame suppressedFrame = coordinator.Capture();
+        Assert.That(suppressedFrame.DrawOrder.Select(entry => entry.Drawing).OfType<TreeViewBranchGuidesDrawing>(), Is.Empty);
     }
 }

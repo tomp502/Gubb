@@ -41,9 +41,6 @@ internal sealed class GdiRenderFactory : IUiRenderFactory
             throw new ArgumentOutOfRangeException(nameof(frame), frame, "Unknown GDI window-frame mode.");
     }
 
-    public void ValidateToolWindow(UiNativeTargetKind kind) =>
-        throw new NotSupportedException("GDI rendering does not support Gubb tool windows.");
-
     public IUiContentBinding PrepareContent(UiRoot root)
     {
         ArgumentNullException.ThrowIfNull(root);
@@ -87,6 +84,7 @@ internal sealed class GdiRenderSession : IUiRenderSession, IUiDirectRenderSessio
     private readonly nint _window;
     private readonly GdiFontFamilyResolver _fontFamilies;
     private readonly GdiTextShapingProvider _textProvider;
+    private readonly GdiAlphaNativeOperations _alphaNative;
     private readonly TextPreparation _text;
     private readonly GdiDrawingContext.CaptionRasterCache _captionRasterCache = new();
     private readonly List<GdiDrawingContext.GdiAlphaSurface> _pendingAlphaSurfaces = [];
@@ -102,17 +100,37 @@ internal sealed class GdiRenderSession : IUiRenderSession, IUiDirectRenderSessio
     internal long LastDamagePixelArea { get; private set; }
 
     internal GdiRenderSession(nint window)
+        : this(window, new GdiAlphaNativeOperations())
+    {
+    }
+
+    internal GdiRenderSession(nint window, GdiAlphaNativeOperations alphaNative)
     {
         _window = window;
+        _alphaNative = alphaNative ?? throw new ArgumentNullException(nameof(alphaNative));
         _fontFamilies = new GdiFontFamilyResolver();
         _textProvider = CreateTextProvider(window, _fontFamilies);
         _text = new TextPreparation(_textProvider);
     }
 
+    internal GdiAlphaNativeOperations AlphaNative => _alphaNative;
+    internal int PendingAlphaSurfaceCount => _pendingAlphaSurfaces.Count;
+
     public PlainTextPreparer? PrepareText => PreparePlainText;
     public bool TextGeometryDependsOnScale => true;
+    public bool ProcessSystemTextSettingsChange()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        _lastCaretFrame = null;
+        _textProvider.ProcessSystemTextSettingsChange();
+        return true;
+    }
     public InlineTextPreparer? PrepareInline => PrepareInlineText;
     public TextEditorGeometryPreparer? PrepareEditor => PrepareEditorText;
+    public IReadOnlyList<string> GetSupportedTextEditorFontFamilies() => _textProvider.GetSupportedTextEditorFontFamilies();
+    public bool TryPrepareTextEditorFontFamily(string singleFamilyRequest, double fontSize, FontWeight weight,
+        bool needsBold, out string? error) =>
+        _textProvider.TryPrepareTextEditorFontFamily(singleFamilyRequest, fontSize, weight, needsBold, out error);
     public TextBoxGeometryPreparer? PrepareTextBox => PrepareTextBoxText;
     public TextContentMeasurer? MeasureText => MeasurePlainText;
     public InlineTextMaxContentMeasurer? MeasureInlineMaxContent => MeasureInlineMaxContentText;
@@ -132,10 +150,10 @@ internal sealed class GdiRenderSession : IUiRenderSession, IUiDirectRenderSessio
     }
 
     private TextEditorGeometry PrepareEditorText(string text, double fontSize, double availableWidth, bool wrap, FontWeight weight,
-        IReadOnlyList<(int Start, int Length)>? boldRuns)
+        IReadOnlyList<(int Start, int Length)>? boldRuns, string? fontFamily = "JetBrains Mono")
     {
         RefreshTextDpi();
-        return _text.PrepareEditor(text, fontSize, availableWidth, wrap, weight, boldRuns);
+        return _text.PrepareEditor(text, fontSize, availableWidth, wrap, weight, boldRuns, fontFamily);
     }
 
     private TextEditorGeometry PrepareTextBoxText(string text, string? fontFamily, double fontSize, bool isPassword, FontWeight weight)
@@ -217,6 +235,7 @@ internal sealed class GdiRenderSession : IUiRenderSession, IUiDirectRenderSessio
         TextBoxCaretFrame? nextCaretFrame = TryCaptureCaretFrame(frame, overlay, direct, geometry, width, height, dpi);
         NativeMethods.Rect? damage = TryGetCaretDamage(previousCaretFrame, nextCaretFrame);
         if (damage is { } partialDamage &&
+            nextCaretFrame is { } currentCaretFrame && currentCaretFrame.State.IsCurrent &&
             partialDamage.Right > partialDamage.Left && partialDamage.Bottom > partialDamage.Top &&
             (long)(partialDamage.Right - partialDamage.Left) * (partialDamage.Bottom - partialDamage.Top) <=
                 Math.Max(1L, (long)width * height / 16))
@@ -228,7 +247,7 @@ internal sealed class GdiRenderSession : IUiRenderSession, IUiDirectRenderSessio
                 _lastCaretFrame = null;
                 throw new Win32Exception(Marshal.GetLastPInvokeError(), "BitBlt failed while presenting a buffered GDI frame.");
             }
-            _lastCaretFrame = nextCaretFrame;
+            _lastCaretFrame = currentCaretFrame.State.IsCurrent ? currentCaretFrame : null;
             return true;
         }
         var client = new NativeMethods.Rect { Right = width, Bottom = height };
@@ -246,7 +265,7 @@ internal sealed class GdiRenderSession : IUiRenderSession, IUiDirectRenderSessio
             {
                 using var surfaceDrawing = new GdiDrawingContext(_bufferDc, dpi, client, _fontFamilies, this, _textProvider,
                     viewport: geometry.SurfaceBounds, captionRasterCache: _captionRasterCache);
-                UiFrameDrawing.DrawFrame(surfaceDrawing, geometry, chrome);
+                UiFrameDrawing.DrawFrame(surfaceDrawing, geometry, chrome, deferBorder: true);
             }
 
             using (var contentDrawing = new GdiDrawingContext(_bufferDc, dpi, client, _fontFamilies, this, _textProvider,
@@ -265,6 +284,12 @@ internal sealed class GdiRenderSession : IUiRenderSession, IUiDirectRenderSessio
                     geometry.ContentOffsetX, geometry.ContentOffsetY, geometry.FullContentBounds);
                 diagnosticsFooter.DrawFooter(footerDrawing, geometry.DiagnosticsContentBounds, geometry.FullContentBounds);
             }
+            if (geometry.Frame is { } finalFrame)
+            {
+                using var borderDrawing = new GdiDrawingContext(_bufferDc, dpi, client, _fontFamilies, this, _textProvider,
+                    viewport: geometry.SurfaceBounds, captionRasterCache: _captionRasterCache);
+                UiFrameDrawing.DrawFinalFrameBorder(borderDrawing, geometry, finalFrame);
+            }
         }
         catch (Exception error) { drawingFailure = error; }
         finally
@@ -282,7 +307,7 @@ internal sealed class GdiRenderSession : IUiRenderSession, IUiDirectRenderSessio
             _lastCaretFrame = null;
             throw new Win32Exception(Marshal.GetLastPInvokeError(), "BitBlt failed while presenting a buffered GDI frame.");
         }
-        _lastCaretFrame = nextCaretFrame;
+        _lastCaretFrame = nextCaretFrame is { } current && current.State.IsCurrent ? current : null;
         return true;
     }
 
@@ -290,6 +315,7 @@ internal sealed class GdiRenderSession : IUiRenderSession, IUiDirectRenderSessio
         IUiDirectDrawing? direct, UiGeometrySnapshot geometry, int width, int height, uint dpi)
     {
         if (frame is not ControlFrame controls || overlay is not null || direct is not null || controls.HasActiveTransitions ||
+            controls.Controls.Any(control => control.Origin is UiElement element && element.HasCustomContentDrawing) ||
             geometry.Frame is not null || geometry.DiagnosticsFooter is not null || geometry.StatusBarHeight != 0 ||
             geometry.StatusBarWidth != 0 || geometry.ContentOffsetX != 0 || geometry.ContentOffsetY != 0)
             return null;
@@ -307,70 +333,30 @@ internal sealed class GdiRenderSession : IUiRenderSession, IUiDirectRenderSessio
             focusedTextBoxCount++;
         }
         if (focusedTextBoxCount != 1 || source is null || drawing is null ||
-            drawing.Text.Length == 0 ||
-            drawing.Anchor != drawing.Caret || drawing.Geometry is not { Lines.Count: 1 } textGeometry ||
             !double.IsFinite(geometry.Public.Scale) || geometry.Public.Scale <= 0)
             return null;
 
-        CaretDamageCandidate? candidate = controls.CaretDamage;
-        if (candidate is { } requested &&
-            (requested.VisualSerial != controls.VisualSerial || !ReferenceEquals(requested.Control, source) ||
-             requested.AttachmentVersion != source.AttachmentVersion || requested.NewCaret != drawing.Caret ||
-             requested.OldCaret == requested.NewCaret || source.IsDisposed || !source.IsAttached ||
-             source.Caret != requested.NewCaret)) return null;
-
-        return new TextBoxCaretFrame(width, height, dpi, controls.VisualSerial, source, source.AttachmentVersion, candidate,
-            drawing.Text, drawing.Placeholder, drawing.HasFocus, drawing.Foreground,
-            drawing.FontSize, drawing.BackgroundColor, drawing.FontFamily, drawing.FontWeight, drawing.DrawFrame,
-            drawing.ScrollX, textGeometry, drawing.Alignment, control.Bounds, control.ContentBounds, control.Clip,
-            drawing.Caret, textGeometry.TryLocate(drawing.Caret, out _, out double caretX, out _, out _) ? caretX : double.NaN);
+        if (!drawing.TryCaptureCaretDamageState(source, control, controls.VisualSerial, controls.CaretDamage,
+                out TextBoxCaretDamageState state))
+            return null;
+        return new TextBoxCaretFrame(width, height, dpi, state);
     }
 
     private static NativeMethods.Rect? TryGetCaretDamage(TextBoxCaretFrame? previous, TextBoxCaretFrame? current)
     {
-        if (previous is not { } old || current is not { } next || next.Candidate is not { } candidate ||
-            next.VisualSerial != unchecked(old.VisualSerial + 1) || candidate.VisualSerial != next.VisualSerial ||
-            !ReferenceEquals(old.Control, next.Control) || candidate.Control != next.Control ||
-            old.AttachmentVersion != next.AttachmentVersion || candidate.AttachmentVersion != next.AttachmentVersion ||
-            candidate.OldCaret != old.Caret || candidate.NewCaret != next.Caret || old.Caret == next.Caret ||
-            old.Dpi != next.Dpi ||
-            old.Width != next.Width || old.Height != next.Height || old.Text != next.Text || old.Placeholder != next.Placeholder ||
-            old.HasFocus != next.HasFocus || old.Foreground != next.Foreground || old.FontSize != next.FontSize ||
-            old.BackgroundColor != next.BackgroundColor || old.FontFamily != next.FontFamily || old.FontWeight != next.FontWeight ||
-            old.DrawFrame != next.DrawFrame || old.ScrollX != next.ScrollX || !ReferenceEquals(old.Geometry, next.Geometry) ||
-            old.Alignment != next.Alignment || old.Bounds != next.Bounds || old.ContentBounds != next.ContentBounds ||
-            old.Clip != next.Clip || !double.IsFinite(old.CaretX) || !double.IsFinite(next.CaretX) || next.Dpi == 0)
+        if (previous is not { } old || current is not { } next || old.Dpi != next.Dpi ||
+            old.Width != next.Width || old.Height != next.Height || next.Dpi == 0 ||
+            !old.State.TryGetDamage(next.State, next.Dpi / 96d, out LogicalBounds logicalDamage))
             return null;
 
         double effectiveScale = next.Dpi / 96d;
-        LogicalBounds oldCaret = GetCaretInk(old, effectiveScale), newCaret = GetCaretInk(next, effectiveScale);
-        double left = Math.Min(oldCaret.X, newCaret.X), top = Math.Min(oldCaret.Y, newCaret.Y);
-        double right = Math.Max(oldCaret.Right, newCaret.Right), bottom = Math.Max(oldCaret.Bottom, newCaret.Bottom);
-        LogicalBounds union = new LogicalBounds(left, top, right - left, bottom - top)
-            .Intersect(new LogicalBounds(next.Bounds.X + next.ContentBounds.X, next.Bounds.Y + next.ContentBounds.Y,
-                next.ContentBounds.Width, next.ContentBounds.Height)).Intersect(next.Clip);
-        if (!double.IsFinite(union.X) || union.Width <= 0 || union.Height <= 0) return null;
         return new NativeMethods.Rect
         {
-            Left = Math.Clamp(OutwardPixelEdge(union.X, effectiveScale, lower: true), 0, next.Width),
-            Top = Math.Clamp(OutwardPixelEdge(union.Y, effectiveScale, lower: true), 0, next.Height),
-            Right = Math.Clamp(OutwardPixelEdge(union.Right, effectiveScale, lower: false), 0, next.Width),
-            Bottom = Math.Clamp(OutwardPixelEdge(union.Bottom, effectiveScale, lower: false), 0, next.Height)
+            Left = Math.Clamp(OutwardPixelEdge(logicalDamage.X, effectiveScale, lower: true), 0, next.Width),
+            Top = Math.Clamp(OutwardPixelEdge(logicalDamage.Y, effectiveScale, lower: true), 0, next.Height),
+            Right = Math.Clamp(OutwardPixelEdge(logicalDamage.Right, effectiveScale, lower: false), 0, next.Width),
+            Bottom = Math.Clamp(OutwardPixelEdge(logicalDamage.Bottom, effectiveScale, lower: false), 0, next.Height)
         };
-    }
-
-    private static LogicalBounds GetCaretInk(TextBoxCaretFrame frame, double scale)
-    {
-        double width = frame.ContentBounds.Width, height = frame.ContentBounds.Height;
-        double inset = frame.DrawFrame ? Math.Min(4, width / 2) : 0;
-        double edge = frame.DrawFrame ? Math.Min(1, Math.Min(width, height)) : 0;
-        var content = new LogicalBounds(inset, edge, Math.Max(0, width - 2 * inset), Math.Max(0, height - 2 * edge));
-        double offset = TextBoxDrawing.GetTextOriginOffset(frame.Geometry.ContentWidth, content.Width, frame.Alignment);
-        double caretWidth = Math.Min(1d / scale, content.Width);
-        double localX = Math.Clamp(frame.CaretX - (frame.ScrollX - offset), 0, Math.Max(0, content.Width - caretWidth));
-        return new LogicalBounds(frame.Bounds.X + frame.ContentBounds.X + content.X + localX,
-            frame.Bounds.Y + frame.ContentBounds.Y + content.Y,
-            caretWidth, Math.Min(frame.Geometry.LineHeight, content.Height));
     }
 
     private int DrawCaretDamage(ControlFrame frame, UiGeometrySnapshot geometry, NativeMethods.Rect damage,
@@ -416,11 +402,7 @@ internal sealed class GdiRenderSession : IUiRenderSession, IUiDirectRenderSessio
         return checked((int)Math.Clamp(rounded, int.MinValue, int.MaxValue));
     }
 
-    private sealed record TextBoxCaretFrame(int Width, int Height, uint Dpi, long VisualSerial, TextBox Control,
-        long AttachmentVersion, CaretDamageCandidate? Candidate, string Text, string Placeholder, bool HasFocus,
-        RgbColor Foreground, double FontSize, RgbaColor? BackgroundColor, string? FontFamily, FontWeight FontWeight,
-        bool DrawFrame, double ScrollX, TextEditorGeometry Geometry, TextAlignment Alignment, LogicalBounds Bounds,
-        LogicalBounds ContentBounds, LogicalBounds Clip, int Caret, double CaretX);
+    private sealed record TextBoxCaretFrame(int Width, int Height, uint Dpi, TextBoxCaretDamageState State);
 
     private void EnsureBuffer(nint paintDc, int width, int height)
     {

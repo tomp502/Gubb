@@ -187,9 +187,9 @@ internal sealed class PaintApplication : IDisposable
             };
             prepared = CompiledUiLoader.PrepareForRoot(_root, description, handlers);
             _prepared = prepared;
-            _root.SetThemeStyleSheets([SuppliedThemes.WinFormsLight]);
+            _root.SetThemeStyleSheets([SuppliedThemes.GubbLight]);
             _root.SetStyleSheets([prepared.StyleSheet]);
-            _root.Add(prepared.Instance);
+            _root.AddChild(prepared.Instance);
 
             UiInstance ui = prepared.Instance;
             _ = ui.Find<Button>("pencil")
@@ -234,7 +234,7 @@ internal sealed class PaintApplication : IDisposable
                     _tool = PaintTool.Pencil;
                     RefreshSelection();
                 };
-                paletteSlot.Add(swatch.Button);
+                paletteSlot.AddChild(swatch.Button);
             }
 
             _widthSlider.SetRange(1, 24);
@@ -260,7 +260,7 @@ internal sealed class PaintApplication : IDisposable
             _canvas.PointerMoved += OnPointerMoved;
             _canvas.PointerReleased += OnPointerReleased;
             _canvas.PointerCancelled += OnPointerCancelled;
-            canvasFrame.Add(_canvas.Element);
+            canvasFrame.AddChild(_canvas.Element);
             _canvas.MarkAddedToTree();
 
             _status.Text = "Ready · 512 × 384 canvas";

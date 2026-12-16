@@ -1,5 +1,7 @@
 using System.Reflection;
+using Gubb.Compilation;
 using Gubb.Controls;
+using Gubb.Drawing;
 using Gubb.Hosting;
 using Gubb.Layout;
 using Gubb.Ui;
@@ -69,9 +71,145 @@ public sealed class SampleComponentAcceptanceTests
         });
     }
 
+    [Test]
+    public void IndicatorButtonUsesNormalEnterActivationAndDoesNotRestoreSupersededFocus()
+    {
+        Assembly assembly = Assembly.Load("Gubb.CustomControls");
+        Type indicatorType = assembly.GetType("Gubb.CustomControls.IndicatorButton", throwOnError: true)!;
+        var indicator = (CustomControl)Activator.CreateInstance(indicatorType)!;
+        var peer = new Button("peer") { IsTabStop = true };
+        Place(indicator, 0, 0, 40, 32);
+        Place(peer, 50, 0, 60, 32);
+        var root = new UiRoot();
+        root.AddChild(indicator);
+        root.AddChild(peer);
+        var coordinator = new ControlCoordinator(root, static () => { });
+        using (coordinator)
+        {
+            coordinator.SetKeyboardFocus(true);
+            coordinator.Update(new LogicalBounds(0, 0, 140, 48));
+            Assert.That(coordinator.SetKeyboardTarget(indicator), Is.True);
+            int activations = 0;
+            indicator.Activated += (_, _) => activations++;
+            PropertyInfo isOnProperty = indicatorType.GetProperty("IsOn", BindingFlags.Instance | BindingFlags.Public)!;
+
+            Assert.That(coordinator.HandleFocusedKey(EditorKey.Enter, repeat: false, shift: false,
+                control: false, alt: false, super: false, shortcut: false), Is.True);
+            Assert.That((bool)isOnProperty.GetValue(indicator)!, Is.True);
+            Assert.That(activations, Is.EqualTo(1));
+
+            Assert.That(coordinator.HandleFocusedKey(EditorKey.Enter, repeat: true, shift: false,
+                control: false, alt: false, super: false, shortcut: false), Is.True);
+            Assert.That((bool)isOnProperty.GetValue(indicator)!, Is.True);
+            Assert.That(activations, Is.EqualTo(1));
+
+            foreach (var modifiers in new[]
+            {
+                (Shift: true, Control: false, Alt: false, Super: false),
+                (Shift: false, Control: true, Alt: false, Super: false),
+                (Shift: false, Control: false, Alt: true, Super: false),
+                (Shift: false, Control: false, Alt: false, Super: true)
+            })
+            {
+                Assert.That(coordinator.HandleFocusedKey(EditorKey.Enter, repeat: false,
+                    shift: modifiers.Shift, control: modifiers.Control, alt: modifiers.Alt,
+                    super: modifiers.Super, shortcut: false), Is.False);
+                Assert.That((bool)isOnProperty.GetValue(indicator)!, Is.True);
+                Assert.That(activations, Is.EqualTo(1));
+            }
+
+            int focusChangingActivations = 0;
+            indicator.Activated += (_, _) =>
+            {
+                focusChangingActivations++;
+                Assert.That(coordinator.SetKeyboardTarget(peer), Is.True);
+            };
+            Assert.That(coordinator.HandleFocusedKey(EditorKey.Enter, repeat: false, shift: false,
+                control: false, alt: false, super: false, shortcut: false), Is.True);
+            Assert.That((bool)isOnProperty.GetValue(indicator)!, Is.False);
+            Assert.That(activations, Is.EqualTo(2));
+            Assert.That(focusChangingActivations, Is.EqualTo(1));
+            Assert.That(coordinator.TestingFocusedControl, Is.SameAs(peer));
+
+            indicator.IsEnabled = false;
+            Assert.That(coordinator.SetKeyboardTarget(indicator), Is.False);
+            Assert.That(coordinator.HandleFocusedKey(EditorKey.Enter, repeat: false, shift: false,
+                control: false, alt: false, super: false, shortcut: false), Is.False);
+            Assert.That((bool)isOnProperty.GetValue(indicator)!, Is.False);
+            Assert.That(activations, Is.EqualTo(2));
+
+            indicator.IsEnabled = true;
+            Assert.That(root.RemoveChild(indicator), Is.True);
+            Assert.That(coordinator.SetKeyboardTarget(indicator), Is.False);
+            Assert.That(coordinator.HandleFocusedKey(EditorKey.Enter, repeat: false, shift: false,
+                control: false, alt: false, super: false, shortcut: false), Is.False);
+            Assert.That((bool)isOnProperty.GetValue(indicator)!, Is.False);
+            Assert.That(activations, Is.EqualTo(2));
+        }
+    }
+
+    [Test]
+    public void External_derived_button_and_editor_factories_keep_authored_kind_metadata_and_events()
+    {
+        Assembly assembly = Assembly.Load("Gubb.CustomControls");
+        Type factoriesType = assembly.GetType("Gubb.CustomControls.ControlExtensionFactories", throwOnError: true)!;
+        MethodInfo register = factoriesType.GetMethod("Register", BindingFlags.Public | BindingFlags.Static)!;
+        var registry = CompiledUiRegistry.CreateDefault();
+        Assert.That(register.Invoke(null, [registry]), Is.SameAs(registry));
+
+        var description = new CompiledUiDescription(
+        [
+            new CompiledNodeDefinition("element", tag: "form",
+                content: [CompiledContent.Child(1), CompiledContent.Child(2), CompiledContent.Child(3)]),
+            new CompiledNodeDefinition("button", id: "save", tag: "button", classes: ["primary"],
+                content: [CompiledContent.TextRun("Save")], events: [new("Click", "save-click")]),
+            new CompiledNodeDefinition("button", id: "cancel", tag: "button",
+                content: [CompiledContent.TextRun("Cancel")]),
+            new CompiledNodeDefinition("textarea", id: "notes", tag: "textarea",
+                properties: [new("text", CompiledValue.From("draft")), new("word-wrap", CompiledValue.From(true))])
+        ]);
+        var eventOrder = new List<string>();
+        using PreparedUi prepared = CompiledUiLoader.Prepare(description,
+            new Dictionary<string, EventHandler>
+            {
+                ["save-click"] = (_, _) => eventOrder.Add("authored-click")
+            }, registry);
+
+        Button save = prepared.Instance.Find<Button>("save")!;
+        Button cancel = prepared.Instance.Find<Button>("cancel")!;
+        TextEditor editor = prepared.Instance.Find<TextEditor>("notes")!;
+        Assert.That(save.GetType().FullName, Is.EqualTo("Gubb.CustomControls.NotifyingButton"));
+        Assert.That(cancel.GetType(), Is.EqualTo(save.GetType()));
+        Assert.That(cancel, Is.Not.SameAs(save), "Each authored node receives a fresh derived control.");
+        Assert.That(save.TestingControlKind, Is.EqualTo("Button"),
+            "Typed automation retains the registered stock kind for a derived Button.");
+        Assert.That(editor.GetType().FullName, Is.EqualTo("Gubb.CustomControls.ViewportLabelEditor"));
+        Assert.That(editor.TestingControlKind, Is.EqualTo("TextEditor"));
+        Assert.That((save.Id, save.Tag, save.Classes.Single(), save.Caption, save.IsEnabled, save.IsTabStop),
+            Is.EqualTo(("save", "button", "primary", "Save", true, true)));
+        Assert.That((editor.Id, editor.Tag, editor.Text, editor.WordWrap),
+            Is.EqualTo(("notes", "textarea", "draft", true)));
+
+        EventInfo afterClick = save.GetType().GetEvent("AfterClick", BindingFlags.Instance | BindingFlags.Public)!;
+        EventHandler derivedNotification = (_, _) => eventOrder.Add("derived-after");
+        afterClick.AddEventHandler(save, derivedNotification);
+        save.DispatchClick();
+        Assert.That(eventOrder, Is.EqualTo(["authored-click", "derived-after"]));
+    }
+
+    private static void Place(Control control, double x, double y, double width, double height)
+    {
+        control.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        control.LocalStyle.Set(LayoutProperties.Position, PositionMode.Absolute);
+        control.LocalStyle.Set(LayoutProperties.Left, LayoutInset.Pixels(x));
+        control.LocalStyle.Set(LayoutProperties.Top, LayoutInset.Pixels(y));
+        control.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(width));
+        control.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(height));
+    }
+
     private static void AssertPlaced(UiRoot root, UiElement element)
     {
-        Assert.That(root.TryGetLayout(element, out LayoutBox box), Is.True, $"{element.Id} must receive initial layout.");
+        Assert.That(root.TryGetLayoutBounds(element, out LayoutBox box), Is.True, $"{element.Id} must receive initial layout.");
         Assert.That(box.BorderBox.Width, Is.GreaterThan(0));
         Assert.That(box.BorderBox.Height, Is.GreaterThan(0));
     }

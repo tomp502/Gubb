@@ -1,0 +1,2513 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark light">
+    <script src="../theme.js"></script>
+    <title>Class UiBinding — Gubb API</title>
+    <link rel="stylesheet" href="styles/docfx.css">
+    <link rel="stylesheet" href="../docs.css">
+    <link rel="stylesheet" href="../code.css">
+    <link rel="stylesheet" href="styles/gubb-api.css">
+    <meta property="docfx:navrel" content="toc.html">
+    <meta property="docfx:tocrel" content="toc.html">
+  <meta property="docfx:rel" content="">
+  
+  </head>
+  <body class="api-reference" data-spy="scroll" data-target="#affix" data-offset="120">
+    <a class="skip-link" href="#content">Skip to content</a>
+    <header class="site-header"><a class="brand" href="../index.html">Gubb 0.8.1</a></header>
+    <div class="docs-layout">
+      <div class="api-sidebar">
+        <div class="api-search">
+          <form role="search" id="search">
+            <label for="search-query">Search API</label>
+            <input type="search" id="search-query" autocomplete="off" placeholder="Search API">
+          </form>
+          <div id="search-results" class="api-search-results" aria-label="API search results">
+            <div class="search-list">Search Results for <span></span></div>
+            <div class="sr-items" role="region" aria-label="Search results" aria-live="polite" tabindex="0"><p class="api-search-loading">Loading search index…</p></div>
+            <ul id="pagination" data-first="First" data-prev="Previous" data-next="Next" data-last="Last"></ul>
+          </div>
+        </div>
+        <nav class="docs-nav" aria-label="Documentation">
+          <a href="../index.html">Docs home</a>
+          <a href="index.html" aria-current="page">API reference</a>
+          <details class="api-type-menu">
+            <summary>Browse API types</summary>
+            <div class="sidenav hide-when-search" id="sidetoggle">
+              <div id="sidetoc"></div>
+            </div>
+          </details>
+          <details class="guide-menu" open>
+            <summary>Guides</summary>
+            <details class="guide-group">
+              <summary>Get started</summary>
+              <a href="../first-application.html">Your first Gubb app</a>
+              <a href="../form-authoring.html">Three ways to build a form</a>
+              <a href="../layout.html">Let the form resize</a>
+              <a href="../settings-form.html">Settings form</a>
+              <a href="../calculator.html">Calculator</a>
+              <a href="../build-and-distribute.html">Build and distribute</a>
+            </details>
+            <details class="guide-group">
+              <summary>Basics</summary>
+              <a href="../button.html">Button</a>
+              <a href="../label.html">Label</a>
+              <a href="../link-label.html">LinkLabel</a>
+              <a href="../check-box.html">CheckBox</a>
+              <a href="../radio-button.html">RadioButton</a>
+              <a href="../toggle-button.html">ToggleButton</a>
+            </details>
+            <details class="guide-group">
+              <summary>Text &amp; input</summary>
+              <a href="../text-box.html">TextBox</a>
+              <a href="../text-editor.html">TextEditor</a>
+              <a href="../numeric-up-down.html">NumericUpDown</a>
+              <a href="../domain-up-down.html">DomainUpDown</a>
+              <a href="../combo-box.html">ComboBox</a>
+              <a href="../drop-down-list.html">DropDownList</a>
+              <a href="../date-picker.html">DatePicker</a>
+              <a href="../calendar.html">Calendar</a>
+              <a href="../time-picker.html">TimePicker</a>
+              <a href="../colour-field.html">ColourField</a>
+              <a href="../colour-picker.html">ColourPicker</a>
+              <a href="../slider.html">Slider</a>
+            </details>
+            <details class="guide-group">
+              <summary>Lists &amp; data</summary>
+              <a href="../list-box.html">ListBox</a>
+              <a href="../list-view.html">ListView</a>
+              <a href="../tree-view.html">TreeView</a>
+              <a href="../data-grid.html">DataGrid</a>
+              <a href="../property-grid.html">PropertyGrid</a>
+            </details>
+            <details class="guide-group">
+              <summary>Display &amp; commands</summary>
+              <a href="../progress-bar.html">ProgressBar</a>
+              <a href="../image.html">Image</a>
+              <a href="../rectangle.html">Rectangle</a>
+              <a href="../rich-text-view.html">RichTextView</a>
+              <a href="../tool-bar.html">ToolBar</a>
+              <a href="../status-bar.html">StatusBar</a>
+              <a href="../bar-chart.html">BarChart</a>
+            </details>
+            <details class="guide-group">
+              <summary>Containers &amp; custom views</summary>
+              <a href="../tab-view.html">TabView</a>
+              <a href="../group-box.html">GroupBox</a>
+              <a href="../expander.html">Expander</a>
+              <a href="../split-container.html">SplitContainer</a>
+              <a href="../scroll-panel.html">ScrollPanel</a>
+              <a href="../scroll-bar.html">ScrollBar</a>
+              <a href="../scroll-viewport.html">ScrollViewport</a>
+              <a href="../custom-control.html">CustomControl</a>
+              <a href="../ui-file-browser.html">UiFileBrowser</a>
+              <a href="../ui-preview.html">UiPreview</a>
+              <a href="../vulkan-canvas-control.html">VulkanCanvasControl</a>
+              <a href="../hosted-vulkan-control.html">HostedVulkanControl</a>
+            </details>
+            <details class="guide-group">
+              <summary>Application guides</summary>
+              <a href="../components.html">Components</a>
+              <a href="../events.html">Events</a>
+              <a href="../binding.html">Binding</a>
+              <a href="../styling.html">Styling</a>
+              <a href="../themes-and-frames.html">Themes and frames</a>
+              <a href="../windows.html">Windows</a>
+              <a href="../designer.html">Designer</a>
+              <a href="../testing.html">Testing with UiPilot</a>
+              <a href="../recipes.html">Application recipes</a>
+              <a href="../compiled-format.html">Compiled form format</a>
+              <a href="../reference.html">Quick reference</a>
+            </details>
+          </details>
+          <a href="third-party-notices.html">Third-party notices</a>
+          <div id="navbar" class="docfx-navbar-contract" aria-hidden="true" style="display:none"><ul></ul></div>
+        </nav>
+      </div>
+      <main id="content" tabindex="-1" role="main">
+        <div class="api-page">
+          <div class="api-content-layout">
+            <details class="api-member-menu">
+              <summary>On this page</summary>
+              <nav class="bs-docs-sidebar" id="affix" aria-label="Members on this page">
+                <h5>In this article</h5>
+                <div></div>
+              </nav>
+            </details>
+            <div class="article"><article class="content wrap" id="_content" data-uid="Gubb.Controls.UiBinding">
+
+
+
+  <h1 id="Gubb_Controls_UiBinding" data-uid="Gubb.Controls.UiBinding" class="text-break">Class UiBinding</h1>
+  <div class="markdown level0 summary"><p>Creates explicit bindings between controls and notifying C# models.</p>
+</div>
+  <div class="markdown level0 conceptual"></div>
+  <div class="inheritance">
+    <h5>Inheritance</h5>
+    <div class="level0"><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object">object</a></div>
+    <div class="level1"><span class="xref">UiBinding</span></div>
+  </div>
+  <div class="inheritedMembers">
+    <h5>Inherited Members</h5>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals(system-object)">object.Equals(object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals(system-object-system-object)">object.Equals(object, object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.gethashcode">object.GetHashCode()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.gettype">object.GetType()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.memberwiseclone">object.MemberwiseClone()</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.referenceequals">object.ReferenceEquals(object, object)</a>
+    </div>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.tostring">object.ToString()</a>
+    </div>
+  </div>
+  <h6><strong>Namespace</strong>: <span class="xref">Gubb</span>.<a class="xref" href="Gubb.Controls.html">Controls</a></h6>
+  <h6><strong>Assembly</strong>: Gubb.dll</h6>
+  <h5 id="Gubb_Controls_UiBinding_syntax">Syntax</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static class UiBinding</code></pre>
+  </div>
+  <h5 id="Gubb_Controls_UiBinding_remarks"><strong>Remarks</strong></h5>
+  <div class="markdown level0 remarks"><p>Connection performs its initial model read and subscribes on the target's owner thread. A returned token removes the subscriptions when disposed. If setup fails, the binding attempts cleanup before throwing or invoking <code>onFault</code>. Later scalar or draft transfer failures do not disconnect an established binding automatically. The callback receives the original exception; it is rethrown when reporting and cleanup succeed, or aggregated with any cleanup or callback exception.</p>
+</div>
+  <h3 id="methods">Methods
+</h3>
+  <a id="Gubb_Controls_UiBinding_BindChecked_" data-uid="Gubb.Controls.UiBinding.BindChecked*"></a>
+  <h4 id="Gubb_Controls_UiBinding_BindChecked__1_Gubb_Controls_CheckBox___0_System_String_System_Func___0_System_Boolean__System_Action___0_System_Boolean__" data-uid="Gubb.Controls.UiBinding.BindChecked``1(Gubb.Controls.CheckBox,``0,System.String,System.Func{``0,System.Boolean},System.Action{``0,System.Boolean})">BindChecked&lt;TSource&gt;(CheckBox, TSource, string, Func&lt;TSource, bool&gt;, Action&lt;TSource, bool&gt;)</h4>
+  <div class="markdown level1 summary"><p>Binds <a class="xref" href="Gubb.Controls.CheckBox.html#Gubb_Controls_CheckBox_IsChecked">IsChecked</a> to a notifying Boolean property.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static IDisposable BindChecked&lt;TSource&gt;(CheckBox target, TSource source, string propertyName, Func&lt;TSource, bool&gt; getValue, Action&lt;TSource, bool&gt; setValue) where TSource : class, INotifyPropertyChanged</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.CheckBox.html">CheckBox</a></td>
+        <td><span class="parametername">target</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><span class="xref">TSource</span></td>
+        <td><span class="parametername">source</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">propertyName</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-2">Func</a>&lt;TSource, <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a>&gt;</td>
+        <td><span class="parametername">getValue</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.action-2">Action</a>&lt;TSource, <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a>&gt;</td>
+        <td><span class="parametername">setValue</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.idisposable">IDisposable</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="typeParameters">Type Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="parametername">TSource</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Controls_UiBinding_BindCheckedAttachment_" data-uid="Gubb.Controls.UiBinding.BindCheckedAttachment*"></a>
+  <h4 id="Gubb_Controls_UiBinding_BindCheckedAttachment__1_Gubb_Controls_CheckBox___0_System_String_System_Func___0_System_Boolean__System_Action___0_System_Boolean__" data-uid="Gubb.Controls.UiBinding.BindCheckedAttachment``1(Gubb.Controls.CheckBox,``0,System.String,System.Func{``0,System.Boolean},System.Action{``0,System.Boolean})">BindCheckedAttachment&lt;TSource&gt;(CheckBox, TSource, string, Func&lt;TSource, bool&gt;, Action&lt;TSource, bool&gt;)</h4>
+  <div class="markdown level1 summary"><p>Creates a replaceable checked-state binding with fault reporting.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static UiBindingAttachment&lt;TSource&gt; BindCheckedAttachment&lt;TSource&gt;(CheckBox target, TSource source, string propertyName, Func&lt;TSource, bool&gt; getValue, Action&lt;TSource, bool&gt; setValue) where TSource : class, INotifyPropertyChanged</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.CheckBox.html">CheckBox</a></td>
+        <td><span class="parametername">target</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><span class="xref">TSource</span></td>
+        <td><span class="parametername">source</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">propertyName</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-2">Func</a>&lt;TSource, <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a>&gt;</td>
+        <td><span class="parametername">getValue</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.action-2">Action</a>&lt;TSource, <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a>&gt;</td>
+        <td><span class="parametername">setValue</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.UiBindingAttachment-1.html">UiBindingAttachment</a>&lt;TSource&gt;</td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="typeParameters">Type Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="parametername">TSource</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Controls_UiBinding_BindCheckedAttachment_" data-uid="Gubb.Controls.UiBinding.BindCheckedAttachment*"></a>
+  <h4 id="Gubb_Controls_UiBinding_BindCheckedAttachment__1_Gubb_Controls_CheckBox___0_System_String_System_Func___0_System_Boolean__System_Action___0_System_Boolean__System_Action_Gubb_Controls_UiBindingFault__" data-uid="Gubb.Controls.UiBinding.BindCheckedAttachment``1(Gubb.Controls.CheckBox,``0,System.String,System.Func{``0,System.Boolean},System.Action{``0,System.Boolean},System.Action{Gubb.Controls.UiBindingFault})">BindCheckedAttachment&lt;TSource&gt;(CheckBox, TSource, string, Func&lt;TSource, bool&gt;, Action&lt;TSource, bool&gt;, Action&lt;UiBindingFault&gt;)</h4>
+  <div class="markdown level1 summary"><p>Creates a checked-state binding whose source can be explicitly replaced.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static UiBindingAttachment&lt;TSource&gt; BindCheckedAttachment&lt;TSource&gt;(CheckBox target, TSource source, string propertyName, Func&lt;TSource, bool&gt; getValue, Action&lt;TSource, bool&gt; setValue, Action&lt;UiBindingFault&gt; onFault) where TSource : class, INotifyPropertyChanged</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.CheckBox.html">CheckBox</a></td>
+        <td><span class="parametername">target</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><span class="xref">TSource</span></td>
+        <td><span class="parametername">source</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">propertyName</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-2">Func</a>&lt;TSource, <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a>&gt;</td>
+        <td><span class="parametername">getValue</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.action-2">Action</a>&lt;TSource, <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a>&gt;</td>
+        <td><span class="parametername">setValue</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.action-1">Action</a>&lt;<a class="xref" href="Gubb.Controls.UiBindingFault.html">UiBindingFault</a>&gt;</td>
+        <td><span class="parametername">onFault</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.UiBindingAttachment-1.html">UiBindingAttachment</a>&lt;TSource&gt;</td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="typeParameters">Type Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="parametername">TSource</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Controls_UiBinding_BindCheckedOwned_" data-uid="Gubb.Controls.UiBinding.BindCheckedOwned*"></a>
+  <h4 id="Gubb_Controls_UiBinding_BindCheckedOwned__1_Gubb_Controls_CheckBox___0_System_String_System_Func___0_System_Boolean__System_Action___0_System_Boolean__System_Func_System_Boolean__" data-uid="Gubb.Controls.UiBinding.BindCheckedOwned``1(Gubb.Controls.CheckBox,``0,System.String,System.Func{``0,System.Boolean},System.Action{``0,System.Boolean},System.Func{System.Boolean})">BindCheckedOwned&lt;TSource&gt;(CheckBox, TSource, string, Func&lt;TSource, bool&gt;, Action&lt;TSource, bool&gt;, Func&lt;bool&gt;)</h4>
+  <div class="markdown level1 summary"><p>Creates a checked-state binding guarded by its owning attachment generation.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">[EditorBrowsable(EditorBrowsableState.Never)]
+public static IDisposable BindCheckedOwned&lt;TSource&gt;(CheckBox target, TSource source, string propertyName, Func&lt;TSource, bool&gt; getValue, Action&lt;TSource, bool&gt; setValue, Func&lt;bool&gt; ownerCurrent) where TSource : class, INotifyPropertyChanged</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.CheckBox.html">CheckBox</a></td>
+        <td><span class="parametername">target</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><span class="xref">TSource</span></td>
+        <td><span class="parametername">source</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">propertyName</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-2">Func</a>&lt;TSource, <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a>&gt;</td>
+        <td><span class="parametername">getValue</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.action-2">Action</a>&lt;TSource, <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a>&gt;</td>
+        <td><span class="parametername">setValue</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-1">Func</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a>&gt;</td>
+        <td><span class="parametername">ownerCurrent</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.idisposable">IDisposable</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="typeParameters">Type Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="parametername">TSource</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Controls_UiBinding_BindCheckedOwned_" data-uid="Gubb.Controls.UiBinding.BindCheckedOwned*"></a>
+  <h4 id="Gubb_Controls_UiBinding_BindCheckedOwned__1_Gubb_Controls_CheckBox___0_System_String_System_Func___0_System_Boolean__System_Action___0_System_Boolean__System_Func_System_Boolean__System_Action_Gubb_Controls_UiBindingFault__" data-uid="Gubb.Controls.UiBinding.BindCheckedOwned``1(Gubb.Controls.CheckBox,``0,System.String,System.Func{``0,System.Boolean},System.Action{``0,System.Boolean},System.Func{System.Boolean},System.Action{Gubb.Controls.UiBindingFault})">BindCheckedOwned&lt;TSource&gt;(CheckBox, TSource, string, Func&lt;TSource, bool&gt;, Action&lt;TSource, bool&gt;, Func&lt;bool&gt;, Action&lt;UiBindingFault&gt;?)</h4>
+  <div class="markdown level1 summary"><p>Creates an attachment-managed checked-state binding with an optional operational fault callback.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">[EditorBrowsable(EditorBrowsableState.Never)]
+public static IDisposable BindCheckedOwned&lt;TSource&gt;(CheckBox target, TSource source, string propertyName, Func&lt;TSource, bool&gt; getValue, Action&lt;TSource, bool&gt; setValue, Func&lt;bool&gt; ownerCurrent, Action&lt;UiBindingFault&gt;? onFault) where TSource : class, INotifyPropertyChanged</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.CheckBox.html">CheckBox</a></td>
+        <td><span class="parametername">target</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><span class="xref">TSource</span></td>
+        <td><span class="parametername">source</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">propertyName</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-2">Func</a>&lt;TSource, <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a>&gt;</td>
+        <td><span class="parametername">getValue</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.action-2">Action</a>&lt;TSource, <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a>&gt;</td>
+        <td><span class="parametername">setValue</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-1">Func</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a>&gt;</td>
+        <td><span class="parametername">ownerCurrent</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.action-1">Action</a>&lt;<a class="xref" href="Gubb.Controls.UiBindingFault.html">UiBindingFault</a>&gt;</td>
+        <td><span class="parametername">onFault</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.idisposable">IDisposable</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="typeParameters">Type Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="parametername">TSource</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Controls_UiBinding_BindDraftText_" data-uid="Gubb.Controls.UiBinding.BindDraftText*"></a>
+  <h4 id="Gubb_Controls_UiBinding_BindDraftText__1_Gubb_Controls_TextBox___0_System_String_System_Func___0_System_String__System_Action___0_System_String__Gubb_Controls_UiTextDraftPolicy_" data-uid="Gubb.Controls.UiBinding.BindDraftText``1(Gubb.Controls.TextBox,``0,System.String,System.Func{``0,System.String},System.Action{``0,System.String},Gubb.Controls.UiTextDraftPolicy)">BindDraftText&lt;TSource&gt;(TextBox, TSource, string, Func&lt;TSource, string&gt;, Action&lt;TSource, string&gt;, UiTextDraftPolicy?)</h4>
+  <div class="markdown level1 summary"><p>Creates an opt-in staged text binding. User edits remain local until the returned token commits them.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static UiTextDraftBinding BindDraftText&lt;TSource&gt;(TextBox target, TSource source, string propertyName, Func&lt;TSource, string&gt; getValue, Action&lt;TSource, string&gt; setValue, UiTextDraftPolicy? policy = null) where TSource : class, INotifyPropertyChanged</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.TextBox.html">TextBox</a></td>
+        <td><span class="parametername">target</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><span class="xref">TSource</span></td>
+        <td><span class="parametername">source</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">propertyName</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-2">Func</a>&lt;TSource, <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a>&gt;</td>
+        <td><span class="parametername">getValue</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.action-2">Action</a>&lt;TSource, <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a>&gt;</td>
+        <td><span class="parametername">setValue</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.UiTextDraftPolicy.html">UiTextDraftPolicy</a></td>
+        <td><span class="parametername">policy</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.UiTextDraftBinding.html">UiTextDraftBinding</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="typeParameters">Type Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="parametername">TSource</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Controls_UiBinding_BindDraftText__1_Gubb_Controls_TextBox___0_System_String_System_Func___0_System_String__System_Action___0_System_String__Gubb_Controls_UiTextDraftPolicy__remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>The model is updated only by <a class="xref" href="Gubb.Controls.UiTextDraftBinding.html#Gubb_Controls_UiTextDraftBinding_TryCommit">TryCommit()</a>. A dirty draft refuses source replacement until committed or cancelled.</p>
+</div>
+  <a id="Gubb_Controls_UiBinding_BindDraftTextAttachment_" data-uid="Gubb.Controls.UiBinding.BindDraftTextAttachment*"></a>
+  <h4 id="Gubb_Controls_UiBinding_BindDraftTextAttachment__1_Gubb_Controls_TextBox___0_System_String_System_Func___0_System_String__System_Action___0_System_String__Gubb_Controls_UiTextDraftPolicy_" data-uid="Gubb.Controls.UiBinding.BindDraftTextAttachment``1(Gubb.Controls.TextBox,``0,System.String,System.Func{``0,System.String},System.Action{``0,System.String},Gubb.Controls.UiTextDraftPolicy)">BindDraftTextAttachment&lt;TSource&gt;(TextBox, TSource, string, Func&lt;TSource, string&gt;, Action&lt;TSource, string&gt;, UiTextDraftPolicy?)</h4>
+  <div class="markdown level1 summary"><p>Creates a staged text binding whose source can be explicitly replaced.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static UiBindingAttachment&lt;TSource&gt; BindDraftTextAttachment&lt;TSource&gt;(TextBox target, TSource source, string propertyName, Func&lt;TSource, string&gt; getValue, Action&lt;TSource, string&gt; setValue, UiTextDraftPolicy? policy = null) where TSource : class, INotifyPropertyChanged</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.TextBox.html">TextBox</a></td>
+        <td><span class="parametername">target</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><span class="xref">TSource</span></td>
+        <td><span class="parametername">source</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">propertyName</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-2">Func</a>&lt;TSource, <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a>&gt;</td>
+        <td><span class="parametername">getValue</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.action-2">Action</a>&lt;TSource, <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a>&gt;</td>
+        <td><span class="parametername">setValue</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.UiTextDraftPolicy.html">UiTextDraftPolicy</a></td>
+        <td><span class="parametername">policy</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.UiBindingAttachment-1.html">UiBindingAttachment</a>&lt;TSource&gt;</td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="typeParameters">Type Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="parametername">TSource</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Controls_UiBinding_BindDraftTextAttachment_" data-uid="Gubb.Controls.UiBinding.BindDraftTextAttachment*"></a>
+  <h4 id="Gubb_Controls_UiBinding_BindDraftTextAttachment__1_Gubb_Controls_TextBox___0_System_String_System_Func___0_System_String__System_Action___0_System_String__Gubb_Controls_UiTextDraftPolicy_System_Action_Gubb_Controls_UiBindingFault__" data-uid="Gubb.Controls.UiBinding.BindDraftTextAttachment``1(Gubb.Controls.TextBox,``0,System.String,System.Func{``0,System.String},System.Action{``0,System.String},Gubb.Controls.UiTextDraftPolicy,System.Action{Gubb.Controls.UiBindingFault})">BindDraftTextAttachment&lt;TSource&gt;(TextBox, TSource, string, Func&lt;TSource, string&gt;, Action&lt;TSource, string&gt;, UiTextDraftPolicy?, Action&lt;UiBindingFault&gt;)</h4>
+  <div class="markdown level1 summary"><p>Creates a replaceable staged text binding with fault reporting.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static UiBindingAttachment&lt;TSource&gt; BindDraftTextAttachment&lt;TSource&gt;(TextBox target, TSource source, string propertyName, Func&lt;TSource, string&gt; getValue, Action&lt;TSource, string&gt; setValue, UiTextDraftPolicy? policy, Action&lt;UiBindingFault&gt; onFault) where TSource : class, INotifyPropertyChanged</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.TextBox.html">TextBox</a></td>
+        <td><span class="parametername">target</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><span class="xref">TSource</span></td>
+        <td><span class="parametername">source</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">propertyName</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-2">Func</a>&lt;TSource, <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a>&gt;</td>
+        <td><span class="parametername">getValue</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.action-2">Action</a>&lt;TSource, <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a>&gt;</td>
+        <td><span class="parametername">setValue</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.UiTextDraftPolicy.html">UiTextDraftPolicy</a></td>
+        <td><span class="parametername">policy</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.action-1">Action</a>&lt;<a class="xref" href="Gubb.Controls.UiBindingFault.html">UiBindingFault</a>&gt;</td>
+        <td><span class="parametername">onFault</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.UiBindingAttachment-1.html">UiBindingAttachment</a>&lt;TSource&gt;</td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="typeParameters">Type Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="parametername">TSource</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Controls_UiBinding_BindDraftTextOwned_" data-uid="Gubb.Controls.UiBinding.BindDraftTextOwned*"></a>
+  <h4 id="Gubb_Controls_UiBinding_BindDraftTextOwned__1_Gubb_Controls_TextBox___0_System_String_System_Func___0_System_String__System_Action___0_System_String__Gubb_Controls_UiTextDraftPolicy_System_Func_System_Boolean__" data-uid="Gubb.Controls.UiBinding.BindDraftTextOwned``1(Gubb.Controls.TextBox,``0,System.String,System.Func{``0,System.String},System.Action{``0,System.String},Gubb.Controls.UiTextDraftPolicy,System.Func{System.Boolean})">BindDraftTextOwned&lt;TSource&gt;(TextBox, TSource, string, Func&lt;TSource, string&gt;, Action&lt;TSource, string&gt;, UiTextDraftPolicy?, Func&lt;bool&gt;)</h4>
+  <div class="markdown level1 summary"><p>Creates an attachment-managed draft text binding guarded by its replacement generation.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">[EditorBrowsable(EditorBrowsableState.Never)]
+public static UiTextDraftBinding BindDraftTextOwned&lt;TSource&gt;(TextBox target, TSource source, string propertyName, Func&lt;TSource, string&gt; getValue, Action&lt;TSource, string&gt; setValue, UiTextDraftPolicy? policy, Func&lt;bool&gt; ownerCurrent) where TSource : class, INotifyPropertyChanged</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.TextBox.html">TextBox</a></td>
+        <td><span class="parametername">target</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><span class="xref">TSource</span></td>
+        <td><span class="parametername">source</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">propertyName</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-2">Func</a>&lt;TSource, <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a>&gt;</td>
+        <td><span class="parametername">getValue</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.action-2">Action</a>&lt;TSource, <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a>&gt;</td>
+        <td><span class="parametername">setValue</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.UiTextDraftPolicy.html">UiTextDraftPolicy</a></td>
+        <td><span class="parametername">policy</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-1">Func</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a>&gt;</td>
+        <td><span class="parametername">ownerCurrent</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.UiTextDraftBinding.html">UiTextDraftBinding</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="typeParameters">Type Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="parametername">TSource</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Controls_UiBinding_BindDraftTextOwned_" data-uid="Gubb.Controls.UiBinding.BindDraftTextOwned*"></a>
+  <h4 id="Gubb_Controls_UiBinding_BindDraftTextOwned__1_Gubb_Controls_TextBox___0_System_String_System_Func___0_System_String__System_Action___0_System_String__Gubb_Controls_UiTextDraftPolicy_System_Func_System_Boolean__System_Action_Gubb_Controls_UiBindingFault__" data-uid="Gubb.Controls.UiBinding.BindDraftTextOwned``1(Gubb.Controls.TextBox,``0,System.String,System.Func{``0,System.String},System.Action{``0,System.String},Gubb.Controls.UiTextDraftPolicy,System.Func{System.Boolean},System.Action{Gubb.Controls.UiBindingFault})">BindDraftTextOwned&lt;TSource&gt;(TextBox, TSource, string, Func&lt;TSource, string&gt;, Action&lt;TSource, string&gt;, UiTextDraftPolicy?, Func&lt;bool&gt;, Action&lt;UiBindingFault&gt;?)</h4>
+  <div class="markdown level1 summary"><p>Creates an attachment-managed draft binding with an optional operational fault callback.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">[EditorBrowsable(EditorBrowsableState.Never)]
+public static UiTextDraftBinding BindDraftTextOwned&lt;TSource&gt;(TextBox target, TSource source, string propertyName, Func&lt;TSource, string&gt; getValue, Action&lt;TSource, string&gt; setValue, UiTextDraftPolicy? policy, Func&lt;bool&gt; ownerCurrent, Action&lt;UiBindingFault&gt;? onFault) where TSource : class, INotifyPropertyChanged</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.TextBox.html">TextBox</a></td>
+        <td><span class="parametername">target</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><span class="xref">TSource</span></td>
+        <td><span class="parametername">source</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">propertyName</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-2">Func</a>&lt;TSource, <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a>&gt;</td>
+        <td><span class="parametername">getValue</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.action-2">Action</a>&lt;TSource, <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a>&gt;</td>
+        <td><span class="parametername">setValue</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.UiTextDraftPolicy.html">UiTextDraftPolicy</a></td>
+        <td><span class="parametername">policy</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-1">Func</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a>&gt;</td>
+        <td><span class="parametername">ownerCurrent</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.action-1">Action</a>&lt;<a class="xref" href="Gubb.Controls.UiBindingFault.html">UiBindingFault</a>&gt;</td>
+        <td><span class="parametername">onFault</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.UiTextDraftBinding.html">UiTextDraftBinding</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="typeParameters">Type Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="parametername">TSource</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Controls_UiBinding_BindItems_" data-uid="Gubb.Controls.UiBinding.BindItems*"></a>
+  <h4 id="Gubb_Controls_UiBinding_BindItems__1_Gubb_Controls_ListBox_System_Collections_Generic_IReadOnlyList___0__System_Func___0_Gubb_Controls_ListItem__" data-uid="Gubb.Controls.UiBinding.BindItems``1(Gubb.Controls.ListBox,System.Collections.Generic.IReadOnlyList{``0},System.Func{``0,Gubb.Controls.ListItem})">BindItems&lt;TItem&gt;(ListBox, IReadOnlyList&lt;TItem&gt;, Func&lt;TItem, ListItem&gt;)</h4>
+  <div class="markdown level1 summary"><p>Projects collection structure into ListBox rows. Item property changes are not observed.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static IDisposable BindItems&lt;TItem&gt;(ListBox target, IReadOnlyList&lt;TItem&gt; source, Func&lt;TItem, ListItem&gt; createItem)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.ListBox.html">ListBox</a></td>
+        <td><span class="parametername">target</span></td>
+        <td><p>The ListBox whose rows are replaced.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1">IReadOnlyList</a>&lt;TItem&gt;</td>
+        <td><span class="parametername">source</span></td>
+        <td><p>The ordered collection to observe.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-2">Func</a>&lt;TItem, <a class="xref" href="Gubb.Controls.ListItem.html">ListItem</a>&gt;</td>
+        <td><span class="parametername">createItem</span></td>
+        <td><p>Creates a row for one item occurrence.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.idisposable">IDisposable</a></td>
+        <td><p>A token that removes the collection subscription and binding reservation. The current rows remain displayed after disposal.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="typeParameters">Type Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="parametername">TItem</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Controls_UiBinding_BindItems__1_Gubb_Controls_ListBox_System_Collections_Generic_IReadOnlyList___0__System_Func___0_Gubb_Controls_ListItem___remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>The source must also implement <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.specialized.inotifycollectionchanged">INotifyCollectionChanged</a>. Add and Replace create new rows, Move reuses the existing rows, and Remove drops the removed rows. Disposing the token removes the subscription and binding reservation but leaves the rows currently displayed in the ListBox.</p>
+</div>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p>A required argument is null.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentexception">ArgumentException</a></td>
+        <td><p><code class="paramref">source</code> does not implement <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.specialized.inotifycollectionchanged">INotifyCollectionChanged</a>.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Controls_UiBinding_BindItemText_" data-uid="Gubb.Controls.UiBinding.BindItemText*"></a>
+  <h4 id="Gubb_Controls_UiBinding_BindItemText__1_Gubb_Controls_ListBox_System_Collections_Generic_IReadOnlyList___0__System_String_System_Func___0_System_String__" data-uid="Gubb.Controls.UiBinding.BindItemText``1(Gubb.Controls.ListBox,System.Collections.Generic.IReadOnlyList{``0},System.String,System.Func{``0,System.String})">BindItemText&lt;TItem&gt;(ListBox, IReadOnlyList&lt;TItem&gt;, string, Func&lt;TItem, string&gt;)</h4>
+  <div class="markdown level1 summary"><p>Projects notifying item text into one row per collection occurrence.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static IDisposable BindItemText&lt;TItem&gt;(ListBox target, IReadOnlyList&lt;TItem&gt; source, string propertyName, Func&lt;TItem, string&gt; getText) where TItem : class, INotifyPropertyChanged</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.ListBox.html">ListBox</a></td>
+        <td><span class="parametername">target</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1">IReadOnlyList</a>&lt;TItem&gt;</td>
+        <td><span class="parametername">source</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">propertyName</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-2">Func</a>&lt;TItem, <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a>&gt;</td>
+        <td><span class="parametername">getText</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.idisposable">IDisposable</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="typeParameters">Type Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="parametername">TItem</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Controls_UiBinding_BindItemText__1_Gubb_Controls_ListBox_System_Collections_Generic_IReadOnlyList___0__System_String_System_Func___0_System_String___remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Add and Replace create new rows, Move reuses existing rows, and Remove drops the removed rows. Matching item property changes update each occurrence of that item. Disposing the token removes subscriptions and the binding reservation but leaves the current rows displayed.</p>
+</div>
+  <a id="Gubb_Controls_UiBinding_BindOneWay_" data-uid="Gubb.Controls.UiBinding.BindOneWay*"></a>
+  <h4 id="Gubb_Controls_UiBinding_BindOneWay__3___0___2_System_String_System_Func___2___1__System_Action___0___1__" data-uid="Gubb.Controls.UiBinding.BindOneWay``3(``0,``2,System.String,System.Func{``2,``1},System.Action{``0,``1})">BindOneWay&lt;TTarget, TValue, TSource&gt;(TTarget, TSource, string, Func&lt;TSource, TValue&gt;, Action&lt;TTarget, TValue&gt;)</h4>
+  <div class="markdown level1 summary"><p>Binds a notifying model property to a typed UI element property.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static IDisposable BindOneWay&lt;TTarget, TValue, TSource&gt;(TTarget target, TSource source, string propertyName, Func&lt;TSource, TValue&gt; getValue, Action&lt;TTarget, TValue&gt; setValue) where TTarget : UiElement where TSource : class, INotifyPropertyChanged</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="xref">TTarget</span></td>
+        <td><span class="parametername">target</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><span class="xref">TSource</span></td>
+        <td><span class="parametername">source</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">propertyName</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-2">Func</a>&lt;TSource, TValue&gt;</td>
+        <td><span class="parametername">getValue</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.action-2">Action</a>&lt;TTarget, TValue&gt;</td>
+        <td><span class="parametername">setValue</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.idisposable">IDisposable</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="typeParameters">Type Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="parametername">TTarget</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><span class="parametername">TValue</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><span class="parametername">TSource</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Controls_UiBinding_BindOneWayAttachment_" data-uid="Gubb.Controls.UiBinding.BindOneWayAttachment*"></a>
+  <h4 id="Gubb_Controls_UiBinding_BindOneWayAttachment__3___0___2_System_String_System_Func___2___1__System_Action___0___1__" data-uid="Gubb.Controls.UiBinding.BindOneWayAttachment``3(``0,``2,System.String,System.Func{``2,``1},System.Action{``0,``1})">BindOneWayAttachment&lt;TTarget, TValue, TSource&gt;(TTarget, TSource, string, Func&lt;TSource, TValue&gt;, Action&lt;TTarget, TValue&gt;)</h4>
+  <div class="markdown level1 summary"><p>Creates a replaceable typed one-way binding without fault reporting.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static UiBindingAttachment&lt;TSource&gt; BindOneWayAttachment&lt;TTarget, TValue, TSource&gt;(TTarget target, TSource source, string propertyName, Func&lt;TSource, TValue&gt; getValue, Action&lt;TTarget, TValue&gt; setValue) where TTarget : UiElement where TSource : class, INotifyPropertyChanged</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="xref">TTarget</span></td>
+        <td><span class="parametername">target</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><span class="xref">TSource</span></td>
+        <td><span class="parametername">source</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">propertyName</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-2">Func</a>&lt;TSource, TValue&gt;</td>
+        <td><span class="parametername">getValue</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.action-2">Action</a>&lt;TTarget, TValue&gt;</td>
+        <td><span class="parametername">setValue</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.UiBindingAttachment-1.html">UiBindingAttachment</a>&lt;TSource&gt;</td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="typeParameters">Type Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="parametername">TTarget</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><span class="parametername">TValue</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><span class="parametername">TSource</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Controls_UiBinding_BindOneWayAttachment_" data-uid="Gubb.Controls.UiBinding.BindOneWayAttachment*"></a>
+  <h4 id="Gubb_Controls_UiBinding_BindOneWayAttachment__3___0___2_System_String_System_Func___2___1__System_Action___0___1__System_Action_Gubb_Controls_UiBindingFault__" data-uid="Gubb.Controls.UiBinding.BindOneWayAttachment``3(``0,``2,System.String,System.Func{``2,``1},System.Action{``0,``1},System.Action{Gubb.Controls.UiBindingFault})">BindOneWayAttachment&lt;TTarget, TValue, TSource&gt;(TTarget, TSource, string, Func&lt;TSource, TValue&gt;, Action&lt;TTarget, TValue&gt;, Action&lt;UiBindingFault&gt;)</h4>
+  <div class="markdown level1 summary"><p>Creates a typed one-way binding whose source can be explicitly replaced and reports operational failures.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static UiBindingAttachment&lt;TSource&gt; BindOneWayAttachment&lt;TTarget, TValue, TSource&gt;(TTarget target, TSource source, string propertyName, Func&lt;TSource, TValue&gt; getValue, Action&lt;TTarget, TValue&gt; setValue, Action&lt;UiBindingFault&gt; onFault) where TTarget : UiElement where TSource : class, INotifyPropertyChanged</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="xref">TTarget</span></td>
+        <td><span class="parametername">target</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><span class="xref">TSource</span></td>
+        <td><span class="parametername">source</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">propertyName</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-2">Func</a>&lt;TSource, TValue&gt;</td>
+        <td><span class="parametername">getValue</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.action-2">Action</a>&lt;TTarget, TValue&gt;</td>
+        <td><span class="parametername">setValue</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.action-1">Action</a>&lt;<a class="xref" href="Gubb.Controls.UiBindingFault.html">UiBindingFault</a>&gt;</td>
+        <td><span class="parametername">onFault</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.UiBindingAttachment-1.html">UiBindingAttachment</a>&lt;TSource&gt;</td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="typeParameters">Type Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="parametername">TTarget</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><span class="parametername">TValue</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><span class="parametername">TSource</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Controls_UiBinding_BindOneWayOwned_" data-uid="Gubb.Controls.UiBinding.BindOneWayOwned*"></a>
+  <h4 id="Gubb_Controls_UiBinding_BindOneWayOwned__3___0___2_System_String_System_Func___2___1__System_Action___0___1__System_Func_System_Boolean__" data-uid="Gubb.Controls.UiBinding.BindOneWayOwned``3(``0,``2,System.String,System.Func{``2,``1},System.Action{``0,``1},System.Func{System.Boolean})">BindOneWayOwned&lt;TTarget, TValue, TSource&gt;(TTarget, TSource, string, Func&lt;TSource, TValue&gt;, Action&lt;TTarget, TValue&gt;, Func&lt;bool&gt;)</h4>
+  <div class="markdown level1 summary"><p>Creates a typed one-way binding guarded by its owning attachment generation.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">[EditorBrowsable(EditorBrowsableState.Never)]
+public static IDisposable BindOneWayOwned&lt;TTarget, TValue, TSource&gt;(TTarget target, TSource source, string propertyName, Func&lt;TSource, TValue&gt; getValue, Action&lt;TTarget, TValue&gt; setValue, Func&lt;bool&gt; ownerCurrent) where TTarget : UiElement where TSource : class, INotifyPropertyChanged</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="xref">TTarget</span></td>
+        <td><span class="parametername">target</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><span class="xref">TSource</span></td>
+        <td><span class="parametername">source</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">propertyName</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-2">Func</a>&lt;TSource, TValue&gt;</td>
+        <td><span class="parametername">getValue</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.action-2">Action</a>&lt;TTarget, TValue&gt;</td>
+        <td><span class="parametername">setValue</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-1">Func</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a>&gt;</td>
+        <td><span class="parametername">ownerCurrent</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.idisposable">IDisposable</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="typeParameters">Type Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="parametername">TTarget</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><span class="parametername">TValue</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><span class="parametername">TSource</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Controls_UiBinding_BindOneWayOwned_" data-uid="Gubb.Controls.UiBinding.BindOneWayOwned*"></a>
+  <h4 id="Gubb_Controls_UiBinding_BindOneWayOwned__3___0___2_System_String_System_Func___2___1__System_Action___0___1__System_Func_System_Boolean__System_Action_Gubb_Controls_UiBindingFault__" data-uid="Gubb.Controls.UiBinding.BindOneWayOwned``3(``0,``2,System.String,System.Func{``2,``1},System.Action{``0,``1},System.Func{System.Boolean},System.Action{Gubb.Controls.UiBindingFault})">BindOneWayOwned&lt;TTarget, TValue, TSource&gt;(TTarget, TSource, string, Func&lt;TSource, TValue&gt;, Action&lt;TTarget, TValue&gt;, Func&lt;bool&gt;, Action&lt;UiBindingFault&gt;?)</h4>
+  <div class="markdown level1 summary"><p>Creates an attachment-managed typed one-way binding with an optional operational fault callback.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">[EditorBrowsable(EditorBrowsableState.Never)]
+public static IDisposable BindOneWayOwned&lt;TTarget, TValue, TSource&gt;(TTarget target, TSource source, string propertyName, Func&lt;TSource, TValue&gt; getValue, Action&lt;TTarget, TValue&gt; setValue, Func&lt;bool&gt; ownerCurrent, Action&lt;UiBindingFault&gt;? onFault) where TTarget : UiElement where TSource : class, INotifyPropertyChanged</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="xref">TTarget</span></td>
+        <td><span class="parametername">target</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><span class="xref">TSource</span></td>
+        <td><span class="parametername">source</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">propertyName</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-2">Func</a>&lt;TSource, TValue&gt;</td>
+        <td><span class="parametername">getValue</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.action-2">Action</a>&lt;TTarget, TValue&gt;</td>
+        <td><span class="parametername">setValue</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-1">Func</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a>&gt;</td>
+        <td><span class="parametername">ownerCurrent</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.action-1">Action</a>&lt;<a class="xref" href="Gubb.Controls.UiBindingFault.html">UiBindingFault</a>&gt;</td>
+        <td><span class="parametername">onFault</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.idisposable">IDisposable</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="typeParameters">Type Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="parametername">TTarget</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><span class="parametername">TValue</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><span class="parametername">TSource</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Controls_UiBinding_BindText_" data-uid="Gubb.Controls.UiBinding.BindText*"></a>
+  <h4 id="Gubb_Controls_UiBinding_BindText__1_Gubb_Controls_TextBox___0_System_String_System_Func___0_System_String__System_Action___0_System_String__" data-uid="Gubb.Controls.UiBinding.BindText``1(Gubb.Controls.TextBox,``0,System.String,System.Func{``0,System.String},System.Action{``0,System.String})">BindText&lt;TSource&gt;(TextBox, TSource, string, Func&lt;TSource, string&gt;, Action&lt;TSource, string&gt;)</h4>
+  <div class="markdown level1 summary"><p>Binds <a class="xref" href="Gubb.Controls.TextBox.html#Gubb_Controls_TextBox_Text">Text</a> to a notifying string property in both directions.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static IDisposable BindText&lt;TSource&gt;(TextBox target, TSource source, string propertyName, Func&lt;TSource, string&gt; getValue, Action&lt;TSource, string&gt; setValue) where TSource : class, INotifyPropertyChanged</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.TextBox.html">TextBox</a></td>
+        <td><span class="parametername">target</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><span class="xref">TSource</span></td>
+        <td><span class="parametername">source</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">propertyName</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-2">Func</a>&lt;TSource, <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a>&gt;</td>
+        <td><span class="parametername">getValue</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.action-2">Action</a>&lt;TSource, <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a>&gt;</td>
+        <td><span class="parametername">setValue</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.idisposable">IDisposable</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="typeParameters">Type Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="parametername">TSource</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 id="Gubb_Controls_UiBinding_BindText__1_Gubb_Controls_TextBox___0_System_String_System_Func___0_System_String__System_Action___0_System_String___remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Connection reads the model value before returning. Later model notifications update the TextBox; user edits call the setter. Dispose the returned token to detach both directions.</p>
+</div>
+  <a id="Gubb_Controls_UiBinding_BindTextAttachment_" data-uid="Gubb.Controls.UiBinding.BindTextAttachment*"></a>
+  <h4 id="Gubb_Controls_UiBinding_BindTextAttachment__1_Gubb_Controls_TextBox___0_System_String_System_Func___0_System_String__System_Action___0_System_String__" data-uid="Gubb.Controls.UiBinding.BindTextAttachment``1(Gubb.Controls.TextBox,``0,System.String,System.Func{``0,System.String},System.Action{``0,System.String})">BindTextAttachment&lt;TSource&gt;(TextBox, TSource, string, Func&lt;TSource, string&gt;, Action&lt;TSource, string&gt;)</h4>
+  <div class="markdown level1 summary"><p>Creates a text binding whose source can be explicitly replaced.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static UiBindingAttachment&lt;TSource&gt; BindTextAttachment&lt;TSource&gt;(TextBox target, TSource source, string propertyName, Func&lt;TSource, string&gt; getValue, Action&lt;TSource, string&gt; setValue) where TSource : class, INotifyPropertyChanged</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.TextBox.html">TextBox</a></td>
+        <td><span class="parametername">target</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><span class="xref">TSource</span></td>
+        <td><span class="parametername">source</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">propertyName</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-2">Func</a>&lt;TSource, <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a>&gt;</td>
+        <td><span class="parametername">getValue</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.action-2">Action</a>&lt;TSource, <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a>&gt;</td>
+        <td><span class="parametername">setValue</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.UiBindingAttachment-1.html">UiBindingAttachment</a>&lt;TSource&gt;</td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="typeParameters">Type Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="parametername">TSource</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Controls_UiBinding_BindTextAttachment_" data-uid="Gubb.Controls.UiBinding.BindTextAttachment*"></a>
+  <h4 id="Gubb_Controls_UiBinding_BindTextAttachment__1_Gubb_Controls_TextBox___0_System_String_System_Func___0_System_String__System_Action___0_System_String__System_Action_Gubb_Controls_UiBindingFault__" data-uid="Gubb.Controls.UiBinding.BindTextAttachment``1(Gubb.Controls.TextBox,``0,System.String,System.Func{``0,System.String},System.Action{``0,System.String},System.Action{Gubb.Controls.UiBindingFault})">BindTextAttachment&lt;TSource&gt;(TextBox, TSource, string, Func&lt;TSource, string&gt;, Action&lt;TSource, string&gt;, Action&lt;UiBindingFault&gt;)</h4>
+  <div class="markdown level1 summary"><p>Creates a text binding whose source can be explicitly replaced and reports binding faults.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static UiBindingAttachment&lt;TSource&gt; BindTextAttachment&lt;TSource&gt;(TextBox target, TSource source, string propertyName, Func&lt;TSource, string&gt; getValue, Action&lt;TSource, string&gt; setValue, Action&lt;UiBindingFault&gt; onFault) where TSource : class, INotifyPropertyChanged</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.TextBox.html">TextBox</a></td>
+        <td><span class="parametername">target</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><span class="xref">TSource</span></td>
+        <td><span class="parametername">source</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">propertyName</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-2">Func</a>&lt;TSource, <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a>&gt;</td>
+        <td><span class="parametername">getValue</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.action-2">Action</a>&lt;TSource, <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a>&gt;</td>
+        <td><span class="parametername">setValue</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.action-1">Action</a>&lt;<a class="xref" href="Gubb.Controls.UiBindingFault.html">UiBindingFault</a>&gt;</td>
+        <td><span class="parametername">onFault</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.UiBindingAttachment-1.html">UiBindingAttachment</a>&lt;TSource&gt;</td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="typeParameters">Type Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="parametername">TSource</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Controls_UiBinding_BindTextOwned_" data-uid="Gubb.Controls.UiBinding.BindTextOwned*"></a>
+  <h4 id="Gubb_Controls_UiBinding_BindTextOwned__1_Gubb_Controls_TextBox___0_System_String_System_Func___0_System_String__System_Action___0_System_String__System_Func_System_Boolean__" data-uid="Gubb.Controls.UiBinding.BindTextOwned``1(Gubb.Controls.TextBox,``0,System.String,System.Func{``0,System.String},System.Action{``0,System.String},System.Func{System.Boolean})">BindTextOwned&lt;TSource&gt;(TextBox, TSource, string, Func&lt;TSource, string&gt;, Action&lt;TSource, string&gt;, Func&lt;bool&gt;)</h4>
+  <div class="markdown level1 summary"><p>Creates an attachment-managed text binding guarded by the current replacement generation.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">[EditorBrowsable(EditorBrowsableState.Never)]
+public static IDisposable BindTextOwned&lt;TSource&gt;(TextBox target, TSource source, string propertyName, Func&lt;TSource, string&gt; getValue, Action&lt;TSource, string&gt; setValue, Func&lt;bool&gt; ownerCurrent) where TSource : class, INotifyPropertyChanged</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.TextBox.html">TextBox</a></td>
+        <td><span class="parametername">target</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><span class="xref">TSource</span></td>
+        <td><span class="parametername">source</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">propertyName</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-2">Func</a>&lt;TSource, <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a>&gt;</td>
+        <td><span class="parametername">getValue</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.action-2">Action</a>&lt;TSource, <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a>&gt;</td>
+        <td><span class="parametername">setValue</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-1">Func</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a>&gt;</td>
+        <td><span class="parametername">ownerCurrent</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.idisposable">IDisposable</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="typeParameters">Type Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="parametername">TSource</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Controls_UiBinding_BindTextOwned_" data-uid="Gubb.Controls.UiBinding.BindTextOwned*"></a>
+  <h4 id="Gubb_Controls_UiBinding_BindTextOwned__1_Gubb_Controls_TextBox___0_System_String_System_Func___0_System_String__System_Action___0_System_String__System_Func_System_Boolean__System_Action_Gubb_Controls_UiBindingFault__" data-uid="Gubb.Controls.UiBinding.BindTextOwned``1(Gubb.Controls.TextBox,``0,System.String,System.Func{``0,System.String},System.Action{``0,System.String},System.Func{System.Boolean},System.Action{Gubb.Controls.UiBindingFault})">BindTextOwned&lt;TSource&gt;(TextBox, TSource, string, Func&lt;TSource, string&gt;, Action&lt;TSource, string&gt;, Func&lt;bool&gt;, Action&lt;UiBindingFault&gt;?)</h4>
+  <div class="markdown level1 summary"><p>Creates an attachment-managed text binding with an optional operational fault callback.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">[EditorBrowsable(EditorBrowsableState.Never)]
+public static IDisposable BindTextOwned&lt;TSource&gt;(TextBox target, TSource source, string propertyName, Func&lt;TSource, string&gt; getValue, Action&lt;TSource, string&gt; setValue, Func&lt;bool&gt; ownerCurrent, Action&lt;UiBindingFault&gt;? onFault) where TSource : class, INotifyPropertyChanged</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.TextBox.html">TextBox</a></td>
+        <td><span class="parametername">target</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><span class="xref">TSource</span></td>
+        <td><span class="parametername">source</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">propertyName</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-2">Func</a>&lt;TSource, <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a>&gt;</td>
+        <td><span class="parametername">getValue</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.action-2">Action</a>&lt;TSource, <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a>&gt;</td>
+        <td><span class="parametername">setValue</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-1">Func</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a>&gt;</td>
+        <td><span class="parametername">ownerCurrent</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.action-1">Action</a>&lt;<a class="xref" href="Gubb.Controls.UiBindingFault.html">UiBindingFault</a>&gt;</td>
+        <td><span class="parametername">onFault</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.idisposable">IDisposable</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="typeParameters">Type Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="parametername">TSource</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Controls_UiBinding_BindTwoWay_" data-uid="Gubb.Controls.UiBinding.BindTwoWay*"></a>
+  <h4 id="Gubb_Controls_UiBinding_BindTwoWay__3___0_Gubb_Controls_UiBindingProperty___0___1____2_System_String_System_Func___2___1__System_Action___2___1__" data-uid="Gubb.Controls.UiBinding.BindTwoWay``3(``0,Gubb.Controls.UiBindingProperty{``0,``1},``2,System.String,System.Func{``2,``1},System.Action{``2,``1})">BindTwoWay&lt;TTarget, TValue, TSource&gt;(TTarget, UiBindingProperty&lt;TTarget, TValue&gt;, TSource, string, Func&lt;TSource, TValue&gt;, Action&lt;TSource, TValue&gt;)</h4>
+  <div class="markdown level1 summary"><p>Binds one typed UI element property to a notifying model property in both directions.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static IDisposable BindTwoWay&lt;TTarget, TValue, TSource&gt;(TTarget target, UiBindingProperty&lt;TTarget, TValue&gt; targetProperty, TSource source, string propertyName, Func&lt;TSource, TValue&gt; getValue, Action&lt;TSource, TValue&gt; setValue) where TTarget : UiElement where TSource : class, INotifyPropertyChanged</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="xref">TTarget</span></td>
+        <td><span class="parametername">target</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.UiBindingProperty-2.html">UiBindingProperty</a>&lt;TTarget, TValue&gt;</td>
+        <td><span class="parametername">targetProperty</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><span class="xref">TSource</span></td>
+        <td><span class="parametername">source</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">propertyName</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-2">Func</a>&lt;TSource, TValue&gt;</td>
+        <td><span class="parametername">getValue</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.action-2">Action</a>&lt;TSource, TValue&gt;</td>
+        <td><span class="parametername">setValue</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.idisposable">IDisposable</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="typeParameters">Type Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="parametername">TTarget</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><span class="parametername">TValue</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><span class="parametername">TSource</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Controls_UiBinding_BindTwoWayAttachment_" data-uid="Gubb.Controls.UiBinding.BindTwoWayAttachment*"></a>
+  <h4 id="Gubb_Controls_UiBinding_BindTwoWayAttachment__3___0_Gubb_Controls_UiBindingProperty___0___1____2_System_String_System_Func___2___1__System_Action___2___1__" data-uid="Gubb.Controls.UiBinding.BindTwoWayAttachment``3(``0,Gubb.Controls.UiBindingProperty{``0,``1},``2,System.String,System.Func{``2,``1},System.Action{``2,``1})">BindTwoWayAttachment&lt;TTarget, TValue, TSource&gt;(TTarget, UiBindingProperty&lt;TTarget, TValue&gt;, TSource, string, Func&lt;TSource, TValue&gt;, Action&lt;TSource, TValue&gt;)</h4>
+  <div class="markdown level1 summary"><p>Creates a replaceable typed two-way binding without fault reporting.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static UiBindingAttachment&lt;TSource&gt; BindTwoWayAttachment&lt;TTarget, TValue, TSource&gt;(TTarget target, UiBindingProperty&lt;TTarget, TValue&gt; targetProperty, TSource source, string propertyName, Func&lt;TSource, TValue&gt; getValue, Action&lt;TSource, TValue&gt; setValue) where TTarget : UiElement where TSource : class, INotifyPropertyChanged</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="xref">TTarget</span></td>
+        <td><span class="parametername">target</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.UiBindingProperty-2.html">UiBindingProperty</a>&lt;TTarget, TValue&gt;</td>
+        <td><span class="parametername">targetProperty</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><span class="xref">TSource</span></td>
+        <td><span class="parametername">source</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">propertyName</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-2">Func</a>&lt;TSource, TValue&gt;</td>
+        <td><span class="parametername">getValue</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.action-2">Action</a>&lt;TSource, TValue&gt;</td>
+        <td><span class="parametername">setValue</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.UiBindingAttachment-1.html">UiBindingAttachment</a>&lt;TSource&gt;</td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="typeParameters">Type Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="parametername">TTarget</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><span class="parametername">TValue</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><span class="parametername">TSource</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Controls_UiBinding_BindTwoWayAttachment_" data-uid="Gubb.Controls.UiBinding.BindTwoWayAttachment*"></a>
+  <h4 id="Gubb_Controls_UiBinding_BindTwoWayAttachment__3___0_Gubb_Controls_UiBindingProperty___0___1____2_System_String_System_Func___2___1__System_Action___2___1__System_Action_Gubb_Controls_UiBindingFault__" data-uid="Gubb.Controls.UiBinding.BindTwoWayAttachment``3(``0,Gubb.Controls.UiBindingProperty{``0,``1},``2,System.String,System.Func{``2,``1},System.Action{``2,``1},System.Action{Gubb.Controls.UiBindingFault})">BindTwoWayAttachment&lt;TTarget, TValue, TSource&gt;(TTarget, UiBindingProperty&lt;TTarget, TValue&gt;, TSource, string, Func&lt;TSource, TValue&gt;, Action&lt;TSource, TValue&gt;, Action&lt;UiBindingFault&gt;)</h4>
+  <div class="markdown level1 summary"><p>Creates a typed two-way binding whose source can be explicitly replaced and reports operational failures.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public static UiBindingAttachment&lt;TSource&gt; BindTwoWayAttachment&lt;TTarget, TValue, TSource&gt;(TTarget target, UiBindingProperty&lt;TTarget, TValue&gt; targetProperty, TSource source, string propertyName, Func&lt;TSource, TValue&gt; getValue, Action&lt;TSource, TValue&gt; setValue, Action&lt;UiBindingFault&gt; onFault) where TTarget : UiElement where TSource : class, INotifyPropertyChanged</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="xref">TTarget</span></td>
+        <td><span class="parametername">target</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.UiBindingProperty-2.html">UiBindingProperty</a>&lt;TTarget, TValue&gt;</td>
+        <td><span class="parametername">targetProperty</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><span class="xref">TSource</span></td>
+        <td><span class="parametername">source</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">propertyName</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-2">Func</a>&lt;TSource, TValue&gt;</td>
+        <td><span class="parametername">getValue</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.action-2">Action</a>&lt;TSource, TValue&gt;</td>
+        <td><span class="parametername">setValue</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.action-1">Action</a>&lt;<a class="xref" href="Gubb.Controls.UiBindingFault.html">UiBindingFault</a>&gt;</td>
+        <td><span class="parametername">onFault</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.UiBindingAttachment-1.html">UiBindingAttachment</a>&lt;TSource&gt;</td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="typeParameters">Type Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="parametername">TTarget</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><span class="parametername">TValue</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><span class="parametername">TSource</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Controls_UiBinding_BindTwoWayOwned_" data-uid="Gubb.Controls.UiBinding.BindTwoWayOwned*"></a>
+  <h4 id="Gubb_Controls_UiBinding_BindTwoWayOwned__3___0_Gubb_Controls_UiBindingProperty___0___1____2_System_String_System_Func___2___1__System_Action___2___1__System_Func_System_Boolean__" data-uid="Gubb.Controls.UiBinding.BindTwoWayOwned``3(``0,Gubb.Controls.UiBindingProperty{``0,``1},``2,System.String,System.Func{``2,``1},System.Action{``2,``1},System.Func{System.Boolean})">BindTwoWayOwned&lt;TTarget, TValue, TSource&gt;(TTarget, UiBindingProperty&lt;TTarget, TValue&gt;, TSource, string, Func&lt;TSource, TValue&gt;, Action&lt;TSource, TValue&gt;, Func&lt;bool&gt;)</h4>
+  <div class="markdown level1 summary"><p>Creates a typed two-way binding guarded by its owning attachment generation.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">[EditorBrowsable(EditorBrowsableState.Never)]
+public static IDisposable BindTwoWayOwned&lt;TTarget, TValue, TSource&gt;(TTarget target, UiBindingProperty&lt;TTarget, TValue&gt; targetProperty, TSource source, string propertyName, Func&lt;TSource, TValue&gt; getValue, Action&lt;TSource, TValue&gt; setValue, Func&lt;bool&gt; ownerCurrent) where TTarget : UiElement where TSource : class, INotifyPropertyChanged</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="xref">TTarget</span></td>
+        <td><span class="parametername">target</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.UiBindingProperty-2.html">UiBindingProperty</a>&lt;TTarget, TValue&gt;</td>
+        <td><span class="parametername">targetProperty</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><span class="xref">TSource</span></td>
+        <td><span class="parametername">source</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">propertyName</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-2">Func</a>&lt;TSource, TValue&gt;</td>
+        <td><span class="parametername">getValue</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.action-2">Action</a>&lt;TSource, TValue&gt;</td>
+        <td><span class="parametername">setValue</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-1">Func</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a>&gt;</td>
+        <td><span class="parametername">ownerCurrent</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.idisposable">IDisposable</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="typeParameters">Type Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="parametername">TTarget</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><span class="parametername">TValue</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><span class="parametername">TSource</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Controls_UiBinding_BindTwoWayOwned_" data-uid="Gubb.Controls.UiBinding.BindTwoWayOwned*"></a>
+  <h4 id="Gubb_Controls_UiBinding_BindTwoWayOwned__3___0_Gubb_Controls_UiBindingProperty___0___1____2_System_String_System_Func___2___1__System_Action___2___1__System_Func_System_Boolean__System_Action_Gubb_Controls_UiBindingFault__" data-uid="Gubb.Controls.UiBinding.BindTwoWayOwned``3(``0,Gubb.Controls.UiBindingProperty{``0,``1},``2,System.String,System.Func{``2,``1},System.Action{``2,``1},System.Func{System.Boolean},System.Action{Gubb.Controls.UiBindingFault})">BindTwoWayOwned&lt;TTarget, TValue, TSource&gt;(TTarget, UiBindingProperty&lt;TTarget, TValue&gt;, TSource, string, Func&lt;TSource, TValue&gt;, Action&lt;TSource, TValue&gt;, Func&lt;bool&gt;, Action&lt;UiBindingFault&gt;?)</h4>
+  <div class="markdown level1 summary"><p>Creates an attachment-managed typed two-way binding with an optional operational fault callback.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">[EditorBrowsable(EditorBrowsableState.Never)]
+public static IDisposable BindTwoWayOwned&lt;TTarget, TValue, TSource&gt;(TTarget target, UiBindingProperty&lt;TTarget, TValue&gt; targetProperty, TSource source, string propertyName, Func&lt;TSource, TValue&gt; getValue, Action&lt;TSource, TValue&gt; setValue, Func&lt;bool&gt; ownerCurrent, Action&lt;UiBindingFault&gt;? onFault) where TTarget : UiElement where TSource : class, INotifyPropertyChanged</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="xref">TTarget</span></td>
+        <td><span class="parametername">target</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.UiBindingProperty-2.html">UiBindingProperty</a>&lt;TTarget, TValue&gt;</td>
+        <td><span class="parametername">targetProperty</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><span class="xref">TSource</span></td>
+        <td><span class="parametername">source</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
+        <td><span class="parametername">propertyName</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-2">Func</a>&lt;TSource, TValue&gt;</td>
+        <td><span class="parametername">getValue</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.action-2">Action</a>&lt;TSource, TValue&gt;</td>
+        <td><span class="parametername">setValue</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-1">Func</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a>&gt;</td>
+        <td><span class="parametername">ownerCurrent</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.action-1">Action</a>&lt;<a class="xref" href="Gubb.Controls.UiBindingFault.html">UiBindingFault</a>&gt;</td>
+        <td><span class="parametername">onFault</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.idisposable">IDisposable</a></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="typeParameters">Type Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><span class="parametername">TTarget</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><span class="parametername">TValue</span></td>
+        <td></td>
+      </tr>
+      <tr>
+        <td><span class="parametername">TSource</span></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+
+</article></div>
+          </div>
+        </div>
+        <footer>Gubb 0.8.1 · APIs and compiled form formats may change.</footer>
+      </main>
+    </div>
+    <script src="styles/docfx.vendor.min.js"></script>
+    <script src="styles/main.js"></script>
+    <script src="styles/docfx.js"></script>
+  </body>
+</html>

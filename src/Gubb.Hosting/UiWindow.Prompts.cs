@@ -82,7 +82,7 @@ public sealed partial class UiWindow
                     return UiPromptStartResult.Unavailable;
                 }
             }
-            Content.Root.Add(overlay);
+            Content.Root.AddChild(overlay);
             if (!IsCurrentPrompt(request, identity, coordinator) || _geometry is null ||
                 buttons.Any(button => button.IsDisposed || !button.IsAttached))
             {
@@ -101,7 +101,6 @@ public sealed partial class UiWindow
                 if (!IsCurrentPrompt(request, identity, coordinator)) return UiPromptStartResult.Unavailable;
             }
             _native?.Invalidate();
-            _context.NotifyChanged();
             return UiPromptStartResult.Started;
         }
         catch
@@ -150,10 +149,16 @@ public sealed partial class UiWindow
     }
 
     internal TestingDialogPartLookup ResolveTestingPromptAction(string exactActionId, string exactLabel,
-        string? expectedIdentity)
+        string? expectedIdentity, bool freshObservation = false)
     {
         VerifyOwnerThread();
         PromptRequest? prompt = _prompt;
+        if (prompt is null && freshObservation && expectedIdentity is null &&
+            _state == UiWindowState.Open && !_context.IsRetained && _geometry is not null &&
+            _coordinator is not null && _renderSession is not null && _content.Arrange is null &&
+            !_interactionsStopped && _ownerModalReservation is null && _filePickerRequest is null &&
+            _nativeClosing is null)
+            return new("not-ready");
         if (_state != UiWindowState.Open || prompt is null || prompt.Retiring ||
             prompt.TestingKind is not null || !prompt.Options.BlockOwnerInput ||
             prompt.Identity != _promptIdentity || _coordinator is null || _geometry is null)
@@ -217,34 +222,41 @@ public sealed partial class UiWindow
         card = new UiElement { Tag = "div" };
         card.AddClass("gubb-surface");
         card.AddClass("gubb-prompt");
+        card.InstallFrameworkStyleDefaults(
+        [
+            FrameworkStyleDefaults.PromptCardMaxWidth,
+            FrameworkStyleDefaults.PromptCardPaddingLeft,
+            FrameworkStyleDefaults.PromptCardPaddingRight,
+            FrameworkStyleDefaults.PromptCardPaddingTop,
+            FrameworkStyleDefaults.PromptCardPaddingBottom
+        ], discoverLayoutProperties: true);
         card.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         card.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Percentage(100));
-        card.LocalStyle.Set(LayoutProperties.MaxWidth, LayoutLength.Pixels(720));
         card.LocalStyle.Set(LayoutProperties.BoxSizing, LayoutBoxSizing.BorderBox);
-        card.LocalStyle.Set(LayoutProperties.PaddingLeft, 24);
-        card.LocalStyle.Set(LayoutProperties.PaddingRight, 24);
-        card.LocalStyle.Set(LayoutProperties.PaddingTop, 20);
-        card.LocalStyle.Set(LayoutProperties.PaddingBottom, 20);
         var message = new Label { Tag = "label", Text = options.Message };
+        message.AddClass("gubb-prompt-message");
+        message.InstallFrameworkStyleDefaults([FrameworkStyleDefaults.PromptMessageFontSize], discoverLayoutProperties: false);
         message.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
-        message.LocalStyle.Set(StyleProperties.FontSize, 16);
         var actionRow = new UiElement { Tag = "div" };
+        actionRow.AddClass("gubb-prompt-actions");
+        actionRow.InstallFrameworkStyleDefaults(
+            [FrameworkStyleDefaults.PromptActionsGap, FrameworkStyleDefaults.PromptActionsJustifyContent],
+            discoverLayoutProperties: true);
         actionRow.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
         actionRow.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Row);
         actionRow.LocalStyle.Set(LayoutProperties.Wrap, FlexWrap.Wrap);
-        actionRow.LocalStyle.Set(LayoutProperties.Gap, 8);
         buttons = options.Actions.Select(action =>
         {
             var button = new Button(action.Label) { Tag = "button" };
-            button.Click += (_, _) => CompletePromptAction(action.Id);
+            button.OwnerClick += (_, _) => CompletePromptAction(action.Id);
             return button;
         }).ToArray();
-        foreach (Button button in buttons) actionRow.Add(button);
-        card.Add(message);
-        card.Add(actionRow);
-        layoutContent.Add(card);
-        scroller.Add(layoutContent);
-        overlay.Add(scroller);
+        foreach (Button button in buttons) actionRow.AddChild(button);
+        card.AddChild(message);
+        card.AddChild(actionRow);
+        layoutContent.AddChild(card);
+        scroller.AddChild(layoutContent);
+        overlay.AddChild(scroller);
         return overlay;
     }
 
@@ -292,7 +304,7 @@ public sealed partial class UiWindow
         {
             if (!ReferenceEquals(_promptPendingCleanup, overlay) && !overlay.IsDisposed &&
                 ReferenceEquals(overlay.Parent, Content.Root))
-                Content.Root.Remove(overlay);
+                Content.Root.RemoveChild(overlay);
         });
         CapturePromptRetirementFailure(ref failure, () =>
         {
@@ -391,6 +403,19 @@ public sealed partial class UiWindow
         _prompt is { Options.BlockOwnerInput: true, Retiring: false } request &&
         request.Identity == _promptIdentity && request.Buttons.Any(candidate => ReferenceEquals(candidate, button));
 
+    internal bool IsCurrentPromptMousePress(ControlCoordinator coordinator,
+        ControlCoordinator.MenuInputState input)
+    {
+        PromptRequest? request = _prompt;
+        if (request is null || request.Retiring || !IsCurrentPrompt(request, request.Identity, coordinator) ||
+            !coordinator.IsMenuInputStateCurrent(input) ||
+            input.InputOwnerValue != (int)ControlCoordinator.InputOwner.Mouse ||
+            input.ActiveControl is not Button button || input.ActiveAttachment != button.AttachmentVersion ||
+            button.IsDisposed || !button.IsAttached)
+            return false;
+        return request.Buttons.Any(candidate => ReferenceEquals(candidate, button));
+    }
+
     internal bool RoutePromptPointerDown(double x, double y, bool primary, MenuPointerButtonKind button = MenuPointerButtonKind.Left)
     {
         _promptPointerReleaseDebt.Remove(button);
@@ -454,9 +479,9 @@ public sealed partial class UiWindow
         if (shift && dx == 0) { dx = dy; dy = 0; }
         if (!request.Options.BlockOwnerInput)
         {
-            if (!Content.Root.TryGetLayout(request.Card, out LayoutBox cardBox) ||
-                !Content.Root.TryGetLayout(request.Scroller, out LayoutBox scrollerBox) ||
-                !Content.Root.TryGetLayout(request.Content, out LayoutBox contentBox) ||
+            if (!Content.Root.TryGetLayoutBounds(request.Card, out LayoutBox cardBox) ||
+                !Content.Root.TryGetLayoutBounds(request.Scroller, out LayoutBox scrollerBox) ||
+                !Content.Root.TryGetLayoutBounds(request.Content, out LayoutBox contentBox) ||
                 !cardBox.BorderBox.Contains(x, y) || !scrollerBox.ContentBox.Contains(x, y) ||
                 contentBox.BorderBox.Height <= scrollerBox.ContentBox.Height || (dx == 0 && dy == 0)) return false;
         }
@@ -522,7 +547,7 @@ public sealed partial class UiWindow
         UiElement? overlay = _promptPendingCleanup;
         _promptPendingCleanup = null;
         if (overlay is null) return;
-        if (ReferenceEquals(overlay.Parent, Content.Root)) Content.Root.Remove(overlay);
+        if (ReferenceEquals(overlay.Parent, Content.Root)) Content.Root.RemoveChild(overlay);
         if (!overlay.IsDisposed) overlay.Dispose();
     }
 

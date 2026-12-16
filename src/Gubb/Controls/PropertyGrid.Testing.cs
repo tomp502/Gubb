@@ -2,7 +2,7 @@ using System.Threading;
 
 namespace Gubb.Controls;
 
-public sealed partial class PropertyGrid
+public partial class PropertyGrid
 {
     private static long _nextTestingIdentity;
     private static long _nextTestingEditorIdentity;
@@ -44,18 +44,20 @@ public sealed partial class PropertyGrid
             item = candidate;
         }
 
-        if (item is null || !ReferenceEquals(item.Owner, this) || !_rowsByItem.TryGetValue(item, out PropertyGridRow? row) ||
+        if (item is null || item.KindCore != PropertyGridItemKind.Text ||
+            !ReferenceEquals(item.Owner, this) || !_rowsByItem.TryGetValue(item, out PropertyGridRow? row) ||
             !ReferenceEquals(row.Item, item) || row.Editor.IsDisposed || row.Editor.IsDetaching ||
+            row.Editor is not TextBox textEditor ||
             !ReferenceEquals(row.Container.Parent, _panel.Content) || !ReferenceEquals(row.Editor.Parent, row.Container) ||
             row.Container.InternalChildren.Count != 2 || !ReferenceEquals(row.Container.InternalChildren[1], row.Editor) ||
             !OwnsPart(row.Editor) || !HasCurrentRows(_panel.Content))
             return false;
 
-        editor = row.Editor;
+        editor = textEditor;
         return true;
     }
 
-    private void PrepareTestingEditor(TextBox editor)
+    private void PrepareTestingEditor(Control editor)
     {
         if (!_testingProofEnabled || editor.Id is not null) return;
         long identity = Interlocked.Increment(ref _nextTestingEditorIdentity);

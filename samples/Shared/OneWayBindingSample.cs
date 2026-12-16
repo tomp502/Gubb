@@ -19,7 +19,7 @@ internal sealed class OneWayBindingSample : IDisposable
     private readonly Button _notifyEmpty = new("Notify all (empty)");
     private readonly Button _notifyOther = new("Notify other property");
     private readonly Button _assignEqual = new("Assign equal Name");
-    private readonly SampleLabelBinding<NameModel> _binding;
+    private readonly UiBindingAttachment<NameModel> _binding;
     private NameModel _current;
     private bool _firstIsCurrent = true;
     private int _textWrites;
@@ -32,13 +32,13 @@ internal sealed class OneWayBindingSample : IDisposable
     internal OneWayBindingSample()
     {
         _current = _first;
-        _root.Add(_value);
-        _root.Add(_status);
+        _root.AddChild(_value);
+        _root.AddChild(_status);
         foreach (var button in new[] { _change, _replace, _mutateInactive, _directWrite,
                      _notifyNull, _notifyEmpty, _notifyOther, _assignEqual })
-            _root.Add(button);
+            _root.AddChild(button);
 
-        _binding = new SampleLabelBinding<NameModel>(_value, _current, nameof(NameModel.Name),
+        _binding = UiBinding.BindOneWayAttachment(_value, _current, nameof(NameModel.Name),
             model => model.Name,
             (target, value) => { _textWrites++; target.Text = value; });
         try
@@ -51,9 +51,12 @@ internal sealed class OneWayBindingSample : IDisposable
             };
             _replace.Click += (_, _) =>
             {
-                _firstIsCurrent = !_firstIsCurrent;
-                _current = _firstIsCurrent ? _first : _second;
-                _binding.ReplaceSource(_current);
+                bool nextIsFirst = !_firstIsCurrent;
+                NameModel next = nextIsFirst ? _first : _second;
+                if (!_binding.TryReplaceSource(next))
+                    throw new InvalidOperationException("The active name binding could not be replaced.");
+                _firstIsCurrent = nextIsFirst;
+                _current = next;
                 ShowCurrent("Replaced the active model; the new value was applied immediately.");
             };
             _mutateInactive.Click += (_, _) =>

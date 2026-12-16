@@ -5,7 +5,7 @@ using Gubb.Playground.Shared;
 using Gubb.Hosting;
 using Gubb.Hosting.Win32;
 using Gubb.Hosting.Vulkan;
-using Gubb.Testing;
+using Gubb.UiPilot;
 using Gubb.Styling;
 using Gubb.Themes;
 using Silk.NET.Vulkan;
@@ -113,17 +113,25 @@ static bool TrySampleRendererArgs(string[] selected, string mode, bool allowClie
     return false;
 }
 
-static bool TryOwnedToolWindowArgs(string[] selected, out bool captionTestProof, out StyleSheet? theme)
+static bool TryOwnedToolWindowArgs(string[] selected, out bool useGdi, out bool captionTestProof, out StyleSheet? theme)
 {
+    useGdi = false;
     captionTestProof = false;
     theme = null;
-    bool themeSpecified = false;
+    bool themeSpecified = false, rendererSpecified = false;
     string? error = selected.Length == 0 || selected[0] != "--tool-window"
         ? "Use --tool-window with optional caption-test proof selectors." : null;
     for (int i = 1; error is null && i < selected.Length; i++)
     {
         switch (selected[i])
         {
+            case "--renderer":
+                if (rendererSpecified) { error = "--renderer may be specified once."; break; }
+                rendererSpecified = true;
+                if (++i >= selected.Length) { error = "--renderer requires gdi or vulkan."; break; }
+                if (selected[i] is not ("gdi" or "vulkan")) { error = "Choose --renderer gdi or --renderer vulkan."; break; }
+                useGdi = selected[i] == "gdi";
+                break;
             case "--caption-test-proof" when !captionTestProof:
                 captionTestProof = true;
                 break;
@@ -150,7 +158,7 @@ static bool TryOwnedToolWindowArgs(string[] selected, out bool captionTestProof,
     if (error is null && themeSpecified && !captionTestProof)
         error = "--theme requires --caption-test-proof.";
     if (error is null) return true;
-    Console.Error.WriteLine($"{error} Usage: --tool-window [--caption-test-proof [--theme windows7|xp-blue]].");
+    Console.Error.WriteLine($"{error} Usage: --tool-window [--renderer gdi|vulkan] [--caption-test-proof [--theme windows7|xp-blue]].");
     return false;
 }
 
@@ -230,7 +238,7 @@ if (args is ["--help"] or ["-h"])
     PlaygroundSample.WriteHelp("Win32");
     Console.WriteLine("Gubb.Playground.Win32 default: combined two-window acceptance scene; checklist in window A.");
     Console.WriteLine("Usage: Gubb.Playground.Win32 [--renderer vulkan|gdi] [--frame native|gubb|frameless]");
-    Console.WriteLine("Combined themes: --combined-themes [--renderer vulkan|gdi] [--frame native|gubb|frameless] [--caption-theme-switch-test-proof] (defaults to Vulkan and Gubb-drawn frame).");
+    Console.WriteLine("Control Gallery: --combined-themes [--renderer vulkan|gdi] [--frame native|gubb|frameless] [--caption-theme-switch-test-proof] (defaults to Vulkan and Gubb-drawn frame).");
     Console.WriteLine("Block form: --block-form [--renderer vulkan|gdi] [--frame native|gubb|frameless] [--outline-resize].");
     Console.WriteLine("For --image-form, --responsive-form and --textbox, Win32 accepts --renderer vulkan|gdi; Vulkan is the default.");
     Console.WriteLine("Textbox input accepts printable ASCII (U+0020-U+007E), inserts at the end, and supports Backspace. Held-key repeat, IME/Compose and international text are not supported.");
@@ -279,7 +287,7 @@ if (args.Contains("--vulkan-canvas", StringComparer.Ordinal))
         if (frame == UiFrameMode.Frameless)
             Console.WriteLine("Win32 frameless mode has no standard move or resize controls.");
         int result = HostedPlayground.RunManual(sample.Root, sample.Layout,
-            title: $"Gubb Vulkan Canvas Proof — frame: {frameName}", frame: frame,
+            title: "Vulkan canvas", frame: frame,
             showDiagnostics: showWindowDiagnostics,
             opened: window =>
             {
@@ -348,8 +356,8 @@ if (args.Contains("--combined-themes", StringComparer.Ordinal))
         var sample = new CombinedThemesFormSample(includeMessageBoxTestAction: messageBoxTestProof,
             captionThemeSwitchTestProof: captionThemeSwitchTestProof);
         Console.WriteLine(captionThemeSwitchTestProof
-            ? "Combined themes held-caption proof: starts with Windows XP Blue; the exact captured Maximise press advances to Windows 7."
-            : "Combined themes gallery: starts with WinForms Light. F6 cycles WinForms Dark, Windows XP Blue, Windows 7, Custom, Gubb, Follow OS, Gubb Light, Gubb Dark, then WinForms Light; Follow OS maps the Windows appearance report to Gubb Light or Gubb Dark, with Gubb Light as the no-preference or unavailable fallback. Use the eight category buttons to browse the gallery. F7 selects Layout and toggles its Expander; the two-page TabView remains there with both pages attached. Open the live dialog and inspect the frame and menu colours.");
+            ? "Control Gallery held-caption proof: starts with Windows XP Blue; the exact captured Maximise press advances to Windows 7."
+            : $"Control Gallery: a control tree with a themed preview and dropdown. It starts with {sample.CurrentThemeName}; the selected theme applies to the Gallery window.");
         return HostedPlayground.RunCombinedThemes(sample, useGdi, frame, captionThemeSwitchTestProof);
     }
     catch (Exception error)
@@ -381,14 +389,14 @@ if (args.Contains("--owned-dialog", StringComparer.Ordinal))
 
 if (args.Contains("--tool-window", StringComparer.Ordinal))
 {
-    if (!TryOwnedToolWindowArgs(args, out bool captionTestProof, out StyleSheet? theme)) return 2;
+    if (!TryOwnedToolWindowArgs(args, out bool useGdi, out bool captionTestProof, out StyleSheet? theme)) return 2;
     try
     {
         var sample = new OwnedToolWindowSample();
         Console.WriteLine(captionTestProof
-            ? "Owned tool-window caption proof: observe the compact Vulkan palette and close it through its caption."
+            ? $"Owned tool-window caption proof: observe the compact {(useGdi ? "GDI" : "Vulkan")} palette and close it through its caption."
             : "Owned tool window: open the compact palette, focus its button, and continue using the owner.");
-        return HostedPlayground.RunOwnedToolWindow(sample, captionTestProof, theme);
+        return HostedPlayground.RunOwnedToolWindow(sample, captionTestProof, theme, useGdi);
     }
     catch (Exception error)
     {
@@ -514,24 +522,6 @@ if (args.Contains("--two-windows", StringComparer.Ordinal))
     }
 }
 
-if (args.Contains("--winforms-theme", StringComparer.Ordinal))
-{
-    if (args is not ["--winforms-theme"])
-    {
-        Console.Error.WriteLine("Use --winforms-theme by itself.");
-        return 2;
-    }
-    try
-    {
-        using var sample = new WinFormsThemeSample();
-        return HostedPlayground.RunWinFormsTheme(sample);
-    }
-    catch (Exception error)
-    {
-        Console.Error.WriteLine(error.Message);
-        return 1;
-    }
-}
 if (args.Contains("--html-form", StringComparer.Ordinal))
 {
     bool datePickerProof = args.Contains("--date-picker-proof", StringComparer.Ordinal);
@@ -622,7 +612,7 @@ if (args.Contains("--tabs-themes", StringComparer.Ordinal))
         return 2;
     }
     var sample = new TabsThemesFormSample();
-    Console.WriteLine("Tabs themes: F6 or Switch theme cycles Gubb Light, Gubb Dark, WinForms Light, Windows XP Blue, Windows 7, Custom theme, WinForms Dark and Gubb. Select other page keeps its own focus; set and clear the second header's local colour override.");
+    Console.WriteLine("Tabs themes: F6 or Switch theme cycles Gubb Light, Gubb Dark, Windows XP Blue, Windows 7 and Custom theme. Select other page keeps its own focus; set and clear the second header's local colour override.");
     return HostedPlayground.RunAutomatic(sample.Root, title: "Gubb Tabs themes", frame: UiFrameMode.GubbDrawn,
         opened: window =>
         {
@@ -1222,7 +1212,7 @@ if (args.Contains("--text-editor-themes", StringComparer.Ordinal))
     try
     {
         var sample = new TextEditorThemesFormSample(verticalScrollBarProof, sharedPickerProof, sharedPickerStartFolder);
-        Console.WriteLine("F6 or the button cycles Gubb Light, Gubb Dark, WinForms Light, Custom editor, Windows XP Blue, Windows 7, WinForms Dark and Gubb. Try blocking error, nonblocking and multi-action confirmation prompts while editing. F8 posts a nonblocking confirmation and Shift+F8 posts a blocking confirmation. Blocking prompts use Tab/Shift+Tab, Enter and Escape, and scroll when needed. Select text, use editor navigation, Enter and clipboard shortcuts, disable the editor, set and clear local colours, and close. Keyboard text entry is printable ASCII.");
+        Console.WriteLine("F6 or the button cycles Gubb Light, Gubb Dark, Custom editor, Windows XP Blue and Windows 7. Try blocking error, nonblocking and multi-action confirmation prompts while editing. F8 posts a nonblocking confirmation and Shift+F8 posts a blocking confirmation. Blocking prompts use Tab/Shift+Tab, Enter and Escape, and scroll when needed. Select text, use editor navigation, Enter and clipboard shortcuts, disable the editor, set and clear local colours, and close. Keyboard text entry is printable ASCII.");
         return HostedPlayground.RunAutomatic(sample.Root, title: "Gubb TextEditor themes", frame: UiFrameMode.GubbDrawn,
             opened: window =>
             {
@@ -1248,7 +1238,7 @@ if (args.Contains("--supplied-themes", StringComparer.Ordinal))
     try
     {
         var sample = new SuppliedThemesFormSample();
-        Console.WriteLine("Switch Gubb Light, Gubb Dark, WinForms Light and the compiled custom replacement. F6 switches theme while field focus is retained; the button also switches theme. Try control states, disable/re-enable the field and counter, and set then clear the Label override.");
+        Console.WriteLine("Switch Gubb Light, Gubb Dark and the compiled custom replacement. F6 switches theme while field focus is retained; the button also switches theme. Try control states, disable/re-enable the field and counter, and set then clear the Label override.");
         return HostedPlayground.RunAutomatic(sample.Root, title: "Gubb supplied themes", frame: UiFrameMode.GubbDrawn,
             opened: window => { IDisposable shortcut = Gubb.Shortcuts.Hotkeys.Register(window, new(Gubb.Shortcuts.Hotkey.F6), sample.SelectNextTheme); window.Closed += (_, _) => shortcut.Dispose(); });
     }
@@ -1325,7 +1315,7 @@ if (args.Contains("--progress-bar-form", StringComparer.Ordinal))
         return 2;
     }
     using var sample = new ProgressBarFormSample();
-    Console.WriteLine("Progress bar: set 0/25/100, clamp below/above range, repeat the current value, toggle enabled appearance and cycle Gubb Light, Gubb Dark, WinForms Light, Windows XP Blue, Windows 7, WinForms Dark and Gubb. Resize to check the track width.");
+    Console.WriteLine("Progress bar: set 0/25/100, clamp below/above range, repeat the current value, toggle enabled appearance and cycle Gubb Light, Gubb Dark, Windows XP Blue and Windows 7. Resize to check the track width.");
     return HostedPlayground.RunManual(sample.Root, sample.Layout);
 }
 

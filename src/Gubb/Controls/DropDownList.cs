@@ -13,6 +13,11 @@ namespace Gubb.Controls;
 /// <summary>An immutable choice displayed by a <see cref="DropDownList"/>.</summary>
 public sealed class DropDownOption
 {
+    /// <summary>Creates an option with a single-line caption and an application-defined value.</summary>
+    /// <param name="text">Caption shown in the list. It must be valid, well-formed single-line UTF-16.</param>
+    /// <param name="value">Value returned for this option. It must be non-null and well-formed UTF-16.</param>
+    /// <exception cref="ArgumentNullException">Either argument is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="text"/> contains a line break or control character, or either string contains malformed UTF-16.</exception>
     public DropDownOption(string text, string value)
     {
         ArgumentNullException.ThrowIfNull(text);
@@ -25,7 +30,9 @@ public sealed class DropDownOption
         Value = value;
     }
 
+    /// <summary>Gets the single-line caption shown to the user.</summary>
     public string Text { get; }
+    /// <summary>Gets the application-defined value associated with the option.</summary>
     public string Value { get; }
 
     internal static void ValidateUtf16(string value, string parameterName)
@@ -43,6 +50,7 @@ public sealed class DropDownOption
     }
 }
 
+/// <summary>Describes an effective DropDownList selection change.</summary>
 public sealed class DropDownListSelectionChangedEventArgs : EventArgs
 {
     internal DropDownListSelectionChangedEventArgs(int oldIndex, string? oldValue, int newIndex, string? newValue)
@@ -53,15 +61,45 @@ public sealed class DropDownListSelectionChangedEventArgs : EventArgs
         NewValue = newValue;
     }
 
+    /// <summary>Gets the previous option index, or -1 when nothing was selected.</summary>
     public int OldIndex { get; }
+    /// <summary>Gets the previous option value, or null when nothing was selected.</summary>
     public string? OldValue { get; }
+    /// <summary>Gets the new option index, or -1 when nothing is selected.</summary>
     public int NewIndex { get; }
+    /// <summary>Gets the new option value, or null when nothing is selected.</summary>
     public string? NewValue { get; }
 }
 
-/// <summary>A closed, single-selection list control.</summary>
-public sealed class DropDownList : Control
+/// <summary>A single-selection control that opens a list of <see cref="DropDownOption"/> values.</summary>
+/// <remarks>The options are copied into a read-only snapshot. The selected index is -1 when there is no selection.
+/// Keyboard type-ahead searches option captions; it does not change the option values.</remarks>
+public class DropDownList : Control
 {
+    internal override string TestingControlKind => "DropDownList";
+    internal override bool AddFrameworkStyleContribution(UiElement element, StyleResolver.FrameworkStyleContribution contribution)
+    {
+        if (!ReferenceEquals(element, this)) return false;
+        contribution.Discover(StyleProperties.ControlFocusMarkColor);
+        contribution.Discover(StyleProperties.DropDownArrowWidth);
+        contribution.Discover(StyleProperties.DropDownTextLeadingInset);
+        contribution.Discover(StyleProperties.DropDownTextTrailingReserve);
+        contribution.Discover(StyleProperties.DropDownListFrameColor);
+        contribution.Discover(StyleProperties.DropDownListPressedFrameColor);
+        contribution.Add(FrameworkStyleDefaults.DropDownArrowWidth);
+        contribution.Add(FrameworkStyleDefaults.DropDownTextLeadingInset);
+        contribution.Add(FrameworkStyleDefaults.DropDownTextTrailingReserve);
+        contribution.Add(FrameworkStyleDefaults.DropDownListFrameColor);
+        contribution.Add(FrameworkStyleDefaults.DropDownListPressedFrameColor);
+        return false;
+    }
+
+    internal override UiElement? ResolveInputFocusTarget() => this;
+    internal override UiElement? ResolveLogicalFocusOwner() => this;
+    internal override bool? EnabledSelectorState => IsEnabledForSelector;
+    internal override FrameworkStateDefaults GetFrameworkStateDefaults() =>
+        base.GetFrameworkStateDefaults() is { First: not null } inputFallback
+            ? inputFallback : new FrameworkStateDefaults(FrameworkStyleDefaults.DropDownListBackground);
     private ReadOnlyCollection<DropDownOption> _options;
     private int _selectedIndex;
     private long _selectionRevision;
@@ -71,13 +109,43 @@ public sealed class DropDownList : Control
     private Action? _interactionCancellation;
     private long _interactionRegistration;
     private EventHandler<DropDownListSelectionChangedEventArgs>? _selectionChanged;
+    internal event EventHandler<DropDownListSelectionChangedEventArgs>? OwnerSelectionChanged;
     private bool _pendingCompiledLoad;
     private bool _compiledOptionsSet;
     private CompiledOption[]? _compiledOptions;
     private string _typeAheadPrefix = string.Empty;
     private long _typeAheadLastInput;
     private long _typeAheadSerial;
+    private PointerPress? _pointerPress;
 
+    private sealed class PointerAdmission(long inputRevision, long focusRevision,
+        long interactionGeneration, long attachmentVersion,
+        long selectionRevision)
+    {
+        internal long InputRevision { get; } = inputRevision;
+        internal long FocusRevision { get; } = focusRevision;
+        internal long InteractionGeneration { get; } = interactionGeneration;
+        internal long AttachmentVersion { get; } = attachmentVersion;
+        internal long SelectionRevision { get; } = selectionRevision;
+        internal bool FocusEstablished { get; set; }
+        internal long PostFocusInputRevision { get; set; }
+        internal long PostFocusRevision { get; set; }
+        internal long PostFocusInteractionGeneration { get; set; }
+    }
+    private sealed class PointerPress(PointerAdmission admission)
+    {
+        internal PointerAdmission Admission { get; } = admission;
+        internal ControlCoordinator.PhysicalPointerCaptureState Capture { get; set; }
+        internal long Identity { get; set; }
+    }
+    private sealed record PointerRelease(PointerPress Press, double X, double Y);
+
+    /// <summary>Creates a list from the supplied options and initial selection.</summary>
+    /// <param name="options">Options copied into the control. The collection and its entries must not be null.</param>
+    /// <param name="selectedIndex">Initial option index, or -1 for no selection.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="options"/> is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="options"/> contains a null entry.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="selectedIndex"/> is outside -1 through the last option.</exception>
     public DropDownList(IEnumerable<DropDownOption> options, int selectedIndex = -1)
         : this(options, selectedIndex, pendingCompiledLoad: false) { }
 
@@ -91,9 +159,14 @@ public sealed class DropDownList : Control
         _selectedIndex = selectedIndex;
         _pendingCompiledLoad = pendingCompiledLoad;
         Tag = "select";
-        SetEffectiveUntyped(StyleProperties.Color, new EffectiveStyle<RgbColor>(FrameworkStyleDefaults.Foreground, new StyleSource(StyleOrigin.Framework)));
-        SetEffectiveUntyped(StyleProperties.FontSize, new EffectiveStyle<double>(FrameworkStyleDefaults.ControlFontSize.Value.Value, new StyleSource(StyleOrigin.Framework)));
+        SetEffectiveStyleUntyped(StyleProperties.Color, new EffectiveStyle<RgbColor>(FrameworkStyleDefaults.Foreground, new StyleSource(StyleOrigin.Framework)));
+        SetEffectiveStyleUntyped(StyleProperties.FontSize, new EffectiveStyle<double>(FrameworkFontSizeDeclaration.Value.Value, new StyleSource(StyleOrigin.Framework)));
     }
+
+    /// <summary>Initialises a derived list for the compiled loader to populate with its option data.</summary>
+    /// <param name="construction">Compiled construction context supplied by the UI loader.</param>
+    protected DropDownList(Gubb.Compilation.CompiledControlConstruction construction)
+        : this(Array.Empty<DropDownOption>(), -1, pendingCompiledLoad: true) { }
 
     internal static DropDownList CreateForCompiledLoading() => new(Array.Empty<DropDownOption>(), -1, pendingCompiledLoad: true);
     internal bool IsPendingCompiledLoad => _pendingCompiledLoad && !_compiledOptionsSet;
@@ -206,8 +279,17 @@ public sealed class DropDownList : Control
         catch (ArgumentException) { return false; }
     }
 
+    /// <summary>Gets the current read-only option snapshot.</summary>
+    /// <remarks>The returned snapshot is replaced when <see cref="ReplaceOptions"/> succeeds.</remarks>
     public IReadOnlyList<DropDownOption> Options { get { VerifyOwnerThread(); return _options; } }
     internal long AccessibilityOptionsRevision { get { VerifyOwnerThread(); return _optionsRevision; } }
+    /// <summary>Replaces the option snapshot and selects the supplied index.</summary>
+    /// <param name="options">Options copied into the replacement snapshot.</param>
+    /// <param name="selectedIndex">Selected option index, or -1 for no selection.</param>
+    /// <returns><see langword="true"/> when applied; <see langword="false"/> if cancelling the open interaction or a reentrant change made the operation stale.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="options"/> is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="options"/> contains a null entry.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="selectedIndex"/> is outside -1 through the last option.</exception>
     public bool ReplaceOptions(IEnumerable<DropDownOption> options, int selectedIndex)
     {
         VerifyOwnerThread();
@@ -228,7 +310,7 @@ public sealed class DropDownList : Control
         _interactionCancellation = null;
         cancel?.Invoke();
         if (IsDisposed || operation != _operationRevision || attachment != AttachmentVersion ||
-            IsAttached != attachedBeforeCancellation || _interactionCancellation is not null || HasDetachingSubtree() ||
+            IsAttached != attachedBeforeCancellation || _interactionCancellation is not null || HasDetachingNodeInSubtree() ||
             !ReferenceEquals(oldOptions, _options) || oldIndex != _selectedIndex ||
             !string.Equals(oldValue, _selectedIndex < 0 ? null : _options[_selectedIndex].Value, StringComparison.Ordinal))
             return false;
@@ -243,28 +325,390 @@ public sealed class DropDownList : Control
         {
             var args = new DropDownListSelectionChangedEventArgs(oldIndex, oldValue, selectedIndex, newValue);
             EventHandler<DropDownListSelectionChangedEventArgs>? handler = _selectionChanged;
-            PublishSelection(args, handler);
+            EventHandler<DropDownListSelectionChangedEventArgs>? ownerHandler = OwnerSelectionChanged;
+            PublishSelection(args, handler, ownerHandler);
         }
         else NotifyChanged(UiChangeKind.State | UiChangeKind.Layout);
         return true;
     }
+    /// <summary>Gets or sets the selected option index; -1 means no option is selected.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">The assigned index is outside -1 through the last option.</exception>
     public int SelectedIndex
     {
         get { VerifyOwnerThread(); return _selectedIndex; }
         set => _ = SetSelectedIndex(value);
     }
+    /// <summary>Gets the selected option's value, or null when no option is selected.</summary>
     public string? SelectedValue
     {
         get { VerifyOwnerThread(); return _selectedIndex < 0 ? null : _options[_selectedIndex].Value; }
     }
+    /// <summary>Occurs when the selected index or its value changes.</summary>
+    /// <remarks>Changing options without changing either selected index or selected value does not raise this event.</remarks>
     public event EventHandler<DropDownListSelectionChangedEventArgs> SelectionChanged
     {
         add { VerifyOwnerThread(); _selectionChanged += value; }
         remove { VerifyOwnerThread(); _selectionChanged -= value; }
     }
 
+    /// <summary>Raises <see cref="SelectionChanged"/> after the new selection is published.</summary>
+    /// <param name="args">The previous and new indices and values.</param>
+    protected virtual void OnSelectionChanged(DropDownListSelectionChangedEventArgs args)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        if (!TryDeliverEvent(args)) _selectionChanged?.Invoke(this, args);
+    }
+
     internal long SelectionRevision { get { VerifyOwnerThread(); return _selectionRevision; } }
+    internal override long DropDownOpenRevision => _selectionRevision;
+    internal override bool IsLogicalFocusOwnerEnabled(bool isCurrentRootMember) =>
+        isCurrentRootMember && !IsDisposed && IsEnabled;
+    internal override bool OwnsDropDownKeyboardTarget(Control focused) => ReferenceEquals(focused, this);
+    internal override bool HandleClosedDropDownKey(Control focused, ControlCoordinator coordinator, DropDownKey key,
+        bool repeat, bool shift, bool control, bool alt, bool super, out bool activationRequested)
+    {
+        activationRequested = false;
+        if (!OwnsDropDownKeyboardTarget(focused) || shift || control || alt || super) return false;
+        if (key is DropDownKey.Space or DropDownKey.Enter)
+        {
+            bool Current() => coordinator.IsKeyboardFocusedForOwner &&
+                ReferenceEquals(coordinator.FocusedControlForOwner, focused) &&
+                coordinator.IsCurrentKeyboardTargetForOwner(focused, focused.AttachmentVersion) &&
+                OwnsDropDownKeyboardTarget(focused);
+            coordinator.EnsureCurrentForOwner();
+            if (!Current()) return false;
+            if (!repeat) ResetOwnedTypeAhead();
+            coordinator.EnsureCurrentForOwner();
+            if (!Current()) return false;
+            if (repeat) { activationRequested = true; return true; }
+            if (!coordinator.InputOwnerIsNone || coordinator.SemanticInvocationIsActive)
+            { activationRequested = true; return true; }
+            bool handled = TryCreateDropDownActivationRequest(focused, coordinator, repeat,
+                coordinator.KeyboardFocusRevision, coordinator.InteractionGeneration,
+                out DropDownOpenRequest? request);
+            if (!handled) return false;
+            if (request is not null) coordinator.QueueKeyboardDropDownRequest(request);
+            activationRequested = true;
+            return true;
+        }
+        if (!repeat && key is (DropDownKey.Down or DropDownKey.Up))
+        {
+            bool Current() => coordinator.IsKeyboardFocusedForOwner &&
+                ReferenceEquals(coordinator.FocusedControlForOwner, focused) &&
+                coordinator.IsCurrentKeyboardTargetForOwner(focused, focused.AttachmentVersion) &&
+                OwnsDropDownKeyboardTarget(focused);
+            if (!Current()) return false;
+            ResetOwnedTypeAhead();
+            coordinator.EnsureCurrentForOwner();
+            if (!Current() || !coordinator.InputOwnerIsNone) return false;
+            MoveSelection(forward: key == DropDownKey.Down);
+            return true;
+        }
+        return false;
+    }
+    internal override bool RequiresPreRefreshClosedTypeAhead => true;
+    internal override bool IsCurrentDropDownOpenRequest(DropDownOpenRequest request) =>
+        ReferenceEquals(request.Owner, this) && ReferenceEquals(request.FocusTarget, this) &&
+        request.SelectionRevision == _selectionRevision && _interactionCancellation is not null;
+    internal override bool SupportsDropDownTypeAhead => true;
+    internal override bool IsDropDownPointerPressActive => IsPressed;
+    internal override int DropDownChoiceCount => _options.Count;
+    internal override string GetDropDownChoiceCaption(int index) => _options[index].Text;
+    internal override int DropDownSelectedIndex => _selectedIndex;
+    internal override bool TryCommitDropDownSelection(int index, long expectedRevision, long expectedAttachment,
+        Func<bool> disableRevisionCurrent) => TryCommitSelection(index, expectedRevision, expectedAttachment, disableRevisionCurrent);
+    internal override IDisposable RegisterDropDownOpenCancellation(Action cancel) => RegisterInteractionCancellation(cancel);
+    private bool TryCreateDropDownActivationRequest(Control focused, ControlCoordinator coordinator,
+        bool repeat, long focusRevision, long interactionGeneration, out DropDownOpenRequest? request)
+    {
+        request = null;
+        if (!OwnsDropDownKeyboardTarget(focused)) return false;
+        if (repeat || !coordinator.TryGetDropDownOwnerPlacement(this, out LogicalBounds bounds, out LogicalBounds clip)) return true;
+        long attachment = AttachmentVersion, selectionRevision = _selectionRevision;
+        DropDownOpenRequest candidate = new(this, this, coordinator, DropDownInvocation.Keyboard, bounds, clip, focusRevision);
+        bool transferred = false;
+        try
+        {
+            if (candidate.AttachmentVersion == attachment && candidate.SelectionRevision == selectionRevision &&
+                coordinator.KeyboardFocusRevision == focusRevision && coordinator.InteractionGeneration == interactionGeneration &&
+                candidate.IsAnchorCurrent())
+            {
+                request = candidate;
+                transferred = true;
+            }
+            return true;
+        }
+        finally
+        {
+            if (!transferred)
+            {
+                try { candidate.Cancel(); }
+                finally { candidate.Dispose(); }
+            }
+        }
+    }
+    internal override UiElement? ResolvePublicHitOwner(Control hit) => ReferenceEquals(hit, this) ? this : null;
+    internal override object? CaptureOwnedPointerOperationAdmission(Control target, double x, double y,
+        LogicalBounds bounds, LogicalBounds drawingBounds, LogicalBounds clip, bool hasHostViewport,
+        LogicalBounds hostViewport, ControlCoordinator root)
+    {
+        if (!ReferenceEquals(target, this) || !double.IsFinite(x) || !double.IsFinite(y) || IsDisposed ||
+            !IsAttached || !IsEnabled || _pointerPress is not null) return null;
+        return new PointerAdmission(root.InputRevision, root.KeyboardFocusRevision,
+            root.InteractionGeneration, AttachmentVersion, _selectionRevision);
+    }
+    internal override bool TryGetOwnedPointerOperationFocusTarget(Control target, object admission,
+        ControlCoordinator root, out Control? focusTarget)
+    {
+        focusTarget = null;
+        if (admission is not PointerAdmission captured || !ReferenceEquals(target, this) ||
+            !IsCurrentAdmission(captured, root)) return false;
+        focusTarget = this;
+        return true;
+    }
+    internal override bool IsOwnedPointerOperationAdmissionCurrent(Control target, object admission,
+        ControlCoordinator root) => admission is PointerAdmission captured && ReferenceEquals(target, this) &&
+        IsCurrentAdmission(captured, root);
+    internal override bool IsOwnedPointerOperationAdmissionCurrentAfterFocus(Control target, object admission,
+        ControlCoordinator root)
+    {
+        if (admission is not PointerAdmission captured || !ReferenceEquals(target, this) ||
+            !IsCurrentTargetState(captured) || root.HasInputOwner ||
+            !root.IsCurrentKeyboardTargetForOwner(this, captured.AttachmentVersion)) return false;
+        captured.PostFocusInputRevision = root.InputRevision;
+        captured.PostFocusRevision = root.KeyboardFocusRevision;
+        captured.PostFocusInteractionGeneration = root.InteractionGeneration;
+        captured.FocusEstablished = true;
+        return IsCurrentAdmission(captured, root);
+    }
+    internal override bool TryBeginOwnedPointerOperation(Control target, object admission, double x, double y,
+        bool hasHostViewport, LogicalBounds hostViewport, ControlCoordinator root, out object? token)
+    {
+        token = null;
+        if (admission is not PointerAdmission captured || !ReferenceEquals(target, this) ||
+            _pointerPress is not null || !IsCurrentAdmission(captured, root)) return false;
+        PointerPress press = new(captured);
+        _pointerPress = press;
+        token = press;
+        return ReferenceEquals(_pointerPress, press) && IsCurrentPrivatePress(press);
+    }
+    internal override bool CompleteOwnedPointerOperationBegin(object admission, object token, double x, double y,
+        ControlCoordinator.PhysicalPointerCaptureState physicalCapture, ControlCoordinator root)
+    {
+        if (admission is not PointerAdmission captured || token is not PointerPress press ||
+            !ReferenceEquals(press.Admission, captured) || !ReferenceEquals(_pointerPress, press) ||
+            !root.IsCurrentPhysicalPointerCapture(this, token, this, physicalCapture)) return false;
+        press.Capture = physicalCapture;
+        press.Identity = physicalCapture.InteractionGeneration;
+        bool Current() => IsCurrentPointerPress(press, root);
+        if (!root.SetActivePathGuarded(this, Current) || !Current()) return false;
+        SetPressed(true);
+        return Current();
+    }
+    internal override void AbandonOwnedPointerOperationBegin(object admission, object token, ControlCoordinator root)
+    {
+        if (token is PointerPress press && ReferenceEquals(_pointerPress, press)) RetirePointerPress(press);
+    }
+    internal override bool OwnsPointerOperationToken(object token) =>
+        token is PointerPress press && ReferenceEquals(_pointerPress, press);
+    internal override bool OwnsPointerOperationLifecycleToken(object token) => OwnsPointerOperationToken(token);
+    internal override bool CancelPointerOperationDuringPreparation(object token) => OwnsPointerOperationToken(token);
+    internal override bool CancelPointerOperationForCompetingInput(object token) => OwnsPointerOperationToken(token);
+    internal override bool IsOwnedPointerOperationCurrent(object token, ControlCoordinator root,
+        bool requireCurrentGeometry = true) => token is PointerPress press && IsCurrentPointerPress(press, root);
+    internal override bool RefreshOwnedPointerOperation(object token, ControlCoordinator root) =>
+        token is PointerPress press && IsCurrentPointerPress(press, root) &&
+        root.SetActivePathGuarded(this, () => IsCurrentPointerPress(press, root));
+    internal override bool LeaveOwnedPointerOperation(object token, ControlCoordinator root)
+    {
+        if (token is not PointerPress press || !IsCurrentPointerPress(press, root)) return false;
+        root.SetPointer(double.NegativeInfinity, double.NegativeInfinity);
+        bool Current() => IsCurrentPointerPress(press, root);
+        if (!root.SetHoverAtGuarded(double.NegativeInfinity, double.NegativeInfinity, Current) || !Current()) return false;
+        if (_isPressed) SetPressed(false);
+        return Current();
+    }
+    internal override bool MoveOwnedPointerOperation(object token, double x, double y, ControlCoordinator root)
+    {
+        if (token is not PointerPress press || !IsCurrentPointerPress(press, root) ||
+            !root.TryAdvancePhysicalPointerCaptureInputRevision(this, token, this, press.Capture,
+                out ControlCoordinator.PhysicalPointerCaptureState nextCapture)) return false;
+        press.Capture = nextCapture;
+        bool Current() => IsCurrentPointerPress(press, root);
+        try { root.EnsureCurrentForOwner(); }
+        catch (ObjectDisposedException) when (root.IsDisposedForOwner) { return false; }
+        if (!Current()) return false;
+        root.SetPointer(x, y);
+        if (!root.SetHoverAtGuarded(x, y, Current) || !Current()) return false;
+        try { root.EnsureCurrentForOwner(); }
+        catch (ObjectDisposedException) when (root.IsDisposedForOwner) { return false; }
+        if (!Current()) return false;
+        SetPressed(root.IsPlacementHitForOwner(this, x, y) && IsEnabled);
+        return Current();
+    }
+    internal override bool TryReserveOwnedPointerRelease(object token, double x, double y,
+        ControlCoordinator root, out object? reservation)
+    {
+        reservation = null;
+        if (token is not PointerPress press || !IsCurrentPointerPress(press, root)) return false;
+        reservation = new PointerRelease(press, x, y);
+        return true;
+    }
+    internal override bool CompleteOwnedPointerRelease(object token, object reservation, double x, double y,
+        ControlCoordinator root)
+    {
+        if (token is not PointerPress press || reservation is not PointerRelease release ||
+            !ReferenceEquals(release.Press, press) || !ReferenceEquals(_pointerPress, press)) return true;
+        DropDownOpenRequest? request = null;
+        bool transferred = false;
+        bool physicalRetired = false;
+        ControlCoordinator.MenuInputState retiredState = default;
+        try
+        {
+            if (!IsCurrentPointerPress(press, root) ||
+                !root.TryAdvancePhysicalPointerCaptureInputRevision(this, press, this, press.Capture,
+                    out ControlCoordinator.PhysicalPointerCaptureState nextCapture)) return true;
+            press.Capture = nextCapture;
+            bool Current() => IsCurrentPointerPress(press, root);
+            root.SetPointer(release.X, release.Y);
+            if (!root.SetHoverAtGuarded(release.X, release.Y, Current) || !Current()) return true;
+            try { root.EnsureCurrentForOwner(); }
+            catch (ObjectDisposedException) when (root.IsDisposedForOwner) { return true; }
+            if (!Current()) return true;
+
+            if (root.IsPlacementHitForOwner(this, release.X, release.Y) &&
+                root.IsCurrentKeyboardTargetForOwner(this, press.Admission.AttachmentVersion) &&
+                root.TryGetDropDownOwnerPlacement(this, out LogicalBounds anchor, out LogicalBounds clip) && Current())
+            {
+                DropDownOpenRequest candidate = new(this, this, root, DropDownInvocation.Pointer, anchor, clip,
+                    press.Capture.FocusRevision);
+                request = candidate;
+                if (candidate.SelectionRevision != press.Admission.SelectionRevision ||
+                    !candidate.IsAnchorCurrent() || !root.IsDropDownRequestCurrent(candidate) || !Current())
+                {
+                    request = null;
+                    try { candidate.Cancel(); }
+                    finally { candidate.Dispose(); }
+                }
+            }
+
+            if (!root.TryRetirePhysicalPointerCapture(this, press, this, press.Capture, out retiredState)) return true;
+            physicalRetired = true;
+            RetirePointerPress(press);
+            bool CleanupCurrent() => physicalRetired &&
+                root.IsRetiredPhysicalPointerGrantCurrent(press.Capture, retiredState) &&
+                _pointerPress is null && !IsDisposed && IsAttached &&
+                AttachmentVersion == press.Admission.AttachmentVersion;
+            if (CleanupCurrent() && root.SetActivePathGuarded(null, CleanupCurrent) && CleanupCurrent())
+                _ = root.ReleaseRetiredContentPointerCapture(retiredState);
+
+            ControlCoordinator.MenuInputState afterCleanup = root.CaptureMenuInputState();
+            bool PressClearCurrent() => _pointerPress is null && !IsDisposed && IsAttached &&
+                AttachmentVersion == press.Admission.AttachmentVersion &&
+                afterCleanup.InputOwnerValue == (int)ControlCoordinator.InputOwner.None &&
+                afterCleanup.ActiveControl is null && afterCleanup.ActiveAttachment == 0;
+            if (PressClearCurrent() && !HasDetachingNodeInSubtree() && _isPressed) SetPressed(false);
+            bool PublishCurrent() => physicalRetired && root.IsRetiredPhysicalPointerGrantCurrent(
+                press.Capture, retiredState) && _pointerPress is null && !IsDisposed && IsAttached &&
+                AttachmentVersion == press.Admission.AttachmentVersion && _selectionRevision == press.Admission.SelectionRevision;
+            if (request is not null && PublishCurrent() && root.IsDropDownRequestCurrent(request) &&
+                PublishCurrent() && !request.IsCancelled)
+                root.QueueValidatedDropDownRequest(request, ref transferred);
+            return true;
+        }
+        finally
+        {
+            try
+            {
+                if (!physicalRetired && ReferenceEquals(_pointerPress, press))
+                    CancelOwnedPointerOperation(press, root, reconciliation: true);
+            }
+            finally
+            {
+                if (request is not null && !transferred)
+                {
+                    try { request.Cancel(); }
+                    finally { request.Dispose(); }
+                }
+            }
+        }
+    }
+    internal override bool CancelOwnedPointerOperation(object token, ControlCoordinator root, bool reconciliation)
+    {
+        if (token is not PointerPress press || !ReferenceEquals(_pointerPress, press)) return false;
+        RetirePointerPress(press);
+        ControlCoordinator.MenuInputState retiredState = root.CancelPhysicalPointerCapture(this, press, this,
+            press.Admission.AttachmentVersion, press.Capture.PressSequence);
+        bool CleanupCurrent() => root.IsMenuInputStateCurrent(retiredState) &&
+            retiredState.InputOwnerValue == (int)ControlCoordinator.InputOwner.None &&
+            retiredState.ActiveControl is null && retiredState.ActiveAttachment == 0 && _pointerPress is null &&
+            !IsDisposed && IsAttached && AttachmentVersion == press.Admission.AttachmentVersion;
+        if (CleanupCurrent()) root.SetActivePathGuarded(null, CleanupCurrent);
+        ControlCoordinator.MenuInputState afterCleanup = root.CaptureMenuInputState();
+        bool PressClearCurrent() => _pointerPress is null && !IsDisposed && IsAttached &&
+            AttachmentVersion == press.Admission.AttachmentVersion &&
+            afterCleanup.InputOwnerValue == (int)ControlCoordinator.InputOwner.None &&
+            afterCleanup.ActiveControl is null && afterCleanup.ActiveAttachment == 0;
+        if (PressClearCurrent() && !HasDetachingNodeInSubtree() && _isPressed) SetPressed(false);
+        return true;
+    }
+    internal override bool ReconcileOwnedPointerOperation(object token, BlockLayoutResult? candidate,
+        bool afterLayout, bool validatePointerOwnerGeometry, ControlCoordinator root) =>
+        token is PointerPress press && IsCurrentPointerPress(press, root) &&
+        (!afterLayout || root.IsPointerOperationTargetVisibleInCandidate(this));
+    private bool IsCurrentAdmission(PointerAdmission admission, ControlCoordinator root) =>
+        IsCurrentTargetState(admission) && !root.HasInputOwner &&
+        root.InputRevision == (admission.FocusEstablished ? admission.PostFocusInputRevision : admission.InputRevision) &&
+        root.KeyboardFocusRevision == (admission.FocusEstablished ? admission.PostFocusRevision : admission.FocusRevision) &&
+        root.InteractionGeneration == (admission.FocusEstablished
+            ? admission.PostFocusInteractionGeneration : admission.InteractionGeneration) &&
+        (!admission.FocusEstablished || root.IsCurrentKeyboardTargetForOwner(this, admission.AttachmentVersion));
+    private bool IsCurrentTargetState(PointerAdmission admission) =>
+        !IsDisposed && IsAttached && !HasDetachingNodeInSubtree() && IsEnabled &&
+        AttachmentVersion == admission.AttachmentVersion && _selectionRevision == admission.SelectionRevision;
+    private bool IsCurrentPrivatePress(PointerPress press) => ReferenceEquals(_pointerPress, press) &&
+        !IsDisposed && IsAttached && !HasDetachingNodeInSubtree() && IsEnabled &&
+        AttachmentVersion == press.Admission.AttachmentVersion && _selectionRevision == press.Admission.SelectionRevision;
+    private bool IsCurrentPointerPress(PointerPress press, ControlCoordinator root) =>
+        IsCurrentPrivatePress(press) && press.Identity != 0 &&
+        root.IsCurrentPhysicalPointerCapture(this, press, this, press.Capture) &&
+        root.IsCurrentKeyboardTargetForOwner(this, press.Admission.AttachmentVersion);
+    internal override bool IsTypeAheadFocusCandidate(Control focused, bool rootEligible) =>
+        ReferenceEquals(focused, this) && rootEligible && !_isPressed && !HasOpenInteraction;
+    internal override bool TryGetOwnedPartInputEnabled(Control part, ControlCoordinator root, out bool enabled)
+    {
+        enabled = ReferenceEquals(part, this) && IsEnabledForSelector;
+        return ReferenceEquals(part, this);
+    }
+    internal override void RouteClosedTypeAheadText(Control focused, string text, Func<bool> refreshRoot, Func<bool> rootCurrent)
+    {
+        if (!ReferenceEquals(focused, this) || text.Length == 0) return;
+        ReadOnlyCollection<DropDownOption> options = _options;
+        long attachment = AttachmentVersion, selectionRevision = _selectionRevision;
+        int selectedIndex = _selectedIndex;
+        var attempt = PrepareTypeAhead(text);
+        long prefixSerial = attempt.Serial;
+        if (!refreshRoot()) return;
+        bool Current() => rootCurrent() && !IsDisposed && IsAttached && AttachmentVersion == attachment &&
+            ReferenceEquals(_options, options) && _selectionRevision == selectionRevision && _selectedIndex == selectedIndex &&
+            _typeAheadSerial == prefixSerial;
+        if (!Current() || attempt.Match < 0 || attempt.Match == selectedIndex) return;
+        _ = TryCommitTypeAheadSelection(attempt.Match, selectionRevision, attachment, Current);
+    }
+    internal override void ResetOwnedTypeAhead() => ResetTypeAhead();
+    private void RetirePointerPress(PointerPress? expected)
+    {
+        if (expected is not null && ReferenceEquals(_pointerPress, expected))
+            _pointerPress = null;
+    }
     internal bool HasOpenInteraction => _interactionCancellation is not null;
+
+    internal void MoveSelection(bool forward)
+    {
+        if (_options.Count == 0) return;
+        int next = _selectedIndex < 0 ? 0 : Math.Clamp(_selectedIndex + (forward ? 1 : -1), 0, _options.Count - 1);
+        if (next >= 0) SelectedIndex = next;
+    }
     internal long TypeAheadSerial => _typeAheadSerial;
     internal void ResetTypeAhead()
     {
@@ -351,7 +795,7 @@ public sealed class DropDownList : Control
         long attachmentBeforeCancellation = AttachmentVersion;
         CancelInteraction(resetTypeAhead: !preserveInitialTypeAhead);
         if (IsDisposed || operation != _operationRevision || IsAttached != attachedBeforeCancellation ||
-            AttachmentVersion != attachmentBeforeCancellation || HasDetachingSubtree() ||
+            AttachmentVersion != attachmentBeforeCancellation || HasDetachingNodeInSubtree() ||
             disableRevisionCurrent?.Invoke() == false) return false;
         if (_selectedIndex == value) return true;
         int oldIndex = _selectedIndex;
@@ -361,18 +805,24 @@ public sealed class DropDownList : Control
         unchecked { _selectionRevision++; }
         var args = new DropDownListSelectionChangedEventArgs(oldIndex, oldValue, value, newValue);
         EventHandler<DropDownListSelectionChangedEventArgs>? handler = _selectionChanged;
-        PublishSelection(args, handler);
+        EventHandler<DropDownListSelectionChangedEventArgs>? ownerHandler = OwnerSelectionChanged;
+        PublishSelection(args, handler, ownerHandler);
         return true;
     }
 
     private void PublishSelection(DropDownListSelectionChangedEventArgs args,
-        EventHandler<DropDownListSelectionChangedEventArgs>? handler)
+        EventHandler<DropDownListSelectionChangedEventArgs>? handler,
+        EventHandler<DropDownListSelectionChangedEventArgs>? ownerHandler)
     {
         Exception? invalidationError = null;
         try { NotifyChanged(UiChangeKind.State | UiChangeKind.Layout); }
         catch (Exception error) { invalidationError = error; }
         Exception? handlerError = null;
-        try { handler?.Invoke(this, args); }
+        try
+        {
+            ownerHandler?.Invoke(this, args);
+            DispatchEvent(args, OnSelectionChanged, () => handler?.Invoke(this, args));
+        }
         catch (Exception error) { handlerError = error; }
         if (invalidationError is not null && handlerError is not null)
             throw new AggregateException("Selection invalidation and notification both failed.", invalidationError, handlerError);
@@ -397,10 +847,15 @@ public sealed class DropDownList : Control
 
     internal override void OnDetaching()
     {
+        PointerPress? pointerPress = _pointerPress;
         Exception? cancellationError = null;
         try { CancelInteraction(); }
         catch (Exception error) { cancellationError = error; }
-        finally { _isPressed = false; }
+        finally
+        {
+            RetirePointerPress(pointerPress);
+            _isPressed = false;
+        }
         try { base.OnDetaching(); }
         catch (Exception error)
         {
@@ -410,21 +865,36 @@ public sealed class DropDownList : Control
         if (cancellationError is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(cancellationError).Throw();
     }
 
-    protected override void DisposeCore()
+    internal override void ReleaseOwnedResources()
     {
+        PointerPress? pointerPress = _pointerPress;
         try { CancelInteraction(); }
         finally
         {
+            RetirePointerPress(pointerPress);
             _isPressed = false;
+            OwnerSelectionChanged = null;
             _selectionChanged = null;
-            base.DisposeCore();
+            base.ReleaseOwnedResources();
         }
+    }
+
+    internal override bool SupportsWhiteSpace(WhiteSpaceMode mode)
+    {
+        VerifyOwnerThread();
+        return mode == WhiteSpaceMode.Normal;
     }
 
     internal override ContentMeasurement MeasureContent(ContentMeasurementContext context, double availableWidth)
     {
         VerifyOwnerThread();
         double font = EffectiveFontSize;
+        double reserve = (TryGetEffectiveStyle(StyleProperties.DropDownArrowWidth, out EffectiveStyle<double> arrow)
+            ? arrow.Value : FrameworkStyleDefaults.DropDownArrowWidthValue) +
+            (TryGetEffectiveStyle(StyleProperties.DropDownTextLeadingInset, out EffectiveStyle<double> leading)
+                ? leading.Value : FrameworkStyleDefaults.DropDownTextLeadingInsetValue) +
+            (TryGetEffectiveStyle(StyleProperties.DropDownTextTrailingReserve, out EffectiveStyle<double> trailing)
+                ? trailing.Value : FrameworkStyleDefaults.DropDownTextTrailingReserveValue);
         double min = 0, max = 0, height = Math.Ceiling(font * 1.5 + 12);
         if (_selectedIndex >= 0 && context.MeasureText is { } measure)
         {
@@ -433,32 +903,41 @@ public sealed class DropDownList : Control
             max = metrics.MaxContentWidth;
             height = Math.Max(height, metrics.LineHeight + 12);
         }
-        return new ContentMeasurement(min + 32, max + 32, Math.Max(24, height));
+        return new ContentMeasurement(min + reserve, max + reserve, Math.Max(24, height));
     }
 
     internal override ControlDrawing CaptureDrawing(ControlDrawingCaptureContext context = default)
     {
         VerifyOwnerThread();
-        RgbColor foreground = TryGetEffective(StyleProperties.Color, out EffectiveStyle<RgbColor> colour)
+        RgbColor foreground = TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> colour)
             ? colour.Value : FrameworkStyleDefaults.Foreground;
         double font = EffectiveFontSize;
         string? family = ActiveFontFamily;
         FontWeight weight = ActiveFontWeight;
-        RgbaColor? background = TryGetEffective(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> bg)
-            ? bg.Value : FrameworkStyleDefaults.BackgroundFor(this);
+        RgbaColor? background = TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> bg)
+            ? bg.Value : GetUnresolvedFrameworkBackground();
         if (context.SeparateBlockDecoration) background = null;
-        RgbColor? frameColour = TryGetEffective(StyleProperties.SliderFocusOutlineColor, out EffectiveStyle<RgbColor> outline) &&
+        RgbColor? frameColour = TryGetEffectiveStyle(StyleProperties.SliderFocusOutlineColor, out EffectiveStyle<RgbColor> outline) &&
             outline.Source.Origin != StyleOrigin.Initial ? outline.Value : null;
+        RgbColor focusFrameColour = TryGetEffectiveStyle(StyleProperties.ControlFocusMarkColor, out EffectiveStyle<RgbColor?> focusMark) && focusMark.Value is { } selectedFocus
+            ? selectedFocus : frameColour ?? FrameworkStyleDefaults.FocusMarkColor;
         return new DropDownListDrawing(_selectedIndex < 0 ? string.Empty : _options[_selectedIndex].Text,
             family, font, foreground, background, _isPressed, IsFocused, weight, frameColour,
-            FrameworkStyleDefaults.DropDownListFrameColor.Value.Value,
-            FrameworkStyleDefaults.DropDownListPressedFrameColor.Value.Value, FrameworkStyleDefaults.FocusMarkColor);
+            TryGetEffectiveStyle(StyleProperties.DropDownListFrameColor, out EffectiveStyle<RgbColor> normalFrame)
+                ? normalFrame.Value : FrameworkStyleDefaults.DropDownListFrameColor.Value.Value,
+            TryGetEffectiveStyle(StyleProperties.DropDownListPressedFrameColor, out EffectiveStyle<RgbColor> pressedFrame)
+                ? pressedFrame.Value : FrameworkStyleDefaults.DropDownListPressedFrameColor.Value.Value,
+            focusFrameColour,
+            SuppressPrivateFrame: context.SeparateBlockDecoration || DrawingStyleCapture.HasAuthoredBorder(this),
+            ArrowWidth: TryGetEffectiveStyle(StyleProperties.DropDownArrowWidth, out EffectiveStyle<double> arrowWidth) ? arrowWidth.Value : FrameworkStyleDefaults.DropDownArrowWidthValue,
+            TextLeadingInset: TryGetEffectiveStyle(StyleProperties.DropDownTextLeadingInset, out EffectiveStyle<double> leadingInset) ? leadingInset.Value : FrameworkStyleDefaults.DropDownTextLeadingInsetValue,
+            TextTrailingReserve: TryGetEffectiveStyle(StyleProperties.DropDownTextTrailingReserve, out EffectiveStyle<double> trailingReserve) ? trailingReserve.Value : FrameworkStyleDefaults.DropDownTextTrailingReserveValue);
     }
 
-    private string? ActiveFontFamily => TryGetEffective(StyleProperties.FontFamily, out EffectiveStyle<string?> family) ? family.Value : null;
-    private FontWeight ActiveFontWeight => TryGetEffective(StyleProperties.FontWeight, out EffectiveStyle<FontWeight> weight) ? weight.Value : FontWeight.Normal;
-    private double EffectiveFontSize => TryGetEffective(StyleProperties.FontSize, out EffectiveStyle<double> size)
-        ? size.Value : FrameworkStyleDefaults.FontSizeFor(this);
+    private string? ActiveFontFamily => TryGetEffectiveStyle(StyleProperties.FontFamily, out EffectiveStyle<string?> family) ? family.Value : null;
+    private FontWeight ActiveFontWeight => TryGetEffectiveStyle(StyleProperties.FontWeight, out EffectiveStyle<FontWeight> weight) ? weight.Value : FontWeight.Normal;
+    private double EffectiveFontSize => TryGetEffectiveStyle(StyleProperties.FontSize, out EffectiveStyle<double> size)
+        ? size.Value : FrameworkFontSizeDeclaration.Value.Value;
 
     private static void ValidateIndex(int index, int count)
     {

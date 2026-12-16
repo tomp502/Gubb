@@ -1,3 +1,7 @@
 <Project>
+  <PropertyGroup>
+    <GubbNativePackageRuntimeIdentifier Condition="'$(GubbNativePackageRuntimeIdentifier)' == ''">linux-x64</GubbNativePackageRuntimeIdentifier>
+  </PropertyGroup>
+  <Import Project="$(MSBuildThisFileDirectory)Gubb.NativeAssets.targets" Condition="'$(GubbNativeAssetsTargetsImported)' != 'true'" />
   <Import Project="$(MSBuildThisFileDirectory)Gubb.Packaging.Forms.targets" Condition="'$(GubbFormsBuildTargetsImported)' != 'true'" />
 </Project>

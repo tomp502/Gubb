@@ -1,4 +1,4 @@
-namespace Gubb.Testing.Protocol;
+namespace Gubb.UiPilot.Protocol;
 
 internal sealed record TestingWaylandObservation(string Marker, string RequestedTitle, long TitleRevision,
     uint SurfaceId, TestingWaylandGeometry Geometry, bool PointerEntered, bool KeyboardEntered,

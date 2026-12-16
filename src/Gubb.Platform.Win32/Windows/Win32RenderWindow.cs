@@ -3,13 +3,35 @@ using System.Runtime.InteropServices;
 
 namespace Gubb.Platform.Win32;
 
-public enum Win32RenderWindowFrame { Native, Frameless }
+/// <summary>Selects whether the operating system draws the Win32 non-client frame.</summary>
+public enum Win32RenderWindowFrame
+{
+    /// <summary>Uses the standard Win32 top-level window frame.</summary>
+    Native,
+    /// <summary>Creates a popup-style window without the standard Win32 frame.</summary>
+    Frameless
+}
 
+/// <summary>Initial title, client size and frame choice for a <see cref="Win32RenderWindow"/>.</summary>
+/// <param name="Title">The window title.</param>
+/// <param name="Width">The requested client width in logical pixels.</param>
+/// <param name="Height">The requested client height in logical pixels.</param>
 public sealed record Win32RenderWindowOptions(string Title, int Width, int Height)
 {
+    /// <summary>Gets the frame style. Defaults to <see cref="Win32RenderWindowFrame.Native"/>.</summary>
     public Win32RenderWindowFrame Frame { get; init; } = Win32RenderWindowFrame.Native;
 }
+
+/// <summary>Borrowed Win32 module and window handles owned by a <see cref="Win32RenderWindow"/>.</summary>
+/// <param name="Instance">The module instance used to create the window.</param>
+/// <param name="Window">The top-level HWND.</param>
 public readonly record struct Win32WindowHandles(nint Instance, nint Window);
+
+/// <summary>A non-repeat key press and the modifier keys held when it was received.</summary>
+/// <param name="VirtualKey">The Win32 virtual-key code.</param>
+/// <param name="Shift">Whether Shift was held.</param>
+/// <param name="Control">Whether Control was held.</param>
+/// <param name="Alt">Whether Alt was held.</param>
 public readonly record struct Win32KeyPress(uint VirtualKey, bool Shift, bool Control, bool Alt);
 
 /// <summary>Owns a Win32 top-level window and lends its handles to an application renderer.</summary>
@@ -31,6 +53,15 @@ public sealed class Win32RenderWindow : IDisposable
 
     private Win32RenderWindow() => procedure = WindowProcedure;
 
+    /// <summary>Creates and shows a Win32 top-level window for an application-owned renderer.</summary>
+    /// <param name="options">The window title, initial client size and frame style.</param>
+    /// <returns>The window wrapper bound to the creating thread.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="options"/> is null.</exception>
+    /// <exception cref="ArgumentException">The title contains a null character.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A client size is not positive or the frame value is invalid.</exception>
+    /// <exception cref="Win32Exception">A Win32 window or class operation fails.</exception>
+    /// <exception cref="AggregateException">Creation and cleanup both fail.</exception>
+    /// <remarks>The wrapper owns the window and lends its handles. It does not create a Gubb renderer or provide a drawing context.</remarks>
     public static Win32RenderWindow Create(Win32RenderWindowOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -50,9 +81,13 @@ public sealed class Win32RenderWindow : IDisposable
         }
     }
 
+    /// <summary>Gets the borrowed module and HWND handles while this window is open.</summary>
     public Win32WindowHandles Handles { get { CheckOwner(); return new(instance, window); } }
+    /// <summary>Gets the current client width in physical pixels.</summary>
     public uint PixelWidth { get { CheckOwner(); return ClientSize().Width; } }
+    /// <summary>Gets the current client height in physical pixels.</summary>
     public uint PixelHeight { get { CheckOwner(); return ClientSize().Height; } }
+    /// <summary>Gets the current DPI scale relative to 96 DPI, or 1 when the system reports no DPI.</summary>
     public double Scale
     {
         get
@@ -63,6 +98,7 @@ public sealed class Win32RenderWindow : IDisposable
             return dpi == 0 ? 1 : dpi / 96d;
         }
     }
+    /// <summary>Gets whether the window is open, not minimised, and has a non-empty client area.</summary>
     public bool IsDrawable
     {
         get
@@ -73,7 +109,10 @@ public sealed class Win32RenderWindow : IDisposable
             return size.Width > 0 && size.Height > 0;
         }
     }
+    /// <summary>Gets the maximised state last observed from a window-size message.</summary>
     public bool IsMaximised { get { CheckOwner(); return maximised; } }
+    /// <summary>Raised for a non-repeat key-down message on the creating thread.</summary>
+    /// <remarks>Each subscriber receives the virtual-key code and modifier state read for that event. Callback failures are reported by <see cref="PumpEvents"/>.</remarks>
     public event Action<Win32KeyPress>? KeyPressed
     {
         add { CheckOwner(); keyPressed += value; }
@@ -182,6 +221,12 @@ public sealed class Win32RenderWindow : IDisposable
         }
     }
 
+    /// <summary>Waits for and dispatches messages owned by the creating thread.</summary>
+    /// <param name="timeoutMilliseconds">Maximum wait in milliseconds; -1 waits without a timeout and 0 polls.</param>
+    /// <returns>false after this window requests close or the thread receives WM_QUIT.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="timeoutMilliseconds"/> is less than -1.</exception>
+    /// <exception cref="InvalidOperationException">The call is reentrant or a window callback failed.</exception>
+    /// <remarks>Win32 dispatches messages for all HWNDs owned by the thread, not only this window. Call on the creating thread.</remarks>
     public bool PumpEvents(int timeoutMilliseconds)
     {
         CheckOwnerThread();
@@ -233,12 +278,16 @@ public sealed class Win32RenderWindow : IDisposable
             }
         }
     }
+    /// <summary>Marks this window as closing so the next event-pump result is false.</summary>
+    /// <remarks>Destroy the native window separately by calling <see cref="Dispose"/>.</remarks>
     public void RequestClose()
     {
         CheckOwner();
         closing = true;
     }
 
+    /// <summary>Asks Win32 to maximise or restore the window.</summary>
+    /// <param name="value">true to maximise; false to restore.</param>
     public void RequestMaximised(bool value)
     {
         CheckOwner();
@@ -275,6 +324,11 @@ public sealed class Win32RenderWindow : IDisposable
         if (callbackError is not null)
             throw new InvalidOperationException("A Win32 render window callback failed.", callbackError);
     }
+    /// <summary>Destroys the window and unregisters its window class on the creating thread.</summary>
+    /// <remarks>If called from a native callback or while pumping messages, cleanup is deferred until that callback or pump returns. A cleanup failure can be retried by calling <see cref="Dispose"/> again.</remarks>
+    /// <exception cref="InvalidOperationException">The call is not made on the creating thread.</exception>
+    /// <exception cref="Win32Exception">Window or class cleanup fails.</exception>
+    /// <exception cref="AggregateException">Several deferred window cleanups fail.</exception>
     public void Dispose()
     {
         CheckOwnerThread();

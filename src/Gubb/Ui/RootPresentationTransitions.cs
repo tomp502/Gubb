@@ -66,17 +66,17 @@ internal sealed class RootPresentationTransitions
                         new Dictionary<UiElement, TransitionCandidatePair>(ReferenceEqualityComparer.Instance)).BackgroundColor.Presentation;
             bool rendered = true;
             for (UiElement? ancestor = element; ancestor is not null; ancestor = ancestor.Parent)
-                if (ancestor.TryGetEffective(LayoutProperties.Display, out var display) && display.Value == LayoutDisplay.None)
+                if (ancestor.TryGetEffectiveStyle(LayoutProperties.Display, out var display) && display.Value == LayoutDisplay.None)
                 { rendered = false; break; }
             candidates[element] = new TransitionCandidatePair(
-                element.BuildBorderRadiusCandidate(beforeRadius, timestamp, rendered, inheritedRadius),
-                element.BuildBackgroundColorCandidate(beforeBackground, timestamp, rendered, inheritedBackground));
+                element.BuildBorderRadiusUpdate(beforeRadius, timestamp, rendered, inheritedRadius),
+                element.BuildBackgroundColorUpdate(beforeBackground, timestamp, rendered, inheritedBackground));
         }
         bool hasActiveTransitions = false;
         foreach (var pair in candidates)
         {
-            pair.Key.CommitBorderRadiusCandidate(pair.Value.BorderRadius);
-            pair.Key.CommitBackgroundColorCandidate(pair.Value.BackgroundColor);
+            pair.Key.CommitBorderRadiusUpdate(pair.Value.BorderRadius);
+            pair.Key.CommitBackgroundColorUpdate(pair.Value.BackgroundColor);
             hasActiveTransitions |= pair.Key.HasActiveBorderRadiusTransition || pair.Key.HasActiveBackgroundColorTransition;
         }
         _hasActiveTransitions = hasActiveTransitions;
@@ -91,8 +91,8 @@ internal sealed class RootPresentationTransitions
         bool hasActiveTransitions = false;
         foreach (var pair in sampled)
         {
-            pair.Key.CommitBorderRadiusAdvance(pair.Value.BorderRadius);
-            pair.Key.CommitBackgroundColorAdvance(pair.Value.BackgroundColor);
+            pair.Key.CommitBorderRadiusFrame(pair.Value.BorderRadius);
+            pair.Key.CommitBackgroundColorFrame(pair.Value.BackgroundColor);
             hasActiveTransitions |= pair.Key.HasActiveBorderRadiusTransition || pair.Key.HasActiveBackgroundColorTransition;
         }
         _hasActiveTransitions = hasActiveTransitions;
@@ -100,7 +100,7 @@ internal sealed class RootPresentationTransitions
 
     internal void Cancel()
     {
-        foreach (UiElement element in UiNode.EnumerateAllElements(_root)) element.CancelPresentationTransitions();
+        foreach (UiElement element in UiNode.EnumerateAllElements(_root)) element.ClearStyleTransitionState();
         _hasActiveTransitions = false;
     }
 
@@ -117,8 +117,8 @@ internal sealed class RootPresentationTransitions
         if (backgroundParent is not null)
             inheritedBackground = SampleCommittedTransitions(backgroundParent, timestamp, candidates).BackgroundColor.Presentation;
         var candidate = new TransitionCandidatePair(
-            element.BuildBorderRadiusAdvance(timestamp, inheritedRadius),
-            element.BuildBackgroundColorAdvance(timestamp, inheritedBackground));
+            element.BuildBorderRadiusFrame(timestamp, inheritedRadius),
+            element.BuildBackgroundColorFrame(timestamp, inheritedBackground));
         candidates[element] = candidate;
         return candidate;
     }

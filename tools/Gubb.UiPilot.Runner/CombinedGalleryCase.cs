@@ -1,0 +1,380 @@
+using Gubb.UiPilot;
+
+internal static class CombinedGalleryCase
+{
+    private const string CombinedFieldText = "This ordinary text stays intact when changing tabs and themes.";
+
+    private sealed record ControlEntry(string Key, string Group, string Name);
+
+    private static readonly ControlEntry[] Controls =
+    [
+        new("button", "Basics", "Button"), new("toggle-button", "Basics", "ToggleButton"),
+        new("check-box", "Basics", "CheckBox"), new("radio-button", "Basics", "RadioButton"),
+        new("label", "Basics", "Label"), new("text-box", "Text", "TextBox"),
+        new("text-editor", "Text", "TextEditor"), new("slider", "Input", "Slider"),
+        new("numeric-up-down", "Input", "NumericUpDown"), new("domain-up-down", "Input", "DomainUpDown"),
+        new("combo-box", "Input", "ComboBox"), new("drop-down-list", "Input", "DropDownList"),
+        new("tree-view", "Collections", "TreeView"), new("list-box", "Collections", "ListBox"),
+        new("list-view", "Collections", "ListView"), new("data-grid", "Collections", "DataGrid"),
+        new("date-picker", "Date & colour", "DatePicker"), new("calendar", "Date & colour", "Calendar"),
+        new("time-picker", "Date & colour", "TimePicker"), new("colour-picker", "Date & colour", "ColourPicker"),
+        new("colour-field", "Date & colour", "ColourField"), new("group-box", "Layout", "GroupBox"),
+        new("expander", "Layout", "Expander"), new("tab-view", "Layout", "TabView"),
+        new("split-container", "Layout", "SplitContainer"), new("scroll-panel", "Layout", "ScrollPanel"),
+        new("scroll-bar", "Layout", "ScrollBar"), new("progress-bar", "Display", "ProgressBar"),
+        new("bar-chart", "Display", "BarChart"), new("rich-text-view", "Display", "RichTextView"),
+        new("status-bar", "Application", "StatusBar"), new("tool-bar", "Application", "ToolBar"),
+        new("link-label", "Application", "LinkLabel"), new("image", "Display", "Image"),
+        new("property-grid", "Application", "PropertyGrid"), new("file-browser", "Application", "FileBrowser"),
+        new("binding", "Application", "Binding"), new("menus", "Application", "Menus & dialogs")
+    ];
+
+    private static readonly string[] PreviewThemes =
+        ["Gubb Light", "Gubb Dark", "Windows XP Blue", "Windows 7"];
+
+    internal static async Task RunAsync(GubbTestApp app, CancellationToken token)
+    {
+        GubbTestWindow window = app.MainWindow;
+        GubbTestTabView tabs = window.ById("combined-tabs").AsTabView();
+        string[] tabTitles = ["First", "Second"];
+
+        await SelectControlAsync(window, "button", token);
+        await RequireElementAsync(window.ById("gallery-button"), "gallery-button", "Button", token);
+        await window.ById("gallery-button-label").ExpectTextAsync("Enabled", token);
+        await window.ById("gallery-button").ClickAsync(token);
+        await window.ById("gallery-button-label").ExpectTextAsync("Applied", token);
+        await RequireToggleAsync(window, token);
+        await RequireCheckBoxAsync(window, token);
+        await RequireRadioButtonsAsync(window, token);
+        await SpinnerValueCase.RunInputPageAsync(window, SelectControlAsync, token);
+        await SelectControlAsync(window, "combo-box", token);
+        await SelectComboOptionAsync(window, "Vulkan", 2, token);
+        await SelectControlAsync(window, "slider", token);
+        await RequireElementAsync(window.ById("gallery-slider"), "gallery-slider", "Slider", token);
+        await SelectControlAsync(window, "drop-down-list", token);
+        await RequireElementAsync(window.ById("gallery-dropdown"), "gallery-dropdown", "DropDownList", token);
+        await SelectControlAsync(window, "text-box", token);
+        await RequireElementAsync(window.ById("combined-field"), "combined-field", "TextBox", token);
+        await RequireElementAsync(window.ById("gallery-readonly"), "gallery-readonly", "TextBox", token);
+        GubbTestElement sampleField = window.ById("combined-field");
+        await sampleField.ClickAsync(token);
+        await window.PressChordAsync(GubbTestChord.ControlA, token);
+        await sampleField.TypeTextAsync(CombinedFieldText, token);
+        await RequireTextBoxAsync(sampleField, CombinedFieldText, token);
+
+        await SelectControlAsync(window, "text-editor", token);
+        await RequireElementAsync(window.ById("main_editor"), "main_editor", "TextEditor", token);
+        await SelectControlAsync(window, "tree-view", token);
+        await RequireElementAsync(window.ById("gallery-tree"), "gallery-tree", "TreeView", token);
+        await SelectControlAsync(window, "list-box", token);
+        await RequireElementAsync(window.ById("gallery-list-box"), "gallery-list-box", "ListBox", token);
+        await SelectControlAsync(window, "list-view", token);
+        await RequireElementAsync(window.ById("gallery-list-view"), "gallery-list-view", "ListView", token);
+        await SelectControlAsync(window, "data-grid", token);
+        await RequireGalleryGridAsync(window, token);
+
+        await SelectControlAsync(window, "text-box", token);
+        await RequireTextBoxAsync(sampleField, CombinedFieldText, token);
+
+        foreach ((string key, string id, string kind) in new[]
+        {
+            ("date-picker", "gallery-date", "DatePicker"), ("calendar", "gallery-calendar", "Calendar"),
+            ("time-picker", "gallery-time", "TimePicker"), ("colour-picker", "gallery-colour-picker", "ColourPicker"),
+            ("colour-field", "gallery-colour-field", "ColourField")
+        })
+        {
+            await SelectControlAsync(window, key, token);
+            await RequireElementAsync(window.ById(id), id, kind, token);
+        }
+
+        await SelectControlAsync(window, "tab-view", token);
+        await RequireElementAsync(window.ById("combined-tabs"), "combined-tabs", "TabView", token);
+        await RequireTwoPageTabsAsync(tabs, tabTitles, token);
+        await EditAndRetainTabValuesAsync(window, tabs, tabTitles, token);
+        await SelectControlAsync(window, "group-box", token);
+        await RequireElementAsync(window.ById("gallery-group"), "gallery-group", "GroupBox", token);
+        await SelectControlAsync(window, "expander", token);
+        await RequireGalleryExpanderAsync(window, token);
+        await SelectControlAsync(window, "split-container", token);
+        GubbTestWindowGeometry geometry = await window.ReadGeometryAsync(token);
+        if (geometry.Host == "Win32") await RequireGallerySplitAsync(window, token);
+        await SelectControlAsync(window, "property-grid", token);
+        await RequireElementAsync(window.ById("gallery-property-grid"), "gallery-property-grid", "PropertyGrid", token);
+        await SelectControlAsync(window, "scroll-panel", token);
+        await RequireElementAsync(window.ById("gallery-scroll"), "gallery-scroll", "ScrollPanel", token);
+        await RequireElementAsync(window.ById("gallery-scroll-bar"), "gallery-scroll-bar", "ScrollBar", token);
+        await SelectControlAsync(window, "scroll-bar", token);
+        await RequireElementAsync(window.ById("gallery-scrollbar"), "gallery-scrollbar", "ScrollBar", token);
+
+        await SelectControlAsync(window, "progress-bar", token);
+        await RequireElementAsync(window.ById("gallery-progress"), "gallery-progress", "ProgressBar", token);
+        int progress = await window.ById("gallery-progress").ReadProgressBarValueAsync(token);
+        if (progress != 64) throw new InvalidOperationException($"Expected gallery ProgressBar value 64, observed {progress}.");
+        await SelectControlAsync(window, "bar-chart", token);
+        await RequireElementAsync(window.ById("gallery-chart"), "gallery-chart", "BarChart", token);
+        await SelectControlAsync(window, "rich-text-view", token);
+        await RequireElementAsync(window.ById("gallery-rich-text"), "gallery-rich-text", "RichTextView", token);
+        await SelectControlAsync(window, "image", token);
+        await RequireElementAsync(window.ById("gallery-image"), "gallery-image", "Image", token);
+        await SelectControlAsync(window, "status-bar", token);
+        await RequireElementAsync(window.ById("gallery-status"), "gallery-status", "StatusBar", token);
+        await SelectControlAsync(window, "tool-bar", token);
+        await RequireElementAsync(window.ById("gallery-toolbar"), "gallery-toolbar", "ToolBar", token);
+
+        await SelectControlAsync(window, "binding", token);
+        GubbTestElement text = window.ById("gallery-binding-text");
+        GubbTestElement check = window.ById("gallery-binding-check");
+        GubbTestElement readout = window.ById("gallery-binding-readout");
+        GubbTestElement update = window.ById("gallery-binding-update");
+        await RequireTextBoxAsync(text, "Original", token);
+        await readout.ExpectTextAsync("Original | Off", token);
+        await update.ClickAsync(token);
+        await RequireTextBoxAsync(text, "From model", token);
+        await readout.ExpectTextAsync("From model | On", token);
+
+        await SelectPreviewThemeAsync(window, "Gubb Light", 1, 0, token);
+        await RequireTextBoxAsync(text, "From model", token);
+        await readout.ExpectTextAsync("From model | On", token);
+        await SelectPreviewThemeAsync(window, "Gubb Dark", 0, 1, token);
+        await RequireTextBoxAsync(text, "From model", token);
+        await readout.ExpectTextAsync("From model | On", token);
+        await SelectControlAsync(window, "tab-view", token);
+        GubbTestTabActionSnapshot themeTabState = await tabs.ReadStateAsync(token);
+        await tabs.SelectAsync(tabs.PageAt(themeTabState, 1), token);
+        await RequireTextBoxAsync(window.ById("second-tab-field"), "Second retained edit", token);
+        themeTabState = await tabs.ReadStateAsync(token);
+        await tabs.SelectAsync(tabs.PageAt(themeTabState, 0), token);
+        await RequireTextBoxAsync(window.ById("first-tab-field"), "First retained edit", token);
+        await SelectControlAsync(window, "binding", token);
+        await text.ClickAsync(token);
+        await window.PressChordAsync(GubbTestChord.ControlA, token);
+        await text.TypeTextAsync("Edited", token);
+        await RequireTextBoxAsync(text, "Edited", token);
+        await check.ClickAsync(token);
+        await readout.ExpectTextAsync("Edited | Off", token);
+
+        await SelectControlAsync(window, "file-browser", token);
+        await RequireElementAsync(window.ById("gallery-file-browser"), "gallery-file-browser", "UiFileBrowser", token);
+        await SelectControlAsync(window, "link-label", token);
+        await ActivateGalleryLinkAsync(window, token);
+
+        await SelectControlAsync(window, "menus", token);
+        await RequireElementAsync(window.ById("gallery-counter"), "gallery-counter", "Button", token);
+        await SelectControlAsync(window, "button", token);
+        await RequireElementAsync(window.ById("gallery-button"), "gallery-button", "Button", token);
+    }
+
+    internal static async Task RunLinkAsync(GubbTestApp app, CancellationToken token)
+    {
+        GubbTestWindow window = app.MainWindow;
+        await SelectControlAsync(window, "link-label", token);
+        await ActivateGalleryLinkAsync(window, token);
+    }
+
+    private static async Task ActivateGalleryLinkAsync(GubbTestWindow window, CancellationToken token)
+    {
+        GubbTestElement link = window.ById("gallery-link");
+        const int maximumTabSteps = 12;
+        bool linkFocused = false;
+        for (int step = 0; step < maximumTabSteps; step++)
+        {
+            await window.PressAsync(GubbTestKey.Tab, token);
+            if ((await link.ReadStateAsync(token)).Focused == true)
+            {
+                linkFocused = true;
+                break;
+            }
+        }
+        if (!linkFocused)
+            throw new InvalidOperationException($"Normal Tab navigation did not focus gallery-link within {maximumTabSteps} presses.");
+
+        await link.ExpectFocusedAsync(token);
+        await RequireElementAsync(link, "gallery-link", "LinkLabel", token);
+        await link.ClickAsync(token);
+        await window.ById("combined-status").ExpectTextAsync("Gallery LinkLabel activated.", token);
+    }
+
+    private static async Task SelectControlAsync(GubbTestWindow window, string key, CancellationToken token)
+    {
+        ControlEntry entry = Controls.SingleOrDefault(control => control.Key == key)
+            ?? throw new ArgumentOutOfRangeException(nameof(key), key, "The combined gallery has no control with that key.");
+        GubbTestElement search = window.ById("gallery-control-search");
+        await search.ClickAsync(token);
+        await window.PressChordAsync(GubbTestChord.ControlA, token);
+        await search.TypeTextAsync(entry.Name, token);
+        GubbTestTreeViewLeafLocator locator = await window.ReadTreeViewLeafLocatorAsync("gallery-control-tree",
+            [entry.Group, entry.Name], token);
+        await window.ClickTreeViewLeafAsync("gallery-control-tree", locator, token);
+        await window.ById($"gallery-page-{key}").ExpectStateAsync(new(Visible: true), token);
+        await window.ById("gallery-preview-title").ExpectTextAsync(entry.Name, token);
+    }
+
+    private static async Task SelectPreviewThemeAsync(GubbTestWindow window, string expectedTheme, int currentIndex,
+        int targetIndex, CancellationToken token)
+    {
+        if ((uint)currentIndex >= (uint)PreviewThemes.Length || (uint)targetIndex >= (uint)PreviewThemes.Length ||
+            PreviewThemes[targetIndex] != expectedTheme)
+            throw new ArgumentOutOfRangeException(nameof(targetIndex), "The requested theme does not match the supplied preview-theme order.");
+        GubbTestElement chooser = window.ById("gallery-theme-select");
+        await chooser.ClickAsync(token);
+        GubbTestKey direction = targetIndex >= currentIndex ? GubbTestKey.Down : GubbTestKey.Up;
+        for (int step = 0; step < Math.Abs(targetIndex - currentIndex); step++)
+            await window.PressAsync(direction, token);
+        await window.PressAsync(GubbTestKey.Enter, token);
+        await window.ById("combined-theme-readout").ExpectTextAsync($"Theme: {expectedTheme}", token);
+    }
+
+    private static async Task RequireTwoPageTabsAsync(GubbTestTabView tabs, string[] titles, CancellationToken token)
+    {
+        GubbTestTabActionSnapshot state = await tabs.ReadStateAsync(token);
+        if (state.Pages.Select(page => page.Title).SequenceEqual(titles) is false || state.SelectedIndex != 0)
+            throw new InvalidOperationException("Expected the Layout sample to retain exactly the First and Second TabView pages, initially selecting First.");
+    }
+
+    private static async Task EditAndRetainTabValuesAsync(GubbTestWindow window, GubbTestTabView tabs,
+        string[] titles, CancellationToken token)
+    {
+        GubbTestElement firstField = window.ById("first-tab-field");
+        GubbTestElement firstSlider = window.ById("first-tab-slider");
+        await firstField.ClickAsync(token);
+        await window.PressChordAsync(GubbTestChord.ControlA, token);
+        await firstField.TypeTextAsync("First retained edit", token);
+        await firstSlider.ClickAsync(token);
+        GubbTestSliderState before = await firstSlider.ReadSliderStateAsync(token);
+        await firstSlider.PressSliderArrowAsync(before.Value < before.Maximum ? GubbTestKey.Right : GubbTestKey.Left, token);
+        GubbTestSliderState firstAfter = await firstSlider.ReadSliderStateAsync(token);
+        if (firstAfter.Value == before.Value)
+            throw new InvalidOperationException("The First tab Slider action did not change its value.");
+
+        GubbTestTabActionSnapshot state = await tabs.ReadStateAsync(token);
+        await tabs.SelectAsync(tabs.PageAt(state, 1), token);
+        state = await tabs.ReadStateAsync(token);
+        if (state.SelectedIndex != 1 || !state.Pages.Select(page => page.Title).SequenceEqual(titles))
+            throw new InvalidOperationException("The real TabView header did not select the Second page.");
+        await RequireTextBoxAsync(window.ById("second-tab-field"), "Second tab: editable", token);
+        GubbTestElement secondField = window.ById("second-tab-field");
+        await secondField.ClickAsync(token);
+        await window.PressChordAsync(GubbTestChord.ControlA, token);
+        await secondField.TypeTextAsync("Second retained edit", token);
+        state = await tabs.ReadStateAsync(token);
+        if (state.SelectedIndex != 1)
+            throw new InvalidOperationException("The Second page was not selected while its edited field was observed.");
+        await RequireTextBoxAsync(secondField, "Second retained edit", token);
+        await tabs.SelectAsync(tabs.PageAt(state, 0), token);
+        state = await tabs.ReadStateAsync(token);
+        if (state.SelectedIndex != 0 || !state.Pages.Select(page => page.Title).SequenceEqual(titles))
+            throw new InvalidOperationException("The First/Second TabView structure changed while switching tabs.");
+        await RequireTextBoxAsync(firstField, "First retained edit", token);
+        GubbTestSliderState firstReturned = await firstSlider.ReadSliderStateAsync(token);
+        if (firstReturned.Value != firstAfter.Value)
+            throw new InvalidOperationException("The First tab Slider value changed while visiting Second.");
+    }
+
+    private static async Task SelectComboOptionAsync(GubbTestWindow window, string option, int expectedIndex, CancellationToken token)
+    {
+        GubbTestComboBox combo = window.ById("gallery-choice").AsComboBox();
+        await combo.OpenAsync(token);
+        GubbTestComboBoxOption row = await combo.ReadOptionAsync(option, token);
+        if (row.Index != expectedIndex) throw new InvalidOperationException($"Expected '{option}' at option index {expectedIndex}, observed {row.Index}.");
+        GubbTestComboBoxActionResult action = await combo.ClickAsync(row, token);
+        GubbTestComboBoxSelection selection = await combo.ReadSelectionAsync(token);
+        if (action is not { InputSent: true, Status: "clicked" } || selection.SelectedIndex != expectedIndex || selection.SelectedItem != option)
+            throw new InvalidOperationException($"The exact '{option}' ComboBox option did not commit at index {expectedIndex}.");
+    }
+
+    private static async Task RequireGalleryGridAsync(GubbTestWindow window, CancellationToken token)
+    {
+        GubbTestDataGrid grid = window.DataGrid("gallery-grid");
+        GubbTestDataGridState state = await grid.ReadStateAsync(
+            [new(0, 0), new(0, 1), new(1, 0), new(1, 1), new(2, 0), new(2, 1)], token);
+        string[] headers = state.Headers.OrderBy(header => header.Index).Select(header => header.Header).ToArray();
+        string[] cells = state.Cells.OrderBy(cell => cell.Row).ThenBy(cell => cell.Column).Select(cell => cell.CommittedText).ToArray();
+        if (!state.Visible || state.RowCount != 3 || !headers.SequenceEqual(["Work item", "State"]) ||
+            !cells.SequenceEqual(["Window", "Ready", "Renderer", "Draft", "Input", "Review"]))
+            throw new InvalidOperationException("Expected the visible three-row Work item/State grid with its committed sample values.");
+    }
+
+    private static async Task RequireToggleAsync(GubbTestWindow window, CancellationToken token)
+    {
+        await SelectControlAsync(window, "toggle-button", token);
+        GubbTestElement toggle = window.ById("gallery-toggle");
+        if (await toggle.ReadCheckedStateAsync(token))
+            throw new InvalidOperationException("The ToggleButton should start unchecked.");
+        await toggle.ClickAsync(token);
+        if (!await toggle.ReadCheckedStateAsync(token))
+            throw new InvalidOperationException("The ToggleButton click did not commit its checked state.");
+    }
+
+    private static async Task RequireCheckBoxAsync(GubbTestWindow window, CancellationToken token)
+    {
+        await SelectControlAsync(window, "check-box", token);
+        GubbTestElement check = window.ById("gallery-check");
+        if (!await check.ReadCheckedStateAsync(token))
+            throw new InvalidOperationException("The CheckBox should start checked.");
+        await check.ClickAsync(token);
+        if (await check.ReadCheckedStateAsync(token))
+            throw new InvalidOperationException("The CheckBox click did not clear its checked state.");
+    }
+
+    private static async Task RequireRadioButtonsAsync(GubbTestWindow window, CancellationToken token)
+    {
+        await SelectControlAsync(window, "radio-button", token);
+        GubbTestElement radio = window.ById("gallery-radio");
+        GubbTestElement alternateRadio = window.ById("gallery-radio-alternate");
+        if (!await radio.ReadCheckedStateAsync(token) || await alternateRadio.ReadCheckedStateAsync(token))
+            throw new InvalidOperationException("The RadioButton sample should start with Standard selected.");
+        await alternateRadio.ClickAsync(token);
+        if (await radio.ReadCheckedStateAsync(token) || !await alternateRadio.ReadCheckedStateAsync(token))
+            throw new InvalidOperationException("Selecting Compact did not update the RadioButton group.");
+    }
+
+    private static async Task RequireGalleryExpanderAsync(GubbTestWindow window, CancellationToken token)
+    {
+        GubbTestElement header = window.ById("gallery-expander-header");
+        GubbTestElement content = window.ById("gallery-expander-label");
+        await RequireElementAsync(header, "gallery-expander-header", "Button", token);
+        await RequireElementAsync(content, "gallery-expander-label", "Label", token);
+        await header.ClickAsync(token);
+        await content.ExpectStateAsync(new(Visible: false), token);
+        GubbTestElementObservation collapsed = await content.ObserveForCaseAsync(token);
+        if (collapsed.Visible)
+            throw new InvalidOperationException("Expected the Layout Expander content to be hidden after collapse.");
+        await header.ClickAsync(token);
+        await content.ExpectStateAsync(new(Visible: true), token);
+        await RequireElementAsync(content, "gallery-expander-label", "Label", token);
+    }
+
+    private static async Task RequireGallerySplitAsync(GubbTestWindow window, CancellationToken token)
+    {
+        GubbTestElement element = window.ById("gallery-split");
+        GubbTestSplitContainerState before = await element.ReadSplitContainerStateAsync(token);
+        if (before.Orientation != "left-right" || before.FirstSize <= 0 || before.SecondSize <= 0 ||
+            before.DividerAttachment <= 0 || before.FirstPaneAttachment <= 0 || before.SecondPaneAttachment <= 0 ||
+            before.CaptureActive || before.DividerClipBounds.Width <= 0 || before.DividerClipBounds.Height <= 0)
+            throw new InvalidOperationException("Expected the current Layout SplitContainer to expose committed panes, divider geometry and no active capture.");
+        double maximum = before.Bounds.Width - before.DividerThickness - before.MinimumSecondSize;
+        double target = Math.Min(maximum, Math.Max(before.MinimumFirstSize, before.FirstSize + 24));
+        if (target <= before.FirstSize) throw new InvalidOperationException("The Layout SplitContainer has no admitted first-pane resize range.");
+        GubbTestSplitContainerState after = await element.ResizeSplitContainerDividerToAsync(target, token);
+        if (after.Orientation != before.Orientation || after.DividerIdentity != before.DividerIdentity ||
+            after.DividerAttachment != before.DividerAttachment || after.FirstPaneIdentity != before.FirstPaneIdentity ||
+            after.FirstPaneAttachment != before.FirstPaneAttachment || after.SecondPaneIdentity != before.SecondPaneIdentity ||
+            after.SecondPaneAttachment != before.SecondPaneAttachment || Math.Abs(after.FirstSize - target) > 1 ||
+            after.SecondSize >= before.SecondSize || after.CaptureActive)
+            throw new InvalidOperationException("The exact Layout SplitContainer did not retain pane identities and requested divider size after release.");
+    }
+
+    private static async Task RequireElementAsync(GubbTestElement element, string id, string expectedKind, CancellationToken token)
+    {
+        GubbTestElementObservation observed = await element.ObserveForCaseAsync(token);
+        if (observed.Kind != expectedKind || !observed.Visible || observed.Width is <= 0 || observed.Height is <= 0)
+            throw new InvalidOperationException($"Element '{id}': expected a visible {expectedKind} with positive bounds, observed {observed}.");
+    }
+
+    private static async Task RequireTextBoxAsync(GubbTestElement element, string expected, CancellationToken token)
+    {
+        GubbTestTextState state = await element.ReadTextStateAsync(token);
+        if (state.Kind != "TextBox" || state.Text != expected || state.TextLength != expected.Length)
+            throw new InvalidOperationException($"Expected TextBox contents '{expected}', observed '{state.Text}'.");
+    }
+}

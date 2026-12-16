@@ -29,11 +29,23 @@ public sealed class RasterImageContractTests
     }
 
     [Test]
-    public void LoadPngRejectsNullAndNonSeekableSources()
+    public void LoadPngRequiresReadableSourceAndDecodesReadableNonSeekableSources()
     {
         Assert.Throws<ArgumentNullException>(() => RasterImage.LoadPng(null!));
+        var unreadable = new MemoryStream();
+        unreadable.Dispose();
+        Assert.Throws<ArgumentException>(() => RasterImage.LoadPng(unreadable));
+
         using var stream = new NonSeekableReadStream(OnePixelPng);
-        Assert.Throws<ArgumentException>(() => RasterImage.LoadPng(stream));
+
+        RasterImage image = RasterImage.LoadPng(stream);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(image.Width, Is.EqualTo(1));
+            Assert.That(image.Height, Is.EqualTo(1));
+            Assert.That(stream.CanRead, Is.True);
+        });
     }
 
     [Test]
@@ -54,18 +66,29 @@ public sealed class RasterImageContractTests
     }
 
     [Test]
-    public void LoadPngReportsPrematureEndWhenStreamEndsBeforeItsDeclaredLength()
+    public void LoadPngRejectsTruncatedPngBytes()
     {
-        using var stream = new DeclaredLengthReadStream(OnePixelPng[..8], OnePixelPng.Length);
+        using var stream = new MemoryStream(OnePixelPng[..8]);
 
-        Assert.Throws<EndOfStreamException>(() => RasterImage.LoadPng(stream));
+        Assert.That(() => RasterImage.LoadPng(stream), Throws.Exception);
     }
 
     [Test]
-    public void LoadPngRejectsOversizedEncodedTailBeforeDecoding()
+    public void LoadPngAcceptsMaximumEncodedLengthAndRejectsOneByteBeyond()
     {
-        using var stream = new MemoryStream(new byte[1024 * 1024 + 1]);
-        Assert.Throws<InvalidDataException>(() => RasterImage.LoadPng(stream));
+        byte[] exactLimit = new byte[1024 * 1024];
+        OnePixelPng.CopyTo(exactLimit, 0);
+        using (var accepted = new MemoryStream(exactLimit, writable: false))
+        {
+            RasterImage image = RasterImage.LoadPng(accepted);
+            Assert.That((image.Width, image.Height), Is.EqualTo((1, 1)));
+        }
+
+        byte[] overLimit = new byte[exactLimit.Length + 1];
+        exactLimit.CopyTo(overLimit, 0);
+        using var rejected = new MemoryStream(overLimit, writable: false);
+        InvalidDataException error = Assert.Throws<InvalidDataException>(() => RasterImage.LoadPng(rejected))!;
+        Assert.That(error.Message, Does.Contain("encoded length"));
     }
 
     [Test]
@@ -173,10 +196,11 @@ public sealed class RasterImageContractTests
     private sealed class NonSeekableReadStream(byte[] bytes) : MemoryStream(bytes)
     {
         public override bool CanSeek => false;
-    }
-
-    private sealed class DeclaredLengthReadStream(byte[] bytes, long declaredLength) : MemoryStream(bytes)
-    {
-        public override long Length => declaredLength;
+        public override long Length => throw new NotSupportedException();
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
     }
 }

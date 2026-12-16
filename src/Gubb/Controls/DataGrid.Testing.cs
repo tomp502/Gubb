@@ -4,7 +4,7 @@ using System.Runtime.CompilerServices;
 
 namespace Gubb.Controls;
 
-public sealed partial class DataGrid
+public partial class DataGrid
 {
     private static long _nextTestingIdentity;
     private sealed class AttachmentStamp { internal long Version; internal long Token; }

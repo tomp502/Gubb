@@ -33,6 +33,7 @@ internal interface IUiNativeLoopClient
     bool ShouldExitNow { get; }
     void ProcessExitRequest();
     void ProcessSystemAppearanceChange() { }
+    void ProcessSystemTextSettingsChange() { }
     void ThrowIfCallbackFailed();
 }
 
@@ -101,6 +102,7 @@ internal sealed class UiContextNativeLoopClient(UiContext context) : IUiNativeLo
     public bool ShouldExitNow => context.ShouldExitNow;
     public void ProcessExitRequest() => context.ProcessExitRequest();
     public void ProcessSystemAppearanceChange() => context.ProcessSystemAppearanceChange();
+    public void ProcessSystemTextSettingsChange() => context.ProcessSystemTextSettingsChange();
     public void ThrowIfCallbackFailed() => context.ThrowIfCallbackFailed();
 }
 

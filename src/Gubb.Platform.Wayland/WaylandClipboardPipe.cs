@@ -29,21 +29,23 @@ internal static unsafe class WaylandClipboardPipe
 
     internal static (int Read, int Write) Create()
     {
-        int* descriptors = stackalloc int[2];
-        if (pipe2(descriptors, 0x80000) != 0)
-            throw new InvalidOperationException($"pipe2 for Wayland clipboard failed: errno {Marshal.GetLastPInvokeError()}.");
-        int read = descriptors[0], write = descriptors[1];
+        return Create(Acquire, SetNonBlocking, Close);
+    }
+
+    internal static (int Read, int Write) Create(Func<(int Read, int Write)> acquire, Action<int> setNonBlocking, Action<int> close)
+    {
+        (int read, int write) = acquire();
         try
         {
-            SetNonBlocking(read);
+            setNonBlocking(read);
             return (read, write);
         }
         catch (Exception setupError)
         {
             List<Exception>? failures = null;
-            try { Close(read); }
+            try { close(read); }
             catch (Exception error) { failures = new List<Exception>(3) { setupError, error }; }
-            try { Close(write); }
+            try { close(write); }
             catch (Exception error)
             {
                 if (failures is null) failures = new List<Exception>(3) { setupError, error };
@@ -52,6 +54,14 @@ internal static unsafe class WaylandClipboardPipe
             if (failures is null) throw;
             throw new AggregateException("Wayland clipboard pipe setup and descriptor cleanup both failed.", failures);
         }
+    }
+
+    private static (int Read, int Write) Acquire()
+    {
+        int* descriptors = stackalloc int[2];
+        if (pipe2(descriptors, 0x80000) != 0)
+            throw new InvalidOperationException($"pipe2 for Wayland clipboard failed: errno {Marshal.GetLastPInvokeError()}.");
+        return (descriptors[0], descriptors[1]);
     }
 
     internal static void SetNonBlocking(int descriptor)

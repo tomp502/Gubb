@@ -1,0 +1,111 @@
+<style>
+  /* Shared control geometry based on Gubb Dark. Theme rules still supply colour and artwork. */
+  .gubb-surface { box-sizing: border-box; font-size: 14px; }
+  label, button, input { font-size: inherit; }
+
+  button:where(:not(.stepper-button)) {
+    box-sizing: border-box;
+    height: 30px;
+    padding-top: 4px;
+    padding-bottom: 4px;
+    border-left-width: 1px;
+    border-right-width: 1px;
+    border-top-width: 1px;
+    border-bottom-width: 1px;
+    border-left-style: solid;
+    border-right-style: solid;
+    border-top-style: solid;
+    border-bottom-style: solid;
+  }
+  button:where(:not(.stepper-button)):where(:not(.calendar-day)):where(:not(.expander-header-caption)) {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+  .expander-header-caption {
+    text-align: left;
+    border-width: 0;
+    border-style: none;
+  }
+  .expander-header-caption:hover:enabled { background-color: #edf4ff; }
+  .expander-header-caption:active:enabled { background-color: #dbeafe; }
+  .expander-header-caption:focus:enabled { outline: 1px solid #2563eb; outline-offset: -1px; }
+  .expander-header-caption:disabled,
+  .expander-header-caption:disabled:hover,
+  .expander-header-caption:disabled:active { background-color: transparent; outline: none; }
+  .expander-body { margin-left: 7px; padding-left: 12px; border-left-width: 1px; border-left-style: solid; border-left-color: #cbd2dc; }
+  input:not(.gubb-choice):where(:not(.stepper-editor)) {
+    box-sizing: border-box;
+    padding-left: 8px;
+    padding-right: 8px;
+    padding-top: 4px;
+    padding-bottom: 4px;
+    border-left-width: 1px;
+    border-right-width: 1px;
+    border-top-width: 1px;
+    border-bottom-width: 1px;
+    border-left-style: solid;
+    border-right-style: solid;
+    border-top-style: solid;
+    border-bottom-style: solid;
+  }
+  input:not(.gubb-choice) { appearance: none; }
+
+  .gubb-tab-header-row > .tab-header {
+    height: 28px;
+    margin: 0;
+    padding-top: 2px;
+    padding-bottom: 2px;
+  }
+  .gubb-tab-header-row > .tab-close-button {
+    width: 28px;
+    height: 28px;
+    margin: 0;
+    padding: 1px 2px;
+  }
+  .gubb-tab-header-strip > .gubb-tab-overflow-button {
+    height: 28px;
+    margin: 0;
+    padding: 1px 2px;
+  }
+
+  .gubb-menu-bar-header {
+    box-sizing: border-box;
+    height: 28px;
+    padding: 0 10px;
+    margin: 0;
+    border-width: 0;
+    border-style: none;
+  }
+
+  .gubb-toolbar {
+    box-sizing: border-box;
+    padding: 4px;
+    gap: 4px;
+    border-width: 1px;
+    border-style: solid;
+    border-radius: 4px;
+  }
+  .gubb-toolbar > button {
+    box-sizing: border-box;
+    height: 26px;
+    padding: 3px 8px;
+    border-width: 0;
+    border-style: none;
+    border-radius: 3px;
+    outline: none;
+  }
+  .gubb-toolbar > button:focus { outline: 1px solid #2563eb; outline-offset: -1px; }
+  .gubb-toolbar > button:disabled { outline: none; }
+
+  textarea, .gubb-scrollbar {
+    -gubb-scrollbar-thumb-width: 6px;
+    -gubb-scrollbar-thumb-radius: 999px;
+  }
+  textarea:hover, textarea:focus,
+  .gubb-scrollbar:hover, .gubb-scrollbar:focus,
+  textarea:active, .gubb-scrollbar:active { -gubb-scrollbar-thumb-width: 10px; }
+  textarea:disabled, .gubb-scrollbar:disabled { -gubb-scrollbar-thumb-width: 6px; }
+
+</style>
+<link rel="stylesheet" href="TreeView.css">
+<div></div>

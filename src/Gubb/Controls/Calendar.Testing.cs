@@ -1,6 +1,6 @@
 namespace Gubb.Controls;
 
-public sealed partial class Calendar
+public partial class Calendar
 {
     private static long _nextTestingIdentity;
     private long _testingIdentity;

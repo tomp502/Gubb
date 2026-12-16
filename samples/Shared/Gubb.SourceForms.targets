@@ -12,7 +12,7 @@
                       ReferenceOutputAssembly="false"
                       GlobalPropertiesToRemove="RuntimeIdentifier;RuntimeIdentifiers;GubbStarterPlatform;GubbPackageVersion" />
     <UpToDateCheckInput Include="@(GubbStarterForm)" />
-    <UpToDateCheckInput Include="$(_GubbStarterFormAuthoringRoot)/**/*.html;$(_GubbStarterFormAuthoringRoot)/**/*.css"
+    <UpToDateCheckInput Include="$(_GubbStarterFormAuthoringRoot)/**/*.html;$(_GubbStarterFormAuthoringRoot)/**/*.xaml;$(_GubbStarterFormAuthoringRoot)/**/*.css;$(_GubbStarterFormAuthoringRoot)/**/*.png;$(_GubbStarterFormAuthoringRoot)/**/*.svg"
                         Exclude="$(MSBuildProjectDirectory)/bin/**;$(MSBuildProjectDirectory)/obj/**;**/bin/**;**/obj/**;**/.git/**;**/.vs/**" />
   </ItemGroup>
 

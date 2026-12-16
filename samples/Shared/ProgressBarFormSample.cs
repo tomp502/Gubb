@@ -11,7 +11,7 @@ internal sealed class ProgressBarFormSample : IDisposable
     private readonly UiRoot _root = new();
     private readonly Label _surface = new();
     private readonly Label _instructions = new() { Text = "ProgressBar is passive. Use the buttons to set or clamp its value; resize to check its track width." };
-    private readonly Label _readout = new() { Id = "progress-readout", Text = "Value: 0. Theme: WinForms Light. CSS: theme." };
+    private readonly Label _readout = new() { Id = "progress-readout", Text = "Value: 0. Theme: Gubb Light. CSS: theme." };
     private readonly ProgressBar _progress = new() { Id = "progress-bar" };
     private readonly Button _zero = new("Set 0") { Id = "progress-set-zero" };
     private readonly Button _quarter = new("Set 25") { Id = "progress-set-quarter" };
@@ -27,23 +27,17 @@ internal sealed class ProgressBarFormSample : IDisposable
     [
         SuppliedThemes.GubbLight,
         SuppliedThemes.GubbDark,
-        SuppliedThemes.WinFormsLight,
         SuppliedThemes.WindowsXpBlue,
-        SuppliedThemes.Windows7,
-        SuppliedThemes.WinFormsDark,
-        SuppliedThemes.Gubb
+        SuppliedThemes.Windows7
     ];
     private readonly string[] _themeNames =
     [
         "Gubb Light",
         "Gubb Dark",
-        "WinForms Light",
         "Windows XP Blue",
-        "Windows 7",
-        "WinForms Dark",
-        "Gubb"
+        "Windows 7"
     ];
-    private int _themeIndex = 2;
+    private int _themeIndex = 0;
     private bool _isEnabled = true;
     private bool _usesProgressOverride;
 
@@ -55,19 +49,19 @@ internal sealed class ProgressBarFormSample : IDisposable
         // The legacy placement host does not paint the root's themed background.
         _root.AddClass("gubb-surface");
         _surface.AddClass("gubb-surface");
-        _root.Add(_surface);
-        _root.Add(_instructions);
-        _root.Add(_readout);
-        _root.Add(_progress);
-        _root.Add(_zero);
-        _root.Add(_quarter);
-        _root.Add(_full);
-        _root.Add(_below);
-        _root.Add(_above);
-        _root.Add(_repeat);
-        _root.Add(_enabled);
-        _root.Add(_theme);
-        _root.Add(_override);
+        _root.AddChild(_surface);
+        _root.AddChild(_instructions);
+        _root.AddChild(_readout);
+        _root.AddChild(_progress);
+        _root.AddChild(_zero);
+        _root.AddChild(_quarter);
+        _root.AddChild(_full);
+        _root.AddChild(_below);
+        _root.AddChild(_above);
+        _root.AddChild(_repeat);
+        _root.AddChild(_enabled);
+        _root.AddChild(_theme);
+        _root.AddChild(_override);
 
         _zero.Click += (_, _) => SetValue(0, "Set 0");
         _quarter.Click += (_, _) => SetValue(25, "Set 25");

@@ -1,4 +1,5 @@
 using Gubb.Controls;
+using Gubb.Layout;
 using Gubb.Ui;
 using NUnit.Framework;
 
@@ -166,15 +167,15 @@ public sealed class TreeViewRetainedBehaviourTests
     }
 
     [Test]
-    public void Sorting_rejects_comparator_that_mutates_tree_but_keeps_its_change()
+    public void Sorting_keeps_comparator_check_changes_and_sorts_the_current_siblings()
     {
         var tree = new TreeView();
         var a = new TreeNode("A", "a");
         var b = new TreeNode("B", "b");
-        tree.AddNode(a);
         tree.AddNode(b);
+        tree.AddNode(a);
         bool changed = false;
-        Assert.Throws<InvalidOperationException>(() => tree.SortNodes(null, (left, right) =>
+        tree.SortNodes(null, (left, right) =>
         {
             if (!changed)
             {
@@ -182,7 +183,7 @@ public sealed class TreeViewRetainedBehaviourTests
                 a.IsChecked = true;
             }
             return string.CompareOrdinal(left.Key, right.Key);
-        }));
+        });
         Assert.That(tree.Nodes, Is.EqualTo(new[] { a, b }));
         Assert.That(a.IsChecked, Is.True);
     }
@@ -348,25 +349,57 @@ public sealed class ListViewRetainedBehaviourTests
     [Test]
     public void Tab_pass_stops_after_callback_selects_and_focuses_a_new_successor()
     {
+        using var root = new UiRoot();
         var (view, items) = MakeView();
         var successor = new ListViewItem(["successor"]);
-        ListViewItem? logicalFocus = items[0];
-        List<ListViewItem?> focusRequests = [];
-        view.HasLogicalFocus = static _ => true;
-        view.GetLogicalFocusedControl = _ => view.Row(logicalFocus!)!;
-        view.FocusRequested = (_, item, _, _) => focusRequests.Add(item);
+        root.AddChild(view);
+        view.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(160));
+        view.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(300));
+        TextContentMeasurer measure = (text, family, size, wrap, weight, identity) => new TextContentMetrics(text.Length * 7, 7, 14);
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: measure);
+        coordinator.Update(new(0, 0, 160, 300));
+        List<Control> focusAdmissions = [];
+        coordinator.FocusAdmission = control => { focusAdmissions.Add(control); return true; };
+        ListViewRow original = view.Row(items[0])!;
+        Assert.That(coordinator.SetKeyboardTarget(original), Is.True);
+        coordinator.SetKeyboardFocus(true);
+        focusAdmissions.Clear();
+        long focusRevision = coordinator.KeyboardFocusRevision;
+        long focusIntentGeneration = view.FocusIntentGeneration;
         bool changed = false;
+        long outerIntentGeneration = 0;
+        long successorIntentGeneration = 0;
 
         view.SelectFromInput(items[2], phase =>
         {
             if (phase != 1 || changed) return;
             changed = true;
+            Assert.That(view.TryGetStagedFocusIntent(out ListViewItem? outerItem, out outerIntentGeneration,
+                out _, out _, out _), Is.True);
+            Assert.That(outerItem, Is.SameAs(items[2]));
+            Assert.That(outerIntentGeneration, Is.EqualTo(focusIntentGeneration + 1));
+
             view.AddItem(successor);
-            logicalFocus = successor;
+            Assert.That(view.FocusIntentGeneration, Is.EqualTo(outerIntentGeneration));
+            view.RecordLogicalFocus(view.Row(successor)!);
+            Assert.That(view.FocusIntentGeneration, Is.EqualTo(outerIntentGeneration));
             view.SelectedItem = successor;
+            Assert.That(view.HasCurrentFocusIntent(out ListViewItem? successorIntentItem, out successorIntentGeneration,
+                out _, out _, out _), Is.True);
+            Assert.That(successorIntentItem, Is.SameAs(successor));
+            Assert.That(successorIntentGeneration, Is.GreaterThan(outerIntentGeneration));
         });
 
         Assert.That(changed, Is.True);
+        Assert.That(view.FocusIntentGeneration, Is.EqualTo(successorIntentGeneration));
+        Assert.That(view.HasCurrentFocusIntent(out ListViewItem? pendingItem, out long pendingGeneration, out _, out _, out _), Is.True);
+        Assert.That(pendingItem, Is.SameAs(successor));
+        Assert.That(pendingGeneration, Is.EqualTo(successorIntentGeneration));
+        Assert.That(focusAdmissions, Is.Empty);
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(original));
+        Assert.That(coordinator.KeyboardFocusRevision, Is.EqualTo(focusRevision));
+        coordinator.Update(new(0, 0, 160, 300));
+
         Assert.That(view.Items, Is.EqualTo(items.Append(successor)));
         Assert.That(view.SelectedItem, Is.SameAs(successor));
         Assert.That(items.Any(view.IsSelected), Is.False);
@@ -374,7 +407,14 @@ public sealed class ListViewRetainedBehaviourTests
         Assert.That(view.TabCandidate, Is.SameAs(view.Row(successor)));
         Assert.That(items.Select(item => view.Row(item)!).Append(view.Row(successor)!).Where(row => row.IsTabStop),
             Is.EqualTo(new[] { view.Row(successor) }));
-        Assert.That(focusRequests, Is.EqualTo(new ListViewItem?[] { successor }));
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(view.Row(successor)));
+        Assert.That(focusAdmissions.Where(control => control is ListViewRow).Distinct(ReferenceEqualityComparer.Instance),
+            Is.EqualTo(new[] { view.Row(successor) }));
+        Assert.That(coordinator.KeyboardFocusRevision, Is.EqualTo(focusRevision + 1));
+        Assert.That(root.TryGetLayoutBounds(original, out LayoutBox originalBounds), Is.True);
+        Assert.That(originalBounds.BorderBox.Height, Is.GreaterThan(0));
+        Assert.That(root.TryGetLayoutBounds(view.Row(successor)!, out LayoutBox successorBounds), Is.True);
+        Assert.That(successorBounds.BorderBox.Height, Is.GreaterThan(0));
     }
 
     [Test]
@@ -388,14 +428,14 @@ public sealed class ListViewRetainedBehaviourTests
         var later = new ListViewItem(["later"]);
         var primary = new InvalidOperationException("row unlink notification failed");
         int firstDisposals = 0, secondDisposals = 0;
-        _ = firstRow.RegisterBeforeDispose(() => firstDisposals++);
-        _ = secondRow.RegisterBeforeDispose(() => secondDisposals++);
+        _ = firstRow.RegisterBeforeDisposeCallback(() => firstDisposals++);
+        _ = secondRow.RegisterBeforeDisposeCallback(() => secondDisposals++);
         bool injected = false;
-        view.AttachTreeClassified((node, kind) =>
+        view.AttachTreeWithChangeDetails((node, kind) =>
         {
             if (injected || kind != UiChangeKind.Structure || firstRow.Parent is not null) return;
             injected = true;
-            adopter.Add(firstRow);
+            adopter.AddChild(firstRow);
             view.AddItem(successor);
             throw primary;
         });
@@ -434,11 +474,11 @@ public sealed class ListViewRetainedBehaviourTests
         for (int i = 0; i < rows.Length; i++)
         {
             int captured = i;
-            _ = rows[i].RegisterBeforeDispose(() => disposalCounts[captured]++);
+            _ = rows[i].RegisterBeforeDisposeCallback(() => disposalCounts[captured]++);
         }
         var primary = new InvalidOperationException($"{failurePoint} notification failed");
         bool injected = false;
-        view.AttachTreeClassified((node, kind) =>
+        view.AttachTreeWithChangeDetails((node, kind) =>
         {
             if (injected || kind != UiChangeKind.Structure) return;
             bool reachedPoint = failurePoint == "placeholder-insert"
@@ -656,11 +696,11 @@ public sealed class ListBoxRetainedBehaviourTests
         var changes = new List<ListBoxSelectionChangedEventArgs>();
         list.SelectionChanged += (_, args) => changes.Add(args);
         bool adopted = false;
-        list.AttachTreeClassified((_, kind) =>
+        list.AttachTreeWithChangeDetails((_, kind) =>
         {
             if (adopted || kind != UiChangeKind.Structure || removedRow.Parent is not null) return;
             adopted = true;
-            adopter.Add(removedRow);
+            adopter.AddChild(removedRow);
             list.AddItem(successor);
         });
 
@@ -796,4 +836,79 @@ public sealed class ListBoxRetainedBehaviourTests
             result.Add(item, index++ % 2 == 0 ? ListBoxRowDecorationKind.File : ListBoxRowDecorationKind.Folder);
         return result;
     }
+}
+
+[TestFixture]
+public sealed class RichTextViewRetainedReplacementTests
+{
+    [Test]
+    public void Set_runs_keeps_nested_successor_after_old_paragraph_disposal_callback_throws()
+    {
+        var view = new RichTextView([new RichTextRun("initial")]);
+        var root = new UiElement();
+        root.AddChild(view);
+        UiElement oldParagraph = Paragraph(view);
+        var primary = new InvalidOperationException("old paragraph disposal callback failed");
+        bool callbackEntered = false;
+        bool oldParagraphWasUnlinked = false;
+        bool oldParagraphWasLive = false;
+        bool outerPublicationWasVisible = false;
+        UiElement? outerParagraph = null;
+        UiElement? nestedSuccessor = null;
+        IReadOnlyList<RichTextRun>? runsDuringCallback = null;
+
+        using IDisposable registration = oldParagraph.RegisterBeforeDisposeCallback(() =>
+        {
+            callbackEntered = true;
+            oldParagraphWasUnlinked = oldParagraph.Parent is null;
+            oldParagraphWasLive = !oldParagraph.IsDisposed;
+            runsDuringCallback = view.Runs.ToArray();
+            outerParagraph = Paragraph(view);
+            outerPublicationWasVisible = !outerParagraph.IsDisposed &&
+                ParagraphText(outerParagraph) == "outer";
+            view.SetRuns([new RichTextRun("nested"), new RichTextRun(" successor")]);
+            nestedSuccessor = Paragraph(view);
+            throw primary;
+        });
+
+        Exception failure = Assert.Catch<Exception>(() => view.SetRuns([new RichTextRun("outer")]))!;
+
+        Assert.That(callbackEntered, Is.True);
+        Assert.That(oldParagraphWasUnlinked, Is.True);
+        Assert.That(oldParagraphWasLive, Is.True);
+        Assert.That(outerPublicationWasVisible, Is.True);
+        Assert.That(runsDuringCallback, Is.EqualTo(new[] { new RichTextRun("outer") }));
+        Assert.That(failure, Is.SameAs(primary));
+        Assert.That(oldParagraph.IsDisposed, Is.True);
+
+        UiElement publishedOuterParagraph = outerParagraph ??
+            throw new InvalidOperationException("The outer paragraph was not observed during disposal.");
+        UiElement retainedSuccessor = nestedSuccessor ??
+            throw new InvalidOperationException("The nested replacement was not published.");
+        Assert.That(publishedOuterParagraph.IsDisposed, Is.True);
+        Assert.That(retainedSuccessor.IsDisposed, Is.False);
+        Assert.That(retainedSuccessor.Parent, Is.Not.Null);
+        Assert.That(Paragraph(view), Is.SameAs(retainedSuccessor));
+        AssertRunsMatchParagraph(view, [new RichTextRun("nested"), new RichTextRun(" successor")]);
+
+        view.SetRuns([new RichTextRun("later")]);
+        Assert.That(retainedSuccessor.IsDisposed, Is.True);
+        AssertRunsMatchParagraph(view, [new RichTextRun("later")]);
+
+        root.Dispose();
+    }
+
+    private static UiElement Paragraph(RichTextView view) =>
+        UiNode.EnumerateAllElements(view).Single(element => element.Tag == "p");
+
+    private static string ParagraphText(UiElement paragraph) => string.Concat(paragraph.InternalChildren
+        .OfType<UiElement>().SelectMany(span => span.InternalChildren.OfType<UiText>())
+        .Select(text => text.Text));
+
+    private static void AssertRunsMatchParagraph(RichTextView view, IReadOnlyList<RichTextRun> expected)
+    {
+        Assert.That(view.Runs, Is.EqualTo(expected));
+        Assert.That(ParagraphText(Paragraph(view)), Is.EqualTo(string.Concat(expected.Select(run => run.Text))));
+    }
+
 }

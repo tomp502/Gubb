@@ -1,6 +1,9 @@
+using Gubb.Assets;
 using Gubb.Controls;
 using Gubb.Drawing;
+using Gubb.Layout;
 using Gubb.Styling;
+using Gubb.Ui;
 using Gubb.TextLayout;
 using NUnit.Framework;
 
@@ -108,6 +111,64 @@ public sealed class TextPreparationTests
     }
 
     [Test]
+    public void EditorPreparationUsesTheRequestedFamilyForSpacingWrappingAndBoldMetrics()
+    {
+        var provider = new FamilySensitiveShaper();
+        using var preparation = new TextPreparation(provider);
+
+        TextEditorGeometry defaultGeometry = preparation.PrepareEditor("W W", 10, 9, wrap: true);
+        TextEditorGeometry proportional = preparation.PrepareEditor("W W", 10, 9, wrap: true,
+            fontFamily: "Fixture Sans");
+        TextEditorGeometry bold = preparation.PrepareEditor("W W", 10, 9, wrap: true,
+            boldRuns: [(0, 1)], fontFamily: "Fixture Sans");
+        TextEditorGeometry inheritedInitial = preparation.PrepareEditor("W W", 10, 0, wrap: false,
+            fontFamily: null);
+        TextEditorGeometry empty = preparation.PrepareEditor(string.Empty, 10, 0, wrap: false,
+            fontFamily: "Fixture Sans");
+
+        Assert.That(defaultGeometry.CellWidth, Is.EqualTo(2));
+        Assert.That(proportional.CellWidth, Is.EqualTo(1));
+        Assert.That(defaultGeometry.Lines, Has.Count.EqualTo(1));
+        Assert.That(proportional.Lines, Has.Count.EqualTo(2));
+        Assert.That(bold.LineHeight, Is.GreaterThan(proportional.LineHeight));
+        Assert.That(inheritedInitial.LineHeight, Is.EqualTo(14));
+        Assert.That(empty.LineHeight, Is.EqualTo(proportional.LineHeight));
+        Assert.That(provider.RequestedFamilies, Does.Contain("JetBrains Mono"));
+        Assert.That(provider.RequestedFamilies, Does.Contain("Fixture Sans"));
+        Assert.That(provider.RequestedFamilies, Does.Contain(null));
+    }
+
+    [Test]
+    public void EditorFrameworkFamilyKeepsMonospaceDefaultAndHonoursExplicitInherit()
+    {
+        using var preparation = Create();
+        using var root = new UiRoot();
+        root.SetStyleSheets([new StyleSheet([
+            new StyleRule("#font-parent", new StyleDeclaration<string?>(StyleProperties.FontFamily,
+                StyleValue<string?>.From("Fixture Serif"))),
+            new StyleRule("#inherit-editor", new StyleDeclaration<string?>(StyleProperties.FontFamily,
+                StyleValue<string?>.Inherit))])]);
+        var parent = new UiElement { Tag = "div", Id = "font-parent" };
+        var defaultEditor = new TextEditor { Id = "default-editor", Text = "iii WWW" };
+        var inheritedEditor = new TextEditor { Id = "inherit-editor", Text = "iii WWW" };
+        foreach (TextEditor editor in new[] { defaultEditor, inheritedEditor })
+        {
+            editor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            editor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+            editor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(30));
+        }
+        parent.AddChild(defaultEditor);
+        parent.AddChild(inheritedEditor);
+        root.AddChild(parent);
+        using var coordinator = new ControlCoordinator(root, static () => { }, prepareEditor: preparation.PrepareEditor);
+
+        coordinator.Update(new LogicalBounds(0, 0, 240, 120));
+
+        Assert.That(defaultEditor.FontFamily, Is.EqualTo("JetBrains Mono"));
+        Assert.That(inheritedEditor.FontFamily, Is.EqualTo("Fixture Serif"));
+    }
+
+    [Test]
     public void TextBoxMasksByGraphemeAndRetainsOriginalSourceOffsets()
     {
         using var preparation = Create();
@@ -191,6 +252,234 @@ public sealed class TextPreparationTests
         Assert.That(layout.Text.Lines.Select(line => line.Glyphs.Sum(g => g.XAdvance)), Is.EqualTo(new[] { 2d, 2d, 2d, 2d }));
         Assert.That(intrinsic.MinContentWidth, Is.EqualTo(2));
         Assert.That(intrinsic.MaxContentWidth, Is.EqualTo(8));
+    }
+
+    [Test]
+    public void LabelOverflowWrapAnywhereRetainsIntrinsicAndPreparedLayoutsAcrossStyleChanges()
+    {
+        using var preparation = Create();
+        using var root = new UiRoot();
+        var clip = new UiElement();
+        clip.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        clip.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(3));
+        clip.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(20));
+        clip.LocalStyle.Set(LayoutProperties.OverflowX, OverflowMode.Clip);
+        clip.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Clip);
+        var label = new Label { Text = "abcd", FontSize = 10 };
+        label.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        clip.AddChild(label);
+        root.AddChild(clip);
+
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            prepareText: preparation.Prepare,
+            prepareInline: preparation.PrepareInline,
+            measureText: preparation.MeasureText,
+            measureInlineIntrinsic: preparation.MeasureInlineIntrinsic);
+        var viewport = new LogicalBounds(0, 0, 3, 20);
+        var measurementContext = new ContentMeasurementContext(
+            preparation.Prepare, preparation.MeasureText,
+            MeasureInlineIntrinsic: preparation.MeasureInlineIntrinsic,
+            PrepareInline: preparation.PrepareInline);
+
+        coordinator.Update(viewport);
+        ContentMeasurement normalMeasurement = label.MeasureContent(measurementContext, 3);
+        using ControlFrame normalCapture = coordinator.Capture();
+        PreparedTextLayout normalLayout = CapturedPreparedLabel(normalCapture, label).Layout;
+
+        Assert.That(normalMeasurement.MinContentWidth, Is.EqualTo(8));
+        Assert.That(normalMeasurement.MaxContentWidth, Is.EqualTo(8));
+        Assert.That(normalMeasurement.PreparedText!.Lines, Has.Count.EqualTo(1));
+        Assert.That(normalMeasurement.PreparedText.Lines[0].Glyphs.Sum(glyph => glyph.XAdvance), Is.EqualTo(8));
+        Assert.That(normalLayout.Lines, Has.Count.EqualTo(1));
+        Assert.That(normalLayout.Lines[0].Glyphs.Sum(glyph => glyph.XAdvance), Is.EqualTo(8));
+
+        label.LocalStyle.Set(StyleProperties.OverflowWrap, OverflowWrapMode.Anywhere);
+        coordinator.Update(viewport);
+        ContentMeasurement anywhereMeasurement = label.MeasureContent(measurementContext, 3);
+        using ControlFrame anywhereCapture = coordinator.Capture();
+        PreparedTextLayout anywhereLayout = CapturedPreparedLabel(anywhereCapture, label).Layout;
+
+        Assert.That(anywhereMeasurement.MinContentWidth, Is.EqualTo(2));
+        Assert.That(anywhereMeasurement.MaxContentWidth, Is.EqualTo(8));
+        Assert.That(anywhereMeasurement.Height, Is.EqualTo(20));
+        Assert.That(anywhereMeasurement.PreparedText!.Lines, Has.Count.EqualTo(4));
+        Assert.That(anywhereMeasurement.PreparedText.Lines.Select(line => line.Glyphs.Sum(glyph => glyph.XAdvance)),
+            Is.EqualTo(new[] { 2d, 2d, 2d, 2d }));
+        Assert.That(anywhereLayout.Lines.Select(LineText), Is.EqualTo(new[] { "a", "b", "c", "d" }));
+        Assert.That(anywhereCapture.Controls.Single(control => control.Drawing is PreparedLabelDrawing).Clip,
+            Is.EqualTo(new LogicalBounds(0, 0, 3, 20)));
+
+        label.LocalStyle.Clear(StyleProperties.OverflowWrap);
+        coordinator.Update(viewport);
+        ContentMeasurement restoredMeasurement = label.MeasureContent(measurementContext, 3);
+        using ControlFrame restoredCapture = coordinator.Capture();
+        PreparedTextLayout restoredLayout = CapturedPreparedLabel(restoredCapture, label).Layout;
+
+        Assert.That(restoredMeasurement.MinContentWidth, Is.EqualTo(8));
+        Assert.That(restoredMeasurement.MaxContentWidth, Is.EqualTo(8));
+        Assert.That(restoredLayout.Lines, Has.Count.EqualTo(1));
+        Assert.That(LineText(restoredLayout.Lines[0]), Is.EqualTo("abcd"));
+        Assert.That(normalLayout.Lines, Has.Count.EqualTo(1));
+        Assert.That(anywhereLayout.Lines.Select(LineText), Is.EqualTo(new[] { "a", "b", "c", "d" }));
+
+        label.LocalStyle.Set(StyleProperties.OverflowWrap, OverflowWrapMode.Anywhere);
+        label.Text = "e\u0301b";
+        coordinator.Update(viewport);
+        using ControlFrame graphemeCapture = coordinator.Capture();
+        PreparedTextLayout graphemeLayout = CapturedPreparedLabel(graphemeCapture, label).Layout;
+
+        Assert.That(graphemeLayout.Lines.Select(LineText), Is.EqualTo(new[] { "e\u0301", "b" }));
+        // SourceCluster is relative to each prepared line, not the full input string.
+        Assert.That(graphemeLayout.Lines.Select(line => line.Glyphs.Select(glyph => glyph.SourceCluster).ToArray()),
+            Is.EqualTo(new[] { new[] { 0, 1 }, new[] { 0 } }));
+    }
+
+    [Test]
+    public void NaturalStaticColumnHeightTracksWrappedOrdinaryTextAndRestoresAtKnownWidths()
+    {
+        using var preparation = Create();
+        using var root = new UiRoot();
+        var parent = new UiElement();
+        parent.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+        parent.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Column);
+        parent.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Percentage(100));
+        var fields = new UiElement();
+        fields.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+        fields.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Column);
+        fields.LocalStyle.Set(LayoutProperties.Wrap, FlexWrap.NoWrap);
+        fields.LocalStyle.Set(LayoutProperties.FlexGrow, 0d);
+        fields.LocalStyle.Set(LayoutProperties.FlexShrink, 0d);
+        fields.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Auto);
+        var paragraph = new UiElement { Tag = "p" };
+        paragraph.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        paragraph.LocalStyle.Set(StyleProperties.WhiteSpace, WhiteSpaceMode.Normal);
+        var text = new UiText("aa bb");
+        paragraph.AddChild(text);
+        fields.AddChild(paragraph);
+        parent.AddChild(fields);
+        root.AddChild(parent);
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            prepareText: preparation.Prepare,
+            prepareInline: preparation.PrepareInline,
+            measureText: preparation.MeasureText,
+            measureInlineIntrinsic: preparation.MeasureInlineIntrinsic);
+
+        (double GroupHeight, double ParagraphHeight, IReadOnlyList<LogicalBounds> Fragments) Layout(double width)
+        {
+            coordinator.Update(new LogicalBounds(0, 0, width, 40));
+            Assert.That(root.TryGetLayoutBounds(fields, out LayoutBox groupBox), Is.True);
+            Assert.That(root.TryGetLayoutBounds(paragraph, out LayoutBox paragraphBox), Is.True);
+            Assert.That(root.TryGetLayoutFragments(paragraph, out IReadOnlyList<LogicalBounds> fragments), Is.True);
+            return (groupBox.BorderBox.Height, paragraphBox.BorderBox.Height, fragments);
+        }
+
+        var fits = Layout(9);
+        Assert.That(fits.GroupHeight, Is.EqualTo(5));
+        Assert.That(fits.ParagraphHeight, Is.EqualTo(5));
+        Assert.That(fits.Fragments, Has.Count.EqualTo(1));
+
+        var wraps = Layout(8);
+        Assert.That(wraps.GroupHeight, Is.EqualTo(10));
+        Assert.That(wraps.ParagraphHeight, Is.EqualTo(10));
+        Assert.That(wraps.Fragments, Has.Count.EqualTo(2));
+
+        var restored = Layout(9);
+        Assert.That(restored.GroupHeight, Is.EqualTo(5));
+        Assert.That(restored.ParagraphHeight, Is.EqualTo(5));
+        Assert.That(restored.Fragments, Has.Count.EqualTo(1));
+        Assert.That(text.Text, Is.EqualTo("aa bb"));
+    }
+
+    [Test]
+    public void PlainLabelEllipsisUsesPreparedFitBoundsAndKeepsFullSourceAcrossResizeAndIconOffset()
+    {
+        using var preparation = Create();
+        using var root = new UiRoot();
+        var viewport = new UiElement();
+        viewport.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        viewport.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(8));
+        viewport.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(20));
+        viewport.LocalStyle.Set(LayoutProperties.OverflowX, OverflowMode.Clip);
+        viewport.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Clip);
+        var label = new Label { Id = "caption", Text = "abcd", FontSize = 10 };
+        label.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        label.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(20));
+        label.LocalStyle.Set(StyleProperties.WhiteSpace, WhiteSpaceMode.NoWrap);
+        label.LocalStyle.Set(LayoutProperties.OverflowX, OverflowMode.Hidden);
+        label.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Hidden);
+        label.LocalStyle.Set(StyleProperties.TextOverflow, TextOverflowMode.Ellipsis);
+        viewport.AddChild(label);
+        root.AddChild(viewport);
+        root.SetStyleSheets([new StyleSheet([
+            new StyleRule("#caption", new StyleDeclaration<TextOverflowMode>(StyleProperties.TextOverflow,
+                StyleValue<TextOverflowMode>.From(TextOverflowMode.Ellipsis)))])]);
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            prepareText: preparation.Prepare,
+            prepareInline: preparation.PrepareInline,
+            measureText: preparation.MeasureText,
+            measureInlineIntrinsic: preparation.MeasureInlineIntrinsic);
+
+        PreparedTextLayout Capture(double width)
+        {
+            viewport.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(width));
+            coordinator.Update(new LogicalBounds(0, 0, width, 20));
+            using ControlFrame frame = coordinator.Capture();
+            var drawing = CapturedPreparedLabel(frame, label);
+            if (width == 15)
+            {
+                Assert.That(drawing.TextOffset, Is.EqualTo(10));
+                Assert.That(drawing.IconSlotHeight, Is.EqualTo(4));
+                Assert.That(drawing.Layout.Width, Is.EqualTo(5));
+            }
+            Assert.That(frame.DrawOrder.Single(control => ReferenceEquals(control.Origin, label)).Clip,
+                Is.EqualTo(new LogicalBounds(0, 0, width, 20)));
+            return drawing.Layout;
+        }
+
+        PreparedTextLayout exact = Capture(8);
+        Assert.That(exact.Lines.Select(LineText), Is.EqualTo(new[] { "abcd" }));
+        Assert.That(exact.Lines[0].Glyphs.Sum(glyph => glyph.XAdvance), Is.EqualTo(8));
+        Assert.That(label.Text, Is.EqualTo("abcd"));
+
+        PreparedTextLayout shortened = Capture(7);
+        Assert.That(shortened.Lines.Select(LineText), Is.EqualTo(new[] { "ab…" }));
+        Assert.That(shortened.Lines[0].Glyphs.Sum(glyph => glyph.XAdvance), Is.EqualTo(6));
+        Assert.That(label.Text, Is.EqualTo("abcd"));
+
+        Assert.That(Capture(8).Lines.Select(LineText), Is.EqualTo(new[] { "abcd" }),
+            "Growing back to an exact fit restores the prepared full caption.");
+
+        label.Text = "e\u0301bc";
+        Assert.That(Capture(7).Lines.Select(LineText), Is.EqualTo(new[] { "e\u0301…" }));
+        Assert.That(label.Text, Is.EqualTo("e\u0301bc"));
+
+        byte[] png = Convert.FromBase64String(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/nWQAAAAASUVORK5CYII=");
+        using (var stream = new MemoryStream(png, writable: false))
+            label.Icon = RasterImage.LoadPng(stream);
+        label.LocalStyle.Set(StyleProperties.IconSlotWidth, 10d);
+        label.LocalStyle.Set(StyleProperties.IconSlotHeight, 4d);
+        label.Text = "abcd";
+        PreparedTextLayout iconCaption = Capture(15);
+        Assert.That(iconCaption.Lines.Select(LineText), Is.EqualTo(new[] { "a…" }));
+        Assert.That(label.Text, Is.EqualTo("abcd"));
+
+        label.Icon = null;
+        label.LocalStyle.Set(StyleProperties.TextOverflow, TextOverflowMode.Clip);
+        Assert.That(Capture(7).Lines.Select(LineText), Is.EqualTo(new[] { "abcd" }),
+            "A local clip override suppresses the authored ellipsis rule.");
+        Assert.That(label.LocalStyle.Clear(StyleProperties.TextOverflow), Is.True);
+        Assert.That(Capture(7).Lines.Select(LineText), Is.EqualTo(new[] { "ab…" }),
+            "Clearing the local override restores the authored ellipsis rule.");
+
+        label.LocalStyle.Clear(StyleProperties.WhiteSpace);
+        label.LocalStyle.Clear(LayoutProperties.OverflowX);
+        label.LocalStyle.Clear(LayoutProperties.OverflowY);
+        label.Text = "ab cd";
+        PreparedTextLayout overflowAlone = Capture(5);
+        Assert.That(overflowAlone.Lines.Select(LineText), Is.EqualTo(new[] { "ab", "cd" }));
+        Assert.That(overflowAlone.Lines.Select(LineText), Does.Not.Contain("…"));
+        Assert.That(label.Text, Is.EqualTo("ab cd"), "text-overflow alone leaves the full model caption intact.");
     }
 
     [Test]
@@ -326,7 +615,72 @@ public sealed class TextPreparationTests
         Assert.That(() => preparation.Dispose(), Throws.Nothing);
     }
 
+    [Test]
+    public void Prepared_plain_text_and_empty_paragraph_interior_share_hover_state()
+    {
+        using var preparation = Create();
+        using var root = new UiRoot();
+        RgbaColor idleBackground = new(0, 128, 0, 255);
+        RgbaColor hoverBackground = new(0, 0, 255, 255);
+        root.SetStyleSheets([new StyleSheet([
+            new StyleRule("#hover-paragraph", new StyleDeclaration<RgbaColor?>(StyleProperties.BackgroundColor,
+                StyleValue<RgbaColor?>.From(idleBackground))),
+            new StyleRule("#hover-paragraph:hover", new StyleDeclaration<RgbaColor?>(StyleProperties.BackgroundColor,
+                StyleValue<RgbaColor?>.From(hoverBackground)))])]);
+        var paragraph = new UiElement { Tag = "p", Id = "hover-paragraph" };
+        paragraph.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        paragraph.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(180));
+        paragraph.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(80));
+        paragraph.AddChild(new UiText("prepared"));
+        root.AddChild(paragraph);
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            prepareText: preparation.Prepare,
+            prepareInline: preparation.PrepareInline,
+            measureText: preparation.MeasureText,
+            measureInlineIntrinsic: preparation.MeasureInlineIntrinsic);
+        var viewport = new LogicalBounds(0, 0, 240, 120);
+        coordinator.Update(viewport);
+        Assert.That(root.TryGetLayoutFragments(paragraph, out IReadOnlyList<LogicalBounds> textFragments), Is.True);
+        Assert.That(textFragments, Is.Not.Empty);
+        Assert.That(root.TryGetLayoutBounds(paragraph, out LayoutBox paragraphLayout), Is.True);
+        Assert.That(textFragments.All(fragment => fragment.Height < paragraphLayout.BorderBox.Height), Is.True);
+        LogicalBounds text = textFragments[0];
+        double textX = text.X + text.Width / 2;
+        double textY = text.Y + text.Height / 2;
+        coordinator.PointerMoved(textX, textY);
+        coordinator.Update(viewport);
+        Assert.That(paragraph.IsHovered, Is.True);
+        Assert.That(paragraph.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> overText), Is.True);
+        Assert.That(overText.Value, Is.EqualTo(hoverBackground));
+
+        LogicalBounds paragraphBounds = paragraphLayout.BorderBox;
+        double emptyX = paragraphBounds.Right - 8;
+        double emptyY = paragraphBounds.Bottom - 8;
+        Assert.That(paragraphBounds.Contains(emptyX, emptyY), Is.True);
+        Assert.That(textFragments.Any(fragment => fragment.Contains(emptyX, emptyY)), Is.False);
+        coordinator.PointerMoved(emptyX, emptyY);
+        coordinator.Update(viewport);
+        Assert.That(paragraph.IsHovered, Is.True);
+        Assert.That(paragraph.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> overEmptyInterior), Is.True);
+        Assert.That(overEmptyInterior.Value, Is.EqualTo(hoverBackground));
+
+        coordinator.PointerLeft();
+        coordinator.Update(viewport);
+        Assert.That(paragraph.IsHovered, Is.False);
+        Assert.That(paragraph.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> afterLeave), Is.True);
+        Assert.That(afterLeave.Value, Is.EqualTo(idleBackground));
+    }
+
     private static TextPreparation Create() => new(new SyntheticShaper());
+
+    private static PreparedLabelDrawing CapturedPreparedLabel(ControlFrame frame, Label label)
+    {
+        CapturedControl captured = frame.DrawOrder.Single(control => ReferenceEquals(control.Origin, label));
+        Assert.That(captured.Drawing, Is.TypeOf<PreparedLabelDrawing>());
+        return (PreparedLabelDrawing)captured.Drawing!;
+    }
+
+    private static string LineText(PreparedTextLine line) => string.Concat(line.Glyphs.Select(glyph => (char)glyph.Index));
 
     private sealed class SyntheticShaper : ITextShapingProvider
     {
@@ -348,6 +702,40 @@ public sealed class TextPreparationTests
             float ascender = weight == FontWeight.Bold ? 4 : 3;
             const float descender = -1;
             float lineGap = weight == FontWeight.Bold ? 2 : 1;
+            return new ShapedText(ascender, descender, lineGap, glyphs);
+        }
+    }
+
+    private sealed class FamilySensitiveShaper : ITextShapingProvider
+    {
+        internal List<string?> RequestedFamilies { get; } = [];
+        public ShapedText Shape(string text, int size26Dot6, string? fontFamily = null, FontWeight weight = FontWeight.Normal) => Make(text, fontFamily, weight);
+        public ShapedText ShapeLeftToRight(string text, int size26Dot6, string? fontFamily = "JetBrains Mono", FontWeight weight = FontWeight.Normal)
+            => Make(text, fontFamily, weight);
+        public int ResolveFaceId(string? fontFamily, FontWeight weight = FontWeight.Normal) => 1;
+        public ShapedText ShapeResolved(string text, int size26Dot6, int faceId) => Make(text, "Fixture Sans", FontWeight.Normal);
+        public void Dispose() { }
+
+        private ShapedText Make(string text, string? family, FontWeight weight)
+        {
+            RequestedFamilies.Add(family);
+            bool fixtureSans = family == "Fixture Sans";
+            float advance = fixtureSans ? 2 : 3;
+            if (weight == FontWeight.Bold) advance += 1;
+            var glyphs = new ShapedGlyph[text.Length];
+            for (int index = 0; index < text.Length; index++)
+            {
+                float glyphAdvance = text[index] switch
+                {
+                    ' ' => fixtureSans ? 1 : 2,
+                    'W' when fixtureSans => 5,
+                    _ => advance
+                };
+                glyphs[index] = new ShapedGlyph(text[index], glyphAdvance, 0, 0, 0, index, 1);
+            }
+            float ascender = family is null ? 8 : weight == FontWeight.Bold ? 6 : fixtureSans ? 4 : 7;
+            float descender = family is null ? -4 : -1;
+            float lineGap = family is null ? 2 : 1;
             return new ShapedText(ascender, descender, lineGap, glyphs);
         }
     }

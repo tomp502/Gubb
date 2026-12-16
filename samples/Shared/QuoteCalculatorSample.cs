@@ -17,7 +17,7 @@ internal sealed class QuoteCalculatorSample : IDisposable
     private readonly RadioButtonGroup _totalSizeChoices;
     private readonly QuoteModel _first = new() { Quantity = 2, UnitPrice = 12.50m };
     private readonly QuoteModel _second = new() { Quantity = 5, UnitPrice = 7.99m };
-    private readonly List<SampleLabelBinding<QuoteModel>> _bindings = [];
+    private readonly List<UiBindingAttachment<QuoteModel>> _bindings = [];
     private readonly PreparedUi _prepared;
     private UiInstance _instance = null!;
     private NumericUpDown _quantity = null!;
@@ -85,7 +85,7 @@ internal sealed class QuoteCalculatorSample : IDisposable
             quantity.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(0));
             price.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(0));
             _root.SetStyleSheets([_prepared.StyleSheet]);
-            _root.Add(_instance);
+            _root.AddChild(_instance);
             _quantity = quantity;
             _price = price;
             _quantity.MaxDecimalPlaces = 0;
@@ -116,8 +116,8 @@ internal sealed class QuoteCalculatorSample : IDisposable
             var standardCaption = new Label { Text = "Standard total", Target = standardSize };
             standardCaption.LocalStyle.Set(StyleProperties.FontSize, 16d);
             standardCaption.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(0));
-            standardRow.Add(standardSize);
-            standardRow.Add(standardCaption);
+            standardRow.AddChild(standardSize);
+            standardRow.AddChild(standardCaption);
 
             var emphasisedRow = new UiElement { Tag = "div" };
             emphasisedRow.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
@@ -139,8 +139,8 @@ internal sealed class QuoteCalculatorSample : IDisposable
             var emphasisedCaption = new Label { Text = "Emphasised total", Target = emphasisedSize };
             emphasisedCaption.LocalStyle.Set(StyleProperties.FontSize, 16d);
             emphasisedCaption.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(0));
-            emphasisedRow.Add(emphasisedSize);
-            emphasisedRow.Add(emphasisedCaption);
+            emphasisedRow.AddChild(emphasisedSize);
+            emphasisedRow.AddChild(emphasisedCaption);
             var totalAppearance = new GroupBox { Caption = "Total appearance" };
             totalAppearance.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Percentage(100));
             totalAppearance.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(144));
@@ -153,9 +153,9 @@ internal sealed class QuoteCalculatorSample : IDisposable
             totalAppearance.Content.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Column);
             totalAppearance.Content.LocalStyle.Set(LayoutProperties.Gap, 8d);
             totalAppearance.Content.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(56));
-            totalAppearance.Content.Add(standardRow);
-            totalAppearance.Content.Add(emphasisedRow);
-            preview.Add(totalAppearance);
+            totalAppearance.Content.AddChild(standardRow);
+            totalAppearance.Content.AddChild(emphasisedRow);
+            preview.AddChild(totalAppearance);
             _totalSizeChoices.SelectionChanged += (_, args) =>
             {
                 if (args.NewButton is null) return;
@@ -163,11 +163,11 @@ internal sealed class QuoteCalculatorSample : IDisposable
             };
             _totalSizeChoices.SelectedButton = emphasisedSize;
 
-            _bindings.Add(new(subtotal, _current, nameof(QuoteModel.Subtotal),
+            _bindings.Add(UiBinding.BindOneWayAttachment(subtotal, _current, nameof(QuoteModel.Subtotal),
                 model => model.Subtotal.ToString("C2", DisplayCulture), SetBoundLabel));
-            _bindings.Add(new(tax, _current, nameof(QuoteModel.Tax),
+            _bindings.Add(UiBinding.BindOneWayAttachment(tax, _current, nameof(QuoteModel.Tax),
                 model => model.Tax.ToString("C2", DisplayCulture), SetBoundLabel));
-            _bindings.Add(new(total, _current, nameof(QuoteModel.Total),
+            _bindings.Add(UiBinding.BindOneWayAttachment(total, _current, nameof(QuoteModel.Total),
                 model => model.Total.ToString("C2", DisplayCulture), SetBoundLabel));
 
             _quantity.CommitRejected += (_, args) => RejectCommit("Quantity", args);
@@ -240,9 +240,12 @@ internal sealed class QuoteCalculatorSample : IDisposable
 
     private void SelectPreset(bool first)
     {
+        QuoteModel next = first ? _first : _second;
+        foreach (var binding in _bindings)
+            if (!binding.TryReplaceSource(next))
+                throw new InvalidOperationException("A quote preview binding could not be replaced.");
         _firstIsCurrent = first;
-        _current = first ? _first : _second;
-        foreach (var binding in _bindings) binding.ReplaceSource(_current);
+        _current = next;
         _rejectedCommitPending = false;
         ReloadInputs();
         _validation.Text = string.Empty;
@@ -370,7 +373,7 @@ internal sealed class QuoteCalculatorSample : IDisposable
                     if (_window.ReadVisibleToolTipForTesting(_sample.ChangeInactiveButton) is not { } authored)
                         throw new InvalidOperationException("The painted quote tooltip disappeared before the detach check.");
                     ReportAppearance("authored sheet", authored.Generation, authored.Foreground, authored.Background, "#FF00FF", "#FFFF00");
-                    _sample.ChangeInactiveButton.Parent?.Remove(_sample.ChangeInactiveButton);
+                    _sample.ChangeInactiveButton.Parent?.RemoveChild(_sample.ChangeInactiveButton);
                     _phase++;
                     _timer.Change(200, Timeout.Infinite);
                     return;

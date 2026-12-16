@@ -6,7 +6,7 @@ using Gubb.Ui;
 
 namespace Gubb.Controls;
 
-public sealed partial class ListBox
+public partial class ListBox
 {
     private readonly List<UiNode> _compiledInitialScaffold = [];
     private bool _compiledSeedApplied;
@@ -90,14 +90,16 @@ public sealed partial class ListBox
     {
         _compiledFailureCleanup = true;
         if (IsDisposed) return;
+        ClearPointerCapture();
         var rows = _rows.Values.Select(row => (Row: row, Parent: row.Parent, ParentLink: row.ParentLinkRevision,
             Attachment: row.AttachmentVersion, WasAttached: row.OwnerThreadId.HasValue)).ToArray();
         List<Exception>? cleanupErrors = null;
         foreach (UiNode child in InternalChildren.ToArray())
             if (!child.IsDisposed && !ReferenceEquals(child, _viewport) && ReferenceEquals(child.Parent, this))
-                try { Remove(child); } catch { }
+                try { RemoveChild(child); } catch { }
         foreach (ListItem item in _items) item.RawListBox = null;
-        _rows.Clear(); _items.Clear(); _selectedItem = null; _selectedItems = []; _selectionAnchor = null; _focusedItem = null; _revealItem = null; _revealRequested = false;
+        _rows.Clear(); _items.Clear(); _selectedItem = null; _selectedItems = []; _selectionAnchor = null; _focusedItem = null; SetRevealRequest(null);
+        _hasLogicalFocus = false; _logicalFocusedItem = null; _logicalFocusedControl = null;
         _compiledSeedItems = null; _compiledSeedRows = null;
         _selectionChanged = null; _itemCheckedChanged = null;
         try { CancelFocusIntent(); } catch (Exception error) { (cleanupErrors ??= []).Add(error); }

@@ -25,7 +25,7 @@ internal sealed class StatusBarFormSample : IDisposable
         try
         {
             _root.SetStyleSheets([_prepared.StyleSheet]);
-            _root.Add(_prepared.Instance);
+            _root.AddChild(_prepared.Instance);
 
             UiElement surface = Find<UiElement>("status-bar-surface");
             var statusBar = Find<StatusBar>("status-bar-control");

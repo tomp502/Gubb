@@ -3,7 +3,9 @@ using System.Linq;
 using System.Threading;
 using Gubb.Controls;
 using Gubb.Drawing;
+using Gubb.Layout;
 using Gubb.Styling;
+using Gubb.Ui;
 using NUnit.Framework;
 
 namespace Gubb.Tests;
@@ -32,7 +34,7 @@ public sealed class ControlTests
         var label = new Label { Text = "before", FontFamily = "Startup", FontSize = 18, Foreground = RgbColor.White };
         var rectangle = new Gubb.Controls.Rectangle { Colour = new RgbColor(1, 2, 3) };
         var button = new Button("Run");
-        var initialButtonBackground = FrameworkStyleDefaults.BackgroundFor(button);
+        var initialButtonBackground = FrameworkStyleDefaults.ButtonNormalBackground.Value.Value;
         button.LocalStyle.Set(StyleProperties.BackgroundColor, initialButtonBackground);
         var placements = new List<ControlPlacement>
         {
@@ -51,7 +53,7 @@ public sealed class ControlTests
         coordinator.SetKeyboardFocus(true);
         coordinator.SpacePressed(isRepeat: false);
         Assert.That(button.IsPressed, Is.True);
-        var pressedButtonBackground = FrameworkStyleDefaults.BackgroundFor(button);
+        var pressedButtonBackground = FrameworkStyleDefaults.ButtonPressedBackground.Value.Value;
         button.LocalStyle.Set(StyleProperties.BackgroundColor, pressedButtonBackground);
         button.ForceDrawWhenOffscreen = true;
 
@@ -211,14 +213,17 @@ public sealed class ControlTests
         Assert.That(coordinator.PointerPressed(5, 5), Is.True);
         coordinator.PointerReleased(5, 5);
         Assert.That(coordinator.HasTextFocus, Is.True);
-        coordinator.Backspace();
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.Backspace, repeat: false, shift: false, control: false,
+            alt: false, super: false, shortcut: false), Is.True);
         Assert.That(textBox.Text, Is.Empty);
         coordinator.InputText("word ");
         var beforeDelete = coordinator.Capture();
-        coordinator.Backspace();
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.Backspace, repeat: false, shift: false, control: false,
+            alt: false, super: false, shortcut: false), Is.True);
         Assert.That(textBox.Text, Is.EqualTo("word"));
         Assert.That(RequireDrawing<TextBoxDrawing>(beforeDelete.Controls[0].Drawing).Text, Is.EqualTo("word "));
-        coordinator.Backspace();
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.Backspace, repeat: false, shift: false, control: false,
+            alt: false, super: false, shortcut: false), Is.True);
         Assert.That(textBox.Text, Is.EqualTo("wor"));
 
         coordinator.SpacePressed(isRepeat: false);
@@ -341,6 +346,127 @@ public sealed class ControlTests
         Assert.That(context.EditableLines, Has.Count.EqualTo(3));
         Assert.That(context.EditableLines.All(line => line.ShowCaret), Is.True);
         Assert.That(context.Fills.All(bounds => bounds.Width >= 0 && bounds.Height >= 0), Is.True);
+    }
+
+    [Test]
+    public void AuthorResolvedTextBoxFrameWidthCapturesRoundedTextClipAndResetsToStock()
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        var editor = new TextBox { Placeholder = "Enter a value" };
+        editor.AddClass("capture-editor");
+        editor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        editor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(60));
+        editor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(30));
+        root.AddChild(editor);
+
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        LogicalBounds viewport = new(0, 0, 80, 40);
+        coordinator.Update(viewport);
+        using ControlFrame stockFrame = coordinator.Capture();
+        var stock = RequireDrawing<TextBoxDrawing>(stockFrame.Controls.Single().Drawing);
+        Assert.That(stock.FrameWidth, Is.EqualTo(1));
+        Assert.That(stock.RoundedFrameContour, Is.Null);
+        Assert.That(stock.RoundedContentClip, Is.Null);
+
+        RgbColor placeholder = new(31, 71, 109);
+        root.SetStyleSheets([new StyleSheet([
+            new StyleRule(".capture-editor",
+                new StyleDeclaration<ControlAppearance>(StyleProperties.Appearance, StyleValue<ControlAppearance>.From(ControlAppearance.Auto)),
+                new StyleDeclaration<double>(StyleProperties.TextBoxFrameWidth, StyleValue<double>.From(5)),
+                new StyleDeclaration<double>(StyleProperties.TextBoxTextInset, StyleValue<double>.From(2)),
+                new StyleDeclaration<double>(StyleProperties.TextEditorCaretWidth, StyleValue<double>.From(3)),
+                new StyleDeclaration<RgbColor?>(StyleProperties.TextEditorPlaceholderColor,
+                    StyleValue<RgbColor?>.From(placeholder)),
+                new StyleDeclaration<double>(StyleProperties.BorderRadius, StyleValue<double>.From(8)),
+                new StyleDeclaration<double>(LayoutProperties.PaddingLeft, StyleValue<double>.From(0)),
+                new StyleDeclaration<double>(LayoutProperties.PaddingTop, StyleValue<double>.From(0)),
+                new StyleDeclaration<double>(LayoutProperties.PaddingRight, StyleValue<double>.From(0)),
+                new StyleDeclaration<double>(LayoutProperties.PaddingBottom, StyleValue<double>.From(0)),
+                new StyleDeclaration<LayoutLength>(LayoutProperties.BorderLeftWidth, StyleValue<LayoutLength>.From(LayoutLength.Pixels(0))),
+                new StyleDeclaration<LayoutLength>(LayoutProperties.BorderTopWidth, StyleValue<LayoutLength>.From(LayoutLength.Pixels(0))),
+                new StyleDeclaration<LayoutLength>(LayoutProperties.BorderRightWidth, StyleValue<LayoutLength>.From(LayoutLength.Pixels(0))),
+                new StyleDeclaration<LayoutLength>(LayoutProperties.BorderBottomWidth, StyleValue<LayoutLength>.From(LayoutLength.Pixels(0))),
+                new StyleDeclaration<LayoutLength>(LayoutProperties.Width,
+                    StyleValue<LayoutLength>.From(LayoutLength.Pixels(60))),
+                new StyleDeclaration<LayoutLength>(LayoutProperties.Height,
+                    StyleValue<LayoutLength>.From(LayoutLength.Pixels(30))))
+        ])]);
+        coordinator.Update(viewport);
+        using ControlFrame authoredFrame = coordinator.Capture();
+        CapturedControl captured = authoredFrame.Controls.Single();
+        var drawing = RequireDrawing<TextBoxDrawing>(captured.Drawing);
+        Assert.That(editor.TryGetEffectiveStyle(StyleProperties.TextBoxFrameWidth,
+            out EffectiveStyle<double> frameWidth), Is.True);
+        Assert.That(frameWidth.Value, Is.EqualTo(5));
+        Assert.That(frameWidth.Source.Origin, Is.EqualTo(StyleOrigin.Author));
+        Assert.That(captured.Bounds, Is.EqualTo(new LogicalBounds(0, 0, 60, 30)));
+        Assert.That(captured.RoundedClip, Is.EqualTo(Contour(0, 0, 60, 30, 8)));
+        Assert.That(drawing.RoundedFrameContour, Is.EqualTo(Contour(0, 0, 60, 30, 8)));
+        Assert.That(drawing.RoundedContentClip, Is.EqualTo(Contour(5, 5, 50, 20, 3)));
+        Assert.That(drawing.GetTextContentBounds(60, 30), Is.EqualTo(new LogicalBounds(2, 5, 56, 20)));
+        Assert.That(drawing.Placeholder, Is.EqualTo("Enter a value"));
+        Assert.That(drawing.PlaceholderColor, Is.EqualTo(placeholder));
+        Assert.That(drawing.CaretWidth, Is.EqualTo(3));
+
+        root.SetStyleSheets([]);
+        coordinator.Update(viewport);
+        using ControlFrame resetFrame = coordinator.Capture();
+        var reset = RequireDrawing<TextBoxDrawing>(resetFrame.Controls.Single().Drawing);
+        Assert.That(reset.FrameWidth, Is.EqualTo(stock.FrameWidth));
+        Assert.That(reset.TextInset, Is.EqualTo(stock.TextInset));
+        Assert.That(reset.CaretWidth, Is.EqualTo(stock.CaretWidth));
+        Assert.That(reset.PlaceholderColor, Is.EqualTo(stock.PlaceholderColor));
+        Assert.That(reset.RoundedFrameContour, Is.Null);
+        Assert.That(reset.RoundedContentClip, Is.Null);
+        Assert.That(drawing.FrameWidth, Is.EqualTo(5), "An earlier captured drawing remains unchanged after author reset.");
+        Assert.That(drawing.RoundedContentClip, Is.EqualTo(Contour(5, 5, 50, 20, 3)));
+
+        static RoundedBoxContour Contour(double x, double y, double width, double height, double radius)
+        {
+            var corner = new RoundedCornerRadii(radius, radius);
+            return new RoundedBoxContour(new LogicalBounds(x, y, width, height), corner, corner, corner, corner);
+        }
+    }
+
+    [Test]
+    public void ThreeStateSwitchCyclesThroughInputAndRefusesDisablingWhileIndeterminate()
+    {
+        var checkBox = new CheckBox { ThreeState = true, Appearance = CheckBoxAppearance.Switch };
+        using var coordinator = new ControlCoordinator(
+            [new ControlPlacement(checkBox, new LogicalBounds(0, 0, 40, 20))], checkBox, static () => { });
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(checkBox), Is.True);
+
+        var stateChanges = new List<(CheckBoxCheckState Previous, CheckBoxCheckState Current, bool IsChecked)>();
+        var checkedChanges = new List<bool>();
+        checkBox.CheckStateChanged += (_, change) =>
+            stateChanges.Add((change.PreviousState, change.CheckState, checkBox.IsChecked));
+        checkBox.CheckedChanged += (_, change) => checkedChanges.Add(change.IsChecked);
+
+        coordinator.SpacePressed(isRepeat: false);
+        coordinator.SpaceReleased();
+        Assert.That(checkBox.CheckState, Is.EqualTo(CheckBoxCheckState.Checked));
+
+        coordinator.SpacePressed(isRepeat: false);
+        coordinator.SpaceReleased();
+        Assert.That(checkBox.CheckState, Is.EqualTo(CheckBoxCheckState.Indeterminate));
+        Assert.That(checkBox.IsChecked, Is.True);
+        Assert.That(() => checkBox.ThreeState = false, Throws.InvalidOperationException);
+        Assert.That((checkBox.ThreeState, checkBox.CheckState), Is.EqualTo((true, CheckBoxCheckState.Indeterminate)));
+        Assert.That(stateChanges, Has.Count.EqualTo(2));
+
+        coordinator.SpacePressed(isRepeat: false);
+        coordinator.SpaceReleased();
+        Assert.That(checkBox.CheckState, Is.EqualTo(CheckBoxCheckState.Unchecked));
+        Assert.That(checkBox.IsChecked, Is.False);
+        Assert.That(stateChanges, Is.EqualTo(new[]
+        {
+            (CheckBoxCheckState.Unchecked, CheckBoxCheckState.Checked, true),
+            (CheckBoxCheckState.Checked, CheckBoxCheckState.Indeterminate, true),
+            (CheckBoxCheckState.Indeterminate, CheckBoxCheckState.Unchecked, false)
+        }));
+        Assert.That(checkedChanges, Is.EqualTo(new[] { true, false }));
     }
 
     [Test]
@@ -498,6 +624,249 @@ public sealed class ControlTests
         Assert.That(associatedUnderlying.IsPressed, Is.False);
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public void LabelOverlayPointerHitHonoursClipWithoutChangingHover(bool associated)
+    {
+        var underlying = new Button("under label");
+        var target = new Button("label target");
+        var label = new Label { Target = associated ? target : null };
+        var underlyingClicks = 0;
+        var targetClicks = 0;
+        underlying.Click += (_, _) => underlyingClicks++;
+        target.Click += (_, _) => targetClicks++;
+        using var coordinator = new ControlCoordinator(
+        [
+            new ControlPlacement(underlying, new LogicalBounds(0, 0, 30, 30)),
+            new ControlPlacement(label, new LogicalBounds(0, 0, 30, 30), new LogicalBounds(0, 0, 10, 30)),
+            new ControlPlacement(target, new LogicalBounds(40, 0, 20, 20))
+        ], associated ? target : underlying, () => { });
+        coordinator.Update(new LogicalBounds(0, 0, 80, 40));
+
+        coordinator.PointerMoved(5, 5);
+        Assert.That(label.IsHovered, Is.True);
+        Assert.That(underlying.IsHovered, Is.False);
+        Assert.That(coordinator.PointerPressed(5, 5), Is.True);
+        Assert.That(underlying.IsPressed, Is.EqualTo(!associated));
+        coordinator.PointerReleased(5, 5);
+        Assert.That(underlyingClicks, Is.EqualTo(associated ? 0 : 1));
+        Assert.That(targetClicks, Is.EqualTo(associated ? 1 : 0));
+        Assert.That(underlying.IsPressed, Is.False);
+        Assert.That(target.IsPressed, Is.False);
+        Assert.That(coordinator.HasMouseInteraction, Is.False);
+
+        coordinator.PointerMoved(25, 5);
+        Assert.That(underlying.IsHovered, Is.True);
+        Assert.That(label.IsHovered, Is.False);
+        Assert.That(coordinator.PointerPressed(25, 5), Is.True);
+        Assert.That(underlying.IsPressed, Is.True);
+        coordinator.PointerReleased(25, 5);
+        Assert.That(underlyingClicks, Is.EqualTo(associated ? 1 : 2));
+        Assert.That(targetClicks, Is.EqualTo(associated ? 1 : 0));
+        Assert.That(underlying.IsPressed, Is.False);
+        Assert.That(target.IsPressed, Is.False);
+        Assert.That(coordinator.HasMouseInteraction, Is.False);
+
+        coordinator.PointerLeft();
+        Assert.That(underlying.IsHovered, Is.False);
+        Assert.That(label.IsHovered, Is.False);
+        Assert.That(target.IsHovered, Is.False);
+        Assert.That(underlying.IsPressed, Is.False);
+        Assert.That(target.IsPressed, Is.False);
+        Assert.That(coordinator.HasMouseInteraction, Is.False);
+    }
+
+    [Test]
+    public void LabelAssociationFocusesAndActivatesOnlyTheCurrentTarget()
+    {
+        var root = new UiRoot();
+        var checkBox = new CheckBox { IsTabStop = true };
+        var textBox = new TextBox { Text = "retained text", IsTabStop = true };
+        var label = new Label { Text = "Enable", Target = checkBox };
+        Place(label, 0, 0, 60, 24);
+        Place(checkBox, 70, 0, 24, 24);
+        Place(textBox, 110, 0, 100, 24);
+        root.AddChild(label);
+        root.AddChild(checkBox);
+        root.AddChild(textBox);
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        coordinator.SetKeyboardFocus(true);
+        coordinator.Update(new LogicalBounds(0, 0, 240, 40));
+        Assert.That(coordinator.SetKeyboardTarget(textBox), Is.True);
+
+        Assert.That(coordinator.PointerPressed(10, 10), Is.True);
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(textBox), "label press does not focus its target before release.");
+        Assert.That(label.IsActive, Is.True, "the label itself owns the held active state.");
+        Assert.That(checkBox.IsChecked, Is.False);
+        Assert.That(checkBox.IsPressed, Is.False, "the associated check box is not the physical press target.");
+        coordinator.PointerReleased(10, 10);
+        Assert.That(checkBox.IsChecked, Is.True);
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(checkBox));
+        Assert.That(label.IsActive, Is.False);
+
+        Assert.That(coordinator.PointerPressed(10, 10), Is.True);
+        label.Target = textBox;
+        coordinator.PointerReleased(10, 10);
+        Assert.That(checkBox.IsChecked, Is.True, "the replaced association cannot activate its old target twice.");
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(checkBox), "the retired mapping cannot focus the new editor.");
+
+        Assert.That(coordinator.PointerPressed(10, 10), Is.True);
+        coordinator.PointerReleased(10, 10);
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(textBox));
+        Assert.That(textBox.Text, Is.EqualTo("retained text"));
+        coordinator.PointerReleased(10, 10);
+        Assert.That(textBox.Text, Is.EqualTo("retained text"));
+        Assert.That(label.IsActive, Is.False);
+    }
+
+    [TestCase("disable")]
+    [TestCase("detach")]
+    public void LabelHeldCheckboxTargetRetiresOnDisableOrDetach(string invalidation)
+    {
+        var root = new UiRoot();
+        var checkBox = new CheckBox { IsTabStop = true };
+        var peer = new TextBox { Text = "retained text", IsTabStop = true };
+        var label = new Label { Text = "Enable", Target = checkBox };
+        Place(label, 0, 0, 60, 24);
+        Place(checkBox, 70, 0, 24, 24);
+        Place(peer, 110, 0, 100, 24);
+        root.AddChild(label);
+        root.AddChild(checkBox);
+        root.AddChild(peer);
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        coordinator.SetKeyboardFocus(true);
+        coordinator.Update(new LogicalBounds(0, 0, 240, 40));
+        Assert.That(coordinator.SetKeyboardTarget(peer), Is.True);
+        int checkedChanges = 0;
+        checkBox.CheckedChanged += (_, _) => checkedChanges++;
+
+        Assert.That(coordinator.PointerPressed(10, 10), Is.True);
+        Assert.That(label.IsActive, Is.True);
+        Assert.That(checkBox.IsPressed, Is.False);
+        if (invalidation == "disable") checkBox.IsEnabled = false;
+        else Assert.That(root.RemoveChild(checkBox), Is.True);
+
+        coordinator.PointerReleased(10, 10);
+        Assert.That(checkBox.IsChecked, Is.False);
+        Assert.That(checkedChanges, Is.Zero);
+        Assert.That(label.IsActive, Is.False);
+        Assert.That(coordinator.HasMouseInteraction, Is.False);
+        Assert.That(coordinator.HasInputOwner, Is.False);
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(peer), "Invalidating the held target does not take focus from its peer.");
+
+        if (invalidation == "disable") checkBox.IsEnabled = true;
+        else
+        {
+            root.AddChild(checkBox);
+            coordinator.Update(new LogicalBounds(0, 0, 240, 40));
+        }
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(peer));
+        Assert.That(coordinator.PointerPressed(10, 10), Is.True);
+        Assert.That(label.IsActive, Is.True);
+        Assert.That(checkBox.IsPressed, Is.False);
+        coordinator.PointerReleased(10, 10);
+
+        Assert.That(checkBox.IsChecked, Is.True);
+        Assert.That(checkedChanges, Is.EqualTo(1));
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(checkBox));
+        Assert.That(label.IsActive, Is.False);
+        Assert.That(coordinator.HasInputOwner, Is.False);
+        coordinator.PointerReleased(10, 10);
+        Assert.That(checkBox.IsChecked, Is.True);
+        Assert.That(checkedChanges, Is.EqualTo(1), "A duplicate release cannot repeat the fresh activation.");
+    }
+
+    [Test]
+    public void LabelRadioActivationRequiresTheOriginalGroupSelectionRevision()
+    {
+        var root = new UiRoot();
+        using var group = new RadioButtonGroup(root);
+        var first = new RadioButton(group);
+        var target = new RadioButton(group);
+        var peer = new Button("peer") { IsTabStop = true };
+        var label = new Label { Text = "Choose target", Target = target };
+        Place(label, 0, 0, 70, 24);
+        Place(first, 80, 0, 24, 24);
+        Place(target, 110, 0, 24, 24);
+        Place(peer, 150, 0, 60, 24);
+        root.AddChild(label);
+        root.AddChild(first);
+        root.AddChild(target);
+        root.AddChild(peer);
+        group.SelectedButton = first;
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        coordinator.SetKeyboardFocus(true);
+        coordinator.Update(new LogicalBounds(0, 0, 240, 40));
+        Assert.That(coordinator.SetKeyboardTarget(peer), Is.True);
+        var changes = new List<(RadioButton? Old, RadioButton? New)>();
+        group.SelectionChanged += (_, args) =>
+        {
+            changes.Add((args.OldButton, args.NewButton));
+            if (ReferenceEquals(args.NewButton, target))
+            {
+                Assert.That(group.SelectedButton, Is.SameAs(target));
+                Assert.That(coordinator.TestingFocusedControl, Is.SameAs(target));
+            }
+        };
+
+        Assert.That(coordinator.PointerPressed(10, 10), Is.True);
+        group.SelectedButton = null;
+        group.SelectedButton = first;
+        coordinator.PointerReleased(10, 10);
+        Assert.That(group.SelectedButton, Is.SameAs(first));
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(peer));
+        Assert.That(changes, Is.EqualTo(new (RadioButton? Old, RadioButton? New)[]
+        {
+            (first, null), (null, first)
+        }));
+
+        Assert.That(coordinator.PointerPressed(10, 10), Is.True);
+        coordinator.PointerReleased(10, 10);
+        Assert.That(group.SelectedButton, Is.SameAs(target));
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(target));
+        coordinator.PointerReleased(10, 10);
+        Assert.That(changes, Is.EqualTo(new (RadioButton? Old, RadioButton? New)[]
+        {
+            (first, null), (null, first), (first, target)
+        }));
+    }
+
+    private static void Place(Control control, double x, double y, double width, double height)
+    {
+        control.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        control.LocalStyle.Set(LayoutProperties.Position, PositionMode.Absolute);
+        control.LocalStyle.Set(LayoutProperties.Left, LayoutInset.Pixels(x));
+        control.LocalStyle.Set(LayoutProperties.Top, LayoutInset.Pixels(y));
+        control.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(width));
+        control.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(height));
+    }
+
+    [Test]
+    public void PassiveRectangleOverlayDoesNotPassPointerPressToButtonBelowIt()
+    {
+        var underlying = new Button("under rectangle");
+        var rectangle = new Gubb.Controls.Rectangle();
+        var clicks = 0;
+        underlying.Click += (_, _) => clicks++;
+        using var coordinator = new ControlCoordinator(
+        [
+            new ControlPlacement(underlying, new LogicalBounds(0, 0, 30, 30)),
+            new ControlPlacement(rectangle, new LogicalBounds(0, 0, 30, 30))
+        ], underlying, () => { });
+        coordinator.Update(new LogicalBounds(0, 0, 80, 40));
+
+        coordinator.PointerMoved(5, 5);
+        Assert.That(rectangle.IsHovered, Is.True);
+        Assert.That(underlying.IsHovered, Is.False);
+        coordinator.PointerPressed(5, 5);
+        Assert.That(underlying.IsPressed, Is.False);
+        Assert.That(coordinator.HasMouseInteraction, Is.False);
+        coordinator.PointerReleased(5, 5);
+        Assert.That(underlying.IsPressed, Is.False);
+        Assert.That(clicks, Is.Zero);
+        Assert.That(coordinator.HasMouseInteraction, Is.False);
+    }
+
     [Test]
     public void DetachingStopsOldInvalidationAndControlsRemainReusable()
     {
@@ -582,7 +951,8 @@ public sealed class ControlTests
             () => _ = coordinator.HasTextFocus,
             () => coordinator.SetKeyboardFocus(true),
             () => coordinator.InputText("x"),
-            () => coordinator.Backspace(),
+            () => coordinator.HandleFocusedKey(EditorKey.Backspace, repeat: false, shift: false, control: false,
+                alt: false, super: false, shortcut: false),
             () => coordinator.SpacePressed(false)
         ];
         foreach (var access in accesses)
@@ -627,7 +997,8 @@ public sealed class ControlTests
     private sealed class RecordingDrawingContext : IControlDrawingContext
     {
         internal List<LogicalBounds> Fills { get; } = [];
-        internal List<(string Text, LogicalBounds Bounds, bool ShowCaret)> EditableLines { get; } = [];
+        internal List<(string Text, double FontSize, RgbColor Foreground, LogicalBounds Bounds, bool ShowCaret,
+            string? FontFamily, FontWeight FontWeight, RgbColor CaretColour, double CaretWidth)> EditableLines { get; } = [];
         internal List<(PreparedTextLayout Layout, RgbColor Foreground, LogicalBounds Bounds, TextAlignment Alignment)> PreparedTexts { get; } = [];
         public IDisposable BeginControl(LogicalBounds bounds) => EmptyDisposable.Instance;
         public void FillRectangle(LogicalBounds bounds, RgbColor colour) => Fills.Add(bounds);
@@ -637,8 +1008,12 @@ public sealed class ControlTests
         public void DrawPreparedText(PreparedTextLayout layout, RgbColor foreground, LogicalBounds bounds,
             TextAlignment alignment = TextAlignment.Left) => PreparedTexts.Add((layout, foreground, bounds, alignment));
         public void DrawEditableTextLine(string text, double fontSize, RgbColor foreground, LogicalBounds bounds, bool showCaret,
-            string? fontFamily = null, FontWeight fontWeight = FontWeight.Normal) =>
-            EditableLines.Add((text, bounds, showCaret));
+            string? fontFamily, FontWeight fontWeight, RgbColor caretColour, double caretWidth) =>
+            EditableLines.Add((text, fontSize, foreground, bounds, showCaret, fontFamily, fontWeight, caretColour, caretWidth));
+        public void DrawTextEditor(TextEditorGeometry geometry, string text, int anchor, int caret, double scrollX, double scrollY,
+            RgbColor foreground, RgbColor selectionBackground, LogicalBounds bounds, bool hasFocus,
+            TextEditorHighlightingSnapshot? highlightingSnapshot, int caretVisualLine, RgbColor? selectedForeground,
+            RgbColor caretColour, double caretWidth) => throw new NotSupportedException();
 
         private sealed class EmptyDisposable : IDisposable
         {

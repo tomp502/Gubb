@@ -27,7 +27,7 @@ public sealed partial class UiWindow
         var cancellation = new CancellationTokenSource();
         _numericRepeatWakeCancellation = cancellation;
         _ = DelayNumericRepeat(this, press, _posts, generation,
-            TimeSpan.FromMilliseconds(press.AttemptStarted ? 75 : 400), cancellation.Token);
+            TimeSpan.FromMilliseconds(press.DelayMilliseconds), cancellation.Token);
     }
 
     private static async Task DelayNumericRepeat(UiWindow window, NumericRepeatPress press, UiPostHandle posts,
@@ -49,7 +49,7 @@ public sealed partial class UiWindow
         _numericRepeatWakeCancellation?.Dispose();
         _numericRepeatWakeCancellation = null;
         _numericRepeatWakePress = null;
-        press.Coordinator.RunNumericRepeatTick(press);
+        press.Owner.RunNumericRepeatTick(press);
     }
 
     private void StopNumericRepeat()

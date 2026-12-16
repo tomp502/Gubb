@@ -1,3 +1,4 @@
+using System.Reflection;
 using Gubb.Controls;
 using Gubb.Drawing;
 using Gubb.Layout;
@@ -10,6 +11,147 @@ namespace Gubb.Tests;
 [TestFixture]
 public sealed class SubtreeLayoutCoverageTests
 {
+    [Test]
+    public void Clearing_local_width_restores_authored_width_and_provenance()
+    {
+        var root = new UiRoot();
+        var target = new UiElement { Id = "width-target" };
+        target.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        root.SetStyleSheets([new StyleSheet([
+            new StyleRule("#width-target", new StyleDeclaration<LayoutLength>(LayoutProperties.Width,
+                StyleValue<LayoutLength>.From(LayoutLength.Pixels(84))))])]);
+        root.AddChild(target);
+        using var coordinator = new ControlCoordinator(root, static () => { }, PrepareText);
+        var viewport = new LogicalBounds(0, 0, 240, 120);
+        coordinator.Update(viewport);
+
+        target.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(126));
+        coordinator.Update(viewport);
+        AssertWidth(target, 126, StyleOrigin.Local);
+        Assert.That(Layout(root, target).BorderBox.Width, Is.EqualTo(126));
+
+        target.LocalStyle.Clear(LayoutProperties.Width);
+        coordinator.Update(viewport);
+
+        AssertWidth(target, 84, StyleOrigin.Author, selector: "#width-target");
+        Assert.That(Layout(root, target).BorderBox.Width, Is.EqualTo(84));
+    }
+
+    [Test]
+    public void Explicit_inherited_child_width_tracks_parent_local_replacement()
+    {
+        var root = new UiRoot();
+        var parent = new UiElement { Id = "width-parent" };
+        var child = new UiElement { Id = "width-child" };
+        parent.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        parent.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(92));
+        child.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        root.SetStyleSheets([new StyleSheet([
+            new StyleRule("#width-child", new StyleDeclaration<LayoutLength>(LayoutProperties.Width,
+                StyleValue<LayoutLength>.Inherit))])]);
+        parent.AddChild(child);
+        root.AddChild(parent);
+        using var coordinator = new ControlCoordinator(root, static () => { }, PrepareText);
+        var viewport = new LogicalBounds(0, 0, 260, 120);
+        coordinator.Update(viewport);
+        AssertWidth(child, 92, StyleOrigin.Inherited, selector: "#width-child", inheritedFrom: parent);
+
+        parent.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(148));
+        coordinator.Update(viewport);
+
+        AssertWidth(parent, 148, StyleOrigin.Local);
+        AssertWidth(child, 148, StyleOrigin.Inherited, selector: "#width-child", inheritedFrom: parent);
+        Assert.That(Layout(root, child).BorderBox.Width, Is.EqualTo(148));
+    }
+
+    [Test]
+    public void Reparented_inheriting_child_uses_new_parent_width_and_placement()
+    {
+        var root = new UiRoot();
+        var firstParent = CreateWidthParent("first-parent", 80);
+        var secondParent = CreateWidthParent("second-parent", 132);
+        secondParent.LocalStyle.Set(LayoutProperties.MarginBottom, 17d);
+        var child = new UiElement { Id = "moving-width-child" };
+        child.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        root.SetStyleSheets([new StyleSheet([
+            new StyleRule("#moving-width-child", new StyleDeclaration<LayoutLength>(LayoutProperties.Width,
+                StyleValue<LayoutLength>.Inherit))])]);
+        firstParent.AddChild(child);
+        root.AddChild(firstParent);
+        root.AddChild(secondParent);
+        using var coordinator = new ControlCoordinator(root, static () => { }, PrepareText);
+        var viewport = new LogicalBounds(0, 0, 280, 180);
+        coordinator.Update(viewport);
+        AssertWidth(child, 80, StyleOrigin.Inherited, selector: "#moving-width-child", inheritedFrom: firstParent);
+
+        Assert.That(firstParent.RemoveChild(child), Is.True);
+        secondParent.AddChild(child);
+        secondParent.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(156));
+        coordinator.Update(viewport);
+
+        var freshRoot = new UiRoot();
+        var freshFirst = CreateWidthParent("first-parent", 80);
+        var freshSecond = CreateWidthParent("second-parent", 156);
+        freshSecond.LocalStyle.Set(LayoutProperties.MarginBottom, 17d);
+        var freshChild = new UiElement { Id = "moving-width-child" };
+        freshChild.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        freshSecond.AddChild(freshChild);
+        freshRoot.SetStyleSheets([new StyleSheet([
+            new StyleRule("#moving-width-child", new StyleDeclaration<LayoutLength>(LayoutProperties.Width,
+                StyleValue<LayoutLength>.Inherit))])]);
+        freshRoot.AddChild(freshFirst);
+        freshRoot.AddChild(freshSecond);
+        using var freshCoordinator = new ControlCoordinator(freshRoot, static () => { }, PrepareText);
+        freshCoordinator.Update(viewport);
+
+        AssertWidth(child, 156, StyleOrigin.Inherited, selector: "#moving-width-child", inheritedFrom: secondParent);
+        Assert.That(Layout(root, child), Is.EqualTo(Layout(freshRoot, freshChild)));
+        Assert.That(Layout(root, child).BorderBox.Y, Is.GreaterThan(Layout(root, firstParent).BorderBox.Y));
+    }
+
+    [Test]
+    public void Pending_local_geometry_with_class_and_theme_changes_resolves_current_values()
+    {
+        var root = new UiRoot();
+        var localTarget = new UiElement { Id = "pending-local-width" };
+        var classTarget = new UiElement { Id = "pending-class-width" };
+        localTarget.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        localTarget.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(70));
+        classTarget.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        root.SetStyleSheets([new StyleSheet([
+            new StyleRule(".wide", new StyleDeclaration<LayoutLength>(LayoutProperties.Width,
+                StyleValue<LayoutLength>.From(LayoutLength.Pixels(76))))])]);
+        root.SetThemeStyleSheets([new StyleSheet([
+            new StyleRule("#pending-local-width", new StyleDeclaration<RgbaColor?>(StyleProperties.BackgroundColor,
+                StyleValue<RgbaColor?>.From(new RgbaColor(12, 34, 56, 255))))])]);
+        root.AddChild(localTarget);
+        root.AddChild(classTarget);
+        using var coordinator = new ControlCoordinator(root, static () => { }, PrepareText);
+        var viewport = new LogicalBounds(0, 0, 240, 120);
+        coordinator.Update(viewport);
+        AssertWidth(localTarget, 70, StyleOrigin.Local);
+
+        localTarget.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(118));
+        classTarget.AddClass("wide");
+        root.SetStyleSheets([new StyleSheet([
+            new StyleRule(".wide", new StyleDeclaration<LayoutLength>(LayoutProperties.Width,
+                StyleValue<LayoutLength>.From(LayoutLength.Pixels(88))))])]);
+        root.SetThemeStyleSheets([new StyleSheet([
+            new StyleRule("#pending-local-width", new StyleDeclaration<RgbaColor?>(StyleProperties.BackgroundColor,
+                StyleValue<RgbaColor?>.From(new RgbaColor(45, 67, 89, 255))))])]);
+        coordinator.Update(viewport);
+
+        AssertWidth(localTarget, 118, StyleOrigin.Local);
+        AssertWidth(classTarget, 88, StyleOrigin.Author, selector: ".wide");
+        Assert.That(localTarget.TryGetEffectiveStyle(StyleProperties.BackgroundColor,
+            out EffectiveStyle<RgbaColor?> background), Is.True);
+        Assert.That(background.Value, Is.EqualTo(new RgbaColor(45, 67, 89, 255)));
+        Assert.That(background.Source.Origin, Is.EqualTo(StyleOrigin.Theme));
+        Assert.That(background.Source.Selector, Is.EqualTo("#pending-local-width"));
+        Assert.That(Layout(root, localTarget).BorderBox.Width, Is.EqualTo(118));
+        Assert.That(Layout(root, classTarget).BorderBox.Width, Is.EqualTo(88));
+    }
+
     [Test]
     public void Definite_static_label_rewrap_uses_local_prepare_and_matches_forced_full_layout()
     {
@@ -46,11 +188,11 @@ public sealed class SubtreeLayoutCoverageTests
         Assert.That(localText.Lines.Count, Is.EqualTo(oracleText.Lines.Count).And.EqualTo(2));
         Assert.That(localText.Lines.Select(line => line.Baseline), Is.EqualTo(oracleText.Lines.Select(line => line.Baseline)));
         Assert.That(localText.Lines.SelectMany(line => line.Glyphs), Is.EqualTo(oracleText.Lines.SelectMany(line => line.Glyphs)));
-        Assert.That(local.Root.TryGetLayout(local.Label, out LayoutBox localLabelBox), Is.True);
-        Assert.That(oracle.Root.TryGetLayout(oracle.Label, out LayoutBox oracleLabelBox), Is.True);
+        Assert.That(local.Root.TryGetLayoutBounds(local.Label, out LayoutBox localLabelBox), Is.True);
+        Assert.That(oracle.Root.TryGetLayoutBounds(oracle.Label, out LayoutBox oracleLabelBox), Is.True);
         Assert.That(localLabelBox, Is.EqualTo(oracleLabelBox));
-        Assert.That(local.Root.TryGetLayout(local.Sibling, out LayoutBox localSiblingBox), Is.True);
-        Assert.That(oracle.Root.TryGetLayout(oracle.Sibling, out LayoutBox oracleSiblingBox), Is.True);
+        Assert.That(local.Root.TryGetLayoutBounds(local.Sibling, out LayoutBox localSiblingBox), Is.True);
+        Assert.That(oracle.Root.TryGetLayoutBounds(oracle.Sibling, out LayoutBox oracleSiblingBox), Is.True);
         Assert.That(localSiblingBox, Is.EqualTo(oracleSiblingBox));
         Assert.That(localFrame.Controls.Select(control => control.Drawing?.GetType()),
             Is.EqualTo(oracleFrame.Controls.Select(control => control.Drawing?.GetType())));
@@ -159,11 +301,11 @@ public sealed class SubtreeLayoutCoverageTests
     {
         Assert.That(actual.Label.Text, Is.EqualTo(expected.Label.Text));
         Assert.That(actual.Label.Foreground, Is.EqualTo(expected.Label.Foreground));
-        Assert.That(actual.Root.TryGetLayout(actual.Label, out LayoutBox actualLabel), Is.True);
-        Assert.That(expected.Root.TryGetLayout(expected.Label, out LayoutBox expectedLabel), Is.True);
+        Assert.That(actual.Root.TryGetLayoutBounds(actual.Label, out LayoutBox actualLabel), Is.True);
+        Assert.That(expected.Root.TryGetLayoutBounds(expected.Label, out LayoutBox expectedLabel), Is.True);
         Assert.That(actualLabel, Is.EqualTo(expectedLabel));
-        Assert.That(actual.Root.TryGetLayout(actual.Sibling, out LayoutBox actualSibling), Is.True);
-        Assert.That(expected.Root.TryGetLayout(expected.Sibling, out LayoutBox expectedSibling), Is.True);
+        Assert.That(actual.Root.TryGetLayoutBounds(actual.Sibling, out LayoutBox actualSibling), Is.True);
+        Assert.That(expected.Root.TryGetLayoutBounds(expected.Sibling, out LayoutBox expectedSibling), Is.True);
         Assert.That(actualSibling, Is.EqualTo(expectedSibling));
         Assert.That(actual.Scroll.ScrollOffsetY, Is.EqualTo(expected.Scroll.ScrollOffsetY));
         Assert.That(actual.Scroll.CommittedScrollExtent, Is.EqualTo(expected.Scroll.CommittedScrollExtent));
@@ -233,11 +375,11 @@ public sealed class SubtreeLayoutCoverageTests
         Assert.That(localText.Lines.SelectMany(line => line.Glyphs), Is.EqualTo(oracleText.Lines.SelectMany(line => line.Glyphs)));
         Assert.That(localText.Height, Is.EqualTo(oracleText.Height));
         Assert.That(local.Label.Text, Is.EqualTo(oracle.Label.Text));
-        Assert.That(local.Root.TryGetLayout(local.Label, out LayoutBox localLabelBox), Is.True);
-        Assert.That(oracle.Root.TryGetLayout(oracle.Label, out LayoutBox oracleLabelBox), Is.True);
+        Assert.That(local.Root.TryGetLayoutBounds(local.Label, out LayoutBox localLabelBox), Is.True);
+        Assert.That(oracle.Root.TryGetLayoutBounds(oracle.Label, out LayoutBox oracleLabelBox), Is.True);
         Assert.That(localLabelBox, Is.EqualTo(oracleLabelBox));
-        Assert.That(local.Root.TryGetLayout(local.Sibling, out LayoutBox localSiblingBox), Is.True);
-        Assert.That(oracle.Root.TryGetLayout(oracle.Sibling, out LayoutBox oracleSiblingBox), Is.True);
+        Assert.That(local.Root.TryGetLayoutBounds(local.Sibling, out LayoutBox localSiblingBox), Is.True);
+        Assert.That(oracle.Root.TryGetLayoutBounds(oracle.Sibling, out LayoutBox oracleSiblingBox), Is.True);
         Assert.That(localSiblingBox, Is.EqualTo(oracleSiblingBox));
         CapturedControl localCapture = localFrame.Controls.First(control => control.Drawing is PreparedLabelDrawing);
         CapturedControl oracleCapture = oracleFrame.Controls.First(control => control.Drawing is PreparedLabelDrawing);
@@ -277,7 +419,7 @@ public sealed class SubtreeLayoutCoverageTests
         added.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         added.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(60));
         added.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(18));
-        fixture.Root.Add(added);
+        fixture.Root.AddChild(added);
         coordinator.Update(viewport);
 
         Assert.That(coordinator.LocalLabelPrepareCount, Is.Zero);
@@ -500,10 +642,149 @@ public sealed class SubtreeLayoutCoverageTests
         var root = new UiRoot();
         var label = new Label { Text = "cache text" };
         label.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
-        root.Add(label);
+        root.AddChild(label);
         return (root, label);
     }
 
+    private static TextContentMetrics MeasureFixtureText(string text, string? fontFamily, double fontSize, bool wrap, FontWeight weight, object? fontFamilyRequestIdentity) =>
+        new(text.Length * 6, text.Length * 6, 14);
+
+    private static (UiRoot Root, Label Label) CreateInheritedFontFixture(double fontSize)
+    {
+        var fixture = CreatePlainTextCacheFixture();
+        fixture.Root.LocalStyle.Set(StyleProperties.FontSize, fontSize);
+        fixture.Root.SetStyleSheets([new StyleSheet([
+            new StyleRule("label", new StyleDeclaration<double>(StyleProperties.FontSize, StyleValue<double>.Inherit))])]);
+        return fixture;
+    }
+
+    [Test]
+    public void Inherited_oversized_label_font_keeps_completed_frame_and_recovers_against_fresh_layout()
+    {
+        const double initialFontSize = 18;
+        const double recoveredFontSize = 20;
+        var fixture = CreateInheritedFontFixture(initialFontSize);
+        using var coordinator = new ControlCoordinator(fixture.Root, static () => { }, PrepareText, measureText: MeasureFixtureText);
+        var viewport = new LogicalBounds(0, 0, 200, 120);
+        coordinator.Update(viewport);
+        using ControlFrame priorFrame = coordinator.Capture();
+        LayoutBox priorBox = Layout(fixture.Root, fixture.Label);
+        CapturedControl priorCapture = priorFrame.Controls.Single(control => control.Drawing is PreparedLabelDrawing);
+        PreparedTextLayout priorText = PreparedLabel(priorFrame, fixture.Label).Layout;
+        Assert.That(priorText.FontSize, Is.EqualTo(initialFontSize));
+        Assert.That(priorText.Height, Is.EqualTo(14));
+        Assert.That(priorText.Lines, Has.Count.EqualTo(1));
+
+        fixture.Root.LocalStyle.Set(StyleProperties.FontSize, 257d);
+        InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => coordinator.Update(viewport))!;
+        Assert.That(error.Message, Does.Contain("Label"));
+        Assert.That(error.Message, Does.Contain("font-size"));
+        Assert.That(error.Message, Does.Contain("no greater than 256 logical pixels"));
+        Assert.That(Layout(fixture.Root, fixture.Label), Is.EqualTo(priorBox));
+        Assert.That(PreparedLabel(priorFrame, fixture.Label).Layout.FontSize, Is.EqualTo(initialFontSize));
+        Assert.That(PreparedLabel(priorFrame, fixture.Label).Layout.Height, Is.EqualTo(14));
+        Assert.That(PreparedLabel(priorFrame, fixture.Label).Layout.Lines, Has.Count.EqualTo(1));
+        Assert.That(priorFrame.Controls.Single(control => control.Drawing is PreparedLabelDrawing).Bounds,
+            Is.EqualTo(priorCapture.Bounds));
+
+        fixture.Root.LocalStyle.Set(StyleProperties.FontSize, recoveredFontSize);
+        coordinator.Update(viewport);
+        using ControlFrame recoveredFrame = coordinator.Capture();
+        var fresh = CreateInheritedFontFixture(recoveredFontSize);
+        using var freshCoordinator = new ControlCoordinator(fresh.Root, static () => { }, PrepareText, measureText: MeasureFixtureText);
+        freshCoordinator.Update(viewport);
+        using ControlFrame freshFrame = freshCoordinator.Capture();
+
+        PreparedTextLayout recoveredText = PreparedLabel(recoveredFrame, fixture.Label).Layout;
+        PreparedTextLayout freshText = PreparedLabel(freshFrame, fresh.Label).Layout;
+        Assert.That(fixture.Label.Text, Is.EqualTo("cache text"));
+        Assert.That(recoveredText.FontSize, Is.EqualTo(recoveredFontSize));
+        Assert.That(recoveredText.Height, Is.EqualTo(14));
+        Assert.That(recoveredText.Lines, Has.Count.EqualTo(1));
+        Assert.That(Layout(fixture.Root, fixture.Label), Is.EqualTo(Layout(fresh.Root, fresh.Label)));
+        Assert.That(recoveredFrame.Controls.Single(control => control.Drawing is PreparedLabelDrawing).Bounds,
+            Is.EqualTo(freshFrame.Controls.Single(control => control.Drawing is PreparedLabelDrawing).Bounds));
+        Assert.That(recoveredText.FontSize, Is.EqualTo(freshText.FontSize));
+        Assert.That(recoveredText.Height, Is.EqualTo(freshText.Height));
+        Assert.That(recoveredText.Lines, Has.Count.EqualTo(freshText.Lines.Count));
+    }
+
+    [Test]
+    public void Same_hit_hover_allocation_is_reported_with_correct_hover_and_click_routing()
+    {
+        const int smallControlCount = 16;
+        const int largeControlCount = 512;
+        var viewport = new LogicalBounds(0, 0, 200, 200);
+
+        (UiRoot Root, ControlCoordinator Coordinator, Button[] Buttons) CreateAllocationFixture(int count)
+        {
+            var root = new UiRoot();
+            Button[] buttons = Enumerable.Range(0, count)
+                .Select(index => CreateHoverButton($"hover-{index}")).ToArray();
+            foreach (Button button in buttons) root.AddChild(button);
+            var coordinator = new ControlCoordinator(root, static () => { }, PrepareText);
+            coordinator.Update(viewport);
+            return (root, coordinator, buttons);
+        }
+
+        var small = CreateAllocationFixture(smallControlCount);
+        var large = CreateAllocationFixture(largeControlCount);
+        using (small.Root)
+        using (small.Coordinator)
+        using (large.Root)
+        using (large.Coordinator)
+        {
+            LogicalBounds smallFirst = Layout(small.Root, small.Buttons[0]).BorderBox;
+            LogicalBounds smallSecond = Layout(small.Root, small.Buttons[1]).BorderBox;
+            LogicalBounds largeFirst = Layout(large.Root, large.Buttons[0]).BorderBox;
+            double smallFirstX = smallFirst.X + smallFirst.Width / 2;
+            double smallFirstY = smallFirst.Y + smallFirst.Height / 2;
+            double smallSecondX = smallSecond.X + smallSecond.Width / 2;
+            double smallSecondY = smallSecond.Y + smallSecond.Height / 2;
+            double largeFirstX = largeFirst.X + largeFirst.Width / 2;
+            double largeFirstY = largeFirst.Y + largeFirst.Height / 2;
+
+            small.Coordinator.PointerMoved(smallFirstX, smallFirstY);
+            small.Coordinator.Update(viewport);
+            large.Coordinator.PointerMoved(largeFirstX, largeFirstY);
+            large.Coordinator.Update(viewport);
+
+            long beforeSmallSameHit = GC.GetAllocatedBytesForCurrentThread();
+            small.Coordinator.PointerMoved(smallFirstX, smallFirstY);
+            long smallSameHitBytes = GC.GetAllocatedBytesForCurrentThread() - beforeSmallSameHit;
+            bool smallSameHitFirstHovered = small.Buttons[0].IsHovered;
+
+            long beforeSmallCrossing = GC.GetAllocatedBytesForCurrentThread();
+            small.Coordinator.PointerMoved(smallSecondX, smallSecondY);
+            long smallCrossingBytes = GC.GetAllocatedBytesForCurrentThread() - beforeSmallCrossing;
+            bool smallCrossingRetiredFirst = !small.Buttons[0].IsHovered;
+            bool smallCrossingHoveredSecond = small.Buttons[1].IsHovered;
+
+            long beforeLargeSameHit = GC.GetAllocatedBytesForCurrentThread();
+            large.Coordinator.PointerMoved(largeFirstX, largeFirstY);
+            long largeSameHitBytes = GC.GetAllocatedBytesForCurrentThread() - beforeLargeSameHit;
+            bool largeSameHitFirstHovered = large.Buttons[0].IsHovered;
+            bool largeSameHitNoOtherHovered = large.Buttons.Skip(1).All(button => !button.IsHovered);
+
+            TestContext.Progress.WriteLine(
+                $"Same-hit PointerMoved allocations: {smallControlCount} controls={smallSameHitBytes} B; {largeControlCount} controls={largeSameHitBytes} B. Sibling crossing on {smallControlCount} controls={smallCrossingBytes} B.");
+
+            Assert.That(smallSameHitFirstHovered, Is.True);
+            Assert.That(smallCrossingRetiredFirst, Is.True);
+            Assert.That(smallCrossingHoveredSecond, Is.True);
+            Assert.That(largeSameHitFirstHovered, Is.True);
+            Assert.That(largeSameHitNoOtherHovered, Is.True);
+
+            int firstClicks = 0;
+            int secondClicks = 0;
+            small.Buttons[0].Click += (_, _) => firstClicks++;
+            small.Buttons[1].Click += (_, _) => secondClicks++;
+            Assert.That(small.Coordinator.PointerPressed(smallSecondX, smallSecondY), Is.True);
+            small.Coordinator.PointerReleased(smallSecondX, smallSecondY);
+            Assert.That(firstClicks, Is.Zero);
+            Assert.That(secondClicks, Is.EqualTo(1));
+        }
+    }
     [Test]
     public void Hover_layout_change_after_local_label_update_replaces_placements_and_visibility()
     {
@@ -546,8 +827,8 @@ public sealed class SubtreeLayoutCoverageTests
         parent.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
         parent.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(50));
         var child = CreateHoverButton("child");
-        parent.Add(child);
-        root.Add(parent);
+        parent.AddChild(child);
+        root.AddChild(parent);
         Button sibling = fixture.HitTarget;
         using var coordinator = new ControlCoordinator(root, static () => { }, PrepareText);
         var viewport = new LogicalBounds(0, 0, 200, 180);
@@ -585,6 +866,76 @@ public sealed class SubtreeLayoutCoverageTests
     }
 
     [Test]
+    public void State_only_hover_click_and_tab_reuse_tree_membership_and_refresh_selectors()
+    {
+        var fixture = CreateFixture();
+        Button target = fixture.HitTarget;
+        target.Id = "membership-target";
+        RgbaColor normal = new(10, 20, 30, 255);
+        RgbaColor hover = new(40, 50, 60, 255);
+        RgbaColor active = new(70, 80, 90, 255);
+        RgbaColor focus = new(100, 110, 120, 255);
+        fixture.Root.SetStyleSheets([new StyleSheet([
+            new StyleRule("#membership-target", new StyleDeclaration<RgbaColor?>(StyleProperties.BackgroundColor,
+                StyleValue<RgbaColor?>.From(normal))),
+            new StyleRule("#membership-target:hover", new StyleDeclaration<RgbaColor?>(StyleProperties.BackgroundColor,
+                StyleValue<RgbaColor?>.From(hover))),
+            new StyleRule("#membership-target:active", new StyleDeclaration<RgbaColor?>(StyleProperties.BackgroundColor,
+                StyleValue<RgbaColor?>.From(active))),
+            new StyleRule("#membership-target:focus", new StyleDeclaration<RgbaColor?>(StyleProperties.BackgroundColor,
+                StyleValue<RgbaColor?>.From(focus)))])]);
+        using var coordinator = new ControlCoordinator(fixture.Root, static () => { }, PrepareText);
+        var viewport = new LogicalBounds(0, 0, 200, 180);
+        coordinator.Update(viewport);
+        UiElement[] elements = CoordinatorArray<UiElement>(coordinator, "_elements");
+        Control[] controls = CoordinatorArray<Control>(coordinator, "_controls");
+        LogicalBounds bounds = Layout(fixture.Root, target).BorderBox;
+        double x = bounds.X + bounds.Width / 2;
+        double y = bounds.Y + bounds.Height / 2;
+
+        coordinator.PointerMoved(x, y);
+        coordinator.Update(viewport);
+        Assert.That(target.IsHovered, Is.True);
+        AssertBackground(target, hover);
+        AssertMembershipReused(coordinator, elements, controls);
+
+        coordinator.PointerLeft();
+        coordinator.Update(viewport);
+        Assert.That(target.IsHovered, Is.False);
+        AssertBackground(target, normal);
+        AssertMembershipReused(coordinator, elements, controls);
+
+        int clicks = 0;
+        target.Click += (_, _) => clicks++;
+        coordinator.PointerMoved(x, y);
+        coordinator.Update(viewport);
+        AssertBackground(target, hover);
+        Assert.That(coordinator.PointerPressed(x, y), Is.True);
+        coordinator.Update(viewport);
+        Assert.That(target.IsActive, Is.True);
+        AssertBackground(target, active);
+        AssertMembershipReused(coordinator, elements, controls);
+
+        coordinator.PointerReleased(x, y);
+        coordinator.Update(viewport);
+        Assert.That(target.IsActive, Is.False);
+        Assert.That(target.IsHovered, Is.True);
+        Assert.That(clicks, Is.EqualTo(1));
+        AssertBackground(target, hover);
+        AssertMembershipReused(coordinator, elements, controls);
+
+        coordinator.PointerLeft();
+        coordinator.Update(viewport);
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.KeyboardNavigationKeyPressed(EditorKey.Tab, false, false, false, false, false), Is.True);
+        coordinator.Update(viewport);
+        Assert.That(target.IsFocused, Is.True);
+        Assert.That(target.IsHovered, Is.False);
+        AssertBackground(target, focus);
+        AssertMembershipReused(coordinator, elements, controls);
+    }
+
+    [Test]
     public void Hover_state_callback_replacing_target_publishes_and_routes_only_to_replacement()
     {
         var fixture = CreateFixture();
@@ -600,13 +951,15 @@ public sealed class SubtreeLayoutCoverageTests
             if (!replaceOnHover || replaced || !ReferenceEquals(node, retired) ||
                 kind != UiChangeKind.State || !retired.IsHovered) return;
             replaced = true;
-            Assert.That(root.Remove(retired), Is.True);
-            root.Add(replacement);
+            Assert.That(root.RemoveChild(retired), Is.True);
+            root.AddChild(replacement);
         });
         using (coordinator)
         {
             var viewport = new LogicalBounds(0, 0, 200, 180);
             coordinator.Update(viewport);
+            UiElement[] originalElements = CoordinatorArray<UiElement>(coordinator, "_elements");
+            Control[] originalControls = CoordinatorArray<Control>(coordinator, "_controls");
             LogicalBounds originalBounds = Layout(root, retired).BorderBox;
             replaceOnHover = true;
 
@@ -619,6 +972,14 @@ public sealed class SubtreeLayoutCoverageTests
             Assert.That(retired.IsAttached, Is.False);
             Assert.That(retired.IsHovered, Is.False);
             Assert.That(replacement.IsHovered, Is.True);
+            UiElement[] replacementElements = CoordinatorArray<UiElement>(coordinator, "_elements");
+            Control[] replacementControls = CoordinatorArray<Control>(coordinator, "_controls");
+            Assert.That(replacementElements, Is.Not.SameAs(originalElements));
+            Assert.That(replacementControls, Is.Not.SameAs(originalControls));
+            Assert.That(replacementElements, Does.Contain(replacement));
+            Assert.That(replacementElements, Does.Not.Contain(retired));
+            Assert.That(replacementControls, Does.Contain(replacement));
+            Assert.That(replacementControls, Does.Not.Contain(retired));
             Assert.That(Layout(root, replacement).BorderBox.Width, Is.GreaterThan(originalBounds.Width),
                 "The replacement is measured from its new tree and style after hover publication.");
             ControlFrame frame = coordinator.Capture();
@@ -675,6 +1036,62 @@ public sealed class SubtreeLayoutCoverageTests
         Assert.That(coordinator.FullBlockCalculationCount, Is.EqualTo(fullBeforeSecondChange + 1));
     }
 
+    [Test]
+    public void GroupBox_hover_remains_active_over_empty_interior_after_child_exit()
+    {
+        var root = new UiRoot();
+        RgbaColor idleBackground = new(0, 128, 0, 255);
+        RgbaColor hoverBackground = new(0, 0, 255, 255);
+        root.SetStyleSheets([new StyleSheet([
+            new StyleRule("#hover-group", new StyleDeclaration<RgbaColor?>(StyleProperties.BackgroundColor,
+                StyleValue<RgbaColor?>.From(idleBackground))),
+            new StyleRule("#hover-group:hover", new StyleDeclaration<RgbaColor?>(StyleProperties.BackgroundColor,
+                StyleValue<RgbaColor?>.From(hoverBackground)))])]);
+        var group = new GroupBox { Caption = "Details", Id = "hover-group" };
+        group.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        group.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(180));
+        group.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(110));
+        Button child = CreateHoverButton("child");
+        group.Content.AddChild(child);
+        root.AddChild(group);
+        using var coordinator = new ControlCoordinator(root, static () => { }, PrepareText, measureText: MeasureFixtureText);
+        var viewport = new LogicalBounds(0, 0, 240, 150);
+        coordinator.Update(viewport);
+        Assert.That(group.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> idle), Is.True);
+        Assert.That(idle.Value, Is.EqualTo(idleBackground));
+
+        LayoutBox groupBox = Layout(root, group);
+        LogicalBounds childBounds = Layout(root, child).BorderBox;
+        double childX = childBounds.X + childBounds.Width / 2;
+        double childY = childBounds.Y + childBounds.Height / 2;
+        coordinator.PointerMoved(childX, childY);
+        coordinator.Update(viewport);
+        Assert.That(group.IsHovered, Is.True);
+        Assert.That(child.IsHovered, Is.True);
+        Assert.That(group.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> overChild), Is.True);
+        Assert.That(overChild.Value, Is.EqualTo(hoverBackground));
+
+        double emptyX = groupBox.BorderBox.Right - 12;
+        double emptyY = groupBox.BorderBox.Bottom - 12;
+        Assert.That(groupBox.BorderBox.Contains(emptyX, emptyY), Is.True);
+        Assert.That(childBounds.Contains(emptyX, emptyY), Is.False);
+        int clicks = 0;
+        child.Click += (_, _) => clicks++;
+        coordinator.PointerMoved(emptyX, emptyY);
+        coordinator.Update(viewport);
+        Assert.That(group.IsHovered, Is.True);
+        Assert.That(child.IsHovered, Is.False);
+        Assert.That(clicks, Is.Zero);
+        Assert.That(group.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> overEmptyInterior), Is.True);
+        Assert.That(overEmptyInterior.Value, Is.EqualTo(hoverBackground));
+
+        coordinator.PointerLeft();
+        coordinator.Update(viewport);
+        Assert.That(group.IsHovered, Is.False);
+        Assert.That(group.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> afterLeave), Is.True);
+        Assert.That(afterLeave.Value, Is.EqualTo(idleBackground));
+    }
+
     private static (UiRoot Root, Label Label, Label Sibling, UiElement Scroll, Button HitTarget) CreateFixture(double labelHeight = 40)
     {
         var root = new UiRoot();
@@ -695,16 +1112,16 @@ public sealed class SubtreeLayoutCoverageTests
         var tallContent = new UiElement();
         tallContent.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         tallContent.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(60));
-        content.Add(tallContent);
-        scroll.Add(content);
+        content.AddChild(tallContent);
+        scroll.AddChild(content);
         var hitTarget = new Button("hit");
         hitTarget.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         hitTarget.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(60));
         hitTarget.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
-        root.Add(label);
-        root.Add(sibling);
-        root.Add(scroll);
-        root.Add(hitTarget);
+        root.AddChild(label);
+        root.AddChild(sibling);
+        root.AddChild(scroll);
+        root.AddChild(hitTarget);
         return (root, label, sibling, scroll, hitTarget);
     }
 
@@ -741,7 +1158,52 @@ public sealed class SubtreeLayoutCoverageTests
 
     private static LayoutBox Layout(UiRoot root, UiElement element)
     {
-        Assert.That(root.TryGetLayout(element, out LayoutBox box), Is.True);
+        Assert.That(root.TryGetLayoutBounds(element, out LayoutBox box), Is.True);
         return box;
+    }
+
+    private static UiElement CreateWidthParent(string id, double width)
+    {
+        var parent = new UiElement { Id = id };
+        parent.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        parent.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(width));
+        parent.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        return parent;
+    }
+
+    private static void AssertWidth(
+        UiElement element,
+        double expected,
+        StyleOrigin origin,
+        string? selector = null,
+        UiElement? inheritedFrom = null)
+    {
+        Assert.That(element.TryGetEffectiveStyle(LayoutProperties.Width,
+            out EffectiveStyle<LayoutLength> width), Is.True);
+        Assert.That(width.Value, Is.EqualTo(LayoutLength.Pixels(expected)));
+        Assert.That(width.Source.Origin, Is.EqualTo(origin));
+        if (selector is not null)
+            Assert.That(width.Source.Selector, Is.EqualTo(selector));
+        if (inheritedFrom is not null)
+            Assert.That(width.Source.InheritedFrom, Is.SameAs(inheritedFrom));
+    }
+
+    private static T[] CoordinatorArray<T>(ControlCoordinator coordinator, string fieldName)
+    {
+        FieldInfo? field = typeof(ControlCoordinator).GetField(fieldName, BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.That(field, Is.Not.Null, $"Missing coordinator membership field {fieldName}.");
+        return (T[])field!.GetValue(coordinator)!;
+    }
+
+    private static void AssertMembershipReused(ControlCoordinator coordinator, UiElement[] elements, Control[] controls)
+    {
+        Assert.That(CoordinatorArray<UiElement>(coordinator, "_elements"), Is.SameAs(elements));
+        Assert.That(CoordinatorArray<Control>(coordinator, "_controls"), Is.SameAs(controls));
+    }
+
+    private static void AssertBackground(Control control, RgbaColor expected)
+    {
+        Assert.That(control.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> value), Is.True);
+        Assert.That(value.Value, Is.EqualTo(expected));
     }
 }

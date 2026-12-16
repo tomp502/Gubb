@@ -19,6 +19,8 @@ internal sealed class PropertyGridFormSample : IDisposable
     private readonly Label _frameworkReadOnlyReadout = new() { Text = "" };
     private readonly PropertyGridItem _status;
     private readonly PropertyGridItem _framework;
+    private readonly PropertyGridItem _enabled;
+    private readonly PropertyGridItem _mode;
     private readonly PropertyGridItem[] _initialItems;
     private readonly PropertyGridItem[] _alternateItems;
     private bool _alternateValues;
@@ -33,10 +35,14 @@ internal sealed class PropertyGridFormSample : IDisposable
         _testProof = testProof;
         _status = new("status", "Status", "Prototype");
         _framework = new("framework", "Framework", "Gubb", isReadOnly: true);
+        _enabled = PropertyGridItem.Boolean("enabled", "Enabled", "true");
+        _mode = PropertyGridItem.Choice("mode", "Mode", "Standard", ["Standard", "Compact"]);
         _initialItems =
         [
             new("project", "Project", "Gubb"),
             new("owner", "Owner", "Contributor"),
+            _enabled,
+            _mode,
             _status,
             new("language", "Language", "C# / .NET"),
             new("platform", "Platform", "Win32"),
@@ -51,6 +57,8 @@ internal sealed class PropertyGridFormSample : IDisposable
         _alternateItems =
         [
             _framework,
+            _enabled,
+            _mode,
             new("release-status", "Status", "Ready"),
             _status,
             _initialItems[1],
@@ -70,7 +78,7 @@ internal sealed class PropertyGridFormSample : IDisposable
             _replaceItems.Id = "property-grid-replace-items";
         }
 
-        var heading = new Label { Text = "String-only PropertyGrid", FontSize = 24 };
+        var heading = new Label { Text = "PropertyGrid", FontSize = 24 };
         var actions = new UiElement();
         _root.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
         _root.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Column);
@@ -121,6 +129,8 @@ internal sealed class PropertyGridFormSample : IDisposable
             _alternateValues = !_alternateValues;
             _status.Value = _alternateValues ? "Review" : "Prototype";
             _framework.Value = _alternateValues ? "Gubb UI" : "Gubb";
+            _enabled.Value = _alternateValues ? "false" : "true";
+            _mode.Value = _alternateValues ? "Compact" : "Standard";
         };
         _replaceItems.Click += (_, _) =>
         {
@@ -128,20 +138,20 @@ internal sealed class PropertyGridFormSample : IDisposable
             _grid.ReplaceItems(_alternateSelection ? _alternateItems : _initialItems);
             if (_testProof) RefreshTestingEditorReadouts();
         };
-        actions.Add(_applyValues);
-        actions.Add(_replaceItems);
-        _root.Add(heading);
-        _root.Add(_grid);
-        _root.Add(_eventReadout);
+        actions.AddChild(_applyValues);
+        actions.AddChild(_replaceItems);
+        _root.AddChild(heading);
+        _root.AddChild(_grid);
+        _root.AddChild(_eventReadout);
         if (_testProof)
         {
-            _root.Add(_statusEditorReadout);
-            _root.Add(_releaseStatusEditorReadout);
-            _root.Add(_frameworkEditorReadout);
-            _root.Add(_frameworkReadOnlyReadout);
+            _root.AddChild(_statusEditorReadout);
+            _root.AddChild(_releaseStatusEditorReadout);
+            _root.AddChild(_frameworkEditorReadout);
+            _root.AddChild(_frameworkReadOnlyReadout);
             RefreshTestingEditorReadouts();
         }
-        _root.Add(actions);
+        _root.AddChild(actions);
     }
 
     private static void SetFixedHeight(UiElement element, double height)

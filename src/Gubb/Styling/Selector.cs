@@ -1,11 +1,17 @@
 using Gubb.Ui;
-using Gubb.Controls;
 using System.Globalization;
 
 namespace Gubb.Styling;
 
+/// <summary>Selector precedence as counts of IDs, classes and states, then element names.</summary>
+/// <param name="Ids">The number of ID tests.</param>
+/// <param name="ClassesAndStates">The number of class, attribute and supported pseudo-class tests.</param>
+/// <param name="Tags">The number of element-name tests.</param>
 public readonly record struct Specificity(int Ids, int ClassesAndStates, int Tags) : IComparable<Specificity>
 {
+    /// <summary>Compares specificity lexicographically by ID, class/state, then tag count.</summary>
+    /// <param name="other">The specificity to compare.</param>
+    /// <returns>A negative value, zero or a positive value according to selector precedence.</returns>
     public int CompareTo(Specificity other)
     {
         var value = Ids.CompareTo(other.Ids);
@@ -22,6 +28,7 @@ internal sealed record SelectorPart(IReadOnlyList<SelectorTest> Tests, SelectorR
 internal sealed record SelectorBranch(IReadOnlyList<SelectorPart> Parts, Specificity Specificity)
 {
     internal bool NeedMemo { get; } = HasConvergingTraversal(Parts);
+    internal SelectorTest? RequiredDirectState { get; } = Selector.RequiredDirectState(Parts[^1].Tests);
 
     private static bool HasConvergingTraversal(IReadOnlyList<SelectorPart> parts)
     {
@@ -33,7 +40,8 @@ internal sealed record SelectorBranch(IReadOnlyList<SelectorPart> Parts, Specifi
     }
 }
 
-/// <summary>A compiled supported subset of ordinary CSS selectors.</summary>
+/// <summary>A parsed selector in Gubb's supported CSS subset.</summary>
+/// <remarks>This is not a browser selector engine. Only the grammar implemented by <see cref="Parse(string)"/> is accepted.</remarks>
 public sealed class Selector
 {
     private const int MaximumLogicalGroupDepth = 32;
@@ -90,10 +98,39 @@ public sealed class Selector
         public int GetHashCode(LogicalPartKey key) => HashCode.Combine(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(key.Tests), key.StartIndex, key.Alternative, key.Part, System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(key.Node));
     }
     private readonly SelectorBranch[] _branches;
+    internal bool CanUseDirectStateFilter { get; }
+    /// <summary>Gets the selector text supplied to <see cref="Parse(string)"/>.</summary>
     public string SourceText { get; }
+    /// <summary>Gets the greatest specificity among selector-list branches.</summary>
     public Specificity Specificity => _branches.Max(x => x.Specificity);
 
-    private Selector(string sourceText, SelectorBranch[] branches) { SourceText = sourceText; _branches = branches; }
+    private Selector(string sourceText, SelectorBranch[] branches)
+    {
+        SourceText = sourceText;
+        _branches = branches;
+        CanUseDirectStateFilter = HasOnlyRightmostDirectStates(branches);
+    }
+
+    private static bool HasOnlyRightmostDirectStates(SelectorBranch[] branches)
+    {
+        foreach (SelectorBranch branch in branches)
+        {
+            int rightmostPart = branch.Parts.Count - 1;
+            for (int partIndex = 0; partIndex < branch.Parts.Count; partIndex++)
+            {
+                int depth = 0;
+                foreach (SelectorTest test in branch.Parts[partIndex].Tests)
+                {
+                    if (IsGroupStart(test.Kind)) { depth++; continue; }
+                    if (IsGroupEnd(test.Kind)) { depth--; continue; }
+                    if (test.Kind == SelectorTestKind.FocusWithin) return false;
+                    if ((test.Kind is SelectorTestKind.Hover or SelectorTestKind.Active or SelectorTestKind.Focus) &&
+                        (partIndex != rightmostPart || depth != 0)) return false;
+                }
+            }
+        }
+        return true;
+    }
 
     internal bool IsStableForGridRows(UiNode[] regionNodes)
     {
@@ -125,6 +162,11 @@ public sealed class Selector
         return true;
     }
 
+    /// <summary>Parses a supported selector or comma-separated selector list.</summary>
+    /// <param name="text">Non-blank selector text.</param>
+    /// <returns>A selector that can be used in a <see cref="StyleRule"/>.</returns>
+    /// <exception cref="ArgumentException"><paramref name="text"/> is null, empty or whitespace.</exception>
+    /// <exception cref="FormatException">The text is malformed or uses unsupported selector syntax.</exception>
     public static Selector Parse(string text)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
@@ -140,6 +182,7 @@ public sealed class Selector
         var logicalContext = default(LogicalMatchContext);
         foreach (var branch in _branches)
         {
+            if (branch.RequiredDirectState is { } requiredState && !MatchesTest(requiredState, element)) continue;
             var lastIndex = branch.Parts.Count - 1;
             var branchMatches = MatchesTests(branch.Parts[lastIndex].Tests, element, 1, ref logicalContext) &&
                 (lastIndex == 0 || MatchPreviousParts(branch, lastIndex, element,
@@ -294,6 +337,19 @@ public sealed class Selector
         internal void RecordMaximum() { if (Current.CompareTo(Maximum) > 0) Maximum = Current; }
         internal void ResetCompound() { TestIndex = 0; HasTag = HasUniversal = false; }
         internal void ResetBranch() { Current = default; PendingRelation = null; ResetCompound(); HasAny = false; }
+    }
+
+    internal static SelectorTest? RequiredDirectState(IReadOnlyList<SelectorTest> tests)
+    {
+        var depth = 0;
+        foreach (SelectorTest test in tests)
+        {
+            if (IsGroupStart(test.Kind)) { depth++; continue; }
+            if (IsGroupEnd(test.Kind)) { depth--; continue; }
+            if (depth == 0 && test.Kind is SelectorTestKind.Hover or SelectorTestKind.Active or SelectorTestKind.Focus)
+                return test;
+        }
+        return null;
     }
 
     private static bool IsGroupStart(SelectorTestKind kind) => kind is SelectorTestKind.NotStart or SelectorTestKind.IsStart or SelectorTestKind.WhereStart or SelectorTestKind.NthChildOfStart or SelectorTestKind.NthLastChildOfStart;
@@ -552,32 +608,18 @@ public sealed class Selector
         }
     }
 
-    private static bool IsReadWriteTextElement(UiElement node) => node switch
-    {
-        TextBox textBox => textBox.IsEnabled && !textBox.IsReadOnly,
-        TextEditor editor => editor.IsEnabled && !editor.IsReadOnly,
-        _ => false
-    };
     private static bool ContainsFocusedElement(UiElement node)
     {
         foreach (var descendant in UiNode.EnumerateAllElements(node))
             if (descendant.IsFocused) return true;
         return false;
     }
-    private static bool IsPlaceholderShown(UiElement node) => node switch
-    {
-        TextBox textBox => textBox.Text.Length == 0 && textBox.Placeholder.Length != 0,
-        TextEditor editor => editor.Text.Length == 0 && editor.Placeholder.Length != 0,
-        _ => false
-    };
     private static bool MatchesTest(SelectorTest test, UiElement node) => test.Kind switch
     {
         SelectorTestKind.Universal => true,
         SelectorTestKind.Tag => string.Equals(node.Tag, test.Value, StringComparison.OrdinalIgnoreCase),
         SelectorTestKind.Id => string.Equals(node.Id, test.Value, StringComparison.Ordinal),
-        SelectorTestKind.Class => node.HasClass(test.Value!) ||
-            node is Button button && button.HasFrameworkSelectorClass(test.Value!) ||
-            node is ToggleButton && test.Value == Button.ThemeFaceClassName,
+        SelectorTestKind.Class => node.HasClass(test.Value!) || node.HasFrameworkSelectorClass(test.Value!),
         SelectorTestKind.IdPresent => node.Id is not null,
         SelectorTestKind.IdEquals => MatchIdValue(node.Id, test.Value!, AttributeOperator.Equals, false),
         SelectorTestKind.IdEqualsAsciiIgnoreCase => MatchIdValue(node.Id, test.Value!, AttributeOperator.Equals, true),
@@ -597,15 +639,13 @@ public sealed class Selector
         SelectorTestKind.Active => node.IsActive,
         SelectorTestKind.Focus => node.IsFocused,
         SelectorTestKind.FocusWithin => ContainsFocusedElement(node),
-        SelectorTestKind.PlaceholderShown => IsPlaceholderShown(node),
+        SelectorTestKind.PlaceholderShown => node.PlaceholderShownSelectorState,
         SelectorTestKind.Root => node is UiRoot,
-        SelectorTestKind.Enabled => node is RadioButton enabledRadio ? enabledRadio.IsEnabledForSelector :
-            IsEnabledSelectorElement(node) && ControlEnabledState.IsEnabled(node),
-        SelectorTestKind.Disabled => node is RadioButton disabledRadio ? !disabledRadio.IsEnabledForSelector :
-            IsEnabledSelectorElement(node) && !ControlEnabledState.IsEnabled(node),
-        SelectorTestKind.Checked => node is CheckBox { IsChecked: true } or RadioButton { IsChecked: true } or ToggleButton { IsChecked: true },
-        SelectorTestKind.ReadOnly => !IsReadWriteTextElement(node),
-        SelectorTestKind.ReadWrite => IsReadWriteTextElement(node),
+        SelectorTestKind.Enabled => node.EnabledSelectorState == true,
+        SelectorTestKind.Disabled => node.EnabledSelectorState == false,
+        SelectorTestKind.Checked => node.CheckedSelectorState,
+        SelectorTestKind.ReadOnly => !node.ReadWriteSelectorState,
+        SelectorTestKind.ReadWrite => node.ReadWriteSelectorState,
         SelectorTestKind.FirstChild => IsFirstElementChild(node),
         SelectorTestKind.LastChild => IsLastElementChild(node),
         SelectorTestKind.OnlyChild => IsOnlyElementChild(node),
@@ -618,8 +658,6 @@ public sealed class Selector
         SelectorTestKind.OnlyOfType => MatchesTypePosition(node, first: true, last: true),
         _ => false
     };
-    private static bool IsEnabledSelectorElement(UiElement node) => node is Button or ToggleButton or LinkLabel or CustomControl or CheckBox or TextBox or TextEditor or Slider or ProgressBar or ScrollBar or TreeView or DropDownList or ListBox or ComboBox or ListView or ListViewRow or NumericUpDown or ToolBar;
-
     private enum AttributeOperator { Equals, Includes, DashMatch, Prefix, Suffix, Substring }
 
     private static bool MatchIdValue(string? id, string operand, AttributeOperator op, bool asciiIgnoreCase)
@@ -640,7 +678,7 @@ public sealed class Selector
     }
 
     private static bool MatchClassValue(UiElement node, string operand, bool asciiIgnoreCase) =>
-        operand.Length != 0 && (asciiIgnoreCase ? node.HasClassAsciiIgnoreCase(operand) : node.HasClass(operand));
+        operand.Length != 0 && (asciiIgnoreCase ? node.HasClassIgnoringAsciiCase(operand) : node.HasClass(operand));
 
     private static bool ContainsIdWord(ReadOnlySpan<char> value, ReadOnlySpan<char> wanted, bool asciiIgnoreCase)
     {
@@ -1457,10 +1495,22 @@ public sealed class Selector
     private static SelectorFatalException FramingError(string selector) => new($"Malformed selector framing in '{selector}'.");
 }
 
+/// <summary>The parsed style sheet and non-fatal warnings returned by permissive parsing.</summary>
+/// <param name="StyleSheet">The rules that were accepted.</param>
+/// <param name="Warnings">Selector or declaration problems omitted in permissive mode.</param>
 public sealed record SelectorParseResult(StyleSheet StyleSheet, IReadOnlyList<string> Warnings);
 
+/// <summary>Parses selector/declaration pairs into typed style rules.</summary>
+/// <remarks>This parser handles selectors and already-created declarations; it does not parse CSS declaration text.</remarks>
 public static class StyleSheetParser
 {
+    /// <summary>Parses rules, either rejecting invalid entries or returning warnings for omitted entries.</summary>
+    /// <param name="rules">Selector text and supported typed declarations.</param>
+    /// <param name="strict">When true, an invalid selector or declaration throws; otherwise that rule or declaration is omitted with a warning.</param>
+    /// <returns>The accepted style sheet and any permissive-mode warnings.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="rules"/> is null.</exception>
+    /// <exception cref="ArgumentException">Strict mode encounters null or unsupported declarations.</exception>
+    /// <exception cref="FormatException">Strict mode encounters malformed or unsupported selector syntax.</exception>
     public static SelectorParseResult Parse(IEnumerable<(string Selector, IReadOnlyList<object> Declarations)> rules, bool strict = true)
     {
         ArgumentNullException.ThrowIfNull(rules);

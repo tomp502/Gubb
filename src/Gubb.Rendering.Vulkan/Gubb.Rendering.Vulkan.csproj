@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <GubbShaderCompiler Condition="'$(GubbShaderCompiler)' == '' and '$(VULKAN_SDK)' != '' and '$(OS)' == 'Windows_NT'">$(VULKAN_SDK)/Bin/glslc.exe</GubbShaderCompiler>
     <GubbShaderCompiler Condition="'$(GubbShaderCompiler)' == '' and '$(VULKAN_SDK)' != ''">$(VULKAN_SDK)/bin/glslc</GubbShaderCompiler>
     <GubbShaderCompiler Condition="'$(GubbShaderCompiler)' == ''">glslc</GubbShaderCompiler>

@@ -116,7 +116,7 @@ internal sealed class AuthoredMenuModel
     public static bool IsValidCommandKey(string? value) => value is not null && value.Length is >= 1 and <= 64 &&
         value.All(character => character is >= 'A' and <= 'Z' or >= 'a' and <= 'z' or >= '0' and <= '9' or '.' or '_' or '-');
 
-    private static void ValidateLabel(string label, string kind)
+    internal static void ValidateLabel(string label, string kind)
     {
         if (string.IsNullOrWhiteSpace(label) || label.Any(character => char.IsControl(character) || character is '\u2028' or '\u2029'))
             throw new InvalidDataException($"An authored menu {kind} requires non-blank single-line text.");

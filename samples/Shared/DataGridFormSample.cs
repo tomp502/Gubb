@@ -41,7 +41,7 @@ internal sealed class DataGridFormSample
         try
         {
             Root.SetStyleSheets([_prepared.StyleSheet]);
-            Root.Add(_prepared.Instance);
+            Root.AddChild(_prepared.Instance);
             _grid = _prepared.Instance.Find<DataGrid>("data-grid") ?? throw new InvalidDataException("The compiled DataGrid is missing.");
             _status = _prepared.Instance.Find<Label>("data-grid-status") ?? throw new InvalidDataException("The DataGrid status label is missing.");
             _selectionStatus = _prepared.Instance.Find<Label>("data-grid-selection-status") ?? throw new InvalidDataException("The DataGrid selection label is missing.");

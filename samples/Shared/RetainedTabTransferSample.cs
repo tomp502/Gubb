@@ -87,8 +87,8 @@ internal sealed class RetainedTabTransferSample : IDisposable
         _moveLeft.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(190));
         _moveRight.Click += (_, _) => Move(_leftTabs, "Moved selected page right.");
         _moveLeft.Click += (_, _) => Move(_rightTabs, "Moved selected page left.");
-        actions.Add(_moveRight);
-        actions.Add(_moveLeft);
+        actions.AddChild(_moveRight);
+        actions.AddChild(_moveLeft);
 
         var split = new SplitContainer
         {
@@ -105,9 +105,9 @@ internal sealed class RetainedTabTransferSample : IDisposable
             split.SecondPane.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Percentage(100));
         }
         split.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(0));
-        _leftTabs.Parent?.Remove(_leftTabs);
-        split.FirstPane.Add(_leftTabs);
-        split.SecondPane.Add(_rightTabs);
+        _leftTabs.Parent?.RemoveChild(_leftTabs);
+        split.FirstPane.AddChild(_leftTabs);
+        split.SecondPane.AddChild(_rightTabs);
         split.LocalStyle.Set(LayoutProperties.FlexGrow, 1d);
         split.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(0));
         split.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(0));
@@ -136,12 +136,12 @@ internal sealed class RetainedTabTransferSample : IDisposable
         actions.LocalStyle.Set(LayoutProperties.FlexShrink, 0d);
         _status.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
         _status.LocalStyle.Set(LayoutProperties.FlexShrink, 0d);
-        _root.Add(heading);
-        _root.Add(instructions);
-        _root.Add(actions);
-        _root.Add(_status);
-        _authored.Instance.Add(split);
-        _root.Add(_authored.Instance);
+        _root.AddChild(heading);
+        _root.AddChild(instructions);
+        _root.AddChild(actions);
+        _root.AddChild(_status);
+        _authored.Instance.AddChild(split);
+        _root.AddChild(_authored.Instance);
     }
 
     public void Dispose()
@@ -196,8 +196,8 @@ internal sealed class RetainedTabTransferSample : IDisposable
         editor.LocalStyle.Set(LayoutProperties.FlexGrow, 1d);
         editor.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(0));
         editor.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(0));
-        page.Add(label);
-        page.Add(editor);
+        page.AddChild(label);
+        page.AddChild(editor);
         return page;
     }
 }

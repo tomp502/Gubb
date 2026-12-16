@@ -4,6 +4,6 @@ namespace Gubb.Playground.Shared;
 internal static class HtmlFormExpectation
 {
     internal const string FileName = "html-form.gubb";
-    internal const long Length = 8926;
-    internal const string Sha256 = "DD5DD44C444FF09565668AD109B7199C31A3FD38998365085D11B33E6B1F8566";
+    internal const long Length = 8997;
+    internal const string Sha256 = "02E5E99F5ADE4CBF91CCAB952626DBFA309B214899B082A30D77064DB45783BA";
 }

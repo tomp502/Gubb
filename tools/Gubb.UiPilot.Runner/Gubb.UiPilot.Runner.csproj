@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\samples\Shared\PlaygroundCatalogue.cs" Link="PlaygroundCatalogue.cs" />
+    <ProjectReference Include="..\..\src\Gubb.UiPilot\Gubb.UiPilot.csproj" />
+    <ProjectReference Include="..\..\src\Gubb.Html\Gubb.Html.csproj" />
+    <ProjectReference Include="..\..\src\Gubb.Assets\Gubb.Assets.csproj" />
+  </ItemGroup>
+</Project>

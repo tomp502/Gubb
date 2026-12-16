@@ -2,7 +2,8 @@ using Gubb.Ui;
 
 namespace Gubb.Controls;
 
-/// <summary>App-owned link that permits header dragging between two TabViews in one window.</summary>
+/// <summary>Owns the link that permits page transfer between two <see cref="TabView"/> instances.</summary>
+/// <remarks>The link belongs to the UI thread on which it was created and ends when disposed or either endpoint detaches. Transfer requires both endpoints to remain attached to the same ordinary window. Moving a page preserves the page object; it does not copy or dispose it.</remarks>
 public sealed class TabViewDockLink : IDisposable
 {
     private static long _nextTestingIdentity;
@@ -21,6 +22,12 @@ public sealed class TabViewDockLink : IDisposable
     }
 
     /// <summary>Moves the exact page object from either linked TabView to the other.</summary>
+    /// <param name="source">One of the two linked tab views.</param>
+    /// <param name="page">A page currently owned by <paramref name="source"/>.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="page"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="source"/> is not linked, or <paramref name="page"/> is not owned by it.</exception>
+    /// <exception cref="ObjectDisposedException">The link has been disposed or retired.</exception>
+    /// <exception cref="InvalidOperationException">The call is on the wrong thread, the endpoints are no longer eligible, or the destination cannot accept the page.</exception>
     public void MovePage(TabView source, UiElement page)
     {
         ArgumentNullException.ThrowIfNull(source);
@@ -43,6 +50,9 @@ public sealed class TabViewDockLink : IDisposable
         source.TransferPageTo(destination, index);
     }
 
+    /// <summary>Ends the link and prevents further page transfers.</summary>
+    /// <remarks>Disposal does not dispose either tab view or their pages.</remarks>
+    /// <exception cref="InvalidOperationException">The link is active and disposal is called from a thread other than its owner thread.</exception>
     public void Dispose()
     {
         if (_first is null) return;
@@ -68,7 +78,9 @@ public sealed class TabViewDockLink : IDisposable
         _coordinator = null;
         first.ClearDockLink(this);
         second?.ClearDockLink(this);
-        coordinator?.RetireTabViewDockLink(this, first, second);
+        coordinator?.CancelOwnedPhysicalInputIfAffected(first, second);
+        first.RetireTransferTargetForLink(this);
+        second?.RetireTransferTargetForLink(this);
     }
 
     private void VerifyOwnerThread()

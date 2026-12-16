@@ -7,7 +7,8 @@ using Gubb.Styling;
 
 namespace Gubb.Controls;
 
-/// <summary>Immutable regular-expression highlighting rules and their named foreground colours.</summary>
+/// <summary>An immutable set of ordered lexical rules and foreground colours for a <see cref="TextEditor"/>.</summary>
+/// <remarks>Parsing is bounded; if highlighting cannot be applied to the current document, the editor displays plain text and exposes a diagnostic. Highlighting never changes document text or selection.</remarks>
 public sealed partial class TextEditorHighlighting
 {
     private const int MaximumDocumentLength = 64 * 1024;
@@ -21,27 +22,42 @@ public sealed partial class TextEditorHighlighting
     private static readonly Lazy<IReadOnlyDictionary<string, StyleValue<RgbColor>>> BuiltInPaletteRoles =
         new(LoadBuiltInPaletteRoles, LazyThreadSafetyMode.ExecutionAndPublication);
     private readonly Rule[] _rules;
-    private readonly Rule[]? _embeddedCssRules;
     private readonly TextEditorLanguage? _builtInLanguage;
     private readonly TextEditorHighlightingPalette _builtInPalette;
     private readonly bool _followsTheme;
+    private readonly RgbColor? _htmlCommentColour;
+    private readonly RgbColor? _htmlEntityColour;
     private readonly RgbColor? _htmlTagColour;
     private readonly RgbColor? _htmlPunctuationColour;
     private readonly RgbColor? _htmlAttributeColour;
     private readonly RgbColor? _htmlValueColour;
+    private readonly TimeSpan _matchTimeout;
+    private readonly TimeSpan _passTimeout;
     internal bool UseEditorForegroundForSelectedSpans { get; }
 
     private TextEditorHighlighting(Rule[] rules, TextEditorLanguage? builtInLanguage = null,
         TextEditorHighlightingPalette builtInPalette = TextEditorHighlightingPalette.Light, bool followsTheme = false,
-        bool useEditorForegroundForSelectedSpans = false, Rule[]? embeddedCssRules = null,
+        bool useEditorForegroundForSelectedSpans = false,
+        RgbColor? htmlCommentColour = null, RgbColor? htmlEntityColour = null,
         RgbColor? htmlTagColour = null, RgbColor? htmlPunctuationColour = null,
-        RgbColor? htmlAttributeColour = null, RgbColor? htmlValueColour = null) =>
-        (_rules, _embeddedCssRules, _builtInLanguage, _builtInPalette, _followsTheme, UseEditorForegroundForSelectedSpans,
-            _htmlTagColour, _htmlPunctuationColour, _htmlAttributeColour, _htmlValueColour) =
-        (rules, embeddedCssRules, builtInLanguage, builtInPalette, followsTheme, useEditorForegroundForSelectedSpans,
-            htmlTagColour, htmlPunctuationColour, htmlAttributeColour, htmlValueColour);
+        RgbColor? htmlAttributeColour = null, RgbColor? htmlValueColour = null,
+        TimeSpan? matchTimeout = null, TimeSpan? passTimeout = null)
+    {
+        (_rules, _builtInLanguage, _builtInPalette, _followsTheme, UseEditorForegroundForSelectedSpans,
+            _htmlCommentColour, _htmlEntityColour, _htmlTagColour, _htmlPunctuationColour,
+            _htmlAttributeColour, _htmlValueColour) =
+            (rules, builtInLanguage, builtInPalette, followsTheme, useEditorForegroundForSelectedSpans,
+                htmlCommentColour, htmlEntityColour, htmlTagColour, htmlPunctuationColour,
+                htmlAttributeColour, htmlValueColour);
+        _matchTimeout = matchTimeout ?? MatchTimeout;
+        _passTimeout = passTimeout ?? PassTimeout;
+    }
 
-    /// <summary>Returns the shared built-in lexical highlighting profile for a language and palette.</summary>
+    /// <summary>Gets the shared built-in lexical highlighting profile for a language and palette.</summary>
+    /// <param name="language">The language to highlight.</param>
+    /// <param name="palette">The fixed light or dark palette.</param>
+    /// <returns>A cached immutable profile.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">Either enum value is not supported.</exception>
     public static TextEditorHighlighting GetBuiltIn(TextEditorLanguage language, TextEditorHighlightingPalette palette)
     {
         if ((uint)language >= 3)
@@ -51,7 +67,21 @@ public sealed partial class TextEditorHighlighting
         return BuiltIns.Profiles[(int)language, (int)palette].Value;
     }
 
-    /// <summary>Returns a built-in language profile whose palette follows the last root theme sheet when it declares an appearance.</summary>
+    internal static TextEditorHighlighting CreateBuiltInTestProfile(TextEditorLanguage language,
+        TextEditorHighlightingPalette palette, TimeSpan matchTimeout, TimeSpan passTimeout)
+    {
+        if ((uint)language >= 3) throw new ArgumentOutOfRangeException(nameof(language));
+        if ((uint)palette >= 2) throw new ArgumentOutOfRangeException(nameof(palette));
+        if (matchTimeout <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(matchTimeout));
+        if (passTimeout <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(passTimeout));
+        return LoadBuiltIn(language, palette, matchTimeout, passTimeout);
+    }
+
+    /// <summary>Creates a built-in language profile whose palette follows the root theme appearance.</summary>
+    /// <param name="language">The language to highlight.</param>
+    /// <param name="initialPalette">The palette used before a root theme declares an appearance.</param>
+    /// <returns>A profile that selects its light or dark built-in palette from the current root theme.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">Either enum value is not supported.</exception>
     public static TextEditorHighlighting FollowTheme(TextEditorLanguage language,
         TextEditorHighlightingPalette initialPalette = TextEditorHighlightingPalette.Light)
     {
@@ -60,22 +90,68 @@ public sealed partial class TextEditorHighlighting
         TextEditorHighlighting profile = GetBuiltIn(language, initialPalette);
         return new TextEditorHighlighting(profile._rules, language, initialPalette, followsTheme: true,
             useEditorForegroundForSelectedSpans: profile.UseEditorForegroundForSelectedSpans,
-            embeddedCssRules: profile._embeddedCssRules,
+            htmlCommentColour: profile._htmlCommentColour,
+            htmlEntityColour: profile._htmlEntityColour,
             htmlTagColour: profile._htmlTagColour,
             htmlPunctuationColour: profile._htmlPunctuationColour,
             htmlAttributeColour: profile._htmlAttributeColour,
-            htmlValueColour: profile._htmlValueColour);
+            htmlValueColour: profile._htmlValueColour,
+            matchTimeout: profile._matchTimeout,
+            passTimeout: profile._passTimeout);
     }
 
     internal bool FollowsTheme => _followsTheme;
+    internal TextEditorLanguage? BuiltInLanguage => _builtInLanguage;
     internal TextEditorHighlightingPalette InitialPalette => _builtInPalette;
     internal bool IsBuiltIn => _builtInLanguage.HasValue;
+    internal bool SupportsCssEditReuse => _builtInLanguage is TextEditorLanguage.Css or TextEditorLanguage.Html;
     internal TextEditorHighlightingPalette BuiltInPalette => _builtInPalette;
+
+    internal IReadOnlyDictionary<string, RgbColor> GetBuiltInRoleColours()
+    {
+        if (_builtInLanguage is not TextEditorLanguage language)
+            throw new InvalidOperationException("Only a built-in highlighting profile has built-in role colours.");
+        string languagePrefix = language == TextEditorLanguage.CSharp ? "csharp-" : "html-css-";
+        string palettePrefix = _builtInPalette == TextEditorHighlightingPalette.Light ? "light-" : "dark-";
+        var colours = new Dictionary<string, RgbColor>(StringComparer.Ordinal);
+        foreach (string role in BuiltInStyleNames(language))
+        {
+            string compiledRole = languagePrefix + palettePrefix + role;
+            if (!BuiltInPaletteRoles.Value.TryGetValue(compiledRole, out StyleValue<RgbColor> value) || value.Keyword != StyleKeyword.Value)
+                throw new InvalidDataException($"The compiled built-in highlighting palette is missing the colour role '{compiledRole}'.");
+            colours.Add(role, value.Value);
+        }
+        return colours;
+    }
+
+    internal int BuiltInRoleColourCount => _builtInLanguage is TextEditorLanguage language
+        ? BuiltInStyleNames(language).Length : 0;
+
+    internal TextEditorHighlightingPassBudget? CreateRoleMaterializationBudget() =>
+        _builtInLanguage is TextEditorLanguage.Css or TextEditorLanguage.Html
+            ? new TextEditorHighlightingPassBudget(Stopwatch.GetTimestamp(), 0, MaximumWork, _passTimeout)
+            : null;
 
     internal TextEditorHighlighting ForPalette(TextEditorHighlightingPalette palette) =>
         !_followsTheme || palette == _builtInPalette ? this : GetBuiltIn(_builtInLanguage!.Value, palette);
 
-    /// <summary>Parses ordered regex rules and a named foreground palette.</summary>
+    internal TextEditorHighlightingSnapshot MaterializeRoleSnapshot(TextEditorHighlightingRoleSnapshot roles,
+        IReadOnlyDictionary<string, RgbColor> colours, bool useEditorForegroundForSelectedSpans,
+        TextEditorHighlightingPassBudget? budget)
+    {
+        ArgumentNullException.ThrowIfNull(roles);
+        if ((_builtInLanguage is TextEditorLanguage.Css or TextEditorLanguage.Html) && budget is null)
+            budget = new TextEditorHighlightingPassBudget(Stopwatch.GetTimestamp(), 0, MaximumWork, _passTimeout);
+        return roles.Materialize(colours, useEditorForegroundForSelectedSpans, budget);
+    }
+
+    /// <summary>Parses a language definition and named foreground palette from JSON.</summary>
+    /// <param name="languageJson">JSON containing an identifier and ordered regex rules.</param>
+    /// <param name="styleJson">JSON defining the named foreground colours used by those rules.</param>
+    /// <returns>An immutable profile. Earlier rules win when matches begin at the same text position.</returns>
+    /// <remarks>Patterns use .NET regular expressions with non-backtracking execution. Input sizes, rule count, pattern length, match time and total work are bounded. Unsupported patterns or malformed definitions fail during parsing; a later document-specific budget failure is reported by <see cref="TextEditor.HighlightingDiagnostic"/>.</remarks>
+    /// <exception cref="ArgumentNullException">Either JSON argument is <see langword="null"/>.</exception>
+    /// <exception cref="FormatException">A definition is malformed, exceeds a supported limit, refers to a missing style, or contains an unsupported pattern.</exception>
     public static TextEditorHighlighting Parse(string languageJson, string styleJson)
     {
         ArgumentNullException.ThrowIfNull(languageJson);
@@ -86,20 +162,22 @@ public sealed partial class TextEditorHighlighting
         {
             JsonElement rules = GetLanguageRules(language.RootElement);
             Dictionary<string, RgbColor> palette = ParsePalette(styles.RootElement);
-            return ParseRules(rules, palette);
+            return ParseRules(rules, palette, MatchTimeout);
         }
     }
 
-    private static TextEditorHighlighting ParseLanguage(string languageJson, IReadOnlyDictionary<string, RgbColor> palette)
+    private static TextEditorHighlighting ParseLanguage(string languageJson, IReadOnlyDictionary<string, RgbColor> palette,
+        TimeSpan matchTimeout)
     {
         using JsonDocument language = ParseDocument(languageJson, "language");
-        return ParseLanguage(language.RootElement, palette);
+        return ParseLanguage(language.RootElement, palette, matchTimeout);
     }
 
-    private static TextEditorHighlighting ParseLanguage(JsonElement root, IReadOnlyDictionary<string, RgbColor> palette)
+    private static TextEditorHighlighting ParseLanguage(JsonElement root, IReadOnlyDictionary<string, RgbColor> palette,
+        TimeSpan matchTimeout)
     {
         JsonElement rules = GetLanguageRules(root);
-        return ParseRules(rules, palette);
+        return ParseRules(rules, palette, matchTimeout);
     }
 
     private static JsonElement GetLanguageRules(JsonElement root)
@@ -114,7 +192,8 @@ public sealed partial class TextEditorHighlighting
         return rulesElement;
     }
 
-    private static TextEditorHighlighting ParseRules(JsonElement rulesElement, IReadOnlyDictionary<string, RgbColor> palette)
+    private static TextEditorHighlighting ParseRules(JsonElement rulesElement, IReadOnlyDictionary<string, RgbColor> palette,
+        TimeSpan matchTimeout)
     {
         var rules = new Rule[rulesElement.GetArrayLength()];
         int index = 0;
@@ -132,7 +211,7 @@ public sealed partial class TextEditorHighlighting
             Regex regex;
             try
             {
-                regex = new Regex(pattern, RegexOptions.NonBacktracking | RegexOptions.CultureInvariant, MatchTimeout);
+                regex = new Regex(pattern, RegexOptions.NonBacktracking | RegexOptions.CultureInvariant, matchTimeout);
             }
             catch (ArgumentException ex)
             {
@@ -147,19 +226,39 @@ public sealed partial class TextEditorHighlighting
         return new TextEditorHighlighting(rules);
     }
 
-    internal TextEditorHighlightingSnapshot CreateSnapshot(string text)
+    internal TextEditorHighlightingSnapshot CreateSnapshot(string text) =>
+        CreateSnapshot(text, 0, captureRoles: false, priorCache: null, previousText: null, previousRevision: 0,
+            singleDelta: null, group: null, undo: false, out _, out _, out _);
+
+    internal TextEditorHighlightingSnapshot CreateSnapshotWithRoles(string text, out TextEditorHighlightingRoleSnapshot? roles,
+        out TextEditorHighlightingPassBudget? materializationBudget) =>
+        CreateSnapshot(text, 0, captureRoles: true, priorCache: null, previousText: null, previousRevision: 0,
+            singleDelta: null, group: null, undo: false, out roles, out materializationBudget, out _);
+
+    internal TextEditorHighlightingSnapshot CreateSnapshotForEditor(string text, long revision, CssLexicalCache? priorCache,
+        string? previousText, long previousRevision, TextEditDelta? singleDelta, EditGroup? group, bool undo,
+        bool captureRoles, out TextEditorHighlightingRoleSnapshot? roles,
+        out TextEditorHighlightingPassBudget? materializationBudget, out CssLexicalCache? lexicalCache) =>
+        CreateSnapshot(text, revision, captureRoles, priorCache, previousText, previousRevision,
+            singleDelta, group, undo, out roles, out materializationBudget, out lexicalCache);
+
+    private TextEditorHighlightingSnapshot CreateSnapshot(string text, long revision, bool captureRoles,
+        CssLexicalCache? priorCache, string? previousText, long previousRevision,
+        TextEditDelta? singleDelta, EditGroup? group, bool undo,
+        out TextEditorHighlightingRoleSnapshot? roles, out TextEditorHighlightingPassBudget? materializationBudget,
+        out CssLexicalCache? lexicalCache)
     {
+        roles = null;
+        materializationBudget = null;
+        lexicalCache = null;
         ArgumentNullException.ThrowIfNull(text);
         if (text.Length > MaximumTextLength) return TextEditorHighlightingSnapshot.Plain("text exceeds the highlighting length limit");
         long started = Stopwatch.GetTimestamp();
         int work = 0;
         bool useBuiltInAsciiFinders = _builtInLanguage == TextEditorLanguage.CSharp &&
             text.AsSpan().IndexOfAnyExceptInRange('\0', '\x7f') < 0;
-        bool useBuiltInCssFinders = _builtInLanguage == TextEditorLanguage.Css;
         int lastBlockCommentClose = useBuiltInAsciiFinders ? text.LastIndexOf("*/", StringComparison.Ordinal) : -1;
         int skipCSharpDoubleQuoteBefore = 0;
-        int skipCssDoubleQuoteBefore = 0;
-        int skipCssSingleQuoteBefore = 0;
         bool[] boundaries = new bool[text.Length + 1];
         boundaries[0] = true;
         try
@@ -175,12 +274,25 @@ public sealed partial class TextEditorHighlighting
                 boundaries[position] = true;
             }
 
-            if (_builtInLanguage == TextEditorLanguage.Html && _embeddedCssRules is not null)
-                return CreateHtmlSnapshot(text, started, ref work, boundaries);
+            if (_builtInLanguage == TextEditorLanguage.Css)
+                return CreateBuiltInCssSyntaxSnapshot(text, started, work, boundaries, captureRoles,
+                    revision, priorCache, previousText, previousRevision, singleDelta, group, undo,
+                    out roles, out materializationBudget, out lexicalCache);
+
+            if (_builtInLanguage == TextEditorLanguage.Html)
+            {
+                var htmlBudget = new TextEditorHighlightingPassBudget(started, work, MaximumWork, _passTimeout);
+                if (!TryCreateCssEditMap(priorCache, previousText, previousRevision, text,
+                        singleDelta, group, undo, htmlBudget, out CssEditMap? editMap))
+                    return TextEditorHighlightingSnapshot.Plain(htmlBudget.FailureDiagnostic);
+                return CreateHtmlSnapshot(text, htmlBudget, boundaries, captureRoles, priorCache, editMap,
+                    revision, out roles, out materializationBudget, out lexicalCache);
+            }
 
             var candidates = new Candidate[_rules.Length];
             var starts = new int[_rules.Length];
             var spans = new List<TextEditorHighlightingSnapshot.Span>();
+            var roleSpans = captureRoles ? new List<TextEditorHighlightingRoleSnapshot.RoleSpan>() : null;
             int cursor = 0;
             while (cursor <= text.Length)
             {
@@ -219,13 +331,6 @@ public sealed partial class TextEditorHighlighting
                             else if (useBuiltInAsciiFinders && i == 3)
                             {
                                 matched = FindCSharpNumber(text, searchAt, started, out matchIndex, out matchLength, out bool timedOut);
-                                if (timedOut) return TextEditorHighlightingSnapshot.Plain("a regex match timed out");
-                            }
-                            else if (useBuiltInCssFinders)
-                            {
-                                matched = FindBuiltInCssRule(text.AsSpan(), i, searchAt,
-                                    ref skipCssDoubleQuoteBefore, ref skipCssSingleQuoteBefore, started,
-                                    out matchIndex, out matchLength, out bool timedOut);
                                 if (timedOut) return TextEditorHighlightingSnapshot.Plain("a regex match timed out");
                             }
                             else
@@ -275,6 +380,7 @@ public sealed partial class TextEditorHighlighting
                 if (spans.Count == MaximumSpans) return TextEditorHighlightingSnapshot.Plain("highlighting span limit exceeded");
                 int end = bestIndex + bestLength;
                 spans.Add(new TextEditorHighlightingSnapshot.Span(bestIndex, end, _rules[winner].Colour));
+                roleSpans?.Add(new TextEditorHighlightingRoleSnapshot.RoleSpan(bestIndex, end, _rules[winner].StyleName));
                 cursor = end;
                 for (int i = 0; i < candidates.Length; i++)
                 {
@@ -283,18 +389,32 @@ public sealed partial class TextEditorHighlighting
                 }
             }
             if (!Charge(ref work, started)) return TextEditorHighlightingSnapshot.Plain("highlighting work budget exceeded");
+            if (roleSpans is not null)
+                roles = new TextEditorHighlightingRoleSnapshot(roleSpans.ToArray());
             return TextEditorHighlightingSnapshot.FromOwnedSpans(spans.ToArray(), UseEditorForegroundForSelectedSpans);
         }
+
         catch (RegexMatchTimeoutException)
         {
             return TextEditorHighlightingSnapshot.Plain("a regex match timed out");
         }
     }
 
-    private static bool Charge(ref int work, long started)
+    private static bool TryCreateCssEditMap(CssLexicalCache? priorCache, string? previousText,
+        long previousRevision, string currentText, TextEditDelta? singleDelta, EditGroup? group, bool undo,
+        TextEditorHighlightingPassBudget budget, out CssEditMap? editMap)
+    {
+        editMap = null;
+        if (priorCache is null || previousText is null || !ReferenceEquals(priorCache.Source, previousText) ||
+            priorCache.Revision != previousRevision) return true;
+        return CssEditMap.TryCreate(previousText, currentText, previousRevision,
+            singleDelta, group, undo, budget, out editMap);
+    }
+
+    private bool Charge(ref int work, long started)
     {
         if (++work > MaximumWork) return false;
-        return Stopwatch.GetElapsedTime(started) <= PassTimeout;
+        return Stopwatch.GetElapsedTime(started) <= _passTimeout;
     }
 
     private static Lazy<TextEditorHighlighting>[,] CreateBuiltInProfiles()
@@ -312,7 +432,11 @@ public sealed partial class TextEditorHighlighting
         return profiles;
     }
 
-    private static TextEditorHighlighting LoadBuiltIn(TextEditorLanguage language, TextEditorHighlightingPalette palette)
+    private static TextEditorHighlighting LoadBuiltIn(TextEditorLanguage language, TextEditorHighlightingPalette palette) =>
+        LoadBuiltIn(language, palette, MatchTimeout, PassTimeout);
+
+    private static TextEditorHighlighting LoadBuiltIn(TextEditorLanguage language, TextEditorHighlightingPalette palette,
+        TimeSpan matchTimeout, TimeSpan passTimeout)
     {
         string languageName = language switch
         {
@@ -328,7 +452,11 @@ public sealed partial class TextEditorHighlighting
             _ => throw new ArgumentOutOfRangeException(nameof(palette))
         };
         string prefix = "Gubb.Controls.TextEditorHighlighting.";
-        string languageJson = ReadBuiltInResource(prefix + languageName + ".language.json");
+        string? languageJson = language switch
+        {
+            TextEditorLanguage.Css or TextEditorLanguage.Html => null,
+            _ => ReadBuiltInResource(prefix + languageName + ".language.json")
+        };
         string rolePrefix = language == TextEditorLanguage.CSharp
             ? "csharp-" + paletteName.ToLowerInvariant() + "-"
             : "html-css-" + paletteName.ToLowerInvariant() + "-";
@@ -340,10 +468,9 @@ public sealed partial class TextEditorHighlighting
                 throw new InvalidDataException($"The compiled built-in highlighting palette is missing the colour role '{role}'.");
             colours.Add(styleName, value.Value);
         }
-        TextEditorHighlighting parsed = ParseLanguage(languageJson, colours);
-        Rule[]? embeddedCssRules = language == TextEditorLanguage.Html
-            ? GetBuiltIn(TextEditorLanguage.Css, palette)._rules
-            : null;
+        TextEditorHighlighting parsed = languageJson is null
+            ? new TextEditorHighlighting([])
+            : ParseLanguage(languageJson, colours, matchTimeout);
         string selectedRole = "csharp-dark-selected";
         bool useEditorForegroundForSelectedSpans = language == TextEditorLanguage.CSharp &&
             palette == TextEditorHighlightingPalette.Dark &&
@@ -351,11 +478,14 @@ public sealed partial class TextEditorHighlighting
             selectedValue.Keyword == StyleKeyword.Inherit;
         return new TextEditorHighlighting(parsed._rules, language, palette,
             useEditorForegroundForSelectedSpans: useEditorForegroundForSelectedSpans,
-            embeddedCssRules: embeddedCssRules,
+            htmlCommentColour: language == TextEditorLanguage.Html ? colours["comment"] : null,
+            htmlEntityColour: language == TextEditorLanguage.Html ? colours["entity"] : null,
             htmlTagColour: language == TextEditorLanguage.Html ? colours["tag"] : null,
             htmlPunctuationColour: language == TextEditorLanguage.Html ? colours["punctuation"] : null,
             htmlAttributeColour: language == TextEditorLanguage.Html ? colours["attribute"] : null,
-            htmlValueColour: language == TextEditorLanguage.Html ? colours["value"] : null);
+            htmlValueColour: language == TextEditorLanguage.Html ? colours["value"] : null,
+            matchTimeout: matchTimeout,
+            passTimeout: passTimeout);
     }
 
     private static class BuiltIns

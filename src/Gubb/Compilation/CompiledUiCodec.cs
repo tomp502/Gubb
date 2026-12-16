@@ -87,6 +87,13 @@ public static class CompiledUiCodec
     private static int HexValue(char value) => value is >= '0' and <= '9' ? value - '0' :
         value is >= 'a' and <= 'f' ? value - 'a' + 10 : value - 'A' + 10;
 
+    /// <summary>Writes a validated compiled UI description to a writable stream.</summary>
+    /// <param name="destination">The stream receiving the encoded bytes. It remains open.</param>
+    /// <param name="description">The semantic description to encode.</param>
+    /// <param name="registry">The kind and property registry; defaults to Gubb's built-in registry.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="destination"/> or <paramref name="description"/> is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="destination"/> cannot be written.</exception>
+    /// <exception cref="InvalidDataException">The description is invalid or exceeds a compiled-format limit.</exception>
     public static void Write(Stream destination, CompiledUiDescription description, CompiledUiRegistry? registry = null)
     {
         ArgumentNullException.ThrowIfNull(destination); ArgumentNullException.ThrowIfNull(description);
@@ -178,6 +185,13 @@ public static class CompiledUiCodec
         return output;
     }
 
+    /// <summary>Reads and validates a compiled UI description from a readable stream.</summary>
+    /// <param name="source">The stream containing the compiled bytes. It is read from its current position and remains open.</param>
+    /// <param name="registry">The kind and property registry; defaults to Gubb's built-in registry.</param>
+    /// <returns>The semantic description represented by the file.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/> is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="source"/> cannot be read.</exception>
+    /// <exception cref="InvalidDataException">The stream is not a valid supported compiled UI file or exceeds a format limit.</exception>
     public static CompiledUiDescription Read(Stream source, CompiledUiRegistry? registry = null)
     {
         ArgumentNullException.ThrowIfNull(source);
@@ -470,8 +484,20 @@ public static class CompiledUiCodec
                 CompiledPropertyValue[] componentKeys = node.Properties.Where(property => property?.Key == "component-key").ToArray();
                 if (componentKeys.Length != 1 || componentKeys[0]?.Value.Value is not string key || !CompiledComponentRegistration.IsValidKey(key))
                     throw new InvalidDataException("A compiled component requires one valid namespaced 'component-key'.");
-                if (node.Properties.Count != 1)
-                    throw new InvalidDataException("A compiled component reference accepts only its 'component-key' property.");
+                CompiledPropertyValue[] parameterMaps = node.Properties.Where(property => property?.Key == "component-parameters").ToArray();
+                if (parameterMaps.Length > 1 || node.Properties.Count != 1 + parameterMaps.Length ||
+                    parameterMaps.Length == 1 && (parameterMaps[0]?.Value is not { Kind: CompiledValueKind.String, Value: string } ||
+                        !CompiledComponentParameters.IsValidSerialized((string)parameterMaps[0]!.Value.Value!)))
+                    throw new InvalidDataException("A compiled component accepts only its 'component-key' and one valid 'component-parameters' map.");
+                if (registry.Components.TryGetValue(key, out CompiledComponentRegistration? registration))
+                {
+                    IReadOnlyDictionary<string, string> authored = parameterMaps.Length == 0
+                        ? CompiledComponentParameters.Empty
+                        : CompiledComponentParameters.Deserialize((string)parameterMaps[0].Value.Value!);
+                    foreach (string name in authored.Keys)
+                        if (!registration.ParameterDefaults.ContainsKey(name))
+                            throw new InvalidDataException($"Compiled component '{key}' does not declare parameter '{name}'.");
+                }
                 if (collectLoadingMetadata && !registry.Components.ContainsKey(key))
                 {
                     CompiledSourceLocation? location = description.SourceMap?.Locations.FirstOrDefault(candidate =>
@@ -587,7 +613,11 @@ public static class CompiledUiCodec
                     registry.Kinds["datagrid"].BuiltInDataGrid;
                 if (!validatedDataGridModel && !definition.IsValid(property.Value))
                     throw new InvalidDataException($"Invalid value for property '{property.Key}'.");
-                if (property.Key == "icon-png") iconProperty = property;
+                if (property.Key is "icon-png" or "icon-svg")
+                {
+                    if (iconProperty is not null) throw new InvalidDataException("A compiled node cannot mix or repeat icon image properties.");
+                    iconProperty = property;
+                }
                 if (definition.IsAutofocusMarker && ++autofocusCandidates > 1)
                     throw new InvalidDataException("A compiled form can have only one autofocus control.");
                 if (registry.SupportsAuthoredMenus && property.Key == "authored-menu-layout")
@@ -639,6 +669,7 @@ public static class CompiledUiCodec
                 throw new InvalidDataException("A textarea takes its initial value from its typed text property.");
             if (node.Kind == "checkbox" && node.Content.Count != 0)
                 throw new InvalidDataException("A checkbox input cannot contain content.");
+            if (node.Kind == "checkbox") ValidateCheckBoxState(node);
             if (node.Kind == "radiobutton") ValidateRadioButtonNode(node, IsRootOrDirectTabViewPage(i));
             if (node.Kind == "progress" && node.Content.Count != 0)
                 throw new InvalidDataException("A progress control cannot contain fallback content.");
@@ -931,6 +962,15 @@ public static class CompiledUiCodec
         }
         if (!hasGroup) throw new InvalidDataException("A compiled RadioButton requires group-key.");
     }
+
+    private static void ValidateCheckBoxState(CompiledNodeDefinition node)
+    {
+        string? mode = node.Properties.FirstOrDefault(property => property.Key == "check-mode")?.Value.Value as string;
+        bool hasChecked = node.Properties.Any(property => property.Key == "is-checked");
+        if ((mode is "three-state-indeterminate" or "switch-three-state-indeterminate") && hasChecked)
+            throw new InvalidDataException("An indeterminate CheckBox cannot also declare is-checked.");
+    }
+
     private static void ValidateExpanderNode(CompiledNodeDefinition node, int index, int rootIndex)
     {
         if (index == rootIndex || node.IsInstanceBoundary || node.Tag is not ("div" or "details") ||
@@ -1044,10 +1084,9 @@ public static class CompiledUiCodec
     {
         if (isRootOrDirectTabViewPage || node.IsInstanceBoundary ||
             node.Tag != "div" || string.IsNullOrWhiteSpace(node.Id) || node.Content.Count != 0 || node.Events.Count != 0 ||
-            node.Properties.Count != 1 ||
-            node.Properties[0] is not { Key: "selected-time", Value: { Kind: CompiledValueKind.String, Value: string time } } ||
+            !HasOnlySelectedValueAndOptionalMask(node, "selected-time", out string time) ||
             !TryParseCanonicalTime(time, out _))
-            throw new InvalidDataException("A compiled TimePicker requires a nested div with a non-blank id, one canonical selected-time String, and no content, events, instance boundary, or direct TabView page placement.");
+            throw new InvalidDataException("A compiled TimePicker requires a nested div with a non-blank id, one canonical selected-time String, and at most data-gubb-picker-mode=masked, with no content, events, instance boundary, or direct TabView page placement.");
     }
 
     private static void ValidateColourPickerNode(CompiledNodeDefinition node, bool isRootOrDirectTabViewPage)
@@ -1063,10 +1102,22 @@ public static class CompiledUiCodec
     {
         if (isRootOrDirectTabViewPage || node.IsInstanceBoundary ||
             node.Tag != "div" || string.IsNullOrWhiteSpace(node.Id) || node.Content.Count != 0 || node.Events.Count != 0 ||
-            node.Properties.Count != 1 ||
-            node.Properties[0] is not { Key: "selected-date", Value: { Kind: CompiledValueKind.String, Value: string date } } ||
+            !HasOnlySelectedValueAndOptionalMask(node, "selected-date", out string date) ||
             !TryParseCanonicalDate(date, out _))
-            throw new InvalidDataException("A compiled DatePicker requires a nested div with a non-blank id, one canonical selected-date String, and no content, events, instance boundary, or direct TabView page placement.");
+            throw new InvalidDataException("A compiled DatePicker requires a nested div with a non-blank id, one canonical selected-date String, and at most data-gubb-picker-mode=masked, with no content, events, instance boundary, or direct TabView page placement.");
+    }
+
+    private static bool HasOnlySelectedValueAndOptionalMask(CompiledNodeDefinition node, string selectedKey, out string selected)
+    {
+        selected = string.Empty;
+        if (node.Properties.Count is < 1 or > 2) return false;
+        CompiledPropertyValue? selectedProperty = node.Properties.FirstOrDefault(property => property.Key == selectedKey);
+        if (selectedProperty is not { Value: { Kind: CompiledValueKind.String, Value: string value } }) return false;
+        if (node.Properties.Any(property => property.Key != selectedKey &&
+                property is not { Key: "picker-mode", Value: { Kind: CompiledValueKind.String, Value: "masked" } })) return false;
+        if (node.Properties.Count == 2 && !node.Properties.Any(property => property.Key == "picker-mode")) return false;
+        selected = value;
+        return true;
     }
 
     private static void ValidateCalendarNode(CompiledNodeDefinition node, bool isRootOrDirectTabViewPage)
@@ -1091,18 +1142,24 @@ public static class CompiledUiCodec
     private static void ValidateIconNode(CompiledNodeDefinition node, CompiledPropertyValue iconProperty,
         HashSet<string> propertyKeys)
     {
+        bool svg = iconProperty.Key == "icon-svg";
         bool button = node.Kind == "button" && string.Equals(node.Tag, "button", StringComparison.Ordinal) && !propertyKeys.Contains("authored-menu");
         bool label = node.Kind == "label" && string.Equals(node.Tag, "label", StringComparison.Ordinal);
         if (!button && !label)
-            throw new InvalidDataException("icon-png is supported only on an ordinary Button or Label element.");
-        if (iconProperty.Value is not { Kind: CompiledValueKind.String, Value: string payload } || !CanonicalPngPayload.IsValid(payload))
-            throw new InvalidDataException("A compiled icon-png must be one canonical PNG String.");
+            throw new InvalidDataException("Icon images are supported only on an ordinary Button or Label element.");
+        if (iconProperty.Value is not { Kind: CompiledValueKind.String, Value: string payload } ||
+            !(svg ? CanonicalSvgPayload.IsValid(payload) : CanonicalPngPayload.IsValid(payload)))
+            throw new InvalidDataException($"A compiled icon-{(svg ? "svg" : "png")} must be one canonical image String.");
         if (node.Content.Count != 1 || node.Content[0] is not CompiledContent.Text { Value: string caption } ||
             string.IsNullOrWhiteSpace(caption) || !CompiledUiRegistry.IsValidTextBoxText(caption))
             throw new InvalidDataException("A compiled Button or Label with an icon requires one non-blank plain-text caption and no child records.");
-        try { _ = CanonicalPngPayload.DecodeImage(payload); }
-        catch (Exception error) when (error is InvalidDataException or ArgumentException or OverflowException or IOException or InvalidOperationException)
-        { throw new InvalidDataException("The compiled icon-png is not a supported PNG.", error); }
+        try
+        {
+            if (svg) _ = CanonicalSvgPayload.DecodeImage(payload);
+            else _ = CanonicalPngPayload.DecodeImage(payload);
+        }
+        catch (Exception error) when (error is not OutOfMemoryException and not StackOverflowException)
+        { throw new InvalidDataException($"The compiled icon-{(svg ? "svg" : "png")} is not supported.", error); }
     }
 
     private static void ValidateNumericUpDownNode(CompiledNodeDefinition node, int index, int rootIndex)
@@ -1153,10 +1210,26 @@ public static class CompiledUiCodec
             (CompiledValueKind Kind, Type ValueType)? expected = declaration.Key switch
             {
                 "color" or "-gubb-slider-track-color" or "-gubb-slider-focus-outline-color" or
+                "-gubb-checkbox-focus-fallback-color" or "-gubb-radiobutton-focus-fallback-color" or
+                "-gubb-toggle-checked-dark-mark-ink" or "-gubb-toggle-checked-light-mark-ink" or
+                "-gubb-dropdown-list-frame-color" or "-gubb-dropdown-list-pressed-frame-color" or
                 "-gubb-text-editor-frame-color" or "-gubb-text-editor-focus-frame-color" or
-                "-gubb-text-editor-selection-background-color" => (CompiledValueKind.RgbColor, typeof(RgbColor)),
-                "-gubb-text-editor-far-edge-color" => (CompiledValueKind.NullableRgbColor, typeof(RgbColor?)),
+                "-gubb-text-editor-selection-background-color" or "-gubb-splitter-grip-ink" or
+                "-gubb-bar-chart-axis-ink" => (CompiledValueKind.RgbColor, typeof(RgbColor)),
+                "-gubb-text-box-frame-color" or "-gubb-text-box-focus-frame-color" => (CompiledValueKind.RgbColor, typeof(RgbColor)),
+                "-gubb-control-focus-mark-color" or "-gubb-progress-fill-color" or
+                "-gubb-text-editor-far-edge-color" or "-gubb-text-editor-caret-color" or
+                "-gubb-text-editor-placeholder-color" or "-gubb-text-editor-selection-color" or
+                "-gubb-bar-chart-label-ink" or "-gubb-bar-chart-series-ink" => (CompiledValueKind.NullableRgbColor, typeof(RgbColor?)),
+                "-gubb-text-editor-highlight-comment-color" or "-gubb-text-editor-highlight-string-color" or
+                "-gubb-text-editor-highlight-keyword-color" or "-gubb-text-editor-highlight-number-color" or
+                "-gubb-text-editor-highlight-tag-color" or "-gubb-text-editor-highlight-entity-color" or
+                "-gubb-text-editor-highlight-property-color" or "-gubb-text-editor-highlight-length-color" or
+                "-gubb-text-editor-highlight-punctuation-color" or "-gubb-text-editor-highlight-attribute-color" or
+                "-gubb-text-editor-highlight-value-color" =>
+                    (CompiledValueKind.NullableRgbColor, typeof(TextEditorHighlightRoleColour)),
                 "-gubb-file-chooser-row-far-edge-color" => (CompiledValueKind.NullableRgbColor, typeof(RgbColor?)),
+                "-gubb-tree-view-branch-line-color" or "-gubb-tree-view-branch-halo-color" => (CompiledValueKind.NullableRgbColor, typeof(RgbColor?)),
                 "-gubb-choice-face-color" or "-gubb-choice-edge-color" or "-gubb-choice-far-edge-color" or
                 "-gubb-choice-mark-color" or "-gubb-menu-check-color" => (CompiledValueKind.NullableRgbColor, typeof(RgbColor?)),
                 "background-color" => (CompiledValueKind.NullableRgbaColor, typeof(RgbaColor?)),
@@ -1164,13 +1237,40 @@ public static class CompiledUiCodec
                     (CompiledValueKind.NullableRgbColor, typeof(RgbColor?)),
                 "gap" or "row-gap" or "column-gap" or "padding-left" or "padding-right" or "padding-top" or "padding-bottom" or
                 "margin-left" or "margin-right" or "margin-top" or "margin-bottom" or
-                "flex-grow" or "flex-shrink" or "border-radius" or "font-size" or "outline-offset" =>
+                "flex-grow" or "flex-shrink" or "border-radius" or "font-size" or "outline-offset" or
+                "-gubb-toggle-checked-mark-height" or "-gubb-link-label-idle-underline-thickness" or
+                "-gubb-link-label-pressed-underline-thickness" or "-gubb-icon-slot-width" or "-gubb-icon-slot-height" or
+                "-gubb-toggle-pressed-mark-factor" =>
                     (CompiledValueKind.Number, typeof(double)),
+                "-gubb-choice-marker-size" or "-gubb-choice-marker-inset" or "-gubb-choice-marker-edge" or
+                "-gubb-checkbox-mark-extent" or "-gubb-checkbox-focus-edge" or "-gubb-radiobutton-mark-extent" or
+                "-gubb-radiobutton-focus-inset" or "-gubb-radiobutton-focus-edge" or
+                "-gubb-toggle-pressed-strip-thickness" or "-gubb-toggle-focus-inset" or "-gubb-toggle-focus-edge" or
+                "-gubb-link-focus-inset" or "-gubb-link-focus-edge" or "-gubb-dropdown-arrow-width" or
+                "-gubb-dropdown-text-leading-inset" or "-gubb-dropdown-text-trailing-reserve" or
+                "-gubb-slider-thumb-size" or "-gubb-slider-track-thickness" or "-gubb-slider-focus-edge" =>
+                    (CompiledValueKind.Number, typeof(double)),
+                "-gubb-text-editor-frame-width-px" or "-gubb-text-editor-caret-width-px" or
+                "-gubb-text-box-frame-width-px" or "-gubb-text-box-text-inset-px" =>
+                    (CompiledValueKind.Number, typeof(double)),
+                "-gubb-tree-view-branch-line-width" or "-gubb-tree-view-branch-halo-extra-width" or
+                "-gubb-listview-cell-inset-left" or "-gubb-listview-cell-inset-right" or
+                "-gubb-listview-cell-inset-top" or "-gubb-listview-cell-inset-bottom" or
+                "-gubb-listbox-row-icon-leading" or "-gubb-listbox-row-icon-size" or "-gubb-listbox-row-text-offset" or
+                "-gubb-scrollbar-min-thumb-length-px" or "-gubb-text-editor-scrollbar-gutter-width-px" or
+                "-gubb-text-editor-scrollbar-separator-width-px" or "-gubb-splitter-grip-mark-length" or
+                "-gubb-splitter-grip-mark-thickness" or "-gubb-splitter-grip-mark-gap" or
+                "-gubb-bar-chart-axis-thickness-px" or "-gubb-bar-chart-value-band-px" or
+                "-gubb-bar-chart-label-band-px" or "-gubb-bar-chart-band-gap-px" or
+                "-gubb-bar-chart-bar-inset-px" =>
+                    (CompiledValueKind.Number, typeof(double)),
+                "-gubb-splitter-grip-visible" => (CompiledValueKind.Boolean, typeof(bool)),
                 "font-weight" => (CompiledValueKind.String, typeof(FontWeight)),
                 "font-family" => (CompiledValueKind.String, typeof(string)),
                 "text-align" => (CompiledValueKind.String, typeof(TextAlignment)),
                 "overflow-wrap" => (CompiledValueKind.String, typeof(OverflowWrapMode)),
                 "white-space" => (CompiledValueKind.String, typeof(WhiteSpaceMode)),
+                "text-overflow" => (CompiledValueKind.String, typeof(TextOverflowMode)),
                 "visibility" => (CompiledValueKind.String, typeof(VisibilityMode)),
                 "appearance" => (CompiledValueKind.String, typeof(ControlAppearance)),
                 "box-shadow" => (CompiledValueKind.String, typeof(InsetBoxShadow?)),
@@ -1201,6 +1301,8 @@ public static class CompiledUiCodec
                 "align-content" => (CompiledValueKind.String, typeof(FlexAlignContent)),
                 "border-left-style" or "border-right-style" or "border-top-style" or "border-bottom-style" => (CompiledValueKind.String, typeof(LayoutBorderStyle)),
                 "width" or "height" or "min-width" or "min-height" or "max-width" or "max-height" or "flex-basis" or
+                "-gubb-data-grid-row-height" or "-gubb-data-grid-header-height" or "-gubb-data-grid-scrollbar-thickness" or
+                "-gubb-data-grid-baseline-rows-viewport-height" or "-gubb-data-grid-validation-band-height" or
                 "border-left-width" or "border-right-width" or "border-top-width" or "border-bottom-width" =>
                     (CompiledValueKind.LayoutLength, typeof(LayoutLength)),
                 _ => null

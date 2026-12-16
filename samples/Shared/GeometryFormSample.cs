@@ -17,8 +17,8 @@ internal sealed class GeometryFormSample
     internal GeometryFormSample()
     {
         button.Click += (_, _) => button.Caption = $"Clicks: {++clicks}";
-        Root.Add(report);
-        Root.Add(button);
+        Root.AddChild(report);
+        Root.AddChild(button);
         InitialPlacements = Layout(new LogicalBounds(0, 0, 800, 500));
     }
 

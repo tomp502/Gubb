@@ -12,12 +12,28 @@
 
 ### Controls and fixes
 
+- Added immutable SVG icon sources. `Button.Icon`, `Label.Icon`, `TreeNode.Icon` and the existing `ArtworkStyles` factories now accept `IconImage`; PNG loading remains available through `RasterImage.LoadPng`. Rebuild consumers against the changed property and factory signatures.
+- HTML icon images and the five CSS artwork properties accept bounded self-contained SVG data or project-relative `.svg` files. Standalone `<img>`/`Image.Source` remains PNG-only; external SVG resources and general browser SVG are not supported.
+- Added shallow inheritance hooks to supplied controls. `CustomControl` supplies the existing base for a new drawn leaf; tree ownership, focus and input handling remain with Gubb.
+- Runtime tree and inspection calls are now named `AddChild`, `InsertChild`, `RemoveChild`, `TryGetEffectiveStyle` and `TryGetLayoutBounds`. Update code that used the earlier `Add`, `Insert`, `Remove`, `TryGetEffective` or `TryGetLayout` names.
+- Added bounded Gubb XAML authoring with shared CSS and the same retained runtime form.
+- Added a separate XAML Calculator executable that uses the existing Calculator state, handlers, keyboard shortcuts and stylesheet; the original executable still defaults to HTML.
+- Added `ArtworkStyles` factories for button, caption, choice-mark and ListBox file/folder images.
+- Added TextBox and TextEditor selection positions and `SelectionChanged`, renderer-reported TextEditor font-family selection, and a prepared visible-row snapshot for derived drawing.
+- Added Control zoom shortcuts and owner-local wheel events; an unhandled wheel continues through the existing editor and ancestor scrolling path.
+- Added an owned Win32 modal operation for application dialogs such as print setup; Gubb keeps ownership of the native window lifetime while the application supplies the modal operation.
+- Added compact GDI Gubb-drawn tool windows, switching an open menu-bar popup by pointer hover, and a final frame edge over caption artwork.
+- Windows 11 Gubb-drawn frames use system corner preferences for standard 0px, 4px and 8px radii, while keeping the CSS border as their only visible stroke. Other radii and older Windows versions use a custom window region.
 - Updated the Gubb theme's scrollbars with a quieter rail and clearer hover and drag states. Scrollbars hide when scrolling is unnecessary.
-- Corrected scrollbar behaviour for bound TreeView controls.
-- Replaced built-in CSS regex matching with bounded lexical matching to address first-use highlighting timeouts. Custom highlighting profiles retain regex matching.
-- Fixed Combined Themes gallery paint and nested slider layout errors.
+- Corrected scrollbar behaviour for bound TreeView controls and fixed Combined Themes gallery paint and nested slider layout errors.
+- Built-in CSS highlighting now uses bounded lexical matching. HTML highlighting still uses regex matching; custom highlighting profiles also retain regex matching.
 
-### Documentation and coverage
+- Renamed the optional Windows test-driver package and namespace to `Gubb.UiPilot`, and the case runner to `Gubb.UiPilot.Runner`. Update package references, namespaces and runner paths when upgrading.
 
-- Updated the Designer documentation and Calculator workspace screenshot.
-- Expanded automated coverage for Designer editing, preview reuse, highlighting, controls and rendering.
+### Documentation
+
+- Removed the standalone Gubb sheet from the supplied themes. Gubb Light, Gubb Dark, Windows XP Blue and Windows 7 remain; Calculator's Dark Instrument is an application stylesheet over Gubb Dark.
+- Updated theme galleries, Designer guidance and the public still selector to use the current theme names and available captures.
+- Added the source-first Shipping/Billing binding route and documented its separate package-only project configuration.
+- Updated the Designer guide and Calculator workspace screenshot.
+- Removed the supplied WinForms Light and Dark themes and the dedicated sample. Replace `SuppliedThemes.WinFormsLight` with `SuppliedThemes.GubbLight`, and `SuppliedThemes.WinFormsDark` with `SuppliedThemes.GubbDark`; hosted contexts keep light/dark appearance following with Gubb's palette.

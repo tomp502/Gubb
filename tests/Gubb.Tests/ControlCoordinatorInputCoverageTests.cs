@@ -15,7 +15,7 @@ public sealed class ControlCoordinatorFocusAndSliderCoverageTests
     {
         var root = new UiRoot();
         var first = FocusSlider(); var second = FocusSlider(); var third = FocusSlider();
-        root.Add(first); root.Add(second); root.Add(third);
+        root.AddChild(first); root.AddChild(second); root.AddChild(third);
         using var coordinator = CreateCoordinator(root, 100, 100);
         coordinator.SetKeyboardFocus(true);
 
@@ -33,16 +33,131 @@ public sealed class ControlCoordinatorFocusAndSliderCoverageTests
         var root = new UiRoot();
         var first = FocusSlider(); var disabled = FocusSlider(); var last = FocusSlider();
         disabled.IsEnabled = false;
-        root.Add(first); root.Add(disabled); root.Add(last);
+        root.AddChild(first); root.AddChild(disabled); root.AddChild(last);
         using var coordinator = CreateCoordinator(root, 100, 100);
         coordinator.SetKeyboardFocus(true);
         coordinator.SetKeyboardTarget(first);
         coordinator.KeyboardNavigationKeyPressed(EditorKey.Tab, false, false, false, false, false);
         Assert.That(Focused(coordinator), Is.SameAs(last));
 
-        root.Remove(last);
+        root.RemoveChild(last);
         coordinator.KeyboardNavigationKeyPressed(EditorKey.Tab, false, false, false, false, false);
         Assert.That(Focused(coordinator), Is.SameAs(first));
+    }
+
+    [Test]
+    public void RadioTabUsesSelectedPositionAndArrowNavigationSkipsDisabledMembers()
+    {
+        var root = new UiRoot();
+        using var group = new RadioButtonGroup(root);
+        Button before = FocusButton();
+        var first = new RadioButton(group) { IsTabStop = true };
+        Button between = FocusButton();
+        var disabled = new RadioButton(group) { IsEnabled = false, IsTabStop = true };
+        var selected = new RadioButton(group) { IsTabStop = true };
+        Button after = FocusButton();
+        foreach (RadioButton radio in new[] { first, disabled, selected })
+        {
+            radio.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            radio.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(24));
+            radio.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        }
+        root.AddChild(before);
+        root.AddChild(first);
+        root.AddChild(between);
+        root.AddChild(disabled);
+        root.AddChild(selected);
+        root.AddChild(after);
+        group.SelectedButton = selected;
+        using var coordinator = CreateCoordinator(root, 200, 180);
+        coordinator.SetKeyboardFocus(true);
+        var changes = new List<(RadioButton? Old, RadioButton? New)>();
+        group.SelectionChanged += (_, args) =>
+        {
+            changes.Add((args.OldButton, args.NewButton));
+            Assert.That(group.SelectedButton, Is.SameAs(args.NewButton));
+            if (args.NewButton is not null)
+                Assert.That(Focused(coordinator), Is.SameAs(args.NewButton));
+        };
+
+        Assert.That(coordinator.KeyboardNavigationKeyPressed(EditorKey.Tab, false, false, false, false, false), Is.True);
+        Assert.That(Focused(coordinator), Is.SameAs(before));
+        Assert.That(coordinator.KeyboardNavigationKeyPressed(EditorKey.Tab, false, false, false, false, false), Is.True);
+        Assert.That(Focused(coordinator), Is.SameAs(between));
+        Assert.That(coordinator.KeyboardNavigationKeyPressed(EditorKey.Tab, false, false, false, false, false), Is.True);
+        Assert.That(Focused(coordinator), Is.SameAs(selected));
+        Assert.That(coordinator.KeyboardNavigationKeyPressed(EditorKey.Tab, false, false, false, false, false), Is.True);
+        Assert.That(Focused(coordinator), Is.SameAs(after));
+        Assert.That(coordinator.KeyboardNavigationKeyPressed(EditorKey.Tab, false, true, false, false, false), Is.True);
+        Assert.That(Focused(coordinator), Is.SameAs(selected));
+        Assert.That(group.SelectedButton, Is.SameAs(selected));
+        Assert.That(changes, Is.Empty, "Tab traversal must not change radio selection.");
+
+        Assert.That(coordinator.SetKeyboardTarget(selected), Is.True);
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.Right, false, false, false, false, false, false), Is.True);
+        Assert.That(group.SelectedButton, Is.SameAs(first));
+        Assert.That(Focused(coordinator), Is.SameAs(first));
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.Left, false, false, false, false, false, false), Is.True);
+        Assert.That(group.SelectedButton, Is.SameAs(selected));
+        Assert.That(Focused(coordinator), Is.SameAs(selected));
+        Assert.That(changes, Is.EqualTo(new (RadioButton? Old, RadioButton? New)[]
+        {
+            (selected, first), (first, selected)
+        }));
+
+        group.SelectedButton = null;
+        int changeCount = changes.Count;
+        Assert.That(coordinator.SetKeyboardTarget(before), Is.True);
+        Assert.That(coordinator.KeyboardNavigationKeyPressed(EditorKey.Tab, false, false, false, false, false), Is.True);
+        Assert.That(Focused(coordinator), Is.SameAs(first), "without a selection, the first eligible group member occupies its tree position.");
+        Assert.That(group.SelectedButton, Is.Null, "entering an unselected group with Tab does not select its member.");
+        Assert.That(changes, Has.Count.EqualTo(changeCount));
+    }
+
+    [Test]
+    public void RadioGroupWithNoTabStopsUsesFocusedMemberAsTraversalAnchor()
+    {
+        var root = new UiRoot();
+        using var group = new RadioButtonGroup(root);
+        Button before = FocusButton();
+        var first = new RadioButton(group) { IsTabStop = false };
+        Button between = FocusButton();
+        var selected = new RadioButton(group) { IsTabStop = false };
+        Button after = FocusButton();
+        foreach (RadioButton radio in new[] { first, selected })
+        {
+            radio.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            radio.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(24));
+            radio.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        }
+        root.AddChild(before);
+        root.AddChild(first);
+        root.AddChild(between);
+        root.AddChild(selected);
+        root.AddChild(after);
+        group.SelectedButton = selected;
+        using var coordinator = CreateCoordinator(root, 200, 180);
+        coordinator.SetKeyboardFocus(true);
+        var changes = new List<(RadioButton? Old, RadioButton? New)>();
+        group.SelectionChanged += (_, args) => changes.Add((args.OldButton, args.NewButton));
+
+        Assert.That(first.IsEnabled, Is.True);
+        Assert.That(selected.IsEnabled, Is.True);
+        Assert.That(coordinator.TryGetDisplayPlacement(first, out _, out _), Is.True);
+        Assert.That(coordinator.TryGetDisplayPlacement(selected, out _, out _), Is.True);
+        Assert.That(coordinator.SetKeyboardTarget(selected), Is.True);
+        Assert.That(Focused(coordinator), Is.SameAs(selected));
+
+        Assert.That(coordinator.KeyboardNavigationKeyPressed(EditorKey.Tab, false, false, false, false, false), Is.True);
+        Assert.That(Focused(coordinator), Is.SameAs(after));
+        Assert.That(group.SelectedButton, Is.SameAs(selected));
+        Assert.That(changes, Is.Empty);
+
+        Assert.That(coordinator.SetKeyboardTarget(selected), Is.True);
+        Assert.That(coordinator.KeyboardNavigationKeyPressed(EditorKey.Tab, false, true, false, false, false), Is.True);
+        Assert.That(Focused(coordinator), Is.SameAs(between));
+        Assert.That(group.SelectedButton, Is.SameAs(selected));
+        Assert.That(changes, Is.Empty);
     }
 
     [Test]
@@ -50,7 +165,7 @@ public sealed class ControlCoordinatorFocusAndSliderCoverageTests
     {
         var root = new UiRoot();
         var placed = FocusSlider(); var absent = FocusSlider();
-        root.Add(placed);
+        root.AddChild(placed);
         using var coordinator = CreateCoordinator(root, 100, 100);
         coordinator.SetKeyboardFocus(true);
 
@@ -67,17 +182,21 @@ public sealed class ControlCoordinatorFocusAndSliderCoverageTests
         var root = new UiRoot();
         var slider = FocusSlider();
         slider.SetRange(0, 20); slider.Value = 8; slider.SmallChange = 2; slider.LargeChange = 5;
-        root.Add(slider);
+        root.AddChild(slider);
         using var coordinator = CreateCoordinator(root, 100, 40);
         coordinator.SetKeyboardFocus(true); coordinator.SetKeyboardTarget(slider);
 
-        Assert.That(coordinator.SliderKeyPressed(RangeControlKey.Right, false, false, false, false), Is.True);
+        Assert.That(slider.ApplyFocusedKeyCommand(coordinator, RangeControlKey.Right,
+            isRepeat: false, shift: false, control: false, alt: false, super: false), Is.True);
         Assert.That(slider.Value, Is.EqualTo(10));
-        coordinator.SliderKeyPressed(RangeControlKey.PageUp, false, false, false, false);
+        Assert.That(coordinator.KeyboardNavigationKeyPressed(EditorKey.PageUp,
+            isRepeat: false, shift: false, control: false, alt: false, super: false), Is.True);
         Assert.That(slider.Value, Is.EqualTo(15));
-        coordinator.SliderKeyPressed(RangeControlKey.Home, false, false, false, false);
+        Assert.That(slider.ApplyFocusedKeyCommand(coordinator, RangeControlKey.Home,
+            isRepeat: false, shift: false, control: false, alt: false, super: false), Is.True);
         Assert.That(slider.Value, Is.Zero);
-        coordinator.SliderKeyPressed(RangeControlKey.End, false, false, false, false);
+        Assert.That(slider.ApplyFocusedKeyCommand(coordinator, RangeControlKey.End,
+            isRepeat: false, shift: false, control: false, alt: false, super: false), Is.True);
         Assert.That(slider.Value, Is.EqualTo(20));
     }
 
@@ -86,14 +205,90 @@ public sealed class ControlCoordinatorFocusAndSliderCoverageTests
     {
         var root = new UiRoot();
         var slider = FocusSlider(); slider.SetRange(-2, 2); slider.Value = 2;
-        root.Add(slider);
+        root.AddChild(slider);
         using var coordinator = CreateCoordinator(root, 100, 40);
         coordinator.SetKeyboardFocus(true); coordinator.SetKeyboardTarget(slider);
 
-        coordinator.SliderKeyPressed(RangeControlKey.Right, false, false, false, false);
+        Assert.That(slider.ApplyFocusedKeyCommand(coordinator, RangeControlKey.Right,
+            isRepeat: false, shift: false, control: false, alt: false, super: false), Is.True);
         Assert.That(slider.Value, Is.EqualTo(2));
-        Assert.That(coordinator.SliderKeyPressed(RangeControlKey.Left, false, true, false, false), Is.False);
+        Assert.That(slider.ApplyFocusedKeyCommand(coordinator, RangeControlKey.Left,
+            isRepeat: false, shift: true, control: false, alt: false, super: false), Is.False);
         Assert.That(slider.Value, Is.EqualTo(2));
+        Assert.That(slider.ApplyFocusedKeyCommand(coordinator, RangeControlKey.Left,
+            isRepeat: false, shift: false, control: true, alt: false, super: false), Is.False);
+        Assert.That(slider.Value, Is.EqualTo(2));
+        Assert.That(coordinator.RouteFocusedRangeKey(RangeControlKey.Left, isRepeat: false,
+            shift: false, control: true, alt: false, super: false), Is.True);
+        Assert.That(coordinator.KeyboardNavigationKeyPressed(EditorKey.PageUp, isRepeat: false,
+            shift: true, control: false, alt: false, super: false), Is.False);
+        Assert.That(coordinator.KeyboardNavigationKeyPressed(EditorKey.PageUp, isRepeat: false,
+            shift: false, control: true, alt: false, super: false), Is.False);
+        Assert.That(coordinator.KeyboardNavigationKeyPressed(EditorKey.PageUp, isRepeat: false,
+            shift: false, control: false, alt: true, super: false), Is.False);
+        Assert.That(coordinator.KeyboardNavigationKeyPressed(EditorKey.PageUp, isRepeat: false,
+            shift: false, control: false, alt: false, super: true), Is.False);
+        Assert.That(slider.Value, Is.EqualTo(2));
+    }
+
+    [Test]
+    public void SliderRefreshCallbackRetiresOldRangeKeyAndFreshFocusUsesReplacement()
+    {
+        var root = new UiRoot();
+        var original = FocusSlider();
+        var successor = FocusSlider();
+        original.Value = 0;
+        successor.Value = 0;
+        root.AddChild(original);
+        bool replaceOnRefresh = false;
+        bool replacementCallbackRan = false;
+        IReadOnlyList<ControlPlacement> Arrange(LogicalBounds viewport)
+        {
+            if (replaceOnRefresh && !replacementCallbackRan)
+            {
+                replacementCallbackRan = true;
+                Assert.That(root.RemoveChild(original), Is.True);
+                root.AddChild(successor);
+            }
+            return root.Children.OfType<Slider>()
+                .Select((slider, index) => new ControlPlacement(slider, new LogicalBounds(0, index * 32, 120, 24)))
+                .ToArray();
+        }
+
+        Func<LogicalBounds, IReadOnlyList<ControlPlacement>> arrange = Arrange;
+        using var coordinator = new ControlCoordinator(root, arrange, static () => { });
+        LogicalBounds viewport = new(0, 0, 160, 80);
+        coordinator.Update(viewport, arrange);
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(original), Is.True);
+        int originalEvents = 0, successorEvents = 0;
+        original.ValueChanged += (_, _) => originalEvents++;
+        successor.ValueChanged += (_, _) => successorEvents++;
+
+        original.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(121));
+        replaceOnRefresh = true;
+        Assert.That(coordinator.RouteFocusedRangeKey(RangeControlKey.Right, isRepeat: false,
+            shift: false, control: false, alt: false, super: false), Is.True);
+
+        Assert.That(replacementCallbackRan, Is.True, "The pending manual layout refresh replaced the focused slider.");
+        Assert.That(original.Parent, Is.Null);
+        Assert.That(original.IsAttached, Is.False);
+        Assert.That(original.Value, Is.Zero);
+        Assert.That(successor.Value, Is.Zero);
+        Assert.That(originalEvents, Is.Zero);
+        Assert.That(successorEvents, Is.Zero,
+            "The key already routed to the original owner cannot be replayed against the replacement.");
+
+        coordinator.Update(viewport, arrange);
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(successor), Is.True);
+        Assert.That(coordinator.RouteFocusedRangeKey(RangeControlKey.Right, isRepeat: false,
+            shift: false, control: false, alt: false, super: false), Is.True);
+
+        Assert.That(original.Value, Is.Zero);
+        Assert.That(originalEvents, Is.Zero);
+        Assert.That(successor.Value, Is.EqualTo(1));
+        Assert.That(successorEvents, Is.EqualTo(1));
     }
 
     [Test]
@@ -101,7 +296,7 @@ public sealed class ControlCoordinatorFocusAndSliderCoverageTests
     {
         var root = new UiRoot();
         var slider = FocusSlider(); slider.SetRange(0, 100); slider.Value = 0;
-        root.Add(slider);
+        root.AddChild(slider);
         using var coordinator = CreateCoordinator(root, 200, 40);
         Assert.That(coordinator.PointerPressed(75, 15), Is.True);
         Assert.That(slider.Value, Is.GreaterThan(80));
@@ -116,7 +311,7 @@ public sealed class ControlCoordinatorFocusAndSliderCoverageTests
         var root = new UiRoot();
         var slider = FocusSlider();
         using var otherSlider = FocusSlider();
-        root.Add(slider);
+        root.AddChild(slider);
         using var coordinator = CreateCoordinator(root, 200, 40);
         long attachment = slider.AttachmentVersion;
 
@@ -139,7 +334,7 @@ public sealed class ControlCoordinatorFocusAndSliderCoverageTests
     {
         var root = new UiRoot();
         var slider = FocusSlider(); slider.SetRange(0, 100); slider.Value = 20;
-        root.Add(slider);
+        root.AddChild(slider);
         using var coordinator = CreateCoordinator(root, 200, 40);
         coordinator.PointerPressed(40, 15);
         slider.Value = 60;
@@ -155,6 +350,15 @@ public sealed class ControlCoordinatorFocusAndSliderCoverageTests
         slider.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(80));
         slider.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
         return slider;
+    }
+
+    private static Button FocusButton()
+    {
+        var button = new Button { IsTabStop = true };
+        button.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        button.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(80));
+        button.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        return button;
     }
 
     private static ControlCoordinator CreateCoordinator(UiRoot root, double width, double height)
@@ -174,7 +378,7 @@ public sealed class SplitContainerInputCoverageTests
     public void SplitterPointerDragUpdatesPreferenceWithinPaneMinimums()
     {
         var root = new UiRoot();
-        var split = Split(); root.Add(split);
+        var split = Split(); root.AddChild(split);
         using var coordinator = CreateCoordinator(root, 300, 100);
         SplitterControl divider = Divider(split);
         Assert.That(coordinator.TryGetDisplayPlacement(divider, out var initial, out _), Is.True);
@@ -192,18 +396,22 @@ public sealed class SplitContainerInputCoverageTests
     public void SplitterKeyboardHomeEndAndArrowsRespectOrientationAndConstraints()
     {
         var root = new UiRoot();
-        var split = Split(); root.Add(split);
+        var split = Split(); root.AddChild(split);
         using var coordinator = CreateCoordinator(root, 300, 100);
         SplitterControl divider = Divider(split);
         coordinator.SetKeyboardFocus(true); coordinator.SetKeyboardTarget(divider);
 
-        Assert.That(coordinator.SplitterKeyPressed(EditorKey.Right, false, false, false), Is.True);
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.Right, repeat: false, shift: false, control: false,
+            alt: false, super: false, shortcut: false), Is.True);
         Assert.That(split.PreferredFirstSize, Is.EqualTo(101));
-        coordinator.SplitterKeyPressed(EditorKey.Home, false, false, false);
+        coordinator.HandleFocusedKey(EditorKey.Home, repeat: false, shift: false, control: false,
+            alt: false, super: false, shortcut: false);
         Assert.That(split.PreferredFirstSize, Is.EqualTo(split.FirstPaneMinimum));
-        coordinator.SplitterKeyPressed(EditorKey.End, false, false, false);
+        coordinator.HandleFocusedKey(EditorKey.End, repeat: false, shift: false, control: false,
+            alt: false, super: false, shortcut: false);
         Assert.That(split.PreferredFirstSize, Is.EqualTo(212));
-        Assert.That(coordinator.SplitterKeyPressed(EditorKey.Up, false, false, false), Is.False);
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.Up, repeat: false, shift: false, control: false,
+            alt: false, super: false, shortcut: false), Is.False);
     }
 
     [TestCase("disable")]
@@ -212,7 +420,7 @@ public sealed class SplitContainerInputCoverageTests
     {
         var root = new UiRoot();
         var split = Split();
-        root.Add(split);
+        root.AddChild(split);
         bool mutated = false;
         var sizes = new List<double>();
         split.PreferredFirstSizeChanged += (_, args) => sizes.Add(args.NewValue);
@@ -229,7 +437,7 @@ public sealed class SplitContainerInputCoverageTests
             }
             else
             {
-                Assert.That(root.Remove(split), Is.True);
+                Assert.That(root.RemoveChild(split), Is.True);
             }
         });
         Assert.That(coordinator.TryGetDisplayPlacement(divider, out LogicalBounds initial, out _), Is.True);
@@ -254,7 +462,7 @@ public sealed class SplitContainerInputCoverageTests
             "The retired press must not publish a later value from its release position.");
         Assert.That(sizes, Is.Empty);
 
-        if (split.Parent is null) root.Add(split);
+        if (split.Parent is null) root.AddChild(split);
         split.IsResizingEnabled = true;
         coordinator.Update(new LogicalBounds(0, 0, 300, 100));
         Assert.That(coordinator.TryGetDisplayPlacement(divider, out LogicalBounds current, out _), Is.True);
@@ -277,8 +485,8 @@ public sealed class SplitContainerInputCoverageTests
         var root = new UiRoot();
         var first = Split();
         var second = Split();
-        root.Add(first);
-        root.Add(second);
+        root.AddChild(first);
+        root.AddChild(second);
         SplitterControl firstDivider = Divider(first);
         SplitterControl secondDivider = Divider(second);
         ControlCoordinator? coordinator = null;
@@ -325,14 +533,14 @@ public sealed class SplitContainerInputCoverageTests
     public void SplitterEscapeCancelsPointerCaptureAndFurtherMovesDoNotResize()
     {
         var root = new UiRoot();
-        var split = Split(); root.Add(split);
+        var split = Split(); root.AddChild(split);
         using var coordinator = CreateCoordinator(root, 300, 100);
         SplitterControl divider = Divider(split);
         Assert.That(coordinator.TryGetDisplayPlacement(divider, out var bounds, out _), Is.True);
         coordinator.PointerPressed(bounds.X + 4, 50);
         coordinator.PointerMoved(150, 50);
         double captured = split.PreferredFirstSize;
-        Assert.That(coordinator.SplitterEscapePressed(), Is.True);
+        Assert.That(coordinator.OwnedPointerOperationEscapePressed(), Is.True);
         coordinator.PointerMoved(180, 50);
         coordinator.PointerReleased(180, 50);
         Assert.That(split.PreferredFirstSize, Is.EqualTo(captured));
@@ -342,7 +550,7 @@ public sealed class SplitContainerInputCoverageTests
     public void SplitterIgnoresPointerInputWhenResizingIsDisabled()
     {
         var root = new UiRoot();
-        var split = Split(); root.Add(split);
+        var split = Split(); root.AddChild(split);
         using var coordinator = CreateCoordinator(root, 300, 100);
         SplitterControl divider = Divider(split);
         Assert.That(coordinator.TryGetDisplayPlacement(divider, out var bounds, out _), Is.True);
@@ -363,7 +571,7 @@ public sealed class SplitContainerInputCoverageTests
     {
         var root = new UiRoot();
         var split = Split();
-        root.Add(split);
+        root.AddChild(split);
         SplitterControl divider = Divider(split);
         using var coordinator = CreateCoordinator(root, 300, 100);
         Assert.That(coordinator.TryGetDisplayPlacement(divider, out LogicalBounds initial, out _), Is.True);
@@ -380,16 +588,16 @@ public sealed class SplitContainerInputCoverageTests
         var referenceRoot = new UiRoot();
         var referenceSplit = Split();
         referenceSplit.PreferredFirstSize = split.PreferredFirstSize;
-        referenceRoot.Add(referenceSplit);
+        referenceRoot.AddChild(referenceSplit);
         using var reference = CreateCoordinator(referenceRoot, 300, 100);
         Assert.That(reference.TryGetDisplayPlacement(Divider(referenceSplit), out LogicalBounds fullResolved, out _), Is.True);
         Assert.That(afterMove, Is.EqualTo(fullResolved));
-        Assert.That(root.TryGetLayout(split.FirstPane, out LayoutBox draggedPane), Is.True);
-        Assert.That(referenceRoot.TryGetLayout(referenceSplit.FirstPane, out LayoutBox fullPane), Is.True);
+        Assert.That(root.TryGetLayoutBounds(split.FirstPane, out LayoutBox draggedPane), Is.True);
+        Assert.That(referenceRoot.TryGetLayoutBounds(referenceSplit.FirstPane, out LayoutBox fullPane), Is.True);
         Assert.That(draggedPane.BorderBox, Is.EqualTo(fullPane.BorderBox));
-        Assert.That(split.FirstHostForCoordinator.TryGetEffective(LayoutProperties.FlexBasis,
+        Assert.That(split.FirstHostForCoordinator.TryGetEffectiveStyle(LayoutProperties.FlexBasis,
             out EffectiveStyle<LayoutLength> draggedBasis), Is.True);
-        Assert.That(referenceSplit.FirstHostForCoordinator.TryGetEffective(LayoutProperties.FlexBasis,
+        Assert.That(referenceSplit.FirstHostForCoordinator.TryGetEffectiveStyle(LayoutProperties.FlexBasis,
             out EffectiveStyle<LayoutLength> fullBasis), Is.True);
         Assert.That(draggedBasis, Is.EqualTo(fullBasis));
 
@@ -413,13 +621,13 @@ public sealed class SplitContainerInputCoverageTests
                 new StyleDeclaration<LayoutLength>(LayoutProperties.FlexBasis,
                     StyleValue<LayoutLength>.From(LayoutLength.Pixels(120)), important: true))
         ])]);
-        root.Add(split);
+        root.AddChild(split);
         using var coordinator = CreateCoordinator(root, 300, 100);
         SplitterControl divider = Divider(split);
 
         Assert.That(coordinator.TryGetDisplayPlacement(divider, out LogicalBounds initial, out _), Is.True);
         Assert.That(initial.X, Is.EqualTo(120));
-        Assert.That(split.FirstHostForCoordinator.TryGetEffective(LayoutProperties.FlexBasis,
+        Assert.That(split.FirstHostForCoordinator.TryGetEffectiveStyle(LayoutProperties.FlexBasis,
             out EffectiveStyle<LayoutLength> authored), Is.True);
         Assert.That(authored.Value, Is.EqualTo(LayoutLength.Pixels(120)));
         Assert.That(authored.Source.Origin, Is.EqualTo(StyleOrigin.Author));
@@ -430,7 +638,7 @@ public sealed class SplitContainerInputCoverageTests
         Assert.That(split.PreferredFirstSize, Is.EqualTo(176));
         Assert.That(split.FirstHostForCoordinator.LocalStyle.TryGet(LayoutProperties.FlexBasis, out LayoutLength movedBasis), Is.True);
         Assert.That(movedBasis, Is.EqualTo(LayoutLength.Pixels(176)));
-        Assert.That(split.FirstHostForCoordinator.TryGetEffective(LayoutProperties.FlexBasis,
+        Assert.That(split.FirstHostForCoordinator.TryGetEffectiveStyle(LayoutProperties.FlexBasis,
             out EffectiveStyle<LayoutLength> moved), Is.True);
         Assert.That(moved.Value, Is.EqualTo(LayoutLength.Pixels(176)));
         Assert.That(moved.Source.Origin, Is.EqualTo(StyleOrigin.Local));
@@ -443,7 +651,7 @@ public sealed class SplitContainerInputCoverageTests
         coordinator.Update(new LogicalBounds(0, 0, 300, 100));
         Assert.That(coordinator.TryGetDisplayPlacement(divider, out LogicalBounds fallback, out _), Is.True);
         Assert.That(fallback.X, Is.EqualTo(split.PreferredFirstSize));
-        Assert.That(split.FirstHostForCoordinator.TryGetEffective(LayoutProperties.FlexBasis,
+        Assert.That(split.FirstHostForCoordinator.TryGetEffectiveStyle(LayoutProperties.FlexBasis,
             out EffectiveStyle<LayoutLength> fallbackBasis), Is.True);
         Assert.That(fallbackBasis.Source.Origin, Is.EqualTo(StyleOrigin.Local));
     }
@@ -454,12 +662,12 @@ public sealed class SplitContainerInputCoverageTests
     {
         var root = new UiRoot();
         var split = Split(width, height, firstMinimum: 0, secondMinimum: 0);
-        root.Add(split);
+        root.AddChild(split);
         using var coordinator = CreateCoordinator(root, width, height);
 
         foreach (UiElement element in new UiElement[] { split, split.FirstPane, split.SecondPane, Divider(split) })
         {
-            Assert.That(root.TryGetLayout(element, out LayoutBox layout), Is.True,
+            Assert.That(root.TryGetLayoutBounds(element, out LayoutBox layout), Is.True,
                 $"The {element.GetType().Name} remains represented in the completed zero/tiny layout.");
             LogicalBounds bounds = layout.BorderBox;
             Assert.That(double.IsFinite(bounds.X) && double.IsFinite(bounds.Y) &&
@@ -500,6 +708,40 @@ public sealed class SplitContainerInputCoverageTests
 [TestFixture]
 public sealed class NumericRepeatInputCoverageTests
 {
+    [Test]
+    public void TextBoxSubmitThatMovesFocusDoesNotSubmitTheSuccessorUntilItsFreshEnter()
+    {
+        var root = new UiRoot();
+        var first = FocusTextBox("first");
+        var successor = FocusTextBox("successor");
+        root.AddChild(first);
+        root.AddChild(successor);
+        using var coordinator = CreateCoordinator(root, 240, 40);
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(first), Is.True);
+        int firstSubmits = 0, successorSubmits = 0;
+        first.Submitted += (_, _) =>
+        {
+            firstSubmits++;
+            Assert.That(coordinator.SetKeyboardTarget(successor), Is.True);
+        };
+        successor.Submitted += (_, _) => successorSubmits++;
+        var submit = new NativeTextBoxSubmitIntent(IsRepeat: false, Shift: false, Control: false,
+            Alt: false, Super: false, LevelThree: false);
+
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.Enter, repeat: false, shift: false, control: false,
+            alt: false, super: false, shortcut: false, nativeSubmitIntent: submit), Is.True);
+        Assert.That(firstSubmits, Is.EqualTo(1));
+        Assert.That(successorSubmits, Is.Zero);
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(successor));
+
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.Enter, repeat: false, shift: false, control: false,
+            alt: false, super: false, shortcut: false, nativeSubmitIntent: submit), Is.True);
+        Assert.That(firstSubmits, Is.EqualTo(1));
+        Assert.That(successorSubmits, Is.EqualTo(1));
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(successor));
+    }
+
     [TestCase("disable-next")]
     [TestCase("remove-next")]
     [TestCase("redirect-focus")]
@@ -509,9 +751,9 @@ public sealed class NumericRepeatInputCoverageTests
         var numeric = Numeric();
         var next = TabButton("Next");
         var third = TabButton("Third");
-        root.Add(numeric);
-        root.Add(next);
-        root.Add(third);
+        root.AddChild(numeric);
+        root.AddChild(next);
+        root.AddChild(third);
         using var coordinator = CreateCoordinator(root, 600, 120);
         coordinator.SetKeyboardFocus(true);
         Assert.That(coordinator.SetKeyboardTarget(numeric.Editor), Is.True);
@@ -522,7 +764,7 @@ public sealed class NumericRepeatInputCoverageTests
         {
             changes.Add((change.OldValue, change.NewValue));
             if (callbackChange == "disable-next") next.IsTabStop = false;
-            else if (callbackChange == "remove-next") Assert.That(root.Remove(next), Is.True);
+            else if (callbackChange == "remove-next") Assert.That(root.RemoveChild(next), Is.True);
             else Assert.That(coordinator.SetKeyboardTarget(third), Is.True);
         };
 
@@ -554,7 +796,7 @@ public sealed class NumericRepeatInputCoverageTests
     public void RepeatTickAdvancesOnceAndPointerReleaseDoesNotAddAnotherStep()
     {
         var root = new UiRoot();
-        var numeric = Numeric(); root.Add(numeric);
+        var numeric = Numeric(); root.AddChild(numeric);
         using var coordinator = CreateCoordinator(root, 220, 40);
         NumericRepeatPress? press = null;
         coordinator.BindNumericRepeat((value, active) => { if (active) press = value; });
@@ -578,7 +820,7 @@ public sealed class NumericRepeatInputCoverageTests
     public void RepeatTickUsesValidDraftInsteadOfThePreviouslyCommittedValue()
     {
         var root = new UiRoot();
-        var numeric = Numeric(); root.Add(numeric);
+        var numeric = Numeric(); root.AddChild(numeric);
         using var coordinator = CreateCoordinator(root, 220, 40);
         NumericRepeatPress? press = null;
         var changes = new List<NumericValueChangedEventArgs>();
@@ -612,7 +854,7 @@ public sealed class NumericRepeatInputCoverageTests
         numeric.MaxDecimalPlaces = 1;
         numeric.Value = 4m;
         numeric.Editor.Text = "4";
-        root.Add(numeric);
+        root.AddChild(numeric);
         using var coordinator = CreateCoordinator(root, 220, 40);
         NumericRepeatPress? press = null;
         var changes = new List<(decimal OldValue, decimal NewValue)>();
@@ -665,7 +907,7 @@ public sealed class NumericRepeatInputCoverageTests
         numeric.SetRange(decimal.MinValue, decimal.MaxValue);
         numeric.Increment = 2m;
         numeric.Value = increment ? decimal.MaxValue - 1m : decimal.MinValue + 1m;
-        root.Add(numeric);
+        root.AddChild(numeric);
         using var coordinator = CreateCoordinator(root, 220, 40);
         NumericRepeatPress? press = null;
         var changes = new List<NumericValueChangedEventArgs>();
@@ -705,7 +947,7 @@ public sealed class NumericRepeatInputCoverageTests
         numeric.SetRange(0m, 10m);
         numeric.MaxDecimalPlaces = 1;
         numeric.Value = 4m;
-        root.Add(numeric);
+        root.AddChild(numeric);
         using var coordinator = CreateCoordinator(root, 220, 40);
         NumericRepeatPress? press = null;
         var rejected = new List<NumericCommitRejectedEventArgs>();
@@ -719,7 +961,8 @@ public sealed class NumericRepeatInputCoverageTests
 
         if (route == "keyboard")
         {
-            Assert.That(coordinator.NumericKeyPressed(NumericKey.Up, false, false, false, false), Is.True);
+            Assert.That(coordinator.HandleFocusedKey(EditorKey.Up, repeat: false, shift: false, control: false,
+                alt: false, super: false, shortcut: false), Is.True);
         }
         else
         {
@@ -748,7 +991,7 @@ public sealed class NumericRepeatInputCoverageTests
     public void QueuedRepeatTickAndPointerReleaseAreInertAfterOwnerDisposal()
     {
         var root = new UiRoot();
-        var numeric = Numeric(); root.Add(numeric);
+        var numeric = Numeric(); root.AddChild(numeric);
         using var coordinator = CreateCoordinator(root, 220, 40);
         NumericRepeatPress? press = null;
         coordinator.BindNumericRepeat((value, active) => { if (active) press = value; });
@@ -761,7 +1004,7 @@ public sealed class NumericRepeatInputCoverageTests
 
         numeric.Dispose();
         var replacement = Numeric();
-        root.Add(replacement);
+        root.AddChild(replacement);
 
         Assert.That(coordinator.RunNumericRepeatTick(press!), Is.False);
         Assert.That(() => coordinator.PointerReleased(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2), Throws.Nothing);
@@ -773,7 +1016,7 @@ public sealed class NumericRepeatInputCoverageTests
     public void RepeatTickRetiresWhenPointerLeavesSpinnerBounds()
     {
         var root = new UiRoot();
-        var numeric = Numeric(); root.Add(numeric);
+        var numeric = Numeric(); root.AddChild(numeric);
         using var coordinator = CreateCoordinator(root, 220, 40);
         NumericRepeatPress? press = null;
         coordinator.BindNumericRepeat((value, active) => { if (active) press = value; });
@@ -791,7 +1034,7 @@ public sealed class NumericRepeatInputCoverageTests
     public void RepeatTickRetiresWhenOwnerIsDisabled()
     {
         var root = new UiRoot();
-        var numeric = Numeric(); root.Add(numeric);
+        var numeric = Numeric(); root.AddChild(numeric);
         using var coordinator = CreateCoordinator(root, 220, 40);
         NumericRepeatPress? press = null;
         coordinator.BindNumericRepeat((value, active) => { if (active) press = value; });
@@ -809,7 +1052,7 @@ public sealed class NumericRepeatInputCoverageTests
     public void RepeatTickRetiresWhenNumericValueChangesExternally()
     {
         var root = new UiRoot();
-        var numeric = Numeric(); root.Add(numeric);
+        var numeric = Numeric(); root.AddChild(numeric);
         using var coordinator = CreateCoordinator(root, 220, 40);
         NumericRepeatPress? press = null;
         coordinator.BindNumericRepeat((value, active) => { if (active) press = value; });
@@ -828,7 +1071,7 @@ public sealed class NumericRepeatInputCoverageTests
     {
         var root = new UiRoot();
         var numeric = Numeric();
-        root.Add(numeric);
+        root.AddChild(numeric);
         using var coordinator = CreateCoordinator(root, 220, 40);
         NumericRepeatPress? press = null;
         coordinator.BindNumericRepeat((value, active) => { if (active) press = value; });
@@ -839,13 +1082,156 @@ public sealed class NumericRepeatInputCoverageTests
         Assert.That(coordinator.PointerPressed(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2), Is.True);
         Assert.That(press, Is.Not.Null);
 
-        Assert.That(root.Remove(numeric), Is.True);
+        Assert.That(root.RemoveChild(numeric), Is.True);
         var replacement = Numeric();
-        root.Add(replacement);
+        root.AddChild(replacement);
 
         Assert.That(coordinator.RunNumericRepeatTick(press!), Is.False);
         Assert.That(numeric.Value, Is.Zero);
         Assert.That(replacement.Value, Is.Zero);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void ModifiedStepperKeyPreservesStateAndValueCallbackFocusTransferAllowsFreshSuccessorKey(bool domain)
+    {
+        var root = new UiRoot();
+        TextBox firstEditor;
+        TextBox successorEditor;
+        NumericUpDown? firstNumeric = null;
+        NumericUpDown? successorNumeric = null;
+        DomainUpDown? firstDomain = null;
+        DomainUpDown? successorDomain = null;
+        var firstNumericChanges = new List<(decimal OldValue, decimal NewValue)>();
+        var firstDomainChanges = new List<(int OldIndex, int NewIndex)>();
+
+        if (domain)
+        {
+            firstDomain = new DomainUpDown(["one", "two"], selectedIndex: 0);
+            successorDomain = new DomainUpDown(["alpha", "beta"], selectedIndex: 0);
+            firstDomain.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(220));
+            firstDomain.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+            successorDomain.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(220));
+            successorDomain.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+            firstEditor = firstDomain.Editor;
+            successorEditor = successorDomain.Editor;
+            root.AddChild(firstDomain);
+            root.AddChild(successorDomain);
+        }
+        else
+        {
+            firstNumeric = Numeric();
+            firstNumeric.SetRange(0m, 20m);
+            firstNumeric.MaxDecimalPlaces = 1;
+            firstNumeric.Value = 4m;
+            firstNumeric.Editor.Text = "4.5";
+            successorNumeric = Numeric();
+            successorNumeric.SetRange(0m, 20m);
+            successorNumeric.Value = 2m;
+            firstEditor = firstNumeric.Editor;
+            successorEditor = successorNumeric.Editor;
+            root.AddChild(firstNumeric);
+            root.AddChild(successorNumeric);
+        }
+
+        using var coordinator = CreateCoordinator(root, 240, 100);
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(firstEditor), Is.True);
+
+        bool successorFocused = false;
+        bool focusSuccessorOnChange = false;
+        if (domain)
+        {
+            firstDomain!.SelectionChanged += (_, change) =>
+            {
+                firstDomainChanges.Add((change.OldIndex, change.NewIndex));
+                if (focusSuccessorOnChange) successorFocused = coordinator.SetKeyboardTarget(successorEditor);
+            };
+        }
+        else
+        {
+            firstNumeric!.ValueChanged += (_, change) =>
+            {
+                firstNumericChanges.Add((change.OldValue, change.NewValue));
+                if (focusSuccessorOnChange) successorFocused = coordinator.SetKeyboardTarget(successorEditor);
+            };
+        }
+
+        EditorKey stepKey = domain ? EditorKey.Down : EditorKey.Up;
+        Assert.That(coordinator.HandleFocusedKey(stepKey, repeat: false, shift: false, control: true,
+            alt: false, super: false, shortcut: false), Is.False,
+            "A modified step key is not admitted by either stepper owner.");
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(firstEditor));
+        if (domain)
+        {
+            Assert.That(firstDomain!.SelectedIndex, Is.Zero);
+            Assert.That(firstDomain.SelectedItem, Is.EqualTo("one"));
+            Assert.That(firstEditor.Text, Is.EqualTo("one"));
+            Assert.That(firstDomainChanges, Is.Empty);
+        }
+        else
+        {
+            Assert.That(firstNumeric!.Value, Is.EqualTo(4m));
+            Assert.That(firstEditor.Text, Is.EqualTo("4.5"), "A refused modified key must retain the uncommitted numeric draft.");
+            Assert.That(firstNumericChanges, Is.Empty);
+        }
+
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.PageUp, repeat: false, shift: false, control: false,
+            alt: false, super: false, shortcut: false), Is.False,
+            "An unsupported stepper key is left unhandled without changing the stepper state.");
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(firstEditor));
+        if (domain)
+        {
+            Assert.That(firstDomain!.SelectedIndex, Is.Zero);
+            Assert.That(firstEditor.Text, Is.EqualTo("one"));
+            Assert.That(firstDomainChanges, Is.Empty);
+        }
+        else
+        {
+            Assert.That(firstNumeric!.Value, Is.EqualTo(4m));
+            Assert.That(firstEditor.Text, Is.EqualTo("4.5"));
+            Assert.That(firstNumericChanges, Is.Empty);
+        }
+
+        focusSuccessorOnChange = true;
+        Assert.That(coordinator.HandleFocusedKey(stepKey, repeat: false, shift: false, control: false,
+            alt: false, super: false, shortcut: false), Is.True);
+        Assert.That(successorFocused, Is.True, "The ordinary value/selection callback moves focus to the successor owner.");
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(successorEditor));
+
+        if (domain)
+        {
+            Assert.That(firstDomain!.SelectedIndex, Is.EqualTo(1));
+            Assert.That(firstDomain.SelectedItem, Is.EqualTo("two"));
+            Assert.That(firstEditor.Text, Is.EqualTo("two"));
+            Assert.That(firstDomainChanges, Is.EqualTo(new[] { (0, 1) }));
+            Assert.That(successorDomain!.SelectedIndex, Is.Zero);
+        }
+        else
+        {
+            Assert.That(firstNumeric!.Value, Is.EqualTo(5.5m));
+            Assert.That(firstEditor.Text, Is.EqualTo("5.5"));
+            Assert.That(firstNumericChanges, Is.EqualTo(new[] { (4m, 5.5m) }));
+            Assert.That(successorNumeric!.Value, Is.EqualTo(2m));
+        }
+
+        Assert.That(coordinator.HandleFocusedKey(stepKey, repeat: false, shift: false, control: false,
+            alt: false, super: false, shortcut: false), Is.True,
+            "A new ordinary key after the callback acts on the currently focused successor.");
+        if (domain)
+        {
+            Assert.That(successorDomain!.SelectedIndex, Is.EqualTo(1));
+            Assert.That(successorDomain!.SelectedItem, Is.EqualTo("beta"));
+            Assert.That(firstDomain!.SelectedIndex, Is.EqualTo(1), "The old owner does not receive the successor key after focus moves.");
+            Assert.That(firstDomainChanges, Is.EqualTo(new[] { (0, 1) }));
+        }
+        else
+        {
+            Assert.That(successorNumeric!.Value, Is.EqualTo(3m));
+            Assert.That(firstNumeric!.Value, Is.EqualTo(5.5m), "The old owner does not receive the successor key after focus moves.");
+            Assert.That(firstNumericChanges, Is.EqualTo(new[] { (4m, 5.5m) }));
+        }
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(successorEditor));
     }
 
     private static NumericUpDown Numeric()
@@ -854,6 +1240,15 @@ public sealed class NumericRepeatInputCoverageTests
         numeric.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(220));
         numeric.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
         return numeric;
+    }
+
+    private static TextBox FocusTextBox(string text)
+    {
+        var textBox = new TextBox { Text = text, IsTabStop = true };
+        textBox.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        textBox.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        textBox.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        return textBox;
     }
 
     private static Button TabButton(string caption)
@@ -884,7 +1279,7 @@ public sealed class DomainUpDownInputCoverageTests
         var domain = new DomainUpDown(["one", "two"]);
         domain.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(220));
         domain.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
-        root.Add(domain);
+        root.AddChild(domain);
         using var coordinator = CreateCoordinator(root, 220, 80);
         coordinator.SetKeyboardFocus(true);
         coordinator.SetKeyboardTarget(domain.Editor);
@@ -904,14 +1299,14 @@ public sealed class DomainUpDownInputCoverageTests
         cover.LocalStyle.Set(LayoutProperties.ZIndex, 100);
         int coverClicks = 0;
         cover.Click += (_, _) => coverClicks++;
-        root.Add(cover);
+        root.AddChild(cover);
         coordinator.Update(new LogicalBounds(0, 0, 220, 80));
         coordinator.PointerReleased(x, y);
 
         Assert.That(domain.SelectedIndex, Is.EqualTo(-1));
         Assert.That(coverClicks, Is.Zero);
 
-        Assert.That(root.Remove(cover), Is.True);
+        Assert.That(root.RemoveChild(cover), Is.True);
         coordinator.Update(new LogicalBounds(0, 0, 220, 80));
         Assert.That(coordinator.PointerPressed(x, y), Is.True);
         coordinator.PointerReleased(x, y);

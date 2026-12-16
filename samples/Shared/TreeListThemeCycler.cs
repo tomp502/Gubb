@@ -11,11 +11,10 @@ internal static class TreeListThemeCycler
 {
     private static readonly (string Name, StyleSheet Sheet)[] ThemeChoices =
     [
-        ("WinForms Light", SuppliedThemes.WinFormsLight),
+        ("Gubb Light", SuppliedThemes.GubbLight),
         ("Windows XP Blue", SuppliedThemes.WindowsXpBlue),
         ("Windows 7", SuppliedThemes.Windows7),
-        ("WinForms Dark", SuppliedThemes.WinFormsDark),
-        ("Gubb", SuppliedThemes.Gubb)
+        ("Gubb Dark", SuppliedThemes.GubbDark)
     ];
 
     internal static IDisposable Attach(UiWindow window, Label readout)

@@ -12,12 +12,32 @@ namespace Gubb.Controls;
 /// Applications use <see cref="Editor"/> to edit the raw text. This element owns its children: do not add,
 /// remove, reorder, reparent, replace or dispose the owned parts, or alter the swatch text, target or computed
 /// background. Hosts that place controls manually must place the exposed editor and swatch leaves individually.</remarks>
-public sealed partial class ColourField : UiElement
+public partial class ColourField : UiElement
 {
+    internal override string TestingControlKind => "ColourField";
+    internal override bool AddFrameworkStyleContribution(UiElement element, StyleResolver.FrameworkStyleContribution contribution)
+    {
+        if (ReferenceEquals(element, this))
+        {
+            contribution.DiscoverLayoutProperties();
+            contribution.AddProperty(FrameworkStyleDefaults.ColourFieldGap);
+        }
+        else if (OwnsSwatch(element))
+        {
+            contribution.Add(FrameworkStyleDefaults.ColourFieldSwatchWidth);
+            contribution.Add(FrameworkStyleDefaults.ColourFieldSwatchHeight);
+        }
+        return false;
+    }
+
+    internal override bool AllowsDescendantTextPointerAutoScroll(Control part) =>
+        !ReferenceEquals(part.Parent, this) || !OwnsPart(part);
     private readonly TextBox _editor;
     private readonly Label _swatch;
     private bool _partsReleased;
 
+    /// <summary>Creates an editor and a passive swatch for valid <c>#RRGGBB</c> text.</summary>
+    /// <remarks>The editor starts empty. The swatch is transparent until the editor contains a supported colour.</remarks>
     public ColourField()
     {
         Tag = "div";
@@ -38,10 +58,10 @@ public sealed partial class ColourField : UiElement
         _swatch.LocalStyle.Set(LayoutProperties.FlexShrink, 0d);
         _swatch.LocalStyle.Set(StyleProperties.BackgroundColor, (RgbaColor?)null);
 
-        base.Add(_editor);
-        base.Add(_swatch);
-        _editor.TextChanged += OnEditorTextChanged;
-        RegisterBeforeDispose(ReleaseParts);
+        base.AddChild(_editor);
+        base.AddChild(_swatch);
+        _editor.OwnerTextChanged += OnEditorTextChanged;
+        RegisterBeforeDisposeCallback(ReleaseParts);
     }
 
     /// <summary>Gets the editable field that owns the raw text and its normal editing behaviour.</summary>
@@ -59,8 +79,38 @@ public sealed partial class ColourField : UiElement
     }
 
     internal bool OwnsPart(Control control) => ReferenceEquals(_editor, control);
+    internal override bool TryGetOwnedPartSelectorEnabled(UiElement part, out bool enabled)
+    {
+        if (part is Control control && ReferenceEquals(control.Parent, this) && OwnsPart(control))
+        {
+            enabled = IsEnabled && !IsDisposed && PartsAlive;
+            return true;
+        }
+        enabled = false;
+        return false;
+    }
+    internal override UiElement? ResolvePublicHitOwner(Control hit) =>
+        ReferenceEquals(hit.Parent, this) && OwnsPart(hit) ? this : null;
+    internal override bool TryCollectPrivateTextDisableDependencies(Control part, Action<UiElement> add)
+    {
+        if (!ReferenceEquals(part.Parent, this) || !OwnsPart(part)) return false;
+        part.CollectDisableDependencies(part, DisableRevisionDependencyContext.Direct, add);
+        return true;
+    }
     internal bool OwnsSwatch(UiElement element) => ReferenceEquals(_swatch, element);
+    internal override void CollectDisableDependencies(UiElement dependent,
+        DisableRevisionDependencyContext context, Action<UiElement> add)
+    {
+        if (dependent is Control control && ReferenceEquals(control.Parent, this) && OwnsPart(control)) add(this);
+    }
     internal bool PartsAlive => !_partsReleased && !IsDisposed && !_editor.IsDisposed;
+    internal override bool TryGetOwnedPartInputEnabled(Control part, ControlCoordinator root, out bool enabled)
+    {
+        enabled = false;
+        if (!OwnsPart(part)) return false;
+        enabled = IsEnabled && !IsDisposed && PartsAlive && root.IsInRootForOwner(this) && root.ContainsCurrentElement(this);
+        return true;
+    }
 
     private void OnEditorTextChanged(object? sender, EventArgs args)
     {
@@ -97,6 +147,6 @@ public sealed partial class ColourField : UiElement
         _partsReleased = true;
         int currentThread = Environment.CurrentManagedThreadId;
         if (!_editor.IsDisposed && (_editor.OwnerThreadId is not int editorThread || editorThread == currentThread))
-            _editor.TextChanged -= OnEditorTextChanged;
+            _editor.OwnerTextChanged -= OnEditorTextChanged;
     }
 }

@@ -79,7 +79,7 @@ public sealed class TextEditorAsyncClipboardCoverageTests
             editor.Select(0, 2); coordinator.SetKeyboardFocus(true); coordinator.SetKeyboardTarget(editor);
             Action<string?, string?> complete = StartPaste(coordinator, editor);
             UiRoot root = (UiRoot)editor.Parent!;
-            root.Remove(editor);
+            root.RemoveChild(editor);
             complete("X", null);
             Assert.That(editor.Text, Is.EqualTo("hello"));
         }
@@ -119,6 +119,113 @@ public sealed class TextEditorAsyncClipboardCoverageTests
             Assert.That(editor.Text, Is.EqualTo("hello"));
             second("B", null);
             Assert.That(editor.Text, Is.EqualTo("Bello"));
+        }
+    }
+
+    [Test]
+    public void Clipboard_commands_without_an_editor_at_entry_refuse_before_acquiring_a_target()
+    {
+        var (editor, coordinator) = Editor("hello");
+        using (coordinator)
+        {
+            coordinator.SetKeyboardFocus(true);
+            editor.Select(1, 2);
+            editor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(121));
+            string originalText = editor.Text;
+            int originalSelectionStart = editor.SelectionStart;
+            int originalSelectionLength = editor.SelectionLength;
+            int readCalls = 0;
+
+            Assert.That(coordinator.ClipboardKeyPressed(EditorKey.Paste,
+                _ => readCalls++, null), Is.False);
+            Assert.That(coordinator.EditorKeyPressed(EditorKey.Delete, shift: false, control: false), Is.False);
+
+            Assert.That(readCalls, Is.Zero);
+            Assert.That(coordinator.HasKeyboardFocus, Is.True);
+            Assert.That(coordinator.TestingFocusedControl, Is.Null);
+            Assert.That(editor.Text, Is.EqualTo(originalText));
+            Assert.That(editor.SelectionStart, Is.EqualTo(originalSelectionStart));
+            Assert.That(editor.SelectionLength, Is.EqualTo(originalSelectionLength));
+        }
+    }
+
+    [Test]
+    public void Focused_paste_does_not_apply_after_the_read_delegate_moves_focus()
+    {
+        var (editor, coordinator, other) = EditorAndPeer();
+        using (coordinator)
+        {
+            editor.Select(1, 2);
+            other.Select(1, 2);
+            coordinator.SetKeyboardFocus(true);
+            Assert.That(coordinator.SetKeyboardTarget(editor), Is.True);
+
+            int editorChanges = 0;
+            int otherChanges = 0;
+            editor.TextChanged += (_, _) => editorChanges++;
+            other.TextChanged += (_, _) => otherChanges++;
+            int readCalls = 0;
+            Action<string?, string?>? complete = null;
+
+            Assert.That(coordinator.ClipboardKeyPressed(EditorKey.Paste, callback =>
+            {
+                readCalls++;
+                complete = callback;
+                Assert.That(coordinator.SetKeyboardTarget(other), Is.True);
+            }, null), Is.True);
+            Assert.That(readCalls, Is.EqualTo(1));
+            Assert.That(complete, Is.Not.Null);
+            complete!("XX", null);
+
+            Assert.That(editor.Text, Is.EqualTo("hello"));
+            Assert.That(editor.SelectionStart, Is.EqualTo(1));
+            Assert.That(editor.SelectionLength, Is.EqualTo(2));
+            Assert.That(other.Text, Is.EqualTo("peer"));
+            Assert.That(other.SelectionStart, Is.EqualTo(1));
+            Assert.That(other.SelectionLength, Is.EqualTo(2));
+            Assert.That(editorChanges, Is.Zero);
+            Assert.That(otherChanges, Is.Zero);
+            Assert.That(coordinator.TestingFocusedControl, Is.SameAs(other));
+        }
+    }
+
+    [Test]
+    public void Focused_cut_does_not_delete_the_captured_selection_after_write_changes_selection()
+    {
+        var (editor, coordinator, other) = EditorAndPeer();
+        using (coordinator)
+        {
+            editor.Select(1, 2);
+            other.Select(1, 2);
+            coordinator.SetKeyboardFocus(true);
+            Assert.That(coordinator.SetKeyboardTarget(editor), Is.True);
+
+            int editorChanges = 0;
+            int otherChanges = 0;
+            editor.TextChanged += (_, _) => editorChanges++;
+            other.TextChanged += (_, _) => otherChanges++;
+            int writeCalls = 0;
+            string? written = null;
+
+            Assert.That(coordinator.ClipboardKeyPressed(EditorKey.Cut, null, value =>
+            {
+                writeCalls++;
+                written = value;
+                editor.Select(3, 2);
+                return null;
+            }), Is.True);
+
+            Assert.That(writeCalls, Is.EqualTo(1));
+            Assert.That(written, Is.EqualTo("el"));
+            Assert.That(editor.Text, Is.EqualTo("hello"));
+            Assert.That(editor.SelectionStart, Is.EqualTo(3));
+            Assert.That(editor.SelectionLength, Is.EqualTo(2));
+            Assert.That(other.Text, Is.EqualTo("peer"));
+            Assert.That(other.SelectionStart, Is.EqualTo(1));
+            Assert.That(other.SelectionLength, Is.EqualTo(2));
+            Assert.That(editorChanges, Is.Zero);
+            Assert.That(otherChanges, Is.Zero);
+            Assert.That(coordinator.TestingFocusedControl, Is.SameAs(editor));
         }
     }
 
@@ -169,6 +276,75 @@ public sealed class TextEditorAsyncClipboardCoverageTests
         }
     }
 
+    [Test]
+    public void DelayedPasteIsIgnoredAfterComboBoxOwnerIsDetached()
+    {
+        using var root = new UiRoot();
+        var combo = new ComboBox(["one", "two"], "hello");
+        combo.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+        combo.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(180));
+        combo.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        root.AddChild(combo);
+        using var coordinator = Coordinator(root);
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.TryRequestFocus(combo.Editor, static () => true), Is.True);
+        combo.Editor.Select(1, 2);
+
+        Action<string?, string?>? complete = null;
+        int requests = 0;
+        Assert.That(coordinator.ClipboardKeyPressed(EditorKey.Paste, callback =>
+        {
+            requests++;
+            complete = callback;
+        }, null), Is.True);
+        Assert.That(requests, Is.EqualTo(1));
+        Assert.That(complete, Is.Not.Null);
+
+        root.RemoveChild(combo);
+        complete!("X", null);
+
+        Assert.That(combo.Text, Is.EqualTo("hello"));
+        Assert.That(combo.Editor.Text, Is.EqualTo("hello"));
+        Assert.That(combo.Editor.SelectionStart, Is.EqualTo(1));
+        Assert.That(combo.Editor.SelectionLength, Is.EqualTo(2));
+    }
+
+    [Test]
+    public void ColourFieldPrivateEditorClipboardAdmissionRetiresWithItsOwner()
+    {
+        using var root = new UiRoot();
+        var field = new ColourField();
+        field.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(180));
+        field.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        field.Editor.Text = "hello";
+        root.AddChild(field);
+        using var coordinator = Coordinator(root);
+        TextBox editor = field.Editor;
+        Assert.That(coordinator.SetKeyboardTarget(editor), Is.True);
+        coordinator.SetKeyboardFocus(true);
+        editor.Select(1, 2);
+
+        Action<string?, string?>? complete = null;
+        int requests = 0;
+        Assert.That(coordinator.ClipboardKeyPressed(EditorKey.Paste, callback =>
+        {
+            requests++;
+            complete = callback;
+        }, null), Is.True);
+        Assert.That(requests, Is.EqualTo(1));
+        Assert.That(complete, Is.Not.Null);
+
+        field.IsEnabled = false;
+        complete!("X", null);
+        int postDisableRequests = 0;
+        Assert.That(coordinator.ClipboardKeyPressed(EditorKey.Paste, _ => postDisableRequests++, null), Is.False);
+
+        Assert.That(postDisableRequests, Is.Zero);
+        Assert.That(requests, Is.EqualTo(1));
+        Assert.That(field.Editor.Text, Is.EqualTo("hello"));
+        Assert.That(editor.SelectionStart, Is.EqualTo(1));
+        Assert.That(editor.SelectionLength, Is.EqualTo(2));
+    }
     private static Action<string?, string?> StartPaste(ControlCoordinator coordinator, TextEditor editor)
     {
         Action<string?, string?>? complete = null;
@@ -184,7 +360,7 @@ public sealed class TextEditorAsyncClipboardCoverageTests
         editor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         editor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
         editor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(50));
-        root.Add(editor);
+        root.AddChild(editor);
         var coordinator = Coordinator(root);
         return (editor, coordinator);
     }
@@ -193,7 +369,7 @@ public sealed class TextEditorAsyncClipboardCoverageTests
     {
         var root = new UiRoot();
         TextEditor editor = Styled("hello"); TextEditor other = Styled("peer");
-        root.Add(editor); root.Add(other);
+        root.AddChild(editor); root.AddChild(other);
         return (editor, Coordinator(root), other);
     }
 
@@ -336,7 +512,7 @@ public sealed class TextBoxAsyncClipboardCoverageTests
         box.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         box.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
         box.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
-        root.Add(box);
+        root.AddChild(box);
         TextContentMeasurer measure = (text, family, size, wrap, weight, identity) => new TextContentMetrics(text.Length * 7, 7, 12);
         var coordinator = new ControlCoordinator(root, () => { }, measureText: measure);
         coordinator.Update(new LogicalBounds(0, 0, 300, 80));

@@ -14,7 +14,7 @@ internal sealed class StockTabsReferenceSample : IDisposable
 
     internal StockTabsReferenceSample(bool dark = false)
     {
-        _root.SetThemeStyleSheets([dark ? SuppliedThemes.WinFormsDark : SuppliedThemes.WinFormsLight]);
+        _root.SetThemeStyleSheets([dark ? SuppliedThemes.GubbDark : SuppliedThemes.GubbLight]);
         _root.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
         _root.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Column);
         _root.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(500));
@@ -33,7 +33,7 @@ internal sealed class StockTabsReferenceSample : IDisposable
         tabs.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(0));
         tabs.LocalStyle.Set(LayoutProperties.FlexGrow, 1d);
         tabs.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(0));
-        _root.Add(tabs);
+        _root.AddChild(tabs);
     }
 
     public void Dispose() => _root.Dispose();
@@ -48,7 +48,7 @@ internal sealed class StockTabsReferenceSample : IDisposable
         page.LocalStyle.Set(LayoutProperties.PaddingRight, 12d);
         page.LocalStyle.Set(LayoutProperties.PaddingBottom, 12d);
         page.LocalStyle.Set(LayoutProperties.PaddingLeft, 12d);
-        page.Add(new Label { Text = text });
+        page.AddChild(new Label { Text = text });
         return page;
     }
 }

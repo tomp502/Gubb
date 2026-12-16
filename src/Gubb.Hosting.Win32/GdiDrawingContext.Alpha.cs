@@ -6,6 +6,18 @@ using Gubb.Styling;
 
 namespace Gubb.Hosting.Win32;
 
+internal delegate nint CreateAlphaDibSectionOperation(nint compatibleDc, int width, int height, out nint bits);
+
+internal sealed class GdiAlphaNativeOperations
+{
+    internal Func<nint, nint> CreateCompatibleDC { get; init; } = NativeMethods.CreateCompatibleDC;
+    internal CreateAlphaDibSectionOperation CreateAlphaDibSection { get; init; } = GdiDrawingContext.GdiAlphaSurface.CreateAlphaDibSection;
+    internal Func<nint, nint, nint> SelectObject { get; init; } = NativeMethods.SelectObject;
+    internal Func<bool> GdiFlush { get; init; } = NativeMethods.GdiFlush;
+    internal Func<nint, bool> DeleteDC { get; init; } = NativeMethods.DeleteDC;
+    internal Func<nint, bool> DeleteObject { get; init; } = NativeMethods.DeleteObject;
+}
+
 internal sealed partial class GdiDrawingContext
 {
     private GdiAlphaSurface? _solidAlphaSurface;
@@ -78,23 +90,23 @@ internal sealed partial class GdiDrawingContext
     {
         internal static GdiAlphaSurface Create(nint compatibleDc, byte[] pixels, GdiRenderSession retirementOwner)
         {
+            GdiAlphaNativeOperations native = retirementOwner.AlphaNative;
             nint dc = 0, bitmap = 0, original = 0, bits = 0;
             try
             {
-                dc = NativeMethods.CreateCompatibleDC(compatibleDc);
+                dc = native.CreateCompatibleDC(compatibleDc);
                 if (dc == 0) throw new Win32Exception(Marshal.GetLastPInvokeError(), "CreateCompatibleDC failed for a solid alpha surface.");
-                var info = BitmapInfo(1, 1);
-                bitmap = NativeMethods.CreateDIBSection(compatibleDc, in info, NativeMethods.DibRgbColors, out bits, 0, 0);
+                bitmap = native.CreateAlphaDibSection(compatibleDc, 1, 1, out bits);
                 if (bitmap == 0 || bits == 0) throw new Win32Exception(Marshal.GetLastPInvokeError(), "CreateDIBSection failed for a solid alpha surface.");
-                original = NativeMethods.SelectObject(dc, bitmap);
+                original = native.SelectObject(dc, bitmap);
                 if (original == 0 || original == -1) throw new Win32Exception(Marshal.GetLastPInvokeError(), "SelectObject failed for a solid alpha surface.");
-                if (!NativeMethods.GdiFlush()) throw new Win32Exception(Marshal.GetLastPInvokeError(), "GdiFlush failed before staging solid alpha pixels.");
+                if (!native.GdiFlush()) throw new Win32Exception(Marshal.GetLastPInvokeError(), "GdiFlush failed before staging solid alpha pixels.");
                 Marshal.Copy(pixels, 0, bits, pixels.Length);
-                return new GdiAlphaSurface(dc, bitmap, original, bits);
+                return new GdiAlphaSurface(dc, bitmap, original, bits, native);
             }
             catch (Exception error)
             {
-                var surface = new GdiAlphaSurface(dc, bitmap, original, bits);
+                var surface = new GdiAlphaSurface(dc, bitmap, original, bits, native);
                 Exception? cleanupError = null;
                 try { surface.Dispose(); }
                 catch (Exception failure) { cleanupError = failure; }
@@ -107,7 +119,7 @@ internal sealed partial class GdiDrawingContext
 
         internal void WriteSolid(byte red, byte green, byte blue, byte alpha)
         {
-            if (!NativeMethods.GdiFlush()) throw new Win32Exception(Marshal.GetLastPInvokeError(), "GdiFlush failed before updating a solid alpha pixel.");
+            if (!_native.GdiFlush()) throw new Win32Exception(Marshal.GetLastPInvokeError(), "GdiFlush failed before updating a solid alpha pixel.");
             Marshal.WriteByte(_bits, 0, Premultiply(blue, alpha));
             Marshal.WriteByte(_bits, 1, Premultiply(green, alpha));
             Marshal.WriteByte(_bits, 2, Premultiply(red, alpha));

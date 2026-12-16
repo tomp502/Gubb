@@ -81,7 +81,7 @@ if (args.Contains("--vulkan-canvas", StringComparer.Ordinal))
         Console.WriteLine(startClipped
             ? $"Vulkan canvas clipped-start proof: requested frame={frameName}; the attached canvas starts beyond the viewport clip with nonzero bounds. Click Reveal to move it into view, then Shift to move the triangle viewport; ordinary controls share the Vulkan window and canvas surface. F12 closes."
             : $"Vulkan canvas: requested frame={frameName}; ordinary controls share the Vulkan window and canvas surface. F12 closes.");
-        int result = WaylandHostedProgram.RunManual($"Gubb Playground — Vulkan canvas (requested frame: {frameName})", sample.Root, sample.Layout, frame: frame, opened: window =>
+        int result = WaylandHostedProgram.RunManual("Gubb Playground — Vulkan canvas", sample.Root, sample.Layout, frame: frame, opened: window =>
         {
             IDisposable closeShortcut = Gubb.Shortcuts.Hotkeys.Register(window, new(Gubb.Shortcuts.Hotkey.F12), window.RequestClose);
             window.Closed += (_, _) => closeShortcut.Dispose();
@@ -184,7 +184,7 @@ if (args.Contains("--combined-themes", StringComparer.Ordinal))
     try
     {
         var sample = new CombinedThemesFormSample(includeMessageBoxTestAction: messageBoxProof);
-        Console.WriteLine("Combined themes: starts with WinForms Light. F6 cycles WinForms Dark, Windows XP Blue, Windows 7, Custom, Gubb, Follow OS, Gubb Light, Gubb Dark, then WinForms Light; on Wayland, Follow OS falls back to Gubb Light because appearance observation is unavailable. Use the eight category buttons to browse the gallery. F7 selects Layout and toggles its Expander; the two-page TabView remains there with both pages attached. Inspect the themed frame and menu, scroll the gallery, and open the live-themed dialog. The TextBox and TextEditor route accepts printable ASCII; try selection, editing, TextEditor navigation and clipboard shortcuts, and wheel-scroll the editor. Wayland keyboard, clipboard and editor-scroll routes have source/build coverage only; runtime acceptance is pending.");
+        Console.WriteLine($"Control Gallery: a control tree with a themed preview and dropdown. It starts with {sample.CurrentThemeName}; the selected theme applies to the Gallery window.");
         WaylandHostedProgram.RunCombinedThemes(sample);
         return 0;
     }
@@ -318,25 +318,6 @@ if (args.Contains("--two-windows", StringComparer.Ordinal))
     catch (Exception error)
     {
         Console.Error.WriteLine(error);
-        return 1;
-    }
-}
-if (args.Contains("--winforms-theme", StringComparer.Ordinal))
-{
-    if (args is not ["--winforms-theme"])
-    {
-        Console.Error.WriteLine("Use --winforms-theme by itself.");
-        return 2;
-    }
-    try
-    {
-        using var sample = new WinFormsThemeSample();
-        WaylandHostedProgram.RunAutomatic("Gubb Playground", sample.Root);
-        return 0;
-    }
-    catch (Exception error)
-    {
-        Console.Error.WriteLine(error.Message);
         return 1;
     }
 }
@@ -806,7 +787,7 @@ if (args.Contains("--text-editor-themes", StringComparer.Ordinal))
     try
     {
         var sample = new TextEditorThemesFormSample(verticalScrollBarProof, sharedPickerProof);
-        Console.WriteLine("F6 or the button cycles Gubb Light, Gubb Dark, WinForms Light, Custom editor, Windows XP Blue, Windows 7, WinForms Dark and Gubb. Try blocking error, nonblocking and multi-action confirmation prompts while editing. F8 posts a nonblocking confirmation and Shift+F8 posts a blocking confirmation. Blocking prompts use Tab/Shift+Tab, Enter and Escape, and scroll when needed. Select text; try Ctrl+arrow navigation and deletion, Ctrl+Home/End, PageUp/PageDown, Enter, clipboard shortcuts and wheel scrolling. Disable the editor, set and clear local colours, and close. The TextEditor route covers Western/Latin text with printable ASCII keyboard entry. Wayland keyboard, clipboard and editor-scroll routes have source/build coverage only; runtime acceptance is pending.");
+        Console.WriteLine("F6 or the button cycles Gubb Light, Gubb Dark, Custom editor, Windows XP Blue and Windows 7. Try blocking error, nonblocking and multi-action confirmation prompts while editing. F8 posts a nonblocking confirmation and Shift+F8 posts a blocking confirmation. Blocking prompts use Tab/Shift+Tab, Enter and Escape, and scroll when needed. Select text; try Ctrl+arrow navigation and deletion, Ctrl+Home/End, PageUp/PageDown, Enter, clipboard shortcuts and wheel scrolling. Disable the editor, set and clear local colours, and close. The TextEditor route covers Western/Latin text with printable ASCII keyboard entry. Wayland keyboard, clipboard and editor-scroll routes have source/build coverage only; runtime acceptance is pending.");
         WaylandHostedProgram.RunAutomatic("Gubb Playground", sample.Root, frame: UiFrameMode.GubbDrawn,
             opened: window =>
             {
@@ -833,7 +814,7 @@ if (args.Contains("--supplied-themes", StringComparer.Ordinal))
     try
     {
         var sample = new SuppliedThemesFormSample();
-        Console.WriteLine("Switch Gubb Light, Gubb Dark, WinForms Light and the compiled custom replacement. F6 switches theme while field focus is retained; the button also switches theme. Try control states, disable/re-enable the field and counter, and set then clear the Label override.");
+        Console.WriteLine("Switch Gubb Light, Gubb Dark and the compiled custom replacement. F6 switches theme while field focus is retained; the button also switches theme. Try control states, disable/re-enable the field and counter, and set then clear the Label override.");
         WaylandHostedProgram.RunAutomatic("Gubb Playground", sample.Root, frame: UiFrameMode.GubbDrawn,
             opened: window => { IDisposable shortcut = Gubb.Shortcuts.Hotkeys.Register(window, new(Gubb.Shortcuts.Hotkey.F6), sample.SelectNextTheme); window.Closed += (_, _) => shortcut.Dispose(); });
         return 0;
@@ -913,7 +894,7 @@ if (args.Contains("--progress-bar-form", StringComparer.Ordinal))
         return 2;
     }
     using var sample = new ProgressBarFormSample();
-    Console.WriteLine("Progress bar: set 0/25/100, clamp below/above range, repeat the current value, toggle enabled appearance and cycle Gubb Light, Gubb Dark, WinForms Light, Windows XP Blue, Windows 7, WinForms Dark and Gubb. Resize to check the track width.");
+    Console.WriteLine("Progress bar: set 0/25/100, clamp below/above range, repeat the current value, toggle enabled appearance and cycle Gubb Light, Gubb Dark, Windows XP Blue and Windows 7. Resize to check the track width.");
     WaylandHostedProgram.RunManual("Gubb Playground", sample.Root, sample.Layout);
     return 0;
 }
@@ -954,7 +935,7 @@ if (args.Contains("--tabs-themes", StringComparer.Ordinal))
         return 2;
     }
     var sample = new TabsThemesFormSample();
-    Console.WriteLine("Tabs themes: F6 or Switch theme cycles Gubb Light, Gubb Dark, WinForms Light, Windows XP Blue, Windows 7, Custom theme, WinForms Dark and Gubb. Select other page keeps its own focus; set and clear the second header's local colour override.");
+    Console.WriteLine("Tabs themes: F6 or Switch theme cycles Gubb Light, Gubb Dark, Windows XP Blue, Windows 7 and Custom theme. Select other page keeps its own focus; set and clear the second header's local colour override.");
     WaylandHostedProgram.RunAutomatic("Gubb Playground", sample.Root, frame: UiFrameMode.GubbDrawn,
         opened: window =>
         {

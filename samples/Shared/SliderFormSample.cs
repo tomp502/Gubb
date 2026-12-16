@@ -24,8 +24,8 @@ internal sealed class SliderFormSample : IDisposable
     internal SliderFormSample()
     {
         _slider.SetRange(-50, 150);
-        _root.Add(_slider); _root.Add(_value); _root.Add(_defaultRange); _root.Add(_narrowRange);
-        _root.Add(_equalBounds); _root.Add(_toggleEnabled);
+        _root.AddChild(_slider); _root.AddChild(_value); _root.AddChild(_defaultRange); _root.AddChild(_narrowRange);
+        _root.AddChild(_equalBounds); _root.AddChild(_toggleEnabled);
         _valueBinding = UiBinding.BindTwoWay(_slider, UiBindingProperties.SliderValue, _model,
             nameof(SliderSampleModel.Value), model => model.Value, (model, value) => model.Value = value);
         _labelBinding = UiBinding.BindOneWay(_value, _model, nameof(SliderSampleModel.Description),

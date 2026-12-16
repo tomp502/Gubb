@@ -16,7 +16,7 @@ public sealed partial class TextEditorHighlighting
     ];
     static TextEditorHighlighting() => Array.Sort(CSharpKeywords, StringComparer.Ordinal);
 
-    private static bool FindCSharpComment(string text, int searchAt, int lastBlockClose, long passStarted,
+    private bool FindCSharpComment(string text, int searchAt, int lastBlockClose, long passStarted,
         out int index, out int length, out bool timedOut)
     {
         int slash = searchAt;
@@ -56,7 +56,7 @@ public sealed partial class TextEditorHighlighting
         return false;
     }
 
-    private static bool FindCSharpKeyword(string text, int searchAt, long passStarted,
+    private bool FindCSharpKeyword(string text, int searchAt, long passStarted,
         out int index, out int length, out bool timedOut)
     {
         int position = searchAt;
@@ -79,7 +79,7 @@ public sealed partial class TextEditorHighlighting
                 scanned++;
                 if ((scanned & 255) == 0 && SearchExceeded(scanned, searchStarted, passStarted, ref timedOut)) break;
             }
-            if (timedOut || Stopwatch.GetElapsedTime(passStarted) > PassTimeout) break;
+            if (timedOut || Stopwatch.GetElapsedTime(passStarted) > _passTimeout) break;
             if (SearchExceeded(scanned, searchStarted, passStarted, ref timedOut)) break;
             ReadOnlySpan<char> word = text.AsSpan(position, end - position);
             int low = 0;
@@ -105,7 +105,7 @@ public sealed partial class TextEditorHighlighting
         return false;
     }
 
-    private static bool FindCSharpLiteral(string text, int searchAt, ref int skipDoubleQuoteBefore, long passStarted,
+    private bool FindCSharpLiteral(string text, int searchAt, ref int skipDoubleQuoteBefore, long passStarted,
         out int index, out int length, out bool timedOut)
     {
         int position = searchAt;
@@ -143,7 +143,7 @@ public sealed partial class TextEditorHighlighting
         return false;
     }
 
-    private static bool TryScanCSharpLiteral(string text, int opening, bool isString, out int end, out int retryAt,
+    private bool TryScanCSharpLiteral(string text, int opening, bool isString, out int end, out int retryAt,
         ref int scanned, long searchStarted, long passStarted, ref bool timedOut)
     {
         int position = opening + 1;
@@ -212,7 +212,7 @@ public sealed partial class TextEditorHighlighting
         return true;
     }
 
-    private static bool FindCSharpNumber(string text, int searchAt, long passStarted,
+    private bool FindCSharpNumber(string text, int searchAt, long passStarted,
         out int index, out int length, out bool timedOut)
     {
         long searchStarted = Stopwatch.GetTimestamp();
@@ -271,7 +271,7 @@ public sealed partial class TextEditorHighlighting
         return false;
     }
 
-    private static bool TryScanDigitNumber(string text, int start, out int end, ref int scanned,
+    private bool TryScanDigitNumber(string text, int start, out int end, ref int scanned,
         long searchStarted, long passStarted, ref bool timedOut)
     {
         int position = start;
@@ -344,7 +344,7 @@ public sealed partial class TextEditorHighlighting
         return false;
     }
 
-    private static bool TryScanExponent(string text, ref int position, ref int scanned,
+    private bool TryScanExponent(string text, ref int position, ref int scanned,
         long searchStarted, long passStarted, ref bool timedOut)
     {
         if (position >= text.Length || text[position] is not ('e' or 'E')) return false;
@@ -374,10 +374,10 @@ public sealed partial class TextEditorHighlighting
     private static bool IsAsciiHex(char value) => IsAsciiDigit(value) || value is >= 'A' and <= 'F' or >= 'a' and <= 'f';
     private static bool IsCSharpNumberSuffix(char value) => value is 'f' or 'F' or 'd' or 'D' or 'm' or 'M' or 'u' or 'U' or 'l' or 'L';
 
-    private static bool SearchExceeded(int scanned, long searchStarted, long passStarted, ref bool timedOut)
+    private bool SearchExceeded(int scanned, long searchStarted, long passStarted, ref bool timedOut)
     {
-        if (Stopwatch.GetElapsedTime(passStarted) > PassTimeout) return true;
-        if (scanned > 0 && Stopwatch.GetElapsedTime(searchStarted) > MatchTimeout)
+        if (Stopwatch.GetElapsedTime(passStarted) > _passTimeout) return true;
+        if (scanned > 0 && Stopwatch.GetElapsedTime(searchStarted) > _matchTimeout)
         {
             timedOut = true;
             return true;

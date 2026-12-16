@@ -6,6 +6,9 @@ layout(push_constant) uniform Rectangle {
     vec4 viewport;
     vec4 textureBounds;
     vec4 bottomBorder;
+    vec4 clipBounds;
+    vec4 clipTopRadii;
+    vec4 clipBottomRadii;
 } rectangle;
 
 layout(location = 0) out vec4 colour;

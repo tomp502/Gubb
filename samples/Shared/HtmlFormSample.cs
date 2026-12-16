@@ -91,6 +91,7 @@ internal sealed class HtmlFormSample : IDisposable
         instance = prepared.Instance;
         Root.SetStyleSheets([prepared.StyleSheet]);
         _dragSection.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        _dragHandle.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         _dragSection.LocalStyle.Set(LayoutProperties.PaddingLeft, 8d);
         _dragSection.LocalStyle.Set(LayoutProperties.PaddingRight, 8d);
         _dragSection.LocalStyle.Set(LayoutProperties.PaddingTop, 6d);
@@ -99,10 +100,12 @@ internal sealed class HtmlFormSample : IDisposable
         _dragTarget.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(520));
         _dragTarget.LocalStyle.Set(LayoutProperties.PaddingLeft, 8d);
         _dragTarget.LocalStyle.Set(LayoutProperties.PaddingTop, 6d);
-        _dragTarget.Add(_assignedValueLabel);
-        _dragSection.Add(_dragHandle);
-        if (_fileDropProof) _dragSection.Add(_fileDropLabel);
-        _dragSection.Add(_dragTarget);
+        _assignedValueLabel.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        _fileDropLabel.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        _dragTarget.AddChild(_assignedValueLabel);
+        _dragSection.AddChild(_dragHandle);
+        if (_fileDropProof) _dragSection.AddChild(_fileDropLabel);
+        _dragSection.AddChild(_dragTarget);
         _dragSourceField = instance.FindAll<TextBox>("field").FirstOrDefault()
             ?? throw new InvalidDataException("The HTML form does not contain a scoped field for the drag and drop sample.");
         var viewport = new ScrollPanel(430, horizontalScrollBar: true);
@@ -120,12 +123,13 @@ internal sealed class HtmlFormSample : IDisposable
             resizeViewport.Caption = compactViewport ? "Use 430px viewport" : "Use 300px viewport";
         };
         instance.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(1100));
-        viewport.Content.Add(_dragSection);
-        viewport.Content.Add(instance);
-        Root.Add(resizeViewport);
+        viewport.Content.AddChild(_dragSection);
+        viewport.Content.AddChild(instance);
+        Root.AddChild(resizeViewport);
         if (datePickerProof)
         {
             var revealCalendar = new Button("Reveal Calendar fixture") { Id = "calendar-date-reveal" };
+            revealCalendar.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
             revealCalendar.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
             revealCalendar.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(32));
             revealCalendar.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(32));
@@ -135,13 +139,14 @@ internal sealed class HtmlFormSample : IDisposable
                 Root.UpdateLayout();
                 Calendar target = instance!.Find<Calendar>("calendar-date-picker-proof")
                     ?? throw new InvalidOperationException("The opt-in Calendar fixture is missing.");
-                if (!Root.TryGetLayout(target, viewport.Viewport, out LayoutBox box))
+                if (!Root.TryGetLayoutBounds(target, viewport.Viewport, out LayoutBox box))
                     throw new InvalidOperationException("The Calendar fixture has no completed viewport placement.");
                 // Keep the proof-only actions below the Calendar inside the reduced viewport.
                 viewport.Viewport.ScrollTo(Math.Max(0, box.BorderBox.Y + 100));
                 Root.UpdateLayout();
             };
             var revealDatePicker = new Button("Reveal DatePicker fixture") { Id = "date-picker-reveal" };
+            revealDatePicker.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
             revealDatePicker.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
             revealDatePicker.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(32));
             revealDatePicker.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(32));
@@ -151,15 +156,15 @@ internal sealed class HtmlFormSample : IDisposable
                 Root.UpdateLayout();
                 DatePicker target = instance!.Find<DatePicker>("date-picker-proof")
                     ?? throw new InvalidOperationException("The opt-in DatePicker fixture is missing.");
-                if (!Root.TryGetLayout(target, viewport.Viewport, out LayoutBox box))
+                if (!Root.TryGetLayoutBounds(target, viewport.Viewport, out LayoutBox box))
                     throw new InvalidOperationException("The DatePicker fixture has no completed viewport placement.");
                 viewport.Viewport.ScrollTo(Math.Max(0, box.BorderBox.Y - 12));
                 Root.UpdateLayout();
             };
-            Root.Add(revealCalendar);
-            Root.Add(revealDatePicker);
+            Root.AddChild(revealCalendar);
+            Root.AddChild(revealDatePicker);
         }
-        Root.Add(viewport);
+        Root.AddChild(viewport);
         AddCalendarSample(instance, datePickerProof);
         foreach (var choice in instance.FindAll<DropDownList>("choice"))
         {
@@ -302,8 +307,8 @@ internal sealed class HtmlFormSample : IDisposable
             button.LocalStyle.Set(LayoutProperties.FlexShrink, 0d);
         }
         toggle.Click += (_, _) => { calendar.IsEnabled = !calendar.IsEnabled; toggle.Caption = calendar.IsEnabled ? "Disable" : "Enable"; };
-        actions.Add(read); actions.Add(set); actions.Add(clear); actions.Add(toggle);
-        sample.Add(calendar); sample.Add(current); sample.Add(lastEvent); sample.Add(actions);
+        actions.AddChild(read); actions.AddChild(set); actions.AddChild(clear); actions.AddChild(toggle);
+        sample.AddChild(calendar); sample.AddChild(current); sample.AddChild(lastEvent); sample.AddChild(actions);
 
         var pickerTitle = new Label { Text = "DatePicker" };
         pickerTitle.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
@@ -362,10 +367,10 @@ internal sealed class HtmlFormSample : IDisposable
             button.LocalStyle.Set(LayoutProperties.PaddingTop, 0d);
             button.LocalStyle.Set(LayoutProperties.PaddingBottom, 0d);
             button.LocalStyle.Set(LayoutProperties.FlexShrink, 0d);
-            pickerActions.Add(button);
+            pickerActions.AddChild(button);
         }
-        sample.Add(pickerTitle); sample.Add(picker); sample.Add(pickerCurrent); sample.Add(pickerEvent); sample.Add(pickerActions);
-        layout.Add(sample);
+        sample.AddChild(pickerTitle); sample.AddChild(picker); sample.AddChild(pickerCurrent); sample.AddChild(pickerEvent); sample.AddChild(pickerActions);
+        layout.AddChild(sample);
     }
 
     private static string FormatCalendarDate(DateOnly? date) => date?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) ?? "<empty>";
@@ -375,7 +380,7 @@ internal sealed class HtmlFormSample : IDisposable
         var paragraph = rootInstance.Find<UiElement>("paragraph")!;
         var inner = rootInstance.Find<UiElement>("inner-span")!;
         int fragments = Root.TryGetLayoutFragments(inner, out var spanFragments) ? spanFragments.Count : 0;
-        if (Root.TryGetLayout(element, relativeTo, out LayoutBox box))
+        if (Root.TryGetLayoutBounds(element, relativeTo, out LayoutBox box))
         {
             rootInstance.Find<Label>("status")!.Text =
                 $"{relativeTo.Id}: border {Bounds(box.BorderBox)}; content {Bounds(box.ContentBox)}; span fragments {fragments}.";
@@ -384,13 +389,13 @@ internal sealed class HtmlFormSample : IDisposable
         else
             rootInstance.Find<Label>("status")!.Text = "No geometry in the completed snapshot.";
 
-        var alignment = paragraph.TryGetEffective(StyleProperties.TextAlign, out EffectiveStyle<TextAlignment> effectiveAlignment)
+        var alignment = paragraph.TryGetEffectiveStyle(StyleProperties.TextAlign, out EffectiveStyle<TextAlignment> effectiveAlignment)
             ? effectiveAlignment.Value : TextAlignment.Left;
-        var fontSize = paragraph.TryGetEffective(StyleProperties.FontSize, out EffectiveStyle<double> effectiveFontSize)
+        var fontSize = paragraph.TryGetEffectiveStyle(StyleProperties.FontSize, out EffectiveStyle<double> effectiveFontSize)
             ? effectiveFontSize.Value : 16d;
-        var fontFamily = paragraph.TryGetEffective(StyleProperties.FontFamily, out EffectiveStyle<string?> effectiveFontFamily)
+        var fontFamily = paragraph.TryGetEffectiveStyle(StyleProperties.FontFamily, out EffectiveStyle<string?> effectiveFontFamily)
             ? effectiveFontFamily.Value ?? "(default)" : "(default)";
-        if (Root.TryGetLayout(paragraph, paragraph, out LayoutBox paragraphBox))
+        if (Root.TryGetLayoutBounds(paragraph, paragraph, out LayoutBox paragraphBox))
             Console.WriteLine($"Paragraph content relative to paragraph: {Bounds3(paragraphBox.ContentBox)}; text-align {alignment}; font-family {fontFamily}; font-size {fontSize:0.000}.");
         ReportFragments("paragraph", paragraph, paragraph);
         ReportFragments("outer-span", rootInstance.Find<UiElement>("outer-span")!, paragraph);

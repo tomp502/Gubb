@@ -12,8 +12,45 @@ internal readonly record struct DatePickerRouteResult(DatePickerRoute Route, Dat
 internal sealed class DatePickerSession : IDisposable
 {
     private static long _testingPopupGeneration;
-    private const double PreferredWidth = 300;
-    private const double Height = 270;
+    private readonly record struct PopupMetrics(double Width, double Height)
+    {
+        internal static bool TryCapture(LogicalBounds viewport, IReadOnlyList<StyleSheet> themes,
+            IReadOnlyList<StyleSheet> authors, out PopupMetrics metrics)
+        {
+            metrics = default;
+            var root = new UiRoot();
+            try
+            {
+                root.AddClass("gubb-popup");
+                root.AddClass("gubb-date-picker-popup");
+                if (themes.Count > 0) root.AddClass("gubb-popup-themed");
+                root.SetThemeStyleSheets([MenuFallbackTheme.Sheet, .. themes]);
+                root.SetStyleSheets(authors);
+                root.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+                root.AddChild(new Calendar(DateOnly.MinValue));
+                _ = new StyleResolver().Update(root, viewport.Width, viewport.Height);
+                if (HasMetricDiagnostic(root, "width", "height") ||
+                    !TryPixels(root, LayoutProperties.Width, out double width) ||
+                    !TryPixels(root, LayoutProperties.Height, out double height)) return false;
+                metrics = new(width, height);
+                return true;
+            }
+            finally { root.Dispose(); }
+        }
+
+        private static bool TryPixels(UiElement element, StyleProperty<LayoutLength> property, out double value)
+        {
+            value = 0;
+            if (!element.TryGetEffectiveStyle(property, out EffectiveStyle<LayoutLength> style)) return false;
+            LayoutLength length = style.Value;
+            value = length.Value;
+            return length.Kind == LayoutLengthKind.Pixels && double.IsFinite(value) && value > 0;
+        }
+
+        private static bool HasMetricDiagnostic(UiRoot root, params string[] properties) =>
+            root.StyleDiagnosticsTruncated || root.StyleDiagnostics.Any(diagnostic =>
+                ReferenceEquals(diagnostic.Element, root) && properties.Contains(diagnostic.PropertyName, StringComparer.Ordinal));
+    }
 
     private DatePicker? _owner;
     private DropDownOpenRequest? _request;
@@ -37,6 +74,7 @@ internal sealed class DatePickerSession : IDisposable
     internal bool HasConsumedReleases => _consumedReleases.Count != 0;
     internal DropDownOpenRequest? Request => _request ?? _retiredRequest;
     internal LogicalBounds Bounds { get; private set; }
+    internal ControlCoordinator? Controls => _controls;
     internal long TestingPopupGeneration
     {
         get
@@ -232,12 +270,16 @@ internal sealed class DatePickerSession : IDisposable
                     DropDownKey.Up => EditorKey.Up, DropDownKey.Down => EditorKey.Down,
                     DropDownKey.Home => EditorKey.Home, _ => EditorKey.End
                 };
-                _controls?.CalendarNavigationKey(editorKey, false, false, false);
+                if (_controls is { } controls && controls.FocusedControl is { } focused && _calendar is { } calendar)
+                    calendar.HandleFocusedKey(controls, focused, editorKey, repeat: false, shift: false, control: false,
+                        alt: false, super: false, shortcut: false);
                 return new(DatePickerRoute.Consumed);
             }
             if (key == DropDownKey.Enter)
             {
-                _controls?.CalendarEnterPressed(false, false, false, false);
+                if (_controls is { } controls && controls.FocusedControl is { } focused && _calendar is { } calendar)
+                    calendar.HandleFocusedKey(controls, focused, EditorKey.Enter, repeat: false, shift: false, control: false,
+                        alt: false, super: false, shortcut: false);
                 return TakePendingCommit();
             }
             return new(DatePickerRoute.Consumed);
@@ -377,21 +419,28 @@ internal sealed class DatePickerSession : IDisposable
     private bool TryBuildOverlay(DropDownOperationContext context, LogicalBounds anchor)
     {
         StyleSheet[]? ownerThemes = SnapshotOwnerThemeStyleSheets();
-        if (ownerThemes is null || !OpeningIsCurrent(context)) return false;
-        if (context.ContentBounds.Width <= 0 || context.ContentBounds.Height < Height || !Finite(context.ContentBounds)) return false;
-        double width = Math.Min(PreferredWidth, context.ContentBounds.Width);
+        StyleSheet[]? ownerAuthors = SnapshotOwnerStyleSheets();
+        if (ownerThemes is null || ownerAuthors is null || !OpeningIsCurrent(context) ||
+            context.ContentBounds.Width <= 0 || !Finite(context.ContentBounds) ||
+            !PopupMetrics.TryCapture(context.ContentBounds, ownerThemes, ownerAuthors, out PopupMetrics popup)) return false;
+        double width = Math.Min(popup.Width, context.ContentBounds.Width);
         if (!double.IsFinite(width) || width <= 0) return false;
+        double height = popup.Height;
+        if (context.ContentBounds.Height < height) return false;
         double x = Math.Clamp(anchor.X, context.ContentBounds.X, context.ContentBounds.Right - width);
         double below = context.ContentBounds.Bottom - anchor.Bottom;
         double above = anchor.Y - context.ContentBounds.Y;
-        double y = below >= Height ? anchor.Bottom : above >= Height ? anchor.Y - Height :
-            Math.Clamp(anchor.Bottom, context.ContentBounds.Y, context.ContentBounds.Bottom - Height);
-        Bounds = new LogicalBounds(x, y, width, Height);
-        if (!Finite(Bounds) || Bounds.Width <= 0 || Bounds.Height < Height) return false;
+        double y = below >= height ? anchor.Bottom : above >= height ? anchor.Y - height :
+            Math.Clamp(anchor.Bottom, context.ContentBounds.Y, context.ContentBounds.Bottom - height);
+        Bounds = new LogicalBounds(x, y, width, height);
+        if (!Finite(Bounds) || Bounds.Width <= 0 || Bounds.Height < height) return false;
 
         UiRoot root = _root = new UiRoot();
         root.AddClass("gubb-popup");
+        root.AddClass("gubb-date-picker-popup");
+        if (ownerThemes.Length > 0) root.AddClass("gubb-popup-themed");
         root.SetThemeStyleSheets([MenuFallbackTheme.Sheet, .. ownerThemes]);
+        root.SetStyleSheets(ownerAuthors);
         Calendar calendar = _calendar = new(_owner!.OpeningDate);
         calendar.SetRange(_owner.MinimumDate, _owner.MaximumDate);
         calendar.SelectedDate = _owner.OpeningDate;
@@ -399,9 +448,10 @@ internal sealed class DatePickerSession : IDisposable
         calendar.DayActivated = date => _pendingActivation = date;
         root.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         root.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(width));
-        root.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(Height));
-        root.Add(calendar);
-        ControlCoordinator controls = _controls = new(root, _changed, prepareText: _prepareText, measureText: _measureText);
+        root.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(height));
+        root.AddChild(calendar);
+        ControlCoordinator controls = _controls = new(root, _changed, prepareText: _prepareText, measureText: _measureText,
+            styleViewport: context.ContentBounds);
         controls.Update(Bounds);
         if (!OpeningIsCurrent(context)) return false;
         using (ControlFrame frame = controls.Capture()) { }
@@ -412,6 +462,13 @@ internal sealed class DatePickerSession : IDisposable
     {
         for (UiElement? current = _owner; current is not null; current = current.Parent)
             if (current is UiRoot root) return root.ThemeStyleSheets.ToArray();
+        return null;
+    }
+
+    private StyleSheet[]? SnapshotOwnerStyleSheets()
+    {
+        for (UiElement? current = _owner; current is not null; current = current.Parent)
+            if (current is UiRoot root) return root.StyleSheets.ToArray();
         return null;
     }
 

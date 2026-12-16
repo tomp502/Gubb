@@ -58,7 +58,7 @@ internal sealed partial class GdiDrawingContext
     }
 
     public void DrawEditableTextLine(string text, double fontSize, RgbColor foreground, LogicalBounds bounds,
-        bool showCaret, string? fontFamily = null, FontWeight fontWeight = FontWeight.Normal)
+        bool showCaret, string? fontFamily, FontWeight fontWeight, RgbColor caretColour, double caretWidth)
     {
         VerifyDrawing();
         ArgumentNullException.ThrowIfNull(text);
@@ -76,22 +76,25 @@ internal sealed partial class GdiDrawingContext
 
         TextContentMetrics metrics = GdiTextPainter.MeasureOnDeviceContext(deviceContext, text, fontFamily, fontSize,
             fontWeight, _dpi, familyResolver, null);
-        int caretWidth = Math.Min(1, pixels.Right - pixels.Left);
-        double caretLogicalX = Math.Clamp(metrics.MaxContentWidth, 0, Math.Max(0, bounds.Width - 96d / _dpi));
-        int caretX = Math.Clamp(Edge(_origin.X + bounds.X + caretLogicalX), pixels.Left, pixels.Right - caretWidth);
+        int caretPixels = Math.Min(AlignedCaretPixels(caretWidth, _dpi), pixels.Right - pixels.Left);
+        if (caretPixels <= 0) return;
+        double caretLogicalWidth = caretPixels * 96d / _dpi;
+        double caretLogicalX = Math.Clamp(metrics.MaxContentWidth, 0, Math.Max(0, bounds.Width - caretLogicalWidth));
+        int caretX = Math.Clamp(Edge(_origin.X + bounds.X + caretLogicalX), pixels.Left, pixels.Right - caretPixels);
         var caret = new NativeMethods.Rect
         {
             Left = caretX,
             Top = pixels.Top,
-            Right = caretX + caretWidth,
+            Right = caretX + caretPixels,
             Bottom = pixels.Bottom
         };
-        FillPixels(caret, foreground);
+        FillPixels(caret, caretColour);
     }
 
     public void DrawTextEditor(TextEditorGeometry geometry, string text, int anchor, int caret, double scrollX,
         double scrollY, RgbColor foreground, RgbColor selectionBackground, LogicalBounds bounds, bool hasFocus,
-        TextEditorHighlightingSnapshot? highlightingSnapshot = null, int caretVisualLine = -1)
+        TextEditorHighlightingSnapshot? highlightingSnapshot, int caretVisualLine, RgbColor? selectedForeground,
+        RgbColor caretColour, double caretWidth)
     {
         VerifyDrawing();
         ArgumentNullException.ThrowIfNull(geometry);
@@ -128,8 +131,8 @@ internal sealed partial class GdiDrawingContext
                 PreparedGlyph glyph = line.Glyphs[glyphIndex];
                 int sourceIndex = line.Start + glyph.SourceCluster;
                 bool selected = sourceIndex >= selectionStart && sourceIndex < selectionEnd;
-                RgbColor glyphColour = foreground;
-                if (highlightingSnapshot is { } highlighting &&
+                RgbColor glyphColour = selected && selectedForeground is { } selectedColour ? selectedColour : foreground;
+                if (!(selected && selectedForeground is not null) && highlightingSnapshot is { } highlighting &&
                     !(selected && highlighting.UseEditorForegroundForSelectedSpans))
                     glyphColour = highlighting.GetForeground(sourceIndex, foreground);
 
@@ -167,14 +170,17 @@ internal sealed partial class GdiDrawingContext
             }
         }
 
-        if (hasFocus && geometry.TryLocate(caret, out int caretLine, out double caretX, out _, out _, caretVisualLine))
+        if (hasFocus && caretWidth > 0 && geometry.TryLocate(caret, out int caretLine, out double caretX, out _, out _, caretVisualLine))
         {
-            double caretWidth = Math.Min(96d / _dpi, Math.Max(0, bounds.Width));
-            double localX = Math.Clamp(caretX - scrollX, 0, Math.Max(0, bounds.Width - caretWidth));
+            double alignedWidth = Math.Min(AlignedCaretPixels(caretWidth, _dpi) * 96d / _dpi, Math.Max(0, bounds.Width));
+            double localX = Math.Clamp(caretX - scrollX, 0, Math.Max(0, bounds.Width - alignedWidth));
             double localY = caretLine * geometry.LineHeight - scrollY;
-            FillRectangle(new LogicalBounds(bounds.X + localX, bounds.Y + localY, caretWidth, geometry.LineHeight), foreground);
+            FillRectangle(new LogicalBounds(bounds.X + localX, bounds.Y + localY, alignedWidth, geometry.LineHeight), caretColour);
         }
     }
+
+    private static int AlignedCaretPixels(double logicalWidth, uint dpi)
+        => TextBoxDrawing.AlignedCaretPixels(logicalWidth, dpi / 96d);
 
     private void DrawSelection(TextEditorGeometry geometry, int selectionStart, int selectionEnd,
         double scrollX, double scrollY, LogicalBounds bounds, RgbColor colour)

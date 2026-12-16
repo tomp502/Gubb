@@ -29,7 +29,7 @@ public sealed partial class UiWindow
         {
             if (_state != UiWindowState.Open || _context.IsRetained || _interactionsStopped || _geometry is null ||
                 _coordinator is not { HasInputOwner: false } || IsOwnerModalInputBlocked || IsPromptInputBlocked || IsMenuInputBlocked ||
-                IsDropDownInputBlocked || IsDatePickerInputBlocked || _menuKeyDebt is not null || _menuBarMode ||
+                IsDropDownInputBlocked || IsDatePickerInputBlocked || _menuKeyDebt is not null || IsMenuBarModeActive ||
                 _pendingMenuBarOpen is not null || _menuSession?.HasConsumedReleases == true ||
                 _menuBarSession?.HasConsumedReleases == true || _dropDownSession?.HasConsumedReleases == true) return true;
             UiNativeInputFacts facts = _native?.ReadInputFacts() ?? default;
@@ -90,8 +90,8 @@ public sealed partial class UiWindow
         try
         {
             bool invoked = Invoke(_middleClick, args);
-            if (invoked && !args.Handled && gesture.HitControl is TextBox or TextEditor &&
-                ReferenceEquals(gesture.HitControl, args.Element) && IsCurrentMiddleClickGesture(args, args.Element))
+            if (invoked && !args.Handled && ReferenceEquals(gesture.HitControl, args.Element) &&
+                IsCurrentMiddleClickGesture(args, args.Element))
                 TryBeginMiddleClickTextAutoScroll(gesture.HitControl, args.X, args.Y);
         }
         finally

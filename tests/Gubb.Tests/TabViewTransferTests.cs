@@ -8,7 +8,7 @@ namespace Gubb.Tests;
 public sealed class TabViewTransferTests
 {
     [Test]
-    public void Removing_selected_history_page_commits_structure_and_superseding_selection_after_clear_failure()
+    public void Removing_selected_history_page_preserves_history_and_superseding_selection()
     {
         using var root = new UiRoot();
         var history = new UndoHistory();
@@ -20,13 +20,13 @@ public sealed class TabViewTransferTests
         var insertedPage = new UiElement();
         var beforePage = new UiElement();
         var selectedPage = new UiElement();
-        selectedPage.Add(editor);
+        selectedPage.AddChild(editor);
         var afterPage = new UiElement();
         var tabs = new TabView([
             ("Before", beforePage), ("Selected", selectedPage), ("After", afterPage)
         ]);
         tabs.SelectedIndex = 1;
-        root.Add(tabs);
+        root.AddChild(tabs);
         using var coordinator = new ControlCoordinator(root, static () => { });
 
         tabs.InsertPage(0, "Inserted", insertedPage);
@@ -55,11 +55,9 @@ public sealed class TabViewTransferTests
                 tabs.SelectedIndex = 1;
         };
 
-        Exception? failure = Assert.Catch(() => tabs.RemovePage(selectedPage));
-
-        Assert.That(failure, Is.SameAs(sentinel));
-        Assert.That(clearNotifications, Is.EqualTo(1));
-        Assert.That(history.CanUndo, Is.False);
+        Assert.DoesNotThrow(() => tabs.RemovePage(selectedPage));
+        Assert.That(clearNotifications, Is.Zero);
+        Assert.That(history.CanUndo, Is.True);
         Assert.That(history.CanRedo, Is.False);
         Assert.That(tabs.PageCount, Is.EqualTo(3));
         Assert.That(Enumerable.Range(0, tabs.PageCount).Select(tabs.GetPage),
@@ -80,7 +78,11 @@ public sealed class TabViewTransferTests
             ((UiElement?)afterPage, (UiElement?)beforePage)
         }));
 
-        selectedPage.Dispose();
+        Exception? disposalFailure = Assert.Catch(() => selectedPage.Dispose());
+        Assert.That(disposalFailure, Is.SameAs(sentinel));
+        Assert.That(clearNotifications, Is.EqualTo(1));
+        Assert.That(history.CanUndo, Is.False);
+        Assert.That(history.CanRedo, Is.False);
     }
 
     [Test]
@@ -124,8 +126,8 @@ public sealed class TabViewTransferTests
         var alternate = new UiElement();
         var source = new TabView([("Moving", page), ("Alternate", alternate)]);
         var destination = new TabView([]);
-        root.Add(source);
-        root.Add(destination);
+        root.AddChild(source);
+        root.AddChild(destination);
         using var coordinator = new ControlCoordinator(root, static () => { });
         using var link = TabView.CreateDockLink(source, destination, coordinator, root);
         var sourceChanges = new List<TabViewSelectionChangedEventArgs>();
@@ -187,7 +189,7 @@ public sealed class TabViewTransferTests
     public void Detaching_endpoint_retires_link_without_disposing_pages()
     {
         using var scope = new LinkedViews();
-        scope.Root.Remove(scope.Destination);
+        scope.Root.RemoveChild(scope.Destination);
         Assert.Throws<ObjectDisposedException>(() => scope.Link.MovePage(scope.Source, scope.SourcePage));
         Assert.That(scope.Source.GetPage(0), Is.SameAs(scope.SourcePage));
         Assert.That(scope.SourcePage.IsDisposed, Is.False);
@@ -208,8 +210,8 @@ public sealed class TabViewTransferTests
         {
             Source = new TabView([("Source", SourcePage), ("Other", SourceOtherPage)]);
             Destination = new TabView([("Destination", DestinationPage)]);
-            Root.Add(Source);
-            Root.Add(Destination);
+            Root.AddChild(Source);
+            Root.AddChild(Destination);
             Coordinator = new ControlCoordinator(Root, static () => { });
             Assert.That(Source.OwnerThreadId, Is.EqualTo(Environment.CurrentManagedThreadId));
             Assert.That(Destination.OwnerThreadId, Is.EqualTo(Environment.CurrentManagedThreadId));

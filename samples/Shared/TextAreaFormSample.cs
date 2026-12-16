@@ -33,7 +33,7 @@ internal sealed class TextAreaFormSample : IDisposable
             }
         }, registry);
         Root.SetStyleSheets([_prepared.StyleSheet]);
-        Root.Add(_prepared.Instance);
+        Root.AddChild(_prepared.Instance);
     }
 
     public void Dispose() => _prepared.Dispose();

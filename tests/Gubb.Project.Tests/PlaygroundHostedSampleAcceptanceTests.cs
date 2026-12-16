@@ -3,11 +3,15 @@ extern alias PlaygroundWayland;
 
 using System.Reflection;
 using System.Text;
+using System.Threading;
+using Gubb.Assets;
 using Gubb.Controls;
 using Gubb.Drawing;
 using Gubb.Hosting;
 using Gubb.Layout;
 using Gubb.Styling;
+using Gubb.UiPilot.Protocol;
+using Gubb.Themes;
 using Gubb.TextLayout;
 using Gubb.Ui;
 using NUnit.Framework;
@@ -53,7 +57,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
             ExpectedFollowupText: "Inherited label font size is now 30 px.", ExpectedFollowupFontSize: 30),
         new("--responsive-form", "ResponsiveFormSample", true, 800, 500, "ReadButton", "printable ASCII",
             RootFromPlacements: true, ActionInputProperty: "TextBox", ActionInputText: "printable ASCII"),
-        new("--supplied-themes", "SuppliedThemesFormSample", false, 800, 500, "#supplied-themes-cycle", "Custom replacement", ActionChangesTheme: true, Frame: UiFrameMode.GubbDrawn),
+        new("--supplied-themes", "SuppliedThemesFormSample", false, 800, 500, "#supplied-themes-cycle", "Gubb Dark", ActionChangesTheme: true, Frame: UiFrameMode.GubbDrawn),
         new("--time-picker-form", "TimePickerFormSample", false, 800, 300, "_assign", "Selected: 17:05:42", Frame: UiFrameMode.GubbDrawn),
         new("--block-form", "BlockFormSample", false, 800, 500, "#read", "Field value: Type here", OutputFileName: "block-form.gubb"),
         new("--progress-bar-form", "ProgressBarFormSample", true, 800, 500, "_quarter", "Value: 25"),
@@ -69,7 +73,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
         new("--html-form", "Gubb.Playground.Shared.HtmlFormSample", false, 800, 500, "#change"),
         new("--textarea", "Gubb.Playground.Shared.TextAreaFormSample", false, 800, 500, "#read"),
         new("--css-transitions-form", "Gubb.Playground.Shared.CssTransitionsFormSample", false, 800, 500, "#save-action", "Saved"),
-        new("--tabs-themes", "TabsThemesFormSample", false, 800, 500, "#tabs-theme-cycle", "Windows XP Blue", ActionChangesTheme: true, Frame: UiFrameMode.GubbDrawn),
+        new("--tabs-themes", "TabsThemesFormSample", false, 800, 500, "#tabs-theme-cycle", "Gubb Dark", ActionChangesTheme: true, Frame: UiFrameMode.GubbDrawn),
         new("--tabs-reference", "StockTabsReferenceSample", false, 500, 360,
             SelectTabIndexForCapture: 1, ExpectedSelectedTabContent: "Application appearance", Frame: UiFrameMode.GubbDrawn),
     ];
@@ -78,7 +82,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
     {
         "--font-label", "--status-bar-band-form",
         "--context-menu-form", "--combined-themes",
-        "--winforms-theme", "--owned-dialog", "--tool-window", "--two-windows", "--post-result",
+        "--owned-dialog", "--tool-window", "--two-windows", "--post-result",
         "--clipboard-form", "--app-vulkan", "--hosted-vulkan", "--vulkan-canvas", "--client-frame"
     };
 
@@ -130,6 +134,146 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
         Assert.That(HostedRoutes.Select(route => route.Mode).Distinct().Count(), Is.EqualTo(HostedRoutes.Length));
     }
 
+    [TestCase("Win32", "TimePickerFormSample", "time-picker-minute-increment")]
+    [TestCase("Wayland", "TimePickerFormSample", "time-picker-minute-increment")]
+    [TestCase("Win32", "ColourPickerFormSample", "colour-picker-red-channel")]
+    [TestCase("Wayland", "ColourPickerFormSample", "colour-picker-red-channel")]
+    public void Hosted_picker_private_parts_follow_public_owner_disable_and_replacement(
+        string backend, string sampleType, string partId)
+    {
+        Assembly assembly = SampleAssembly(backend);
+        Type sampleClass = assembly.GetType("Gubb.Playground." + sampleType, throwOnError: true)!;
+        object sample = sampleClass.GetConstructor(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+            null, [typeof(bool)], null)!.Invoke([true]);
+        UiRoot root = (UiRoot)Get(sample, "Root");
+        TimePicker? timePicker = UiNode.EnumerateAllElements(root).OfType<TimePicker>().SingleOrDefault();
+        ColourPicker? colourPicker = UiNode.EnumerateAllElements(root).OfType<ColourPicker>().SingleOrDefault();
+        UiElement owner = (UiElement?)timePicker ?? colourPicker!;
+        object valueBefore = timePicker is not null ? timePicker.SelectedTime : colourPicker!.SelectedColour;
+        const double width = 800;
+        const double height = 500;
+        var capture = new CapturedFrameReceipt();
+        var context = new UiContext(new HostedTestNativeContext(width, height,
+                backend == "Win32" ? UiNativeTargetKind.Win32 : UiNativeTargetKind.Wayland),
+            new UiRendering(new HostedTestRenderFactory(capture)), new UiContextOptions(UiExitMode.Explicit));
+        UiWindow? window = null;
+        ColourPicker? replacementColourPicker = null;
+        var attachments = new List<IDisposable>();
+        try
+        {
+            window = context.OpenWindow(UiContent.Automatic(root), new UiWindowOptions(
+                $"{sampleType} private part acceptance {backend}", width, height, Frame: UiFrameMode.GubbDrawn));
+            AttachSample(sample, window, attachments);
+            window.Paint();
+            Assert.That(capture.Generation, Is.EqualTo(1));
+
+            TestingObservation ready = ObservePart(window, partId);
+            Assert.That(ready.Status, Is.EqualTo("ok"), ready.Detail);
+            Assert.That(ready.Element!.Kind, Is.EqualTo(timePicker is not null ? "Button" : "Slider"));
+            TestingControlState readyState = ready.ControlState!;
+            Assert.That(readyState.Enabled, Is.True);
+            Assert.That(readyState.Visible, Is.True);
+            Assert.That(readyState.PointerCandidateEligible, Is.True,
+                "The current private part must be an actual hit-test candidate under its public owner.");
+            Assert.That(readyState.Bounds, Is.Not.Null);
+            TestingObservation readyHit = ObserveHit(window, partId);
+            Assert.That(readyHit.Status, Is.EqualTo("ok"), readyHit.Detail);
+            Assert.That(readyHit.Element!.HitX, Is.Not.Null);
+            Assert.That(readyHit.Element.HitY, Is.Not.Null);
+
+            owner.IsEnabled = false;
+            window.Paint();
+            Assert.That(capture.Generation, Is.EqualTo(2));
+            TestingObservation disabled = ObservePart(window, partId);
+            Assert.That(disabled.Status, Is.EqualTo("ok"), disabled.Detail);
+            Assert.That(disabled.ControlState!.Enabled, Is.False);
+            Assert.That(disabled.ControlState.PointerCandidateEligible, Is.False);
+            TestingObservation disabledHit = ObserveHit(window, partId);
+            Assert.That(disabledHit.Status, Is.EqualTo("ok"), disabledHit.Detail);
+            Assert.That(disabledHit.Element!.HitX, Is.Null);
+            Assert.That(disabledHit.Element.HitY, Is.Null);
+            AssertPickerValue(timePicker, colourPicker, valueBefore);
+
+            owner.IsEnabled = true;
+            window.Paint();
+            Assert.That(capture.Generation, Is.EqualTo(3));
+            TestingObservation reenabled = ObservePart(window, partId);
+            Assert.That(reenabled.Status, Is.EqualTo("ok"), reenabled.Detail);
+            Assert.That(reenabled.ControlState!.Enabled, Is.True);
+            Assert.That(reenabled.ControlState.PointerCandidateEligible, Is.True);
+            TestingObservation reenabledHit = ObserveHit(window, partId);
+            Assert.That(reenabledHit.Status, Is.EqualTo("ok"), reenabledHit.Detail);
+            Assert.That(reenabledHit.Element!.HitX, Is.Not.Null);
+            Assert.That(reenabledHit.Element.HitY, Is.Not.Null);
+            AssertPickerValue(timePicker, colourPicker, valueBefore);
+
+            Assert.That(root.RemoveChild(owner), Is.True);
+            if (timePicker is not null)
+            {
+                window.Paint();
+                TestingObservation missing = ObservePart(window, partId);
+                Assert.That(missing.Status, Is.EqualTo("missing"), missing.Detail);
+            }
+            else
+            {
+                TestingObservation oldSlider = reenabled;
+                TestingControlState oldState = oldSlider.ControlState!;
+                Slider oldPart = UiNode.EnumerateAllElements(owner).OfType<Slider>().Single(slider => slider.Id == partId);
+                int currentValue = oldPart.Value;
+                var target = new TestingSliderActionTarget(oldState.Identity, oldState.Attachment,
+                    currentValue, currentValue == oldPart.Maximum ? currentValue - 1 : currentValue + 1);
+
+                replacementColourPicker = new ColourPicker(colourPicker!.SelectedColour) { Id = owner.Id };
+                replacementColourPicker.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Percentage(100));
+                replacementColourPicker.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(240));
+                replacementColourPicker.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(240));
+                replacementColourPicker.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(0));
+                replacementColourPicker.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(0));
+                replacementColourPicker.LocalStyle.Set(LayoutProperties.FlexShrink, 0d);
+                Slider replacementPart = replacementColourPicker.TestingRedChannel;
+                replacementPart.Id = partId;
+                root.AddChild(replacementColourPicker);
+                window.Paint();
+                TestingObservation replaced = window.ObserveForTesting("w",
+                    new TestingRequest(partId)
+                    {
+                        ControlStateProtocol = TestingProtocol.ControlStateProtocolName,
+                        SliderActionTarget = target
+                    }, CancellationToken.None);
+                Assert.That(replaced.Status, Is.EqualTo("ok"), replaced.Detail);
+                Assert.That(replaced.ControlState!.Identity, Is.Not.EqualTo(oldState.Identity));
+                Assert.That(replaced.ControlState.Attachment, Is.GreaterThan(0));
+                Assert.That(replaced.ControlState.SliderAction!.Status, Is.EqualTo("stale"));
+            }
+            AssertPickerValue(timePicker, colourPicker, valueBefore);
+        }
+        finally
+        {
+            if (window is { State: UiWindowState.Open }) window.RequestClose();
+            foreach (IDisposable attachment in attachments) attachment.Dispose();
+            window?.Dispose();
+            context.Dispose();
+            if (replacementColourPicker is { Parent: not null }) root.RemoveChild(replacementColourPicker);
+            replacementColourPicker?.Dispose();
+            if (owner.Parent is null && !owner.IsDisposed) owner.Dispose();
+            if (sample is IDisposable disposable) disposable.Dispose();
+            if (!root.IsDisposed) root.Dispose();
+        }
+
+        static TestingObservation ObservePart(UiWindow window, string id) => window.ObserveForTesting("w",
+            new TestingRequest(id) { ControlStateProtocol = TestingProtocol.ControlStateProtocolName },
+            CancellationToken.None);
+
+        static TestingObservation ObserveHit(UiWindow window, string id) => window.ObserveForTesting("w",
+            new TestingRequest(id), CancellationToken.None);
+
+        static void AssertPickerValue(TimePicker? time, ColourPicker? colour, object expected)
+        {
+            object actual = time is not null ? time.SelectedTime : colour!.SelectedColour;
+            Assert.That(actual, Is.EqualTo(expected), "Observing or disabling a private picker part must not change the whole picker value.");
+        }
+    }
+
     public static IEnumerable<TestCaseData> SplitPaneHostedSampleCases()
     {
         foreach (string backend in new[] { "Win32", "Wayland" })
@@ -160,8 +304,9 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
         double width = sampleType == "FileBrowserEmbeddingSample" ? 1000 : 960;
         const double height = 640;
         var capture = new CapturedFrameReceipt();
-        var context = new UiContext(new HostedTestNativeContext(width, height,
-                backend == "Win32" ? UiNativeTargetKind.Win32 : UiNativeTargetKind.Wayland),
+        var nativeContext = new HostedTestNativeContext(width, height,
+            backend == "Win32" ? UiNativeTargetKind.Win32 : UiNativeTargetKind.Wayland);
+        var context = new UiContext(nativeContext,
             new UiRendering(new HostedTestRenderFactory(capture)), new UiContextOptions(UiExitMode.Explicit));
         UiWindow? window = null;
         var attachments = new List<IDisposable>();
@@ -179,12 +324,12 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
             AssertCommittedSplitPanes(root, split, backend, sampleType);
 
             if (sampleType == "FileBrowserEmbeddingSample")
-                ExerciseFileBrowserEmbedding(sample, root, split, window);
+                ExerciseFileBrowserEmbedding(sample, root, split, window, nativeContext, capture);
             else
                 ExerciseRetainedTabTransfer(root, sample, split, window, emptyRightGroup, backend);
 
             window.Paint();
-            Assert.That(root.TryGetLayout(split, out LayoutBox finalSplit), Is.True);
+            Assert.That(root.TryGetLayoutBounds(split, out LayoutBox finalSplit), Is.True);
             Assert.That(finalSplit.BorderBox.Width, Is.GreaterThan(0));
             Assert.That(finalSplit.BorderBox.Height, Is.GreaterThan(0));
             window.RequestClose();
@@ -205,20 +350,111 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
             Assert.That(browserForDisposal.IsDisposed, Is.True, $"{backend} embedded browser survived root disposal.");
     }
 
+    [Test]
+    public void Hosted_combo_suggestions_continue_typing_and_commit_original_item_indices()
+    {
+        using var root = new UiRoot();
+        var combo = new ComboBox(["Alpha", "beta", "ALpine", "Alpha", "Gamma"])
+        {
+            SuggestionsEnabled = true
+        };
+        combo.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(240));
+        combo.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(36));
+        root.AddChild(combo);
+        var capture = new CapturedFrameReceipt();
+        var nativeContext = new HostedTestNativeContext(500, 240, UiNativeTargetKind.Win32);
+        var context = new UiContext(nativeContext,
+            new UiRendering(new HostedTestRenderFactory(capture)), new UiContextOptions(UiExitMode.Explicit));
+        UiWindow? window = null;
+        try
+        {
+            window = context.OpenWindow(UiContent.Automatic(root),
+                new UiWindowOptions("ComboBox suggestions", 500, 240, Frame: UiFrameMode.GubbDrawn));
+            window.Paint();
+            window.HandleInput(coordinator =>
+            {
+                coordinator.SetKeyboardFocus(true);
+                Assert.That(coordinator.SetKeyboardTarget(combo.Editor), Is.True);
+            });
+
+            window.HandleInput(coordinator => coordinator.InputText("Al"));
+            Assert.That(window.IsAccessibilityDropDownExpanded(combo), Is.True);
+            Assert.That(VisibleChoices(window, combo, [0, 2, 3]), Is.EqualTo(new[] { "Alpha", "ALpine", "Alpha" }));
+            Assert.That(window.TryGetAccessibilityDropDownChoice(combo, 1, out _, out _, out _, out _, out _, out _),
+                Is.False, "A filtered-out source index must not be mistaken for a visible ordinal.");
+
+            Assert.That(window.RouteDropDownText("p", repeat: false, UiKeyModifiers.None), Is.False,
+                "A printable key in suggestion mode must continue to the focused editor.");
+            window.HandleInput(coordinator => coordinator.InputText("p"));
+            Assert.That(combo.Editor.Text, Is.EqualTo("Alp"));
+            Assert.That(window.IsAccessibilityDropDownExpanded(combo), Is.True,
+                "Typing into the editor must replace the suggestion snapshot without closing the popup.");
+            Assert.That(VisibleChoices(window, combo, [0, 2, 3]), Is.EqualTo(new[] { "Alpha", "ALpine", "Alpha" }));
+
+            Assert.That(window.RouteDropDownKey(DropDownKey.Down, repeat: false, UiKeyModifiers.None), Is.True);
+            Assert.That(window.RouteDropDownKey(DropDownKey.Down, repeat: false, UiKeyModifiers.None), Is.True);
+            Assert.That(window.RouteDropDownKey(DropDownKey.Enter, repeat: false, UiKeyModifiers.None), Is.True);
+            Assert.That(combo.SelectedIndex, Is.EqualTo(3), "The duplicate caption must commit its original item index.");
+            Assert.That(combo.Text, Is.EqualTo("Alpha"));
+
+            window.HandleInput(_ => combo.Text = "missing");
+            Assert.That(combo.Text, Is.EqualTo("missing"));
+            Assert.That(combo.SelectedIndex, Is.EqualTo(-1));
+            Assert.That(window.IsAccessibilityDropDownExpanded(combo), Is.False,
+                "A no-match query keeps free text and opens no empty suggestion popup.");
+
+            window.HandleInput(_ => combo.Text = string.Empty);
+            Assert.That(window.IsAccessibilityDropDownExpanded(combo), Is.True);
+            Assert.That(VisibleChoices(window, combo, [0, 1, 2, 3, 4]), Is.EqualTo(new[] { "Alpha", "beta", "ALpine", "Alpha", "Gamma" }));
+            Assert.That(window.RouteDropDownKey(DropDownKey.Escape, repeat: false, UiKeyModifiers.None), Is.True);
+            Assert.That(combo.Text, Is.Empty);
+            Assert.That(combo.SelectedIndex, Is.EqualTo(-1));
+
+            Assert.That(window.RouteDropDownKey(DropDownKey.Down, repeat: false, UiKeyModifiers.Alt), Is.True,
+                "Alt+Down from the closed editor must explicitly open the full list.");
+            Assert.That(window.IsAccessibilityDropDownExpanded(combo), Is.True);
+            Assert.That(VisibleChoices(window, combo, [0, 1, 2, 3, 4]), Is.EqualTo(new[] { "Alpha", "beta", "ALpine", "Alpha", "Gamma" }));
+            Assert.That(window.RouteDropDownKey(DropDownKey.Escape, repeat: false, UiKeyModifiers.None), Is.True);
+
+            combo.SuggestionsEnabled = false;
+            window.HandleInput(coordinator => coordinator.InputText("b"));
+            Assert.That(combo.Text, Is.EqualTo("b"));
+            Assert.That(window.IsAccessibilityDropDownExpanded(combo), Is.False,
+                "Typing remains ordinary free text when suggestions are left opt-out.");
+        }
+        finally
+        {
+            if (window is { State: UiWindowState.Open }) window.RequestClose();
+            window?.Dispose();
+            context.Dispose();
+        }
+
+        static string[] VisibleChoices(UiWindow window, ComboBox combo, int[] originalIndices)
+        {
+            var captions = new string[originalIndices.Length];
+            for (int index = 0; index < originalIndices.Length; index++)
+            {
+                Assert.That(window.TryGetAccessibilityDropDownChoice(combo, originalIndices[index], out captions[index],
+                    out _, out _, out _, out _, out _), Is.True, $"Suggestion choice {index} was not current.");
+            }
+            return captions;
+        }
+    }
+
     private static void AssertCommittedSplitPanes(UiRoot root, SplitContainer split, string backend, string sampleType)
     {
-        Assert.That(root.TryGetLayout(split, out LayoutBox splitBox), Is.True,
+        Assert.That(root.TryGetLayoutBounds(split, out LayoutBox splitBox), Is.True,
             $"{backend} {sampleType} did not commit the SplitContainer bounds.");
         Assert.That(splitBox.BorderBox.Width, Is.GreaterThan(0));
         Assert.That(splitBox.BorderBox.Height, Is.GreaterThan(0));
-        Assert.That(root.TryGetLayout(split.FirstPane, out LayoutBox firstBox), Is.True,
+        Assert.That(root.TryGetLayoutBounds(split.FirstPane, out LayoutBox firstBox), Is.True,
             $"{backend} {sampleType} first pane has no committed bounds.");
-        Assert.That(root.TryGetLayout(split.SecondPane, out LayoutBox secondBox), Is.True,
+        Assert.That(root.TryGetLayoutBounds(split.SecondPane, out LayoutBox secondBox), Is.True,
             $"{backend} {sampleType} second pane has no committed bounds.");
         foreach ((UiElement pane, LayoutBox box, string side) in new[]
                  { (split.FirstPane, firstBox, "first"), (split.SecondPane, secondBox, "second") })
         {
-            Assert.That(pane.TryGetEffective(LayoutProperties.Display, out EffectiveStyle<LayoutDisplay> display), Is.True,
+            Assert.That(pane.TryGetEffectiveStyle(LayoutProperties.Display, out EffectiveStyle<LayoutDisplay> display), Is.True,
                 $"{backend} {sampleType} {side} pane has no resolved display.");
             Assert.That(display.Value, Is.EqualTo(LayoutDisplay.Block),
                 $"{backend} {sampleType} {side} pane did not resolve the compiled block-pane rule.");
@@ -237,20 +473,21 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
             $"{backend} {sampleType} horizontal split panes overlap or reversed their order.");
     }
 
-    private static void ExerciseFileBrowserEmbedding(object sample, UiRoot root, SplitContainer split, UiWindow window)
+    private static void ExerciseFileBrowserEmbedding(object sample, UiRoot root, SplitContainer split, UiWindow window,
+        HostedTestNativeContext nativeContext, CapturedFrameReceipt capture)
     {
         UiFileBrowser browser = UiNode.EnumerateAllElements(split.FirstPane).OfType<UiFileBrowser>().Single();
-        Assert.That(root.TryGetLayout(browser, out LayoutBox browserBox), Is.True,
+        Assert.That(root.TryGetLayoutBounds(browser, out LayoutBox browserBox), Is.True,
             "The embedded browser's percentage-sized layout did not commit.");
         Assert.That(browserBox.BorderBox.Width, Is.GreaterThan(0));
         Assert.That(browserBox.BorderBox.Height, Is.GreaterThan(0));
-        Assert.That(root.TryGetLayout(split.FirstPane, out LayoutBox firstPane), Is.True);
+        Assert.That(root.TryGetLayoutBounds(split.FirstPane, out LayoutBox firstPane), Is.True);
         AssertBoundsContained(browserBox.BorderBox, firstPane.BorderBox, "embedded browser");
         UiElement rightPanel = split.SecondPane.Children.OfType<UiElement>().Single();
-        Assert.That(root.TryGetLayout(rightPanel, out LayoutBox rightChild), Is.True);
+        Assert.That(root.TryGetLayoutBounds(rightPanel, out LayoutBox rightChild), Is.True);
         Assert.That(rightChild.BorderBox.Width, Is.GreaterThan(0));
         Assert.That(rightChild.BorderBox.Height, Is.GreaterThan(0));
-        Assert.That(root.TryGetLayout(split.SecondPane, out LayoutBox rightPane), Is.True);
+        Assert.That(root.TryGetLayoutBounds(split.SecondPane, out LayoutBox rightPane), Is.True);
         AssertBoundsContained(rightChild.BorderBox, rightPane.BorderBox, "file browser application pane");
 
         Button sibling = UiNode.EnumerateAllElements(split.SecondPane).OfType<Button>()
@@ -285,7 +522,181 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
         Assert.That(browser.Parent, Is.SameAs(split.FirstPane), "The sample's remount action must restore the browser to its pane.");
         Assert.That(mountButton.Caption, Is.EqualTo("Detach browser"));
         Assert.That(window.State, Is.EqualTo(UiWindowState.Open));
+
+        VerifyFileBrowserIcons(browser, window, nativeContext, capture);
     }
+
+    private static void VerifyFileBrowserIcons(UiFileBrowser browser, UiWindow window,
+        HostedTestNativeContext nativeContext, CapturedFrameReceipt capture)
+    {
+        var list = UiNode.EnumerateAllElements(browser).OfType<ListBox>().Single();
+        bool HasFixtureRows() => browser.CurrentRows.Any(row => row.Entry.Name == "nested folder") &&
+            browser.CurrentRows.Any(row => row.Entry.Name == "sample 01.txt") &&
+            browser.CurrentRows.Any(row => row.Entry.Name == "sample 02.md");
+        Assert.That(SpinWait.SpinUntil(() =>
+        {
+            nativeContext.DrainPostedCallbacks();
+            return HasFixtureRows();
+        }, TimeSpan.FromSeconds(5)), Is.True, "The mounted disposable directory did not publish its initial rows.");
+
+        var folderBefore = BrowserIcon(0x11, 0x22, 0x33);
+        var textBefore = BrowserIcon(0x44, 0x55, 0x66);
+        var markdownBefore = BrowserIcon(0x77, 0x88, 0x99);
+        ApplyAndAssertFileBrowserIcons(browser, list, folderBefore, textBefore, markdownBefore);
+        var oldText = browser.CurrentRows.Single(row => row.Entry.Name == "sample 01.txt");
+        Assert.That(list.TryGetAccessibilityRow(oldText.Row, out Button oldTextButton), Is.True);
+        window.Paint();
+        ButtonDrawing oldCapturedDrawing = (ButtonDrawing)(capture.ControlFor(oldTextButton).Drawing ??
+            throw new InvalidOperationException("The retained browser row has no captured drawing."));
+        Assert.That(oldCapturedDrawing.RowImage, Is.SameAs(textBefore));
+
+        bool refreshed = false;
+        Action onRowsChanged = () => refreshed = true;
+        browser.RowsChanged += onRowsChanged;
+        try
+        {
+            browser.Refresh();
+            Assert.That(SpinWait.SpinUntil(() =>
+            {
+                nativeContext.DrainPostedCallbacks();
+                return refreshed;
+            }, TimeSpan.FromSeconds(5)), Is.True, "The mounted browser did not publish its refreshed rows.");
+        }
+        finally { browser.RowsChanged -= onRowsChanged; }
+
+        var currentText = browser.CurrentRows.Single(row => row.Entry.Name == "sample 01.txt");
+        Assert.That(currentText.Row, Is.Not.SameAs(oldText.Row), "A completed refresh publishes a new row snapshot.");
+        var folderAfter = BrowserIcon(0xaa, 0xbb, 0xcc);
+        var textAfter = BrowserIcon(0xdd, 0xee, 0xff);
+        var markdownAfter = BrowserIcon(0x21, 0x43, 0x65);
+        browser.ApplyFolderIcon(folderAfter);
+        browser.ApplyFileIcon(".TXT", textAfter);
+        var currentFolder = browser.CurrentRows.Single(row => row.Entry.Name == "nested folder");
+        Assert.That(list.TryGetAccessibilityRow(currentFolder.Row, out Button currentFolderButton), Is.True);
+        Assert.That(currentFolderButton.ListRowImage, Is.SameAs(folderAfter));
+        Assert.That(list.TryGetAccessibilityRow(currentText.Row, out Button currentTextButton), Is.True);
+        Assert.That(currentTextButton.ListRowImage, Is.SameAs(textAfter));
+        Assert.That(oldCapturedDrawing.RowImage, Is.SameAs(textBefore),
+            "Direct icon application changes current rows without mutating an already captured drawing.");
+
+        ApplyAndAssertFileBrowserIcons(browser, list, folderAfter, textAfter, markdownAfter);
+        Assert.That(list.TryGetAccessibilityRow(currentText.Row, out currentTextButton), Is.True);
+        window.Paint();
+        ButtonDrawing currentCapturedDrawing = (ButtonDrawing)(capture.ControlFor(currentTextButton).Drawing ??
+            throw new InvalidOperationException("The refreshed browser row has no captured drawing."));
+        Assert.That(currentCapturedDrawing.RowImage, Is.SameAs(textAfter));
+        Assert.That(oldCapturedDrawing.RowImage, Is.SameAs(textBefore),
+            "A retained captured drawing keeps its original immutable file icon after refresh.");
+
+        string fixturePath = browser.CurrentDirectory
+            ?? throw new InvalidOperationException("The embedded browser has no current fixture directory.");
+        File.Move(Path.Combine(fixturePath, "sample 12.type01"), Path.Combine(fixturePath, "sample 12.tar.gz"));
+        browser.Refresh();
+        VerifyFileBrowserCriteria(browser, list, nativeContext);
+    }
+
+    private static void VerifyFileBrowserCriteria(UiFileBrowser browser, ListBox list,
+        HostedTestNativeContext nativeContext)
+    {
+        Assert.That(SpinWait.SpinUntil(() =>
+        {
+            nativeContext.DrainPostedCallbacks();
+            return browser.CurrentRows.Any(row => row.Entry.Name == "sample 12.tar.gz");
+        }, TimeSpan.FromSeconds(5)), Is.True, "The renamed compound-suffix fixture file was not published.");
+        string[] initialNames = CurrentNames();
+        Assert.That(initialNames, Does.Contain("nested folder"));
+        Assert.That(initialNames, Does.Contain("sample 01.txt"));
+        Assert.That(initialNames, Does.Contain("sample 02.md"));
+        Assert.That(initialNames, Does.Not.Contain("sample 12.type01"));
+
+        var callerExtensions = new List<string> { ".TXT" };
+        browser.SetFilterExtensions(callerExtensions);
+        callerExtensions[0] = ".md";
+        Assert.That(() => browser.SetFilterExtensions(["TXT"]), Throws.ArgumentException);
+        string[] textNames = ["nested folder", "sample 01.txt", "sample 04.txt", "sample 07.txt", "sample 10.txt"];
+        WaitForNames(textNames, "The copied .TXT filter must retain matching files and directories only.");
+        Assert.That(CurrentNames(), Is.EqualTo(Sorted(textNames)));
+
+        browser.SetNameQuery("SAMPLE");
+        string[] queriedTextNames = ["sample 01.txt", "sample 04.txt", "sample 07.txt", "sample 10.txt"];
+        WaitForNames(queriedTextNames, "The literal case-insensitive name query must filter matching files and directories.");
+        Assert.That(CurrentNames(), Is.EqualTo(Sorted(queriedTextNames)));
+
+        browser.SetNameQuery(string.Empty);
+        WaitForNames(textNames, "Clearing the name query must restore the suffix-filtered listing.");
+        ListItem selectedText = browser.CurrentRows.Single(row => row.Entry.Name == "sample 01.txt").Row;
+        list.SelectedItem = selectedText;
+        Assert.That(browser.SelectedEntry?.Name, Is.EqualTo("sample 01.txt"));
+
+        browser.SetFilterExtensions(Array.Empty<string>());
+        browser.SetNameQuery("02.md");
+        WaitForNames(["sample 02.md"], "The query applies to files after clearing the suffix filter.");
+        Assert.That(browser.SelectedEntry, Is.Null,
+            "Filtering out the selected file must clear the public single selection.");
+        Assert.That(list.SelectedItem, Is.Null);
+
+        browser.SetNameQuery(string.Empty);
+        WaitForNames(initialNames, "Clearing both criteria must restore the original listing.");
+        Assert.That(CurrentNames(), Is.EqualTo(initialNames));
+        Assert.That(browser.SelectedEntry, Is.Null,
+            "A cleared filter must not select a file that was selected before it was filtered out.");
+        Assert.That(list.SelectedItem, Is.Null);
+
+        var compoundExtensions = new List<string> { ".TAR.GZ" };
+        browser.SetFilterExtensions(compoundExtensions);
+        compoundExtensions[0] = ".md";
+        string[] compoundNames = ["nested folder", "sample 12.tar.gz"];
+        WaitForNames(compoundNames, "A copied case-insensitive compound suffix must retain its file and directories.");
+        Assert.That(CurrentNames(), Is.EqualTo(Sorted(compoundNames)));
+
+        browser.SetFilterExtensions(Array.Empty<string>());
+        WaitForNames(initialNames, "Clearing the compound suffix filter must restore the exact original listing.");
+        Assert.That(CurrentNames(), Is.EqualTo(initialNames));
+        Assert.That(browser.SelectedEntry, Is.Null,
+            "Clearing the compound suffix filter must not resurrect a previous selection.");
+        Assert.That(list.SelectedItem, Is.Null);
+
+        string[] CurrentNames() => Sorted(browser.CurrentRows.Select(row => row.Entry.Name));
+
+        void WaitForNames(IEnumerable<string> expected, string message)
+        {
+            string[] sortedExpected = Sorted(expected);
+            Assert.That(SpinWait.SpinUntil(() =>
+            {
+                nativeContext.DrainPostedCallbacks();
+                return CurrentNames().SequenceEqual(sortedExpected, StringComparer.Ordinal);
+            }, TimeSpan.FromSeconds(5)), Is.True, message);
+        }
+
+        static string[] Sorted(IEnumerable<string> names) => names.OrderBy(name => name, StringComparer.Ordinal).ToArray();
+    }
+
+    private static void ApplyAndAssertFileBrowserIcons(UiFileBrowser browser, ListBox list,
+        DecodedRasterImage folder, DecodedRasterImage text, DecodedRasterImage markdown)
+    {
+        browser.RefreshIcons(() => folder, extension => extension.ToLowerInvariant() switch
+        {
+            ".txt" => text,
+            ".md" => markdown,
+            _ => null
+        });
+        foreach ((ListItem item, FilePickerDirectoryEntry entry) in browser.CurrentRows)
+        {
+            Assert.That(list.TryGetAccessibilityRow(item, out Button row), Is.True);
+            DecodedRasterImage? expected = entry.IsDirectory ? folder : Path.GetExtension(entry.Name).ToLowerInvariant() switch
+            {
+                ".txt" => text,
+                ".md" => markdown,
+                _ => null
+            };
+            Assert.That(row.ListRowDecoration, Is.EqualTo(entry.IsDirectory
+                ? ListBoxRowDecorationKind.Folder : ListBoxRowDecorationKind.File));
+            Assert.That(row.ListRowImage, Is.SameAs(expected), entry.Name);
+        }
+    }
+
+    private static DecodedRasterImage BrowserIcon(byte red, byte green, byte blue) =>
+        new(1, 1, new byte[] { red, green, blue, 0xff });
 
     private static void ExerciseRetainedTabTransfer(UiRoot root, object sample, SplitContainer split, UiWindow window,
         bool emptyRightGroup, string backend)
@@ -295,10 +706,10 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
         Assert.That(split.FirstPane.Children, Does.Contain(left));
         Assert.That(split.SecondPane.Children, Does.Contain(right));
         Assert.That(left.SelectedIndex, Is.Zero);
-        Assert.That(root.TryGetLayout(left.GetPage(0), out LayoutBox pageBox), Is.True);
+        Assert.That(root.TryGetLayoutBounds(left.GetPage(0), out LayoutBox pageBox), Is.True);
         Assert.That(pageBox.BorderBox.Width, Is.GreaterThan(0));
         Assert.That(pageBox.BorderBox.Height, Is.GreaterThan(0));
-        Assert.That(root.TryGetLayout(split.FirstPane, out LayoutBox leftPane), Is.True);
+        Assert.That(root.TryGetLayoutBounds(split.FirstPane, out LayoutBox leftPane), Is.True);
         AssertBoundsContained(pageBox.BorderBox, leftPane.BorderBox, "retained tab page");
 
         TextEditor editor = UiNode.EnumerateAllElements(left.GetPage(0)).OfType<TextEditor>().Single();
@@ -319,10 +730,10 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
         Assert.That(editor.SelectionStart, Is.EqualTo(6));
         Assert.That(editor.SelectionLength, Is.EqualTo(4));
         window.Paint();
-        Assert.That(root.TryGetLayout(right.GetPage(right.PageCount - 1), out LayoutBox movedBounds), Is.True);
+        Assert.That(root.TryGetLayoutBounds(right.GetPage(right.PageCount - 1), out LayoutBox movedBounds), Is.True);
         Assert.That(movedBounds.BorderBox.Width, Is.GreaterThan(0));
         Assert.That(movedBounds.BorderBox.Height, Is.GreaterThan(0));
-        Assert.That(root.TryGetLayout(split.SecondPane, out LayoutBox rightPane), Is.True);
+        Assert.That(root.TryGetLayoutBounds(split.SecondPane, out LayoutBox rightPane), Is.True);
         AssertBoundsContained(movedBounds.BorderBox, rightPane.BorderBox, "transferred tab page");
 
         Assert.That(editor.HandleKey(EditorKey.Undo, shift: false, control: true), Is.True);
@@ -569,30 +980,66 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
         Assembly assembly = SampleAssembly(backend);
         object sample = CreateSample(assembly, "CombinedThemesFormSample");
         UiRoot root = (UiRoot)Get(sample, "Root");
+        TreeView tree = UiNode.EnumerateAllElements(root).OfType<TreeView>().Single(view => view.Id == "gallery-control-tree");
+        DropDownList themeSelect = UiNode.EnumerateAllElements(root).OfType<DropDownList>().Single(list => list.Id == "gallery-theme-select");
         TabView tabs = UiNode.EnumerateAllElements(root).OfType<TabView>().Single(view => view.Id == "combined-tabs");
-        Button themeButton = UiNode.EnumerateAllElements(root).OfType<Button>().Single(button => button.Id == "theme-switch-button");
-        string[] categoryKeys = ["essentials", "text", "data", "pickers", "layout", "display", "binding", "files"];
-        UiElement[] categoryPages = categoryKeys.Select(key => UiNode.EnumerateAllElements(root)
+        UiElement preview = UiNode.EnumerateAllElements(root).Single(element => element.Id == "combined-preview");
+        string[] controlKeys =
+        [
+            "button", "toggle-button", "check-box", "radio-button", "slider", "numeric-up-down", "domain-up-down",
+            "combo-box", "drop-down-list", "text-box", "text-editor", "tree-view", "list-box", "list-view", "data-grid",
+            "date-picker", "calendar", "time-picker", "colour-picker", "colour-field", "group-box", "split-container",
+            "expander", "tab-view", "scroll-panel", "scroll-bar", "progress-bar", "bar-chart", "rich-text-view",
+            "status-bar", "tool-bar", "link-label", "image", "property-grid", "label", "file-browser", "menus", "binding"
+        ];
+        TreeNode[] controlNodes = controlKeys.Select(key => tree.FindNode(key)
+            ?? throw new AssertionException($"The control TreeView has no node keyed '{key}'.")).ToArray();
+        UiElement[] controlPages = controlKeys.Select(key => UiNode.EnumerateAllElements(root)
             .Single(element => element.Id == $"gallery-page-{key}")).ToArray();
-        Button[] categoryButtons = categoryKeys.Select(key => UiNode.EnumerateAllElements(root).OfType<Button>()
-            .Single(button => button.Id == $"gallery-nav-{key}")).ToArray();
+        IEnumerable<TreeNode> EnumerateNodes(IEnumerable<TreeNode> nodes)
+        {
+            foreach (TreeNode node in nodes)
+            {
+                yield return node;
+                foreach (TreeNode child in EnumerateNodes(node.Nodes)) yield return child;
+            }
+        }
+        string[] actualKeys = EnumerateNodes(tree.Nodes).Where(node => node.Key is not null)
+            .Select(node => node.Key!).Order(StringComparer.Ordinal).ToArray();
+        Assert.That(actualKeys, Is.EqualTo(controlKeys.Order(StringComparer.Ordinal)), "The control TreeView must contain exactly the authored keyed entries.");
+        string[] actualPageIds = UiNode.EnumerateAllElements(root)
+            .Where(element => element.Id?.StartsWith("gallery-page-", StringComparison.Ordinal) == true)
+            .Select(element => element.Id!).Order(StringComparer.Ordinal).ToArray();
+        Assert.That(actualPageIds, Is.EqualTo(controlKeys.Select(key => $"gallery-page-{key}").Order(StringComparer.Ordinal)),
+            "The preview must contain one actual page per control key and no hidden category pages.");
         TextBox firstTabField = UiNode.EnumerateAllElements(root).OfType<TextBox>().Single(element => element.Id == "first-tab-field");
         TextBox secondTabField = UiNode.EnumerateAllElements(root).OfType<TextBox>().Single(element => element.Id == "second-tab-field");
         Slider firstTabSlider = UiNode.EnumerateAllElements(root).OfType<Slider>().Single(element => element.Id == "first-tab-slider");
-        string[] themeOrder = ["WinForms Light", "WinForms Dark", "Windows XP Blue", "Windows 7", "Custom", "Gubb", "Gubb Light", "Gubb Dark"];
-        (string Id, Type ControlType, FlexDirection Direction, string Category)[] compositeRoles =
+        Label previewTitle = UiNode.EnumerateAllElements(root).OfType<Label>().Single(label => label.Id == "gallery-preview-title");
+        string[] themeOrder = ["Gubb Light", "Gubb Dark", "Windows XP Blue", "Windows 7"];
+        RgbaColor[] previewBackgrounds =
         [
-            ("gallery-choice", typeof(ComboBox), FlexDirection.Row, "essentials"),
-            ("gallery-number", typeof(NumericUpDown), FlexDirection.Row, "essentials"),
-            ("gallery-domain", typeof(DomainUpDown), FlexDirection.Row, "essentials"),
-            ("gallery-date", typeof(DatePicker), FlexDirection.Row, "pickers"),
-            ("gallery-time", typeof(TimePicker), FlexDirection.Row, "pickers"),
-            ("gallery-colour-picker", typeof(ColourPicker), FlexDirection.Column, "pickers"),
-            ("gallery-scroll", typeof(ScrollPanel), FlexDirection.Row, "layout"),
-            ("gallery-file-browser", typeof(UiFileBrowser), FlexDirection.Column, "files")
+            new(0xf3, 0xf4, 0xf6, byte.MaxValue), new(0x20, 0x21, 0x24, byte.MaxValue),
+            new(0xec, 0xe9, 0xd8, byte.MaxValue), new(0xf0, 0xf0, 0xf0, byte.MaxValue)
         ];
-        double width = backend == "Win32" ? 960 : 800;
-        double height = backend == "Win32" ? 660 : 500;
+        StyleSheet[] themes =
+        [
+            SuppliedThemes.GubbLight, SuppliedThemes.GubbDark,
+            SuppliedThemes.WindowsXpBlue, SuppliedThemes.Windows7
+        ];
+        (string Key, string Id, Type ControlType, FlexDirection Direction)[] compositeRoles =
+        [
+            ("combo-box", "gallery-choice", typeof(ComboBox), FlexDirection.Row),
+            ("numeric-up-down", "gallery-number", typeof(NumericUpDown), FlexDirection.Row),
+            ("domain-up-down", "gallery-domain", typeof(DomainUpDown), FlexDirection.Row),
+            ("date-picker", "gallery-date", typeof(DatePicker), FlexDirection.Row),
+            ("time-picker", "gallery-time", typeof(TimePicker), FlexDirection.Row),
+            ("colour-picker", "gallery-colour-picker", typeof(ColourPicker), FlexDirection.Column),
+            ("scroll-panel", "gallery-scroll", typeof(ScrollPanel), FlexDirection.Row),
+            ("file-browser", "gallery-file-browser", typeof(UiFileBrowser), FlexDirection.Column)
+        ];
+        const double width = 1200;
+        const double height = 800;
         var capture = new CapturedFrameReceipt();
         var context = new UiContext(new HostedTestNativeContext(width, height,
                 backend == "Win32" ? UiNativeTargetKind.Win32 : UiNativeTargetKind.Wayland),
@@ -601,61 +1048,78 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
         var attachments = new List<IDisposable>();
         try
         {
-            Assert.That(Read(sample, "CurrentThemeName"), Is.EqualTo(themeOrder[0]));
+            Assert.That(Read(sample, "CurrentThemeName"), Is.EqualTo("Gubb Dark"));
+            Assert.That(themeSelect.Options.Select(option => option.Text), Is.EqualTo(themeOrder));
+            Assert.That(themeSelect.SelectedIndex, Is.EqualTo(1));
+            Assert.That(tree.SelectedNode?.Key, Is.EqualTo("button"), "The sample must start on its Button page.");
             StyleSheet initialTheme = root.ThemeStyleSheets.Single();
+            Assert.That(initialTheme, Is.SameAs(SuppliedThemes.GubbDark), "The preview starts with Gubb Dark.");
+            StyleSheet[] shellStyleSheets = root.StyleSheets.ToArray();
             window = context.OpenWindow(UiContent.Automatic(root), new UiWindowOptions(
                 $"Combined themes acceptance {backend}", width, height, Frame: UiFrameMode.GubbDrawn));
             AttachSample(sample, window, attachments);
+            window.SetFrameThemeStyleSheets([SuppliedThemes.GubbDark]);
             window.Paint();
             Assert.That(capture.Generation, Is.EqualTo(1));
             Assert.That(tabs.PageCount, Is.EqualTo(2));
-            Assert.That(capture.HasControlFrom(categoryPages[0]), Is.True,
-                $"{backend} initial Combined Themes capture did not publish the Essentials section.");
-            Assert.That(categoryPages[0].TryGetEffective(LayoutProperties.Display, out EffectiveStyle<LayoutDisplay> initialEssentialsDisplay), Is.True);
-            Assert.That(initialEssentialsDisplay.Value, Is.EqualTo(LayoutDisplay.Block));
-            foreach (int hiddenIndex in Enumerable.Range(1, categoryPages.Length - 1))
-            {
-                UiElement hiddenPage = categoryPages[hiddenIndex];
-                Assert.That(hiddenPage.TryGetEffective(LayoutProperties.Display, out EffectiveStyle<LayoutDisplay> initialHiddenDisplay), Is.True);
-                Assert.That(initialHiddenDisplay.Value, Is.EqualTo(LayoutDisplay.None),
-                    $"{backend} initial Combined Themes layout exposed {hiddenPage.Id} before navigation.");
-                Assert.That(capture.HasControlFrom(hiddenPage), Is.False,
-                    $"{backend} initial Combined Themes capture published hidden {hiddenPage.Id}.");
-            }
+            UiElement contentSlot = UiNode.EnumerateAllElements(root).Single(element => element.Id == "combined-content-slot");
+            ScrollPanel galleryScroll = UiNode.EnumerateAllElements(root).OfType<ScrollPanel>()
+                .Single(panel => panel.Id == "combined-scroll-panel");
+            Assert.That(root.TryGetLayoutBounds(contentSlot, out LayoutBox contentSlotBox), Is.True,
+                $"{backend} the preview content slot has no committed layout bounds at {width}x{height}.");
+            Assert.That(root.TryGetLayoutBounds(preview, out LayoutBox previewBox), Is.True,
+                $"{backend} the live preview has no committed layout bounds at {width}x{height}.");
+            Assert.That(root.TryGetLayoutBounds(galleryScroll, out LayoutBox scrollBox), Is.True,
+                $"{backend} the preview scroll panel has no committed layout bounds at {width}x{height}.");
+            Assert.That(previewBox.BorderBox.Width, Is.GreaterThan(0));
+            Assert.That(previewBox.BorderBox.Height, Is.GreaterThan(0));
+            Assert.That(scrollBox.BorderBox.Width, Is.GreaterThan(0));
+            Assert.That(scrollBox.BorderBox.Height, Is.GreaterThan(0));
+            AssertBoundsContained(previewBox.BorderBox, contentSlotBox.ContentBox, $"{backend} preview at {width}x{height}");
+            AssertBoundsContained(scrollBox.BorderBox, previewBox.ContentBox, $"{backend} preview scroll panel at {width}x{height}");
+            AssertGalleryControlPage(root, capture, controlKeys, controlPages, "button", $"{backend} initial");
             firstTabField.Text = "Managed first retained value";
             secondTabField.Text = "Managed second retained value";
             firstTabSlider.Value = firstTabSlider.Value < firstTabSlider.Maximum ? firstTabSlider.Value + 1 : firstTabSlider.Value - 1;
             int retainedSliderValue = firstTabSlider.Value;
 
-            for (int themeIndex = 0; themeIndex < themeOrder.Length; themeIndex++)
+            int[] themeIndices = [1, 0, 2, 3];
+            foreach (int themeIndex in themeIndices)
             {
                 Assert.That(Read(sample, "CurrentThemeName"), Is.EqualTo(themeOrder[themeIndex]),
-                    $"{backend} Combined Themes is not using the expected theme before category traversal.");
-                foreach (int categoryIndex in Enumerable.Range(0, categoryKeys.Length))
+                    $"{backend} preview is not using the selected theme before control traversal.");
+                Assert.That(themeSelect.SelectedIndex, Is.EqualTo(themeIndex));
+                Assert.That(root.ThemeStyleSheets.Single(), Is.SameAs(themes[themeIndex]),
+                    $"{backend} preview did not apply the selected supplied stylesheet.");
+                Assert.That(root.StyleSheets, Is.EqualTo(shellStyleSheets),
+                    $"{backend} theme selection changed the authored Gallery layout stylesheet.");
+                Assert.That(root.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> shellBackground), Is.True,
+                    $"{backend} Gallery window has no resolved background under {themeOrder[themeIndex]}.");
+                Assert.That(shellBackground.Value, Is.EqualTo(previewBackgrounds[themeIndex]),
+                    $"{backend} the selected theme was not applied to the whole Gallery window.");
+                Assert.That(((IReadOnlyList<StyleSheet>)Read(sample, "FrameThemeStyleSheets")).Single(), Is.SameAs(themes[themeIndex]),
+                    $"{backend} frame did not follow the selected Gallery theme.");
+                Assert.That(preview.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> previewBackground), Is.True,
+                    $"{backend} preview has no resolved background under {themeOrder[themeIndex]}.");
+                Assert.That(previewBackground.Value, Is.EqualTo(previewBackgrounds[themeIndex]),
+                    $"{backend} preview did not resolve the selected theme's surface colour.");
+                for (int controlIndex = 0; controlIndex < controlKeys.Length; controlIndex++)
                 {
-                    string category = categoryKeys[categoryIndex];
-                    categoryButtons[categoryIndex].DispatchClick();
+                    string key = controlKeys[controlIndex];
+                    tree.SelectedNode = controlNodes[controlIndex];
                     window.Paint();
-                    for (int sibling = 0; sibling < categoryPages.Length; sibling++)
-                    {
-                        UiElement siblingPage = categoryPages[sibling];
-                        Assert.That(siblingPage.TryGetEffective(LayoutProperties.Display, out EffectiveStyle<LayoutDisplay> display), Is.True,
-                            $"{backend} {themeOrder[themeIndex]} {category} has no published display for gallery-page-{categoryKeys[sibling]}.");
-                        Assert.That(display.Value, Is.EqualTo(sibling == categoryIndex ? LayoutDisplay.Block : LayoutDisplay.None),
-                            $"{backend} {themeOrder[themeIndex]} category {category} published the wrong visibility for gallery-page-{categoryKeys[sibling]}.");
-                    }
-                    UiElement selectedCategoryPage = categoryPages[categoryIndex];
-                    Assert.That(capture.HasControlFrom(selectedCategoryPage), Is.True,
-                        $"{backend} {themeOrder[themeIndex]} published no visible controls from category {category}.");
+                    Assert.That(tree.SelectedNode, Is.SameAs(controlNodes[controlIndex]),
+                        $"{backend} {themeOrder[themeIndex]} did not select the actual TreeNode for '{key}'.");
+                    Assert.That(previewTitle.Text, Is.EqualTo(controlNodes[controlIndex].Text),
+                        $"{backend} {themeOrder[themeIndex]} did not update the preview title for '{key}'.");
+                    AssertGalleryControlPage(root, capture, controlKeys, controlPages, key,
+                        $"{backend} {themeOrder[themeIndex]}");
 
-                    foreach (var role in compositeRoles.Where(candidate => candidate.Category == category))
+                    foreach (var role in compositeRoles.Where(candidate => candidate.Key == key))
                         AssertCombinedCompositeRole(root, role.Id, role.ControlType, role.Direction,
-                            $"{backend} {themeOrder[themeIndex]} category {category}");
-                    foreach (UiElement siblingPage in categoryPages.Where((_, index) => index != categoryIndex))
-                        Assert.That(capture.HasControlFrom(siblingPage), Is.False,
-                            $"{backend} {themeOrder[themeIndex]} published hidden sibling {siblingPage.Id}.");
+                            $"{backend} {themeOrder[themeIndex]} control {key}");
 
-                    if (category == "layout")
+                    if (key == "tab-view")
                     {
                         Assert.That(tabs.Headers.Count, Is.EqualTo(2));
                         for (int tabIndex = 0; tabIndex < 2; tabIndex++)
@@ -680,27 +1144,28 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
 
                 Assert.That(tabs.PageCount, Is.EqualTo(2), $"{backend} {themeOrder[themeIndex]} changed the retained Layout TabView page count.");
                 Assert.That(tabs.SelectedIndex, Is.Zero, $"{backend} {themeOrder[themeIndex]} changed the initially selected First tab.");
-
-                if (themeIndex == themeOrder.Length - 1) break;
-                themeButton.DispatchClick();
-                if (Read(sample, "CurrentThemeName") is "Follow OS") themeButton.DispatchClick();
-                Assert.That(Read(sample, "CurrentThemeName"), Is.EqualTo(themeOrder[themeIndex + 1]),
-                    $"{backend} theme action did not advance to the next requested theme.");
+                if (themeIndex != themeIndices[^1])
+                {
+                    int nextPosition = Array.IndexOf(themeIndices, themeIndex) + 1;
+                    themeSelect.SelectedIndex = themeIndices[nextPosition];
+                    window.Paint();
+                    Assert.That(Read(sample, "CurrentThemeName"), Is.EqualTo(themeOrder[themeIndices[nextPosition]]),
+                        $"{backend} theme selection did not apply its actual dropdown option.");
+                }
             }
 
-            themeButton.DispatchClick();
-            Assert.That(Read(sample, "CurrentThemeName"), Is.EqualTo(themeOrder[0]),
-                $"{backend} theme traversal did not return to WinForms Light.");
-            Assert.That(root.ThemeStyleSheets.Single(), Is.SameAs(initialTheme),
-                $"{backend} theme traversal did not restore its original supplied stylesheet.");
-            categoryButtons[Array.IndexOf(categoryKeys, "layout")].DispatchClick();
+            themeSelect.SelectedIndex = 1;
             window.Paint();
+            Assert.That(Read(sample, "CurrentThemeName"), Is.EqualTo("Gubb Dark"));
+            Assert.That(root.ThemeStyleSheets.Single(), Is.SameAs(initialTheme));
+            Assert.That(root.StyleSheets, Is.EqualTo(shellStyleSheets));
+            Assert.That(preview.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> restoredPreviewBackground), Is.True);
+            Assert.That(restoredPreviewBackground.Value, Is.EqualTo(previewBackgrounds[1]));
             Assert.That(tabs.SelectedIndex, Is.Zero);
             Assert.That(tabs.CommittedSelectedPage, Is.SameAs(tabs.GetPage(0)));
-            categoryButtons[0].DispatchClick();
+            tree.SelectedNode = controlNodes[0];
             window.Paint();
-            Assert.That(categoryPages[0].TryGetEffective(LayoutProperties.Display, out EffectiveStyle<LayoutDisplay> essentialsDisplay), Is.True);
-            Assert.That(essentialsDisplay.Value, Is.EqualTo(LayoutDisplay.Block));
+            AssertGalleryControlPage(root, capture, controlKeys, controlPages, "button", $"{backend} restored");
         }
         finally
         {
@@ -713,16 +1178,383 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
         }
     }
 
+    [TestCase("Win32")]
+    [TestCase("Wayland")]
+    public void Combined_themes_dialog_loads_accepts_cancels_and_closes_with_its_owner(string backend)
+    {
+        object sample = CreateSample(SampleAssembly(backend), "CombinedThemesFormSample");
+        UiRoot ownerRoot = (UiRoot)Get(sample, "Root");
+        UiNativeTargetKind targetKind = backend == "Win32" ? UiNativeTargetKind.Win32 : UiNativeTargetKind.Wayland;
+        var capture = new CapturedFrameReceipt();
+        using var context = new UiContext(new HostedTestNativeContext(1200, 800, targetKind),
+            new UiRendering(new HostedTestRenderFactory(capture)), new UiContextOptions(UiExitMode.Explicit));
+        var attachments = new List<IDisposable>();
+        UiWindow? owner = null;
+        UiWindow? child = null;
+        object? dialog = null;
+        UiRoot? dialogRoot = null;
+        try
+        {
+            owner = context.OpenWindow(UiContent.Automatic(ownerRoot), new UiWindowOptions(
+                $"Combined themes dialog acceptance {backend}", 1200, 800, Frame: UiFrameMode.GubbDrawn));
+            AttachSample(sample, owner, attachments);
+            IReadOnlyList<StyleSheet> frameStyles = (IReadOnlyList<StyleSheet>)Read(sample, "FrameThemeStyleSheets");
+            Assert.That(frameStyles, Has.Count.EqualTo(1));
+            Assert.That(frameStyles[0], Is.SameAs(SuppliedThemes.GubbDark));
+            owner.SetFrameThemeStyleSheets(frameStyles);
+            owner.Paint();
+            Assert.That(Read(sample, "CurrentThemeName"), Is.EqualTo("Gubb Dark"));
+
+            owner.Closing += (_, _) =>
+            {
+                if (child is not { State: UiWindowState.Open } || dialog is null) return;
+                sample.GetType().GetMethod("BeginClosing", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(sample, [dialog]);
+                dialog.GetType().GetMethod("RequestOwnerClose", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(dialog, null);
+            };
+
+            void OpenDialog()
+            {
+                object currentDialog = sample.GetType().GetMethod("CreateDialog", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(sample, null)!;
+                UiRoot currentRoot = (UiRoot)Get(currentDialog, "Root");
+                dialog = currentDialog;
+                dialogRoot = currentRoot;
+                UiWindow next = context.OpenWindow(UiContent.Automatic(currentRoot), new UiWindowOptions(
+                    $"Combined themes dialog {backend}", 800, 500, Owner: owner, Frame: UiFrameMode.GubbDrawn));
+                child = next;
+                next.SetFrameThemeStyleSheets((IReadOnlyList<StyleSheet>)Read(sample, "FrameThemeStyleSheets"));
+                next.Closing += (_, _) =>
+                {
+                    sample.GetType().GetMethod("BeginClosing", BindingFlags.Instance | BindingFlags.NonPublic)!
+                        .Invoke(sample, [currentDialog]);
+                    if (Read(currentDialog, "Outcome") is null)
+                    {
+                        Type outcomeKind = currentDialog.GetType().Assembly.GetType("Gubb.Playground.OwnedDialogSample+OutcomeKind", throwOnError: true)!;
+                        object userClosed = Enum.Parse(outcomeKind, owner!.State == UiWindowState.Closing ? "OwnerClosed" : "UserClosed");
+                        currentDialog.GetType().GetMethod("TryComplete", BindingFlags.Instance | BindingFlags.NonPublic)!
+                            .Invoke(currentDialog, [userClosed, null]);
+                    }
+                };
+                next.Closed += (_, _) =>
+                {
+                    object? outcome = Get(currentDialog, "Outcome");
+                    ((IDisposable)currentDialog).Dispose();
+                    if (outcome is not null)
+                        sample.GetType().GetMethod("Complete", BindingFlags.Instance | BindingFlags.NonPublic)!
+                            .Invoke(sample, [outcome, owner!.State == UiWindowState.Open]);
+                    child = null;
+                    dialog = null;
+                };
+                currentDialog.GetType().GetEvent("Completed", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .GetAddMethod(nonPublic: true)!.Invoke(currentDialog,
+                        [(Action)(() => { if (next.State == UiWindowState.Open) next.RequestClose(); })]);
+            }
+
+            RgbaColor darkBackground = new(0x20, 0x21, 0x24, byte.MaxValue);
+            RgbaColor lightBackground = new(0xf3, 0xf4, 0xf6, byte.MaxValue);
+            void AssertDialogTheme(UiRoot currentRoot, StyleSheet expectedTheme, RgbaColor expectedBackground)
+            {
+                Assert.That(currentRoot.ThemeStyleSheets, Is.EqualTo(new[] { expectedTheme }));
+                UiElement surface = UiNode.EnumerateAllElements(currentRoot).Single(element => element.Id == "gallery-dialog-root");
+                Assert.That(surface.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> background), Is.True);
+                Assert.That(background.Value, Is.EqualTo(expectedBackground));
+            }
+
+            OpenDialog();
+            child!.Paint();
+            UiRoot acceptedRoot = dialogRoot!;
+            object acceptedDialog = dialog!;
+            TextBox acceptedText = UiNode.EnumerateAllElements(acceptedRoot).OfType<TextBox>()
+                .Single(element => element.Id == "gallery-dialog-text");
+            Button accept = UiNode.EnumerateAllElements(acceptedRoot).OfType<Button>()
+                .Single(element => element.Id == "gallery-dialog-accept");
+            Button cancel = UiNode.EnumerateAllElements(acceptedRoot).OfType<Button>()
+                .Single(element => element.Id == "gallery-dialog-cancel");
+            Assert.That(acceptedText.Text, Is.EqualTo("A copied dialog result"));
+            AssertDialogTheme(acceptedRoot, SuppliedThemes.GubbDark, darkBackground);
+            DropDownList themeSelect = UiNode.EnumerateAllElements(ownerRoot).OfType<DropDownList>()
+                .Single(element => element.Id == "gallery-theme-select");
+            themeSelect.SelectedIndex = 0;
+            owner.Paint();
+            child.Paint();
+            Assert.That(ownerRoot.ThemeStyleSheets, Is.EqualTo(new[] { SuppliedThemes.GubbLight }));
+            Assert.That(Read(sample, "CurrentThemeName"), Is.EqualTo("Gubb Light"));
+            Assert.That(((IReadOnlyList<StyleSheet>)Read(sample, "FrameThemeStyleSheets")).Single(), Is.SameAs(SuppliedThemes.GubbLight));
+            AssertDialogTheme(acceptedRoot, SuppliedThemes.GubbDark, darkBackground);
+
+            const string acceptedValue = "Accepted from the control gallery";
+            acceptedText.Text = acceptedValue;
+            accept.DispatchClick();
+            object acceptedOutcome = Read(acceptedDialog, "Outcome")!;
+            Assert.That(Read(acceptedOutcome, "Kind").ToString(), Is.EqualTo("Accepted"));
+            Assert.That(Read(acceptedOutcome, "Value"), Is.EqualTo(acceptedValue));
+            Assert.That(child, Is.Null, "The completion callback must close and retire the child window.");
+            Assert.That(acceptedRoot.IsDisposed, Is.True);
+            Assert.That(((Label)UiNode.EnumerateAllElements(ownerRoot).Single(element => element.Id == "combined-status")).Text,
+                Is.EqualTo($"Dialog accepted: {acceptedValue}"));
+
+            OpenDialog();
+            child!.Paint();
+            UiRoot cancelledRoot = dialogRoot!;
+            object cancelledDialog = dialog!;
+            AssertDialogTheme(cancelledRoot, SuppliedThemes.GubbLight, lightBackground);
+            cancel = UiNode.EnumerateAllElements(cancelledRoot).OfType<Button>()
+                .Single(element => element.Id == "gallery-dialog-cancel");
+            cancel.DispatchClick();
+            object cancelledOutcome = Read(cancelledDialog, "Outcome")!;
+            Assert.That(Read(cancelledOutcome, "Kind").ToString(), Is.EqualTo("Cancelled"));
+            Assert.That(Read(cancelledOutcome, "Value"), Is.Null,
+                "Cancel must close without publishing an accepted text value.");
+            Assert.That(child, Is.Null);
+            Assert.That(cancelledRoot.IsDisposed, Is.True);
+            Assert.That(((Label)UiNode.EnumerateAllElements(ownerRoot).Single(element => element.Id == "combined-status")).Text,
+                Is.EqualTo("Dialog ended: Cancelled"));
+
+            OpenDialog();
+            child!.Paint();
+            UiRoot ownerCloseRoot = dialogRoot!;
+            object ownerCloseDialog = dialog!;
+            owner.RequestClose();
+            object ownerCloseOutcome = Read(ownerCloseDialog, "Outcome")!;
+            Assert.That(Read(ownerCloseOutcome, "Kind").ToString(), Is.EqualTo("OwnerClosed"));
+            Assert.That(Read(ownerCloseOutcome, "Value"), Is.Null);
+            Assert.That(child, Is.Null, "Closing the owner must close and retire its open dialog first.");
+            Assert.That(ownerCloseRoot.IsDisposed, Is.True);
+            Assert.That(owner.State, Is.EqualTo(UiWindowState.Closed));
+        }
+        finally
+        {
+            if (child is { State: UiWindowState.Open }) child.RequestClose();
+            if (owner is { State: UiWindowState.Open }) owner.RequestClose();
+            if (dialog is IDisposable unclosedDialog) unclosedDialog.Dispose();
+            foreach (IDisposable attachment in attachments) attachment.Dispose();
+            owner?.Dispose();
+            if (sample is IDisposable disposable) disposable.Dispose();
+            if (!ownerRoot.IsDisposed) ownerRoot.Dispose();
+        }
+        Assert.That(ownerRoot.IsDisposed, Is.True, $"{backend} gallery dialog owner root was not disposed.");
+    }
+
+    private static void AssertGalleryControlPage(UiRoot root, CapturedFrameReceipt capture,
+        string[] keys, UiElement[] pages, string selectedKey, string context)
+    {
+        Assert.That(pages.Length, Is.EqualTo(keys.Length));
+        for (int index = 0; index < keys.Length; index++)
+        {
+            UiElement page = pages[index];
+            Assert.That(page.Classes, Does.Contain("gallery-control-page"), $"{context} {page.Id} lost the shared page class.");
+            Assert.That(page.TryGetEffectiveStyle(LayoutProperties.Display, out EffectiveStyle<LayoutDisplay> display), Is.True,
+                $"{context} {page.Id} has no published display.");
+            Assert.That(display.Value, Is.EqualTo(keys[index] == selectedKey ? LayoutDisplay.Block : LayoutDisplay.None),
+                $"{context} exposed the wrong page for '{selectedKey}' at {page.Id}.");
+            if (keys[index] == selectedKey)
+            {
+                Assert.That(root.TryGetLayoutBounds(page, out LayoutBox pageBox), Is.True,
+                    $"{context} selected page {page.Id} has no committed bounds.");
+                Assert.That(pageBox.BorderBox.Width, Is.GreaterThan(0), $"{context} selected page {page.Id} has no width.");
+                Assert.That(pageBox.BorderBox.Height, Is.GreaterThan(0), $"{context} selected page {page.Id} has no height.");
+            }
+            Assert.That(capture.HasControlFrom(page), Is.EqualTo(keys[index] == selectedKey),
+                $"{context} captured the wrong page for '{selectedKey}' at {page.Id}.");
+        }
+        Assert.That(UiNode.EnumerateAllElements(root).Single(element => element.Id == $"gallery-page-{selectedKey}"),
+            Is.SameAs(pages[Array.IndexOf(keys, selectedKey)]));
+    }
+
+    [TestCase("Win32")]
+    [TestCase("Wayland")]
+    public void Tabs_themes_header_override_buttons_update_and_restore_effective_header_colours(string backend)
+    {
+        object sample = CreateSample(SampleAssembly(backend), "TabsThemesFormSample");
+        UiRoot root = (UiRoot)Get(sample, "Root");
+        TabView tabs = UiNode.EnumerateAllElements(root).OfType<TabView>().Single(view => view.Id == "tabs-theme-view");
+        TextBox firstField = UiNode.EnumerateAllElements(root).OfType<TextBox>()
+            .Single(field => field.Id == "tabs-general-preferences-field");
+        Button setOverride = UiNode.EnumerateAllElements(root).OfType<Button>()
+            .Single(button => button.Id == "tabs-set-header-override");
+        Button clearOverride = UiNode.EnumerateAllElements(root).OfType<Button>()
+            .Single(button => button.Id == "tabs-clear-header-override");
+        Button secondHeader = tabs.Headers[1];
+        UiElement[] originalPages = Enumerable.Range(0, tabs.PageCount).Select(tabs.GetPage).ToArray();
+        UiElement originalSelectedPage = originalPages[0];
+        const string retainedText = "Retained first-page text";
+        firstField.Text = retainedText;
+
+        double width = 800;
+        double height = 500;
+        var capture = new CapturedFrameReceipt();
+        UiNativeTargetKind targetKind = backend == "Win32" ? UiNativeTargetKind.Win32 : UiNativeTargetKind.Wayland;
+        using var context = new UiContext(new HostedTestNativeContext(width, height, targetKind),
+            new UiRendering(new HostedTestRenderFactory(capture)), new UiContextOptions(UiExitMode.Explicit));
+        UiWindow? window = null;
+        var attachments = new List<IDisposable>();
+        try
+        {
+            window = context.OpenWindow(UiContent.Automatic(root), new UiWindowOptions(
+                $"Tabs themes header colour acceptance {backend}", width, height, Frame: UiFrameMode.GubbDrawn));
+            AttachSample(sample, window, attachments);
+            window.Paint();
+            Assert.That(capture.Generation, Is.EqualTo(1));
+            Assert.That(tabs.SelectedIndex, Is.Zero);
+            Assert.That(tabs.CommittedSelectedPage, Is.SameAs(originalSelectedPage));
+            Assert.That(secondHeader.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> initialForeground), Is.True);
+            Assert.That(secondHeader.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> initialBackground), Is.True);
+            RgbColor originalForeground = initialForeground.Value;
+            RgbaColor? originalBackground = initialBackground.Value;
+
+            setOverride.DispatchClick();
+            window.Paint();
+            Assert.That(capture.Generation, Is.EqualTo(2));
+            Assert.That(secondHeader.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> overriddenForeground), Is.True);
+            Assert.That(overriddenForeground.Value, Is.EqualTo(new RgbColor(24, 57, 65)));
+            Assert.That(secondHeader.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> overriddenBackground), Is.True);
+            Assert.That(overriddenBackground.Value, Is.EqualTo(new RgbaColor(243, 201, 105, byte.MaxValue)));
+
+            clearOverride.DispatchClick();
+            window.Paint();
+            Assert.That(capture.Generation, Is.EqualTo(3));
+            Assert.That(secondHeader.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> restoredForeground), Is.True);
+            Assert.That(restoredForeground.Value, Is.EqualTo(originalForeground));
+            Assert.That(secondHeader.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> restoredBackground), Is.True);
+            Assert.That(restoredBackground.Value, Is.EqualTo(originalBackground));
+
+            Assert.That(tabs.SelectedIndex, Is.Zero);
+            Assert.That(tabs.CommittedSelectedPage, Is.SameAs(originalSelectedPage));
+            Assert.That(tabs.PageCount, Is.EqualTo(originalPages.Length));
+            for (int index = 0; index < originalPages.Length; index++)
+                Assert.That(tabs.GetPage(index), Is.SameAs(originalPages[index]), $"{backend} replaced page {index}.");
+            Assert.That(firstField.Text, Is.EqualTo(retainedText));
+        }
+        finally
+        {
+            if (window is { State: UiWindowState.Open }) window.RequestClose();
+            foreach (IDisposable attachment in attachments) attachment.Dispose();
+            window?.Dispose();
+            if (sample is IDisposable disposable) disposable.Dispose();
+            if (!root.IsDisposed) root.Dispose();
+        }
+        Assert.That(root.IsDisposed, Is.True, $"{backend} sample root was not disposed.");
+    }
+
+    [TestCase("Win32")]
+    [TestCase("Wayland")]
+    public void Tabs_themes_close_request_removes_exact_page_and_retains_first_page_state(string backend)
+    {
+        object sample = CreateSample(SampleAssembly(backend), "TabsThemesFormSample");
+        UiRoot root = (UiRoot)Get(sample, "Root");
+        TabView tabs = UiNode.EnumerateAllElements(root).OfType<TabView>().Single(view => view.Id == "tabs-theme-view");
+        TextBox firstField = UiNode.EnumerateAllElements(root).OfType<TextBox>()
+            .Single(field => field.Id == "tabs-general-preferences-field");
+        string[] expectedTitles =
+        [
+            "General preferences", "Build configuration", "Source control history", "Editor and formatting",
+            "Keyboard shortcuts", "Application appearance", "Files and directories", "Diagnostics and logging"
+        ];
+        string[] expectedPageIds =
+        [
+            "tabs-general-preferences", "tabs-build-configuration", "tabs-source-control-history-page",
+            "tabs-editor-formatting-page", "tabs-keyboard-shortcuts-page", "tabs-application-appearance-page",
+            "tabs-files-and-directories-page", "tabs-diagnostics-and-logging-page"
+        ];
+        UiElement[] originalPages = Enumerable.Range(0, tabs.PageCount).Select(tabs.GetPage).ToArray();
+        UiElement firstPage = originalPages[0];
+        UiElement removedPage = originalPages[1];
+        var closeRequests = new List<(UiElement Page, int Index)>();
+        tabs.PageCloseRequested += (_, args) => closeRequests.Add((args.Page, args.PageIndex));
+
+        double width = 800;
+        double height = 500;
+        var capture = new CapturedFrameReceipt();
+        UiNativeTargetKind targetKind = backend == "Win32" ? UiNativeTargetKind.Win32 : UiNativeTargetKind.Wayland;
+        using var context = new UiContext(new HostedTestNativeContext(width, height, targetKind),
+            new UiRendering(new HostedTestRenderFactory(capture)), new UiContextOptions(UiExitMode.Explicit));
+        UiWindow? window = null;
+        var attachments = new List<IDisposable>();
+        try
+        {
+            window = context.OpenWindow(UiContent.Automatic(root), new UiWindowOptions(
+                $"Tabs themes close acceptance {backend}", width, height, Frame: UiFrameMode.GubbDrawn));
+            AttachSample(sample, window, attachments);
+            window.Paint();
+            Assert.That(capture.Generation, Is.EqualTo(1));
+            Assert.That(tabs.PageCount, Is.EqualTo(8));
+            Assert.That(tabs.Headers.Select(header => header.Caption), Is.EqualTo(expectedTitles));
+            Assert.That(originalPages.Select(page => page.Id), Is.EqualTo(expectedPageIds));
+            Assert.That(tabs.SelectedIndex, Is.Zero);
+            Assert.That(tabs.CommittedSelectedPage, Is.SameAs(firstPage));
+
+            const string retainedText = "First page edit survives another page closing";
+            firstField.Text = retainedText;
+            Assert.That(firstField.Text, Is.EqualTo(retainedText));
+
+            Button closeButton = UiNode.EnumerateAllElements(tabs).OfType<Button>().Single(button =>
+                TabView.TryGetCloseButtonOwner(button, out TabView owner, out int index) &&
+                ReferenceEquals(owner, tabs) && index == 1);
+            Assert.That(TabView.TryGetCloseButtonOwner(closeButton, out TabView closeOwner, out int closeIndex), Is.True);
+            Assert.That(closeOwner, Is.SameAs(tabs));
+            Assert.That(closeIndex, Is.EqualTo(1));
+            Assert.That(tabs.GetPage(closeIndex), Is.SameAs(removedPage));
+            Assert.That(root.TryGetLayoutBounds(closeButton, out LayoutBox closeLayout), Is.True,
+                "The selected page's neighbour has an authored visible close button layout.");
+            ControlCoordinator coordinator = window.Coordinator
+                ?? throw new AssertionException("The actual sample window has no content coordinator.");
+            Assert.That(coordinator.TryGetDisplayPlacement(closeButton, out LogicalBounds closeBounds,
+                out LogicalBounds closeClip), Is.True,
+                "The close target must have current visible placement before the ordinary pointer gesture.");
+            LogicalBounds hit = closeBounds.Intersect(closeClip);
+            Assert.That(hit.Width, Is.GreaterThan(0));
+            Assert.That(hit.Height, Is.GreaterThan(0));
+            Assert.That(closeLayout.BorderBox.Intersect(closeClip).Width, Is.GreaterThan(0));
+            Assert.That(closeLayout.BorderBox.Intersect(closeClip).Height, Is.GreaterThan(0));
+            double x = hit.X + hit.Width / 2;
+            double y = hit.Y + hit.Height / 2;
+            Assert.That(coordinator.PointerPressed(x, y), Is.True,
+                "The close-button press must pass normal coordinator admission.");
+            coordinator.PointerReleased(x, y);
+
+            Assert.That(closeRequests, Has.Count.EqualTo(1));
+            Assert.That(closeRequests.Single(), Is.EqualTo((removedPage, 1)),
+                "The sample close handler raises one request for the exact page and original index.");
+            Assert.That(tabs.PageCount, Is.EqualTo(7));
+            Assert.That(Enumerable.Range(0, tabs.PageCount).Select(tabs.GetPage),
+                Is.EqualTo(originalPages.Where((_, index) => index != 1)));
+            Assert.That(tabs.SelectedIndex, Is.Zero);
+            Assert.That(tabs.CommittedSelectedPage, Is.SameAs(firstPage));
+            Assert.That(tabs.GetPage(0), Is.SameAs(firstPage));
+            Assert.That(firstField.IsDisposed, Is.False);
+            Assert.That(firstField.Text, Is.EqualTo(retainedText));
+            Assert.That(firstField.OwnerThreadId.HasValue, Is.True);
+            Assert.That(firstField.OwnerThreadId, Is.EqualTo(root.OwnerThreadId));
+            Assert.That(UiNode.EnumerateAllElements(firstPage), Does.Contain(firstField));
+        }
+        finally
+        {
+            if (window is { State: UiWindowState.Open }) window.RequestClose();
+            foreach (IDisposable attachment in attachments) attachment.Dispose();
+            window?.Dispose();
+            context.Dispose();
+            if (sample is IDisposable disposable) disposable.Dispose();
+            if (!root.IsDisposed) root.Dispose();
+        }
+        Assert.That(root.IsDisposed, Is.True, $"{backend} sample root was not disposed.");
+    }
+
     private static void AssertCombinedCompositeRole(UiRoot root, string id, Type expectedType, FlexDirection direction, string context)
     {
         UiElement control = UiNode.EnumerateAllElements(root).Single(element => element.Id == id);
         Assert.That(control, Is.TypeOf(expectedType), $"{context} {id} has the wrong prepared control type.");
-        Assert.That(control.TryGetEffective(LayoutProperties.Display, out EffectiveStyle<LayoutDisplay> display), Is.True,
+        Assert.That(control.TryGetEffectiveStyle(LayoutProperties.Display, out EffectiveStyle<LayoutDisplay> display), Is.True,
             $"{context} {id} has no published display style.");
         Assert.That(display.Value, Is.EqualTo(LayoutDisplay.Flex), $"{context} {id} lost its required flex display.");
-        Assert.That(control.TryGetEffective(LayoutProperties.Direction, out EffectiveStyle<FlexDirection> actualDirection), Is.True,
+        Assert.That(control.TryGetEffectiveStyle(LayoutProperties.Direction, out EffectiveStyle<FlexDirection> actualDirection), Is.True,
             $"{context} {id} has no published flex direction.");
         Assert.That(actualDirection.Value, Is.EqualTo(direction), $"{context} {id} lost its required flex direction.");
+        Assert.That(root.TryGetLayoutBounds(control, out LayoutBox bounds), Is.True,
+            $"{context} {id} has no committed layout bounds.");
+        Assert.That(bounds.BorderBox.Width, Is.GreaterThan(0), $"{context} {id} has no committed width.");
+        Assert.That(bounds.BorderBox.Height, Is.GreaterThan(0), $"{context} {id} has no committed height.");
     }
 
     private static object CreateWithBaseDirectory(Assembly assembly, string sampleType, string baseDirectory)
@@ -802,7 +1634,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
         var root = new UiRoot();
         try
         {
-            foreach (ControlPlacement placement in placements) root.Add(placement.Control);
+            foreach (ControlPlacement placement in placements) root.AddChild(placement.Control);
             return root;
         }
         catch
@@ -869,10 +1701,14 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
     private sealed class HostedTestNativeContext(double width, double height, UiNativeTargetKind targetKind) : IUiNativeContext
     {
         private long _nextWindow;
+        private HostedTestNativeWindow? OpenedWindow { get; set; }
+        internal void DrainPostedCallbacks() => OpenedWindow?.DrainPostedCallbacks();
         public void Open(IUiNativeWindowClient client)
         {
-            client.Initialise(new HostedTestNativeWindow(width, height, targetKind,
-                checked((nint)Interlocked.Increment(ref _nextWindow))));
+            var window = new HostedTestNativeWindow(width, height, targetKind,
+                checked((nint)Interlocked.Increment(ref _nextWindow)));
+            OpenedWindow = window;
+            client.Initialise(window);
             client.Show();
         }
         public void Run(IUiNativeLoopClient context) => throw new NotSupportedException("The acceptance fixture opens without starting a native loop.");
@@ -884,6 +1720,8 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
     private sealed class HostedTestNativeWindow(double width, double height, UiNativeTargetKind targetKind, nint windowId) : IUiNativeWindow
     {
         public WindowPostQueue Posts { get; } = new(() => true);
+        internal void DrainPostedCallbacks() => Posts.AcknowledgeWake(() =>
+            Posts.RunBatch(static callback => callback()));
         public UiNativeTarget Target { get; } = new(targetKind, 0, windowId);
         public UiGeometrySnapshot? ReadGeometry() => new(new WindowGeometry(new LogicalBounds(0, 0, width, height), 1),
             (uint)width, (uint)height, ContentPixelWidth: (uint)width, ContentPixelHeight: (uint)height);

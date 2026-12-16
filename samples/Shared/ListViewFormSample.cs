@@ -23,7 +23,7 @@ internal sealed class ListViewFormSample : IDisposable
         try
         {
             Root.SetStyleSheets([_prepared.StyleSheet]);
-            Root.Add(_prepared.Instance);
+            Root.AddChild(_prepared.Instance);
             var list = Find<ListView>("listview");
             list.LocalStyle.Clear(LayoutProperties.Width);
             list.CheckBoxes = true;

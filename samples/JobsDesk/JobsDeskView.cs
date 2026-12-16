@@ -45,9 +45,9 @@ internal sealed class JobsDeskView : IDisposable
                     ["remove-line"] = (_, _) => RemoveSelectedLine()
                 });
             _prepared = prepared;
-            _root.SetThemeStyleSheets([SuppliedThemes.WinFormsLight]);
+            _root.SetThemeStyleSheets([SuppliedThemes.GubbLight]);
             _root.SetStyleSheets([prepared.StyleSheet]);
-            _root.Add(prepared.Instance);
+            _root.AddChild(prepared.Instance);
 
             UiInstance ui = prepared.Instance;
             _customer = ui.Find<DropDownList>("customer")
@@ -91,7 +91,7 @@ internal sealed class JobsDeskView : IDisposable
 
     internal void MeasureViewportHeight()
     {
-        if (!_root.TryGetLayout(_lineSlot, out LayoutBox box)) return;
+        if (!_root.TryGetLayoutBounds(_lineSlot, out LayoutBox box)) return;
         double height = box.ContentBox.Height;
         if (!double.IsFinite(height)) return;
         _grid.SetAllocatedHeight(Math.Max(MinimumViewportHeight, height));
