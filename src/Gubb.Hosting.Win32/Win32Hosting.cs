@@ -1130,7 +1130,7 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
 
     public UiGeometrySnapshot? ReadGeometry()
     {
-        if (_hwnd == 0) { _window.ObserveNativeGeometry(null); return null; }
+        if (_hwnd == 0 || NativeMethods.IsIconic(_hwnd)) { _window.ObserveNativeGeometry(null); return null; }
         ReadClientSize();
         return CalculateGeometry();
     }
