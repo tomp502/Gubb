@@ -27,7 +27,7 @@
     <ProjectReference Include="..\..\tools\Gubb.UiPilot.Runner\Gubb.UiPilot.Runner.csproj" />
     <ProjectReference Include="..\..\samples\LiveDashboard\Gubb.LiveDashboard.csproj" />
     <ProjectReference Include="..\..\samples\Paint\Gubb.Paint.csproj" />
-    <ProjectReference Include="..\..\samples\Calculator\Gubb.Calculator.csproj" />
+    <ProjectReference Include="..\..\samples\Calculator\Gubb.Calculator.csproj" SetTargetFramework="TargetFramework=$(TargetFramework)" />
     <ProjectReference Include="..\..\samples\Calculator.Xaml\Gubb.Calculator.Xaml.csproj" />
     <ProjectReference Include="..\..\samples\QuoteForm.Mvvm\Gubb.QuoteForm.Mvvm.csproj" />
     <ProjectReference Include="..\..\samples\QuoteForm.Direct\Gubb.QuoteForm.Direct.csproj" />

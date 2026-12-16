@@ -308,14 +308,14 @@ public sealed class ScrollBarCoordinatorTests
         ScrollBar bar = fixture.Panel.VerticalScrollBar;
         Assert.That(bar.TryGetEffectiveStyle(StyleProperties.ScrollBarThumbWidth, out EffectiveStyle<double?> idleWidth), Is.True);
         Assert.That(idleWidth.Value, Is.EqualTo(6));
-        Assert.That(idleWidth.Source.Origin, Is.EqualTo(StyleOrigin.Theme));
+        Assert.That(idleWidth.Source.Origin, Is.EqualTo(StyleOrigin.Framework));
 
         LogicalBounds track = fixture.Track;
         fixture.Coordinator.PointerMoved(track.X + track.Width / 2, track.Y + 4);
         fixture.Coordinator.Update(ViewportBounds);
         Assert.That(bar.TryGetEffectiveStyle(StyleProperties.ScrollBarThumbWidth, out EffectiveStyle<double?> hoverWidth), Is.True);
         Assert.That(hoverWidth.Value, Is.EqualTo(10));
-        Assert.That(hoverWidth.Source.Origin, Is.EqualTo(StyleOrigin.Theme));
+        Assert.That(hoverWidth.Source.Origin, Is.EqualTo(StyleOrigin.Framework));
         Assert.That(bar.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> hoverColour), Is.True);
         Assert.That(hoverColour.Value, Is.EqualTo(new RgbColor(80, 107, 141)));
 
@@ -325,6 +325,7 @@ public sealed class ScrollBarCoordinatorTests
         fixture.Coordinator.Update(ViewportBounds);
         Assert.That(bar.TryGetEffectiveStyle(StyleProperties.ScrollBarThumbWidth, out EffectiveStyle<double?> activeWidth), Is.True);
         Assert.That(activeWidth.Value, Is.EqualTo(10));
+        Assert.That(activeWidth.Source.Origin, Is.EqualTo(StyleOrigin.Framework));
         Assert.That(bar.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> activeColour), Is.True);
         Assert.That(activeColour.Value, Is.EqualTo(new RgbColor(56, 87, 121)));
         fixture.Coordinator.PointerReleased(thumb.X + thumb.Width / 2, thumb.Y + thumb.Height / 2);
@@ -333,6 +334,7 @@ public sealed class ScrollBarCoordinatorTests
         fixture.Coordinator.Update(ViewportBounds);
         Assert.That(bar.TryGetEffectiveStyle(StyleProperties.ScrollBarThumbWidth, out EffectiveStyle<double?> disabledWidth), Is.True);
         Assert.That(disabledWidth.Value, Is.EqualTo(6));
+        Assert.That(disabledWidth.Source.Origin, Is.EqualTo(StyleOrigin.Framework));
         Assert.That(bar.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> disabledColour), Is.True);
         Assert.That(disabledColour.Value, Is.EqualTo(new RgbColor(183, 190, 200)));
 

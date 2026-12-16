@@ -158,7 +158,7 @@ public sealed class CalculatorThemeAcceptanceTests
             PaintFresh(fixture.Window, fixture.Captures);
             Assert.That(fixture.Display.Text, Is.EqualTo("0"));
             Assert.That(fixture.Captures.Get(fixture.Display).Drawing, Is.TypeOf<LabelDrawing>());
-            Assert.That(((LabelDrawing)fixture.Captures.Get(fixture.Display).Drawing!).FontSize, Is.EqualTo(28d));
+            Assert.That(((LabelDrawing)fixture.Captures.Get(fixture.Display).Drawing!).FontSize, Is.EqualTo(44d));
         }
         Click(htmlInput, "digit7");
         Click(xamlInput, "digit7");

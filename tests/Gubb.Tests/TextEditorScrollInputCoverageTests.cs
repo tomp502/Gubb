@@ -1039,7 +1039,8 @@ public sealed class TextEditorScrollInputCoverageTests
         Assert.That(placement.Width, Is.EqualTo(120));
         Assert.That(placement.Height, Is.EqualTo(32));
 
-        double downX = placement.X + textBox.TextInsetFor(placement.Width) + 2;
+        LogicalBounds content = coordinator.GetContentBounds(textBox);
+        double downX = content.X + textBox.TextInsetFor(content.Width) + 2;
         double y = placement.Y + 12;
         Assert.That(coordinator.PointerPressed(downX, y), Is.True);
         Assert.That(coordinator.HasMouseInteraction, Is.True);

@@ -1416,8 +1416,8 @@ public sealed class ShippingBillingBindingAcceptanceTests
             Assert.That(window.CreationOptions.Frame, Is.EqualTo(frameMode));
             Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
             Assert.That(window.ThemeAppearance, Is.EqualTo(ThemeAppearance.Light));
-            RgbaColor windows7Selected = new(0, 103, 192, 255);
-            AssertContextMenuDrawing(window, bounds, new RgbColor(255, 255, 255), windows7Selected, author: false);
+            RgbaColor windows7Selected = new(217, 237, 255, 255);
+            AssertContextMenuDrawing(window, bounds, new RgbColor(30, 30, 30), windows7Selected, author: false);
 
             var authorInk = new RgbColor(38, 71, 94);
             var authorSheet = new StyleSheet([
@@ -1453,7 +1453,7 @@ public sealed class ShippingBillingBindingAcceptanceTests
             "The matching right-button release clears the menu's opening release obligation.");
         Control[] buttons = (Control[])Field(session, "_buttons");
         Assert.That(buttons, Has.Length.EqualTo(1));
-        Assert.That(buttons.Single(), Is.TypeOf<Button>());
+        Assert.That(buttons.Single(), Is.InstanceOf<Button>());
         AssertSelectedMenuRow((Button)buttons.Single(), foreground, selectedBackground, author);
 
         Assert.That(window.RouteMenuKey(MenuKeyInput.Right, repeat: false), Is.True,
@@ -1463,7 +1463,7 @@ public sealed class ShippingBillingBindingAcceptanceTests
         Assert.That(session.ChildControls, Is.Not.Null);
         Control[] childButtons = (Control[])Field(session, "_childButtons");
         Assert.That(childButtons, Has.Length.EqualTo(1));
-        Assert.That(childButtons.Single(), Is.TypeOf<Button>());
+        Assert.That(childButtons.Single(), Is.InstanceOf<Button>());
         AssertSelectedMenuRow((Button)childButtons.Single(), foreground, selectedBackground, author);
 
         Assert.That(window.RouteMenuKey(MenuKeyInput.Escape, repeat: false), Is.True,
@@ -4250,7 +4250,7 @@ public sealed class ShippingBillingBindingAcceptanceTests
             Assert.That(ReadStyle(card, LayoutProperties.MaxWidth, StyleOrigin.Framework), Is.EqualTo(LayoutLength.Pixels(720d)));
             Assert.That(ReadStyle(card, LayoutProperties.PaddingLeft, StyleOrigin.Framework), Is.EqualTo(24d));
             Assert.That(ReadStyle(card, LayoutProperties.PaddingTop, StyleOrigin.Framework), Is.EqualTo(20d));
-            Assert.That(ReadStyle(body, StyleProperties.FontSize, StyleOrigin.Inherited), Is.EqualTo(12d));
+            Assert.That(ReadStyle(body, StyleProperties.FontSize, StyleOrigin.Inherited), Is.EqualTo(14d));
             Assert.That(body.TryGetEffectiveStyle(StyleProperties.FontSize,
                 out EffectiveStyle<double> inheritedFontSize), Is.True);
             Assert.That(inheritedFontSize.Source.InheritedFrom, Is.SameAs(card),

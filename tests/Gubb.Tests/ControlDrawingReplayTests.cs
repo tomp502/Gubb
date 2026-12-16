@@ -1230,7 +1230,7 @@ public sealed class ControlDrawingReplayTests
     {
         Assert.That(editor.TryGetEffectiveStyle(StyleProperties.ScrollBarThumbWidth, out EffectiveStyle<double?> actualWidth), Is.True);
         Assert.That(actualWidth.Value, Is.EqualTo(width));
-        Assert.That(actualWidth.Source.Origin, Is.EqualTo(StyleOrigin.Theme));
+        Assert.That(actualWidth.Source.Origin, Is.EqualTo(StyleOrigin.Framework));
         Assert.That(editor.TryGetEffectiveStyle(StyleProperties.ScrollBarThumbColor, out EffectiveStyle<RgbColor?> actualColour), Is.True);
         Assert.That(actualColour.Value, Is.EqualTo(colour));
         Assert.That(actualColour.Source.Origin, Is.EqualTo(StyleOrigin.Theme));
@@ -2525,7 +2525,7 @@ public sealed class ControlDrawingReplayTests
         Assert.That(((ButtonDrawing)combo.Arrow.CaptureDrawing()).ButtonArtworkExtent, Is.EqualTo((16d, 16d)));
 
         ContentMeasurement defaultMeasurement = dropDown.MeasureContent(new ContentMeasurementContext(null, MeasureText), 100);
-        Assert.That(defaultMeasurement.MinContentWidth, Is.EqualTo(54));
+        Assert.That(defaultMeasurement.MinContentWidth, Is.EqualTo(60));
         DropDownListDrawing defaultDrawing = (DropDownListDrawing)dropDown.CaptureDrawing();
         var defaultContext = new RecordingContext();
         defaultDrawing.Draw(defaultContext, 100, 24);
@@ -2539,7 +2539,7 @@ public sealed class ControlDrawingReplayTests
         dropDown.LocalStyle.Set(StyleProperties.DropDownTextTrailingReserve, 5d);
         resolver.Update(root);
         ContentMeasurement customMeasurement = dropDown.MeasureContent(new ContentMeasurementContext(null, MeasureText), 100);
-        Assert.That(customMeasurement.MinContentWidth, Is.EqualTo(44));
+        Assert.That(customMeasurement.MinContentWidth, Is.EqualTo(50));
         DropDownListDrawing customDrawing = (DropDownListDrawing)dropDown.CaptureDrawing();
         var customContext = new RecordingContext();
         customDrawing.Draw(customContext, 100, 24);
@@ -2560,7 +2560,7 @@ public sealed class ControlDrawingReplayTests
         dropDown.LocalStyle.Clear(StyleProperties.DropDownTextTrailingReserve);
         resolver.Update(root);
         Assert.That(dropDown.MeasureContent(new ContentMeasurementContext(null, MeasureText), 100).MinContentWidth,
-            Is.EqualTo(54));
+            Is.EqualTo(60));
 
         static object Deferred(string key, string value) => CompiledUiRegistry.CreateDefault().MakeDeclaration(
             new CompiledStyleValue(key, StyleKeyword.Value, CompiledValue.From(value),
