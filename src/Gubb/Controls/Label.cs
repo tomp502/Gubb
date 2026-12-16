@@ -534,9 +534,15 @@ public class Label : Control
         VerifyOwnerThread();
         string text = GetPlainTextContent();
         double fontSize = EffectiveFontSize;
-        PreparedTextLayout? prepared = PrepareLayoutContent(context, availableWidth, text, fontSize);
         WhiteSpaceMode whiteSpace = EffectiveWhiteSpace;
         OverflowWrapMode overflowWrap = EffectiveOverflowWrap;
+        bool intrinsicNormalWrap = context.IsIntrinsicWidthRequest &&
+            whiteSpace == WhiteSpaceMode.Normal && overflowWrap == OverflowWrapMode.Normal;
+        if (intrinsicNormalWrap)
+            ValidatePlainLabelAdmission(text, fontSize);
+        PreparedTextLayout? prepared = intrinsicNormalWrap
+            ? null
+            : PrepareLayoutContent(context, availableWidth, text, fontSize);
         TextContentMetrics metrics;
         if (whiteSpace == WhiteSpaceMode.NoWrap)
         {
