@@ -20,7 +20,7 @@ internal static class CheckMarkerGeometry
     internal static LogicalBounds Bounds(LogicalBounds contentBounds)
     {
         double side = Math.Min(20, Math.Max(0, Math.Min(contentBounds.Width, contentBounds.Height)));
-        return new LogicalBounds(contentBounds.X, contentBounds.Y, side, side);
+        return new LogicalBounds(contentBounds.X, contentBounds.Y + (contentBounds.Height - side) / 2, side, side);
     }
 
     internal static double SlotWidth(double contentWidth) => Math.Min(24, Math.Max(0, contentWidth));

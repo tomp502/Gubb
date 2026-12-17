@@ -3651,7 +3651,6 @@ public sealed partial class UiWindow : IDisposable
         using var trace = UiBenchmarkTrace.Begin(_benchmarkTraceIdentity, "input.dispatch");
         using var operation = EnterOperation();
         if (_state != UiWindowState.Open || _coordinator is null || _geometry is null) return;
-        if (_state != UiWindowState.Open) return;
         try
         {
             ControlCoordinator coordinator = _coordinator;
