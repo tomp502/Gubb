@@ -879,7 +879,7 @@ public sealed class StatusBarTransitionClockTests
             Assert.That(list.TryGetAccessibilityRow(fileRow.Row, out Button fileButton), Is.True);
             Assert.That(native.SessionCreateCount, Is.EqualTo(1));
             Assert.That(native.Session.FileCallbacks, Has.Count.EqualTo(1));
-            Assert.That(fileButton.ListRowImage, Is.Null);
+            Assert.That(((ListBox.DecoratedRowButton)fileButton).RowImage, Is.Null);
             int rowsBeforeClose = rowsChanged;
 
             fixture.Window.RequestClose();
@@ -897,7 +897,7 @@ public sealed class StatusBarTransitionClockTests
             Assert.That(native.SessionCreateCount, Is.EqualTo(1));
             Assert.That(native.Session.DisposeCount, Is.EqualTo(1));
             Assert.That(rowsChanged, Is.EqualTo(rowsBeforeClose));
-            Assert.That(fileButton.ListRowImage, Is.Null,
+            Assert.That(((ListBox.DecoratedRowButton)fileButton).RowImage, Is.Null,
                 "A callback retained by the retired native session must not update its former row.");
         }
         finally

@@ -656,6 +656,7 @@ public sealed class UiPreview : Control, IControlPointerGestureTarget
     {
         Type type = origin.GetType();
         return type == typeof(Label) || type == typeof(Rectangle) || type == typeof(Button) ||
+            type == typeof(ListBox.DecoratedRowButton) ||
             type == typeof(ToggleButton) || type == typeof(LinkLabel) || type == typeof(DropDownList) ||
             type == typeof(CheckBox) || type == typeof(RadioButton) || type == typeof(Slider) ||
             type == typeof(TextBox) || type == typeof(TextEditor) || type == typeof(ProgressBar) ||
@@ -674,9 +675,10 @@ public sealed class UiPreview : Control, IControlPointerGestureTarget
         RoundedOutlineDrawing => true,
         TreeViewBranchGuidesDrawing guides => guides.Cores is LogicalBounds[] && guides.Halos is LogicalBounds[],
         ImageDrawing image => image.Source is null || IsImmutableCapturedIcon(image.Source.Value),
-        ButtonDrawing button => (button.RowImage is null || button.RowImage is DecodedRasterImage) &&
-            (button.Icon is null || IsImmutableCapturedIcon(button.Icon.Value)) &&
-            (button.RowFallbackImage is null || IsImmutableCapturedIcon(button.RowFallbackImage.Value)) &&
+        ButtonDrawing button => (button.Icon is null || IsImmutableCapturedIcon(button.Icon.Value)) &&
+            (button.LeadingArtwork is not { } leadingArtwork ||
+                (leadingArtwork.Image is null || leadingArtwork.Image is DecodedRasterImage) &&
+                (leadingArtwork.FallbackImage is null || IsImmutableCapturedIcon(leadingArtwork.FallbackImage.Value))) &&
             (button.ButtonArtworkImage is null || IsImmutableCapturedIcon(button.ButtonArtworkImage.Value)) &&
             (button.ChoiceArtwork?.MarkImage is null || IsImmutableCapturedIcon(button.ChoiceArtwork.Value.MarkImage.Value)),
         ToggleButtonDrawing => true,

@@ -13,7 +13,6 @@ public class Button : Control
 {
     internal override string TestingControlKind => "Button";
     internal override bool CanDrawFocusOutline => true;
-    private readonly record struct ListBoxRowMetrics(double IconLeading, double IconSize, double TextOffset);
     private readonly record struct OwnedInputPressAdmission(UiElement Owner, object Receipt);
 
     internal const string ButtonArtworkRoleClassName = "gubb-button-artwork-role";
@@ -36,26 +35,6 @@ public class Button : Control
             contribution.Add(FrameworkStyleDefaults.IconSlotWidth);
             contribution.Add(FrameworkStyleDefaults.IconSlotHeight);
         }
-        if (ListRowDecoration is { } rowDecoration)
-        {
-            contribution.Discover(StyleProperties.ListBoxFileImage);
-            contribution.Discover(StyleProperties.ListBoxFolderImage);
-            contribution.Discover(StyleProperties.ListBoxRowIconLeading);
-            contribution.Discover(StyleProperties.ListBoxRowIconSize);
-            contribution.Discover(StyleProperties.ListBoxRowTextOffset);
-            contribution.Add(FrameworkStyleDefaults.ListBoxRowIconLeading);
-            contribution.Add(FrameworkStyleDefaults.ListBoxRowIconSize);
-            contribution.Add(FrameworkStyleDefaults.ListBoxRowTextOffset);
-            contribution.Add(FrameworkStyleDefaults.ListBoxRowTextAlignment);
-            contribution.Add(FrameworkStyleDefaults.ListBoxRowAppearance);
-            contribution.Add(FrameworkStyleDefaults.ListBoxRowBorderRadius);
-            contribution.Add(FrameworkStyleDefaults.ListBoxRowDecorationPaddingTop);
-            contribution.Add(FrameworkStyleDefaults.ListBoxRowDecorationPaddingBottom);
-            contribution.Add(FrameworkStyleDefaults.ListBoxRowDecorationMarginTop);
-            contribution.Add(FrameworkStyleDefaults.ListBoxRowDecorationMarginBottom);
-            contribution.Add(rowDecoration == ListBoxRowDecorationKind.File
-                ? FrameworkStyleDefaults.ListBoxFileImage : FrameworkStyleDefaults.ListBoxFolderImage);
-        }
         if (CheckState is not null) contribution.Add(FrameworkStyleDefaults.CheckBoxCheckedMarkImage);
         return false;
     }
@@ -74,7 +53,6 @@ public class Button : Control
     internal const string ThemeFaceClassName = "gubb-button-face";
     internal const string MenuBarHeaderClassName = "gubb-menu-bar-header";
     internal const string MenuBarHeaderOpenClassName = "gubb-menu-bar-header-open";
-    internal const string FileChooserRowClassName = "gubb-file-chooser-row";
     internal bool? CheckState { get; set; }
     internal bool IsTreeDisclosure { get; set; }
     internal bool UseButtonArtworkSlot { get; set; }
@@ -474,20 +452,6 @@ public class Button : Control
         if (CollectionOwner is { IsDisposed: false } owner && owner.OwnsInputPart(this))
             owner.NotifyPartFocusChanged(this, focused);
     }
-    internal DecodedRasterImage? ListRowImage { get; private set; }
-    internal ListBoxRowDecorationKind? ListRowDecoration { get; private set; }
-    private bool UsesPublicIcon => _icon is not null && ListRowDecoration is null && !IsTreeDisclosure;
-
-    internal void SetListRowDecoration(DecodedRasterImage? image, ListBoxRowDecorationKind kind)
-    {
-        VerifyOwnerThread();
-        bool firstRoleAssignment = ListRowDecoration is null;
-        if (ReferenceEquals(ListRowImage, image) && ListRowDecoration == kind) return;
-        ListRowImage = image;
-        ListRowDecoration = kind;
-        NotifyChanged(firstRoleAssignment ? UiChangeKind.Style | UiChangeKind.Layout : UiChangeKind.Paint);
-    }
-
     internal bool IsMenuBarHeaderRole { get { VerifyOwnerThread(); return _menuBarHeaderRole; } }
     internal bool IsMenuBarHeaderOpen { get { VerifyOwnerThread(); return _menuBarHeaderOpen; } }
 
@@ -497,22 +461,7 @@ public class Button : Control
         return className == ThemeFaceClassName ? _frameworkThemeFace && !_menuBarHeaderRole :
             className == DefaultActionClassName ? _frameworkDefaultActionCue :
             className == MenuBarHeaderClassName ? _menuBarHeaderRole :
-            className == MenuBarHeaderOpenClassName ? _menuBarHeaderRole && _menuBarHeaderOpen :
-            className == FileChooserRowClassName && ListRowDecoration is not null;
-    }
-
-    internal override RgbColor? CaptureFocusOutlineFarEdge()
-    {
-        if (ListRowDecoration is null || Effective(StyleProperties.Appearance) != ControlAppearance.None ||
-            Effective(StyleProperties.Outline) is not { Width: > 0 } || Effective(StyleProperties.OutlineOffset) >= 0 ||
-            !TryGetEffectiveStyle(StyleProperties.FileChooserRowFarEdgeColor, out EffectiveStyle<RgbColor?> farEdge) ||
-            farEdge.Value is not { } colour ||
-            DrawingStyleCapture.IsAuthored(this, StyleProperties.Outline) &&
-            !DrawingStyleCapture.IsAuthored(this, StyleProperties.FileChooserRowFarEdgeColor)) return null;
-        return colour;
-
-        T Effective<T>(StyleProperty<T> property) =>
-            TryGetEffectiveStyle(property, out EffectiveStyle<T> value) ? value.Value : property.InitialValue;
+            className == MenuBarHeaderOpenClassName ? _menuBarHeaderRole && _menuBarHeaderOpen : false;
     }
 
     internal override UiElement? ResolveLogicalFocusOwner()
@@ -1079,15 +1028,15 @@ public class Button : Control
     {
         VerifyOwnerThread();
         string caption = FirstLine(GetPlainTextContent());
-        bool usesIcon = UsesPublicIcon || _reserveIconSlot;
+        ButtonLeadingArtwork? leadingArtwork = GetLeadingArtwork(null);
+        bool usesIcon = (_icon is not null && !IsTreeDisclosure && leadingArtwork is null) || _reserveIconSlot;
         double fontSize = TryGetEffectiveStyle(StyleProperties.FontSize, out EffectiveStyle<double> font)
             ? font.Value : FrameworkFontSizeDeclaration.Value.Value;
         double iconSlotWidth = EffectiveIconSlotWidth;
         double iconSlotHeight = EffectiveIconSlotHeight;
         (double captionAdvance, double lineHeight) = MeasureFirstLine(context.MeasureText, caption,
             EffectiveFontFamily, fontSize, EffectiveFontWeight, "Button intrinsic sizing requires a text measurement provider.");
-        ListBoxRowMetrics? rowMetrics = ListRowDecoration is null ? null : EffectiveListBoxRowMetrics();
-        double contentWidth = rowMetrics is { } row
+        double contentWidth = leadingArtwork is { } row
             ? Math.Max(row.TextOffset + captionAdvance, row.IconLeading + row.IconSize)
             : captionAdvance + (usesIcon ? iconSlotWidth : 0);
         double width = contentWidth;
@@ -1095,10 +1044,10 @@ public class Button : Control
         {
             width += 24;
             return new ContentMeasurement(width, width, Math.Max(24, Math.Max(lineHeight,
-                rowMetrics is { } checkedRow ? checkedRow.IconSize : usesIcon ? iconSlotHeight : 0)));
+                leadingArtwork is { } checkedRow ? checkedRow.IconSize : usesIcon ? iconSlotHeight : 0)));
         }
         return new ContentMeasurement(width, width, Math.Max(lineHeight,
-            rowMetrics is { } measuredRow ? measuredRow.IconSize : usesIcon ? iconSlotHeight : 0));
+            leadingArtwork is { } measuredRow ? measuredRow.IconSize : usesIcon ? iconSlotHeight : 0));
     }
 
     internal override void ValidateLayoutContent()
@@ -1119,7 +1068,8 @@ public class Button : Control
         RgbaColor? background = TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> effectiveBackground)
             ? effectiveBackground.Value : GetUnresolvedFrameworkBackground();
         string caption = GetPlainTextContent();
-        CapturedIcon? icon = UsesPublicIcon ? _icon!.Capture(foreground) : null;
+        ButtonLeadingArtwork? leadingArtwork = GetLeadingArtwork(foreground);
+        CapturedIcon? icon = _icon is not null && !IsTreeDisclosure && leadingArtwork is null ? _icon.Capture(foreground) : null;
         bool reserveIconSlot = _reserveIconSlot || icon is not null;
         double iconSlotWidth = EffectiveIconSlotWidth;
         double iconSlotHeight = EffectiveIconSlotHeight;
@@ -1127,8 +1077,6 @@ public class Button : Control
             ? effectiveAlignment.Value : TextAlignment.Left;
         double? captionAdvance = !reserveIconSlot || alignment == TextAlignment.Left ? null : MeasureFirstLine(context.MeasureText, FirstLine(caption),
             EffectiveFontFamily, fontSize, EffectiveFontWeight, "Button icon drawing requires a text measurement provider.").Advance;
-        CapturedIcon? rowFallbackImage = null;
-        double rowIconLeading = 0, rowIconSize = 0, rowTextOffset = 0;
         CapturedIcon? buttonArtworkImage = null;
         bool hasButtonArtworkStyle = TryGetEffectiveStyle(StyleProperties.ButtonArtworkImage,
             out EffectiveStyle<CssArtworkImage?> buttonArtworkStyle);
@@ -1136,36 +1084,19 @@ public class Button : Control
             hasButtonArtworkStyle && buttonArtworkStyle.Source.Origin != StyleOrigin.Initial;
         if (usesButtonArtwork && hasButtonArtworkStyle && buttonArtworkStyle.Value is { } artwork)
             buttonArtworkImage = artwork.Capture(foreground);
-        if (ListRowDecoration is { } rowDecoration)
-        {
-            StyleProperty<IconImage?> imageProperty = rowDecoration == ListBoxRowDecorationKind.File
-                ? StyleProperties.ListBoxFileImage : StyleProperties.ListBoxFolderImage;
-            if (TryGetEffectiveStyle(imageProperty, out EffectiveStyle<IconImage?> imageStyle) && imageStyle.Value is { } rowIcon)
-                rowFallbackImage = rowIcon.Capture(foreground);
-            ListBoxRowMetrics rowMetrics = EffectiveListBoxRowMetrics();
-            rowIconLeading = rowMetrics.IconLeading;
-            rowIconSize = rowMetrics.IconSize;
-            rowTextOffset = rowMetrics.TextOffset;
-        }
         return new ButtonDrawing(caption, foreground, fontSize,
             context.SeparateBlockDecoration ? null : background, EffectiveFontFamily,
             alignment, CheckState,
             EffectiveFontWeight,
-            ListRowImage, ListRowDecoration, icon, captionAdvance, reserveIconSlot,
+            icon, captionAdvance, reserveIconSlot,
             captureChoiceArtwork && CheckState.HasValue
                 ? DrawingStyleCapture.CaptureChoiceArtwork(this, explicitChoiceGeometry: false) : null,
             iconSlotWidth, iconSlotHeight,
-            rowFallbackImage, rowIconLeading, rowIconSize, rowTextOffset, buttonArtworkImage, usesButtonArtwork,
+            leadingArtwork, buttonArtworkImage, usesButtonArtwork,
             UseButtonArtworkSlot ? (iconSlotWidth, iconSlotHeight) : null);
     }
 
-    private ListBoxRowMetrics EffectiveListBoxRowMetrics() => new(
-        TryGetEffectiveStyle(StyleProperties.ListBoxRowIconLeading, out EffectiveStyle<double> leadingStyle)
-            ? leadingStyle.Value : FrameworkStyleDefaults.ListBoxRowIconLeading.Value.Value,
-        TryGetEffectiveStyle(StyleProperties.ListBoxRowIconSize, out EffectiveStyle<double> sizeStyle)
-            ? sizeStyle.Value : FrameworkStyleDefaults.ListBoxRowIconSize.Value.Value,
-        TryGetEffectiveStyle(StyleProperties.ListBoxRowTextOffset, out EffectiveStyle<double> textOffsetStyle)
-            ? textOffsetStyle.Value : FrameworkStyleDefaults.ListBoxRowTextOffset.Value.Value);
+    internal virtual ButtonLeadingArtwork? GetLeadingArtwork(RgbColor? foreground) => null;
 
     internal override (ControlDrawing Drawing, CapturedBoxDecoration? Decoration, RoundedBoxContour? RoundedClip)
         CaptureDragRepresentation(LogicalBounds bounds, TextContentMeasurer? measureText)
@@ -1250,8 +1181,6 @@ public class Button : Control
             _semanticNameOverride = null;
             _icon = null;
             _reserveIconSlot = false;
-            ListRowImage = null;
-            ListRowDecoration = null;
             CollectionOwner = null;
         }
     }

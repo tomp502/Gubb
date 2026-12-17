@@ -230,14 +230,16 @@ internal sealed record ImageDrawing(CapturedIcon? Source) : ControlDrawing
     }
 }
 
+internal readonly record struct ButtonLeadingArtwork(DecodedRasterImage? Image, CapturedIcon? FallbackImage,
+    double IconLeading, double IconSize, double TextOffset);
+
 internal sealed record ButtonDrawing(string Caption, RgbColor Foreground, double FontSize, RgbaColor? BackgroundColor,
     string? FontFamily = null, TextAlignment Alignment = TextAlignment.Left, bool? CheckState = null,
     FontWeight Weight = FontWeight.Normal,
-    DecodedRasterImage? RowImage = null, ListBoxRowDecorationKind? RowDecoration = null,
     CapturedIcon? Icon = null, double? CaptionAdvance = null, bool IconSlotReserved = false,
     ChoiceArtworkState? ChoiceArtwork = null, double IconSlotWidth = 20, double IconSlotHeight = 16,
-    CapturedIcon? RowFallbackImage = null, double RowIconLeading = 7, double RowIconSize = 16,
-    double RowTextOffset = 28, CapturedIcon? ButtonArtworkImage = null, bool UsesButtonArtwork = false,
+    ButtonLeadingArtwork? LeadingArtwork = null,
+    CapturedIcon? ButtonArtworkImage = null, bool UsesButtonArtwork = false,
     (double Width, double Height)? ButtonArtworkExtent = null, bool UseChoiceMarkerBounds = false) : ControlDrawing
 {
     internal override void Draw(IControlDrawingContext context, double width, double height)
@@ -257,14 +259,16 @@ internal sealed record ButtonDrawing(string Caption, RgbColor Foreground, double
             else marker.Draw(context, markerBounds.Width, markerBounds.Height);
         }
         double rowTextOffset = 0;
-        if (RowDecoration is { } decoration)
+        if (LeadingArtwork is { } leadingArtwork)
         {
-            double iconY = Math.Max(0, (height - RowIconSize) / 2);
-            if (RowImage is { } rowImage && context.SupportsRasterImages)
-                context.DrawImage(rowImage, new LogicalBounds(offset + RowIconLeading, iconY, RowIconSize, RowIconSize));
-            else if (RowFallbackImage is { } fallback && context.SupportsRasterImages)
-                context.DrawImage(fallback, new LogicalBounds(offset + RowIconLeading, iconY, RowIconSize, RowIconSize));
-            rowTextOffset = RowTextOffset;
+            double iconY = Math.Max(0, (height - leadingArtwork.IconSize) / 2);
+            if (leadingArtwork.Image is { } rowImage && context.SupportsRasterImages)
+                context.DrawImage(rowImage, new LogicalBounds(offset + leadingArtwork.IconLeading, iconY,
+                    leadingArtwork.IconSize, leadingArtwork.IconSize));
+            else if (leadingArtwork.FallbackImage is { } fallback && context.SupportsRasterImages)
+                context.DrawImage(fallback, new LogicalBounds(offset + leadingArtwork.IconLeading, iconY,
+                    leadingArtwork.IconSize, leadingArtwork.IconSize));
+            rowTextOffset = leadingArtwork.TextOffset;
         }
         else if (IconSlotReserved)
         {
@@ -290,7 +294,7 @@ internal sealed record ButtonDrawing(string Caption, RgbColor Foreground, double
             return;
         }
         DrawCaption(context, new LogicalBounds(offset + rowTextOffset, 0,
-            Math.Max(0, width - offset - rowTextOffset), height), Alignment, verticalCenter: RowDecoration is null);
+            Math.Max(0, width - offset - rowTextOffset), height), Alignment, verticalCenter: LeadingArtwork is null);
     }
 
     private void DrawCaption(IControlDrawingContext context, LogicalBounds bounds, TextAlignment alignment,
