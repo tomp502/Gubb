@@ -41,10 +41,8 @@ public class TextBox : Control
     }
 
     private sealed record TextInputOwnerAdmission(UiElement Owner, object Receipt);
-    private sealed record TextKeyAdmission(long InputRevision, int Anchor, int Caret, string Text,
-        long AttachmentVersion, TextInputOwnerAdmission? OwnerAdmission);
-    private sealed record TextClipboardAdmission(long InputRevision, int Anchor, int Caret, string Text,
-        long AttachmentVersion, TextInputOwnerAdmission? OwnerAdmission);
+    private sealed record TextInputAdmission(long InputRevision, int Anchor, int Caret, string Text,
+        long AttachmentVersion, bool Clipboard, TextInputOwnerAdmission? OwnerAdmission);
     internal override UiElement? ResolveInputFocusTarget() => this;
     internal override bool? EnabledSelectorState => IsEnabledForSelector;
     internal override bool ReadWriteSelectorState => IsEnabled && !IsReadOnly;
@@ -135,23 +133,15 @@ public class TextBox : Control
             : admission.Owner.IsPrivateTextKeyStateCurrent(this, admission.Receipt));
     }
 
-    private TextKeyAdmission CaptureTextKeyAdmission() =>
-        new(_inputRevision, _anchor, _caret, _text, AttachmentVersion, CaptureTextInputOwnerAdmission(clipboard: false));
+    private TextInputAdmission CaptureTextInputAdmission(bool clipboard) =>
+        new(_inputRevision, _anchor, _caret, _text, AttachmentVersion, clipboard,
+            CaptureTextInputOwnerAdmission(clipboard));
 
-    private bool IsCurrentTextKeyAdmission(object? admission) =>
-        admission is TextKeyAdmission captured && !IsDisposed && AttachmentVersion == captured.AttachmentVersion &&
-        _inputRevision == captured.InputRevision && _anchor == captured.Anchor && _caret == captured.Caret &&
-        string.Equals(_text, captured.Text, StringComparison.Ordinal) &&
-        IsCurrentTextInputOwnerAdmission(captured.OwnerAdmission, clipboard: false);
-
-    private TextClipboardAdmission CaptureTextClipboardAdmission() =>
-        new(_inputRevision, _anchor, _caret, _text, AttachmentVersion, CaptureTextInputOwnerAdmission(clipboard: true));
-
-    private bool IsCurrentTextClipboardAdmission(object? admission) =>
-        admission is TextClipboardAdmission captured && !IsDisposed && AttachmentVersion == captured.AttachmentVersion &&
-        _inputRevision == captured.InputRevision && _anchor == captured.Anchor && _caret == captured.Caret &&
-        string.Equals(_text, captured.Text, StringComparison.Ordinal) &&
-        IsCurrentTextInputOwnerAdmission(captured.OwnerAdmission, clipboard: true);
+    private bool IsCurrentTextInputAdmission(TextInputAdmission admission) =>
+        !IsDisposed && AttachmentVersion == admission.AttachmentVersion &&
+        _inputRevision == admission.InputRevision && _anchor == admission.Anchor && _caret == admission.Caret &&
+        string.Equals(_text, admission.Text, StringComparison.Ordinal) &&
+        IsCurrentTextInputOwnerAdmission(admission.OwnerAdmission, admission.Clipboard);
 
     internal override bool HandleTextKeyCommand(ControlCoordinator coordinator, EditorKey key, bool shift, bool control,
         Func<string?>? readClipboard, Action<string>? writeClipboard, NativeTextBoxSubmitIntent? submitIntent,
@@ -170,15 +160,15 @@ public class TextBox : Control
             key is not (EditorKey.Left or EditorKey.Right or EditorKey.Home or EditorKey.End or EditorKey.SelectAll or
                 EditorKey.Backspace or EditorKey.Delete or EditorKey.Enter or EditorKey.Tab or EditorKey.Copy or
                 EditorKey.Cut or EditorKey.Paste or EditorKey.Undo or EditorKey.Redo)) return false;
-        TextKeyAdmission admission = CaptureTextKeyAdmission();
+        TextInputAdmission admission = CaptureTextInputAdmission(clipboard: false);
         if (!coordinator.TryCaptureTextCommandAdmission(this, key, false, null, null,
                 out ControlCoordinator.TextCommandRootAdmission rootAdmission) ||
             !coordinator.IsTextCommandAdmissionCurrent(rootAdmission, rootAdmission.InputRevision, null) ||
-            !IsCurrentTextKeyAdmission(admission) ||
+            !IsCurrentTextInputAdmission(admission) ||
             !coordinator.TryReserveTextCommand(rootAdmission, out long reservedInputRevision)) return false;
 
         bool Current() => coordinator.IsTextCommandAdmissionCurrent(rootAdmission, reservedInputRevision, null) &&
-            IsCurrentTextKeyAdmission(admission);
+            IsCurrentTextInputAdmission(admission);
         if (!Current()) return false;
         coordinator.PrepareTextCommandGeometry(this, Current);
         if (!Current()) return false;
@@ -203,15 +193,15 @@ public class TextBox : Control
         Control? expectedEditor, Func<bool>? stillAdmissible)
     {
         if (key is not (EditorKey.Copy or EditorKey.Cut or EditorKey.Paste)) return false;
-        TextClipboardAdmission admission = CaptureTextClipboardAdmission();
+        TextInputAdmission admission = CaptureTextInputAdmission(clipboard: true);
         if (!coordinator.TryCaptureTextCommandAdmission(this, key, true, expectedEditor, stillAdmissible,
                 out ControlCoordinator.TextCommandRootAdmission rootAdmission) ||
             !coordinator.IsTextCommandAdmissionCurrent(rootAdmission, rootAdmission.InputRevision, stillAdmissible) ||
-            !IsCurrentTextClipboardAdmission(admission) ||
+            !IsCurrentTextInputAdmission(admission) ||
             !coordinator.TryReserveTextCommand(rootAdmission, out long reservedInputRevision)) return false;
 
         bool Current() => coordinator.IsTextCommandAdmissionCurrent(rootAdmission, reservedInputRevision, stillAdmissible) &&
-            IsCurrentTextClipboardAdmission(admission);
+            IsCurrentTextInputAdmission(admission);
         if (!Current()) return false;
         coordinator.PrepareTextCommandGeometry(this, Current);
         if (!Current()) return false;

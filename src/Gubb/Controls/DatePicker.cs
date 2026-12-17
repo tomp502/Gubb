@@ -108,7 +108,7 @@ public partial class DatePicker : UiElement
             if (string.Equals(_displayFormat, value, StringComparison.Ordinal)) return;
             if (value is not null) ValidateDisplayFormat(value);
             _displayFormat = value;
-            RefreshCaption();
+            if (_maskedEditor is null) RefreshCaption();
         }
     }
 
@@ -509,7 +509,7 @@ public partial class DatePicker : UiElement
     {
         long revision = _revision, attachment = AttachmentVersion;
         if (!PartsAlive || op != _operation || HasDetachingNodeInSubtree()) return;
-        RefreshCaption();
+        if (old != value || _maskedEditor is null) RefreshCaption();
         if (!Current(op, revision, attachment)) return;
         NotifyChanged(UiChangeKind.State | UiChangeKind.Layout);
         if (!Current(op, revision, attachment)) return;

@@ -134,7 +134,7 @@ public class NumericUpDown : UiElement
 
     /// <summary>Gets the read-only culture copy used to format and parse the editor's value.</summary>
     public CultureInfo Culture { get { VerifyPublicAccess(); return _culture; } }
-    /// <summary>Gets or sets the committed value and replaces any uncommitted editor text.</summary>
+    /// <summary>Gets or sets the committed value. Assigning a different value replaces uncommitted editor text; assigning the current value leaves the draft and Undo history alone.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The value is outside the current range or exceeds <see cref="MaxDecimalPlaces"/>.</exception>
     public decimal Value
     {
@@ -145,9 +145,10 @@ public class NumericUpDown : UiElement
             if (value < _minimum || value > _maximum) throw new ArgumentOutOfRangeException(nameof(value));
             if (!HasPrecision(value, _maxDecimalPlaces)) throw new ArgumentOutOfRangeException(nameof(value), "Value exceeds the configured decimal precision.");
             decimal old = _value;
+            if (old == value) return;
             _value = value;
             ReplaceDraft(Display(value));
-            if (old != value) RaiseValueChanged(old, value);
+            RaiseValueChanged(old, value);
         }
     }
     /// <summary>Gets or sets the inclusive lower bound. Setting it uses <see cref="SetRange(decimal, decimal)"/> and may clamp <see cref="Value"/>.</summary>
@@ -255,7 +256,8 @@ public class NumericUpDown : UiElement
         _minimum = minimum; _maximum = maximum;
         decimal next = Math.Clamp(_value, minimum, maximum);
         _value = next;
-        ReplaceDraft(Display(next));
+        if (old != next) ReplaceDraft(Display(next));
+        else unchecked { _inputGeneration++; }
         NotifyChanged(UiChangeKind.State);
         if (old != next) RaiseValueChanged(old, next);
     }

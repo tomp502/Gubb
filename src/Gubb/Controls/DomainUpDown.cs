@@ -68,7 +68,7 @@ public class DomainUpDown : UiElement
         ArgumentNullException.ThrowIfNull(items);
         _items = Array.AsReadOnly(Array.Empty<string>());
         _selectedIndex = -1;
-        string[] snapshot = EnumerateItems(items, () => _revision);
+        string[] snapshot = EnumerateItems(items);
         ValidateIndex(selectedIndex, snapshot.Length, nameof(selectedIndex));
         _items = Array.AsReadOnly(snapshot);
         _selectedIndex = selectedIndex;
@@ -128,10 +128,8 @@ public class DomainUpDown : UiElement
     {
         VerifyPublicAccess();
         ArgumentNullException.ThrowIfNull(items);
-        long revision = _revision;
         long attachmentVersion = AttachmentVersion;
-        string[] snapshot = EnumerateItems(items, () => _revision);
-        if (_revision != revision) throw new InvalidOperationException("The DomainUpDown changed while its items were being enumerated.");
+        string[] snapshot = EnumerateItems(items);
         VerifyPublicAccess();
         if (AttachmentVersion != attachmentVersion) throw new InvalidOperationException("The DomainUpDown moved while its items were being enumerated.");
         ValidateIndex(selectedIndex, snapshot.Length, nameof(selectedIndex));
@@ -380,19 +378,19 @@ public class DomainUpDown : UiElement
         return button;
     }
 
-    private static string[] EnumerateItems(IEnumerable<string> items, Func<long> currentRevision)
+    private string[] EnumerateItems(IEnumerable<string> items)
     {
-        long revision = currentRevision();
+        long revision = _revision;
         var result = new List<string>();
         foreach (string? item in items)
         {
-            if (currentRevision() != revision)
+            if (_revision != revision)
                 throw new InvalidOperationException("The DomainUpDown changed while its items were being enumerated.");
             if (item is null) throw new ArgumentException("Items cannot contain null.", nameof(items));
             ValidateText(item, nameof(items));
             result.Add(item);
         }
-        if (currentRevision() != revision)
+        if (_revision != revision)
             throw new InvalidOperationException("The DomainUpDown changed while its items were being enumerated.");
         return result.ToArray();
     }
