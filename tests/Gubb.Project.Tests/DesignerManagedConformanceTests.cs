@@ -956,6 +956,119 @@ public sealed class DesignerManagedConformanceTests
     }
 
     [Test]
+    public void Designer_writer_round_trips_standard_and_masked_picker_values()
+    {
+        const string source = """
+            <div id="form">
+              <div id="date-standard" data-gubb-datepicker="true" data-gubb-selected-date="2026-11-23"></div>
+              <div id="date-masked" data-gubb-datepicker="true" data-gubb-picker-mode="masked" data-gubb-selected-date="2026-11-24"></div>
+              <div id="time-standard" data-gubb-timepicker="true" data-gubb-selected-time="13:14:15"></div>
+              <div id="time-masked" data-gubb-timepicker="true" data-gubb-picker-mode="masked" data-gubb-selected-time="13:14:16"></div>
+            </div>
+            """;
+        var (_, saved, reopened) = DesignerModelRoundTrip(source);
+
+        Assert.That(saved, Does.Contain("data-gubb-selected-date=\"2026-11-23\""));
+        Assert.That(saved, Does.Contain("data-gubb-selected-date=\"2026-11-24\" data-gubb-picker-mode=\"masked\""));
+        Assert.That(saved, Does.Contain("data-gubb-selected-time=\"13:14:15\""));
+        Assert.That(saved, Does.Contain("data-gubb-selected-time=\"13:14:16\" data-gubb-picker-mode=\"masked\""));
+
+        using PreparedUi prepared = CompiledUiLoader.Prepare(reopened);
+        DatePicker standardDate = prepared.Instance.Find<DatePicker>("date-standard")!;
+        DatePicker maskedDate = prepared.Instance.Find<DatePicker>("date-masked")!;
+        TimePicker standardTime = prepared.Instance.Find<TimePicker>("time-standard")!;
+        TimePicker maskedTime = prepared.Instance.Find<TimePicker>("time-masked")!;
+        Assert.That(standardDate.IsMasked, Is.False);
+        Assert.That(standardDate.SelectedDate, Is.EqualTo(new DateOnly(2026, 11, 23)));
+        Assert.That(maskedDate.IsMasked, Is.True);
+        Assert.That(maskedDate.SelectedDate, Is.EqualTo(new DateOnly(2026, 11, 24)));
+        Assert.That(standardTime.IsMasked, Is.False);
+        Assert.That(standardTime.SelectedTime, Is.EqualTo(new TimeOnly(13, 14, 15)));
+        Assert.That(maskedTime.IsMasked, Is.True);
+        Assert.That(maskedTime.SelectedTime, Is.EqualTo(new TimeOnly(13, 14, 16)));
+    }
+
+    [Test]
+    public void Designer_writer_round_trips_empty_and_selected_list_models()
+    {
+        const string source = """
+            <div id="form">
+              <div id="domain-empty" data-gubb-domainupdown="true" data-gubb-domainupdown-model='{"items":[],"selectedIndex":-1}'></div>
+              <div id="domain-selected" data-gubb-domainupdown="true" data-gubb-domainupdown-model='{"items":["North","South"],"selectedIndex":1}'></div>
+              <ul id="list-empty" data-gubb-listbox="true"></ul>
+              <ul id="list-selected" data-gubb-listbox="true" data-gubb-selected-index="1"><li>North</li><li>South</li></ul>
+            </div>
+            """;
+        var (_, saved, reopened) = DesignerModelRoundTrip(source);
+
+        Assert.That(saved, Does.Contain("data-gubb-domainupdown-model=\"{&quot;items&quot;:[],&quot;selectedIndex&quot;:-1}\""));
+        Assert.That(saved, Does.Contain("data-gubb-domainupdown-model=\"{&quot;items&quot;:[&quot;North&quot;,&quot;South&quot;],&quot;selectedIndex&quot;:1}\""));
+        Assert.That(saved, Does.Contain("id=\"list-empty\" data-gubb-listbox=\"true\""));
+        Assert.That(saved, Does.Contain("id=\"list-selected\" data-gubb-listbox=\"true\" data-gubb-selected-index=\"1\""));
+
+        using PreparedUi prepared = CompiledUiLoader.Prepare(reopened);
+        DomainUpDown emptyDomain = prepared.Instance.Find<DomainUpDown>("domain-empty")!;
+        DomainUpDown selectedDomain = prepared.Instance.Find<DomainUpDown>("domain-selected")!;
+        ListBox emptyList = prepared.Instance.Find<ListBox>("list-empty")!;
+        ListBox selectedList = prepared.Instance.Find<ListBox>("list-selected")!;
+        Assert.That(emptyDomain.Items, Is.Empty);
+        Assert.That(emptyDomain.SelectedIndex, Is.EqualTo(-1));
+        Assert.That(selectedDomain.Items, Is.EqualTo(new[] { "North", "South" }));
+        Assert.That(selectedDomain.SelectedIndex, Is.EqualTo(1));
+        Assert.That(emptyList.Items, Is.Empty);
+        Assert.That(emptyList.SelectedItem, Is.Null);
+        Assert.That(selectedList.Items.Select(item => item.Text), Is.EqualTo(new[] { "North", "South" }));
+        Assert.That(selectedList.SelectedItem?.Text, Is.EqualTo("South"));
+    }
+
+    [Test]
+    public void Designer_writer_round_trips_chart_property_rich_text_and_status_models()
+    {
+        const string source = """
+            <div id="form">
+              <div id="chart" data-gubb-barchart="true" data-gubb-barchart-model='{"maximum":100,"bars":[{"label":"At limit","value":100}]}'></div>
+              <div id="properties" data-gubb-propertygrid="true" data-gubb-propertygrid-model='{"items":[{"key":"version","name":"Version","value":"1.2","isReadOnly":true}]}'></div>
+              <div id="rich" data-gubb-richtextview="true" data-gubb-richtextview-model='{"runs":[{"text":"Default style","foreground":null,"fontSize":null},{"text":"Sized","foreground":"#205080","fontSize":18}]}'></div>
+              <footer id="status" data-gubb-statusbar="true" data-gubb-statusbar-model='{"panels":[{"text":"Ready","width":72},{"text":"Fills remaining width","width":null}]}'></footer>
+            </div>
+            """;
+        var (_, saved, reopened) = DesignerModelRoundTrip(source);
+
+        Assert.That(saved, Does.Contain("data-gubb-barchart-model=\"{&quot;maximum&quot;:100,&quot;bars&quot;:[{&quot;label&quot;:&quot;At limit&quot;,&quot;value&quot;:100}]}\""));
+        Assert.That(saved, Does.Contain("data-gubb-propertygrid-model=\"{&quot;items&quot;:[{&quot;key&quot;:&quot;version&quot;,&quot;name&quot;:&quot;Version&quot;,&quot;value&quot;:&quot;1.2&quot;,&quot;isReadOnly&quot;:true}]}\""));
+        Assert.That(saved, Does.Contain("&quot;foreground&quot;:null,&quot;fontSize&quot;:null"));
+        Assert.That(saved, Does.Contain("&quot;text&quot;:&quot;Fills remaining width&quot;,&quot;width&quot;:null"));
+
+        using PreparedUi prepared = CompiledUiLoader.Prepare(reopened);
+        BarChart chart = prepared.Instance.Find<BarChart>("chart")!;
+        PropertyGrid properties = prepared.Instance.Find<PropertyGrid>("properties")!;
+        RichTextView richText = prepared.Instance.Find<RichTextView>("rich")!;
+        StatusBar status = prepared.Instance.Find<StatusBar>("status")!;
+        Assert.That(chart.Maximum, Is.EqualTo(100));
+        Assert.That(chart.Bars, Is.EqualTo(new[] { new BarChartBar("At limit", 100) }));
+        Assert.That(properties.Items, Has.Count.EqualTo(1));
+        Assert.That(properties.Items[0].Key, Is.EqualTo("version"));
+        Assert.That(properties.Items[0].IsReadOnly, Is.True);
+        Assert.That(richText.Runs, Has.Count.EqualTo(2));
+        Assert.That(richText.Runs[0].Text, Is.EqualTo("Default style"));
+        Assert.That(richText.Runs[0].Foreground, Is.Null);
+        Assert.That(richText.Runs[0].FontSize, Is.Null);
+        Assert.That(richText.Runs[1].Foreground, Is.EqualTo(new RgbColor(0x20, 0x50, 0x80)));
+        Assert.That(richText.Runs[1].FontSize, Is.EqualTo(18));
+        Assert.That(status.Panels.Select(panel => (panel.Text, panel.Width)),
+            Is.EqualTo(new[] { ("Ready", (double?)72), ("Fills remaining width", (double?)null) }));
+    }
+
+    private static (CompiledUiDescription Initial, string Saved, CompiledUiDescription Reopened)
+        DesignerModelRoundTrip(string source)
+    {
+        CompiledUiDescription initial = HtmlUiCompiler.Compile(source, "designer-model.html");
+        string saved = Program.HtmlSourceWriter.Write(initial);
+        CompiledUiDescription reopened = HtmlUiCompiler.Compile(saved, "designer-model.html");
+        return (initial, saved, reopened);
+    }
+
+    [Test]
     public void DataGrid_designer_save_round_trips_canonical_compiled_model()
     {
         const string json = "{ \"rows\" : [[\"<part>&\\\" item\", \"\"], [\"second\", \"third\"]], \"columns\" : [{ \"width\" : 40, \"header\" : \"Product <&>\" }, { \"header\" : \"Cost\", \"width\" : 90.5 }] }";
