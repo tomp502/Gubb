@@ -220,8 +220,12 @@ public abstract class UiNode : IDisposable
         commitMetadata();
 
         List<Exception>? errors = null;
-        try { expected.Dispose(); }
-        catch (Exception error) { (errors ??= []).Add(error); }
+        if (expected._ownerThreadId.HasValue)
+            try { expected.DetachTree(); }
+            catch (Exception error) { (errors ??= []).Add(error); }
+        if (expected._parent is null && !expected._ownerThreadId.HasValue)
+            try { expected.Dispose(); }
+            catch (Exception error) { (errors ??= []).Add(error); }
         try { NotifyChanged(UiChangeKind.Structure); }
         catch (Exception error) { (errors ??= []).Add(error); }
         if (errors is { Count: 1 }) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(errors[0]).Throw();

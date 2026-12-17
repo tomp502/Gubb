@@ -891,8 +891,22 @@ public sealed class RichTextViewRetainedReplacementTests
         Assert.That(Paragraph(view), Is.SameAs(retainedSuccessor));
         AssertRunsMatchParagraph(view, [new RichTextRun("nested"), new RichTextRun(" successor")]);
 
-        view.SetRuns([new RichTextRun("later")]);
+        var changes = new List<UiChangeKind>();
+        root.AttachTreeWithChangeDetails((_, kind) => changes.Add(kind));
+        try
+        {
+            view.SetRuns([new RichTextRun("later")]);
+            UiElement currentParagraph = Paragraph(view);
+            Assert.That(currentParagraph.Parent, Is.Not.Null);
+            Assert.That(currentParagraph.OwnerThreadId, Is.EqualTo(root.OwnerThreadId));
+            Assert.That(retainedSuccessor.OwnerThreadId, Is.Null);
+        }
+        finally
+        {
+            root.DetachTree();
+        }
         Assert.That(retainedSuccessor.IsDisposed, Is.True);
+        Assert.That(changes, Does.Contain(UiChangeKind.Structure));
         AssertRunsMatchParagraph(view, [new RichTextRun("later")]);
 
         root.Dispose();
