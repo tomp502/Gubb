@@ -3450,16 +3450,25 @@ internal sealed class ControlCoordinator : IDisposable
         UiElement? hitBeforeHoverElement = HitTestPrimaryActionElement(x, y);
         Control? hitBeforeHover = hitBeforeHoverElement as Control;
         Button? ownedButtonBeforeHover = hitBeforeHover as Button;
+        UiElement? ownedButtonOwnerBeforeHover = ownedButtonBeforeHover?.GetOwnedButtonPressOwner();
         OwnedButtonPressStart ownedButtonAdmissionStart = new(true, x, y, shift && !alt && !super,
             control && !alt && !super, !shift && !control && !alt && !super, false,
-            null, _inputRevision, _keyboardFocusRevision, _interactionGeneration, _keyboardFocused, this);
-        UiElement? ownedButtonOwnerBeforeHover = ownedButtonBeforeHover?.GetOwnedButtonPressOwner();
+            null, _inputRevision, _keyboardFocusRevision, _interactionGeneration, _keyboardFocused, this,
+            ownedButtonOwnerBeforeHover, shift, control, alt, super);
         OwnedButtonStartAdmission ownedButtonDecision = ownedButtonOwnerBeforeHover is null
             ? OwnedButtonStartAdmission.Accept()
             : ownedButtonOwnerBeforeHover.CaptureOwnedButtonStartAdmission(ownedButtonBeforeHover!, ownedButtonAdmissionStart);
-        bool OwnedButtonAdmissionCurrent() => ownedButtonOwnerBeforeHover is null || ownedButtonDecision.Accepted &&
-            (ownedButtonDecision.Receipt is null ||
-                ownedButtonOwnerBeforeHover.IsOwnedButtonStartStateCurrent(ownedButtonBeforeHover!, ownedButtonDecision.Receipt));
+        bool OwnedButtonAdmissionCurrent()
+        {
+            if (ownedButtonOwnerBeforeHover is null) return true;
+            if (!ownedButtonDecision.Accepted) return false;
+            return ownedButtonDecision.Receipt switch
+            {
+                null => true,
+                OwnedButtonInputPressAdmission continuing => ReferenceEquals(continuing.Owner, ownedButtonOwnerBeforeHover),
+                object receipt => ownedButtonOwnerBeforeHover.IsOwnedButtonStartStateCurrent(ownedButtonBeforeHover!, receipt)
+            };
+        }
         UiElement? pointerOperationOwnerBeforeHover = hitBeforeHover is { } publicHit
             ? ResolvePublicHitOwner(publicHit, includeHit: true) : null;
         PointerOwnerGeometry? pointerOperationGeometryBeforeHover = null;
@@ -3473,12 +3482,10 @@ internal sealed class ControlCoordinator : IDisposable
                 _hasHostViewport, _viewport, this);
         }
         UiElement? ownedInputPressTargetBeforeHover = hitBeforeHoverElement?.ResolvePressTarget();
-        object? ownedInputPressAdmissionBeforeHover = ownedInputPressTargetBeforeHover?.CaptureInputPressAdmission(
-            this, pointer: true, x, y, shift, control, alt, super);
-        if (ownedInputPressAdmissionBeforeHover is { } inputPressAdmissionBeforeHover &&
-            ownedButtonOwnerBeforeHover is not null && ownedButtonBeforeHover is not null &&
-            ownedButtonOwnerBeforeHover.IsOwnedButtonStartStateCurrent(ownedButtonBeforeHover, inputPressAdmissionBeforeHover))
-            ownedButtonDecision = OwnedButtonStartAdmission.Accept(ownedInputPressAdmissionBeforeHover);
+        object? ownedInputPressAdmissionBeforeHover = ownedInputPressTargetBeforeHover is Button
+            ? ownedButtonDecision.Receipt is OwnedButtonInputPressAdmission ? ownedButtonDecision.Receipt : null
+            : ownedInputPressTargetBeforeHover?.CaptureInputPressAdmission(
+                this, pointer: true, x, y, shift, control, alt, super);
         ObserveInputPointerTarget(hitBeforeHover, !shift && !control && !alt && !super);
         bool OwnedInputPressAdmissionCurrent(bool afterFocus) => ownedInputPressTargetBeforeHover is null ||
             ownedInputPressTargetBeforeHover.IsInputPressAdmissionCurrent(ownedInputPressAdmissionBeforeHover, this, afterFocus);
@@ -3514,8 +3521,6 @@ internal sealed class ControlCoordinator : IDisposable
         UiElement? hitElement = HitTestPrimaryActionElement(x, y);
         Control? hit = hitElement as Control;
         if (!ReferenceEquals(hitElement, hitBeforeHoverElement) || (hitElement?.AttachmentVersion ?? 0) != hitAttachmentVersionBeforeHover) return true;
-        if (menuHeaderOwnerAdmission is not null &&
-            (!OwnedInputPressAdmissionCurrent(afterFocus: false) || !ReferenceEquals(hit, hitBeforeHover))) return true;
         _activeDisableRevisionStamp = pressDisableStamp;
         if (_pendingHostedPointerCancellation is null && hit is IControlPointerGestureTarget hostedPointer && hostedPointer.HasPointerPressedHandler &&
             IsEnabled(hit) && IsVisibleForInput(hit) && IsPlacementHit(hit, x, y) &&
@@ -3671,7 +3676,6 @@ internal sealed class ControlCoordinator : IDisposable
                 !pointerGestureTargetBeforeHover.IsPointerGestureAdmissionCurrent(pointerInteractionRevisionBeforeHover))
         { return true; }
         if (pressDisableStamp is { IsCurrent: false }) return true;
-        if (!OwnedButtonAdmissionCurrent()) return true;
         _activeDisableRevisionStamp = pressDisableStamp;
         long pressInputRevision = _inputRevision;
         bool PressSourceCurrent() => !_disposed && pressDisableStamp?.IsCurrent == true &&
@@ -4698,21 +4702,33 @@ internal sealed class ControlCoordinator : IDisposable
             EnsureCurrent();
             return;
         }
-        UiElement? ownedInputPressTargetBeforeEnsure = pressTargetBeforeEnsure?.ResolvePressTarget();
-        object? ownedInputPressAdmissionBeforeEnsure = ownedInputPressTargetBeforeEnsure?.CaptureInputPressAdmission(
-            this, pointer: false, x: null, y: null, shift: false, control, alt, super);
-        bool OwnedInputPressAdmissionCurrent() => ownedInputPressTargetBeforeEnsure is null ||
-            ownedInputPressTargetBeforeEnsure.IsInputPressAdmissionCurrent(ownedInputPressAdmissionBeforeEnsure, this, afterFocus: true);
         Button? ownedButtonBeforeEnsure = pressTargetBeforeEnsure as Button;
-        OwnedButtonPressStart ownedButtonAdmissionStart = new(false, null, null, false, false, false, false, null,
-            _inputRevision, _keyboardFocusRevision, _interactionGeneration, _keyboardFocused, this);
         UiElement? ownedButtonOwnerBeforeEnsure = ownedButtonBeforeEnsure?.GetOwnedButtonPressOwner();
+        OwnedButtonPressStart ownedButtonAdmissionStart = new(false, null, null, false,
+            control && !alt && !super, false, false, null, _inputRevision, _keyboardFocusRevision,
+            _interactionGeneration, _keyboardFocused, this, ownedButtonOwnerBeforeEnsure, false,
+            control && !alt && !super, alt, super);
         OwnedButtonStartAdmission ownedButtonDecision = ownedButtonOwnerBeforeEnsure is null
             ? OwnedButtonStartAdmission.Accept()
             : ownedButtonOwnerBeforeEnsure.CaptureOwnedButtonStartAdmission(ownedButtonBeforeEnsure!, ownedButtonAdmissionStart);
-        bool OwnedButtonAdmissionCurrent() => ownedButtonOwnerBeforeEnsure is null || ownedButtonDecision.Accepted &&
-            (ownedButtonDecision.Receipt is null ||
-                ownedButtonOwnerBeforeEnsure.IsOwnedButtonStartStateCurrent(ownedButtonBeforeEnsure!, ownedButtonDecision.Receipt));
+        bool OwnedButtonAdmissionCurrent()
+        {
+            if (ownedButtonOwnerBeforeEnsure is null) return true;
+            if (!ownedButtonDecision.Accepted) return false;
+            return ownedButtonDecision.Receipt switch
+            {
+                null => true,
+                OwnedButtonInputPressAdmission continuing => ReferenceEquals(continuing.Owner, ownedButtonOwnerBeforeEnsure),
+                object receipt => ownedButtonOwnerBeforeEnsure.IsOwnedButtonStartStateCurrent(ownedButtonBeforeEnsure!, receipt)
+            };
+        }
+        UiElement? ownedInputPressTargetBeforeEnsure = pressTargetBeforeEnsure?.ResolvePressTarget();
+        object? ownedInputPressAdmissionBeforeEnsure = ownedInputPressTargetBeforeEnsure is Button
+            ? ownedButtonDecision.Receipt is OwnedButtonInputPressAdmission ? ownedButtonDecision.Receipt : null
+            : ownedInputPressTargetBeforeEnsure?.CaptureInputPressAdmission(
+                this, pointer: false, x: null, y: null, shift: false, control, alt, super);
+        bool OwnedInputPressAdmissionCurrent() => ownedInputPressTargetBeforeEnsure is null ||
+            ownedInputPressTargetBeforeEnsure.IsInputPressAdmissionCurrent(ownedInputPressAdmissionBeforeEnsure, this, afterFocus: true);
         DisableRevisionStamp? pressDisableStamp = pressTargetBeforeEnsure is null ? null : CaptureDisableRevisionStamp(pressTargetBeforeEnsure);
         long inputBeforeEnsure = _inputRevision, focusBeforeEnsure = _keyboardFocusRevision, interactionBeforeEnsure = _interactionGeneration;
         var inputPressBeforeEnsure = (Identity: _activeInputPressIdentity, Target: _activeControl, RootStamp: _activeInputPressRootStamp);
@@ -4720,10 +4736,6 @@ internal sealed class ControlCoordinator : IDisposable
             && IsMenuBarHeaderControl(originalFocusedButton)
                 ? ownedInputPressAdmissionBeforeEnsure
                 : null;
-        if (ownedInputPressAdmissionBeforeEnsure is { } inputPressAdmissionBeforeEnsure &&
-            ownedButtonOwnerBeforeEnsure is not null && ownedButtonBeforeEnsure is not null &&
-            ownedButtonOwnerBeforeEnsure.IsOwnedButtonStartStateCurrent(ownedButtonBeforeEnsure, inputPressAdmissionBeforeEnsure))
-            ownedButtonDecision = OwnedButtonStartAdmission.Accept(ownedInputPressAdmissionBeforeEnsure);
         if (HasTextFocus || HasSliderFocus) return;
         EnsureCurrent();
         if (_inputOwner != InputOwner.None || _dragDrop?.HasInputOperation == true || _inputRevision != inputBeforeEnsure ||
@@ -4731,9 +4743,7 @@ internal sealed class ControlCoordinator : IDisposable
             !IsSameOwnedInputPress(inputPressBeforeEnsure.Identity, inputPressBeforeEnsure.Target, inputPressBeforeEnsure.RootStamp) ||
             !ReferenceEquals(_ownsRoot ? _spaceTarget : _focusedControl, pressTargetBeforeEnsure) ||
             pressDisableStamp is { IsCurrent: false } || !OwnedButtonAdmissionCurrent() || !OwnedInputPressAdmissionCurrent()) return;
-        if (menuHeaderOwnerSpaceAdmission is not null && !OwnedInputPressAdmissionCurrent()) return;
         Control? target = pressTargetBeforeEnsure;
-        if (menuHeaderOwnerSpaceAdmission is not null && !ReferenceEquals(target, pressTargetBeforeEnsure)) return;
         if (ownedInputPressTargetBeforeEnsure is { } noCaptureOwner &&
             noCaptureOwner.TryHandleInputPressWithoutCapture(ownedInputPressAdmissionBeforeEnsure, this)) return;
         _activeDisableRevisionStamp = pressDisableStamp;

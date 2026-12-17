@@ -463,21 +463,23 @@ public partial class Calendar : UiElement
         return null;
     }
     internal override bool OwnsInputPart(Control part) => OwnsPart(part);
-    internal override object? CaptureOwnedButtonStartState(Button button, OwnedButtonPressStart admission)
-    {
-        if (admission.Coordinator is not { } coordinator) return null;
-        ControlCoordinator.MenuInputState rootState = coordinator.CaptureMenuInputState();
-        if (rootState.InputRevision != admission.InputRevision || rootState.FocusRevision != admission.FocusRevision ||
-            rootState.InteractionGeneration != admission.InteractionGeneration || rootState.KeyboardFocused != admission.KeyboardFocused) return null;
-        bool requireKeyboardFocus = !admission.Pointer && !coordinator.OwnsRoot;
-        if (!TryCaptureButtonSnapshot(button, requireKeyboardFocus, rootState.KeyboardFocused, rootState.Focus,
-            rootState.FocusRevision, rootState.InputRevision, out ButtonSnapshot snapshot)) return null;
-        return new ButtonInputReceipt(snapshot, admission.Pointer, coordinator, rootState, requireKeyboardFocus);
-    }
     internal override OwnedButtonStartAdmission CaptureOwnedButtonStartAdmission(Button button,
         OwnedButtonPressStart admission)
     {
-        object? receipt = CaptureOwnedButtonStartState(button, admission);
+        object? receipt = null;
+        if (admission.Coordinator is { } coordinator)
+        {
+            ControlCoordinator.MenuInputState rootState = coordinator.CaptureMenuInputState();
+            bool rootStateMatches = rootState.InputRevision == admission.InputRevision &&
+                rootState.FocusRevision == admission.FocusRevision &&
+                rootState.InteractionGeneration == admission.InteractionGeneration &&
+                rootState.KeyboardFocused == admission.KeyboardFocused;
+            bool requireKeyboardFocus = !admission.Pointer && !coordinator.OwnsRoot;
+            if (rootStateMatches && TryCaptureButtonSnapshot(button, requireKeyboardFocus,
+                rootState.KeyboardFocused, rootState.Focus, rootState.FocusRevision, rootState.InputRevision,
+                out ButtonSnapshot snapshot))
+                receipt = new ButtonInputReceipt(snapshot, admission.Pointer, coordinator, rootState, requireKeyboardFocus);
+        }
         return !admission.Pointer && IsNavigableCell(button) && receipt is null
             ? OwnedButtonStartAdmission.Refuse()
             : OwnedButtonStartAdmission.Accept(receipt);

@@ -246,10 +246,12 @@ public partial class DatePicker : UiElement
         AttachmentVersion == press.OwnerAttachment && DisableRevision == press.OwnerDisableRevision && _revision == press.ValueRevision &&
         OwnsInputPart(press.Part) && press.Part.AttachmentVersion == press.PartAttachment && press.Part.IsEnabled;
 
-    internal override object? CaptureOwnedButtonStartState(Button button, OwnedButtonPressStart admission)
+    internal override OwnedButtonStartAdmission CaptureOwnedButtonStartAdmission(Button button,
+        OwnedButtonPressStart admission)
     {
-        if (!admission.Pointer || admission.Coordinator is null) return null;
-        return CapturePointerAdmission(button) is { } capture ? capture with { Coordinator = admission.Coordinator } : null;
+        if (!admission.Pointer || admission.Coordinator is null) return OwnedButtonStartAdmission.Accept();
+        return OwnedButtonStartAdmission.Accept(CapturePointerAdmission(button) is { } capture
+            ? capture with { Coordinator = admission.Coordinator } : null);
     }
 
     internal override bool IsOwnedButtonStartStateCurrent(Button button, object admission) =>

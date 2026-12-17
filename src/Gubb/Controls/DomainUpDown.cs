@@ -192,8 +192,9 @@ public class DomainUpDown : UiElement
     }
     internal override UiElement? ResolveOwnedButtonInputFocusTarget(Button button) =>
         OwnsInputPart(button) && IsSpinner(button) ? _editor : button;
-    internal override object? CaptureOwnedButtonStartState(Button button, OwnedButtonPressStart admission) =>
-        admission.Pointer ? CaptureSpinnerAdmission(button) : null;
+    internal override OwnedButtonStartAdmission CaptureOwnedButtonStartAdmission(Button button,
+        OwnedButtonPressStart admission) => OwnedButtonStartAdmission.Accept(
+            admission.Pointer ? CaptureSpinnerAdmission(button) : null);
     internal override bool IsOwnedButtonStartStateCurrent(Button button, object admission) =>
         admission is SpinnerAdmission captured && ReferenceEquals(captured.Spinner, button) && IsCurrentSpinnerAdmission(captured);
     internal override object? BeginOwnedButtonPress(Button button, long identity, OwnedButtonPressStart start)

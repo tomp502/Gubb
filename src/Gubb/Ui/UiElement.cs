@@ -24,7 +24,9 @@ internal readonly record struct PointerWordClickCandidate(long Attachment, Point
 internal readonly record struct OwnedButtonPressStart(bool Pointer, double? X, double? Y, bool Shift,
     bool Control, bool Unmodified, bool CheckMarkerPressed, object? Admission = null,
     long InputRevision = 0, long FocusRevision = 0, long InteractionGeneration = 0, bool KeyboardFocused = false,
-    ControlCoordinator? Coordinator = null, UiElement? Owner = null);
+    ControlCoordinator? Coordinator = null, UiElement? Owner = null, bool AdmissionShift = false,
+    bool AdmissionControl = false, bool Alt = false, bool Super = false);
+internal readonly record struct OwnedButtonInputPressAdmission(UiElement Owner, object Receipt);
 internal readonly record struct OwnedButtonStartAdmission(bool Accepted, object? Receipt)
 {
     internal static OwnedButtonStartAdmission Accept(object? receipt = null) => new(true, receipt);
@@ -157,9 +159,15 @@ public class UiElement : UiNode
     }
     internal virtual UiElement? ResolveOwnedButtonInputFocusTarget(Button button) => button;
     internal virtual bool OwnsInputPart(Control part) => false;
-    internal virtual object? CaptureOwnedButtonStartState(Button button, OwnedButtonPressStart admission) => null;
     internal virtual OwnedButtonStartAdmission CaptureOwnedButtonStartAdmission(Button button,
-        OwnedButtonPressStart admission) => OwnedButtonStartAdmission.Accept(CaptureOwnedButtonStartState(button, admission));
+        OwnedButtonPressStart admission)
+    {
+        if (admission.Coordinator is { } root && CaptureOwnedButtonInputPressAdmission(button, root,
+            admission.Pointer, admission.X, admission.Y, admission.AdmissionShift, admission.AdmissionControl,
+            admission.Alt, admission.Super) is { } receipt)
+            return OwnedButtonStartAdmission.Accept(new OwnedButtonInputPressAdmission(this, receipt));
+        return OwnedButtonStartAdmission.Accept();
+    }
     internal virtual bool IsOwnedButtonStartStateCurrent(Button button, object admission) => false;
     internal virtual object? CapturePrivateInputState(Control part) => null;
     internal virtual bool IsPrivateInputStateCurrent(Control part, object receipt) => false;

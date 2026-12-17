@@ -13,7 +13,6 @@ public class Button : Control
 {
     internal override string TestingControlKind => "Button";
     internal override bool CanDrawFocusOutline => true;
-    private readonly record struct OwnedInputPressAdmission(UiElement Owner, object Receipt);
 
     internal const string ButtonArtworkRoleClassName = "gubb-button-artwork-role";
     internal const string DefaultActionClassName = "gubb-default-action";
@@ -135,8 +134,15 @@ public class Button : Control
         long interactionGeneration, ControlCoordinator.InputOwner inputOwner,
         ControlCoordinator.MenuInputState activeState)
     {
-        ToolBar.InteractionCapture? toolbarCapture = toolbarOwnerAdmission is ToolBar.InteractionCapture capturedAdmission
-            ? capturedAdmission : null;
+        ToolBar.InteractionCapture? toolbarCapture = null;
+        object? toolbarCaptureReceipt = null;
+        if (toolbarOwnerAdmission is OwnedButtonInputPressAdmission ownedAdmission &&
+            ownedAdmission.Receipt is ToolBar.InteractionCapture capturedAdmission &&
+            ReferenceEquals(ownedAdmission.Owner, capturedAdmission.Owner))
+        {
+            toolbarCapture = capturedAdmission;
+            toolbarCaptureReceipt = ownedAdmission.Receipt;
+        }
         if (toolbarCapture is { } toolbar)
         {
             if (!toolbar.Owner.InstallPressCapture(coordinator, toolbar, focus, focusRevision,
@@ -145,7 +151,7 @@ public class Button : Control
                 toolbar.Owner.RetireFailedPress(coordinator, toolbar);
                 return false;
             }
-            _menuBarToolBarAdmission = toolbarOwnerAdmission;
+            _menuBarToolBarAdmission = toolbarCaptureReceipt;
         }
         else if (!coordinator.RegisterCompositeButtonPress(this, inputOwner)) return false;
 
@@ -153,7 +159,7 @@ public class Button : Control
         {
             if (toolbarCapture is { } original)
             {
-                ClearMenuBarHeaderToolBarStamp(toolbarOwnerAdmission);
+                ClearMenuBarHeaderToolBarStamp(toolbarCaptureReceipt);
                 original.Owner.RetireFailedPress(coordinator, original);
             }
             return false;
@@ -804,24 +810,17 @@ public class Button : Control
     }
 
     internal override object? CaptureInputPressAdmission(ControlCoordinator root, bool pointer, double? x, double? y,
-        bool shift, bool control, bool alt, bool super) =>
-        !pointer && CollectionOwner is { } owner && owner.OwnsInputPart(this) &&
-            owner.CaptureOwnedButtonInputPressAdmission(this, root, pointer, x, y, shift, control, alt, super) is { } receipt
-            ? new OwnedInputPressAdmission(owner, receipt)
-            : Parent is ToolBar toolbar && toolbar.OwnsDirectButton(this)
-                ? toolbar.CaptureInteraction(root, this)
-                : TabView.TryGetHeaderGestureOwner(this, out TabView tabs)
-                    ? tabs.TryCaptureHeaderGesture(this, x, y, out TabView.HeaderGesture? gesture) ? gesture : null
-                    : null;
+        bool shift, bool control, bool alt, bool super)
+    {
+        UiElement? owner = GetOwnedButtonPressOwner();
+        return owner?.CaptureOwnedButtonInputPressAdmission(this, root, pointer, x, y, shift, control, alt, super) is { } receipt
+            ? new OwnedButtonInputPressAdmission(owner, receipt)
+            : null;
+    }
 
     internal override bool IsInputPressAdmissionCurrent(object? admission, ControlCoordinator root, bool afterFocus) =>
-        admission is null || admission is OwnedInputPressAdmission ownedAdmission &&
-        ownedAdmission.Owner.IsOwnedButtonInputPressAdmissionCurrent(this, ownedAdmission.Receipt, root, afterFocus) ||
-        admission is ToolBar.InteractionCapture toolbarAdmission && ReferenceEquals(toolbarAdmission.Button, this) &&
-        toolbarAdmission.Owner.IsInputPressAdmissionCurrent(root, this, toolbarAdmission, afterFocus) ||
-        admission is TabView.HeaderGesture gesture && ReferenceEquals(gesture.Header, this) &&
-        TabView.TryGetHeaderGestureOwner(this, out TabView tabs) && ReferenceEquals(tabs, gesture.Owner) &&
-        tabs.IsHeaderGestureAdmissionCurrent(gesture);
+        admission is null || admission is OwnedButtonInputPressAdmission ownedAdmission &&
+        ownedAdmission.Owner.IsOwnedButtonInputPressAdmissionCurrent(this, ownedAdmission.Receipt, root, afterFocus);
 
     internal UiElement? GetOwnedButtonPressOwner() =>
         CollectionOwner is { } collectionOwner && collectionOwner.OwnsInputPart(this)
@@ -837,7 +836,7 @@ public class Button : Control
         CollectionOwner is { } collectionOwner && collectionOwner.OwnsInputPart(this) ? collectionOwner : null;
 
     internal override bool TryHandleInputPressWithoutCapture(object? admission, ControlCoordinator root) =>
-        admission is OwnedInputPressAdmission ownedAdmission &&
+        admission is OwnedButtonInputPressAdmission ownedAdmission &&
         ownedAdmission.Owner.TryHandleOwnedButtonInputPressWithoutCapture(this, ownedAdmission.Receipt, root);
 
     internal override void BeginOwnedInputPress(ControlCoordinator root, long identity,
@@ -845,12 +844,19 @@ public class Button : Control
         OwnedButtonPressStart? buttonStart)
     {
         VerifyOwnerThread();
+        if (buttonStart is { } pendingStart && pendingStart.Admission is OwnedButtonInputPressAdmission pendingAdmission &&
+            !ReferenceEquals(pendingAdmission.Owner, pendingStart.Owner)) return;
         base.BeginInputPress(identity);
         if (buttonStart is { } start && start.Owner is { } buttonOwner)
         {
+            object? ownerReceipt = start.Admission;
+            if (ownerReceipt is OwnedButtonInputPressAdmission continuingAdmission)
+            {
+                ownerReceipt = continuingAdmission.Receipt;
+            }
             _ownedButtonPressOwner = buttonOwner;
             _ownedButtonPressIdentity = identity;
-            _ownedButtonPressReceipt = buttonOwner.BeginOwnedButtonPress(this, identity, start);
+            _ownedButtonPressReceipt = buttonOwner.BeginOwnedButtonPress(this, identity, start with { Admission = ownerReceipt });
             if (_ownedButtonPressReceipt is null)
             {
                 _ownedButtonPressOwner = null;

@@ -162,14 +162,12 @@ public partial class TabView : UiElement
         owner = null!;
         return false;
     }
-    internal bool IsHeaderGestureAdmissionCurrent(HeaderGesture gesture) => IsCurrentHeaderGesture(gesture);
-
-    internal override object? CaptureOwnedButtonStartState(Button button, OwnedButtonPressStart admission) =>
-        admission.Admission is HeaderGesture gesture && ReferenceEquals(gesture.Header, button) &&
-        ReferenceEquals(gesture.Owner, this) && IsCurrentHeaderGesture(gesture) ? gesture : null;
-    internal override bool IsOwnedButtonStartStateCurrent(Button button, object admission) =>
-        admission is HeaderGesture gesture && ReferenceEquals(gesture.Header, button) &&
-        ReferenceEquals(gesture.Owner, this) && IsCurrentHeaderGesture(gesture);
+    internal override object? CaptureOwnedButtonInputPressAdmission(Button button, ControlCoordinator root,
+        bool pointer, double? x, double? y, bool shift, bool control, bool alt, bool super) =>
+        TryCaptureHeaderGesture(button, x, y, out HeaderGesture? gesture) ? gesture : null;
+    internal override bool IsOwnedButtonInputPressAdmissionCurrent(Button button, object admission,
+        ControlCoordinator root, bool afterFocus) => admission is HeaderGesture gesture &&
+        ReferenceEquals(gesture.Owner, this) && ReferenceEquals(gesture.Header, button) && IsCurrentHeaderGesture(gesture);
     internal override object? BeginOwnedButtonPress(Button button, long identity, OwnedButtonPressStart start)
     {
         if (start.Admission is not HeaderGesture gesture || start.Coordinator is not { } root ||
