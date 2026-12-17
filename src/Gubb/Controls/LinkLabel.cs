@@ -33,8 +33,7 @@ public class LinkLabel : Control
 
     private readonly UiText _text;
     private EventHandler? _click;
-    private long _inputEligibilityRevision;
-    private long _inputPressEligibilityRevision;
+    private bool _compiledFactoryEligibilityChanged;
 
     /// <summary>Creates a link-style action with the specified text.</summary>
     /// <param name="text">Single-line text with well-formed UTF-16 and no control characters.</param>
@@ -87,20 +86,9 @@ public class LinkLabel : Control
     internal override bool ContinuePointerPressAfterFocus(bool focusRequestSucceeded) => focusRequestSucceeded;
     internal override bool CanContinueInputPress(Control? proposedFocusTarget) => ReferenceEquals(proposedFocusTarget, this);
     internal override bool CanContinueInputPress(long identity, InputPressRootStamp expected, InputPressRootStamp current) =>
-        HasInputPressIdentity(identity) && _inputPressEligibilityRevision == _inputEligibilityRevision && expected == current;
+        HasInputPressIdentity(identity) && expected == current;
     internal override bool CanActivateInputPress(long identity, bool hasKeyboardFocus) =>
-        HasInputPressIdentity(identity) && _inputPressEligibilityRevision == _inputEligibilityRevision && hasKeyboardFocus;
-
-    internal override bool TryBeginInputPressOwnerState(long identity)
-    {
-        _inputPressEligibilityRevision = _inputEligibilityRevision;
-        return true;
-    }
-
-    internal override bool CanUpdateInputPress(long identity) =>
-        _inputPressEligibilityRevision == _inputEligibilityRevision;
-    internal override bool CanCompleteInputPress(long identity) =>
-        _inputPressEligibilityRevision == _inputEligibilityRevision;
+        HasInputPressIdentity(identity) && hasKeyboardFocus;
     internal override bool ActivateInputPress(long identity)
     {
         DispatchClick();
@@ -113,8 +101,8 @@ public class LinkLabel : Control
 
     internal UiText? OriginalTextChildForCompiledLoading() =>
         !IsDisposed && OwnerThreadId is null && Parent is null && Id is null && Classes.Count == 1 && HasClass("gubb-link") && Tag == "linklabel" &&
-        IsEnabled && IsTabStop && !ForceDrawWhenOffscreen && !IsPressed && _inputEligibilityRevision == 0 &&
-        HasPristineInputPressState && _inputPressEligibilityRevision == 0 &&
+        IsEnabled && IsTabStop && !ForceDrawWhenOffscreen && !IsPressed && !_compiledFactoryEligibilityChanged &&
+        HasPristineInputPressState &&
         !IsHovered && !IsActive && !IsFocused && _click is null &&
         HasOriginalTextChildStructureForCompiledLoading() && _text.Text.Length == 0
             ? _text : null;
@@ -177,34 +165,26 @@ public class LinkLabel : Control
             TryGetEffectiveStyle(StyleProperties.LinkFocusEdge, out EffectiveStyle<double> focusEdge) ? focusEdge.Value : FrameworkStyleDefaults.LinkFocusEdgeValue);
     }
 
-    internal void SetPressed(bool pressed)
-    {
-        VerifyOwnerThread();
-        SetInputPressAppearance(pressed);
-    }
-
     internal void DispatchClick() => OnClick(EventArgs.Empty);
 
     internal override void OnEnabledChanged(bool previous, bool current)
     {
-        unchecked { _inputEligibilityRevision++; }
+        if (!current) _compiledFactoryEligibilityChanged = true;
         EndCurrentInputPress();
-        SetPressed(false);
+        SetInputPressAppearance(false);
     }
 
     internal override void OnDetaching()
     {
-        unchecked { _inputEligibilityRevision++; }
+        _compiledFactoryEligibilityChanged = true;
         EndCurrentInputPress();
-        SetPressed(false);
+        SetInputPressAppearance(false);
     }
 
     internal override void ReleaseOwnedResources()
     {
         _click = null;
-        unchecked { _inputEligibilityRevision++; }
         ResetInputPressStateForDisposal();
-        _inputPressEligibilityRevision = 0;
     }
 
     internal static bool IsValidText(string? text)

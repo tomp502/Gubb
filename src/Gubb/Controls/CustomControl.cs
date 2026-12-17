@@ -406,10 +406,6 @@ public abstract class CustomControl : Control
 
     internal override bool? EnabledSelectorState => IsEnabledForSelector;
     private EventHandler? _activated;
-    private long _inputEligibilityRevision;
-    private long _inputPressEligibilityRevision;
-
-    internal long InputEligibilityRevision => _inputEligibilityRevision;
 
     /// <summary>Initialises a custom drawn leaf control.</summary>
     protected CustomControl() { }
@@ -453,20 +449,9 @@ public abstract class CustomControl : Control
     internal override bool ContinuePointerPressAfterFocus(bool focusRequestSucceeded) => focusRequestSucceeded;
     internal override bool CanContinueInputPress(Control? proposedFocusTarget) => ReferenceEquals(proposedFocusTarget, this);
     internal override bool CanContinueInputPress(long identity, InputPressRootStamp expected, InputPressRootStamp current) =>
-        HasInputPressIdentity(identity) && _inputPressEligibilityRevision == _inputEligibilityRevision && expected == current;
+        HasInputPressIdentity(identity) && expected == current;
     internal override bool CanActivateInputPress(long identity, bool hasKeyboardFocus) =>
-        HasInputPressIdentity(identity) && _inputPressEligibilityRevision == _inputEligibilityRevision && hasKeyboardFocus;
-
-    internal override bool TryBeginInputPressOwnerState(long identity)
-    {
-        _inputPressEligibilityRevision = _inputEligibilityRevision;
-        return true;
-    }
-
-    internal override bool CanUpdateInputPress(long identity) =>
-        _inputPressEligibilityRevision == _inputEligibilityRevision;
-    internal override bool CanCompleteInputPress(long identity) =>
-        _inputPressEligibilityRevision == _inputEligibilityRevision;
+        HasInputPressIdentity(identity) && hasKeyboardFocus;
     internal override bool ActivateInputPress(long identity)
     {
         DispatchActivated();
@@ -514,25 +499,21 @@ public abstract class CustomControl : Control
 
     internal override void OnEnabledChanged(bool previous, bool current)
     {
-        unchecked { _inputEligibilityRevision++; }
         EndCurrentInputPress();
-        if (!current) SetActivationPressed(false);
+        if (!current) SetInputPressAppearance(false);
         base.OnEnabledChanged(previous, current);
     }
 
     internal override void OnDetaching()
     {
-        unchecked { _inputEligibilityRevision++; }
         EndCurrentInputPress();
-        SetActivationPressed(false);
+        SetInputPressAppearance(false);
         base.OnDetaching();
     }
 
     internal override void ReleaseOwnedResources()
     {
         _activated = null;
-        unchecked { _inputEligibilityRevision++; }
-        _inputPressEligibilityRevision = 0;
         ResetInputPressStateForDisposal();
         base.ReleaseOwnedResources();
     }
@@ -542,12 +523,6 @@ public abstract class CustomControl : Control
     protected virtual void OnActivated() => _activated?.Invoke(this, EventArgs.Empty);
 
     internal void DispatchActivated() => OnActivated();
-
-    private void SetActivationPressed(bool pressed)
-    {
-        VerifyOwnerThread();
-        SetInputPressAppearance(pressed);
-    }
 
     internal override bool IsEnabledForSelector
     {

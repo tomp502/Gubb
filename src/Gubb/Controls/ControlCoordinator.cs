@@ -679,19 +679,18 @@ internal sealed class ControlCoordinator : IDisposable
         EnsureCurrent();
         if (_disposed || custom.IsDisposed || custom.OwnerThreadId != _ownerThreadId) return false;
         long attachmentVersion = custom.AttachmentVersion;
-        long eligibilityRevision = custom.InputEligibilityRevision;
+        DisableRevisionStamp disable = CaptureDisableRevisionStamp(custom);
         if (!custom.IsAttached || !IsInRoot(custom) || !_controls.Contains(custom, ReferenceEqualityComparer.Instance) ||
-            !HasPlacement(custom) || custom.AttachmentVersion != attachmentVersion || !IsEnabled(custom) || custom.IsPressed ||
+            !HasPlacement(custom) || !disable.IsCurrent || custom.AttachmentVersion != attachmentVersion || !IsEnabled(custom) || custom.IsPressed ||
             _semanticInvocation || _inputOwner != InputOwner.None ||
             expectedInteractionGeneration is long expected && _interactionGeneration != expected) return false;
-        DisableRevisionStamp? disable = CaptureDisableRevisionStamp(custom);
 
         _semanticInvocation = true;
         try
         {
             EnsureCurrent();
-            if (_disposed || disable is { IsCurrent: false } || custom.IsDisposed || custom.OwnerThreadId != _ownerThreadId ||
-                custom.AttachmentVersion != attachmentVersion || custom.InputEligibilityRevision != eligibilityRevision ||
+            if (_disposed || !disable.IsCurrent || custom.IsDisposed || custom.OwnerThreadId != _ownerThreadId ||
+                custom.AttachmentVersion != attachmentVersion ||
                 !custom.IsAttached || !IsInRoot(custom) || !_controls.Contains(custom, ReferenceEqualityComparer.Instance) ||
                 !HasPlacement(custom) || !IsEnabled(custom) || custom.IsPressed || _inputOwner != InputOwner.None ||
                 expectedInteractionGeneration is long currentExpected && _interactionGeneration != currentExpected ||
