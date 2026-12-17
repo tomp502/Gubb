@@ -2555,7 +2555,7 @@ internal sealed class ControlCoordinator : IDisposable
             }
             catch (Exception captureError)
             {
-                try { new ControlFrame(legacy).Dispose(); }
+                try { ControlFrame.DisposeOwnedDrawings(legacy); }
                 catch (Exception cleanupError) { throw new AggregateException("Control capture and resource cleanup both failed.", captureError, cleanupError); }
                 throw;
             }
@@ -2577,12 +2577,12 @@ internal sealed class ControlCoordinator : IDisposable
                 transferTarget.CaptureTransferCue(this, layoutSnapshot, _hasHostViewport, _viewport,
                     _pointerInside, _pointerX, _pointerY) is { } cue) drawOrder.Add(cue);
             if (_modelRevision != revision) throw new InvalidOperationException("The UI tree changed during drawing capture; retry the paint.");
-            return new ControlFrame(capturedControls.ToArray(), drawOrder.ToArray(), _visualSerial,
+            return ControlFrame.FromOwnedLists(capturedControls, drawOrder, _visualSerial,
                 GetCaretDamageCandidate(), _presentationTransitions.HasActiveTransitions);
         }
         catch (Exception captureError)
         {
-            try { new ControlFrame(capturedControls.ToArray(), drawOrder.ToArray()).Dispose(); }
+            try { ControlFrame.DisposeOwnedDrawings(drawOrder); }
             catch (Exception cleanupError) { throw new AggregateException("Control capture and resource cleanup both failed.", captureError, cleanupError); }
             throw;
         }
@@ -2712,11 +2712,14 @@ internal sealed class ControlCoordinator : IDisposable
                 if (layoutSnapshot.TryGetPreparedText(control, out var prepared)) preparedText = prepared;
                 control.PreparePointerGeometry(box.ContentBox, _prepareTextBox, _prepareEditor, () => !_disposed);
                 if (!visible) return;
-                Label? stockLabel = element.GetType() == typeof(Label) ? (Label)element : null;
-                bool omitOffscreenLabelDrawing = presentationCapture && !hasPaintIntersection &&
-                    stockLabel is { Icon: null } && preparedText is not null &&
-                    !control.CaptureForceDrawWhenOffscreen && !hasCustomDrawing;
-                if (omitOffscreenLabelDrawing) stockLabel!.ValidateCaptureText();
+                bool omitOffscreenLabelDrawing = false;
+                if (presentationCapture && !hasPaintIntersection && !hasCustomDrawing &&
+                    !control.CaptureForceDrawWhenOffscreen && preparedText is not null &&
+                    element.GetType() == typeof(Label) && element is Label stockLabel && stockLabel.Icon is null)
+                {
+                    stockLabel.ValidateCaptureText();
+                    omitOffscreenLabelDrawing = true;
+                }
                 DrawingSurfaceCapture? surfaceCapture = omitOffscreenLabelDrawing
                     ? null : control.CaptureDrawingSurface(box.BorderBox, contentBounds);
                 RoundedBoxContour? roundedContentClip = surfaceCapture?.ContentClip;

@@ -1017,12 +1017,28 @@ internal sealed class ControlFrame : ICapturedDrawingFrame
         : this(controls, controls, visualSerial, caretDamage, hasActiveTransitions) { }
     internal ControlFrame(CapturedControl[] controls, CapturedControl[] drawOrder, long visualSerial = 0,
         CaretDamageCandidate? caretDamage = null, bool hasActiveTransitions = false)
+        : this(Array.AsReadOnly(controls), ReferenceEquals(controls, drawOrder) ? null : Array.AsReadOnly(drawOrder),
+            visualSerial, caretDamage, hasActiveTransitions) { }
+
+    private ControlFrame(IReadOnlyList<CapturedControl> controls, IReadOnlyList<CapturedControl>? drawOrder,
+        long visualSerial, CaretDamageCandidate? caretDamage, bool hasActiveTransitions)
     {
-        _controls = Array.AsReadOnly(controls);
-        _drawOrder = Array.AsReadOnly(drawOrder);
+        _controls = controls;
+        _drawOrder = drawOrder ?? controls;
         VisualSerial = visualSerial;
         CaretDamage = caretDamage;
         HasActiveTransitions = hasActiveTransitions;
+    }
+
+    internal static ControlFrame FromOwnedLists(List<CapturedControl> controls, List<CapturedControl> drawOrder,
+        long visualSerial, CaretDamageCandidate? caretDamage, bool hasActiveTransitions)
+    {
+        ArgumentNullException.ThrowIfNull(controls);
+        ArgumentNullException.ThrowIfNull(drawOrder);
+        IReadOnlyList<CapturedControl> controlView = controls.AsReadOnly();
+        IReadOnlyList<CapturedControl> drawOrderView = ReferenceEquals(controls, drawOrder)
+            ? controlView : drawOrder.AsReadOnly();
+        return new ControlFrame(controlView, drawOrderView, visualSerial, caretDamage, hasActiveTransitions);
     }
 
     internal IReadOnlyList<CapturedControl> Controls => _controls;
@@ -1093,11 +1109,18 @@ internal sealed class ControlFrame : ICapturedDrawingFrame
 
     public void Dispose()
     {
-        var disposed = new HashSet<ControlDrawing>(ReferenceEqualityComparer.Instance);
+        DisposeOwnedDrawings(_drawOrder);
+    }
+
+    internal static void DisposeOwnedDrawings(IEnumerable<CapturedControl> drawOrder)
+    {
+        HashSet<ControlDrawing>? disposed = null;
         List<Exception>? errors = null;
-        foreach (CapturedControl control in _drawOrder)
+        foreach (CapturedControl control in drawOrder)
         {
-            if (control.Drawing is not IDisposable resource || !disposed.Add(control.Drawing)) continue;
+            if (control.Drawing is not { } drawing || drawing is not IDisposable resource) continue;
+            disposed ??= new HashSet<ControlDrawing>(ReferenceEqualityComparer.Instance);
+            if (!disposed.Add(drawing)) continue;
             try { resource.Dispose(); }
             catch (Exception error) { (errors ??= []).Add(error); }
         }
