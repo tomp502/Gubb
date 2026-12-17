@@ -1855,7 +1855,7 @@ public sealed class GridToolbarKeyboardCoverageTests
         coordinator.Update(viewport);
         Control original = grid.GetFocusCellTarget(0, 0)!;
         Assert.That(coordinator.SetKeyboardTarget(original), Is.True);
-        Assert.That(grid.TryClearSelection(), Is.True, "exercise the coordinator's initial keyboard selection path");
+        Assert.That(grid.TryClearSelection(), Is.True, "HandleGridKey must start with no selected cell.");
         int notifications = 0;
         grid.SelectionChanged += (_, _) =>
         {
