@@ -101,8 +101,7 @@ internal sealed record CustomControlDrawing(IReadOnlyList<CustomDrawingCommand> 
                     context.FillRectangle(Translate(fill.Bounds), fill.Colour);
                     break;
                 case CustomRoundedBox rounded:
-                    context.DrawRoundedBox(Translate(rounded.Bounds), rounded.Radius, rounded.Background,
-                        rounded.BorderWidth, rounded.BorderColour, rounded.BottomBorderColour);
+                    DrawRoundedBox(context, rounded, Translate(rounded.Bounds));
                     break;
                 case CustomDrawText text:
                     context.DrawPreparedText(text.Layout, text.Foreground, Translate(text.Bounds), text.Alignment);
@@ -116,6 +115,28 @@ internal sealed record CustomControlDrawing(IReadOnlyList<CustomDrawingCommand> 
 
         LogicalBounds Translate(LogicalBounds bounds) => new(bounds.X + OffsetX, bounds.Y + OffsetY,
             bounds.Width, bounds.Height);
+    }
+
+    private static void DrawRoundedBox(IControlDrawingContext context, CustomRoundedBox rounded,
+        LogicalBounds bounds)
+    {
+        RgbColor? bottomColour = rounded.BottomBorderColour ?? rounded.BorderColour;
+        if (rounded.BorderWidth <= 0 || bottomColour == rounded.BorderColour)
+        {
+            context.DrawRoundedBox(bounds, rounded.Radius, rounded.Background, rounded.BorderWidth,
+                rounded.BorderColour, bottomColour);
+            return;
+        }
+
+        // The backend rounded-box operation cannot represent different edge colours.
+        // Keep the lower edge's colour and curve consistent on both renderers.
+        if (rounded.Background is not null)
+            context.DrawRoundedBox(bounds, rounded.Radius, rounded.Background, 0, null, null);
+        var mainEdge = new CapturedBorderEdge(rounded.BorderWidth, rounded.BorderColour);
+        var bottomEdge = new CapturedBorderEdge(rounded.BorderWidth, bottomColour);
+        var decoration = new CapturedBoxDecoration(null, mainEdge, mainEdge, mainEdge, bottomEdge,
+            rounded.Radius);
+        RoundedBoxPainter.DrawDecoration(context, bounds, decoration, context.PixelScale);
     }
 }
 
