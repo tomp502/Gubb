@@ -1936,6 +1936,75 @@ public sealed class StatusBarTransitionClockTests
     [Apartment(ApartmentState.STA)]
     [Explicit("Opens a real Win32 window; run only in a selected native acceptance session.")]
     [NonParallelizable]
+    public void NativeMenuHeaderOutsideReleaseAndCaptureLossRetireThePress()
+    {
+        using var fixture = new Win32NativeMessageFixture("native menu header release");
+        var header = CreateNativeMessageButton("File");
+        var outside = CreateNativeMessageButton("Outside");
+        fixture.Root.AddChild(header);
+        fixture.Root.AddChild(outside);
+        fixture.Paint();
+
+        int providerCalls = 0;
+        int menuActions = 0;
+        using IDisposable registration = fixture.Window.RegisterMenuBar(header, () =>
+        {
+            providerCalls++;
+            return [new UiMenuAction("Open", true, () => menuActions++)];
+        });
+
+        Assert.That(GetFocus(), Is.EqualTo(fixture.Handle), "The native menu route requires actual focus on its host HWND.");
+        Assert.That(GetCapture(), Is.EqualTo(IntPtr.Zero), "The menu route must begin without native capture.");
+        nint headerPoint = fixture.ContentPoint(header);
+        nint outsidePoint = fixture.ContentPoint(outside);
+
+        SendMouse(fixture, WmLeftButtonDown, MkLeftButton, headerPoint);
+        fixture.Window.ThrowIfCallbackFailed();
+        Assert.That(GetCapture(), Is.EqualTo(fixture.Handle));
+        Assert.That(header.IsPressed, Is.True);
+        SendMouse(fixture, WmMouseMove, MkLeftButton, outsidePoint);
+        SendMouse(fixture, WmLeftButtonUp, 0, outsidePoint);
+        fixture.Window.ThrowIfCallbackFailed();
+        Assert.That(GetCapture(), Is.EqualTo(IntPtr.Zero));
+        Assert.That(header.IsPressed, Is.False);
+        Assert.That((providerCalls, menuActions), Is.EqualTo((0, 0)),
+            "A header press released outside must not open its menu or invoke an action.");
+        Assert.That(fixture.Window.IsMenuInputBlocked, Is.False);
+
+        SendMouse(fixture, WmLeftButtonDown, MkLeftButton, headerPoint);
+        fixture.Window.ThrowIfCallbackFailed();
+        Assert.That(GetCapture(), Is.EqualTo(fixture.Handle));
+        Assert.That(ReleaseCapture(), Is.True, "ReleaseCapture must retire this test window's native header capture.");
+        fixture.Window.ThrowIfCallbackFailed();
+        Assert.That(GetCapture(), Is.EqualTo(IntPtr.Zero));
+        Assert.That(header.IsPressed, Is.False, "Native capture loss must retire the pressed header.");
+        SendMouse(fixture, WmLeftButtonUp, 0, headerPoint);
+        fixture.Window.ThrowIfCallbackFailed();
+        Assert.That((providerCalls, menuActions), Is.EqualTo((0, 0)),
+            "A late inside release after capture loss must not open the menu or invoke an action.");
+        Assert.That(fixture.Window.IsMenuInputBlocked, Is.False);
+
+        SendMouse(fixture, WmLeftButtonDown, MkLeftButton, headerPoint);
+        fixture.Window.ThrowIfCallbackFailed();
+        Assert.That(GetCapture(), Is.EqualTo(fixture.Handle));
+        SendMouse(fixture, WmLeftButtonUp, 0, headerPoint);
+        fixture.Window.ThrowIfCallbackFailed();
+        Assert.That((providerCalls, menuActions), Is.EqualTo((1, 0)),
+            "A fresh inside press and release opens the provider once without invoking its item.");
+        Assert.That(fixture.Window.IsMenuInputBlocked, Is.True);
+
+        SendKey(fixture.Handle, WmKeyDown, VkEscape, KeyDownLParam);
+        SendKey(fixture.Handle, WmKeyUp, VkEscape, KeyUpLParam);
+        fixture.Window.ThrowIfCallbackFailed();
+        Assert.That(fixture.Window.IsMenuInputBlocked, Is.False);
+        Assert.That(menuActions, Is.Zero);
+    }
+
+    [Test]
+    [Platform("Win")]
+    [Apartment(ApartmentState.STA)]
+    [Explicit("Opens a real Win32 window; run only in a selected native acceptance session.")]
+    [NonParallelizable]
     public void NativeFileBrowserEnterRefusalKeepsTheSelectedRowAndAllowsTheFormDefault()
     {
         string directory = Directory.CreateTempSubdirectory("gubb-file-browser-enter-").FullName;
