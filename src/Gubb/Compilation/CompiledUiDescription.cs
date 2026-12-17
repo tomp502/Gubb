@@ -1053,8 +1053,7 @@ public sealed class CompiledUiRegistry
             {
                 DomainUpDownCompiledModel model = DomainUpDownCompiledModel.Parse((string)value.Value!);
                 ((DomainUpDown)element).SetItems(model.Items, model.SelectedIndex);
-            },
-            static value => value.Kind == CompiledValueKind.String && value.Value is string json && DomainUpDownCompiledModel.IsValid(json));
+            });
         registry.RegisterBuiltInBarChartKind();
         registry.RegisterProperty("barchart", "model", CompiledValueKind.String,
             static (element, value) =>
@@ -1063,8 +1062,7 @@ public sealed class CompiledUiRegistry
                 BarChart chart = (BarChart)element;
                 if (chart.Maximum != model.Maximum || !chart.Bars.SequenceEqual(model.Bars.Select(bar => new BarChartBar(bar.Label, bar.Value))))
                     throw new InvalidDataException("The BarChart factory must supply the complete compiled tuple.");
-            },
-            static value => value.Kind == CompiledValueKind.String && value.Value is string json && BarChartCompiledModel.IsValid(json));
+            });
         registry.RegisterBuiltInListViewKind();
         registry.RegisterProperty("listview", "model", CompiledValueKind.String,
             static (element, value) => ((ListView)element).VerifyCompiledModel((string)value.Value!),
@@ -1077,20 +1075,16 @@ public sealed class CompiledUiRegistry
             static value => value.Kind == CompiledValueKind.Boolean && value.Value is bool);
         registry.RegisterBuiltInPropertyGridKind();
         registry.RegisterProperty("propertygrid", "model", CompiledValueKind.String,
-            static (element, value) => PropertyGridCompiledModel.Parse((string)value.Value!).Verify((PropertyGrid)element),
-            static value => value.Kind == CompiledValueKind.String && value.Value is string json && PropertyGridCompiledModel.IsValid(json));
+            static (element, value) => PropertyGridCompiledModel.Parse((string)value.Value!).Verify((PropertyGrid)element));
         registry.RegisterBuiltInDataGridKind();
         registry.RegisterProperty("datagrid", "model", CompiledValueKind.String,
-            static (element, value) => DataGridCompiledModel.Parse((string)value.Value!).Verify((DataGrid)element),
-            static value => value.Kind == CompiledValueKind.String && value.Value is string json && DataGridCompiledModel.IsValid(json));
+            static (element, value) => DataGridCompiledModel.Parse((string)value.Value!).Verify((DataGrid)element));
         registry.RegisterBuiltInStatusBarKind();
         registry.RegisterProperty("statusbar", "model", CompiledValueKind.String,
-            static (element, value) => StatusBarCompiledModel.Parse((string)value.Value!).Verify((StatusBar)element),
-            static value => value.Kind == CompiledValueKind.String && value.Value is string json && StatusBarCompiledModel.IsValid(json));
+            static (element, value) => StatusBarCompiledModel.Parse((string)value.Value!).Verify((StatusBar)element));
         registry.RegisterKind("richtextview", static () => new RichTextView(Array.Empty<RichTextRun>()));
         registry.RegisterProperty("richtextview", "model", CompiledValueKind.String,
-            static (element, value) => ((RichTextView)element).SetRuns(RichTextViewCompiledModel.Parse((string)value.Value!).Runs),
-            static value => value.Kind == CompiledValueKind.String && value.Value is string json && RichTextViewCompiledModel.IsValid(json));
+            static (element, value) => ((RichTextView)element).SetRuns(RichTextViewCompiledModel.Parse((string)value.Value!).Runs));
         registry.RegisterBuiltInScrollPanelKind();
         registry.RegisterProperty("scrollpanel", "viewport-height", CompiledValueKind.Number,
             static (element, value) => ((ScrollPanel)element).VerifyCompiledViewportHeight((double)value.Value!),
@@ -1242,7 +1236,7 @@ public sealed class CompiledUiRegistry
             static v => v.Value is string text && IsValidTextBoxText(text));
         registry.RegisterProperty("textarea", "placeholder", CompiledValueKind.String,
             static (e, v) => ((TextEditor)e).Placeholder = (string)v.Value!,
-            static v => v.Value is string text && IsWellFormedUtf16(text));
+            static v => v.Value is string text && Gubb.Utf16Text.IsWellFormed(text));
         registry.RegisterProperty("textbox", "max-length", CompiledValueKind.Number,
             static (e, v) => ((TextBox)e).MaxLength = (int)(double)v.Value!,
             static v => v.Value is double number && double.IsFinite(number) && number >= 0 && number <= int.MaxValue && Math.Truncate(number) == number);
@@ -1832,19 +1826,6 @@ public sealed class CompiledUiRegistry
         return GridPlacement.Line(int.Parse(normalized, System.Globalization.CultureInfo.InvariantCulture));
     }
 
-    private static bool IsWellFormedUtf16(string value)
-    {
-        for (int i = 0; i < value.Length; i++)
-        {
-            if (char.IsHighSurrogate(value[i]))
-            {
-                if (i + 1 >= value.Length || !char.IsLowSurrogate(value[++i])) return false;
-            }
-            else if (char.IsLowSurrogate(value[i])) return false;
-        }
-        return true;
-    }
-
-    internal static bool IsValidTextBoxText(string value) => IsWellFormedUtf16(value) &&
+    internal static bool IsValidTextBoxText(string value) => Gubb.Utf16Text.IsWellFormed(value) &&
         !value.Any(character => char.IsControl(character) || character is '\u2028' or '\u2029');
 }

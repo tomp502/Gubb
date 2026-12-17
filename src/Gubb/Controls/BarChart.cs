@@ -151,7 +151,7 @@ public class BarChart : Control
     internal static void ValidateLabel(string? label, string parameterName)
     {
         if (label is null) throw new ArgumentException("A bar label cannot be null.", parameterName);
-        DropDownOption.ValidateUtf16(label, parameterName);
+        Gubb.Utf16Text.Validate(label, parameterName);
         if (label.Any(character => char.IsControl(character) || character is '\u2028' or '\u2029'))
             throw new ArgumentException("A bar label must be single-line and contain no control characters.", parameterName);
     }

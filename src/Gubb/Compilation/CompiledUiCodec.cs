@@ -609,9 +609,7 @@ public static class CompiledUiCodec
                     node.Tag is not null && !string.Equals(node.Tag, "label", StringComparison.OrdinalIgnoreCase)))
                     throw new InvalidDataException("Property 'label-for' is supported only on a label element.");
                 ValidateValue(property.Value, definition.Kind);
-                bool validatedDataGridModel = node.Kind == "datagrid" && property.Key == "model" &&
-                    registry.Kinds["datagrid"].BuiltInDataGrid;
-                if (!validatedDataGridModel && !definition.IsValid(property.Value))
+                if (!definition.IsValid(property.Value))
                     throw new InvalidDataException($"Invalid value for property '{property.Key}'.");
                 if (property.Key is "icon-png" or "icon-svg")
                 {
