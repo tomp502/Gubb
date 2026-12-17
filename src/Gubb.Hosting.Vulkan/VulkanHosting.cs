@@ -126,6 +126,7 @@ internal sealed unsafe class VulkanRenderSession : IUiRenderSession, IUiDirectRe
 
     internal bool CollectFrameMetrics { get; set; }
     internal VulkanFrameMetrics LastFrameMetrics { get; private set; }
+    bool IUiRenderSession.ReplacesWholeSurfaceIndependentlyOfPaintClip => true;
 
     bool IUiFrameMetricsSource.CollectFrameMetrics
     {

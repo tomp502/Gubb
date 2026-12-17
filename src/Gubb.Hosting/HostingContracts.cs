@@ -2250,6 +2250,10 @@ public sealed partial class UiWindow : IDisposable
     private readonly IUiContentBinding _binding;
     private ThemeAppearance _lastNotifiedThemeAppearance;
     private long _themeAppearanceChangeVersion;
+    private bool _collectingStatePaintDeferral;
+    private DeferredStatePaint? _collectedStatePaint;
+    private readonly record struct DeferredStatePaint(ControlCoordinator Coordinator, UiGeometrySnapshot Geometry,
+        IUiNativeWindow Native, UiNativeTarget Target, long VisualSerial);
     internal UiWindow(UiContext context, UiRendering rendering, UiContent content, UiWindowOptions options, IUiContentBinding binding)
     { _context = context; _rendering = rendering; _content = content; _creationOptions = options;
       _minimumContentWidth = options.MinimumContentWidth; _minimumContentHeight = options.MinimumContentHeight;
@@ -2692,6 +2696,28 @@ public sealed partial class UiWindow : IDisposable
 
     internal UiPaintOutcome PaintWithOutcome(UiNativePaintTarget? paintTarget = null)
     {
+        DeferredStatePaint? deferred = null;
+        UiPaintOutcome outcome = UiPaintOutcome.Terminal;
+        bool coveredDeferredPaint = false;
+        Exception? failure = null;
+        try
+        {
+            outcome = PaintWithOutcomeCore(paintTarget, ref deferred, out coveredDeferredPaint);
+            if (outcome == UiPaintOutcome.Submitted && coveredDeferredPaint &&
+                IsCurrentDeferredStatePaint(deferred, paintTarget))
+                deferred = null;
+        }
+        catch (Exception error) { failure = error; }
+        try { RestoreDeferredStatePaint(deferred); }
+        catch (Exception error) { failure = Combine(failure, error); }
+        if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
+        return outcome;
+    }
+
+    private UiPaintOutcome PaintWithOutcomeCore(UiNativePaintTarget? paintTarget,
+        ref DeferredStatePaint? deferred, out bool coveredDeferredPaint)
+    {
+        coveredDeferredPaint = false;
         using var paintTrace = UiBenchmarkTrace.Begin(_benchmarkTraceIdentity, "paint.dispatch");
         UiFrameCapture? frameCapture = _activeFrameCapture;
         long timingPaintStart = _creationOptions.ShowTimingDiagnostics ? Stopwatch.GetTimestamp() : 0;
@@ -2712,13 +2738,16 @@ public sealed partial class UiWindow : IDisposable
         bool coordinatorUpdated = false;
         if (geometryChanged)
         {
-            UpdateCoordinator(freshGeometry.Public.ContentBounds);
+            UpdateCoordinatorForPaint(freshGeometry.Public.ContentBounds, false,
+                freshGeometry, paintTarget, ref deferred);
             coordinatorUpdated = true;
             if (_state != UiWindowState.Open) return UiPaintOutcome.Terminal;
             Invoke(_geometryChanged);
             if (_state != UiWindowState.Open) return UiPaintOutcome.Terminal;
         }
-        if (!coordinatorUpdated) UpdateCoordinator(freshGeometry.Public.ContentBounds);
+        if (!coordinatorUpdated)
+            UpdateCoordinatorForPaint(freshGeometry.Public.ContentBounds, true,
+                freshGeometry, paintTarget, ref deferred);
         if (_state != UiWindowState.Open) return UiPaintOutcome.Terminal;
         TryAuthoredAutofocus();
         ObserveMenuBarState();
@@ -2861,8 +2890,77 @@ public sealed partial class UiWindow : IDisposable
                     RecordToolTipTestingDiagnostic(testingToolTipTarget, "appearance-published");
             }
             UpdateContinuousRendering();
+            coveredDeferredPaint = drawn && CanConsumeDeferredStatePaint(deferred, frame, drawingOverlay, renderGeometry);
             return drawn ? UiPaintOutcome.Submitted : UiPaintOutcome.Retry;
         }
+    }
+
+    private bool CanDeferStatePaint(UiGeometrySnapshot geometry, UiNativePaintTarget? paintTarget)
+    {
+        return !_collectingStatePaintDeferral && paintTarget is { DeviceContext: not 0 } &&
+            CanDeferStatePaintSurface(geometry);
+    }
+
+    private void UpdateCoordinatorForPaint(LogicalBounds bounds, bool allowStatePaintDeferral,
+        UiGeometrySnapshot geometry, UiNativePaintTarget? paintTarget, ref DeferredStatePaint? deferred)
+    {
+        bool resumeOuterCollection = _collectingStatePaintDeferral;
+        bool collectStatePaintDeferral = !resumeOuterCollection && allowStatePaintDeferral &&
+            CanDeferStatePaint(geometry, paintTarget);
+        if (resumeOuterCollection) _collectingStatePaintDeferral = false;
+        if (collectStatePaintDeferral)
+        {
+            _collectingStatePaintDeferral = true;
+            _collectedStatePaint = null;
+        }
+        try { UpdateCoordinator(bounds); }
+        finally
+        {
+            if (collectStatePaintDeferral)
+            {
+                _collectingStatePaintDeferral = false;
+                deferred = _collectedStatePaint;
+                _collectedStatePaint = null;
+            }
+            else if (resumeOuterCollection) _collectingStatePaintDeferral = true;
+        }
+    }
+
+    private bool CanDeferStatePaintSurface(UiGeometrySnapshot geometry)
+    {
+        if (_state != UiWindowState.Open || _coordinator?.UsesBlockLayout != true || _native is null ||
+            _renderSession?.ReplacesWholeSurfaceIndependentlyOfPaintClip != true || _binding is IUiCanvasContentBinding ||
+            _statusBar is not null || geometry.StatusBarThickness != 0 || geometry.DiagnosticsFooter is not null)
+            return false;
+        UiNativeTarget target = _native.Target;
+        return target.Kind == UiNativeTargetKind.Win32 && target.Connection != 0 && target.Window != 0;
+    }
+
+    private bool CanConsumeDeferredStatePaint(DeferredStatePaint? deferred, ICapturedDrawingFrame frame, ICapturedDrawingFrame? overlay,
+        UiGeometrySnapshot geometry)
+    {
+        if (deferred is not { } request || !ReferenceEquals(request.Geometry, geometry) ||
+            frame is not ControlFrame mainFrame || overlay is not null || mainFrame.VisualSerial != request.VisualSerial)
+            return false;
+        return true;
+    }
+
+    private bool IsCurrentDeferredStatePaint(DeferredStatePaint? deferred, UiNativePaintTarget? paintTarget)
+    {
+        if (deferred is not { } request || _state != UiWindowState.Open || _context.IsRetained ||
+            _native is not { } native || !ReferenceEquals(native, request.Native) ||
+            !ReferenceEquals(_coordinator, request.Coordinator) || !ReferenceEquals(_geometry, request.Geometry) ||
+            !CanDeferStatePaint(request.Geometry, paintTarget))
+            return false;
+        return request.Native.Target == request.Target && request.Coordinator.VisualSerial == request.VisualSerial &&
+            request.Coordinator.GetCompletedBlockLayout() is not null;
+    }
+
+    private void RestoreDeferredStatePaint(DeferredStatePaint? deferred)
+    {
+        if (deferred is { } request && _state == UiWindowState.Open && !_context.IsRetained &&
+            _native is { } native && ReferenceEquals(native, request.Native) && request.Native.Target == request.Target)
+            request.Native.Invalidate();
     }
 
     private void RecordTimingDraw(long at)
@@ -3434,16 +3532,23 @@ public sealed partial class UiWindow : IDisposable
     }
     private void Changed(UiNode origin, UiChangeKind kind)
     {
-        RefreshAfterContentChange();
+        ControlCoordinator? coordinator = _coordinator;
+        UiGeometrySnapshot? geometry = _geometry;
+        bool deferPaint = kind == UiChangeKind.State && _collectingStatePaintDeferral &&
+            coordinator is not null && geometry is not null && CanDeferStatePaintSurface(geometry);
+        if (deferPaint)
+            _collectedStatePaint = new(coordinator!, geometry!, _native!, _native!.Target, coordinator!.VisualSerial);
+        RefreshAfterContentChange(deferPaint);
     }
-    private void RefreshAfterContentChange()
+    private void RefreshAfterContentChange(bool deferPaint = false)
     {
         UpdateStatusBarStyleSheets();
         bool captionLayoutChanged = _state == UiWindowState.Open && RefreshCaptionLayoutPolicy();
         if (_state == UiWindowState.Open)
         {
             if (captionLayoutChanged) _native?.CaptionLayoutChanged(_captionLayoutGeneration);
-            _native?.NotifyAccessibilityChanged(); _native?.Invalidate();
+            _native?.NotifyAccessibilityChanged();
+            if (!deferPaint) _native?.Invalidate();
         }
     }
     private void StopFrameCapture(UiFrameCapture capture)
@@ -3746,6 +3851,7 @@ internal interface IUiPreviewRenderSession : IDisposable
 }
 internal interface IUiRenderSession : IDisposable
 {
+    bool ReplacesWholeSurfaceIndependentlyOfPaintClip => false;
     bool TextGeometryDependsOnScale => false;
     bool ProcessSystemTextSettingsChange() => false;
     PlainTextPreparer? PrepareText { get; }

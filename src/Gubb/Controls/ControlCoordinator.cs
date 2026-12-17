@@ -2275,7 +2275,7 @@ internal sealed class ControlCoordinator : IDisposable
         return true;
     }
 
-    internal BlockLayoutResult? GetCurrentPopupLayout()
+    internal BlockLayoutResult? GetCompletedBlockLayout()
     {
         VerifyOwnerThread();
         if (_disposed || !_usesBlockLayout || !_hasViewport || _updating || _stateMutation || _modelDirty ||

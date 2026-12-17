@@ -522,7 +522,7 @@ internal sealed class DropDownListSession : IDisposable
             facts.NativeInputBlocked || !facts.MainCoordinatorCurrent || facts.GeometryRevision != _geometryRevision)
             return new(DropDownRoute.Consumed);
 
-        BlockLayoutResult? layout = controls.GetCurrentPopupLayout();
+        BlockLayoutResult? layout = controls.GetCompletedBlockLayout();
         if (layout is null || viewport is null || column is null || root is null ||
             anchorIndex < 0 || anchorIndex >= rows.Length ||
             choices.Length != rows.Length || !layout.TryGetDisplayBounds(viewport, out LayoutBox viewportBox) ||
