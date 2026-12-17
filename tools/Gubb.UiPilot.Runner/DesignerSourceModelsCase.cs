@@ -3,6 +3,19 @@ using Gubb.UiPilot;
 
 internal static class DesignerSourceModelsCase
 {
+    private const string InvalidCheckboxHtml = """
+        <div id="form" style="display:block;width:300px;height:100px">
+          <input id="box" type="checkbox" data-gubb-three-state="true" data-gubb-indeterminate="true" style="display:block">
+        </div>
+        """;
+
+    private const string InvalidComboBoxHtml =
+        "<div id=\"form\" style=\"display:block;width:300px;height:100px\">\n" +
+        "  <div id=\"combo\" data-gubb-combobox=\"true\" data-gubb-text=\"Alpha\">\n" +
+        "<option>Alpha</option>\n" +
+        "  </div>\n" +
+        "</div>\n";
+
     private const string InitialHtml = """
         <div id="form" style="display: block; width: 620px; height: 360px">
           <input id="mixed-switch" type="checkbox" data-gubb-appearance="switch" data-gubb-three-state="true" data-gubb-indeterminate="true" tabindex="-1" style="display: block; height: 28px">
@@ -135,6 +148,127 @@ internal static class DesignerSourceModelsCase
             RequireOrdinaryClose(reopened, reopenedGeometry, "The reopened Designer did not close normally.");
             RequireBytes(htmlPath, savedBytes, "The reopened Designer changed the saved fragment bytes.");
             return reopened;
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
+    internal static Task<GubbTestReceipt> RunInvalidCheckboxAsync(string executable, CancellationToken token) =>
+        RunInvalidSourceAsync(executable, token, InvalidCheckboxHtml, "checkbox", isCheckbox: true);
+
+    internal static Task<GubbTestReceipt> RunInvalidComboBoxAsync(string executable, CancellationToken token) =>
+        RunInvalidSourceAsync(executable, token, InvalidComboBoxHtml, "combobox", isCheckbox: false);
+
+    private static async Task<GubbTestReceipt> RunInvalidSourceAsync(string executable,
+        CancellationToken token, string initialHtml, string testName, bool isCheckbox)
+    {
+        if (!string.Equals(Path.GetFileName(executable), "Gubb.Designer.exe", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("The Designer invalid-source case requires Gubb.Designer.exe.", nameof(executable));
+
+        DirectoryInfo fixture = Directory.CreateTempSubdirectory("d-");
+        string root = fixture.FullName;
+        string htmlPath = Path.Combine(root, "a.html");
+        byte[] initialBytes = new UTF8Encoding(false).GetBytes(initialHtml);
+        GubbTestWindowGeometry? geometry = null;
+        var options = new GubbTestOptions
+        {
+            Arguments = [htmlPath, "--project-root", root],
+            AllowInitialCaptionClick = true
+        };
+
+        try
+        {
+            await File.WriteAllBytesAsync(htmlPath, initialBytes, token);
+            GubbTestReceipt receipt = await GubbTest.RunAsync(executable, async (app, caseToken) =>
+            {
+                GubbTestWindow window = app.MainWindow;
+                geometry = await window.ReadGeometryAsync(caseToken);
+                await RequireSourceAsync(window, initialHtml, caseToken, "Open did not retain the valid fragment.");
+                await RequireOpenedStatusAsync(window, htmlPath, caseToken);
+                RequireBytes(htmlPath, initialBytes, "Opening the valid fragment changed its saved bytes.");
+
+                if (isCheckbox)
+                {
+                    await SelectNodeAsync(window, "box", caseToken);
+                    await RequireLabelAsync(window.ById("designer-property-control-type"), "CheckBox", caseToken,
+                        "The selected model was not a CheckBox.");
+                    GubbTestElement checkedField = window.ById("designer-property-checked");
+                    await checkedField.ExpectStateAsync(new GubbTestControlStateExpectation(Present: true, Kind: "CheckBox"), caseToken);
+                    GubbTestControlState before = await checkedField.ReadStateAsync(caseToken);
+                    if (before.Value is not { IsChecked: true, IsIndeterminate: true })
+                        throw new InvalidDataException("The Inspector did not expose the valid mixed CheckBox before the conflicting edit.");
+                }
+                else
+                {
+                    GubbTestTreeViewLeafLocator locator = await window.ReadTreeViewLeafLocatorAsync("designer-document-tree",
+                        ["<div>  #form", "<div>  #combo"], caseToken);
+                    await window.ClickTreeViewLeafAsync("designer-document-tree", locator, caseToken);
+                    await RequireTextAsync(window.ById("designer-property-id"), "combo", caseToken,
+                        "The original ComboBox selection was not exposed in the Inspector.");
+                    await RequireLabelAsync(window.ById("designer-property-control-type"), "ComboBox", caseToken,
+                        "The selected model was not a ComboBox.");
+                }
+
+                GubbTestElement source = window.ById("designer-source");
+                await source.ClickAsync(caseToken);
+                await window.PressChordAsync(GubbTestChord.ControlA, caseToken);
+                await window.PressAsync(GubbTestKey.Left, caseToken);
+                if (isCheckbox)
+                {
+                    await window.PressAsync(GubbTestKey.Down, caseToken);
+                    await window.PressAsync(GubbTestKey.End, caseToken);
+                    await window.PressAsync(GubbTestKey.Left, caseToken);
+                    await source.TypeTextAsync(" checked", caseToken);
+                }
+                else
+                {
+                    for (int i = 0; i < 2; i++) await window.PressAsync(GubbTestKey.Down, caseToken);
+                    await window.PressAsync(GubbTestKey.Home, caseToken);
+                    for (int i = 0; i < 7; i++) await window.PressAsync(GubbTestKey.Right, caseToken);
+                    await source.TypeTextAsync(" selected", caseToken);
+                }
+
+                string invalidHtml = isCheckbox
+                    ? initialHtml.Replace("data-gubb-indeterminate=\"true\" style=\"display:block\">", "data-gubb-indeterminate=\"true\" style=\"display:block\" checked>", StringComparison.Ordinal)
+                    : initialHtml.Replace("<option>Alpha</option>", "<option selected>Alpha</option>", StringComparison.Ordinal);
+                await RequireSourceAsync(window, invalidHtml, caseToken, "The ordinary keyboard edit did not produce the exact conflicting markup.");
+                await window.ById("designer-apply").ClickAsync(caseToken);
+                GubbTestElement statusElement = window.ById("designer-status");
+                GubbTestElementObservation status = await statusElement.ObserveForCaseAsync(caseToken);
+                string expectedPrefix = "Unsaved | unapplied | preview retained; refresh failed";
+                if (status.Kind != "Label" || status.Text is not { } statusText ||
+                    !statusText.StartsWith(expectedPrefix, StringComparison.Ordinal))
+                    throw new InvalidDataException($"Applying conflicting markup did not retain the last good preview. Observed '{status.Text ?? "<unavailable>"}'.");
+
+                await RequireSourceAsync(window, invalidHtml, caseToken, "Apply refusal discarded the invalid source draft.");
+                RequireBytes(htmlPath, initialBytes, "Apply refusal changed the saved HTML bytes.");
+                if (isCheckbox)
+                {
+                    GubbTestElement checkedField = window.ById("designer-property-checked");
+                    await checkedField.ExpectStateAsync(new GubbTestControlStateExpectation(Present: true, Kind: "CheckBox"), caseToken);
+                    GubbTestControlState retained = await checkedField.ReadStateAsync(caseToken);
+                    if (retained.Value is not { IsChecked: true, IsIndeterminate: true })
+                        throw new InvalidDataException("The rejected source changed the last good mixed CheckBox model.");
+                }
+                else
+                {
+                    await RequireTextAsync(window.ById("designer-property-id"), "combo", caseToken,
+                        "The rejected source changed the last good ComboBox selection.");
+                    await RequireLabelAsync(window.ById("designer-property-control-type"), "ComboBox", caseToken,
+                        "The rejected source changed the last good ComboBox model.");
+                }
+
+                await source.ClickAsync(caseToken);
+                await window.PressChordAsync(GubbTestChord.ControlZ, caseToken);
+                await RequireSourceAsync(window, initialHtml, caseToken, "Undo did not restore the original valid source.");
+                RequireBytes(htmlPath, initialBytes, "Undo changed the saved HTML bytes.");
+            }, options, token);
+
+            RequireOrdinaryClose(receipt, geometry,
+                $"The Designer did not close normally after the {testName} invalid-source check.");
+            return receipt;
         }
         finally
         {
