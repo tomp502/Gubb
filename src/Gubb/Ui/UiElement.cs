@@ -1724,6 +1724,8 @@ public class UiElement : UiNode
 
     internal long ExtensionInvalidationRevision => _extensionInvalidationRevision;
 
+    internal virtual void VerifyExtensionLeaf() { }
+
     internal CustomContentMeasurement MeasureExtensionContent(CustomControlMeasureInput input)
     {
         VerifyOwnerThread();
@@ -1748,7 +1750,7 @@ public class UiElement : UiNode
         TextBoxGeometryPreparer? prepareTextBox, bool hasFocus, bool isPressed, bool isEnabled)
     {
         VerifyOwnerThread();
-        if (this is CustomControl customControl) customControl.VerifyLeafForContent();
+        VerifyExtensionLeaf();
         CustomContentPadding padding = CaptureExtensionPadding();
         CustomControlStyleSnapshot styles = CaptureExtensionStyles();
         var builder = new CustomDrawingBuilder(Environment.CurrentManagedThreadId, prepareTextBox, styles);
@@ -1761,7 +1763,7 @@ public class UiElement : UiNode
         {
             BuildContentDrawing(input, builder);
             VerifyExtensionCallbackCurrent(attachment, parentRevision, childRevision, invalidationRevision, parent);
-            if (this is CustomControl customControlAfterCallback) customControlAfterCallback.VerifyLeafForContent();
+            VerifyExtensionLeaf();
             return new CustomContentDrawingCapture(padding, builder.Freeze());
         }
         finally { builder.Seal(); }

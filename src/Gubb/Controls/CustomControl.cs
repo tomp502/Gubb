@@ -486,27 +486,21 @@ public abstract class CustomControl : Control
     internal override ContentMeasurement MeasureContent(ContentMeasurementContext context, double availableWidth)
     {
         VerifyOwnerThread();
-        VerifyLeaf();
+        VerifyExtensionLeaf();
         CustomContentMeasurementRequest request = context.IsIntrinsicWidthRequest
             ? CustomContentMeasurementRequest.Width : CustomContentMeasurementRequest.Both;
         var input = new CustomControlMeasureInput(request, availableWidth, CaptureExtensionStyles(),
             static () => new CustomContentMeasurement(0, 0, 0));
         CustomContentMeasurement result = MeasureExtensionContent(input);
-        VerifyLeaf();
-        if (!double.IsFinite(result.MinContentWidth) || !double.IsFinite(result.PreferredContentWidth) ||
-            !double.IsFinite(result.Height) || result.MinContentWidth < 0 ||
-            result.PreferredContentWidth < result.MinContentWidth || result.Height < 0)
-            throw new InvalidOperationException("Custom intrinsic measurement must return finite, non-negative, ordered dimensions.");
+        VerifyExtensionLeaf();
         return new ContentMeasurement(result.MinContentWidth, result.PreferredContentWidth, result.Height);
     }
 
     internal override ControlDrawing CaptureDrawing(ControlDrawingCaptureContext context = default)
     {
         VerifyOwnerThread();
-        VerifyLeaf();
         CustomContentDrawingCapture capture = CaptureContentDrawing(context.ContentBounds, context.PrepareTextBox,
             context.HasFocus, IsInputPressPressed, ControlEnabledState.IsEnabled(this));
-        VerifyLeaf();
         return new CustomControlDrawing(capture.Commands, capture.Padding.Left, capture.Padding.Top);
     }
 
@@ -560,11 +554,9 @@ public abstract class CustomControl : Control
 
     internal override bool IsInputEligible => IsEnabledForSelector;
 
-    private void VerifyLeaf()
+    internal sealed override void VerifyExtensionLeaf()
     {
         if (InternalChildren.Count != 0)
             throw new NotSupportedException("CustomControl is a leaf; use the compiled component path for composites.");
     }
-
-    internal void VerifyLeafForContent() => VerifyLeaf();
 }
