@@ -1733,12 +1733,13 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
             context.Keymap.IsReturn(key) ? EditorKey.Enter : context.Keymap.IsEscape(key) ? EditorKey.Escape :
             context.Keymap.FunctionNumber(key) == 2 ? EditorKey.F2 : null;
         bool focusedKeyHandled = false;
-        (Control Focus, long Attachment, long FocusRevision)? enterOwnerOffer = null;
+        (EditorKey Key, Control? Focus, long Attachment, long FocusRevision)? focusedKeyOffer = null;
         if (focusedKey is EditorKey ownerKey)
             window.HandleInput(c =>
             {
-                if (ownerKey == EditorKey.Enter && c.FocusedControlForOwner is Control focused)
-                    enterOwnerOffer = (focused, focused.AttachmentVersion, c.KeyboardFocusRevisionForOwner);
+                Control? focused = c.FocusedControlForOwner;
+                focusedKeyOffer = (ownerKey, focused, focused?.AttachmentVersion ?? 0,
+                    c.KeyboardFocusRevisionForOwner);
                 focusedKeyHandled = c.HandleFocusedKey(ownerKey, repeat: false,
                     shiftDown || ownerKey == EditorKey.Tab && context.Keymap.IsBackTab(key),
                     controlDown, altDown, superDown, context.Keymap.HasShortcutModifier, ownerOnly: true);
@@ -1854,8 +1855,12 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
             RangeControlKey? rangeKey = context.Keymap.IsLeft(key) ? RangeControlKey.Left : context.Keymap.IsRight(key) ? RangeControlKey.Right :
                 context.Keymap.IsUp(key) ? RangeControlKey.Up : context.Keymap.IsDown(key) ? RangeControlKey.Down :
                 context.Keymap.IsHome(key) ? RangeControlKey.Home : context.Keymap.IsEnd(key) ? RangeControlKey.End : null;
-            if (rangeKey is RangeControlKey rangeAction && c.RouteFocusedRangeKey(
-                rangeAction, false, shiftDown, controlDown, altDown, superDown)) return;
+            if (rangeKey is RangeControlKey rangeAction)
+            {
+                if (focusedKeyOffer is { } rangeOffer &&
+                    !c.IsFocusedKeyOfferCurrent(rangeOffer.Focus, rangeOffer.Attachment, rangeOffer.FocusRevision)) return;
+                if (c.RouteFocusedRangeKey(rangeAction, false, shiftDown, controlDown, altDown, superDown)) return;
+            }
             if (context.Keymap.IsEscape(key) && !shiftDown && !controlDown && !altDown && !superDown &&
                 c.OwnedPointerOperationEscapePressed()) return;
             if (context.Keymap.IsEscape(key) && !shiftDown && !controlDown && !altDown && !superDown)
@@ -1884,59 +1889,26 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
                         context.Keymap.IsHome(key) ? EditorKey.Home : context.Keymap.IsEnd(key) ? EditorKey.End :
                         context.Keymap.IsBackspace(key) ? EditorKey.Backspace : context.Keymap.IsDelete(key) ? EditorKey.Delete : null;
                     if (controlEditKey is EditorKey controlValue)
-                    { c.HandleFocusedKey(controlValue, repeat: false, shift, control: true, false, false, shortcut: true); return; }
+                    {
+                        if (focusedKeyOffer is { } controlOffer && controlOffer.Key == controlValue)
+                            c.HandlePreviouslyOfferedTextCommandFallback(controlOffer.Focus, controlOffer.Attachment,
+                                controlOffer.FocusRevision, controlValue, shift, control: true, nativeSubmitIntent: null,
+                                out _, out _, out _);
+                        else
+                            c.HandleFocusedKey(controlValue, repeat: false, shift, control: true,
+                                alt: false, super: false, shortcut: true);
+                        return;
+                    }
                     return;
                 }
             }
             if (context.Keymap.IsTab(key) && !context.Keymap.HasShortcutModifier && c.KeyboardNavigationKeyPressed(EditorKey.Tab, isRepeat: false,
                 context.Keymap.HasShiftModifier, context.Keymap.HasControlModifier, context.Keymap.HasAltModifier,
                 context.Keymap.HasSuperModifier, context.Keymap.IsBackTab(key))) return;
-            else if ((context.Keymap.IsLeft(key) || context.Keymap.IsRight(key)) && !context.Keymap.HasShortcutModifier &&
-                c.KeyboardNavigationKeyPressed(context.Keymap.IsLeft(key) ? EditorKey.Left : EditorKey.Right, isRepeat: false,
-                    context.Keymap.HasShiftModifier, context.Keymap.HasControlModifier, context.Keymap.HasAltModifier,
-                    context.Keymap.HasSuperModifier)) return;
-            else
-            {
-                EditorKey? focusedOwnerKey = context.Keymap.IsLeft(key) ? EditorKey.Left : context.Keymap.IsRight(key) ? EditorKey.Right :
-                    context.Keymap.IsUp(key) ? EditorKey.Up : context.Keymap.IsDown(key) ? EditorKey.Down :
-                    context.Keymap.IsHome(key) ? EditorKey.Home : context.Keymap.IsEnd(key) ? EditorKey.End :
-                    context.Keymap.IsReturn(key) ? EditorKey.Enter : context.Keymap.IsEscape(key) ? EditorKey.Escape : null;
-                NativeTextBoxSubmitIntent? submitIntent = focusedOwnerKey == EditorKey.Enter
-                    ? new NativeTextBoxSubmitIntent(false, shiftDown, controlDown, altDown, superDown, controlDown && altDown)
-                    : null;
-                if (focusedOwnerKey is EditorKey ownerKey)
-                {
-                    bool submitted;
-                    bool textCommandHandled;
-                    bool handled = ownerKey == EditorKey.Enter && enterOwnerOffer is { } offer
-                        ? c.HandlePreviouslyOfferedEnterTextFallback(offer.Focus, offer.Attachment,
-                            offer.FocusRevision, shift, control, submitIntent,
-                            out submitted, out textCommandHandled)
-                        : c.HandleFocusedKey(ownerKey, out submitted, out textCommandHandled,
-                            repeat: false, shift, control, context.Keymap.HasAltModifier, super,
-                            context.Keymap.HasShortcutModifier, submitIntent, ownerOnly: false);
-                    if (handled)
-                    {
-                        if (ownerKey == EditorKey.Enter && textCommandHandled && !submitted)
-                            ordinary?.TryHandleDefaultButtonAfterTextEnter(submitted, submitIntent);
-                        return;
-                    }
-                }
-            }
             if (c.HasTextFocus)
             {
                 if (context.Keymap.HasShortcutModifier && !(keymapTextAccepted && printableEditorLevelThreeText))
-                {
-                    if (!context.Keymap.HasAltModifier && !context.Keymap.HasSuperModifier)
-                    {
-                        EditorKey? editorKey = context.Keymap.IsLeft(key) ? EditorKey.Left : context.Keymap.IsRight(key) ? EditorKey.Right :
-                            context.Keymap.IsHome(key) ? EditorKey.Home : context.Keymap.IsEnd(key) ? EditorKey.End :
-                            context.Keymap.IsBackspace(key) ? EditorKey.Backspace : context.Keymap.IsDelete(key) ? EditorKey.Delete : null;
-                        if (editorKey is EditorKey value)
-                        { c.HandleFocusedKey(value, repeat: false, shift, control: true, false, super, shortcut: true); return; }
-                    }
                     return;
-                }
                 if (context.Keymap.IsBackspace(key))
                 {
                     var repeatBefore = c.CaptureTextRepeatTarget();
@@ -1957,12 +1929,21 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
                         ? new NativeTextBoxSubmitIntent(false, shiftDown, controlDown, altDown, superDown,
                             context.Keymap.HasLevelThreeModifier)
                         : null;
-                    bool handled = editingCommand == EditorKey.Enter && enterOwnerOffer is { } offer
-                        ? c.HandlePreviouslyOfferedEnterTextFallback(offer.Focus, offer.Attachment,
-                            offer.FocusRevision, shift, false, submitIntent, out _, out _)
-                        : c.HandleFocusedKey(editingCommand, repeat: false, shift, control: false, altDown, super,
+                    bool submitted;
+                    bool textCommandHandled;
+                    bool handled;
+                    if (focusedKeyOffer is { } textOffer && textOffer.Key == editingCommand)
+                        handled = c.HandlePreviouslyOfferedTextCommandFallback(textOffer.Focus, textOffer.Attachment,
+                            textOffer.FocusRevision, editingCommand, shift, control: false, submitIntent,
+                            out submitted, out textCommandHandled, out _);
+                    else
+                        handled = c.HandleFocusedKey(editingCommand, out submitted, out textCommandHandled,
+                            repeat: false, shift, control: false, altDown, super,
                             context.Keymap.HasShortcutModifier, submitIntent);
-                    if (handled && !controlDown && !altDown && !superDown && !context.Keymap.HasLevelThreeModifier)
+                    if (editingCommand == EditorKey.Enter && textCommandHandled && !submitted)
+                        ordinary?.TryHandleDefaultButtonAfterTextEnter(submitted, submitIntent);
+                    if (handled && editingCommand != EditorKey.Enter && !controlDown && !altDown && !superDown &&
+                        !context.Keymap.HasLevelThreeModifier)
                         context.ArmTextRepeat(this, c, repeatBefore, key, null, editingCommand, shiftDown);
                     return;
                 }
@@ -2035,7 +2016,8 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
         if (!context.Keymap.IsRepeatable(key)) return false;
         UiWindow? ordinary = window.OrdinaryWindow;
         if (ordinary is null || !ReferenceEquals(ordinary.Coordinator, coordinator) ||
-            ordinary.IsPromptInputBlocked || ordinary.IsMenuInputBlocked || ordinary.IsDropDownInputBlocked ||
+            ordinary.IsPromptInputBlocked ||
+            (ordinary.IsMenuInputBlocked || ordinary.IsDropDownInputBlocked) && !ordinary.CanContinueSuggestionsEditorInput ||
             coordinator.HasInputInteraction || !coordinator.IsOrdinaryTextRepeatTarget(target)) return false;
         if (action == EditorKey.Backspace && !context.Keymap.HasShiftModifier && !context.Keymap.HasControlModifier &&
             !context.Keymap.HasAltModifier && !context.Keymap.HasSuperModifier &&
@@ -2069,7 +2051,8 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
     internal bool IsRepeatRouteClear(string? text)
     {
         UiWindow? ordinary = window.OrdinaryWindow;
-        return ordinary is { IsPromptInputBlocked: false, IsMenuInputBlocked: false, IsDropDownInputBlocked: false } &&
+        return ordinary is { IsPromptInputBlocked: false } &&
+            (!(ordinary.IsMenuInputBlocked || ordinary.IsDropDownInputBlocked) || ordinary.CanContinueSuggestionsEditorInput) &&
             (string.IsNullOrEmpty(text) || text.Length != 1 || text[0] is < '!' or > '~' ||
                 !ordinary.HasCharacterShortcut(text[0]));
     }
