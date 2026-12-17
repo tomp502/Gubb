@@ -369,7 +369,7 @@ public partial class TreeView : UiElement
             siblings.AddRange(ordered);
             ++_revision;
             ResetTypeAhead();
-            try { visualParent.CommitChildPermutation(rows); }
+            try { visualParent.CommitValidatedChildPermutation(rows); }
             finally { UpdateTabCandidate(); }
         }
         finally { _isSortingNodes = false; }
