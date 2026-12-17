@@ -719,6 +719,29 @@ public sealed class CompiledUiFactoryRollbackCoverageTests
         Assert.That(foreignChild.IsDisposed, Is.True);
     }
 
+    [Test]
+    public void TimePicker_factory_rejection_preserves_a_foreign_child_and_its_owner()
+    {
+        var picker = new TrackingTimePicker(new TimeOnly(13, 14, 15), PickerInputMode.Masked);
+        var foreignChild = new UiElement();
+        picker.AddChild(foreignChild);
+        CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault()
+            .UseControlFactory<TrackingTimePicker>("timepicker", _ => picker);
+
+        InvalidOperationException error = Assert.Throws<InvalidOperationException>(() =>
+            CompiledUiLoader.Prepare(PickerFactoryDescription("timepicker", requestedMasked: false,
+                addScrollPanel: false, authoredTime: new TimeOnly(13, 14, 15)), registry: registry))!;
+
+        Assert.That(error.Message, Is.EqualTo("The reserved 'timepicker' kind must return a fresh TimePicker with original parts."));
+        Assert.That(picker.IsDisposed, Is.False);
+        Assert.That(picker.DisposeCount, Is.Zero);
+        Assert.That(foreignChild.IsDisposed, Is.False);
+        Assert.That(foreignChild.Parent, Is.SameAs(picker));
+        picker.Dispose();
+        Assert.That(picker.DisposeCount, Is.EqualTo(1));
+        Assert.That(foreignChild.IsDisposed, Is.True);
+    }
+
     private static CompiledUiDescription PickerFactoryDescription(string kind, bool requestedMasked,
         bool addScrollPanel, DateOnly? authoredDate = null, TimeOnly? authoredTime = null)
     {
