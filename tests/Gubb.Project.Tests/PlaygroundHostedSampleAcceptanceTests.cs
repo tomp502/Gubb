@@ -444,6 +444,93 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
         }
     }
 
+    [Test]
+    public void Hosted_combo_suggestions_keep_undo_and_redo_with_the_focused_editor()
+    {
+        using var root = new UiRoot();
+        var combo = new ComboBox(["Alpha", "Alpine", "Atlas", "Beta"])
+        {
+            SuggestionsEnabled = true
+        };
+        combo.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(240));
+        combo.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(36));
+        root.AddChild(combo);
+        var capture = new CapturedFrameReceipt();
+        var nativeContext = new HostedTestNativeContext(500, 240, UiNativeTargetKind.Win32);
+        var context = new UiContext(nativeContext,
+            new UiRendering(new HostedTestRenderFactory(capture)), new UiContextOptions(UiExitMode.Explicit));
+        UiWindow? window = null;
+        int undoRequested = 0;
+        int redoRequested = 0;
+        try
+        {
+            window = context.OpenWindow(UiContent.Automatic(root),
+                new UiWindowOptions("ComboBox suggestions undo", 500, 240, Frame: UiFrameMode.GubbDrawn));
+            window.Paint();
+            bool focusedEditor = false;
+            window.HandleInput(coordinator =>
+            {
+                coordinator.SetKeyboardFocus(true);
+                focusedEditor = coordinator.SetKeyboardTarget(combo.Editor);
+            });
+
+            Assert.That(focusedEditor, Is.True);
+            window.HandleInput(coordinator => coordinator.InputText("Al"));
+            Assert.That(combo.Text, Is.EqualTo("Al"));
+            Assert.That(window.IsAccessibilityDropDownExpanded(combo), Is.True);
+            Assert.That(window.TryGetAccessibilityDropDownChoice(combo, 1, out string caption,
+                out _, out _, out _, out _, out _), Is.True);
+            Assert.That(caption, Is.EqualTo("Alpine"));
+
+            window.UndoRequested += (_, _) => undoRequested++;
+            window.RedoRequested += (_, _) => redoRequested++;
+            Assert.That(window.DispatchUndoRedo(redo: false), Is.False,
+                "The open suggestions list must leave Undo to the focused editor.");
+            Assert.That(undoRequested, Is.Zero);
+            Assert.That(redoRequested, Is.Zero);
+
+            bool undoHandled = false;
+            window.HandleInput(coordinator => undoHandled = coordinator.HandleFocusedKey(
+                EditorKey.Undo, repeat: false, shift: false, control: true, alt: false, super: false, shortcut: true));
+            Assert.That(undoHandled, Is.True);
+            Assert.That(combo.Text, Is.Empty);
+            Assert.That(window.IsAccessibilityDropDownExpanded(combo), Is.True,
+                "Undo to the empty prefix must keep the ordinary full suggestion list open.");
+            Assert.That(window.TryGetAccessibilityDropDownChoice(combo, 2, out caption,
+                out _, out _, out _, out _, out _), Is.True);
+            Assert.That(caption, Is.EqualTo("Atlas"));
+            Assert.That(window.Coordinator?.FocusedControlForOwner, Is.SameAs(combo.Editor));
+
+            Assert.That(window.DispatchUndoRedo(redo: true), Is.False,
+                "The open suggestions list must leave Redo to the focused editor.");
+            Assert.That(undoRequested, Is.Zero);
+            Assert.That(redoRequested, Is.Zero);
+            bool redoHandled = false;
+            window.HandleInput(coordinator => redoHandled = coordinator.HandleFocusedKey(
+                EditorKey.Redo, repeat: false, shift: false, control: true, alt: false, super: false, shortcut: true));
+            Assert.That(redoHandled, Is.True);
+            Assert.That(combo.Text, Is.EqualTo("Al"));
+            Assert.That(window.IsAccessibilityDropDownExpanded(combo), Is.True);
+            Assert.That(window.Coordinator?.FocusedControlForOwner, Is.SameAs(combo.Editor));
+            Assert.That(undoRequested, Is.Zero);
+            Assert.That(redoRequested, Is.Zero);
+
+            Assert.That(window.RouteDropDownKey(DropDownKey.Escape, repeat: false, UiKeyModifiers.None), Is.True);
+            Assert.That(window.IsAccessibilityDropDownExpanded(combo), Is.False);
+            Assert.That(window.DispatchUndoRedo(redo: false), Is.True);
+            Assert.That(undoRequested, Is.EqualTo(1));
+            Assert.That(window.DispatchUndoRedo(redo: true), Is.True);
+            Assert.That(redoRequested, Is.EqualTo(1));
+            Assert.That(combo.Text, Is.EqualTo("Al"), "Window-level handlers must not edit the ComboBox text.");
+        }
+        finally
+        {
+            if (window is { State: UiWindowState.Open }) window.RequestClose();
+            window?.Dispose();
+            context.Dispose();
+        }
+    }
+
     private static void AssertCommittedSplitPanes(UiRoot root, SplitContainer split, string backend, string sampleType)
     {
         Assert.That(root.TryGetLayoutBounds(split, out LayoutBox splitBox), Is.True,
