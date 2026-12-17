@@ -1180,6 +1180,94 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
 
     [TestCase("Win32")]
     [TestCase("Wayland")]
+    public void Combined_themes_host_routes_gallery_wheel_through_visible_text_controls(string backend)
+    {
+        object sample = CreateSample(SampleAssembly(backend), "CombinedThemesFormSample");
+        UiRoot root = (UiRoot)Get(sample, "Root");
+        TreeView tree = UiNode.EnumerateAllElements(root).OfType<TreeView>().Single(view => view.Id == "gallery-control-tree");
+        var capture = new CapturedFrameReceipt();
+        var context = new UiContext(new HostedTestNativeContext(1200, 440,
+                backend == "Win32" ? UiNativeTargetKind.Win32 : UiNativeTargetKind.Wayland),
+            new UiRendering(new HostedTestRenderFactory(capture)), new UiContextOptions(UiExitMode.Explicit));
+        UiWindow? window = null;
+        var attachments = new List<IDisposable>();
+        try
+        {
+            window = context.OpenWindow(UiContent.Automatic(root), new UiWindowOptions(
+                $"Combined themes wheel acceptance {backend}", 1200, 440, Frame: UiFrameMode.GubbDrawn));
+            AttachSample(sample, window, attachments);
+            window.SetFrameThemeStyleSheets([SuppliedThemes.GubbDark]);
+            window.Paint();
+
+            ScrollPanel galleryScroll = UiNode.EnumerateAllElements(root).OfType<ScrollPanel>()
+                .Single(panel => panel.Id == "combined-scroll-panel");
+            LogicalBounds VisiblePoint(UiElement target, string description)
+            {
+                Assert.That(root.TryGetLayoutBounds(target, out LayoutBox targetBox), Is.True,
+                    $"{backend} {description} has no committed bounds.");
+                Assert.That(root.TryGetLayoutBounds(galleryScroll.Viewport, out LayoutBox viewportBox), Is.True,
+                    $"{backend} the Gallery viewport has no committed bounds.");
+                LogicalBounds bounds = targetBox.BorderBox;
+                LogicalBounds viewportBounds = viewportBox.BorderBox;
+                double left = Math.Max(bounds.X, viewportBounds.X);
+                double top = Math.Max(bounds.Y, viewportBounds.Y);
+                double right = Math.Min(bounds.X + bounds.Width, viewportBounds.X + viewportBounds.Width);
+                double bottom = Math.Min(bounds.Y + bounds.Height, viewportBounds.Y + viewportBounds.Height);
+                Assert.That(right, Is.GreaterThan(left), $"{backend} {description} is outside the Gallery viewport's clipped visible region.");
+                Assert.That(bottom, Is.GreaterThan(top), $"{backend} {description} is outside the Gallery viewport's clipped visible region.");
+                return new LogicalBounds((left + right) / 2, (top + bottom) / 2, 0, 0);
+            }
+
+            void WheelAt(UiElement target, string description)
+            {
+                LogicalBounds point = VisiblePoint(target, description);
+                double before = galleryScroll.Viewport.Offset;
+                Assert.That(galleryScroll.Viewport.Extent - galleryScroll.Viewport.ViewportHeight - before, Is.GreaterThan(0),
+                    $"{backend} the Gallery viewport has no remaining scroll range at {description}.");
+                Assert.That(window.Coordinator!.TryGetActualElementHitPlacement(point.X, point.Y,
+                    out UiElement? actualHit, out LogicalBounds hitBounds, out LogicalBounds hitClip, out _, completedLayoutOnly: true), Is.True,
+                    $"{backend} the selected {description} point is not an admitted hit in the completed layout.");
+                Assert.That(actualHit, Is.SameAs(target), $"{backend} the selected {description} point hit a different element.");
+                Assert.That(hitBounds.Contains(point.X, point.Y) && hitClip.Contains(point.X, point.Y), Is.True,
+                    $"{backend} the selected {description} hit is outside its committed clip.");
+                window.HandleInput(coordinator => coordinator.PointerWheel(point.X, point.Y, 0, -1));
+                window.Paint();
+                Assert.That(galleryScroll.Viewport.Offset, Is.GreaterThan(before),
+                    $"{backend} a wheel over visible {description} did not scroll the overflowing Gallery viewport.");
+            }
+
+            tree.SelectedNode = tree.FindNode("text-box");
+            window.Paint();
+            TextBox combinedField = UiNode.EnumerateAllElements(root).OfType<TextBox>().Single(element => element.Id == "combined-field");
+            WheelAt(combinedField, "combined-field");
+
+            galleryScroll.Viewport.ScrollTo(0);
+            tree.SelectedNode = tree.FindNode("text-editor");
+            window.Paint();
+            TextEditor mainEditor = UiNode.EnumerateAllElements(root).OfType<TextEditor>().Single(element => element.Id == "main_editor");
+            Assert.That(root.TryGetLayoutBounds(mainEditor, out LayoutBox editorBox), Is.True);
+            Assert.That(mainEditor.AccessibilityGeometry, Is.Not.Null);
+            double editorMaximum = Math.Max(0, mainEditor.AccessibilityGeometry!.ContentHeight - mainEditor.TextViewportHeight(editorBox.BorderBox));
+            Assert.That(mainEditor.AccessibilityVerticalScroll, Is.EqualTo(editorMaximum),
+                $"{backend} main_editor must be at its actual internal downward scroll limit before wheel input.");
+            double editorOffsetAtLimit = mainEditor.AccessibilityVerticalScroll;
+            WheelAt(mainEditor, "main_editor");
+            Assert.That(mainEditor.AccessibilityVerticalScroll, Is.EqualTo(editorOffsetAtLimit),
+                $"{backend} a wheel at main_editor's downward limit changed the editor's own scroll position.");
+        }
+        finally
+        {
+            if (window is { State: UiWindowState.Open }) window.RequestClose();
+            foreach (IDisposable attachment in attachments) attachment.Dispose();
+            window?.Dispose();
+            context.Dispose();
+            if (sample is IDisposable disposable) disposable.Dispose();
+            if (!root.IsDisposed) root.Dispose();
+        }
+    }
+
+    [TestCase("Win32")]
+    [TestCase("Wayland")]
     public void Combined_themes_dialog_loads_accepts_cancels_and_closes_with_its_owner(string backend)
     {
         object sample = CreateSample(SampleAssembly(backend), "CombinedThemesFormSample");

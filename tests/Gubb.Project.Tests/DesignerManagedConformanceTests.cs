@@ -461,6 +461,81 @@ public sealed class DesignerManagedConformanceTests
     }
 
     [Test]
+    public void Hidden_css_queries_replace_their_diagnostics_and_designer_checks_the_hidden_declarations()
+    {
+        using var root = new UiRoot();
+        for (int index = 0; index < 255; index++)
+        {
+            var visible = new UiElement();
+            visible.AddClass("ordinary-error");
+            root.AddChild(visible);
+        }
+        var hidden = new UiElement();
+        hidden.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
+        var ancestor = new UiElement();
+        ancestor.AddClass("hidden-error");
+        var target = new UiElement();
+        target.AddClass("hidden-error");
+        target.AddClass("query-width");
+        hidden.AddChild(ancestor);
+        ancestor.AddChild(target);
+        root.AddChild(hidden);
+        var sharedStyles = new StyleSheet([
+            new StyleRule(".ordinary-error", CssDeferred("color", "invalid-colour")),
+            new StyleRule(".hidden-error", CssDeferred("color", "invalid-colour")),
+            new StyleRule(".query-width", CssDeferred("width", "invalid-width"))
+        ]);
+        root.SetStyleSheets([sharedStyles]);
+        using (var coordinator = new ControlCoordinator(root, static () => { },
+            prepareText: static (_, _, fontSize, width, _) => new PreparedTextLayout(fontSize, width, fontSize, []),
+            prepareInline: static (_, _, fontSize, width, _, _, _) => new PreparedInlineTextLayout(
+                new PreparedTextLayout(fontSize, width, fontSize, []), new Dictionary<int, IReadOnlyList<LogicalBounds>>())))
+        {
+            coordinator.Update(new LogicalBounds(0, 0, 120, 80));
+            Assert.That(root.StyleDiagnostics, Has.Count.EqualTo(255));
+            Assert.That(root.StyleDiagnosticsTruncated, Is.False);
+
+            Assert.That(target.TryGetEffectiveStyle(StyleProperties.Color, out _), Is.True);
+            Assert.That(root.StyleDiagnostics.Count, Is.EqualTo(256));
+            Assert.That(root.StyleDiagnosticsTruncated, Is.True,
+                "The ordinary report plus two hidden path errors exceeds the existing 256-entry limit.");
+
+            Assert.That(target.TryGetEffectiveStyle(LayoutProperties.Width, out _), Is.True);
+            Assert.That(root.StyleDiagnostics.Count, Is.EqualTo(256));
+            Assert.That(root.StyleDiagnostics.Count(item => item.PropertyName == "width"), Is.EqualTo(1));
+            Assert.That(root.StyleDiagnosticsTruncated, Is.False,
+                "A smaller latest hidden query clears truncation caused only by the previous query.");
+
+            Assert.That(target.TryGetEffectiveStyle(StyleProperties.FontSize, out _), Is.True);
+            Assert.That(root.StyleDiagnostics.Count, Is.EqualTo(255));
+            Assert.That(root.StyleDiagnostics.Any(item => ReferenceEquals(item.Element, target)), Is.False);
+        }
+
+        const string source = "<div><div id=\"ordinary\" class=\"ordinary-error\"></div><div id=\"hidden\" style=\"display:none\"><div id=\"ancestor\" class=\"hidden-error\"><div id=\"broken\" class=\"hidden-error query-width\"></div></div></div></div>";
+        CompiledUiDescription compiled = HtmlUiCompiler.Compile(source, "hidden.html");
+        using IDisposable document = CreateDesignerApplicationDocument(compiled);
+        Type documentType = document.GetType();
+        UiRoot designerRoot = (UiRoot)documentType.GetProperty("Root", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(document)!;
+        designerRoot.SetStyleSheets([sharedStyles]);
+        new StyleResolver().Update(designerRoot, 640, 480);
+        UiElement designerOrdinary = GetDesignerDocumentElement(document, IndexOf(compiled, "ordinary"));
+        UiElement designerAncestor = GetDesignerDocumentElement(document, IndexOf(compiled, "ancestor"));
+        UiElement designerTarget = GetDesignerDocumentElement(document, IndexOf(compiled, "broken"));
+        Assert.That(designerRoot.StyleDiagnostics.Count, Is.EqualTo(4));
+        Assert.That(designerRoot.StyleDiagnosticsTruncated, Is.False);
+        Assert.That(designerRoot.StyleDiagnostics.Count(item => item.PropertyName == "color"), Is.EqualTo(3));
+        Assert.That(designerRoot.StyleDiagnostics.Any(item => item.PropertyName == "color" && ReferenceEquals(item.Element, designerOrdinary)), Is.True);
+        Assert.That(designerRoot.StyleDiagnostics.Any(item => item.PropertyName == "color" && ReferenceEquals(item.Element, designerAncestor)), Is.True);
+        Assert.That(designerRoot.StyleDiagnostics.Count(item => item.PropertyName == "color" && ReferenceEquals(item.Element, designerTarget)), Is.EqualTo(1));
+        Assert.That(designerRoot.StyleDiagnostics.Any(item => item.PropertyName == "width" && ReferenceEquals(item.Element, designerTarget)), Is.True);
+    }
+
+    private static object CssDeferred(string property, string value) => CompiledUiRegistry.CreateDefault().MakeDeclaration(
+        new CompiledStyleValue(property, StyleKeyword.Value, CompiledValue.From(value),
+            DeclarationKind: CompiledStyleDeclarationKind.DeferredLonghand));
+
+    [Test]
     public void Caption_edit_encodes_text_and_preserves_attributes_and_unrelated_content()
     {
         const string source = "<div><button id=\"save\" class=\"primary\" disabled>Old &amp; text</button><label id=\"other\">Other</label></div>";
