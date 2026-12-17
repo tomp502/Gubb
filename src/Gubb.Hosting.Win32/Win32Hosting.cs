@@ -2153,8 +2153,8 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                         if (wParam == NativeMethods.VkReturn && ordinary.TreeActivationKeyPressed(repeat, namedModifiers)) return 0;
                         if (ordinary.DispatchFunctionKey(namedKey, namedModifiers, repeat)) return 0;
                     }
-                    if (ordinary?.CanContinueSuggestionsEditorInput != true &&
-                        ordinary?.RouteDropDownKey(dropDownKey, repeat, dropDownModifiers) == true) return 0;
+                    if (ordinary is { IsDropDownInputBlocked: false } &&
+                        ordinary.RouteDropDownKey(dropDownKey, repeat, dropDownModifiers)) return 0;
                     if (ordinary is not null && wParam == (nuint)'L' &&
                         ordinary.PickerEditShortcutPressed('L', dropDownModifiers, repeat)) return 0;
                     if (ordinary is not null && control && !alt && !super &&

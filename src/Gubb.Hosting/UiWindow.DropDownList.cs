@@ -15,7 +15,9 @@ public sealed partial class UiWindow
         _dropDownSession?.IsModal == true || IsDatePickerInputBlocked;
 
     internal bool CanContinueSuggestionsEditorInput => _state == UiWindowState.Open && !_interactionsStopped &&
-        !_dropDownActivationInProgress && !IsDatePickerInputBlocked && _dropDownSession is { IsSuggestions: true } session &&
+        !_dropDownActivationInProgress && !IsOwnerModalInputBlocked && !IsPromptInputBlocked &&
+        _menuSession?.IsModal != true && _menuBarSession?.IsModal != true && _pendingMenuBarOpen is null &&
+        !IsDatePickerInputBlocked && _dropDownSession is { IsSuggestions: true } session &&
         _coordinator is not null && _geometry is not null &&
         session.CanContinueSuggestionsEditorInput(CreateDropDownOperationContext());
 
