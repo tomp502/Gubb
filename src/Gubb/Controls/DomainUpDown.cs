@@ -398,7 +398,7 @@ public class DomainUpDown : UiElement
 
     internal static void ValidateText(string text, string parameterName)
     {
-        DropDownOption.ValidateUtf16(text, parameterName);
+        Gubb.Utf16Text.Validate(text, parameterName);
         if (text.Any(character => char.IsControl(character) || character is '\u2028' or '\u2029'))
             throw new ArgumentException("An item must be single-line and contain no control characters.", parameterName);
     }

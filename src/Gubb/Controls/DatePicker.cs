@@ -151,12 +151,7 @@ public partial class DatePicker : UiElement
     }
 
     internal Button Part => _button ?? throw new InvalidOperationException("A masked DatePicker has no calendar button.");
-    internal Button? CalendarButtonPart => _button;
     internal bool IsMasked => _maskedEditor is not null;
-    internal void VerifyCompiledMode(bool masked)
-    {
-        if (IsMasked != masked) throw new InvalidDataException("The DatePicker factory did not preserve its compiled picker mode.");
-    }
     internal override long DropDownOpenRevision => _revision;
     internal override bool OwnsDropDownKeyboardTarget(Control focused) => ReferenceEquals(focused, _button) && OwnsInputPart(focused);
     internal override bool HandleClosedDropDownKey(Control focused, ControlCoordinator coordinator, DropDownKey key,
@@ -431,6 +426,13 @@ public partial class DatePicker : UiElement
     internal bool PartsAlive => !IsDisposed && InternalChildren.Count == 1 &&
         (_button is not null && !_button.IsDisposed && _button.Parent == this && ReferenceEquals(InternalChildren[0], _button) ||
          _maskedEditor is not null && !_maskedEditor.IsDisposed && _maskedEditor.Parent == this && ReferenceEquals(InternalChildren[0], _maskedEditor));
+    internal bool HasOwnedFactoryStructure()
+    {
+        if (!PartsAlive || ChildStructureRevision != 1) return false;
+        if (_button is { } button)
+            return button.ChildStructureRevision == 1 && button.InternalChildren.Count == 1 && button.InternalChildren[0] is UiText;
+        return _maskedEditor is { } editor && editor.InternalChildren.Count == 0;
+    }
     internal bool HasCompiledInitialDateState(DateOnly expected, bool requireFresh) => !IsDisposed && !OwnerThreadId.HasValue &&
         (!requireFresh || Parent is null && Tag == "date-picker" && Id is null && Classes.Count == 0 && InlineStyle.Declarations.Count == 0) &&
         _displayFormat is null && _initialDate == expected && _selectedDate == expected && _minimumDate == DateOnly.MinValue && _maximumDate == DateOnly.MaxValue &&

@@ -163,7 +163,7 @@ internal sealed class ControlCoordinator : IDisposable
     private readonly StyleResolver _styleResolver = new();
     private UiElement? _activeLayoutPreparationOwner;
     private List<UiElement.LocalStyleMutationBatch>? _pendingLocalGeometryBatches;
-    private UiElement.LocalGeometryStyleNotification? _pendingSplitLocalGeometry;
+    private UiElement.LocalGeometryStyleNotification? _pendingLocalGeometryPair;
     private bool _pendingLocalGeometryStyleValid;
     private UiChangeKind _pendingLocalGeometryStyleReasons;
     private int _pendingLocalGeometryNotificationCount;
@@ -1366,10 +1366,6 @@ internal sealed class ControlCoordinator : IDisposable
     internal bool IsCalendarPendingFocusTargetEligible(Button target) => !_disposed && !target.IsDisposed &&
         IsInRoot(target) && ContainsCurrentControl(target) && IsEnabled(target) && HasPlacement(target);
 
-    internal void SetCalendarFocusedControl(Control target) => SetFocusedControl(target);
-
-    internal void EnsureCalendarCurrent() => EnsureCurrent();
-
     internal void InvalidatePendingEditorClipboardRead()
     {
         VerifyOwnerThread();
@@ -2125,7 +2121,6 @@ internal sealed class ControlCoordinator : IDisposable
     }
 
     internal bool IsEnabledDataGrid(DataGrid grid) => IsEnabled(grid);
-    internal void RequestDataGridUpdate() => _changed();
     internal void RevealDataGridFocusTarget(Control target, long attachmentVersion, bool requireFocused) =>
         RevealFocusedControl(target, attachmentVersion, requireFocused);
 
@@ -2162,7 +2157,6 @@ internal sealed class ControlCoordinator : IDisposable
     }
 
     internal bool InputOwnerIsNone => _inputOwner == InputOwner.None;
-    internal void EnsureDataGridCurrent() => EnsureCurrent();
     private bool IsOwnedInputOwnerEnabled(UiElement owner) => owner is Control control
         ? IsEnabled(control)
         : !owner.IsDisposed && owner.IsEnabled;
@@ -2183,8 +2177,6 @@ internal sealed class ControlCoordinator : IDisposable
         return editor.HandlePriorityCommandKey(editor, key, repeat, shift, control, alt, super);
     }
 
-    internal bool PropertyGridKeyPressed(EditorKey key, bool repeat, bool shift = false, bool control = false,
-        bool alt = false, bool super = false) => PriorityCommandKeyPressed(key, repeat, shift, control, alt, super);
     internal bool HasTypeAheadFocus
     {
         get
@@ -2614,30 +2606,10 @@ internal sealed class ControlCoordinator : IDisposable
             bool hasPaintIntersection = !presentationCapture || box.BorderBox.Intersects(clip);
             CapturedBoxDecoration? decoration = decorationOnly && visible && hasPaintIntersection
                 ? DrawingStyleCapture.CaptureBoxDecoration(element,
-                    suppressThemeFace: DrawingStyleCapture.UsesCompiledButtonFace(element)) : null;
+                    suppressThemeFace: DrawingStyleCapture.UsesCompiledButtonFace(element),
+                    layoutSnapshot: layoutSnapshot, borderBox: box) : null;
             if (decorationOnly)
             {
-                if (decoration is not null && TabView.TryGetOwnedPageWrapper(element, out TabView tabs))
-                {
-                    bool defaultRadius = !element.TryGetEffectiveStyle(StyleProperties.BorderRadius,
-                        out EffectiveStyle<double> radiusStyle) || radiusStyle.Source.Origin == StyleOrigin.Initial;
-                    Button? selectedHeader = null, selectedCloseButton = null;
-                    if (element.InternalChildren.Count == 1 &&
-                        tabs.TryGetSelectedHeaderParts(out UiElement? selectedPage, out Button? header, out Button? closeButton) &&
-                        ReferenceEquals(element.InternalChildren[0], selectedPage))
-                    {
-                        selectedHeader = header;
-                        selectedCloseButton = closeButton;
-                    }
-                    if (TryCaptureTabPageChrome(tabs, element, box, layoutSnapshot, selectedHeader, selectedCloseButton,
-                            out GradientPainter.RoundedCorners occupiedCorners,
-                            out GradientPainter.RoundedCorners selectedCorners, out LogicalBounds? opening))
-                    {
-                        GradientPainter.RoundedCorners mask = defaultRadius ? occupiedCorners : selectedCorners;
-                        decoration = decoration with { RoundedCorners = decoration.RoundedCorners & ~mask,
-                            TopBorderOpening = opening };
-                    }
-                }
                 if (decoration is not null)
                     drawOrder.Add(new CapturedControl(null, box.BorderBox, contentBounds, decoration, false, clip));
                 if (visible && element.CanDrawFocusOutline &&
@@ -2652,66 +2624,6 @@ internal sealed class ControlCoordinator : IDisposable
                     }
                 }
                 return;
-            }
-
-            bool TryCaptureTabPageChrome(TabView tabs, UiElement pageWrapper, LayoutBox pageBox,
-                BlockLayoutResult layout, Button? selectedHeader, Button? selectedCloseButton,
-                out GradientPainter.RoundedCorners occupiedCorners,
-                out GradientPainter.RoundedCorners selectedCorners, out LogicalBounds? opening)
-            {
-                occupiedCorners = GradientPainter.RoundedCorners.None;
-                selectedCorners = GradientPainter.RoundedCorners.None;
-                opening = null;
-                UiElement? viewport = tabs.HeaderViewport;
-                if (viewport is null || !tabs.TryGetHeaderViewport(viewport, out _) ||
-                    !layout.TryGetDisplayBounds(viewport, out LayoutBox viewportBox) ||
-                    !layout.TryGetClip(viewport, out LogicalBounds viewportClip) ||
-                    !layout.TryGetClip(pageWrapper, out LogicalBounds pageClip)) return false;
-
-                double pageTop = pageBox.BorderBox.Y;
-                double selectedLeft = double.PositiveInfinity, selectedRight = double.NegativeInfinity;
-                foreach (UiElement part in tabs.HeaderRow.InternalChildren)
-                {
-                    if (selectedHeader is null &&
-                        occupiedCorners == (GradientPainter.RoundedCorners.TopLeft | GradientPainter.RoundedCorners.TopRight))
-                        break;
-                    if (part is not Button button ||
-                        !TabView.TryGetOwnedHeaderIndex(button, out TabView headerOwner, out _) &&
-                        !TabView.TryGetCloseButtonOwner(button, out headerOwner, out _) ||
-                        !ReferenceEquals(headerOwner, tabs) ||
-                        !TryGetPartSpan(part, out double left, out double right)) continue;
-                    if (left <= pageBox.BorderBox.X) occupiedCorners |= GradientPainter.RoundedCorners.TopLeft;
-                    if (right >= pageBox.BorderBox.Right) occupiedCorners |= GradientPainter.RoundedCorners.TopRight;
-                    if (ReferenceEquals(part, selectedHeader) || ReferenceEquals(part, selectedCloseButton))
-                    {
-                        selectedLeft = Math.Min(selectedLeft, left);
-                        selectedRight = Math.Max(selectedRight, right);
-                    }
-                }
-                if (selectedRight > selectedLeft)
-                {
-                    if (selectedLeft <= pageBox.BorderBox.X) selectedCorners |= GradientPainter.RoundedCorners.TopLeft;
-                    if (selectedRight >= pageBox.BorderBox.Right) selectedCorners |= GradientPainter.RoundedCorners.TopRight;
-                    opening = new LogicalBounds(selectedLeft - pageBox.BorderBox.X, 0,
-                        selectedRight - selectedLeft, 0);
-                }
-                return true;
-
-                bool TryGetPartSpan(UiElement part, out double partLeft, out double partRight)
-                {
-                    partLeft = partRight = 0;
-                    if (!layout.TryGetDisplayBounds(part, out LayoutBox partBox) ||
-                        !layout.TryGetClip(part, out LogicalBounds partClip) || !IsVisible(part) ||
-                        Math.Abs(partBox.BorderBox.Bottom - pageTop) > 1e-6 ||
-                        Math.Min(partClip.Bottom, viewportClip.Bottom) < pageTop ||
-                        Math.Max(Math.Max(partClip.Y, viewportClip.Y), pageClip.Y) > pageTop ||
-                        Math.Min(pageClip.Bottom, Math.Min(partClip.Bottom, viewportClip.Bottom)) < pageTop) return false;
-                    partLeft = Math.Max(Math.Max(partBox.BorderBox.X, partClip.X),
-                        Math.Max(Math.Max(viewportBox.BorderBox.X, viewportClip.X), Math.Max(pageBox.BorderBox.X, pageClip.X)));
-                    partRight = Math.Min(Math.Min(partBox.BorderBox.Right, partClip.Right),
-                        Math.Min(Math.Min(viewportBox.BorderBox.Right, viewportClip.Right), Math.Min(pageBox.BorderBox.Right, pageClip.Right)));
-                    return partRight > partLeft;
-                }
             }
 
             if (!contentOnly) return;
@@ -6134,7 +6046,6 @@ internal sealed class ControlCoordinator : IDisposable
     internal void NotifyNumericRepeatChanged(NumericRepeatPress press, bool schedule) =>
         _numericRepeatChanged?.Invoke(press, schedule);
 
-    internal bool RunNumericRepeatTick(NumericRepeatPress press) => press.Owner.RunNumericRepeatTick(press);
 
     // The owner keeps the operation receipt; the root grants only its current
     // physical-input, focus and committed-placement facts.
@@ -6944,12 +6855,12 @@ internal sealed class ControlCoordinator : IDisposable
         ObserveLayoutPreparationChanges(origin, kind, _processingClassifiedChange, rootAllowsPendingReuse);
         UiElement.LocalGeometryStyleNotification? localGeometry = origin is UiElement localElement
             ? localElement.TakeLocalGeometryStyleNotification() : null;
-        bool localGeometryShape = TryGetLocalGeometryNotificationShape(origin, kind, localGeometry, out bool isSplit);
+        bool localGeometryShape = TryGetLocalGeometryNotificationShape(origin, kind, localGeometry, out bool isPair);
         if (_pendingLocalGeometryBatches is not null)
         {
             _pendingLocalGeometryStyleReasons |= kind;
             if (!_processingClassifiedChange && !_updating &&
-                localGeometryShape && TryAddLocalGeometryNotification(origin, localGeometry, isSplit))
+                localGeometryShape && TryAddLocalGeometryNotification(origin, localGeometry, isPair))
             {
                 _pendingLocalGeometryNotificationCount++;
             }
@@ -6966,7 +6877,7 @@ internal sealed class ControlCoordinator : IDisposable
             _pendingLocalGeometryChangeVersion = _blockChangeVersion;
             _pendingLocalGeometryModelRevision = _modelRevision;
             _pendingLocalGeometryRootAttachment = _root.AttachmentVersion;
-            if (!TryAddLocalGeometryNotification(origin, localGeometry, isSplit)) _pendingLocalGeometryStyleValid = false;
+            if (!TryAddLocalGeometryNotification(origin, localGeometry, isPair)) _pendingLocalGeometryStyleValid = false;
         }
 
         if (kind == UiChangeKind.Caret)
@@ -7058,7 +6969,7 @@ internal sealed class ControlCoordinator : IDisposable
             _modelDirty != (_blockInvalidation != UiChangeKind.None) ||
             _blockInvalidation != UiChangeKind.None && !pendingPaintOnly && !trackedLabelOnly && !trackedLabelAndPaint ||
             _pendingStyleStateElements is { Count: > 0 } ||
-            _pendingLocalGeometryBatches is not null || _pendingSplitLocalGeometry is not null ||
+            _pendingLocalGeometryBatches is not null || _pendingLocalGeometryPair is not null ||
             _pendingLocalLabelChange is not null && !trackedLabelPending ||
             _activeLayoutPreparationOwner is not null ||
             _completedBlockLayout is not { } completed || GetRootMembershipIndex() is not { } membership ||
@@ -7086,27 +6997,34 @@ internal sealed class ControlCoordinator : IDisposable
     }
 
     private static bool TryGetLocalGeometryNotificationShape(UiNode origin, UiChangeKind kind,
-        UiElement.LocalGeometryStyleNotification? notification, out bool isSplit)
+        UiElement.LocalGeometryStyleNotification? notification, out bool isPair)
     {
-        isSplit = false;
+        isPair = false;
         if (notification is null || !ReferenceEquals(notification.Origin, origin)) return false;
-        if (notification.Split is { } split)
+        if (kind == (UiChangeKind.Layout | UiChangeKind.Style) && !notification.IsComplete &&
+            notification.Batches.Count == 2 && !ReferenceEquals(notification.Batches[0].Element, notification.Batches[1].Element) &&
+            IsPairBatch(notification.Batches[0]) && IsPairBatch(notification.Batches[1]) &&
+            notification.Batches.Any(batch => batch.Mutations.Count != 0))
         {
-            isSplit = true;
-            return split.MatchesLocalGeometryNotificationShape(origin, kind, notification);
+            isPair = true;
+            return true;
         }
-        if (kind != UiChangeKind.Style || notification.Batches.Count != 1) return false;
+        if (kind != UiChangeKind.Style || !notification.IsComplete || notification.Batches.Count != 1) return false;
         UiElement.LocalStyleMutationBatch batch = notification.Batches[0];
         return ReferenceEquals(batch.Element, origin) && batch.Mutations.Count == 1 && batch.MutationCount == 1 &&
             StyleResolver.IsRawLocalGeometryWrite(batch.Mutations[0]);
+
+        static bool IsPairBatch(UiElement.LocalStyleMutationBatch batch) =>
+            batch.MutationCount == batch.Mutations.Count && batch.MutationCount >= 0 &&
+            batch.Mutations.All(StyleResolver.IsRawLocalGeometryWrite);
     }
 
     private bool TryAddLocalGeometryNotification(UiNode origin,
-        UiElement.LocalGeometryStyleNotification? notification, bool isSplit)
+        UiElement.LocalGeometryStyleNotification? notification, bool isPair)
     {
         List<UiElement.LocalStyleMutationBatch>? pendingBatches = _pendingLocalGeometryBatches;
         if (pendingBatches is null || notification is null || !ReferenceEquals(notification.Origin, origin)) return false;
-        if (isSplit && _pendingSplitLocalGeometry is not null) return false;
+        if (isPair && _pendingLocalGeometryPair is not null) return false;
         foreach (UiElement.LocalStyleMutationBatch incoming in notification!.Batches)
         {
             if (incoming.MutationCount != incoming.Mutations.Count || incoming.MutationCount < 0 ||
@@ -7117,7 +7035,7 @@ internal sealed class ControlCoordinator : IDisposable
                 incoming.StartParentLinkRevision != incoming.EndParentLinkRevision) return false;
             if (incoming.Mutations.Count == 0)
             {
-                if (!isSplit || pendingBatches.Any(batch => ReferenceEquals(batch.Element, incoming.Element))) return false;
+                if (!isPair || pendingBatches.Any(batch => ReferenceEquals(batch.Element, incoming.Element))) return false;
                 pendingBatches.Add(incoming);
                 continue;
             }
@@ -7154,7 +7072,7 @@ internal sealed class ControlCoordinator : IDisposable
             if (existingIndex < 0) pendingBatches.Add(combined);
             else pendingBatches[existingIndex] = combined;
         }
-        if (isSplit) _pendingSplitLocalGeometry = notification;
+        if (isPair) _pendingLocalGeometryPair = notification;
         return true;
     }
 
@@ -7174,21 +7092,19 @@ internal sealed class ControlCoordinator : IDisposable
     }
 
     private bool TryConsumeLocalGeometryBatch(UiChangeKind invalidation,
-        out IReadOnlyList<UiElement.LocalStyleMutationBatch>? batches,
-        out UiElement.LocalGeometryStyleNotification? splitNotification)
+        out IReadOnlyList<UiElement.LocalStyleMutationBatch>? batches)
     {
         List<UiElement.LocalStyleMutationBatch>? pending = _pendingLocalGeometryBatches;
-        UiElement.LocalGeometryStyleNotification? split = _pendingSplitLocalGeometry;
+        UiElement.LocalGeometryStyleNotification? pair = _pendingLocalGeometryPair;
         bool valid = pending is { Count: > 0 } && _pendingLocalGeometryStyleValid &&
-            _pendingLocalGeometryStyleReasons == (split is not null
+            _pendingLocalGeometryStyleReasons == (pair is not null
                 ? UiChangeKind.Layout | UiChangeKind.Style : UiChangeKind.Style) &&
             invalidation == _pendingLocalGeometryStyleReasons && _blockInvalidation == invalidation &&
             _blockChangeVersion == unchecked(_pendingLocalGeometryChangeVersion + _pendingLocalGeometryNotificationCount) &&
             _modelRevision == unchecked(_pendingLocalGeometryModelRevision + _pendingLocalGeometryNotificationCount) &&
             _root.AttachmentVersion == _pendingLocalGeometryRootAttachment &&
-            (split is null || split.IsComplete);
+            (pair is null || pair.IsComplete);
         batches = valid ? pending!.AsReadOnly() : null;
-        splitNotification = valid ? split : null;
         ClearPendingLocalGeometryBatch();
         return valid;
     }
@@ -7196,7 +7112,7 @@ internal sealed class ControlCoordinator : IDisposable
     private void ClearPendingLocalGeometryBatch()
     {
         _pendingLocalGeometryBatches = null;
-        _pendingSplitLocalGeometry = null;
+        _pendingLocalGeometryPair = null;
         _pendingLocalGeometryStyleValid = false;
         _pendingLocalGeometryStyleReasons = UiChangeKind.None;
         _pendingLocalGeometryNotificationCount = 0;
@@ -7346,7 +7262,7 @@ internal sealed class ControlCoordinator : IDisposable
             _dragDrop?.HasInputOperation != true && _dragDrop?.IsDispatchingTerminal != true &&
             !_processingTreeContinuations && !_processingClassifiedChange && !_semanticInvocation &&
             _activeLayoutPreparationOwner is null && _pendingStyleStateElements is not { Count: > 0 } &&
-            _pendingLocalGeometryBatches is null && _pendingSplitLocalGeometry is null &&
+            _pendingLocalGeometryBatches is null && _pendingLocalGeometryPair is null &&
             _pendingLocalLabelChange is null && deferredStartMembership is { LayoutPreparationOwners.Length: 0,
                 PendingInputOwners.Length: 0 };
         long deferredStartChangeVersion = _blockChangeVersion;
@@ -7607,15 +7523,14 @@ internal sealed class ControlCoordinator : IDisposable
             bool TryApplyLocalGeometryBatch(UiChangeKind styleInvalidation)
             {
                 if (_pendingLocalGeometryBatches is null || !TryConsumeLocalGeometryBatch(styleInvalidation,
-                    out IReadOnlyList<UiElement.LocalStyleMutationBatch>? localGeometryBatch,
-                    out UiElement.LocalGeometryStyleNotification? localGeometrySplit)) return false;
+                    out IReadOnlyList<UiElement.LocalStyleMutationBatch>? localGeometryBatch)) return false;
                 bool applied;
                 bool localGeometryChanged;
                 using (UiBenchmarkTrace.Begin(_traceIdentity, "layout.style.local-geometry"))
                     applied = _styleResolver.TryUpdateLocalGeometry(_root,
                         _styleViewport?.Width ?? (_hasHostViewport ? _viewport.Width : null),
                         _styleViewport?.Height ?? (_hasHostViewport ? _viewport.Height : null),
-                        localGeometryBatch!, localGeometrySplit, out localGeometryChanged);
+                        localGeometryBatch!, out localGeometryChanged);
                 styleLayoutChanged |= localGeometryChanged;
                 return applied;
             }
@@ -9957,13 +9872,6 @@ internal sealed class ControlCoordinator : IDisposable
 
     private bool IsEnabled(DataGrid grid) => !grid.IsDisposed && grid.IsEnabled && IsInRoot(grid) &&
         ContainsCurrentElement(grid);
-
-    private static DataGrid? FindDataGridScrollOwner(UiElement element)
-    {
-        for (UiNode? current = element.Parent; current is not null; current = current.Parent)
-            if (current is DataGrid grid) return grid;
-        return null;
-    }
 
     private bool IsCurrent(Control control) => IsCurrent(control, _activeAttachmentVersion);
 

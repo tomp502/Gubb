@@ -371,13 +371,11 @@ public sealed class StyleResolver
         mutation.Property.IsValidBoxed(mutation.OldValue) && mutation.Property.IsValidBoxed(mutation.NewValue);
 
     internal bool TryUpdateLocalGeometry(UiRoot root, double? viewportWidth, double? viewportHeight,
-        IReadOnlyList<UiElement.LocalStyleMutationBatch> batches,
-        UiElement.LocalGeometryStyleNotification? splitNotification, out bool layoutChanged)
+        IReadOnlyList<UiElement.LocalStyleMutationBatch> batches, out bool layoutChanged)
     {
         try
         {
-            bool updated = TryUpdateLocalGeometryCore(root, viewportWidth, viewportHeight, batches,
-                splitNotification, out layoutChanged);
+            bool updated = TryUpdateLocalGeometryCore(root, viewportWidth, viewportHeight, batches, out layoutChanged);
             if (!updated) _previousSuccessfulSnapshot = null;
             return updated;
         }
@@ -444,8 +442,7 @@ public sealed class StyleResolver
     }
 
     private bool TryUpdateLocalGeometryCore(UiRoot root, double? viewportWidth, double? viewportHeight,
-        IReadOnlyList<UiElement.LocalStyleMutationBatch> batches,
-        UiElement.LocalGeometryStyleNotification? splitNotification, out bool layoutChanged)
+        IReadOnlyList<UiElement.LocalStyleMutationBatch> batches, out bool layoutChanged)
     {
         ArgumentNullException.ThrowIfNull(root);
         ArgumentNullException.ThrowIfNull(batches);
@@ -478,9 +475,6 @@ public sealed class StyleResolver
         var replacements = new List<LocalGeometryReplacement>();
         var refreshedNodeSnapshots = new Dictionary<UiElement, NodeStyleSnapshot>(ReferenceEqualityComparer.Instance);
         bool stagedLayoutChanged = false;
-        if (splitNotification is not null &&
-            (!splitNotification.IsComplete || splitNotification.Split is not { } splitOwner ||
-             !splitOwner.IsCurrentLocalGeometryNotification(splitNotification))) return false;
 
         foreach (UiElement.LocalStyleMutationBatch batch in batches)
         {
@@ -492,8 +486,7 @@ public sealed class StyleResolver
                 !snapshot.Nodes.TryGetValue(batch.Element, out NodeStyleSnapshot? nodeSnapshot) || nodeSnapshot is null ||
                 batch.StartOwnerThreadId != nodeSnapshot.OwnerThreadId || batch.StartAttachmentVersion != nodeSnapshot.Attachment ||
                 !ReferenceEquals(batch.StartParent, nodeSnapshot.Parent) || batch.StartParentLinkRevision != nodeSnapshot.ParentLinkRevision ||
-                batch.StartRevision != nodeSnapshot.LocalStyleRevision ||
-                batch.Mutations.Count == 0 && splitNotification is null) return false;
+                batch.StartRevision != nodeSnapshot.LocalStyleRevision) return false;
 
             Dictionary<IStyleProperty, PropertyStyleSnapshot>? refreshedProperties = null;
             foreach (LocalStyleMutation mutation in batch.Mutations)
@@ -538,10 +531,6 @@ public sealed class StyleResolver
                 ? refreshed.LocalStyleRevision : snapshot.Nodes[element].LocalStyleRevision;
             if (element.LocalStyle.Revision != expectedRevision) return false;
         }
-        if (splitNotification is not null &&
-            (splitNotification.Split is not { } split ||
-                !split.ValidateLocalGeometryMutationValues(splitNotification))) return false;
-
         foreach (LocalGeometryReplacement replacement in replacements)
             replacement.Element.SetEffectiveStyleUntyped(replacement.Property, replacement.Effective);
         foreach (var pair in refreshedNodeSnapshots) snapshot.Nodes[pair.Key] = pair.Value;

@@ -1302,7 +1302,7 @@ public partial class DataGrid : UiElement
         int row = selectedCell?.Row ?? 0, column = selectedCell?.Column ?? 0;
         long rowIdentity = GetCellRowIdentity(row);
         if (!root.CanBeginDataGridTabReveal(this, revealState) || !PrepareSelectedCellForFocus()) return null;
-        root.EnsureDataGridCurrent();
+        root.EnsureCurrentForOwner();
         if (!root.IsCurrentDataGridTabReveal(this, revealState, previousFocus) || IsDisposed ||
             _rowGeneration != rowGeneration || _editGeneration != editGeneration || SelectedCell != selectedCell ||
             GetCellRowIdentity(row) != rowIdentity) return null;
@@ -1943,7 +1943,7 @@ public partial class DataGrid : UiElement
 
     internal void CompleteGridPointerRelease(ControlCoordinator root, GridPointerPress press, double x, double y)
     {
-        root.EnsureDataGridCurrent();
+        root.EnsureCurrentForOwner();
         Control target = press.Target;
         if (!root.IsCurrentPhysicalPointerCapture(this, press, press.Target, press.Attachment,
                 press.DisableStamp, press.OwnerDisableStamp, press.FocusRevision, press.InputRevision,
@@ -2016,7 +2016,7 @@ public partial class DataGrid : UiElement
         try
         {
             if (!PointerSelect(action, target, sameClick, ContinuationCurrent)) return;
-            root.EnsureDataGridCurrent();
+            root.EnsureCurrentForOwner();
             if (!ContinuationCurrent() || IsPointerSelectionStillBlocked(action)) return;
             if (SelectedEditor is { } selectedEditor)
             {
@@ -2024,7 +2024,7 @@ public partial class DataGrid : UiElement
                 root.RevealDataGridFocusTarget(selectedEditor, selectedEditor.AttachmentVersion, requireFocused: true);
                 if (ReferenceEquals(root.FocusedControl, selectedEditor))
                 {
-                    root.EnsureDataGridCurrent();
+                    root.EnsureCurrentForOwner();
                     root.RefreshDataGridPointerFocusStates();
                 }
             }
@@ -2039,7 +2039,7 @@ public partial class DataGrid : UiElement
                 !HasGridClickCandidate)
                 TryCreateGridClickCandidate(press, Stopwatch.GetTimestamp(), x, y, candidateDisableStamp,
                     ownerDisableStamp, root.InputRevision, root.KeyboardFocusRevision, root.InteractionGeneration, root);
-            root.RequestDataGridUpdate();
+            root.NotifyInputOwnerChanged();
         }
         finally
         {
@@ -2366,10 +2366,10 @@ public partial class DataGrid : UiElement
                 if (key == EditorKey.Enter)
                 {
                     if (root.EnsureCurrentForInput() && !IsDisposed)
-                        root.RequestDataGridUpdate();
+                        root.NotifyInputOwnerChanged();
                 }
                 else
-                    root.RequestDataGridUpdate();
+                    root.NotifyInputOwnerChanged();
                 return true;
             }
 
@@ -2382,7 +2382,7 @@ public partial class DataGrid : UiElement
                 HoldPendingDraftFocusPublication(receipt, root);
             root.RevealDataGridFocusTarget(target, target.AttachmentVersion, requireFocused: true);
         }
-        root.RequestDataGridUpdate();
+        root.NotifyInputOwnerChanged();
         return true;
     }
 
@@ -2449,13 +2449,13 @@ public partial class DataGrid : UiElement
                     ControlCoordinator.NumericFocusDisposition.Preserve);
                 root.RevealDataGridFocusTarget(target, target.AttachmentVersion, requireFocused: true);
             }
-            root.RequestDataGridUpdate();
+            root.NotifyInputOwnerChanged();
             return true;
         }
 
         if (!HasPendingEdit && root.IsKeyboardFocused && root.InputOwnerIsNone)
         {
-            root.EnsureDataGridCurrent();
+            root.EnsureCurrentForOwner();
             if (!IsDisposed && root.IsEnabledDataGrid(this) && !HasPendingEdit &&
                 CanFinishTabAfterEnsure(root, source, focusRevision) &&
                 SelectedEditor is { } finalTarget && !ReferenceEquals(finalTarget, root.FocusedControl))

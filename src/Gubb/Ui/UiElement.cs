@@ -69,21 +69,11 @@ public class UiElement : UiNode
         IReadOnlyList<LocalStyleMutation> Mutations, int MutationCount);
 
     internal sealed class LocalGeometryStyleNotification(UiElement origin, IReadOnlyList<LocalStyleMutationBatch> batches,
-        SplitContainer? split = null, int? ownerThreadId = null, long attachmentVersion = 0,
-        UiElement? parent = null, long parentLinkRevision = 0, long configurationBefore = 0,
-        long configurationAfter = 0, SplitOrientation orientation = default)
+        bool isComplete = true)
     {
         internal UiElement Origin { get; } = origin;
         internal IReadOnlyList<LocalStyleMutationBatch> Batches { get; } = batches;
-        internal SplitContainer? Split { get; } = split;
-        internal int? OwnerThreadId { get; } = ownerThreadId;
-        internal long AttachmentVersion { get; } = attachmentVersion;
-        internal UiElement? Parent { get; } = parent;
-        internal long ParentLinkRevision { get; } = parentLinkRevision;
-        internal long ConfigurationBefore { get; } = configurationBefore;
-        internal long ConfigurationAfter { get; } = configurationAfter;
-        internal SplitOrientation Orientation { get; } = orientation;
-        internal bool IsComplete { get; private set; } = split is null;
+        internal bool IsComplete { get; private set; } = isComplete;
         internal void MarkComplete() => IsComplete = true;
     }
 

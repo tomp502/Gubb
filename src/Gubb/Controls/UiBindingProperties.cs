@@ -3,6 +3,16 @@ namespace Gubb.Controls;
 /// <summary>Provides typed binding definitions for ordinary controls.</summary>
 public static class UiBindingProperties
 {
+    internal static UiBindingProperty<CheckBox, bool> CheckBoxChecked { get; } = new(nameof(CheckBox.IsChecked),
+        checkBox => checkBox.IsChecked, (checkBox, value) => checkBox.IsChecked = value,
+        checkBox => checkBox.CheckedRevision,
+        (checkBox, changed) =>
+        {
+            EventHandler<CheckBoxCheckedChangedEventArgs> handler = (_, _) => changed();
+            checkBox.CheckedChanged += handler;
+            return new Removal(() => checkBox.CheckedChanged -= handler);
+        });
+
     /// <summary>Gets the notifying CheckBox.CheckState definition.</summary>
     public static UiBindingProperty<CheckBox, CheckBoxCheckState> CheckBoxCheckState { get; } = new(nameof(CheckBox.IsChecked),
         checkBox => checkBox.CheckState, (checkBox, value) => checkBox.CheckState = value,

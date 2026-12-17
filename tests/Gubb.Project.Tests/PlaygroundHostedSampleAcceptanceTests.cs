@@ -548,7 +548,7 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
         window.Paint();
         ButtonDrawing oldCapturedDrawing = (ButtonDrawing)(capture.ControlFor(oldTextButton).Drawing ??
             throw new InvalidOperationException("The retained browser row has no captured drawing."));
-        Assert.That(oldCapturedDrawing.RowImage, Is.SameAs(textBefore));
+        Assert.That(oldCapturedDrawing.LeadingArtwork?.Image, Is.SameAs(textBefore));
 
         bool refreshed = false;
         Action onRowsChanged = () => refreshed = true;
@@ -573,10 +573,10 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
         browser.ApplyFileIcon(".TXT", textAfter);
         var currentFolder = browser.CurrentRows.Single(row => row.Entry.Name == "nested folder");
         Assert.That(list.TryGetAccessibilityRow(currentFolder.Row, out Button currentFolderButton), Is.True);
-        Assert.That(currentFolderButton.ListRowImage, Is.SameAs(folderAfter));
+        Assert.That(((ListBox.DecoratedRowButton)currentFolderButton).RowImage, Is.SameAs(folderAfter));
         Assert.That(list.TryGetAccessibilityRow(currentText.Row, out Button currentTextButton), Is.True);
-        Assert.That(currentTextButton.ListRowImage, Is.SameAs(textAfter));
-        Assert.That(oldCapturedDrawing.RowImage, Is.SameAs(textBefore),
+        Assert.That(((ListBox.DecoratedRowButton)currentTextButton).RowImage, Is.SameAs(textAfter));
+        Assert.That(oldCapturedDrawing.LeadingArtwork?.Image, Is.SameAs(textBefore),
             "Direct icon application changes current rows without mutating an already captured drawing.");
 
         ApplyAndAssertFileBrowserIcons(browser, list, folderAfter, textAfter, markdownAfter);
@@ -584,8 +584,8 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
         window.Paint();
         ButtonDrawing currentCapturedDrawing = (ButtonDrawing)(capture.ControlFor(currentTextButton).Drawing ??
             throw new InvalidOperationException("The refreshed browser row has no captured drawing."));
-        Assert.That(currentCapturedDrawing.RowImage, Is.SameAs(textAfter));
-        Assert.That(oldCapturedDrawing.RowImage, Is.SameAs(textBefore),
+        Assert.That(currentCapturedDrawing.LeadingArtwork?.Image, Is.SameAs(textAfter));
+        Assert.That(oldCapturedDrawing.LeadingArtwork?.Image, Is.SameAs(textBefore),
             "A retained captured drawing keeps its original immutable file icon after refresh.");
 
         string fixturePath = browser.CurrentDirectory
@@ -689,9 +689,10 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
                 ".md" => markdown,
                 _ => null
             };
-            Assert.That(row.ListRowDecoration, Is.EqualTo(entry.IsDirectory
+            var decoratedRow = (ListBox.DecoratedRowButton)row;
+            Assert.That(decoratedRow.Decoration, Is.EqualTo(entry.IsDirectory
                 ? ListBoxRowDecorationKind.Folder : ListBoxRowDecorationKind.File));
-            Assert.That(row.ListRowImage, Is.SameAs(expected), entry.Name);
+            Assert.That(decoratedRow.RowImage, Is.SameAs(expected), entry.Name);
         }
     }
 

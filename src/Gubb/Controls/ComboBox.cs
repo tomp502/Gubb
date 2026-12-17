@@ -876,7 +876,7 @@ public partial class ComboBox : UiElement
     private static void ValidateText(string value, string parameterName)
     {
         ArgumentNullException.ThrowIfNull(value, parameterName);
-        DropDownOption.ValidateUtf16(value, parameterName);
+        Gubb.Utf16Text.Validate(value, parameterName);
         if (value.Any(character => char.IsControl(character) || character is '\u2028' or '\u2029'))
             throw new ArgumentException("ComboBox text and captions must be single-line and contain no control characters.", parameterName);
     }

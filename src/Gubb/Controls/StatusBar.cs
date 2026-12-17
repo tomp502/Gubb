@@ -150,6 +150,23 @@ public class StatusBar : UiElement
         get { VerifyPublicAccess(); return _panels; }
     }
 
+    internal bool HasOwnedFactoryStructure()
+    {
+        if (IsDisposed || _partsReleased || _rows.Count == 0 || _rows.Count != _panels.Count ||
+            InternalChildren.Count != _rows.Count) return false;
+        for (int index = 0; index < _rows.Count; index++)
+        {
+            StatusBarRow row = _rows[index];
+            if (!ReferenceEquals(_panels[index], row.Panel) || !ReferenceEquals(row.Panel.Owner, this) ||
+                !_rowsByPanel.TryGetValue(row.Panel, out StatusBarRow? mapped) || !ReferenceEquals(mapped, row) ||
+                !ReferenceEquals(InternalChildren[index], row.Label) || !ReferenceEquals(row.Label.Parent, this) ||
+                row.Label.ChildStructureRevision != 1 || row.Label.InternalChildren.Count != 1 ||
+                !ReferenceEquals(row.Label.InternalChildren[0], row.Caption) || !ReferenceEquals(row.Caption.Parent, row.Label))
+                return false;
+        }
+        return true;
+    }
+
     internal void SetHostingLayout(bool vertical, bool borderTop, bool borderBottom,
         bool borderLeft, bool borderRight)
     {

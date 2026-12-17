@@ -563,7 +563,7 @@ public partial class Calendar : UiElement
     private bool NavigateFocusedDate(ControlCoordinator root, EditorKey key, bool shift, bool control, bool alt)
     {
         if (!root.HasKeyboardFocus || !AcceptsKeyboardCommandModifiers(shift, control, alt) || !root.InputOwnerIsNone) return false;
-        root.EnsureCalendarCurrent();
+        root.EnsureCurrentForOwner();
         if (!root.HasKeyboardFocus || !root.InputOwnerIsNone || root.FocusedControl is not Button focused ||
             !IsGridCell(focused)) return false;
         long focusRevision = root.KeyboardFocusRevision, inputRevision = root.InputRevision;
@@ -573,7 +573,7 @@ public partial class Calendar : UiElement
         Button target = plan.Target;
         long focusedAttachment = plan.OriginalAttachment, targetAttachment = target.AttachmentVersion;
         if (!root.IsCalendarPartInCurrentRoot(this, target) || !IsCurrentButtonSnapshot(plan.TargetSnapshot)) return true;
-        root.EnsureCalendarCurrent();
+        root.EnsureCurrentForOwner();
         bool focusRetained = root.IsCalendarNavigationFocusRetained(focused, focusRevision, inputRevision);
         bool retiredByMapping = root.IsCalendarNavigationFocusRetired(focused, focusedAttachment, focusRevision, inputRevision);
         if (IsDisposed || !root.HasKeyboardFocus || !root.InputOwnerIsNone || !IsOwnerEligible ||
@@ -583,7 +583,7 @@ public partial class Calendar : UiElement
             !TryGetCellValue(target, out DateOnly currentTargetDate) || currentTargetDate != plan.Date ||
             !IsCurrentButtonSnapshot(plan.TargetSnapshot with { PartAttachment = targetAttachment }) ||
             (!focusRetained && !retiredByMapping) || !root.IsCurrentCalendarKeyboardTarget(this, target, targetAttachment)) return true;
-        root.SetCalendarFocusedControl(target);
+        root.RequestOwnedOperationFocus(target);
         return true;
     }
 
@@ -596,7 +596,7 @@ public partial class Calendar : UiElement
             !TryCaptureButtonSnapshot(button, requireKeyboardFocus: true, root.HasKeyboardFocus, root.FocusedControl,
                 root.KeyboardFocusRevision, root.InputRevision, out ButtonSnapshot snapshot)) return true;
         if (SuppressKeyboardActivationRepeat(repeat)) return true;
-        root.EnsureCalendarCurrent();
+        root.EnsureCurrentForOwner();
         if (root.InputOwnerIsNone && IsCurrentButtonSnapshot(snapshot) &&
             root.IsCurrentCalendarKeyboardFocus(this, button, snapshot.PartAttachment, snapshot.FocusRevision, snapshot.InputRevision))
             button.DispatchClick();

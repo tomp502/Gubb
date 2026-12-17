@@ -1622,7 +1622,7 @@ internal sealed class CssCompiler
                             }
                             catch (Exception ex) when ((ex is FormatException or ArgumentException) && ex is not HtmlCompilationException) { throw new CssDeclarationRejectionException(ex.Message); }
                         }
-                        else if (!IsSupportedStyleKey(key)) throw new CssDeclarationRejectionException($"Unsupported CSS property '{key}'.");
+                        else if (!IsResetSupportedStyleKey(key)) throw new CssDeclarationRejectionException($"Unsupported CSS property '{key}'.");
                         stagedValues.Add(new(key, keyword, typed, important));
                     }
 
@@ -1756,7 +1756,7 @@ internal sealed class CssCompiler
                 "-gubb-choice-face-color" or "-gubb-choice-edge-color" or "-gubb-choice-far-edge-color" or "-gubb-choice-mark-color" or "-gubb-menu-check-color" or "-gubb-text-editor-frame-color" or
                 "-gubb-text-editor-focus-frame-color" or "-gubb-text-editor-selection-background-color" or
                 "-gubb-text-box-frame-color" or "-gubb-text-box-focus-frame-color" or
-                "-gubb-text-editor-caret-color" or "-gubb-text-editor-placeholder-color" or "-gubb-text-box-placeholder-italic" or "-gubb-text-editor-selection-color" or
+                "-gubb-text-editor-caret-color" or "-gubb-text-editor-placeholder-color" or "-gubb-text-editor-selection-color" or
                 "-gubb-text-editor-highlight-comment-color" or "-gubb-text-editor-highlight-string-color" or
                 "-gubb-text-editor-highlight-keyword-color" or "-gubb-text-editor-highlight-number-color" or
                 "-gubb-text-editor-highlight-tag-color" or "-gubb-text-editor-highlight-entity-color" or
@@ -1898,6 +1898,15 @@ internal sealed class CssCompiler
                 "border-left-width" or "border-right-width" or "border-top-width" or "border-bottom-width" or
                 "border-left-style" or "border-right-style" or "border-top-style" or "border-bottom-style" or
                 "border-left-color" or "border-right-color" or "border-top-color" or "border-bottom-color";
+
+            static bool IsResetSupportedStyleKey(string key) => IsSupportedStyleKey(key) || key is
+                "text-overflow" or "-gubb-text-editor-far-edge-color" or "-gubb-file-chooser-row-far-edge-color" or
+                "-gubb-text-box-placeholder-italic" or "-gubb-button-face" or
+                "-gubb-preview-selection-color" or "-gubb-preview-selection-thickness" or
+                "-gubb-preview-insertion-color" or "-gubb-preview-insertion-thickness" or
+                "-gubb-preview-insertion-arm-length" or "-gubb-preview-insertion-bracket-height" or
+                "-gubb-preview-designer-contrast-color" or "-gubb-preview-designer-outline-thickness" or
+                "-gubb-preview-designer-inset" or "-gubb-preview-designer-line-inset";
         }
 
         bool StripImportant(ref string value, int bang, string rawValue, int rawBang, int rawOffset)

@@ -122,52 +122,6 @@ public class SplitContainer : UiElement
     private long _nextPointerOperationIdentity;
     private long _lastReleasedPointerOperationIdentity;
 
-    internal bool MatchesLocalGeometryNotificationShape(UiNode origin, UiChangeKind kind,
-        UiElement.LocalGeometryStyleNotification notification) =>
-        ReferenceEquals(origin, this) && ReferenceEquals(notification.Origin, this) &&
-        ReferenceEquals(notification.Split, this) && kind == (UiChangeKind.Layout | UiChangeKind.Style) &&
-        notification.Batches.Count == 2 &&
-        notification.Batches.Any(batch => ReferenceEquals(batch.Element, FirstHost)) &&
-        notification.Batches.Any(batch => ReferenceEquals(batch.Element, SecondHost));
-
-    internal bool IsCurrentLocalGeometryNotification(UiElement.LocalGeometryStyleNotification notification) =>
-        ReferenceEquals(notification.Origin, this) && ReferenceEquals(notification.Split, this) &&
-        notification.OwnerThreadId == OwnerThreadId && notification.AttachmentVersion == AttachmentVersion &&
-        ReferenceEquals(notification.Parent, Parent) && notification.ParentLinkRevision == ParentLinkRevision &&
-        notification.ConfigurationAfter == unchecked(notification.ConfigurationBefore + 1) &&
-        _configurationRevision == notification.ConfigurationAfter && _orientation == notification.Orientation &&
-        notification.Batches.Count >= 2 &&
-        notification.Batches.Any(batch => ReferenceEquals(batch.Element, FirstHost)) &&
-        notification.Batches.Any(batch => ReferenceEquals(batch.Element, SecondHost));
-
-    internal bool ValidateLocalGeometryMutationValues(UiElement.LocalGeometryStyleNotification notification)
-    {
-        if (!IsCurrentLocalGeometryNotification(notification) || notification.Batches.Count != 2 ||
-            !notification.Batches.Any(batch => ReferenceEquals(batch.Element, FirstHost)) ||
-            !notification.Batches.Any(batch => ReferenceEquals(batch.Element, SecondHost))) return false;
-        bool horizontal = _orientation == SplitOrientation.LeftRight;
-        foreach (UiElement.LocalStyleMutationBatch batch in notification.Batches)
-        {
-            bool first = ReferenceEquals(batch.Element, FirstHost);
-            bool second = ReferenceEquals(batch.Element, SecondHost);
-            if (!first && !second) return false;
-            foreach (LocalStyleMutation mutation in batch.Mutations)
-            {
-                object? expected;
-                if (ReferenceEquals(mutation.Property, LayoutProperties.FlexBasis))
-                    expected = LayoutLength.Pixels(first ? _preferredFirstSize : 0);
-                else if (ReferenceEquals(mutation.Property, horizontal ? LayoutProperties.MinWidth : LayoutProperties.MinHeight))
-                    expected = LayoutLength.Pixels(first ? _firstPaneMinimum : _secondPaneMinimum);
-                else if (ReferenceEquals(mutation.Property, horizontal ? LayoutProperties.MinHeight : LayoutProperties.MinWidth))
-                    expected = LayoutLength.Pixels(0);
-                else return false;
-                if (!Equals(expected, mutation.NewValue)) return false;
-            }
-        }
-        return notification.Batches.Any(batch => ReferenceEquals(batch.Element, FirstHost) &&
-            batch.Mutations.Any(mutation => ReferenceEquals(mutation.Property, LayoutProperties.FlexBasis)));
-    }
-
     private SplitOrientation _orientation;
     private double _preferredFirstSize = 240;
     private double _firstPaneMinimum = 80;
@@ -876,12 +830,6 @@ public class SplitContainer : UiElement
         ValidateNonNegative(value, nameof(value));
         if (unchecked(_configurationRevision + 1) != expectedRevision || _preferredFirstSize == value) return false;
         double old = _preferredFirstSize;
-        long configurationBefore = _configurationRevision;
-        int? ownerThreadId = OwnerThreadId;
-        long attachment = AttachmentVersion;
-        UiElement? parent = Parent;
-        long parentLinkRevision = ParentLinkRevision;
-        SplitOrientation orientation = _orientation;
         FirstHost.BeginRecordingLocalStyleChanges();
         UiElement.LocalStyleMutationBatch firstBatch;
         UiElement.LocalStyleMutationBatch secondBatch;
@@ -900,13 +848,71 @@ public class SplitContainer : UiElement
             SecondHost.CancelRecordingLocalStyleChanges();
             throw;
         }
-        var notification = new UiElement.LocalGeometryStyleNotification(this,
-            Array.AsReadOnly(new[] { firstBatch, secondBatch }), this, ownerThreadId, attachment, parent,
-            parentLinkRevision, configurationBefore, expectedRevision, orientation);
-        NotifyChangedWithLocalGeometryDetails(UiChangeKind.Layout | UiChangeKind.Style, notification);
-        notification.MarkComplete();
+        if (IsPreferredPaneGeometryPair(firstBatch, secondBatch, value))
+        {
+            var notification = new UiElement.LocalGeometryStyleNotification(this,
+                Array.AsReadOnly(new[] { firstBatch, secondBatch }), isComplete: false);
+            NotifyChangedWithLocalGeometryDetails(UiChangeKind.Layout | UiChangeKind.Style, notification);
+            notification.MarkComplete();
+        }
+        else NotifyChanged(UiChangeKind.Layout | UiChangeKind.Style);
         if (!IsDisposed) RaisePreferredFirstSizeChanged(old, value);
         return true;
+    }
+
+    private bool IsPreferredPaneGeometryPair(UiElement.LocalStyleMutationBatch firstBatch,
+        UiElement.LocalStyleMutationBatch secondBatch, double preferredFirstSize)
+    {
+        if (!ReferenceEquals(firstBatch.Element, FirstHost) || !ReferenceEquals(secondBatch.Element, SecondHost) ||
+            !IsCompleteBatch(firstBatch) || !IsCompleteBatch(secondBatch)) return false;
+        bool horizontal = _orientation == SplitOrientation.LeftRight;
+        StyleProperty<LayoutLength> sizingMinimum = horizontal ? LayoutProperties.MinWidth : LayoutProperties.MinHeight;
+        StyleProperty<LayoutLength> crossMinimum = horizontal ? LayoutProperties.MinHeight : LayoutProperties.MinWidth;
+        bool firstBasisReplaced = false;
+        if (!HasOnlyExpectedMutations(firstBatch, first: true, ref firstBasisReplaced) ||
+            !HasOnlyExpectedMutations(secondBatch, first: false, ref firstBasisReplaced) || !firstBasisReplaced)
+            return false;
+
+        return FirstHost.LocalStyle.TryGet(LayoutProperties.FlexBasis, out LayoutLength firstBasis) &&
+            firstBasis == LayoutLength.Pixels(preferredFirstSize) &&
+            SecondHost.LocalStyle.TryGet(LayoutProperties.FlexBasis, out LayoutLength secondBasis) &&
+            secondBasis == LayoutLength.Pixels(0) &&
+            FirstHost.LocalStyle.TryGet(sizingMinimum, out LayoutLength firstMinimum) &&
+            firstMinimum == LayoutLength.Pixels(_firstPaneMinimum) &&
+            SecondHost.LocalStyle.TryGet(sizingMinimum, out LayoutLength secondMinimum) &&
+            secondMinimum == LayoutLength.Pixels(_secondPaneMinimum) &&
+            FirstHost.LocalStyle.TryGet(crossMinimum, out LayoutLength firstCrossMinimum) &&
+            firstCrossMinimum == LayoutLength.Pixels(0) &&
+            SecondHost.LocalStyle.TryGet(crossMinimum, out LayoutLength secondCrossMinimum) &&
+            secondCrossMinimum == LayoutLength.Pixels(0);
+
+        bool HasOnlyExpectedMutations(UiElement.LocalStyleMutationBatch batch, bool first, ref bool firstBasis)
+        {
+            foreach (LocalStyleMutation mutation in batch.Mutations)
+            {
+                object? expected;
+                if (ReferenceEquals(mutation.Property, LayoutProperties.FlexBasis))
+                {
+                    expected = LayoutLength.Pixels(first ? preferredFirstSize : 0);
+                    if (first) firstBasis = true;
+                }
+                else if (ReferenceEquals(mutation.Property, sizingMinimum))
+                    expected = LayoutLength.Pixels(first ? _firstPaneMinimum : _secondPaneMinimum);
+                else if (ReferenceEquals(mutation.Property, crossMinimum))
+                    expected = LayoutLength.Pixels(0);
+                else return false;
+                if (!StyleResolver.IsRawLocalGeometryWrite(mutation) || !Equals(expected, mutation.NewValue)) return false;
+            }
+            return true;
+        }
+
+        static bool IsCompleteBatch(UiElement.LocalStyleMutationBatch batch) =>
+            batch.MutationCount == batch.Mutations.Count && batch.MutationCount >= 0 &&
+            batch.EndRevision == unchecked(batch.StartRevision + batch.MutationCount) &&
+            batch.StartOwnerThreadId == batch.EndOwnerThreadId &&
+            batch.StartAttachmentVersion == batch.EndAttachmentVersion &&
+            ReferenceEquals(batch.StartParent, batch.EndParent) &&
+            batch.StartParentLinkRevision == batch.EndParentLinkRevision;
     }
 
     internal bool IsCurrent(long attachmentVersion, long revision) => !IsDisposed && OwnerThreadId.HasValue &&

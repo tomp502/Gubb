@@ -144,8 +144,7 @@ public partial class ScrollPanel : UiElement
             value = default;
             return false;
         }
-        if (hasOwnedHeightAssignment && ReferenceEquals(property, LayoutProperties.MinHeight) &&
-            Parent is RichTextView view && view.OwnsCurrentScrollComposition(this))
+        if (hasOwnedHeightAssignment && ReferenceEquals(property, LayoutProperties.MinHeight) && HasExactVerticalComposition())
         {
             value = default;
             return false;
@@ -159,7 +158,7 @@ public partial class ScrollPanel : UiElement
     internal void UseAllocatedHeight()
     {
         VerifyOwnerThread();
-        if (Parent is null || Parent is RichTextView || _horizontalScrollBar is not null || !HasExactVerticalComposition())
+        if (Parent is null || _horizontalScrollBar is not null || !HasExactVerticalComposition())
             throw new InvalidOperationException("Allocated height requires an attached vertical ScrollPanel with its owned composition intact.");
         _usesAllocatedHeight = true;
     }
@@ -174,33 +173,33 @@ public partial class ScrollPanel : UiElement
     internal override bool TryGetOwnedChildContentHeight(UiElement parent, UiElement child,
         double parentContentHeight, double childVerticalEdges, double childVerticalMargins, out double contentHeight)
     {
-        contentHeight = 0;
-        if (!double.IsFinite(parentContentHeight) || parentContentHeight < 0 ||
-            !double.IsFinite(childVerticalEdges) || childVerticalEdges < 0 ||
-            !double.IsFinite(childVerticalMargins))
+        if (!_usesAllocatedHeight || !HasExactVerticalComposition())
+        {
+            contentHeight = 0;
             return false;
+        }
 
-        bool ownedChild;
-        if (Parent is RichTextView view)
+        return TryGetOwnedVerticalChildContentHeight(parent, child, parentContentHeight,
+            childVerticalEdges, childVerticalMargins, out contentHeight);
+    }
+
+    internal bool TryGetOwnedVerticalChildContentHeight(UiElement parent, UiElement child,
+        double parentContentHeight, double childVerticalEdges, double childVerticalMargins, out double contentHeight)
+    {
+        bool ownedChild = ReferenceEquals(parent, this) && (OwnsWrapper(child) || OwnsVerticalBar(child)) ||
+            OwnsWrapper(parent) && OwnsViewport(child);
+        if (!ownedChild || !double.IsFinite(parentContentHeight) || parentContentHeight < 0 ||
+            !double.IsFinite(childVerticalEdges) || childVerticalEdges < 0 || !double.IsFinite(childVerticalMargins))
         {
-            if (!view.OwnsCurrentScrollComposition(this)) return false;
-            ownedChild = ReferenceEquals(parent, view) && ReferenceEquals(child, this) ||
-                ReferenceEquals(parent, this) && (OwnsWrapper(child) || OwnsVerticalBar(child)) ||
-                OwnsWrapper(parent) && OwnsViewport(child);
+            contentHeight = 0;
+            return false;
         }
-        else
-        {
-            if (!_usesAllocatedHeight || !HasExactVerticalComposition()) return false;
-            ownedChild = ReferenceEquals(parent, this) && (OwnsWrapper(child) || OwnsVerticalBar(child)) ||
-                OwnsWrapper(parent) && OwnsViewport(child);
-        }
-        if (!ownedChild) return false;
 
         contentHeight = Math.Max(0, parentContentHeight - childVerticalEdges - childVerticalMargins);
         return true;
     }
 
-    private bool HasExactVerticalComposition()
+    internal bool HasExactVerticalComposition()
     {
         UiElement wrapper = _wrapper;
         return !IsDisposed && !_content.IsDisposed && !_viewport.IsDisposed && !wrapper.IsDisposed &&
