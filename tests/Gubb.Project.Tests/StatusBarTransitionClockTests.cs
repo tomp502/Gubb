@@ -2303,7 +2303,7 @@ public sealed class StatusBarTransitionClockTests
             ?? throw new InvalidOperationException("The window has no current geometry.");
         MethodInfo method = typeof(UiWindow).GetMethod("CaptureWindowContentFrame", BindingFlags.Instance | BindingFlags.NonPublic)
             ?? throw new InvalidOperationException("The window-content capture method is unavailable.");
-        using ICapturedDrawingFrame frame = (ICapturedDrawingFrame)(method.Invoke(window, [geometry, timestamp])
+        using ICapturedDrawingFrame frame = (ICapturedDrawingFrame)(method.Invoke(window, [geometry, timestamp, false, 0L])
             ?? throw new InvalidOperationException("The window produced no content frame."));
         FieldInfo bandField = frame.GetType().GetField("_band", BindingFlags.Instance | BindingFlags.NonPublic)
             ?? throw new InvalidOperationException("The current status-band frame is unavailable.");
