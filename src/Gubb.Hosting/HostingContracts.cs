@@ -2738,15 +2738,14 @@ public sealed partial class UiWindow : IDisposable
         bool coordinatorUpdated = false;
         if (geometryChanged)
         {
-            UpdateCoordinatorForPaint(freshGeometry.Public.ContentBounds, false,
-                freshGeometry, paintTarget, ref deferred);
+            UpdateCoordinator(freshGeometry.Public.ContentBounds);
             coordinatorUpdated = true;
             if (_state != UiWindowState.Open) return UiPaintOutcome.Terminal;
             Invoke(_geometryChanged);
             if (_state != UiWindowState.Open) return UiPaintOutcome.Terminal;
         }
         if (!coordinatorUpdated)
-            UpdateCoordinatorForPaint(freshGeometry.Public.ContentBounds, true,
+            UpdateCoordinatorForPaint(freshGeometry.Public.ContentBounds,
                 freshGeometry, paintTarget, ref deferred);
         if (_state != UiWindowState.Open) return UiPaintOutcome.Terminal;
         TryAuthoredAutofocus();
@@ -2901,28 +2900,23 @@ public sealed partial class UiWindow : IDisposable
             CanDeferStatePaintSurface(geometry);
     }
 
-    private void UpdateCoordinatorForPaint(LogicalBounds bounds, bool allowStatePaintDeferral,
-        UiGeometrySnapshot geometry, UiNativePaintTarget? paintTarget, ref DeferredStatePaint? deferred)
+    private void UpdateCoordinatorForPaint(LogicalBounds bounds, UiGeometrySnapshot geometry,
+        UiNativePaintTarget? paintTarget, ref DeferredStatePaint? deferred)
     {
-        bool resumeOuterCollection = _collectingStatePaintDeferral;
-        bool collectStatePaintDeferral = !resumeOuterCollection && allowStatePaintDeferral &&
-            CanDeferStatePaint(geometry, paintTarget);
-        if (resumeOuterCollection) _collectingStatePaintDeferral = false;
-        if (collectStatePaintDeferral)
+        bool collectStatePaintDeferral = CanDeferStatePaint(geometry, paintTarget);
+        if (!collectStatePaintDeferral)
         {
-            _collectingStatePaintDeferral = true;
-            _collectedStatePaint = null;
+            UpdateCoordinator(bounds);
+            return;
         }
+        _collectingStatePaintDeferral = true;
+        _collectedStatePaint = null;
         try { UpdateCoordinator(bounds); }
         finally
         {
-            if (collectStatePaintDeferral)
-            {
-                _collectingStatePaintDeferral = false;
-                deferred = _collectedStatePaint;
-                _collectedStatePaint = null;
-            }
-            else if (resumeOuterCollection) _collectingStatePaintDeferral = true;
+            _collectingStatePaintDeferral = false;
+            deferred = _collectedStatePaint;
+            _collectedStatePaint = null;
         }
     }
 
