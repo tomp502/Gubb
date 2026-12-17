@@ -10,7 +10,6 @@ public partial class ListBox
 {
     private readonly List<UiNode> _compiledInitialScaffold = [];
     private bool _compiledSeedApplied;
-    private bool _compiledFailureCleanup;
     private ListItem[]? _compiledSeedItems;
     private Button[]? _compiledSeedRows;
 
@@ -84,52 +83,6 @@ public partial class ListBox
     {
         _compiledSeedItems = null;
         _compiledSeedRows = null;
-    }
-
-    internal void CleanupFailedCompiledLoad()
-    {
-        _compiledFailureCleanup = true;
-        if (IsDisposed) return;
-        ClearPointerCapture();
-        var rows = _rows.Values.Select(row => (Row: row, Parent: row.Parent, ParentLink: row.ParentLinkRevision,
-            Attachment: row.AttachmentVersion, WasAttached: row.OwnerThreadId.HasValue)).ToArray();
-        List<Exception>? cleanupErrors = null;
-        foreach (UiNode child in InternalChildren.ToArray())
-            if (!child.IsDisposed && !ReferenceEquals(child, _viewport) && ReferenceEquals(child.Parent, this))
-                try { RemoveChild(child); } catch { }
-        foreach (ListItem item in _items) item.RawListBox = null;
-        _rows.Clear(); _items.Clear(); _selectedItem = null; _selectedItems = []; _selectionAnchor = null; _focusedItem = null; SetRevealRequest(null);
-        _hasLogicalFocus = false; _logicalFocusedItem = null; _logicalFocusedControl = null;
-        _compiledSeedItems = null; _compiledSeedRows = null;
-        _selectionChanged = null; _itemCheckedChanged = null;
-        try { CancelFocusIntent(); } catch (Exception error) { (cleanupErrors ??= []).Add(error); }
-        foreach (var stamp in rows)
-        {
-            try
-            {
-                if (ReferenceEquals(stamp.Parent, _content))
-                    RetireStagedRow(stamp.Row, _content, stamp.ParentLink, stamp.Attachment, stamp.WasAttached, cleanupErrors ??= []);
-            }
-            catch (Exception error) { (cleanupErrors ??= []).Add(error); }
-        }
-        for (int i = _compiledInitialScaffold.Count - 1; i >= 0; i--)
-        {
-            UiNode node = _compiledInitialScaffold[i];
-            if (!node.IsDisposed && node.Parent is null)
-                try { node.Dispose(); } catch (Exception error) { (cleanupErrors ??= []).Add(error); }
-        }
-        if (cleanupErrors is { Count: 1 }) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(cleanupErrors[0]).Throw();
-        if (cleanupErrors is { Count: > 1 }) throw new AggregateException("Compiled ListBox rollback encountered multiple cleanup failures.", cleanupErrors);
-    }
-
-    private bool IsCompiledScaffoldAttachment(UiNode node)
-    {
-        for (UiNode? parent = node.Parent; parent is not null; parent = parent.Parent)
-        {
-            if (ReferenceEquals(parent, this)) return true;
-            if (!_compiledInitialScaffold.Contains(parent, ReferenceEqualityComparer.Instance)) return false;
-        }
-        return true;
     }
 
     private void CaptureInitialCompiledScaffold()

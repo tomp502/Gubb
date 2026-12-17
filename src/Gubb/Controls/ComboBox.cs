@@ -384,31 +384,6 @@ public partial class ComboBox : UiElement
         !_arrow.LocalStyle.TryGet(LayoutProperties.FlexGrow, out _) && !_arrow.LocalStyle.TryGet(LayoutProperties.FlexShrink, out _) &&
         !_arrow.LocalStyle.TryGet(LayoutProperties.FlexBasis, out _) && !_arrow.LocalStyle.TryGet(LayoutProperties.Height, out _);
 
-    internal void CleanupFailedCompiledLoad()
-    {
-        if (IsDisposed) return;
-        VerifyOwnerThread();
-        try { if (!IsDisposed) DetachForeignChildren(this, _editor, _arrow); } catch { }
-        try { if (!_editor.IsDisposed && HasKnownOwner(_editor.Parent)) DetachForeignChildren(_editor); } catch { }
-        try { if (!_arrow.IsDisposed && HasKnownOwner(_arrow.Parent)) DetachForeignChildren(_arrow, _arrowTextNode); } catch { }
-        try { if (!_arrowTextNode.IsDisposed && _arrowTextNode.Parent is null) _arrowTextNode.Dispose(); } catch { }
-
-        bool HasKnownOwner(UiNode? parent) => parent is null || ReferenceEquals(parent, this) || ReferenceEquals(parent, _editor) || ReferenceEquals(parent, _arrow);
-
-        static void DetachForeignChildren(UiElement owner, params UiNode[] retained)
-        {
-            var keep = new HashSet<UiNode>(retained, ReferenceEqualityComparer.Instance);
-            foreach (UiNode child in owner.InternalChildren.ToArray())
-                if (!keep.Contains(child)) owner.RemoveChild(child);
-        }
-    }
-
-    internal void DetachFromForeignParent(ISet<UiNode> ownedNodes)
-    {
-        VerifyOwnerThread();
-        if (Parent is UiElement parent && !ownedNodes.Contains(parent)) parent.RemoveChild(this);
-    }
-
     internal static string CollapseHtmlWhitespaceForCompiled(string value)
     {
         var result = new System.Text.StringBuilder(value.Length);

@@ -1562,9 +1562,22 @@ public partial class TreeView : UiElement
         _hasLogicalFocus = false; _logicalFocusedNode = null; _logicalFocusedControl = null;
         ClearPointerCapture();
         foreach (TreeNode node in _nodes) PropagateOwnership(node, null);
-        if (!_compiledCleanupAdjudicated && !_emptyCaption.IsDisposed) _emptyCaption.Dispose();
+        foreach (NodeVisuals visual in _visuals.Values)
+        {
+            DisposeDetached(visual.Row);
+            DisposeDetached(visual.Buttons);
+            DisposeDetached(visual.Disclosure);
+            DisposeDetached(visual.Caption);
+            DisposeDetached(visual.Group);
+        }
+        if (!_emptyCaption.IsDisposed && !_emptyCaption.OwnerThreadId.HasValue && _emptyCaption.Parent is null) _emptyCaption.Dispose();
         _nodesByButton.Clear(); _visuals.Clear(); _nodes.Clear(); SetSelectionIdentity(null);
         base.ReleaseOwnedResources();
+
+        static void DisposeDetached(UiElement element)
+        {
+            if (!element.IsDisposed && !element.OwnerThreadId.HasValue && element.Parent is null) element.Dispose();
+        }
     }
 
     private readonly record struct TypeAheadAncestorStamp(UiElement Element, long AttachmentVersion, long DisableRevision, long DragEligibilityRevision, bool IsPathEnd);

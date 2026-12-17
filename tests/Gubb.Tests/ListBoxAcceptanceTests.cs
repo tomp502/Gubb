@@ -90,12 +90,11 @@ public sealed class ListBoxAcceptanceTests
         row.Caption = "tampered";
 
         Assert.That(list.CompiledModelMatches("{\"items\":[\"same\",\"same\"],\"selectedIndex\":null}"), Is.False);
-        list.CleanupFailedCompiledLoad();
+        list.Dispose();
 
         Assert.That(item.ListBox, Is.Null);
         Assert.That(row.IsDisposed, Is.True);
-        Assert.That(list.Items, Is.Empty);
-        list.Dispose();
+        Assert.That(list.IsDisposed, Is.True);
     }
 
     [Test]

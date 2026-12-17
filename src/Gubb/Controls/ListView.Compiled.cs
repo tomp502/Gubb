@@ -220,60 +220,6 @@ public partial class ListView
         return true;
     }
 
-    internal void CleanupFailedCompiledLoad(CompiledCapture? capture)
-    {
-        RetireActiveColumnResize();
-        _rowInputCapture = null; _resizeCapture = null; _headerClickCapture = null;
-        List<ListViewRow> rows = [];
-        if (capture is not null) rows.AddRange(capture.Rows);
-        rows.AddRange(_rows.Values);
-        List<UiElement> parts = [this, _viewport, _horizontalScrollBar, _content, _header, _emptyRow];
-        parts.AddRange(rows);
-        UiElement[] distinctParts = parts.Distinct<UiElement>(ReferenceEqualityComparer.Instance).ToArray();
-        var ownedParts = new HashSet<UiNode>(distinctParts, ReferenceEqualityComparer.Instance);
-        var preserved = new HashSet<UiNode>(ReferenceEqualityComparer.Instance);
-        foreach (UiElement part in distinctParts.Skip(1))
-        {
-            if (part.IsDisposed) continue;
-            UiElement? parent;
-            try { parent = part.Parent; } catch { continue; }
-            if (parent is not null && !ownedParts.Contains(parent)) PreserveSubtree(part);
-        }
-        foreach (UiElement parent in distinctParts)
-        {
-            if (parent.IsDisposed || preserved.Contains(parent)) continue;
-            UiNode[] children;
-            try { children = parent.InternalChildren.ToArray(); } catch { continue; }
-            foreach (UiNode child in children)
-            {
-                bool expected = ReferenceEquals(parent, this) ? ReferenceEquals(child, _viewport) || ReferenceEquals(child, _horizontalScrollBar) :
-                    ReferenceEquals(parent, _viewport) ? ReferenceEquals(child, _content) :
-                    ReferenceEquals(parent, _content) ? ReferenceEquals(child, _header) || ReferenceEquals(child, _emptyRow) || rows.Any(row => ReferenceEquals(row, child)) : false;
-                if (!expected) try { if (ReferenceEquals(child.Parent, parent)) parent.RemoveChild(child); } catch { }
-            }
-        }
-        IEnumerable<ListViewItem> trackedItems = capture is null ? _items.ToArray() :
-            capture.Items.Concat(_items).Distinct<ListViewItem>(ReferenceEqualityComparer.Instance);
-        foreach (ListViewItem item in trackedItems)
-            if (ReferenceEquals(item.RawListView, this)) item.RawListView = null;
-        _hasLogicalFocus = false; _logicalFocusedItem = null; _logicalFocusedControl = null;
-        if (!IsDisposed)
-        {
-            _items.Clear(); _rows.Clear(); _selectedItem = null; _selectedItems = []; _selectionAnchor = null;
-            _focusedItem = null; _revealItem = null;
-        }
-        foreach (UiElement part in distinctParts.Skip(1))
-            if (!preserved.Contains(part) && !part.IsDisposed && part.Parent is null) try { part.Dispose(); } catch { }
-
-        void PreserveSubtree(UiNode node)
-        {
-            if (!preserved.Add(node) || node.IsDisposed) return;
-            UiNode[] children;
-            try { children = node.InternalChildren.ToArray(); } catch { return; }
-            foreach (UiNode child in children) PreserveSubtree(child);
-        }
-    }
-
     private static bool CompiledScaffoldMatches(UiElement viewport, ScrollBar horizontalBar, UiElement content, ListViewRow header,
         ListViewRow emptyRow, IReadOnlyList<ListViewRow> rows, bool empty, double totalWidth, int? candidateIndex, bool isEnabled, bool isTabStop)
     {

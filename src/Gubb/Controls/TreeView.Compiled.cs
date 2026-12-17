@@ -10,21 +10,15 @@ public partial class TreeView
     private enum CompiledLoadPhase { Ready, Pending, Initialising, Failed }
 
     private List<UiNode> _compiledInitialScaffold = [];
-    private Dictionary<UiNode, CompiledScaffoldStamp> _compiledInitialScaffoldStamps = new(ReferenceEqualityComparer.Instance);
-    private UiElement? _compiledOwnerParent;
-    private long _compiledOwnerParentLink, _compiledOwnerAttachment;
-    private bool _compiledOwnerWasAttached;
-    private bool _compiledCleanupAdjudicated;
     private UiText? _compiledEmptyCaptionText;
     private CompiledLoadPhase _compiledLoadPhase = CompiledLoadPhase.Ready;
     private TreeViewCompiledModel? _stagedCompiledModel;
     private bool? _stagedCompiledIsEnabled;
     private bool? _stagedCompiledIsTabStop;
-    private bool _isCompiledConstruction;
 
     internal static TreeView CreateForCompiledLoading()
     {
-        var tree = new TreeView { _compiledLoadPhase = CompiledLoadPhase.Pending, _isCompiledConstruction = true };
+        var tree = new TreeView { _compiledLoadPhase = CompiledLoadPhase.Pending };
         tree.CaptureInitialCompiledScaffold();
         return tree;
     }
@@ -36,7 +30,6 @@ public partial class TreeView
         : this()
     {
         _compiledLoadPhase = CompiledLoadPhase.Pending;
-        _isCompiledConstruction = true;
         CaptureInitialCompiledScaffold();
     }
     internal bool IsPendingCompiledLoad => _compiledLoadPhase == CompiledLoadPhase.Pending;
@@ -140,7 +133,6 @@ public partial class TreeView
 
             for (int i = 0; i < _nodes.Count; i++) CreateVisuals(_nodes[i], _content, i);
             UpdateTabCandidate();
-            CaptureCompiledRollbackScaffold();
             ++_revision;
             _compiledLoadPhase = CompiledLoadPhase.Ready;
 
@@ -155,10 +147,6 @@ public partial class TreeView
         }
         catch
         {
-            try { CaptureCompiledRollbackScaffold(); }
-            catch { }
-            foreach (TreeNode root in _nodes) PropagateOwnership(root, null);
-            _nodes.Clear(); _selectedNode = null; _visuals.Clear(); SetRevealRequest(false);
             _compiledLoadPhase = CompiledLoadPhase.Failed;
             throw;
         }
@@ -236,37 +224,7 @@ public partial class TreeView
     {
         if (_compiledLoadPhase != CompiledLoadPhase.Ready) return;
         _compiledInitialScaffold = [];
-        _compiledInitialScaffoldStamps = new(ReferenceEqualityComparer.Instance);
-        _compiledOwnerParent = null;
         _compiledEmptyCaptionText = null;
-    }
-
-    internal bool CleanupFailedCompiledLoad(UiElement? expectedParent = null)
-    {
-        if (!_isCompiledConstruction || !HasOwnedCompiledRoot(expectedParent)) return false;
-        _compiledCleanupAdjudicated = true;
-        _compiledLoadPhase = CompiledLoadPhase.Failed;
-        _stagedCompiledModel = null;
-        _stagedCompiledIsEnabled = null;
-        _stagedCompiledIsTabStop = null;
-        ClearPointerCapture();
-        _hasLogicalFocus = false; _logicalFocusedNode = null; _logicalFocusedControl = null;
-        foreach (TreeNode root in _nodes) PropagateOwnership(root, null);
-        _nodes.Clear(); _visuals.Clear(); _selectedNode = null; SetRevealRequest(false);
-        _selectionChanged = null; _expansionChanged = null; _nodeCheckedChanged = null;
-        List<Exception>? cleanupErrors = null;
-        bool allReleased = true;
-        foreach (UiNode node in _compiledInitialScaffold)
-        {
-            if (node.IsDisposed) continue;
-            if (!HasOwnedCompiledScaffoldPath(node, expectedParent) || !HasOriginalScaffoldSubtree(node))
-            { allReleased = false; continue; }
-            try { node.Dispose(); } catch (Exception error) { (cleanupErrors ??= []).Add(error); }
-            if (!node.IsDisposed) allReleased = false;
-        }
-        if (cleanupErrors is { Count: 1 }) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(cleanupErrors[0]).Throw();
-        if (cleanupErrors is { Count: > 1 }) throw new AggregateException("Compiled TreeView rollback encountered multiple scaffold cleanup failures.", cleanupErrors);
-        return allReleased && InternalChildren.Count == 0;
     }
 
     internal void VerifyNodeModelReady()
@@ -350,217 +308,16 @@ public partial class TreeView
 
     private void CaptureInitialCompiledScaffold()
     {
-        _compiledOwnerParent = Parent;
-        _compiledOwnerParentLink = ParentLinkRevision;
-        _compiledOwnerAttachment = AttachmentVersion;
-        _compiledOwnerWasAttached = OwnerThreadId.HasValue;
         _compiledEmptyCaptionText = _emptyCaption.InternalChildren.Count == 1
             ? _emptyCaption.InternalChildren[0] as UiText
             : null;
         void Capture(UiNode node)
         {
             _compiledInitialScaffold.Add(node);
-            UiNode[] children = node.InternalChildren.ToArray();
-            _compiledInitialScaffoldStamps.Add(node, new(node, node.Parent, node.ParentLinkRevision,
-                node.AttachmentVersion, node.OwnerThreadId.HasValue, node.ChildStructureRevision, children));
-            foreach (UiNode child in children) Capture(child);
+            foreach (UiNode child in node.InternalChildren) Capture(child);
         }
         Capture(_viewport);
     }
-
-    private void CaptureCompiledRollbackScaffold()
-    {
-        if (!HasKnownCompiledScaffold())
-        {
-            if (_nodes.Count == 0 || _emptyCaption.Parent is not null ||
-                !_compiledInitialScaffoldStamps.TryGetValue(_emptyCaption, out CompiledScaffoldStamp originalCaption) ||
-                _emptyCaption.ParentLinkRevision != unchecked(originalCaption.ParentLinkRevision + 1) ||
-                !HasOriginalCaptionDescendants()) return;
-            _compiledInitialScaffold.Remove(_emptyCaption);
-            _compiledInitialScaffold.Insert(0, _emptyCaption);
-            _compiledInitialScaffoldStamps[_emptyCaption] = originalCaption with
-            { DetachedAttachmentVersion = _emptyCaption.AttachmentVersion };
-            void RefreshDetached(UiNode node)
-            {
-                UiNode[] children = node.InternalChildren.ToArray();
-                _compiledInitialScaffoldStamps[node] = new(node, node.Parent, node.ParentLinkRevision,
-                    node.AttachmentVersion, node.OwnerThreadId.HasValue, node.ChildStructureRevision, children);
-                foreach (UiNode child in children) RefreshDetached(child);
-            }
-            foreach (UiNode child in _emptyCaption.InternalChildren) RefreshDetached(child);
-            return;
-        }
-        var nodes = new List<UiNode>();
-        var stamps = new Dictionary<UiNode, CompiledScaffoldStamp>(ReferenceEqualityComparer.Instance);
-        void Capture(UiNode node)
-        {
-            nodes.Add(node);
-            UiNode[] children = node.InternalChildren.ToArray();
-            if (_compiledInitialScaffoldStamps.TryGetValue(node, out CompiledScaffoldStamp original))
-                stamps[node] = original with { ChildStructureRevision = node.ChildStructureRevision, Children = children };
-            else
-                stamps[node] = new(node, node.Parent, node.ParentLinkRevision, node.AttachmentVersion,
-                    node.OwnerThreadId.HasValue, node.ChildStructureRevision, children);
-            foreach (UiNode child in children) Capture(child);
-        }
-        Capture(_viewport);
-        if (_nodes.Count != 0 && _emptyCaption.Parent is null &&
-            _compiledInitialScaffoldStamps.TryGetValue(_emptyCaption, out CompiledScaffoldStamp captionStamp) &&
-            _emptyCaption.ParentLinkRevision == unchecked(captionStamp.ParentLinkRevision + 1) &&
-            HasOriginalCaptionDescendants())
-        {
-            nodes.Insert(0, _emptyCaption);
-            stamps[_emptyCaption] = captionStamp with { DetachedAttachmentVersion = _emptyCaption.AttachmentVersion };
-            foreach (UiNode child in _emptyCaption.InternalChildren) CaptureDetached(child);
-        }
-        _compiledInitialScaffold.Clear();
-        _compiledInitialScaffold.AddRange(nodes);
-        _compiledInitialScaffoldStamps.Clear();
-        foreach (var pair in stamps) _compiledInitialScaffoldStamps.Add(pair.Key, pair.Value);
-
-        void CaptureDetached(UiNode node)
-        {
-            nodes.Add(node);
-            UiNode[] children = node.InternalChildren.ToArray();
-            stamps[node] = new(node, node.Parent, node.ParentLinkRevision, node.AttachmentVersion,
-                node.OwnerThreadId.HasValue, node.ChildStructureRevision, children);
-            foreach (UiNode child in children) CaptureDetached(child);
-        }
-    }
-
-    private bool HasKnownCompiledScaffold()
-    {
-        if (_viewport.IsDisposed || _content.IsDisposed ||
-            !ReferenceEquals(_viewport.Parent, this) || !ReferenceEquals(_content.Parent, _viewport) ||
-            _viewport.InternalChildren.Count != 1 || !ReferenceEquals(_viewport.InternalChildren[0], _content)) return false;
-        UiNode[] expectedRoots = _nodes.Where(_visuals.ContainsKey).Select(node => (UiNode)_visuals[node].Row).ToArray();
-        if (expectedRoots.Length == 0)
-        {
-            if (_nodes.Count == 0)
-            {
-                if (!ReferenceEquals(_emptyCaption.Parent, _content) || _content.InternalChildren.Count != 1 ||
-                    !ReferenceEquals(_content.InternalChildren[0], _emptyCaption)) return false;
-            }
-            else if (_content.InternalChildren.Count != 0) return false;
-        }
-        else if (_content.InternalChildren.Count != expectedRoots.Length ||
-            !_content.InternalChildren.SequenceEqual(expectedRoots, ReferenceEqualityComparer.Instance)) return false;
-
-        if (!ReferenceEquals(_emptyCaption.Parent, _content) && _emptyCaption.Parent is not null) return false;
-        if (_emptyCaption.Parent is null && (_nodes.Count == 0 ||
-            !_compiledInitialScaffoldStamps.TryGetValue(_emptyCaption, out CompiledScaffoldStamp captionStamp) ||
-            _emptyCaption.ParentLinkRevision != unchecked(captionStamp.ParentLinkRevision + 1) || !HasOriginalCaptionDescendants())) return false;
-
-        foreach (TreeNode root in _nodes)
-            if (_visuals.TryGetValue(root, out NodeVisuals? visual) && !KnownVisualSubtree(root, visual)) return false;
-        return true;
-    }
-
-    private bool KnownVisualSubtree(TreeNode node, NodeVisuals visual)
-    {
-        UiElement expectedParent = node.RawParent is { } parent && _visuals.TryGetValue(parent, out NodeVisuals? parentVisual)
-            ? parentVisual.Group : _content;
-        if (!ReferenceEquals(visual.Row.Parent, expectedParent) || visual.Row.InternalChildren.Count != 2 ||
-            !ReferenceEquals(visual.Row.InternalChildren[0], visual.Buttons) || !ReferenceEquals(visual.Row.InternalChildren[1], visual.Group) ||
-            !ReferenceEquals(visual.Buttons.Parent, visual.Row) || !ReferenceEquals(visual.Group.Parent, visual.Row) ||
-            visual.Buttons.InternalChildren.Count != 2 || !ReferenceEquals(visual.Buttons.InternalChildren[0], visual.Disclosure) ||
-            !ReferenceEquals(visual.Buttons.InternalChildren[1], visual.Caption) ||
-            !ReferenceEquals(visual.Disclosure.Parent, visual.Buttons) || !ReferenceEquals(visual.Caption.Parent, visual.Buttons) ||
-            !IsPlainButton(visual.Caption, node.RawText) ||
-            !IsPlainButton(visual.Disclosure, node.MutableNodes.Count == 0 ? string.Empty : node.RawExpanded ? "▾" : "▸")) return false;
-        TreeNode[] visibleChildren = node.MutableNodes.Where(_visuals.ContainsKey).ToArray();
-        if (visual.Group.InternalChildren.Count != visibleChildren.Length) return false;
-        for (int i = 0; i < visibleChildren.Length; i++)
-        {
-            TreeNode child = visibleChildren[i];
-            if (!ReferenceEquals(visual.Group.InternalChildren[i], _visuals[child].Row) ||
-                !KnownVisualSubtree(child, _visuals[child])) return false;
-        }
-        return true;
-    }
-
-    private bool HasOriginalCaptionDescendants()
-    {
-        if (!_compiledInitialScaffoldStamps.TryGetValue(_emptyCaption, out CompiledScaffoldStamp caption) ||
-            _emptyCaption.IsDisposed || _emptyCaption.ChildStructureRevision != caption.ChildStructureRevision ||
-            _emptyCaption.InternalChildren.Count != caption.Children.Length) return false;
-        bool Matches(UiNode node)
-        {
-            if (!_compiledInitialScaffoldStamps.TryGetValue(node, out CompiledScaffoldStamp stamp) || node.IsDisposed ||
-                !ReferenceEquals(node.Parent, stamp.Parent) || node.ParentLinkRevision != stamp.ParentLinkRevision ||
-                node.ChildStructureRevision != stamp.ChildStructureRevision || node.InternalChildren.Count != stamp.Children.Length) return false;
-            for (int i = 0; i < stamp.Children.Length; i++)
-                if (!ReferenceEquals(node.InternalChildren[i], stamp.Children[i]) || !Matches(stamp.Children[i])) return false;
-            return true;
-        }
-        for (int i = 0; i < caption.Children.Length; i++)
-            if (!ReferenceEquals(_emptyCaption.InternalChildren[i], caption.Children[i]) || !Matches(caption.Children[i])) return false;
-        return true;
-    }
-
-    private bool HasOwnedCompiledRoot(UiElement? expectedParent)
-    {
-        if (IsDisposed) return false;
-        bool original = ReferenceEquals(Parent, _compiledOwnerParent) && ParentLinkRevision == _compiledOwnerParentLink &&
-            AttachmentVersion == _compiledOwnerAttachment && OwnerThreadId.HasValue == _compiledOwnerWasAttached &&
-            (expectedParent is null || ReferenceEquals(Parent, expectedParent));
-        if (original) return true;
-        return _compiledOwnerParent is null && expectedParent is not null && ReferenceEquals(Parent, expectedParent) &&
-            ParentLinkRevision == unchecked(_compiledOwnerParentLink + 1) &&
-            AttachmentVersion == unchecked(_compiledOwnerAttachment + (expectedParent.OwnerThreadId.HasValue ? 1 : 0)) &&
-            OwnerThreadId == expectedParent.OwnerThreadId;
-    }
-
-    private bool HasOwnedCompiledScaffoldPath(UiNode node, UiElement? expectedParent)
-    {
-        if (!HasOwnedCompiledRoot(expectedParent)) return false;
-        UiNode? current = node;
-        while (current is not null && _compiledInitialScaffoldStamps.TryGetValue(current, out CompiledScaffoldStamp stamp))
-        {
-            if (!IsExactScaffoldOwner(stamp) && !IsExactScaffoldDetach(stamp)) return false;
-            current = stamp.Parent;
-        }
-        return ReferenceEquals(current, this);
-    }
-
-    private bool HasOriginalScaffoldSubtree(UiNode node)
-    {
-        if (!_compiledInitialScaffoldStamps.TryGetValue(node, out CompiledScaffoldStamp stamp) || node.IsDisposed ||
-            node.ChildStructureRevision != stamp.ChildStructureRevision || node.InternalChildren.Count != stamp.Children.Length) return false;
-        for (int i = 0; i < stamp.Children.Length; i++)
-        {
-            UiNode child = stamp.Children[i];
-            if (!ReferenceEquals(node.InternalChildren[i], child) || !_compiledInitialScaffoldStamps.TryGetValue(child, out CompiledScaffoldStamp childStamp) ||
-                (!IsExactScaffoldOwner(childStamp) && !IsExactScaffoldDetach(childStamp)) || !HasOriginalScaffoldSubtree(child)) return false;
-        }
-        return true;
-    }
-
-    private bool IsExactScaffoldOwner(CompiledScaffoldStamp stamp)
-    {
-        bool detachedCaptionChild = IsDetachedCaptionChild(stamp.Node);
-        return !stamp.Node.IsDisposed && ReferenceEquals(stamp.Node.Parent, stamp.Parent) &&
-            stamp.Node.ParentLinkRevision == stamp.ParentLinkRevision &&
-            stamp.Node.AttachmentVersion == stamp.AttachmentVersion + (!detachedCaptionChild && OwnerThreadId.HasValue && !stamp.WasAttached ? 1 : 0) &&
-            stamp.Node.OwnerThreadId == (detachedCaptionChild ? null : OwnerThreadId);
-    }
-
-    private bool IsDetachedCaptionChild(UiNode node)
-    {
-        for (UiElement? parent = node.Parent; parent is not null; parent = parent.Parent)
-            if (ReferenceEquals(parent, _emptyCaption)) return _emptyCaption.Parent is null;
-        return false;
-    }
-
-    private bool IsExactScaffoldDetach(CompiledScaffoldStamp stamp) =>
-        ReferenceEquals(stamp.Node, _emptyCaption) && stamp.Parent is not null && stamp.DetachedAttachmentVersion.HasValue &&
-        !stamp.Node.IsDisposed && stamp.Node.Parent is null && !stamp.Node.OwnerThreadId.HasValue &&
-        stamp.Node.ParentLinkRevision == unchecked(stamp.ParentLinkRevision + 1) &&
-        stamp.Node.AttachmentVersion == stamp.DetachedAttachmentVersion.Value;
-
-    private readonly record struct CompiledScaffoldStamp(UiNode Node, UiElement? Parent, long ParentLinkRevision,
-        long AttachmentVersion, bool WasAttached, long ChildStructureRevision, UiNode[] Children,
-        long? DetachedAttachmentVersion = null);
 }
 
 internal sealed class TreeViewCompiledModel

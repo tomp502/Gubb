@@ -25,6 +25,7 @@
 - UiPilot waits for pending window layout before looking up a TreeView leaf.
 - The Playground TextArea sample opens taller so the **Read** result is visible on Win32 and Wayland.
 - A fresh detached control returned by `UseControlFactory` transfers its current child tree to Gubb. If compiled loading rejects that control, Gubb disposes the returned tree; an attached or reused control remains with its existing owner.
+- If a later compiled-loading step fails after a factory control is accepted, Gubb disposes the prepared controls it still owns, including detached owned parts, while controls moved under another owner survive.
 
 ## 0.8.1 — 2026-12-16
 

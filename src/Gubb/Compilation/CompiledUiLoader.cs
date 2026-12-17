@@ -154,9 +154,8 @@ public static class CompiledUiLoader
         UiNode?[] created = new UiNode[description.Nodes.Count];
         var colourFieldCaptures = CapturesFor<ColourField.CompiledCapture>("colourfield");
         var listViewCaptures = CapturesFor<ListView.CompiledCapture?>("listview");
-        bool hasCapturedScrollPanel = false;
         var scrollPanelParts = CapturesFor<ScrollPanel.CompiledCapture>("scrollpanel");
-        var capturedScrollPanels = CapturesFor<ScrollPanel?>("scrollpanel");
+
         var datePickerInitialDates = CapturesFor<DateOnly?>("datepicker");
         var calendarModels = CapturesFor<CalendarCompiledModel?>("calendar");
         var scrollPanelInlineStyles = CapturesFor<object[]?>("scrollpanel");
@@ -164,96 +163,16 @@ public static class CompiledUiLoader
         IReadOnlyList<object>?[] expectedInlineDeclarations = specialisedNodes?.Keys.Any(CapturesInlineDeclarations) == true
             ? new IReadOnlyList<object>?[description.Nodes.Count] : [];
         var originalLinkLabelTextNodes = CapturesFor<UiText?>("linklabel");
-        var originalToggleButtons = CapturesFor<ToggleButton?>("togglebutton");
-        var expectedToggleParents = CapturesFor<UiElement?>("togglebutton");
+
         var originalToggleButtonTexts = CapturesFor<UiText?>("togglebutton");
         var createdSet = new HashSet<UiNode>(ReferenceEqualityComparer.Instance);
-        HashSet<UiNode>? componentNodes = null;
-        var skipDispose = new HashSet<UiNode>(ReferenceEqualityComparer.Instance);
         var radioGroups = new Dictionary<string, RadioButtonGroup>(StringComparer.Ordinal);
-        // A preserved branch may still be nested beneath otherwise disposable created nodes.
-        void ProtectCreatedAncestors(IEnumerable<UiNode> branches)
-        {
-            foreach (UiNode branch in branches)
-            {
-                var visited = new HashSet<UiNode>(ReferenceEqualityComparer.Instance);
-                UiNode? current = branch;
-                while (current is not null && visited.Add(current))
-                {
-                    if (createdSet.Contains(current)) skipDispose.Add(current);
-                    try
-                    {
-                        if (current.OwnerThreadId.HasValue) break;
-                        current = current.Parent;
-                    }
-                    catch { break; }
-                }
-            }
-        }
-        bool IsCapturedComponentNode(UiNode node) => componentNodes?.Contains(node) == true;
-        bool IsCurrentComponentOwnedNode(UiNode node)
-        {
-            if (componentNodes is null) return false;
-            var visited = new HashSet<UiNode>(ReferenceEqualityComparer.Instance);
-            UiNode? current = node;
-            bool inComponent = false;
-            while (current is not null && visited.Add(current))
-            {
-                if (current.IsDisposed || current.OwnerThreadId.HasValue || skipDispose.Contains(current)) return false;
-                if (componentNodes.Contains(current)) inComponent = true;
-                UiElement? parent = current.Parent;
-                if (parent is null) return inComponent && (createdSet.Contains(current) || componentNodes.Contains(current));
-                current = parent;
-            }
-            return false;
-        }
         bool HasCurrentFactoryOwnership(UiElement element)
-        {
-            try
-            {
-                return !element.IsDisposed && !element.OwnerThreadId.HasValue && element.Parent is null;
-            }
-            catch
-            {
-                ProtectCreatedAncestors([element]);
-                throw;
-            }
-        }
+            => !element.IsDisposed && !element.OwnerThreadId.HasValue && element.Parent is null;
         void RequireCurrentFactoryOwnership(UiElement element)
         {
             if (HasCurrentFactoryOwnership(element)) return;
-            ProtectCreatedAncestors([element]);
             throw new InvalidOperationException("A compiled control changed ownership while applying its initial metadata.");
-        }
-        bool ContainsCapturedComponentNode(UiNode branch)
-        {
-            if (componentNodes is null) return false;
-            var visited = new HashSet<UiNode>(ReferenceEqualityComparer.Instance);
-            var pending = new Stack<UiNode>();
-            pending.Push(branch);
-            while (pending.TryPop(out UiNode? node))
-            {
-                if (!visited.Add(node) || node.IsDisposed) continue;
-                if (componentNodes.Contains(node)) return true;
-                if (node.OwnerThreadId is int ownerThreadId && ownerThreadId != Environment.CurrentManagedThreadId)
-                    return true;
-                if (node is UiElement element)
-                    foreach (UiNode child in element.InternalChildren) pending.Push(child);
-            }
-            return false;
-        }
-        bool IsCurrentLoaderOwnedTree(UiNode node)
-        {
-            var visited = new HashSet<UiNode>(ReferenceEqualityComparer.Instance);
-            UiNode? current = node;
-            while (current is not null && visited.Add(current))
-            {
-                if (current.IsDisposed || current.OwnerThreadId.HasValue || skipDispose.Contains(current)) return false;
-                UiElement? parent = current.Parent;
-                if (parent is null) return createdSet.Contains(current) || IsCapturedComponentNode(current);
-                current = parent;
-            }
-            return false;
         }
         bool IsFreshIndependentFactoryReturn(UiNode root)
         {
@@ -265,9 +184,6 @@ public static class CompiledUiLoader
             while (pending.TryPop(out UiNode? node))
             {
                 if (!visited.Add(node) || node.IsDisposed || node.OwnerThreadId.HasValue || createdSet.Contains(node) ||
-                    IsCapturedComponentNode(node) || skipDispose.Contains(node) ||
-                    capturedScrollPanels.Any(panel => ReferenceEquals(panel, node)) ||
-                    originalToggleButtons.Any(button => ReferenceEquals(button, node)) ||
                     originalToggleButtonTexts.Any(text => ReferenceEquals(text, node))) return false;
                 foreach (ScrollPanel.CompiledCapture capture in scrollPanelParts)
                     if (ReferenceEquals(capture.Content, node) || ReferenceEquals(capture.Viewport, node) ||
@@ -294,14 +210,6 @@ public static class CompiledUiLoader
                 rejectedFactoryCleanupFailure ??= cleanupError;
             }
         }
-        var toggleOwnershipFailures = new List<Exception>();
-        bool toggleOwnershipUnsafe = false;
-        BarChart? rejectedStagedBarChart = null;
-        Dictionary<UiNode, int>? rollbackCreatedIndexes = null;
-        Dictionary<UiNode, long>? rollbackParentLinkRevisions = null;
-        Dictionary<UiText, UiElement?>? rollbackToggleCaptionParents = null;
-        Dictionary<UiNode, List<UiNode>>? rollbackExpectedChildren = null;
-        HashSet<UiNode>? rollbackOwnershipUncertain = null;
         UiInstance? instance = null;
 
         void CaptureComponentSubtree(UiElement component, string key, string? id, int nodeIndex)
@@ -330,7 +238,6 @@ public static class CompiledUiLoader
                 throw new InvalidOperationException($"{reference} has an invalid private scope and a descendant that cannot be proven fresh; its tree was left untouched.");
             foreach (UiNode node in captured)
             {
-                (componentNodes ??= new(ReferenceEqualityComparer.Instance)).Add(node);
                 createdSet.Add(node);
             }
             created[nodeIndex] = component;
@@ -372,12 +279,12 @@ public static class CompiledUiLoader
                     : CreateRegisteredElement(definition, i);
                 if ((i == description.RootNodeIndex || definition.IsInstanceBoundary) && !registry.Kinds[definition.Kind].Matches(element))
                 {
-                    if (!hasCapturedScrollPanel) element.Dispose();
+                    TryDisposeRejectedFactoryReturn(element);
                     throw new InvalidOperationException("The generic root kind is registered for an incompatible element type.");
                 }
                 created[i] = element;
                 createdSet.Add(element);
-                if (definition.Kind == "togglebutton") originalToggleButtons[i] = element as ToggleButton;
+
                 if (definition.Kind == "expander")
                 {
                     if (element is not Expander expander || !registry.Kinds[definition.Kind].Matches(element) || expander.IsDisposed ||
@@ -528,15 +435,24 @@ public static class CompiledUiLoader
                     : kind.Create(new CompiledControlConstruction(definition.Kind, definition.Id,
                         new CompiledControlConstructionData.ScrollBar(viewport, orientation))) ?? throw new InvalidOperationException("Kind 'scrollbar' returned null.");
                 if (returned.IsDisposed || returned.OwnerThreadId.HasValue || returned.Parent is not null || createdSet.Contains(returned))
+                {
+                    TryDisposeRejectedFactoryReturn(returned);
                     throw new InvalidOperationException("The reserved 'scrollbar' kind must return a fresh actual ScrollBar.");
-                created[i] = returned;
-                createdSet.Add(returned);
+                }
                 if (returned is not ScrollBar bar || !kind.Matches(returned) ||
                     bar.InternalChildren.Count != 0 || bar.Tag is not null || bar.Id is not null || bar.Classes.Count != 1 ||
                     !bar.Classes.Contains("gubb-scrollbar", StringComparer.Ordinal) || bar.InlineStyle.Declarations.Count != 0 || bar.LocalStyle.Entries.Any())
+                {
+                    TryDisposeRejectedFactoryReturn(returned);
                     throw new InvalidOperationException("The reserved 'scrollbar' kind must return a fresh actual ScrollBar with an empty authored leaf and constructor defaults.");
+                }
                 if (!ReferenceEquals(bar.Viewport, viewport) || bar.Orientation != orientation)
+                {
+                    TryDisposeRejectedFactoryReturn(bar);
                     throw new InvalidOperationException("The reserved 'scrollbar' factory must return a ScrollBar bound to the expected fresh viewport and orientation.");
+                }
+                created[i] = bar;
+                createdSet.Add(bar);
                 if (definition.Tag is not null) bar.Tag = definition.Tag;
                 bar.Id = definition.Id;
                 var classes = definition.Classes.Contains("gubb-scrollbar", StringComparer.Ordinal) ? definition.Classes : definition.Classes.Append("gubb-scrollbar");
@@ -583,7 +499,7 @@ public static class CompiledUiLoader
                     if (content is CompiledContent.Node child)
                     {
                         contentParent.AddChild(created[child.Index]!);
-                        if (description.Nodes[child.Index].Kind == "togglebutton") expectedToggleParents[child.Index] = contentParent;
+
                     }
                     else if (content is CompiledContent.Text text)
                     {
@@ -779,359 +695,51 @@ public static class CompiledUiLoader
         }
         catch (Exception primaryError)
         {
-            var toggleCleanupFailures = new List<Exception>();
-            if (rejectedFactoryCleanupFailure is not null) toggleCleanupFailures.Add(rejectedFactoryCleanupFailure);
-            var attemptedStagedDisposals = new HashSet<UiNode>(ReferenceEqualityComparer.Instance);
-            rollbackCreatedIndexes = new Dictionary<UiNode, int>(ReferenceEqualityComparer.Instance);
-            for (int i = 0; i < created.Length; i++)
-                if (created[i] is { } node) rollbackCreatedIndexes.TryAdd(node, i);
-            rollbackParentLinkRevisions = new Dictionary<UiNode, long>(ReferenceEqualityComparer.Instance);
-            foreach (UiNode node in createdSet)
-                if (!IsCapturedComponentNode(node)) rollbackParentLinkRevisions.TryAdd(node, node.ParentLinkRevision);
-            rollbackToggleCaptionParents = new Dictionary<UiText, UiElement?>(ReferenceEqualityComparer.Instance);
-            for (int i = 0; i < originalToggleButtonTexts.Length; i++)
-                if (originalToggleButtonTexts[i] is { } textNode)
-                    rollbackToggleCaptionParents.TryAdd(textNode, expectedToggleParents[i]);
-            rollbackExpectedChildren = new Dictionary<UiNode, List<UiNode>>(ReferenceEqualityComparer.Instance);
-            rollbackOwnershipUncertain = new HashSet<UiNode>(ReferenceEqualityComparer.Instance);
-            foreach ((UiNode node, int index) in rollbackCreatedIndexes)
-            {
-                try
-                {
-                    if (!IsCapturedComponentNode(node) && ExpectedParent(index) is { } parent && createdSet.Contains(parent))
-                        AddExpectedRollbackChild(parent, node);
-                }
-                catch { rollbackOwnershipUncertain.Add(node); }
-            }
-            foreach ((UiText textNode, UiElement? parent) in rollbackToggleCaptionParents)
-                if (parent is not null && createdSet.Contains(parent)) AddExpectedRollbackChild(parent, textNode);
-            UiNode[] stagedRoots = CaptureStagedRoots(toggleCleanupFailures);
+            var cleanupFailures = new List<Exception>();
+            if (rejectedFactoryCleanupFailure is not null) cleanupFailures.Add(rejectedFactoryCleanupFailure);
+            var attempted = new HashSet<UiNode>(ReferenceEqualityComparer.Instance);
+
             foreach (RadioButtonGroup group in radioGroups.Values)
             {
-                try { group.Dispose(); } catch (Exception error) { toggleCleanupFailures.Add(error); }
+                try { group.Dispose(); }
+                catch (Exception error) { cleanupFailures.Add(error); }
             }
 
-            if (hasCapturedScrollPanel)
-            {
-                ProtectCapturedScrollPanelBranches();
-                ProtectToggleBranches();
-                RetireStagedRoots(stagedRoots, attemptedStagedDisposals, toggleCleanupFailures);
-                if (toggleOwnershipFailures.Count != 0 || toggleCleanupFailures.Count != 0)
-                    throw new AggregateException("Compiled UI preparation failed; independent staged cleanup also reported errors.",
-                        new[] { primaryError }.Concat(toggleOwnershipFailures).Concat(toggleCleanupFailures));
-                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(primaryError).Throw();
-                throw;
-            }
-
-            bool unsafeToggleCleanup = false;
-            if (toggleOwnershipUnsafe)
-            {
-                ProtectToggleBranches(forceProtect: true);
-                RetireStagedRoots(stagedRoots, attemptedStagedDisposals, toggleCleanupFailures);
-                throw new AggregateException(
-                    "Compiled UI preparation failed after ToggleButton ownership became unsafe; its branch was preserved while independent roots were retired where safe.",
-                    new[] { primaryError }.Concat(toggleOwnershipFailures).Concat(toggleCleanupFailures));
-            }
-
-            // Check every live reserved control before changing any child or disposing any created root.
-            if (!AllToggleOwnershipMatches(toggleCleanupFailures))
-            {
-                ProtectToggleBranches();
-                RetireStagedRoots(stagedRoots, attemptedStagedDisposals, toggleCleanupFailures);
-                throw new AggregateException(
-                    "Compiled UI preparation failed after ToggleButton ownership changed or became uninspectable; its branch was preserved while independent roots were retired where safe.",
-                    new[] { primaryError }.Concat(toggleOwnershipFailures).Concat(toggleCleanupFailures));
-            }
-
-            for (var i = 0; i < created.Length; i++)
-            {
-                // A rejected factory candidate may already have had its one local cleanup attempt.
-                if (description.Nodes[i].Kind != "togglebutton" || created[i] is not ToggleButton toggleButton) continue;
-                UiNode[] actualChildren;
-                try
-                {
-                    if (toggleButton.IsDisposed) continue;
-                    actualChildren = toggleButton.InternalChildren.ToArray();
-                }
-                catch (Exception error)
-                {
-                    toggleCleanupFailures.Add(error);
-                    unsafeToggleCleanup = true;
-                    continue;
-                }
-                foreach (UiNode child in actualChildren)
-                {
-                    if (createdSet.Contains(child)) continue;
-                    if (skipDispose.Contains(toggleButton)) break;
-                    try
-                    {
-                        if (toggleButton.IsDisposed) break;
-                        if (!HasExpectedToggleOwnership(i, toggleButton))
-                        {
-                            toggleOwnershipUnsafe = true;
-                            toggleCleanupFailures.Add(new InvalidOperationException(
-                                "ToggleButton ownership changed before graft cleanup; further cleanup was skipped."));
-                            break;
-                        }
-                    }
-                    catch (Exception error)
-                    {
-                        toggleOwnershipUnsafe = true;
-                        toggleCleanupFailures.Add(error);
-                        break;
-                    }
-                    if (skipDispose.Contains(toggleButton)) break;
-                    if (skipDispose.Contains(child)) continue;
-                    try { toggleButton.RemoveChild(child); }
-                    catch (Exception error) { toggleCleanupFailures.Add(error); }
-                    if (skipDispose.Contains(toggleButton)) break;
-                    try
-                    {
-                        if (!HasExpectedToggleOwnership(i, toggleButton))
-                        {
-                            toggleOwnershipUnsafe = true;
-                            toggleCleanupFailures.Add(new InvalidOperationException(
-                                "ToggleButton ownership changed during graft cleanup; further cleanup was skipped."));
-                        }
-                    }
-                    catch (Exception error)
-                    {
-                        toggleOwnershipUnsafe = true;
-                        toggleCleanupFailures.Add(error);
-                    }
-                    if (toggleOwnershipUnsafe) break;
-                }
-                if (toggleOwnershipUnsafe) break;
-                try
-                {
-                    if (!toggleButton.IsDisposed && !HasExpectedToggleOwnership(i, toggleButton))
-                    {
-                        toggleOwnershipUnsafe = true;
-                        toggleCleanupFailures.Add(new InvalidOperationException(
-                            "ToggleButton ownership changed after graft cleanup; recursive cleanup was skipped."));
-                    }
-                    else if (!toggleButton.IsDisposed && toggleButton.InternalChildren.Any(child => !createdSet.Contains(child)))
-                    {
-                        unsafeToggleCleanup = true;
-                        toggleCleanupFailures.Add(new InvalidOperationException("A ToggleButton retained an unknown child; recursive UI cleanup was skipped to preserve foreign ownership."));
-                    }
-                }
-                catch (Exception error)
-                {
-                    toggleCleanupFailures.Add(error);
-                    unsafeToggleCleanup = true;
-                }
-            }
-            if (!AllToggleOwnershipMatches(toggleCleanupFailures))
-            {
-                ProtectToggleBranches();
-                RetireStagedRoots(stagedRoots, attemptedStagedDisposals, toggleCleanupFailures);
-                throw new AggregateException(
-                    "Compiled UI preparation failed after ToggleButton ownership changed or became uninspectable; its branch was preserved while independent roots were retired where safe.",
-                    new[] { primaryError }.Concat(toggleOwnershipFailures).Concat(toggleCleanupFailures));
-            }
-            bool liveToggleRemains = false;
-            var toggleLivenessFailures = new List<Exception>();
-            for (var i = 0; i < created.Length; i++)
-            {
-                if (description.Nodes[i].Kind != "togglebutton") continue;
-                ToggleButton? toggleButton = originalToggleButtons[i] ?? created[i] as ToggleButton;
-                if (toggleButton is null) continue;
-                try
-                {
-                    if (!toggleButton.IsDisposed) liveToggleRemains = true;
-                }
-                catch (Exception error)
-                {
-                    liveToggleRemains = true;
-                    toggleLivenessFailures.Add(error);
-                }
-            }
-            if (liveToggleRemains)
-            {
-                ProtectToggleBranches(forceProtect: true);
-                RetireStagedRoots(stagedRoots, attemptedStagedDisposals, toggleCleanupFailures);
-                throw new AggregateException(
-                    "Compiled UI preparation failed and ToggleButton branch cleanup is incomplete; its branch was preserved while independent roots were retired where safe.",
-                    new[] { primaryError }
-                        .Concat(toggleOwnershipFailures)
-                        .Concat(toggleCleanupFailures)
-                        .Concat(toggleLivenessFailures)
-                        .Append(new InvalidOperationException("A captured ToggleButton remains live or its liveness cannot be confirmed after graft cleanup.")));
-            }
-            if (unsafeToggleCleanup)
-            {
-                foreach (UiText? textNode in originalToggleButtonTexts)
-                {
-                    if (textNode is null || skipDispose.Contains(textNode)) continue;
-                    try
-                    {
-                        if (!textNode.IsDisposed && textNode.Parent is null && attemptedStagedDisposals.Add(textNode)) textNode.Dispose();
-                    }
-                    catch (Exception error)
-                    {
-                        toggleCleanupFailures.Add(error);
-                    }
-                }
-                ProtectToggleBranches(forceProtect: true);
-                RetireStagedRoots(stagedRoots, attemptedStagedDisposals, toggleCleanupFailures);
-                throw new AggregateException(
-                    "Compiled UI preparation failed and ToggleButton recursive cleanup was unsafe; its branch was preserved while independent roots were retired where safe.",
-                    new[] { primaryError }.Concat(toggleOwnershipFailures).Concat(toggleCleanupFailures));
-            }
-            for (int i = 0; i < created.Length; i++)
-                if (created[i] is ListView listView && !IsCapturedComponentNode(listView))
-                {
-                    if (skipDispose.Contains(listView)) continue;
-                    try { listView.CleanupFailedCompiledLoad(listViewCaptures.Length == 0 ? null : listViewCaptures[i]); }
-                    catch (Exception error) { toggleCleanupFailures.Add(error); }
-                }
-            for (int i = 0; i < created.Length; i++)
-                if (created[i] is ComboBox combo && !IsCapturedComponentNode(combo))
-                {
-                    if (skipDispose.Contains(combo)) continue;
-                    try { combo.DetachFromForeignParent(createdSet); }
-                    catch (Exception error) { toggleCleanupFailures.Add(error); }
-                    if (skipDispose.Contains(combo)) continue;
-                    try { combo.CleanupFailedCompiledLoad(); }
-                    catch (Exception error) { toggleCleanupFailures.Add(error); }
-                }
-            for (int i = 0; i < created.Length; i++)
-            {
-                if (created[i] is not ToolBar toolbar || IsCapturedComponentNode(toolbar) || toolbar.IsDisposed) continue;
-                if (skipDispose.Contains(toolbar)) continue;
-                foreach (UiNode child in toolbar.InternalChildren.ToArray())
-                    if (!createdSet.Contains(child))
-                    {
-                        if (skipDispose.Contains(toolbar)) break;
-                        if (skipDispose.Contains(child)) continue;
-                        try { toolbar.RemoveChild(child); }
-                        catch (Exception error) { toggleCleanupFailures.Add(error); }
-                    }
-            }
-            for (int i = 0; i < created.Length; i++)
-                if (created[i] is NumericUpDown numeric && !IsCapturedComponentNode(numeric))
-                {
-                    if (skipDispose.Contains(numeric)) continue;
-                    try { numeric.CleanupFailedCompiledInitialisation(); }
-                    catch (Exception error) { toggleCleanupFailures.Add(error); }
-                }
-            for (int i = 0; i < created.Length; i++)
-            {
-                if (created[i] is not TreeView tree || IsCapturedComponentNode(tree)) continue;
-                try
-                {
-                    if (skipDispose.Contains(tree)) continue;
-                    UiElement? expectedParent = tree.Parent is null ? null : ExpectedParent(i);
-                    if (!tree.CleanupFailedCompiledLoad(expectedParent)) ProtectCreatedAncestors([tree]);
-                }
-                catch (Exception error)
-                {
-                    ProtectCreatedAncestors([tree]);
-                    toggleCleanupFailures.Add(error);
-                }
-            }
-            for (int i = 0; i < created.Length; i++)
-                if (created[i] is ListBox list && !IsCapturedComponentNode(list))
-                {
-                    if (skipDispose.Contains(list)) continue;
-                    try { list.CleanupFailedCompiledLoad(); }
-                    catch (Exception error) { toggleCleanupFailures.Add(error); }
-                }
-            for (int i = 0; i < created.Length; i++)
-                if (created[i] is ColourField colourField && !IsCapturedComponentNode(colourField))
-                {
-                    UiNode[] preserved;
-                    if (skipDispose.Contains(colourField)) continue;
-                    try { preserved = colourField.CleanupFailedCompiledLoad(colourFieldCaptures.Length == 0 ? default : colourFieldCaptures[i], createdSet); }
-                    catch (Exception error)
-                    {
-                        toggleCleanupFailures.Add(error);
-                        preserved = [colourField];
-                    }
-                    ProtectCreatedAncestors(preserved);
-                }
-            if (!AllToggleOwnershipMatches(toggleCleanupFailures))
-            {
-                ProtectToggleBranches();
-                RetireStagedRoots(stagedRoots, attemptedStagedDisposals, toggleCleanupFailures);
-                throw new AggregateException(
-                    "Compiled UI preparation failed after ToggleButton ownership changed or became uninspectable; its branch was preserved while independent roots were retired where safe.",
-                    new[] { primaryError }.Concat(toggleOwnershipFailures).Concat(toggleCleanupFailures));
-            }
             foreach (UiNode? node in created)
+                if (node is not null) DisposeIfStillOwned(node);
+            if (instance is not null) DisposeIfStillOwned(instance);
+            bool retired;
+            do
             {
-                if (node is null || node.IsDisposed || skipDispose.Contains(node) || attemptedStagedDisposals.Contains(node)) continue;
-                if (ReferenceEquals(node, rejectedStagedBarChart))
-                {
-                    bool safeChart;
-                    try { safeChart = node.ParentLinkRevision == 0 && IsSafeStagedRoot(node); }
-                    catch (Exception error)
-                    {
-                        ProtectCreatedAncestors([node]);
-                        toggleCleanupFailures.Add(error);
-                        continue;
-                    }
-                    if (!safeChart)
-                    {
-                        ProtectCreatedAncestors([node]);
-                        continue;
-                    }
-                }
-                bool containsComponent;
-                try { containsComponent = ContainsCapturedComponentNode(node); }
-                catch (Exception error)
-                {
-                    ProtectCreatedAncestors([node]);
-                    toggleCleanupFailures.Add(error);
-                    continue;
-                }
-                if (containsComponent)
-                {
-                    try
-                    {
-                        if (!IsCurrentLoaderOwnedTree(node)) continue;
-                    }
-                    catch (Exception error)
-                    {
-                        ProtectCreatedAncestors([node]);
-                        toggleCleanupFailures.Add(error);
-                        continue;
-                    }
-                }
-                if (IsCapturedComponentNode(node))
-                {
-                    try
-                    {
-                        if (!IsCurrentComponentOwnedNode(node)) continue;
-                    }
-                    catch (Exception error)
-                    {
-                        ProtectCreatedAncestors([node]);
-                        toggleCleanupFailures.Add(error);
-                        continue;
-                    }
-                }
-                attemptedStagedDisposals.Add(node);
-                try { node.Dispose(); }
-                catch (Exception error) { toggleCleanupFailures.Add(error); }
-            }
-            foreach (UiText? textNode in originalToggleButtonTexts)
+                retired = false;
+                foreach (UiNode node in createdSet)
+                    retired |= DisposeIfStillOwned(node);
+            } while (retired);
+
+            if (cleanupFailures.Count != 0)
+                throw new AggregateException("Compiled UI preparation failed and cleanup reported errors.",
+                    new[] { primaryError }.Concat(cleanupFailures));
+            throw;
+
+            bool DisposeIfStillOwned(UiNode node)
             {
-                if (textNode is null || skipDispose.Contains(textNode)) continue;
+                if (attempted.Contains(node)) return false;
                 try
                 {
-                    if (!textNode.IsDisposed && textNode.Parent is null && attemptedStagedDisposals.Add(textNode)) textNode.Dispose();
+                    if (node.IsDisposed || node.OwnerThreadId.HasValue || node.Parent is not null ||
+                        !createdSet.Contains(node)) return false;
+                    if (!attempted.Add(node)) return false;
+                    node.Dispose();
+                    return true;
                 }
-                catch (Exception error) { toggleCleanupFailures.Add(error); }
+                catch (Exception error)
+                {
+                    attempted.Add(node);
+                    cleanupFailures.Add(error);
+                    return true;
+                }
             }
-            RetireDetachedComponentNodes(attemptedStagedDisposals, toggleCleanupFailures);
-            if (toggleCleanupFailures.Count != 0 || toggleOwnershipFailures.Count != 0)
-                throw new AggregateException("Compiled UI preparation failed and ToggleButton cleanup reported errors.",
-                    new[] { primaryError }.Concat(toggleOwnershipFailures).Concat(toggleCleanupFailures));
-            throw;
         }
-
         // The index is complete before these spans are used.
         ReadOnlySpan<int> NodesOfKind(string kind) => CollectionsMarshal.AsSpan(specialisedNodes?.GetValueOrDefault(kind));
 
@@ -1220,7 +828,7 @@ public static class CompiledUiLoader
                 string expectedCaption = ((CompiledContent.Text)definition.Content[0]).Value;
                 UiElement? expectedParent = ExpectedParent(i);
                 UiText? textNode = originalToggleButtonTexts[i];
-                if (toggleButton is null || !ReferenceEquals(toggleButton, originalToggleButtons[i]) || textNode is null ||
+                if (toggleButton is null || textNode is null ||
                     toggleButton.IsDisposed || toggleButton.OwnerThreadId.HasValue || !ReferenceEquals(toggleButton.Parent, expectedParent) ||
                     toggleButton.Tag != "button" || toggleButton.Id != definition.Id ||
                     !toggleButton.Classes.Order(StringComparer.Ordinal).SequenceEqual(definition.Classes.Order(StringComparer.Ordinal), StringComparer.Ordinal) ||
@@ -1260,6 +868,7 @@ public static class CompiledUiLoader
             string kindKey = definition.Kind;
             var kind = registry.Kinds[kindKey];
             UiElement candidate;
+            UiElement? newlyCapturedComponent = null;
             if (kindKey == "radiobutton")
             {
                 string key = (string)definition.Properties.Single(property => property.Key == "group-key").Value.Value!;
@@ -1291,24 +900,32 @@ public static class CompiledUiLoader
                     ? new ScrollPanel(height)
                     : kind.Create(new CompiledControlConstruction(kindKey, definition.Id,
                         new CompiledControlConstructionData.ScrollPanel(height))) ?? throw new InvalidOperationException("Kind 'scrollpanel' returned null.");
-                hasCapturedScrollPanel = true;
                 if (returned is not ScrollPanel scrollPanel)
+                {
+                    TryDisposeRejectedFactoryReturn(returned);
                     throw new InvalidOperationException("The reserved 'scrollpanel' factory must return a ScrollPanel.");
-                capturedScrollPanels[nodeIndex] = scrollPanel;
-                scrollPanelParts[nodeIndex].Capture(scrollPanel);
-                if (!kind.Matches(returned) || !scrollPanel.HasCompiledScaffold(scrollPanelParts[nodeIndex], height, requireFresh: true))
+                }
+                var scrollPanelCapture = new ScrollPanel.CompiledCapture();
+                scrollPanelCapture.Capture(scrollPanel);
+                if (!kind.Matches(returned) || !scrollPanel.HasCompiledScaffold(scrollPanelCapture, height, requireFresh: true))
+                {
+                    TryDisposeRejectedFactoryReturn(scrollPanel);
                     throw new InvalidOperationException("The reserved 'scrollpanel' kind must create a fresh ScrollPanel with its original fixed-height scaffold and defaults.");
+                }
+                scrollPanelParts[nodeIndex] = scrollPanelCapture;
                 candidate = scrollPanel;
             }
             else if (definition.Kind == "scrollviewport")
             {
                 UiElement returned = kind.Create(new CompiledControlConstruction(kindKey, definition.Id)) ?? throw new InvalidOperationException("Kind 'scrollviewport' returned null.");
                 if (returned.IsDisposed || returned.OwnerThreadId.HasValue || returned.Parent is not null || createdSet.Contains(returned))
+                {
+                    TryDisposeRejectedFactoryReturn(returned);
                     throw new InvalidOperationException("The reserved 'scrollviewport' kind must return a fresh unattached element.");
+                }
                 if (returned is not ScrollViewport viewport || !kind.Matches(returned) || viewport.InternalChildren.Count != 0)
                 {
-                    created[nodeIndex] = returned;
-                    createdSet.Add(returned);
+                    TryDisposeRejectedFactoryReturn(returned);
                     throw new InvalidOperationException("The reserved 'scrollviewport' kind must return a fresh ScrollViewport with no constructor-owned children.");
                 }
                 candidate = viewport;
@@ -1340,6 +957,7 @@ public static class CompiledUiLoader
                     ? parameterizedFactory(resolvedParameters)
                     : registration.Factory()) ?? throw new InvalidOperationException($"Component '{key}' (id '{definition.Id ?? "<none>"}') returned null.");
                 CaptureComponentSubtree(candidate, key, definition.Id, nodeIndex);
+                newlyCapturedComponent = candidate;
             }
             else if (definition.Kind == "datepicker")
             {
@@ -1368,7 +986,10 @@ public static class CompiledUiLoader
                     throw new InvalidOperationException("The reserved 'datepicker' kind must preserve its compiled picker mode.");
                 }
                 if (picker.IsDisposed || picker.OwnerThreadId.HasValue || picker.Parent is not null || createdSet.Contains(picker))
+                {
+                    TryDisposeRejectedFactoryReturn(picker);
                     throw new InvalidOperationException("The reserved 'datepicker' kind must return a fresh unattached DatePicker.");
+                }
                 if (!picker.HasCompiledInitialDateState(initialDate, requireFresh: true))
                 {
                     TryDisposeRejectedFactoryReturn(picker);
@@ -1416,251 +1037,47 @@ public static class CompiledUiLoader
                 candidate = picker;
             }
             else candidate = kind.Create(new CompiledControlConstruction(kindKey, definition.Id)) ?? throw new InvalidOperationException($"Kind '{kindKey}' returned null.");
-            ToggleButton? actualToggleButton = kindKey == "togglebutton" && candidate is ToggleButton toggleCandidate
-                ? toggleCandidate
-                : null;
-            if (actualToggleButton is not null)
+            if (candidate.IsDisposed || candidate.OwnerThreadId.HasValue || candidate.Parent is not null)
             {
-                originalToggleButtons[nodeIndex] = actualToggleButton;
-                bool candidateDisposed;
-                try { candidateDisposed = actualToggleButton.IsDisposed; }
-                catch
-                {
-                    toggleOwnershipUnsafe = true;
-                    throw;
-                }
-                if (candidateDisposed)
-                    throw new InvalidOperationException($"Kind '{kindKey}' must create a fresh, unattached element for each node.");
-
-                if (createdSet.Contains(actualToggleButton))
-                    throw new InvalidOperationException($"Kind '{kindKey}' returned an element already used for another node.");
-
-                bool candidateIsFresh;
-                try
-                {
-                    candidateIsFresh = !actualToggleButton.OwnerThreadId.HasValue && actualToggleButton.Parent is null;
-                }
-                catch
-                {
-                    toggleOwnershipUnsafe = true;
-                    throw;
-                }
-                if (!candidateIsFresh)
-                {
-                    toggleOwnershipUnsafe = true;
-                    toggleOwnershipFailures.Add(new InvalidOperationException(
-                        "The reserved ToggleButton factory candidate is parented, attached, already used, or cannot be confirmed fresh."));
-                    throw new InvalidOperationException($"Kind '{kindKey}' must create a fresh, unattached element for each node.");
-                }
+                TryDisposeRejectedFactoryReturn(candidate);
+                throw new InvalidOperationException($"Kind '{kindKey}' must create a fresh, unattached element for each node.");
             }
-            else
-            {
-                if (candidate.IsDisposed || candidate.OwnerThreadId.HasValue || candidate.Parent is not null)
-                    throw new InvalidOperationException($"Kind '{kindKey}' must create a fresh, unattached element for each node.");
-                if (createdSet.Contains(candidate) && componentNodes?.Contains(candidate) != true)
-                    throw new InvalidOperationException($"Kind '{kindKey}' returned an element already used for another node.");
-            }
+            if (createdSet.Contains(candidate) && !ReferenceEquals(candidate, newlyCapturedComponent))
+                throw new InvalidOperationException($"Kind '{kindKey}' returned an element already used for another node.");
             if (kindKey == "togglebutton")
             {
-                if (candidate is not ToggleButton || !kind.Matches(candidate))
+                if (candidate is not ToggleButton toggleButton || !kind.Matches(candidate))
                 {
-                    var failure = new InvalidOperationException("The reserved 'togglebutton' factory must create a ToggleButton or subclass.");
-                    try
-                    {
-                        if (!candidate.IsDisposed && !candidate.OwnerThreadId.HasValue && candidate.Parent is null)
-                            candidate.Dispose();
-                    }
-                    catch (Exception cleanupError)
-                    {
-                        throw new AggregateException("The reserved 'togglebutton' factory returned an incompatible element and cleanup failed.",
-                            failure, cleanupError);
-                    }
-                    throw failure;
+                    TryDisposeRejectedFactoryReturn(candidate);
+                    throw new InvalidOperationException("The reserved 'togglebutton' factory must create a ToggleButton or subclass.");
                 }
-                var toggleButton = (ToggleButton)candidate;
-                Exception? inspectionFailure = null;
-                bool freshDefaultsMatch = false;
                 try
                 {
-                    freshDefaultsMatch = kind.Matches(candidate) && !toggleButton.IsDisposed && toggleButton.OwnerThreadId is null &&
-                        toggleButton.Parent is null && toggleButton.Tag == "button" && toggleButton.Id is null && toggleButton.Classes.Count == 0 &&
-                        toggleButton.InternalChildren.Count == 0 && toggleButton.InlineStyle.Declarations.Count == 0 &&
-                        toggleButton.LocalStyle.Entries.Count() == 0 && toggleButton.Caption == string.Empty && !toggleButton.IsChecked &&
-                        toggleButton.HasDefaultInteractionStateForCompiledLoading() && toggleButton.IsEnabled && toggleButton.IsTabStop;
+                    if (toggleButton.IsDisposed || toggleButton.OwnerThreadId.HasValue || toggleButton.Parent is not null ||
+                        toggleButton.Tag != "button" || toggleButton.Id is not null || toggleButton.Classes.Count != 0 ||
+                        toggleButton.InternalChildren.Count != 0 || toggleButton.InlineStyle.Declarations.Count != 0 ||
+                        toggleButton.LocalStyle.Entries.Count() != 0 || toggleButton.Caption != string.Empty || toggleButton.IsChecked ||
+                        !toggleButton.HasDefaultInteractionStateForCompiledLoading() || !toggleButton.IsEnabled || !toggleButton.IsTabStop)
+                        throw new InvalidOperationException("The reserved 'togglebutton' factory must create a fresh ToggleButton with empty caption and constructor defaults.");
                 }
-                catch (Exception error)
+                catch
                 {
-                    inspectionFailure = error;
-                }
-                if (!freshDefaultsMatch)
-                {
-                    Exception failure = inspectionFailure ?? new InvalidOperationException(
-                        "The reserved 'togglebutton' factory must create a fresh ToggleButton with empty caption and constructor defaults.");
-                    if (hasCapturedScrollPanel)
-                        System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
-                    var cleanupFailures = new List<Exception>();
-                    bool eligibleForCleanup = false;
-                    bool rejectedToggleIsDisposed = false;
-                    try
-                    {
-                        rejectedToggleIsDisposed = toggleButton.IsDisposed;
-                    }
-                    catch (Exception error)
-                    {
-                        toggleOwnershipUnsafe = true;
-                        cleanupFailures.Add(error);
-                    }
-                    if (!rejectedToggleIsDisposed && !toggleOwnershipUnsafe)
-                    {
-                        try
-                        {
-                            eligibleForCleanup = toggleButton.OwnerThreadId is null && toggleButton.Parent is null &&
-                                !createdSet.Contains(toggleButton);
-                            if (!eligibleForCleanup)
-                            {
-                                toggleOwnershipUnsafe = true;
-                                cleanupFailures.Add(new InvalidOperationException(
-                                    "The rejected ToggleButton is parented, attached, already used, or cannot be confirmed fresh; its children and control were left untouched."));
-                            }
-                        }
-                        catch (Exception error)
-                        {
-                            toggleOwnershipUnsafe = true;
-                            cleanupFailures.Add(error);
-                        }
-                    }
-                    if (eligibleForCleanup)
-                    {
-                        UiNode[] unexpectedChildren = [];
-                        bool childrenCaptured = false;
-                        try
-                        {
-                            unexpectedChildren = toggleButton.InternalChildren.ToArray();
-                            childrenCaptured = true;
-                        }
-                        catch (Exception error)
-                        {
-                            cleanupFailures.Add(error);
-                        }
-                        if (childrenCaptured)
-                        {
-                            foreach (UiNode child in unexpectedChildren)
-                            {
-                                bool eligibleBeforeRemove = false;
-                                try
-                                {
-                                    if (toggleButton.IsDisposed) break;
-                                    eligibleBeforeRemove = toggleButton.OwnerThreadId is null && toggleButton.Parent is null &&
-                                        !createdSet.Contains(toggleButton);
-                                    if (!eligibleBeforeRemove)
-                                    {
-                                        toggleOwnershipUnsafe = true;
-                                        cleanupFailures.Add(new InvalidOperationException(
-                                            "The rejected ToggleButton changed ownership before child cleanup; remaining cleanup was skipped."));
-                                        break;
-                                    }
-                                }
-                                catch (Exception error)
-                                {
-                                    toggleOwnershipUnsafe = true;
-                                    cleanupFailures.Add(error);
-                                    break;
-                                }
-
-                                try { toggleButton.RemoveChild(child); }
-                                catch (Exception error) { cleanupFailures.Add(error); }
-
-                                try
-                                {
-                                    if (toggleButton.IsDisposed) break;
-                                    bool eligibleAfterRemove = toggleButton.OwnerThreadId is null && toggleButton.Parent is null &&
-                                        !createdSet.Contains(toggleButton);
-                                    if (!eligibleAfterRemove)
-                                    {
-                                        toggleOwnershipUnsafe = true;
-                                        cleanupFailures.Add(new InvalidOperationException(
-                                            "The rejected ToggleButton changed ownership during child cleanup; remaining cleanup was skipped."));
-                                        break;
-                                    }
-                                }
-                                catch (Exception error)
-                                {
-                                    toggleOwnershipUnsafe = true;
-                                    cleanupFailures.Add(error);
-                                    break;
-                                }
-                            }
-
-                            if (!toggleOwnershipUnsafe)
-                            {
-                                bool stillEligible = false;
-                                bool childFree = false;
-                                try
-                                {
-                                    rejectedToggleIsDisposed = toggleButton.IsDisposed;
-                                    if (!rejectedToggleIsDisposed)
-                                    {
-                                        stillEligible = toggleButton.OwnerThreadId is null && toggleButton.Parent is null &&
-                                            !createdSet.Contains(toggleButton);
-                                        if (!stillEligible)
-                                        {
-                                            toggleOwnershipUnsafe = true;
-                                            cleanupFailures.Add(new InvalidOperationException(
-                                                "The rejected ToggleButton changed ownership; recursive disposal was skipped."));
-                                        }
-                                        else
-                                        {
-                                            childFree = toggleButton.InternalChildren.Count == 0;
-                                        }
-                                    }
-                                }
-                                catch (Exception error)
-                                {
-                                    toggleOwnershipUnsafe = true;
-                                    cleanupFailures.Add(error);
-                                }
-                                if (!rejectedToggleIsDisposed && stillEligible && childFree && !toggleOwnershipUnsafe)
-                                {
-                                    try { toggleButton.Dispose(); }
-                                    catch (Exception error) { cleanupFailures.Add(error); }
-                                }
-                                else if (!toggleOwnershipUnsafe && !rejectedToggleIsDisposed && stillEligible && !childFree)
-                                {
-                                    cleanupFailures.Add(new InvalidOperationException(
-                                        "The rejected ToggleButton retained children; recursive disposal was skipped."));
-                                }
-                            }
-                        }
-                    }
-                    else
-                    {
-                        if (!rejectedToggleIsDisposed && !toggleOwnershipUnsafe)
-                            cleanupFailures.Add(new InvalidOperationException(
-                                "The rejected ToggleButton was not confirmed live, unattached, parentless and unused; disposal was skipped."));
-                    }
-
-                    if (cleanupFailures.Count == 0)
-                        System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
-                    throw new AggregateException("The ToggleButton factory result failed default inspection and cleanup was incomplete.",
-                        new[] { failure }.Concat(cleanupFailures));
+                    TryDisposeRejectedFactoryReturn(toggleButton);
+                    throw;
                 }
             }
             if (kindKey == "toolbar" && (candidate is not ToolBar toolbar || !kind.Matches(candidate) || !HasFreshToolBarDefaults(toolbar)))
             {
-                if (candidate is ToolBar invalidToolbar)
-                    foreach (UiNode child in invalidToolbar.InternalChildren.ToArray())
-                        try { if (!hasCapturedScrollPanel) invalidToolbar.RemoveChild(child); } catch { }
-                try { if (!hasCapturedScrollPanel) candidate.Dispose(); } catch { }
+                TryDisposeRejectedFactoryReturn(candidate);
                 throw new InvalidOperationException("The reserved 'toolbar' kind must create a fresh empty ToolBar with its constructor defaults.");
             }
             if (kindKey == "colourfield")
             {
                 if (candidate is not ColourField colourField)
                 {
-                    try { if (!hasCapturedScrollPanel) candidate.Dispose(); } catch { }
+                    TryDisposeRejectedFactoryReturn(candidate);
                     throw new InvalidOperationException("The reserved 'colourfield' factory must create a fresh ColourField with its original Editor and Swatch scaffold and constructor defaults.");
                 }
-
                 try
                 {
                     colourFieldCaptures[nodeIndex] = colourField.CaptureCompiledState();
@@ -1669,10 +1086,7 @@ public static class CompiledUiLoader
                 }
                 catch
                 {
-                    UiNode[] preserved;
-                    try { preserved = hasCapturedScrollPanel ? [colourField] : colourField.CleanupFailedCompiledLoad(colourFieldCaptures[nodeIndex], createdSet); }
-                    catch { preserved = [colourField]; }
-                    ProtectCreatedAncestors(preserved);
+                    TryDisposeRejectedFactoryReturn(colourField);
                     throw;
                 }
             }
@@ -1680,46 +1094,26 @@ public static class CompiledUiLoader
             {
                 if (candidate is not TreeView tree || !tree.IsPendingCompiledLoad)
                 {
-                    var failure = new InvalidOperationException("The reserved 'treeview' kind must create a pending TreeView.");
-                    if (!hasCapturedScrollPanel && candidate is TreeView invalidTree)
-                        ThrowInvalidTreeViewFactory(invalidTree, failure);
-                    if (!hasCapturedScrollPanel && candidate is not TreeView) candidate.Dispose();
-                    throw failure;
+                    TryDisposeRejectedFactoryReturn(candidate);
+                    throw new InvalidOperationException("The reserved 'treeview' kind must create a pending TreeView.");
                 }
                 if (!kind.Matches(candidate) || !tree.IsCompiledScaffoldPristine())
                 {
-                    ThrowInvalidTreeViewFactory(tree,
-                        new InvalidOperationException("The reserved 'treeview' factory must create a fresh TreeView with its original scaffold."));
+                    TryDisposeRejectedFactoryReturn(tree);
+                    throw new InvalidOperationException("The reserved 'treeview' factory must create a fresh TreeView with its original scaffold.");
                 }
             }
-            if (kindKey == "listbox")
+            if (kindKey == "listbox" &&
+                (candidate is not ListBox list || !kind.Matches(candidate) || !list.HasPristineCompiledScaffold()))
             {
-                if (candidate is not ListBox list || !kind.Matches(candidate) || !list.HasPristineCompiledScaffold())
-                {
-                    if (candidate is ListBox invalidList)
-                    {
-                        try { if (!hasCapturedScrollPanel) invalidList.CleanupFailedCompiledLoad(); } catch { }
-                        try { if (!hasCapturedScrollPanel) invalidList.Dispose(); } catch { }
-                    }
-                    else
-                    {
-                        try { if (!hasCapturedScrollPanel) candidate.Dispose(); } catch { }
-                    }
-                    throw new InvalidOperationException("The reserved 'listbox' factory must create a fresh ListBox with its original scaffold.");
-                }
+                TryDisposeRejectedFactoryReturn(candidate);
+                throw new InvalidOperationException("The reserved 'listbox' factory must create a fresh ListBox with its original scaffold.");
             }
-            if (kindKey == "numericupdown")
+            if (kindKey == "numericupdown" &&
+                (candidate is not NumericUpDown numeric || !kind.Matches(candidate) || !numeric.IsPendingCompiled || !numeric.HasPristineCompiledScaffold()))
             {
-                if (candidate is not NumericUpDown numeric || !kind.Matches(candidate) || !numeric.IsPendingCompiled || !numeric.HasPristineCompiledScaffold())
-                {
-                    if (candidate is NumericUpDown invalidNumeric)
-                    {
-                        try { if (!hasCapturedScrollPanel) invalidNumeric.CleanupFailedCompiledInitialisation(); }
-                        finally { if (!hasCapturedScrollPanel) invalidNumeric.Dispose(); }
-                    }
-                    else if (!hasCapturedScrollPanel) candidate.Dispose();
-                    throw new InvalidOperationException("The reserved 'numericupdown' kind must create a fresh pending NumericUpDown with its original scaffold.");
-                }
+                TryDisposeRejectedFactoryReturn(candidate);
+                throw new InvalidOperationException("The reserved 'numericupdown' kind must create a fresh pending NumericUpDown with its original scaffold.");
             }
             if (kindKey == "linklabel" && (candidate is not LinkLabel linkLabel || !kind.Matches(candidate) ||
                 linkLabel.OriginalTextChildForCompiledLoading() is null))
@@ -1736,7 +1130,7 @@ public static class CompiledUiLoader
             if (!kind.Matches(candidate) || kindKey == "tabview" && (candidate is not TabView tabView || !tabView.IsPendingCompiledLoad) ||
                 kindKey == "select" && (candidate is not DropDownList dropDown || !dropDown.IsPendingCompiledLoad))
             {
-                if (kindKey != "treeview") if (!hasCapturedScrollPanel) candidate.Dispose();
+                TryDisposeRejectedFactoryReturn(candidate);
                 throw new InvalidOperationException(kindKey == "tabview"
                     ? "The reserved 'tabview' kind must create a pending TabView."
                     : kindKey == "select" ? "The reserved 'select' kind must create a pending DropDownList."
@@ -1744,7 +1138,7 @@ public static class CompiledUiLoader
             }
             if (candidate is UiRoot or UiInstance)
             {
-                if (!hasCapturedScrollPanel) candidate.Dispose();
+                TryDisposeRejectedFactoryReturn(candidate);
                 throw new InvalidOperationException($"Kind '{kindKey}' cannot create a root or nested instance.");
             }
             if (kindKey == "combobox")
@@ -1752,37 +1146,17 @@ public static class CompiledUiLoader
                 string modelJson = (string)definition.Properties.Single(property => property.Key == "model").Value.Value!;
                 if (candidate is not ComboBox combo || !kind.Matches(candidate) || !combo.HasPristineCompiledScaffold())
                 {
-                    if (candidate is ComboBox invalidCombo)
-                    {
-                        try { if (!hasCapturedScrollPanel) { invalidCombo.DetachFromForeignParent(createdSet); invalidCombo.CleanupFailedCompiledLoad(); } }
-                        finally { if (!hasCapturedScrollPanel) invalidCombo.Dispose(); }
-                    }
-                    else if (!hasCapturedScrollPanel) candidate.Dispose();
+                    TryDisposeRejectedFactoryReturn(candidate);
                     throw new InvalidOperationException("The reserved 'combobox' kind must create a fresh ComboBox with its original private scaffold and default state.");
                 }
                 try { combo.VerifyCompiledSourceModel(modelJson); }
                 catch
                 {
-                    try { if (!hasCapturedScrollPanel) combo.CleanupFailedCompiledLoad(); }
-                    finally { if (!hasCapturedScrollPanel) combo.Dispose(); }
+                    TryDisposeRejectedFactoryReturn(combo);
                     throw;
                 }
             }
             return candidate;
-        }
-
-        void ThrowInvalidTreeViewFactory(TreeView tree, InvalidOperationException failure)
-        {
-            if (hasCapturedScrollPanel) throw failure;
-            try
-            {
-                if (tree.CleanupFailedCompiledLoad()) tree.Dispose();
-            }
-            catch (Exception cleanupError)
-            {
-                throw new AggregateException(failure.Message, failure, cleanupError);
-            }
-            throw failure;
         }
 
         UiElement CreateRegisteredListView(CompiledNodeDefinition definition, int nodeIndex)
@@ -1799,36 +1173,31 @@ public static class CompiledUiLoader
                 UiElement returned = kind.Create(new CompiledControlConstruction(definition.Kind, definition.Id,
                     ListViewCompiledModel.Parse(json))) ?? throw new InvalidOperationException("Kind 'listview' returned null.");
                 if (returned.IsDisposed || returned.OwnerThreadId.HasValue || returned.Parent is not null)
+                {
+                    TryDisposeRejectedFactoryReturn(returned);
                     throw new InvalidOperationException("Kind 'listview' must create a fresh, unattached element for each node.");
+                }
                 if (createdSet.Contains(returned))
                     throw new InvalidOperationException("Kind 'listview' returned an element already used for another node.");
                 if (returned is not ListView list || !kind.Matches(returned))
                 {
-                    try { if (!hasCapturedScrollPanel) returned.Dispose(); } catch { }
+                    TryDisposeRejectedFactoryReturn(returned);
                     throw new InvalidOperationException("The reserved 'listview' factory must return a ListView.");
                 }
                 candidate = list;
             }
             if (candidate.IsDisposed || candidate.OwnerThreadId.HasValue || candidate.Parent is not null || createdSet.Contains(candidate))
+            {
+                TryDisposeRejectedFactoryReturn(candidate);
                 throw new InvalidOperationException("Kind 'listview' must create a fresh, unattached element for each node.");
+            }
             created[nodeIndex] = candidate;
             createdSet.Add(candidate);
             if (kind.DerivedFactory is not null)
             {
-                try { candidate.InitializeCompiledFactoryModel(ListViewCompiledModel.Parse(json)); }
-                finally
-                {
-                    try
-                    {
-                        if (!HasCurrentFactoryOwnership(candidate)) ProtectCreatedAncestors([candidate]);
-                    }
-                    catch { ProtectCreatedAncestors([candidate]); }
-                }
+                candidate.InitializeCompiledFactoryModel(ListViewCompiledModel.Parse(json));
                 if (!HasCurrentFactoryOwnership(candidate))
-                {
-                    ProtectCreatedAncestors([candidate]);
                     throw new InvalidOperationException("A derived ListView changed its ownership while applying the compiled model.");
-                }
             }
             return candidate;
         }
@@ -1841,13 +1210,15 @@ public static class CompiledUiLoader
             if (kind.BuiltInBarChart && kind.DerivedFactory is null)
             {
                 candidate = new BarChart(model.Maximum);
-                candidate.SetBars(model.Bars.Select(bar => new BarChartBar(bar.Label, bar.Value)));
             }
             else
             {
                 UiElement returned = kind.Create(new CompiledControlConstruction(definition.Kind, definition.Id, model)) ?? throw new InvalidOperationException("Kind 'barchart' returned null.");
                 if (returned.IsDisposed || returned.OwnerThreadId.HasValue || returned.Parent is not null || createdSet.Contains(returned))
+                {
+                    TryDisposeRejectedFactoryReturn(returned);
                     throw new InvalidOperationException("Kind 'barchart' must create a fresh, unattached element for each node.");
+                }
                 if (returned is not BarChart || !kind.Matches(returned))
                 {
                     TryDisposeRejectedFactoryReturn(returned);
@@ -1857,15 +1228,18 @@ public static class CompiledUiLoader
                 candidate = chart;
             }
             if (candidate.IsDisposed || candidate.OwnerThreadId.HasValue || candidate.Parent is not null || createdSet.Contains(candidate))
+            {
+                TryDisposeRejectedFactoryReturn(candidate);
                 throw new InvalidOperationException("Kind 'barchart' must create a fresh, unattached element for each node.");
+            }
             created[nodeIndex] = candidate;
             createdSet.Add(candidate);
-            rejectedStagedBarChart = candidate;
-            if (kind.DerivedFactory is not null)
+            if (kind.BuiltInBarChart || kind.DerivedFactory is not null)
                 candidate.SetBars(model.Bars.Select(bar => new BarChartBar(bar.Label, bar.Value)));
+            if (!HasCurrentFactoryOwnership(candidate))
+                throw new InvalidOperationException("A BarChart changed its ownership while applying the compiled model.");
             if (candidate.Maximum != model.Maximum || !candidate.Bars.SequenceEqual(model.Bars.Select(bar => new BarChartBar(bar.Label, bar.Value))))
                 throw new InvalidDataException("The registered BarChart factory must supply the complete compiled tuple.");
-            rejectedStagedBarChart = null;
             return candidate;
         }
 
@@ -1899,8 +1273,13 @@ public static class CompiledUiLoader
                     ? new StatusBar(statusBarModel.Panels.Select(panel => new StatusBarPanel(panel.Text, panel.Width)))
                     : kind.Create(new CompiledControlConstruction(definition.Kind, definition.Id, statusBarModel));
             }
-            if (candidate is null || candidate.IsDisposed || candidate.OwnerThreadId.HasValue || candidate.Parent is not null || createdSet.Contains(candidate))
+            if (candidate is null)
+                throw new InvalidOperationException($"Kind '{definition.Kind}' returned null.");
+            if (candidate.IsDisposed || candidate.OwnerThreadId.HasValue || candidate.Parent is not null || createdSet.Contains(candidate))
+            {
+                TryDisposeRejectedFactoryReturn(candidate);
                 throw new InvalidOperationException($"Kind '{definition.Kind}' must create a fresh, unattached element for each node.");
+            }
 
             try
             {
@@ -1943,17 +1322,25 @@ public static class CompiledUiLoader
             {
                 UiElement returned = kind.Create(new CompiledControlConstruction(definition.Kind, definition.Id, model)) ?? throw new InvalidOperationException("Kind 'calendar' returned null.");
                 if (returned.IsDisposed || returned.OwnerThreadId.HasValue || returned.Parent is not null || createdSet.Contains(returned))
+                {
+                    TryDisposeRejectedFactoryReturn(returned);
                     throw new InvalidOperationException("Kind 'calendar' must return a fresh unattached element.");
+                }
                 if (returned is not Calendar calendar || !kind.Matches(returned))
+                {
+                    TryDisposeRejectedFactoryReturn(returned);
                     throw new InvalidOperationException("The reserved 'calendar' factory must return a Calendar.");
+                }
                 candidate = calendar;
             }
             if (!kind.Matches(candidate) || candidate.IsDisposed || candidate.OwnerThreadId.HasValue || candidate.Parent is not null || createdSet.Contains(candidate))
+            {
+                TryDisposeRejectedFactoryReturn(candidate);
                 throw new InvalidOperationException("Kind 'calendar' must return a fresh unattached Calendar.");
+            }
             if (!candidate.HasCompiledInitialState(requireFresh: true))
             {
-                if (candidate.HasCompiledScaffold && !candidate.IsDisposed && !candidate.OwnerThreadId.HasValue && candidate.Parent is null && !createdSet.Contains(candidate))
-                    try { if (!hasCapturedScrollPanel) candidate.Dispose(); } catch { }
+                TryDisposeRejectedFactoryReturn(candidate);
                 throw new InvalidOperationException("The reserved 'calendar' factory must return a fresh Calendar with its original unselected constructor state and private layout.");
             }
             calendarModels[nodeIndex] = model;
@@ -1985,228 +1372,7 @@ public static class CompiledUiLoader
             };
         }
 
-        UiNode[] CaptureStagedRoots(List<Exception> failures)
-        {
-            var roots = new List<UiNode>();
-            foreach (UiNode node in createdSet)
-            {
-                try
-                {
-                    if (node.IsDisposed || node.OwnerThreadId.HasValue || node.Parent is not null ||
-                        !IsCapturedComponentNode(node) &&
-                        (node.ParentLinkRevision != 0 || !rollbackParentLinkRevisions!.ContainsKey(node))) continue;
-                    if (IsCapturedComponentNode(node) || rollbackCreatedIndexes!.ContainsKey(node) ||
-                        node is UiText textNode && rollbackToggleCaptionParents!.ContainsKey(textNode))
-                        roots.Add(node);
-                }
-                catch (Exception error)
-                {
-                    skipDispose.Add(node);
-                    failures.Add(error);
-                }
-            }
-            return roots.ToArray();
-        }
 
-        bool IsSafeStagedRoot(UiNode root)
-        {
-            if ((!createdSet.Contains(root) && !IsCapturedComponentNode(root)) || root.IsDisposed ||
-                root.OwnerThreadId.HasValue || root.Parent is not null || skipDispose.Contains(root))
-                return false;
-
-            var visited = new HashSet<UiNode>(ReferenceEqualityComparer.Instance);
-            var pending = new Stack<UiNode>();
-            pending.Push(root);
-            while (pending.TryPop(out UiNode? node))
-            {
-                if (!visited.Add(node)) return false;
-                if (node.IsDisposed || node.OwnerThreadId.HasValue || skipDispose.Contains(node)) return false;
-                bool componentOwned = IsCurrentComponentOwnedNode(node);
-                if (!createdSet.Contains(node) && !componentOwned) return false;
-                if (createdSet.Contains(node) && !IsCapturedComponentNode(node) &&
-                    (!rollbackParentLinkRevisions!.TryGetValue(node, out long capturedLinkRevision) ||
-                     node.ParentLinkRevision != capturedLinkRevision)) return false;
-                if (rollbackOwnershipUncertain!.Contains(node)) return false;
-                IReadOnlyList<UiNode> children = node.InternalChildren;
-                foreach (UiNode child in children)
-                {
-                    if (child.IsDisposed || child.OwnerThreadId.HasValue || !ReferenceEquals(child.Parent, node) ||
-                        !createdSet.Contains(child) && !IsCurrentComponentOwnedNode(child))
-                    {
-                        ProtectCreatedAncestors([child]);
-                        ProtectCreatedAncestors([root]);
-                        return false;
-                    }
-                    if (!IsCapturedComponentNode(child) && rollbackCreatedIndexes!.TryGetValue(child, out int index))
-                    {
-                        UiElement? expectedParent = ExpectedParent(index);
-                        if (!ReferenceEquals(expectedParent, node))
-                        {
-                            ProtectCreatedAncestors([child]);
-                            ProtectCreatedAncestors([root]);
-                            if (expectedParent is not null) ProtectCreatedAncestors([expectedParent]);
-                            return false;
-                        }
-                    }
-                    else if (!IsCurrentComponentOwnedNode(child))
-                    {
-                        bool expectedToggleCaption = child is UiText textNode &&
-                            rollbackToggleCaptionParents!.TryGetValue(textNode, out UiElement? expectedParent) &&
-                            ReferenceEquals(expectedParent, node);
-                        if (!expectedToggleCaption)
-                        {
-                            ProtectCreatedAncestors([child]);
-                            ProtectCreatedAncestors([root]);
-                            return false;
-                        }
-                    }
-                    pending.Push(child);
-                }
-            }
-            foreach (UiNode node in visited)
-                if (rollbackExpectedChildren!.TryGetValue(node, out List<UiNode>? expectedChildren))
-                    foreach (UiNode expectedChild in expectedChildren)
-                    {
-                        if (IsCapturedComponentNode(expectedChild)) continue;
-                        if (expectedChild.IsDisposed || expectedChild.OwnerThreadId.HasValue)
-                        {
-                            ProtectCreatedAncestors([expectedChild]);
-                            ProtectCreatedAncestors([root]);
-                            return false;
-                        }
-                        if (!(expectedChild.Parent is null && expectedChild.ParentLinkRevision == 0) &&
-                            (!visited.Contains(expectedChild) || !ReferenceEquals(expectedChild.Parent, node)))
-                        {
-                            ProtectCreatedAncestors([expectedChild]);
-                            ProtectCreatedAncestors([root]);
-                            return false;
-                        }
-                    }
-            return true;
-        }
-
-        void AddExpectedRollbackChild(UiNode parent, UiNode child)
-        {
-            if (!rollbackExpectedChildren!.TryGetValue(parent, out List<UiNode>? children))
-                rollbackExpectedChildren.Add(parent, children = []);
-            children.Add(child);
-        }
-
-        void RetireStagedRoots(IEnumerable<UiNode> roots, HashSet<UiNode> attempted, List<Exception> failures)
-        {
-            foreach (UiNode root in roots)
-            {
-                if (attempted.Contains(root) || skipDispose.Contains(root) || root.IsDisposed) continue;
-                bool safe;
-                try { safe = IsSafeStagedRoot(root); }
-                catch (Exception error)
-                {
-                    ProtectCreatedAncestors([root]);
-                    failures.Add(error);
-                    continue;
-                }
-                if (!safe || skipDispose.Contains(root) || !attempted.Add(root)) continue;
-                try { root.Dispose(); }
-                catch (Exception error) { failures.Add(error); }
-            }
-            RetireDetachedComponentNodes(attempted, failures);
-        }
-
-        void RetireDetachedComponentNodes(HashSet<UiNode> attempted, List<Exception> failures)
-        {
-            if (componentNodes is null) return;
-            bool found;
-            do
-            {
-                found = false;
-                foreach (UiNode node in componentNodes)
-                {
-                    if (attempted.Contains(node) || skipDispose.Contains(node)) continue;
-                    try
-                    {
-                        if (node.IsDisposed || node.OwnerThreadId.HasValue || node.Parent is not null ||
-                            !IsCurrentComponentOwnedNode(node)) continue;
-                        attempted.Add(node);
-                        found = true;
-                        try { node.Dispose(); }
-                        catch (Exception error) { failures.Add(error); }
-                    }
-                    catch (Exception error)
-                    {
-                        skipDispose.Add(node);
-                        failures.Add(error);
-                    }
-                }
-            } while (found);
-        }
-
-        void ProtectCapturedScrollPanelBranches()
-        {
-            foreach (ScrollPanel? panel in capturedScrollPanels)
-            {
-                if (panel is null) continue;
-                ProtectCreatedAncestors([panel]);
-            }
-            foreach (ScrollPanel.CompiledCapture capture in scrollPanelParts)
-            {
-                foreach (UiNode? part in new UiNode?[]
-                    { capture.Content, capture.Viewport, capture.VerticalScrollBar, capture.HorizontalScrollBar, capture.Wrapper })
-                    if (part is not null) ProtectCreatedAncestors([part]);
-            }
-        }
-
-        void ProtectToggleBranches(bool forceProtect = false)
-        {
-            for (int i = 0; i < originalToggleButtons.Length; i++)
-            {
-                ToggleButton? toggleButton = originalToggleButtons[i];
-                if (toggleButton is null) continue;
-                bool safe = false;
-                try
-                {
-                    safe = toggleButton.IsDisposed || HasExpectedToggleOwnership(i, toggleButton) &&
-                        toggleButton.InternalChildren.All(child => createdSet.Contains(child) && ReferenceEquals(child.Parent, toggleButton));
-                }
-                catch { }
-                if (safe && !forceProtect) continue;
-                ProtectCreatedAncestors([toggleButton]);
-                UiElement? expectedParent = expectedToggleParents[i];
-                try { expectedParent ??= ExpectedParent(i); }
-                catch { }
-                if (expectedParent is not null) ProtectCreatedAncestors([expectedParent]);
-            }
-        }
-
-        bool AllToggleOwnershipMatches(List<Exception> failures)
-        {
-            if (toggleOwnershipUnsafe) return false;
-            bool matches = true;
-            for (var i = 0; i < created.Length; i++)
-            {
-                if (description.Nodes[i].Kind != "togglebutton") continue;
-                ToggleButton? toggleButton = originalToggleButtons[i] ?? created[i] as ToggleButton;
-                if (toggleButton is null) continue;
-                try
-                {
-                    if (toggleButton.IsDisposed || HasExpectedToggleOwnership(i, toggleButton)) continue;
-                    matches = false;
-                    toggleOwnershipUnsafe = true;
-                    failures.Add(new InvalidOperationException(
-                        "A ToggleButton no longer has its expected physical parent; recursive UI cleanup was skipped to preserve ownership."));
-                }
-                catch (Exception error)
-                {
-                    matches = false;
-                    toggleOwnershipUnsafe = true;
-                    failures.Add(error);
-                }
-            }
-            return matches;
-        }
-
-        bool HasExpectedToggleOwnership(int nodeIndex, ToggleButton toggleButton) =>
-            toggleButton.IsDisposed || (!toggleButton.OwnerThreadId.HasValue &&
-                ReferenceEquals(toggleButton.Parent, expectedToggleParents[nodeIndex]));
     }
 
     internal static Dictionary<string, EventHandler> SnapshotEventHandlers(

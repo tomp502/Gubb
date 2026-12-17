@@ -829,20 +829,6 @@ public class NumericUpDown : UiElement
             throw new InvalidOperationException("The compiled NumericUpDown changed after initialisation.");
     }
 
-    internal void CleanupFailedCompiledInitialisation()
-    {
-        if (_disposedParts) return;
-        ClearInputPartCapture();
-        DetachSpinnerHandlers();
-        OwnerValueChanged = null; _valueChanged = null; _commitRejected = null; _compiledValues.Clear(); _compiledStates.Clear(); _pendingCompiled = false;
-        _disposedParts = true;
-        if (ReferenceEquals(_incrementButton.CollectionOwner, this)) _incrementButton.CollectionOwner = null;
-        if (ReferenceEquals(_decrementButton.CollectionOwner, this)) _decrementButton.CollectionOwner = null;
-        UiElement.DisposeOwnedPart(this, _editor);
-        UiElement.DisposeOwnedPart(this, _incrementButton);
-        UiElement.DisposeOwnedPart(this, _decrementButton);
-    }
-
     internal override void OnEnabledChanged(bool previous, bool current)
     {
         if (!current) _numericRepeatPress?.RetireFromOwner();

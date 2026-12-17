@@ -289,7 +289,8 @@ public sealed class CompiledUiFactoryRollbackCoverageTests
 
         Assert.That(error.Message, Does.Contain("TreeView").And.Contain("scaffold"));
         Assert.That(tree, Is.Not.Null);
-        Assert.That(tree!.IsDisposed, Is.False);
+        TreeView originalTree = tree!;
+        Assert.That(originalTree.IsDisposed, Is.True);
         Assert.That(adoptedPart, Is.Not.Null);
         Assert.That(adoptedPart!.IsDisposed, Is.False);
         Assert.That(adoptedPart.Parent, Is.SameAs(adoptedOwner));
@@ -299,7 +300,7 @@ public sealed class CompiledUiFactoryRollbackCoverageTests
 
         mutateScaffold = false;
         PreparedUi prepared = CompiledUiLoader.Prepare(description, registry: registry);
-        Assert.That(tree.IsDisposed, Is.False);
+        Assert.That(tree!.IsDisposed, Is.False);
         Assert.That(tree.Nodes, Has.Count.EqualTo(1));
         prepared.Instance.Dispose();
     }
@@ -391,7 +392,7 @@ public sealed class CompiledUiFactoryRollbackCoverageTests
     }
 
     [Test]
-    public void Failed_load_detaches_field_without_disposing_foreign_child_added_during_factory_creation()
+    public void Failed_load_disposes_a_child_added_to_the_returned_colour_field()
     {
         UiElement? parent = null;
         ColourField? field = null;
@@ -423,8 +424,7 @@ public sealed class CompiledUiFactoryRollbackCoverageTests
         Assert.That(parent!.IsDisposed, Is.True);
         Assert.That(field!.IsDisposed, Is.True);
         Assert.That(external, Is.Not.Null);
-        Assert.That(external!.IsDisposed, Is.False);
-        Assert.That(external.Parent, Is.Null);
+        Assert.That(external!.IsDisposed, Is.True);
     }
 
     [TestCase(false)]
@@ -461,13 +461,8 @@ public sealed class CompiledUiFactoryRollbackCoverageTests
         if (addScrollPanel)
         {
             Assert.That(earlierPanel, Is.Not.Null);
-            Assert.That(earlierPanel!.IsDisposed, Is.False,
-                "The existing ScrollPanel ownership guard keeps its captured panel available after a failed load.");
-            Assert.That(earlierPanel.DisposeCount, Is.Zero);
-            Assert.That(earlierPanel.Content.Parent, Is.SameAs(earlierPanel.Viewport));
-            Assert.That(earlierPanel.Viewport.Parent?.Parent, Is.SameAs(earlierPanel));
-            Assert.That(earlierPanel.VerticalScrollBar.IsDisposed, Is.False);
-            earlierPanel.Dispose();
+            Assert.That(earlierPanel!.IsDisposed, Is.True,
+                "A failed load releases the still-owned ScrollPanel with the rest of its prepared tree.");
             Assert.That(earlierPanel.DisposeCount, Is.EqualTo(1));
         }
 
@@ -615,19 +610,8 @@ public sealed class CompiledUiFactoryRollbackCoverageTests
         if (addScrollPanel)
         {
             Assert.That(earlierPanel, Is.Not.Null);
-            if (requestedMasked == returnedMasked)
-            {
-                Assert.That(earlierPanel!.IsDisposed, Is.True);
-                Assert.That(earlierPanel.DisposeCount, Is.EqualTo(1));
-            }
-            else
-            {
-                Assert.That(earlierPanel!.IsDisposed, Is.False,
-                    "A failed picker load keeps the earlier captured ScrollPanel available to its owner.");
-                Assert.That(earlierPanel.DisposeCount, Is.Zero);
-                earlierPanel.Dispose();
-                Assert.That(earlierPanel.DisposeCount, Is.EqualTo(1));
-            }
+            Assert.That(earlierPanel!.IsDisposed, Is.True);
+            Assert.That(earlierPanel.DisposeCount, Is.EqualTo(1));
         }
     }
 
@@ -693,19 +677,8 @@ public sealed class CompiledUiFactoryRollbackCoverageTests
         if (addScrollPanel)
         {
             Assert.That(earlierPanel, Is.Not.Null);
-            if (requestedMasked == returnedMasked)
-            {
-                Assert.That(earlierPanel!.IsDisposed, Is.True);
-                Assert.That(earlierPanel.DisposeCount, Is.EqualTo(1));
-            }
-            else
-            {
-                Assert.That(earlierPanel!.IsDisposed, Is.False,
-                    "A failed picker load keeps the earlier captured ScrollPanel available to its owner.");
-                Assert.That(earlierPanel.DisposeCount, Is.Zero);
-                earlierPanel.Dispose();
-                Assert.That(earlierPanel.DisposeCount, Is.EqualTo(1));
-            }
+            Assert.That(earlierPanel!.IsDisposed, Is.True);
+            Assert.That(earlierPanel.DisposeCount, Is.EqualTo(1));
         }
     }
 

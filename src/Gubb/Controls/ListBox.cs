@@ -2247,10 +2247,11 @@ public partial class ListBox : UiElement
         ClearPointerSelectionToken();
         CompletedPointerClick = null;
         foreach (ListItem item in _items) item.RawListBox = null;
-        foreach (Button row in _rows.Values.ToArray()) if (!row.IsDisposed) row.Dispose();
+        foreach (Button row in _rows.Values.ToArray())
+            if (!row.IsDisposed && !row.OwnerThreadId.HasValue && row.Parent is null) row.Dispose();
         _rows.Clear(); _items.Clear(); _selectedItem = null; _selectedItems = []; _selectionAnchor = null; _focusedItem = null;
         _compiledSeedItems = null; _compiledSeedRows = null;
-        if (!_emptyRow.IsDisposed && (!_compiledFailureCleanup || IsCompiledScaffoldAttachment(_emptyRow))) _emptyRow.Dispose();
+        if (!_emptyRow.IsDisposed && !_emptyRow.OwnerThreadId.HasValue && _emptyRow.Parent is null) _emptyRow.Dispose();
         base.ReleaseOwnedResources();
     }
 
