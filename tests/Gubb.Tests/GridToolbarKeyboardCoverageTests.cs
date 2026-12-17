@@ -130,7 +130,7 @@ public sealed class GridToolbarKeyboardCoverageTests
         Focus(coordinator, editor!);
         editor!.Text = "invalid";
 
-        Assert.That(coordinator.PropertyGridKeyPressed(EditorKey.Enter, repeat: false), Is.True);
+        Assert.That(coordinator.PriorityCommandKeyPressed(EditorKey.Enter, repeat: false), Is.True);
         Assert.That(coordinator.TestingFocusedControl, Is.SameAs(editor));
         Assert.That(item.DraftBinding!.Draft, Is.EqualTo("invalid"));
         Assert.That(item.DraftBinding.ValidationError, Is.EqualTo("Correct the value."));
@@ -138,14 +138,14 @@ public sealed class GridToolbarKeyboardCoverageTests
         Assert.That(valueChanges, Is.Zero);
 
         editor.Text = "accepted";
-        Assert.That(coordinator.PropertyGridKeyPressed(EditorKey.Enter, repeat: true), Is.True);
+        Assert.That(coordinator.PriorityCommandKeyPressed(EditorKey.Enter, repeat: true), Is.True);
         Assert.That(item.Value, Is.EqualTo("before"));
-        Assert.That(coordinator.PropertyGridKeyPressed(EditorKey.Enter, repeat: false), Is.True);
+        Assert.That(coordinator.PriorityCommandKeyPressed(EditorKey.Enter, repeat: false), Is.True);
         Assert.That(item.Value, Is.EqualTo("accepted"));
         Assert.That(valueChanges, Is.EqualTo(1));
 
         editor.Text = "cancel me";
-        Assert.That(coordinator.PropertyGridKeyPressed(EditorKey.Escape, repeat: false), Is.True);
+        Assert.That(coordinator.PriorityCommandKeyPressed(EditorKey.Escape, repeat: false), Is.True);
         Assert.That(item.Value, Is.EqualTo("accepted"));
         Assert.That(item.DraftBinding.Draft, Is.EqualTo("accepted"));
         Assert.That(item.DraftBinding.IsDirty, Is.False);
@@ -184,14 +184,14 @@ public sealed class GridToolbarKeyboardCoverageTests
         stagedEditor!.Text = "uncommitted";
 
         Assert.That(coordinator.SetKeyboardTarget(immediateEditor!), Is.True);
-        Assert.That(coordinator.PropertyGridKeyPressed(EditorKey.Enter, repeat: false), Is.False);
+        Assert.That(coordinator.PriorityCommandKeyPressed(EditorKey.Enter, repeat: false), Is.False);
         Assert.That(binding.Draft, Is.EqualTo("uncommitted"));
         Assert.That(staged.Value, Is.EqualTo("before"));
         Assert.That(valueChanges, Is.Zero);
 
         Focus(coordinator, stagedEditor);
         staged.IsReadOnly = true;
-        Assert.That(coordinator.PropertyGridKeyPressed(EditorKey.Enter, repeat: false), Is.False);
+        Assert.That(coordinator.PriorityCommandKeyPressed(EditorKey.Enter, repeat: false), Is.False);
         Assert.That(binding.Draft, Is.EqualTo("before"));
         Assert.That(staged.Value, Is.EqualTo("before"));
         staged.IsReadOnly = false;
@@ -202,7 +202,7 @@ public sealed class GridToolbarKeyboardCoverageTests
         double sliderY = sliderBounds.Y + sliderBounds.Height / 2;
         Assert.That(coordinator.PointerPressed(sliderX, sliderY), Is.True);
         Assert.That(coordinator.HasSliderMouseInteraction, Is.True);
-        Assert.That(coordinator.PropertyGridKeyPressed(EditorKey.Enter, repeat: false), Is.False);
+        Assert.That(coordinator.PriorityCommandKeyPressed(EditorKey.Enter, repeat: false), Is.False);
         Assert.That(staged.Value, Is.EqualTo("before"));
         Assert.That(binding.Draft, Is.EqualTo("uncommitted"));
         coordinator.PointerReleased(sliderX, sliderY);
@@ -210,19 +210,19 @@ public sealed class GridToolbarKeyboardCoverageTests
 
         Focus(coordinator, stagedEditor);
         grid.IsEnabled = false;
-        Assert.That(coordinator.PropertyGridKeyPressed(EditorKey.Enter, repeat: false), Is.False);
+        Assert.That(coordinator.PriorityCommandKeyPressed(EditorKey.Enter, repeat: false), Is.False);
         Assert.That(binding.Draft, Is.EqualTo("uncommitted"));
         Assert.That(staged.Value, Is.EqualTo("before"));
         grid.IsEnabled = true;
 
         Assert.That(coordinator.SetKeyboardTarget(other), Is.True);
-        Assert.That(coordinator.PropertyGridKeyPressed(EditorKey.Enter, repeat: false), Is.False);
+        Assert.That(coordinator.PriorityCommandKeyPressed(EditorKey.Enter, repeat: false), Is.False);
         Assert.That(binding.Draft, Is.EqualTo("uncommitted"));
 
         Focus(coordinator, stagedEditor);
         Assert.That(grid.ReplaceItems([immediate]), Is.True);
         Assert.That(staged.DraftBinding, Is.Null);
-        Assert.That(coordinator.PropertyGridKeyPressed(EditorKey.Enter, repeat: false), Is.False);
+        Assert.That(coordinator.PriorityCommandKeyPressed(EditorKey.Enter, repeat: false), Is.False);
         Assert.That(staged.Value, Is.EqualTo("before"));
         Assert.That(valueChanges, Is.Zero);
     }

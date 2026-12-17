@@ -1366,10 +1366,6 @@ internal sealed class ControlCoordinator : IDisposable
     internal bool IsCalendarPendingFocusTargetEligible(Button target) => !_disposed && !target.IsDisposed &&
         IsInRoot(target) && ContainsCurrentControl(target) && IsEnabled(target) && HasPlacement(target);
 
-    internal void SetCalendarFocusedControl(Control target) => SetFocusedControl(target);
-
-    internal void EnsureCalendarCurrent() => EnsureCurrent();
-
     internal void InvalidatePendingEditorClipboardRead()
     {
         VerifyOwnerThread();
@@ -2125,7 +2121,6 @@ internal sealed class ControlCoordinator : IDisposable
     }
 
     internal bool IsEnabledDataGrid(DataGrid grid) => IsEnabled(grid);
-    internal void RequestDataGridUpdate() => _changed();
     internal void RevealDataGridFocusTarget(Control target, long attachmentVersion, bool requireFocused) =>
         RevealFocusedControl(target, attachmentVersion, requireFocused);
 
@@ -2162,7 +2157,6 @@ internal sealed class ControlCoordinator : IDisposable
     }
 
     internal bool InputOwnerIsNone => _inputOwner == InputOwner.None;
-    internal void EnsureDataGridCurrent() => EnsureCurrent();
     private bool IsOwnedInputOwnerEnabled(UiElement owner) => owner is Control control
         ? IsEnabled(control)
         : !owner.IsDisposed && owner.IsEnabled;
@@ -2183,8 +2177,6 @@ internal sealed class ControlCoordinator : IDisposable
         return editor.HandlePriorityCommandKey(editor, key, repeat, shift, control, alt, super);
     }
 
-    internal bool PropertyGridKeyPressed(EditorKey key, bool repeat, bool shift = false, bool control = false,
-        bool alt = false, bool super = false) => PriorityCommandKeyPressed(key, repeat, shift, control, alt, super);
     internal bool HasTypeAheadFocus
     {
         get
@@ -6113,7 +6105,6 @@ internal sealed class ControlCoordinator : IDisposable
     internal void NotifyNumericRepeatChanged(NumericRepeatPress press, bool schedule) =>
         _numericRepeatChanged?.Invoke(press, schedule);
 
-    internal bool RunNumericRepeatTick(NumericRepeatPress press) => press.Owner.RunNumericRepeatTick(press);
 
     // The owner keeps the operation receipt; the root grants only its current
     // physical-input, focus and committed-placement facts.
@@ -9936,13 +9927,6 @@ internal sealed class ControlCoordinator : IDisposable
 
     private bool IsEnabled(DataGrid grid) => !grid.IsDisposed && grid.IsEnabled && IsInRoot(grid) &&
         ContainsCurrentElement(grid);
-
-    private static DataGrid? FindDataGridScrollOwner(UiElement element)
-    {
-        for (UiNode? current = element.Parent; current is not null; current = current.Parent)
-            if (current is DataGrid grid) return grid;
-        return null;
-    }
 
     private bool IsCurrent(Control control) => IsCurrent(control, _activeAttachmentVersion);
 

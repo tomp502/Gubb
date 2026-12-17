@@ -490,7 +490,6 @@ public class Button : Control
 
     internal bool IsMenuBarHeaderRole { get { VerifyOwnerThread(); return _menuBarHeaderRole; } }
     internal bool IsMenuBarHeaderOpen { get { VerifyOwnerThread(); return _menuBarHeaderOpen; } }
-    internal bool IsMenuBarHeaderPreRegistered { get { VerifyOwnerThread(); return _menuBarHeaderRole; } }
 
     internal override bool HasFrameworkSelectorClass(string className)
     {
