@@ -107,13 +107,16 @@ public class LinkLabel : Control
         return true;
     }
 
+    internal bool HasOriginalTextChildStructureForCompiledLoading() =>
+        !_text.IsDisposed && _text.OwnerThreadId is null && ReferenceEquals(_text.Parent, this) &&
+        _text.InternalChildren.Count == 0 && InternalChildren.Count == 1 && ReferenceEquals(InternalChildren[0], _text);
+
     internal UiText? OriginalTextChildForCompiledLoading() =>
         !IsDisposed && OwnerThreadId is null && Parent is null && Id is null && Classes.Count == 1 && HasClass("gubb-link") && Tag == "linklabel" &&
         IsEnabled && IsTabStop && !ForceDrawWhenOffscreen && !IsPressed && _inputEligibilityRevision == 0 &&
         HasPristineInputPressState && _inputPressEligibilityRevision == 0 &&
         !IsHovered && !IsActive && !IsFocused && _click is null &&
-        !_text.IsDisposed && _text.Text.Length == 0 && _text.OwnerThreadId is null && ReferenceEquals(_text.Parent, this) &&
-        _text.InternalChildren.Count == 0 && InternalChildren.Count == 1 && ReferenceEquals(InternalChildren[0], _text)
+        _text.Text.Length == 0 && HasOriginalTextChildStructureForCompiledLoading()
             ? _text : null;
 
     internal bool CompiledTextAndOriginalChildMatch(UiText originalText, string expectedText) =>

@@ -1724,13 +1724,15 @@ public static class CompiledUiLoader
             if (kindKey == "linklabel" && (candidate is not LinkLabel linkLabel || !kind.Matches(candidate) ||
                 linkLabel.OriginalTextChildForCompiledLoading() is null))
             {
-                if (!hasCapturedScrollPanel) candidate.Dispose();
+                TryDisposeRejectedFactoryReturn(candidate, () => candidate is LinkLabel returnedLinkLabel &&
+                    returnedLinkLabel.HasOriginalTextChildStructureForCompiledLoading());
                 throw new InvalidOperationException("The reserved 'linklabel' kind must create a fresh LinkLabel with its original empty text child and default interaction state.");
             }
             if (kindKey == "image" && (candidate is not Image image || !kind.Matches(candidate) ||
                 image.Source is not null || candidate.InternalChildren.Count != 0))
             {
-                if (!hasCapturedScrollPanel) candidate.Dispose();
+                TryDisposeRejectedFactoryReturn(candidate, () => candidate is Image returnedImage &&
+                    returnedImage.InternalChildren.Count == 0);
                 throw new InvalidOperationException("The reserved 'image' kind must create a fresh empty Image with no source or authored children.");
             }
             if (!kind.Matches(candidate) || kindKey == "tabview" && (candidate is not TabView tabView || !tabView.IsPendingCompiledLoad) ||
