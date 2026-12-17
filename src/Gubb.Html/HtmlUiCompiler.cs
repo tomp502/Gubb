@@ -403,10 +403,10 @@ public static class HtmlUiCompiler
                     string kind = element.Name switch
                     {
                         "label" or "h1" or "h2" or "h3" or "h4" or "h5" or "h6" when name == "data-gubb-bind-text" => "label",
-                        "input" when Get(element, "type", "").Equals("text", StringComparison.OrdinalIgnoreCase) && name == "data-gubb-bind-value" => "textbox",
-                        "input" when Get(element, "type", "").Equals("password", StringComparison.OrdinalIgnoreCase) && name == "data-gubb-bind-value" => "textbox",
-                        "input" when Get(element, "type", "").Equals("checkbox", StringComparison.OrdinalIgnoreCase) && name == "data-gubb-bind-checked" => "checkbox",
-                        "input" when Get(element, "type", "").Equals("range", StringComparison.OrdinalIgnoreCase) && name == "data-gubb-bind-value" => "slider",
+                        "input" when InputType(element).Equals("text", StringComparison.OrdinalIgnoreCase) && name == "data-gubb-bind-value" => "textbox",
+                        "input" when InputType(element).Equals("password", StringComparison.OrdinalIgnoreCase) && name == "data-gubb-bind-value" => "textbox",
+                        "input" when InputType(element).Equals("checkbox", StringComparison.OrdinalIgnoreCase) && name == "data-gubb-bind-checked" => "checkbox",
+                        "input" when InputType(element).Equals("range", StringComparison.OrdinalIgnoreCase) && name == "data-gubb-bind-value" => "slider",
                         "textarea" when name == "data-gubb-bind-value" => "textarea",
                         "div" when element.Attributes.TryGetValue("data-gubb-datepicker", out Attribute? marker) && marker.Value == "true" && name == "data-gubb-bind-value" => "datepicker",
                         _ => ""
@@ -913,15 +913,15 @@ public static class HtmlUiCompiler
             if (depth >= MaxDepth) Fail(e.Offset, "Nesting exceeds 32 elements.");
             if (nodes.Count >= MaxNodes) Fail(e.Offset, "The document exceeds 512 elements.");
             string tag = e.Name;
-            if (tag == "input" && !e.Attributes.ContainsKey("type")) Fail(e.Offset, "input requires type=\"text\", type=\"password\", type=\"range\", type=\"button\", type=\"checkbox\", or type=\"radio\".");
             if (tag == "button" && e.Attributes.TryGetValue("type", out var buttonTypeAttribute) &&
                 !string.Equals(buttonTypeAttribute.Value, "button", StringComparison.OrdinalIgnoreCase))
                 Fail(buttonTypeAttribute.Offset, "Only <button type=\"button\"> is supported; submit and reset buttons are not supported.");
-            bool rangeInput = tag == "input" && Get(e, "type", "").Equals("range", StringComparison.OrdinalIgnoreCase);
-            bool buttonInput = tag == "input" && Get(e, "type", "").Equals("button", StringComparison.OrdinalIgnoreCase);
-            bool checkboxInput = tag == "input" && Get(e, "type", "").Equals("checkbox", StringComparison.OrdinalIgnoreCase);
-            bool radioInput = tag == "input" && Get(e, "type", "").Equals("radio", StringComparison.OrdinalIgnoreCase);
-            bool passwordInput = tag == "input" && Get(e, "type", "").Equals("password", StringComparison.OrdinalIgnoreCase);
+            string inputType = InputType(e);
+            bool rangeInput = tag == "input" && inputType.Equals("range", StringComparison.OrdinalIgnoreCase);
+            bool buttonInput = tag == "input" && inputType.Equals("button", StringComparison.OrdinalIgnoreCase);
+            bool checkboxInput = tag == "input" && inputType.Equals("checkbox", StringComparison.OrdinalIgnoreCase);
+            bool radioInput = tag == "input" && inputType.Equals("radio", StringComparison.OrdinalIgnoreCase);
+            bool passwordInput = tag == "input" && inputType.Equals("password", StringComparison.OrdinalIgnoreCase);
             string? radioGroupKey = null;
             if (radioInput)
             {
@@ -1503,7 +1503,8 @@ public static class HtmlUiCompiler
                         Fail(highlightPaletteAttribute.Offset, "data-gubb-highlight-palette must be exactly \"theme\", \"light\", or \"dark\".");
                 }
             }
-            if (tag == "input" && !rangeInput && !buttonInput && !checkboxInput && !radioInput && !passwordInput && !Get(e, "type", "").Equals("text", StringComparison.OrdinalIgnoreCase)) Fail(e.Attributes["type"].Offset, "Only input type=text, type=password, type=range, type=button, type=checkbox, or type=radio is supported.");
+            if (tag == "input" && !rangeInput && !buttonInput && !checkboxInput && !radioInput && !passwordInput && !inputType.Equals("text", StringComparison.OrdinalIgnoreCase))
+                Fail(e.Attributes["type"].Offset, "Only input type=text, type=password, type=range, type=button, type=checkbox, or type=radio is supported.");
             bool isDisabled = e.Attributes.TryGetValue("disabled", out var disabledAttribute);
             if (isDisabled && disabledAttribute!.Value.Length != 0 && !EqualsAsciiIgnoreCase(disabledAttribute.Value, "disabled"))
                 Fail(disabledAttribute.Offset, "disabled must be bare, empty, or exactly \"disabled\".");
@@ -2515,6 +2516,7 @@ public static class HtmlUiCompiler
         static bool IsTechnicalPhrasingTag(string name) => name is "span" or "code" or "kbd" or "samp" or "br";
 
         string Get(Element e, string key, string fallback) => e.Attributes.TryGetValue(key, out var item) ? item.Value : fallback;
+        string InputType(Element e) => Get(e, "type", "text");
         string? GetNullable(Element e, string key) => e.Attributes.TryGetValue(key, out var item) ? item.Value : null;
         string? GetRawNullable(Element e, string key) => e.Attributes.TryGetValue(key, out var item) ? item.RawValue : null;
         string Required(Element e, string key)
