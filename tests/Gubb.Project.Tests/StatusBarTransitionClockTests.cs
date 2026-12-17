@@ -2111,11 +2111,17 @@ public sealed class StatusBarTransitionClockTests
         double openingRight = visibleClose is { } close ? Math.Max(visibleHeader.Right, close.Right) : visibleHeader.Right;
         double openingSampleX = visibleHeader.X + visibleHeader.Width / 2;
         double borderSampleY = pageBounds.Y + 2;
-        double intactBorderX = pageBounds.Right - 20;
+        double minimumBorderX = openingRight + 8;
+        double maximumBorderX = pageBounds.Right - 12 - 1;
+        Assert.That(maximumBorderX, Is.GreaterThan(minimumBorderX),
+            $"{label}: the measured page must leave a straight border segment beyond the selected opening and rounded corner.");
+        double intactBorderX = (minimumBorderX + maximumBorderX) / 2;
         Assert.That(openingSampleX, Is.GreaterThan(pageBounds.X + 12));
         Assert.That(openingSampleX, Is.LessThan(openingRight));
-        Assert.That(intactBorderX, Is.GreaterThan(openingRight + 8),
+        Assert.That(intactBorderX, Is.GreaterThan(minimumBorderX),
             $"{label}: the border sample must be beyond the selected title/close opening.");
+        Assert.That(intactBorderX, Is.LessThan(maximumBorderX),
+            $"{label}: the border sample must stay inside the rounded corner's straight segment.");
 
         UiGeometrySnapshot geometry = fixture.Window.CachedTestingGeometry
             ?? throw new InvalidOperationException("The tab seam has no completed window geometry.");
