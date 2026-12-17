@@ -1850,7 +1850,7 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
             if (rangeKey is RangeControlKey rangeAction && c.RouteFocusedRangeKey(
                 rangeAction, false, shiftDown, controlDown, altDown, superDown)) return;
             if (context.Keymap.IsEscape(key) && !shiftDown && !controlDown && !altDown && !superDown &&
-                (c.TabReorderEscapePressed() || c.OwnedPointerOperationEscapePressed())) return;
+                c.OwnedPointerOperationEscapePressed()) return;
             if (context.Keymap.IsEscape(key) && !shiftDown && !controlDown && !altDown && !superDown)
             {
                 if (ordinary?.TryHandleCancelButtonEscape(repeat: false) == true)

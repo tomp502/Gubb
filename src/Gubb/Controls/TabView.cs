@@ -281,10 +281,6 @@ public partial class TabView : UiElement
         _headerGesture is { } gesture && ReferenceEquals(gesture.Header, button) &&
         _reorderPress is { Dragged: true } press && ReferenceEquals(press.Header, button) &&
         ReferenceEquals(_transferTargetPress, press) ? _transferTarget : null;
-    internal bool HandleOwnedHeaderEscape(ControlCoordinator root, Button button) =>
-        _headerGesture is { } gesture && ReferenceEquals(gesture.Header, button) &&
-        _reorderPress is not null && root.IsCurrentOwnedControlInput(this, gesture, button, gesture.HeaderAttachment) &&
-        HandleReorderEscape(root);
     internal override bool TryGetOwnedPartInputEnabled(Control part, ControlCoordinator root, out bool enabled)
     {
         enabled = false;
@@ -1406,6 +1402,10 @@ public partial class TabView : UiElement
         RememberFocusedHeader(header, header is null || replace);
     }
     internal HeaderSelectionRequest? PendingHeaderReveal => _pendingHeaderReveal;
+    internal override bool CancelPointerOperationForEscape(object token) =>
+        token is HeaderGesture gesture && !gesture.IsCloseButton && ReferenceEquals(gesture.Owner, this) &&
+        ReferenceEquals(_headerGesture, gesture) && IsCurrentHeaderGesture(gesture) &&
+        _reorderPress is { } press && ReferenceEquals(press.Header, gesture.Header);
     internal override bool CancelPointerOperationForCompetingInput(object token) =>
         token is HeaderGesture gesture && ReferenceEquals(gesture.Owner, this) &&
         _reorderPress is { } press && ReferenceEquals(press.Header, gesture.Header);
@@ -2498,13 +2498,6 @@ public partial class TabView : UiElement
     {
         if (ReferenceEquals(_transferTargetLink, link) &&
             RetireTransferTarget(_transferTargetPress, _transferTarget, link)) NotifyChanged(UiChangeKind.Paint);
-    }
-
-    internal bool HandleReorderEscape(ControlCoordinator coordinator)
-    {
-        if (_reorderPress is null) return false;
-        coordinator.CancelInput();
-        return true;
     }
 
     internal bool TryGetTransferDropTarget(ControlCoordinator coordinator, ReorderPress press, double x, double y,

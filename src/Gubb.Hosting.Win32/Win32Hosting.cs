@@ -2167,7 +2167,7 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                         if (!repeat)
                         {
                             bool handled = false;
-                            _window.HandleInput(c => handled = c.TabReorderEscapePressed() || c.OwnedPointerOperationEscapePressed());
+                            _window.HandleInput(c => handled = c.OwnedPointerOperationEscapePressed());
                             if (handled) return 0;
                         }
                         if (ordinary?.TryHandleCancelButtonEscape(repeat) == true) return 0;

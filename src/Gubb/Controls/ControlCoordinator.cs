@@ -5392,13 +5392,25 @@ internal sealed class ControlCoordinator : IDisposable
 
     internal bool OwnedPointerOperationEscapePressed()
     {
+        VerifyOwnerThread(); ThrowIfDisposed();
+        if (_inputOwner == InputOwner.Mouse && _activeInputPressIdentity is long pressIdentity &&
+            _activeControl is Button button && ReferenceEquals(_activeButton, button) &&
+            _activePhysicalPointerOwner is { } buttonOwner && _activePhysicalPointerToken is { } buttonToken &&
+            CanContinueOwnedInputPress(button, pressIdentity) &&
+            IsCurrentOwnedControlInput(buttonOwner, buttonToken, button, _activeAttachmentVersion) &&
+            buttonOwner.CancelPointerOperationForEscape(buttonToken))
+        {
+            CancelInput();
+            return true;
+        }
         if (_dragDrop?.HasInputOperation == true)
         {
             _dragDrop.Cancel(DragCompletionReason.Escape);
             return true;
         }
-        VerifyOwnerThread(); ThrowIfDisposed(); EnsureCurrent();
-        if (_inputOwner != InputOwner.Mouse || _activePhysicalPointerOwner is not { } owner ||
+        EnsureCurrent();
+        if (_inputOwner != InputOwner.Mouse || _activeInputPressIdentity is not null || _activeButton is not null ||
+            _activePhysicalPointerOwner is not { } owner ||
             _activePhysicalPointerToken is not { } token || !owner.CancelPointerOperationForEscape(token)) return false;
         CancelInput();
         return true;
@@ -8651,13 +8663,6 @@ internal sealed class ControlCoordinator : IDisposable
 
     internal bool IsTabViewTransferEndpointEligible(UiNode node) => !_disposed && !node.IsDisposed &&
         node.OwnerThreadId == _ownerThreadId && IsInRoot(node) && TypeAheadAncestorsEligible(node);
-
-    internal bool TabReorderEscapePressed()
-    {
-        VerifyOwnerThread(); ThrowIfDisposed();
-        return _activeControl is Button button && button.GetOwnedButtonPressOwner() is TabView owner &&
-            owner.HandleOwnedHeaderEscape(this, button);
-    }
 
     private static bool NotifyFocusTargetChanged(UiElement? previousOwner, UiElement? nextOwner,
         Control? target, bool replace, Func<bool> current)
