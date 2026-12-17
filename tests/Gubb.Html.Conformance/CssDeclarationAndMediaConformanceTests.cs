@@ -58,6 +58,66 @@ public sealed class CssDeclarationAndMediaConformanceTests
             "<style>#target { background-image: linear-gradient(to right, #000000 0%, #ffffff 100%); }</style><div><div id=\"target\"></div></div>"));
     }
 
+    [Test]
+    public void Background_none_clears_both_typed_values_after_codec_round_trip()
+    {
+        CompiledUiDescription compiled = RoundTrip(HtmlUiCompiler.Compile(
+            $"<style>#target {{ background-color: #123456; background-image: {Gradient}; background: none; }}</style><div><div id=\"target\"></div></div>"));
+        using ResolvedStyle style = Resolve(compiled);
+
+        Assert.That(style.Resolver.GetEffective(style.Target, StyleProperties.BackgroundColor),
+            Is.EqualTo(new RgbaColor(0, 0, 0, 0)));
+        Assert.That(style.Resolver.GetEffective(style.Target, StyleProperties.BackgroundImage), Is.Null);
+        Assert.That(style.Root.StyleDiagnostics, Is.Empty);
+    }
+
+    [Test]
+    public void Variable_background_gradient_keeps_independent_colour_and_stronger_image_winners()
+    {
+        const string independentGradient = "linear-gradient(to bottom, #112233 0%, #445566 100%)";
+        const string substitutedGradient = "linear-gradient(to bottom, #abcdef 0%, #fedcba 100%)";
+        CompiledUiDescription compiled = RoundTrip(HtmlUiCompiler.Compile(
+            $"<style>#target {{ background-image: {independentGradient} !important; --paint: {substitutedGradient}; background: var(--paint); background-color: #ff0000; }}</style><div><div id=\"target\"></div></div>"));
+        using ResolvedStyle style = Resolve(compiled);
+
+        Assert.That(style.Resolver.GetEffective(style.Target, StyleProperties.BackgroundColor),
+            Is.EqualTo(new RgbaColor(255, 0, 0, 255)), "The later independent colour declaration must win.");
+        Assert.That(style.Resolver.GetEffective(style.Target, StyleProperties.BackgroundImage)?.Stops,
+            Is.EqualTo(new[]
+            {
+                new CssGradientStop(0, new RgbColor(0x11, 0x22, 0x33)),
+                new CssGradientStop(1, new RgbColor(0x44, 0x55, 0x66))
+            }), "The stronger independent image declaration must survive the shorthand.");
+        Assert.That(style.Root.StyleDiagnostics, Is.Empty);
+
+        CompiledUiDescription substituted = RoundTrip(HtmlUiCompiler.Compile(
+            "<style>#target { --paint: linear-gradient(to bottom, #abcdef 0%, #fedcba 100%); background: var(--paint); background-color: #ff0000; }</style><div><div id=\"target\"></div></div>"));
+        using ResolvedStyle substitutedStyle = Resolve(substituted);
+        Assert.That(substitutedStyle.Resolver.GetEffective(substitutedStyle.Target, StyleProperties.BackgroundColor),
+            Is.EqualTo(new RgbaColor(255, 0, 0, 255)));
+        Assert.That(substitutedStyle.Resolver.GetEffective(substitutedStyle.Target, StyleProperties.BackgroundImage)?.Stops,
+            Is.EqualTo(new[]
+            {
+                new CssGradientStop(0, new RgbColor(0xab, 0xcd, 0xef)),
+                new CssGradientStop(1, new RgbColor(0xfe, 0xdc, 0xba))
+            }), "The image supplied through var() must be the effective image when no stronger image competes.");
+    }
+
+    [Test]
+    public void Invalid_variable_gradient_shorthand_does_not_restore_or_partially_apply_prior_winners()
+    {
+        CompiledUiDescription compiled = RoundTrip(HtmlUiCompiler.Compile(
+            $"<style>#target {{ background-color: #123456; background-image: {Gradient}; --bad: linear-gradient(to right, #ff0000 0%, #0000ff 100%); background: var(--bad); }}</style><div><div id=\"target\"></div></div>"));
+        using ResolvedStyle style = Resolve(compiled);
+
+        Assert.That(style.Resolver.GetEffective(style.Target, StyleProperties.BackgroundColor), Is.Null);
+        Assert.That(style.Resolver.GetEffective(style.Target, StyleProperties.BackgroundImage), Is.Null);
+        Assert.That(style.Root.StyleDiagnostics, Has.Some.Matches<StyleResolutionDiagnostic>(item => item is { PropertyName: "background" }));
+
+        Assert.Throws<HtmlCompilationException>(() => HtmlUiCompiler.Compile(
+            "<style>#target { background: linear-gradient(to right, #ff0000 0%, #0000ff 100%); }</style><div id=\"target\"></div>"));
+    }
+
     [TestCase("hsl(0 100% 50%)", 255, 0, 0)]
     [TestCase("hwb(120 0% 0%)", 0, 255, 0)]
     [TestCase("hwb(240 0% 0%)", 0, 0, 255)]
