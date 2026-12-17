@@ -68,8 +68,7 @@ public class Button : Control
     internal Action<Button, long, bool>? ClickDispatched { get; set; }
 
     internal readonly record struct MenuBarPressReceipt(long RegistrationId, long OperationSerial,
-        ControlCoordinator.MenuInputState Origin, ControlCoordinator.MenuInputState Current,
-        long FocusRevision, long InputRevision, long InteractionGeneration);
+        ControlCoordinator.MenuInputState Origin, ControlCoordinator.MenuInputState Current);
     internal enum MenuBarCancellationResult { NotRegisteredMenuPress, Retired, Superseded }
     private sealed record MenuBarCancellationContinuation(long OperationSerial, long RegistrationId,
         MenuBarPressReceipt Press, ControlCoordinator.MenuInputState CancellationAuthority);
@@ -124,7 +123,7 @@ public class Button : Control
             activated = default;
             return false;
         }
-        activated = new(admission.RegistrationId, admission.OperationSerial, admission.Origin, current, 0, 0, 0);
+        activated = new(admission.RegistrationId, admission.OperationSerial, admission.Origin, current);
         _menuBarPressReceipt = activated;
         return true;
     }
@@ -174,11 +173,7 @@ public class Button : Control
             : coordinator.SetActivePathGuarded(this, () => coordinator.IsMenuInputStateCurrent(activeState)) && Current();
         if (!activePathCurrent) return Fail();
         Press();
-        if (!Current() || !RecordMenuBarPressRevisions(receipt, coordinator.KeyboardFocusRevisionForOwner,
-            coordinator.InputRevisionForOwner, coordinator.InteractionGenerationForOwner, out MenuBarPressReceipt recorded)) return Fail();
-        if (!coordinator.IsMenuInputStateCurrent(activeState) || !IsCurrentMenuBarPress(recorded, activeState) ||
-            !coordinator.IsMenuBarHeaderEligible(this) ||
-            (toolbarCapture is { } activeToolbar && !activeToolbar.Owner.IsCurrentCapture(coordinator, activeToolbar))) return Fail();
+        if (!Current()) return Fail();
         return true;
     }
 
@@ -192,21 +187,6 @@ public class Button : Control
         else Release(activate: false);
         return coordinator.IsMenuInputStateCurrent(state) && IsCurrentMenuBarPress(receipt, state) &&
             HeaderEligible();
-    }
-
-    internal bool RecordMenuBarPressRevisions(MenuBarPressReceipt expected, long focusRevision,
-        long inputRevision, long interactionGeneration, out MenuBarPressReceipt recorded)
-    {
-        VerifyOwnerThread();
-        if (_menuBarPressReceipt != expected)
-        {
-            recorded = default;
-            return false;
-        }
-        recorded = expected with { FocusRevision = focusRevision, InputRevision = inputRevision,
-            InteractionGeneration = interactionGeneration };
-        _menuBarPressReceipt = recorded;
-        return true;
     }
 
     internal long BeginMenuBarSpaceActivation(long registrationId, long operationSerial)
@@ -691,7 +671,7 @@ public class Button : Control
             bool originalButtonAttached = RetiredPressCurrent();
             if (originalButtonAttached && releaseHit && x is double markerX && y is double markerY && OriginalOwnerCurrent())
                 checkMarkerReleased = owner.IsOwnedButtonCheckMarkerHit(this, identity, receipt,
-                    root.GetContentBounds(this), markerX, markerY);
+                    root, markerX, markerY);
 
             bool QueuePreparedRequest()
             {
@@ -849,14 +829,13 @@ public class Button : Control
         }
     }
 
-    private void UpdateInputPressCore(long identity, bool pressed, ControlCoordinator? root)
+    private void UpdateInputPressCore(long identity, bool pressed, ControlCoordinator root)
     {
         VerifyOwnerThread();
         if (!IsInputPressActive(identity) || !CanUpdateInputPress(identity)) return;
         if (pressed)
         {
-            if (root is null) Press();
-            else root.RunInputStateMutation(Press);
+            root.RunInputStateMutation(Press);
             if (IsInputPressActive(identity) && _ownedButtonPressIdentity == identity &&
                 _ownedButtonPressOwner is { } owner && _ownedButtonPressReceipt is { } receipt)
             {
@@ -865,7 +844,6 @@ public class Button : Control
                     owner.NotifyOwnedButtonPressStarted(this, identity, receipt);
             }
         }
-        else if (root is null) Release(activate: false);
         else root.RunInputStateMutation(() => Release(activate: false));
     }
 

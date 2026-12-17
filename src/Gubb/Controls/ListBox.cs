@@ -1006,9 +1006,11 @@ public partial class ListBox : UiElement
     internal override bool OwnsInputPart(Control part) => part is Button button && TryGetOwnedButton(button, out _, out _);
     internal override object? BeginOwnedButtonPress(Button button, long identity, OwnedButtonPressStart start)
     {
-        if (!TryGetOwnedButton(button, out _, out bool empty) || empty) return null;
+        if (!TryGetOwnedButton(button, out ListItem? item, out bool empty) || empty || item is null) return null;
         double x = start.X ?? 0, y = start.Y ?? 0;
-        bool toggleIntent = CheckBoxes && (start.Pointer ? start.CheckMarkerPressed : true);
+        bool toggleIntent = CheckBoxes && (!start.Pointer ||
+            start.X is double pointerX && start.Y is double pointerY && start.Coordinator is { } coordinator &&
+            CheckMarkerGeometry.Bounds(coordinator.GetContentBounds(button)).Contains(pointerX, pointerY));
         return BeginPointerCapture(identity, button, x, y, start.Pointer, start.Shift, start.Control,
             start.Unmodified, toggleIntent) ? _pointerCapture : null;
     }
@@ -1023,10 +1025,10 @@ public partial class ListBox : UiElement
             ? capture.CheckBoxes ? CaptureTypeAheadEligibility() : null
             : null;
     internal override bool IsOwnedButtonCheckMarkerHit(Button button, long identity, object receipt,
-        LogicalBounds contentBounds, double x, double y) =>
+        ControlCoordinator coordinator, double x, double y) =>
         receipt is PointerCapture original && original.PressIdentity == identity && ReferenceEquals(original.Row, button) &&
         original.Pointer && original.ToggleIntent && original.CheckBoxes &&
-        CheckMarkerGeometry.Bounds(contentBounds).Contains(x, y);
+        CheckMarkerGeometry.Bounds(coordinator.GetContentBounds(button)).Contains(x, y);
     internal override bool IsOwnedButtonPressCurrent(Button button, long identity, object receipt) =>
         receipt is PointerCapture original && original.PressIdentity == identity &&
         _pointerPressIdentity == identity && _pointerCapture is { } current && current.PressIdentity == identity &&

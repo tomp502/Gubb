@@ -3467,23 +3467,13 @@ internal sealed class ControlCoordinator : IDisposable
         Button? ownedButtonBeforeHover = hitBeforeHover as Button;
         UiElement? ownedButtonOwnerBeforeHover = ownedButtonBeforeHover?.GetOwnedButtonPressOwner();
         OwnedButtonPressStart ownedButtonAdmissionStart = new(true, x, y, shift && !alt && !super,
-            control && !alt && !super, !shift && !control && !alt && !super, false,
+            control && !alt && !super, !shift && !control && !alt && !super,
             null, _inputRevision, _keyboardFocusRevision, _interactionGeneration, _keyboardFocused, this,
             ownedButtonOwnerBeforeHover, shift, control, alt, super);
         OwnedButtonStartAdmission ownedButtonDecision = ownedButtonOwnerBeforeHover is null
             ? OwnedButtonStartAdmission.Accept()
             : ownedButtonOwnerBeforeHover.CaptureOwnedButtonStartAdmission(ownedButtonBeforeHover!, ownedButtonAdmissionStart);
-        bool OwnedButtonAdmissionCurrent()
-        {
-            if (ownedButtonOwnerBeforeHover is null) return true;
-            if (!ownedButtonDecision.Accepted) return false;
-            return ownedButtonDecision.Receipt switch
-            {
-                null => true,
-                OwnedButtonInputPressAdmission continuing => ReferenceEquals(continuing.Owner, ownedButtonOwnerBeforeHover),
-                object receipt => ownedButtonOwnerBeforeHover.IsOwnedButtonStartStateCurrent(ownedButtonBeforeHover!, receipt)
-            };
-        }
+        bool OwnedButtonAdmissionCurrent() => ownedButtonDecision.IsCurrent(ownedButtonOwnerBeforeHover, ownedButtonBeforeHover);
         UiElement? pointerOperationOwnerBeforeHover = hitBeforeHover is { } publicHit
             ? ResolvePublicHitOwner(publicHit, includeHit: true) : null;
         PointerOwnerGeometry? pointerOperationGeometryBeforeHover = null;
@@ -3761,8 +3751,7 @@ internal sealed class ControlCoordinator : IDisposable
         _activeControl = button;
         _activeAttachmentVersion = button.AttachmentVersion;
         OwnedButtonPressStart buttonPressStart = new(true, x, y, shift && !alt && !super,
-            control && !alt && !super, !shift && !control && !alt && !super,
-            CheckMarkerGeometry.Bounds(GetContentBounds(button)).Contains(x, y), ownedButtonDecision.Receipt,
+            control && !alt && !super, !shift && !control && !alt && !super, ownedButtonDecision.Receipt,
             pressInputRevision, expectedFocusRevision, unchecked(_interactionGeneration + 1), _keyboardFocused, this,
             ownedButtonOwnerBeforeHover);
         SetInputOwner(InputOwner.Mouse);
@@ -4298,21 +4287,7 @@ internal sealed class ControlCoordinator : IDisposable
                 pointerGestureAttachmentBeforeEnsure, new(_inputRevision, _keyboardFocusRevision), releaseInteractionGeneration,
                 disableStampBeforeEnsure) || !IsCurrent(pointerGestureBeforeEnsure, pointerGestureAttachmentBeforeEnsure)))
         { CancelPointerGestureCaptureIfOwned(pointerGestureBeforeEnsure, pointerGestureIdentityBeforeEnsure); return; }
-        if (_inputOwner != InputOwner.Mouse || _activeControl is not Control active) return;
-        bool registeredMenuBarHeader = active is Button menuHeader && IsMenuBarHeaderControl(menuHeader);
-        Button.MenuBarPressReceipt? menuBarPress = registeredMenuBarHeader && active is Button ownedHeader
-            ? ownedHeader.CurrentMenuBarPressReceipt : null;
-        if (registeredMenuBarHeader && (menuBarPress is not { } capturedMenuBarPress ||
-            active is not Button capturedHeader || !capturedHeader.IsCurrentMenuBarPress(capturedMenuBarPress, capturedMenuBarPress.Current)))
-        {
-            registeredMenuBarHeader = false;
-            menuBarPress = null;
-        }
-        long menuBarFocusRevision = menuBarPress?.FocusRevision ?? 0;
-        long menuBarInputRevision = menuBarPress?.InputRevision ?? 0;
-        long menuBarInteractionGeneration = menuBarPress?.InteractionGeneration ?? 0;
-        bool activate = (disableStampBeforeEnsure?.IsCurrent ?? false) && active is Button activeButton && IsEnabled(activeButton) && activeButton.IsCollectionPartActivatable &&
-            IsPlacementHit(active, x, y);
+        if (_inputOwner != InputOwner.Mouse || _activeControl is not Control) return;
         long interactionGenerationBeforeCleanup = _interactionGeneration;
         long expectedGenerationAfterReset = unchecked(interactionGenerationBeforeCleanup + (_inputOwner == InputOwner.None ? 0 : 1));
         long inputRevisionBeforeCleanup = _inputRevision;
@@ -4343,33 +4318,12 @@ internal sealed class ControlCoordinator : IDisposable
         _activeControl = null;
         SetInputOwner(InputOwner.None);
         SetActivePath(null);
-        bool menuBarReleaseCurrent = !registeredMenuBarHeader || menuBarPress is { } releasedMenuBarPress &&
-            active is Button releasedMenuHeader && releasedMenuHeader.CurrentMenuBarPressReceipt is null &&
-            _menuOperationSerial == releasedMenuBarPress.OperationSerial &&
-            _menuBarRegistrationId == releasedMenuBarPress.RegistrationId &&
-            _keyboardFocusRevision == menuBarFocusRevision && _inputRevision == unchecked(menuBarInputRevision + 1) &&
-            menuBarInteractionGeneration == interactionGenerationBeforeCleanup &&
-            _interactionGeneration == expectedGenerationAfterReset && _inputOwner == InputOwner.None;
         bool PointerGestureReleaseCurrent(Control owner) => !_disposed && disableStampBeforeEnsure?.IsCurrent == true &&
             _inputOwner == InputOwner.None && _activeControl is null &&
             _interactionGeneration == expectedGenerationAfterReset && _inputRevision == inputRevisionBeforeCleanup &&
             _keyboardFocusRevision == focusRevisionBeforeCleanup && !owner.IsDisposed &&
             owner.AttachmentVersion == releasedAttachmentVersion && IsInRoot(owner);
-        if (active is Button pressedButton && _controls.Contains(active, ReferenceEqualityComparer.Instance))
-        {
-            if (RetiredButtonReleaseCurrent(pressedButton))
-            {
-                pressedButton.Release(activate && menuBarReleaseCurrent,
-                    () =>
-                    {
-                        bool current = RetiredButtonReleaseCurrent(pressedButton) &&
-                            _inputRevision == inputRevisionBeforeCleanup && _keyboardFocusRevision == focusRevisionBeforeCleanup &&
-                            disableStampBeforeEnsure?.IsCurrent == true;
-                        return current;
-                    });
-            }
-        }
-        else if (releasedPointerGestureOwner is { IsDisposed: false } completedPointerOwner &&
+        if (releasedPointerGestureOwner is { IsDisposed: false } completedPointerOwner &&
             preparedPointerGestureRelease)
         {
             LogicalBounds? currentWordBounds = null;
@@ -4408,10 +4362,6 @@ internal sealed class ControlCoordinator : IDisposable
                 _wordClickCandidateOwner = completedPointerOwner;
             if (completedPointerOwner.RefreshAfterPointerInteractionRelease) _changed();
         }
-        bool RetiredButtonReleaseCurrent(Button originalButton) => !_disposed && _inputOwner == InputOwner.None &&
-            _activeControl is null && _activeButton is null && _interactionGeneration == expectedGenerationAfterReset &&
-            !originalButton.IsDisposed && originalButton.AttachmentVersion == releasedAttachmentVersion &&
-            _controls.Contains(originalButton, ReferenceEqualityComparer.Instance);
     }
 
     internal void ClearGridClickCandidate()
@@ -4720,23 +4670,13 @@ internal sealed class ControlCoordinator : IDisposable
         Button? ownedButtonBeforeEnsure = pressTargetBeforeEnsure as Button;
         UiElement? ownedButtonOwnerBeforeEnsure = ownedButtonBeforeEnsure?.GetOwnedButtonPressOwner();
         OwnedButtonPressStart ownedButtonAdmissionStart = new(false, null, null, false,
-            control && !alt && !super, false, false, null, _inputRevision, _keyboardFocusRevision,
+            control && !alt && !super, false, null, _inputRevision, _keyboardFocusRevision,
             _interactionGeneration, _keyboardFocused, this, ownedButtonOwnerBeforeEnsure, false,
             control && !alt && !super, alt, super);
         OwnedButtonStartAdmission ownedButtonDecision = ownedButtonOwnerBeforeEnsure is null
             ? OwnedButtonStartAdmission.Accept()
             : ownedButtonOwnerBeforeEnsure.CaptureOwnedButtonStartAdmission(ownedButtonBeforeEnsure!, ownedButtonAdmissionStart);
-        bool OwnedButtonAdmissionCurrent()
-        {
-            if (ownedButtonOwnerBeforeEnsure is null) return true;
-            if (!ownedButtonDecision.Accepted) return false;
-            return ownedButtonDecision.Receipt switch
-            {
-                null => true,
-                OwnedButtonInputPressAdmission continuing => ReferenceEquals(continuing.Owner, ownedButtonOwnerBeforeEnsure),
-                object receipt => ownedButtonOwnerBeforeEnsure.IsOwnedButtonStartStateCurrent(ownedButtonBeforeEnsure!, receipt)
-            };
-        }
+        bool OwnedButtonAdmissionCurrent() => ownedButtonDecision.IsCurrent(ownedButtonOwnerBeforeEnsure, ownedButtonBeforeEnsure);
         UiElement? ownedInputPressTargetBeforeEnsure = pressTargetBeforeEnsure?.ResolvePressTarget();
         object? ownedInputPressAdmissionBeforeEnsure = ownedInputPressTargetBeforeEnsure is Button
             ? ownedButtonDecision.Receipt is OwnedButtonInputPressAdmission ? ownedButtonDecision.Receipt : null
@@ -4799,7 +4739,7 @@ internal sealed class ControlCoordinator : IDisposable
         SetInputOwner(InputOwner.Space);
         _activeControl = button;
         _activeAttachmentVersion = button.AttachmentVersion;
-        OwnedButtonPressStart buttonPressStart = new(false, null, null, false, false, false, false, ownedButtonDecision.Receipt,
+        OwnedButtonPressStart buttonPressStart = new(false, null, null, false, false, false, ownedButtonDecision.Receipt,
             ownedButtonAdmissionStart.InputRevision, ownedButtonAdmissionStart.FocusRevision,
             ownedButtonAdmissionStart.InteractionGeneration, ownedButtonAdmissionStart.KeyboardFocused, this,
             ownedButtonOwnerBeforeEnsure);
@@ -4833,8 +4773,6 @@ internal sealed class ControlCoordinator : IDisposable
         { CancelInput(reconciliation: true); return; }
         InputOwner toggleOwnerBeforeEnsure = _inputOwner;
         var inputPressBeforeEnsure = (Identity: _activeInputPressIdentity, Target: _activeControl, RootStamp: _activeInputPressRootStamp);
-        long inputBeforeToggleEnsure = _inputRevision, focusBeforeToggleEnsure = _keyboardFocusRevision;
-        long interactionBeforeToggleEnsure = _interactionGeneration;
         Button.MenuBarPressReceipt? menuPress = ActiveMenuBarPress;
         Button? menuHeader = _activeButton is { } header && menuPress is { } capturedMenuPress &&
             capturedMenuPress.RegistrationId == _menuBarRegistrationId && IsMenuBarHeaderControl(header)
@@ -4848,41 +4786,13 @@ internal sealed class ControlCoordinator : IDisposable
             if (Nullable.Equals(_activeDisableRevisionStamp, releaseDisableStamp)) CancelInput(reconciliation: true);
             return;
         }
-        if (!IsSameOwnedInputPress(inputPressBeforeEnsure.Identity, inputPressBeforeEnsure.Target, inputPressBeforeEnsure.RootStamp) ||
-            inputPressBeforeEnsure.Identity is long spacePressIdentity &&
-                (toggleOwnerBeforeEnsure != _inputOwner || inputBeforeToggleEnsure != _inputRevision ||
-                 focusBeforeToggleEnsure != _keyboardFocusRevision || interactionBeforeToggleEnsure != _interactionGeneration ||
-                 inputPressBeforeEnsure.Target is not { } spacePressTarget || !CanContinueOwnedInputPress(spacePressTarget, spacePressIdentity))) return;
+        if (!IsSameOwnedInputPress(inputPressBeforeEnsure.Identity, inputPressBeforeEnsure.Target, inputPressBeforeEnsure.RootStamp)) return;
         if (menuHeader is not null)
         {
             if (menuPress is not { } currentMenuPress) return;
             menuHeader.CompleteMenuBarPressRelease(this, currentMenuPress, InputOwner.Space, null, null,
                 releaseDisableStamp, _activeAttachmentVersion);
-            return;
         }
-        if (_inputOwner != InputOwner.Space) return;
-        if (_activeButton is not { } button) return;
-        long buttonAttachment = _activeAttachmentVersion;
-        bool activate = releaseDisableStamp?.IsCurrent == true && IsEnabled(button);
-        button.ClearMenuBarPress();
-        _activeButton = null;
-        long inputRevisionBeforeCleanup = _inputRevision;
-        long focusRevisionBeforeCleanup = _keyboardFocusRevision;
-        long expectedInteractionAfterCleanup = unchecked(_interactionGeneration + 1);
-        _activeControl = null;
-        SetInputOwner(InputOwner.None);
-        SetActivePath(null);
-        bool RetiredButtonReleaseCurrent() => !_disposed && _inputOwner == InputOwner.None &&
-            _activeControl is null && _activeButton is null && _interactionGeneration == expectedInteractionAfterCleanup &&
-            !button.IsDisposed && button.AttachmentVersion == buttonAttachment &&
-            _controls.Contains(button, ReferenceEqualityComparer.Instance);
-        if (RetiredButtonReleaseCurrent())
-            button.Release(activate, () =>
-            {
-                bool current = RetiredButtonReleaseCurrent() && _inputRevision == inputRevisionBeforeCleanup &&
-                    _keyboardFocusRevision == focusRevisionBeforeCleanup && releaseDisableStamp?.IsCurrent == true;
-                return current;
-            });
     }
 
     private bool IsCurrentPointerGestureCapture(PointerGestureCapture capture, long attachmentVersion,
@@ -8800,7 +8710,7 @@ internal sealed class ControlCoordinator : IDisposable
                 layout.TryGetDisplayBounds(element, out LayoutBox inlineBox) &&
                 FindInlineHoverOwner(layout, preparedInline, inlineBox.ContentBox.X, inlineBox.ContentBox.Y, x, y) is { } preparedTarget)
                 return preparedTarget;
-            if (IsCurrentHoverElement(candidate) && IsVisible(candidate) &&
+            if (candidate is { ExcludeFromPointerSelfHit: false } && IsCurrentHoverElement(candidate) && IsVisible(candidate) &&
                 layout.TryGetDisplayBounds(candidate, out LayoutBox display) && display.BorderBox.Contains(x, y) &&
                 layout.TryGetClip(candidate, out LogicalBounds candidateClip) && candidateClip.Contains(x, y)) return candidate;
         }

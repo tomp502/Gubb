@@ -163,17 +163,6 @@ internal sealed class ContextMenuSession : IDisposable
         }
     }
 
-    private sealed class MenuActionButton(string caption) : Button(caption)
-    {
-        internal override ControlDrawing CaptureDrawing(ControlDrawingCaptureContext context = default)
-        {
-            ControlDrawing drawing = base.CaptureDrawing(context);
-            return CheckState.HasValue && drawing is ButtonDrawing button
-                ? button with { UseChoiceMarkerBounds = true }
-                : drawing;
-        }
-    }
-
     private sealed record MenuSeparatorDrawing(RgbColor Foreground, double Thickness) : ControlDrawing
     {
         internal override void Draw(IControlDrawingContext context, double width, double height) =>
@@ -1006,7 +995,7 @@ internal sealed class ContextMenuSession : IDisposable
         for (int i = 0; i < actions.Length; i++)
         {
             MenuAction action = actions[i];
-            Control row = action.IsSeparator ? new MenuSeparatorControl(metrics) : new MenuActionButton(
+            Control row = action.IsSeparator ? new MenuSeparatorControl(metrics) : new Button(
                 showSubmenuChevron && action.IsSubmenu ? $"{action.Label}  ›" : action.Label);
             if (row is Button button)
             {
@@ -1621,8 +1610,7 @@ internal sealed class ContextMenuSession : IDisposable
         if (!WheelContinuation() || !facts.HostAlive || !facts.AcceptingInput || facts.NativeInputBlocked || facts.NativeGestureActive) return true;
         bool hostCurrent = IsHostCurrent(context);
         if (!WheelContinuation() || !hostCurrent || !Observe(context, WheelContinuation) || !WheelContinuation() ||
-            version != _sessionVersion || _selectionRevision != wheelRevision || !ReferenceEquals(_controls, controls) ||
-            !ReferenceEquals(_buttons, buttons) || !ReferenceEquals(_actions, actions)) return true;
+            !ReferenceEquals(_actions, actions)) return true;
         ControlCoordinator? pane = _childControls is not null && _childBounds.Contains(x, y) ? _childControls : controls;
         if (!(ReferenceEquals(pane, controls) ? Bounds : _childBounds).Contains(x, y)) return true;
         _pendingPointerAction = -1;

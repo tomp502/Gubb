@@ -261,23 +261,21 @@ internal sealed record ButtonDrawing(string Caption, RgbColor Foreground, double
     ChoiceArtworkState? ChoiceArtwork = null, double IconSlotWidth = 20, double IconSlotHeight = 16,
     ButtonLeadingArtwork? LeadingArtwork = null,
     CapturedIcon? ButtonArtworkImage = null, bool UsesButtonArtwork = false,
-    (double Width, double Height)? ButtonArtworkExtent = null, bool UseChoiceMarkerBounds = false) : ControlDrawing
+    (double Width, double Height)? ButtonArtworkExtent = null) : ControlDrawing
 {
     internal override void Draw(IControlDrawingContext context, double width, double height)
     {
         if (BackgroundColor is { } background) context.FillRectangle(new LogicalBounds(0, 0, width, height), background);
         LogicalBounds contentBounds = new(0, 0, width, height);
-        double markerSide = Math.Min(20, Math.Max(0, Math.Min(width, height)));
         LogicalBounds markerBounds = CheckState.HasValue
-            ? new LogicalBounds(0, Math.Max(0, (height - markerSide) / 2), markerSide, markerSide)
+            ? CheckMarkerGeometry.Bounds(contentBounds)
             : default;
         double offset = CheckState.HasValue ? CheckMarkerGeometry.SlotWidth(width) : 0;
         if (CheckState is { } checkedValue)
         {
             var marker = new CheckBoxDrawing(checkedValue, false, false, Foreground,
                 new RgbColor(80, 160, 220), null, ChoiceArtwork);
-            if (UseChoiceMarkerBounds) marker.DrawAt(context, markerBounds);
-            else marker.Draw(context, markerBounds.Width, markerBounds.Height);
+            marker.DrawAt(context, markerBounds);
         }
         double rowTextOffset = 0;
         if (LeadingArtwork is { } leadingArtwork)

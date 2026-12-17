@@ -204,6 +204,7 @@ public sealed partial class UiWindow
         out UiElement layoutContent, out UiElement card, out Button[] buttons)
     {
         var overlay = new UiElement { Tag = "div" };
+        if (!options.BlockOwnerInput) overlay.ExcludeFromPointerSelfHit = true;
         overlay.LocalStyle.Set(LayoutProperties.Position, PositionMode.Absolute);
         overlay.LocalStyle.Set(LayoutProperties.Top, LayoutInset.Pixels(0));
         overlay.LocalStyle.Set(LayoutProperties.Left, LayoutInset.Pixels(0));
@@ -213,11 +214,13 @@ public sealed partial class UiWindow
         overlay.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
 
         scroller = new UiElement { Tag = "div" };
+        if (!options.BlockOwnerInput) scroller.ExcludeFromPointerSelfHit = true;
         scroller.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         scroller.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(viewportHeight));
         scroller.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
 
         layoutContent = new UiElement { Tag = "div" };
+        if (!options.BlockOwnerInput) layoutContent.ExcludeFromPointerSelfHit = true;
         layoutContent.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         card = new UiElement { Tag = "div" };
         card.AddClass("gubb-surface");

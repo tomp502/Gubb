@@ -1041,7 +1041,9 @@ public partial class TreeView : UiElement
     private void BeginPointerCapture(long identity, Button button, OwnedButtonPressStart start)
     {
         if (!TryGetOwnedButton(button, out TreeNode? node, out bool disclosure)) return;
-        bool toggleIntent = _checkBoxes && (!start.Pointer || start.CheckMarkerPressed);
+        bool toggleIntent = _checkBoxes && node is not null && !disclosure && (!start.Pointer ||
+            start.X is double x && start.Y is double y && start.Coordinator is { } coordinator &&
+            CheckMarkerGeometry.Bounds(coordinator.GetContentBounds(button)).Contains(x, y));
         _pointerCapture = new(identity, button, node, disclosure, start.Pointer, _revision, AttachmentVersion,
             button.AttachmentVersion, _selectedNode, _checkBoxes, node?.IsChecked ?? false, toggleIntent);
     }
@@ -1094,10 +1096,10 @@ public partial class TreeView : UiElement
         _pointerCapture is { } current && ReferenceEquals(current, original) && current.PressIdentity == identity && ReferenceEquals(current.Row, button) &&
         IsCurrentPointerCapture(current, button, ownerInRoot: true, ownerEnabled: IsEnabled);
     internal override bool IsOwnedButtonCheckMarkerHit(Button button, long identity, object receipt,
-        LogicalBounds contentBounds, double x, double y) =>
+        ControlCoordinator coordinator, double x, double y) =>
         receipt is PointerCapture capture && capture.PressIdentity == identity && ReferenceEquals(capture.Row, button) &&
-        capture.ToggleIntent && capture.CheckBoxes && !capture.Disclosure &&
-        capture.Node is not null && CheckMarkerGeometry.Bounds(contentBounds).Contains(x, y);
+        capture.ToggleIntent && capture.CheckBoxes && !capture.Disclosure && capture.Node is not null &&
+        CheckMarkerGeometry.Bounds(coordinator.GetContentBounds(button)).Contains(x, y);
     internal override void ClearOwnedButtonPress(Button button, long identity, object receipt)
     {
         if (receipt is PointerCapture original && ReferenceEquals(original.Row, button))

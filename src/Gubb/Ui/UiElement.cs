@@ -22,7 +22,7 @@ internal readonly record struct LayoutPreparationStyles(UiElement Region,
 // Only the first click's native facts are retained; the second release resolves text from current geometry.
 internal readonly record struct PointerWordClickCandidate(long Attachment, PointerClickInfo ClickInfo, double X, double Y);
 internal readonly record struct OwnedButtonPressStart(bool Pointer, double? X, double? Y, bool Shift,
-    bool Control, bool Unmodified, bool CheckMarkerPressed, object? Admission = null,
+    bool Control, bool Unmodified, object? Admission = null,
     long InputRevision = 0, long FocusRevision = 0, long InteractionGeneration = 0, bool KeyboardFocused = false,
     ControlCoordinator? Coordinator = null, UiElement? Owner = null, bool AdmissionShift = false,
     bool AdmissionControl = false, bool Alt = false, bool Super = false);
@@ -31,6 +31,18 @@ internal readonly record struct OwnedButtonStartAdmission(bool Accepted, object?
 {
     internal static OwnedButtonStartAdmission Accept(object? receipt = null) => new(true, receipt);
     internal static OwnedButtonStartAdmission Refuse() => new(false, null);
+
+    internal bool IsCurrent(UiElement? owner, Button? button)
+    {
+        if (owner is null) return true;
+        if (!Accepted || button is null) return false;
+        return Receipt switch
+        {
+            null => true,
+            OwnedButtonInputPressAdmission continuing => ReferenceEquals(continuing.Owner, owner),
+            object receipt => owner.IsOwnedButtonStartStateCurrent(button, receipt)
+        };
+    }
 }
 
 internal enum DisableRevisionDependencyContext
@@ -100,6 +112,7 @@ public class UiElement : UiNode
     private bool _backgroundColorCascadeImportant;
     private bool _committedBackgroundImportant;
     private bool _hovered, _active, _focused, _enabled = true;
+    internal bool ExcludeFromPointerSelfHit { get; set; }
     private long _inputPressIdentity;
     private bool _inputPressActive, _inputPressCompletionConsumed, _inputPressPressed;
     private long _extensionInvalidationRevision;
@@ -228,7 +241,7 @@ public class UiElement : UiNode
         Control? previousFocus, out Control? preparedTarget)
     { preparedTarget = candidate; return false; }
     internal virtual bool IsOwnedButtonCheckMarkerHit(Button button, long identity, object receipt,
-        LogicalBounds contentBounds, double x, double y) => false;
+        ControlCoordinator coordinator, double x, double y) => false;
     internal virtual void EndOwnedButtonPress(Button button, long identity, object receipt) { }
     internal virtual bool TryChooseFocusPart(Control? current,
         Func<Control, Func<bool>, bool> choose) => false;
