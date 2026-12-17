@@ -1723,8 +1723,8 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
             if (ordinary.RouteDropDownKey(dropDownKey, repeat: false, dropDownModifiers))
             { CancelRepeatForConsumedInput(); return; }
         }
-        if (ordinary?.IsMenuInputBlocked == true || ordinary?.IsPromptInputBlocked == true ||
-            ordinary?.IsDropDownInputBlocked == true && !ordinary.CanContinueSuggestionsEditorInput)
+        if ((ordinary?.IsMenuInputBlocked == true && ordinary.CanContinueSuggestionsEditorInput != true) ||
+            ordinary?.IsPromptInputBlocked == true)
         { CancelRepeatForConsumedInput(); return; }
         EditorKey? focusedKey = context.Keymap.IsTab(key) ? EditorKey.Tab :
             context.Keymap.IsLeft(key) ? EditorKey.Left : context.Keymap.IsRight(key) ? EditorKey.Right :
@@ -1800,7 +1800,8 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
                 ordinary.DispatchCharacterShortcut(text[0], shiftDown ? UiKeyModifiers.Shift : UiKeyModifiers.None, repeat: false))
             { CancelRepeatForConsumedInput(); return; }
         }
-        if (ordinary?.RouteDropDownKey(dropDownKey, repeat: false, dropDownModifiers) == true)
+        if (ordinary?.CanContinueSuggestionsEditorInput != true &&
+            ordinary?.RouteDropDownKey(dropDownKey, repeat: false, dropDownModifiers) == true)
         { CancelRepeatForConsumedInput(); return; }
         bool composeCancelKey = context.Keymap.IsBackspace(key) || context.Keymap.IsDelete(key) ||
             context.Keymap.IsEscape(key) || context.Keymap.IsReturn(key) || context.Keymap.IsTab(key) ||

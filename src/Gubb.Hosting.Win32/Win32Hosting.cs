@@ -2105,7 +2105,7 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                     {
                         if (ordinary.RouteDropDownKey(dropDownKey, repeat, dropDownModifiers)) return 0;
                     }
-                    if (ordinary?.IsMenuInputBlocked == true) return 0;
+                    if (ordinary is { IsMenuInputBlocked: true } && !ordinary.CanContinueSuggestionsEditorInput) return 0;
                     EditorKey? focusedKey = wParam == NativeMethods.VkTab ? EditorKey.Tab :
                         wParam == NativeMethods.VkLeft ? EditorKey.Left : wParam == NativeMethods.VkRight ? EditorKey.Right :
                         wParam == NativeMethods.VkUp ? EditorKey.Up : wParam == NativeMethods.VkDown ? EditorKey.Down :
@@ -2153,7 +2153,8 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                         if (wParam == NativeMethods.VkReturn && ordinary.TreeActivationKeyPressed(repeat, namedModifiers)) return 0;
                         if (ordinary.DispatchFunctionKey(namedKey, namedModifiers, repeat)) return 0;
                     }
-                    if (ordinary?.RouteDropDownKey(dropDownKey, repeat, dropDownModifiers) == true) return 0;
+                    if (ordinary?.CanContinueSuggestionsEditorInput != true &&
+                        ordinary?.RouteDropDownKey(dropDownKey, repeat, dropDownModifiers) == true) return 0;
                     if (ordinary is not null && wParam == (nuint)'L' &&
                         ordinary.PickerEditShortcutPressed('L', dropDownModifiers, repeat)) return 0;
                     if (ordinary is not null && control && !alt && !super &&
@@ -2260,7 +2261,9 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                             NativeMethods.GetKeyState(NativeMethods.VkShift) < 0 ? UiKeyModifiers.Shift : UiKeyModifiers.None))
                     { DiscardPendingTextSurrogate(); return 0; }
                 }
-                if (_created && _window.OrdinaryWindow?.IsMenuInputBlocked == true) { DiscardPendingTextSurrogate(); return 0; }
+                if (_created && _window.OrdinaryWindow is { IsMenuInputBlocked: true } blockedWindow &&
+                    !blockedWindow.CanContinueSuggestionsEditorInput)
+                { DiscardPendingTextSurrogate(); return 0; }
                 if (_created && !FrameGestureActive && wParam <= 0xFFFF)
                 {
                     char typed = unchecked((char)wParam);
