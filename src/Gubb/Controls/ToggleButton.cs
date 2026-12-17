@@ -116,12 +116,6 @@ public class ToggleButton : Control
         if (previous && !current) EndCurrentInputPress();
     }
 
-    internal void SetPressed(bool pressed)
-    {
-        VerifyOwnerThread();
-        SetInputPressAppearance(pressed);
-    }
-
     internal void ToggleFromInput() => IsChecked = !IsChecked;
 
     internal override bool SupportsWhiteSpace(WhiteSpaceMode mode)
@@ -183,7 +177,7 @@ public class ToggleButton : Control
     internal override void OnDetaching()
     {
         EndCurrentInputPress();
-        SetPressed(false);
+        SetInputPressAppearance(false);
     }
 
     internal override void ReleaseOwnedResources()

@@ -678,19 +678,18 @@ internal sealed class ControlCoordinator : IDisposable
         EnsureCurrent();
         if (_disposed || custom.IsDisposed || custom.OwnerThreadId != _ownerThreadId) return false;
         long attachmentVersion = custom.AttachmentVersion;
-        long eligibilityRevision = custom.InputEligibilityRevision;
+        DisableRevisionStamp disable = CaptureDisableRevisionStamp(custom);
         if (!custom.IsAttached || !IsInRoot(custom) || !_controls.Contains(custom, ReferenceEqualityComparer.Instance) ||
-            !HasPlacement(custom) || custom.AttachmentVersion != attachmentVersion || !IsEnabled(custom) || custom.IsPressed ||
+            !HasPlacement(custom) || !disable.IsCurrent || custom.AttachmentVersion != attachmentVersion || !IsEnabled(custom) || custom.IsPressed ||
             _semanticInvocation || _inputOwner != InputOwner.None ||
             expectedInteractionGeneration is long expected && _interactionGeneration != expected) return false;
-        DisableRevisionStamp? disable = CaptureDisableRevisionStamp(custom);
 
         _semanticInvocation = true;
         try
         {
             EnsureCurrent();
-            if (_disposed || disable is { IsCurrent: false } || custom.IsDisposed || custom.OwnerThreadId != _ownerThreadId ||
-                custom.AttachmentVersion != attachmentVersion || custom.InputEligibilityRevision != eligibilityRevision ||
+            if (_disposed || !disable.IsCurrent || custom.IsDisposed || custom.OwnerThreadId != _ownerThreadId ||
+                custom.AttachmentVersion != attachmentVersion ||
                 !custom.IsAttached || !IsInRoot(custom) || !_controls.Contains(custom, ReferenceEqualityComparer.Instance) ||
                 !HasPlacement(custom) || !IsEnabled(custom) || custom.IsPressed || _inputOwner != InputOwner.None ||
                 expectedInteractionGeneration is long currentExpected && _interactionGeneration != currentExpected ||
@@ -6463,8 +6462,6 @@ internal sealed class ControlCoordinator : IDisposable
         if (target is Control && (focusTarget is null ||
             (fixedSpaceTarget ? !ReferenceEquals(_spaceTarget, focusTarget) : !ReferenceEquals(_focusedControl, focusTarget))))
             return false;
-        if (owner == InputOwner.Space && (focusTarget is null ||
-            (fixedSpaceTarget ? !ReferenceEquals(_spaceTarget, focusTarget) : !ReferenceEquals(_focusedControl, focusTarget)))) return false;
         long identity = _interactionGeneration;
         InputPressRootStamp rootStamp = new(inputRevision, focusRevision);
         _activeControl = target;
@@ -6610,16 +6607,6 @@ internal sealed class ControlCoordinator : IDisposable
             disableStamp is { IsCurrent: true } && CanContinueOwnedInputPress(target, identity);
         if (!OriginalInputStillCurrent()) return;
 
-        bool activate = rootStampCurrent && owner == InputOwner.Mouse
-            ? releaseHit && x is double px && y is double py && IsCurrentOrdinaryPressHit(target, attachment, disableStamp, px, py) &&
-                target.CanActivateInputPress(identity, target is Control activationControlAtActivation &&
-                    _keyboardFocused && ReferenceEquals(_focusedControl, activationControlAtActivation))
-            : rootStampCurrent && spaceEligible && owner == InputOwner.Space && target is Control spaceTargetAtActivation &&
-                IsCurrentKeyboardTarget(spaceTargetAtActivation, attachment) &&
-                (_ownsRoot ? ReferenceEquals(_spaceTarget, spaceTargetAtActivation) : _keyboardFocused && ReferenceEquals(_focusedControl, spaceTargetAtActivation)) &&
-                disableStamp is { IsCurrent: true };
-        activate &= target.IsCollectionActivationAllowed;
-
         target.EndInputPress(identity);
         _activeInputPressIdentity = null;
         _activeInputPressRootStamp = default;
@@ -6638,11 +6625,11 @@ internal sealed class ControlCoordinator : IDisposable
             try { EnsureCurrent(); }
             catch (ObjectDisposedException) when (_disposed) { }
         }
-        activate = rootStampCurrent && owner == InputOwner.Mouse
+        bool activate = owner == InputOwner.Mouse
             ? releaseHit && x is double pathX && y is double pathY && IsCurrentOrdinaryPressHit(target, attachment, disableStamp, pathX, pathY) &&
                 target.CanActivateInputPress(identity, target is Control activationControlAtPath &&
                     _keyboardFocused && ReferenceEquals(_focusedControl, activationControlAtPath))
-            : rootStampCurrent && spaceEligible && owner == InputOwner.Space && target is Control spaceTargetAtPath &&
+            : spaceEligible && owner == InputOwner.Space && target is Control spaceTargetAtPath &&
                 IsCurrentKeyboardTarget(spaceTargetAtPath, attachment) &&
                 (_ownsRoot ? ReferenceEquals(_spaceTarget, spaceTargetAtPath) : _keyboardFocused && ReferenceEquals(_focusedControl, spaceTargetAtPath)) &&
                 disableStamp is { IsCurrent: true };

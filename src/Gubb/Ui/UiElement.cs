@@ -330,8 +330,7 @@ public class UiElement : UiNode
     internal virtual bool CanContinueInputPress(long identity, InputPressRootStamp expected, InputPressRootStamp current) => true;
     internal virtual bool CanActivateInputPress(long identity, bool hasKeyboardFocus) => true;
     internal virtual bool CanUpdateInputPress(long identity) => true;
-    internal virtual bool CanCompleteInputPress(long identity) => true;
-    internal virtual void ClearInputPressAppearance(ControlCoordinator? root) => SetInputPressAppearance(false);
+    internal virtual void ClearInputPressAppearance(ControlCoordinator root) => SetInputPressAppearance(false);
     internal virtual bool TryBeginInputPressOwnerState(long identity) => true;
     internal virtual void OnInputPressEnding(long identity) { }
     internal virtual bool ActivateInputPress(long identity) => false;
@@ -444,20 +443,17 @@ public class UiElement : UiNode
         if (IsInputPressActive(identity)) _inputPressActive = false;
     }
     internal virtual void EndInputPressForCancellation(long identity) => EndInputPress(identity);
-    internal virtual bool CompleteInputPress(long identity, bool activate, Func<bool> continuationCurrent) =>
-        CompleteInputPressCore(identity, activate, continuationCurrent, root: null);
     internal virtual bool CompleteInputPress(ControlCoordinator root, long identity, bool activate,
-        Func<bool> continuationCurrent) => CompleteInputPressCore(identity, activate, continuationCurrent, root);
-    private bool CompleteInputPressCore(long identity, bool activate, Func<bool> continuationCurrent,
-        ControlCoordinator? root)
+        Func<bool> continuationCurrent)
     {
         VerifyOwnerThread();
+        ArgumentNullException.ThrowIfNull(root);
         ArgumentNullException.ThrowIfNull(continuationCurrent);
-        if (!IsInputPressEnded(identity) || _inputPressCompletionConsumed || !CanCompleteInputPress(identity)) return false;
+        if (!IsInputPressEnded(identity) || _inputPressCompletionConsumed) return false;
         _inputPressCompletionConsumed = true;
         ClearInputPressAppearance(root);
-        if (!IsCurrentInputPressCompletion(identity) || !CanCompleteInputPress(identity)) return true;
-        if (!activate || !continuationCurrent() || !IsCurrentInputPressCompletion(identity) || !CanCompleteInputPress(identity)) return true;
+        if (!IsCurrentInputPressCompletion(identity)) return true;
+        if (!activate || !continuationCurrent() || !IsCurrentInputPressCompletion(identity)) return true;
         ActivateInputPress(identity);
         return true;
     }
