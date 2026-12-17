@@ -1941,8 +1941,12 @@ public sealed class StatusBarTransitionClockTests
     {
         using var fixture = new Win32NativeMessageFixture("native menu header release");
         var header = CreateNativeMessageButton("File");
+        var toolbar = new ToolBar();
+        toolbar.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(220));
+        toolbar.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+        toolbar.AddChild(header);
         var outside = CreateNativeMessageButton("Outside");
-        fixture.Root.AddChild(header);
+        fixture.Root.AddChild(toolbar);
         fixture.Root.AddChild(outside);
         fixture.Paint();
 
