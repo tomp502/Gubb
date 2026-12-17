@@ -2490,7 +2490,11 @@ internal sealed class ControlCoordinator : IDisposable
         return IsMenuInputStateCurrent(completed);
     }
 
-    internal ControlFrame Capture()
+    internal ControlFrame Capture() => CaptureCore(presentationCapture: false);
+
+    internal ControlFrame CaptureForPresentation() => CaptureCore(presentationCapture: true);
+
+    private ControlFrame CaptureCore(bool presentationCapture)
     {
         using var trace = UiBenchmarkTrace.Begin(_traceIdentity, "control.capture");
         VerifyOwnerThread();
@@ -2593,7 +2597,8 @@ internal sealed class ControlCoordinator : IDisposable
             bool visible = IsVisible(element) && (element is not Control captureControl || captureControl.IsCaptureEligible(layoutSnapshot));
             bool focused = element is Control focusedElement && ReferenceEquals(focusedElement, _focusedControl) && _keyboardFocused;
             bool hasCustomDrawing = element.HasCustomContentDrawing;
-            CapturedBoxDecoration? decoration = decorationOnly && visible
+            bool hasPaintIntersection = !presentationCapture || box.BorderBox.Intersects(clip);
+            CapturedBoxDecoration? decoration = decorationOnly && visible && hasPaintIntersection
                 ? DrawingStyleCapture.CaptureBoxDecoration(element,
                     suppressThemeFace: DrawingStyleCapture.UsesCompiledButtonFace(element)) : null;
             if (decorationOnly)
@@ -2707,7 +2712,13 @@ internal sealed class ControlCoordinator : IDisposable
                 if (layoutSnapshot.TryGetPreparedText(control, out var prepared)) preparedText = prepared;
                 control.PreparePointerGeometry(box.ContentBox, _prepareTextBox, _prepareEditor, () => !_disposed);
                 if (!visible) return;
-                DrawingSurfaceCapture? surfaceCapture = control.CaptureDrawingSurface(box.BorderBox, contentBounds);
+                Label? stockLabel = element.GetType() == typeof(Label) ? (Label)element : null;
+                bool omitOffscreenLabelDrawing = presentationCapture && !hasPaintIntersection &&
+                    stockLabel is { Icon: null } && preparedText is not null &&
+                    !control.CaptureForceDrawWhenOffscreen && !hasCustomDrawing;
+                if (omitOffscreenLabelDrawing) stockLabel!.ValidateCaptureText();
+                DrawingSurfaceCapture? surfaceCapture = omitOffscreenLabelDrawing
+                    ? null : control.CaptureDrawingSurface(box.BorderBox, contentBounds);
                 RoundedBoxContour? roundedContentClip = surfaceCapture?.ContentClip;
                 RoundedBoxContour? roundedEditorContour = surfaceCapture?.ContentContour;
                 CustomContentDrawingCapture? extension = hasCustomDrawing
@@ -2735,7 +2746,7 @@ internal sealed class ControlCoordinator : IDisposable
                         control,
                         baseContext, guideProvider, ref capturedBase);
                 }
-                else
+                else if (!omitOffscreenLabelDrawing)
                     capturedBase = control.CaptureDrawing(new ControlDrawingCaptureContext(preparedText,
                         focused, SeparateBlockDecoration: true, MeasureText: _measureText,
                         SeparateDecoration: surfaceCapture?.Decoration,
@@ -2751,7 +2762,7 @@ internal sealed class ControlCoordinator : IDisposable
                 var item = new CapturedControl(logicalDrawing, box.BorderBox, contentBounds, null,
                     control.CaptureForceDrawWhenOffscreen, clip, control, roundedContentClip);
                 capturedControls.Add(item);
-                if (extension is null)
+                if (extension is null && !omitOffscreenLabelDrawing)
                 {
                     drawOrder.Add(item);
                 }

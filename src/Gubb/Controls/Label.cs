@@ -656,8 +656,7 @@ public class Label : Control
 
     internal override ControlDrawing CaptureDrawing(ControlDrawingCaptureContext context = default)
     {
-        VerifyOwnerThread();
-        ValidatePlainLabelAdmission(GetPlainTextContent(), EffectiveFontSize);
+        ValidateCaptureText();
         var foreground = TryGetEffectiveStyle(StyleProperties.Color, out var effectiveForeground)
             ? effectiveForeground.Value
             : LocalStyle.TryGet(StyleProperties.Color, out var localForeground) ? localForeground : FrameworkStyleDefaults.Foreground;
@@ -686,6 +685,12 @@ public class Label : Control
             ? new LabelDrawing(caption, fontFamily, fontSize, foreground, background, fontFamilyRequestIdentity, alignment, EffectiveFontWeight)
             : new LabelDrawing(caption, fontFamily, fontSize, foreground, background,
                 fontFamilyRequestIdentity, alignment, EffectiveFontWeight, _icon.Capture(foreground), TextOffset(caption), EffectiveIconSlotHeight);
+    }
+
+    internal void ValidateCaptureText()
+    {
+        VerifyOwnerThread();
+        ValidatePlainLabelAdmission(GetPlainTextContent(), EffectiveFontSize);
     }
 
     private double EffectiveIconSlotWidth => TryGetEffectiveStyle(StyleProperties.IconSlotWidth, out EffectiveStyle<double> width)

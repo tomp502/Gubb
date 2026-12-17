@@ -226,7 +226,7 @@ public sealed partial class UiWindow
 
     private ICapturedDrawingFrame CaptureWindowContentFrame(UiGeometrySnapshot geometry, long transitionTimestamp)
     {
-        ControlFrame main = _coordinator!.Capture();
+        ControlFrame main = _coordinator!.CaptureForPresentation();
         StatusBar? bar = _statusBar;
         ControlCoordinator? coordinator = _statusBarCoordinator;
         UiRoot? root = _statusBarRoot;
