@@ -5,9 +5,11 @@ using System.Reflection;
 using System.Text;
 using System.Threading;
 using Gubb.Assets;
+using Gubb.Compilation;
 using Gubb.Controls;
 using Gubb.Drawing;
 using Gubb.Hosting;
+using Gubb.Html;
 using Gubb.Layout;
 using Gubb.Styling;
 using Gubb.UiPilot.Protocol;
@@ -1265,6 +1267,73 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
             context.Dispose();
             if (sample is IDisposable disposable) disposable.Dispose();
             if (!root.IsDisposed) root.Dispose();
+        }
+    }
+
+    [Test]
+    public void Combined_themes_gallery_placeholder_reset_changes_drawing_without_changing_text()
+    {
+        object sample = CreateSample(SampleAssembly("Win32"), "CombinedThemesFormSample");
+        UiRoot root = (UiRoot)Get(sample, "Root");
+        TextBox search = UiNode.EnumerateAllElements(root).OfType<TextBox>()
+            .Single(element => element.Id == "gallery-control-search");
+        StyleSheet[] retainedGallerySheets = root.StyleSheets.ToArray();
+        var capture = new CapturedFrameReceipt();
+        var context = new UiContext(new HostedTestNativeContext(1200, 800, UiNativeTargetKind.Win32),
+            new UiRendering(new HostedTestRenderFactory(capture)), new UiContextOptions(UiExitMode.Explicit));
+        UiWindow? window = null;
+        var attachments = new List<IDisposable>();
+        try
+        {
+            window = context.OpenWindow(UiContent.Automatic(root), new UiWindowOptions(
+                "Combined themes placeholder reset acceptance", 1200, 800, Frame: UiFrameMode.GubbDrawn));
+            AttachSample(sample, window, attachments);
+            window.Paint();
+            Assert.That(search.Placeholder, Is.EqualTo("Find a control"));
+
+            StyleSheet placeholderItalic = CompileGallerySheet(
+                "#gallery-control-search { -gubb-text-box-placeholder-italic: true; }");
+            root.SetStyleSheets([.. retainedGallerySheets, placeholderItalic]);
+            search.Text = "button";
+            window.Paint();
+            Assert.That(capture.ControlFor(search).Drawing, Is.TypeOf<TextBoxDrawing>());
+            TextBoxDrawing entered = (TextBoxDrawing)capture.ControlFor(search).Drawing!;
+            Assert.That(entered.Text, Is.EqualTo("button"));
+            Assert.That(entered.Placeholder, Is.EqualTo("Find a control"));
+            Assert.That(entered.PlaceholderItalic, Is.True);
+
+            StyleSheet placeholderInitial = CompileGallerySheet(
+                "#gallery-control-search { -gubb-text-box-placeholder-italic: initial; }");
+            root.SetStyleSheets([.. retainedGallerySheets, placeholderInitial]);
+            window.Paint();
+            Assert.That(UiNode.EnumerateAllElements(root).OfType<TextBox>()
+                .Single(element => element.Id == "gallery-control-search"), Is.SameAs(search));
+            Assert.That(search.Text, Is.EqualTo("button"));
+            Assert.That(capture.ControlFor(search).Drawing, Is.TypeOf<TextBoxDrawing>());
+            TextBoxDrawing retainedText = (TextBoxDrawing)capture.ControlFor(search).Drawing!;
+            Assert.That((retainedText.Text, retainedText.Placeholder, retainedText.PlaceholderItalic),
+                Is.EqualTo(("button", "Find a control", false)));
+
+            search.Text = string.Empty;
+            window.Paint();
+            TextBoxDrawing placeholder = (TextBoxDrawing)capture.ControlFor(search).Drawing!;
+            Assert.That((placeholder.Text, placeholder.Placeholder, placeholder.PlaceholderItalic),
+                Is.EqualTo((string.Empty, "Find a control", false)));
+        }
+        finally
+        {
+            if (window is { State: UiWindowState.Open }) window.RequestClose();
+            foreach (IDisposable attachment in attachments) attachment.Dispose();
+            window?.Dispose();
+            context.Dispose();
+            if (sample is IDisposable disposable) disposable.Dispose();
+            if (!root.IsDisposed) root.Dispose();
+        }
+
+        static StyleSheet CompileGallerySheet(string rule)
+        {
+            CompiledUiDescription description = HtmlUiCompiler.Compile($"<style>{rule}</style><div></div>", "gallery-placeholder.css");
+            return CompiledUiLoader.LoadStyleSheet(description);
         }
     }
 
