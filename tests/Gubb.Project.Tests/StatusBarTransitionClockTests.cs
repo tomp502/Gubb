@@ -1818,20 +1818,69 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(expandedState, Is.EqualTo(1));
         Win32AccessibilityElement popupChoice = AccessibilityElement(session, "Route B", Win32AccessibleRole.ComboBoxItem);
         Assert.That(popupChoice.RequireNode().IsOffscreen, Is.False, "The selected provider must represent the live visible popup row.");
+        Win32AccessibilityElement firstPopupChoice = AccessibilityElement(session, "Route A", Win32AccessibleRole.ComboBoxItem);
+        Assert.That(firstPopupChoice.RequireNode().IsOffscreen, Is.False);
         ISelectionItemProviderNative popupItem = AccessibilityPattern<ISelectionItemProviderNative>(popupChoice,
             Win32AccessibilityConstants.PatternSelectionItem);
         Assert.That(popupItem.get_SelectionContainer(out IRawElementProviderSimpleNative? container),
             Is.EqualTo(Win32AccessibilityConstants.S_OK));
         Assert.That(container, Is.SameAs(routeElement));
-        Assert.That(popupItem.Select(), Is.EqualTo(Win32AccessibilityConstants.S_OK));
+
+        Assert.That(expandCollapse.Collapse(), Is.EqualTo(Win32AccessibilityConstants.S_OK));
         fixture.PaintAndDrainAccessibility();
+        Assert.That(expandCollapse.get_ExpandCollapseState(out int collapsedBeforeReopen),
+            Is.EqualTo(Win32AccessibilityConstants.S_OK));
+        Assert.That(collapsedBeforeReopen, Is.Zero);
+        AssertProviderUnavailable(popupChoice);
+        Assert.That(popupItem.Select(), Is.EqualTo(Win32AccessibilityConstants.UiaEElementNotAvailable));
+        AssertProviderUnavailable(firstPopupChoice);
+
+        Assert.That(expandCollapse.Expand(), Is.EqualTo(Win32AccessibilityConstants.S_OK));
+        fixture.PaintAndDrainAccessibility();
+        Assert.That(expandCollapse.get_ExpandCollapseState(out int expandedAgainState),
+            Is.EqualTo(Win32AccessibilityConstants.S_OK));
+        Assert.That(expandedAgainState, Is.EqualTo(1));
+        Win32AccessibilityElement reopenedPopupChoice = AccessibilityElement(session, "Route B", Win32AccessibleRole.ComboBoxItem);
+        Assert.That(reopenedPopupChoice, Is.Not.SameAs(popupChoice), "Reopening must publish a new provider for the live popup row.");
+        Assert.That(reopenedPopupChoice.RequireNode().IsOffscreen, Is.False);
+        ISelectionItemProviderNative reopenedPopupItem = AccessibilityPattern<ISelectionItemProviderNative>(reopenedPopupChoice,
+            Win32AccessibilityConstants.PatternSelectionItem);
+        Assert.That(reopenedPopupItem.Select(), Is.EqualTo(Win32AccessibilityConstants.S_OK));
+        fixture.PaintAndDrainAccessibility();
+        Assert.That(GetFocus(), Is.EqualTo(fixture.Handle));
+        Assert.That(GetCapture(), Is.EqualTo(IntPtr.Zero));
+        Assert.That(fixture.Window.Coordinator!.HasKeyboardFocus, Is.True);
+        Assert.That(fixture.Window.Coordinator.TestingFocusedControl, Is.SameAs(route));
         Assert.That(route.SelectedIndex, Is.EqualTo(1));
         Assert.That(route.SelectedValue, Is.EqualTo("B"));
         Assert.That(expandCollapse.get_ExpandCollapseState(out int collapsedState), Is.EqualTo(Win32AccessibilityConstants.S_OK));
         Assert.That(collapsedState, Is.Zero);
         AssertProviderUnavailable(popupChoice);
         Assert.That(popupItem.Select(), Is.EqualTo(Win32AccessibilityConstants.UiaEElementNotAvailable));
+        AssertProviderUnavailable(reopenedPopupChoice);
+        Assert.That(reopenedPopupItem.Select(), Is.EqualTo(Win32AccessibilityConstants.UiaEElementNotAvailable));
         Assert.That(editable.Text, Is.EqualTo("Draft"), "Selecting a DropDownList row must not change the independent editable ComboBox.");
+
+        Assert.That(GetFocus(), Is.EqualTo(fixture.Handle));
+        Assert.That(GetCapture(), Is.EqualTo(IntPtr.Zero));
+        SendKey(fixture.Handle, WmKeyDown, VkSpace, KeyDownLParam);
+        SendKey(fixture.Handle, WmKeyUp, VkSpace, KeyUpLParam);
+        fixture.Window.ThrowIfCallbackFailed();
+        fixture.PaintAndDrainAccessibility();
+        Assert.That(expandCollapse.get_ExpandCollapseState(out int expandedBySpace),
+            Is.EqualTo(Win32AccessibilityConstants.S_OK));
+        Assert.That(expandedBySpace, Is.EqualTo(1), "Space through the focused native window must open the same DropDownList.");
+        Win32AccessibilityElement spacePopupChoice = AccessibilityElement(session, "Route A", Win32AccessibleRole.ComboBoxItem);
+        Assert.That(spacePopupChoice, Is.Not.SameAs(firstPopupChoice));
+        Assert.That(spacePopupChoice.RequireNode().IsOffscreen, Is.False);
+        SendKey(fixture.Handle, WmKeyDown, VkEscape, KeyDownLParam);
+        SendKey(fixture.Handle, WmKeyUp, VkEscape, KeyUpLParam);
+        fixture.Window.ThrowIfCallbackFailed();
+        fixture.PaintAndDrainAccessibility();
+        Assert.That(expandCollapse.get_ExpandCollapseState(out int collapsedAfterSpace),
+            Is.EqualTo(Win32AccessibilityConstants.S_OK));
+        Assert.That(collapsedAfterSpace, Is.Zero);
+        AssertProviderUnavailable(spacePopupChoice);
     }
 
     private static TextEditor CreateNativeAccessibilityEditor(string text)
@@ -1980,6 +2029,7 @@ public sealed class StatusBarTransitionClockTests
     private const nuint MkLeftButton = 0x0001;
     private const nuint MkRightButton = 0x0002;
     private const nuint VkA = 0x41;
+    private const nuint VkSpace = 0x20;
     private const nuint VkEscape = 0x1B;
     private static readonly nint KeyDownLParam = (nint)1;
     private static readonly nint RepeatKeyDownLParam = (nint)(1L | (1L << 30));
