@@ -1107,7 +1107,7 @@ public static class CompiledUiCodec
             throw new InvalidDataException("A compiled DatePicker requires a nested div with a non-blank id, one canonical selected-date String, and at most data-gubb-picker-mode=masked, with no content, events, instance boundary, or direct TabView page placement.");
     }
 
-    private static bool HasOnlySelectedValueAndOptionalMask(CompiledNodeDefinition node, string selectedKey, out string selected)
+    internal static bool HasOnlySelectedValueAndOptionalMask(CompiledNodeDefinition node, string selectedKey, out string selected)
     {
         selected = string.Empty;
         if (node.Properties.Count is < 1 or > 2) return false;

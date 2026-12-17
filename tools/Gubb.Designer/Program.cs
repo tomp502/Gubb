@@ -6890,11 +6890,11 @@ internal static class Program
     private static IEnumerable<CompiledNodeDefinition> Selectable(CompiledUiDescription description) =>
         description.Nodes.Where((node, index) => index == description.RootNodeIndex || node.Kind is "label" or "button" or "checkbox" or "radiobutton" or "togglebutton" or "textbox" or "textarea" or "slider" or "numericupdown" or "image" or "timepicker" or "colourpicker" or "datepicker" or "filebrowser" or "calendar" or "domainupdown" or "barchart" or "propertygrid" or "datagrid" or "richtextview" or "statusbar" or "linklabel" or "progress" or "select" or "tabview" or "treeview" or "listbox" or "listview" or "groupbox" or "expander" or "scrollpanel" or "scrollviewport" or "scrollbar" or "colourfield" or "splitcontainer" or "combobox" or "toolbar" || node.Kind == "element");
 
-    private static CompiledNodeDefinition? FirstSelectable(CompiledUiDescription description) =>
-        description.Nodes.Where((node, index) => index != description.RootNodeIndex &&
-            (node.Kind is "label" or "button" or "checkbox" or "radiobutton" or "togglebutton" or "textbox" or "textarea" or "slider" or "numericupdown" or "image" or "timepicker" or "colourpicker" or "datepicker" or "filebrowser" or "calendar" or "domainupdown" or "barchart" or "propertygrid" or "datagrid" or "richtextview" or "statusbar" or "linklabel" or "progress" or "select" or "tabview" or "treeview" or "listbox" or "listview" or "groupbox" or "expander" or "scrollpanel" or "scrollviewport" or "scrollbar" or "colourfield" or "splitcontainer" or "combobox" or "toolbar" || node.Kind == "element")).FirstOrDefault()
-
-        ?? description.Nodes[description.RootNodeIndex];
+    private static CompiledNodeDefinition? FirstSelectable(CompiledUiDescription description)
+    {
+        CompiledNodeDefinition root = description.Nodes[description.RootNodeIndex];
+        return Selectable(description).FirstOrDefault(node => !ReferenceEquals(node, root)) ?? root;
+    }
     private static int ParentOf(CompiledUiDescription description, int child) =>
         Array.FindIndex(description.Nodes.ToArray(), node => node.Content.OfType<CompiledContent.Node>().Any(item => item.Index == child));
 
@@ -7189,9 +7189,6 @@ internal static class Program
         private sealed record ListBoxModel(string[] Items, int? SelectedIndex);
         private sealed record ListViewColumn(string Caption, double Width);
         private sealed record ListViewModel(ListViewColumn[] Columns, string[][] Rows, int? SelectedIndex);
-        private sealed record DomainUpDownModel(string[] Items, int SelectedIndex);
-        private sealed record BarChartBarModel(string Label, double Value);
-        private sealed record BarChartModel(double Maximum, BarChartBarModel[] Bars);
         private sealed record CalendarModel(string DisplayMonth, string? SelectedDate);
 
         private static void RequireModelFields(JsonElement element, params string[] expected)
@@ -7203,9 +7200,6 @@ internal static class Program
                     throw new InvalidDataException("A model has a duplicate or unknown field.");
             if (names.Count != expected.Length) throw new InvalidDataException("A model omits a required field.");
         }
-
-        private static bool IsModelText(string value) => IsWellFormedUtf16(value) &&
-            !value.Any(character => char.IsControl(character) || character is '\u2028' or '\u2029');
 
         private static bool IsRepresentableTextChangedHandlerKey(string value)
         {
@@ -8379,44 +8373,13 @@ internal static class Program
                 string canonical;
                 try
                 {
-                    using JsonDocument document = JsonDocument.Parse(json);
-                    JsonElement root = document.RootElement;
-                    if (domain)
-                    {
-                        RequireModelFields(root, "items", "selectedIndex");
-                        if (root.GetProperty("items").ValueKind != JsonValueKind.Array || root.GetProperty("selectedIndex").ValueKind != JsonValueKind.Number ||
-                            !root.GetProperty("selectedIndex").TryGetInt32(out int selectedIndex))
-                            throw new InvalidDataException("DomainUpDown model has invalid items or selectedIndex.");
-                        string[] items = root.GetProperty("items").EnumerateArray().Select(item =>
-                        {
-                            if (item.ValueKind != JsonValueKind.String || !IsModelText(item.GetString()!))
-                                throw new InvalidDataException("DomainUpDown items must be valid single-line strings.");
-                            return item.GetString()!;
-                        }).ToArray();
-                        if (selectedIndex < -1 || selectedIndex >= items.Length) throw new InvalidDataException("DomainUpDown selectedIndex is outside the item range.");
-                        canonical = JsonSerializer.Serialize(new DomainUpDownModel(items, selectedIndex), new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
-                    }
-                    else
-                    {
-                        RequireModelFields(root, "maximum", "bars");
-                        double maximum = root.GetProperty("maximum").GetDouble();
-                        if (!double.IsFinite(maximum) || maximum <= 0 || root.GetProperty("bars").ValueKind != JsonValueKind.Array)
-                            throw new InvalidDataException("BarChart model has an invalid maximum or bars array.");
-                        BarChartBarModel[] bars = root.GetProperty("bars").EnumerateArray().Select(bar =>
-                        {
-                            RequireModelFields(bar, "label", "value");
-                            JsonElement label = bar.GetProperty("label"), value = bar.GetProperty("value");
-                            if (label.ValueKind != JsonValueKind.String || value.ValueKind != JsonValueKind.Number || !value.TryGetDouble(out double amount) ||
-                                !double.IsFinite(amount) || amount < 0 || amount > maximum || !IsModelText(label.GetString()!))
-                                throw new InvalidDataException("BarChart bars contain an invalid label or value.");
-                            return new BarChartBarModel(label.GetString()!, amount);
-                        }).ToArray();
-                        canonical = JsonSerializer.Serialize(new BarChartModel(maximum, bars), new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
-                    }
+                    canonical = domain
+                        ? DomainUpDownCompiledModel.Parse(json).ToCanonicalJson()
+                        : BarChartCompiledModel.Parse(json).ToCanonicalJson();
                 }
-                catch (Exception error) when (error is JsonException or InvalidOperationException or FormatException or ArgumentException)
-                { throw new InvalidDataException($"The compiled {kindName} model is invalid.", error); }
-                if (Encoding.UTF8.GetByteCount(canonical) > 1024 * 1024) throw new InvalidDataException($"{kindName} model exceeds the compiled String byte limit.");
+                catch (InvalidDataException error)
+                { throw new InvalidDataException($"The compiled {kindName} model for '{node.Id}' is invalid.", error); }
+                if (Encoding.UTF8.GetByteCount(canonical) > 1024 * 1024) throw new InvalidDataException($"{kindName} model for '{node.Id}' exceeds the compiled String byte limit.");
                 string indent = new(' ', depth * 2);
                 if (!inlineContext) output.Append(indent);
                 output.Append("<div");
@@ -8441,7 +8404,10 @@ internal static class Program
                     throw new InvalidDataException($"A compiled {kindName} requires a nested {tag}, id, one model string, and no content, events or instance boundary.");
                 void Emit(string canonical)
                 {
-                    if (Encoding.UTF8.GetByteCount(canonical) > 1024 * 1024) throw new InvalidDataException($"{kindName} model exceeds the compiled String byte limit.");
+                    if (Encoding.UTF8.GetByteCount(canonical) > 1024 * 1024)
+                        throw new InvalidDataException(dataGrid
+                            ? $"{kindName} model exceeds the compiled String byte limit."
+                            : $"{kindName} model for '{node.Id}' exceeds the compiled String byte limit.");
                     string indent = new(' ', depth * 2);
                     if (!inlineContext) output.Append(indent);
                     output.Append('<').Append(tag);
@@ -8467,67 +8433,12 @@ internal static class Program
                 }
                 try
                 {
-                    using JsonDocument document = JsonDocument.Parse(json);
-                    JsonElement root = document.RootElement;
-                    if (propertyGrid)
-                    {
-                        RequireModelFields(root, "items");
-                        if (root.GetProperty("items").ValueKind != JsonValueKind.Array) throw new InvalidDataException("PropertyGrid items must be an array.");
-                        var keys = new HashSet<string>(StringComparer.Ordinal);
-                        var items = new List<object>();
-                        foreach (JsonElement item in root.GetProperty("items").EnumerateArray())
-                        {
-                            RequireModelFields(item, "key", "name", "value", "isReadOnly");
-                            string key = item.GetProperty("key").GetString() ?? throw new InvalidDataException("PropertyGrid key must be a string.");
-                            string name = item.GetProperty("name").GetString() ?? throw new InvalidDataException("PropertyGrid name must be a string.");
-                            string value = item.GetProperty("value").GetString() ?? throw new InvalidDataException("PropertyGrid value must be a string.");
-                            JsonElement readOnly = item.GetProperty("isReadOnly");
-                            if (!IsWellFormedUtf16(key) || !IsWellFormedUtf16(name) || !IsTextBoxSingleLine(value) || readOnly.ValueKind is not (JsonValueKind.True or JsonValueKind.False) || !keys.Add(key))
-                                throw new InvalidDataException("PropertyGrid items contain an invalid key, name, value, read-only flag or duplicate key.");
-                            items.Add(new { key, name, value, isReadOnly = readOnly.GetBoolean() });
-                        }
-                        canonical = JsonSerializer.Serialize(new { items });
-                    }
-                    else if (richText)
-                    {
-                        RequireModelFields(root, "runs");
-                        if (root.GetProperty("runs").ValueKind != JsonValueKind.Array) throw new InvalidDataException("RichTextView runs must be an array.");
-                        var runs = new List<object>();
-                        foreach (JsonElement run in root.GetProperty("runs").EnumerateArray())
-                        {
-                            RequireModelFields(run, "text", "foreground", "fontSize");
-                            string text = run.GetProperty("text").GetString() ?? throw new InvalidDataException("RichTextView run text must be a string.");
-                            JsonElement foreground = run.GetProperty("foreground"), fontSize = run.GetProperty("fontSize");
-                            string? colour = foreground.ValueKind == JsonValueKind.Null ? null : foreground.ValueKind == JsonValueKind.String ? foreground.GetString() : throw new InvalidDataException("RichTextView foreground must be a string or null.");
-                            if (!IsTextBoxSingleLine(text) || colour is not null && (colour.Length != 7 || colour[0] != '#' || colour.Skip(1).Any(character => !(character is >= '0' and <= '9' or >= 'A' and <= 'F' or >= 'a' and <= 'f')))) throw new InvalidDataException("RichTextView runs contain invalid text or foreground.");
-                            double? size = fontSize.ValueKind == JsonValueKind.Null ? null : fontSize.ValueKind == JsonValueKind.Number && fontSize.TryGetDouble(out double parsed) ? parsed : throw new InvalidDataException("RichTextView fontSize must be a number or null.");
-                            if (size is double value && (!double.IsFinite(value) || value <= 0)) throw new InvalidDataException("RichTextView fontSize must be positive and finite.");
-                            runs.Add(new { text, foreground = colour?.ToUpperInvariant(), fontSize = size });
-                        }
-                        canonical = JsonSerializer.Serialize(new { runs });
-                    }
-                    else
-                    {
-                        RequireModelFields(root, "panels");
-                        JsonElement panelArray = root.GetProperty("panels");
-                        if (panelArray.ValueKind != JsonValueKind.Array || panelArray.GetArrayLength() == 0) throw new InvalidDataException("StatusBar requires at least one panel.");
-                        var panels = new List<object>();
-                        int panelIndex = 0;
-                        foreach (JsonElement panel in panelArray.EnumerateArray())
-                        {
-                            RequireModelFields(panel, "text", "width");
-                            string text = panel.GetProperty("text").GetString() ?? throw new InvalidDataException("StatusBar panel text must be a string.");
-                            JsonElement widthElement = panel.GetProperty("width");
-                            double? width = widthElement.ValueKind == JsonValueKind.Null ? null : widthElement.ValueKind == JsonValueKind.Number && widthElement.TryGetDouble(out double parsed) ? parsed : throw new InvalidDataException("StatusBar panel width must be a number or null.");
-                            if (!IsTextBoxSingleLine(text) || (width is double fixedWidth && (!double.IsFinite(fixedWidth) || fixedWidth <= 0)) || (width is null && panelIndex != panelArray.GetArrayLength() - 1)) throw new InvalidDataException("StatusBar widths must be positive finite values, with null allowed only for the final panel.");
-                            panels.Add(new { text, width });
-                            panelIndex++;
-                        }
-                        canonical = JsonSerializer.Serialize(new { panels });
-                    }
+                    canonical = propertyGrid ? PropertyGridCompiledModel.Parse(json).ToCanonicalJson()
+                        : richText ? RichTextViewCompiledModel.Parse(json).ToCanonicalJson()
+                        : StatusBarCompiledModel.Parse(json).ToCanonicalJson();
                 }
-                catch (Exception error) when (error is JsonException or InvalidOperationException or FormatException or ArgumentException)
-                { throw new InvalidDataException($"The compiled {kindName} model is invalid.", error); }
+                catch (InvalidDataException error)
+                { throw new InvalidDataException($"The compiled {kindName} model for '{node.Id}' is invalid.", error); }
                 Emit(canonical);
             }
 
@@ -8817,11 +8728,9 @@ internal static class Program
             void WriteTimePicker(CompiledNodeDefinition node, int index, int depth, bool inlineContext)
             {
                 bool masked = node.Properties.Any(property => property.Key == "picker-mode");
-                if (!IsValidAuthoredPickerShape(node, index) || node.Properties.Count != (masked ? 2 : 1) ||
-                    node.Properties.FirstOrDefault(property => property.Key == "selected-time") is not { Value.Kind: CompiledValueKind.String, Value.Value: string selectedTime } ||
-                    masked && node.Properties.SingleOrDefault(property => property.Key == "picker-mode") is not { Value.Kind: CompiledValueKind.String, Value.Value: "masked" } ||
-                    node.Properties.Any(property => property.Key is not ("selected-time" or "picker-mode")) ||
-                    !IsCanonicalPickerTime(selectedTime))
+                if (!IsValidAuthoredPickerShape(node, index) ||
+                    !CompiledUiCodec.HasOnlySelectedValueAndOptionalMask(node, "selected-time", out string selectedTime) ||
+                    !CompiledUiCodec.TryParseCanonicalTime(selectedTime, out _))
                     throw new InvalidDataException("A TimePicker requires a nested div, a non-blank id, one canonical selected-time string, and at most a masked picker mode, with no authored content, events or instance boundary.");
 
                 string indent = new(' ', depth * 2);
@@ -8856,11 +8765,9 @@ internal static class Program
             void WriteDatePicker(CompiledNodeDefinition node, int index, int depth, bool inlineContext)
             {
                 bool masked = node.Properties.Any(property => property.Key == "picker-mode");
-                if (!IsValidAuthoredPickerShape(node, index) || node.Properties.Count != (masked ? 2 : 1) ||
-                    node.Properties.FirstOrDefault(property => property.Key == "selected-date") is not { Value.Kind: CompiledValueKind.String, Value.Value: string selectedDate } ||
-                    masked && node.Properties.SingleOrDefault(property => property.Key == "picker-mode") is not { Value.Kind: CompiledValueKind.String, Value.Value: "masked" } ||
-                    node.Properties.Any(property => property.Key is not ("selected-date" or "picker-mode")) ||
-                    !IsCanonicalPickerDate(selectedDate))
+                if (!IsValidAuthoredPickerShape(node, index) ||
+                    !CompiledUiCodec.HasOnlySelectedValueAndOptionalMask(node, "selected-date", out string selectedDate) ||
+                    !CompiledUiCodec.TryParseCanonicalDate(selectedDate, out _))
                     throw new InvalidDataException("A DatePicker requires a nested div, a non-blank id, one canonical selected-date string, and at most a masked picker mode, with no authored content, events or instance boundary.");
 
                 string indent = new(' ', depth * 2);
@@ -9042,18 +8949,7 @@ internal static class Program
                     Attribute("style", string.Join("; ", node.InlineStyle.Select(Declaration)));
             }
 
-            static bool IsCanonicalPickerTime(string value) =>
-                value.Length == 8 && value[2] == ':' && value[5] == ':' &&
-                value.Where((_, index) => index is not (2 or 5)).All(character => character is >= '0' and <= '9') &&
-                int.Parse(value.AsSpan(0, 2), CultureInfo.InvariantCulture) <= 23 &&
-                int.Parse(value.AsSpan(3, 2), CultureInfo.InvariantCulture) <= 59 &&
-                int.Parse(value.AsSpan(6, 2), CultureInfo.InvariantCulture) <= 59;
-
-            static bool IsCanonicalPickerDate(string value) =>
-                value.Length == 10 && value[4] == '-' && value[7] == '-' &&
-                value.Where((_, index) => index is not (4 or 7)).All(character => character is >= '0' and <= '9') &&
-                DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly date) &&
-                date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) == value;
+            static bool IsCanonicalPickerDate(string value) => CompiledUiCodec.TryParseCanonicalDate(value, out _);
 
             static string FormatDecimal(decimal value)
             {
