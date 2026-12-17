@@ -507,7 +507,7 @@ public partial class ListView : UiElement
             ListViewSelectionMode sortedMode = _selectionMode; ListViewItem? sortedAnchor = _selectionAnchor;
             ListViewItem[] sortedSelection = _selectedItems;
             ResetTypeAhead();
-            _content.CommitChildPermutation(nextChildren);
+            _content.CommitValidatedChildPermutation(nextChildren);
             if (!IsDisposed && _revision == sortedRevision && AttachmentVersion == sortedAttachment && _selectionMode == sortedMode &&
                 ReferenceEquals(_selectionAnchor, sortedAnchor) && ReferenceEquals(_selectedItems, sortedSelection) && IsCurrentCorePartsTree)
             { ++_tabCandidateRevision; UpdateTabCandidate(); }

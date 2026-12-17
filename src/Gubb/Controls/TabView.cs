@@ -3394,7 +3394,7 @@ public partial class TabView : UiElement
             PublishStructure(pages, wrappers, headers, closeButtons, selected);
             committedSelectionRevision = _selectionRevision;
             committedStructureRevision = _structureRevision;
-            try { if (!wrapper.IsDisposed && wrapper.InternalChildren.Contains(page)) wrapper.RemoveChild(page); } catch (Exception error) { (errors ??= []).Add(error); }
+            try { if (!wrapper.IsDisposed) wrapper.RemoveChild(page); } catch (Exception error) { (errors ??= []).Add(error); }
             try { if (!header.IsDisposed && ReferenceEquals(header.Parent, _headers)) _headers!.RemoveChild(header); } catch (Exception error) { (errors ??= []).Add(error); }
             try { if (!closeButton.IsDisposed && ReferenceEquals(closeButton.Parent, _headers)) _headers!.RemoveChild(closeButton); } catch (Exception error) { (errors ??= []).Add(error); }
             try { if (!wrapper.IsDisposed && ReferenceEquals(wrapper.Parent, this)) RemoveChild(wrapper); } catch (Exception error) { (errors ??= []).Add(error); }
@@ -3559,7 +3559,7 @@ public partial class TabView : UiElement
         if (coordinator is null || root is null || IsDisposed || root.IsDisposed ||
             OwnerThreadId != Environment.CurrentManagedThreadId || root.OwnerThreadId != Environment.CurrentManagedThreadId ||
             root.HasDetachingNodeInSubtree() || !coordinator.IsTabViewInRoot(this) || header.IsDisposed ||
-            !header.IsAttached || header.OwnerThreadId != Environment.CurrentManagedThreadId || header.HasDetachingNodeInSubtree())
+            !header.IsAttached || header.OwnerThreadId != Environment.CurrentManagedThreadId)
             return null;
 
         Control? priorFocus = coordinator.FocusedControlForOwner;

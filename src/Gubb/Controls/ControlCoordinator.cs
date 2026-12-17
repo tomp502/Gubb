@@ -503,11 +503,10 @@ internal sealed class ControlCoordinator : IDisposable
         !_disposed && ReferenceEquals(request.Coordinator, this) && ReferenceEquals(request.Root, _root) &&
         !request.Owner.IsDisposed && !request.Header.IsDisposed && !request.Root.IsDisposed &&
         request.Owner.OwnerThreadId == _ownerThreadId && request.Header.OwnerThreadId == _ownerThreadId &&
-        request.Root.OwnerThreadId == _ownerThreadId && !request.Owner.HasDetachingNodeInSubtree() &&
-        !request.Header.HasDetachingNodeInSubtree() && !request.Root.HasDetachingNodeInSubtree() &&
+        request.Root.OwnerThreadId == _ownerThreadId && !request.Root.HasDetachingNodeInSubtree() &&
         request.Root.AttachmentVersion == request.RootAttachment && IsInRoot(request.Owner) &&
         _elements.Contains(request.Owner, ReferenceEqualityComparer.Instance) &&
-        IsTypeAheadAncestryCurrent(request.Ancestry) && request.Ancestry.All(stamp => !stamp.Element.HasDetachingNodeInSubtree()) &&
+        IsTypeAheadAncestryCurrent(request.Ancestry) &&
         TypeAheadAncestorsEligible(request.Owner) && TypeAheadAncestorsEligible(request.Header) &&
         (request.PriorFocus is null || !request.PriorFocus.IsDisposed && request.PriorFocus.IsAttached &&
          request.PriorFocus.AttachmentVersion == request.PriorFocusAttachment);

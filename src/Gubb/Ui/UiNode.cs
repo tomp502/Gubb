@@ -251,6 +251,11 @@ public abstract class UiNode : IDisposable
     internal bool CommitChildPermutation(IReadOnlyList<UiNode> permutation)
     {
         ValidateChildPermutation(permutation);
+        return CommitValidatedChildPermutation(permutation);
+    }
+
+    internal bool CommitValidatedChildPermutation(IReadOnlyList<UiNode> permutation)
+    {
         bool unchanged = true;
         for (int i = 0; i < permutation.Count; i++)
             if (!ReferenceEquals(_children[i], permutation[i])) { unchanged = false; break; }

@@ -1774,7 +1774,7 @@ public partial class ListBox : UiElement
                 for (int i = 0; i < nextItems.Count; i++)
                 {
                     Button row = nextRows[nextItems[i]];
-                    if (row.Parent is null && !_content.InternalChildren.Contains(row, ReferenceEqualityComparer.Instance))
+                    if (row.Parent is null)
                     {
                         SnapshotRowStamp stamp = snapshotRows[row];
                         try { InsertSnapshotRow(row, Math.Min(i, _content.InternalChildren.Count), ref stamp); }
@@ -1967,8 +1967,7 @@ public partial class ListBox : UiElement
         SnapshotRowStamp original = stage.SnapshotRows[row];
         return ReferenceEquals(original.Parent, _content) && row.Parent is null &&
             row.ParentLinkRevision == unchecked(original.ParentLinkRevision + 1) &&
-            row.AttachmentVersion == unchecked(original.AttachmentVersion + (original.WasAttached ? 1 : 0)) &&
-            !_content.InternalChildren.Contains(row, ReferenceEqualityComparer.Instance);
+            row.AttachmentVersion == unchecked(original.AttachmentVersion + (original.WasAttached ? 1 : 0));
     }
 
     private bool CompleteSnapshotRowStructure(ActiveSnapshotStage stage, bool requireExactRemovalSet,
@@ -2010,8 +2009,7 @@ public partial class ListBox : UiElement
             Button row = stage.Rows[stage.Items[i]];
             if (ReferenceEquals(row.Parent, _content)) continue;
             SnapshotRowStamp before = stage.SnapshotRows[row];
-            if (before.Parent is not null || row.Parent is not null ||
-                _content.InternalChildren.Contains(row, ReferenceEqualityComparer.Instance)) return false;
+            if (before.Parent is not null || row.Parent is not null) return false;
             SnapshotRowStamp after = before;
             try { InsertSnapshotRow(row, Math.Min(i, _content.InternalChildren.Count), ref after); }
             catch (Exception error) when (cleanupErrors is not null) { cleanupErrors.Add(error); }
