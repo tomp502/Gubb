@@ -1,3 +1,4 @@
+using Gubb.Assets;
 using Gubb.Compilation;
 using Gubb.Controls;
 using Gubb.Ui;
@@ -520,6 +521,210 @@ public sealed class CompiledUiFactoryRollbackCoverageTests
         Assert.That(rejectedGrid.DisposeCount, Is.EqualTo(1));
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Rejected_prefilled_linklabel_releases_its_text_and_allows_an_authored_retry(bool addScrollPanel)
+    {
+        TrackingLinkLabel? rejected = null;
+        TrackingLinkLabel? corrected = null;
+        TrackingScrollPanel? earlierPanel = null;
+        UiText? rejectedText = null;
+        int factoryCalls = 0;
+        CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault()
+            .UseControlFactory<TrackingLinkLabel>("linklabel", _ =>
+            {
+                var label = new TrackingLinkLabel(factoryCalls++ == 0 ? "factory text" : string.Empty);
+                if (factoryCalls == 1)
+                {
+                    rejected = label;
+                    rejectedText = label.Children.OfType<UiText>().Single();
+                    rejectedText.RegisterBeforeDisposeCallback(() => label.TextDisposeCount++);
+                }
+                else corrected = label;
+                return label;
+            });
+        if (addScrollPanel)
+            registry.UseControlFactory<TrackingScrollPanel>("scrollpanel", _ => earlierPanel = new TrackingScrollPanel(80));
+
+        InvalidOperationException error = Assert.Throws<InvalidOperationException>(
+            () => PrepareLinkLabel(addScrollPanel, registry))!;
+
+        Assert.That(error.Message, Is.EqualTo("The reserved 'linklabel' kind must create a fresh LinkLabel with its original empty text child and default interaction state."));
+        Assert.That(rejected, Is.Not.Null);
+        Assert.That(rejected!.IsDisposed, Is.True);
+        Assert.That(rejected.DisposeCount, Is.EqualTo(1));
+        Assert.That(rejectedText, Is.Not.Null);
+        Assert.That(rejectedText!.IsDisposed, Is.True);
+        Assert.That(rejected.TextDisposeCount, Is.EqualTo(1));
+        if (addScrollPanel)
+        {
+            Assert.That(earlierPanel, Is.Not.Null);
+            Assert.That(earlierPanel!.IsDisposed, Is.True);
+            Assert.That(earlierPanel.DisposeCount, Is.EqualTo(1));
+        }
+
+        using PreparedUi retry = PrepareLinkLabel(addScrollPanel, registry);
+        TrackingLinkLabel loaded = retry.Instance.Find<TrackingLinkLabel>("factory-link")!;
+        Assert.That(corrected, Is.SameAs(loaded));
+        Assert.That(loaded.Text, Is.EqualTo("Authored link"));
+        Assert.That(loaded.IsDisposed, Is.False);
+        Assert.That(rejected.DisposeCount, Is.EqualTo(1));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Rejected_prefilled_image_releases_its_child_and_allows_an_authored_png_retry(bool addScrollPanel)
+    {
+        TrackingImage? rejected = null;
+        TrackingImage? corrected = null;
+        TrackingScrollPanel? earlierPanel = null;
+        UiElement? rejectedChild = null;
+        int factoryCalls = 0;
+        CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault()
+            .UseControlFactory<TrackingImage>("image", _ =>
+            {
+                var image = new TrackingImage();
+                if (factoryCalls++ == 0)
+                {
+                    rejected = image;
+                    using var stream = new MemoryStream(OnePixelPng, writable: false);
+                    image.Source = RasterImage.LoadPng(stream);
+                    rejectedChild = new UiElement();
+                    rejectedChild.RegisterBeforeDisposeCallback(() => image.ChildDisposeCount++);
+                    image.AddChild(rejectedChild);
+                }
+                else corrected = image;
+                return image;
+            });
+        if (addScrollPanel)
+            registry.UseControlFactory<TrackingScrollPanel>("scrollpanel", _ => earlierPanel = new TrackingScrollPanel(80));
+
+        InvalidOperationException error = Assert.Throws<InvalidOperationException>(
+            () => CompiledUiLoader.Prepare(ImageFactoryDescription(addScrollPanel), registry: registry))!;
+
+        Assert.That(error.Message, Is.EqualTo("The reserved 'image' kind must create a fresh empty Image with no source or authored children."));
+        Assert.That(rejected, Is.Not.Null);
+        Assert.That(rejected!.IsDisposed, Is.True);
+        Assert.That(rejected.DisposeCount, Is.EqualTo(1));
+        Assert.That(rejectedChild, Is.Not.Null);
+        Assert.That(rejectedChild!.IsDisposed, Is.True);
+        Assert.That(rejected.ChildDisposeCount, Is.EqualTo(1));
+        if (addScrollPanel)
+        {
+            Assert.That(earlierPanel, Is.Not.Null);
+            Assert.That(earlierPanel!.IsDisposed, Is.True);
+            Assert.That(earlierPanel.DisposeCount, Is.EqualTo(1));
+        }
+
+        using PreparedUi retry = CompiledUiLoader.Prepare(ImageFactoryDescription(addScrollPanel), registry: registry);
+        TrackingImage loaded = retry.Instance.Find<TrackingImage>("factory-image")!;
+        Assert.That(corrected, Is.SameAs(loaded));
+        RasterImage loadedSource = loaded.Source ?? throw new AssertionException("The authored PNG must be applied to the accepted Image.");
+        Assert.That(loadedSource.Width, Is.EqualTo(1));
+        Assert.That(loadedSource.Height, Is.EqualTo(1));
+        Assert.That(loaded.IsDisposed, Is.False);
+        Assert.That(rejected.DisposeCount, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void Rejected_linklabel_does_not_dispose_its_detached_original_text_after_another_owner_adopts_it()
+    {
+        using var foreignOwner = new UiElement();
+        TrackingLinkLabel? rejected = null;
+        UiText? adoptedText = null;
+        CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault()
+            .UseControlFactory<TrackingLinkLabel>("linklabel", _ =>
+            {
+                rejected = new TrackingLinkLabel(string.Empty);
+                adoptedText = rejected.Children.OfType<UiText>().Single();
+                rejected.RemoveChild(adoptedText);
+                foreignOwner.AddChild(adoptedText);
+                return rejected;
+            });
+
+        InvalidOperationException error = Assert.Throws<InvalidOperationException>(
+            () => PrepareLinkLabel(addScrollPanel: false, registry))!;
+
+        Assert.That(error.Message, Is.EqualTo("The reserved 'linklabel' kind must create a fresh LinkLabel with its original empty text child and default interaction state."));
+        Assert.That(rejected, Is.Not.Null);
+        Assert.That(rejected!.IsDisposed, Is.True);
+        Assert.That(rejected.DisposeCount, Is.EqualTo(1));
+        Assert.That(adoptedText, Is.Not.Null);
+        Assert.That(adoptedText!.IsDisposed, Is.False);
+        Assert.That(adoptedText.Parent, Is.SameAs(foreignOwner));
+        Assert.That(foreignOwner.Children, Does.Contain(adoptedText));
+        foreignOwner.Dispose();
+        Assert.That(adoptedText.IsDisposed, Is.True);
+    }
+
+    [Test]
+    public void Rejected_linklabel_disposes_its_detached_disposed_original_text_safely()
+    {
+        TrackingLinkLabel? rejected = null;
+        UiText? originalText = null;
+        CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault()
+            .UseControlFactory<TrackingLinkLabel>("linklabel", _ =>
+            {
+                rejected = new TrackingLinkLabel(string.Empty);
+                originalText = rejected.Children.OfType<UiText>().Single();
+                rejected.RemoveChild(originalText);
+                originalText.Dispose();
+                return rejected;
+            });
+
+        InvalidOperationException error = Assert.Throws<InvalidOperationException>(
+            () => PrepareLinkLabel(addScrollPanel: false, registry))!;
+
+        Assert.That(error.Message, Is.EqualTo("The reserved 'linklabel' kind must create a fresh LinkLabel with its original empty text child and default interaction state."));
+        Assert.That(rejected, Is.Not.Null);
+        Assert.That(rejected!.IsDisposed, Is.True);
+        Assert.That(rejected.DisposeCount, Is.EqualTo(1));
+        Assert.That(originalText, Is.Not.Null);
+        Assert.That(originalText!.IsDisposed, Is.True);
+    }
+
+    private static readonly byte[] OnePixelPng = Convert.FromBase64String(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/nWQAAAAASUVORK5CYII=");
+
+    private static CompiledUiDescription LinkLabelFactoryDescription(bool addScrollPanel)
+    {
+        var children = new List<CompiledContent>();
+        var nodes = new List<CompiledNodeDefinition> { new("element") };
+        if (addScrollPanel)
+        {
+            children.Add(CompiledContent.Child(nodes.Count));
+            nodes.Add(new CompiledNodeDefinition("scrollpanel", id: "earlier-panel", tag: "div",
+                properties: [new CompiledPropertyValue("viewport-height", CompiledValue.From(80d))]));
+        }
+        children.Add(CompiledContent.Child(nodes.Count));
+        nodes.Add(new CompiledNodeDefinition("linklabel", id: "factory-link", tag: "span",
+            properties: [new CompiledPropertyValue("text", CompiledValue.From("Authored link"))],
+            events: [new CompiledEventBinding("Click", "link-click")]));
+        nodes[0] = new CompiledNodeDefinition("element", content: children);
+        return new CompiledUiDescription(nodes);
+    }
+
+    private static PreparedUi PrepareLinkLabel(bool addScrollPanel, CompiledUiRegistry registry) =>
+        CompiledUiLoader.Prepare(LinkLabelFactoryDescription(addScrollPanel),
+            new Dictionary<string, EventHandler> { ["link-click"] = static (_, _) => { } }, registry);
+
+    private static CompiledUiDescription ImageFactoryDescription(bool addScrollPanel)
+    {
+        var children = new List<CompiledContent>();
+        var nodes = new List<CompiledNodeDefinition> { new("element") };
+        if (addScrollPanel)
+        {
+            children.Add(CompiledContent.Child(nodes.Count));
+            nodes.Add(new CompiledNodeDefinition("scrollpanel", id: "earlier-panel", tag: "div",
+                properties: [new CompiledPropertyValue("viewport-height", CompiledValue.From(80d))]));
+        }
+        children.Add(CompiledContent.Child(nodes.Count));
+        nodes.Add(new CompiledNodeDefinition("image", id: "factory-image", tag: "img",
+            properties: [new CompiledPropertyValue("png-base64", CompiledValue.From(Convert.ToBase64String(OnePixelPng)))]));
+        nodes[0] = new CompiledNodeDefinition("element", content: children);
+        return new CompiledUiDescription(nodes);
+    }
+
     [Test]
     public void Rejected_datagrid_with_its_original_rows_is_disposed()
     {
@@ -769,6 +974,26 @@ public sealed class CompiledUiFactoryRollbackCoverageTests
         {
             _disposeRegistration = RegisterBeforeDisposeCallback(() => DisposeCount++);
         }
+    }
+
+    private sealed class TrackingLinkLabel : LinkLabel
+    {
+        private readonly IDisposable _disposeRegistration;
+        internal int DisposeCount { get; private set; }
+        internal int TextDisposeCount { get; set; }
+
+        internal TrackingLinkLabel(string text) : base(text) =>
+            _disposeRegistration = RegisterBeforeDisposeCallback(() => DisposeCount++);
+    }
+
+    private sealed class TrackingImage : Image
+    {
+        private readonly IDisposable _disposeRegistration;
+        internal int DisposeCount { get; private set; }
+        internal int ChildDisposeCount { get; set; }
+
+        internal TrackingImage() =>
+            _disposeRegistration = RegisterBeforeDisposeCallback(() => DisposeCount++);
     }
 
     private sealed class TrackingScrollPanel : ScrollPanel
