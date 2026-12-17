@@ -2365,11 +2365,40 @@ internal sealed class ControlCoordinator : IDisposable
         }
         if (focused.HandleFocusedKey(this, focused, key, repeat, shift, control, alt, super, shortcut)) return true;
         if (ownerOnly || !HasTextFocus || key == EditorKey.SelectAll && !allowTextSelectAllFallback) return false;
+        return HandleFocusedTextCommandFallback(focused, key, shift, control, nativeSubmitIntent,
+            allowTextSelectAllFallback, OriginalFocusCurrent, out submitted, out textCommandHandled);
+    }
+
+    internal bool HandlePreviouslyOfferedEnterTextFallback(Control expectedFocus, long expectedAttachment,
+        long expectedFocusRevision, bool shift, bool control, NativeTextBoxSubmitIntent? nativeSubmitIntent,
+        out bool submitted, out bool textCommandHandled)
+    {
+        VerifyOwnerThread();
+        ThrowIfDisposed();
+        submitted = false;
+        textCommandHandled = false;
+        bool OriginalFocusCurrent() => !_disposed && !expectedFocus.IsDisposed &&
+            expectedFocus.AttachmentVersion == expectedAttachment && IsInRoot(expectedFocus) &&
+            ReferenceEquals(_focusedControl, expectedFocus) && _focusedAttachmentVersion == expectedAttachment &&
+            _keyboardFocusRevision == expectedFocusRevision;
+        if (!OriginalFocusCurrent() || !HasTextFocus) return false;
+        return HandleFocusedTextCommandFallback(expectedFocus, EditorKey.Enter, shift, control,
+            nativeSubmitIntent, false, OriginalFocusCurrent,
+            out submitted, out textCommandHandled);
+    }
+
+    private bool HandleFocusedTextCommandFallback(Control focused, EditorKey key, bool shift, bool control,
+        NativeTextBoxSubmitIntent? nativeSubmitIntent, bool allowTextSelectAllFallback,
+        Func<bool> originalFocusCurrent, out bool submitted, out bool textCommandHandled)
+    {
+        submitted = false;
+        textCommandHandled = false;
+        if (!HasTextFocus || key == EditorKey.SelectAll && !allowTextSelectAllFallback) return false;
         if (focused is TextBox textBox)
         {
             bool handled = textBox.HandleTextKeyCommand(this, key, shift, control, null, null, nativeSubmitIntent,
                 allowTextSelectAllFallback, TextCommandRoute.FocusedFallback, out submitted);
-            textCommandHandled = handled && OriginalFocusCurrent();
+            textCommandHandled = handled && originalFocusCurrent();
             return handled;
         }
         return focused.HandleTextKeyCommand(this, key, shift, control, null, null, nativeSubmitIntent,
