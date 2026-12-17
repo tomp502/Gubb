@@ -2016,8 +2016,7 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
         if (!context.Keymap.IsRepeatable(key)) return false;
         UiWindow? ordinary = window.OrdinaryWindow;
         if (ordinary is null || !ReferenceEquals(ordinary.Coordinator, coordinator) ||
-            ordinary.IsPromptInputBlocked ||
-            (ordinary.IsMenuInputBlocked || ordinary.IsDropDownInputBlocked) && !ordinary.CanContinueSuggestionsEditorInput ||
+            ordinary.IsPromptInputBlocked || ordinary.IsMenuInputBlocked || ordinary.IsDropDownInputBlocked ||
             coordinator.HasInputInteraction || !coordinator.IsOrdinaryTextRepeatTarget(target)) return false;
         if (action == EditorKey.Backspace && !context.Keymap.HasShiftModifier && !context.Keymap.HasControlModifier &&
             !context.Keymap.HasAltModifier && !context.Keymap.HasSuperModifier &&
@@ -2051,8 +2050,7 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
     internal bool IsRepeatRouteClear(string? text)
     {
         UiWindow? ordinary = window.OrdinaryWindow;
-        return ordinary is { IsPromptInputBlocked: false } &&
-            (!(ordinary.IsMenuInputBlocked || ordinary.IsDropDownInputBlocked) || ordinary.CanContinueSuggestionsEditorInput) &&
+        return ordinary is { IsPromptInputBlocked: false, IsMenuInputBlocked: false, IsDropDownInputBlocked: false } &&
             (string.IsNullOrEmpty(text) || text.Length != 1 || text[0] is < '!' or > '~' ||
                 !ordinary.HasCharacterShortcut(text[0]));
     }
