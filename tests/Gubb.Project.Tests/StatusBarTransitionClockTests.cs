@@ -14,6 +14,7 @@ using Gubb.Ui;
 using Gubb.Hosting.Win32;
 using Gubb.Hosting.Wayland;
 using Gubb.Platform.Win32;
+using Gubb.UiPilot;
 using NUnit.Framework;
 
 namespace Gubb.Project.Tests;
@@ -1788,6 +1789,21 @@ public sealed class StatusBarTransitionClockTests
     [NonParallelizable]
     public void NativeDropDownProvidersExposeOnlyTheEditableValueAndRetirePopupRows()
     {
+        RunNativeDropDownProviderSequence(usePhysicalSpace: false);
+    }
+
+    [Test]
+    [Platform("Win")]
+    [Apartment(ApartmentState.STA)]
+    [Explicit("Inserts a real Space key pair into a selected Win32 acceptance window.")]
+    [NonParallelizable]
+    public void NativeDropDownProviderOpensWithPhysicallyInsertedSpaceAfterExpandCollapseExpand()
+    {
+        RunNativeDropDownProviderSequence(usePhysicalSpace: true);
+    }
+
+    private static void RunNativeDropDownProviderSequence(bool usePhysicalSpace)
+    {
         using var fixture = new Win32NativeMessageFixture("native dropdown providers", useGdiRendering: true);
         var route = new DropDownList([new DropDownOption("Route A", "A"), new DropDownOption("Route B", "B")], selectedIndex: 0);
         var editable = new ComboBox(["Draft", "Saved"], "Draft");
@@ -1863,13 +1879,45 @@ public sealed class StatusBarTransitionClockTests
 
         Assert.That(GetFocus(), Is.EqualTo(fixture.Handle));
         Assert.That(GetCapture(), Is.EqualTo(IntPtr.Zero));
-        SendKey(fixture.Handle, WmKeyDown, VkSpace, KeyDownLParam);
-        SendKey(fixture.Handle, WmKeyUp, VkSpace, KeyUpLParam);
+        if (usePhysicalSpace)
+        {
+            int requestedEvents = 0;
+            int insertedEvents = 0;
+            Win32TestDesktop.Press(fixture.Handle, (uint)Environment.ProcessId, (ushort)VkSpace,
+                (requested, inserted) =>
+                {
+                    requestedEvents += requested;
+                    insertedEvents += inserted;
+                });
+            Assert.That((requestedEvents, insertedEvents), Is.EqualTo((2, 2)));
+        }
+        else
+        {
+            SendKey(fixture.Handle, WmKeyDown, VkSpace, KeyDownLParam);
+            SendKey(fixture.Handle, WmKeyUp, VkSpace, KeyUpLParam);
+        }
         fixture.Window.ThrowIfCallbackFailed();
-        fixture.PaintAndDrainAccessibility();
-        Assert.That(expandCollapse.get_ExpandCollapseState(out int expandedBySpace),
-            Is.EqualTo(Win32AccessibilityConstants.S_OK));
-        Assert.That(expandedBySpace, Is.EqualTo(1), "Space through the focused native window must open the same DropDownList.");
+        if (usePhysicalSpace)
+        {
+            bool expandedBySpace = false;
+            var wait = Stopwatch.StartNew();
+            while (!expandedBySpace && wait.Elapsed < TimeSpan.FromSeconds(5))
+            {
+                fixture.PaintAndDrainAccessibility();
+                Assert.That(expandCollapse.get_ExpandCollapseState(out int state),
+                    Is.EqualTo(Win32AccessibilityConstants.S_OK));
+                expandedBySpace = state == 1;
+                if (!expandedBySpace) Thread.Sleep(10);
+            }
+            Assert.That(expandedBySpace, Is.True, "Physically inserted Space must open the same DropDownList through the focused native window.");
+        }
+        else
+        {
+            fixture.PaintAndDrainAccessibility();
+            Assert.That(expandCollapse.get_ExpandCollapseState(out int expandedBySpace),
+                Is.EqualTo(Win32AccessibilityConstants.S_OK));
+            Assert.That(expandedBySpace, Is.EqualTo(1), "Space through the focused native window must open the same DropDownList.");
+        }
         Win32AccessibilityElement spacePopupChoice = AccessibilityElement(session, "Route A", Win32AccessibleRole.ComboBoxItem);
         Assert.That(spacePopupChoice, Is.Not.SameAs(firstPopupChoice));
         Assert.That(spacePopupChoice.RequireNode().IsOffscreen, Is.False);
