@@ -3487,14 +3487,14 @@ internal static class Program
                 }
                 else
                 {
-                    bool checkedState = node.Kind == "checkbox" && _checkedValue.IsChecked;
+                    CheckBoxCheckState checkState = node.Kind == "checkbox" ? _checkedValue.CheckState : CheckBoxCheckState.Unchecked;
                     if (node.Kind == "textbox" && !IsTextBoxSingleLine(text))
                         throw new InvalidDataException("TextBox values must be well-formed single-line text without control characters, U+2028, or U+2029.");
                     CompiledNodeDefinition changed = node.Kind switch
                     {
                         "label" or "button" => Copy(node, content: [CompiledContent.TextRun(NonAsciiText(node) && text.Length == 0 ? ExistingText(node) : text)]),
                         "textbox" => Copy(node, properties: ReplaceTextProperty(node, text)),
-                        "checkbox" => Copy(node, properties: ReplaceCheckedProperty(node, checkedState)),
+                        "checkbox" => Copy(node, properties: ReplaceCheckBoxState(node, checkState)),
                         "textarea" or "linklabel" or "combobox" or "image" or "radiobutton" => node,
                         "slider" or "progress" => Copy(node, properties: ReplaceNumberProperty(node, ReadNumericValue())),
                         "element" or "groupbox" or "expander" or "scrollpanel" or "scrollviewport" or "scrollbar" or "colourfield" or "togglebutton" or "listbox" or "listview" or "splitcontainer" or "toolbar" or "timepicker" or "colourpicker" or "datepicker" or "calendar" or "domainupdown" or "barchart" or "propertygrid" or "datagrid" or "richtextview" or "statusbar" when text.Length == 0 => node,
@@ -3546,7 +3546,7 @@ internal static class Program
                     "button" when node.Tag == "button" => DesignerSourceEdits.ReplaceCaption(source, model, index, text),
                     "button" when node.Tag == "input" => DesignerSourceEdits.SetInputValue(source, model, index, text),
                     "textbox" => DesignerSourceEdits.SetInputValue(source, model, index, text),
-                    "checkbox" => DesignerSourceEdits.SetInputBooleanAttribute(source, model, index, "checked", _checkedValue.IsChecked),
+                    "checkbox" => DesignerSourceEdits.SetInputCheckBoxState(source, model, index, _checkedValue.CheckState),
                     "slider" or "progress" => DesignerSourceEdits.SetNumericValue(source, model, index, ReadNumericValue()),
                     _ => source
                 };
@@ -5830,7 +5830,21 @@ internal static class Program
             _checkedValue.IsEnabled = valueEditable && hasCheckedValue;
             _numericValue.IsEnabled = valueEditable && hasNumericValue;
             var numericValue = node.Properties.FirstOrDefault(value => value.Key == "value");
-            _checkedValue.IsChecked = hasCheckedValue && ((bool?)node.Properties.FirstOrDefault(value => value.Key == "is-checked")?.Value.Value ?? false);
+            if (hasCheckedValue)
+            {
+                DesignerSourceEdits.CheckBoxMode checkMode = DesignerSourceEdits.ReadCheckBoxMode(node);
+                _checkedValue.CheckState = CheckBoxCheckState.Unchecked;
+                _checkedValue.ThreeState = false;
+                _checkedValue.ThreeState = checkMode.ThreeState;
+                _checkedValue.CheckState = checkMode.Indeterminate ? CheckBoxCheckState.Indeterminate :
+                    (bool?)node.Properties.FirstOrDefault(value => value.Key == "is-checked")?.Value.Value == true
+                        ? CheckBoxCheckState.Checked : CheckBoxCheckState.Unchecked;
+            }
+            else
+            {
+                _checkedValue.CheckState = CheckBoxCheckState.Unchecked;
+                _checkedValue.ThreeState = false;
+            }
             _numericValue.Value = hasNumericValue
                 ? (int)(double)(numericValue?.Value.Value ?? (node.Kind == "slider" ? 50d : 0d))
                 : 0;
@@ -6996,20 +7010,28 @@ internal static class Program
         return properties;
     }
 
-    private static IReadOnlyList<CompiledPropertyValue> ReplaceCheckedProperty(CompiledNodeDefinition node, bool isChecked)
+    private static IReadOnlyList<CompiledPropertyValue> ReplaceCheckBoxState(CompiledNodeDefinition node, CheckBoxCheckState state)
     {
-        var properties = new List<CompiledPropertyValue>(node.Properties.Count + 1);
-        bool found = false;
-        foreach (var property in node.Properties)
+        DesignerSourceEdits.CheckBoxMode checkMode = DesignerSourceEdits.ReadCheckBoxMode(node);
+        bool switchAppearance = checkMode.SwitchAppearance;
+        bool threeState = checkMode.ThreeState;
+        var properties = node.Properties.Where(property => property.Key is not ("is-checked" or "check-mode")).ToList();
+        var stateProperties = new List<CompiledPropertyValue>(2);
+        if (state == CheckBoxCheckState.Checked)
+            stateProperties.Add(new("is-checked", CompiledValue.From(true)));
+        if (state == CheckBoxCheckState.Indeterminate) threeState = true;
+        string? nextMode = (switchAppearance, threeState, state == CheckBoxCheckState.Indeterminate) switch
         {
-            if (property.Key == "is-checked")
-            {
-                if (isChecked) properties.Add(new("is-checked", CompiledValue.From(true)));
-                found = true;
-            }
-            else properties.Add(property);
-        }
-        if (isChecked && !found) properties.Add(new("is-checked", CompiledValue.From(true)));
+            (false, false, _) => null,
+            (false, true, false) => "three-state",
+            (false, true, true) => "three-state-indeterminate",
+            (true, false, _) => "switch",
+            (true, true, false) => "switch-three-state",
+            (true, true, true) => "switch-three-state-indeterminate"
+        };
+        if (nextMode is not null) stateProperties.Add(new("check-mode", CompiledValue.From(nextMode)));
+        int tabStopIndex = properties.FindIndex(property => property.Key == "is-tab-stop");
+        properties.InsertRange(tabStopIndex >= 0 ? tabStopIndex : properties.Count, stateProperties);
         return properties;
     }
 
@@ -7181,7 +7203,7 @@ internal static class Program
         private sealed record AuthoredButtonAttributes(string? ClickAttribute, bool HasExplicitType, string? TypeValue);
         private sealed record DropDownOption(string RawText, string? Value, bool Selected);
         private sealed record DropDownSourceModel(DropDownOption[] Options, string? SelectionChangedHandlerKey);
-        private sealed record ComboBoxModel(string[] Items, string Text, string? ValueChangedHandlerKey);
+        private sealed record ComboBoxModel(string[] Items, string Text, bool SuggestionsEnabled, string? ValueChangedHandlerKey);
         private sealed record TreeViewNode(string Key, string Text, bool Expanded, TreeViewNode[] Children);
         private sealed record TreeViewModel(TreeViewNode[] Nodes, string? Selected);
         private sealed record SplitContainerMetadata(string? Orientation, double? PreferredFirstSize,
@@ -7723,7 +7745,11 @@ internal static class Program
                 if (node.Kind == "checkbox")
                 {
                     Attribute("type", "checkbox");
-                    if (checkedState) Attribute("checked", "");
+                    DesignerSourceEdits.CheckBoxMode mode = DesignerSourceEdits.ReadCheckBoxMode(node);
+                    if (mode.SwitchAppearance) Attribute("data-gubb-appearance", "switch");
+                    if (mode.ThreeState) Attribute("data-gubb-three-state", "true");
+                    if (mode.Indeterminate) Attribute("data-gubb-indeterminate", "true");
+                    else if (checkedState) Attribute("checked", "");
                 }
                 if (readOnly) Attribute("readonly", "");
                 if (tabStop is bool isTabStop) Attribute("tabindex", isTabStop ? "0" : "-1");
@@ -8617,6 +8643,7 @@ internal static class Program
                 else if (node.InlineStyle.Count != 0) Attribute("style", string.Join("; ", node.InlineStyle.Select(Declaration)));
                 Attribute("data-gubb-combobox", "true");
                 Attribute("data-gubb-text", model.Text);
+                if (model.SuggestionsEnabled) Attribute("data-gubb-suggestions", "true");
                 if (model.ValueChangedHandlerKey is string handlerKey) EncodedValueChangedAttribute(handlerKey);
                 output.Append('>');
                 foreach (string item in model.Items)
@@ -8637,15 +8664,10 @@ internal static class Program
                     throw new InvalidDataException("ComboBox model exceeds the compiled String byte limit.");
                 try
                 {
-                    using JsonDocument document = JsonDocument.Parse(json);
-                    JsonElement root = document.RootElement;
-                    RequireFields(root, "items", "text");
-                    JsonElement itemsElement = root.GetProperty("items");
-                    if (itemsElement.ValueKind != JsonValueKind.Array || itemsElement.GetArrayLength() > 256)
-                        throw new InvalidDataException("ComboBox items must be an array of at most 256 strings.");
-                    string[] items = itemsElement.EnumerateArray().Select(item =>
+                    var parsed = Gubb.Controls.ComboBox.ParseCompiledSourceModel(json);
+                    string[] items = parsed.Items.Select(raw =>
                     {
-                        if (item.ValueKind != JsonValueKind.String || item.GetString() is not string raw || !IsWellFormedUtf16(raw))
+                        if (!IsWellFormedUtf16(raw))
                             throw new InvalidDataException("ComboBox items must contain well-formed strings.");
                         if (raw.Contains('\r'))
                             throw new InvalidDataException("ComboBox item text containing CR cannot be represented by the current HTML source parser.");
@@ -8653,26 +8675,15 @@ internal static class Program
                             throw new InvalidDataException("ComboBox item captions must be well-formed single-line text.");
                         return raw;
                     }).ToArray();
-                    JsonElement textElement = root.GetProperty("text");
-                    if (textElement.ValueKind != JsonValueKind.String || textElement.GetString() is not string text || !IsTextBoxSingleLine(text))
+                    if (!IsTextBoxSingleLine(parsed.Text))
                         throw new InvalidDataException("ComboBox initial text must be well-formed single-line text.");
-                    return new(items, text, node.Events.Count == 0 ? null : node.Events[0].HandlerKey);
+                    return new(items, parsed.Text, parsed.SuggestionsEnabled, node.Events.Count == 0 ? null : node.Events[0].HandlerKey);
                 }
                 catch (Exception error) when (error is JsonException or InvalidOperationException)
                 {
                     throw new InvalidDataException("ComboBox model is not valid JSON.", error);
                 }
 
-                static void RequireFields(JsonElement element, params string[] names)
-                {
-                    if (element.ValueKind != JsonValueKind.Object) throw new InvalidDataException("ComboBox model must be a JSON object.");
-                    var expected = names.ToHashSet(StringComparer.Ordinal);
-                    var seen = new HashSet<string>(StringComparer.Ordinal);
-                    foreach (JsonProperty property in element.EnumerateObject())
-                        if (!expected.Contains(property.Name) || !seen.Add(property.Name))
-                            throw new InvalidDataException($"ComboBox model contains an unknown or duplicate field '{property.Name}'.");
-                    if (!seen.SetEquals(expected)) throw new InvalidDataException("ComboBox model is missing required fields.");
-                }
             }
 
             void WriteNumericUpDown(CompiledNodeDefinition node, int index, int depth, bool inlineContext)
