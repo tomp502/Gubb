@@ -1853,13 +1853,13 @@ internal sealed class CssCompiler
 
             static bool IsVariableCapableShorthand(string key) => key is "background" or "padding" or "margin" or "border-width" or
                 "border-style" or "border-color" or "border" or "border-top" or "border-right" or "border-bottom" or
-                "border-left" or "flex" or "flex-flow" or "gap" or "grid-column" or "overflow";
+                "border-left" or "flex" or "flex-flow" or "gap" or "grid-column" or "overflow" or "inset";
 
             static bool IsBorderShorthand(string key) => key is "border" or "border-top" or "border-right" or "border-bottom" or "border-left";
             static bool IsFlexShorthand(string key) => key == "flex";
             static bool IsFlexFlowShorthand(string key) => key == "flex-flow";
             static bool IsGridColumnShorthand(string key) => key == "grid-column";
-            static bool IsEdgeShorthand(string key) => key is "padding" or "margin" or "border-width" or "border-style" or "border-color";
+            static bool IsEdgeShorthand(string key) => key is "padding" or "margin" or "border-width" or "border-style" or "border-color" or "inset";
 
             static bool IsSupportedStyleKey(string key) => key is
                 "-gubb-choice-marker-size" or "-gubb-choice-marker-inset" or "-gubb-choice-marker-edge" or
