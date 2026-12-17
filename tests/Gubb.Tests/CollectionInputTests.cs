@@ -89,8 +89,11 @@ public sealed class CollectionInputTests
 
         internal (double X, double Y) MarkerPoint(TreeNode node)
         {
-            Assert.That(Coordinator.TryGetDisplayPlacement(Tree.Caption(node)!, out LogicalBounds bounds, out _, requireEnabled: false), Is.True);
-            return (bounds.X + 10, bounds.Y + 10);
+            Button caption = Tree.Caption(node)!;
+            Assert.That(Coordinator.TryGetDisplayPlacement(caption, out _, out _, requireEnabled: false), Is.True);
+            LogicalBounds content = Coordinator.GetContentBounds(caption);
+            double side = Math.Min(20, Math.Min(content.Width, content.Height));
+            return (content.X + side / 2, content.Y + content.Height / 2);
         }
 
         public void Dispose()
@@ -377,12 +380,10 @@ public sealed class CollectionInputTests
         eventOrder.Clear();
         Assert.That(fixture.Root.TryGetLayoutBounds(fixture.Row(fixture.Gamma), out LayoutBox gammaBox), Is.True);
         Assert.That(fixture.Coordinator.TryGetDisplayPlacement(fixture.Row(fixture.Gamma), out _, out LogicalBounds gammaClip), Is.True);
-        LogicalBounds marker = new(gammaBox.ContentBox.X, gammaBox.ContentBox.Y,
-            Math.Min(20, Math.Min(gammaBox.ContentBox.Width, gammaBox.ContentBox.Height)),
-            Math.Min(20, Math.Min(gammaBox.ContentBox.Width, gammaBox.ContentBox.Height)));
-        double markerX = marker.X + marker.Width / 2;
-        double markerY = marker.Y + marker.Height / 2;
-        Assert.That(marker.Width, Is.GreaterThan(0));
+        double markerSide = Math.Min(20, Math.Min(gammaBox.ContentBox.Width, gammaBox.ContentBox.Height));
+        double markerX = gammaBox.ContentBox.X + markerSide / 2;
+        double markerY = gammaBox.ContentBox.Y + gammaBox.ContentBox.Height / 2;
+        Assert.That(markerSide, Is.GreaterThan(0));
         Assert.That(gammaBox.ContentBox.Contains(markerX, markerY), Is.True);
         Assert.That(gammaClip.Contains(markerX, markerY), Is.True);
 
@@ -488,7 +489,7 @@ public sealed class CollectionInputTests
         Assert.That(fixture.Coordinator.TryGetDisplayPlacement(replacementRow, out _, out LogicalBounds replacementClip), Is.True);
         double markerSide = Math.Min(20, Math.Min(replacementBox.ContentBox.Width, replacementBox.ContentBox.Height));
         double markerX = replacementBox.ContentBox.X + markerSide / 2;
-        double markerY = replacementBox.ContentBox.Y + markerSide / 2;
+        double markerY = replacementBox.ContentBox.Y + replacementBox.ContentBox.Height / 2;
         Assert.That(markerSide, Is.GreaterThan(0));
         Assert.That(replacementBox.ContentBox.Contains(markerX, markerY), Is.True);
         Assert.That(replacementClip.Contains(markerX, markerY), Is.True);
