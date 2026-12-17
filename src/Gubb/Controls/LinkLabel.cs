@@ -116,7 +116,7 @@ public class LinkLabel : Control
         IsEnabled && IsTabStop && !ForceDrawWhenOffscreen && !IsPressed && _inputEligibilityRevision == 0 &&
         HasPristineInputPressState && _inputPressEligibilityRevision == 0 &&
         !IsHovered && !IsActive && !IsFocused && _click is null &&
-        _text.Text.Length == 0 && HasOriginalTextChildStructureForCompiledLoading()
+        HasOriginalTextChildStructureForCompiledLoading() && _text.Text.Length == 0
             ? _text : null;
 
     internal bool CompiledTextAndOriginalChildMatch(UiText originalText, string expectedText) =>
