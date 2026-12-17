@@ -230,7 +230,7 @@ internal sealed class ControlCoordinator : IDisposable
         long FocusRevision, InputPressRootStamp RootStamp, DisableRevisionStamp? DisableStamp);
     internal readonly record struct PointerOwnerGeometry(LogicalBounds Bounds,
         LogicalBounds DrawingBounds, LogicalBounds Clip);
-    internal readonly record struct CollectionKeyStamp(Control Focused, long FocusedAttachment, long InputRevision,
+    internal readonly record struct FocusedKeyStamp(Control Focused, long FocusedAttachment, long InputRevision,
         long FocusRevision, long InteractionGeneration, DisableRevisionStamp? DisableStamp);
     internal readonly record struct CollectionPageNavigationStamp(UiElement Owner, long OwnerAttachment,
         Control Focused, long FocusedAttachment, long RootAttachment, long InputRevision, long FocusRevision,
@@ -679,7 +679,7 @@ internal sealed class ControlCoordinator : IDisposable
         EnsureCurrent();
         if (_disposed || custom.IsDisposed || custom.OwnerThreadId != _ownerThreadId) return false;
         long attachmentVersion = custom.AttachmentVersion;
-        long eligibilityRevision = ((IActivationControl)custom).InputEligibilityRevision;
+        long eligibilityRevision = custom.InputEligibilityRevision;
         if (!custom.IsAttached || !IsInRoot(custom) || !_controls.Contains(custom, ReferenceEqualityComparer.Instance) ||
             !HasPlacement(custom) || custom.AttachmentVersion != attachmentVersion || !IsEnabled(custom) || custom.IsPressed ||
             _semanticInvocation || _inputOwner != InputOwner.None ||
@@ -691,12 +691,12 @@ internal sealed class ControlCoordinator : IDisposable
         {
             EnsureCurrent();
             if (_disposed || disable is { IsCurrent: false } || custom.IsDisposed || custom.OwnerThreadId != _ownerThreadId ||
-                custom.AttachmentVersion != attachmentVersion || ((IActivationControl)custom).InputEligibilityRevision != eligibilityRevision ||
+                custom.AttachmentVersion != attachmentVersion || custom.InputEligibilityRevision != eligibilityRevision ||
                 !custom.IsAttached || !IsInRoot(custom) || !_controls.Contains(custom, ReferenceEqualityComparer.Instance) ||
                 !HasPlacement(custom) || !IsEnabled(custom) || custom.IsPressed || _inputOwner != InputOwner.None ||
                 expectedInteractionGeneration is long currentExpected && _interactionGeneration != currentExpected ||
                 lastAdmission?.Invoke() == false) return false;
-            ((IActivationControl)custom).DispatchActivation();
+            custom.DispatchActivated();
             return true;
         }
         finally { _semanticInvocation = false; }
@@ -2380,23 +2380,23 @@ internal sealed class ControlCoordinator : IDisposable
     internal long InputRevisionForOwner => _inputRevision;
     internal long InteractionGenerationForOwner => _interactionGeneration;
     internal bool OwnsRootForOwner => _ownsRoot;
-    internal CollectionKeyStamp CaptureCollectionKeyStampForOwner(Control focused, bool captureDisable) =>
+    internal FocusedKeyStamp CaptureFocusedKeyStampForOwner(Control focused, bool captureDisable) =>
         new(focused, focused.AttachmentVersion, _inputRevision, _keyboardFocusRevision, _interactionGeneration,
             captureDisable ? CaptureDisableRevisionStamp(focused) : null);
-    internal bool IsCollectionKeyStampCurrentForOwner(CollectionKeyStamp stamp, bool requireFocusTarget = false) =>
+    internal bool IsFocusedKeyStampCurrentForOwner(FocusedKeyStamp stamp, bool requireFocusTarget = false) =>
         !_disposed && _keyboardFocused && _inputOwner == InputOwner.None && ReferenceEquals(_focusedControl, stamp.Focused) &&
         stamp.FocusedAttachment == stamp.Focused.AttachmentVersion && _inputRevision == stamp.InputRevision &&
         _keyboardFocusRevision == stamp.FocusRevision && _interactionGeneration == stamp.InteractionGeneration &&
         stamp.DisableStamp is not { IsCurrent: false } &&
         (requireFocusTarget ? IsCurrentFocusTarget(stamp.Focused) : IsCurrentKeyboardTarget(stamp.Focused));
-    internal bool IsOwnedEditorKeyStampCurrentForOwner(CollectionKeyStamp stamp, UiElement owner,
-        long ownerAttachment) => IsCollectionKeyStampCurrentForOwner(stamp) &&
+    internal bool IsOwnedEditorKeyStampCurrentForOwner(FocusedKeyStamp stamp, UiElement owner,
+        long ownerAttachment) => IsFocusedKeyStampCurrentForOwner(stamp) &&
         _focusedAttachmentVersion == stamp.FocusedAttachment && !stamp.Focused.IsDetaching &&
         !owner.IsDisposed && !owner.IsDetaching && owner.OwnerThreadId == _ownerThreadId &&
         owner.AttachmentVersion == ownerAttachment && ReferenceEquals(stamp.Focused.Parent, owner) &&
         IsInRoot(owner) && _elements.Contains(owner, ReferenceEqualityComparer.Instance);
-    internal bool TryReserveOwnedEditorKeyInputForOwner(CollectionKeyStamp stamp, UiElement owner,
-        long ownerAttachment, out CollectionKeyStamp reserved)
+    internal bool TryReserveOwnedEditorKeyInputForOwner(FocusedKeyStamp stamp, UiElement owner,
+        long ownerAttachment, out FocusedKeyStamp reserved)
     {
         VerifyOwnerThread();
         if (!IsOwnedEditorKeyStampCurrentForOwner(stamp, owner, ownerAttachment))
@@ -2436,13 +2436,6 @@ internal sealed class ControlCoordinator : IDisposable
     internal bool IsCurrentKeyboardTargetForOwner(Control control, long attachment) => IsCurrentKeyboardTarget(control, attachment);
     internal bool IsVisibleForInputForOwner(Control control) => IsVisibleForInput(control);
     internal DisableRevisionStamp CaptureDisableRevisionStampForOwner(Control control) => CaptureDisableRevisionStamp(control);
-    internal bool IsCurrentFocusedRangeOperation(Control target, long attachment, long inputRevision,
-        long focusRevision, long interactionGeneration, DisableRevisionStamp disableStamp) =>
-        !_disposed && _inputOwner == InputOwner.None && _keyboardFocused && ReferenceEquals(_focusedControl, target) &&
-        _inputRevision == inputRevision && _keyboardFocusRevision == focusRevision &&
-        _interactionGeneration == interactionGeneration && !target.IsDisposed && target.AttachmentVersion == attachment &&
-        disableStamp.IsCurrent && IsCurrentKeyboardTarget(target, attachment);
-
     internal bool RegisterCompositeButtonPress(Button button, InputOwner owner)
     {
         if (_disposed || owner is not (InputOwner.Mouse or InputOwner.Space) || _inputOwner != owner ||
@@ -4917,18 +4910,6 @@ internal sealed class ControlCoordinator : IDisposable
 
     internal bool IsRadioArrowCandidate(RadioButton button) => !_disposed && !button.IsDisposed &&
         IsVisibleForInput(button) && HasPlacement(button);
-
-    internal bool TrySetFocusedControlFromRadio(RadioButton button) => IsInputFocusTargetEligible(button) &&
-        SetFocusedControl(button) && !_disposed && !button.IsDisposed && ReferenceEquals(_focusedControl, button);
-
-    internal bool IsRadioArrowFocusCurrent(RadioButton button, long attachment, long focusRevision,
-        long inputRevision, long interactionGeneration) => !_disposed && _inputOwner == InputOwner.None && _keyboardFocused &&
-        _interactionGeneration == interactionGeneration && _keyboardFocusRevision == focusRevision &&
-        _inputRevision == inputRevision && ReferenceEquals(_focusedControl, button) &&
-        IsCurrentKeyboardTarget(button, attachment);
-
-    internal void RevealFocusedControlFromRadio(RadioButton button, long attachment, Func<bool> ownerCurrent) =>
-        RevealFocusedControl(button, attachment, targetAuthority: ownerCurrent);
 
     internal bool IsCurrentRadioButtonAttachmentInRoot(RadioButton button, long attachment) =>
         !_disposed && !button.IsDisposed && button.AttachmentVersion == attachment && IsInRoot(button);
@@ -9467,8 +9448,18 @@ internal sealed class ControlCoordinator : IDisposable
 
     internal bool RequestOwnedOperationFocus(Control target) => SetFocusedControl(target);
 
-    internal void RevealOwnedOperationTarget(Control target, long attachmentVersion) =>
-        RevealFocusedControl(target, attachmentVersion);
+    internal bool RequestOwnedOperationFocus(Control target, long attachment, out FocusedKeyStamp result)
+    {
+        result = default;
+        if (target.IsDisposed || target.AttachmentVersion != attachment || !SetFocusedControl(target) || _disposed ||
+            target.IsDisposed || target.AttachmentVersion != attachment || !ReferenceEquals(_focusedControl, target) ||
+            !IsCurrentKeyboardTarget(target, attachment)) return false;
+        result = CaptureFocusedKeyStampForOwner(target, captureDisable: false);
+        return true;
+    }
+
+    internal void RevealOwnedOperationTarget(Control target, long attachmentVersion, Func<bool>? targetAuthority = null) =>
+        RevealFocusedControl(target, attachmentVersion, targetAuthority: targetAuthority);
 
     internal bool IsCurrentReleasedOwnedPointerOperation(UiElement owner, Control target,
         long targetAttachment, long pressSequence, DisableRevisionStamp? disableStamp,

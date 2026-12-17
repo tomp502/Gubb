@@ -242,8 +242,8 @@ public class DomainUpDown : UiElement
             CaptureDomainKeyAdmission(_editor) is not { } admission ||
             !_editor.TryGetTextInputRevision(out long originalEditorRevision)) return false;
 
-        ControlCoordinator.CollectionKeyStamp rootStamp =
-            root.CaptureCollectionKeyStampForOwner(_editor, captureDisable: true);
+        ControlCoordinator.FocusedKeyStamp rootStamp =
+            root.CaptureFocusedKeyStampForOwner(_editor, captureDisable: true);
         if (!IsCurrentDomainKeyAdmission(admission) ||
             !_editor.TryGetTextInputRevision(out long currentEditorRevision) || currentEditorRevision != originalEditorRevision ||
             !root.IsOwnedEditorKeyStampCurrentForOwner(rootStamp, this, admission.OwnerAttachment)) return false;

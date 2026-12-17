@@ -392,7 +392,7 @@ internal static class CustomContentDrawingParts
 
 /// <summary>Base class for an application-defined, drawn leaf control with ordinary Gubb input and focus behaviour.</summary>
 /// <remarks>Implement the measurement and drawing hooks. A custom control cannot contain child nodes, including text nodes; use the compiled component path for composites. These hooks replace content work while Gubb retains layout, input, focus, enabled-state and resource ownership.</remarks>
-public abstract class CustomControl : Control, IActivationControl
+public abstract class CustomControl : Control
 {
     internal override bool CanDrawFocusOutline => true;
     internal override void CollectDisableDependencies(UiElement dependent,
@@ -408,6 +408,8 @@ public abstract class CustomControl : Control, IActivationControl
     private EventHandler? _activated;
     private long _inputEligibilityRevision;
     private long _inputPressEligibilityRevision;
+
+    internal long InputEligibilityRevision => _inputEligibilityRevision;
 
     /// <summary>Initialises a custom drawn leaf control.</summary>
     protected CustomControl() { }
@@ -426,19 +428,11 @@ public abstract class CustomControl : Control, IActivationControl
             !AcceptsKeyboardActivation(shift, control || super, alt)) return false;
         if (SuppressKeyboardActivationRepeat(repeat)) return true;
 
-        long attachment = AttachmentVersion;
-        long focusRevision = root.KeyboardFocusRevisionForOwner;
-        long inputRevision = root.InputRevisionForOwner;
-        long interaction = root.InteractionGenerationForOwner;
-        ControlCoordinator.DisableRevisionStamp disable = root.CaptureDisableRevisionStampForOwner(this);
+        ControlCoordinator.FocusedKeyStamp stamp = root.CaptureFocusedKeyStampForOwner(this, captureDisable: true);
         root.EnsureCurrentForOwner();
-        if (root.IsDisposedForOwner || !disable.IsCurrent || !root.IsKeyboardFocusedForOwner ||
-            root.InputOwnerForOwner != 0 || root.KeyboardFocusRevisionForOwner != focusRevision ||
-            root.InputRevisionForOwner != inputRevision || root.InteractionGenerationForOwner != interaction ||
-            IsDisposed || AttachmentVersion != attachment || !ReferenceEquals(root.FocusedControlForOwner, this) ||
-            !root.IsCurrentKeyboardTargetForOwner(this, attachment)) return true;
+        if (!root.IsFocusedKeyStampCurrentForOwner(stamp)) return true;
 
-        ((IActivationControl)this).DispatchActivation();
+        DispatchActivated();
         return true;
     }
 
@@ -500,27 +494,21 @@ public abstract class CustomControl : Control, IActivationControl
     internal override ContentMeasurement MeasureContent(ContentMeasurementContext context, double availableWidth)
     {
         VerifyOwnerThread();
-        VerifyLeaf();
+        VerifyExtensionLeaf();
         CustomContentMeasurementRequest request = context.IsIntrinsicWidthRequest
             ? CustomContentMeasurementRequest.Width : CustomContentMeasurementRequest.Both;
         var input = new CustomControlMeasureInput(request, availableWidth, CaptureExtensionStyles(),
             static () => new CustomContentMeasurement(0, 0, 0));
         CustomContentMeasurement result = MeasureExtensionContent(input);
-        VerifyLeaf();
-        if (!double.IsFinite(result.MinContentWidth) || !double.IsFinite(result.PreferredContentWidth) ||
-            !double.IsFinite(result.Height) || result.MinContentWidth < 0 ||
-            result.PreferredContentWidth < result.MinContentWidth || result.Height < 0)
-            throw new InvalidOperationException("Custom intrinsic measurement must return finite, non-negative, ordered dimensions.");
+        VerifyExtensionLeaf();
         return new ContentMeasurement(result.MinContentWidth, result.PreferredContentWidth, result.Height);
     }
 
     internal override ControlDrawing CaptureDrawing(ControlDrawingCaptureContext context = default)
     {
         VerifyOwnerThread();
-        VerifyLeaf();
         CustomContentDrawingCapture capture = CaptureContentDrawing(context.ContentBounds, context.PrepareTextBox,
             context.HasFocus, IsInputPressPressed, ControlEnabledState.IsEnabled(this));
-        VerifyLeaf();
         return new CustomControlDrawing(capture.Commands, capture.Padding.Left, capture.Padding.Top);
     }
 
@@ -549,16 +537,11 @@ public abstract class CustomControl : Control, IActivationControl
         base.ReleaseOwnedResources();
     }
 
-    bool IActivationControl.IsPressed => IsPressed;
-    long IActivationControl.InputEligibilityRevision => _inputEligibilityRevision;
-    void IActivationControl.SetPressed(bool pressed) => SetActivationPressed(pressed);
-    void IActivationControl.DispatchActivation() => DispatchActivated();
-
     /// <summary>Raises <see cref="Activated"/> after an accepted activation.</summary>
     /// <remarks>Override to add activation behaviour. Call <c>base.OnActivated()</c> to notify registered <see cref="Activated"/> handlers.</remarks>
     protected virtual void OnActivated() => _activated?.Invoke(this, EventArgs.Empty);
 
-    private void DispatchActivated() => OnActivated();
+    internal void DispatchActivated() => OnActivated();
 
     private void SetActivationPressed(bool pressed)
     {
@@ -579,19 +562,9 @@ public abstract class CustomControl : Control, IActivationControl
 
     internal override bool IsInputEligible => IsEnabledForSelector;
 
-    private void VerifyLeaf()
+    internal sealed override void VerifyExtensionLeaf()
     {
         if (InternalChildren.Count != 0)
             throw new NotSupportedException("CustomControl is a leaf; use the compiled component path for composites.");
     }
-
-    internal void VerifyLeafForContent() => VerifyLeaf();
-}
-
-internal interface IActivationControl
-{
-    bool IsPressed { get; }
-    long InputEligibilityRevision { get; }
-    void SetPressed(bool pressed);
-    void DispatchActivation();
 }

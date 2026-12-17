@@ -841,9 +841,9 @@ public partial class ListBox : UiElement
         if (key == EditorKey.SelectAll)
         {
             if (!control || alt || super || CaptureKeyboardState(button) is not { } selectAllState) return false;
-            ControlCoordinator.CollectionKeyStamp stamp = root.CaptureCollectionKeyStampForOwner(button, captureDisable: true);
+            ControlCoordinator.FocusedKeyStamp stamp = root.CaptureFocusedKeyStampForOwner(button, captureDisable: true);
             root.EnsureCurrentForOwner();
-            if (!root.IsCollectionKeyStampCurrentForOwner(stamp) || !IsCurrentKeyboardState(selectAllState) ||
+            if (!root.IsFocusedKeyStampCurrentForOwner(stamp) || !IsCurrentKeyboardState(selectAllState) ||
                 selectAllState.SelectionMode != ListBoxSelectionMode.Extended) return false;
             if (!root.IsTypeAheadOwnerEligible(this) || !root.IsTypeAheadControlEligible(button)) return true;
             SelectAll(selectAllState);
@@ -856,9 +856,9 @@ public partial class ListBox : UiElement
         {
             if (_selectionMode != ListBoxSelectionMode.Extended && (shift || control)) return false;
             if (CaptureKeyboardState(button) is not { } state) return false;
-            ControlCoordinator.CollectionKeyStamp stamp = root.CaptureCollectionKeyStampForOwner(button, captureDisable: true);
+            ControlCoordinator.FocusedKeyStamp stamp = root.CaptureFocusedKeyStampForOwner(button, captureDisable: true);
             root.EnsureCurrentForOwner();
-            if (!root.IsCollectionKeyStampCurrentForOwner(stamp) || !IsCurrentCollectionInputOwner(root, button) ||
+            if (!root.IsFocusedKeyStampCurrentForOwner(stamp) || !IsCurrentCollectionInputOwner(root, button) ||
                 !IsCurrentKeyboardState(state)) return true;
             HandleKeyboardNavigation(state, key, shift, control);
             return true;

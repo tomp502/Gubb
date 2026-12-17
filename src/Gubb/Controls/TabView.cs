@@ -1240,11 +1240,11 @@ public partial class TabView : UiElement
             !TryGetHeaderIndex(header, out int current)) return false;
         long ownerAttachment = AttachmentVersion, headerAttachment = header.AttachmentVersion;
         long structureRevision = StructureRevision, selectionRevision = SelectionRevision;
-        ControlCoordinator.CollectionKeyStamp stamp = root.CaptureCollectionKeyStampForOwner(header, captureDisable: false);
+        ControlCoordinator.FocusedKeyStamp stamp = root.CaptureFocusedKeyStampForOwner(header, captureDisable: false);
         root.EnsureCurrentForOwner();
         if (IsDisposed || AttachmentVersion != ownerAttachment || StructureRevision != structureRevision ||
             SelectionRevision != selectionRevision || header.IsDisposed || header.AttachmentVersion != headerAttachment ||
-            !root.IsCollectionKeyStampCurrentForOwner(stamp, requireFocusTarget: true) ||
+            !root.IsFocusedKeyStampCurrentForOwner(stamp, requireFocusTarget: true) ||
             !TryGetOwnedHeaderIndex(header, out TabView currentOwner, out int currentAfterEnsure) ||
             !ReferenceEquals(currentOwner, this) || currentAfterEnsure != current) return true;
         if (isRepeat) return true;

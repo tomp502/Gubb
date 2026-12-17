@@ -483,13 +483,13 @@ public class SplitContainer : UiElement
         long configurationRevision = _configurationRevision;
         UiElement? parent = Parent;
         long parentLinkRevision = ParentLinkRevision;
-        ControlCoordinator.CollectionKeyStamp rootStamp = root.CaptureCollectionKeyStampForOwner(Divider, captureDisable: true);
+        ControlCoordinator.FocusedKeyStamp rootStamp = root.CaptureFocusedKeyStampForOwner(Divider, captureDisable: true);
 
         bool IsCurrent() => !IsDisposed && AttachmentVersion == ownerAttachment &&
             ReferenceEquals(Parent, parent) && ParentLinkRevision == parentLinkRevision &&
             !Divider.IsDisposed && ReferenceEquals(Divider.Parent, this) && Divider.AttachmentVersion == dividerAttachment &&
             _configurationRevision == configurationRevision && CanResize &&
-            root.IsCollectionKeyStampCurrentForOwner(rootStamp) && !root.HasInputOwner &&
+            root.IsFocusedKeyStampCurrentForOwner(rootStamp) && !root.HasInputOwner &&
             root.IsInRootForOwner(this) && root.IsCurrentUiElementForOwner(this, ownerAttachment) &&
             root.IsCurrentUiElementForOwner(Divider, dividerAttachment) && root.IsInputFocusTarget(Divider);
 

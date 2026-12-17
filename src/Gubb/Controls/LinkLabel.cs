@@ -7,7 +7,7 @@ namespace Gubb.Controls;
 
 /// <summary>A single-line, application-wired text action.</summary>
 /// <remarks>Activation raises <see cref="Click"/>; the control does not navigate to a URL or launch a process.</remarks>
-public class LinkLabel : Control, IActivationControl
+public class LinkLabel : Control
 {
     internal override string TestingControlKind => "LinkLabel";
     internal override bool AddFrameworkStyleContribution(UiElement element, StyleResolver.FrameworkStyleContribution contribution)
@@ -81,7 +81,6 @@ public class LinkLabel : Control, IActivationControl
     }
 
     internal override bool IsPressedForContentDrawing => IsPressed;
-    internal long InputEligibilityRevision { get { VerifyOwnerThread(); return _inputEligibilityRevision; } }
 
     internal override UiElement? ResolvePressTarget() => this;
     internal override UiElement? ResolveInputFocusTarget() => this;
@@ -182,11 +181,6 @@ public class LinkLabel : Control, IActivationControl
     }
 
     internal void DispatchClick() => OnClick(EventArgs.Empty);
-
-    bool IActivationControl.IsPressed => IsPressed;
-    long IActivationControl.InputEligibilityRevision => InputEligibilityRevision;
-    void IActivationControl.SetPressed(bool pressed) => SetPressed(pressed);
-    void IActivationControl.DispatchActivation() => DispatchClick();
 
     internal override void OnEnabledChanged(bool previous, bool current)
     {

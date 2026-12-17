@@ -390,9 +390,9 @@ public class Slider : Control
 
         long inputRevision = _inputRevision;
         long attachmentVersion = AttachmentVersion;
-        ControlCoordinator.CollectionKeyStamp rootStamp = root.CaptureCollectionKeyStampForOwner(this, captureDisable: true);
+        ControlCoordinator.FocusedKeyStamp rootStamp = root.CaptureFocusedKeyStampForOwner(this, captureDisable: true);
         root.EnsureCurrentForOwner();
-        if (!root.IsCollectionKeyStampCurrentForOwner(rootStamp) || IsDisposed || !IsAttached ||
+        if (!root.IsFocusedKeyStampCurrentForOwner(rootStamp) || IsDisposed || !IsAttached ||
             AttachmentVersion != attachmentVersion || _inputRevision != inputRevision) return true;
 
         return KeyPressed(key, inputRevision);
