@@ -157,7 +157,6 @@ public static class CompiledUiLoader
         bool hasCapturedScrollPanel = false;
         var scrollPanelParts = CapturesFor<ScrollPanel.CompiledCapture>("scrollpanel");
         var capturedScrollPanels = CapturesFor<ScrollPanel?>("scrollpanel");
-        var datePickerButtons = CapturesFor<Button?>("datepicker");
         var datePickerInitialDates = CapturesFor<DateOnly?>("datepicker");
         var calendarModels = CapturesFor<CalendarCompiledModel?>("calendar");
         var scrollPanelInlineStyles = CapturesFor<object[]?>("scrollpanel");
@@ -725,8 +724,6 @@ public static class CompiledUiLoader
                 var expectedParent = ExpectedParent(i);
                 var expectedInline = expectedInlineDeclarations[i] ?? throw new InvalidDataException("A compiled DatePicker has no captured inline style declarations.");
                 if (expectedParent is null || picker.IsDisposed || !ReferenceEquals(picker.Parent, expectedParent) ||
-                    !ReferenceEquals(picker.CalendarButtonPart, datePickerButtons[i]) || picker.SelectedDate != datePickerInitialDates[i] ||
-                    picker.IsMasked != definition.Properties.Any(property => property.Key == "picker-mode") ||
                     !picker.HasCompiledInitialDateState(datePickerInitialDates[i]!.Value, requireFresh: false) ||
                     picker.Tag != definition.Tag || picker.Id != definition.Id ||
                     !definition.Classes.Order(StringComparer.Ordinal).SequenceEqual(picker.Classes.Order(StringComparer.Ordinal), StringComparer.Ordinal) ||
@@ -1350,10 +1347,10 @@ public static class CompiledUiLoader
                 if (!CompiledUiCodec.TryParseCanonicalDate(dateText, out DateOnly initialDate))
                     throw new InvalidDataException("The compiled DatePicker selected date is invalid.");
                 bool masked = definition.Properties.Any(property => property.Key == "picker-mode");
+                var construction = new CompiledControlConstructionData.DatePicker(initialDate, masked);
                 UiElement returned = kind.BuiltInDatePicker && kind.DerivedFactory is null
                     ? new DatePicker(initialDate, masked)
-                    : kind.Create(new CompiledControlConstruction(kindKey, definition.Id,
-                        new CompiledControlConstructionData.DatePicker(initialDate, masked))) ?? throw new InvalidOperationException("Kind 'datepicker' returned null.");
+                    : kind.Create(new CompiledControlConstruction(kindKey, definition.Id, construction)) ?? throw new InvalidOperationException("Kind 'datepicker' returned null.");
                 if (returned is not DatePicker)
                 {
                     TryDisposeRejectedFactoryReturn(returned, () => returned is UiElement element && element.InternalChildren.Count == 0);
@@ -1377,7 +1374,6 @@ public static class CompiledUiLoader
                     TryDisposeRejectedFactoryReturn(picker, () => picker.HasOwnedFactoryStructure());
                     throw new InvalidOperationException("The reserved 'datepicker' kind must create a fresh DatePicker with its authored constructor date and original button.");
                 }
-                datePickerButtons[nodeIndex] = picker.CalendarButtonPart;
                 datePickerInitialDates[nodeIndex] = initialDate;
                 candidate = picker;
             }
@@ -1387,13 +1383,10 @@ public static class CompiledUiLoader
                 if (!CompiledUiCodec.TryParseCanonicalTime(timeText, out TimeOnly initialTime))
                     throw new InvalidDataException("The compiled TimePicker selected time is invalid.");
                 bool masked = definition.Properties.Any(property => property.Key == "picker-mode");
-                UiElement returned = masked
-                    ? kind.BuiltInTimePicker && kind.DerivedFactory is null
-                        ? new TimePicker(initialTime, masked: true)
-                        : kind.Create(new CompiledControlConstruction(kindKey, definition.Id,
-                            new CompiledControlConstructionData.TimePicker(initialTime, Masked: true))) ?? throw new InvalidOperationException("Kind 'timepicker' returned null.")
-                    : kind.Create(new CompiledControlConstruction(kindKey, definition.Id,
-                        new CompiledControlConstructionData.TimePicker(initialTime, Masked: false))) ?? throw new InvalidOperationException("Kind 'timepicker' returned null.");
+                var construction = new CompiledControlConstructionData.TimePicker(initialTime, Masked: masked);
+                UiElement returned = masked && kind.BuiltInTimePicker && kind.DerivedFactory is null
+                    ? new TimePicker(initialTime, masked: true)
+                    : kind.Create(new CompiledControlConstruction(kindKey, definition.Id, construction)) ?? throw new InvalidOperationException("Kind 'timepicker' returned null.");
                 if (returned is not TimePicker)
                 {
                     TryDisposeRejectedFactoryReturn(returned, () => returned is UiElement element && element.InternalChildren.Count == 0);
@@ -1405,13 +1398,20 @@ public static class CompiledUiLoader
                     TryDisposeRejectedFactoryReturn(picker, () => picker.HasOwnedFactoryStructure());
                     throw new InvalidOperationException("The reserved 'timepicker' kind must create a TimePicker.");
                 }
-                if (picker.IsDisposed || picker.OwnerThreadId.HasValue || picker.Parent is not null || createdSet.Contains(picker) ||
-                    masked && (!picker.IsMasked || !picker.HasCompiledInitialTimeState(initialTime, masked: true, requireFresh: true)))
+                if (picker.IsDisposed || picker.OwnerThreadId.HasValue || picker.Parent is not null || createdSet.Contains(picker) || !picker.PartsAlive)
                 {
                     TryDisposeRejectedFactoryReturn(picker, () => picker.HasOwnedFactoryStructure());
-                    throw new InvalidOperationException(masked
-                        ? "The reserved 'timepicker' kind must create a fresh masked TimePicker with its authored constructor time."
-                        : "The reserved 'timepicker' kind must return a fresh unattached TimePicker.");
+                    throw new InvalidOperationException("The reserved 'timepicker' kind must return a fresh TimePicker with original parts.");
+                }
+                if (picker.IsMasked != masked)
+                {
+                    TryDisposeRejectedFactoryReturn(picker, () => picker.HasOwnedFactoryStructure());
+                    throw new InvalidOperationException("The reserved 'timepicker' kind must preserve its requested picker mode.");
+                }
+                if (masked && !picker.HasCompiledInitialMaskedState(initialTime))
+                {
+                    TryDisposeRejectedFactoryReturn(picker, () => picker.HasOwnedFactoryStructure());
+                    throw new InvalidOperationException("The reserved 'timepicker' kind must create a fresh masked TimePicker with its authored constructor time.");
                 }
                 candidate = picker;
             }

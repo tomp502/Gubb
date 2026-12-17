@@ -181,10 +181,6 @@ public class TimePicker : UiElement
     }
 
     internal bool IsMasked => _maskedEditor is not null;
-    internal void VerifyCompiledMode(bool masked)
-    {
-        if (IsMasked != masked) throw new InvalidDataException("The TimePicker factory did not preserve its compiled picker mode.");
-    }
 
     internal override bool HandleOwnedPartFocusLeaving(Control part, ControlCoordinator.NumericFocusDisposition disposition,
         Control? nextFocusTarget)
@@ -342,15 +338,13 @@ public class TimePicker : UiElement
         return true;
     }
 
-    internal bool HasCompiledInitialTimeState(TimeOnly expected, bool masked, bool requireFresh) =>
-        !IsDisposed && !OwnerThreadId.HasValue && IsEnabled && _selectedTime == expected && IsMasked == masked && PartsAlive &&
-        (!requireFresh || Parent is null && Tag == "time-picker" && Id is null && Classes.Count == 0 && InlineStyle.Declarations.Count == 0) &&
-        (_maskedEditor is { } editor
-            ? editor.Text == expected.ToString("HH:mm:ss", CultureInfo.InvariantCulture) && editor.IsEnabled && editor.IsTabStop &&
-              !editor.IsFocused && !editor.IsActive && !editor.IsHovered &&
-              (!requireFresh || editor.Id is null && editor.Classes.Count == 1 && editor.HasClass("time-picker-editor") &&
-                  editor.InlineStyle.Declarations.Count == 0)
-            : _fields.Length == 3 && _fields[0].Value == expected.Hour && _fields[1].Value == expected.Minute && _fields[2].Value == expected.Second);
+    internal bool HasCompiledInitialMaskedState(TimeOnly expected) =>
+        !IsDisposed && !OwnerThreadId.HasValue && IsEnabled && _selectedTime == expected && IsMasked && PartsAlive &&
+        Parent is null && Tag == "time-picker" && Id is null && Classes.Count == 0 && InlineStyle.Declarations.Count == 0 &&
+        _maskedEditor is { } editor && editor.Text == expected.ToString("HH:mm:ss", CultureInfo.InvariantCulture) &&
+        editor.IsEnabled && editor.IsTabStop && !editor.IsFocused && !editor.IsActive && !editor.IsHovered &&
+        editor.Id is null && editor.Classes.Count == 1 && editor.HasClass("time-picker-editor") &&
+        editor.InlineStyle.Declarations.Count == 0;
 
     internal override bool OwnsInputPart(Control part) => !IsDisposed && PartsAlive && ReferenceEquals(part, _maskedEditor) &&
         ReferenceEquals(part.Parent, this);

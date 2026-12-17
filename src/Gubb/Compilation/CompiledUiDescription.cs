@@ -926,7 +926,7 @@ public sealed class CompiledUiRegistry
             static (element, value) => ((TimePicker)element).SelectedTime = TimeOnly.ParseExact((string)value.Value!, "HH:mm:ss", CultureInfo.InvariantCulture),
             static value => value.Kind == CompiledValueKind.String && value.Value is string text && CompiledUiCodec.TryParseCanonicalTime(text, out _));
         registry.RegisterProperty("timepicker", "picker-mode", CompiledValueKind.String,
-            static (element, value) => ((TimePicker)element).VerifyCompiledMode((string)value.Value! == "masked"),
+            static (_, _) => { },
             static value => value.Kind == CompiledValueKind.String && value.Value is "masked");
         registry.RegisterKind("colourpicker", static () => new ColourPicker(new RgbColor(0, 0, 0)));
         registry.RegisterProperty("colourpicker", "selected-colour", CompiledValueKind.RgbColor,
@@ -937,7 +937,7 @@ public sealed class CompiledUiRegistry
             static (element, value) => ((DatePicker)element).SelectedDate = DateOnly.ParseExact((string)value.Value!, "yyyy-MM-dd", CultureInfo.InvariantCulture),
             static value => value.Kind == CompiledValueKind.String && value.Value is string date && CompiledUiCodec.TryParseCanonicalDate(date, out _));
         registry.RegisterProperty("datepicker", "picker-mode", CompiledValueKind.String,
-            static (element, value) => ((DatePicker)element).VerifyCompiledMode((string)value.Value! == "masked"),
+            static (_, _) => { },
             static value => value.Kind == CompiledValueKind.String && value.Value is "masked");
         registry.RegisterBuiltInCalendarKind();
         registry.RegisterProperty("calendar", "model", CompiledValueKind.String,

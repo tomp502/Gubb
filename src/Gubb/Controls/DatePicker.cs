@@ -151,12 +151,7 @@ public partial class DatePicker : UiElement
     }
 
     internal Button Part => _button ?? throw new InvalidOperationException("A masked DatePicker has no calendar button.");
-    internal Button? CalendarButtonPart => _button;
     internal bool IsMasked => _maskedEditor is not null;
-    internal void VerifyCompiledMode(bool masked)
-    {
-        if (IsMasked != masked) throw new InvalidDataException("The DatePicker factory did not preserve its compiled picker mode.");
-    }
     internal override long DropDownOpenRevision => _revision;
     internal override bool OwnsDropDownKeyboardTarget(Control focused) => ReferenceEquals(focused, _button) && OwnsInputPart(focused);
     internal override bool HandleClosedDropDownKey(Control focused, ControlCoordinator coordinator, DropDownKey key,
