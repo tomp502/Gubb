@@ -4,7 +4,7 @@
 
 ### Performance
 
-- Live Dashboard does less work while prices update and flash. In one 30-second benchmark, estimated allocation rate fell from 463 to 42 MiB/s and the 95th-percentile gap between successful draws fell from 40 to 33 ms. [See the measured settings and results](https://tomp502.github.io/Gubb/dashboard-benchmark.html).
+- Live Dashboard draws more often during the measured price burst. The 95th-percentile gap between successful draws fell from 40 to 28 ms. Estimated allocation was 260 MiB/s, compared with 463 MiB/s originally and 42 MiB/s after the initial changes. [See the measured settings and results](https://tomp502.github.io/Gubb/dashboard-benchmark.html).
 
 ### Styling and controls
 

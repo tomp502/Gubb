@@ -19,29 +19,30 @@
     </nav>
     <main id="content" tabindex="-1"><article>
       <h1>Live Dashboard benchmark</h1>
-      <p class="lede">One 30-second Release run before and after a performance change, using the Live Dashboard benchmark panel.</p>
+      <p class="lede">One 30-second Release run at each of three development stages, using the Live Dashboard benchmark panel.</p>
 
       <h2 id="results">Results</h2>
       <div class="table-scroll" role="region" aria-label="Benchmark results" tabindex="0">
         <table>
-          <caption>Before and after results from one run of each build</caption>
+          <caption>Results from one run at each development stage</caption>
           <thead>
             <tr>
               <th scope="col">Measurement</th>
-              <th scope="col">Before</th>
-              <th scope="col">After</th>
+              <th scope="col">Original</th>
+              <th scope="col">After initial changes</th>
+              <th scope="col">After later drawing changes</th>
             </tr>
           </thead>
           <tbody>
-            <tr><th scope="row">Estimated managed allocation</th><td>13.58 GiB</td><td>1.22 GiB</td></tr>
-            <tr><th scope="row">Estimated allocation rate</th><td>463.43 MiB/s</td><td>41.81 MiB/s</td></tr>
-            <tr><th scope="row">Total GC suspension</th><td>2,227.2 ms</td><td>77.9 ms</td></tr>
-            <tr><th scope="row">Longest GC pause</th><td>20.79 ms</td><td>18.06 ms</td></tr>
-            <tr><th scope="row">GC pauses counted</th><td>888</td><td>85</td></tr>
-            <tr><th scope="row">Successful host draws</th><td>40.9/s</td><td>80.0/s</td></tr>
-            <tr><th scope="row">Gap between successful draws, 95th percentile</th><td>40.22 ms</td><td>33.01 ms</td></tr>
-            <tr><th scope="row">Gap between successful draws, maximum</th><td>106.54 ms</td><td>88.02 ms</td></tr>
-            <tr><th scope="row">Feed updates applied</th><td>796</td><td>796</td></tr>
+            <tr><th scope="row">Estimated managed allocation</th><td>13.58 GiB</td><td>1.22 GiB</td><td>7.61 GiB</td></tr>
+            <tr><th scope="row">Estimated allocation rate</th><td>463.43 MiB/s</td><td>41.81 MiB/s</td><td>259.64 MiB/s</td></tr>
+            <tr><th scope="row">Total GC suspension</th><td>2,227.2 ms</td><td>77.9 ms</td><td>868.6 ms</td></tr>
+            <tr><th scope="row">Longest GC pause</th><td>20.79 ms</td><td>18.06 ms</td><td>17.35 ms</td></tr>
+            <tr><th scope="row">GC pauses counted</th><td>888</td><td>85</td><td>508</td></tr>
+            <tr><th scope="row">Successful host draws</th><td>40.9/s</td><td>80.0/s</td><td>85.8/s</td></tr>
+            <tr><th scope="row">Gap between successful draws, 95th percentile</th><td>40.22 ms</td><td>33.01 ms</td><td>28.23 ms</td></tr>
+            <tr><th scope="row">Gap between successful draws, maximum</th><td>106.54 ms</td><td>88.02 ms</td><td>66.86 ms</td></tr>
+            <tr><th scope="row">Feed updates applied</th><td>796</td><td>796</td><td>796</td></tr>
           </tbody>
         </table>
       </div>
@@ -56,8 +57,8 @@
       </ul>
 
       <h2 id="limits">How to read these results</h2>
-      <p>Each build has one run. Allocation estimates come from Windows tracing of the whole Dashboard process, including the Benchmark panel, over the 30 seconds ending at the receipt write. The runs had different quiet-feed warm-up lengths, and manual scroll timing was not recorded.</p>
-      <p>Draw gaps are intervals between successful host draws.</p>
+      <p>Each build has one run with the same workload, viewport and hardware. Allocation estimates come from Windows tracing of the whole Dashboard process, including the Benchmark panel, over the 30 seconds ending when the first completed benchmark result was saved. The runs had different quiet-feed warm-up lengths, and manual scroll timing was not recorded.</p>
+      <p>Draw gaps measure the time between successful draws submitted by Gubb. Display frame rate needs a separate measurement.</p>
     </article></main>
     <footer>Gubb documentation</footer>
   </div>
