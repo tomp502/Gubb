@@ -43,14 +43,26 @@ internal static class DesignerModelReopenCase
                     "The selected DatePicker did not show its authored inline width.");
                 RequireBytes(htmlPath, initialBytes, "Opening the disposable form changed its file bytes.");
 
+                GubbTestElement id = window.ById("designer-property-id");
+                GubbTestElement classes = window.ById("designer-property-classes");
                 GubbTestElement width = window.ById("designer-property-width");
-                await width.ClickAsync(caseToken);
+                GubbTestElement height = window.ById("designer-property-height");
+                GubbTestElement applyFields = window.ById("designer-property-apply-fields");
+                await id.ClickAsync(caseToken);
+                await id.ExpectFocusedAsync(caseToken);
+                await window.PressAsync(GubbTestKey.Tab, caseToken);
+                await classes.ExpectFocusedAsync(caseToken);
+                await window.PressAsync(GubbTestKey.Tab, caseToken);
                 await width.ExpectFocusedAsync(caseToken);
                 await window.PressChordAsync(GubbTestChord.ControlA, caseToken);
                 await width.TypeTextAsync("320px", caseToken);
                 await RequireTextAsync(width, "320px", caseToken,
                     "The Width field did not retain the requested inline width.");
-                await window.ById("designer-property-apply-fields").ClickAsync(caseToken);
+                await window.PressAsync(GubbTestKey.Tab, caseToken);
+                await height.ExpectFocusedAsync(caseToken);
+                await window.PressAsync(GubbTestKey.Tab, caseToken);
+                await applyFields.ExpectFocusedAsync(caseToken);
+                await applyFields.ClickAsync(caseToken);
 
                 await RequireTextAsync(window.ById("designer-source"), expectedHtml, caseToken,
                     "Applying the Width edit changed source beyond the one inline width value.");
