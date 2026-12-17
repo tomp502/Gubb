@@ -176,10 +176,9 @@ public partial class PropertyGrid : UiElement
             PropertyGridItem[] snapshot = ValidateItems(items, this);
             claimedItems = new List<PropertyGridItem>(snapshot.Length);
             EnsureReplacementBaseline(baseline);
-            ValidateReplacementOwnership(snapshot);
             if (baseline.Items.SequenceEqual(snapshot, ReferenceEqualityComparer.Instance)) return false;
 
-            var rowSnapshot = snapshot.Select(item => new ItemSnapshot(item, item.KeyCore, item.Name, item.ValueCore, item.IsReadOnlyCore)).ToArray();
+            var rowSnapshot = snapshot.Select(item => new ItemSnapshot(item, item.ValueCore, item.IsReadOnlyCore)).ToArray();
             var nextRows = new PropertyGridRow[snapshot.Length];
             var nextMap = new Dictionary<PropertyGridItem, PropertyGridRow>(ReferenceEqualityComparer.Instance);
             for (int i = 0; i < snapshot.Length; i++)
@@ -308,9 +307,15 @@ public partial class PropertyGrid : UiElement
 
     internal void VerifyItemAccess(PropertyGridItem item)
     {
+        _ = GetOwnedRow(item);
+    }
+
+    private PropertyGridRow GetOwnedRow(PropertyGridItem item)
+    {
         VerifyPublicAccess();
-        if (!ReferenceEquals(item.Owner, this) || !_rowsByItem.ContainsKey(item))
+        if (!ReferenceEquals(item.Owner, this) || !_rowsByItem.TryGetValue(item, out PropertyGridRow? row))
             throw new InvalidOperationException("The property item is not owned by this grid.");
+        return row;
     }
 
     internal bool OwnsPart(UiElement element)
@@ -337,17 +342,16 @@ public partial class PropertyGrid : UiElement
 
     internal void SetItemValue(PropertyGridItem item, string value)
     {
-        VerifyItemAccess(item);
+        PropertyGridRow row = GetOwnedRow(item);
         if (_replacingItems) throw new InvalidOperationException("PropertyGrid items cannot be edited while rows are being replaced.");
         PropertyGridItem.ValidateValueForKind(value, item.KindCore, item.ChoicesCore, nameof(value));
         if (string.Equals(item.ValueCore, value, StringComparison.Ordinal)) return;
 
         string oldValue = item.ValueCore;
         item.SetValueCore(value);
-        long revision = unchecked(++_revision);
+        unchecked { _revision++; }
         var args = new PropertyGridValueChangedEventArgs(item, oldValue, value);
         EventHandler<PropertyGridValueChangedEventArgs>? handlers = _valueChanged;
-        PropertyGridRow row = _rowsByItem[item];
         if (row.DraftBinding is { } draft)
         {
             row.DraftSource!.NotifyValueChanged();
@@ -358,7 +362,7 @@ public partial class PropertyGrid : UiElement
             try { SetEditorValue(row, value); }
             finally { _synchronising--; }
         }
-        PublishValueChanged(handlers, args, revision);
+        PublishValueChanged(handlers, args);
     }
 
     private bool TryHandleDraftKey(PropertyGridRowContainer container, TextBox editor, EditorKey key, bool repeat,
@@ -380,10 +384,9 @@ public partial class PropertyGrid : UiElement
 
     internal void SetItemReadOnly(PropertyGridItem item, bool value)
     {
-        VerifyItemAccess(item);
+        PropertyGridRow row = GetOwnedRow(item);
         if (_replacingItems) throw new InvalidOperationException("PropertyGrid items cannot be changed while rows are being replaced.");
         if (item.IsReadOnlyCore == value) return;
-        PropertyGridRow row = _rowsByItem[item];
         UiTextDraftBinding? draftBinding = row.DraftBinding;
         item.SetReadOnlyCore(value);
         unchecked { _revision++; }
@@ -441,20 +444,23 @@ public partial class PropertyGrid : UiElement
         string old = row.Item.ValueCore;
         if (string.Equals(old, next, StringComparison.Ordinal)) return;
         row.Item.SetValueCore(next);
-        long revision = unchecked(++_revision);
-        PublishValueChanged(_valueChanged, new PropertyGridValueChangedEventArgs(row.Item, old, next), revision);
+        unchecked { _revision++; }
+        PublishValueChanged(_valueChanged, new PropertyGridValueChangedEventArgs(row.Item, old, next));
     }
 
     private void PublishValueChanged(EventHandler<PropertyGridValueChangedEventArgs>? handlers,
-        PropertyGridValueChangedEventArgs args, long revision)
+        PropertyGridValueChangedEventArgs args)
     {
-        if (revision != _revision || IsDisposed || _partsReleased) return;
+        bool IsCurrentValue() => !IsDisposed && !_partsReleased && ReferenceEquals(args.Item.Owner, this) &&
+            _rowsByItem.ContainsKey(args.Item) &&
+            string.Equals(args.Item.ValueCore, args.NewValue, StringComparison.Ordinal);
+        if (!IsCurrentValue()) return;
         void Deliver(PropertyGridValueChangedEventArgs eventArgs)
         {
             if (handlers is null) return;
             foreach (EventHandler<PropertyGridValueChangedEventArgs> handler in handlers.GetInvocationList())
             {
-                if (revision != _revision || IsDisposed || _partsReleased) return;
+                if (!IsCurrentValue()) return;
                 handler(this, eventArgs);
             }
         }
@@ -628,11 +634,11 @@ public partial class PropertyGrid : UiElement
 
     private bool TryGetRow(PropertyGridRowContainer container, TextBox editor, out PropertyGridRow row)
     {
-        if (ReferenceEquals(container.Owner, this) && ReferenceEquals(editor.Parent, container))
-            foreach (PropertyGridRow candidate in _rows)
-                if (candidate.Item.KindCore == PropertyGridItemKind.Text &&
-                    ReferenceEquals(candidate.Container, container) && ReferenceEquals(candidate.Editor, editor))
-                { row = candidate; return true; }
+        if (ReferenceEquals(container.Owner, this) && ReferenceEquals(editor.Parent, container) &&
+            _rowsByItem.TryGetValue(container.Item, out PropertyGridRow? current) &&
+            current.Item.KindCore == PropertyGridItemKind.Text && ReferenceEquals(current.Container, container) &&
+            ReferenceEquals(current.Editor, editor))
+        { row = current; return true; }
         row = null!;
         return false;
     }
@@ -730,8 +736,7 @@ public partial class PropertyGrid : UiElement
     private static void ValidateItemSnapshots(ItemSnapshot[] snapshots)
     {
         foreach (ItemSnapshot snapshot in snapshots)
-            if (snapshot.Item.KeyCore != snapshot.Key || snapshot.Item.NameCore != snapshot.Name ||
-                snapshot.Item.ValueCore != snapshot.Value || snapshot.Item.IsReadOnlyCore != snapshot.IsReadOnly)
+            if (snapshot.Item.ValueCore != snapshot.Value || snapshot.Item.IsReadOnlyCore != snapshot.IsReadOnly)
                 throw new InvalidOperationException("A replacement item changed while its rows were being staged.");
     }
 
@@ -760,7 +765,7 @@ public partial class PropertyGrid : UiElement
 
     private static void ThrowCollected(string message, List<Exception> errors) => throw new AggregateException(message, errors);
 
-    private readonly record struct ItemSnapshot(PropertyGridItem Item, string Key, string Name, string Value, bool IsReadOnly);
+    private readonly record struct ItemSnapshot(PropertyGridItem Item, string Value, bool IsReadOnly);
     private readonly record struct ReplacementState(long Revision, long Attachment, long GridStructureRevision,
         long PanelStructureRevision, long ContentStructureRevision, UiNode[] ContentChildren,
         ReadOnlyCollection<PropertyGridItem> Items, PropertyGridRow[] Rows, UiElement Content);
@@ -940,9 +945,12 @@ public sealed class PropertyGridItem
         get { VerifyAccess(); return _value; }
         set
         {
-            ValidateValueForKind(value, _kind, _choices, nameof(value));
             if (Owner is { } owner) owner.SetItemValue(this, value);
-            else _value = value;
+            else
+            {
+                ValidateValueForKind(value, _kind, _choices, nameof(value));
+                _value = value;
+            }
         }
     }
     /// <summary>Gets or sets whether the grid prevents the user from changing this item's value.</summary>

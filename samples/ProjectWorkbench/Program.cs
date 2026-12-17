@@ -417,7 +417,7 @@ internal sealed class ProjectWorkbenchView : IDisposable
             _filePaths.Clear();
             _nodesByPath.Clear();
             _updatingDocument = true;
-            try { _editor.Text = string.Empty; }
+            try { _editor.ResetDocument(string.Empty); }
             finally { _updatingDocument = false; }
             _editor.IsReadOnly = true;
             PopulateTree(snapshot.Entries.Where(entry => entry.Kind == ProjectFolderEntryKind.TextFile)
@@ -515,7 +515,7 @@ internal sealed class ProjectWorkbenchView : IDisposable
             _tree.SelectedNode = _nodesByPath[notes.RelativePath];
             _editor.IsReadOnly = false;
             _updatingDocument = true;
-            try { _editor.Text = notes.Text; }
+            try { _editor.ResetDocument(notes.Text); }
             finally { _updatingDocument = false; }
             _fixture.Text = $"Project: sample · {_sampleProject.RootPath}";
             RefreshDocumentState();
@@ -839,7 +839,11 @@ internal sealed class ProjectWorkbenchView : IDisposable
         }
         _editor.IsReadOnly = document.SampleDocument is null;
         _updatingDocument = true;
-        try { _editor.Text = document.Text; }
+        try
+        {
+            if (documentChanged) _editor.ResetDocument(document.Text);
+            else _editor.Text = document.Text;
+        }
         finally { _updatingDocument = false; }
         RefreshDocumentState();
         if (sampleFile is not null) _lastSampleFile = document.RelativePath;

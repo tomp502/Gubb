@@ -2287,12 +2287,19 @@ public partial class DataGrid : UiElement
         return RaiseSelectionChangedIfNeeded(previousSelection);
     }
     internal bool HandleGridKey(EditorKey key, bool shift, Func<bool> continuationCurrent)
+        => HandleGridKey(key, shift, continuationCurrent, out _);
+
+    private bool HandleGridKey(EditorKey key, bool shift, Func<bool> continuationCurrent,
+        out bool finishInput)
     {
+        finishInput = true;
         if (_selected is not { } selected)
         {
+            if (_draftCell is not null || key is not (EditorKey.Enter or EditorKey.F2 or EditorKey.Left or
+                EditorKey.Right or EditorKey.Up or EditorKey.Down)) return false;
             if (_rows.Count == 0) return false;
-            if (!SelectCell(0, 0)) return true;
-            if (_selected is not { } current) return true;
+            if (!SelectCell(0, 0)) { finishInput = false; return true; }
+            if (_selected is not { } current) { finishInput = false; return true; }
             selected = current;
         }
         if (!continuationCurrent()) return true;
@@ -2335,8 +2342,13 @@ public partial class DataGrid : UiElement
     {
         if (!OwnsEditor(source, out _, out _) || !AcceptsNativeKey(key, shift, shortcutModifier, alt)) return false;
         if (!root.TryCaptureOwnedInputAdmission(this, source, out ControlCoordinator.OwnedInputAdmission admission) ||
-            !OwnsEditor(source, out int sourceRow, out int sourceColumn) || !IsSelectedEditor(source) ||
-            !root.TryBeginOwnedInput(admission, out ControlCoordinator.DisableRevisionStamp gridDisableStamp,
+            !OwnsEditor(source, out int sourceRow, out int sourceColumn)) return true;
+
+        bool selectedEditor = IsSelectedEditor(source);
+        bool idleGrid = _selected is null && _draftCell is null;
+        if (!selectedEditor && !idleGrid) return true;
+        if (!selectedEditor && (key == EditorKey.Escape || _rows.Count == 0)) return false;
+        if (!root.TryBeginOwnedInput(admission, out ControlCoordinator.DisableRevisionStamp gridDisableStamp,
                 out ControlCoordinator.DisableRevisionStamp sourceDisableStamp, out Func<bool> rootIsCurrent)) return true;
 
         long sourceAttachment = source.AttachmentVersion;
@@ -2351,8 +2363,9 @@ public partial class DataGrid : UiElement
                 editGeneration, lockGeneration, expectedDraftText));
 
         if (repeat && IgnoreRepeatedGridKey(key)) return true;
-        bool handled = HandleGridKey(key, shift, ContinuationCurrent);
+        bool handled = HandleGridKey(key, shift, ContinuationCurrent, out bool finishInput);
         if (!handled || IsDisposed) return handled;
+        if (!finishInput) return true;
         if (!rootIsCurrent() || !gridDisableStamp.IsCurrent || !root.IsEnabledDataGrid(this)) return true;
 
         Control? target = SelectedEditor;
@@ -2418,7 +2431,8 @@ public partial class DataGrid : UiElement
     {
         if (!OwnsEditor(source, out _, out _) || !AcceptsNativeTab(shortcutModifier, alt, super)) return false;
         if (!root.TryCaptureOwnedInputAdmission(this, source, out ControlCoordinator.OwnedInputAdmission admission) ||
-            !OwnsEditor(source, out int sourceRow, out int sourceColumn) || !IsSelectedEditor(source)) return true;
+            !OwnsEditor(source, out int sourceRow, out int sourceColumn)) return true;
+        if (!IsSelectedEditor(source)) return _selected is not null || _draftCell is not null;
         if (!HasPendingEdit) return false;
         if (!root.TryBeginOwnedInput(admission, out ControlCoordinator.DisableRevisionStamp gridDisableStamp,
                 out ControlCoordinator.DisableRevisionStamp sourceDisableStamp, out Func<bool> rootIsCurrent)) return true;
