@@ -4,10 +4,18 @@
 
 ### Performance
 
-- Live Dashboard draws more often during the measured price burst. The 95th-percentile gap between successful draws fell from 40 to 28 ms. Estimated allocation was 260 MiB/s, compared with 463 MiB/s originally and 42 MiB/s after the initial changes. [See the measured settings and results](https://tomp502.github.io/Gubb/dashboard-benchmark.html).
+- In the Live Dashboard benchmark on Windows with Vulkan, the 95th-percentile gap between successful draws during the price burst fell from 40 to 28 ms. Estimated allocation was 260 MiB/s, compared with 463 MiB/s originally and 42 MiB/s after the initial changes. [See the measured settings and results](https://tomp502.github.io/Gubb/dashboard-benchmark.html).
+
+### Drawing and animation
+
+- Custom controls in the main window content can use `CustomControlPaintInput.PaintTimestamp` to time animations and call `CustomDrawingBuilder.RequestNextFrame()` on each paint while the animation is running.
+- Live Dashboard now runs with `--renderer gdi` as well as `--renderer vulkan` on Windows. Both use the same animated marker. The saved results and console output identify the selected renderer.
+- `CustomDrawingBuilder.DrawRoundedBox` now uses the outline colour for the bottom edge when no override is supplied. A bottom edge specified on its own is visible on both GDI and Vulkan.
 
 ### Styling and controls
 
+- GDI now measures and draws text with the same fallback font when an app requests only `JetBrains Mono` and it is missing.
+- `Button` and `ToggleButton` now measure and draw the first line of a caption consistently on GDI and Vulkan. Tabs and form feeds display as spaces. The stored caption is unchanged.
 - A control directly under the form root can use `display: inherit` to take the root's display value.
 - Controls in a `display: none` branch keep their values while Gubb skips work on hidden descendants.
 - TextEditor hides the caret when it moves outside the visible text as you scroll sideways.
