@@ -276,7 +276,7 @@ internal static class CompiledModelJson
     {
         try
         {
-            if (json is null || !DomainUpDownCompiledModel.WellFormedUtf16(json) ||
+            if (json is null || !Gubb.Utf16Text.IsWellFormed(json) ||
                 Encoding.UTF8.GetByteCount(json) > MaximumStringBytes)
                 throw InvalidModel();
             using JsonDocument document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 8 });
@@ -293,6 +293,21 @@ internal static class CompiledModelJson
     {
         if (ValidateFixedFieldSet(element, expectedNames) != FixedFieldSetValidation.Valid)
             throw InvalidModel();
+    }
+
+    internal static void RequireObjectKeys(JsonElement element, params string[] expectedNames)
+    {
+        switch (ValidateFixedFieldSet(element, expectedNames))
+        {
+            case FixedFieldSetValidation.Valid:
+                return;
+            case FixedFieldSetValidation.NotObject:
+                throw new InvalidDataException("Model must be a JSON object.");
+            case FixedFieldSetValidation.Missing:
+                throw new InvalidDataException("Model omits a required field.");
+            default:
+                throw new InvalidDataException("Model contains a duplicate or unknown field.");
+        }
     }
 
     internal static FixedFieldSetValidation ValidateFixedFieldSet(JsonElement element, params string[] expectedNames)
@@ -313,7 +328,7 @@ internal static class CompiledModelJson
         if (valueElement.ValueKind != JsonValueKind.String)
             throw InvalidModel();
         string value = valueElement.GetString()!;
-        if (!DomainUpDownCompiledModel.WellFormedUtf16(value))
+        if (!Gubb.Utf16Text.IsWellFormed(value))
             throw InvalidModel();
         return value;
     }

@@ -427,6 +427,168 @@ public sealed class CompiledUiFactoryRollbackCoverageTests
         Assert.That(external.Parent, Is.Null);
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public void Rejected_propertygrid_releases_its_items_with_or_without_an_earlier_scrollpanel(bool addScrollPanel)
+    {
+        var item = new PropertyGridItem("value", "Value", "wrong");
+        TrackingPropertyGrid? rejectedGrid = null;
+        TrackingScrollPanel? earlierPanel = null;
+        CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault()
+            .UseControlFactory<TrackingPropertyGrid>("propertygrid", _ =>
+            {
+                rejectedGrid = new TrackingPropertyGrid([item]);
+                return rejectedGrid;
+            });
+        if (addScrollPanel)
+        {
+            registry.UseControlFactory<TrackingScrollPanel>("scrollpanel", _ =>
+            {
+                earlierPanel = new TrackingScrollPanel(80);
+                return earlierPanel;
+            });
+        }
+
+        InvalidDataException error = Assert.Throws<InvalidDataException>(
+            () => CompiledUiLoader.Prepare(PropertyGridFactoryDescription(addScrollPanel, "expected"), registry: registry))!;
+
+        Assert.That(error.Message, Is.EqualTo("The PropertyGrid factory must supply the complete compiled tuple."));
+        Assert.That(rejectedGrid, Is.Not.Null);
+        TrackingPropertyGrid originalRejectedGrid = rejectedGrid!;
+        Assert.That(originalRejectedGrid.IsDisposed, Is.True);
+        Assert.That(originalRejectedGrid.DisposeCount, Is.EqualTo(1));
+        Assert.That(item.Value, Is.EqualTo("wrong"));
+        if (addScrollPanel)
+        {
+            Assert.That(earlierPanel, Is.Not.Null);
+            Assert.That(earlierPanel!.IsDisposed, Is.False,
+                "The existing ScrollPanel ownership guard keeps its captured panel available after a failed load.");
+            Assert.That(earlierPanel.DisposeCount, Is.Zero);
+            Assert.That(earlierPanel.Content.Parent, Is.SameAs(earlierPanel.Viewport));
+            Assert.That(earlierPanel.Viewport.Parent?.Parent, Is.SameAs(earlierPanel));
+            Assert.That(earlierPanel.VerticalScrollBar.IsDisposed, Is.False);
+            earlierPanel.Dispose();
+            Assert.That(earlierPanel.DisposeCount, Is.EqualTo(1));
+        }
+
+        item.Value = "expected";
+        using PreparedUi retry = CompiledUiLoader.Prepare(
+            PropertyGridFactoryDescription(addScrollPanel, "expected"), registry: registry);
+
+        var correctedGrid = UiNode.EnumerateAllElements(retry.Instance).OfType<TrackingPropertyGrid>().Single();
+        Assert.That(correctedGrid.Items, Has.Count.EqualTo(1));
+        Assert.That(correctedGrid.Items[0], Is.SameAs(item));
+        Assert.That(correctedGrid.IsDisposed, Is.False);
+        Assert.That(originalRejectedGrid.DisposeCount, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void Rejected_propertygrid_preserves_a_factory_added_child_and_its_grid()
+    {
+        var item = new PropertyGridItem("value", "Value", "wrong");
+        var foreignChild = new UiElement();
+        TrackingPropertyGrid? rejectedGrid = null;
+        var registry = CompiledUiRegistry.CreateDefault()
+            .UseControlFactory<TrackingPropertyGrid>("propertygrid", _ =>
+            {
+                rejectedGrid = new TrackingPropertyGrid([item]);
+                rejectedGrid.AddChild(foreignChild);
+                return rejectedGrid;
+            });
+
+        InvalidDataException error = Assert.Throws<InvalidDataException>(
+            () => CompiledUiLoader.Prepare(PropertyGridFactoryDescription(addScrollPanel: false, expectedValue: "expected"), registry: registry))!;
+
+        Assert.That(error.Message, Is.EqualTo("The PropertyGrid factory must supply the complete compiled tuple."));
+        Assert.That(rejectedGrid, Is.Not.Null);
+        Assert.That(rejectedGrid!.IsDisposed, Is.False);
+        Assert.That(rejectedGrid.DisposeCount, Is.Zero);
+        Assert.That(foreignChild.IsDisposed, Is.False);
+        Assert.That(foreignChild.Parent, Is.SameAs(rejectedGrid));
+        Assert.That(item.Owner, Is.SameAs(rejectedGrid));
+
+        rejectedGrid.Dispose();
+        Assert.That(rejectedGrid.DisposeCount, Is.EqualTo(1));
+        Assert.That(foreignChild.IsDisposed, Is.True);
+    }
+
+    [Test]
+    public void Rejected_datagrid_with_its_original_rows_is_disposed()
+    {
+        TrackingDataGrid? rejectedGrid = null;
+        var registry = CompiledUiRegistry.CreateDefault()
+            .UseControlFactory<TrackingDataGrid>("datagrid", _ =>
+            {
+                rejectedGrid = new TrackingDataGrid(
+                    [new DataGridColumn("Name", 120)],
+                    [new[] { "Wrong" }]);
+                return rejectedGrid;
+            });
+        var description = new CompiledUiDescription(
+        [
+            new CompiledNodeDefinition("element", content: [CompiledContent.Child(1)]),
+            new CompiledNodeDefinition("datagrid", id: "grid", tag: "div", properties:
+                [new CompiledPropertyValue("model", CompiledValue.From(
+                    "{\"columns\":[{\"header\":\"Name\",\"width\":120}],\"rows\":[[\"Expected\"]]}"))])
+        ]);
+
+        InvalidDataException error = Assert.Throws<InvalidDataException>(
+            () => CompiledUiLoader.Prepare(description, registry: registry))!;
+
+        Assert.That(error.Message, Is.EqualTo("The DataGrid factory must supply the complete compiled tuple."));
+        Assert.That(rejectedGrid, Is.Not.Null);
+        Assert.That(rejectedGrid!.IsDisposed, Is.True);
+        Assert.That(rejectedGrid.DisposeCount, Is.EqualTo(1));
+    }
+
+    private static CompiledUiDescription PropertyGridFactoryDescription(bool addScrollPanel, string expectedValue)
+    {
+        var children = addScrollPanel
+            ? new[] { CompiledContent.Child(1), CompiledContent.Child(2) }
+            : new[] { CompiledContent.Child(1) };
+        var nodes = new List<CompiledNodeDefinition> { new("element", content: children) };
+        if (addScrollPanel)
+            nodes.Add(new CompiledNodeDefinition("scrollpanel", id: "panel", tag: "div", properties:
+                [new CompiledPropertyValue("viewport-height", CompiledValue.From(80d))]));
+        nodes.Add(new CompiledNodeDefinition("propertygrid", id: "grid", tag: "div", properties:
+            [new CompiledPropertyValue("model", CompiledValue.From(
+                $"{{\"items\":[{{\"key\":\"value\",\"name\":\"Value\",\"value\":\"{expectedValue}\",\"isReadOnly\":false}}]}}"))]));
+        return new CompiledUiDescription(nodes);
+    }
+
+    private sealed class TrackingPropertyGrid : PropertyGrid
+    {
+        private readonly IDisposable _disposeRegistration;
+        internal int DisposeCount { get; private set; }
+
+        internal TrackingPropertyGrid(IEnumerable<PropertyGridItem> items) : base(items)
+        {
+            _disposeRegistration = RegisterBeforeDisposeCallback(() => DisposeCount++);
+        }
+    }
+
+    private sealed class TrackingScrollPanel : ScrollPanel
+    {
+        private readonly IDisposable _disposeRegistration;
+        internal int DisposeCount { get; private set; }
+
+        internal TrackingScrollPanel(double height) : base(height)
+        {
+            _disposeRegistration = RegisterBeforeDisposeCallback(() => DisposeCount++);
+        }
+    }
+
+    private sealed class TrackingDataGrid : DataGrid
+    {
+        private readonly IDisposable _disposeRegistration;
+        internal int DisposeCount { get; private set; }
+
+        internal TrackingDataGrid(IEnumerable<DataGridColumn> columns, IEnumerable<IReadOnlyList<string>> rows) : base(columns, rows)
+        {
+            _disposeRegistration = RegisterBeforeDisposeCallback(() => DisposeCount++);
+        }
+    }
+
     private sealed class ReparentingListView : ListView
     {
         internal static UiElement? ExternalParent { get; set; }

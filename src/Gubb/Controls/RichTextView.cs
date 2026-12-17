@@ -45,29 +45,49 @@ public class RichTextView : UiElement
 
     internal override UiElement? GetLayoutChildHeightOwner(double? definiteContentHeight) =>
         definiteContentHeight is double height && double.IsFinite(height) && height >= 0 && HasExactLayoutScaffold()
-            ? _scrollPanel
+            ? this
             : null;
 
-    internal bool OwnsCurrentScrollComposition(ScrollPanel panel) => ReferenceEquals(_scrollPanel, panel) && HasExactLayoutScaffold();
+    internal override bool TryGetOwnedChildContentHeight(UiElement parent, UiElement child,
+        double parentContentHeight, double childVerticalEdges, double childVerticalMargins, out double contentHeight)
+    {
+        if (!HasExactLayoutScaffold())
+        {
+            contentHeight = 0;
+            return false;
+        }
+
+        if (ReferenceEquals(parent, this) && ReferenceEquals(child, _scrollPanel))
+        {
+            return TryGetContentHeight(parentContentHeight, childVerticalEdges, childVerticalMargins, out contentHeight);
+        }
+
+        return _scrollPanel.TryGetOwnedVerticalChildContentHeight(parent, child, parentContentHeight,
+            childVerticalEdges, childVerticalMargins, out contentHeight);
+    }
 
     private bool HasExactLayoutScaffold()
     {
         ScrollPanel panel = _scrollPanel;
-        if (IsDisposed || panel.IsDisposed || !ReferenceEquals(panel.Parent, this)) return false;
-        ScrollViewport viewport = panel.Viewport;
-        UiElement? wrapper = viewport.Parent;
+        if (IsDisposed || panel.IsDisposed || !ReferenceEquals(panel.Parent, this) || !panel.HasExactVerticalComposition()) return false;
         UiElement content = panel.Content;
-        ScrollBar bar = panel.VerticalScrollBar;
-        return wrapper is not null && !viewport.IsDisposed && !wrapper.IsDisposed && !content.IsDisposed && !bar.IsDisposed &&
-            panel.HorizontalScrollBar is null && panel.InternalChildren.Count == 2 &&
-            ReferenceEquals(panel.InternalChildren[0], wrapper) && ReferenceEquals(panel.InternalChildren[1], bar) &&
-            ReferenceEquals(wrapper.Parent, panel) && wrapper.InternalChildren.Count == 1 &&
-            ReferenceEquals(wrapper.InternalChildren[0], viewport) && ReferenceEquals(viewport.Parent, wrapper) &&
-            viewport.InternalChildren.Count == 1 && ReferenceEquals(viewport.InternalChildren[0], content) &&
-            ReferenceEquals(content.Parent, viewport) && content.InternalChildren.Count == 1 &&
+        return !content.IsDisposed && content.InternalChildren.Count == 1 &&
             ReferenceEquals(content.InternalChildren[0], _paragraph) && ReferenceEquals(_paragraph.Parent, content) &&
-            !_paragraph.IsDisposed && ReferenceEquals(bar.Viewport, viewport) &&
-            bar.Orientation == ScrollBarOrientation.Vertical;
+            !_paragraph.IsDisposed;
+    }
+
+    private static bool TryGetContentHeight(double parentContentHeight, double childVerticalEdges, double childVerticalMargins,
+        out double contentHeight)
+    {
+        if (!double.IsFinite(parentContentHeight) || parentContentHeight < 0 ||
+            !double.IsFinite(childVerticalEdges) || childVerticalEdges < 0 || !double.IsFinite(childVerticalMargins))
+        {
+            contentHeight = 0;
+            return false;
+        }
+
+        contentHeight = Math.Max(0, parentContentHeight - childVerticalEdges - childVerticalMargins);
+        return true;
     }
 
     /// <summary>Gets the immutable snapshot currently displayed by this view.</summary>

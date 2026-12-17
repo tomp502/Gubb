@@ -127,13 +127,13 @@ public class ToolBar : UiElement
         return false;
     }
 
-    internal override object? CaptureOwnedButtonStartState(Button button, OwnedButtonPressStart admission) =>
-        admission.Admission is InteractionCapture capture && ReferenceEquals(capture.Button, button) &&
-        ReferenceEquals(capture.Owner, this) ? capture : null;
+    internal override object? CaptureOwnedButtonInputPressAdmission(Button button, ControlCoordinator root,
+        bool pointer, double? x, double? y, bool shift, bool control, bool alt, bool super) =>
+        CaptureInteraction(root, button) is { } capture ? capture : null;
 
-    internal override bool IsOwnedButtonStartStateCurrent(Button button, object admission) =>
-        admission is InteractionCapture capture && ReferenceEquals(capture.Button, button) &&
-        ReferenceEquals(capture.Owner, this) && IsTargetCurrent(capture);
+    internal override bool IsOwnedButtonInputPressAdmissionCurrent(Button button, object admission,
+        ControlCoordinator root, bool afterFocus) => admission is InteractionCapture capture &&
+        IsInputPressAdmissionCurrent(root, button, capture, afterFocus);
 
     internal bool IsInputPressAdmissionCurrent(ControlCoordinator root, Button button, InteractionCapture admission,
         bool afterFocus) => ReferenceEquals(admission.Button, button) && ReferenceEquals(admission.Owner, this) &&

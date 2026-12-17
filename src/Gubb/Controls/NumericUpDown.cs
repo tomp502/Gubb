@@ -501,8 +501,8 @@ public class NumericUpDown : UiElement
             CaptureInputAdmission(_editor) is not { } admission ||
             !_editor.TryGetTextInputRevision(out long originalEditorRevision)) return false;
 
-        ControlCoordinator.CollectionKeyStamp rootStamp =
-            root.CaptureCollectionKeyStampForOwner(_editor, captureDisable: true);
+        ControlCoordinator.FocusedKeyStamp rootStamp =
+            root.CaptureFocusedKeyStampForOwner(_editor, captureDisable: true);
         if (!IsCurrentInputAdmission(admission, _editor) ||
             !_editor.TryGetTextInputRevision(out long currentEditorRevision) || currentEditorRevision != originalEditorRevision ||
             !root.IsOwnedEditorKeyStampCurrentForOwner(rootStamp, this, admission.OwnerAttachment)) return false;
@@ -780,21 +780,23 @@ public class NumericUpDown : UiElement
         HasCompleteCompiledTuple && _compiledValues["value"] == value && _compiledValues["minimum"] == minimum &&
         _compiledValues["maximum"] == maximum && _compiledValues["increment"] == increment;
 
-    internal bool HasPristineCompiledScaffold(bool expectedEnabled = true, bool expectedTabStop = true) => PartsAlive && IsEnabled == expectedEnabled && _isTabStop == expectedTabStop && _maxDecimalPlaces == 28 && InternalChildren.Count == 3 &&
+    internal bool HasOwnedPartStructure() => PartsAlive && InternalChildren.Count == 3 &&
         ReferenceEquals(InternalChildren[0], _editor) && ReferenceEquals(InternalChildren[1], _incrementButton) &&
         ReferenceEquals(InternalChildren[2], _decrementButton) && _editor.IsAttached == OwnerThreadId.HasValue &&
         _incrementButton.IsAttached == OwnerThreadId.HasValue && _decrementButton.IsAttached == OwnerThreadId.HasValue &&
         _editor.Parent == this && _incrementButton.Parent == this && _decrementButton.Parent == this &&
+        _editor.InternalChildren.Count == 0 && _incrementButton.InternalChildren.Count == 1 && _decrementButton.InternalChildren.Count == 1 &&
+        ReferenceEquals(_incrementButton.InternalChildren[0], _incrementCaption) && ReferenceEquals(_decrementButton.InternalChildren[0], _decrementCaption);
+
+    internal bool HasPristineCompiledScaffold(bool expectedEnabled = true, bool expectedTabStop = true) => HasOwnedPartStructure() &&
+        IsEnabled == expectedEnabled && _isTabStop == expectedTabStop && _maxDecimalPlaces == 28 &&
         !_editor.IsPassword && !_editor.IsReadOnly && _editor.MaxLength is null && _editor.Placeholder.Length == 0 &&
         _editor.SizeInCharacters == 10 && _editor.IsTabStop == _isTabStop && _editor.IsEnabled &&
         (_pendingCompiled ? _editor.Text == "0" : _editor.Text == Display(_value)) &&
-        _editor.InternalChildren.Count == 0 && _incrementButton.IsTabStop == false &&
+        _incrementButton.IsTabStop == false &&
         _decrementButton.IsTabStop == false && _incrementButton.IsEnabled && _decrementButton.IsEnabled &&
         _incrementButton.Caption == "+" && _decrementButton.Caption == "-" &&
         _incrementButton.SemanticName == "Increment" && _decrementButton.SemanticName == "Decrement" &&
-        _incrementButton.InternalChildren.Count == 1 && _decrementButton.InternalChildren.Count == 1 &&
-        ReferenceEquals(_incrementButton.InternalChildren[0], _incrementCaption) &&
-        ReferenceEquals(_decrementButton.InternalChildren[0], _decrementCaption) &&
         _incrementCaption.Text == "+" && _decrementCaption.Text == "-" &&
         ScaffoldStylesIntact();
 

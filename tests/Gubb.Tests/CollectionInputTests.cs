@@ -216,6 +216,54 @@ public sealed class CollectionInputTests
         Assert.That(clicks, Is.EqualTo(1));
     }
 
+    [Test]
+    public void FocusedListBoxCtrlADeclinesInSingleModeAndSelectsAllInExtendedMode()
+    {
+        using var fixture = new ListBoxHarness(ListBoxSelectionMode.Single);
+        fixture.List.SelectedItem = fixture.Alpha;
+        fixture.Focus(fixture.Beta);
+        var changes = new List<ListBoxSelectionChangedEventArgs>();
+        fixture.List.SelectionChanged += (_, args) => changes.Add(args);
+
+        Assert.That(fixture.Coordinator.HandleFocusedKey(EditorKey.SelectAll, repeat: false, shift: false,
+            control: true, alt: false, super: false, shortcut: false), Is.False);
+        Assert.That(fixture.List.SelectedItems, Is.EqualTo(new[] { fixture.Alpha }));
+        Assert.That(changes, Is.Empty);
+        Assert.That(fixture.Coordinator.TestingFocusedControl, Is.SameAs(fixture.Row(fixture.Beta)));
+
+        fixture.List.SelectionMode = ListBoxSelectionMode.Extended;
+        Assert.That(fixture.Coordinator.HandleFocusedKey(EditorKey.SelectAll, repeat: false, shift: false,
+            control: true, alt: false, super: false, shortcut: false), Is.True);
+        Assert.That(fixture.List.SelectedItems, Is.EqualTo(new[] { fixture.Alpha, fixture.Beta, fixture.Gamma }));
+        Assert.That(changes, Has.Count.EqualTo(1));
+        Assert.That(fixture.Coordinator.TestingFocusedControl, Is.SameAs(fixture.Row(fixture.Beta)));
+    }
+
+    [Test]
+    public void FocusedListViewCtrlADeclinesInSingleModeAndSelectsAllInExtendedMode()
+    {
+        using var fixture = new ListViewHarness();
+        fixture.View.SelectedItem = fixture.Alpha;
+        ListViewRow row = fixture.View.Row(fixture.Beta)!;
+        Assert.That(fixture.Coordinator.SetKeyboardTarget(row), Is.True);
+        fixture.Coordinator.SetKeyboardFocus(true);
+        var changes = new List<ListViewSelectionChangedEventArgs>();
+        fixture.View.SelectionChanged += (_, args) => changes.Add(args);
+
+        Assert.That(fixture.Coordinator.HandleFocusedKey(EditorKey.SelectAll, repeat: false, shift: false,
+            control: true, alt: false, super: false, shortcut: false), Is.False);
+        Assert.That(fixture.View.SelectedItems, Is.EqualTo(new[] { fixture.Alpha }));
+        Assert.That(changes, Is.Empty);
+        Assert.That(fixture.Coordinator.TestingFocusedControl, Is.SameAs(row));
+
+        fixture.View.SelectionMode = ListViewSelectionMode.Extended;
+        Assert.That(fixture.Coordinator.HandleFocusedKey(EditorKey.SelectAll, repeat: false, shift: false,
+            control: true, alt: false, super: false, shortcut: false), Is.True);
+        Assert.That(fixture.View.SelectedItems, Is.EqualTo(new[] { fixture.Alpha, fixture.Beta }));
+        Assert.That(changes, Has.Count.EqualTo(1));
+        Assert.That(fixture.Coordinator.TestingFocusedControl, Is.SameAs(row));
+    }
+
     [TestCase(8, 1)]
     [TestCase(9, 0)]
     public void SingleListBoxPointerMovementSuppressesOnlyCompletedPointerClickPastThreshold(int dx,

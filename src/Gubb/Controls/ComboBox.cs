@@ -431,19 +431,24 @@ public partial class ComboBox : UiElement
         activationRequested = false;
         if (!OwnsDropDownKeyboardTarget(focused) || repeat || key != DropDownKey.Down ||
             shift || control || super) return false;
-        coordinator.EnsureCurrentForOwner();
-        if (!coordinator.IsKeyboardFocusedForOwner || !ReferenceEquals(coordinator.FocusedControlForOwner, focused) ||
-            !coordinator.IsCurrentKeyboardTargetForOwner(focused, focused.AttachmentVersion) ||
-            !OwnsDropDownKeyboardTarget(focused)) return false;
-        if (!coordinator.InputOwnerIsNone || coordinator.SemanticInvocationIsActive)
-        { activationRequested = true; return true; }
-        bool handled = TryCreateComboArrowRequest(focused, coordinator, repeat: false,
-            coordinator.KeyboardFocusRevision, coordinator.InteractionGeneration,
-            out DropDownOpenRequest? request);
+        bool handled = TryCreateDropDownOpenRequest(focused, coordinator, out DropDownOpenRequest? request);
         if (!handled) return false;
         if (request is not null) coordinator.QueueKeyboardDropDownRequest(request);
         activationRequested = true;
         return true;
+    }
+    internal override bool TryCreateDropDownOpenRequest(Control focused, ControlCoordinator coordinator,
+        out DropDownOpenRequest? request)
+    {
+        request = null;
+        if (!OwnsDropDownKeyboardTarget(focused)) return false;
+        coordinator.EnsureCurrentForOwner();
+        if (!coordinator.IsKeyboardFocusedForOwner || !ReferenceEquals(coordinator.FocusedControlForOwner, focused) ||
+            !coordinator.IsCurrentKeyboardTargetForOwner(focused, focused.AttachmentVersion) ||
+            !OwnsDropDownKeyboardTarget(focused)) return false;
+        if (!coordinator.InputOwnerIsNone || coordinator.SemanticInvocationIsActive) return true;
+        return TryCreateComboArrowRequest(focused, coordinator, repeat: false,
+            coordinator.KeyboardFocusRevision, coordinator.InteractionGeneration, out request);
     }
     internal override bool IsCurrentDropDownOpenRequest(DropDownOpenRequest request) =>
         ReferenceEquals(request.Owner, this) && ReferenceEquals(request.FocusTarget, _editor) && PartsAlive &&
@@ -876,7 +881,7 @@ public partial class ComboBox : UiElement
     private static void ValidateText(string value, string parameterName)
     {
         ArgumentNullException.ThrowIfNull(value, parameterName);
-        DropDownOption.ValidateUtf16(value, parameterName);
+        Gubb.Utf16Text.Validate(value, parameterName);
         if (value.Any(character => char.IsControl(character) || character is '\u2028' or '\u2029'))
             throw new ArgumentException("ComboBox text and captions must be single-line and contain no control characters.", parameterName);
     }

@@ -11,7 +11,7 @@ internal sealed record DomainUpDownCompiledModel(string[] Items, int SelectedInd
         {
             using JsonDocument document = ParseJson(json);
             JsonElement root = document.RootElement;
-            RequireObjectKeys(root, "items", "selectedIndex");
+            CompiledModelJson.RequireObjectKeys(root, "items", "selectedIndex");
 
             JsonElement itemsElement = root.GetProperty("items");
             JsonElement indexElement = root.GetProperty("selectedIndex");
@@ -51,7 +51,7 @@ internal sealed record DomainUpDownCompiledModel(string[] Items, int SelectedInd
     {
         try
         {
-            if (json is null || !WellFormedUtf16(json) || Encoding.UTF8.GetByteCount(json) > 1024 * 1024)
+            if (json is null || !Gubb.Utf16Text.IsWellFormed(json) || Encoding.UTF8.GetByteCount(json) > 1024 * 1024)
                 throw new InvalidDataException("DomainUpDown model exceeds the compiled String limit or contains invalid UTF-16.");
             return JsonDocument.Parse(json, new JsonDocumentOptions
             {
@@ -61,34 +61,6 @@ internal sealed record DomainUpDownCompiledModel(string[] Items, int SelectedInd
             });
         }
         catch (JsonException error) { throw new InvalidDataException("DomainUpDown model is invalid JSON.", error); }
-    }
-
-    internal static bool WellFormedUtf16(string value)
-    {
-        for (int i = 0; i < value.Length; i++)
-        {
-            if (char.IsHighSurrogate(value[i]))
-            {
-                if (++i >= value.Length || !char.IsLowSurrogate(value[i])) return false;
-            }
-            else if (char.IsLowSurrogate(value[i])) return false;
-        }
-        return true;
-    }
-
-    internal static void RequireObjectKeys(JsonElement element, params string[] expected)
-    {
-        switch (CompiledModelJson.ValidateFixedFieldSet(element, expected))
-        {
-            case CompiledModelJson.FixedFieldSetValidation.Valid:
-                return;
-            case CompiledModelJson.FixedFieldSetValidation.NotObject:
-                throw new InvalidDataException("Model must be a JSON object.");
-            case CompiledModelJson.FixedFieldSetValidation.Missing:
-                throw new InvalidDataException("Model omits a required field.");
-            default:
-                throw new InvalidDataException("Model contains a duplicate or unknown field.");
-        }
     }
 }
 
@@ -100,7 +72,7 @@ internal sealed record BarChartCompiledModel(double Maximum, BarChartCompiledBar
     {
         try
         {
-            if (json is null || !DomainUpDownCompiledModel.WellFormedUtf16(json) || Encoding.UTF8.GetByteCount(json) > 1024 * 1024)
+            if (json is null || !Gubb.Utf16Text.IsWellFormed(json) || Encoding.UTF8.GetByteCount(json) > 1024 * 1024)
                 throw new InvalidDataException("BarChart model exceeds the compiled String byte limit or contains invalid UTF-16.");
 
             using JsonDocument document = JsonDocument.Parse(json, new JsonDocumentOptions
@@ -110,7 +82,7 @@ internal sealed record BarChartCompiledModel(double Maximum, BarChartCompiledBar
                 CommentHandling = JsonCommentHandling.Disallow
             });
             JsonElement root = document.RootElement;
-            DomainUpDownCompiledModel.RequireObjectKeys(root, "maximum", "bars");
+            CompiledModelJson.RequireObjectKeys(root, "maximum", "bars");
 
             JsonElement maximumElement = root.GetProperty("maximum");
             JsonElement barsElement = root.GetProperty("bars");
@@ -120,7 +92,7 @@ internal sealed record BarChartCompiledModel(double Maximum, BarChartCompiledBar
 
             BarChartCompiledBar[] bars = barsElement.EnumerateArray().Select(element =>
             {
-                DomainUpDownCompiledModel.RequireObjectKeys(element, "label", "value");
+                CompiledModelJson.RequireObjectKeys(element, "label", "value");
                 JsonElement labelElement = element.GetProperty("label");
                 JsonElement valueElement = element.GetProperty("value");
                 if (labelElement.ValueKind != JsonValueKind.String || valueElement.ValueKind != JsonValueKind.Number ||

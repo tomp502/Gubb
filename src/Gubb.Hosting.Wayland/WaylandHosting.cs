@@ -1733,10 +1733,16 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
             context.Keymap.IsReturn(key) ? EditorKey.Enter : context.Keymap.IsEscape(key) ? EditorKey.Escape :
             context.Keymap.FunctionNumber(key) == 2 ? EditorKey.F2 : null;
         bool focusedKeyHandled = false;
+        (Control Focus, long Attachment, long FocusRevision)? enterOwnerOffer = null;
         if (focusedKey is EditorKey ownerKey)
-            window.HandleInput(c => focusedKeyHandled = c.HandleFocusedKey(ownerKey, repeat: false,
-                shiftDown || ownerKey == EditorKey.Tab && context.Keymap.IsBackTab(key),
-                controlDown, altDown, superDown, context.Keymap.HasShortcutModifier, ownerOnly: true));
+            window.HandleInput(c =>
+            {
+                if (ownerKey == EditorKey.Enter && c.FocusedControlForOwner is Control focused)
+                    enterOwnerOffer = (focused, focused.AttachmentVersion, c.KeyboardFocusRevisionForOwner);
+                focusedKeyHandled = c.HandleFocusedKey(ownerKey, repeat: false,
+                    shiftDown || ownerKey == EditorKey.Tab && context.Keymap.IsBackTab(key),
+                    controlDown, altDown, superDown, context.Keymap.HasShortcutModifier, ownerOnly: true);
+            });
         if (focusedKeyHandled) { CancelRepeatForConsumedInput(); return; }
         bool priorityCommandHandled = false;
         if (context.Keymap.IsReturn(key) || context.Keymap.IsEscape(key))
@@ -1850,7 +1856,7 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
             if (rangeKey is RangeControlKey rangeAction && c.RouteFocusedRangeKey(
                 rangeAction, false, shiftDown, controlDown, altDown, superDown)) return;
             if (context.Keymap.IsEscape(key) && !shiftDown && !controlDown && !altDown && !superDown &&
-                (c.TabReorderEscapePressed() || c.OwnedPointerOperationEscapePressed())) return;
+                c.OwnedPointerOperationEscapePressed()) return;
             if (context.Keymap.IsEscape(key) && !shiftDown && !controlDown && !altDown && !superDown)
             {
                 if (ordinary?.TryHandleCancelButtonEscape(repeat: false) == true)
@@ -1899,9 +1905,15 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
                     : null;
                 if (focusedOwnerKey is EditorKey ownerKey)
                 {
-                    bool handled = c.HandleFocusedKey(ownerKey, out bool submitted, out bool textCommandHandled,
-                        repeat: false, shift, control, context.Keymap.HasAltModifier, super,
-                        context.Keymap.HasShortcutModifier, submitIntent, ownerOnly: false);
+                    bool submitted;
+                    bool textCommandHandled;
+                    bool handled = ownerKey == EditorKey.Enter && enterOwnerOffer is { } offer
+                        ? c.HandlePreviouslyOfferedEnterTextFallback(offer.Focus, offer.Attachment,
+                            offer.FocusRevision, shift, control, submitIntent,
+                            out submitted, out textCommandHandled)
+                        : c.HandleFocusedKey(ownerKey, out submitted, out textCommandHandled,
+                            repeat: false, shift, control, context.Keymap.HasAltModifier, super,
+                            context.Keymap.HasShortcutModifier, submitIntent, ownerOnly: false);
                     if (handled)
                     {
                         if (ownerKey == EditorKey.Enter && textCommandHandled && !submitted)
@@ -1944,8 +1956,11 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
                         ? new NativeTextBoxSubmitIntent(false, shiftDown, controlDown, altDown, superDown,
                             context.Keymap.HasLevelThreeModifier)
                         : null;
-                    bool handled = c.HandleFocusedKey(editingCommand, repeat: false, shift, control: false, altDown, super,
-                        context.Keymap.HasShortcutModifier, submitIntent);
+                    bool handled = editingCommand == EditorKey.Enter && enterOwnerOffer is { } offer
+                        ? c.HandlePreviouslyOfferedEnterTextFallback(offer.Focus, offer.Attachment,
+                            offer.FocusRevision, shift, false, submitIntent, out _, out _)
+                        : c.HandleFocusedKey(editingCommand, repeat: false, shift, control: false, altDown, super,
+                            context.Keymap.HasShortcutModifier, submitIntent);
                     if (handled && !controlDown && !altDown && !superDown && !context.Keymap.HasLevelThreeModifier)
                         context.ArmTextRepeat(this, c, repeatBefore, key, null, editingCommand, shiftDown);
                     return;

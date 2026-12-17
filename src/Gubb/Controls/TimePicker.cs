@@ -181,10 +181,6 @@ public class TimePicker : UiElement
     }
 
     internal bool IsMasked => _maskedEditor is not null;
-    internal void VerifyCompiledMode(bool masked)
-    {
-        if (IsMasked != masked) throw new InvalidDataException("The TimePicker factory did not preserve its compiled picker mode.");
-    }
 
     internal override bool HandleOwnedPartFocusLeaving(Control part, ControlCoordinator.NumericFocusDisposition disposition,
         Control? nextFocusTarget)
@@ -325,15 +321,30 @@ public class TimePicker : UiElement
             _columns[index].InternalChildren.Count == 2 && ReferenceEquals(_columns[index].InternalChildren[0], _labels[index]) &&
             ReferenceEquals(_columns[index].InternalChildren[1], _fields[index]) && _labels[index].Parent == _columns[index]);
 
-    internal bool HasCompiledInitialTimeState(TimeOnly expected, bool masked, bool requireFresh) =>
-        !IsDisposed && !OwnerThreadId.HasValue && IsEnabled && _selectedTime == expected && IsMasked == masked && PartsAlive &&
-        (!requireFresh || Parent is null && Tag == "time-picker" && Id is null && Classes.Count == 0 && InlineStyle.Declarations.Count == 0) &&
-        (_maskedEditor is { } editor
-            ? editor.Text == expected.ToString("HH:mm:ss", CultureInfo.InvariantCulture) && editor.IsEnabled && editor.IsTabStop &&
-              !editor.IsFocused && !editor.IsActive && !editor.IsHovered &&
-              (!requireFresh || editor.Id is null && editor.Classes.Count == 1 && editor.HasClass("time-picker-editor") &&
-                  editor.InlineStyle.Declarations.Count == 0)
-            : _fields.Length == 3 && _fields[0].Value == expected.Hour && _fields[1].Value == expected.Minute && _fields[2].Value == expected.Second);
+    internal bool HasOwnedFactoryStructure()
+    {
+        if (!PartsAlive) return false;
+        if (_maskedEditor is { } editor)
+            return ChildStructureRevision == 1 && editor.InternalChildren.Count == 0;
+        if (ChildStructureRevision != 3) return false;
+        for (int index = 0; index < _columns.Length; index++)
+        {
+            UiElement column = _columns[index];
+            Label label = _labels[index];
+            if (column.ChildStructureRevision != 2 || label.ChildStructureRevision != 1 ||
+                label.InternalChildren.Count != 1 || label.InternalChildren[0] is not UiText ||
+                !_fields[index].HasOwnedPartStructure()) return false;
+        }
+        return true;
+    }
+
+    internal bool HasCompiledInitialMaskedState(TimeOnly expected) =>
+        !IsDisposed && !OwnerThreadId.HasValue && IsEnabled && _selectedTime == expected && IsMasked && PartsAlive &&
+        Parent is null && Tag == "time-picker" && Id is null && Classes.Count == 0 && InlineStyle.Declarations.Count == 0 &&
+        _maskedEditor is { } editor && editor.Text == expected.ToString("HH:mm:ss", CultureInfo.InvariantCulture) &&
+        editor.IsEnabled && editor.IsTabStop && !editor.IsFocused && !editor.IsActive && !editor.IsHovered &&
+        editor.Id is null && editor.Classes.Count == 1 && editor.HasClass("time-picker-editor") &&
+        editor.InlineStyle.Declarations.Count == 0;
 
     internal override bool OwnsInputPart(Control part) => !IsDisposed && PartsAlive && ReferenceEquals(part, _maskedEditor) &&
         ReferenceEquals(part.Parent, this);

@@ -228,7 +228,6 @@ public sealed class SampleComponentAcceptanceTests
 
     private static void DispatchCustomActivation(UiElement component)
     {
-        Type activation = component.GetType().GetInterfaces().Single(type => type.Name == "IActivationControl");
-        activation.GetMethod("DispatchActivation")!.Invoke(component, null);
+        ((CustomControl)component).DispatchActivated();
     }
 }

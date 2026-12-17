@@ -1623,38 +1623,35 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
     private GubbTestControlValue? ValidateControlValue(string kind, TestingControlValue? value)
     {
         if (value is null) return null;
+        if (kind != "CheckBox" && value.IsIndeterminate.HasValue)
+            throw new InvalidDataException($"The host returned invalid typed value state for '{clean(kind)}'.");
         bool valid = value.Kind switch
         {
             "Slider" => value.IsChecked is null && value.Value.HasValue && value.Minimum.HasValue &&
-                value.IsIndeterminate is null &&
                 value.Maximum.HasValue && value.Minimum.Value <= value.Maximum.Value &&
                 value.Value.Value >= value.Minimum.Value && value.Value.Value <= value.Maximum.Value &&
                 value.EditorFocused is null &&
                 value.DecimalValue is null && value.DecimalMinimum is null && value.DecimalMaximum is null && value.Increment is null &&
                 HasNoDomainValue(value),
             "ProgressBar" => value.IsChecked is null && value.Value is >= 0 and <= 100 &&
-                value.IsIndeterminate is null &&
                 value.Minimum == 0 && value.Maximum == 100 && value.DecimalValue is null &&
                 value.DecimalMinimum is null && value.DecimalMaximum is null && value.Increment is null && value.EditorFocused is null &&
                 HasNoDomainValue(value),
             "NumericUpDown" => value.IsChecked is null && value.Value is null && value.Minimum is null && value.Maximum is null &&
-                value.IsIndeterminate is null &&
                 value.EditorFocused.HasValue &&
                 value.DecimalValue.HasValue && value.DecimalMinimum.HasValue && value.DecimalMaximum.HasValue && value.Increment is > 0 &&
                 value.DecimalMinimum.Value <= value.DecimalMaximum.Value && value.DecimalValue.Value >= value.DecimalMinimum.Value &&
                 value.DecimalValue.Value <= value.DecimalMaximum.Value && HasNoDomainValue(value),
             "DomainUpDown" => value.IsChecked is null && value.Value is null && value.Minimum is null && value.Maximum is null &&
-                value.IsIndeterminate is null &&
                 value.DecimalValue is null && value.DecimalMinimum is null && value.DecimalMaximum is null && value.Increment is null &&
                 value.EditorFocused.HasValue && HasValidSelectedItem(value),
             "ComboBox" => value.IsChecked is null && value.Value is null && value.Minimum is null && value.Maximum is null &&
-                value.IsIndeterminate is null &&
                 value.DecimalValue is null && value.DecimalMinimum is null && value.DecimalMaximum is null && value.Increment is null &&
                 value.EditorFocused is null && HasValidSelectedItem(value),
             "CheckBox" => value.IsChecked.HasValue && (value.IsIndeterminate is null || value.IsIndeterminate == false || value.IsChecked == true) && value.Value is null &&
                 value.Minimum is null && value.Maximum is null && value.DecimalValue is null && value.DecimalMinimum is null &&
                 value.DecimalMaximum is null && value.Increment is null && value.EditorFocused is null && HasNoDomainValue(value),
-            "RadioButton" or "ToggleButton" => value.IsChecked.HasValue && value.IsIndeterminate is null && value.Value is null &&
+            "RadioButton" or "ToggleButton" => value.IsChecked.HasValue && value.Value is null &&
                 value.Minimum is null && value.Maximum is null && value.DecimalValue is null && value.DecimalMinimum is null &&
                 value.DecimalMaximum is null && value.Increment is null && value.EditorFocused is null && HasNoDomainValue(value),
             _ => false

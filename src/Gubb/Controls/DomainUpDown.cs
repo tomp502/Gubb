@@ -192,8 +192,9 @@ public class DomainUpDown : UiElement
     }
     internal override UiElement? ResolveOwnedButtonInputFocusTarget(Button button) =>
         OwnsInputPart(button) && IsSpinner(button) ? _editor : button;
-    internal override object? CaptureOwnedButtonStartState(Button button, OwnedButtonPressStart admission) =>
-        admission.Pointer ? CaptureSpinnerAdmission(button) : null;
+    internal override OwnedButtonStartAdmission CaptureOwnedButtonStartAdmission(Button button,
+        OwnedButtonPressStart admission) => OwnedButtonStartAdmission.Accept(
+            admission.Pointer ? CaptureSpinnerAdmission(button) : null);
     internal override bool IsOwnedButtonStartStateCurrent(Button button, object admission) =>
         admission is SpinnerAdmission captured && ReferenceEquals(captured.Spinner, button) && IsCurrentSpinnerAdmission(captured);
     internal override object? BeginOwnedButtonPress(Button button, long identity, OwnedButtonPressStart start)
@@ -242,8 +243,8 @@ public class DomainUpDown : UiElement
             CaptureDomainKeyAdmission(_editor) is not { } admission ||
             !_editor.TryGetTextInputRevision(out long originalEditorRevision)) return false;
 
-        ControlCoordinator.CollectionKeyStamp rootStamp =
-            root.CaptureCollectionKeyStampForOwner(_editor, captureDisable: true);
+        ControlCoordinator.FocusedKeyStamp rootStamp =
+            root.CaptureFocusedKeyStampForOwner(_editor, captureDisable: true);
         if (!IsCurrentDomainKeyAdmission(admission) ||
             !_editor.TryGetTextInputRevision(out long currentEditorRevision) || currentEditorRevision != originalEditorRevision ||
             !root.IsOwnedEditorKeyStampCurrentForOwner(rootStamp, this, admission.OwnerAttachment)) return false;
@@ -398,7 +399,7 @@ public class DomainUpDown : UiElement
 
     internal static void ValidateText(string text, string parameterName)
     {
-        DropDownOption.ValidateUtf16(text, parameterName);
+        Gubb.Utf16Text.Validate(text, parameterName);
         if (text.Any(character => char.IsControl(character) || character is '\u2028' or '\u2029'))
             throw new ArgumentException("An item must be single-line and contain no control characters.", parameterName);
     }

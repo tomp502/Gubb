@@ -21,11 +21,11 @@ public sealed class DropDownOption
     public DropDownOption(string text, string value)
     {
         ArgumentNullException.ThrowIfNull(text);
-        ValidateUtf16(text, nameof(text));
+        Gubb.Utf16Text.Validate(text, nameof(text));
         if (text.Any(character => char.IsControl(character) || character is '\u2028' or '\u2029'))
             throw new ArgumentException("An option caption must be single-line and contain no control characters.", nameof(text));
         ArgumentNullException.ThrowIfNull(value);
-        ValidateUtf16(value, nameof(value));
+        Gubb.Utf16Text.Validate(value, nameof(value));
         Text = text;
         Value = value;
     }
@@ -35,19 +35,6 @@ public sealed class DropDownOption
     /// <summary>Gets the application-defined value associated with the option.</summary>
     public string Value { get; }
 
-    internal static void ValidateUtf16(string value, string parameterName)
-    {
-        for (int i = 0; i < value.Length; i++)
-        {
-            if (char.IsHighSurrogate(value[i]))
-            {
-                if (i + 1 >= value.Length || !char.IsLowSurrogate(value[++i]))
-                    throw new ArgumentException("The string must contain well-formed UTF-16.", parameterName);
-            }
-            else if (char.IsLowSurrogate(value[i]))
-                throw new ArgumentException("The string must contain well-formed UTF-16.", parameterName);
-        }
-    }
 }
 
 /// <summary>Describes an effective DropDownList selection change.</summary>
@@ -246,7 +233,7 @@ public class DropDownList : Control
                     }
                 }
                 if (!textPresent || !valueFieldPresent || !selectedPresent || text is null) throw new InvalidDataException("Option metadata is missing a required field.");
-                if (!IsWellFormedUtf16(text) || value is not null && !IsWellFormedUtf16(value)) throw new InvalidDataException("Option metadata contains malformed UTF-16.");
+                if (!Gubb.Utf16Text.IsWellFormed(text) || value is not null && !Gubb.Utf16Text.IsWellFormed(value)) throw new InvalidDataException("Option metadata contains malformed UTF-16.");
                 string optionValue = valuePresent ? value! : CollapseHtmlWhitespace(text);
                 _ = new DropDownOption(CollapseHtmlWhitespace(text), optionValue);
                 if (selected && ++selectedCount > 1) throw new InvalidDataException("Only one option may be initially selected.");
@@ -271,12 +258,6 @@ public class DropDownList : Control
             pendingSpace = false;
         }
         return output.ToString();
-    }
-
-    private static bool IsWellFormedUtf16(string value)
-    {
-        try { DropDownOption.ValidateUtf16(value, nameof(value)); return true; }
-        catch (ArgumentException) { return false; }
     }
 
     /// <summary>Gets the current read-only option snapshot.</summary>
@@ -371,21 +352,18 @@ public class DropDownList : Control
         if (!OwnsDropDownKeyboardTarget(focused) || shift || control || alt || super) return false;
         if (key is DropDownKey.Space or DropDownKey.Enter)
         {
-            bool Current() => coordinator.IsKeyboardFocusedForOwner &&
-                ReferenceEquals(coordinator.FocusedControlForOwner, focused) &&
-                coordinator.IsCurrentKeyboardTargetForOwner(focused, focused.AttachmentVersion) &&
-                OwnsDropDownKeyboardTarget(focused);
-            coordinator.EnsureCurrentForOwner();
-            if (!Current()) return false;
-            if (!repeat) ResetOwnedTypeAhead();
-            coordinator.EnsureCurrentForOwner();
-            if (!Current()) return false;
-            if (repeat) { activationRequested = true; return true; }
-            if (!coordinator.InputOwnerIsNone || coordinator.SemanticInvocationIsActive)
-            { activationRequested = true; return true; }
-            bool handled = TryCreateDropDownActivationRequest(focused, coordinator, repeat,
-                coordinator.KeyboardFocusRevision, coordinator.InteractionGeneration,
-                out DropDownOpenRequest? request);
+            if (repeat)
+            {
+                bool Current() => coordinator.IsKeyboardFocusedForOwner &&
+                    ReferenceEquals(coordinator.FocusedControlForOwner, focused) &&
+                    coordinator.IsCurrentKeyboardTargetForOwner(focused, focused.AttachmentVersion) &&
+                    OwnsDropDownKeyboardTarget(focused);
+                coordinator.EnsureCurrentForOwner();
+                if (!Current()) return false;
+                activationRequested = true;
+                return true;
+            }
+            bool handled = TryCreateDropDownOpenRequest(focused, coordinator, out DropDownOpenRequest? request);
             if (!handled) return false;
             if (request is not null) coordinator.QueueKeyboardDropDownRequest(request);
             activationRequested = true;
@@ -405,6 +383,24 @@ public class DropDownList : Control
             return true;
         }
         return false;
+    }
+    internal override bool TryCreateDropDownOpenRequest(Control focused, ControlCoordinator coordinator,
+        out DropDownOpenRequest? request)
+    {
+        request = null;
+        if (!OwnsDropDownKeyboardTarget(focused)) return false;
+        bool Current() => coordinator.IsKeyboardFocusedForOwner &&
+            ReferenceEquals(coordinator.FocusedControlForOwner, focused) &&
+            coordinator.IsCurrentKeyboardTargetForOwner(focused, focused.AttachmentVersion) &&
+            OwnsDropDownKeyboardTarget(focused);
+        coordinator.EnsureCurrentForOwner();
+        if (!Current()) return false;
+        ResetOwnedTypeAhead();
+        coordinator.EnsureCurrentForOwner();
+        if (!Current()) return false;
+        if (!coordinator.InputOwnerIsNone || coordinator.SemanticInvocationIsActive) return true;
+        return TryCreateDropDownActivationRequest(focused, coordinator, repeat: false,
+            coordinator.KeyboardFocusRevision, coordinator.InteractionGeneration, out request);
     }
     internal override bool RequiresPreRefreshClosedTypeAhead => true;
     internal override bool IsCurrentDropDownOpenRequest(DropDownOpenRequest request) =>
@@ -721,7 +717,7 @@ public class DropDownList : Control
         string prefix = _typeAheadPrefix;
         long now = Stopwatch.GetTimestamp();
         if (_typeAheadLastInput == 0 || Stopwatch.GetElapsedTime(_typeAheadLastInput, now) >= TimeSpan.FromSeconds(1)) prefix = string.Empty;
-        if (!IsWellFormedUtf16(text) || text.Length > 128 || text.Contains(' ') ||
+        if (!Gubb.Utf16Text.IsWellFormed(text) || text.Length > 128 || text.Contains(' ') ||
             text.Any(character => char.IsControl(character) || character is '\u2028' or '\u2029'))
         { ResetTypeAhead(); return (_typeAheadSerial, -1); }
         string next = prefix.Length + text.Length <= 128 ? prefix + text : text;

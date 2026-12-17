@@ -24,7 +24,9 @@ internal readonly record struct PointerWordClickCandidate(long Attachment, Point
 internal readonly record struct OwnedButtonPressStart(bool Pointer, double? X, double? Y, bool Shift,
     bool Control, bool Unmodified, bool CheckMarkerPressed, object? Admission = null,
     long InputRevision = 0, long FocusRevision = 0, long InteractionGeneration = 0, bool KeyboardFocused = false,
-    ControlCoordinator? Coordinator = null, UiElement? Owner = null);
+    ControlCoordinator? Coordinator = null, UiElement? Owner = null, bool AdmissionShift = false,
+    bool AdmissionControl = false, bool Alt = false, bool Super = false);
+internal readonly record struct OwnedButtonInputPressAdmission(UiElement Owner, object Receipt);
 internal readonly record struct OwnedButtonStartAdmission(bool Accepted, object? Receipt)
 {
     internal static OwnedButtonStartAdmission Accept(object? receipt = null) => new(true, receipt);
@@ -69,21 +71,11 @@ public class UiElement : UiNode
         IReadOnlyList<LocalStyleMutation> Mutations, int MutationCount);
 
     internal sealed class LocalGeometryStyleNotification(UiElement origin, IReadOnlyList<LocalStyleMutationBatch> batches,
-        SplitContainer? split = null, int? ownerThreadId = null, long attachmentVersion = 0,
-        UiElement? parent = null, long parentLinkRevision = 0, long configurationBefore = 0,
-        long configurationAfter = 0, SplitOrientation orientation = default)
+        bool isComplete = true)
     {
         internal UiElement Origin { get; } = origin;
         internal IReadOnlyList<LocalStyleMutationBatch> Batches { get; } = batches;
-        internal SplitContainer? Split { get; } = split;
-        internal int? OwnerThreadId { get; } = ownerThreadId;
-        internal long AttachmentVersion { get; } = attachmentVersion;
-        internal UiElement? Parent { get; } = parent;
-        internal long ParentLinkRevision { get; } = parentLinkRevision;
-        internal long ConfigurationBefore { get; } = configurationBefore;
-        internal long ConfigurationAfter { get; } = configurationAfter;
-        internal SplitOrientation Orientation { get; } = orientation;
-        internal bool IsComplete { get; private set; } = split is null;
+        internal bool IsComplete { get; private set; } = isComplete;
         internal void MarkComplete() => IsComplete = true;
     }
 
@@ -167,9 +159,15 @@ public class UiElement : UiNode
     }
     internal virtual UiElement? ResolveOwnedButtonInputFocusTarget(Button button) => button;
     internal virtual bool OwnsInputPart(Control part) => false;
-    internal virtual object? CaptureOwnedButtonStartState(Button button, OwnedButtonPressStart admission) => null;
     internal virtual OwnedButtonStartAdmission CaptureOwnedButtonStartAdmission(Button button,
-        OwnedButtonPressStart admission) => OwnedButtonStartAdmission.Accept(CaptureOwnedButtonStartState(button, admission));
+        OwnedButtonPressStart admission)
+    {
+        if (admission.Coordinator is { } root && CaptureOwnedButtonInputPressAdmission(button, root,
+            admission.Pointer, admission.X, admission.Y, admission.AdmissionShift, admission.AdmissionControl,
+            admission.Alt, admission.Super) is { } receipt)
+            return OwnedButtonStartAdmission.Accept(new OwnedButtonInputPressAdmission(this, receipt));
+        return OwnedButtonStartAdmission.Accept();
+    }
     internal virtual bool IsOwnedButtonStartStateCurrent(Button button, object admission) => false;
     internal virtual object? CapturePrivateInputState(Control part) => null;
     internal virtual bool IsPrivateInputStateCurrent(Control part, object receipt) => false;
@@ -257,6 +255,9 @@ public class UiElement : UiNode
     internal virtual bool HandleClosedDropDownKey(Control focused, ControlCoordinator coordinator, DropDownKey key,
         bool repeat, bool shift, bool control, bool alt, bool super, out bool activationRequested)
     { activationRequested = false; return false; }
+    internal virtual bool TryCreateDropDownOpenRequest(Control focused, ControlCoordinator coordinator,
+        out DropDownOpenRequest? request)
+    { request = null; return false; }
     internal virtual bool CompleteDropDownRequest(Control focused, ControlCoordinator coordinator,
         long expectedFocusRevision, out DropDownOpenRequest? request)
     { request = null; return false; }
@@ -534,7 +535,8 @@ public class UiElement : UiNode
         InputPressRootStamp rootStamp, double x, double y, LogicalBounds bounds,
         Func<bool> rootAdmission, Func<bool> gestureCurrent, Action publishActivePath,
         Func<LogicalBounds> resolveCurrentBounds,
-        PointerClickInfo? clickInfo = null, bool extendSelection = false, LogicalBounds? clip = null)
+        PointerClickInfo? clickInfo = null, bool extendSelection = false, LogicalBounds? clip = null,
+        bool wordClickSecondClick = false)
     {
         if (!rootAdmission() || !BeginPointerGesture(identity, rootStamp, x, y, bounds,
             gestureCurrent, clickInfo, extendSelection, clip)) return false;
@@ -1724,6 +1726,8 @@ public class UiElement : UiNode
 
     internal long ExtensionInvalidationRevision => _extensionInvalidationRevision;
 
+    internal virtual void VerifyExtensionLeaf() { }
+
     internal CustomContentMeasurement MeasureExtensionContent(CustomControlMeasureInput input)
     {
         VerifyOwnerThread();
@@ -1749,7 +1753,7 @@ public class UiElement : UiNode
         long? paintTimestamp = null)
     {
         VerifyOwnerThread();
-        if (this is CustomControl customControl) customControl.VerifyLeafForContent();
+        VerifyExtensionLeaf();
         CustomContentPadding padding = CaptureExtensionPadding();
         CustomControlStyleSnapshot styles = CaptureExtensionStyles();
         var builder = new CustomDrawingBuilder(Environment.CurrentManagedThreadId, prepareTextBox, styles);
@@ -1763,7 +1767,7 @@ public class UiElement : UiNode
         {
             BuildContentDrawing(input, builder);
             VerifyExtensionCallbackCurrent(attachment, parentRevision, childRevision, invalidationRevision, parent);
-            if (this is CustomControl customControlAfterCallback) customControlAfterCallback.VerifyLeafForContent();
+            VerifyExtensionLeaf();
             bool requestsNextFrame = builder.RequestedNextFrame;
             return new CustomContentDrawingCapture(padding, builder.Freeze(), requestsNextFrame);
         }

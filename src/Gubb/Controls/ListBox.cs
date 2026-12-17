@@ -1,3 +1,4 @@
+using Gubb.Drawing;
 using Gubb.Layout;
 using Gubb.Styling;
 using Gubb.Ui;
@@ -55,6 +56,97 @@ internal sealed class TypeAheadEligibilitySnapshot(
 /// <remarks>All members are accessed on the UI thread that owns this element. The list attaches its items to drawn rows while they are inserted; item objects remain caller-owned and are detached by removal, clearing or list disposal. Item and selection accessors return read-only snapshots. An empty list displays an empty-list row.</remarks>
 public partial class ListBox : UiElement
 {
+    internal sealed class DecoratedRowButton(string caption) : Button(caption)
+    {
+        internal const string FileChooserRowClassName = "gubb-file-chooser-row";
+        internal DecodedRasterImage? RowImage { get; private set; }
+        internal ListBoxRowDecorationKind? Decoration { get; private set; }
+
+        internal void SetDecoration(DecodedRasterImage? image, ListBoxRowDecorationKind kind)
+        {
+            VerifyOwnerThread();
+            bool firstDecoration = Decoration is null;
+            bool kindChanged = Decoration != kind;
+            if (ReferenceEquals(RowImage, image) && Decoration == kind) return;
+            RowImage = image;
+            Decoration = kind;
+            NotifyChanged(firstDecoration || kindChanged ? UiChangeKind.Style | UiChangeKind.Layout : UiChangeKind.Paint);
+        }
+
+        internal override bool AddFrameworkStyleContribution(UiElement element,
+            StyleResolver.FrameworkStyleContribution contribution)
+        {
+            bool handled = base.AddFrameworkStyleContribution(element, contribution);
+            if (!ReferenceEquals(element, this) || Decoration is not { } kind) return handled;
+
+            contribution.Discover(StyleProperties.ListBoxFileImage);
+            contribution.Discover(StyleProperties.ListBoxFolderImage);
+            contribution.Discover(StyleProperties.ListBoxRowIconLeading);
+            contribution.Discover(StyleProperties.ListBoxRowIconSize);
+            contribution.Discover(StyleProperties.ListBoxRowTextOffset);
+            contribution.Add(FrameworkStyleDefaults.ListBoxRowIconLeading);
+            contribution.Add(FrameworkStyleDefaults.ListBoxRowIconSize);
+            contribution.Add(FrameworkStyleDefaults.ListBoxRowTextOffset);
+            contribution.Add(FrameworkStyleDefaults.ListBoxRowTextAlignment);
+            contribution.Add(FrameworkStyleDefaults.ListBoxRowAppearance);
+            contribution.Add(FrameworkStyleDefaults.ListBoxRowBorderRadius);
+            contribution.Add(FrameworkStyleDefaults.ListBoxRowDecorationPaddingTop);
+            contribution.Add(FrameworkStyleDefaults.ListBoxRowDecorationPaddingBottom);
+            contribution.Add(FrameworkStyleDefaults.ListBoxRowDecorationMarginTop);
+            contribution.Add(FrameworkStyleDefaults.ListBoxRowDecorationMarginBottom);
+            contribution.Add(kind == ListBoxRowDecorationKind.File
+                ? FrameworkStyleDefaults.ListBoxFileImage : FrameworkStyleDefaults.ListBoxFolderImage);
+            return handled;
+        }
+
+        internal override bool HasFrameworkSelectorClass(string className)
+        {
+            VerifyOwnerThread();
+            return className == FileChooserRowClassName && Decoration is not null || base.HasFrameworkSelectorClass(className);
+        }
+
+        internal override RgbColor? CaptureFocusOutlineFarEdge()
+        {
+            if (Decoration is null || Effective(StyleProperties.Appearance) != ControlAppearance.None ||
+                Effective(StyleProperties.Outline) is not { Width: > 0 } || Effective(StyleProperties.OutlineOffset) >= 0 ||
+                !TryGetEffectiveStyle(StyleProperties.FileChooserRowFarEdgeColor, out EffectiveStyle<RgbColor?> farEdge) ||
+                farEdge.Value is not { } colour ||
+                DrawingStyleCapture.IsAuthored(this, StyleProperties.Outline) &&
+                !DrawingStyleCapture.IsAuthored(this, StyleProperties.FileChooserRowFarEdgeColor)) return null;
+            return colour;
+
+            T Effective<T>(StyleProperty<T> property) =>
+                TryGetEffectiveStyle(property, out EffectiveStyle<T> value) ? value.Value : property.InitialValue;
+        }
+
+        internal override ButtonLeadingArtwork? GetLeadingArtwork(RgbColor? foreground)
+        {
+            if (Decoration is not { } kind) return null;
+            StyleProperty<IconImage?> imageProperty = kind == ListBoxRowDecorationKind.File
+                ? StyleProperties.ListBoxFileImage : StyleProperties.ListBoxFolderImage;
+            CapturedIcon? fallback = foreground is { } colour &&
+                TryGetEffectiveStyle(imageProperty, out EffectiveStyle<IconImage?> imageStyle) && imageStyle.Value is { } image
+                    ? image.Capture(colour) : null;
+            return new ButtonLeadingArtwork(RowImage, fallback,
+                Effective(StyleProperties.ListBoxRowIconLeading, FrameworkStyleDefaults.ListBoxRowIconLeading.Value.Value),
+                Effective(StyleProperties.ListBoxRowIconSize, FrameworkStyleDefaults.ListBoxRowIconSize.Value.Value),
+                Effective(StyleProperties.ListBoxRowTextOffset, FrameworkStyleDefaults.ListBoxRowTextOffset.Value.Value));
+
+            double Effective(StyleProperty<double> property, double fallbackValue) =>
+                TryGetEffectiveStyle(property, out EffectiveStyle<double> value) ? value.Value : fallbackValue;
+        }
+
+        internal override void ReleaseOwnedResources()
+        {
+            try { base.ReleaseOwnedResources(); }
+            finally
+            {
+                RowImage = null;
+                Decoration = null;
+            }
+        }
+    }
+
     internal override string TestingControlKind => "ListBox";
     internal override bool AddFrameworkStyleContribution(UiElement element, StyleResolver.FrameworkStyleContribution contribution)
     {
@@ -286,8 +378,8 @@ public partial class ListBox : UiElement
         if (!Owns(item)) throw new ArgumentException("The decorated item must belong to this list.", nameof(item));
         if (fallbackKind is not (ListBoxRowDecorationKind.File or ListBoxRowDecorationKind.Folder))
             throw new ArgumentOutOfRangeException(nameof(fallbackKind));
-        Button row = _rows[item];
-        row.SetListRowDecoration(image, fallbackKind);
+        DecoratedRowButton row = (DecoratedRowButton)_rows[item];
+        row.SetDecoration(image, fallbackKind);
     }
 
     internal void SetRowDecoration(ListItem item, ListBoxRowDecorationKind kind) =>
@@ -613,6 +705,16 @@ public partial class ListBox : UiElement
 
     internal void VerifyListThread() => VerifyOwnerThread();
     internal bool Owns(ListItem item) => ReferenceEquals(item.RawListBox, this) && _rows.ContainsKey(item) && _items.Contains(item, ReferenceEqualityComparer.Instance);
+    internal bool TryGetCurrentRow(ListItem item, out Button row)
+    {
+        row = null!;
+        if (IsDisposed || item is null || !ReferenceEquals(item.RawListBox, this) ||
+            !_items.Contains(item, ReferenceEqualityComparer.Instance) || !_rows.TryGetValue(item, out Button? current) ||
+            current.IsDisposed || current.IsDetaching || !ReferenceEquals(current.CollectionOwner, this) || !HasListAncestor(current))
+            return false;
+        row = current;
+        return true;
+    }
     internal override void RecordLogicalFocus(Control control)
     {
         VerifyListThread();
@@ -739,9 +841,9 @@ public partial class ListBox : UiElement
         if (key == EditorKey.SelectAll)
         {
             if (!control || alt || super || CaptureKeyboardState(button) is not { } selectAllState) return false;
-            ControlCoordinator.CollectionKeyStamp stamp = root.CaptureCollectionKeyStampForOwner(button, captureDisable: true);
+            ControlCoordinator.FocusedKeyStamp stamp = root.CaptureFocusedKeyStampForOwner(button, captureDisable: true);
             root.EnsureCurrentForOwner();
-            if (!root.IsCollectionKeyStampCurrentForOwner(stamp) || !IsCurrentKeyboardState(selectAllState) ||
+            if (!root.IsFocusedKeyStampCurrentForOwner(stamp) || !IsCurrentKeyboardState(selectAllState) ||
                 selectAllState.SelectionMode != ListBoxSelectionMode.Extended) return false;
             if (!root.IsTypeAheadOwnerEligible(this) || !root.IsTypeAheadControlEligible(button)) return true;
             SelectAll(selectAllState);
@@ -754,9 +856,9 @@ public partial class ListBox : UiElement
         {
             if (_selectionMode != ListBoxSelectionMode.Extended && (shift || control)) return false;
             if (CaptureKeyboardState(button) is not { } state) return false;
-            ControlCoordinator.CollectionKeyStamp stamp = root.CaptureCollectionKeyStampForOwner(button, captureDisable: true);
+            ControlCoordinator.FocusedKeyStamp stamp = root.CaptureFocusedKeyStampForOwner(button, captureDisable: true);
             root.EnsureCurrentForOwner();
-            if (!root.IsCollectionKeyStampCurrentForOwner(stamp) || !IsCurrentCollectionInputOwner(root, button) ||
+            if (!root.IsFocusedKeyStampCurrentForOwner(stamp) || !IsCurrentCollectionInputOwner(root, button) ||
                 !IsCurrentKeyboardState(state)) return true;
             HandleKeyboardNavigation(state, key, shift, control);
             return true;
@@ -767,15 +869,6 @@ public partial class ListBox : UiElement
         if (!supportedKey || !TryGetOwnedButton(button, out _, out _)) return false;
         Navigate(key);
         return true;
-    }
-
-    internal override bool HandleCollectionActivationKey(Control focused, bool repeat, bool noModifiers,
-        Func<bool> rootContinuation, Action reserveInputRevision)
-    {
-        if (repeat || !noModifiers || focused is not Button button || !TryGetOwnedButton(button, out _, out _) ||
-            EnterActivationRequested is not { } enter || !rootContinuation())
-            return false;
-        return enter();
     }
 
     private bool IsCurrentCollectionInputOwner(ControlCoordinator root, Button button) =>
@@ -811,15 +904,15 @@ public partial class ListBox : UiElement
     {
         item = null;
         empty = false;
-        if (button.IsDisposed || !ReferenceEquals(button.CollectionOwner, this)) return false;
-        for (UiNode? current = button; current is not null; current = current.Parent)
-            if (ReferenceEquals(current, this))
-            {
-                if (!TryGetItem(button, out item)) return false;
-                empty = item is null;
-                return true;
-            }
-        item = null;
+        if (button.IsDisposed || !ReferenceEquals(button.CollectionOwner, this) || !HasListAncestor(button) ||
+            !TryGetItem(button, out item)) return false;
+        empty = item is null;
+        return true;
+    }
+    private bool HasListAncestor(UiNode element)
+    {
+        for (UiNode? current = element; current is not null; current = current.Parent)
+            if (ReferenceEquals(current, this)) return true;
         return false;
     }
     internal static bool TryGetOwnedButton(Button button, out ListBox list, out ListItem? item, out bool empty)
@@ -1607,7 +1700,7 @@ public partial class ListBox : UiElement
                 if (!rowDecorations.TryGetValue(item, out ListBoxRowDecorationKind decoration) ||
                     decoration is not (ListBoxRowDecorationKind.File or ListBoxRowDecorationKind.Folder))
                     throw new InvalidOperationException("The unbound ListBox snapshot contains a missing or invalid row decoration.");
-                nextRows[item].SetListRowDecoration(null, decoration);
+                ((DecoratedRowButton)nextRows[item]).SetDecoration(null, decoration);
             }
         }
         Dictionary<Button, SnapshotRowStamp> snapshotRows = new(ReferenceEqualityComparer.Instance);
@@ -2046,7 +2139,7 @@ public partial class ListBox : UiElement
 
     private Button CreateBoundRow(ListItem item)
     {
-        var row = new Button(item.RawText);
+        var row = new DecoratedRowButton(item.RawText);
         row.CollectionOwner = this;
         row.SetFrameworkThemeFace(false);
         row.AddClass("listbox-item");

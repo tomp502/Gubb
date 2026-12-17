@@ -933,19 +933,50 @@ public static class HtmlUiCompiler
                 if (string.IsNullOrWhiteSpace(GetNullable(e, "id")))
                     Fail(e.Attributes.GetValueOrDefault("id")?.Offset ?? e.Attributes["type"].Offset, "A radio input requires a non-blank id.");
             }
-            bool isTreeView = e.Attributes.TryGetValue("data-gubb-treeview", out var treeViewAttribute);
-            bool isListBox = e.Attributes.TryGetValue("data-gubb-listbox", out var listBoxAttribute);
-            bool isListView = e.Attributes.TryGetValue("data-gubb-listview", out var listViewAttribute);
-            bool isDomainUpDown = e.Attributes.TryGetValue("data-gubb-domainupdown", out var domainUpDownAttribute);
-            bool isBarChart = e.Attributes.TryGetValue("data-gubb-barchart", out var barChartAttribute);
-            bool isPropertyGrid = e.Attributes.TryGetValue("data-gubb-propertygrid", out var propertyGridAttribute);
-            bool isDataGrid = e.Attributes.TryGetValue("data-gubb-datagrid", out var dataGridAttribute);
-            bool isRichTextView = e.Attributes.TryGetValue("data-gubb-richtextview", out var richTextViewAttribute);
-            bool isStatusBar = e.Attributes.TryGetValue("data-gubb-statusbar", out var statusBarAttribute);
-            bool isNumericUpDown = e.Attributes.TryGetValue("data-gubb-numericupdown", out var numericUpDownAttribute);
-            bool hasGroupBoxMarker = e.Attributes.TryGetValue("data-gubb-groupbox", out var groupBoxAttribute);
-            bool isFileBrowser = e.Attributes.TryGetValue("data-gubb-filebrowser", out var fileBrowserAttribute);
-            bool isComponent = e.Attributes.TryGetValue("data-gubb-component", out var componentAttribute);
+            (string Name, string Kind, Attribute Attribute)? explicitKind = null;
+            (string Name, string Kind, Attribute Attribute)? conflictingKind = null;
+            foreach (var (name, attribute) in e.Attributes)
+            {
+                if (!TryGetExplicitControlKind(name, out string controlKind)) continue;
+                var candidate = (Name: name, Kind: controlKind, Attribute: attribute);
+                if (explicitKind is null || attribute.TokenOffset < explicitKind.Value.Attribute.TokenOffset)
+                {
+                    conflictingKind = explicitKind;
+                    explicitKind = candidate;
+                }
+                else if (conflictingKind is null || attribute.TokenOffset < conflictingKind.Value.Attribute.TokenOffset)
+                {
+                    conflictingKind = candidate;
+                }
+            }
+            if (conflictingKind is { } conflict)
+            {
+                Fail(conflict.Attribute.TokenOffset,
+                    $"Compiled control markers '{explicitKind!.Value.Name}' and '{conflict.Name}' cannot be used together.");
+            }
+            bool HasExplicitKind(string kind, out Attribute? attribute)
+            {
+                if (explicitKind is { } marker && marker.Kind == kind)
+                {
+                    attribute = marker.Attribute;
+                    return true;
+                }
+                attribute = null;
+                return false;
+            }
+            bool isTreeView = HasExplicitKind("treeview", out var treeViewAttribute);
+            bool isListBox = HasExplicitKind("listbox", out var listBoxAttribute);
+            bool isListView = HasExplicitKind("listview", out var listViewAttribute);
+            bool isDomainUpDown = HasExplicitKind("domainupdown", out var domainUpDownAttribute);
+            bool isBarChart = HasExplicitKind("barchart", out var barChartAttribute);
+            bool isPropertyGrid = HasExplicitKind("propertygrid", out var propertyGridAttribute);
+            bool isDataGrid = HasExplicitKind("datagrid", out var dataGridAttribute);
+            bool isRichTextView = HasExplicitKind("richtextview", out var richTextViewAttribute);
+            bool isStatusBar = HasExplicitKind("statusbar", out var statusBarAttribute);
+            bool isNumericUpDown = HasExplicitKind("numericupdown", out var numericUpDownAttribute);
+            bool hasGroupBoxMarker = HasExplicitKind("groupbox", out var groupBoxAttribute);
+            bool isFileBrowser = HasExplicitKind("filebrowser", out var fileBrowserAttribute);
+            bool isComponent = HasExplicitKind("component", out var componentAttribute);
             Dictionary<string, string>? componentParameters = null;
             if (isComponent)
             {
@@ -998,20 +1029,20 @@ public static class HtmlUiCompiler
             bool isDetails = tag == "details";
             var expanderAttribute = e.Attributes.GetValueOrDefault("data-gubb-expander");
             bool isExpander = isDetails || expanderAttribute is not null;
-            bool isToolBar = e.Attributes.TryGetValue("data-gubb-toolbar", out var toolBarAttribute);
-            bool isLinkLabel = e.Attributes.TryGetValue("data-gubb-linklabel", out var linkLabelAttribute);
-            bool isComboBox = e.Attributes.TryGetValue("data-gubb-combobox", out var comboBoxAttribute);
-            bool isColourField = e.Attributes.TryGetValue("data-gubb-colourfield", out var colourFieldAttribute);
-            bool isTimePicker = e.Attributes.TryGetValue("data-gubb-timepicker", out var timePickerAttribute);
-            bool isColourPicker = e.Attributes.TryGetValue("data-gubb-colourpicker", out var colourPickerAttribute);
-            bool isDatePicker = e.Attributes.TryGetValue("data-gubb-datepicker", out var datePickerAttribute);
+            bool isToolBar = HasExplicitKind("toolbar", out var toolBarAttribute);
+            bool isLinkLabel = HasExplicitKind("linklabel", out var linkLabelAttribute);
+            bool isComboBox = HasExplicitKind("combobox", out var comboBoxAttribute);
+            bool isColourField = HasExplicitKind("colourfield", out var colourFieldAttribute);
+            bool isTimePicker = HasExplicitKind("timepicker", out var timePickerAttribute);
+            bool isColourPicker = HasExplicitKind("colourpicker", out var colourPickerAttribute);
+            bool isDatePicker = HasExplicitKind("datepicker", out var datePickerAttribute);
             Attribute? pickerModeAttribute = e.Attributes.GetValueOrDefault("data-gubb-picker-mode");
             if (pickerModeAttribute is not null &&
                 (!(isDatePicker || isTimePicker) || pickerModeAttribute.Value != "masked"))
                 Fail(pickerModeAttribute.Offset, "data-gubb-picker-mode is supported only on DatePicker or TimePicker elements and must be exactly \"masked\".");
-            bool isCalendar = e.Attributes.TryGetValue("data-gubb-calendar", out var calendarAttribute);
-            bool isScrollViewport = e.Attributes.TryGetValue("data-gubb-scrollviewport", out var scrollViewportAttribute);
-            bool isScrollBar = e.Attributes.TryGetValue("data-gubb-scrollbar", out var scrollBarAttribute);
+            bool isCalendar = HasExplicitKind("calendar", out var calendarAttribute);
+            bool isScrollViewport = HasExplicitKind("scrollviewport", out var scrollViewportAttribute);
+            bool isScrollBar = HasExplicitKind("scrollbar", out var scrollBarAttribute);
             bool isImage = tag == "img";
             string? imagePayload = null;
             if (isImage)
@@ -1031,14 +1062,10 @@ public static class HtmlUiCompiler
                 string kindName = isPropertyGrid ? "PropertyGrid" : isDataGrid ? "DataGrid" : isRichTextView ? "RichTextView" : "StatusBar";
                 string markerName = isPropertyGrid ? "data-gubb-propertygrid" : isDataGrid ? "data-gubb-datagrid" : isRichTextView ? "data-gubb-richtextview" : "data-gubb-statusbar";
                 string modelName = markerName + "-model";
-                if ((isPropertyGrid ? 1 : 0) + (isDataGrid ? 1 : 0) + (isRichTextView ? 1 : 0) + (isStatusBar ? 1 : 0) != 1)
-                    Fail(marker.Offset, "An element cannot declare multiple data-view control markers.");
                 string expectedTag = isStatusBar ? "footer" : "div";
                 if (tag != expectedTag || marker.Value != "true") Fail(marker.Offset, $"{markerName} is supported only on {expectedTag} elements and must be exactly \"true\".");
                 if (depth == 0 || tabViewPage || e.Attributes.ContainsKey("data-gubb-instance")) Fail(marker.Offset, $"A {kindName} must be nested and cannot be a direct TabView page or instance boundary.");
                 if (string.IsNullOrWhiteSpace(GetNullable(e, "id"))) Fail(e.Attributes.GetValueOrDefault("id")?.Offset ?? e.Offset, $"A {kindName} requires a non-blank id.");
-                string[] otherMarkers = ["data-gubb-colourfield", "data-gubb-scrollpanel", "data-gubb-listview", "data-gubb-linklabel", "data-gubb-combobox", "data-gubb-toolbar", "data-gubb-treeview", "data-gubb-listbox", "data-gubb-numericupdown", "data-gubb-groupbox", "data-gubb-expander", "data-gubb-tabview", "data-gubb-splitcontainer", "data-gubb-togglebutton", "data-gubb-timepicker", "data-gubb-colourpicker", "data-gubb-datepicker", "data-gubb-calendar", "data-gubb-domainupdown", "data-gubb-barchart"];
-                if (otherMarkers.Any(e.Attributes.ContainsKey)) Fail(marker.Offset, $"A {kindName} cannot also declare another compiled control marker.");
                 if (!e.Attributes.TryGetValue(modelName, out var modelAttribute)) Fail(marker.Offset, $"A {kindName} requires {modelName} JSON.");
                 try
                 {
@@ -1055,19 +1082,16 @@ public static class HtmlUiCompiler
                 var marker = isDomainUpDown ? domainUpDownAttribute! : barChartAttribute!;
                 string kindName = isDomainUpDown ? "DomainUpDown" : "BarChart";
                 string modelName = isDomainUpDown ? "data-gubb-domainupdown-model" : "data-gubb-barchart-model";
-                if (isDomainUpDown && isBarChart) Fail(marker.Offset, "An element cannot declare both DomainUpDown and BarChart markers.");
                 if (tag != "div" || marker.Value != "true") Fail(marker.Offset, $"{(isDomainUpDown ? "data-gubb-domainupdown" : "data-gubb-barchart")} is supported only on div elements and must be exactly \"true\".");
                 if (depth == 0 || tabViewPage || e.Attributes.ContainsKey("data-gubb-instance")) Fail(marker.Offset, $"A {kindName} must be nested and cannot be a direct TabView page or instance boundary.");
                 if (string.IsNullOrWhiteSpace(GetNullable(e, "id"))) Fail(e.Attributes.GetValueOrDefault("id")?.Offset ?? e.Offset, $"A {kindName} requires a non-blank id.");
-                string[] otherMarkers = ["data-gubb-colourfield", "data-gubb-scrollpanel", "data-gubb-listview", "data-gubb-linklabel", "data-gubb-combobox", "data-gubb-toolbar", "data-gubb-treeview", "data-gubb-listbox", "data-gubb-numericupdown", "data-gubb-groupbox", "data-gubb-expander", "data-gubb-tabview", "data-gubb-splitcontainer", "data-gubb-togglebutton", "data-gubb-timepicker", "data-gubb-colourpicker"];
-                if (otherMarkers.Any(e.Attributes.ContainsKey)) Fail(marker.Offset, $"A {kindName} cannot also declare another compiled control marker.");
                 if (!e.Attributes.TryGetValue(modelName, out var modelAttribute)) Fail(marker.Offset, $"A {kindName} requires {modelName} JSON.");
                 try { authoredModel = isDomainUpDown ? DomainUpDownCompiledModel.Parse(modelAttribute!.Value).ToCanonicalJson() : BarChartCompiledModel.Parse(modelAttribute!.Value).ToCanonicalJson(); }
                 catch (InvalidDataException error) { Fail(modelAttribute!.Offset, error.Message); }
                 if (System.Text.Encoding.UTF8.GetByteCount(authoredModel!) > 1024 * 1024)
                     Fail(modelAttribute!.Offset, $"{kindName} model exceeds the compiled String byte limit.");
             }
-            bool isScrollPanel = e.Attributes.TryGetValue("data-gubb-scrollpanel", out var scrollPanelAttribute);
+            bool isScrollPanel = HasExplicitKind("scrollpanel", out var scrollPanelAttribute);
             string? selectedTime = null;
             RgbColor? selectedColour = null;
             DateOnly? selectedDate = null;
@@ -1079,11 +1103,6 @@ public static class HtmlUiCompiler
                 if (depth == 0) Fail(marker.Offset, "A DatePicker must be nested, not the root div.");
                 if (tabViewPage) Fail(marker.Offset, "A DatePicker cannot be a direct TabView page.");
                 if (e.Attributes.TryGetValue("data-gubb-instance", out var pickerInstance)) Fail(pickerInstance.Offset, "A DatePicker cannot be an instance boundary.");
-                string[] competingMarkers = ["data-gubb-colourfield", "data-gubb-scrollpanel", "data-gubb-listview", "data-gubb-linklabel",
-                    "data-gubb-combobox", "data-gubb-toolbar", "data-gubb-treeview", "data-gubb-listbox", "data-gubb-numericupdown",
-                    "data-gubb-groupbox", "data-gubb-expander", "data-gubb-tabview", "data-gubb-splitcontainer", "data-gubb-togglebutton",
-                    "data-gubb-timepicker", "data-gubb-colourpicker"];
-                if (competingMarkers.Any(e.Attributes.ContainsKey)) Fail(marker.Offset, "A DatePicker cannot also declare another compiled control marker.");
                 if (!e.Attributes.TryGetValue("data-gubb-selected-date", out var selectedDateAttribute)) Fail(marker.Offset, "A DatePicker requires data-gubb-selected-date.");
                 if (!CompiledUiCodec.TryParseCanonicalDate(selectedDateAttribute!.Value, out DateOnly parsedDate))
                     Fail(selectedDateAttribute!.Offset, "data-gubb-selected-date must use exact yyyy-MM-dd form and name a valid date.");
@@ -1099,13 +1118,6 @@ public static class HtmlUiCompiler
                     Fail(marker.Offset, "A Calendar must be nested and cannot be a direct TabView page or instance boundary.");
                 if (string.IsNullOrWhiteSpace(GetNullable(e, "id")))
                     Fail(e.Attributes.GetValueOrDefault("id")?.Offset ?? e.Offset, "A Calendar requires a non-blank id.");
-                string[] competingMarkers = ["data-gubb-colourfield", "data-gubb-scrollpanel", "data-gubb-listview", "data-gubb-linklabel",
-                    "data-gubb-combobox", "data-gubb-toolbar", "data-gubb-treeview", "data-gubb-listbox", "data-gubb-numericupdown",
-                    "data-gubb-groupbox", "data-gubb-expander", "data-gubb-tabview", "data-gubb-splitcontainer", "data-gubb-togglebutton",
-                    "data-gubb-timepicker", "data-gubb-colourpicker", "data-gubb-datepicker", "data-gubb-domainupdown", "data-gubb-barchart",
-                    "data-gubb-propertygrid", "data-gubb-datagrid", "data-gubb-richtextview", "data-gubb-statusbar"];
-                string? competing = competingMarkers.FirstOrDefault(e.Attributes.ContainsKey);
-                if (competing is not null) Fail(e.Attributes[competing].Offset, "A Calendar cannot also declare another compiled control marker.");
                 if (!e.Attributes.TryGetValue("data-gubb-calendar-model", out var modelAttribute))
                     Fail(marker.Offset, "A Calendar requires data-gubb-calendar-model JSON.");
                 try { calendarModel = CalendarCompiledModel.Parse(modelAttribute!.Value).ToCanonicalJson(); }
@@ -1116,20 +1128,12 @@ public static class HtmlUiCompiler
             if (isTimePicker || isColourPicker)
             {
                 var marker = isTimePicker ? timePickerAttribute! : colourPickerAttribute!;
-                if (isTimePicker && isColourPicker)
-                    Fail(marker.Offset, "An element cannot declare both TimePicker and ColourPicker markers.");
                 if (tag != "div" || marker.Value != "true")
                     Fail(marker.Offset, $"{(isTimePicker ? "data-gubb-timepicker" : "data-gubb-colourpicker")} is supported only on div elements and must be exactly \"true\".");
                 if (depth == 0) Fail(marker.Offset, "A TimePicker or ColourPicker must be nested, not the root div.");
                 if (tabViewPage) Fail(marker.Offset, "A TimePicker or ColourPicker cannot be a direct TabView page.");
                 if (e.Attributes.TryGetValue("data-gubb-instance", out var pickerInstance))
                     Fail(pickerInstance.Offset, "A TimePicker or ColourPicker cannot be an instance boundary.");
-                string[] competingMarkers = ["data-gubb-colourfield", "data-gubb-scrollpanel", "data-gubb-listview", "data-gubb-linklabel",
-                    "data-gubb-combobox", "data-gubb-toolbar", "data-gubb-treeview", "data-gubb-listbox", "data-gubb-numericupdown",
-                    "data-gubb-groupbox", "data-gubb-expander", "data-gubb-tabview", "data-gubb-splitcontainer", "data-gubb-togglebutton"];
-                string? competing = competingMarkers.FirstOrDefault(e.Attributes.ContainsKey);
-                if (competing is not null)
-                    Fail(marker.Offset, "A TimePicker or ColourPicker cannot also declare another compiled control marker.");
                 if (isTimePicker)
                 {
                     if (!e.Attributes.TryGetValue("data-gubb-selected-time", out var selectedTimeAttribute))
@@ -1157,7 +1161,6 @@ public static class HtmlUiCompiler
             {
                 var marker = isScrollViewport ? scrollViewportAttribute! : scrollBarAttribute!;
                 string kindName = isScrollViewport ? "ScrollViewport" : "ScrollBar";
-                if (isScrollViewport && isScrollBar) Fail(marker.Offset, "An element cannot declare both ScrollViewport and ScrollBar markers.");
                 if (tag != "div" || marker.Value != "true") Fail(marker.Offset, "ScrollViewport and ScrollBar markers are supported only on div elements and must be exactly \"true\".");
                 if (depth == 0 || tabViewPage || e.Attributes.ContainsKey("data-gubb-instance")) Fail(marker.Offset, $"A {kindName} must be nested and cannot be a direct TabView page or instance boundary.");
                 if (string.IsNullOrWhiteSpace(GetNullable(e, "id"))) Fail(e.Attributes.GetValueOrDefault("id")?.Offset ?? e.Offset, $"A {kindName} requires a non-blank id.");
@@ -1170,7 +1173,7 @@ public static class HtmlUiCompiler
                     scrollBarTarget = targetAttribute.Value; scrollBarOrientation = orientationAttribute!.Value;
                 }
             }
-            bool isToggleButton = e.Attributes.TryGetValue("data-gubb-togglebutton", out var toggleButtonAttribute);
+            bool isToggleButton = HasExplicitKind("togglebutton", out var toggleButtonAttribute);
             bool? toggleButtonIsChecked = null;
             if (isToggleButton && (tag != "button" || toggleButtonAttribute!.Value != "true"))
                 Fail(toggleButtonAttribute!.Offset, "data-gubb-togglebutton is supported only on button elements and must be exactly \"true\".");
@@ -1180,9 +1183,6 @@ public static class HtmlUiCompiler
                 Fail(toggleButtonAttribute!.Offset, "A ToggleButton cannot be a direct TabView page.");
             if (isToggleButton && e.Attributes.ContainsKey("data-gubb-instance"))
                 Fail(e.Attributes["data-gubb-instance"].Offset, "A ToggleButton cannot be an instance boundary.");
-            if (isToggleButton && (isColourField || isTreeView || isListBox || isListView || isNumericUpDown || isGroupBox || isExpander || isToolBar || isLinkLabel || isComboBox || isScrollPanel ||
-                e.Attributes.ContainsKey("data-gubb-splitcontainer") || e.Attributes.ContainsKey("data-gubb-tabview")))
-                Fail(toggleButtonAttribute!.Offset, "A ToggleButton cannot also declare another compiled control marker.");
             if (isToggleButton && e.Attributes.TryGetValue("data-gubb-is-checked", out var toggleCheckedAttribute))
             {
                 toggleButtonIsChecked = toggleCheckedAttribute.Value switch
@@ -1206,9 +1206,6 @@ public static class HtmlUiCompiler
                     Fail(heightAttribute!.Offset, "A ScrollPanel requires a finite positive data-gubb-viewport-height Number.");
                 scrollPanelHeight = height;
             }
-            if (isScrollPanel && (isColourField || isListView || isLinkLabel || isComboBox || isToolBar || isTreeView || isListBox || isNumericUpDown || isGroupBox || isExpander ||
-                e.Attributes.ContainsKey("data-gubb-tabview") || e.Attributes.ContainsKey("data-gubb-splitcontainer") || e.Attributes.ContainsKey("data-gubb-togglebutton")))
-                Fail(scrollPanelAttribute!.Offset, "A ScrollPanel cannot also declare another compiled control marker.");
             if (isListView && (tag != "div" || listViewAttribute!.Value != "true"))
                 Fail(listViewAttribute!.Offset, "data-gubb-listview is supported only on div elements and must be exactly \"true\".");
             if (isListView && depth == 0)
@@ -1223,9 +1220,6 @@ public static class HtmlUiCompiler
                 Fail(toolBarAttribute!.Offset, "A ToolBar must be a nested div, not the root div.");
             if (isToolBar && (tabViewPage || e.Attributes.ContainsKey("data-gubb-instance")))
                 Fail(toolBarAttribute!.Offset, "A ToolBar cannot be a direct TabView page or an instance boundary.");
-            if (isToolBar && (isComboBox || isListView || isLinkLabel || isTreeView || isListBox || isNumericUpDown || isGroupBox ||
-                e.Attributes.ContainsKey("data-gubb-tabview") || e.Attributes.ContainsKey("data-gubb-splitcontainer")))
-                Fail(toolBarAttribute!.Offset, "A ToolBar cannot also declare another compiled control marker.");
             if (isToolBar && string.IsNullOrWhiteSpace(GetNullable(e, "id")))
                 Fail(e.Attributes.GetValueOrDefault("id")?.Offset ?? e.Offset, "A ToolBar requires a non-blank id.");
             if (isLinkLabel && (tag != "span" || linkLabelAttribute!.Value != "true"))
@@ -1236,10 +1230,6 @@ public static class HtmlUiCompiler
                 Fail(linkLabelAttribute!.Offset, "A LinkLabel cannot be a direct TabView page.");
             if (isLinkLabel && e.Attributes.ContainsKey("data-gubb-instance"))
                 Fail(e.Attributes["data-gubb-instance"].Offset, "A LinkLabel cannot be an instance boundary.");
-            if (isLinkLabel && (isListBox || isComboBox || e.Attributes.ContainsKey("data-gubb-treeview") || e.Attributes.ContainsKey("data-gubb-numericupdown") ||
-                e.Attributes.ContainsKey("data-gubb-groupbox") || e.Attributes.ContainsKey("data-gubb-tabview") ||
-                e.Attributes.ContainsKey("data-gubb-splitcontainer")))
-                Fail(linkLabelAttribute!.Offset, "A LinkLabel cannot also declare another compiled control marker.");
             if (isLinkLabel && string.IsNullOrWhiteSpace(GetNullable(e, "id")))
                 Fail(e.Attributes.GetValueOrDefault("id")?.Offset ?? e.Offset, "A LinkLabel requires a non-blank id.");
             if (isColourField && (tag != "div" || colourFieldAttribute!.Value != "true"))
@@ -1248,9 +1238,6 @@ public static class HtmlUiCompiler
                 Fail(colourFieldAttribute!.Offset, "A ColourField must be a nested div, not the root div.");
             if (isColourField && (tabViewPage || e.Attributes.ContainsKey("data-gubb-instance")))
                 Fail(colourFieldAttribute!.Offset, "A ColourField cannot be a direct TabView page or an instance boundary.");
-            if (isColourField && (isToggleButton || isExpander || isListView || isLinkLabel || isComboBox || isToolBar || isTreeView || isListBox ||
-                isNumericUpDown || isGroupBox || e.Attributes.ContainsKey("data-gubb-splitcontainer") || e.Attributes.ContainsKey("data-gubb-tabview")))
-                Fail(colourFieldAttribute!.Offset, "A ColourField cannot also declare another compiled control marker.");
             if (isColourField && string.IsNullOrWhiteSpace(GetNullable(e, "id")))
                 Fail(e.Attributes.GetValueOrDefault("id")?.Offset ?? e.Offset, "A ColourField requires a non-blank id.");
             if (isComboBox && (tag != "div" || comboBoxAttribute!.Value != "true"))
@@ -1258,9 +1245,6 @@ public static class HtmlUiCompiler
             if (isComboBox && depth == 0) Fail(comboBoxAttribute!.Offset, "A ComboBox must be a nested div, not the root div.");
             if (isComboBox && (tabViewPage || e.Attributes.ContainsKey("data-gubb-instance")))
                 Fail(comboBoxAttribute!.Offset, "A ComboBox cannot be a direct TabView page or an instance boundary.");
-            if (isComboBox && (isListBox || isLinkLabel || isListView || isToolBar || e.Attributes.ContainsKey("data-gubb-splitcontainer") || e.Attributes.ContainsKey("data-gubb-treeview") ||
-                e.Attributes.ContainsKey("data-gubb-numericupdown") || e.Attributes.ContainsKey("data-gubb-tabview") || e.Attributes.ContainsKey("data-gubb-groupbox")))
-                Fail(comboBoxAttribute!.Offset, "A ComboBox cannot also declare another compiled control marker.");
             if (isComboBox && string.IsNullOrWhiteSpace(GetNullable(e, "id")))
                 Fail(e.Attributes.GetValueOrDefault("id")?.Offset ?? e.Offset, "A ComboBox requires a non-blank id.");
             if (isGroupBox && !isFieldsetGroupBox && (tag != "div" || groupBoxAttribute!.Value != "true"))
@@ -1269,8 +1253,6 @@ public static class HtmlUiCompiler
                 Fail(groupBoxAttribute?.Offset ?? e.Offset, "A GroupBox must be nested, not the root element.");
             if (isGroupBox && (tabViewPage || e.Attributes.ContainsKey("data-gubb-instance")))
                 Fail(groupBoxAttribute?.Offset ?? e.Offset, "A GroupBox cannot be a direct TabView page or an instance boundary.");
-            if (isGroupBox && (isTreeView || isNumericUpDown || e.Attributes.ContainsKey("data-gubb-tabview") || e.Attributes.ContainsKey("data-gubb-splitcontainer")))
-                Fail(groupBoxAttribute?.Offset ?? e.Offset, "A GroupBox cannot also declare another compiled control marker.");
             if (isGroupBox && string.IsNullOrWhiteSpace(GetNullable(e, "id")))
                 Fail(e.Attributes.GetValueOrDefault("id")?.Offset ?? e.Offset, "A GroupBox requires a non-blank id.");
             if (isGroupBox && e.Attributes.TryGetValue("data-gubb-caption", out var groupBoxCaptionAttribute) &&
@@ -1293,9 +1275,6 @@ public static class HtmlUiCompiler
                 Fail(expanderAttribute?.Offset ?? e.Offset, "An Expander must be nested.");
             if (isExpander && (tabViewPage || e.Attributes.ContainsKey("data-gubb-instance")))
                 Fail(expanderAttribute?.Offset ?? e.Offset, "An Expander cannot be a direct TabView page or an instance boundary.");
-            if (isExpander && (isColourField || isListView || isLinkLabel || isComboBox || isToolBar || isTreeView || isListBox || isNumericUpDown || isGroupBox || e.Attributes.ContainsKey("data-gubb-splitcontainer") ||
-                e.Attributes.ContainsKey("data-gubb-tabview")))
-                Fail(expanderAttribute?.Offset ?? e.Offset, "An Expander cannot also declare another compiled control marker.");
             if (isExpander && string.IsNullOrWhiteSpace(GetNullable(e, "id")))
                 Fail(e.Attributes.GetValueOrDefault("id")?.Offset ?? e.Offset, "An Expander requires a non-blank id.");
             string? expanderCaption = null;
@@ -1326,18 +1305,13 @@ public static class HtmlUiCompiler
                 }
                 expanderIsExpanded = ParseBooleanAttribute(e, "data-gubb-is-expanded");
             }
-            bool isSplitContainer = e.Attributes.TryGetValue("data-gubb-splitcontainer", out var splitContainerAttribute);
-            if (isListView && (isLinkLabel || isComboBox || isToolBar || isTreeView || isListBox || isNumericUpDown || isGroupBox || isSplitContainer ||
-                e.Attributes.ContainsKey("data-gubb-tabview")))
-                Fail(listViewAttribute!.Offset, "A ListView cannot also declare another compiled control marker.");
+            bool isSplitContainer = HasExplicitKind("splitcontainer", out var splitContainerAttribute);
             if (isSplitContainer && (tag != "div" || splitContainerAttribute!.Value != "true"))
                 Fail(splitContainerAttribute!.Offset, "data-gubb-splitcontainer is supported only on div elements and must be exactly \"true\".");
             if (isSplitContainer && depth == 0)
                 Fail(splitContainerAttribute!.Offset, "A SplitContainer must be a nested div, not the root div.");
             if (isSplitContainer && tabViewPage)
                 Fail(splitContainerAttribute!.Offset, "A SplitContainer cannot be a direct TabView page.");
-            if (isSplitContainer && (isTreeView || isListBox || isNumericUpDown || e.Attributes.ContainsKey("data-gubb-groupbox") || e.Attributes.ContainsKey("data-gubb-tabview")))
-                Fail(splitContainerAttribute!.Offset, "A SplitContainer cannot also declare another compiled control marker.");
             if (isSplitContainer && e.Attributes.ContainsKey("data-gubb-instance"))
                 Fail(e.Attributes["data-gubb-instance"].Offset, "A SplitContainer cannot also declare data-gubb-instance.");
             if (isSplitContainer && string.IsNullOrWhiteSpace(GetNullable(e, "id")))
@@ -1366,11 +1340,9 @@ public static class HtmlUiCompiler
                 Fail(listBoxAttribute!.Offset, "A ListBox cannot be a direct TabView page.");
             if (isListBox && e.Attributes.ContainsKey("data-gubb-instance"))
                 Fail(e.Attributes["data-gubb-instance"].Offset, "A ListBox cannot also declare data-gubb-instance.");
-            if (isListBox && (isLinkLabel || isComboBox || isTreeView || isSplitContainer || isNumericUpDown || e.Attributes.ContainsKey("data-gubb-tabview") || e.Attributes.ContainsKey("data-gubb-groupbox")))
-                Fail(listBoxAttribute!.Offset, "A ListBox cannot also declare another compiled control marker.");
             if (isListBox && string.IsNullOrWhiteSpace(GetNullable(e, "id")))
                 Fail(e.Attributes.GetValueOrDefault("id")?.Offset ?? e.Offset, "A ListBox requires a non-blank id.");
-            bool isTabView = e.Attributes.TryGetValue("data-gubb-tabview", out var tabViewAttribute);
+            bool isTabView = HasExplicitKind("tabview", out var tabViewAttribute);
             if (isTabView && (tag != "div" || tabViewAttribute!.Value != "true"))
                 Fail(tabViewAttribute!.Offset, "data-gubb-tabview is supported only on div elements and must be exactly \"true\".");
             if (isTabView && depth == 0)
@@ -1379,35 +1351,30 @@ public static class HtmlUiCompiler
                 Fail(e.Attributes["data-gubb-instance"].Offset, "A TabView cannot also declare data-gubb-instance.");
             if (isTabView && (string.IsNullOrWhiteSpace(GetNullable(e, "id"))))
                 Fail(e.Attributes.GetValueOrDefault("id")?.Offset ?? e.Offset, "A TabView requires a non-blank id.");
-            string kind = isComponent ? "component" : isFileBrowser ? "filebrowser" : isPropertyGrid ? "propertygrid" : isDataGrid ? "datagrid" : isRichTextView ? "richtextview" : isStatusBar ? "statusbar" : isColourField ? "colourfield" : isScrollPanel ? "scrollpanel" : isDomainUpDown ? "domainupdown" : isBarChart ? "barchart" : isListView ? "listview" : isLinkLabel ? "linklabel" : isComboBox ? "combobox" : isToolBar ? "toolbar" : isSplitContainer ? "splitcontainer" : isTreeView ? "treeview" : isListBox ? "listbox" : isNumericUpDown ? "numericupdown" : isTabView ? "tabview" : isExpander ? "expander" : isGroupBox ? "groupbox" : tag switch { "img" => "image", "div" or "section" or "article" or "main" or "header" or "footer" or "nav" or "aside" or "blockquote" or "ul" or "ol" or "li" or "p" or "pre" or "code" or "span" or "br" or "hr" or "kbd" or "samp" or "dl" or "dt" or "dd" or "figure" or "figcaption" or "table" or "colgroup" or "col" or "thead" or "tbody" or "tfoot" or "tr" or "td" or "th" => "element", "label" or "h1" or "h2" or "h3" or "h4" or "h5" or "h6" => "label", "input" => rangeInput ? "slider" : buttonInput ? "button" : checkboxInput ? "checkbox" : radioInput ? "radiobutton" : "textbox", "textarea" => "textarea", "button" => "button", "progress" => "progress", "select" => "select", _ => throw Error(e.Offset, $"Unsupported element <{tag}>.") };
+            string kind = explicitKind?.Kind ?? (isFieldsetGroupBox ? "groupbox" : isDetails ? "expander" : tag switch { "img" => "image", "div" or "section" or "article" or "main" or "header" or "footer" or "nav" or "aside" or "blockquote" or "ul" or "ol" or "li" or "p" or "pre" or "code" or "span" or "br" or "hr" or "kbd" or "samp" or "dl" or "dt" or "dd" or "figure" or "figcaption" or "table" or "colgroup" or "col" or "thead" or "tbody" or "tfoot" or "tr" or "td" or "th" => "element", "label" or "h1" or "h2" or "h3" or "h4" or "h5" or "h6" => "label", "input" => rangeInput ? "slider" : buttonInput ? "button" : checkboxInput ? "checkbox" : radioInput ? "radiobutton" : "textbox", "textarea" => "textarea", "button" => "button", "progress" => "progress", "select" => "select", _ => throw Error(e.Offset, $"Unsupported element <{tag}>.") });
             var allowed = isComponent ? new[] { "id", "class", "style", "data-gubb-component" } : isFileBrowser ? new[] { "id", "class", "style", "data-gubb-filebrowser" } : (isPropertyGrid || isDataGrid || isRichTextView || isStatusBar) ? new[] { "id", "class", "style", isPropertyGrid ? "data-gubb-propertygrid" : isDataGrid ? "data-gubb-datagrid" : isRichTextView ? "data-gubb-richtextview" : "data-gubb-statusbar", (isPropertyGrid ? "data-gubb-propertygrid" : isDataGrid ? "data-gubb-datagrid" : isRichTextView ? "data-gubb-richtextview" : "data-gubb-statusbar") + "-model" } : isDomainUpDown ? new[] { "id", "class", "style", "data-gubb-domainupdown", "data-gubb-domainupdown-model" } : isBarChart ? new[] { "id", "class", "style", "data-gubb-barchart", "data-gubb-barchart-model" } : isColourField ? new[] { "id", "class", "style", "data-gubb-colourfield", "data-gubb-text" } : isScrollPanel ? new[] { "id", "class", "style", "data-gubb-scrollpanel", "data-gubb-viewport-height" } : isListView ? new[] { "id", "class", "style", "data-gubb-listview", "data-gubb-listview-model", "data-gubb-is-enabled", "data-gubb-is-tab-stop" } : isLinkLabel ? new[] { "id", "class", "style", "data-gubb-linklabel", "onclick", "data-gubb-on-click" } : isComboBox ? new[] { "id", "class", "style", "data-gubb-combobox", "data-gubb-text", "data-gubb-suggestions", "data-gubb-on-value-changed" } : isToolBar ? new[] { "id", "class", "style", "data-gubb-toolbar" } : tag switch { "input" when rangeInput => new[] { "id", "class", "type", "value", "min", "max", "step", "style", "disabled", "tabindex" }, "input" when buttonInput => new[] { "id", "class", "type", "value", "onclick", "data-gubb-on-click", "style", "disabled", "tabindex" }, "input" when checkboxInput => new[] { "id", "class", "type", "checked", "style", "disabled", "tabindex" }, "input" when radioInput => new[] { "id", "class", "type", "data-gubb-group", "checked", "style", "disabled", "tabindex" }, "input" => new[] { "id", "class", "type", "value", "placeholder", "maxlength", "size", "data-gubb-on-text-changed", "style", "disabled", "readonly", "tabindex" }, "textarea" => new[] { "id", "class", "wrap", "placeholder", "maxlength", "style", "disabled", "readonly", "tabindex" }, "button" => new[] { "id", "class", "type", "onclick", "data-gubb-on-click", "style", "disabled", "tabindex" }, "progress" => new[] { "id", "class", "value", "max", "style", "data-gubb-is-enabled" }, "select" => new[] { "id", "class", "style", "disabled", "tabindex", "data-gubb-on-selection-changed" }, "div" when isSplitContainer => new[] { "id", "class", "style", "data-gubb-splitcontainer", "data-gubb-orientation", "data-gubb-preferred-first-size", "data-gubb-first-pane-minimum", "data-gubb-second-pane-minimum", "data-gubb-divider-thickness" }, "ul" when isListBox => new[] { "id", "class", "style", "data-gubb-listbox", "data-gubb-selected-index", "data-gubb-is-enabled", "data-gubb-is-tab-stop" }, "div" when isTreeView => new[] { "id", "class", "style", "data-gubb-treeview", "data-gubb-selected-node", "data-gubb-is-enabled", "data-gubb-is-tab-stop" }, "div" when isNumericUpDown => new[] { "id", "class", "style", "data-gubb-numericupdown", "data-gubb-value", "data-gubb-minimum", "data-gubb-maximum", "data-gubb-increment", "data-gubb-is-enabled", "data-gubb-is-tab-stop", "data-gubb-on-value-changed" }, "div" when isTabView => new[] { "id", "class", "style", "data-gubb-tabview", "data-gubb-selected-index", "data-gubb-show-close-buttons", "data-gubb-allow-reordering" }, "div" when isExpander => new[] { "id", "class", "style", "data-gubb-expander", "data-gubb-caption", "data-gubb-is-expanded" }, "fieldset" when isFieldsetGroupBox => new[] { "id", "class", "style" }, "div" when isGroupBox => new[] { "id", "class", "style", "data-gubb-groupbox", "data-gubb-caption" }, "div" when tabViewPage => new[] { "id", "class", "style", "data-gubb-instance", "data-gubb-tab-title" }, "div" => new[] { "id", "class", "style", "data-gubb-instance" }, "label" => new[] { "id", "class", "style", "for", "data-gubb-is-enabled" }, "td" or "th" => new[] { "id", "class", "style", "colspan", "rowspan" }, "colgroup" or "col" => new[] { "id", "class", "style", "span" }, _ => new[] { "id", "class", "style" } };
             if (isComponent && componentParameters is not null)
                 allowed = allowed.Concat(e.Attributes.Keys.Where(name => name.StartsWith("data-gubb-param-", StringComparison.Ordinal))).ToArray();
             if (checkboxInput)
                 allowed = allowed.Concat(["data-gubb-three-state", "data-gubb-indeterminate", "data-gubb-appearance"]).ToArray();
             if (tag == "textarea") allowed = allowed.Concat(["data-gubb-on-text-changed", "data-gubb-highlight", "data-gubb-highlight-palette"]).ToArray();
-            if (isScrollViewport) { kind = "scrollviewport"; allowed = ["id", "class", "style", "data-gubb-scrollviewport"]; }
-            if (isScrollBar) { kind = "scrollbar"; allowed = ["id", "class", "style", "data-gubb-scrollbar", "data-gubb-viewport", "data-gubb-orientation"]; }
-            if (isToggleButton) kind = "togglebutton";
+            if (isScrollViewport) allowed = ["id", "class", "style", "data-gubb-scrollviewport"];
+            if (isScrollBar) allowed = ["id", "class", "style", "data-gubb-scrollbar", "data-gubb-viewport", "data-gubb-orientation"];
             if (isToggleButton) allowed = ["id", "class", "style", "data-gubb-togglebutton", "data-gubb-is-checked", "disabled", "tabindex"];
             if (isTimePicker)
             {
-                kind = "timepicker";
                 allowed = ["id", "class", "style", "data-gubb-timepicker", "data-gubb-selected-time", "data-gubb-picker-mode"];
             }
             if (isColourPicker)
             {
-                kind = "colourpicker";
                 allowed = ["id", "class", "style", "data-gubb-colourpicker", "data-gubb-selected-colour"];
             }
             if (isDatePicker)
             {
-                kind = "datepicker";
                 allowed = ["id", "class", "style", "data-gubb-datepicker", "data-gubb-selected-date", "data-gubb-picker-mode"];
             }
             if (isCalendar)
             {
-                kind = "calendar";
                 allowed = ["id", "class", "style", "data-gubb-calendar", "data-gubb-calendar-model"];
             }
             if (isImage) allowed = ["id", "class", "style", "src"];
@@ -2703,6 +2670,42 @@ public static class HtmlUiCompiler
                 if (c != keyword[i]) return false;
             }
             return true;
+        }
+        static bool TryGetExplicitControlKind(string name, out string kind)
+        {
+            kind = name switch
+            {
+                "data-gubb-treeview" => "treeview",
+                "data-gubb-listbox" => "listbox",
+                "data-gubb-listview" => "listview",
+                "data-gubb-domainupdown" => "domainupdown",
+                "data-gubb-barchart" => "barchart",
+                "data-gubb-propertygrid" => "propertygrid",
+                "data-gubb-datagrid" => "datagrid",
+                "data-gubb-richtextview" => "richtextview",
+                "data-gubb-statusbar" => "statusbar",
+                "data-gubb-numericupdown" => "numericupdown",
+                "data-gubb-groupbox" => "groupbox",
+                "data-gubb-filebrowser" => "filebrowser",
+                "data-gubb-component" => "component",
+                "data-gubb-expander" => "expander",
+                "data-gubb-toolbar" => "toolbar",
+                "data-gubb-linklabel" => "linklabel",
+                "data-gubb-combobox" => "combobox",
+                "data-gubb-colourfield" => "colourfield",
+                "data-gubb-timepicker" => "timepicker",
+                "data-gubb-colourpicker" => "colourpicker",
+                "data-gubb-datepicker" => "datepicker",
+                "data-gubb-calendar" => "calendar",
+                "data-gubb-scrollviewport" => "scrollviewport",
+                "data-gubb-scrollbar" => "scrollbar",
+                "data-gubb-scrollpanel" => "scrollpanel",
+                "data-gubb-togglebutton" => "togglebutton",
+                "data-gubb-splitcontainer" => "splitcontainer",
+                "data-gubb-tabview" => "tabview",
+                _ => ""
+            };
+            return kind.Length != 0;
         }
 
         void Fail(int offset, string message) => throw Error(offset, message);

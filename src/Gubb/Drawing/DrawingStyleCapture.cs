@@ -17,7 +17,8 @@ internal static class DrawingStyleCapture
         throw new NotSupportedException($"CSS background-image is unsupported for a {role} ({source}).");
     }
 
-    internal static CapturedBoxDecoration? CaptureBoxDecoration(UiElement element, bool suppressThemeFace = false)
+    internal static CapturedBoxDecoration? CaptureBoxDecoration(UiElement element, bool suppressThemeFace = false,
+        BlockLayoutResult? layoutSnapshot = null, LayoutBox? borderBox = null)
     {
         RgbaColor? background = GetEffective(element, StyleProperties.BackgroundColor);
         CssVerticalGradient? backgroundImage = GetEffective(element, StyleProperties.BackgroundImage);
@@ -40,66 +41,17 @@ internal static class DrawingStyleCapture
             LayoutProperties.BorderTopStyle, LayoutProperties.BorderTopColor);
         CapturedBorderEdge bottom = CaptureEdge(element, foreground, LayoutProperties.BorderBottomWidth,
             LayoutProperties.BorderBottomStyle, LayoutProperties.BorderBottomColor);
-        double radius = GetEffective(element, StyleProperties.BorderRadius);
-        bool selectedHeader = false, selectedCloseButton = false, selectedHasCloseButton = false;
-        if (element is Button header && TabView.TryGetOwnedHeaderIndex(header, out TabView headerOwner, out int headerIndex))
-        {
-            selectedHeader = headerOwner.SelectedIndex == headerIndex;
-            selectedHasCloseButton = headerOwner.HasVisibleCloseButtonForPage(headerIndex);
-        }
-        else if (element is Button closeButton && TabView.TryGetCloseButtonOwner(closeButton, out TabView closeOwner, out int closeIndex))
-        {
-            selectedCloseButton = closeOwner.SelectedIndex == closeIndex;
-            if (selectedCloseButton && !closeButton.IsHovered && !closeButton.IsActive && !closeButton.IsFocused &&
-                closeOwner.TryGetSelectedHeaderParts(out _, out Button? focusedHeader, out Button? selectedClose) &&
-                focusedHeader is { IsFocused: true } && ReferenceEquals(selectedClose, closeButton))
-            {
-                RgbColor headerForeground = GetEffective(focusedHeader, StyleProperties.Color);
-                CapturedBorderEdge headerTop = CaptureEdge(focusedHeader, headerForeground,
-                    LayoutProperties.BorderTopWidth, LayoutProperties.BorderTopStyle, LayoutProperties.BorderTopColor);
-                CapturedBorderEdge headerRight = CaptureEdge(focusedHeader, headerForeground,
-                    LayoutProperties.BorderRightWidth, LayoutProperties.BorderRightStyle, LayoutProperties.BorderRightColor);
-                if (!IsAuthored(closeButton, LayoutProperties.BorderTopColor))
-                    top = top with { Width = Math.Max(top.Width, headerTop.Width), Colour = headerTop.Colour };
-                if (!IsAuthored(closeButton, LayoutProperties.BorderRightColor))
-                    right = right with { Width = Math.Max(right.Width, headerRight.Width), Colour = headerRight.Colour };
-            }
-        }
-
-        if (selectedHeader)
-        {
-            bottom = bottom with { Width = 0, Colour = null };
-            if (selectedHasCloseButton) right = right with { Width = 0, Colour = null };
-        }
-        else if (selectedCloseButton)
-        {
-            bottom = bottom with { Width = 0, Colour = null };
-            left = left with { Width = 0, Colour = null };
-        }
-
-        if (TabView.TryGetOwnedPageWrapper(element, out _) &&
-            (!element.TryGetEffectiveStyle(StyleProperties.BorderRadius, out EffectiveStyle<double> pageRadius) ||
-             pageRadius.Source.Origin == StyleOrigin.Initial))
-            radius = FrameworkStyleDefaults.TabChromeBorderRadius.Value.Value;
-        GradientPainter.RoundedCorners roundedCorners = GradientPainter.RoundedCorners.All;
-        if (radius > 0 && element is Button tabButton)
-        {
-            if (TabView.TryGetOwnedHeaderIndex(tabButton, out TabView owner, out int pageIndex))
-                roundedCorners = owner.HasVisibleCloseButtonForPage(pageIndex)
-                    ? GradientPainter.RoundedCorners.TopLeft
-                    : GradientPainter.RoundedCorners.TopLeft | GradientPainter.RoundedCorners.TopRight;
-            else if (TabView.TryGetCloseButtonOwner(tabButton, out _, out _))
-                roundedCorners = GradientPainter.RoundedCorners.TopRight;
-        }
-        bool tabHeaderContour = element is Button tabContourButton &&
-            (TabView.TryGetOwnedHeaderIndex(tabContourButton, out _, out _) ||
-             TabView.TryGetCloseButtonOwner(tabContourButton, out _, out _));
         InsetBoxShadow? shadow = GetEffective(element, StyleProperties.BoxShadow);
         bool hasBorder = left.Width > 0 || right.Width > 0 || top.Width > 0 || bottom.Width > 0;
-        if (background is null && backgroundImage is null && !hasBorder && shadow is not { Spread: > 0 })
+        if (element is not Button && background is null && backgroundImage is null && !hasBorder && shadow is not { Spread: > 0 })
             return null;
-        return new CapturedBoxDecoration(background, left, right, top, bottom, radius, shadow, backgroundImage,
-            roundedCorners, TabHeaderContour: tabHeaderContour);
+        CapturedBoxDecoration decoration = TabView.AdjustCapturedTabChrome(element,
+            new CapturedBoxDecoration(background, left, right, top, bottom,
+                GetEffective(element, StyleProperties.BorderRadius), shadow, backgroundImage), layoutSnapshot, borderBox);
+        hasBorder = decoration.Left.Width > 0 || decoration.Right.Width > 0 ||
+            decoration.Top.Width > 0 || decoration.Bottom.Width > 0;
+        return background is null && backgroundImage is null && !hasBorder && decoration.Shadow is not { Spread: > 0 }
+            ? null : decoration;
 
     }
 
@@ -141,7 +93,7 @@ internal static class DrawingStyleCapture
             ? contour.Inset(privateFrameWidth, privateFrameWidth, privateFrameWidth, privateFrameWidth)
             : null;
 
-    private static CapturedBorderEdge CaptureEdge(UiElement element, RgbColor foreground,
+    internal static CapturedBorderEdge CaptureEdge(UiElement element, RgbColor foreground,
         StyleProperty<LayoutLength> widthProperty, StyleProperty<LayoutBorderStyle> styleProperty,
         StyleProperty<RgbColor?> colourProperty)
     {
@@ -278,6 +230,6 @@ internal static class DrawingStyleCapture
             appearance.Source.Origin is StyleOrigin.Author or StyleOrigin.Inline or StyleOrigin.Local or StyleOrigin.Transition;
     }
 
-    private static T GetEffective<T>(UiElement element, StyleProperty<T> property) =>
+    internal static T GetEffective<T>(UiElement element, StyleProperty<T> property) =>
         element.TryGetEffectiveStyle(property, out EffectiveStyle<T> effective) ? effective.Value : property.InitialValue;
 }

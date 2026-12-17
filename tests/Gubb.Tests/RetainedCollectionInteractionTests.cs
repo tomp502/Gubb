@@ -581,7 +581,7 @@ public sealed class ListBoxRetainedBehaviourTests
             for (int i = 0; i < items.Length; i++)
             {
                 Button row = list.Row(items[i])!;
-                Assert.That(row.ListRowDecoration, Is.EqualTo(decorations[items[i]]));
+                Assert.That(((ListBox.DecoratedRowButton)row).Decoration, Is.EqualTo(decorations[items[i]]));
                 Assert.That(row.IsTabStop, Is.EqualTo(i == 0));
             }
         }

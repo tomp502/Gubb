@@ -162,14 +162,12 @@ public partial class TabView : UiElement
         owner = null!;
         return false;
     }
-    internal bool IsHeaderGestureAdmissionCurrent(HeaderGesture gesture) => IsCurrentHeaderGesture(gesture);
-
-    internal override object? CaptureOwnedButtonStartState(Button button, OwnedButtonPressStart admission) =>
-        admission.Admission is HeaderGesture gesture && ReferenceEquals(gesture.Header, button) &&
-        ReferenceEquals(gesture.Owner, this) && IsCurrentHeaderGesture(gesture) ? gesture : null;
-    internal override bool IsOwnedButtonStartStateCurrent(Button button, object admission) =>
-        admission is HeaderGesture gesture && ReferenceEquals(gesture.Header, button) &&
-        ReferenceEquals(gesture.Owner, this) && IsCurrentHeaderGesture(gesture);
+    internal override object? CaptureOwnedButtonInputPressAdmission(Button button, ControlCoordinator root,
+        bool pointer, double? x, double? y, bool shift, bool control, bool alt, bool super) =>
+        TryCaptureHeaderGesture(button, x, y, out HeaderGesture? gesture) ? gesture : null;
+    internal override bool IsOwnedButtonInputPressAdmissionCurrent(Button button, object admission,
+        ControlCoordinator root, bool afterFocus) => admission is HeaderGesture gesture &&
+        ReferenceEquals(gesture.Owner, this) && ReferenceEquals(gesture.Header, button) && IsCurrentHeaderGesture(gesture);
     internal override object? BeginOwnedButtonPress(Button button, long identity, OwnedButtonPressStart start)
     {
         if (start.Admission is not HeaderGesture gesture || start.Coordinator is not { } root ||
@@ -283,10 +281,6 @@ public partial class TabView : UiElement
         _headerGesture is { } gesture && ReferenceEquals(gesture.Header, button) &&
         _reorderPress is { Dragged: true } press && ReferenceEquals(press.Header, button) &&
         ReferenceEquals(_transferTargetPress, press) ? _transferTarget : null;
-    internal bool HandleOwnedHeaderEscape(ControlCoordinator root, Button button) =>
-        _headerGesture is { } gesture && ReferenceEquals(gesture.Header, button) &&
-        _reorderPress is not null && root.IsCurrentOwnedControlInput(this, gesture, button, gesture.HeaderAttachment) &&
-        HandleReorderEscape(root);
     internal override bool TryGetOwnedPartInputEnabled(Control part, ControlCoordinator root, out bool enabled)
     {
         enabled = false;
@@ -1073,6 +1067,149 @@ public partial class TabView : UiElement
         closeButton = _showCloseButtons ? _closeButtonsByPage[_selectedIndex] : null;
         return !header.IsDisposed && (closeButton is null || !closeButton.IsDisposed);
     }
+
+    internal static CapturedBoxDecoration AdjustCapturedTabChrome(UiElement element,
+        CapturedBoxDecoration decoration, BlockLayoutResult? layoutSnapshot, LayoutBox? borderBox)
+    {
+        if (TryGetOwnedPageWrapper(element, out TabView pageOwner))
+            return pageOwner.AdjustPageChrome(element, decoration, layoutSnapshot, borderBox);
+        if (element is Button header && TryGetOwnedHeaderIndex(header, out TabView headerOwner, out int headerIndex))
+            return headerOwner.AdjustHeaderChrome(header, headerIndex, decoration);
+        if (element is Button closeButton && TryGetCloseButtonOwner(closeButton, out TabView closeOwner, out int closeIndex))
+            return closeOwner.AdjustCloseButtonChrome(closeButton, closeIndex, decoration);
+        return decoration;
+    }
+
+    private CapturedBoxDecoration AdjustHeaderChrome(Button header, int index, CapturedBoxDecoration decoration)
+    {
+        bool selected = _selectedIndex == index;
+        bool hasVisibleCloseButton = HasVisibleCloseButtonForPage(index);
+        double radius = decoration.Radius;
+        GradientPainter.RoundedCorners roundedCorners = GradientPainter.RoundedCorners.All;
+        if (radius > 0)
+            roundedCorners = hasVisibleCloseButton
+                ? GradientPainter.RoundedCorners.TopLeft
+                : GradientPainter.RoundedCorners.TopLeft | GradientPainter.RoundedCorners.TopRight;
+        return decoration with
+        {
+            Bottom = selected ? new CapturedBorderEdge(0, null) : decoration.Bottom,
+            Right = selected && hasVisibleCloseButton ? new CapturedBorderEdge(0, null) : decoration.Right,
+            RoundedCorners = roundedCorners,
+            TabHeaderContour = true
+        };
+    }
+
+    private CapturedBoxDecoration AdjustCloseButtonChrome(Button closeButton, int index, CapturedBoxDecoration decoration)
+    {
+        bool selected = _selectedIndex == index;
+        CapturedBorderEdge top = decoration.Top, right = decoration.Right;
+        if (selected && !closeButton.IsHovered && !closeButton.IsActive && !closeButton.IsFocused &&
+            TryGetSelectedHeaderParts(out _, out Button? focusedHeader, out Button? selectedClose) &&
+            focusedHeader is { IsFocused: true } && ReferenceEquals(selectedClose, closeButton))
+        {
+            RgbColor foreground = DrawingStyleCapture.GetEffective(focusedHeader, StyleProperties.Color);
+            CapturedBorderEdge headerTop = DrawingStyleCapture.CaptureEdge(focusedHeader, foreground,
+                LayoutProperties.BorderTopWidth, LayoutProperties.BorderTopStyle, LayoutProperties.BorderTopColor);
+            CapturedBorderEdge headerRight = DrawingStyleCapture.CaptureEdge(focusedHeader, foreground,
+                LayoutProperties.BorderRightWidth, LayoutProperties.BorderRightStyle, LayoutProperties.BorderRightColor);
+            if (!DrawingStyleCapture.IsAuthored(closeButton, LayoutProperties.BorderTopColor))
+                top = top with { Width = Math.Max(top.Width, headerTop.Width), Colour = headerTop.Colour };
+            if (!DrawingStyleCapture.IsAuthored(closeButton, LayoutProperties.BorderRightColor))
+                right = right with { Width = Math.Max(right.Width, headerRight.Width), Colour = headerRight.Colour };
+        }
+        double radius = decoration.Radius;
+        return decoration with
+        {
+            Top = top,
+            Right = right,
+            Left = selected ? new CapturedBorderEdge(0, null) : decoration.Left,
+            Bottom = selected ? new CapturedBorderEdge(0, null) : decoration.Bottom,
+            RoundedCorners = radius > 0 ? GradientPainter.RoundedCorners.TopRight : GradientPainter.RoundedCorners.All,
+            TabHeaderContour = true
+        };
+    }
+
+    private CapturedBoxDecoration AdjustPageChrome(UiElement pageWrapper, CapturedBoxDecoration decoration,
+        BlockLayoutResult? layoutSnapshot, LayoutBox? borderBox)
+    {
+        bool defaultRadius = !pageWrapper.TryGetEffectiveStyle(StyleProperties.BorderRadius,
+            out EffectiveStyle<double> radiusStyle) || radiusStyle.Source.Origin == StyleOrigin.Initial;
+        if (defaultRadius) decoration = decoration with { Radius = FrameworkStyleDefaults.TabChromeBorderRadius.Value.Value };
+        if (layoutSnapshot is null || borderBox is not { } pageBox ||
+            !TryCaptureTabPageChrome(pageWrapper, pageBox, layoutSnapshot,
+                out GradientPainter.RoundedCorners occupiedCorners,
+                out GradientPainter.RoundedCorners selectedCorners, out LogicalBounds? opening)) return decoration;
+        GradientPainter.RoundedCorners mask = defaultRadius ? occupiedCorners : selectedCorners;
+        return decoration with { RoundedCorners = decoration.RoundedCorners & ~mask, TopBorderOpening = opening };
+    }
+
+    private bool TryCaptureTabPageChrome(UiElement pageWrapper, LayoutBox pageBox, BlockLayoutResult layout,
+        out GradientPainter.RoundedCorners occupiedCorners,
+        out GradientPainter.RoundedCorners selectedCorners, out LogicalBounds? opening)
+    {
+        occupiedCorners = GradientPainter.RoundedCorners.None;
+        selectedCorners = GradientPainter.RoundedCorners.None;
+        opening = null;
+        UiElement? viewport = _headerViewport;
+        if (viewport is null || !TryGetHeaderViewport(viewport, out _) ||
+            !layout.TryGetDisplayBounds(viewport, out LayoutBox viewportBox) ||
+            !layout.TryGetClip(viewport, out LogicalBounds viewportClip) ||
+            !layout.TryGetClip(pageWrapper, out LogicalBounds pageClip)) return false;
+
+        Button? selectedHeader = null, selectedCloseButton = null;
+        if (pageWrapper.InternalChildren.Count == 1 &&
+            TryGetSelectedHeaderParts(out UiElement? selectedPage, out Button? header, out Button? closeButton) &&
+            ReferenceEquals(pageWrapper.InternalChildren[0], selectedPage))
+        {
+            selectedHeader = header;
+            selectedCloseButton = closeButton;
+        }
+
+        double pageTop = pageBox.BorderBox.Y;
+        double selectedLeft = double.PositiveInfinity, selectedRight = double.NegativeInfinity;
+        foreach (UiElement part in HeaderRow.InternalChildren)
+        {
+            if (selectedHeader is null &&
+                occupiedCorners == (GradientPainter.RoundedCorners.TopLeft | GradientPainter.RoundedCorners.TopRight))
+                break;
+            if (part is not Button button ||
+                !TryGetOwnedHeaderIndex(button, out TabView headerOwner, out _) &&
+                !TryGetCloseButtonOwner(button, out headerOwner, out _) ||
+                !ReferenceEquals(headerOwner, this) ||
+                !TryGetPartSpan(part, out double left, out double right)) continue;
+            if (left <= pageBox.BorderBox.X) occupiedCorners |= GradientPainter.RoundedCorners.TopLeft;
+            if (right >= pageBox.BorderBox.Right) occupiedCorners |= GradientPainter.RoundedCorners.TopRight;
+            if (ReferenceEquals(part, selectedHeader) || ReferenceEquals(part, selectedCloseButton))
+            {
+                selectedLeft = Math.Min(selectedLeft, left);
+                selectedRight = Math.Max(selectedRight, right);
+            }
+        }
+        if (selectedRight > selectedLeft)
+        {
+            if (selectedLeft <= pageBox.BorderBox.X) selectedCorners |= GradientPainter.RoundedCorners.TopLeft;
+            if (selectedRight >= pageBox.BorderBox.Right) selectedCorners |= GradientPainter.RoundedCorners.TopRight;
+            opening = new LogicalBounds(selectedLeft - pageBox.BorderBox.X, 0,
+                selectedRight - selectedLeft, 0);
+        }
+        return true;
+
+        bool TryGetPartSpan(UiElement part, out double partLeft, out double partRight)
+        {
+            partLeft = partRight = 0;
+            if (!layout.TryGetDisplayBounds(part, out LayoutBox partBox) ||
+                !layout.TryGetClip(part, out LogicalBounds partClip) || !ControlCoordinator.IsVisible(part) ||
+                Math.Abs(partBox.BorderBox.Bottom - pageTop) > 1e-6 ||
+                Math.Min(partClip.Bottom, viewportClip.Bottom) < pageTop ||
+                Math.Max(Math.Max(partClip.Y, viewportClip.Y), pageClip.Y) > pageTop ||
+                Math.Min(pageClip.Bottom, Math.Min(partClip.Bottom, viewportClip.Bottom)) < pageTop) return false;
+            partLeft = Math.Max(Math.Max(partBox.BorderBox.X, partClip.X),
+                Math.Max(Math.Max(viewportBox.BorderBox.X, viewportClip.X), Math.Max(pageBox.BorderBox.X, pageClip.X)));
+            partRight = Math.Min(Math.Min(partBox.BorderBox.Right, partClip.Right),
+                Math.Min(Math.Min(viewportBox.BorderBox.Right, viewportClip.Right), Math.Min(pageBox.BorderBox.Right, pageClip.Right)));
+            return partRight > partLeft;
+        }
+    }
     internal Button? PreviousHeaderButton => _previousHeader;
     internal Button? NextHeaderButton => _nextHeader;
     internal bool TryGetHeaderArrowTarget(Button currentHeader, bool right, out int currentIndex, out int nextIndex, out Button? target)
@@ -1097,11 +1234,11 @@ public partial class TabView : UiElement
             !TryGetHeaderIndex(header, out int current)) return false;
         long ownerAttachment = AttachmentVersion, headerAttachment = header.AttachmentVersion;
         long structureRevision = StructureRevision, selectionRevision = SelectionRevision;
-        ControlCoordinator.CollectionKeyStamp stamp = root.CaptureCollectionKeyStampForOwner(header, captureDisable: false);
+        ControlCoordinator.FocusedKeyStamp stamp = root.CaptureFocusedKeyStampForOwner(header, captureDisable: false);
         root.EnsureCurrentForOwner();
         if (IsDisposed || AttachmentVersion != ownerAttachment || StructureRevision != structureRevision ||
             SelectionRevision != selectionRevision || header.IsDisposed || header.AttachmentVersion != headerAttachment ||
-            !root.IsCollectionKeyStampCurrentForOwner(stamp, requireFocusTarget: true) ||
+            !root.IsFocusedKeyStampCurrentForOwner(stamp, requireFocusTarget: true) ||
             !TryGetOwnedHeaderIndex(header, out TabView currentOwner, out int currentAfterEnsure) ||
             !ReferenceEquals(currentOwner, this) || currentAfterEnsure != current) return true;
         if (isRepeat) return true;
@@ -1265,6 +1402,10 @@ public partial class TabView : UiElement
         RememberFocusedHeader(header, header is null || replace);
     }
     internal HeaderSelectionRequest? PendingHeaderReveal => _pendingHeaderReveal;
+    internal override bool CancelPointerOperationForEscape(object token) =>
+        token is HeaderGesture gesture && !gesture.IsCloseButton && ReferenceEquals(gesture.Owner, this) &&
+        ReferenceEquals(_headerGesture, gesture) && IsCurrentHeaderGesture(gesture) &&
+        _reorderPress is { } press && ReferenceEquals(press.Header, gesture.Header);
     internal override bool CancelPointerOperationForCompetingInput(object token) =>
         token is HeaderGesture gesture && ReferenceEquals(gesture.Owner, this) &&
         _reorderPress is { } press && ReferenceEquals(press.Header, gesture.Header);
@@ -2357,13 +2498,6 @@ public partial class TabView : UiElement
     {
         if (ReferenceEquals(_transferTargetLink, link) &&
             RetireTransferTarget(_transferTargetPress, _transferTarget, link)) NotifyChanged(UiChangeKind.Paint);
-    }
-
-    internal bool HandleReorderEscape(ControlCoordinator coordinator)
-    {
-        if (_reorderPress is null) return false;
-        coordinator.CancelInput();
-        return true;
     }
 
     internal bool TryGetTransferDropTarget(ControlCoordinator coordinator, ReorderPress press, double x, double y,

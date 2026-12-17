@@ -609,9 +609,7 @@ public static class CompiledUiCodec
                     node.Tag is not null && !string.Equals(node.Tag, "label", StringComparison.OrdinalIgnoreCase)))
                     throw new InvalidDataException("Property 'label-for' is supported only on a label element.");
                 ValidateValue(property.Value, definition.Kind);
-                bool validatedDataGridModel = node.Kind == "datagrid" && property.Key == "model" &&
-                    registry.Kinds["datagrid"].BuiltInDataGrid;
-                if (!validatedDataGridModel && !definition.IsValid(property.Value))
+                if (!definition.IsValid(property.Value))
                     throw new InvalidDataException($"Invalid value for property '{property.Key}'.");
                 if (property.Key is "icon-png" or "icon-svg")
                 {
@@ -1107,7 +1105,7 @@ public static class CompiledUiCodec
             throw new InvalidDataException("A compiled DatePicker requires a nested div with a non-blank id, one canonical selected-date String, and at most data-gubb-picker-mode=masked, with no content, events, instance boundary, or direct TabView page placement.");
     }
 
-    private static bool HasOnlySelectedValueAndOptionalMask(CompiledNodeDefinition node, string selectedKey, out string selected)
+    internal static bool HasOnlySelectedValueAndOptionalMask(CompiledNodeDefinition node, string selectedKey, out string selected)
     {
         selected = string.Empty;
         if (node.Properties.Count is < 1 or > 2) return false;

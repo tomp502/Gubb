@@ -808,11 +808,11 @@ public sealed class NumericRepeatInputCoverageTests
         Assert.That(press, Is.Not.Null);
         Assert.That(numeric.Value, Is.Zero);
 
-        Assert.That(coordinator.RunNumericRepeatTick(press!), Is.True);
+        Assert.That(press!.Owner.RunNumericRepeatTick(press), Is.True);
         Assert.That(numeric.Value, Is.EqualTo(numeric.Increment));
         coordinator.PointerReleased(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
         Assert.That(numeric.Value, Is.EqualTo(numeric.Increment));
-        Assert.That(coordinator.RunNumericRepeatTick(press!), Is.False);
+        Assert.That(press!.Owner.RunNumericRepeatTick(press), Is.False);
         Assert.That(numeric.Value, Is.EqualTo(numeric.Increment));
     }
 
@@ -834,7 +834,7 @@ public sealed class NumericRepeatInputCoverageTests
 
         Assert.That(coordinator.PointerPressed(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2), Is.True);
         Assert.That(numeric.Value, Is.Zero);
-        Assert.That(coordinator.RunNumericRepeatTick(press!), Is.True);
+        Assert.That(press!.Owner.RunNumericRepeatTick(press), Is.True);
 
         Assert.That(numeric.Value, Is.EqualTo(3m));
         Assert.That(numeric.Editor.Text, Is.EqualTo("3"));
@@ -883,7 +883,7 @@ public sealed class NumericRepeatInputCoverageTests
         Assert.That(coordinator.PointerPressed(x, y), Is.True);
         Assert.That(press, Is.Not.Null);
 
-        Assert.That(coordinator.RunNumericRepeatTick(press!), Is.False);
+        Assert.That(press!.Owner.RunNumericRepeatTick(press), Is.False);
         (decimal OldValue, decimal NewValue)[] expected = callbackPoint == "draft"
             ? [(5m, 9m)]
             : [(4m, 5m), (5m, 9m)];
@@ -891,7 +891,7 @@ public sealed class NumericRepeatInputCoverageTests
         Assert.That(numeric.Editor.Text, Is.EqualTo("9"));
         Assert.That(changes, Is.EqualTo(expected));
 
-        Assert.That(coordinator.RunNumericRepeatTick(press!), Is.False);
+        Assert.That(press!.Owner.RunNumericRepeatTick(press), Is.False);
         coordinator.PointerReleased(x, y);
         Assert.That(numeric.Value, Is.EqualTo(9m));
         Assert.That(numeric.Editor.Text, Is.EqualTo("9"));
@@ -920,9 +920,9 @@ public sealed class NumericRepeatInputCoverageTests
 
         Assert.That(coordinator.PointerPressed(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2), Is.True);
         decimal endpoint = increment ? decimal.MaxValue : decimal.MinValue;
-        Assert.That(coordinator.RunNumericRepeatTick(press!), Is.True);
+        Assert.That(press!.Owner.RunNumericRepeatTick(press), Is.True);
         Assert.That(numeric.Value, Is.EqualTo(endpoint));
-        Assert.That(coordinator.RunNumericRepeatTick(press!), Is.False);
+        Assert.That(press!.Owner.RunNumericRepeatTick(press), Is.False);
         coordinator.PointerReleased(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
 
         Assert.That(numeric.Value, Is.EqualTo(endpoint));
@@ -974,7 +974,7 @@ public sealed class NumericRepeatInputCoverageTests
             if (route == "repeat")
             {
                 Assert.That(press, Is.Not.Null);
-                Assert.That(coordinator.RunNumericRepeatTick(press!), Is.False);
+                Assert.That(press!.Owner.RunNumericRepeatTick(press), Is.False);
             }
             coordinator.PointerReleased(x, y);
         }
@@ -1006,7 +1006,7 @@ public sealed class NumericRepeatInputCoverageTests
         var replacement = Numeric();
         root.AddChild(replacement);
 
-        Assert.That(coordinator.RunNumericRepeatTick(press!), Is.False);
+        Assert.That(press!.Owner.RunNumericRepeatTick(press), Is.False);
         Assert.That(() => coordinator.PointerReleased(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2), Throws.Nothing);
         Assert.That(numeric.IsDisposed, Is.True);
         Assert.That(replacement.Value, Is.Zero);
@@ -1026,7 +1026,7 @@ public sealed class NumericRepeatInputCoverageTests
         coordinator.PointerPressed(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
         coordinator.PointerMoved(bounds.Right + 40, bounds.Bottom + 20);
 
-        Assert.That(coordinator.RunNumericRepeatTick(press!), Is.False);
+        Assert.That(press!.Owner.RunNumericRepeatTick(press), Is.False);
         Assert.That(numeric.Value, Is.Zero);
     }
 
@@ -1044,7 +1044,7 @@ public sealed class NumericRepeatInputCoverageTests
         coordinator.PointerPressed(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
         numeric.IsEnabled = false;
 
-        Assert.That(coordinator.RunNumericRepeatTick(press!), Is.False);
+        Assert.That(press!.Owner.RunNumericRepeatTick(press), Is.False);
         Assert.That(numeric.Value, Is.Zero);
     }
 
@@ -1062,7 +1062,7 @@ public sealed class NumericRepeatInputCoverageTests
         coordinator.PointerPressed(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
         numeric.Value = 5;
 
-        Assert.That(coordinator.RunNumericRepeatTick(press!), Is.False);
+        Assert.That(press!.Owner.RunNumericRepeatTick(press), Is.False);
         Assert.That(numeric.Value, Is.EqualTo(5));
     }
 
@@ -1086,7 +1086,7 @@ public sealed class NumericRepeatInputCoverageTests
         var replacement = Numeric();
         root.AddChild(replacement);
 
-        Assert.That(coordinator.RunNumericRepeatTick(press!), Is.False);
+        Assert.That(press!.Owner.RunNumericRepeatTick(press), Is.False);
         Assert.That(numeric.Value, Is.Zero);
         Assert.That(replacement.Value, Is.Zero);
     }

@@ -13,8 +13,6 @@ public class Button : Control
 {
     internal override string TestingControlKind => "Button";
     internal override bool CanDrawFocusOutline => true;
-    private readonly record struct ListBoxRowMetrics(double IconLeading, double IconSize, double TextOffset);
-    private readonly record struct OwnedInputPressAdmission(UiElement Owner, object Receipt);
 
     internal const string ButtonArtworkRoleClassName = "gubb-button-artwork-role";
     internal const string DefaultActionClassName = "gubb-default-action";
@@ -36,26 +34,6 @@ public class Button : Control
             contribution.Add(FrameworkStyleDefaults.IconSlotWidth);
             contribution.Add(FrameworkStyleDefaults.IconSlotHeight);
         }
-        if (ListRowDecoration is { } rowDecoration)
-        {
-            contribution.Discover(StyleProperties.ListBoxFileImage);
-            contribution.Discover(StyleProperties.ListBoxFolderImage);
-            contribution.Discover(StyleProperties.ListBoxRowIconLeading);
-            contribution.Discover(StyleProperties.ListBoxRowIconSize);
-            contribution.Discover(StyleProperties.ListBoxRowTextOffset);
-            contribution.Add(FrameworkStyleDefaults.ListBoxRowIconLeading);
-            contribution.Add(FrameworkStyleDefaults.ListBoxRowIconSize);
-            contribution.Add(FrameworkStyleDefaults.ListBoxRowTextOffset);
-            contribution.Add(FrameworkStyleDefaults.ListBoxRowTextAlignment);
-            contribution.Add(FrameworkStyleDefaults.ListBoxRowAppearance);
-            contribution.Add(FrameworkStyleDefaults.ListBoxRowBorderRadius);
-            contribution.Add(FrameworkStyleDefaults.ListBoxRowDecorationPaddingTop);
-            contribution.Add(FrameworkStyleDefaults.ListBoxRowDecorationPaddingBottom);
-            contribution.Add(FrameworkStyleDefaults.ListBoxRowDecorationMarginTop);
-            contribution.Add(FrameworkStyleDefaults.ListBoxRowDecorationMarginBottom);
-            contribution.Add(rowDecoration == ListBoxRowDecorationKind.File
-                ? FrameworkStyleDefaults.ListBoxFileImage : FrameworkStyleDefaults.ListBoxFolderImage);
-        }
         if (CheckState is not null) contribution.Add(FrameworkStyleDefaults.CheckBoxCheckedMarkImage);
         return false;
     }
@@ -74,7 +52,6 @@ public class Button : Control
     internal const string ThemeFaceClassName = "gubb-button-face";
     internal const string MenuBarHeaderClassName = "gubb-menu-bar-header";
     internal const string MenuBarHeaderOpenClassName = "gubb-menu-bar-header-open";
-    internal const string FileChooserRowClassName = "gubb-file-chooser-row";
     internal bool? CheckState { get; set; }
     internal bool IsTreeDisclosure { get; set; }
     internal bool UseButtonArtworkSlot { get; set; }
@@ -157,8 +134,15 @@ public class Button : Control
         long interactionGeneration, ControlCoordinator.InputOwner inputOwner,
         ControlCoordinator.MenuInputState activeState)
     {
-        ToolBar.InteractionCapture? toolbarCapture = toolbarOwnerAdmission is ToolBar.InteractionCapture capturedAdmission
-            ? capturedAdmission : null;
+        ToolBar.InteractionCapture? toolbarCapture = null;
+        object? toolbarCaptureReceipt = null;
+        if (toolbarOwnerAdmission is OwnedButtonInputPressAdmission ownedAdmission &&
+            ownedAdmission.Receipt is ToolBar.InteractionCapture capturedAdmission &&
+            ReferenceEquals(ownedAdmission.Owner, capturedAdmission.Owner))
+        {
+            toolbarCapture = capturedAdmission;
+            toolbarCaptureReceipt = ownedAdmission.Receipt;
+        }
         if (toolbarCapture is { } toolbar)
         {
             if (!toolbar.Owner.InstallPressCapture(coordinator, toolbar, focus, focusRevision,
@@ -167,7 +151,7 @@ public class Button : Control
                 toolbar.Owner.RetireFailedPress(coordinator, toolbar);
                 return false;
             }
-            _menuBarToolBarAdmission = toolbarOwnerAdmission;
+            _menuBarToolBarAdmission = toolbarCaptureReceipt;
         }
         else if (!coordinator.RegisterCompositeButtonPress(this, inputOwner)) return false;
 
@@ -175,7 +159,7 @@ public class Button : Control
         {
             if (toolbarCapture is { } original)
             {
-                ClearMenuBarHeaderToolBarStamp(toolbarOwnerAdmission);
+                ClearMenuBarHeaderToolBarStamp(toolbarCaptureReceipt);
                 original.Owner.RetireFailedPress(coordinator, original);
             }
             return false;
@@ -319,58 +303,42 @@ public class Button : Control
         _menuBarPressReceipt = null;
         ClearMenuBarPointerReturnFocus(expected);
         Release(activate: false);
-        return coordinator.IsCurrentMenuBarPressRetirement(this, expected);
+        return coordinator.RetireMenuBarPhysicalCapture(this, expected);
     }
 
-    internal void CompleteMenuBarPointerRelease(ControlCoordinator coordinator, MenuBarPressReceipt press,
-        double x, double y, ControlCoordinator.DisableRevisionStamp? disableStamp, long attachmentVersion)
+    internal void CompleteMenuBarPressRelease(ControlCoordinator coordinator, MenuBarPressReceipt press,
+        ControlCoordinator.InputOwner inputOwner, double? x, double? y,
+        ControlCoordinator.DisableRevisionStamp? disableStamp, long attachmentVersion)
     {
+        if (inputOwner is not (ControlCoordinator.InputOwner.Mouse or ControlCoordinator.InputOwner.Space)) return;
         ControlCoordinator.MenuInputState pressedState = press.Current;
         if (!IsCurrentMenuBarPress(press, pressedState) ||
             !coordinator.IsCurrentMenuBarPressRetirement(this, press)) return;
         ClearMenuBarHeaderToolBarStamp();
-        bool activate = coordinator.IsMenuBarPointerReleaseEligible(this, press, attachmentVersion,
-            x, y, disableStamp);
-        if (!coordinator.IsMenuInputStateCurrent(pressedState) || !IsCurrentMenuBarPress(press, pressedState) ||
-            !RetireAndReleaseMenuBarPress(coordinator, press, out MenuBarPressReceipt retiredPress) ||
-            !coordinator.RetireMenuBarPhysicalCapture(this, retiredPress)) return;
+        bool activate = coordinator.IsMenuBarPressReleaseEligible(this, press, inputOwner,
+            attachmentVersion, x, y, disableStamp);
+        if (!RetireAndReleaseMenuBarPress(coordinator, press, out MenuBarPressReceipt retiredPress)) return;
 
         ControlCoordinator.MenuInputState releasedState = coordinator.CaptureMenuInputState();
         if (!coordinator.SetActivePathGuarded(null, () => coordinator.IsMenuInputStateCurrent(releasedState)) ||
             !coordinator.IsMenuInputStateCurrent(releasedState)) return;
         bool dispatch = activate && disableStamp?.IsCurrent == true &&
             coordinator.IsCurrentMenuBarPressDispatch(this, retiredPress, attachmentVersion);
-        if (dispatch && retiredPress.Origin.OperationSerial == pressedState.OperationSerial)
-            ArmMenuBarPointerReturnFocus(retiredPress);
-        if (dispatch)
+        if (inputOwner == ControlCoordinator.InputOwner.Mouse)
         {
-            try { DispatchClick(); }
-            finally { EndMenuBarPointerReturnFocus(retiredPress); }
+            if (dispatch && retiredPress.Origin.OperationSerial == pressedState.OperationSerial)
+                ArmMenuBarPointerReturnFocus(retiredPress);
+            if (dispatch)
+            {
+                try { DispatchClick(); }
+                finally { EndMenuBarPointerReturnFocus(retiredPress); }
+            }
+            return;
         }
-    }
-
-    internal void CompleteMenuBarSpaceRelease(ControlCoordinator coordinator, MenuBarPressReceipt press,
-        ControlCoordinator.DisableRevisionStamp? disableStamp, long attachmentVersion)
-    {
-        ControlCoordinator.MenuInputState pressedState = press.Current;
-        if (!IsCurrentMenuBarPress(press, pressedState) ||
-            !coordinator.IsCurrentMenuBarPressRetirement(this, press)) return;
-        ClearMenuBarHeaderToolBarStamp();
-        bool activate = coordinator.IsMenuBarSpaceReleaseEligible(this, press, attachmentVersion, disableStamp);
-        if (!coordinator.IsMenuInputStateCurrent(pressedState) || !IsCurrentMenuBarPress(press, pressedState) ||
-            !RetireAndReleaseMenuBarPress(coordinator, press, out MenuBarPressReceipt retiredPress) ||
-            !coordinator.RetireMenuBarPhysicalCapture(this, retiredPress)) return;
-
-        ControlCoordinator.MenuInputState releasedState = coordinator.CaptureMenuInputState();
-        if (!coordinator.SetActivePathGuarded(null, () => coordinator.IsMenuInputStateCurrent(releasedState)) ||
-            !coordinator.IsMenuInputStateCurrent(releasedState)) return;
-        if (activate && disableStamp?.IsCurrent == true &&
-            coordinator.IsCurrentMenuBarPressDispatch(this, retiredPress, attachmentVersion))
-        {
-            long dispatch = BeginMenuBarSpaceActivation(retiredPress.RegistrationId, retiredPress.OperationSerial);
-            try { DispatchClick(); }
-            finally { EndMenuBarSpaceActivation(dispatch); }
-        }
+        if (!dispatch) return;
+        long spaceActivation = BeginMenuBarSpaceActivation(retiredPress.RegistrationId, retiredPress.OperationSerial);
+        try { DispatchClick(); }
+        finally { EndMenuBarSpaceActivation(spaceActivation); }
     }
 
     internal void ArmMenuBarPointerReturnFocus(MenuBarPressReceipt retired)
@@ -451,9 +419,9 @@ public class Button : Control
     private void ClearMenuBarHeaderToolBarStamp(object? expectedAdmission)
     {
         if (!ReferenceEquals(_menuBarToolBarAdmission, expectedAdmission)) return;
+        _menuBarToolBarAdmission = null;
         if (expectedAdmission is ToolBar.InteractionCapture capture)
             capture.Owner.RetireInteractionCapture(capture.Identity);
-        _menuBarToolBarAdmission = null;
     }
 
     private void ClearMenuBarPointerReturnFocus(MenuBarPressReceipt press)
@@ -474,23 +442,8 @@ public class Button : Control
         if (CollectionOwner is { IsDisposed: false } owner && owner.OwnsInputPart(this))
             owner.NotifyPartFocusChanged(this, focused);
     }
-    internal DecodedRasterImage? ListRowImage { get; private set; }
-    internal ListBoxRowDecorationKind? ListRowDecoration { get; private set; }
-    private bool UsesPublicIcon => _icon is not null && ListRowDecoration is null && !IsTreeDisclosure;
-
-    internal void SetListRowDecoration(DecodedRasterImage? image, ListBoxRowDecorationKind kind)
-    {
-        VerifyOwnerThread();
-        bool firstRoleAssignment = ListRowDecoration is null;
-        if (ReferenceEquals(ListRowImage, image) && ListRowDecoration == kind) return;
-        ListRowImage = image;
-        ListRowDecoration = kind;
-        NotifyChanged(firstRoleAssignment ? UiChangeKind.Style | UiChangeKind.Layout : UiChangeKind.Paint);
-    }
-
     internal bool IsMenuBarHeaderRole { get { VerifyOwnerThread(); return _menuBarHeaderRole; } }
     internal bool IsMenuBarHeaderOpen { get { VerifyOwnerThread(); return _menuBarHeaderOpen; } }
-    internal bool IsMenuBarHeaderPreRegistered { get { VerifyOwnerThread(); return _menuBarHeaderRole; } }
 
     internal override bool HasFrameworkSelectorClass(string className)
     {
@@ -498,22 +451,7 @@ public class Button : Control
         return className == ThemeFaceClassName ? _frameworkThemeFace && !_menuBarHeaderRole :
             className == DefaultActionClassName ? _frameworkDefaultActionCue :
             className == MenuBarHeaderClassName ? _menuBarHeaderRole :
-            className == MenuBarHeaderOpenClassName ? _menuBarHeaderRole && _menuBarHeaderOpen :
-            className == FileChooserRowClassName && ListRowDecoration is not null;
-    }
-
-    internal override RgbColor? CaptureFocusOutlineFarEdge()
-    {
-        if (ListRowDecoration is null || Effective(StyleProperties.Appearance) != ControlAppearance.None ||
-            Effective(StyleProperties.Outline) is not { Width: > 0 } || Effective(StyleProperties.OutlineOffset) >= 0 ||
-            !TryGetEffectiveStyle(StyleProperties.FileChooserRowFarEdgeColor, out EffectiveStyle<RgbColor?> farEdge) ||
-            farEdge.Value is not { } colour ||
-            DrawingStyleCapture.IsAuthored(this, StyleProperties.Outline) &&
-            !DrawingStyleCapture.IsAuthored(this, StyleProperties.FileChooserRowFarEdgeColor)) return null;
-        return colour;
-
-        T Effective<T>(StyleProperty<T> property) =>
-            TryGetEffectiveStyle(property, out EffectiveStyle<T> value) ? value.Value : property.InitialValue;
+            className == MenuBarHeaderOpenClassName ? _menuBarHeaderRole && _menuBarHeaderOpen : false;
     }
 
     internal override UiElement? ResolveLogicalFocusOwner()
@@ -856,24 +794,17 @@ public class Button : Control
     }
 
     internal override object? CaptureInputPressAdmission(ControlCoordinator root, bool pointer, double? x, double? y,
-        bool shift, bool control, bool alt, bool super) =>
-        !pointer && CollectionOwner is { } owner && owner.OwnsInputPart(this) &&
-            owner.CaptureOwnedButtonInputPressAdmission(this, root, pointer, x, y, shift, control, alt, super) is { } receipt
-            ? new OwnedInputPressAdmission(owner, receipt)
-            : Parent is ToolBar toolbar && toolbar.OwnsDirectButton(this)
-                ? toolbar.CaptureInteraction(root, this)
-                : TabView.TryGetHeaderGestureOwner(this, out TabView tabs)
-                    ? tabs.TryCaptureHeaderGesture(this, x, y, out TabView.HeaderGesture? gesture) ? gesture : null
-                    : null;
+        bool shift, bool control, bool alt, bool super)
+    {
+        UiElement? owner = GetOwnedButtonPressOwner();
+        return owner?.CaptureOwnedButtonInputPressAdmission(this, root, pointer, x, y, shift, control, alt, super) is { } receipt
+            ? new OwnedButtonInputPressAdmission(owner, receipt)
+            : null;
+    }
 
     internal override bool IsInputPressAdmissionCurrent(object? admission, ControlCoordinator root, bool afterFocus) =>
-        admission is null || admission is OwnedInputPressAdmission ownedAdmission &&
-        ownedAdmission.Owner.IsOwnedButtonInputPressAdmissionCurrent(this, ownedAdmission.Receipt, root, afterFocus) ||
-        admission is ToolBar.InteractionCapture toolbarAdmission && ReferenceEquals(toolbarAdmission.Button, this) &&
-        toolbarAdmission.Owner.IsInputPressAdmissionCurrent(root, this, toolbarAdmission, afterFocus) ||
-        admission is TabView.HeaderGesture gesture && ReferenceEquals(gesture.Header, this) &&
-        TabView.TryGetHeaderGestureOwner(this, out TabView tabs) && ReferenceEquals(tabs, gesture.Owner) &&
-        tabs.IsHeaderGestureAdmissionCurrent(gesture);
+        admission is null || admission is OwnedButtonInputPressAdmission ownedAdmission &&
+        ownedAdmission.Owner.IsOwnedButtonInputPressAdmissionCurrent(this, ownedAdmission.Receipt, root, afterFocus);
 
     internal UiElement? GetOwnedButtonPressOwner() =>
         CollectionOwner is { } collectionOwner && collectionOwner.OwnsInputPart(this)
@@ -889,7 +820,7 @@ public class Button : Control
         CollectionOwner is { } collectionOwner && collectionOwner.OwnsInputPart(this) ? collectionOwner : null;
 
     internal override bool TryHandleInputPressWithoutCapture(object? admission, ControlCoordinator root) =>
-        admission is OwnedInputPressAdmission ownedAdmission &&
+        admission is OwnedButtonInputPressAdmission ownedAdmission &&
         ownedAdmission.Owner.TryHandleOwnedButtonInputPressWithoutCapture(this, ownedAdmission.Receipt, root);
 
     internal override void BeginOwnedInputPress(ControlCoordinator root, long identity,
@@ -897,12 +828,19 @@ public class Button : Control
         OwnedButtonPressStart? buttonStart)
     {
         VerifyOwnerThread();
+        if (buttonStart is { } pendingStart && pendingStart.Admission is OwnedButtonInputPressAdmission pendingAdmission &&
+            !ReferenceEquals(pendingAdmission.Owner, pendingStart.Owner)) return;
         base.BeginInputPress(identity);
         if (buttonStart is { } start && start.Owner is { } buttonOwner)
         {
+            object? ownerReceipt = start.Admission;
+            if (ownerReceipt is OwnedButtonInputPressAdmission continuingAdmission)
+            {
+                ownerReceipt = continuingAdmission.Receipt;
+            }
             _ownedButtonPressOwner = buttonOwner;
             _ownedButtonPressIdentity = identity;
-            _ownedButtonPressReceipt = buttonOwner.BeginOwnedButtonPress(this, identity, start);
+            _ownedButtonPressReceipt = buttonOwner.BeginOwnedButtonPress(this, identity, start with { Admission = ownerReceipt });
             if (_ownedButtonPressReceipt is null)
             {
                 _ownedButtonPressOwner = null;
@@ -1080,15 +1018,15 @@ public class Button : Control
     {
         VerifyOwnerThread();
         string caption = DisplayCaption(GetPlainTextContent());
-        bool usesIcon = UsesPublicIcon || _reserveIconSlot;
+        ButtonLeadingArtwork? leadingArtwork = GetLeadingArtwork(null);
+        bool usesIcon = (_icon is not null && !IsTreeDisclosure && leadingArtwork is null) || _reserveIconSlot;
         double fontSize = TryGetEffectiveStyle(StyleProperties.FontSize, out EffectiveStyle<double> font)
             ? font.Value : FrameworkFontSizeDeclaration.Value.Value;
         double iconSlotWidth = EffectiveIconSlotWidth;
         double iconSlotHeight = EffectiveIconSlotHeight;
         (double captionAdvance, double lineHeight) = MeasureFirstLine(context.MeasureText, caption,
             EffectiveFontFamily, fontSize, EffectiveFontWeight, "Button intrinsic sizing requires a text measurement provider.");
-        ListBoxRowMetrics? rowMetrics = ListRowDecoration is null ? null : EffectiveListBoxRowMetrics();
-        double contentWidth = rowMetrics is { } row
+        double contentWidth = leadingArtwork is { } row
             ? Math.Max(row.TextOffset + captionAdvance, row.IconLeading + row.IconSize)
             : captionAdvance + (usesIcon ? iconSlotWidth : 0);
         double width = contentWidth;
@@ -1096,10 +1034,10 @@ public class Button : Control
         {
             width += 24;
             return new ContentMeasurement(width, width, Math.Max(24, Math.Max(lineHeight,
-                rowMetrics is { } checkedRow ? checkedRow.IconSize : usesIcon ? iconSlotHeight : 0)));
+                leadingArtwork is { } checkedRow ? checkedRow.IconSize : usesIcon ? iconSlotHeight : 0)));
         }
         return new ContentMeasurement(width, width, Math.Max(lineHeight,
-            rowMetrics is { } measuredRow ? measuredRow.IconSize : usesIcon ? iconSlotHeight : 0));
+            leadingArtwork is { } measuredRow ? measuredRow.IconSize : usesIcon ? iconSlotHeight : 0));
     }
 
     internal override void ValidateLayoutContent()
@@ -1120,7 +1058,8 @@ public class Button : Control
         RgbaColor? background = TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> effectiveBackground)
             ? effectiveBackground.Value : GetUnresolvedFrameworkBackground();
         string caption = DisplayCaption(GetPlainTextContent());
-        CapturedIcon? icon = UsesPublicIcon ? _icon!.Capture(foreground) : null;
+        ButtonLeadingArtwork? leadingArtwork = GetLeadingArtwork(foreground);
+        CapturedIcon? icon = _icon is not null && !IsTreeDisclosure && leadingArtwork is null ? _icon.Capture(foreground) : null;
         bool reserveIconSlot = _reserveIconSlot || icon is not null;
         double iconSlotWidth = EffectiveIconSlotWidth;
         double iconSlotHeight = EffectiveIconSlotHeight;
@@ -1128,8 +1067,6 @@ public class Button : Control
             ? effectiveAlignment.Value : TextAlignment.Left;
         double? captionAdvance = !reserveIconSlot || alignment == TextAlignment.Left ? null : MeasureFirstLine(context.MeasureText, caption,
             EffectiveFontFamily, fontSize, EffectiveFontWeight, "Button icon drawing requires a text measurement provider.").Advance;
-        CapturedIcon? rowFallbackImage = null;
-        double rowIconLeading = 0, rowIconSize = 0, rowTextOffset = 0;
         CapturedIcon? buttonArtworkImage = null;
         bool hasButtonArtworkStyle = TryGetEffectiveStyle(StyleProperties.ButtonArtworkImage,
             out EffectiveStyle<CssArtworkImage?> buttonArtworkStyle);
@@ -1137,36 +1074,19 @@ public class Button : Control
             hasButtonArtworkStyle && buttonArtworkStyle.Source.Origin != StyleOrigin.Initial;
         if (usesButtonArtwork && hasButtonArtworkStyle && buttonArtworkStyle.Value is { } artwork)
             buttonArtworkImage = artwork.Capture(foreground);
-        if (ListRowDecoration is { } rowDecoration)
-        {
-            StyleProperty<IconImage?> imageProperty = rowDecoration == ListBoxRowDecorationKind.File
-                ? StyleProperties.ListBoxFileImage : StyleProperties.ListBoxFolderImage;
-            if (TryGetEffectiveStyle(imageProperty, out EffectiveStyle<IconImage?> imageStyle) && imageStyle.Value is { } rowIcon)
-                rowFallbackImage = rowIcon.Capture(foreground);
-            ListBoxRowMetrics rowMetrics = EffectiveListBoxRowMetrics();
-            rowIconLeading = rowMetrics.IconLeading;
-            rowIconSize = rowMetrics.IconSize;
-            rowTextOffset = rowMetrics.TextOffset;
-        }
         return new ButtonDrawing(caption, foreground, fontSize,
             context.SeparateBlockDecoration ? null : background, EffectiveFontFamily,
             alignment, CheckState,
             EffectiveFontWeight,
-            ListRowImage, ListRowDecoration, icon, captionAdvance, reserveIconSlot,
+            icon, captionAdvance, reserveIconSlot,
             captureChoiceArtwork && CheckState.HasValue
                 ? DrawingStyleCapture.CaptureChoiceArtwork(this, explicitChoiceGeometry: false) : null,
             iconSlotWidth, iconSlotHeight,
-            rowFallbackImage, rowIconLeading, rowIconSize, rowTextOffset, buttonArtworkImage, usesButtonArtwork,
+            leadingArtwork, buttonArtworkImage, usesButtonArtwork,
             UseButtonArtworkSlot ? (iconSlotWidth, iconSlotHeight) : null);
     }
 
-    private ListBoxRowMetrics EffectiveListBoxRowMetrics() => new(
-        TryGetEffectiveStyle(StyleProperties.ListBoxRowIconLeading, out EffectiveStyle<double> leadingStyle)
-            ? leadingStyle.Value : FrameworkStyleDefaults.ListBoxRowIconLeading.Value.Value,
-        TryGetEffectiveStyle(StyleProperties.ListBoxRowIconSize, out EffectiveStyle<double> sizeStyle)
-            ? sizeStyle.Value : FrameworkStyleDefaults.ListBoxRowIconSize.Value.Value,
-        TryGetEffectiveStyle(StyleProperties.ListBoxRowTextOffset, out EffectiveStyle<double> textOffsetStyle)
-            ? textOffsetStyle.Value : FrameworkStyleDefaults.ListBoxRowTextOffset.Value.Value);
+    internal virtual ButtonLeadingArtwork? GetLeadingArtwork(RgbColor? foreground) => null;
 
     internal override (ControlDrawing Drawing, CapturedBoxDecoration? Decoration, RoundedBoxContour? RoundedClip)
         CaptureDragRepresentation(LogicalBounds bounds, TextContentMeasurer? measureText)
@@ -1251,8 +1171,6 @@ public class Button : Control
             _semanticNameOverride = null;
             _icon = null;
             _reserveIconSlot = false;
-            ListRowImage = null;
-            ListRowDecoration = null;
             CollectionOwner = null;
         }
     }

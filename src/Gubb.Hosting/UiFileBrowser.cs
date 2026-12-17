@@ -1120,10 +1120,8 @@ public class UiFileBrowser : UiElement
     {
         row = null;
         if (_entries.IsDisposed || requireEnabled && !_entries.IsEnabled || _entries.Parent is null || !_entryByRow.ContainsKey(item) ||
-            !_entries.Owns(item) || _entries.Row(item) is not { } candidate || candidate.IsDisposed || !candidate.IsAttached ||
+            !_entries.TryGetCurrentRow(item, out Button candidate) || !candidate.IsAttached ||
             requireEnabled && !candidate.IsEnabled) return false;
-        if (!ListBox.TryGetOwnedButton(candidate, out ListBox owner, out ListItem? mapped, out bool empty) ||
-            !ReferenceEquals(owner, _entries) || !ReferenceEquals(mapped, item) || empty) return false;
         row = candidate;
         return true;
     }
