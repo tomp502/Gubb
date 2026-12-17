@@ -97,6 +97,20 @@ public sealed class HtmlBindingPlanConformanceTests
         Assert.That(calls, Is.EqualTo(1));
     }
 
+    [Test]
+    public void One_way_checkbox_plan_skips_assignments_when_the_boolean_already_matches()
+    {
+        HtmlBindingPlan? plan = null;
+        HtmlUiCompiler.CompileWithBindings(
+            "<div id=\"form\" data-gubb-model=\"Samples.FormModel\"><input id=\"active\" type=\"checkbox\" data-gubb-bind-checked=\"Active\" /></div>",
+            "one-way-checkbox.html", includeSourceMap: false, value => plan = value);
+
+        string generated = plan!.GenerateCSharp("Example.CheckboxBindings");
+        Assert.That(plan.Declarations.Single().Mode, Is.EqualTo("one-way"));
+        Assert.That(generated, Does.Contain("(t, v) => { if (t.IsChecked != v) t.IsChecked = v; }"));
+        Assert.That(generated, Does.Not.Contain("(t, v) => t.IsChecked = v"));
+    }
+
     [TestCase("<div id=\"form\"><input id=\"name\" type=\"text\" data-gubb-bind-text=\"Name\"></div>", "require data-gubb-model")]
     [TestCase("<div id=\"form\" data-gubb-model=\"Bad.Type+\"></div>", "qualified C# model type")]
     [TestCase("<div id=\"form\" data-gubb-model=\"M\"><input id=\"name\" type=\"text\" data-gubb-bind-text=\"Name.Value\"></div>", "single C# property identifier")]

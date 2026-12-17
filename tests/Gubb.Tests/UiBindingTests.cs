@@ -555,6 +555,109 @@ public sealed class UiBindingTests
     }
 
     [Test]
+    public void Boolean_binding_preserves_mixed_on_equal_refresh_and_tracks_three_state_clicks()
+    {
+        var model = new BoolModel(true);
+        var target = new CheckBox { ThreeState = true, CheckState = CheckBoxCheckState.Indeterminate };
+        using var coordinator = new ControlCoordinator(
+            [new ControlPlacement(target, new LogicalBounds(0, 0, 40, 20))], target, static () => { });
+        using IDisposable binding = UiBinding.BindChecked(target, model, nameof(model.Value),
+            source => source.Value, (source, value) => source.Value = value);
+        Assert.That(target.CheckState, Is.EqualTo(CheckBoxCheckState.Indeterminate));
+
+        model.Value = true;
+        Assert.That(target.CheckState, Is.EqualTo(CheckBoxCheckState.Indeterminate),
+            "A matching Boolean refresh must preserve the exact mixed state.");
+        Assert.That(model.SetCount, Is.EqualTo(1), "The model refresh must not echo a value back to the model.");
+
+        int stateChanges = 0;
+        List<bool> checkedChanges = [];
+        List<bool> modelWrites = [];
+        target.CheckStateChanged += (_, _) => stateChanges++;
+        target.CheckedChanged += (_, change) => checkedChanges.Add(change.IsChecked);
+        model.PropertyChanged += (_, change) =>
+        {
+            if (change.PropertyName == nameof(model.Value)) modelWrites.Add(model.Value);
+        };
+
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(target), Is.True);
+        void PressSpace()
+        {
+            coordinator.SpacePressed(isRepeat: false);
+            coordinator.SpaceReleased();
+        }
+
+        PressSpace();
+        Assert.That(target.CheckState, Is.EqualTo(CheckBoxCheckState.Unchecked));
+        Assert.That((model.Value, model.SetCount), Is.EqualTo((false, 2)));
+        PressSpace();
+        Assert.That(target.CheckState, Is.EqualTo(CheckBoxCheckState.Checked));
+        Assert.That((model.Value, model.SetCount), Is.EqualTo((true, 3)));
+        PressSpace();
+        Assert.That(target.CheckState, Is.EqualTo(CheckBoxCheckState.Indeterminate));
+        Assert.That((model.Value, model.SetCount), Is.EqualTo((true, 3)),
+            "Checked to mixed changes exact state without changing the Boolean model value.");
+        Assert.That(stateChanges, Is.EqualTo(3));
+        Assert.That(checkedChanges, Is.EqualTo(new[] { false, true }));
+        Assert.That(modelWrites, Is.EqualTo(new[] { false, true }));
+
+        model.Value = false;
+        Assert.That(target.CheckState, Is.EqualTo(CheckBoxCheckState.Unchecked));
+        model.Value = true;
+        Assert.That(target.CheckState, Is.EqualTo(CheckBoxCheckState.Checked));
+        Assert.That(model.SetCount, Is.EqualTo(5));
+        Assert.That(stateChanges, Is.EqualTo(5));
+        Assert.That(checkedChanges, Is.EqualTo(new[] { false, true, false, true }));
+        Assert.That(modelWrites, Is.EqualTo(new[] { false, true, false, true }));
+    }
+
+    [Test]
+    public void One_way_boolean_refresh_preserves_mixed_and_space_never_writes_the_model()
+    {
+        var model = new BoolModel(true);
+        var target = new CheckBox { ThreeState = true, CheckState = CheckBoxCheckState.Indeterminate };
+        using var coordinator = new ControlCoordinator(
+            [new ControlPlacement(target, new LogicalBounds(0, 0, 40, 20))], target, static () => { });
+        using IDisposable binding = UiBinding.BindOneWay(target, model, nameof(model.Value), source => source.Value,
+            (checkBox, value) => { if (checkBox.IsChecked != value) checkBox.IsChecked = value; });
+        List<CheckBoxCheckState> stateChanges = [];
+        List<bool> checkedChanges = [];
+        target.CheckStateChanged += (_, change) => stateChanges.Add(change.CheckState);
+        target.CheckedChanged += (_, change) => checkedChanges.Add(change.IsChecked);
+
+        Assert.That(target.CheckState, Is.EqualTo(CheckBoxCheckState.Indeterminate));
+        model.Value = true;
+        Assert.That(target.CheckState, Is.EqualTo(CheckBoxCheckState.Indeterminate));
+        Assert.That(stateChanges, Is.Empty);
+
+        model.Value = false;
+        Assert.That(target.CheckState, Is.EqualTo(CheckBoxCheckState.Unchecked));
+        model.Value = true;
+        Assert.That(target.CheckState, Is.EqualTo(CheckBoxCheckState.Checked));
+
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(target), Is.True);
+        void PressSpace()
+        {
+            coordinator.SpacePressed(isRepeat: false);
+            coordinator.SpaceReleased();
+        }
+
+        PressSpace();
+        Assert.That(target.CheckState, Is.EqualTo(CheckBoxCheckState.Indeterminate));
+        PressSpace();
+        Assert.That(target.CheckState, Is.EqualTo(CheckBoxCheckState.Unchecked));
+        Assert.That(model.SetCount, Is.EqualTo(3), "A one-way control edit must not write the model.");
+        Assert.That(stateChanges, Is.EqualTo(new[]
+        {
+            CheckBoxCheckState.Unchecked, CheckBoxCheckState.Checked,
+            CheckBoxCheckState.Indeterminate, CheckBoxCheckState.Unchecked
+        }));
+        Assert.That(checkedChanges, Is.EqualTo(new[] { false, true, false }));
+    }
+
+    [Test]
     public void Binding_rejects_a_second_live_binding_on_the_same_target()
     {
         var first = new TextModel("first"); var second = new TextModel("second"); var target = new TextBox();

@@ -629,6 +629,28 @@ internal sealed class ManagedGubbTestSessionCoverageTests
     }
 
     [Test]
+    public async Task ControlStateRejectsCheckboxOnlyMixedFieldOnOtherKindsAndAcceptsOlderCheckboxReply()
+    {
+        var invalid = new ScriptedSession(ValueControlObservation("RadioButton", enabled: true, focused: false,
+            new TestingControlValue("RadioButton") { IsChecked = false, IsIndeterminate = false }));
+        InvalidDataException? error = await Assert.ThrowsAsync<InvalidDataException>(async () =>
+            await new GubbTestWindow(invalid).ById("target").ReadStateAsync(NoCancellation));
+        Assert.That(error!.Message, Does.Contain("invalid typed value state"));
+        Assert.That(invalid.Requests.Single().ControlStateProtocol, Is.EqualTo(TestingProtocol.ControlStateProtocolName));
+        Assert.That(invalid.Steps().Single().AttemptedInputEvents, Is.Zero);
+
+        var olderCheckbox = new ScriptedSession(ValueControlObservation("CheckBox", enabled: true, focused: false,
+            new TestingControlValue("CheckBox") { IsChecked = true }));
+        GubbTestControlState state = await new GubbTestWindow(olderCheckbox).ById("target")
+            .ReadStateAsync(NoCancellation);
+        Assert.That(state.Value?.IsChecked, Is.True);
+        Assert.That(state.Value?.IsIndeterminate, Is.Null);
+        Assert.That(olderCheckbox.Requests.Single().ControlStateProtocol, Is.EqualTo(TestingProtocol.ControlStateProtocolName));
+        Assert.That(olderCheckbox.Steps().Single().AttemptedInputEvents, Is.Zero);
+        olderCheckbox.VerifyScriptComplete();
+    }
+
+    [Test]
     public async Task ControlStateWaitHandlesAppearanceWithoutInputAndRejectsUnrequestedMissing()
     {
         var session = new ScriptedSession(
