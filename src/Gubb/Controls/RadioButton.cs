@@ -491,12 +491,6 @@ public class RadioButton : Control
         if (previous && !current) EndCurrentInputPress();
     }
 
-    internal void SetPressed(bool pressed)
-    {
-        VerifyOwnerThread();
-        SetInputPressAppearance(pressed);
-    }
-
     internal void SelectFromInput()
     {
         VerifyOwnerThread();
@@ -542,7 +536,7 @@ public class RadioButton : Control
     internal override void OnDetaching()
     {
         EndCurrentInputPress();
-        SetPressed(false);
+        SetInputPressAppearance(false);
     }
 
     private void BeginRetirement()

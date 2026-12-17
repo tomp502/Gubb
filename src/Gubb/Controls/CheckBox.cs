@@ -169,12 +169,6 @@ public class CheckBox : Control
         if (previous && !current) EndCurrentInputPress();
     }
 
-    internal void SetPressed(bool pressed)
-    {
-        VerifyOwnerThread();
-        SetInputPressAppearance(pressed);
-    }
-
     internal override ContentMeasurement MeasureContent(ContentMeasurementContext context, double availableWidth)
     {
         VerifyOwnerThread();
@@ -241,7 +235,7 @@ public class CheckBox : Control
     internal override void OnDetaching()
     {
         EndCurrentInputPress();
-        SetPressed(false);
+        SetInputPressAppearance(false);
     }
 
     internal override void ReleaseOwnedResources()

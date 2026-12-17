@@ -889,11 +889,8 @@ public class Button : Control
         _ownedButtonPressIdentity != identity || _ownedButtonPressOwner is { } owner &&
         _ownedButtonPressReceipt is { } receipt && owner.IsOwnedButtonPressCurrent(this, identity, receipt);
 
-    internal override void ClearInputPressAppearance(ControlCoordinator? root)
-    {
-        if (root is null) SetInputPressAppearance(false);
-        else root.RunInputStateMutation(() => SetInputPressAppearance(false));
-    }
+    internal override void ClearInputPressAppearance(ControlCoordinator root) =>
+        root.RunInputStateMutation(() => SetInputPressAppearance(false));
 
     internal override bool CanContinueInputPress(long identity, InputPressRootStamp expected, InputPressRootStamp current) =>
         _ownedButtonPressIdentity != identity || IsOwnedButtonPressCurrent(identity);
