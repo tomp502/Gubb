@@ -541,6 +541,209 @@ public sealed class CompiledUiFactoryRollbackCoverageTests
         Assert.That(rejectedGrid.DisposeCount, Is.EqualTo(1));
     }
 
+    [TestCase(false, false, false)]
+    [TestCase(false, false, true)]
+    [TestCase(false, true, false)]
+    [TestCase(false, true, true)]
+    [TestCase(true, false, false)]
+    [TestCase(true, false, true)]
+    [TestCase(true, true, false)]
+    [TestCase(true, true, true)]
+    public void DatePicker_factory_must_return_the_requested_mode_and_authored_date(
+        bool requestedMasked, bool returnedMasked, bool addScrollPanel)
+    {
+        DateOnly authoredDate = new(2026, 11, 23);
+        TrackingDatePicker? returnedPicker = null;
+        TrackingScrollPanel? earlierPanel = null;
+        CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault()
+            .UseControlFactory<TrackingDatePicker>("datepicker", construction =>
+            {
+                CompiledControlConstructionData.DatePicker data =
+                    construction.GetData<CompiledControlConstructionData.DatePicker>();
+                Assert.That(data.SelectedDate, Is.EqualTo(authoredDate));
+                Assert.That(data.Masked, Is.EqualTo(requestedMasked));
+                Assert.That(construction.Kind, Is.EqualTo("datepicker"));
+                Assert.That(construction.Id, Is.EqualTo("factory-picker"));
+                return returnedPicker = new TrackingDatePicker(data.SelectedDate,
+                    returnedMasked ? PickerInputMode.Masked : PickerInputMode.Standard);
+            });
+        if (addScrollPanel)
+            registry.UseControlFactory<TrackingScrollPanel>("scrollpanel", construction =>
+            {
+                Assert.That(construction.Id, Is.EqualTo("earlier-panel"));
+                return earlierPanel = new TrackingScrollPanel(80);
+            });
+
+        CompiledUiDescription description = PickerFactoryDescription("datepicker", requestedMasked, addScrollPanel,
+            authoredDate: authoredDate);
+
+        if (requestedMasked == returnedMasked)
+        {
+            using PreparedUi prepared = CompiledUiLoader.Prepare(description, registry: registry);
+            Assert.That(returnedPicker, Is.Not.Null);
+            Assert.That(returnedPicker!.IsMasked, Is.EqualTo(requestedMasked));
+            Assert.That(returnedPicker.SelectedDate, Is.EqualTo(authoredDate));
+            Assert.That(returnedPicker.Id, Is.EqualTo("factory-picker"));
+            Assert.That(returnedPicker.DisposeCount, Is.Zero);
+            Assert.That(prepared.Instance.Find<TrackingDatePicker>("factory-picker"), Is.SameAs(returnedPicker));
+            prepared.Dispose();
+            Assert.That(returnedPicker.DisposeCount, Is.EqualTo(1));
+        }
+        else
+        {
+            InvalidOperationException error = Assert.Throws<InvalidOperationException>(
+                () => CompiledUiLoader.Prepare(description, registry: registry))!;
+            Assert.That(error.Message, Is.EqualTo("The reserved 'datepicker' kind must preserve its compiled picker mode."));
+            Assert.That(returnedPicker, Is.Not.Null);
+            Assert.That(returnedPicker!.IsDisposed, Is.True);
+            Assert.That(returnedPicker.DisposeCount, Is.EqualTo(1));
+        }
+
+        if (addScrollPanel)
+        {
+            Assert.That(earlierPanel, Is.Not.Null);
+            if (requestedMasked == returnedMasked)
+            {
+                Assert.That(earlierPanel!.IsDisposed, Is.True);
+                Assert.That(earlierPanel.DisposeCount, Is.EqualTo(1));
+            }
+            else
+            {
+                Assert.That(earlierPanel!.IsDisposed, Is.False,
+                    "A failed picker load keeps the earlier captured ScrollPanel available to its owner.");
+                Assert.That(earlierPanel.DisposeCount, Is.Zero);
+                earlierPanel.Dispose();
+                Assert.That(earlierPanel.DisposeCount, Is.EqualTo(1));
+            }
+        }
+    }
+
+    [TestCase(false, false, false)]
+    [TestCase(false, false, true)]
+    [TestCase(false, true, false)]
+    [TestCase(false, true, true)]
+    [TestCase(true, false, false)]
+    [TestCase(true, false, true)]
+    [TestCase(true, true, false)]
+    [TestCase(true, true, true)]
+    public void TimePicker_factory_must_return_the_requested_mode_and_authored_time(
+        bool requestedMasked, bool returnedMasked, bool addScrollPanel)
+    {
+        TimeOnly authoredTime = new(13, 14, 15);
+        TrackingTimePicker? returnedPicker = null;
+        TrackingScrollPanel? earlierPanel = null;
+        CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault()
+            .UseControlFactory<TrackingTimePicker>("timepicker", construction =>
+            {
+                CompiledControlConstructionData.TimePicker data =
+                    construction.GetData<CompiledControlConstructionData.TimePicker>();
+                Assert.That(data.SelectedTime, Is.EqualTo(authoredTime));
+                Assert.That(data.Masked, Is.EqualTo(requestedMasked));
+                Assert.That(construction.Kind, Is.EqualTo("timepicker"));
+                Assert.That(construction.Id, Is.EqualTo("factory-picker"));
+                TimeOnly factoryInitialTime = returnedMasked ? data.SelectedTime : TimeOnly.MinValue;
+                return returnedPicker = new TrackingTimePicker(factoryInitialTime,
+                    returnedMasked ? PickerInputMode.Masked : PickerInputMode.Standard);
+            });
+        if (addScrollPanel)
+            registry.UseControlFactory<TrackingScrollPanel>("scrollpanel", construction =>
+            {
+                Assert.That(construction.Id, Is.EqualTo("earlier-panel"));
+                return earlierPanel = new TrackingScrollPanel(80);
+            });
+
+        CompiledUiDescription description = PickerFactoryDescription("timepicker", requestedMasked, addScrollPanel,
+            authoredTime: authoredTime);
+
+        if (requestedMasked == returnedMasked)
+        {
+            using PreparedUi prepared = CompiledUiLoader.Prepare(description, registry: registry);
+            Assert.That(returnedPicker, Is.Not.Null);
+            Assert.That(returnedPicker!.IsMasked, Is.EqualTo(requestedMasked));
+            Assert.That(returnedPicker.SelectedTime, Is.EqualTo(authoredTime));
+            Assert.That(returnedPicker.Id, Is.EqualTo("factory-picker"));
+            Assert.That(returnedPicker.DisposeCount, Is.Zero);
+            Assert.That(prepared.Instance.Find<TrackingTimePicker>("factory-picker"), Is.SameAs(returnedPicker));
+            prepared.Dispose();
+            Assert.That(returnedPicker.DisposeCount, Is.EqualTo(1));
+        }
+        else
+        {
+            InvalidOperationException error = Assert.Throws<InvalidOperationException>(
+                () => CompiledUiLoader.Prepare(description, registry: registry))!;
+            Assert.That(error.Message, Is.EqualTo("The reserved 'timepicker' kind must preserve its requested picker mode."));
+            Assert.That(returnedPicker, Is.Not.Null);
+            Assert.That(returnedPicker!.IsDisposed, Is.True);
+            Assert.That(returnedPicker.DisposeCount, Is.EqualTo(1));
+        }
+
+        if (addScrollPanel)
+        {
+            Assert.That(earlierPanel, Is.Not.Null);
+            if (requestedMasked == returnedMasked)
+            {
+                Assert.That(earlierPanel!.IsDisposed, Is.True);
+                Assert.That(earlierPanel.DisposeCount, Is.EqualTo(1));
+            }
+            else
+            {
+                Assert.That(earlierPanel!.IsDisposed, Is.False,
+                    "A failed picker load keeps the earlier captured ScrollPanel available to its owner.");
+                Assert.That(earlierPanel.DisposeCount, Is.Zero);
+                earlierPanel.Dispose();
+                Assert.That(earlierPanel.DisposeCount, Is.EqualTo(1));
+            }
+        }
+    }
+
+    [Test]
+    public void DatePicker_factory_rejection_preserves_a_foreign_child_and_its_owner()
+    {
+        var picker = new TrackingDatePicker(new DateOnly(2026, 11, 23), PickerInputMode.Masked);
+        var foreignChild = new UiElement();
+        picker.AddChild(foreignChild);
+        CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault()
+            .UseControlFactory<TrackingDatePicker>("datepicker", _ => picker);
+
+        InvalidOperationException error = Assert.Throws<InvalidOperationException>(() =>
+            CompiledUiLoader.Prepare(PickerFactoryDescription("datepicker", requestedMasked: false,
+                addScrollPanel: false, authoredDate: new DateOnly(2026, 11, 23)), registry: registry))!;
+
+        Assert.That(error.Message, Is.EqualTo("The reserved 'datepicker' kind must preserve its compiled picker mode."));
+        Assert.That(picker.IsDisposed, Is.False);
+        Assert.That(picker.DisposeCount, Is.Zero);
+        Assert.That(foreignChild.IsDisposed, Is.False);
+        Assert.That(foreignChild.Parent, Is.SameAs(picker));
+        picker.Dispose();
+        Assert.That(picker.DisposeCount, Is.EqualTo(1));
+        Assert.That(foreignChild.IsDisposed, Is.True);
+    }
+
+    private static CompiledUiDescription PickerFactoryDescription(string kind, bool requestedMasked,
+        bool addScrollPanel, DateOnly? authoredDate = null, TimeOnly? authoredTime = null)
+    {
+        var rootChildren = new List<CompiledContent>();
+        var nodes = new List<CompiledNodeDefinition> { new("element") };
+        if (addScrollPanel)
+        {
+            rootChildren.Add(CompiledContent.Child(nodes.Count));
+            nodes.Add(new CompiledNodeDefinition("scrollpanel", id: "earlier-panel", tag: "div",
+                properties: [new CompiledPropertyValue("viewport-height", CompiledValue.From(80d))]));
+        }
+        rootChildren.Add(CompiledContent.Child(nodes.Count));
+        var properties = new List<CompiledPropertyValue>
+        {
+            kind == "datepicker"
+                ? new CompiledPropertyValue("selected-date", CompiledValue.From(authoredDate!.Value.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)))
+                : new CompiledPropertyValue("selected-time", CompiledValue.From(authoredTime!.Value.ToString("HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture)))
+        };
+        if (requestedMasked)
+            properties.Add(new CompiledPropertyValue("picker-mode", CompiledValue.From("masked")));
+        nodes.Add(new CompiledNodeDefinition(kind, id: "factory-picker", tag: "div", properties: properties));
+        nodes[0] = new CompiledNodeDefinition("element", content: rootChildren);
+        return new CompiledUiDescription(nodes);
+    }
+
     private static CompiledUiDescription PropertyGridFactoryDescription(bool addScrollPanel, string expectedValue)
     {
         var children = addScrollPanel
@@ -584,6 +787,28 @@ public sealed class CompiledUiFactoryRollbackCoverageTests
         internal int DisposeCount { get; private set; }
 
         internal TrackingDataGrid(IEnumerable<DataGridColumn> columns, IEnumerable<IReadOnlyList<string>> rows) : base(columns, rows)
+        {
+            _disposeRegistration = RegisterBeforeDisposeCallback(() => DisposeCount++);
+        }
+    }
+
+    private sealed class TrackingDatePicker : DatePicker
+    {
+        private readonly IDisposable _disposeRegistration;
+        internal int DisposeCount { get; private set; }
+
+        internal TrackingDatePicker(DateOnly date, PickerInputMode mode) : base(date, mode)
+        {
+            _disposeRegistration = RegisterBeforeDisposeCallback(() => DisposeCount++);
+        }
+    }
+
+    private sealed class TrackingTimePicker : TimePicker
+    {
+        private readonly IDisposable _disposeRegistration;
+        internal int DisposeCount { get; private set; }
+
+        internal TrackingTimePicker(TimeOnly time, PickerInputMode mode) : base(time, mode)
         {
             _disposeRegistration = RegisterBeforeDisposeCallback(() => DisposeCount++);
         }
