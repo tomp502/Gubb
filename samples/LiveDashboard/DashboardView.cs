@@ -2,7 +2,6 @@ using System.Reflection;
 using Gubb.Compilation;
 using Gubb.Controls;
 using Gubb.Drawing;
-using Gubb.Hosting.Vulkan;
 using Gubb.Layout;
 using Gubb.Styling;
 using Gubb.Themes;
@@ -65,8 +64,8 @@ internal sealed class DashboardView : IDisposable
 
             UiElement markerSlot = ui.Find<UiElement>("motion-marker-slot")
                 ?? throw new InvalidOperationException("The authored dashboard motion marker slot is missing.");
-            _marker.Control.Id = "motion-marker";
-            ReplaceSlot(markerSlot, _marker.Control);
+            _marker.Id = "motion-marker";
+            ReplaceSlot(markerSlot, _marker);
 
             UiElement tableSlot = ui.Find<UiElement>("price-table-slot")
                 ?? throw new InvalidOperationException("The authored dashboard price table slot is missing.");
@@ -81,7 +80,7 @@ internal sealed class DashboardView : IDisposable
                 try { prepared?.Dispose(); }
                 finally
                 {
-                    _marker.Control.Dispose();
+                    _marker.Dispose();
                     _table.Root.Dispose();
                 }
             }

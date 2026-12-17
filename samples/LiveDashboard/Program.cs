@@ -18,8 +18,14 @@ internal static class Program
     private static readonly TimeSpan MaxInboxWorkPerWake = TimeSpan.FromMilliseconds(4);
 
     [STAThread]
-    private static int Main()
+    private static int Main(string[] args)
     {
+        if (!TryGetRenderer(args, out bool useGdi))
+        {
+            Console.Error.WriteLine("Usage: Gubb.LiveDashboard [--renderer gdi|vulkan]");
+            return 2;
+        }
+        string rendererName = useGdi ? "Win32 GDI" : "Vulkan automatic (device name unavailable)";
         DashboardView? view = null;
         PriceFlashes? flashes = null;
         QuietPriceFeed? quiet = null;
@@ -46,7 +52,8 @@ internal static class Program
         {
             view = new DashboardView(showTimingMonitorControls);
             view.SetRows(PriceSimulation.CreateRows(24));
-            context = Win32Hosting.CreateContext(VulkanHosting.CreateRendering(), new UiContextOptions());
+            context = Win32Hosting.CreateContext(useGdi ? Win32Hosting.CreateGdiRendering() : VulkanHosting.CreateRendering(),
+                new UiContextOptions());
             UiWindow window = context.OpenWindow(UiContent.Automatic(view.Root),
                 new UiWindowOptions($"Live dashboard · {ShortBuildId()}", 960, 600, Frame: UiFrameMode.GubbDrawn)
                 { ShowTimingDiagnostics = showTimingDiagnostics });
@@ -138,7 +145,8 @@ internal static class Program
                 view.SetRows(PriceSimulation.CreateRows(rowCount));
                 mainStatus = $"Running {rowCount} × 3 cells at {(scenario == DashboardCase.Burst ? $"{requestedRate}/s + burst" : $"{requestedRate}/s")} for 30 seconds";
                 runStatus = mainStatus;
-                var next = new RunSession(scenario, updateMode, scriptedBenchmarkEnabled, view, posts, priceFlashes, window, (status, receipt) =>
+                var next = new RunSession(scenario, updateMode, scriptedBenchmarkEnabled, view, posts, priceFlashes,
+                    window, rendererName, (status, receipt) =>
                 {
                     runStatus = status;
                     mainStatus = "Ready · quiet feed active";
@@ -262,8 +270,17 @@ internal static class Program
         return id.Length > 8 ? id[..8] : id;
     }
 
+    private static bool TryGetRenderer(string[] args, out bool useGdi)
+    {
+        useGdi = false;
+        if (args.Length == 0) return true;
+        if (args is ["--renderer", "gdi"]) { useGdi = true; return true; }
+        return args is ["--renderer", "vulkan"];
+    }
+
     private sealed class RunSession(DashboardCase scenario, BenchmarkUpdateMode mode, bool scriptedBenchmarkEnabled,
-        DashboardView view, UiPostHandle posts, PriceFlashes flashes, UiWindow window, Action<string, string> completed)
+        DashboardView view, UiPostHandle posts, PriceFlashes flashes, UiWindow window, string renderer,
+        Action<string, string> completed)
     {
         private readonly CancellationTokenSource _cancellation = new();
         private readonly ManualResetEvent _producerStop = new(false);
@@ -759,7 +776,7 @@ internal static class Program
             Volatile.Write(ref _queueDrainState, queueDrained ? 1 : 2);
             UiFrameCaptureSummary? frameSummary = _frameCapture?.Stop();
             CaptureToggleState();
-            string summary = CreateSummary(Environment.MachineName, "Vulkan automatic (device name unavailable)", frameSummary);
+            string summary = CreateSummary(Environment.MachineName, frameSummary);
             string status = $"{ReasonText()} · generated {Generated}, accepted {Accepted}, applied {Applied}, update-post rejects {HostRejected}, inbox-wake rejects {Volatile.Read(ref _inboxWakeRejected)}, app-cap stops {AppCapStops}";
             view.SetStatus(status);
             Console.WriteLine(summary);
@@ -768,7 +785,7 @@ internal static class Program
             completed(status, summary);
         }
 
-        private string CreateSummary(string machine, string renderer, UiFrameCaptureSummary? frameSummary = null)
+        private string CreateSummary(string machine, UiFrameCaptureSummary? frameSummary = null)
         {
             double[] samples;
             lock (_sampleGate) samples = _latencies.ToArray();
@@ -867,7 +884,7 @@ internal static class Program
 
         internal string CreateCloseReceipt(string machine)
         {
-            string summary = CreateSummary(machine, "Vulkan automatic (device name unavailable)", _frameCapture?.Summary);
+            string summary = CreateSummary(machine, _frameCapture?.Summary);
             string receipt = $"Close receipt · accepted/applied {Accepted}/{Applied}\n{summary}";
             if (Volatile.Read(ref _summaryPublished) == 0)
                 Console.WriteLine(summary);

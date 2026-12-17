@@ -2490,16 +2490,18 @@ internal sealed class ControlCoordinator : IDisposable
         return IsMenuInputStateCurrent(completed);
     }
 
-    internal ControlFrame Capture() => CaptureCore(presentationCapture: false);
+    internal ControlFrame Capture() => CaptureCore(presentationCapture: false, paintTimestamp: null);
 
-    internal ControlFrame CaptureForPresentation() => CaptureCore(presentationCapture: true);
+    internal ControlFrame CaptureForPresentation(long? paintTimestamp = null) =>
+        CaptureCore(presentationCapture: true, paintTimestamp: paintTimestamp ?? System.Diagnostics.Stopwatch.GetTimestamp());
 
-    private ControlFrame CaptureCore(bool presentationCapture)
+    private ControlFrame CaptureCore(bool presentationCapture, long? paintTimestamp)
     {
         using var trace = UiBenchmarkTrace.Begin(_traceIdentity, "control.capture");
         VerifyOwnerThread();
         ThrowIfDisposed();
         EnsureCurrent();
+        bool requestsNextFrame = false;
         if (!_usesBlockLayout)
         {
             long legacyRevision = _modelRevision;
@@ -2528,7 +2530,16 @@ internal sealed class ControlCoordinator : IDisposable
                         {
                             CustomContentDrawingCapture extension = placement.Control.CaptureContentDrawing(contentBounds,
                                 _prepareTextBox, focused, placement.Control.IsPressedForContentDrawing,
-                                ControlEnabledState.IsEnabled(placement.Control));
+                                ControlEnabledState.IsEnabled(placement.Control),
+                                presentationCapture ? paintTimestamp : null);
+                            if (presentationCapture && extension.RequestsNextFrame &&
+                                ControlEnabledState.IsEnabled(placement.Control))
+                            {
+                                LogicalBounds drawableBounds = placement.Bounds.Intersect(placement.Clip);
+                                if (_hasHostViewport) drawableBounds = drawableBounds.Intersect(_viewport);
+                                if (drawableBounds.Width > 0 && drawableBounds.Height > 0)
+                                    requestsNextFrame = true;
+                            }
                             drawing = CaptureExtensionDrawingSequence(extension,
                                 placement.Control is CustomControl ? null : () => placement.Control.CaptureDrawing(captureContext));
                         }
@@ -2551,7 +2562,9 @@ internal sealed class ControlCoordinator : IDisposable
                         new CapturedBorderEdge(0, null), new CapturedBorderEdge(0, null),
                         BackgroundImage: GetEffective(_root, StyleProperties.BackgroundImage)),
                     false, surfaceBounds);
-                return new ControlFrame(legacy, [surface, .. legacy], _visualSerial, GetCaretDamageCandidate(), _presentationTransitions.HasActiveTransitions);
+                return new ControlFrame(legacy, [surface, .. legacy], _visualSerial,
+                    requestsNextFrame ? null : GetCaretDamageCandidate(),
+                    _presentationTransitions.HasActiveTransitions, requestsNextFrame);
             }
             catch (Exception captureError)
             {
@@ -2578,7 +2591,8 @@ internal sealed class ControlCoordinator : IDisposable
                     _pointerInside, _pointerX, _pointerY) is { } cue) drawOrder.Add(cue);
             if (_modelRevision != revision) throw new InvalidOperationException("The UI tree changed during drawing capture; retry the paint.");
             return ControlFrame.FromOwnedLists(capturedControls, drawOrder, _visualSerial,
-                GetCaretDamageCandidate(), _presentationTransitions.HasActiveTransitions);
+                requestsNextFrame ? null : GetCaretDamageCandidate(),
+                _presentationTransitions.HasActiveTransitions, requestsNextFrame);
         }
         catch (Exception captureError)
         {
@@ -2727,8 +2741,11 @@ internal sealed class ControlCoordinator : IDisposable
                 CustomContentDrawingCapture? extension = hasCustomDrawing
                     ? element.CaptureContentDrawing(new LogicalBounds(0, 0, contentBounds.Width, contentBounds.Height),
                         _prepareTextBox, focused, control.IsPressedForContentDrawing,
-                        ControlEnabledState.IsEnabled(control))
+                        ControlEnabledState.IsEnabled(control), presentationCapture ? paintTimestamp : null)
                     : null;
+                if (presentationCapture && extension is { RequestsNextFrame: true } &&
+                    ControlEnabledState.IsEnabled(control) && hasPaintIntersection)
+                    requestsNextFrame = true;
                 ControlDrawing? capturedBase = null;
                 if (extension is not null)
                 {
@@ -2775,7 +2792,11 @@ internal sealed class ControlCoordinator : IDisposable
                 CustomContentDrawingCapture extension = element.CaptureContentDrawing(
                     new LogicalBounds(0, 0, contentBounds.Width, contentBounds.Height), _prepareTextBox,
                     hasFocus: element.IsFocused, isPressed: element.IsPressedForContentDrawing,
-                    isEnabled: ControlEnabledState.IsEnabled(element));
+                    isEnabled: ControlEnabledState.IsEnabled(element),
+                    paintTimestamp: presentationCapture ? paintTimestamp : null);
+                if (presentationCapture && extension.RequestsNextFrame &&
+                    ControlEnabledState.IsEnabled(element) && hasPaintIntersection)
+                    requestsNextFrame = true;
                 ControlDrawing? ignoredBase = null;
                 AppendExtensionDrawing(extension, element, box, contentBounds, clip,
                     roundedClip: null, control: null, baseContext: default,

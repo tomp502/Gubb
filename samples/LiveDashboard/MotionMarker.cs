@@ -1,48 +1,47 @@
 using System.Diagnostics;
 using Gubb.Controls;
-using Gubb.Hosting.Vulkan;
+using Gubb.Drawing;
 using Gubb.Layout;
-using Silk.NET.Vulkan;
 
 namespace Gubb.LiveDashboard;
 
-internal sealed class MotionMarker
+internal sealed class MotionMarker : CustomControl
 {
-    private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private long _motionStartedAt;
     private double _frozenPhase;
-    internal HostedVulkanControl Control { get; }
+    private bool _enabled;
+
     internal bool Enabled
     {
-        get => Control.ContinuousRendering;
+        get => _enabled;
         set
         {
-            if (Control.ContinuousRendering == value) return;
-            if (!value) _frozenPhase = Phase();
-            Control.ContinuousRendering = value;
-            Control.RequestRedraw();
+            if (_enabled == value) return;
+            long now = Stopwatch.GetTimestamp();
+            if (value)
+                _motionStartedAt = now;
+            else
+                _frozenPhase = PhaseAt(now);
+            _enabled = value;
+            InvalidatePaint();
         }
     }
-    internal MotionMarker()
+
+    protected override CustomContentMeasurement MeasureIntrinsicContent(CustomControlMeasureInput input) =>
+        new(0, 0, 0);
+
+    protected override void BuildContentDrawing(CustomControlPaintInput input, CustomDrawingBuilder drawing)
     {
-        Control = new HostedVulkanControl(_ => { }, Draw, _ => { }) { ContinuousRendering = true };
+        double phase = _enabled ? PhaseAt(input.PaintTimestamp) : _frozenPhase;
+        int runway = Math.Min(120, Math.Max(0, (int)input.ContentBounds.Width - 10));
+        double left = phase * runway;
+        drawing.FillRectangle(new LogicalBounds(left, 4, 8, 8), new RgbColor(5, 122, 209));
+        if (_enabled) drawing.RequestNextFrame();
     }
-    private unsafe void Draw(VulkanDrawContext context)
+
+    private double PhaseAt(long timestamp)
     {
-        Rect2D clip = context.Scissor;
-        Viewport viewport = context.Viewport;
-        if (clip.Extent.Width == 0 || clip.Extent.Height == 0 || viewport.Width <= 0 || viewport.Height <= 0) return;
-        double phase = Phase();
-        int runway = Math.Min(120, Math.Max(0, (int)viewport.Width - 10));
-        int localX = (int)Math.Round(phase * runway);
-        int left = Math.Max(clip.Offset.X, (int)viewport.X + localX);
-        int top = Math.Max(clip.Offset.Y, (int)viewport.Y + 4);
-        int right = Math.Min(clip.Offset.X + (int)clip.Extent.Width, (int)viewport.X + localX + 8);
-        int bottom = Math.Min(clip.Offset.Y + (int)clip.Extent.Height, (int)viewport.Y + 12);
-        if (right <= left || bottom <= top) return;
-        var attachment = new ClearAttachment { AspectMask = ImageAspectFlags.ColorBit, ColorAttachment = 0,
-            ClearValue = new ClearValue { Color = new ClearColorValue { Float32_0 = 0.02f, Float32_1 = 0.48f, Float32_2 = 0.82f, Float32_3 = 1 } } };
-        var rect = new ClearRect { Rect = new Rect2D(new Offset2D(left, top), new Extent2D((uint)(right-left), (uint)(bottom-top))), BaseArrayLayer = 0, LayerCount = 1 };
-        context.Resources.Api.CmdClearAttachments(context.CommandBuffer, 1, in attachment, 1, in rect);
+        if (_motionStartedAt == 0) return _frozenPhase;
+        return (_frozenPhase + Stopwatch.GetElapsedTime(_motionStartedAt, timestamp).TotalSeconds / 2) % 1;
     }
-    private double Phase() => Control.ContinuousRendering ? (_clock.Elapsed.TotalSeconds % 2) / 2 : _frozenPhase;
 }

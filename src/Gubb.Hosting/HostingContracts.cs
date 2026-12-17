@@ -2206,6 +2206,7 @@ public sealed partial class UiWindow : IDisposable
     private long _pendingAuthoredAutofocusAttachment;
     private bool _authoredAutofocusSuppressed;
     private IUiNativeWindow? _native;
+    private bool _customDrawingNextFrameDemand;
     private Action? _nativeClosing;
     private EventHandler<CancelEventArgs>? _closeRequested;
     private EventHandler? _closing, _closed, _geometryChanged, _undoRequested, _redoRequested;
@@ -2707,9 +2708,19 @@ public sealed partial class UiWindow : IDisposable
                 IsCurrentDeferredStatePaint(deferred, paintTarget))
                 deferred = null;
         }
-        catch (Exception error) { failure = error; }
+        catch (Exception error)
+        {
+            failure = error;
+        }
         try { RestoreDeferredStatePaint(deferred); }
         catch (Exception error) { failure = Combine(failure, error); }
+        if (_customDrawingNextFrameDemand &&
+            (failure is not null || outcome is UiPaintOutcome.Skipped or UiPaintOutcome.Terminal))
+        {
+            _customDrawingNextFrameDemand = false;
+            try { UpdateContinuousRendering(); }
+            catch (Exception error) { failure = Combine(failure, error); }
+        }
         if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
         return outcome;
     }
@@ -2778,8 +2789,10 @@ public sealed partial class UiWindow : IDisposable
         }
         AdvanceMiddleClickTextAutoScroll(Stopwatch.GetTimestamp());
         UiGeometrySnapshot renderGeometry = _geometry ?? freshGeometry;
+        ControlCoordinator presentationCoordinator = _coordinator!;
         long dragSession = _dragDrop.SessionId;
-        using ICapturedDrawingFrame frame = CaptureWindowContentFrame(renderGeometry, transitionTimestamp);
+        using ICapturedDrawingFrame frame = CaptureWindowContentFrame(renderGeometry, transitionTimestamp,
+            out bool requestsNextFrame, out long capturedVisualSerial);
         if (_state != UiWindowState.Open || _context.IsRetained || !ReferenceEquals(renderGeometry, _geometry))
             return AbortedPaintOutcome();
         ToolTipOverlayCapture? toolTipCapture = null;
@@ -2856,6 +2869,7 @@ public sealed partial class UiWindow : IDisposable
                 catch (Exception error)
                 {
                     if (captureThisDraw) frameCapture!.ThrowDraw();
+                    _customDrawingNextFrameDemand = false;
                     try { _native?.SetContinuousRendering(false); }
                     catch (Exception stopError) { throw new AggregateException(error, stopError); }
                     throw;
@@ -2869,6 +2883,10 @@ public sealed partial class UiWindow : IDisposable
                     catch { frameCapture?.MarkRendererMetricsUnavailable(); }
                 }
             }
+            _customDrawingNextFrameDemand = drawn && requestsNextFrame && _state == UiWindowState.Open &&
+                !_context.IsRetained && ReferenceEquals(renderGeometry, _geometry) &&
+                ReferenceEquals(_coordinator, presentationCoordinator) &&
+                presentationCoordinator.VisualSerial == capturedVisualSerial;
             if (captureThisDraw && !frameCapture!.IsStopped)
             {
                 if (drawn && collectingRendererMetrics)
@@ -3620,6 +3638,7 @@ public sealed partial class UiWindow : IDisposable
             control is IUiContinuousRenderControl demand && demand.ContinuousRendering &&
             _coordinator?.IsDrawablePlacement(control) == true;
         bool enabled = _state == UiWindowState.Open && (_coordinator?.HasActiveTransitions == true || hostedControlDemand ||
+            _customDrawingNextFrameDemand ||
             HasDrawableStatusBarTransitionDemand() || HasMiddleClickTextAutoScrollDemand() || HasDrawableToolTipTransitionDemand());
         _native?.SetContinuousRendering(enabled);
     }

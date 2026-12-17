@@ -1745,7 +1745,8 @@ public class UiElement : UiNode
     }
 
     internal CustomContentDrawingCapture CaptureContentDrawing(LogicalBounds contentBounds,
-        TextBoxGeometryPreparer? prepareTextBox, bool hasFocus, bool isPressed, bool isEnabled)
+        TextBoxGeometryPreparer? prepareTextBox, bool hasFocus, bool isPressed, bool isEnabled,
+        long? paintTimestamp = null)
     {
         VerifyOwnerThread();
         if (this is CustomControl customControl) customControl.VerifyLeafForContent();
@@ -1753,7 +1754,8 @@ public class UiElement : UiNode
         CustomControlStyleSnapshot styles = CaptureExtensionStyles();
         var builder = new CustomDrawingBuilder(Environment.CurrentManagedThreadId, prepareTextBox, styles);
         var input = new CustomControlPaintInput(contentBounds, PaddingBounds(contentBounds, padding),
-            padding.Left, padding.Top, IsHovered, isPressed, hasFocus, isEnabled, styles);
+            padding.Left, padding.Top, IsHovered, isPressed, hasFocus, isEnabled, styles,
+            paintTimestamp ?? System.Diagnostics.Stopwatch.GetTimestamp());
         long attachment = AttachmentVersion, parentRevision = ParentLinkRevision;
         long childRevision = ChildStructureRevision, invalidationRevision = _extensionInvalidationRevision;
         UiElement? parent = Parent;
@@ -1762,7 +1764,8 @@ public class UiElement : UiNode
             BuildContentDrawing(input, builder);
             VerifyExtensionCallbackCurrent(attachment, parentRevision, childRevision, invalidationRevision, parent);
             if (this is CustomControl customControlAfterCallback) customControlAfterCallback.VerifyLeafForContent();
-            return new CustomContentDrawingCapture(padding, builder.Freeze());
+            bool requestsNextFrame = builder.RequestedNextFrame;
+            return new CustomContentDrawingCapture(padding, builder.Freeze(), requestsNextFrame);
         }
         finally { builder.Seal(); }
     }

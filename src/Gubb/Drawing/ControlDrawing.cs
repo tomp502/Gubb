@@ -1013,32 +1013,36 @@ internal sealed class ControlFrame : ICapturedDrawingFrame
     private readonly IReadOnlyList<CapturedControl> _drawOrder;
 
     internal ControlFrame(CapturedControl[] controls, long visualSerial = 0, CaretDamageCandidate? caretDamage = null,
-        bool hasActiveTransitions = false)
-        : this(controls, controls, visualSerial, caretDamage, hasActiveTransitions) { }
+        bool hasActiveTransitions = false, bool requestsNextFrame = false)
+        : this(controls, controls, visualSerial, caretDamage, hasActiveTransitions, requestsNextFrame) { }
     internal ControlFrame(CapturedControl[] controls, CapturedControl[] drawOrder, long visualSerial = 0,
-        CaretDamageCandidate? caretDamage = null, bool hasActiveTransitions = false)
+        CaretDamageCandidate? caretDamage = null, bool hasActiveTransitions = false,
+        bool requestsNextFrame = false)
         : this(Array.AsReadOnly(controls), ReferenceEquals(controls, drawOrder) ? null : Array.AsReadOnly(drawOrder),
-            visualSerial, caretDamage, hasActiveTransitions) { }
+            visualSerial, caretDamage, hasActiveTransitions, requestsNextFrame) { }
 
     private ControlFrame(IReadOnlyList<CapturedControl> controls, IReadOnlyList<CapturedControl>? drawOrder,
-        long visualSerial, CaretDamageCandidate? caretDamage, bool hasActiveTransitions)
+        long visualSerial, CaretDamageCandidate? caretDamage, bool hasActiveTransitions, bool requestsNextFrame)
     {
         _controls = controls;
         _drawOrder = drawOrder ?? controls;
         VisualSerial = visualSerial;
         CaretDamage = caretDamage;
         HasActiveTransitions = hasActiveTransitions;
+        RequestsNextFrame = requestsNextFrame;
     }
 
     internal static ControlFrame FromOwnedLists(List<CapturedControl> controls, List<CapturedControl> drawOrder,
-        long visualSerial, CaretDamageCandidate? caretDamage, bool hasActiveTransitions)
+        long visualSerial, CaretDamageCandidate? caretDamage, bool hasActiveTransitions,
+        bool requestsNextFrame = false)
     {
         ArgumentNullException.ThrowIfNull(controls);
         ArgumentNullException.ThrowIfNull(drawOrder);
         IReadOnlyList<CapturedControl> controlView = controls.AsReadOnly();
         IReadOnlyList<CapturedControl> drawOrderView = ReferenceEquals(controls, drawOrder)
             ? controlView : drawOrder.AsReadOnly();
-        return new ControlFrame(controlView, drawOrderView, visualSerial, caretDamage, hasActiveTransitions);
+        return new ControlFrame(controlView, drawOrderView, visualSerial, caretDamage, hasActiveTransitions,
+            requestsNextFrame);
     }
 
     internal IReadOnlyList<CapturedControl> Controls => _controls;
@@ -1046,6 +1050,7 @@ internal sealed class ControlFrame : ICapturedDrawingFrame
     internal long VisualSerial { get; }
     internal CaretDamageCandidate? CaretDamage { get; }
     internal bool HasActiveTransitions { get; }
+    internal bool RequestsNextFrame { get; }
 
     internal static ControlFrame CombineOwned(ControlFrame first, ControlFrame second)
     {

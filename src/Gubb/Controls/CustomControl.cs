@@ -69,11 +69,12 @@ public sealed class CustomControlPaintInput
 {
     internal CustomControlPaintInput(LogicalBounds contentBounds, LogicalBounds paddingBounds,
         double contentOriginX, double contentOriginY, bool isHovered, bool isPressed, bool isFocused,
-        bool isEnabled, CustomControlStyleSnapshot styles)
+        bool isEnabled, CustomControlStyleSnapshot styles, long paintTimestamp)
     {
         (ContentBounds, PaddingBounds, ContentOriginX, ContentOriginY, IsHovered, IsPressed, IsFocused, IsEnabled) =
             (contentBounds, paddingBounds, contentOriginX, contentOriginY, isHovered, isPressed, isFocused, isEnabled);
         Styles = styles;
+        PaintTimestamp = paintTimestamp;
     }
 
     /// <summary>Gets the content rectangle in coordinates local to the element's content box.</summary>
@@ -92,6 +93,9 @@ public sealed class CustomControlPaintInput
     public bool IsFocused { get; }
     /// <summary>Gets whether this element is enabled for interaction.</summary>
     public bool IsEnabled { get; }
+    /// <summary>Gets the monotonic <see cref="System.Diagnostics.Stopwatch.GetTimestamp"/> value for this drawing capture.</summary>
+    /// <remarks>Use <see cref="System.Diagnostics.Stopwatch.GetElapsedTime(long, long)"/> to measure elapsed time from another timestamp. Controls in one window presentation capture share the same value.</remarks>
+    public long PaintTimestamp { get; }
     /// <summary>Gets the resolved style values captured for this paint.</summary>
     public CustomControlStyleSnapshot Styles { get; }
 }
@@ -197,6 +201,7 @@ public sealed class CustomDrawingBuilder
     private List<CustomDrawingCommand>? _commands;
     private int _textLength;
     private int _baseMarkersBeforeFirstCommand;
+    private bool _requestedNextFrame;
     private bool _sealed;
 
     internal CustomDrawingBuilder(int ownerThreadId, TextBoxGeometryPreparer? prepareTextBox = null,
@@ -207,6 +212,15 @@ public sealed class CustomDrawingBuilder
     /// <param name="bounds">The rectangle in content-local logical coordinates.</param>
     /// <param name="colour">The rectangle's RGB colour.</param>
     public void FillRectangle(LogicalBounds bounds, RgbColor colour) => Add(new CustomFillRectangle(bounds, new RgbaColor(colour.R, colour.G, colour.B, 255)));
+
+    /// <summary>Requests another window drawing after the current successful paint.</summary>
+    /// <remarks>Call this on each drawing capture while an animation should continue. Only custom drawings in the window's ordinary content request frames; separately captured popup and status bar drawings, previews and drag representations remain passive. Requests are combined with Gubb's existing window redraw cadence and expire when no current visible, enabled custom drawing requests another frame.</remarks>
+    /// <exception cref="InvalidOperationException">The builder is sealed or used from another thread.</exception>
+    public void RequestNextFrame()
+    {
+        VerifyOpen();
+        _requestedNextFrame = true;
+    }
 
     /// <summary>Records a rectangle with an explicit alpha channel.</summary>
     /// <param name="bounds">The rectangle in content-local logical coordinates.</param>
@@ -315,6 +329,8 @@ public sealed class CustomDrawingBuilder
         _sealed = true;
     }
 
+    internal bool RequestedNextFrame => _requestedNextFrame;
+
     private void Add(CustomDrawingCommand command)
     {
         VerifyOpen();
@@ -348,7 +364,7 @@ internal sealed record CustomDrawText(PreparedTextLayout Layout, RgbColor Foregr
 internal sealed record CustomBaseContentMarker : CustomDrawingCommand;
 internal readonly record struct CustomContentPadding(double Left, double Right, double Top, double Bottom);
 internal sealed record CustomContentDrawingCapture(CustomContentPadding Padding,
-    IReadOnlyList<CustomDrawingCommand> Commands);
+    IReadOnlyList<CustomDrawingCommand> Commands, bool RequestsNextFrame);
 internal static class CustomContentDrawingParts
 {
     internal static IReadOnlyList<IReadOnlyList<CustomDrawingCommand>?> Split(

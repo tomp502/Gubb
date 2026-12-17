@@ -224,9 +224,12 @@ public sealed partial class UiWindow
         RetireStatusBarBand(bar, root, coordinator, ref failure);
     }
 
-    private ICapturedDrawingFrame CaptureWindowContentFrame(UiGeometrySnapshot geometry, long transitionTimestamp)
+    private ICapturedDrawingFrame CaptureWindowContentFrame(UiGeometrySnapshot geometry, long transitionTimestamp,
+        out bool requestsNextFrame, out long visualSerial)
     {
-        ControlFrame main = _coordinator!.CaptureForPresentation();
+        ControlFrame main = _coordinator!.CaptureForPresentation(transitionTimestamp);
+        requestsNextFrame = main.RequestsNextFrame;
+        visualSerial = main.VisualSerial;
         StatusBar? bar = _statusBar;
         ControlCoordinator? coordinator = _statusBarCoordinator;
         UiRoot? root = _statusBarRoot;
