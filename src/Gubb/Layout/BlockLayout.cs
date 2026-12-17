@@ -3915,7 +3915,9 @@ public static class BlockLayout
         if (Get(element, LayoutProperties.MaxHeight).Kind != LayoutLengthKind.None) return ("max-height", "An allocated vertical overflow pane cannot set max-height.");
         if (Padding(element) != default) return ("padding", "An allocated vertical overflow pane requires zero padding.");
         if (Get(element, StyleProperties.BorderRadius) != 0) return ("border-radius", "An allocated vertical overflow pane requires square clipping.");
-        if (Get(element, LayoutProperties.FlexBasis) != LayoutLength.Pixels(0)) return ("flex-basis", "An allocated vertical overflow pane requires flex-basis:0px.");
+        LayoutLength flexBasis = Get(element, LayoutProperties.FlexBasis);
+        if (flexBasis != LayoutLength.Pixels(0) && flexBasis != LayoutLength.Percentage(0))
+            return ("flex-basis", "An allocated vertical overflow pane requires flex-basis:0px or flex-basis:0%.");
         if (Get(element, LayoutProperties.FlexGrow) != 1) return ("flex-grow", "An allocated vertical overflow pane requires flex-grow:1.");
         return null;
     }
