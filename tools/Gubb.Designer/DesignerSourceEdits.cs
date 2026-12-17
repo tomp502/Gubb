@@ -230,7 +230,6 @@ internal static partial class DesignerSourceEdits
         bool sourceSwitch = element.Attributes.TryGetValue("data-gubb-appearance", out var appearanceAttribute) &&
             string.Equals(appearanceAttribute.Value, "switch", StringComparison.Ordinal);
         if (sourceThreeState != threeState ||
-            element.Attributes.ContainsKey("data-gubb-three-state") && !sourceThreeState ||
             sourceSwitch != mode.SwitchAppearance ||
             element.Attributes.ContainsKey("data-gubb-appearance") && !sourceSwitch ||
             authoredIndeterminate != compiledIndeterminate || authoredChecked != compiledChecked)
