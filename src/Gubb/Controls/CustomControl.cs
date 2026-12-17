@@ -376,7 +376,7 @@ internal static class CustomContentDrawingParts
 
 /// <summary>Base class for an application-defined, drawn leaf control with ordinary Gubb input and focus behaviour.</summary>
 /// <remarks>Implement the measurement and drawing hooks. A custom control cannot contain child nodes, including text nodes; use the compiled component path for composites. These hooks replace content work while Gubb retains layout, input, focus, enabled-state and resource ownership.</remarks>
-public abstract class CustomControl : Control, IActivationControl
+public abstract class CustomControl : Control
 {
     internal override bool CanDrawFocusOutline => true;
     internal override void CollectDisableDependencies(UiElement dependent,
@@ -392,6 +392,8 @@ public abstract class CustomControl : Control, IActivationControl
     private EventHandler? _activated;
     private long _inputEligibilityRevision;
     private long _inputPressEligibilityRevision;
+
+    internal long InputEligibilityRevision => _inputEligibilityRevision;
 
     /// <summary>Initialises a custom drawn leaf control.</summary>
     protected CustomControl() { }
@@ -422,7 +424,7 @@ public abstract class CustomControl : Control, IActivationControl
             IsDisposed || AttachmentVersion != attachment || !ReferenceEquals(root.FocusedControlForOwner, this) ||
             !root.IsCurrentKeyboardTargetForOwner(this, attachment)) return true;
 
-        ((IActivationControl)this).DispatchActivation();
+        DispatchActivated();
         return true;
     }
 
@@ -533,16 +535,11 @@ public abstract class CustomControl : Control, IActivationControl
         base.ReleaseOwnedResources();
     }
 
-    bool IActivationControl.IsPressed => IsPressed;
-    long IActivationControl.InputEligibilityRevision => _inputEligibilityRevision;
-    void IActivationControl.SetPressed(bool pressed) => SetActivationPressed(pressed);
-    void IActivationControl.DispatchActivation() => DispatchActivated();
-
     /// <summary>Raises <see cref="Activated"/> after an accepted activation.</summary>
     /// <remarks>Override to add activation behaviour. Call <c>base.OnActivated()</c> to notify registered <see cref="Activated"/> handlers.</remarks>
     protected virtual void OnActivated() => _activated?.Invoke(this, EventArgs.Empty);
 
-    private void DispatchActivated() => OnActivated();
+    internal void DispatchActivated() => OnActivated();
 
     private void SetActivationPressed(bool pressed)
     {
@@ -570,12 +567,4 @@ public abstract class CustomControl : Control, IActivationControl
     }
 
     internal void VerifyLeafForContent() => VerifyLeaf();
-}
-
-internal interface IActivationControl
-{
-    bool IsPressed { get; }
-    long InputEligibilityRevision { get; }
-    void SetPressed(bool pressed);
-    void DispatchActivation();
 }

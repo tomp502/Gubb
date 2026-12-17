@@ -679,7 +679,7 @@ internal sealed class ControlCoordinator : IDisposable
         EnsureCurrent();
         if (_disposed || custom.IsDisposed || custom.OwnerThreadId != _ownerThreadId) return false;
         long attachmentVersion = custom.AttachmentVersion;
-        long eligibilityRevision = ((IActivationControl)custom).InputEligibilityRevision;
+        long eligibilityRevision = custom.InputEligibilityRevision;
         if (!custom.IsAttached || !IsInRoot(custom) || !_controls.Contains(custom, ReferenceEqualityComparer.Instance) ||
             !HasPlacement(custom) || custom.AttachmentVersion != attachmentVersion || !IsEnabled(custom) || custom.IsPressed ||
             _semanticInvocation || _inputOwner != InputOwner.None ||
@@ -691,12 +691,12 @@ internal sealed class ControlCoordinator : IDisposable
         {
             EnsureCurrent();
             if (_disposed || disable is { IsCurrent: false } || custom.IsDisposed || custom.OwnerThreadId != _ownerThreadId ||
-                custom.AttachmentVersion != attachmentVersion || ((IActivationControl)custom).InputEligibilityRevision != eligibilityRevision ||
+                custom.AttachmentVersion != attachmentVersion || custom.InputEligibilityRevision != eligibilityRevision ||
                 !custom.IsAttached || !IsInRoot(custom) || !_controls.Contains(custom, ReferenceEqualityComparer.Instance) ||
                 !HasPlacement(custom) || !IsEnabled(custom) || custom.IsPressed || _inputOwner != InputOwner.None ||
                 expectedInteractionGeneration is long currentExpected && _interactionGeneration != currentExpected ||
                 lastAdmission?.Invoke() == false) return false;
-            ((IActivationControl)custom).DispatchActivation();
+            custom.DispatchActivated();
             return true;
         }
         finally { _semanticInvocation = false; }
