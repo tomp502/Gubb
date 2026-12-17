@@ -2357,13 +2357,8 @@ internal sealed class ControlCoordinator : IDisposable
             if (inputOwner.HandleFocusedKey(this, focused, key, repeat, shift, control, alt, super, shortcut)) return true;
             if (!OriginalFocusCurrent()) return false;
         }
-        UiElement? logicalOwner = focused.ResolveLogicalFocusOwner();
-        if (key == EditorKey.SelectAll && logicalOwner is not null && !ReferenceEquals(logicalOwner, inputOwner))
-        {
-            if (logicalOwner.HandleFocusedKey(this, focused, key, repeat, shift, control, alt, super, shortcut)) return true;
-            if (!OriginalFocusCurrent()) return false;
-        }
         if (focused.HandleFocusedKey(this, focused, key, repeat, shift, control, alt, super, shortcut)) return true;
+        if (key == EditorKey.SelectAll && !OriginalFocusCurrent()) return false;
         if (ownerOnly || !HasTextFocus || key == EditorKey.SelectAll && !allowTextSelectAllFallback) return false;
         return HandleFocusedTextCommandFallback(focused, key, shift, control, nativeSubmitIntent,
             allowTextSelectAllFallback, OriginalFocusCurrent, out submitted, out textCommandHandled);
