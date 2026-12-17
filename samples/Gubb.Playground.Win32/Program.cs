@@ -575,7 +575,7 @@ if (args.Contains("--textarea", StringComparer.Ordinal))
     {
         using var sample = new TextAreaFormSample();
         Console.WriteLine("Textarea form: edit the working notes and click Read; the archived note and record ID are read-only.");
-        return HostedPlayground.RunAutomatic(sample.Root);
+        return HostedPlayground.RunAutomatic(sample.Root, height: 560);
     }
     catch (Exception error)
     {

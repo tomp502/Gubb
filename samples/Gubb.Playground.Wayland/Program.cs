@@ -381,7 +381,7 @@ if (args.Contains("--textarea", StringComparer.Ordinal))
     {
         using var sample = new TextAreaFormSample();
         Console.WriteLine("Textarea form: edit the working notes and click Read; the archived note and record ID are read-only.");
-        WaylandHostedProgram.RunAutomatic("Gubb Playground", sample.Root);
+        WaylandHostedProgram.RunAutomatic("Gubb Playground", sample.Root, height: 560);
         return 0;
     }
     catch (Exception error)
