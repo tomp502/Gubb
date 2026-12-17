@@ -124,7 +124,11 @@ internal static class DesignerModelReopenCase
             receipt.Window is not { Host: "Win32" } closed || closed.Id != initial.Id || closed.Handle != initial.Handle ||
             receipt.ChildProcessId != initial.ProcessId || receipt.ChildExitCode != 0 || !receipt.CloseRequested ||
             receipt.UserCloseRequested || receipt.ForcedTermination || receipt.CleanupErrors.Count != 0)
-            throw new InvalidDataException(message);
+        {
+            var error = new InvalidDataException(message);
+            error.Data["Gubb.UiPilot.Receipt"] = receipt;
+            throw error;
+        }
     }
 
     private static async Task RequireOpenedStatusAsync(GubbTestWindow window, string htmlPath, CancellationToken token)
