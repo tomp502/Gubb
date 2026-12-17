@@ -303,58 +303,42 @@ public class Button : Control
         _menuBarPressReceipt = null;
         ClearMenuBarPointerReturnFocus(expected);
         Release(activate: false);
-        return coordinator.IsCurrentMenuBarPressRetirement(this, expected);
+        return coordinator.RetireMenuBarPhysicalCapture(this, expected);
     }
 
-    internal void CompleteMenuBarPointerRelease(ControlCoordinator coordinator, MenuBarPressReceipt press,
-        double x, double y, ControlCoordinator.DisableRevisionStamp? disableStamp, long attachmentVersion)
+    internal void CompleteMenuBarPressRelease(ControlCoordinator coordinator, MenuBarPressReceipt press,
+        ControlCoordinator.InputOwner inputOwner, double? x, double? y,
+        ControlCoordinator.DisableRevisionStamp? disableStamp, long attachmentVersion)
     {
+        if (inputOwner is not (ControlCoordinator.InputOwner.Mouse or ControlCoordinator.InputOwner.Space)) return;
         ControlCoordinator.MenuInputState pressedState = press.Current;
         if (!IsCurrentMenuBarPress(press, pressedState) ||
             !coordinator.IsCurrentMenuBarPressRetirement(this, press)) return;
         ClearMenuBarHeaderToolBarStamp();
-        bool activate = coordinator.IsMenuBarPointerReleaseEligible(this, press, attachmentVersion,
-            x, y, disableStamp);
-        if (!coordinator.IsMenuInputStateCurrent(pressedState) || !IsCurrentMenuBarPress(press, pressedState) ||
-            !RetireAndReleaseMenuBarPress(coordinator, press, out MenuBarPressReceipt retiredPress) ||
-            !coordinator.RetireMenuBarPhysicalCapture(this, retiredPress)) return;
+        bool activate = coordinator.IsMenuBarPressReleaseEligible(this, press, inputOwner,
+            attachmentVersion, x, y, disableStamp);
+        if (!RetireAndReleaseMenuBarPress(coordinator, press, out MenuBarPressReceipt retiredPress)) return;
 
         ControlCoordinator.MenuInputState releasedState = coordinator.CaptureMenuInputState();
         if (!coordinator.SetActivePathGuarded(null, () => coordinator.IsMenuInputStateCurrent(releasedState)) ||
             !coordinator.IsMenuInputStateCurrent(releasedState)) return;
         bool dispatch = activate && disableStamp?.IsCurrent == true &&
             coordinator.IsCurrentMenuBarPressDispatch(this, retiredPress, attachmentVersion);
-        if (dispatch && retiredPress.Origin.OperationSerial == pressedState.OperationSerial)
-            ArmMenuBarPointerReturnFocus(retiredPress);
-        if (dispatch)
+        if (inputOwner == ControlCoordinator.InputOwner.Mouse)
         {
-            try { DispatchClick(); }
-            finally { EndMenuBarPointerReturnFocus(retiredPress); }
+            if (dispatch && retiredPress.Origin.OperationSerial == pressedState.OperationSerial)
+                ArmMenuBarPointerReturnFocus(retiredPress);
+            if (dispatch)
+            {
+                try { DispatchClick(); }
+                finally { EndMenuBarPointerReturnFocus(retiredPress); }
+            }
+            return;
         }
-    }
-
-    internal void CompleteMenuBarSpaceRelease(ControlCoordinator coordinator, MenuBarPressReceipt press,
-        ControlCoordinator.DisableRevisionStamp? disableStamp, long attachmentVersion)
-    {
-        ControlCoordinator.MenuInputState pressedState = press.Current;
-        if (!IsCurrentMenuBarPress(press, pressedState) ||
-            !coordinator.IsCurrentMenuBarPressRetirement(this, press)) return;
-        ClearMenuBarHeaderToolBarStamp();
-        bool activate = coordinator.IsMenuBarSpaceReleaseEligible(this, press, attachmentVersion, disableStamp);
-        if (!coordinator.IsMenuInputStateCurrent(pressedState) || !IsCurrentMenuBarPress(press, pressedState) ||
-            !RetireAndReleaseMenuBarPress(coordinator, press, out MenuBarPressReceipt retiredPress) ||
-            !coordinator.RetireMenuBarPhysicalCapture(this, retiredPress)) return;
-
-        ControlCoordinator.MenuInputState releasedState = coordinator.CaptureMenuInputState();
-        if (!coordinator.SetActivePathGuarded(null, () => coordinator.IsMenuInputStateCurrent(releasedState)) ||
-            !coordinator.IsMenuInputStateCurrent(releasedState)) return;
-        if (activate && disableStamp?.IsCurrent == true &&
-            coordinator.IsCurrentMenuBarPressDispatch(this, retiredPress, attachmentVersion))
-        {
-            long dispatch = BeginMenuBarSpaceActivation(retiredPress.RegistrationId, retiredPress.OperationSerial);
-            try { DispatchClick(); }
-            finally { EndMenuBarSpaceActivation(dispatch); }
-        }
+        if (!dispatch) return;
+        long spaceActivation = BeginMenuBarSpaceActivation(retiredPress.RegistrationId, retiredPress.OperationSerial);
+        try { DispatchClick(); }
+        finally { EndMenuBarSpaceActivation(spaceActivation); }
     }
 
     internal void ArmMenuBarPointerReturnFocus(MenuBarPressReceipt retired)
@@ -435,9 +419,9 @@ public class Button : Control
     private void ClearMenuBarHeaderToolBarStamp(object? expectedAdmission)
     {
         if (!ReferenceEquals(_menuBarToolBarAdmission, expectedAdmission)) return;
+        _menuBarToolBarAdmission = null;
         if (expectedAdmission is ToolBar.InteractionCapture capture)
             capture.Owner.RetireInteractionCapture(capture.Identity);
-        _menuBarToolBarAdmission = null;
     }
 
     private void ClearMenuBarPointerReturnFocus(MenuBarPressReceipt press)

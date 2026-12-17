@@ -747,24 +747,17 @@ internal sealed class ControlCoordinator : IDisposable
             button.AttachmentVersion == attachmentVersion;
     }
 
-    internal bool IsMenuBarPointerReleaseEligible(Button button, Button.MenuBarPressReceipt press,
-        long attachmentVersion, double x, double y, DisableRevisionStamp? disableStamp)
+    internal bool IsMenuBarPressReleaseEligible(Button button, Button.MenuBarPressReceipt press,
+        InputOwner inputOwner, long attachmentVersion, double? x, double? y,
+        DisableRevisionStamp? disableStamp)
     {
         VerifyOwnerThread();
-        return button.IsCurrentMenuBarPress(press, press.Current) && disableStamp?.IsCurrent == true &&
-            _menuBarRegistrationId == press.RegistrationId &&
-            IsMenuBarHeaderControl(button) && button.AttachmentVersion == attachmentVersion && IsEnabled(button) &&
-            IsPlacementHit(button, x, y) && IsMenuBarHeaderEligible(button);
-    }
-
-    internal bool IsMenuBarSpaceReleaseEligible(Button button, Button.MenuBarPressReceipt press,
-        long attachmentVersion, DisableRevisionStamp? disableStamp)
-    {
-        VerifyOwnerThread();
-        return button.IsCurrentMenuBarPress(press, press.Current) && disableStamp?.IsCurrent == true &&
-            _keyboardFocused && ReferenceEquals(_focusedControl, button) &&
-            _menuOperationSerial == press.OperationSerial && _menuBarRegistrationId == press.RegistrationId &&
-            button.AttachmentVersion == attachmentVersion && IsEnabled(button);
+        if (inputOwner is not (InputOwner.Mouse or InputOwner.Space) || disableStamp?.IsCurrent != true ||
+            _menuBarRegistrationId != press.RegistrationId || !IsMenuBarHeaderControl(button) ||
+            button.AttachmentVersion != attachmentVersion || !IsEnabled(button)) return false;
+        return inputOwner == InputOwner.Mouse
+            ? x is double pointerX && y is double pointerY && IsPlacementHit(button, pointerX, pointerY) && IsMenuBarHeaderEligible(button)
+            : _keyboardFocused && ReferenceEquals(_focusedControl, button) && _menuOperationSerial == press.OperationSerial;
     }
 
     internal bool RetireMenuBarPhysicalCapture(Button button, Button.MenuBarPressReceipt press)
@@ -4260,9 +4253,9 @@ internal sealed class ControlCoordinator : IDisposable
         SetPointer(x, y);
         if (registeredHeader is not null)
         {
-            if (!SetHoverAtGuarded(x, y, () => IsMenuInputStateCurrent(menuState)) || !IsMenuInputStateCurrent(menuState) ||
-                menuPress is not { } releasedMenuPress || !registeredHeader.IsCurrentMenuBarPress(releasedMenuPress, menuState)) return;
-            registeredHeader.CompleteMenuBarPointerRelease(this, releasedMenuPress, x, y,
+            if (!SetHoverAtGuarded(x, y, () => IsMenuInputStateCurrent(menuState)) ||
+                menuPress is not { } releasedMenuPress) return;
+            registeredHeader.CompleteMenuBarPressRelease(this, releasedMenuPress, InputOwner.Mouse, x, y,
                 disableStampBeforeEnsure, _activeAttachmentVersion);
             return;
         }
@@ -4840,12 +4833,9 @@ internal sealed class ControlCoordinator : IDisposable
                  inputPressBeforeEnsure.Target is not { } spacePressTarget || !CanContinueOwnedInputPress(spacePressTarget, spacePressIdentity))) return;
         if (menuHeader is not null)
         {
-            if (!ReferenceEquals(_activeButton, menuHeader) || menuPress is not { } currentMenuPress ||
-                !menuHeader.IsCurrentMenuBarPress(currentMenuPress, menuState) ||
-                !IsMenuBarHeaderControl(menuHeader) || _menuBarRegistrationId != currentMenuPress.RegistrationId ||
-                !IsMenuInputStateCurrent(menuState)) return;
-            menuHeader.CompleteMenuBarSpaceRelease(this, currentMenuPress, releaseDisableStamp,
-                _activeAttachmentVersion);
+            if (menuPress is not { } currentMenuPress) return;
+            menuHeader.CompleteMenuBarPressRelease(this, currentMenuPress, InputOwner.Space, null, null,
+                releaseDisableStamp, _activeAttachmentVersion);
             return;
         }
         if (_inputOwner != InputOwner.Space) return;
