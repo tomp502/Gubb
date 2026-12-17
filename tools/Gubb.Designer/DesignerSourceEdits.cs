@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using System.Globalization;
+using Gubb.Controls;
 using Gubb.Compilation;
 using Gubb.Html;
 
@@ -9,6 +10,23 @@ namespace Gubb.Designer;
 /// <summary>Small source-preserving edits for the authored shapes exposed by the Designer.</summary>
 internal static partial class DesignerSourceEdits
 {
+    internal readonly record struct CheckBoxMode(bool SwitchAppearance, bool ThreeState, bool Indeterminate);
+
+    internal static CheckBoxMode ReadCheckBoxMode(CompiledNodeDefinition node)
+    {
+        string? mode = node.Properties.FirstOrDefault(property => property.Key == "check-mode")?.Value.Value as string;
+        return mode switch
+        {
+            null => new(false, false, false),
+            "switch" => new(true, false, false),
+            "three-state" => new(false, true, false),
+            "three-state-indeterminate" => new(false, true, true),
+            "switch-three-state" => new(true, true, false),
+            "switch-three-state-indeterminate" => new(true, true, true),
+            _ => throw Unsupported("The compiled CheckBox mode is unsupported.")
+        };
+    }
+
     internal static string ReplaceCaption(string source, CompiledUiDescription model, int index, string text)
     {
         ArgumentNullException.ThrowIfNull(text);
@@ -189,6 +207,63 @@ internal static partial class DesignerSourceEdits
                 ? source
                 : ReplaceAttributeValue(source, current, name)
             : SetAttribute(source, element, name, name);
+    }
+
+    internal static string SetInputCheckBoxState(string source, CompiledUiDescription model, int index, CheckBoxCheckState state)
+    {
+        var document = Parse(source);
+        RejectAuthoredMenuEdit(model, index);
+        var (node, element) = GetNode(document, model, index);
+        if (node.Kind != "checkbox" || element.Name != "input" ||
+            !element.Attributes.TryGetValue("type", out var type) || !string.Equals(type.Value, "checkbox", StringComparison.OrdinalIgnoreCase))
+            throw Unsupported("A CheckBox state edit requires its authored checkbox input.");
+
+        CheckBoxMode mode = ReadCheckBoxMode(node);
+        bool threeState = mode.ThreeState;
+        bool authoredChecked = element.Attributes.ContainsKey("checked");
+        bool authoredIndeterminate = element.Attributes.TryGetValue("data-gubb-indeterminate", out var indeterminateAttribute) &&
+            string.Equals(indeterminateAttribute.Value, "true", StringComparison.OrdinalIgnoreCase);
+        bool compiledIndeterminate = mode.Indeterminate;
+        bool compiledChecked = node.Properties.Any(property => property.Key == "is-checked" && property.Value.Value is true);
+        bool sourceThreeState = element.Attributes.TryGetValue("data-gubb-three-state", out var threeStateAttribute) &&
+            string.Equals(threeStateAttribute.Value, "true", StringComparison.OrdinalIgnoreCase);
+        bool sourceSwitch = element.Attributes.TryGetValue("data-gubb-appearance", out var appearanceAttribute) &&
+            string.Equals(appearanceAttribute.Value, "switch", StringComparison.Ordinal);
+        if (sourceThreeState != threeState ||
+            sourceSwitch != mode.SwitchAppearance ||
+            element.Attributes.ContainsKey("data-gubb-appearance") && !sourceSwitch ||
+            authoredIndeterminate != compiledIndeterminate || authoredChecked != compiledChecked)
+            throw Unsupported("The source checkbox state no longer matches the compiled CheckBox.");
+        if (state == CheckBoxCheckState.Indeterminate && !threeState)
+            throw Unsupported("An indeterminate CheckBox requires data-gubb-three-state=true.");
+
+        bool wantChecked = state == CheckBoxCheckState.Checked;
+        bool wantIndeterminate = state == CheckBoxCheckState.Indeterminate;
+        var edits = new List<(int Offset, int Length, string Value)>();
+        AddRemoval("checked", wantChecked);
+        AddRemoval("data-gubb-indeterminate", wantIndeterminate);
+        var additions = new List<string>(2);
+        if (wantChecked && !element.Attributes.ContainsKey("checked")) additions.Add("checked=\"\"");
+        if (wantIndeterminate && !element.Attributes.ContainsKey("data-gubb-indeterminate")) additions.Add("data-gubb-indeterminate=\"true\"");
+        if (additions.Count != 0)
+        {
+            int insertion = element.StartTagEndOffset - 1;
+            if (insertion < 0 || source[insertion] != '>') throw Unsupported("The source checkbox start-tag boundary is invalid.");
+            if (insertion > 0 && source[insertion - 1] == '/') insertion--;
+            while (insertion > element.Offset && source[insertion - 1] is ' ' or '\t' or '\r' or '\n' or '\f') insertion--;
+            edits.Add((insertion, 0, " " + string.Join(" ", additions)));
+        }
+        foreach (var edit in edits.OrderByDescending(edit => edit.Offset))
+            source = Replace(source, edit.Offset, edit.Length, edit.Value);
+        return source;
+
+        void AddRemoval(string name, bool keep)
+        {
+            if (!element.Attributes.TryGetValue(name, out var attribute)) return;
+            if (!keep) edits.Add((attribute.TokenOffset, attribute.TokenLength, string.Empty));
+            else if (name == "data-gubb-indeterminate" && !string.Equals(attribute.Value, "true", StringComparison.OrdinalIgnoreCase))
+                edits.Add((attribute.TokenOffset, attribute.TokenLength, "data-gubb-indeterminate=\"true\""));
+        }
     }
 
     internal static string SetTabViewPageTitle(string source, CompiledUiDescription model, int pageIndex, string title)
