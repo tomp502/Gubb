@@ -493,6 +493,8 @@ public partial class DataGrid : UiElement
         internal int DraftColumn = -1;
     }
 
+    private sealed record IdleTabTraversalCapture(Control? EffectiveCell);
+
     private readonly IReadOnlyList<DataGridColumn> _columns;
     private readonly double _contentWidth;
     private UiElement _rowsContainer = null!;
@@ -1302,11 +1304,21 @@ public partial class DataGrid : UiElement
             placed.Contains(candidate) && root.IsCurrentUiElementForOwner(candidate) && root.IsEnabledForOwner(candidate) &&
             candidate.IsTabStop)
             effectiveCell = candidate;
-        return effectiveCell;
+        return new IdleTabTraversalCapture(effectiveCell);
+    }
+
+    internal override bool TryGetTabTraversalEntry(Control candidate, object snapshot, out TabTraversalEntry? entry)
+    {
+        entry = null;
+        if (snapshot is not IdleTabTraversalCapture capture || _selected is not null || _draftCell is not null ||
+            !OwnsEditor(candidate, out _, out _)) return false;
+        if (ReferenceEquals(candidate, capture.EffectiveCell)) entry = new(candidate, candidate);
+        return true;
     }
 
     internal override Control CanonicalizeTabTraversalFocus(Control focused, object snapshot) =>
-        snapshot is Control { IsDisposed: false, IsTabStop: true } effectiveCell &&
+        snapshot is IdleTabTraversalCapture { EffectiveCell: { IsDisposed: false, IsTabStop: true } effectiveCell } &&
+        _selected is null && _draftCell is null &&
         OwnsEditor(focused, out _, out _) ? effectiveCell : focused;
 
     internal Control? PrepareOffscreenTabFocusTarget(ControlCoordinator root,
