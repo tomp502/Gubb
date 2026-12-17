@@ -412,17 +412,9 @@ public abstract class CustomControl : Control
             !AcceptsKeyboardActivation(shift, control || super, alt)) return false;
         if (SuppressKeyboardActivationRepeat(repeat)) return true;
 
-        long attachment = AttachmentVersion;
-        long focusRevision = root.KeyboardFocusRevisionForOwner;
-        long inputRevision = root.InputRevisionForOwner;
-        long interaction = root.InteractionGenerationForOwner;
-        ControlCoordinator.DisableRevisionStamp disable = root.CaptureDisableRevisionStampForOwner(this);
+        ControlCoordinator.FocusedKeyStamp stamp = root.CaptureFocusedKeyStampForOwner(this, captureDisable: true);
         root.EnsureCurrentForOwner();
-        if (root.IsDisposedForOwner || !disable.IsCurrent || !root.IsKeyboardFocusedForOwner ||
-            root.InputOwnerForOwner != 0 || root.KeyboardFocusRevisionForOwner != focusRevision ||
-            root.InputRevisionForOwner != inputRevision || root.InteractionGenerationForOwner != interaction ||
-            IsDisposed || AttachmentVersion != attachment || !ReferenceEquals(root.FocusedControlForOwner, this) ||
-            !root.IsCurrentKeyboardTargetForOwner(this, attachment)) return true;
+        if (!root.IsFocusedKeyStampCurrentForOwner(stamp)) return true;
 
         DispatchActivated();
         return true;

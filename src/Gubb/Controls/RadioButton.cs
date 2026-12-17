@@ -212,10 +212,8 @@ public sealed class RadioButtonGroup : IDisposable
 
         if (!root.IsInputFocusTargetEligible(next)) return true;
         long attachment = capture.NextAttachment;
-        if (!root.RequestOwnedOperationFocus(next, attachment, out var focusResult)) return true;
-        bool IsCurrent() => IsCurrentArrowNavigation(capture) &&
-            root.IsCurrentFocusedRangeOperation(next, attachment, focusResult.InputRevision,
-                focusResult.FocusRevision, focusResult.InteractionGeneration);
+        if (!root.RequestOwnedOperationFocus(next, attachment, out ControlCoordinator.FocusedKeyStamp focusStamp)) return true;
+        bool IsCurrent() => IsCurrentArrowNavigation(capture) && root.IsFocusedKeyStampCurrentForOwner(focusStamp);
 
         if (!IsCurrent()) return true;
         root.RevealOwnedOperationTarget(next, attachment, IsCurrent);

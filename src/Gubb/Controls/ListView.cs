@@ -930,9 +930,9 @@ public partial class ListView : UiElement
         {
             if (!control || alt || super || CaptureKeyboardState(row) is not { } selectAllState || !SupportsSelectAll(selectAllState))
                 return false;
-            ControlCoordinator.CollectionKeyStamp selectAllStamp = root.CaptureCollectionKeyStampForOwner(row, captureDisable: true);
+            ControlCoordinator.FocusedKeyStamp selectAllStamp = root.CaptureFocusedKeyStampForOwner(row, captureDisable: true);
             root.EnsureCurrentForOwner();
-            if (!root.IsCollectionKeyStampCurrentForOwner(selectAllStamp) || !IsCurrentKeyboardState(selectAllState)) return true;
+            if (!root.IsFocusedKeyStampCurrentForOwner(selectAllStamp) || !IsCurrentKeyboardState(selectAllState)) return true;
             SelectAll(selectAllState);
             return true;
         }
@@ -950,9 +950,9 @@ public partial class ListView : UiElement
         if (_selectionMode != ListViewSelectionMode.Extended && (shift || control)) return false;
         if (row.Item is not { } item) return true;
         ListViewRowGestureAdmission gesture = CaptureRowGesture(row, item);
-        ControlCoordinator.CollectionKeyStamp stamp = root.CaptureCollectionKeyStampForOwner(row, captureDisable: true);
+        ControlCoordinator.FocusedKeyStamp stamp = root.CaptureFocusedKeyStampForOwner(row, captureDisable: true);
         root.EnsureCurrentForOwner();
-        if (!root.IsCollectionKeyStampCurrentForOwner(stamp) || !IsCurrentRowGesture(gesture) ||
+        if (!root.IsFocusedKeyStampCurrentForOwner(stamp) || !IsCurrentRowGesture(gesture) ||
             !root.IsListViewInputCurrent(this, row)) return true;
         Navigate(key, shift, control);
         return true;

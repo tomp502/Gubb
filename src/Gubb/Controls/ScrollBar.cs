@@ -698,17 +698,12 @@ public class ScrollBar : Control
         VerifyOwnerThread();
         if (!root.HasKeyboardFocus || !ReferenceEquals(root.CurrentFocusedControl, this) || !CanReceiveKeyboardFocus ||
             !root.IsCurrentKeyboardTargetForOwner(this, AttachmentVersion)) return false;
-        long attachment = AttachmentVersion;
-        long inputRevision = root.InputRevision, focusRevision = root.KeyboardFocusRevision,
-            interactionGeneration = root.InteractionGeneration;
-        ControlCoordinator.DisableRevisionStamp disableStamp = root.CaptureDisableRevisionStampForOwner(this);
+        ControlCoordinator.FocusedKeyStamp stamp = root.CaptureFocusedKeyStampForOwner(this, captureDisable: true);
         root.EnsureCurrentForOwner();
-        if (!root.IsCurrentFocusedRangeOperation(this, attachment, inputRevision, focusRevision,
-            interactionGeneration, disableStamp)) return consumeFocusedNoOp;
+        if (!root.IsFocusedKeyStampCurrentForOwner(stamp)) return consumeFocusedNoOp;
         if (shift || control || alt || super || !Viewport.IsScrollInputEnabled(root) || !KeyPressed(key))
             return consumeFocusedNoOp;
-        if (root.IsCurrentFocusedRangeOperation(this, attachment, inputRevision, focusRevision,
-            interactionGeneration, disableStamp)) root.NotifyInputOwnerChanged();
+        if (root.IsFocusedKeyStampCurrentForOwner(stamp)) root.NotifyInputOwnerChanged();
         return true;
     }
 
