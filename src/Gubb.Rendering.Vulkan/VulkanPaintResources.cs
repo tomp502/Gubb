@@ -482,30 +482,63 @@ internal sealed unsafe class VulkanPaintResources
 
     private void PrepareText(IReadOnlyList<VulkanDrawOperation> operations)
     {
-        TextKey[] keys = operations.OfType<VulkanText>().Select(TextKey.From)
-            .Concat(operations.OfType<VulkanEditableLine>().Select(TextKey.From)).Distinct().ToArray();
-        var preparedLayouts = operations.OfType<VulkanPreparedText>().Select(operation => (operation.Layout, operation.Scale))
-            .Concat(operations.OfType<VulkanPreparedInlineText>().Select(operation => (operation.Layout, operation.Scale))).ToArray();
-        GlyphKey[] preparedKeys = preparedLayouts
-            .SelectMany(operation => operation.Layout.Lines.SelectMany(line => line.Glyphs)
-                .Where(glyph => glyph.HasGlyph)
-                .Select(glyph => new GlyphKey(glyph.FaceId, glyph.Index, PhysicalSize(glyph.LogicalFontSize, operation.Scale))))
-            .Distinct().ToArray();
-
-        VulkanTextEditor[] editorOperations = operations.OfType<VulkanTextEditor>().ToArray();
-        GlyphKey[] editorKeys = editorOperations.SelectMany(operation =>
+        var keys = new List<TextKey>();
+        var keySet = new HashSet<TextKey>();
+        List<VulkanEditableLine>? editableLines = null;
+        List<GlyphKey>? preparedKeys = null;
+        HashSet<GlyphKey>? preparedKeySet = null;
+        List<VulkanPreparedInlineText>? inlineOperations = null;
+        List<VulkanTextEditor>? editorOperations = null;
+        bool hasJetBrainsGlyph = false, hasOtherGlyph = false;
+        foreach (VulkanDrawOperation operation in operations)
         {
-            (int firstLine, int endLine) = VisibleEditorRows(operation);
-            int size = PhysicalSize(operation.Geometry.FontSize, operation.Scale);
-            return operation.Geometry.Lines.Skip(firstLine).Take(endLine - firstLine)
-                .SelectMany(line => line.Glyphs.Select(glyph => new GlyphKey(glyph.FaceId, glyph.Index, size)));
-        }).Distinct().ToArray();
+            switch (operation)
+            {
+                case VulkanText text:
+                    AddTextKey(TextKey.From(text));
+                    break;
+                case VulkanEditableLine editable:
+                    (editableLines ??= []).Add(editable);
+                    break;
+                case VulkanPreparedText prepared:
+                    CollectPreparedGlyphs(prepared.Layout, prepared.Scale);
+                    break;
+                case VulkanPreparedInlineText inline:
+                    (inlineOperations ??= []).Add(inline);
+                    break;
+                case VulkanTextEditor editor:
+                    (editorOperations ??= []).Add(editor);
+                    break;
+            }
+        }
+        if (editableLines is not null)
+            foreach (VulkanEditableLine line in editableLines)
+                AddTextKey(TextKey.From(line));
 
-        if (keys.Length > 0 || preparedKeys.Any(key => !HarfBuzzFreeTypeTextProvider.IsJetBrainsMonoFaceId(key.FaceId)) || editorKeys.Any(key => !HarfBuzzFreeTypeTextProvider.IsJetBrainsMonoFaceId(key.FaceId)))
+        if (inlineOperations is not null)
+            foreach (VulkanPreparedInlineText inline in inlineOperations)
+                CollectPreparedGlyphs(inline.Layout, inline.Scale);
+
+        if (editorOperations is not null)
+            foreach (VulkanTextEditor editor in editorOperations)
+            {
+                (int firstLine, int endLine) = VisibleEditorRows(editor);
+                int size = PhysicalSize(editor.Geometry.FontSize, editor.Scale);
+                for (int lineIndex = firstLine; lineIndex < endLine; lineIndex++)
+                    foreach (PreparedGlyph glyph in editor.Geometry.Lines[lineIndex].Glyphs)
+                        AddPreparedKey(new GlyphKey(glyph.FaceId, glyph.Index, size));
+            }
+
+        if (keys.Count > 0 || hasOtherGlyph)
             _textProvider ??= new HarfBuzzFreeTypeTextProvider();
-        if (keys.Any(key => HarfBuzzFreeTypeTextProvider.IsJetBrainsMonoFaceId(_textProvider!.ResolveFaceId(key.FontFamily, key.Weight))) ||
-            preparedKeys.Any(key => HarfBuzzFreeTypeTextProvider.IsJetBrainsMonoFaceId(key.FaceId)) ||
-            editorKeys.Any(key => HarfBuzzFreeTypeTextProvider.IsJetBrainsMonoFaceId(key.FaceId)))
+        bool needsBundledFace = false;
+        foreach (TextKey key in keys)
+            if (HarfBuzzFreeTypeTextProvider.IsJetBrainsMonoFaceId(_textProvider!.ResolveFaceId(key.FontFamily, key.Weight)))
+            {
+                needsBundledFace = true;
+                break;
+            }
+        if (needsBundledFace || hasJetBrainsGlyph)
             _editorTextProvider ??= new HarfBuzzFreeTypeTextProvider(1, "Gubb.Rendering.Vulkan.JetBrainsMonoNL-Regular.ttf", familySlot: 1);
         if (!ReferenceEquals(_shapedRunProvider, _textProvider))
         {
@@ -513,22 +546,40 @@ internal sealed unsafe class VulkanPaintResources
             _shapedRunProvider = _textProvider;
         }
 
-        var currentKeys = keys.ToHashSet();
-        foreach (TextKey oldKey in _shapedRuns.Keys.Where(key => !currentKeys.Contains(key)).ToArray())
-            _shapedRuns.Remove(oldKey);
+        List<TextKey>? staleKeys = null;
+        foreach (TextKey key in _shapedRuns.Keys)
+            if (!keySet.Contains(key)) (staleKeys ??= []).Add(key);
+        if (staleKeys is not null)
+            foreach (TextKey staleKey in staleKeys) _shapedRuns.Remove(staleKey);
         foreach (TextKey key in keys)
             if (!_shapedRuns.ContainsKey(key)) _shapedRuns.Add(key, _textProvider!.Shape(key.Text, key.Size, key.FontFamily, key.Weight));
 
-        GlyphKey[] requiredKeys = _shapedRuns
-            .SelectMany(pair => pair.Value.Glyphs.Select(glyph => new GlyphKey(glyph.FaceId, glyph.Index, pair.Key.Size, pair.Key.Italic)))
-            .Concat(preparedKeys).Concat(editorKeys).Distinct().ToArray();
         bool missingGlyph = _textAtlas is null || !ReferenceEquals(_textAtlas.Provider, _textProvider) ||
             !ReferenceEquals(_textAtlas.EditorProvider, _editorTextProvider) ||
-            _textAtlas.MaximumDimension != _maxAtlasDimension ||
-            requiredKeys.Any(key => !_textAtlas.Glyphs.ContainsKey(key));
+            _textAtlas.MaximumDimension != _maxAtlasDimension;
+        if (!missingGlyph)
+        {
+            foreach (var pair in _shapedRuns)
+            {
+                foreach (ShapedGlyph glyph in pair.Value.Glyphs)
+                    if (!_textAtlas!.Glyphs.ContainsKey(new GlyphKey(glyph.FaceId, glyph.Index, pair.Key.Size, pair.Key.Italic)))
+                    {
+                        missingGlyph = true;
+                        break;
+                    }
+                if (missingGlyph) break;
+            }
+            if (!missingGlyph && preparedKeys is not null)
+                foreach (GlyphKey key in preparedKeys)
+                    if (!_textAtlas!.Glyphs.ContainsKey(key))
+                    {
+                        missingGlyph = true;
+                        break;
+                    }
+        }
         if (!missingGlyph && _atlasImage.Handle != 0) return;
 
-        TextAtlas atlas = new(requiredKeys, _textAtlas, _maxAtlasDimension, _textProvider, _editorTextProvider);
+        TextAtlas atlas = new(EnumerateRequiredKeys(preparedKeys), _textAtlas, _maxAtlasDimension, _textProvider, _editorTextProvider);
         byte[] pixels = atlas.PackPixels();
         DestroyAtlasImage();
         _textAtlas = atlas;
@@ -576,6 +627,36 @@ internal sealed unsafe class VulkanPaintResources
         };
         _vk.UpdateDescriptorSets(_device, 1, &write, 0, null);
         _atlasNeedsUpload = true;
+
+        void AddTextKey(TextKey key)
+        {
+            if (keySet.Add(key)) keys.Add(key);
+        }
+
+        void AddPreparedKey(GlyphKey key)
+        {
+            if (!(preparedKeySet ??= []).Add(key)) return;
+            (preparedKeys ??= []).Add(key);
+            if (HarfBuzzFreeTypeTextProvider.IsJetBrainsMonoFaceId(key.FaceId)) hasJetBrainsGlyph = true;
+            else hasOtherGlyph = true;
+        }
+
+        void CollectPreparedGlyphs(PreparedTextLayout layout, float scale)
+        {
+            foreach (PreparedTextLine line in layout.Lines)
+                foreach (PreparedGlyph glyph in line.Glyphs)
+                    if (glyph.HasGlyph)
+                        AddPreparedKey(new GlyphKey(glyph.FaceId, glyph.Index, PhysicalSize(glyph.LogicalFontSize, scale)));
+        }
+    }
+
+    private IEnumerable<GlyphKey> EnumerateRequiredKeys(List<GlyphKey>? preparedKeys)
+    {
+        foreach (var pair in _shapedRuns)
+            foreach (ShapedGlyph glyph in pair.Value.Glyphs)
+                yield return new GlyphKey(glyph.FaceId, glyph.Index, pair.Key.Size, pair.Key.Italic);
+        if (preparedKeys is not null)
+            foreach (GlyphKey key in preparedKeys) yield return key;
     }
 
     private void PrepareImages(IReadOnlyList<VulkanDrawOperation> operations)
