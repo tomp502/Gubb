@@ -82,6 +82,7 @@
     <Compile Include="..\Shared\QuoteCalculatorSample.cs" Link="QuoteCalculatorSample.cs" />
     <GubbStarterForm Include="QuoteCalculator/quote-calculator.html" OutputFile="Forms/QuoteCalculator/quote-calculator.gubb" ResourceName="Gubb.Playground.QuoteCalculator.quote-calculator.gubb" />
     <Compile Include="..\Shared\HostedVulkanSample.cs" Link="HostedVulkanSample.cs" />
+    <Compile Include="..\Shared\RoundedRendererProofSample.cs" Link="RoundedRendererProofSample.cs" />
     <Compile Include="..\Shared\VulkanCanvasSample.cs" Link="VulkanCanvasSample.cs" />
     <Compile Include="..\Shared\PlaygroundProofEventListener.cs" Link="PlaygroundProofEventListener.cs" />
     <Compile Include="..\Shared\OwnedDialogSample.cs" Link="OwnedDialogSample.cs" />

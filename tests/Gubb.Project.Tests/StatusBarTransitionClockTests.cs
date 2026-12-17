@@ -203,6 +203,60 @@ public sealed class StatusBarTransitionClockTests
     }
 
     [Test]
+    public void Custom_drawing_frame_demand_tracks_visible_content_and_stops_on_close()
+    {
+        using var fixture = new ManagedWindowFixture();
+        var drawing = new FrameRequestDrawing { RequestsFrames = true };
+        drawing.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        drawing.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(80));
+        drawing.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(30));
+        fixture.Root.AddChild(drawing);
+
+        Assert.That(fixture.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+        Assert.That(fixture.Window.Coordinator!.TryGetDisplayBounds(drawing, out LogicalBounds bounds), Is.True);
+        Assert.That(bounds.Width, Is.GreaterThan(0));
+        Assert.That(bounds.Height, Is.GreaterThan(0));
+        Assert.That(drawing.DrawCount, Is.GreaterThan(0), "The visible custom drawing must run in an ordinary window paint.");
+        Assert.That(fixture.Native.LastContinuousRendering, Is.True,
+            "A visible custom drawing that asks for its next frame keeps native painting active.");
+
+        drawing.RequestsFrames = false;
+        Assert.That(fixture.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+        Assert.That(fixture.Native.LastContinuousRendering, Is.False,
+            "The demand ends when a later successful drawing stops asking for frames.");
+
+        drawing.RequestsFrames = true;
+        Assert.That(fixture.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+        Assert.That(fixture.Native.LastContinuousRendering, Is.True,
+            "A visible request can start again after the prior demand has ended.");
+
+        int drawsBeforeHide = drawing.DrawCount;
+        drawing.LocalStyle.Set(StyleProperties.Visibility, VisibilityMode.Hidden);
+        Assert.That(fixture.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+        Assert.That(drawing.DrawCount, Is.EqualTo(drawsBeforeHide), "Hidden content is not captured for drawing.");
+        Assert.That(fixture.Native.LastContinuousRendering, Is.False,
+            "A hidden drawing cannot keep native painting active.");
+
+        drawing.LocalStyle.Set(StyleProperties.Visibility, VisibilityMode.Visible);
+        Assert.That(fixture.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+        Assert.That(drawing.DrawCount, Is.GreaterThan(drawsBeforeHide));
+        Assert.That(fixture.Native.LastContinuousRendering, Is.True,
+            "A visible drawing can request frames again after it has been hidden.");
+
+        fixture.Root.RemoveChild(drawing);
+        Assert.That(fixture.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+        Assert.That(fixture.Native.LastContinuousRendering, Is.False,
+            "A detached drawing cannot keep native painting active.");
+
+        fixture.Root.AddChild(drawing);
+        Assert.That(fixture.Window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+        Assert.That(fixture.Native.LastContinuousRendering, Is.True);
+        fixture.Window.RequestClose();
+        Assert.That(fixture.Native.LastContinuousRendering, Is.False,
+            "Closing the window retires its outstanding custom drawing demand.");
+    }
+
+    [Test]
     public void Tool_tip_width_and_padding_follow_framework_defaults_and_owner_author_rules()
     {
         using var fixture = new ManagedWindowFixture(syntheticMeasurement: true);
@@ -2052,6 +2106,22 @@ public sealed class StatusBarTransitionClockTests
                 try { _context.Dispose(); }
                 finally { _root.Dispose(); }
             }
+        }
+    }
+
+    private sealed class FrameRequestDrawing : CustomControl
+    {
+        internal bool RequestsFrames { get; set; }
+        internal int DrawCount { get; private set; }
+
+        protected override CustomContentMeasurement MeasureIntrinsicContent(CustomControlMeasureInput input) =>
+            new(0, 0, 30);
+
+        protected override void BuildContentDrawing(CustomControlPaintInput input, CustomDrawingBuilder drawing)
+        {
+            DrawCount++;
+            drawing.FillRectangle(new LogicalBounds(0, 0, 20, 20), new RgbColor(30, 60, 90));
+            if (RequestsFrames) drawing.RequestNextFrame();
         }
     }
 

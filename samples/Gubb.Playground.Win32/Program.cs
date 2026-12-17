@@ -244,6 +244,19 @@ if (args is ["--help"] or ["-h"])
     Console.WriteLine("Textbox input accepts printable ASCII (U+0020-U+007E), inserts at the end, and supports Backspace. Held-key repeat, IME/Compose and international text are not supported.");
     return 0;
 }
+if (args.Contains("--rounded-renderer-proof", StringComparer.Ordinal))
+{
+    if (args is not ["--rounded-renderer-proof", "--renderer", "gdi" or "vulkan"])
+    {
+        Console.Error.WriteLine("Use --rounded-renderer-proof --renderer gdi|vulkan.");
+        return 2;
+    }
+    bool useGdi = args[2] == "gdi";
+    var sample = new RoundedRendererProofSample();
+    return HostedPlayground.RunManual(sample.Root, sample.Layout,
+        title: "Gubb rounded renderer proof", width: 760, height: 540, frame: UiFrameMode.Frameless,
+        useGdi: useGdi);
+}
 if (args.Contains("--clipboard-form", StringComparer.Ordinal))
 {
     bool shortcutProof = args is ["--clipboard-form", "--clipboard-shortcuts"];

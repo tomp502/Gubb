@@ -81,11 +81,11 @@ if (placeInPrimaryLeftThird)
     runnerArguments = [caseName, "--app", placementExecutable];
 }
 cases.TryGetValue(caseName, out var testCase);
-if (testCase is null && caseName is not ("window-screenshot" or "calculator-xp-caption" or "designer-linked-css" or "designer-calculator-startup" or "designer-document-startup" or "designer-workspace" or "designer-workspace-controls" or "designer-id-rename" or "tabs-close" or "workbench" or "text-editor-shared-picker" or "text-editor-multiple-picker" or "text-editor-csharp-startup" or "message-box" or "tool-window-caption" or "data-grid-state" or "data-grid-virtualised-editing" or "data-grid-wslg-wheel" or "combo-box-popup" or "context-menu-overflow" or "combined-themes-wslg" or "property-grid-form" or "catalogue-startup" or "wslg-sample-startup" or "wslg-catalogue-startup"))
+if (testCase is null && caseName is not ("window-screenshot" or "rounded-renderer-pixels" or "calculator-xp-caption" or "designer-linked-css" or "designer-calculator-startup" or "designer-document-startup" or "designer-workspace" or "designer-workspace-controls" or "designer-id-rename" or "tabs-close" or "workbench" or "text-editor-shared-picker" or "text-editor-multiple-picker" or "text-editor-csharp-startup" or "message-box" or "tool-window-caption" or "data-grid-state" or "data-grid-virtualised-editing" or "data-grid-wslg-wheel" or "combo-box-popup" or "context-menu-overflow" or "combined-themes-wslg" or "property-grid-form" or "catalogue-startup" or "wslg-sample-startup" or "wslg-catalogue-startup"))
     return UsageError($"Unknown test case '{caseName}'.");
 
 if (runnerArguments.Contains("--wslg", StringComparer.Ordinal) &&
-    caseName is "calculator-theme" or "calculator-xp-caption" or "calendar-date" or "status-bar-band" or "tabs-themes" or "tabs-close" or "combined-gallery" or "gallery-link" or "xp-win7-controls" or "data-grid-editing" or "data-grid-double-click" or "data-grid-empty-exit" or "data-grid-locks" or "jobs-desk-quantity" or "textarea" or "list-view-resize" or "picker-fields" or "colour-picker-channel" or "property-grid-form" or "text-editor-multiple-picker" or "text-editor-caret-clip")
+    caseName is "calculator-theme" or "calculator-xp-caption" or "calendar-date" or "status-bar-band" or "tabs-themes" or "tabs-close" or "combined-gallery" or "gallery-link" or "xp-win7-controls" or "data-grid-editing" or "data-grid-double-click" or "data-grid-empty-exit" or "data-grid-locks" or "jobs-desk-quantity" or "textarea" or "list-view-resize" or "picker-fields" or "colour-picker-channel" or "property-grid-form" or "text-editor-multiple-picker" or "text-editor-caret-clip" or "rounded-renderer-pixels")
     return UsageError($"The {caseName} case is not qualified for WSLg.");
 if (!runnerArguments.Contains("--wslg", StringComparer.Ordinal) && caseName == "textarea-wslg")
     return UsageError("The textarea-wslg case requires the WSLg target.");
@@ -128,6 +128,11 @@ else if (runnerArguments is [_, "--app", var executable])
         ["--text-editor-themes", "--vertical-scrollbar-proof", "--renderer", "gdi"] or
         ["--text-editor-themes", "--vertical-scrollbar-proof", "--renderer", "vulkan"]))
         return UsageError("The text-editor-caret-clip case requires -- --text-editor-themes --vertical-scrollbar-proof --renderer gdi|vulkan.");
+
+    if (caseName == "rounded-renderer-pixels" && childArguments is not (
+        ["--rounded-renderer-proof", "--renderer", "gdi"] or
+        ["--rounded-renderer-proof", "--renderer", "vulkan"]))
+        return UsageError("The rounded-renderer-pixels case requires -- --rounded-renderer-proof --renderer gdi|vulkan.");
 
     if (caseName == "tabs-close" && childArguments is not ["--tabs-themes"])
         return UsageError("The tabs-close case requires the opted-in --tabs-themes sample.");
@@ -605,6 +610,13 @@ else if (runnerArguments is [_, "--app", var executable])
     {
         run = token => SampleStartupCase.RunWin32Async(executable, childArguments, token);
     }
+    else if (caseName == "rounded-renderer-pixels")
+    {
+        string renderer = childArguments[2];
+        var options = new GubbTestOptions { Arguments = childArguments, AllowInitialCaptionClick = true };
+        run = token => GubbTest.RunAsync(executable,
+            (app, caseToken) => RoundedRendererPixelsCase.RunAsync(app, renderer, caseToken), options, token);
+    }
     else
     {
         var options = new GubbTestOptions
@@ -860,5 +872,5 @@ static void WriteUsage(TextWriter output)
     output.WriteLine("       Gubb.UiPilot.Runner window-screenshot --app <published-exe> --output <file.png> [-- <child-arguments...>]");
     output.WriteLine("       Gubb.UiPilot.Runner <xp-caption-actions|win7-caption-actions|win32-caption-held-theme|combined-gallery|clipboard-form|clipboard-shortcuts> --app <published-exe> --left-third [-- <child-arguments...>]");
     output.WriteLine("       Gubb.UiPilot.Runner <case> --wslg --distribution <distro> --app <absolute-linux-apphost> --relay <absolute-linux-relay-apphost> [-- <child-arguments...>]");
-    output.WriteLine("Cases: calculator, counter, calculator-theme (Win32), calculator-xp-caption (Win32), calendar-date (Win32), status-bar-band (Win32), list-view-resize (Win32), property-grid-form (Win32), tabs-themes, tabs-close (Win32), combined-gallery (Win32), gallery-link (Win32), combined-themes-wslg (WSLg), xp-caption-actions (Win32), win7-caption-actions (Win32), win32-caption-held-theme (Win32), tool-window-caption (Win32), win7-caption-minimise (Win32), xp-win7-controls (Win32), collections-acceptance (Win32), progress-bar-form, slider-values (Win32), button-semantics, button-space (Win32), data-grid-editing, data-grid-double-click (Win32), data-grid-empty-exit (Win32), data-grid-locks (Win32), data-grid-virtualised-editing (Win32), data-grid-wslg-wheel (WSLg), jobs-desk-quantity, textarea (Win32), textarea-wslg (WSLg), text-editor-themes, text-editor-caret-clip (Win32), text-editor-csharp-startup (Win32), designer-linked-css (Win32), designer-calculator-startup (Win32), designer-document-startup (Win32), designer-workspace (Win32), designer-workspace-controls (Win32), designer-id-rename (Win32), workbench (Win32), text-editor-middle-scroll (Win32), text-editor-shared-picker (Win32), text-editor-multiple-picker (Win32), message-box (Win32), data-grid-state (Win32), clipboard-form (Win32), clipboard-shortcuts (Win32), combo-box-popup (Win32), context-menu-overflow (Win32), retained-tab-command (Win32), retained-tab-drag (Win32), shipping-billing-keyboard (Win32), picker-fields (Win32), colour-picker-channel (Win32), quote-tooltip (Win32), sample-startup (Win32), catalogue-startup (Win32), wslg-sample-startup (WSLg), wslg-catalogue-startup (WSLg)");
+    output.WriteLine("Cases: calculator, counter, calculator-theme (Win32), calculator-xp-caption (Win32), calendar-date (Win32), status-bar-band (Win32), list-view-resize (Win32), property-grid-form (Win32), tabs-themes, tabs-close (Win32), combined-gallery (Win32), gallery-link (Win32), combined-themes-wslg (WSLg), xp-caption-actions (Win32), win7-caption-actions (Win32), win32-caption-held-theme (Win32), tool-window-caption (Win32), win7-caption-minimise (Win32), xp-win7-controls (Win32), collections-acceptance (Win32), progress-bar-form, slider-values (Win32), button-semantics, button-space (Win32), data-grid-editing, data-grid-double-click (Win32), data-grid-empty-exit (Win32), data-grid-locks (Win32), data-grid-virtualised-editing (Win32), data-grid-wslg-wheel (WSLg), jobs-desk-quantity, textarea (Win32), textarea-wslg (WSLg), text-editor-themes, text-editor-caret-clip (Win32), text-editor-csharp-startup (Win32), rounded-renderer-pixels (Win32), designer-linked-css (Win32), designer-calculator-startup (Win32), designer-document-startup (Win32), designer-workspace (Win32), designer-workspace-controls (Win32), designer-id-rename (Win32), workbench (Win32), text-editor-middle-scroll (Win32), text-editor-shared-picker (Win32), text-editor-multiple-picker (Win32), message-box (Win32), data-grid-state (Win32), clipboard-form (Win32), clipboard-shortcuts (Win32), combo-box-popup (Win32), context-menu-overflow (Win32), retained-tab-command (Win32), retained-tab-drag (Win32), shipping-billing-keyboard (Win32), picker-fields (Win32), colour-picker-channel (Win32), quote-tooltip (Win32), sample-startup (Win32), catalogue-startup (Win32), wslg-sample-startup (WSLg), wslg-catalogue-startup (WSLg)");
 }
