@@ -1682,15 +1682,8 @@ public class TextEditor : Control
         InputPressRootStamp rootStamp, double x, double y, LogicalBounds bounds,
         Func<bool> rootAdmission, Func<bool> gestureCurrent, Action publishActivePath,
         Func<LogicalBounds> resolveCurrentBounds,
-        PointerClickInfo? clickInfo = null, bool extendSelection = false, LogicalBounds? clip = null) =>
-        BeginTextPointerInteraction(identity, interactionGeneration, rootStamp, x, y, bounds, rootAdmission,
-            gestureCurrent, publishActivePath, resolveCurrentBounds, clickInfo, extendSelection, clip, false);
-
-    internal bool BeginTextPointerInteraction(long identity, long interactionGeneration,
-        InputPressRootStamp rootStamp, double x, double y, LogicalBounds bounds,
-        Func<bool> rootAdmission, Func<bool> gestureCurrent, Action publishActivePath,
-        Func<LogicalBounds> resolveCurrentBounds,
-        PointerClickInfo? clickInfo, bool extendSelection, LogicalBounds? clip, bool wordClickSecondClick)
+        PointerClickInfo? clickInfo = null, bool extendSelection = false, LogicalBounds? clip = null,
+        bool wordClickSecondClick = false)
     {
         VerifyOwnerThread();
         if (!rootAdmission()) return false;

@@ -534,7 +534,8 @@ public class UiElement : UiNode
         InputPressRootStamp rootStamp, double x, double y, LogicalBounds bounds,
         Func<bool> rootAdmission, Func<bool> gestureCurrent, Action publishActivePath,
         Func<LogicalBounds> resolveCurrentBounds,
-        PointerClickInfo? clickInfo = null, bool extendSelection = false, LogicalBounds? clip = null)
+        PointerClickInfo? clickInfo = null, bool extendSelection = false, LogicalBounds? clip = null,
+        bool wordClickSecondClick = false)
     {
         if (!rootAdmission() || !BeginPointerGesture(identity, rootStamp, x, y, bounds,
             gestureCurrent, clickInfo, extendSelection, clip)) return false;
