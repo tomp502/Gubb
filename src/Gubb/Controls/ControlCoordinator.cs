@@ -2592,30 +2592,10 @@ internal sealed class ControlCoordinator : IDisposable
             bool hasPaintIntersection = !presentationCapture || box.BorderBox.Intersects(clip);
             CapturedBoxDecoration? decoration = decorationOnly && visible && hasPaintIntersection
                 ? DrawingStyleCapture.CaptureBoxDecoration(element,
-                    suppressThemeFace: DrawingStyleCapture.UsesCompiledButtonFace(element)) : null;
+                    suppressThemeFace: DrawingStyleCapture.UsesCompiledButtonFace(element),
+                    layoutSnapshot: layoutSnapshot, borderBox: box) : null;
             if (decorationOnly)
             {
-                if (decoration is not null && TabView.TryGetOwnedPageWrapper(element, out TabView tabs))
-                {
-                    bool defaultRadius = !element.TryGetEffectiveStyle(StyleProperties.BorderRadius,
-                        out EffectiveStyle<double> radiusStyle) || radiusStyle.Source.Origin == StyleOrigin.Initial;
-                    Button? selectedHeader = null, selectedCloseButton = null;
-                    if (element.InternalChildren.Count == 1 &&
-                        tabs.TryGetSelectedHeaderParts(out UiElement? selectedPage, out Button? header, out Button? closeButton) &&
-                        ReferenceEquals(element.InternalChildren[0], selectedPage))
-                    {
-                        selectedHeader = header;
-                        selectedCloseButton = closeButton;
-                    }
-                    if (TryCaptureTabPageChrome(tabs, element, box, layoutSnapshot, selectedHeader, selectedCloseButton,
-                            out GradientPainter.RoundedCorners occupiedCorners,
-                            out GradientPainter.RoundedCorners selectedCorners, out LogicalBounds? opening))
-                    {
-                        GradientPainter.RoundedCorners mask = defaultRadius ? occupiedCorners : selectedCorners;
-                        decoration = decoration with { RoundedCorners = decoration.RoundedCorners & ~mask,
-                            TopBorderOpening = opening };
-                    }
-                }
                 if (decoration is not null)
                     drawOrder.Add(new CapturedControl(null, box.BorderBox, contentBounds, decoration, false, clip));
                 if (visible && element.CanDrawFocusOutline &&
@@ -2630,66 +2610,6 @@ internal sealed class ControlCoordinator : IDisposable
                     }
                 }
                 return;
-            }
-
-            bool TryCaptureTabPageChrome(TabView tabs, UiElement pageWrapper, LayoutBox pageBox,
-                BlockLayoutResult layout, Button? selectedHeader, Button? selectedCloseButton,
-                out GradientPainter.RoundedCorners occupiedCorners,
-                out GradientPainter.RoundedCorners selectedCorners, out LogicalBounds? opening)
-            {
-                occupiedCorners = GradientPainter.RoundedCorners.None;
-                selectedCorners = GradientPainter.RoundedCorners.None;
-                opening = null;
-                UiElement? viewport = tabs.HeaderViewport;
-                if (viewport is null || !tabs.TryGetHeaderViewport(viewport, out _) ||
-                    !layout.TryGetDisplayBounds(viewport, out LayoutBox viewportBox) ||
-                    !layout.TryGetClip(viewport, out LogicalBounds viewportClip) ||
-                    !layout.TryGetClip(pageWrapper, out LogicalBounds pageClip)) return false;
-
-                double pageTop = pageBox.BorderBox.Y;
-                double selectedLeft = double.PositiveInfinity, selectedRight = double.NegativeInfinity;
-                foreach (UiElement part in tabs.HeaderRow.InternalChildren)
-                {
-                    if (selectedHeader is null &&
-                        occupiedCorners == (GradientPainter.RoundedCorners.TopLeft | GradientPainter.RoundedCorners.TopRight))
-                        break;
-                    if (part is not Button button ||
-                        !TabView.TryGetOwnedHeaderIndex(button, out TabView headerOwner, out _) &&
-                        !TabView.TryGetCloseButtonOwner(button, out headerOwner, out _) ||
-                        !ReferenceEquals(headerOwner, tabs) ||
-                        !TryGetPartSpan(part, out double left, out double right)) continue;
-                    if (left <= pageBox.BorderBox.X) occupiedCorners |= GradientPainter.RoundedCorners.TopLeft;
-                    if (right >= pageBox.BorderBox.Right) occupiedCorners |= GradientPainter.RoundedCorners.TopRight;
-                    if (ReferenceEquals(part, selectedHeader) || ReferenceEquals(part, selectedCloseButton))
-                    {
-                        selectedLeft = Math.Min(selectedLeft, left);
-                        selectedRight = Math.Max(selectedRight, right);
-                    }
-                }
-                if (selectedRight > selectedLeft)
-                {
-                    if (selectedLeft <= pageBox.BorderBox.X) selectedCorners |= GradientPainter.RoundedCorners.TopLeft;
-                    if (selectedRight >= pageBox.BorderBox.Right) selectedCorners |= GradientPainter.RoundedCorners.TopRight;
-                    opening = new LogicalBounds(selectedLeft - pageBox.BorderBox.X, 0,
-                        selectedRight - selectedLeft, 0);
-                }
-                return true;
-
-                bool TryGetPartSpan(UiElement part, out double partLeft, out double partRight)
-                {
-                    partLeft = partRight = 0;
-                    if (!layout.TryGetDisplayBounds(part, out LayoutBox partBox) ||
-                        !layout.TryGetClip(part, out LogicalBounds partClip) || !IsVisible(part) ||
-                        Math.Abs(partBox.BorderBox.Bottom - pageTop) > 1e-6 ||
-                        Math.Min(partClip.Bottom, viewportClip.Bottom) < pageTop ||
-                        Math.Max(Math.Max(partClip.Y, viewportClip.Y), pageClip.Y) > pageTop ||
-                        Math.Min(pageClip.Bottom, Math.Min(partClip.Bottom, viewportClip.Bottom)) < pageTop) return false;
-                    partLeft = Math.Max(Math.Max(partBox.BorderBox.X, partClip.X),
-                        Math.Max(Math.Max(viewportBox.BorderBox.X, viewportClip.X), Math.Max(pageBox.BorderBox.X, pageClip.X)));
-                    partRight = Math.Min(Math.Min(partBox.BorderBox.Right, partClip.Right),
-                        Math.Min(Math.Min(viewportBox.BorderBox.Right, viewportClip.Right), Math.Min(pageBox.BorderBox.Right, pageClip.Right)));
-                    return partRight > partLeft;
-                }
             }
 
             if (!contentOnly) return;
