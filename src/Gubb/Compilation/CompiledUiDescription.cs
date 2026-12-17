@@ -602,6 +602,9 @@ public sealed class CompiledUiRegistry
     /// This replaces that kind's factory while retaining its property, event, style, and built-in loading rules.
     /// Calling this method again replaces the earlier factory. The loader checks each returned instance against the
     /// original kind and its normal ownership and construction requirements.
+    /// Returning a fresh detached control also transfers its current child tree to the loader. If loading rejects the
+    /// control, Gubb disposes that returned tree; allocations from a factory that throws before returning remain the
+    /// factory's responsibility.
     /// </remarks>
     /// <returns>This registry.</returns>
     public CompiledUiRegistry UseControlFactory<TElement>(string existingKind,

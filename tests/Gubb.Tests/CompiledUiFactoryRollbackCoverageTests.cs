@@ -483,17 +483,24 @@ public sealed class CompiledUiFactoryRollbackCoverageTests
     }
 
     [Test]
-    public void Rejected_propertygrid_preserves_a_factory_added_child_and_its_grid()
+    public void Rejected_propertygrid_disposes_its_factory_tree_and_releases_items_for_retry()
     {
         var item = new PropertyGridItem("value", "Value", "wrong");
-        var foreignChild = new UiElement();
+        var factoryChild = new UiElement();
         TrackingPropertyGrid? rejectedGrid = null;
+        TrackingPropertyGrid? correctedGrid = null;
+        int factoryCalls = 0;
         var registry = CompiledUiRegistry.CreateDefault()
             .UseControlFactory<TrackingPropertyGrid>("propertygrid", _ =>
             {
-                rejectedGrid = new TrackingPropertyGrid([item]);
-                rejectedGrid.AddChild(foreignChild);
-                return rejectedGrid;
+                var grid = new TrackingPropertyGrid([item]);
+                if (factoryCalls++ == 0)
+                {
+                    rejectedGrid = grid;
+                    grid.AddChild(factoryChild);
+                }
+                else correctedGrid = grid;
+                return grid;
             });
 
         InvalidDataException error = Assert.Throws<InvalidDataException>(
@@ -501,15 +508,21 @@ public sealed class CompiledUiFactoryRollbackCoverageTests
 
         Assert.That(error.Message, Is.EqualTo("The PropertyGrid factory must supply the complete compiled tuple."));
         Assert.That(rejectedGrid, Is.Not.Null);
-        Assert.That(rejectedGrid!.IsDisposed, Is.False);
-        Assert.That(rejectedGrid.DisposeCount, Is.Zero);
-        Assert.That(foreignChild.IsDisposed, Is.False);
-        Assert.That(foreignChild.Parent, Is.SameAs(rejectedGrid));
-        Assert.That(item.Owner, Is.SameAs(rejectedGrid));
-
-        rejectedGrid.Dispose();
+        Assert.That(rejectedGrid!.IsDisposed, Is.True);
         Assert.That(rejectedGrid.DisposeCount, Is.EqualTo(1));
-        Assert.That(foreignChild.IsDisposed, Is.True);
+        Assert.That(factoryChild.IsDisposed, Is.True);
+        Assert.That(item.Owner, Is.Null);
+
+        item.Value = "expected";
+        using PreparedUi retry = CompiledUiLoader.Prepare(
+            PropertyGridFactoryDescription(addScrollPanel: false, expectedValue: "expected"), registry: registry);
+
+        Assert.That(correctedGrid, Is.Not.Null);
+        Assert.That(correctedGrid!.Items, Has.Count.EqualTo(1));
+        Assert.That(correctedGrid.Items[0], Is.SameAs(item));
+        Assert.That(correctedGrid.IsDisposed, Is.False);
+        Assert.That(item.Owner, Is.SameAs(correctedGrid));
+        Assert.That(rejectedGrid.DisposeCount, Is.EqualTo(1));
     }
 
     [Test]
@@ -697,11 +710,11 @@ public sealed class CompiledUiFactoryRollbackCoverageTests
     }
 
     [Test]
-    public void DatePicker_factory_rejection_preserves_a_foreign_child_and_its_owner()
+    public void DatePicker_factory_rejection_disposes_the_returned_tree()
     {
         var picker = new TrackingDatePicker(new DateOnly(2026, 11, 23), PickerInputMode.Masked);
-        var foreignChild = new UiElement();
-        picker.AddChild(foreignChild);
+        var factoryChild = new UiElement();
+        picker.AddChild(factoryChild);
         CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault()
             .UseControlFactory<TrackingDatePicker>("datepicker", _ => picker);
 
@@ -710,21 +723,17 @@ public sealed class CompiledUiFactoryRollbackCoverageTests
                 addScrollPanel: false, authoredDate: new DateOnly(2026, 11, 23)), registry: registry))!;
 
         Assert.That(error.Message, Is.EqualTo("The reserved 'datepicker' kind must preserve its compiled picker mode."));
-        Assert.That(picker.IsDisposed, Is.False);
-        Assert.That(picker.DisposeCount, Is.Zero);
-        Assert.That(foreignChild.IsDisposed, Is.False);
-        Assert.That(foreignChild.Parent, Is.SameAs(picker));
-        picker.Dispose();
+        Assert.That(picker.IsDisposed, Is.True);
         Assert.That(picker.DisposeCount, Is.EqualTo(1));
-        Assert.That(foreignChild.IsDisposed, Is.True);
+        Assert.That(factoryChild.IsDisposed, Is.True);
     }
 
     [Test]
-    public void TimePicker_factory_rejection_preserves_a_foreign_child_and_its_owner()
+    public void TimePicker_factory_rejection_disposes_the_returned_tree()
     {
         var picker = new TrackingTimePicker(new TimeOnly(13, 14, 15), PickerInputMode.Masked);
-        var foreignChild = new UiElement();
-        picker.AddChild(foreignChild);
+        var factoryChild = new UiElement();
+        picker.AddChild(factoryChild);
         CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault()
             .UseControlFactory<TrackingTimePicker>("timepicker", _ => picker);
 
@@ -733,13 +742,9 @@ public sealed class CompiledUiFactoryRollbackCoverageTests
                 addScrollPanel: false, authoredTime: new TimeOnly(13, 14, 15)), registry: registry))!;
 
         Assert.That(error.Message, Is.EqualTo("The reserved 'timepicker' kind must return a fresh TimePicker with original parts."));
-        Assert.That(picker.IsDisposed, Is.False);
-        Assert.That(picker.DisposeCount, Is.Zero);
-        Assert.That(foreignChild.IsDisposed, Is.False);
-        Assert.That(foreignChild.Parent, Is.SameAs(picker));
-        picker.Dispose();
+        Assert.That(picker.IsDisposed, Is.True);
         Assert.That(picker.DisposeCount, Is.EqualTo(1));
-        Assert.That(foreignChild.IsDisposed, Is.True);
+        Assert.That(factoryChild.IsDisposed, Is.True);
     }
 
     private static CompiledUiDescription PickerFactoryDescription(string kind, bool requestedMasked,

@@ -255,10 +255,10 @@ public static class CompiledUiLoader
             }
             return false;
         }
-        bool IsFreshIndependentFactoryReturn(UiNode root, Func<bool> hasOwnedStructure)
+        bool IsFreshIndependentFactoryReturn(UiNode root)
         {
             if (root.IsDisposed || root.OwnerThreadId.HasValue || root.Parent is not null || root.ParentLinkRevision != 0 ||
-                root.AttachmentVersion != 0 || !hasOwnedStructure()) return false;
+                root.AttachmentVersion != 0) return false;
             var visited = new HashSet<UiNode>(ReferenceEqualityComparer.Instance);
             var pending = new Stack<UiNode>();
             pending.Push(root);
@@ -283,11 +283,11 @@ public static class CompiledUiLoader
             return true;
         }
         Exception? rejectedFactoryCleanupFailure = null;
-        void TryDisposeRejectedFactoryReturn(UiNode returned, Func<bool> hasOwnedStructure)
+        void TryDisposeRejectedFactoryReturn(UiNode returned)
         {
             try
             {
-                if (IsFreshIndependentFactoryReturn(returned, hasOwnedStructure)) returned.Dispose();
+                if (IsFreshIndependentFactoryReturn(returned)) returned.Dispose();
             }
             catch (Exception cleanupError)
             {
@@ -1353,25 +1353,25 @@ public static class CompiledUiLoader
                     : kind.Create(new CompiledControlConstruction(kindKey, definition.Id, construction)) ?? throw new InvalidOperationException("Kind 'datepicker' returned null.");
                 if (returned is not DatePicker)
                 {
-                    TryDisposeRejectedFactoryReturn(returned, () => returned is UiElement element && element.InternalChildren.Count == 0);
+                    TryDisposeRejectedFactoryReturn(returned);
                     throw new InvalidOperationException("The reserved 'datepicker' kind must create a DatePicker.");
                 }
                 var picker = (DatePicker)returned;
                 if (!kind.Matches(returned))
                 {
-                    TryDisposeRejectedFactoryReturn(picker, () => picker.HasOwnedFactoryStructure());
+                    TryDisposeRejectedFactoryReturn(picker);
                     throw new InvalidOperationException("The reserved 'datepicker' kind must create a DatePicker.");
                 }
                 if (picker.IsMasked != masked)
                 {
-                    TryDisposeRejectedFactoryReturn(picker, () => picker.HasOwnedFactoryStructure());
+                    TryDisposeRejectedFactoryReturn(picker);
                     throw new InvalidOperationException("The reserved 'datepicker' kind must preserve its compiled picker mode.");
                 }
                 if (picker.IsDisposed || picker.OwnerThreadId.HasValue || picker.Parent is not null || createdSet.Contains(picker))
                     throw new InvalidOperationException("The reserved 'datepicker' kind must return a fresh unattached DatePicker.");
                 if (!picker.HasCompiledInitialDateState(initialDate, requireFresh: true))
                 {
-                    TryDisposeRejectedFactoryReturn(picker, () => picker.HasOwnedFactoryStructure());
+                    TryDisposeRejectedFactoryReturn(picker);
                     throw new InvalidOperationException("The reserved 'datepicker' kind must create a fresh DatePicker with its authored constructor date and original button.");
                 }
                 datePickerInitialDates[nodeIndex] = initialDate;
@@ -1389,28 +1389,28 @@ public static class CompiledUiLoader
                     : kind.Create(new CompiledControlConstruction(kindKey, definition.Id, construction)) ?? throw new InvalidOperationException("Kind 'timepicker' returned null.");
                 if (returned is not TimePicker)
                 {
-                    TryDisposeRejectedFactoryReturn(returned, () => returned is UiElement element && element.InternalChildren.Count == 0);
+                    TryDisposeRejectedFactoryReturn(returned);
                     throw new InvalidOperationException("The reserved 'timepicker' kind must create a TimePicker.");
                 }
                 var picker = (TimePicker)returned;
                 if (!kind.Matches(returned))
                 {
-                    TryDisposeRejectedFactoryReturn(picker, () => picker.HasOwnedFactoryStructure());
+                    TryDisposeRejectedFactoryReturn(picker);
                     throw new InvalidOperationException("The reserved 'timepicker' kind must create a TimePicker.");
                 }
                 if (picker.IsDisposed || picker.OwnerThreadId.HasValue || picker.Parent is not null || createdSet.Contains(picker) || !picker.PartsAlive)
                 {
-                    TryDisposeRejectedFactoryReturn(picker, () => picker.HasOwnedFactoryStructure());
+                    TryDisposeRejectedFactoryReturn(picker);
                     throw new InvalidOperationException("The reserved 'timepicker' kind must return a fresh TimePicker with original parts.");
                 }
                 if (picker.IsMasked != masked)
                 {
-                    TryDisposeRejectedFactoryReturn(picker, () => picker.HasOwnedFactoryStructure());
+                    TryDisposeRejectedFactoryReturn(picker);
                     throw new InvalidOperationException("The reserved 'timepicker' kind must preserve its requested picker mode.");
                 }
                 if (masked && !picker.HasCompiledInitialMaskedState(initialTime))
                 {
-                    TryDisposeRejectedFactoryReturn(picker, () => picker.HasOwnedFactoryStructure());
+                    TryDisposeRejectedFactoryReturn(picker);
                     throw new InvalidOperationException("The reserved 'timepicker' kind must create a fresh masked TimePicker with its authored constructor time.");
                 }
                 candidate = picker;
@@ -1724,15 +1724,13 @@ public static class CompiledUiLoader
             if (kindKey == "linklabel" && (candidate is not LinkLabel linkLabel || !kind.Matches(candidate) ||
                 linkLabel.OriginalTextChildForCompiledLoading() is null))
             {
-                TryDisposeRejectedFactoryReturn(candidate, () => candidate is LinkLabel returnedLinkLabel &&
-                    returnedLinkLabel.HasOriginalTextChildStructureForCompiledLoading());
+                TryDisposeRejectedFactoryReturn(candidate);
                 throw new InvalidOperationException("The reserved 'linklabel' kind must create a fresh LinkLabel with its original empty text child and default interaction state.");
             }
             if (kindKey == "image" && (candidate is not Image image || !kind.Matches(candidate) ||
                 image.Source is not null || candidate.InternalChildren.Count != 0))
             {
-                TryDisposeRejectedFactoryReturn(candidate, () => candidate is Image returnedImage &&
-                    returnedImage.InternalChildren.Count == 0);
+                TryDisposeRejectedFactoryReturn(candidate);
                 throw new InvalidOperationException("The reserved 'image' kind must create a fresh empty Image with no source or authored children.");
             }
             if (!kind.Matches(candidate) || kindKey == "tabview" && (candidate is not TabView tabView || !tabView.IsPendingCompiledLoad) ||
@@ -1852,7 +1850,7 @@ public static class CompiledUiLoader
                     throw new InvalidOperationException("Kind 'barchart' must create a fresh, unattached element for each node.");
                 if (returned is not BarChart || !kind.Matches(returned))
                 {
-                    TryDisposeRejectedFactoryReturn(returned, () => returned is UiElement element && element.InternalChildren.Count == 0);
+                    TryDisposeRejectedFactoryReturn(returned);
                     throw new InvalidOperationException("The reserved 'barchart' factory must return a BarChart.");
                 }
                 var chart = (BarChart)returned;
@@ -1927,13 +1925,7 @@ public static class CompiledUiLoader
             }
             catch
             {
-                TryDisposeRejectedFactoryReturn(candidate, () => candidate switch
-                {
-                    StatusBar statusBar => statusBar.HasOwnedFactoryStructure(),
-                    PropertyGrid propertyGrid => propertyGrid.HasOwnedFactoryStructure(),
-                    DataGrid dataGrid => dataGrid.HasOwnedFactoryStructure(),
-                    _ => candidate.InternalChildren.Count == 0
-                });
+                TryDisposeRejectedFactoryReturn(candidate);
                 throw;
             }
             return candidate;

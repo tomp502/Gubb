@@ -107,7 +107,7 @@ public class LinkLabel : Control
         return true;
     }
 
-    internal bool HasOriginalTextChildStructureForCompiledLoading() =>
+    private bool HasOriginalTextChildStructureForCompiledLoading() =>
         !_text.IsDisposed && _text.OwnerThreadId is null && ReferenceEquals(_text.Parent, this) &&
         _text.InternalChildren.Count == 0 && InternalChildren.Count == 1 && ReferenceEquals(InternalChildren[0], _text);
 

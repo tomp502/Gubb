@@ -682,25 +682,6 @@ public partial class PropertyGrid : UiElement
         return true;
     }
 
-    internal bool HasOwnedFactoryStructure()
-    {
-        if (_partsReleased || !_panel.HasExactVerticalComposition() ||
-            _panel.VerticalScrollBar.InternalChildren.Count != 0 || !HasCurrentRows(_panel.Content)) return false;
-        foreach (PropertyGridRow row in _rows)
-        {
-            if (!HasOwnedPlainText(row.Name, row.Item.NameCore) || row.Editor.InternalChildren.Count != 0) return false;
-        }
-        return true;
-
-        static bool HasOwnedPlainText(UiElement element, string expected)
-        {
-            int childCount = expected.Length == 0 ? 0 : 1;
-            if (element.ChildStructureRevision != childCount || element.InternalChildren.Count != childCount) return false;
-            return childCount == 0 || element.InternalChildren[0] is UiText text &&
-                ReferenceEquals(text.Parent, element) && string.Equals(text.Text, expected, StringComparison.Ordinal);
-        }
-    }
-
     private void EnsureReplacementBaseline(ReplacementState baseline)
     {
         if (IsDisposed || _partsReleased || _revision != baseline.Revision || AttachmentVersion != baseline.Attachment ||
