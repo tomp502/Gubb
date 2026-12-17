@@ -11,6 +11,7 @@ using Gubb.Layout;
 using Gubb.Styling;
 using Gubb.Themes;
 using Gubb.Ui;
+using Gubb.Hosting.Vulkan;
 using Gubb.Hosting.Win32;
 using Gubb.Hosting.Wayland;
 using Gubb.Platform.Win32;
@@ -2000,6 +2001,175 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(menuActions, Is.Zero);
     }
 
+    [TestCase(false, "GDI")]
+    [TestCase(true, "Vulkan")]
+    [Platform("Win")]
+    [Apartment(ApartmentState.STA)]
+    [Explicit("Captures the real Win32 tab seam; run only in a selected native acceptance session.")]
+    [NonParallelizable]
+    public void NativeTabPageBorderOpensUnderTheSelectedHeaderWithClippedAndHiddenCloseButtons(
+        bool useVulkanRendering, string renderer)
+    {
+        using var fixture = new Win32NativeMessageFixture(
+            $"native tab seam {renderer}", useGdiRendering: !useVulkanRendering,
+            useVulkanRendering: useVulkanRendering);
+        var pages = new[]
+        {
+            new UiElement { Tag = "div", Id = "first-tab-page" },
+            new UiElement { Tag = "div", Id = "build-configuration-page" },
+            new UiElement { Tag = "div", Id = "diagnostics-page" },
+            new UiElement { Tag = "div", Id = "history-page" }
+        };
+        var tabs = new TabView(pages.Select((page, index) =>
+            (new[] { "Build configuration history", "Diagnostics and logging", "Recent history",
+                "Selected configuration and diagnostic history tab" }[index], page)));
+        tabs.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(360));
+        tabs.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(250));
+        tabs.ShowCloseButtons = true;
+
+        RgbColor borderColour = new(204, 32, 48);
+        RgbaColor pageColour = new(24, 176, 96, byte.MaxValue);
+        var authoredSheet = new StyleSheet([
+            new StyleRule(".gubb-tab-page-container",
+                new StyleDeclaration<double>(StyleProperties.BorderRadius, StyleValue<double>.From(12)),
+                new StyleDeclaration<RgbaColor?>(StyleProperties.BackgroundColor, StyleValue<RgbaColor?>.From(pageColour)),
+                new StyleDeclaration<LayoutLength>(LayoutProperties.BorderTopWidth, StyleValue<LayoutLength>.From(LayoutLength.Pixels(4))),
+                new StyleDeclaration<LayoutLength>(LayoutProperties.BorderRightWidth, StyleValue<LayoutLength>.From(LayoutLength.Pixels(4))),
+                new StyleDeclaration<LayoutLength>(LayoutProperties.BorderBottomWidth, StyleValue<LayoutLength>.From(LayoutLength.Pixels(4))),
+                new StyleDeclaration<LayoutLength>(LayoutProperties.BorderLeftWidth, StyleValue<LayoutLength>.From(LayoutLength.Pixels(4))),
+                new StyleDeclaration<LayoutBorderStyle>(LayoutProperties.BorderTopStyle, StyleValue<LayoutBorderStyle>.From(LayoutBorderStyle.Solid)),
+                new StyleDeclaration<LayoutBorderStyle>(LayoutProperties.BorderRightStyle, StyleValue<LayoutBorderStyle>.From(LayoutBorderStyle.Solid)),
+                new StyleDeclaration<LayoutBorderStyle>(LayoutProperties.BorderBottomStyle, StyleValue<LayoutBorderStyle>.From(LayoutBorderStyle.Solid)),
+                new StyleDeclaration<LayoutBorderStyle>(LayoutProperties.BorderLeftStyle, StyleValue<LayoutBorderStyle>.From(LayoutBorderStyle.Solid)),
+                new StyleDeclaration<RgbColor?>(LayoutProperties.BorderTopColor, StyleValue<RgbColor?>.From(borderColour)),
+                new StyleDeclaration<RgbColor?>(LayoutProperties.BorderRightColor, StyleValue<RgbColor?>.From(borderColour)),
+                new StyleDeclaration<RgbColor?>(LayoutProperties.BorderBottomColor, StyleValue<RgbColor?>.From(borderColour)),
+                new StyleDeclaration<RgbColor?>(LayoutProperties.BorderLeftColor, StyleValue<RgbColor?>.From(borderColour)))
+        ]);
+        fixture.Root.SetStyleSheets([authoredSheet]);
+        fixture.Root.AddChild(tabs);
+        fixture.PaintAndDrainAccessibility();
+        tabs.SelectedIndex = 3;
+        fixture.PaintAndDrainAccessibility();
+
+        UiElement pageWrapper = FindTabPageWrapper(tabs, pages[3]);
+        Assert.That(pageWrapper.TryGetEffectiveStyle(StyleProperties.BorderRadius, out EffectiveStyle<double> radius), Is.True);
+        Assert.That(radius.Value, Is.EqualTo(12));
+        Assert.That(radius.Source.Origin, Is.EqualTo(StyleOrigin.Author),
+            "The visible opening must use the positive border radius supplied by the application style sheet.");
+        Assert.That(tabs.TryGetSelectedHeaderParts(out UiElement? selectedPage, out Button? selectedHeader,
+            out Button? selectedClose), Is.True);
+        Assert.That(selectedPage, Is.SameAs(pages[3]));
+        Assert.That(selectedHeader, Is.SameAs(tabs.Headers[3]));
+        Assert.That(selectedClose, Is.Not.Null);
+
+        ControlCoordinator coordinator = fixture.Window.Coordinator!;
+        Assert.That(coordinator.TryGetDisplayPlacement(pageWrapper, out LogicalBounds pageBounds, out _), Is.True);
+        Assert.That(coordinator.TryGetDisplayPlacement(selectedHeader!, out LogicalBounds selectedHeaderBounds,
+            out LogicalBounds selectedHeaderClip), Is.True);
+        LogicalBounds selectedHeaderVisible = selectedHeaderBounds.Intersect(selectedHeaderClip);
+        Assert.That(selectedHeaderVisible.Width, Is.GreaterThan(0));
+        Assert.That(coordinator.TryGetLayoutPlacementForOwner(selectedClose!, null,
+            out LayoutBox selectedCloseBox, out LogicalBounds selectedCloseClip), Is.True);
+        LogicalBounds selectedCloseBounds = selectedCloseBox.BorderBox;
+        LogicalBounds selectedCloseVisible = selectedCloseBounds.Intersect(selectedCloseClip);
+        Assert.That(selectedCloseVisible.Width, Is.LessThan(selectedCloseBounds.Width - 1),
+            "The selected close button itself must be clipped by the live header viewport.");
+
+        RgbColor pagePixelColour = new(pageColour.R, pageColour.G, pageColour.B);
+        AssertTabSeamPixels(fixture, pageBounds, selectedHeaderVisible,
+            selectedCloseVisible.Width > 0 ? selectedCloseVisible : null,
+            borderColour, pagePixelColour, renderer);
+
+        Button selectedCloseButton = selectedClose!;
+        tabs.ShowCloseButtons = false;
+        fixture.PaintAndDrainAccessibility();
+        Assert.That(tabs.TryGetSelectedHeaderParts(out selectedPage, out selectedHeader, out selectedClose), Is.True);
+        Assert.That(selectedClose, Is.Null, "The selected page must report no close part when close buttons are hidden.");
+        Assert.That(coordinator.TryGetDisplayPlacement(selectedCloseButton, out _, out _), Is.False,
+            "A hidden close button must have no visible placement.");
+        Assert.That(coordinator.TryGetDisplayPlacement(pageWrapper, out pageBounds, out _), Is.True);
+        Assert.That(coordinator.TryGetDisplayPlacement(selectedHeader!, out selectedHeaderBounds,
+            out selectedHeaderClip), Is.True);
+        selectedHeaderVisible = selectedHeaderBounds.Intersect(selectedHeaderClip);
+        AssertTabSeamPixels(fixture, pageBounds, selectedHeaderVisible, null,
+            borderColour, pagePixelColour, renderer + " hidden close");
+    }
+
+    private static UiElement FindTabPageWrapper(TabView tabs, UiElement page) =>
+        UiNode.EnumerateAllElements(tabs).Single(element => element.Classes.Contains("gubb-tab-page-container") &&
+            element.InternalChildren.Count == 1 && ReferenceEquals(element.InternalChildren[0], page));
+
+    private static void AssertTabSeamPixels(Win32NativeMessageFixture fixture, LogicalBounds pageBounds,
+        LogicalBounds visibleHeader, LogicalBounds? visibleClose,
+        RgbColor expectedBorder, RgbColor expectedPage, string label)
+    {
+        double openingRight = visibleClose is { } close ? Math.Max(visibleHeader.Right, close.Right) : visibleHeader.Right;
+        double openingSampleX = visibleHeader.X + visibleHeader.Width / 2;
+        double borderSampleY = pageBounds.Y + 2;
+        double intactBorderX = pageBounds.Right - 20;
+        Assert.That(openingSampleX, Is.GreaterThan(pageBounds.X + 12));
+        Assert.That(openingSampleX, Is.LessThan(openingRight));
+        Assert.That(intactBorderX, Is.GreaterThan(openingRight + 8),
+            $"{label}: the border sample must be beyond the selected title/close opening.");
+
+        UiGeometrySnapshot geometry = fixture.Window.CachedTestingGeometry
+            ?? throw new InvalidOperationException("The tab seam has no completed window geometry.");
+        NativeMethods.Rect frameBefore = ReadVisibleDwmFrame(fixture.Handle);
+        GubbTestScreenshot screenshot = Win32TestDesktop.CaptureScreenshot(fixture.Handle,
+            (uint)Environment.ProcessId, checked((int)geometry.PixelWidth), checked((int)geometry.PixelHeight),
+            geometry.Public.Scale);
+        Assert.That(ReadVisibleDwmFrame(fixture.Handle), Is.EqualTo(frameBefore),
+            $"{label}: the screenshot frame changed while mapping the measured seam points.");
+
+        RgbColor openingPixel = ReadScreenshotPixel(fixture, geometry, screenshot, frameBefore,
+            openingSampleX, borderSampleY);
+        RgbColor intactBorderPixel = ReadScreenshotPixel(fixture, geometry, screenshot, frameBefore,
+            intactBorderX, borderSampleY);
+        Assert.That(ColourDistance(openingPixel, expectedPage), Is.LessThanOrEqualTo(48),
+            $"{label}: the opening pixel {openingPixel} must be within 48 RGB steps of the opaque page fill {expectedPage}.");
+        Assert.That(ColourDistance(intactBorderPixel, expectedBorder), Is.LessThanOrEqualTo(48),
+            $"{label}: the intact border pixel {intactBorderPixel} must be within 48 RGB steps of the authored border {expectedBorder}.");
+    }
+
+    private static RgbColor ReadScreenshotPixel(Win32NativeMessageFixture fixture, UiGeometrySnapshot geometry,
+        GubbTestScreenshot screenshot, NativeMethods.Rect frame, double contentX, double contentY)
+    {
+        (double originX, double originY) = fixture.Window.ContentSurfaceOrigin(geometry);
+        var point = new NativeMethods.Point
+        {
+            X = checked((int)Math.Round((contentX + originX) * geometry.Public.Scale, MidpointRounding.AwayFromZero)),
+            Y = checked((int)Math.Round((contentY + originY) * geometry.Public.Scale, MidpointRounding.AwayFromZero))
+        };
+        if (!ClientToScreen(fixture.Handle, ref point))
+            throw new Win32Exception(Marshal.GetLastPInvokeError(), "ClientToScreen failed while mapping a tab seam pixel.");
+        int x = point.X - frame.Left;
+        int y = point.Y - frame.Top;
+        if ((uint)x >= (uint)screenshot.Width || (uint)y >= (uint)screenshot.Height)
+            throw new InvalidOperationException("A measured tab seam pixel lies outside the captured DWM frame.");
+        int offset = checked((y * screenshot.Width + x) * 4);
+        return new RgbColor(screenshot.Pixels[offset + 2], screenshot.Pixels[offset + 1], screenshot.Pixels[offset]);
+    }
+
+    private static NativeMethods.Rect ReadVisibleDwmFrame(nint window)
+    {
+        const int dwmExtendedFrameBounds = 9;
+        var frame = new NativeMethods.Rect();
+        int result = DwmGetWindowAttribute(window, dwmExtendedFrameBounds, out frame, Marshal.SizeOf<NativeMethods.Rect>());
+        if (result < 0) throw new Win32Exception(result, "DwmGetWindowAttribute failed while mapping the captured frame.");
+        return frame;
+    }
+
+    private static int ColourDistance(RgbColor actual, RgbColor expected) =>
+        Math.Abs(actual.R - expected.R) + Math.Abs(actual.G - expected.G) + Math.Abs(actual.B - expected.B);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ClientToScreen(nint window, ref NativeMethods.Point point);
+
+    [DllImport("dwmapi.dll", PreserveSig = true)]
+    private static extern int DwmGetWindowAttribute(nint window, int attribute, out NativeMethods.Rect value, int size);
+
     [Test]
     [Platform("Win")]
     [Apartment(ApartmentState.STA)]
@@ -2263,14 +2433,18 @@ public sealed class StatusBarTransitionClockTests
         internal Win32NativeWindow NativeWindow => Window.GetOpenNativeWindow<Win32NativeWindow>();
         internal nint Handle => _handle;
 
-        internal Win32NativeMessageFixture(string title, bool syntheticMeasurement = true, bool useGdiRendering = false)
+        internal Win32NativeMessageFixture(string title, bool syntheticMeasurement = true, bool useGdiRendering = false,
+            bool useVulkanRendering = false)
         {
             Win32NativeContext? native = null;
             UiContext? context = null;
             try
             {
                 _native = native = new Win32NativeContext();
+                if (useGdiRendering && useVulkanRendering)
+                    throw new ArgumentException("Choose only one real renderer for the native-message fixture.");
                 _rendering = useGdiRendering ? Win32Hosting.CreateGdiRendering() :
+                    useVulkanRendering ? VulkanHosting.CreateRendering() :
                     new UiRendering(new FakeRenderFactory(syntheticMeasurement));
                 _context = context = new UiContext(_native, _rendering, new UiContextOptions(UiExitMode.Explicit));
                 Window = _context.OpenWindow(UiContent.Automatic(_root),
