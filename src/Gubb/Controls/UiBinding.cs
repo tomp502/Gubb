@@ -165,14 +165,7 @@ public static class UiBinding
         Func<TSource, bool> getValue, Action<TSource, bool> setValue)
         where TSource : class, INotifyPropertyChanged
     {
-        ArgumentNullException.ThrowIfNull(target);
-        ArgumentNullException.ThrowIfNull(source);
-        ArgumentException.ThrowIfNullOrEmpty(propertyName);
-        ArgumentNullException.ThrowIfNull(getValue);
-        ArgumentNullException.ThrowIfNull(setValue);
-        target.VerifyOwnerThread();
-        var binding = new CheckBoxBinding<TSource>(target, source, propertyName, getValue, setValue);
-        return Start(binding, binding.Connect);
+        return BindTwoWay(target, UiBindingProperties.CheckBoxChecked, source, propertyName, getValue, setValue);
     }
 
     /// <summary>Creates a checked-state binding whose source can be explicitly replaced.</summary>
@@ -205,12 +198,8 @@ public static class UiBinding
         Action<UiBindingFault>? onFault)
         where TSource : class, INotifyPropertyChanged
     {
-        ArgumentNullException.ThrowIfNull(target); ArgumentNullException.ThrowIfNull(source);
-        ArgumentException.ThrowIfNullOrEmpty(propertyName); ArgumentNullException.ThrowIfNull(getValue);
-        ArgumentNullException.ThrowIfNull(setValue); ArgumentNullException.ThrowIfNull(ownerCurrent); target.VerifyOwnerThread();
-        var reporter = onFault is null ? null : new UiBindingFaultReporter(target, propertyName, onFault);
-        var binding = new CheckBoxBinding<TSource>(target, source, propertyName, getValue, setValue, ownerCurrent, reporter);
-        return Start(binding, binding.Connect, reporter);
+        return BindTwoWayOwned(target, UiBindingProperties.CheckBoxChecked, source, propertyName, getValue,
+            setValue, ownerCurrent, onFault);
     }
 
     /// <summary>Binds one typed UI element property to a notifying model property in both directions.</summary>
@@ -710,35 +699,6 @@ public static class UiBinding
         protected override void WriteTarget(TextBox target, string value) => target.Text = value;
         protected override long TargetRevision(TextBox target) => target.TextRevision;
         protected override bool ValuesEqual(string left, string right) => StringComparer.Ordinal.Equals(left, right);
-    }
-
-    private sealed class CheckBoxBinding<TSource> : TwoWayBinding<TSource, bool, CheckBox>
-        where TSource : class, INotifyPropertyChanged
-    {
-        private EventHandler<CheckBoxCheckedChangedEventArgs>? _checkedChanged;
-
-        internal CheckBoxBinding(CheckBox target, TSource source, string propertyName,
-            Func<TSource, bool> getValue, Action<TSource, bool> setValue, Func<bool>? ownerCurrent = null,
-            UiBindingFaultReporter? faultReporter = null)
-            : base(target, source, propertyName, getValue, setValue, ownerCurrent, faultReporter) { }
-
-        protected override void ReserveTarget(CheckBox target, object binding) => BindingReservations.Reserve(target, nameof(CheckBox.IsChecked), binding);
-        protected override void ReleaseTarget(CheckBox target, object binding) => BindingReservations.Release(target, nameof(CheckBox.IsChecked), binding);
-        protected override void SubscribeTarget(CheckBox target)
-        {
-            _checkedChanged = (sender, _) => OnTargetChanged(sender);
-            target.CheckedChanged += _checkedChanged;
-        }
-        protected override void UnsubscribeTarget(CheckBox target)
-        {
-            EventHandler<CheckBoxCheckedChangedEventArgs>? handler = _checkedChanged;
-            _checkedChanged = null;
-            if (handler is not null) target.CheckedChanged -= handler;
-        }
-        protected override bool ReadTarget(CheckBox target) => target.IsChecked;
-        protected override void WriteTarget(CheckBox target, bool value) => target.IsChecked = value;
-        protected override long TargetRevision(CheckBox target) => target.CheckedRevision;
-        protected override bool ValuesEqual(bool left, bool right) => left == right;
     }
 
     private sealed class ListBoxCollectionBinding<TItem> : IDisposable
