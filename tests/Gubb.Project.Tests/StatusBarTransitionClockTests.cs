@@ -651,6 +651,61 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(fixture.DrawCount, Is.EqualTo(1), "The next paint should submit exactly once.");
     }
 
+    [TestCase(true)]
+    [TestCase(false)]
+    public void WholeSurfaceVulkanPaintTracksStationaryPointerHoverAcrossScroll(bool drawSucceeds)
+    {
+        var native = new FakeNativeWindow(targetHasConnection: true, noStatusBar: true);
+        using var fixture = new ManagedWindowFixture(nativeWindow: native, replacesWholeSurface: true);
+        var viewport = new UiElement();
+        viewport.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        viewport.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Auto);
+        viewport.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(20));
+        viewport.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+        var content = new UiElement();
+        content.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        content.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Auto);
+        var first = Button("first row");
+        var second = Button("second row");
+        content.AddChild(first);
+        content.AddChild(second);
+        viewport.AddChild(content);
+        fixture.Root.AddChild(viewport);
+
+        Assert.That(fixture.Window.PaintWithOutcome(new UiNativePaintTarget(1)), Is.EqualTo(UiPaintOutcome.Submitted));
+        ControlCoordinator coordinator = fixture.Window.Coordinator!;
+        Assert.That(coordinator.TryGetDisplayBounds(first, out LogicalBounds firstBounds), Is.True);
+        double pointerX = firstBounds.X + firstBounds.Width / 2;
+        double pointerY = firstBounds.Y + firstBounds.Height / 2;
+        fixture.Window.HandleInput(current => current.PointerMoved(pointerX, pointerY));
+        Assert.That(first.IsHovered, Is.True);
+        Assert.That(second.IsHovered, Is.False);
+
+        viewport.ScrollTo(0, 20);
+        Assert.That(first.IsHovered, Is.True, "Scrolling leaves the last pointer position unchanged until paint prepares layout.");
+        int invalidationsAfterScroll = native.InvalidateCount;
+        fixture.NextDrawResult = drawSucceeds;
+
+        UiPaintOutcome expectedOutcome = drawSucceeds ? UiPaintOutcome.Submitted : UiPaintOutcome.Retry;
+        Assert.That(fixture.Window.PaintWithOutcome(new UiNativePaintTarget(1)), Is.EqualTo(expectedOutcome));
+
+        Assert.That(first.IsHovered, Is.False);
+        Assert.That(second.IsHovered, Is.True,
+            "Coordinator layout preparation must recompute the hovered control under the stationary pointer.");
+        Assert.That(native.InvalidateCount, Is.EqualTo(invalidationsAfterScroll + (drawSucceeds ? 0 : 1)),
+            "A submitted whole-surface frame consumes the hover invalidation; a failed draw requests another paint.");
+        Assert.That(fixture.DrawCount, Is.EqualTo(2));
+
+        static Button Button(string caption)
+        {
+            var button = new Button(caption);
+            button.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            button.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+            button.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(20));
+            return button;
+        }
+    }
+
     [Test]
     public void WindowTitlePublishesOnlyAfterNativeSuccessAndSameValueIsANoOp()
     {
@@ -2012,6 +2067,7 @@ public sealed class StatusBarTransitionClockTests
         internal int DrawCount => _factory.DrawCount;
         internal UiRoot Root => _root;
         internal UiContext Context => _context;
+        internal bool NextDrawResult { set => _factory.NextDrawResult = value; }
         internal UiElement MainTarget { get; } = new() { Tag = "div" };
         internal UiWindow Window { get; }
 
@@ -2019,11 +2075,12 @@ public sealed class StatusBarTransitionClockTests
             bool openThroughContext = false, bool syntheticMeasurement = false,
             TextEditorGeometryPreparer? prepareEditor = null, FakeNativeWindow? nativeWindow = null,
             bool supportsRasterImages = false, IReadOnlyList<string>? supportedFontFamilies = null,
-            Func<string, double, FontWeight, bool, (bool Success, string? Error)>? prepareEditorFontFamily = null)
+            Func<string, double, FontWeight, bool, (bool Success, string? Error)>? prepareEditorFontFamily = null,
+            bool replacesWholeSurface = false)
         {
             _contextNative = new FakeNativeContext(appearance);
             _factory = new FakeRenderFactory(syntheticMeasurement, prepareEditor, supportsRasterImages,
-                supportedFontFamilies, prepareEditorFontFamily);
+                supportedFontFamilies, prepareEditorFontFamily, replacesWholeSurface);
             MainTarget.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
             MainTarget.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(20));
             _root.AddChild(MainTarget);
@@ -2429,7 +2486,8 @@ public sealed class StatusBarTransitionClockTests
 
     private class FakeNativeWindow : IUiNativeWindow
     {
-        private UiGeometrySnapshot _geometry = CreateGeometry(320);
+        private readonly bool _noStatusBar;
+        private UiGeometrySnapshot _geometry;
         internal string? Title { get; private set; } = "status band";
         internal int TitleWriteCount { get; private set; }
         internal int InvalidateCount { get; private set; }
@@ -2441,13 +2499,20 @@ public sealed class StatusBarTransitionClockTests
         internal bool LastContinuousRendering { get; private set; }
         internal Exception? NextInvalidateFailure { get; set; }
         public WindowPostQueue Posts { get; } = new(() => true);
-        public UiNativeTarget Target { get; } = new(UiNativeTargetKind.Win32, 0, 1);
+        public UiNativeTarget Target { get; }
+        internal FakeNativeWindow(bool targetHasConnection = false, bool noStatusBar = false)
+        {
+            _noStatusBar = noStatusBar;
+            Target = new(UiNativeTargetKind.Win32, targetHasConnection ? 1 : 0, 1);
+            _geometry = CreateGeometry(320, noStatusBar);
+        }
         internal void DrainPostedCallbacks(UiWindow window) => Posts.AcknowledgeWake(() => Posts.RunBatch(window.RunPosted));
         public UiGeometrySnapshot? ReadGeometry() => _geometry;
-        internal void SetGeometry(WindowGeometry geometry) => _geometry = CreateGeometry((int)geometry.ContentBounds.Width, geometry);
-        private static UiGeometrySnapshot CreateGeometry(int width, WindowGeometry? geometry = null) => new(
+        internal void SetGeometry(WindowGeometry geometry) => _geometry = CreateGeometry((int)geometry.ContentBounds.Width,
+            _noStatusBar, geometry);
+        private static UiGeometrySnapshot CreateGeometry(int width, bool noStatusBar, WindowGeometry? geometry = null) => new(
             geometry ?? new WindowGeometry(new LogicalBounds(0, 0, width, 240), 1), (uint)width, 268,
-            ContentPixelWidth: (uint)width, ContentPixelHeight: 240, StatusBarHeight: 28);
+            ContentPixelWidth: (uint)width, ContentPixelHeight: 240, StatusBarHeight: noStatusBar ? 0 : 28);
         public void SetTitle(string title)
         {
             TitleWriteCount++;
@@ -2525,19 +2590,29 @@ public sealed class StatusBarTransitionClockTests
     private sealed class FakeRenderFactory(bool syntheticMeasurement = false,
         TextEditorGeometryPreparer? prepareEditor = null, bool supportsRasterImages = false,
         IReadOnlyList<string>? supportedFontFamilies = null,
-        Func<string, double, FontWeight, bool, (bool Success, string? Error)>? prepareEditorFontFamily = null) : IUiRenderFactory
+        Func<string, double, FontWeight, bool, (bool Success, string? Error)>? prepareEditorFontFamily = null,
+        bool replacesWholeSurface = false) : IUiRenderFactory
     {
         internal int DrawCount { get; private set; }
+        internal bool NextDrawResult { get; set; } = true;
         public bool SupportsRasterImages => supportsRasterImages;
         public void Validate(UiNativeTargetKind kind, UiFrameMode frame) { }
         public void ValidatePreview(UiNativeTargetKind kind) { }
         public void ValidatePreviewCompatible(IUiRenderFactory parentFactory, UiNativeTargetKind kind) { }
         public IUiContentBinding PrepareContent(UiRoot root) => new EmptyBinding();
         public IUiRenderSession Create(UiNativeTarget target, IUiContentBinding binding) =>
-            new FakeRenderSession(() => DrawCount++, syntheticMeasurement, prepareEditor, supportedFontFamilies,
-                prepareEditorFontFamily);
+            new FakeRenderSession(Draw, syntheticMeasurement, prepareEditor, supportedFontFamilies,
+                prepareEditorFontFamily, replacesWholeSurface);
         public IUiDirectRenderSession CreateDirect(UiNativeTarget target) => throw new NotSupportedException();
         public IUiPreviewRenderSession CreatePreviewSession() => throw new NotSupportedException();
+
+        private bool Draw()
+        {
+            DrawCount++;
+            bool result = NextDrawResult;
+            NextDrawResult = true;
+            return result;
+        }
     }
 
     private sealed class EmptyBinding : IUiContentBinding
@@ -2547,10 +2622,12 @@ public sealed class StatusBarTransitionClockTests
         public void ReleaseReservation() { }
     }
 
-    private sealed class FakeRenderSession(Action drew, bool syntheticMeasurement, TextEditorGeometryPreparer? prepareEditor,
+    private sealed class FakeRenderSession(Func<bool> drew, bool syntheticMeasurement, TextEditorGeometryPreparer? prepareEditor,
         IReadOnlyList<string>? supportedFontFamilies,
-        Func<string, double, FontWeight, bool, (bool Success, string? Error)>? prepareEditorFontFamily) : IUiRenderSession
+        Func<string, double, FontWeight, bool, (bool Success, string? Error)>? prepareEditorFontFamily,
+        bool replacesWholeSurface) : IUiRenderSession
     {
+        public bool ReplacesWholeSurfaceIndependentlyOfPaintClip => replacesWholeSurface;
         public PlainTextPreparer? PrepareText => null;
         public InlineTextPreparer? PrepareInline => null;
         public TextEditorGeometryPreparer? PrepareEditor => prepareEditor;
@@ -2573,10 +2650,7 @@ public sealed class StatusBarTransitionClockTests
         public InlineTextIntrinsicMeasurer? MeasureInlineIntrinsic => null;
         public bool Draw(ICapturedDrawingFrame frame, ICapturedDrawingFrame? overlay,
             UiGeometrySnapshot geometry, UiNativePaintTarget? paintTarget)
-        {
-            drew();
-            return true;
-        }
+            => drew();
         public UiRetirementResult Retire() => new(UiRetirementState.Retired);
         public void Dispose() { }
     }

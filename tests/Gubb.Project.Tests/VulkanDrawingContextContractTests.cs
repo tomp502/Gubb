@@ -1,4 +1,5 @@
 using System.Reflection;
+using Gubb.Assets;
 using Gubb.Controls;
 using Gubb.Contracts.Hosting;
 using Gubb.Drawing;
@@ -263,5 +264,48 @@ public sealed class VulkanDrawingContextContractTests
         Assert.That(rounded.RoundedClip, Is.EqualTo(new RoundedBoxContour(new LogicalBounds(1, 1, 3, 3),
             new RoundedCornerRadii(0.5, 1), new RoundedCornerRadii(0.25, 0.5),
             new RoundedCornerRadii(1, 0.5), new RoundedCornerRadii(0.5, 0.25))));
+    }
+
+    [Test]
+    public void RoundedClipAppliesToTextAndImageOperationsAndDoesNotLeakAfterScope()
+    {
+        using var context = new VulkanDrawingContext(1, 0, 0, new LogicalBounds(0, 0, 100, 100));
+        var contour = RoundedBoxContour.FromUniformRadius(new LogicalBounds(0, 0, 40, 40), 6);
+        var layout = new PreparedTextLayout(10, 20, 10,
+            [new PreparedTextLine(8, [new PreparedGlyph('P', 8, 0, 0, 0)])]);
+        var image = new DecodedRasterImage(1, 1, [1, 2, 3, 255]);
+        var textEditorGeometry = new TextEditorGeometry(10, 10, 8,
+            [new TextEditorLineGeometry(0, 1, 1, 0, 10, [0, 1], [0, 8], [])]);
+
+        using (context.BeginControl(new LogicalBounds(0, 0, 50, 50)))
+        {
+            using (context.BeginRoundedClip(contour))
+            {
+                context.FillRectangle(new LogicalBounds(1, 1, 4, 4), RgbColor.White);
+                context.DrawText("plain", null, 10, RgbColor.White, new LogicalBounds(1, 6, 20, 10));
+                context.DrawPreparedText(layout, RgbColor.White, new LogicalBounds(1, 16, 20, 10));
+                context.DrawInlinePreparedText(layout, [], [], new LogicalBounds(1, 26, 20, 10));
+                context.DrawEditableTextLine("edit", 10, RgbColor.White, new LogicalBounds(1, 36, 20, 10),
+                    false, null, FontWeight.Normal, RgbColor.White, 1);
+                context.DrawTextEditor(textEditorGeometry, "x", 0, 0, 0, 0, RgbColor.White, new RgbColor(0, 0, 0),
+                    new LogicalBounds(1, 40, 20, 10), false, null, -1, null, RgbColor.White, 1);
+                context.DrawImage(image, new LogicalBounds(25, 1, 4, 4));
+            }
+            context.DrawText("after", null, 10, RgbColor.White, new LogicalBounds(1, 16, 20, 10));
+        }
+
+        Assert.That(context.Operations, Has.Count.EqualTo(8));
+        Assert.That(context.Operations.Take(7).All(operation => operation.RoundedClip ==
+            contour with { Bounds = new LogicalBounds(0, 0, 40, 40) }), Is.True);
+        Assert.That(context.Operations[0], Is.TypeOf<VulkanFill>());
+        Assert.That(context.Operations[1], Is.TypeOf<VulkanText>());
+        Assert.That(context.Operations[2], Is.TypeOf<VulkanPreparedText>());
+        Assert.That(context.Operations[3], Is.TypeOf<VulkanPreparedInlineText>());
+        Assert.That(context.Operations[4], Is.TypeOf<VulkanEditableLine>());
+        Assert.That(context.Operations[5], Is.TypeOf<VulkanTextEditor>());
+        Assert.That(context.Operations[6], Is.TypeOf<VulkanImageDraw>());
+        Assert.That(context.Operations[0].Bounds, Is.EqualTo(new PixelBounds(1, 1, 4, 4)));
+        Assert.That(context.Operations[7].RoundedClip, Is.Null);
+        Assert.That(context.Operations[7].Bounds, Is.EqualTo(new PixelBounds(1, 16, 20, 10)));
     }
 }

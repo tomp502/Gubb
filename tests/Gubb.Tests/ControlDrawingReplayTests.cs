@@ -1972,6 +1972,93 @@ public sealed class ControlDrawingReplayTests
     }
 
     [Test]
+    public void CapturedFramesKeepTheirOrderAndDisposeEachCapturedDrawingOnce()
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        var first = new ResourceDrawingControl(new RgbColor(200, 10, 10));
+        var second = new ResourceDrawingControl(new RgbColor(10, 10, 200));
+        SetPositioned(first, 1);
+        SetPositioned(second, 2);
+        root.AddChild(first);
+        root.AddChild(second);
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        LogicalBounds viewport = new(0, 0, 80, 40);
+        coordinator.Update(viewport);
+        ControlFrame earlier = coordinator.Capture();
+        ResourceDrawing[] earlierDrawings = earlier.DrawOrder.Select(entry => (ResourceDrawing)entry.Drawing!).ToArray();
+
+        first.LocalStyle.Set(LayoutProperties.ZIndex, 3);
+        second.LocalStyle.Set(LayoutProperties.ZIndex, 0);
+        coordinator.Update(viewport);
+        ControlFrame later = coordinator.Capture();
+        ResourceDrawing[] laterDrawings = later.DrawOrder.Select(entry => (ResourceDrawing)entry.Drawing!).ToArray();
+
+        Assert.That(earlier.DrawOrder.Select(entry => entry.Origin), Is.EqualTo(new UiElement[] { first, second }));
+        Assert.That(later.DrawOrder.Select(entry => entry.Origin), Is.EqualTo(new UiElement[] { second, first }));
+        Assert.That(earlierDrawings.All(drawing => drawing.DisposeCount == 0), Is.True,
+            "Capturing a replacement frame must not retire the frame still held by the caller.");
+
+        var replay = new RecordingContext();
+        earlier.Draw(replay, viewport);
+        Assert.That(replay.Fills.Select(fill => fill.Colour), Is.EqualTo(new[] { first.Colour, second.Colour }));
+        Assert.That(earlierDrawings.All(drawing => drawing.DisposeCount == 0), Is.True,
+            "Replaying a frame does not transfer or release its owned drawings.");
+        earlier.Dispose();
+        Assert.That(earlierDrawings.Select(drawing => drawing.DisposeCount), Is.EqualTo(new[] { 1, 1 }));
+        Assert.That(laterDrawings.All(drawing => drawing.DisposeCount == 0), Is.True);
+        later.Dispose();
+        Assert.That(laterDrawings.Select(drawing => drawing.DisposeCount), Is.EqualTo(new[] { 1, 1 }));
+
+        var failingRoot = new UiRoot();
+        failingRoot.SetThemeStyleSheets([]);
+        var capturedBeforeFailure = new ResourceDrawingControl(new RgbColor(4, 5, 6));
+        var throwing = new ThrowingDrawingControl();
+        SetPositioned(capturedBeforeFailure, 0);
+        SetPositioned(throwing, 1);
+        failingRoot.AddChild(capturedBeforeFailure);
+        failingRoot.AddChild(throwing);
+        using var failingCoordinator = new ControlCoordinator(failingRoot, static () => { });
+        failingCoordinator.Update(viewport);
+        Assert.Throws<InvalidOperationException>(() => failingCoordinator.Capture());
+        Assert.That(capturedBeforeFailure.LastDrawing!.DisposeCount, Is.EqualTo(1),
+            "A capture failure releases drawings already created for that incomplete frame.");
+
+        static void SetPositioned(Control control, int zIndex)
+        {
+            control.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            control.LocalStyle.Set(LayoutProperties.Position, PositionMode.Absolute);
+            control.LocalStyle.Set(LayoutProperties.Left, LayoutInset.Pixels(4));
+            control.LocalStyle.Set(LayoutProperties.Top, LayoutInset.Pixels(4));
+            control.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(24));
+            control.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(20));
+            control.LocalStyle.Set(LayoutProperties.ZIndex, zIndex);
+        }
+    }
+
+    private sealed class ResourceDrawingControl(RgbColor colour) : Control
+    {
+        internal RgbColor Colour => colour;
+        internal ResourceDrawing? LastDrawing { get; private set; }
+        internal override ControlDrawing CaptureDrawing(ControlDrawingCaptureContext context = default) =>
+            LastDrawing = new ResourceDrawing(colour);
+    }
+
+    private sealed record ResourceDrawing(RgbColor Colour) : ControlDrawing, IDisposable
+    {
+        internal int DisposeCount { get; private set; }
+        internal override void Draw(IControlDrawingContext context, double width, double height) =>
+            context.FillRectangle(new LogicalBounds(0, 0, width, height), Colour);
+        public void Dispose() => DisposeCount++;
+    }
+
+    private sealed class ThrowingDrawingControl : Control
+    {
+        internal override ControlDrawing CaptureDrawing(ControlDrawingCaptureContext context = default) =>
+            throw new InvalidOperationException("injected capture failure");
+    }
+
+    [Test]
     public void FrameReplayUsesUnclippedScopeWhenEffectiveClipEqualsBounds()
     {
         LogicalBounds bounds = new(4, 6, 20, 12);
@@ -2009,6 +2096,111 @@ public sealed class ControlDrawingReplayTests
         Assert.That(context.Images.Single().Source, Is.SameAs(image));
         Assert.That(context.Images.Single().Bounds, Is.EqualTo(new LogicalBounds(0, 14, 16, 4)),
             "The partial clip must not move or crop the drawing's full aspect-fit raster destination.");
+    }
+
+    [Test]
+    public void PresentationCaptureOmitsOnlyFullyHiddenStockTextAndKeepsFrameControls()
+    {
+        var root = new UiRoot();
+        root.SetThemeStyleSheets([]);
+        var viewportElement = new UiElement();
+        viewportElement.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        viewportElement.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Auto);
+        viewportElement.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+        viewportElement.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+        var content = new UiElement();
+        content.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        content.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Auto);
+        Label fullyHidden = LabelAt("fully hidden");
+        Label partlyVisible = LabelAt("partly visible");
+        Label visible = LabelAt("visible");
+        var custom = new CapturedCustomControl();
+        SetBlock(custom, 20);
+        var forced = new Button("forced offscreen") { ForceDrawWhenOffscreen = true };
+        SetBlock(forced, 20);
+        content.AddChild(fullyHidden);
+        content.AddChild(partlyVisible);
+        content.AddChild(visible);
+        content.AddChild(custom);
+        content.AddChild(forced);
+        viewportElement.AddChild(content);
+        root.AddChild(viewportElement);
+
+        PreparedTextLayout Prepare(string text, string? family, double size, double width, FontWeight weight = FontWeight.Normal)
+        {
+            double advance = size * 0.5;
+            PreparedGlyph[] glyphs = text.Select((character, index) =>
+                new PreparedGlyph(character, advance, 0, 0, 0, SourceCluster: index, LogicalFontSize: size)).ToArray();
+            double lineHeight = size * 1.2;
+            return new PreparedTextLayout(size, width, lineHeight, [new PreparedTextLine(size * 0.8, glyphs, lineHeight)]);
+        }
+        TextContentMetrics Measure(string text, string? family, double size, bool wrap, FontWeight weight,
+            object? identity) => new(text.Length * size * 0.5, text.Length * size * 0.5, size * 1.2);
+        using var coordinator = new ControlCoordinator(root, static () => { }, prepareText: Prepare, measureText: Measure);
+        LogicalBounds viewport = new(0, 0, 140, 40);
+        coordinator.Update(viewport);
+
+        using (ControlFrame ordinary = coordinator.Capture())
+            Assert.That(ordinary.DrawOrder.Single(entry => ReferenceEquals(entry.Origin, fullyHidden)).Drawing,
+                Is.Not.Null, "Ordinary Capture retains the full drawing for later presentation.");
+
+        viewportElement.ScrollTo(0, 30);
+        coordinator.Update(viewport);
+        using (ControlFrame ordinaryScrolled = coordinator.Capture())
+            Assert.That(ordinaryScrolled.DrawOrder.Single(entry => ReferenceEquals(entry.Origin, fullyHidden)).Drawing,
+                Is.Not.Null, "Ordinary Capture continues to retain fully hidden stock text at the same scroll offset.");
+        using ControlFrame presentation = coordinator.CaptureForPresentation();
+
+        CapturedControl hiddenCapture = presentation.Controls.Single(entry => ReferenceEquals(entry.Origin, fullyHidden));
+        CapturedControl partialCapture = presentation.DrawOrder.Single(entry => ReferenceEquals(entry.Origin, partlyVisible));
+        CapturedControl visibleCapture = presentation.DrawOrder.Single(entry => ReferenceEquals(entry.Origin, visible));
+        Assert.That(hiddenCapture.Bounds, Is.Not.EqualTo(default(LogicalBounds)));
+        Assert.That(hiddenCapture.Drawing, Is.Null, "Only fully hidden stock text loses its prepared drawing.");
+        Assert.That(partialCapture.Drawing, Is.TypeOf<PreparedLabelDrawing>(),
+            "Partially clipped stock text remains available to paint its visible portion.");
+        Assert.That(visibleCapture.Drawing, Is.TypeOf<PreparedLabelDrawing>());
+        Assert.That(presentation.DrawOrder.Single(entry => ReferenceEquals(entry.Origin, custom)).Drawing,
+            Is.Not.Null, "Custom drawing controls keep their normal capture path.");
+        Assert.That(presentation.DrawOrder.Single(entry => ReferenceEquals(entry.Origin, forced)).ForceDrawWhenOffscreen,
+            Is.True);
+
+        var replay = new RecordingContext(allowPreparedText: true);
+        presentation.Draw(replay, viewport);
+        Assert.That(replay.Texts.Select(text => text.Text), Does.Contain("partly visible"));
+        Assert.That(replay.Texts.Select(text => text.Text), Does.Contain("visible"));
+        Assert.That(replay.Texts.Select(text => text.Text), Does.Not.Contain("fully hidden"));
+        Assert.That(replay.Fills, Does.Contain((new LogicalBounds(0, 0, 8, 8), Ink)));
+
+        viewportElement.ScrollTo(0, 0);
+        coordinator.Update(viewport);
+        using ControlFrame returned = coordinator.CaptureForPresentation();
+        Assert.That(returned.DrawOrder.Single(entry => ReferenceEquals(entry.Origin, fullyHidden)).Drawing,
+            Is.TypeOf<PreparedLabelDrawing>(), "The prepared text returns when ordinary scrolling makes it visible again.");
+        var returnedReplay = new RecordingContext(allowPreparedText: true);
+        returned.Draw(returnedReplay, viewport);
+        Assert.That(returnedReplay.Texts.Select(text => text.Text), Does.Contain("fully hidden"));
+
+        static Label LabelAt(string text)
+        {
+            var label = new Label { Text = text, Foreground = Ink };
+            SetBlock(label, 20);
+            return label;
+        }
+
+        static void SetBlock(Control control, double height)
+        {
+            control.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            control.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(height));
+        }
+    }
+
+    private sealed class CapturedCustomControl : CustomControl
+    {
+        protected override CustomContentMeasurement MeasureIntrinsicContent(CustomControlMeasureInput input) =>
+            new(0, 0, 20);
+
+        protected override void BuildContentDrawing(CustomControlPaintInput input, CustomDrawingBuilder drawing) =>
+            drawing.FillRectangle(new LogicalBounds(0, 0, 8, 8), Ink);
     }
 
     [Test]
@@ -3028,10 +3220,12 @@ public sealed class ControlDrawingReplayTests
         private readonly bool _allowTextEditor;
         private int _scopeDepth;
         private int _currentScopeIndex;
-        internal RecordingContext(bool rejectNestedScopes = false, bool allowTextEditor = false)
+        private readonly bool _allowPreparedText;
+        internal RecordingContext(bool rejectNestedScopes = false, bool allowTextEditor = false, bool allowPreparedText = false)
         {
             _rejectNestedScopes = rejectNestedScopes;
             _allowTextEditor = allowTextEditor;
+            _allowPreparedText = allowPreparedText;
         }
         internal List<(LogicalBounds Bounds, RgbColor Colour)> Fills { get; } = [];
         internal List<(LogicalBounds Bounds, RgbaColor Colour)> RgbaFills { get; } = [];
@@ -3093,7 +3287,13 @@ public sealed class ControlDrawingReplayTests
             Texts.Add((text, bounds, alignment, verticalCenter));
         }
         public void DrawPreparedText(PreparedTextLayout layout, RgbColor foreground, LogicalBounds bounds,
-            TextAlignment alignment = TextAlignment.Left) => throw new NotSupportedException("Unexpected prepared text in this replay.");
+            TextAlignment alignment = TextAlignment.Left)
+        {
+            if (!_allowPreparedText) throw new NotSupportedException("Unexpected prepared text in this replay.");
+            string text = string.Concat(layout.Lines.SelectMany(line => line.Glyphs).Select(glyph => (char)glyph.Index));
+            Operations.Add(("PreparedText", text));
+            Texts.Add((text, bounds, alignment, false));
+        }
         public void DrawInlinePreparedText(PreparedTextLayout layout, IReadOnlyList<RgbColor> palette,
             IReadOnlyList<bool> visibleOwners, LogicalBounds bounds)
         {
