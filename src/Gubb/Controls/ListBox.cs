@@ -705,6 +705,16 @@ public partial class ListBox : UiElement
 
     internal void VerifyListThread() => VerifyOwnerThread();
     internal bool Owns(ListItem item) => ReferenceEquals(item.RawListBox, this) && _rows.ContainsKey(item) && _items.Contains(item, ReferenceEqualityComparer.Instance);
+    internal bool TryGetCurrentRow(ListItem item, out Button row)
+    {
+        row = null!;
+        if (IsDisposed || item is null || !ReferenceEquals(item.RawListBox, this) ||
+            !_items.Contains(item, ReferenceEqualityComparer.Instance) || !_rows.TryGetValue(item, out Button? current) ||
+            current.IsDisposed || current.IsDetaching || !ReferenceEquals(current.CollectionOwner, this) || !HasListAncestor(current))
+            return false;
+        row = current;
+        return true;
+    }
     internal override void RecordLogicalFocus(Control control)
     {
         VerifyListThread();
@@ -903,15 +913,15 @@ public partial class ListBox : UiElement
     {
         item = null;
         empty = false;
-        if (button.IsDisposed || !ReferenceEquals(button.CollectionOwner, this)) return false;
-        for (UiNode? current = button; current is not null; current = current.Parent)
-            if (ReferenceEquals(current, this))
-            {
-                if (!TryGetItem(button, out item)) return false;
-                empty = item is null;
-                return true;
-            }
-        item = null;
+        if (button.IsDisposed || !ReferenceEquals(button.CollectionOwner, this) || !HasListAncestor(button) ||
+            !TryGetItem(button, out item)) return false;
+        empty = item is null;
+        return true;
+    }
+    private bool HasListAncestor(UiNode element)
+    {
+        for (UiNode? current = element; current is not null; current = current.Parent)
+            if (ReferenceEquals(current, this)) return true;
         return false;
     }
     internal static bool TryGetOwnedButton(Button button, out ListBox list, out ListItem? item, out bool empty)
