@@ -120,6 +120,50 @@ public sealed class LayoutTailCoverageTests
     }
 
     [Test]
+    public void Wheel_at_scrollable_top_sibling_does_not_scroll_covered_lower_sibling()
+    {
+        var root = new UiRoot();
+        UiElement lowerWrapper = PositionedScrollWrapper(1);
+        UiElement topWrapper = PositionedScrollWrapper(2);
+        UiElement lowerPane = (UiElement)lowerWrapper.Children.Single();
+        UiElement topPane = (UiElement)topWrapper.Children.Single();
+        root.AddChild(lowerWrapper);
+        root.AddChild(topWrapper);
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        var viewport = new LogicalBounds(0, 0, 100, 60);
+        coordinator.Update(viewport);
+
+        AssertHitIsInBranch(coordinator, 10, 10, topPane);
+        AssertScrollRange(root, topPane, 120);
+        AssertScrollRange(root, lowerPane, 120);
+
+        coordinator.PointerWheelDistance(10, 10, 0, 30);
+        coordinator.Update(viewport);
+        Assert.That(topPane.ScrollOffsetY, Is.EqualTo(30));
+        Assert.That(lowerPane.ScrollOffsetY, Is.Zero);
+
+        topPane.ScrollTo(0, 120);
+        coordinator.Update(viewport);
+        Assert.That(topPane.ScrollOffsetY, Is.EqualTo(120));
+        AssertHitIsInBranch(coordinator, 10, 10, topPane);
+
+        coordinator.PointerWheelDistance(10, 10, 0, 30);
+        coordinator.Update(viewport);
+        Assert.That(topPane.ScrollOffsetY, Is.EqualTo(120));
+        Assert.That(lowerPane.ScrollOffsetY, Is.Zero,
+            "A wheel over the covered sibling must not escape to a sibling when the top pane reaches its limit.");
+
+        topWrapper.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
+        coordinator.Update(viewport);
+        AssertHitIsInBranch(coordinator, 10, 10, lowerPane);
+
+        coordinator.PointerWheelDistance(10, 10, 0, 30);
+        coordinator.Update(viewport);
+        Assert.That(lowerPane.ScrollOffsetY, Is.EqualTo(30),
+            "The lower pane must scroll when it is actually the hit branch.");
+    }
+
+    [Test]
     public void Hidden_auto_pane_keeps_its_committed_offset_until_it_returns_and_clamps_to_the_new_range()
     {
         var root = new UiRoot();
@@ -238,6 +282,46 @@ public sealed class LayoutTailCoverageTests
         pane.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(0));
         pane.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(0));
         return pane;
+    }
+
+    private static UiElement PositionedScrollWrapper(int zIndex)
+    {
+        UiElement wrapper = Block(100, 60);
+        wrapper.LocalStyle.Set(LayoutProperties.Position, PositionMode.Absolute);
+        wrapper.LocalStyle.Set(LayoutProperties.Left, LayoutInset.Pixels(0));
+        wrapper.LocalStyle.Set(LayoutProperties.Top, LayoutInset.Pixels(0));
+        wrapper.LocalStyle.Set(LayoutProperties.ZIndex, zIndex);
+
+        UiElement pane = Block(height: 60);
+        pane.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+        UiElement content = Block();
+        content.AddChild(Block(height: 180));
+        pane.AddChild(content);
+        wrapper.AddChild(pane);
+        return wrapper;
+    }
+
+    private static void AssertHitIsInBranch(ControlCoordinator coordinator, double x, double y, UiElement branch)
+    {
+        Assert.That(coordinator.TryGetActualElementHitPlacement(x, y, out UiElement? hit,
+            out _, out _, out _, completedLayoutOnly: true), Is.True);
+        Assert.That(hit, Is.Not.Null);
+        Assert.That(IsDescendantOrSelf(hit!, branch), Is.True,
+            "The completed-layout hit must resolve to the expected sibling branch.");
+    }
+
+    private static bool IsDescendantOrSelf(UiElement element, UiElement ancestor)
+    {
+        for (UiElement? current = element; current is not null; current = current.Parent)
+            if (ReferenceEquals(current, ancestor)) return true;
+        return false;
+    }
+
+    private static void AssertScrollRange(UiRoot root, UiElement pane, double expectedMaximum)
+    {
+        Assert.That(BlockLayout.Calculate(root, new LogicalBounds(0, 0, 100, 60))
+            .TryGetScrollState(pane, out var state), Is.True);
+        Assert.That(state.ExtentY - state.Height, Is.EqualTo(expectedMaximum));
     }
 
     private static UiElement Block(double? width = null, double? height = null)
