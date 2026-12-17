@@ -23,6 +23,7 @@
 - DataGrid does less preparation while scrolling or moving between cells, including when keyboard focus stays on the grid.
 - Gubb ignores temporary size reports while a Windows window is minimised.
 - UiPilot waits for pending window layout before looking up a TreeView leaf.
+- The Playground TextArea sample opens taller so the **Read** result is visible on Win32 and Wayland.
 
 ## 0.8.1 — 2026-12-16
 
