@@ -1294,6 +1294,21 @@ public partial class DataGrid : UiElement
                 _rows[Math.Clamp((int)Math.Floor(_rowsViewport.ScrollOffsetForLayout / LayoutMetrics.RowHeight), 0, _rows.Count - 1)], 0);
     }
 
+    internal override object? CaptureTabTraversalSnapshot(ControlCoordinator root, HashSet<Control> placed)
+    {
+        if (_selected is not null || _draftCell is not null) return null;
+        Control? effectiveCell = null;
+        if ((uint)_lastVisibleFirst < (uint)_rows.Count && GetFocusCellTarget(_lastVisibleFirst, 0) is { } candidate &&
+            placed.Contains(candidate) && root.IsCurrentUiElementForOwner(candidate) && root.IsEnabledForOwner(candidate) &&
+            candidate.IsTabStop)
+            effectiveCell = candidate;
+        return effectiveCell;
+    }
+
+    internal override Control CanonicalizeTabTraversalFocus(Control focused, object snapshot) =>
+        snapshot is Control { IsDisposed: false, IsTabStop: true } effectiveCell &&
+        OwnsEditor(focused, out _, out _) ? effectiveCell : focused;
+
     internal Control? PrepareOffscreenTabFocusTarget(ControlCoordinator root,
         ControlCoordinator.MenuInputState revealState, Control? previousFocus)
     {
@@ -2189,7 +2204,7 @@ public partial class DataGrid : UiElement
     private bool IsSelectedOwnedEditor(Control target) => !IsDisposed &&
         ReferenceEquals(SelectedEditor, target) && OwnsEditor(target, out _, out _);
 
-    internal bool SelectCell(int row, int column, bool beginEdit = false)
+    internal bool SelectCell(int row, int column, bool beginEdit = false, Control? pinnedControl = null)
     {
         if ((uint)row >= (uint)_rows.Count || (uint)column >= (uint)_columns.Count) return false;
         RowState target = _rows[row];
@@ -2272,7 +2287,7 @@ public partial class DataGrid : UiElement
         {
             if (!IsRowVisible(row)) _rowsViewport.ScrollTo(row * LayoutMetrics.RowHeight);
             if (!IsSelectionCurrent()) return false;
-            UpdateRealisedRows(refreshTabStops: false);
+            UpdateRealisedRows(refreshTabStops: false, pinnedControl: pinnedControl);
             if (!IsSelectionCurrent()) return false;
             RefreshTabStops(selectionRevision);
             if (!IsSelectionCurrent()) return false;
@@ -2287,10 +2302,10 @@ public partial class DataGrid : UiElement
         return RaiseSelectionChangedIfNeeded(previousSelection);
     }
     internal bool HandleGridKey(EditorKey key, bool shift, Func<bool> continuationCurrent)
-        => HandleGridKey(key, shift, continuationCurrent, out _);
+        => HandleGridKey(key, shift, continuationCurrent, out _, pinnedControl: null);
 
     private bool HandleGridKey(EditorKey key, bool shift, Func<bool> continuationCurrent,
-        out bool finishInput)
+        out bool finishInput, Control? pinnedControl)
     {
         finishInput = true;
         if (_selected is not { } selected)
@@ -2298,7 +2313,7 @@ public partial class DataGrid : UiElement
             if (_draftCell is not null || key is not (EditorKey.Enter or EditorKey.F2 or EditorKey.Left or
                 EditorKey.Right or EditorKey.Up or EditorKey.Down)) return false;
             if (_rows.Count == 0) return false;
-            if (!SelectCell(0, 0)) { finishInput = false; return true; }
+            if (!SelectCell(0, 0, pinnedControl: pinnedControl)) { finishInput = false; return true; }
             if (_selected is not { } current) { finishInput = false; return true; }
             selected = current;
         }
@@ -2315,12 +2330,12 @@ public partial class DataGrid : UiElement
                 TryCommitEdit(continuationCurrent);
                 return true;
             }
-            BeginEdit(selected.Row, selected.Column);
+            BeginEdit(selected.Row, selected.Column, pinnedControl);
             return true;
         }
         if (key == EditorKey.F2)
         {
-            if (_draftCell is null) BeginEdit(selected.Row, selected.Column);
+            if (_draftCell is null) BeginEdit(selected.Row, selected.Column, pinnedControl);
             return true;
         }
         if (_draftCell is not null) return false;
@@ -2334,7 +2349,8 @@ public partial class DataGrid : UiElement
             default: return false;
         }
         if ((uint)row >= (uint)_rows.Count || (uint)column >= (uint)_columns.Count) return true;
-        SelectCell(row, column); return true;
+        if (!SelectCell(row, column, pinnedControl: pinnedControl)) { finishInput = false; return true; }
+        return true;
     }
 
     internal bool HandleGridKeyPressed(ControlCoordinator root, Control source, EditorKey key, bool shift,
@@ -2363,7 +2379,8 @@ public partial class DataGrid : UiElement
                 editGeneration, lockGeneration, expectedDraftText));
 
         if (repeat && IgnoreRepeatedGridKey(key)) return true;
-        bool handled = HandleGridKey(key, shift, ContinuationCurrent, out bool finishInput);
+        bool handled = HandleGridKey(key, shift, ContinuationCurrent, out bool finishInput,
+            idleGrid ? source : null);
         if (!handled || IsDisposed) return handled;
         if (!finishInput) return true;
         if (!rootIsCurrent() || !gridDisableStamp.IsCurrent || !root.IsEnabledDataGrid(this)) return true;
@@ -2543,7 +2560,7 @@ public partial class DataGrid : UiElement
         return true;
     }
 
-    private void BeginEdit(RowState row, int column)
+    private void BeginEdit(RowState row, int column, Control? pinnedControl = null)
     {
         if (row.ReadOnly[column]) return;
         SelectionSnapshot previousSelection = CaptureSelection();
@@ -2553,7 +2570,7 @@ public partial class DataGrid : UiElement
         _keyedMutationRevision++;
         _selected = (row, column); _draftCell = (row, column); _draftText = row.Values[column]; _editGeneration++;
         long selectionRevision = _keyedMutationRevision;
-        UpdateRealisedRows();
+        UpdateRealisedRows(pinnedControl: pinnedControl);
         SetValidationMessage(string.Empty);
         if (previous is { } old) ApplyCellState(old.Row, old.Column, false);
         ApplyCellState(row, column, true);
