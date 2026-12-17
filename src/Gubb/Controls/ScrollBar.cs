@@ -57,8 +57,7 @@ public class ScrollBar : Control
     {
         token = null;
         if (admission is not PointerAdmission captured || !ReferenceEquals(target, this) ||
-            !IsCurrentAdmission(captured, root) || !root.TryGetInteractiveScrollBarGeometry(this, out PointerGeometry geometry) ||
-            !HasInteractiveTrack(geometry)) return true;
+            !IsCurrentAdmission(captured, root) || !TryGetInteractivePointerGeometry(root, out PointerGeometry geometry)) return true;
         var operation = new PointerOperation(captured) { Geometry = geometry };
         _pointerOperation = operation;
         token = operation;
@@ -729,13 +728,19 @@ public class ScrollBar : Control
     {
         if (IsDisposed || !double.IsFinite(distance) || distance == 0) return false;
         ScrollViewport viewport = Viewport;
-        if (!viewport.IsScrollInputEnabled(root) || !root.TryGetInteractiveScrollBarGeometry(this, out _)) return false;
+        if (!TryGetInteractivePointerGeometry(root, out _)) return false;
         double horizontal = Orientation == ScrollBarOrientation.Horizontal ? distance : 0;
         double vertical = Orientation == ScrollBarOrientation.Vertical ? distance : 0;
         if (!viewport.CanScroll(horizontal, vertical)) return false;
         MoveScrollOffset(distance);
         root.NotifyInputOwnerChanged();
         return true;
+    }
+
+    private bool TryGetInteractivePointerGeometry(ControlCoordinator root, out PointerGeometry geometry)
+    {
+        geometry = default;
+        return IsEnabled && root.TryGetScrollBarGeometry(this, out geometry) && HasInteractiveTrack(geometry);
     }
 
     private bool IsCurrentPointerGesture(PointerGesture? gesture) => gesture is not null &&
