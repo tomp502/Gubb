@@ -3668,7 +3668,7 @@ public sealed partial class UiWindow : IDisposable
     {
         Verify();
         using var operation = EnterOperation();
-        if (_state != UiWindowState.Open || IsOwnerModalInputBlocked) return false;
+        if (_state != UiWindowState.Open || IsOwnerModalInputBlocked || IsMenuInputBlocked) return false;
         if (_coordinator?.HasReadOnlyTextFocus == true) return true;
         EventHandler? handlers = redo ? _redoRequested : _undoRequested;
         if (handlers is null) return false;
