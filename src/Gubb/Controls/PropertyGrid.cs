@@ -768,12 +768,11 @@ public partial class PropertyGrid : UiElement
     private void VerifyPublicAccess()
     {
         VerifyOwnerThread();
-        if (IsDisposed || _partsReleased) throw new ObjectDisposedException(nameof(PropertyGrid));
+        if (_partsReleased) throw new ObjectDisposedException(nameof(PropertyGrid));
     }
 
     private void ReleaseParts()
     {
-        if (_partsReleased) return;
         _partsReleased = true;
         _valueChanged = null;
         List<Exception>? errors = null;
@@ -791,12 +790,6 @@ public partial class PropertyGrid : UiElement
         _rows.Clear();
         if (errors is { Count: 1 }) ExceptionDispatchInfo.Capture(errors[0]).Throw();
         if (errors is { Count: > 1 }) throw new AggregateException("PropertyGrid row cleanup failed.", errors);
-    }
-
-    internal override void ReleaseOwnedResources()
-    {
-        ReleaseParts();
-        base.ReleaseOwnedResources();
     }
 
     private sealed class PropertyGridRow(PropertyGridItem item, UiElement container, Label name, Control editor)

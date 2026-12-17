@@ -1098,7 +1098,6 @@ public partial class Calendar : UiElement
     private void VerifyUsable()
     {
         VerifyOwnerThread();
-        if (IsDisposed) throw new ObjectDisposedException(nameof(Calendar));
         if (!IsCompositionValid) throw new InvalidOperationException("Calendar-owned parts were modified; this calendar is no longer usable.");
     }
 }

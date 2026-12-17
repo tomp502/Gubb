@@ -274,22 +274,15 @@ public class StatusBar : UiElement
     private void VerifyPublicAccess()
     {
         VerifyOwnerThread();
-        if (IsDisposed || _partsReleased) throw new ObjectDisposedException(nameof(StatusBar));
+        if (_partsReleased) throw new ObjectDisposedException(nameof(StatusBar));
     }
 
     private void ReleasePanels()
     {
-        if (_partsReleased) return;
         _partsReleased = true;
         foreach (StatusBarRow row in _rows) row.Panel.Release(this);
         _rowsByPanel.Clear();
         _rows.Clear();
-    }
-
-    internal override void ReleaseOwnedResources()
-    {
-        ReleasePanels();
-        base.ReleaseOwnedResources();
     }
 
     private sealed record StatusBarRow(StatusBarPanel Panel, Label Label, UiText Caption);

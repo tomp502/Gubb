@@ -555,7 +555,6 @@ public partial class DatePicker : UiElement
     private void VerifyUsable()
     {
         VerifyOwnerThread();
-        if (IsDisposed) throw new ObjectDisposedException(nameof(DatePicker));
         if (!PartsAlive) throw new InvalidOperationException("DatePicker-owned parts were modified; this date picker is no longer usable.");
     }
     private sealed class Lease(DatePicker owner, Action callback, long registration) : IDisposable

@@ -73,7 +73,6 @@ public abstract class UiNode : IDisposable
     {
         ArgumentNullException.ThrowIfNull(callback);
         VerifyOwnerThread();
-        if (_isDisposed) throw new ObjectDisposedException(GetType().Name);
         (_beforeDispose ??= []).Add(callback);
         return new DisposeRegistration(this, callback);
     }

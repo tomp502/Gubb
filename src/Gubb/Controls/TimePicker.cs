@@ -350,7 +350,6 @@ public class TimePicker : UiElement
     private void VerifyUsable()
     {
         VerifyOwnerThread();
-        if (IsDisposed) throw new ObjectDisposedException(nameof(TimePicker));
         if (!PartsAlive) throw new InvalidOperationException("TimePicker-owned parts were modified; this time picker is no longer usable.");
     }
 

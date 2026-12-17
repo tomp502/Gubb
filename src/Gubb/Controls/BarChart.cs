@@ -51,10 +51,10 @@ public class BarChart : Control
         : this(construction.GetData<BarChartCompiledModel>().Maximum) { }
 
     /// <summary>Gets the fixed value represented by the top of the chart's scale.</summary>
-    public double Maximum { get { VerifyPublicAccess(); return _maximum; } }
+    public double Maximum { get { VerifyOwnerThread(); return _maximum; } }
 
     /// <summary>Gets the current bars in display order as a read-only snapshot.</summary>
-    public IReadOnlyList<BarChartBar> Bars { get { VerifyPublicAccess(); return _bars; } }
+    public IReadOnlyList<BarChartBar> Bars { get { VerifyOwnerThread(); return _bars; } }
 
     /// <summary>Replaces the chart's bars and requests a repaint.</summary>
     /// <param name="bars">The bars in display order. Values must lie between zero and <see cref="Maximum"/>.</param>
@@ -64,7 +64,7 @@ public class BarChart : Control
     /// <exception cref="InvalidOperationException">The chart is changed while the input sequence is being enumerated.</exception>
     public void SetBars(IEnumerable<BarChartBar> bars)
     {
-        VerifyPublicAccess();
+        VerifyOwnerThread();
         ArgumentNullException.ThrowIfNull(bars);
         long revision = _revision;
         long attachmentVersion = AttachmentVersion;
@@ -131,15 +131,9 @@ public class BarChart : Control
 
     private void VerifyEnumerationAuthority(long revision, long attachmentVersion)
     {
-        VerifyPublicAccess();
+        VerifyOwnerThread();
         if (_revision != revision || AttachmentVersion != attachmentVersion)
             throw new InvalidOperationException("The BarChart changed while bars were being enumerated.");
-    }
-
-    private void VerifyPublicAccess()
-    {
-        VerifyOwnerThread();
-        if (IsDisposed) throw new ObjectDisposedException(nameof(BarChart));
     }
 
     private static void VerifyMaximum(double maximum)

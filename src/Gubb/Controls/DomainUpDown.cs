@@ -370,7 +370,7 @@ public class DomainUpDown : UiElement
     private void VerifyPublicAccess()
     {
         VerifyOwnerThread();
-        if (IsDisposed || _partsReleased || !PartsAlive) throw new ObjectDisposedException(nameof(DomainUpDown));
+        if (_partsReleased || !PartsAlive) throw new ObjectDisposedException(nameof(DomainUpDown));
     }
 
     private static Button CreateButton(string name)

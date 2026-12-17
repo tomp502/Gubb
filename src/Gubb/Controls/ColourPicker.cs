@@ -277,7 +277,6 @@ public class ColourPicker : UiElement
 
     private void ReleaseParts()
     {
-        if (_partsReleased) return;
         _partsReleased = true;
         _selectedColourChanged = null;
         int currentThread = Environment.CurrentManagedThreadId;
@@ -289,11 +288,6 @@ public class ColourPicker : UiElement
             _blueSlider.OwnerValueChanged -= OnChannelValueChanged;
     }
 
-    internal override void ReleaseOwnedResources()
-    {
-        ReleaseParts();
-        base.ReleaseOwnedResources();
-    }
 }
 
 /// <summary>Describes an effective colour change in a <see cref="ColourPicker"/>.</summary>

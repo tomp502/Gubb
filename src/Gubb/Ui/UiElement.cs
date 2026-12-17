@@ -1607,7 +1607,6 @@ public class UiElement : UiNode
         add
         {
             VerifyOwnerThreadAccess();
-            if (IsDisposed) throw new ObjectDisposedException(GetType().Name);
             _pointerWheel += value;
         }
         remove { VerifyOwnerThreadAccess(); _pointerWheel -= value; }
