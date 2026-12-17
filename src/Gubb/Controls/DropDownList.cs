@@ -352,21 +352,18 @@ public class DropDownList : Control
         if (!OwnsDropDownKeyboardTarget(focused) || shift || control || alt || super) return false;
         if (key is DropDownKey.Space or DropDownKey.Enter)
         {
-            bool Current() => coordinator.IsKeyboardFocusedForOwner &&
-                ReferenceEquals(coordinator.FocusedControlForOwner, focused) &&
-                coordinator.IsCurrentKeyboardTargetForOwner(focused, focused.AttachmentVersion) &&
-                OwnsDropDownKeyboardTarget(focused);
-            coordinator.EnsureCurrentForOwner();
-            if (!Current()) return false;
-            if (!repeat) ResetOwnedTypeAhead();
-            coordinator.EnsureCurrentForOwner();
-            if (!Current()) return false;
-            if (repeat) { activationRequested = true; return true; }
-            if (!coordinator.InputOwnerIsNone || coordinator.SemanticInvocationIsActive)
-            { activationRequested = true; return true; }
-            bool handled = TryCreateDropDownActivationRequest(focused, coordinator, repeat,
-                coordinator.KeyboardFocusRevision, coordinator.InteractionGeneration,
-                out DropDownOpenRequest? request);
+            if (repeat)
+            {
+                bool Current() => coordinator.IsKeyboardFocusedForOwner &&
+                    ReferenceEquals(coordinator.FocusedControlForOwner, focused) &&
+                    coordinator.IsCurrentKeyboardTargetForOwner(focused, focused.AttachmentVersion) &&
+                    OwnsDropDownKeyboardTarget(focused);
+                coordinator.EnsureCurrentForOwner();
+                if (!Current()) return false;
+                activationRequested = true;
+                return true;
+            }
+            bool handled = TryCreateDropDownOpenRequest(focused, coordinator, out DropDownOpenRequest? request);
             if (!handled) return false;
             if (request is not null) coordinator.QueueKeyboardDropDownRequest(request);
             activationRequested = true;
@@ -386,6 +383,24 @@ public class DropDownList : Control
             return true;
         }
         return false;
+    }
+    internal override bool TryCreateDropDownOpenRequest(Control focused, ControlCoordinator coordinator,
+        out DropDownOpenRequest? request)
+    {
+        request = null;
+        if (!OwnsDropDownKeyboardTarget(focused)) return false;
+        bool Current() => coordinator.IsKeyboardFocusedForOwner &&
+            ReferenceEquals(coordinator.FocusedControlForOwner, focused) &&
+            coordinator.IsCurrentKeyboardTargetForOwner(focused, focused.AttachmentVersion) &&
+            OwnsDropDownKeyboardTarget(focused);
+        coordinator.EnsureCurrentForOwner();
+        if (!Current()) return false;
+        ResetOwnedTypeAhead();
+        coordinator.EnsureCurrentForOwner();
+        if (!Current()) return false;
+        if (!coordinator.InputOwnerIsNone || coordinator.SemanticInvocationIsActive) return true;
+        return TryCreateDropDownActivationRequest(focused, coordinator, repeat: false,
+            coordinator.KeyboardFocusRevision, coordinator.InteractionGeneration, out request);
     }
     internal override bool RequiresPreRefreshClosedTypeAhead => true;
     internal override bool IsCurrentDropDownOpenRequest(DropDownOpenRequest request) =>

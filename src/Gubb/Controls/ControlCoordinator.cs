@@ -1395,6 +1395,22 @@ internal sealed class ControlCoordinator : IDisposable
         return null;
     }
 
+    internal bool RequestDropDownOpen(UiElement owner)
+    {
+        VerifyOwnerThread();
+        if (_disposed || !_keyboardFocused || _inputOwner != InputOwner.None || _semanticInvocation ||
+            _focusedControl is not Control focused || !IsCurrentKeyboardTarget(focused)) return false;
+        EnsureCurrent();
+        if (_disposed || !_keyboardFocused || _inputOwner != InputOwner.None || _semanticInvocation ||
+            _focusedControl is not Control current || !ReferenceEquals(current, focused) ||
+            !IsCurrentKeyboardTarget(focused) || !ReferenceEquals(FindDropDownKeyboardOwner(focused), owner)) return false;
+
+        if (!owner.TryCreateDropDownOpenRequest(focused, this, out DropDownOpenRequest? request) || request is null)
+            return false;
+        QueueKeyboardDropDownRequest(request);
+        return ReferenceEquals(_queuedDropDownRequest, request);
+    }
+
     private void ResetFocusedOwnedTypeAhead()
     {
         if (_focusedControl is { IsDisposed: false } focused &&

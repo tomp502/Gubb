@@ -58,9 +58,19 @@ public sealed partial class UiWindow
         if (expanded)
         {
             if (session is { IsOpen: true }) return ReferenceEquals(session.Owner, owner);
+            if (IsAccessibilityInputBlocked() || _context.IsRetained || _geometry is null || _renderSession is null ||
+                _menuSession?.HasConsumedReleases == true || _menuBarSession?.HasConsumedReleases == true ||
+                _pendingMenuBarOpen is not null || _menuKeyDebt is not null) return false;
             if (!TryFocus(owner)) return false;
-            bool routed = RouteDropDownKey(owner is ComboBox ? DropDownKey.Down : DropDownKey.Space, false, UiKeyModifiers.None);
-            return routed && _dropDownSession is { IsOpen: true } opened && ReferenceEquals(opened.Owner, owner);
+            if (_dropDownSession is { IsOpen: true } opened) return ReferenceEquals(opened.Owner, owner);
+            ControlCoordinator? coordinator = _coordinator;
+            if (IsAccessibilityInputBlocked() || _context.IsRetained || _geometry is null ||
+                _renderSession is null || coordinator is null ||
+                _menuSession?.HasConsumedReleases == true || _menuBarSession?.HasConsumedReleases == true ||
+                _pendingMenuBarOpen is not null || _menuKeyDebt is not null ||
+                !coordinator.RequestDropDownOpen(owner)) return false;
+            CompleteDropDownActivation();
+            return _dropDownSession is { IsOpen: true } completed && ReferenceEquals(completed.Owner, owner);
         }
         if (session is null || !ReferenceEquals(session.Owner, owner)) return session is null;
         long captureGeneration = _nativePointerCaptureGeneration;
