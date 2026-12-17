@@ -2299,9 +2299,6 @@ internal sealed class ControlCoordinator : IDisposable
             FocusNext(shift || backTab);
             return true;
         }
-        if (key is EditorKey.Left or EditorKey.Right)
-            return _focusedControl is Button header && header.HandleFocusedKey(this, header, key, isRepeat,
-                shift, control, alt, super, shortcut: false);
         if (key is EditorKey.PageUp or EditorKey.PageDown)
         {
             if (alt || super) return false;
@@ -2346,9 +2343,7 @@ internal sealed class ControlCoordinator : IDisposable
         if (focused.TryGetTextInputRevision(out _)) InvalidateTextWordClickCandidate();
         long focusAttachment = focused.AttachmentVersion;
         long focusRevision = _keyboardFocusRevision;
-        bool OriginalFocusCurrent() => !_disposed && !focused.IsDisposed && focused.AttachmentVersion == focusAttachment &&
-            IsInRoot(focused) && ReferenceEquals(_focusedControl, focused) &&
-            _focusedAttachmentVersion == focusAttachment && _keyboardFocusRevision == focusRevision;
+        bool OriginalFocusCurrent() => IsFocusedKeyOfferCurrent(focused, focusAttachment, focusRevision);
         UiElement? inputOwner = focused.ResolveFocusedInputOwner();
         if (inputOwner is not null)
         {
@@ -2362,22 +2357,35 @@ internal sealed class ControlCoordinator : IDisposable
             allowTextSelectAllFallback, OriginalFocusCurrent, out submitted, out textCommandHandled);
     }
 
-    internal bool HandlePreviouslyOfferedEnterTextFallback(Control expectedFocus, long expectedAttachment,
-        long expectedFocusRevision, bool shift, bool control, NativeTextBoxSubmitIntent? nativeSubmitIntent,
-        out bool submitted, out bool textCommandHandled)
+    internal bool IsFocusedKeyOfferCurrent(Control? expectedFocus, long expectedAttachment,
+        long expectedFocusRevision)
+    {
+        VerifyOwnerThread();
+        return expectedFocus is not null && !_disposed && !expectedFocus.IsDisposed &&
+            expectedFocus.AttachmentVersion == expectedAttachment && IsInRoot(expectedFocus) &&
+            ReferenceEquals(_focusedControl, expectedFocus) && _focusedAttachmentVersion == expectedAttachment &&
+            _keyboardFocusRevision == expectedFocusRevision;
+    }
+
+    internal bool HandlePreviouslyOfferedTextCommandFallback(Control? expectedFocus, long expectedAttachment,
+        long expectedFocusRevision, EditorKey key, bool shift, bool control,
+        NativeTextBoxSubmitIntent? nativeSubmitIntent, out bool submitted, out bool textCommandHandled,
+        out bool originalFocusCurrent)
     {
         VerifyOwnerThread();
         ThrowIfDisposed();
         submitted = false;
         textCommandHandled = false;
-        bool OriginalFocusCurrent() => !_disposed && !expectedFocus.IsDisposed &&
-            expectedFocus.AttachmentVersion == expectedAttachment && IsInRoot(expectedFocus) &&
-            ReferenceEquals(_focusedControl, expectedFocus) && _focusedAttachmentVersion == expectedAttachment &&
-            _keyboardFocusRevision == expectedFocusRevision;
-        if (!OriginalFocusCurrent() || !HasTextFocus) return false;
-        return HandleFocusedTextCommandFallback(expectedFocus, EditorKey.Enter, shift, control,
+        bool OriginalFocusCurrent() => IsFocusedKeyOfferCurrent(expectedFocus, expectedAttachment, expectedFocusRevision);
+        originalFocusCurrent = OriginalFocusCurrent();
+        if (!originalFocusCurrent || !HasTextFocus || expectedFocus is not Control focused ||
+            key is not (EditorKey.Left or EditorKey.Right or EditorKey.Up or EditorKey.Down or EditorKey.Home or
+                EditorKey.End or EditorKey.Enter)) return false;
+        bool handled = HandleFocusedTextCommandFallback(focused, key, shift, control,
             nativeSubmitIntent, false, OriginalFocusCurrent,
             out submitted, out textCommandHandled);
+        originalFocusCurrent = OriginalFocusCurrent();
+        return handled;
     }
 
     private bool HandleFocusedTextCommandFallback(Control focused, EditorKey key, bool shift, bool control,
