@@ -3711,16 +3711,9 @@ internal sealed class ControlCoordinator : IDisposable
                 pointerTarget.IsPointerGestureBeginCurrent(ownerRevision);
             Action publishPointerPath = () => SetActivePath(pointerTarget);
             Func<LogicalBounds> resolvePointerBounds = () => GetContentBounds(pointerTarget);
-            bool pointerInteractionStarted = pointerTarget is TextBox textBox
-                ? textBox.BeginTextPointerInteraction(identity, _interactionGeneration, rootStamp, x, y, bounds,
-                    rootAdmission, gestureCurrent, publishPointerPath, resolvePointerBounds,
-                    ownerClickInfo, shift, clip, wordClickSecondClick)
-                : pointerTarget is TextEditor textEditor
-                    ? textEditor.BeginTextPointerInteraction(identity, _interactionGeneration, rootStamp, x, y, bounds,
-                        rootAdmission, gestureCurrent, publishPointerPath, resolvePointerBounds,
-                        ownerClickInfo, shift, clip, wordClickSecondClick)
-                    : pointerTarget.BeginPointerInteraction(identity, _interactionGeneration, rootStamp, x, y, bounds,
-                        rootAdmission, gestureCurrent, publishPointerPath, resolvePointerBounds, ownerClickInfo, shift, clip);
+            bool pointerInteractionStarted = pointerTarget.BeginPointerInteraction(identity, _interactionGeneration,
+                rootStamp, x, y, bounds, rootAdmission, gestureCurrent, publishPointerPath, resolvePointerBounds,
+                ownerClickInfo, shift, clip, wordClickSecondClick);
             if (!pointerInteractionStarted)
             {
                 CancelPointerGestureCaptureIfOwned(pointerTarget, identity);
