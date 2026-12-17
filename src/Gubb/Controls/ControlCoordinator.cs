@@ -8734,13 +8734,6 @@ internal sealed class ControlCoordinator : IDisposable
             scrollState.ModeX, scrollState.ModeY, out geometry);
     }
 
-    internal bool TryGetInteractiveScrollBarGeometry(ScrollBar bar, out ScrollBar.PointerGeometry geometry)
-    {
-        geometry = default;
-        if (!bar.IsEnabled || !TryGetScrollBarGeometry(bar, out geometry)) return false;
-        return bar.HasInteractiveTrack(geometry);
-    }
-
     private HashSet<UiElement> GetHoveredElementsAt(double x, double y, BlockLayoutResult? candidateLayout = null)
     {
         bool inside = double.IsFinite(x) && double.IsFinite(y) && _viewport.Contains(x, y);
