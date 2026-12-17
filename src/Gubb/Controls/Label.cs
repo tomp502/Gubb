@@ -363,7 +363,8 @@ public class Label : Control
             IsAssociationCurrent(root, press.Mapping);
         if (focusTarget is RadioButton radio)
         {
-            radio.CompleteLabelAssociationActivation(press.Mapping.RadioActivationAdmission!, root, retiredState,
+            radio.CompleteLabelAssociationActivation(press.Mapping.RadioActivationAdmission!, root,
+                retiredState.InputRevision, retiredState.FocusRevision,
                 IsContinuationCurrent, () =>
                 {
                     if (_associationPressIdentity != press.Identity || _associationPress is not null || press.Consumed ||

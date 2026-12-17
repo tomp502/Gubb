@@ -164,7 +164,7 @@ public sealed class RadioButtonGroup : IDisposable
         root.EnsureCurrentForOwner();
         if (!root.IsMenuInputStateCurrent(beforeEnsure) || !ReferenceEquals(root.FocusedControlForOwner, button) ||
             !root.IsKeyboardFocusedForOwner || !targetAuthority()) return;
-        root.RevealFocusedControlFromRadio(button, attachment, targetAuthority);
+        root.RevealOwnedOperationTarget(button, attachment, targetAuthority);
     }
 
     internal bool TryCaptureArrowNavigation(RadioButton current, RadioButton next, out ArrowNavigation capture)
@@ -210,17 +210,15 @@ public sealed class RadioButtonGroup : IDisposable
         if (next is null) return true;
         if (!TryCaptureArrowNavigation(current, next, out ArrowNavigation capture)) return true;
 
-        long focusRevision = root.KeyboardFocusRevisionForOwner;
-        long inputRevision = root.InputRevisionForOwner;
-        long interactionGeneration = root.InteractionGenerationForOwner;
-        long expectedFocus = ReferenceEquals(root.FocusedControlForOwner, next) ? focusRevision : unchecked(focusRevision + 1);
-        long expectedInput = unchecked(inputRevision + (ReferenceEquals(root.FocusedControlForOwner, next) ? 0 : 1));
+        if (!root.IsInputFocusTargetEligible(next)) return true;
+        long attachment = capture.NextAttachment;
+        if (!root.RequestOwnedOperationFocus(next, attachment, out var focusResult)) return true;
         bool IsCurrent() => IsCurrentArrowNavigation(capture) &&
-            root.IsRadioArrowFocusCurrent(next, capture.NextAttachment, expectedFocus, expectedInput, interactionGeneration);
+            root.IsCurrentFocusedRangeOperation(next, attachment, focusResult.InputRevision,
+                focusResult.FocusRevision, focusResult.InteractionGeneration);
 
-        if (!root.TrySetFocusedControlFromRadio(next)) return true;
         if (!IsCurrent()) return true;
-        root.RevealFocusedControlFromRadio(next, capture.NextAttachment, IsCurrent);
+        root.RevealOwnedOperationTarget(next, attachment, IsCurrent);
         root.EnsureCurrentForOwner();
         if (!IsCurrent()) return true;
         next.SelectFromInput();
@@ -316,8 +314,6 @@ public class RadioButton : Control
 {
     internal override string TestingControlKind => "RadioButton";
     private sealed record LabelAssociationAdmission(long Attachment, long GroupRevision);
-    private sealed record LabelAssociationActivation(LabelAssociationAdmission Admission,
-        ControlCoordinator.MenuInputState OriginalReleaseState);
 
     internal override bool AddFrameworkStyleContribution(UiElement element, StyleResolver.FrameworkStyleContribution contribution)
     {
@@ -418,43 +414,27 @@ public class RadioButton : Control
     }
 
     internal void CompleteLabelAssociationActivation(object admission, ControlCoordinator root,
-        ControlCoordinator.MenuInputState originalReleaseState, Func<bool> associationCurrent, Func<bool> consumeAssociation)
+        long originalInputRevision, long originalFocusRevision, Func<bool> associationCurrent, Func<bool> consumeAssociation)
     {
         VerifyOwnerThread();
         ArgumentNullException.ThrowIfNull(associationCurrent);
         ArgumentNullException.ThrowIfNull(consumeAssociation);
         if (admission is not LabelAssociationAdmission captured) return;
-        var activation = new LabelAssociationActivation(captured, originalReleaseState);
-        bool IsCurrent() => IsLabelAssociationActivationAdmissionCurrent(activation.Admission, root,
-            activation.Admission.Attachment) && associationCurrent();
-        bool IsOriginalReleaseStateCurrent() => root.InputRevision == activation.OriginalReleaseState.InputRevision &&
-            root.KeyboardFocusRevision == activation.OriginalReleaseState.FocusRevision;
+        bool IsCurrent() => IsLabelAssociationActivationAdmissionCurrent(captured, root, captured.Attachment) && associationCurrent();
+        bool IsOriginalReleaseStateCurrent() => root.InputRevision == originalInputRevision &&
+            root.KeyboardFocusRevision == originalFocusRevision;
         if (!IsCurrent() || !IsOriginalReleaseStateCurrent() ||
             !root.EnsureCurrentForInput() || !IsCurrent() || !IsOriginalReleaseStateCurrent()) return;
 
-        long focusBeforeRequest = activation.OriginalReleaseState.FocusRevision;
-        long interactionBeforeRequest = root.InteractionGeneration;
-        long inputBeforeRequest = activation.OriginalReleaseState.InputRevision;
-        bool focusWasAlreadyTarget = ReferenceEquals(root.CurrentFocusedControl, this);
-        long expectedFocusRevision = focusWasAlreadyTarget ? focusBeforeRequest : unchecked(focusBeforeRequest + 1);
-        long expectedInputRevision = unchecked(inputBeforeRequest + (focusWasAlreadyTarget ? 0 : 1));
-        if (!root.RequestOwnedOperationFocus(this)) return;
-        if (!IsCurrent() || !ReferenceEquals(root.CurrentFocusedControl, this) ||
-            root.KeyboardFocusRevision != expectedFocusRevision || root.InputRevision != expectedInputRevision ||
-            root.InteractionGeneration != interactionBeforeRequest) return;
-        if (!root.EnsureCurrentForInput() || !IsCurrent() ||
-            !ReferenceEquals(root.CurrentFocusedControl, this) ||
-            root.KeyboardFocusRevision != expectedFocusRevision || root.InputRevision != expectedInputRevision ||
-            root.InteractionGeneration != interactionBeforeRequest) return;
+        if (!root.RequestOwnedOperationFocus(this, captured.Attachment, out var focusResult)) return;
+        bool TargetFocusCurrent() => IsCurrent() && ReferenceEquals(root.CurrentFocusedControl, this) &&
+            root.KeyboardFocusRevision == focusResult.FocusRevision && root.InputRevision == focusResult.InputRevision &&
+            root.InteractionGeneration == focusResult.InteractionGeneration;
+        if (!TargetFocusCurrent()) return;
+        if (!root.EnsureCurrentForInput() || !TargetFocusCurrent()) return;
 
-        long focusAfterTargetFocus = root.KeyboardFocusRevision;
-        long interactionAfterTargetFocus = root.InteractionGeneration;
-        root.RevealOwnedOperationTarget(this, activation.Admission.Attachment);
-        if (!root.EnsureCurrentForInput() || !IsCurrent() ||
-            !ReferenceEquals(root.CurrentFocusedControl, this) ||
-            root.KeyboardFocusRevision != focusAfterTargetFocus ||
-            root.InteractionGeneration != interactionAfterTargetFocus ||
-            root.InputRevision != expectedInputRevision) return;
+        root.RevealOwnedOperationTarget(this, captured.Attachment, TargetFocusCurrent);
+        if (!root.EnsureCurrentForInput() || !TargetFocusCurrent()) return;
         if (!consumeAssociation() || !IsCurrent()) return;
         SelectFromInput();
     }

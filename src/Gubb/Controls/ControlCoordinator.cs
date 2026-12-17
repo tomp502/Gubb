@@ -2437,11 +2437,11 @@ internal sealed class ControlCoordinator : IDisposable
     internal bool IsVisibleForInputForOwner(Control control) => IsVisibleForInput(control);
     internal DisableRevisionStamp CaptureDisableRevisionStampForOwner(Control control) => CaptureDisableRevisionStamp(control);
     internal bool IsCurrentFocusedRangeOperation(Control target, long attachment, long inputRevision,
-        long focusRevision, long interactionGeneration, DisableRevisionStamp disableStamp) =>
+        long focusRevision, long interactionGeneration, DisableRevisionStamp? disableStamp = null) =>
         !_disposed && _inputOwner == InputOwner.None && _keyboardFocused && ReferenceEquals(_focusedControl, target) &&
         _inputRevision == inputRevision && _keyboardFocusRevision == focusRevision &&
         _interactionGeneration == interactionGeneration && !target.IsDisposed && target.AttachmentVersion == attachment &&
-        disableStamp.IsCurrent && IsCurrentKeyboardTarget(target, attachment);
+        (disableStamp is null || disableStamp.Value.IsCurrent) && IsCurrentKeyboardTarget(target, attachment);
 
     internal bool RegisterCompositeButtonPress(Button button, InputOwner owner)
     {
@@ -4896,18 +4896,6 @@ internal sealed class ControlCoordinator : IDisposable
 
     internal bool IsRadioArrowCandidate(RadioButton button) => !_disposed && !button.IsDisposed &&
         IsVisibleForInput(button) && HasPlacement(button);
-
-    internal bool TrySetFocusedControlFromRadio(RadioButton button) => IsInputFocusTargetEligible(button) &&
-        SetFocusedControl(button) && !_disposed && !button.IsDisposed && ReferenceEquals(_focusedControl, button);
-
-    internal bool IsRadioArrowFocusCurrent(RadioButton button, long attachment, long focusRevision,
-        long inputRevision, long interactionGeneration) => !_disposed && _inputOwner == InputOwner.None && _keyboardFocused &&
-        _interactionGeneration == interactionGeneration && _keyboardFocusRevision == focusRevision &&
-        _inputRevision == inputRevision && ReferenceEquals(_focusedControl, button) &&
-        IsCurrentKeyboardTarget(button, attachment);
-
-    internal void RevealFocusedControlFromRadio(RadioButton button, long attachment, Func<bool> ownerCurrent) =>
-        RevealFocusedControl(button, attachment, targetAuthority: ownerCurrent);
 
     internal bool IsCurrentRadioButtonAttachmentInRoot(RadioButton button, long attachment) =>
         !_disposed && !button.IsDisposed && button.AttachmentVersion == attachment && IsInRoot(button);
@@ -9442,8 +9430,19 @@ internal sealed class ControlCoordinator : IDisposable
 
     internal bool RequestOwnedOperationFocus(Control target) => SetFocusedControl(target);
 
-    internal void RevealOwnedOperationTarget(Control target, long attachmentVersion) =>
-        RevealFocusedControl(target, attachmentVersion);
+    internal bool RequestOwnedOperationFocus(Control target, long attachment, out (long FocusRevision,
+        long InputRevision, long InteractionGeneration) result)
+    {
+        result = default;
+        if (target.IsDisposed || target.AttachmentVersion != attachment || !SetFocusedControl(target) || _disposed ||
+            target.IsDisposed || target.AttachmentVersion != attachment || !ReferenceEquals(_focusedControl, target) ||
+            !IsCurrentKeyboardTarget(target, attachment)) return false;
+        result = (_keyboardFocusRevision, _inputRevision, _interactionGeneration);
+        return true;
+    }
+
+    internal void RevealOwnedOperationTarget(Control target, long attachmentVersion, Func<bool>? targetAuthority = null) =>
+        RevealFocusedControl(target, attachmentVersion, targetAuthority: targetAuthority);
 
     internal bool IsCurrentReleasedOwnedPointerOperation(UiElement owner, Control target,
         long targetAttachment, long pressSequence, DisableRevisionStamp? disableStamp,
