@@ -945,6 +945,59 @@ public sealed class GridToolbarKeyboardCoverageTests
     }
 
     [Test]
+    public void DataGrid_keyboard_selection_survives_unrelated_text_change_from_SelectionChanged()
+    {
+        var (root, grid, coordinator) = CreateGrid(["First", "Second"], ["row0", "row1"]);
+        using (coordinator)
+        {
+            coordinator.Update(new LogicalBounds(0, 0, 600, 180));
+            Assert.That(grid.SelectCell(0, 0), Is.True);
+            Control first = grid.GetFocusCellTarget(0, 0)!;
+            Focus(coordinator, first);
+
+            int callbackCount = 0;
+            var committedChanges = new List<DataGridCellChangedEventArgs>();
+            grid.SelectionChanged += (_, _) =>
+            {
+                callbackCount++;
+                grid.SetCellText(1, 1, $"callback-{callbackCount}");
+            };
+            grid.CellChanged += (_, args) =>
+            {
+                if (args.Row == 0 && args.Column == 1) committedChanges.Add(args);
+            };
+
+            Assert.That(coordinator.HandleFocusedKey(EditorKey.Right, repeat: false, shift: false, control: false,
+                alt: false, super: false, shortcut: false, ownerOnly: true), Is.True);
+
+            Control second = grid.GetFocusCellTarget(0, 1)!;
+            Assert.That(callbackCount, Is.EqualTo(1));
+            Assert.That(grid.GetCellText(1, 1), Is.EqualTo("callback-1"));
+            Assert.That(grid.SelectedCell, Is.EqualTo((0, 1)));
+            Assert.That(coordinator.TestingFocusedControl, Is.SameAs(second));
+
+            Assert.That(coordinator.HandleFocusedKey(EditorKey.F2, repeat: false, shift: false, control: false,
+                alt: false, super: false, shortcut: false, ownerOnly: true), Is.True);
+            TextBox editor = grid.GetFocusCellEditor(0, 1)!;
+            editor.Text = "draft";
+            Assert.That(coordinator.TestingFocusedControl, Is.SameAs(editor));
+
+            Assert.That(coordinator.HandleFocusedKey(EditorKey.Tab, repeat: false, shift: false, control: false,
+                alt: false, super: false, shortcut: false, ownerOnly: true), Is.True);
+
+            Assert.That(callbackCount, Is.EqualTo(2));
+            Assert.That(grid.GetCellText(1, 1), Is.EqualTo("callback-2"));
+            Assert.That(grid.SelectedCell, Is.EqualTo((1, 0)));
+            Assert.That(coordinator.TestingFocusedControl, Is.SameAs(grid.GetFocusCellTarget(1, 0)));
+            Assert.That(grid.GetCellText(0, 1), Is.EqualTo("draft"));
+            Assert.That(grid.HasPendingEdit, Is.False);
+            Assert.That(committedChanges, Has.Count.EqualTo(1));
+            Assert.That(committedChanges[0].OldText, Is.EqualTo("row0-1"));
+            Assert.That(committedChanges[0].NewText, Is.EqualTo("draft"));
+        }
+    }
+
+    [Test]
     public void DataGrid_virtualises_partial_edges_jumps_resize_and_a_pinned_draft()
     {
         const int rowCount = 100_000;
