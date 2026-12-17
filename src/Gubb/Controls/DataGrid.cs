@@ -2216,7 +2216,8 @@ public partial class DataGrid : UiElement
     private bool IsSelectedOwnedEditor(Control target) => !IsDisposed &&
         ReferenceEquals(SelectedEditor, target) && OwnsEditor(target, out _, out _);
 
-    internal bool SelectCell(int row, int column, bool beginEdit = false, Control? pinnedControl = null)
+    internal bool SelectCell(int row, int column, bool beginEdit = false, Control? pinnedControl = null,
+        Func<bool>? continueAfterSelectionChanged = null)
     {
         if ((uint)row >= (uint)_rows.Count || (uint)column >= (uint)_columns.Count) return false;
         RowState target = _rows[row];
@@ -2311,7 +2312,11 @@ public partial class DataGrid : UiElement
             BeginEdit(target, column);
         }
         if (_keyedMutationRevision != notificationRevision) return false;
-        return RaiseSelectionChangedIfNeeded(previousSelection);
+        long notificationEditGeneration = _editGeneration;
+        if (RaiseSelectionChangedIfNeeded(previousSelection)) return true;
+        return continueAfterSelectionChanged?.Invoke() == true && _editGeneration == notificationEditGeneration &&
+            _draftCell is null && IsSelectedCell(target, column) && IndexOf(target) >= 0 &&
+            target.Element is { } selectedRow && ReferenceEquals(selectedRow.Parent, _rowsContainer);
     }
     internal bool HandleGridKey(EditorKey key, bool shift, Func<bool> continuationCurrent)
         => HandleGridKey(key, shift, continuationCurrent, out _, pinnedControl: null);
@@ -2325,7 +2330,8 @@ public partial class DataGrid : UiElement
             if (_draftCell is not null || key is not (EditorKey.Enter or EditorKey.F2 or EditorKey.Left or
                 EditorKey.Right or EditorKey.Up or EditorKey.Down)) return false;
             if (_rows.Count == 0) return false;
-            if (!SelectCell(0, 0, pinnedControl: pinnedControl)) { finishInput = false; return true; }
+            if (!SelectCell(0, 0, pinnedControl: pinnedControl,
+                    continueAfterSelectionChanged: continuationCurrent)) { finishInput = false; return true; }
             if (_selected is not { } current) { finishInput = false; return true; }
             selected = current;
         }
@@ -2361,7 +2367,8 @@ public partial class DataGrid : UiElement
             default: return false;
         }
         if ((uint)row >= (uint)_rows.Count || (uint)column >= (uint)_columns.Count) return true;
-        if (!SelectCell(row, column, pinnedControl: pinnedControl)) { finishInput = false; return true; }
+        if (!SelectCell(row, column, pinnedControl: pinnedControl,
+                continueAfterSelectionChanged: continuationCurrent)) { finishInput = false; return true; }
         return true;
     }
 
