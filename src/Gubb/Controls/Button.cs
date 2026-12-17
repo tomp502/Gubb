@@ -1079,7 +1079,7 @@ public class Button : Control
     internal override ContentMeasurement MeasureContent(ContentMeasurementContext context, double availableWidth)
     {
         VerifyOwnerThread();
-        string caption = FirstLine(GetPlainTextContent());
+        string caption = DisplayCaption(GetPlainTextContent());
         bool usesIcon = UsesPublicIcon || _reserveIconSlot;
         double fontSize = TryGetEffectiveStyle(StyleProperties.FontSize, out EffectiveStyle<double> font)
             ? font.Value : FrameworkFontSizeDeclaration.Value.Value;
@@ -1119,14 +1119,14 @@ public class Button : Control
         double fontSize = TryGetEffectiveStyle(StyleProperties.FontSize, out EffectiveStyle<double> font) ? font.Value : FrameworkFontSizeDeclaration.Value.Value;
         RgbaColor? background = TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> effectiveBackground)
             ? effectiveBackground.Value : GetUnresolvedFrameworkBackground();
-        string caption = GetPlainTextContent();
+        string caption = DisplayCaption(GetPlainTextContent());
         CapturedIcon? icon = UsesPublicIcon ? _icon!.Capture(foreground) : null;
         bool reserveIconSlot = _reserveIconSlot || icon is not null;
         double iconSlotWidth = EffectiveIconSlotWidth;
         double iconSlotHeight = EffectiveIconSlotHeight;
         TextAlignment alignment = TryGetEffectiveStyle(StyleProperties.TextAlign, out var effectiveAlignment)
             ? effectiveAlignment.Value : TextAlignment.Left;
-        double? captionAdvance = !reserveIconSlot || alignment == TextAlignment.Left ? null : MeasureFirstLine(context.MeasureText, FirstLine(caption),
+        double? captionAdvance = !reserveIconSlot || alignment == TextAlignment.Left ? null : MeasureFirstLine(context.MeasureText, caption,
             EffectiveFontFamily, fontSize, EffectiveFontWeight, "Button icon drawing requires a text measurement provider.").Advance;
         CapturedIcon? rowFallbackImage = null;
         double rowIconLeading = 0, rowIconSize = 0, rowTextOffset = 0;
@@ -1262,10 +1262,18 @@ public class Button : Control
     private double EffectiveIconSlotHeight => TryGetEffectiveStyle(StyleProperties.IconSlotHeight, out EffectiveStyle<double> height)
         ? height.Value : FrameworkStyleDefaults.IconSlotHeightValue;
 
-    internal static string FirstLine(string caption)
+    internal static string DisplayCaption(string caption)
     {
         int newline = caption.IndexOfAny(['\r', '\n']);
-        return newline >= 0 ? caption[..newline] : caption;
+        ReadOnlySpan<char> line = newline >= 0 ? caption.AsSpan(0, newline) : caption.AsSpan();
+        if (line.IndexOfAny('\t', '\f') < 0)
+            return newline < 0 ? caption : caption[..newline];
+
+        return string.Create(line.Length, caption, static (destination, source) =>
+        {
+            for (int i = 0; i < destination.Length; i++)
+                destination[i] = source[i] is '\t' or '\f' ? ' ' : source[i];
+        });
     }
 
     private static (double Advance, double LineHeight) MeasureFirstLine(TextContentMeasurer? measure, string caption,

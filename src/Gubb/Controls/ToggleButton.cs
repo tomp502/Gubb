@@ -133,9 +133,7 @@ public class ToggleButton : Control
     internal override ContentMeasurement MeasureContent(ContentMeasurementContext context, double availableWidth)
     {
         VerifyOwnerThread();
-        string caption = GetPlainTextContent();
-        int newline = caption.IndexOfAny(['\r', '\n']);
-        if (newline >= 0) caption = caption[..newline];
+        string caption = Button.DisplayCaption(GetPlainTextContent());
         double fontSize = TryGetEffectiveStyle(StyleProperties.FontSize, out EffectiveStyle<double> font)
             ? font.Value : FrameworkFontSizeDeclaration.Value.Value;
         TextContentMeasurer measure = context.MeasureText
@@ -170,7 +168,7 @@ public class ToggleButton : Control
             ? pressedFactor.Value : FrameworkStyleDefaults.TogglePressedMarkFactorValue;
         static byte Shade(byte component, double factor) => (byte)Math.Clamp(Math.Floor(component * factor), 0, 255);
         RgbColor pressedMark = new(Shade(foreground.R, pressedMarkFactor), Shade(foreground.G, pressedMarkFactor), Shade(foreground.B, pressedMarkFactor));
-        return new ToggleButtonDrawing(Caption, foreground, fontSize, context.SeparateBlockDecoration ? null : background, family, alignment,
+        return new ToggleButtonDrawing(Button.DisplayCaption(Caption), foreground, fontSize, context.SeparateBlockDecoration ? null : background, family, alignment,
             _isChecked, IsInputPressPressed, context.HasFocus,
             TryGetEffectiveStyle(StyleProperties.FontWeight, out EffectiveStyle<FontWeight> drawingWeight) ? drawingWeight.Value : FontWeight.Normal,
             pressedMark, FrameworkStyleDefaults.FocusMarkColorFor(this),
