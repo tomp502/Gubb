@@ -871,15 +871,6 @@ public partial class ListBox : UiElement
         return true;
     }
 
-    internal override bool HandleCollectionActivationKey(Control focused, bool repeat, bool noModifiers,
-        Func<bool> rootContinuation, Action reserveInputRevision)
-    {
-        if (repeat || !noModifiers || focused is not Button button || !TryGetOwnedButton(button, out _, out _) ||
-            EnterActivationRequested is not { } enter || !rootContinuation())
-            return false;
-        return enter();
-    }
-
     private bool IsCurrentCollectionInputOwner(ControlCoordinator root, Button button) =>
         root.IsCurrentCollectionInput(this, button);
     internal override bool HandleCollectionPageNavigation(ControlCoordinator root, Control focused, bool forward,

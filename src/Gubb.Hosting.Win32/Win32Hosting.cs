@@ -2114,6 +2114,7 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                         wParam == 0x71 ? EditorKey.F2 : null;
                     bool focusedKeyHandled = false;
                     bool priorityCommandHandled = false;
+                    (Control Focus, long Attachment, long FocusRevision)? enterOwnerOffer = null;
                     if (ordinary is not null && focusedKey is EditorKey ownerKey)
                     {
                         NativeTextBoxSubmitIntent? submitIntent = ownerKey == EditorKey.Enter
@@ -2121,6 +2122,8 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                             : null;
                         _window.HandleInput(c =>
                         {
+                            if (ownerKey == EditorKey.Enter && c.FocusedControlForOwner is Control focused)
+                                enterOwnerOffer = (focused, focused.AttachmentVersion, c.KeyboardFocusRevisionForOwner);
                             focusedKeyHandled = c.HandleFocusedKey(ownerKey, repeat, shift, control, alt, super,
                                 control || super, submitIntent, ownerOnly: true);
                             if (!focusedKeyHandled && ownerKey is (EditorKey.Enter or EditorKey.Escape))
@@ -2173,7 +2176,7 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                         if (ordinary?.TryHandleCancelButtonEscape(repeat) == true) return 0;
                         if (ordinary is { IsOwnerModalChild: true } && ordinary.CloseOwnerModalChildOnEscape(repeat, dropDownModifiers)) return 0;
                     }
-                    HandleKey(wParam, lParam);
+                    HandleKey(wParam, lParam, enterOwnerOffer);
                 }
                 return 0;
             }
@@ -3055,7 +3058,8 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
             Marshal.StructureToPtr(proposed, packed, false);
     }
 
-    private void HandleKey(nuint key, nint lParam)
+    private void HandleKey(nuint key, nint lParam,
+        (Control Focus, long Attachment, long FocusRevision)? enterOwnerOffer)
     {
         bool repeat = (unchecked((long)lParam) & (1L << 30)) != 0;
         bool shift = NativeMethods.GetKeyState(NativeMethods.VkShift) < 0;
@@ -3096,14 +3100,18 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
             {
                 bool submitted;
                 bool textCommandHandled;
-                bool handled = c.HandleFocusedKey(ownerKey, out submitted, out textCommandHandled, repeat,
-                    shift, ctrl, alt, super, ctrl || super, focusedSubmitIntent);
+                bool handled = ownerKey == EditorKey.Enter && enterOwnerOffer is { } offer
+                    ? c.HandlePreviouslyOfferedEnterTextFallback(offer.Focus, offer.Attachment,
+                        offer.FocusRevision, shift, ctrl, focusedSubmitIntent, out submitted, out textCommandHandled)
+                    : c.HandleFocusedKey(ownerKey, out submitted, out textCommandHandled, repeat,
+                        shift, ctrl, alt, super, ctrl || super, focusedSubmitIntent);
                 if (handled)
                 {
                     if (ownerKey == EditorKey.Enter && textCommandHandled && !submitted)
                         ordinary?.TryHandleDefaultButtonAfterTextEnter(submitted, focusedSubmitIntent);
                     return;
                 }
+                if (ownerKey == EditorKey.Enter && enterOwnerOffer is not null) return;
             }
             RangeControlKey? rangeKey = key == NativeMethods.VkLeft ? RangeControlKey.Left : key == NativeMethods.VkRight ? RangeControlKey.Right :
                 key == NativeMethods.VkUp ? RangeControlKey.Up : key == NativeMethods.VkDown ? RangeControlKey.Down :
