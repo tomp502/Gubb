@@ -102,12 +102,15 @@ internal sealed class GdiFontFamilyResolver
         foreach (string family in families)
         {
             if (family.Equals("sans-serif", StringComparison.OrdinalIgnoreCase)) return (null, true);
-            if (family.Equals("monospace", StringComparison.OrdinalIgnoreCase))
+            bool monospaceFallback = family.Equals("monospace", StringComparison.OrdinalIgnoreCase) ||
+                (families.Length == 1 && family.Equals("JetBrains Mono", StringComparison.OrdinalIgnoreCase));
+            if (!family.Equals("monospace", StringComparison.OrdinalIgnoreCase) && IsAvailable(deviceContext, family))
+                return (family, true);
+            if (monospaceFallback)
             {
                 if (IsAvailable(deviceContext, "Consolas")) return ("Consolas", true);
                 if (IsAvailable(deviceContext, "Courier New")) return ("Courier New", true);
             }
-            else if (IsAvailable(deviceContext, family)) return (family, true);
         }
         return (null, false);
     }

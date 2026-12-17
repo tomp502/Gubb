@@ -187,7 +187,7 @@ internal sealed class GdiTextShapingProvider : ITextShapingProvider
     {
         VerifyAccess();
         if (!Enum.IsDefined(weight)) throw new ArgumentOutOfRangeException(nameof(weight));
-        string? resolved = ResolveFamily(fontFamily);
+        string? resolved = _families.Resolve(_dc, fontFamily, _familyRequestIdentity);
         var key = (resolved, weight);
         if (_faceIds.TryGetValue(key, out int face)) return face;
         if (_faces.Count == MaximumFaces)
@@ -480,17 +480,6 @@ internal sealed class GdiTextShapingProvider : ITextShapingProvider
         if (!_native.DeleteObject(entry.Handle)) return false;
         entry.Handle = 0;
         return true;
-    }
-
-    private string? ResolveFamily(string? requestedFamily)
-    {
-        if (requestedFamily == "JetBrains Mono")
-        {
-            string? mono = _families.Resolve(_dc, "JetBrains Mono, Consolas, Courier New, monospace", _familyRequestIdentity);
-            if (mono is not null) return mono;
-            return null;
-        }
-        return _families.Resolve(_dc, requestedFamily, _familyRequestIdentity);
     }
 
     private ushort GetAnalysisSlot(Analysis analysis)
