@@ -90,7 +90,7 @@ public partial class DatePicker : UiElement
             if (_selectedDate == value) return;
             long op = unchecked(++_operation), revision = _revision, attachment = AttachmentVersion;
             CancelPicker();
-            if (!Current(op, revision, attachment) || HasDetachingNodeInSubtree()) return;
+            if (!Current(op, revision, attachment)) return;
             Publish(value, op);
         }
     }
@@ -141,7 +141,7 @@ public partial class DatePicker : UiElement
         if (_minimumDate == minimumDate && _maximumDate == maximumDate) return;
         long op = unchecked(++_operation), revision = _revision, attachment = AttachmentVersion;
         CancelPicker();
-        if (!Current(op, revision, attachment) || HasDetachingNodeInSubtree()) return;
+        if (!Current(op, revision, attachment)) return;
         DateOnly? old = _selectedDate;
         DateOnly? next = old is { } selected && (selected < minimumDate || selected > maximumDate) ? null : old;
         _minimumDate = minimumDate; _maximumDate = maximumDate; _selectedDate = next;
