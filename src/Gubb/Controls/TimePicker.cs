@@ -150,26 +150,30 @@ public class TimePicker : UiElement
         {
             VerifyUsable();
             ValidateWholeSeconds(value, nameof(value));
-            long operation = unchecked(++_operation);
             TimeOnly old = _selectedTime;
+            if (old == value) return;
+            long operation = unchecked(++_operation);
             _selectedTime = value;
             if (_maskedEditor is not null)
             {
                 _maskedEditor.Text = value.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
-                if (Current(operation) && old != value) PublishSelection(old, value, operation);
+                if (Current(operation)) PublishSelection(old, value, operation);
                 return;
             }
             unchecked { _syncDepth++; }
             try
             {
-                _fields[0].Value = value.Hour;
+                if (_fields[0].Value == value.Hour) _fields[0].CancelDraft();
+                else _fields[0].Value = value.Hour;
                 if (!Current(operation)) return;
-                _fields[1].Value = value.Minute;
+                if (_fields[1].Value == value.Minute) _fields[1].CancelDraft();
+                else _fields[1].Value = value.Minute;
                 if (!Current(operation)) return;
-                _fields[2].Value = value.Second;
+                if (_fields[2].Value == value.Second) _fields[2].CancelDraft();
+                else _fields[2].Value = value.Second;
             }
             finally { _syncDepth--; }
-            if (Current(operation) && old != value) PublishSelection(old, value, operation);
+            if (Current(operation)) PublishSelection(old, value, operation);
         }
     }
 

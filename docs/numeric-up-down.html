@@ -136,7 +136,7 @@ quantity.ValueChanged += (_, e) =&gt;
     status.Text = $"Quantity: {e.OldValue} → {e.NewValue}";
 quantity.CommitRejected += (_, e) =&gt;
     status.Text = $"Rejected: {e.Reason}. Kept {quantity.Value}.";</code></pre>
-  <p>Type 21 and press Enter. The editor restores the last accepted value before raising <code>CommitRejected</code>. If an action must check a pending edit, call <code>if (!quantity.TryCommit()) return;</code> before reading <code>quantity.Value</code>.</p>
+  <p>Type 21 and press Enter. The editor restores the last accepted value before raising <code>CommitRejected</code>. <code>TryCommit()</code> checks the text present when it is called. An invalid draft may already have been rejected when focus moved on mouse press, before a button's <code>Click</code> handler runs. If the application needs to react to that earlier rejection, handle <code>CommitRejected</code> when it occurs; the sample <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/QuoteCalculatorSample.cs">Quote Calculator</a> records that event.</p>
   <figure><img src="assets/42-starter-numeric.png" alt="the starter app showing the rejected quantity after entering 21 from the starting value of 2"><figcaption>the starter app showing the rejected quantity after entering 21 from the starting value of 2</figcaption></figure>
 </section>
 

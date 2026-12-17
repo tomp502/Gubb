@@ -14,6 +14,7 @@
 
 ### Styling and controls
 
+- Assigning the current `NumericUpDown.Value` or `TimePicker.SelectedTime` leaves unfinished field text and Undo history alone. A different value still replaces the draft; changing a numeric range preserves the draft unless it clamps the committed value.
 - If the control under the pointer cannot scroll any further, the mouse wheel now scrolls the nearest parent that can. A covered pane stays put.
 - GDI now measures and draws text with the same fallback font when an app requests only `JetBrains Mono` and it is missing.
 - `Button` and `ToggleButton` now measure and draw the first line of a caption consistently on GDI and Vulkan. Tabs and form feeds display as spaces. The stored caption is unchanged.
