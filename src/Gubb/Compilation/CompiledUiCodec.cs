@@ -1330,6 +1330,7 @@ public static class CompiledUiCodec
                     "grid-column-start" or "grid-column-end" => (CompiledValueKind.String, typeof(GridPlacement)),
                     "background-color" => (CompiledValueKind.NullableRgbaColor, typeof(RgbaColor?)),
                     "background-image" => (CompiledValueKind.String, typeof(CssVerticalGradient)),
+                    "top" or "right" or "bottom" or "left" => (CompiledValueKind.String, typeof(LayoutInset)),
                     _ => throw new InvalidDataException($"Deferred CSS shorthand target '{target}' is unsupported.")
                 };
                 if (!registry.Styles.TryGetValue(target, out var style) || style.Kind != expected.Kind || style.ValueType != expected.ValueType)

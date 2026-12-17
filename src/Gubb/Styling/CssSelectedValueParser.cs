@@ -64,6 +64,7 @@ internal static class CssSelectedValueParser
         "overflow" => ["overflow-x", "overflow-y"],
         "grid-column" => ["grid-column-start", "grid-column-end"],
         "background" => ["background-color", "background-image"],
+        "inset" => ["top", "right", "bottom", "left"],
         _ => throw new InvalidDataException($"Deferred CSS shorthand '{key}' is not supported.")
     };
 
@@ -84,10 +85,13 @@ internal static class CssSelectedValueParser
         if (keyword != StyleKeyword.Value)
             return ShorthandTargets(key).Select(target => (target, value, keyword)).ToArray();
         if (key == "grid-column") return ExpandGridColumn(value);
-        if (key is "padding" or "margin" or "border-width" or "border-style" or "border-color")
+        if (key is "padding" or "margin" or "border-width" or "border-style" or "border-color" or "inset")
         {
             var components = SplitComponents(value);
-            if (components.Count is < 1 or > 4) throw new FormatException($"Expected one to four supported values for '{key}'.");
+            if (components.Count is < 1 or > 4)
+                throw key == "inset"
+                    ? new FormatException("'inset' expects one to four supported offsets.")
+                    : new FormatException($"Expected one to four supported values for '{key}'.");
             string[] sides = key == "border-style" ? components.Select(component => NormalizeKeyword(component, "none", "solid")).ToArray() : components.ToArray();
             string[] expanded = sides.Length switch
             {
@@ -97,12 +101,14 @@ internal static class CssSelectedValueParser
                 _ => sides
             };
             string[] keys = ShorthandTargets(key);
+            if (key == "inset")
+                for (int index = 0; index < keys.Length; index++) _ = Parse(keys[index], expanded[index]);
             return keys.Select((target, i) => (target, expanded[i], keyword)).ToArray();
         }
         if (key is "border" or "border-top" or "border-right" or "border-bottom" or "border-left")
         {
             var components = SplitComponents(value);
-            if (components.Count != 3) throw BorderError();
+            if (components.Count is < 2 or > 3) throw BorderError();
             string? width = null, style = null, colour = null;
             foreach (string component in components)
             {
@@ -112,7 +118,8 @@ internal static class CssSelectedValueParser
                 else if (colour is null && IsBorderColour(component)) colour = component;
                 else throw BorderError();
             }
-            if (width is null || style is null || colour is null) throw BorderError();
+            if (width is null || style is null) throw BorderError();
+            colour ??= "currentColor";
             string[] targets = ShorthandTargets(key);
             return targets.Select(target => (target, target.EndsWith("-width", StringComparison.Ordinal) ? width :
                 target.EndsWith("-style", StringComparison.Ordinal) ? style : colour, keyword)).ToArray();
@@ -175,16 +182,23 @@ internal static class CssSelectedValueParser
         }
         if (key == "background")
         {
-            // This bounded shorthand deliberately accepts only a colour. It still
-            // resets the image component, matching the CSS shorthand cascade.
-            if (SplitComponents(value).Count != 1)
-                throw new FormatException("'background' accepts one supported colour value.");
-            _ = Parse("background-color", value);
-            return [("background-color", value, keyword), ("background-image", "none", keyword)];
+            List<string> components = SplitComponents(value);
+            if (components.Count != 1)
+                throw new FormatException("'background' accepts one supported colour, none or one vertical linear-gradient().");
+            string component = components[0];
+            if (component.Equals("none", StringComparison.OrdinalIgnoreCase))
+                return [("background-color", "transparent", keyword), ("background-image", "none", keyword)];
+            if (component.StartsWith("linear-gradient(", StringComparison.OrdinalIgnoreCase))
+            {
+                _ = Parse("background-image", component);
+                return [("background-color", "transparent", keyword), ("background-image", component, keyword)];
+            }
+            _ = Parse("background-color", component);
+            return [("background-color", component, keyword), ("background-image", "none", keyword)];
         }
         throw new InvalidDataException($"CSS shorthand '{key}' is not supported.");
 
-        static FormatException BorderError() => new("A border shorthand requires exactly one width, one style and one colour.");
+        static FormatException BorderError() => new("A border shorthand requires one supported width and style, with an optional colour.");
         static FormatException FlowError() => new("'flex-flow' expects one supported direction and/or one supported wrapping value.");
         static bool IsValid(string property, string component) { try { _ = Parse(property, component); return true; } catch (FormatException) { return false; } }
         static bool IsBorderColour(string component) => component.Equals("currentcolor", StringComparison.OrdinalIgnoreCase) || IsValid("color", component);
