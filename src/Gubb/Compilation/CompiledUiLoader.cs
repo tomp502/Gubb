@@ -256,8 +256,48 @@ public static class CompiledUiLoader
             }
             return false;
         }
+        bool IsFreshIndependentFactoryReturn(UiNode root, Func<bool> hasOwnedStructure)
+        {
+            if (root.IsDisposed || root.OwnerThreadId.HasValue || root.Parent is not null || root.ParentLinkRevision != 0 ||
+                root.AttachmentVersion != 0 || !hasOwnedStructure()) return false;
+            var visited = new HashSet<UiNode>(ReferenceEqualityComparer.Instance);
+            var pending = new Stack<UiNode>();
+            pending.Push(root);
+            while (pending.TryPop(out UiNode? node))
+            {
+                if (!visited.Add(node) || node.IsDisposed || node.OwnerThreadId.HasValue || createdSet.Contains(node) ||
+                    IsCapturedComponentNode(node) || skipDispose.Contains(node) ||
+                    capturedScrollPanels.Any(panel => ReferenceEquals(panel, node)) ||
+                    originalToggleButtons.Any(button => ReferenceEquals(button, node)) ||
+                    originalToggleButtonTexts.Any(text => ReferenceEquals(text, node))) return false;
+                foreach (ScrollPanel.CompiledCapture capture in scrollPanelParts)
+                    if (ReferenceEquals(capture.Content, node) || ReferenceEquals(capture.Viewport, node) ||
+                        ReferenceEquals(capture.VerticalScrollBar, node) || ReferenceEquals(capture.HorizontalScrollBar, node) ||
+                        ReferenceEquals(capture.Wrapper, node)) return false;
+                if (node is not UiElement element) continue;
+                foreach (UiNode child in element.InternalChildren)
+                {
+                    if (!ReferenceEquals(child.Parent, element)) return false;
+                    pending.Push(child);
+                }
+            }
+            return true;
+        }
+        Exception? rejectedFactoryCleanupFailure = null;
+        void TryDisposeRejectedFactoryReturn(UiNode returned, Func<bool> hasOwnedStructure)
+        {
+            try
+            {
+                if (IsFreshIndependentFactoryReturn(returned, hasOwnedStructure)) returned.Dispose();
+            }
+            catch (Exception cleanupError)
+            {
+                rejectedFactoryCleanupFailure ??= cleanupError;
+            }
+        }
         var toggleOwnershipFailures = new List<Exception>();
         bool toggleOwnershipUnsafe = false;
+        BarChart? rejectedStagedBarChart = null;
         Dictionary<UiNode, int>? rollbackCreatedIndexes = null;
         Dictionary<UiNode, long>? rollbackParentLinkRevisions = null;
         Dictionary<UiText, UiElement?>? rollbackToggleCaptionParents = null;
@@ -743,6 +783,7 @@ public static class CompiledUiLoader
         catch (Exception primaryError)
         {
             var toggleCleanupFailures = new List<Exception>();
+            if (rejectedFactoryCleanupFailure is not null) toggleCleanupFailures.Add(rejectedFactoryCleanupFailure);
             var attemptedStagedDisposals = new HashSet<UiNode>(ReferenceEqualityComparer.Instance);
             rollbackCreatedIndexes = new Dictionary<UiNode, int>(ReferenceEqualityComparer.Instance);
             for (int i = 0; i < created.Length; i++)
@@ -952,10 +993,10 @@ public static class CompiledUiLoader
                 if (created[i] is ComboBox combo && !IsCapturedComponentNode(combo))
                 {
                     if (skipDispose.Contains(combo)) continue;
-                    try { if (!hasCapturedScrollPanel) combo.DetachFromForeignParent(createdSet); }
+                    try { combo.DetachFromForeignParent(createdSet); }
                     catch (Exception error) { toggleCleanupFailures.Add(error); }
                     if (skipDispose.Contains(combo)) continue;
-                    try { if (!hasCapturedScrollPanel) combo.CleanupFailedCompiledLoad(); }
+                    try { combo.CleanupFailedCompiledLoad(); }
                     catch (Exception error) { toggleCleanupFailures.Add(error); }
                 }
             for (int i = 0; i < created.Length; i++)
@@ -967,7 +1008,7 @@ public static class CompiledUiLoader
                     {
                         if (skipDispose.Contains(toolbar)) break;
                         if (skipDispose.Contains(child)) continue;
-                        try { if (!hasCapturedScrollPanel) toolbar.RemoveChild(child); }
+                        try { toolbar.RemoveChild(child); }
                         catch (Exception error) { toggleCleanupFailures.Add(error); }
                     }
             }
@@ -980,7 +1021,7 @@ public static class CompiledUiLoader
                 }
             for (int i = 0; i < created.Length; i++)
             {
-                if (created[i] is not TreeView tree || IsCapturedComponentNode(tree) || hasCapturedScrollPanel) continue;
+                if (created[i] is not TreeView tree || IsCapturedComponentNode(tree)) continue;
                 try
                 {
                     if (skipDispose.Contains(tree)) continue;
@@ -1024,6 +1065,22 @@ public static class CompiledUiLoader
             foreach (UiNode? node in created)
             {
                 if (node is null || node.IsDisposed || skipDispose.Contains(node) || attemptedStagedDisposals.Contains(node)) continue;
+                if (ReferenceEquals(node, rejectedStagedBarChart))
+                {
+                    bool safeChart;
+                    try { safeChart = node.ParentLinkRevision == 0 && IsSafeStagedRoot(node); }
+                    catch (Exception error)
+                    {
+                        ProtectCreatedAncestors([node]);
+                        toggleCleanupFailures.Add(error);
+                        continue;
+                    }
+                    if (!safeChart)
+                    {
+                        ProtectCreatedAncestors([node]);
+                        continue;
+                    }
+                }
                 bool containsComponent;
                 try { containsComponent = ContainsCapturedComponentNode(node); }
                 catch (Exception error)
@@ -1297,20 +1354,27 @@ public static class CompiledUiLoader
                     ? new DatePicker(initialDate, masked)
                     : kind.Create(new CompiledControlConstruction(kindKey, definition.Id,
                         new CompiledControlConstructionData.DatePicker(initialDate, masked))) ?? throw new InvalidOperationException("Kind 'datepicker' returned null.");
-                if (returned is not DatePicker picker || !kind.Matches(returned))
+                if (returned is not DatePicker)
+                {
+                    TryDisposeRejectedFactoryReturn(returned, () => returned is UiElement element && element.InternalChildren.Count == 0);
                     throw new InvalidOperationException("The reserved 'datepicker' kind must create a DatePicker.");
+                }
+                var picker = (DatePicker)returned;
+                if (!kind.Matches(returned))
+                {
+                    TryDisposeRejectedFactoryReturn(picker, () => picker.HasOwnedFactoryStructure());
+                    throw new InvalidOperationException("The reserved 'datepicker' kind must create a DatePicker.");
+                }
                 if (picker.IsMasked != masked)
                 {
-                    if (!picker.IsDisposed && !picker.OwnerThreadId.HasValue && picker.Parent is null && !createdSet.Contains(picker) && picker.PartsAlive)
-                        try { picker.Dispose(); } catch { }
+                    TryDisposeRejectedFactoryReturn(picker, () => picker.HasOwnedFactoryStructure());
                     throw new InvalidOperationException("The reserved 'datepicker' kind must preserve its compiled picker mode.");
                 }
                 if (picker.IsDisposed || picker.OwnerThreadId.HasValue || picker.Parent is not null || createdSet.Contains(picker))
                     throw new InvalidOperationException("The reserved 'datepicker' kind must return a fresh unattached DatePicker.");
                 if (!picker.HasCompiledInitialDateState(initialDate, requireFresh: true))
                 {
-                    if (picker.PartsAlive)
-                        try { if (!hasCapturedScrollPanel) picker.Dispose(); } catch { }
+                    TryDisposeRejectedFactoryReturn(picker, () => picker.HasOwnedFactoryStructure());
                     throw new InvalidOperationException("The reserved 'datepicker' kind must create a fresh DatePicker with its authored constructor date and original button.");
                 }
                 datePickerButtons[nodeIndex] = picker.CalendarButtonPart;
@@ -1330,13 +1394,21 @@ public static class CompiledUiLoader
                             new CompiledControlConstructionData.TimePicker(initialTime, Masked: true))) ?? throw new InvalidOperationException("Kind 'timepicker' returned null.")
                     : kind.Create(new CompiledControlConstruction(kindKey, definition.Id,
                         new CompiledControlConstructionData.TimePicker(initialTime, Masked: false))) ?? throw new InvalidOperationException("Kind 'timepicker' returned null.");
-                if (returned is not TimePicker picker || !kind.Matches(returned))
+                if (returned is not TimePicker)
+                {
+                    TryDisposeRejectedFactoryReturn(returned, () => returned is UiElement element && element.InternalChildren.Count == 0);
                     throw new InvalidOperationException("The reserved 'timepicker' kind must create a TimePicker.");
+                }
+                var picker = (TimePicker)returned;
+                if (!kind.Matches(returned))
+                {
+                    TryDisposeRejectedFactoryReturn(picker, () => picker.HasOwnedFactoryStructure());
+                    throw new InvalidOperationException("The reserved 'timepicker' kind must create a TimePicker.");
+                }
                 if (picker.IsDisposed || picker.OwnerThreadId.HasValue || picker.Parent is not null || createdSet.Contains(picker) ||
                     masked && (!picker.IsMasked || !picker.HasCompiledInitialTimeState(initialTime, masked: true, requireFresh: true)))
                 {
-                    if (!picker.IsDisposed && !picker.OwnerThreadId.HasValue && picker.Parent is null && !createdSet.Contains(picker) && picker.PartsAlive)
-                        try { picker.Dispose(); } catch { }
+                    TryDisposeRejectedFactoryReturn(picker, () => picker.HasOwnedFactoryStructure());
                     throw new InvalidOperationException(masked
                         ? "The reserved 'timepicker' kind must create a fresh masked TimePicker with its authored constructor time."
                         : "The reserved 'timepicker' kind must return a fresh unattached TimePicker.");
@@ -1776,24 +1848,24 @@ public static class CompiledUiLoader
                 UiElement returned = kind.Create(new CompiledControlConstruction(definition.Kind, definition.Id, model)) ?? throw new InvalidOperationException("Kind 'barchart' returned null.");
                 if (returned.IsDisposed || returned.OwnerThreadId.HasValue || returned.Parent is not null || createdSet.Contains(returned))
                     throw new InvalidOperationException("Kind 'barchart' must create a fresh, unattached element for each node.");
-                if (returned is not BarChart chart || !kind.Matches(returned))
+                if (returned is not BarChart || !kind.Matches(returned))
                 {
-                    try { if (!hasCapturedScrollPanel) returned.Dispose(); } catch { }
+                    TryDisposeRejectedFactoryReturn(returned, () => returned is UiElement element && element.InternalChildren.Count == 0);
                     throw new InvalidOperationException("The reserved 'barchart' factory must return a BarChart.");
                 }
+                var chart = (BarChart)returned;
                 candidate = chart;
             }
             if (candidate.IsDisposed || candidate.OwnerThreadId.HasValue || candidate.Parent is not null || createdSet.Contains(candidate))
                 throw new InvalidOperationException("Kind 'barchart' must create a fresh, unattached element for each node.");
             created[nodeIndex] = candidate;
             createdSet.Add(candidate);
+            rejectedStagedBarChart = candidate;
             if (kind.DerivedFactory is not null)
                 candidate.SetBars(model.Bars.Select(bar => new BarChartBar(bar.Label, bar.Value)));
             if (candidate.Maximum != model.Maximum || !candidate.Bars.SequenceEqual(model.Bars.Select(bar => new BarChartBar(bar.Label, bar.Value))))
-            {
-                try { if (!hasCapturedScrollPanel) candidate.Dispose(); } catch { }
                 throw new InvalidDataException("The registered BarChart factory must supply the complete compiled tuple.");
-            }
+            rejectedStagedBarChart = null;
             return candidate;
         }
 
@@ -1853,7 +1925,9 @@ public static class CompiledUiLoader
             }
             catch
             {
-                try { if (!hasCapturedScrollPanel) candidate.Dispose(); } catch { }
+                TryDisposeRejectedFactoryReturn(candidate, () => candidate is StatusBar statusBar
+                    ? statusBar.HasOwnedFactoryStructure()
+                    : candidate.InternalChildren.Count == 0);
                 throw;
             }
             return candidate;
@@ -2033,8 +2107,7 @@ public static class CompiledUiLoader
                     failures.Add(error);
                     continue;
                 }
-                if (!safe || skipDispose.Contains(root)) continue;
-                if (skipDispose.Contains(root) || !attempted.Add(root)) continue;
+                if (!safe || skipDispose.Contains(root) || !attempted.Add(root)) continue;
                 try { root.Dispose(); }
                 catch (Exception error) { failures.Add(error); }
             }
@@ -2078,7 +2151,8 @@ public static class CompiledUiLoader
             }
             foreach (ScrollPanel.CompiledCapture capture in scrollPanelParts)
             {
-                foreach (UiNode? part in new UiNode?[] { capture.Content, capture.Viewport, capture.VerticalScrollBar, capture.Wrapper })
+                foreach (UiNode? part in new UiNode?[]
+                    { capture.Content, capture.Viewport, capture.VerticalScrollBar, capture.HorizontalScrollBar, capture.Wrapper })
                     if (part is not null) ProtectCreatedAncestors([part]);
             }
         }

@@ -431,6 +431,13 @@ public partial class DatePicker : UiElement
     internal bool PartsAlive => !IsDisposed && InternalChildren.Count == 1 &&
         (_button is not null && !_button.IsDisposed && _button.Parent == this && ReferenceEquals(InternalChildren[0], _button) ||
          _maskedEditor is not null && !_maskedEditor.IsDisposed && _maskedEditor.Parent == this && ReferenceEquals(InternalChildren[0], _maskedEditor));
+    internal bool HasOwnedFactoryStructure()
+    {
+        if (!PartsAlive || ChildStructureRevision != 1) return false;
+        if (_button is { } button)
+            return button.ChildStructureRevision == 1 && button.InternalChildren.Count == 1 && button.InternalChildren[0] is UiText;
+        return _maskedEditor is { } editor && editor.InternalChildren.Count == 0;
+    }
     internal bool HasCompiledInitialDateState(DateOnly expected, bool requireFresh) => !IsDisposed && !OwnerThreadId.HasValue &&
         (!requireFresh || Parent is null && Tag == "date-picker" && Id is null && Classes.Count == 0 && InlineStyle.Declarations.Count == 0) &&
         _displayFormat is null && _initialDate == expected && _selectedDate == expected && _minimumDate == DateOnly.MinValue && _maximumDate == DateOnly.MaxValue &&

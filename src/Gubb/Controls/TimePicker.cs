@@ -325,6 +325,23 @@ public class TimePicker : UiElement
             _columns[index].InternalChildren.Count == 2 && ReferenceEquals(_columns[index].InternalChildren[0], _labels[index]) &&
             ReferenceEquals(_columns[index].InternalChildren[1], _fields[index]) && _labels[index].Parent == _columns[index]);
 
+    internal bool HasOwnedFactoryStructure()
+    {
+        if (!PartsAlive) return false;
+        if (_maskedEditor is { } editor)
+            return ChildStructureRevision == 1 && editor.InternalChildren.Count == 0;
+        if (ChildStructureRevision != 3) return false;
+        for (int index = 0; index < _columns.Length; index++)
+        {
+            UiElement column = _columns[index];
+            Label label = _labels[index];
+            if (column.ChildStructureRevision != 2 || label.ChildStructureRevision != 1 ||
+                label.InternalChildren.Count != 1 || label.InternalChildren[0] is not UiText ||
+                !_fields[index].HasOwnedPartStructure()) return false;
+        }
+        return true;
+    }
+
     internal bool HasCompiledInitialTimeState(TimeOnly expected, bool masked, bool requireFresh) =>
         !IsDisposed && !OwnerThreadId.HasValue && IsEnabled && _selectedTime == expected && IsMasked == masked && PartsAlive &&
         (!requireFresh || Parent is null && Tag == "time-picker" && Id is null && Classes.Count == 0 && InlineStyle.Declarations.Count == 0) &&
