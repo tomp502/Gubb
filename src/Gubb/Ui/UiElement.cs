@@ -247,6 +247,9 @@ public class UiElement : UiNode
     internal virtual bool HandleClosedDropDownKey(Control focused, ControlCoordinator coordinator, DropDownKey key,
         bool repeat, bool shift, bool control, bool alt, bool super, out bool activationRequested)
     { activationRequested = false; return false; }
+    internal virtual bool TryCreateDropDownOpenRequest(Control focused, ControlCoordinator coordinator,
+        out DropDownOpenRequest? request)
+    { request = null; return false; }
     internal virtual bool CompleteDropDownRequest(Control focused, ControlCoordinator coordinator,
         long expectedFocusRevision, out DropDownOpenRequest? request)
     { request = null; return false; }
