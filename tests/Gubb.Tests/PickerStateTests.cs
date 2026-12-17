@@ -528,6 +528,67 @@ public sealed class PickerStateTests
     }
 
     [Test]
+    public void Hidden_numeric_editor_keeps_its_draft_but_drops_focus_and_an_old_press()
+    {
+        using var root = new UiRoot();
+        UiElement page = new UiElement();
+        page.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        var numeric = new NumericUpDown(CultureInfo.InvariantCulture)
+        {
+            Minimum = 0m,
+            Maximum = 10m,
+            Value = 4m
+        };
+        numeric.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(180));
+        numeric.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        page.AddChild(numeric);
+        root.AddChild(page);
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
+        coordinator.Update(PickerContent);
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(numeric.Editor), Is.True);
+        numeric.Editor.Select(0, numeric.Editor.Text.Length);
+        coordinator.InputText("7");
+        Assert.That(numeric.Editor.Text, Is.EqualTo("7"));
+        Assert.That(numeric.Value, Is.EqualTo(4m));
+
+        int incrementClicks = 0;
+        Button increment = (Button)numeric.Children[1];
+        increment.Click += (_, _) => incrementClicks++;
+        Assert.That(coordinator.TryGetDisplayPlacement(increment, out LogicalBounds incrementBounds, out _), Is.True);
+        double clickX = incrementBounds.X + incrementBounds.Width / 2;
+        double clickY = incrementBounds.Y + incrementBounds.Height / 2;
+        Assert.That(coordinator.PointerPressed(clickX, clickY), Is.True);
+        Assert.That(increment.IsPressed, Is.True, "The real increment button owns the held pointer press before hiding.");
+
+        page.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
+        coordinator.Update(PickerContent);
+        Assert.That(coordinator.HasTextBoxFocus, Is.False, "Hiding the page retires the editor's actual focus.");
+        Assert.That(increment.IsPressed, Is.False, "Hiding the page retires the button's pressed state.");
+
+        page.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        coordinator.Update(PickerContent);
+        Assert.That(coordinator.HasTextBoxFocus, Is.False, "Showing the page does not restore focus.");
+        Assert.That(numeric.Editor.Text, Is.EqualTo("7"));
+        Assert.That(numeric.Value, Is.EqualTo(4m));
+        Assert.That(incrementClicks, Is.Zero);
+        Assert.That(coordinator.TryGetDisplayPlacement(increment, out LogicalBounds returnedBounds, out _), Is.True);
+        Assert.That(returnedBounds, Is.EqualTo(incrementBounds), "The old press is released over the same visible button after the page returns.");
+
+        coordinator.PointerReleased(clickX, clickY);
+        Assert.That(incrementClicks, Is.Zero, "The retired press cannot activate the visible button on release.");
+        Assert.That(numeric.Editor.Text, Is.EqualTo("7"));
+        Assert.That(numeric.Value, Is.EqualTo(4m));
+
+        Assert.That(coordinator.SetKeyboardTarget(numeric.Editor), Is.True);
+        Assert.That(coordinator.HandleFocusedKey(EditorKey.Escape, repeat: false, shift: false, control: false,
+            alt: false, super: false, shortcut: false), Is.True);
+        Assert.That(numeric.Editor.Text, Is.EqualTo("4"));
+        Assert.That(numeric.Value, Is.EqualTo(4m));
+        Assert.That(incrementClicks, Is.Zero);
+    }
+
+    [Test]
     public void TimePickerAssignmentPublishesCoherentFieldsAndHonoursReentrantValue()
     {
         var picker = new TimePicker(new TimeOnly(9, 30, 0));
