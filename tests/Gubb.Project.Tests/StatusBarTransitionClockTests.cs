@@ -1883,6 +1883,79 @@ public sealed class StatusBarTransitionClockTests
         AssertProviderUnavailable(spacePopupChoice);
     }
 
+    [Test]
+    [Platform("Win")]
+    [Apartment(ApartmentState.STA)]
+    [Explicit("Opens a real Win32 window; run only in a selected native acceptance session.")]
+    [NonParallelizable]
+    public void NativeFileBrowserEnterRefusalKeepsTheSelectedRowAndAllowsTheFormDefault()
+    {
+        string directory = Directory.CreateTempSubdirectory("gubb-file-browser-enter-").FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(directory, "sample.txt"), "file");
+            using var fixture = new Win32NativeMessageFixture("native file browser Enter refusal", useGdiRendering: true);
+            var browser = new RefusingFileBrowser(directory);
+            browser.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(410));
+            browser.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(280));
+            Button defaultButton = CreateNativeMessageButton("Default action");
+            fixture.Root.AddChild(browser);
+            fixture.Root.AddChild(defaultButton);
+            fixture.Paint();
+
+            bool hasFileRow = false;
+            var wait = Stopwatch.StartNew();
+            while (!hasFileRow && wait.Elapsed < TimeSpan.FromSeconds(5))
+            {
+                fixture.PaintAndDrainAccessibility();
+                hasFileRow = browser.CurrentRows.Any(row => !row.Entry.IsDirectory && row.Entry.Name == "sample.txt");
+                if (!hasFileRow) Thread.Sleep(10);
+            }
+            Assert.That(hasFileRow, Is.True, "The ordinary mounted browser must publish the file from its directory scan.");
+
+            ListBox list = UiNode.EnumerateAllElements(browser).OfType<ListBox>().Single();
+            var fileRow = browser.CurrentRows.Single(row => !row.Entry.IsDirectory && row.Entry.Name == "sample.txt");
+            Assert.That(list.TryGetAccessibilityRow(fileRow.Row, out Button fileButton), Is.True,
+                "The file must have its real visible ListBox row button.");
+            Assert.That(fixture.Window.Coordinator!.TryGetDisplayBounds(fileButton, out LogicalBounds rowBounds), Is.True);
+            Assert.That(rowBounds.Width, Is.GreaterThan(0));
+            Assert.That(rowBounds.Height, Is.GreaterThan(0));
+            nint rowPoint = fixture.ContentPoint(fileButton);
+            SendMouse(fixture, WmMouseMove, 0, rowPoint);
+            SendMouse(fixture, WmLeftButtonDown, MkLeftButton, rowPoint);
+            SendMouse(fixture, WmLeftButtonUp, 0, rowPoint);
+            fixture.Window.ThrowIfCallbackFailed();
+            Assert.That(GetFocus(), Is.EqualTo(fixture.Handle));
+            Assert.That(GetCapture(), Is.EqualTo(IntPtr.Zero));
+            Assert.That(fixture.Window.Coordinator.TestingFocusedControl, Is.SameAs(fileButton));
+            Assert.That(list.SelectedItem, Is.SameAs(fileRow.Row));
+
+            SendKey(fixture.Handle, WmKeyDown, VkReturn, KeyDownLParam);
+            SendKey(fixture.Handle, WmKeyUp, VkReturn, KeyUpLParam);
+            fixture.Window.ThrowIfCallbackFailed();
+            Assert.That(browser.FileActivationCount, Is.EqualTo(1), "Enter must reach the real file activation owner once.");
+            Assert.That(list.SelectedItem, Is.SameAs(fileRow.Row), "A declined file activation must retain its selected row.");
+            Assert.That(browser.CurrentDirectory, Is.EqualTo(directory));
+            Assert.That(list.TryGetAccessibilityRow(fileRow.Row, out Button stillCurrentFileButton), Is.True);
+            Assert.That(stillCurrentFileButton, Is.SameAs(fileButton), "Declining Enter must retain the same live row button.");
+
+            int defaultClicks = 0;
+            defaultButton.Click += (_, _) => defaultClicks++;
+            using IDisposable defaultRegistration = fixture.Window.RegisterDefaultButton(defaultButton);
+            SendKey(fixture.Handle, WmKeyDown, VkReturn, KeyDownLParam);
+            SendKey(fixture.Handle, WmKeyUp, VkReturn, KeyUpLParam);
+            fixture.Window.ThrowIfCallbackFailed();
+            Assert.That(browser.FileActivationCount, Is.EqualTo(2), "A fresh Enter must retry the same selected file exactly once.");
+            Assert.That(defaultClicks, Is.EqualTo(1), "After the file owner declines Enter, the ordinary form default must run once.");
+            Assert.That(list.SelectedItem, Is.SameAs(fileRow.Row));
+            Assert.That(browser.CurrentDirectory, Is.EqualTo(directory));
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
     private static TextEditor CreateNativeAccessibilityEditor(string text)
     {
         var editor = new TextEditor { Text = text, WordWrap = true, ShowVerticalScrollBar = true };
@@ -2029,6 +2102,7 @@ public sealed class StatusBarTransitionClockTests
     private const nuint MkLeftButton = 0x0001;
     private const nuint MkRightButton = 0x0002;
     private const nuint VkA = 0x41;
+    private const nuint VkReturn = 0x0D;
     private const nuint VkSpace = 0x20;
     private const nuint VkEscape = 0x1B;
     private static readonly nint KeyDownLParam = (nint)1;
@@ -2047,6 +2121,17 @@ public sealed class StatusBarTransitionClockTests
     [DllImport("user32.dll", EntryPoint = "ReleaseCapture", ExactSpelling = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool ReleaseCapture();
+
+    private sealed class RefusingFileBrowser(string directory) : UiFileBrowser(directory)
+    {
+        internal int FileActivationCount { get; private set; }
+
+        protected override bool OnFileActivated(UiFileBrowserEntryEventArgs args)
+        {
+            FileActivationCount++;
+            return base.OnFileActivated(args);
+        }
+    }
 
     private sealed class Win32NativeMessageFixture : IDisposable
     {
