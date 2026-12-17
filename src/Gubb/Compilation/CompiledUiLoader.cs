@@ -1925,9 +1925,13 @@ public static class CompiledUiLoader
             }
             catch
             {
-                TryDisposeRejectedFactoryReturn(candidate, () => candidate is StatusBar statusBar
-                    ? statusBar.HasOwnedFactoryStructure()
-                    : candidate.InternalChildren.Count == 0);
+                TryDisposeRejectedFactoryReturn(candidate, () => candidate switch
+                {
+                    StatusBar statusBar => statusBar.HasOwnedFactoryStructure(),
+                    PropertyGrid propertyGrid => propertyGrid.HasOwnedFactoryStructure(),
+                    DataGrid dataGrid => dataGrid.HasOwnedFactoryStructure(),
+                    _ => candidate.InternalChildren.Count == 0
+                });
                 throw;
             }
             return candidate;
