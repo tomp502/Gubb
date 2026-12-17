@@ -537,6 +537,46 @@ public sealed class StyleReuseParityCoverageTests
     }
 
     [Test]
+    public void Hosted_hidden_typed_reads_return_initial_nullable_and_inherited_text_without_layout()
+    {
+        using var root = new UiRoot();
+        var page = new UiElement();
+        page.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
+        var parent = new UiElement();
+        parent.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        var child = new UiElement();
+        child.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        var text = new UiText("hidden");
+        page.AddChild(parent);
+        parent.AddChild(child);
+        child.AddChild(text);
+        root.AddChild(page);
+
+        var undeclared = new StyleProperty<int>("test-hidden-default", 17, inherited: false, StyleEffect.None);
+        var nullable = new StyleProperty<string?>("test-hidden-null", null, inherited: false, StyleEffect.None);
+        var inherited = new StyleProperty<string>("test-hidden-inherited", "initial", inherited: true, StyleEffect.None);
+        parent.LocalStyle.Set(inherited, "parent");
+        var viewport = new LogicalBounds(0, 0, 120, 80);
+        using var coordinator = new ControlCoordinator(root, static () => { },
+            prepareText: static (_, _, fontSize, width, _) => new PreparedTextLayout(fontSize, width, fontSize, []),
+            prepareInline: static (_, _, fontSize, width, _, _, _) => new PreparedInlineTextLayout(
+                new PreparedTextLayout(fontSize, width, fontSize, []), new Dictionary<int, IReadOnlyList<LogicalBounds>>()),
+            styleViewport: viewport);
+        coordinator.Update(viewport);
+        Assert.That(root.TryGetLayoutBounds(child, out _), Is.False,
+            "The page has never participated in layout before its first typed style reads.");
+        Assert.That(child.TryGetEffectiveStyle(undeclared, out EffectiveStyle<int> defaultValue), Is.True);
+        Assert.That(defaultValue, Is.EqualTo(new EffectiveStyle<int>(17, new StyleSource(StyleOrigin.Initial))));
+        Assert.That(child.TryGetEffectiveStyle(nullable, out EffectiveStyle<string?> nullValue), Is.True);
+        Assert.That(nullValue.Value, Is.Null);
+        Assert.That(nullValue.Source, Is.EqualTo(new StyleSource(StyleOrigin.Initial)));
+        Assert.That(text.TryGetEffectiveStyle(inherited, out EffectiveStyle<string> textValue), Is.True);
+        Assert.That(textValue.Value, Is.EqualTo("parent"));
+        Assert.That(textValue.Source, Is.EqualTo(new StyleSource(StyleOrigin.Inherited, InheritedFrom: child)));
+        Assert.That(root.TryGetLayoutBounds(child, out _), Is.False);
+    }
+
+    [Test]
     public void TypedReuseRetainsSourceAndChangedCascadeInputsMatchFreshResolution()
     {
         var root = new UiRoot();

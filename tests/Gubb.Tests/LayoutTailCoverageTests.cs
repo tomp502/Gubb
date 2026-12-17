@@ -120,6 +120,46 @@ public sealed class LayoutTailCoverageTests
     }
 
     [Test]
+    public void Hidden_auto_pane_keeps_its_committed_offset_until_it_returns_and_clamps_to_the_new_range()
+    {
+        var root = new UiRoot();
+        UiElement page = Block(width: 120, height: 120);
+        UiElement pane = Block(height: 60);
+        pane.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+        UiElement content = Block();
+        content.AddChild(Block(height: 240));
+        pane.AddChild(content);
+        page.AddChild(pane);
+        root.AddChild(page);
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        coordinator.Update(new LogicalBounds(0, 0, 120, 120));
+
+        Assert.That(root.TryGetLayoutBounds(pane, out LayoutBox originalPane), Is.True);
+        Assert.That(BlockLayout.Calculate(root, new LogicalBounds(0, 0, 120, 120)).TryGetScrollState(pane, out var originalScroll), Is.True);
+        Assert.That(originalScroll.ExtentY - originalScroll.Height, Is.EqualTo(180));
+        pane.ScrollBy(0, 180);
+        coordinator.Update(new LogicalBounds(0, 0, 120, 120));
+        Assert.That(pane.ScrollOffsetY, Is.EqualTo(180));
+
+        page.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
+        pane.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(180));
+        coordinator.Update(new LogicalBounds(0, 0, 120, 180));
+
+        Assert.That(pane.TryGetEffectiveStyle(LayoutProperties.Height, out EffectiveStyle<LayoutLength> hiddenHeight), Is.True);
+        Assert.That(hiddenHeight.Value, Is.EqualTo(LayoutLength.Pixels(180)));
+        Assert.That(root.TryGetLayoutBounds(pane, out _), Is.False, "The hidden resize must not publish new geometry.");
+        Assert.That(pane.ScrollOffsetY, Is.EqualTo(180), "A hidden style read and resize must retain the last committed offset.");
+
+        page.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        coordinator.Update(new LogicalBounds(0, 0, 120, 180));
+
+        Assert.That(root.TryGetLayoutBounds(pane, out LayoutBox returnedPane), Is.True);
+        Assert.That(BlockLayout.Calculate(root, new LogicalBounds(0, 0, 120, 180)).TryGetScrollState(pane, out var returnedScroll), Is.True);
+        Assert.That(returnedScroll.ExtentY - returnedScroll.Height, Is.EqualTo(60));
+        Assert.That(pane.ScrollOffsetY, Is.EqualTo(60), "The returning pane clamps its retained offset to the current range.");
+    }
+
+    [Test]
     public void Shift_wheel_routes_vertical_wheel_to_horizontal_range()
     {
         var root = new UiRoot();
