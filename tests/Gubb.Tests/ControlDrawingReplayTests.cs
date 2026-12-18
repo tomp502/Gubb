@@ -84,8 +84,12 @@ public sealed class ControlDrawingReplayTests
         var zeroReplay = new RecordingContext();
         zero.Draw(zeroReplay, 120, 16);
         Assert.That(zeroReplay.Fills, Is.Empty);
-        Assert.That(zeroReplay.Rounded, Has.Count.EqualTo(1),
-            "Zero progress paints only the track, not a zero-width fill.");
+        Assert.That(zeroReplay.Rounded, Is.Empty,
+            "The zero-width fill paints nothing; the shared decoration paints the track.");
+        CapturedControl zeroTrack = zeroFrame.DrawOrder.Single(entry => entry.Decoration?.Background ==
+            new RgbaColor(223, 227, 233, 255) && entry.Bounds == new LogicalBounds(0, 0, 120, 16));
+        Assert.That(zeroTrack.Decoration!.Background, Is.EqualTo(new RgbaColor(223, 227, 233, 255)),
+            "The Gubb Light track remains in the separate control decoration.");
 
         using ControlFrame middleFrame = CaptureAt(50);
         ProgressBarDrawing middle = (ProgressBarDrawing)middleFrame.DrawOrder.Single(entry =>
@@ -1718,7 +1722,9 @@ public sealed class ControlDrawingReplayTests
         {
             var context = new RecordingContext();
             frame.Draw(context, viewport);
-            Assert.That(context.Rounded.Any(fill => fill.Background == appFill), Is.True);
+            Assert.That(context.RgbaFills.Any(fill => fill.Colour == appFill &&
+                fill.Bounds == new LogicalBounds(0, 4, 100, 20)), Is.True,
+                "The authored colour fills the rounded button's interior.");
             Assert.That(context.Fills.Any(fill => fill.Colour == (windows7 ? new RgbColor(213, 219, 225) : new RgbColor(214, 226, 243))), Is.False,
                 "An authored background colour retains its previous precedence over supplied theme art.");
         }
@@ -2401,9 +2407,10 @@ public sealed class ControlDrawingReplayTests
         divider.CaptureDrawing(new ControlDrawingCaptureContext(HasFocus: true, SeparateBlockDecoration: true))
             .Draw(focusedContext, 8, 40);
 
-        Assert.That(focusedContext.RgbaFills, Is.EqualTo([(
-            new LogicalBounds(0, 0, 8, 40), body)]),
-            "Focus keeps the authored body instead of painting over it with an unrelated Slider colour.");
+        Assert.That(focusedContext.RgbaFills, Is.Empty,
+            "Separate block decoration owns the focused divider body as well as its unfocused body.");
+        Assert.That(focusedContext.Fills.Any(fill => fill.Bounds == new LogicalBounds(0, 0, 8, 40)), Is.False,
+            "The focused divider content does not repaint the separate body through its RGB overload.");
         Assert.That(GripBounds(focusedContext, gripInk), Is.EqualTo(new[]
         {
             new LogicalBounds(3, 12, 2, 4),
@@ -2733,7 +2740,8 @@ public sealed class ControlDrawingReplayTests
         var defaultContext = new RecordingContext();
         defaultDrawing.Draw(defaultContext, 100, 24);
         Assert.That(defaultContext.Texts.Single().Bounds, Is.EqualTo(new LogicalBounds(6, 1, 64, 22)));
-        Assert.That(defaultContext.Fills.Where(fill => fill.Bounds.Height == 1 && fill.Bounds.X > 80 && fill.Bounds.Width <= 7).Select(fill => fill.Bounds),
+        Assert.That(defaultContext.Fills.Where(fill => fill.Bounds.Height == 1 && fill.Bounds.X > 80 &&
+            fill.Bounds.Width <= 7 && fill.Bounds.Right < 99).Select(fill => fill.Bounds),
             Is.EqualTo([new LogicalBounds(82.5, 10.5, 7, 1), new LogicalBounds(83.5, 11.5, 5, 1),
                 new LogicalBounds(84.5, 12.5, 3, 1), new LogicalBounds(85.5, 13.5, 1, 1)]));
 
@@ -2747,7 +2755,8 @@ public sealed class ControlDrawingReplayTests
         var customContext = new RecordingContext();
         customDrawing.Draw(customContext, 100, 24);
         Assert.That(customContext.Texts.Single().Bounds, Is.EqualTo(new LogicalBounds(3, 1, 74, 22)));
-        Assert.That(customContext.Fills.Where(fill => fill.Bounds.Height == 1 && fill.Bounds.X > 85 && fill.Bounds.Width <= 7).Select(fill => fill.Bounds),
+        Assert.That(customContext.Fills.Where(fill => fill.Bounds.Height == 1 && fill.Bounds.X > 85 &&
+            fill.Bounds.Width <= 7 && fill.Bounds.Right < 99).Select(fill => fill.Bounds),
             Is.EqualTo([new LogicalBounds(87.5, 10.5, 7, 1), new LogicalBounds(88.5, 11.5, 5, 1),
                 new LogicalBounds(89.5, 12.5, 3, 1), new LogicalBounds(90.5, 13.5, 1, 1)]));
         Assert.That(defaultDrawing.Caption, Is.EqualTo("ABC"));
@@ -2755,7 +2764,8 @@ public sealed class ControlDrawingReplayTests
         var retainedDefault = new RecordingContext();
         defaultDrawing.Draw(retainedDefault, 100, 24);
         Assert.That(retainedDefault.Texts.Single().Bounds, Is.EqualTo(new LogicalBounds(6, 1, 64, 22)));
-        Assert.That(retainedDefault.Fills.Where(fill => fill.Bounds.Height == 1 && fill.Bounds.X > 80 && fill.Bounds.Width <= 7).Select(fill => fill.Bounds),
+        Assert.That(retainedDefault.Fills.Where(fill => fill.Bounds.Height == 1 && fill.Bounds.X > 80 &&
+            fill.Bounds.Width <= 7 && fill.Bounds.Right < 99).Select(fill => fill.Bounds),
             Is.EqualTo([new LogicalBounds(82.5, 10.5, 7, 1), new LogicalBounds(83.5, 11.5, 5, 1),
                 new LogicalBounds(84.5, 12.5, 3, 1), new LogicalBounds(85.5, 13.5, 1, 1)]));
         dropDown.LocalStyle.Clear(StyleProperties.DropDownArrowWidth);
