@@ -14,7 +14,6 @@ public sealed partial class UiWindow
         if (_state != UiWindowState.Open) return new(ClipboardStatus.Cancelled);
         if (_native is not IUiNativeClipboard clipboard) return new(ClipboardStatus.Unavailable);
         using var operation = EnterOperation();
-        if (_state != UiWindowState.Open) return new(ClipboardStatus.Cancelled);
         return clipboard.WriteClipboardText(text);
     }
 
@@ -90,7 +89,6 @@ public sealed partial class UiWindow
         if (key is null) return false;
 
         using var operation = EnterOperation();
-        if (_state != UiWindowState.Open || !ReferenceEquals(_coordinator, coordinator)) return false;
         MenuKeyDebt? admittedDebt = _menuKeyDebt;
         if (admittedDebt is not null && !ReferenceEquals(_menuActionInvocationDebt, admittedDebt)) return false;
         bool StillAdmissible() => CanAdmitNativeEditorClipboardCommand(coordinator) &&
@@ -103,9 +101,9 @@ public sealed partial class UiWindow
     private bool CanAdmitNativeEditorClipboardCommand(ControlCoordinator coordinator)
     {
         if (_state != UiWindowState.Open || _interactionsStopped || _nativeClosing is not null || _checkingClose ||
-            IsOwnerModalInputBlocked || IsPromptInputBlocked || IsPopupInputBlocked || IsMenuInputBlocked ||
-            _dropDownActivationInProgress || _popupSession?.HasConsumedReleases == true ||
-            _menuSession?.HasConsumedReleases == true || _menuBarSession?.HasConsumedReleases == true ||
+            IsOwnerModalInputBlocked || IsPromptInputBlocked || IsMenuInputBlocked ||
+            _popupSession?.HasConsumedReleases == true || _menuSession?.HasConsumedReleases == true ||
+            _menuBarSession?.HasConsumedReleases == true ||
             _nativePointerCaptureOwner is not null || coordinator.HasInputOwner) return false;
         UiNativeInputFacts facts = _native?.ReadInputFacts() ?? default;
         return facts.HostAlive && facts.Active && facts.KeyboardFocused && !facts.NativeGestureActive && !facts.NativeInputBlocked;

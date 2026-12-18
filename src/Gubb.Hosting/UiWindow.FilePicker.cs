@@ -48,8 +48,7 @@ public sealed partial class UiWindow
             immediate = UiFilePickerResult.Create(UiFilePickerStatus.Unsupported, "Native file pickers are not available yet.");
             return null;
         }
-        if (_filePickerRequest is not null || _ownerModalReservation is not null || _prompt is not null ||
-            _nativeClosing is not null || _interactionsStopped)
+        if (_filePickerRequest is not null || IsOwnerModalAdmissionBlocked || _prompt is not null || _interactionsStopped)
         {
             immediate = UiFilePickerResult.Create(UiFilePickerStatus.Busy);
             return null;
@@ -116,7 +115,6 @@ public sealed partial class UiWindow
         internal UiWindow? Child { get; set; }
         internal bool Started { get; set; }
         internal bool Starting { get; set; }
-        internal bool CancellationPending { get; set; }
         internal bool CloseRetryQueued { get; set; }
         internal bool CloseRetryAttempted { get; set; }
         internal UiFilePickerResult? PendingResult { get; set; }
@@ -137,7 +135,7 @@ public sealed partial class UiWindow
             Starting = true;
             RegisterCancellation();
             if (IsTerminal) return;
-            if (CancellationPending || CancellationToken.IsCancellationRequested)
+            if (CancellationToken.IsCancellationRequested)
             {
                 Starting = false;
                 FinishStart(UiFilePickerStatus.Cancelled, null);
@@ -188,7 +186,7 @@ public sealed partial class UiWindow
                     ? child._native as IUiNativeFileIconSource : null;
                 browser.Attach(child, iconSource, OwnerPosts);
                 Starting = false;
-                if (CancellationToken.IsCancellationRequested || CancellationPending) Cancel();
+                if (CancellationToken.IsCancellationRequested) Cancel();
             }
             catch (Exception error)
             {
@@ -477,7 +475,7 @@ public sealed partial class UiWindow
                 return;
             }
             if (!ReferenceEquals(owner._filePickerRequest, this) || IsTerminal) return;
-            if (Starting) { CancellationPending = true; return; }
+            if (Starting) return;
             if (Child is { } child)
             {
                 if (child.State != UiWindowState.Open) return;

@@ -369,11 +369,22 @@ public class UiFileBrowser : UiElement
                 continue;
             }
 
-            string extension = Path.GetExtension(entry.Name);
-            if (extension.Length == 0) continue;
+            string? extension = NormaliseFileExtension(Path.GetExtension(entry.Name));
+            if (extension is null) continue;
             DecodedRasterImage? image = getFileIcon(extension);
             if (image is not null) SetRowIconIfCurrent(row, image, folder: false);
         }
+    }
+
+    internal static string? NormaliseFileExtension(string? extension)
+    {
+        if (string.IsNullOrEmpty(extension) || extension.Length is < 2 or > 64 || extension[0] != '.') return null;
+        for (int i = 1; i < extension.Length; i++)
+        {
+            char c = extension[i];
+            if (!(char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '+' or '-')) return null;
+        }
+        return extension.ToLowerInvariant();
     }
 
     internal void ApplyFolderIcon(DecodedRasterImage? image)

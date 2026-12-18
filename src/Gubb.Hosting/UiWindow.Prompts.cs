@@ -306,7 +306,7 @@ public sealed partial class UiWindow
         Verify();
         CancelMiddleClickGesture();
         if (_prompt is not null) return UiPromptStartResult.Busy;
-        if (_ownerModalReservation is not null || _filePickerRequest is not null || _nativeClosing is not null)
+        if (IsOwnerModalAdmissionBlocked || _filePickerRequest is not null)
             return UiPromptStartResult.Busy;
         if (_state != UiWindowState.Open || _context.IsRetained || _geometry is null || _coordinator is null ||
             _renderSession is null || _content.Arrange is not null || _interactionsStopped)
@@ -324,21 +324,18 @@ public sealed partial class UiWindow
         _prompt = request;
         try
         {
-            if (options.BlockOwnerInput) coordinator.InvalidatePendingEditorClipboardRead();
-            RetireToolTipForInput();
-            if (!request.IsCurrent(coordinator)) return UiPromptStartResult.Unavailable;
             if (options.BlockOwnerInput)
             {
-                CancelMenuInput(restoreFocus: false);
-                if (!request.IsCurrent(coordinator)) return UiPromptStartResult.Unavailable;
-                coordinator.CancelInput(cancelDrag: false);
-                if (!request.IsCurrent(coordinator)) return UiPromptStartResult.Unavailable;
-                _dragDrop.Cancel(DragCompletionReason.CompetingInput);
-                if (!request.IsCurrent(coordinator))
+                if (!CancelCompetingInput(coordinator, () => request.IsCurrent(coordinator)))
                 {
                     request.Retire(completedAction: null, restoreFocus: false);
                     return UiPromptStartResult.Unavailable;
                 }
+            }
+            else
+            {
+                RetireToolTipForInput();
+                if (!request.IsCurrent(coordinator)) return UiPromptStartResult.Unavailable;
             }
             Content.Root.AddChild(overlay);
             if (!request.IsCurrent(coordinator) || _geometry is null ||

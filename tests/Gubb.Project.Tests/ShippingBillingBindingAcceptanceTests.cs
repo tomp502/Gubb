@@ -3123,6 +3123,15 @@ public sealed class ShippingBillingBindingAcceptanceTests
             Action existingClose = () => existingCloseCount++;
             owner.RegisterNativeClosing(existingClose);
 
+            Assert.That(owner.TryShowMessageBox(
+                UiMessageBoxOptions.ForButtons("Busy", "Another native operation is active.",
+                    UiMessageBoxKind.Information, UiMessageBoxButtonSet.Ok), _ => { }),
+                Is.EqualTo(UiPromptStartResult.Busy), "A registered native close operation occupies the owner modal slot.");
+            Assert.That(owner.PickFileAsync(new UiFilePickerOptions(UiFilePickerMode.Open)).Result.Status,
+                Is.EqualTo(UiFilePickerStatus.Busy), "The Gubb file picker must not open over a native close operation.");
+            Assert.Throws<InvalidOperationException>(() => owner.OpenModalForm(
+                (UiForm)CreateOwnerFixture(), _ => { }), "A compiled owner-modal form uses the same occupied-owner admission.");
+
             Assert.Throws<InvalidOperationException>(() => owner.RunOwnedNativeModal(() =>
             {
                 showCount++;
@@ -4623,6 +4632,70 @@ public sealed class ShippingBillingBindingAcceptanceTests
                 "The dialog minimum keeps the final action row inside the message window.");
             Assert.That(child.TryInvoke(buttons[0]), Is.True);
             Assert.That(child.State, Is.EqualTo(UiWindowState.Closed));
+        });
+    }
+
+    [Test]
+    public void Message_box_remeasures_action_rows_when_focus_css_changes_button_size()
+    {
+        var styles = new StyleSheet([
+            new StyleRule(".gubb-message-dialog-actions",
+                new StyleDeclaration<LayoutLength>(LayoutProperties.MaxWidth,
+                    StyleValue<LayoutLength>.From(LayoutLength.Pixels(280)))),
+            new StyleRule(".gubb-message-dialog-action:nth-child(2)",
+                new StyleDeclaration<LayoutLength>(LayoutProperties.Width,
+                    StyleValue<LayoutLength>.From(LayoutLength.Pixels(72))),
+                new StyleDeclaration<LayoutLength>(LayoutProperties.Height,
+                    StyleValue<LayoutLength>.From(LayoutLength.Pixels(28))),
+                new StyleDeclaration<double>(LayoutProperties.FlexShrink, StyleValue<double>.From(0d))),
+            new StyleRule(".gubb-message-dialog-action:nth-child(2):focus",
+                new StyleDeclaration<LayoutLength>(LayoutProperties.Width,
+                    StyleValue<LayoutLength>.From(LayoutLength.Pixels(220))),
+                new StyleDeclaration<LayoutLength>(LayoutProperties.Height,
+                    StyleValue<LayoutLength>.From(LayoutLength.Pixels(54))))
+        ]);
+
+        RunActualForm((UiForm)CreateOwnerFixture(), owner =>
+        {
+            var options = new UiMessageBoxOptions("Focused action", "The message remains visible.",
+                UiMessageBoxKind.Question,
+                [new UiPromptAction("first", "First"), new UiPromptAction("second", "Second")],
+                "first", "first", [styles]);
+            Assert.That(owner.TryShowMessageBox(options, _ => { }), Is.EqualTo(UiPromptStartResult.Started));
+            Assert.That(owner.TryGetOwnerModalTestingChild(out UiWindow child, out _, out _), Is.True);
+            Assert.That(child.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+
+            UiElement shell = UiNode.EnumerateAllElements(child.Content.Root)
+                .Single(element => element.Classes.Contains("gubb-message-dialog-shell"));
+            UiElement actions = UiNode.EnumerateAllElements(child.Content.Root)
+                .Single(element => element.Classes.Contains("gubb-message-dialog-actions"));
+            ScrollPanel message = UiNode.EnumerateAllElements(child.Content.Root).OfType<ScrollPanel>().Single();
+            Button[] buttons = actions.Children.OfType<Button>().ToArray();
+            Assert.That(buttons, Has.Length.EqualTo(2));
+            Assert.That(child.Content.Root.TryGetLayoutBounds(actions, out LayoutBox initialActions), Is.True);
+            Assert.That(child.Content.Root.TryGetLayoutBounds(buttons[0], out LayoutBox firstBefore), Is.True);
+            Assert.That(child.Content.Root.TryGetLayoutBounds(buttons[1], out LayoutBox secondBefore), Is.True);
+            Assert.That(secondBefore.MarginBox.Y, Is.EqualTo(firstBefore.MarginBox.Y).Within(0.01),
+                "The authored 72px second action fits on the first row while the default action has focus.");
+
+            child.HandleInput(coordinator => Assert.That(coordinator.SetKeyboardTarget(buttons[1]), Is.True));
+            Assert.That(child.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Assert.That(buttons[1].IsFocused, Is.True);
+            Assert.That(child.Content.Root.TryGetLayoutBounds(actions, out LayoutBox focusedActions), Is.True);
+            Assert.That(child.Content.Root.TryGetLayoutBounds(buttons[0], out LayoutBox firstAfter), Is.True);
+            Assert.That(child.Content.Root.TryGetLayoutBounds(buttons[1], out LayoutBox secondAfter), Is.True);
+            Assert.That(secondAfter.MarginBox.Y, Is.GreaterThan(firstAfter.MarginBox.Y),
+                "The focused 220px action wraps after its author CSS state changes.");
+            Assert.That(focusedActions.BorderBox.Height, Is.GreaterThan(initialActions.BorderBox.Height),
+                "The action row allocation follows the new two-row height instead of retaining its one-row allocation.");
+            Assert.That(child.Content.Root.TryGetLayoutBounds(shell, out LayoutBox shellBounds), Is.True);
+            Assert.That(secondAfter.BorderBox.Y + secondAfter.BorderBox.Height,
+                Is.LessThanOrEqualTo(shellBounds.BorderBox.Y + shellBounds.BorderBox.Height),
+                "The dialog minimum continues to contain the newly wrapped action.");
+            Assert.That(child.Content.Root.TryGetLayoutBounds(message, out LayoutBox messageBounds), Is.True);
+            Assert.That(messageBounds.BorderBox.Height, Is.GreaterThan(0),
+                "The message keeps its reserved viewport when the action row grows.");
+            child.RequestClose();
         });
     }
 

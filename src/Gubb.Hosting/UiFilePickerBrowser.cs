@@ -485,8 +485,7 @@ internal sealed class UiFilePickerBrowser : IDisposable
             },
             extension =>
             {
-                string? key = NormaliseFileExtension(extension);
-                if (key is null) return null;
+                string key = extension;
                 if (_fileIconResults.TryGetValue(key, out DecodedRasterImage? cached)) return cached;
                 if (!_fileIconIdentities.Contains(key) && _fileIconIdentities.Count + requestedFiles.Count < 64)
                     requestedFiles.Add(key);
@@ -505,17 +504,6 @@ internal sealed class UiFilePickerBrowser : IDisposable
             if (!_fileIconIdentities.Add(extension)) continue;
             session.RequestFileIcon(extension, image => PostIconResult(posts, child, session, extension, image));
         }
-    }
-
-    private static string? NormaliseFileExtension(string? extension)
-    {
-        if (string.IsNullOrEmpty(extension) || extension.Length is < 2 or > 64 || extension[0] != '.') return null;
-        for (int i = 1; i < extension.Length; i++)
-        {
-            char c = extension[i];
-            if (!(char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '+' or '-')) return null;
-        }
-        return extension.ToLowerInvariant();
     }
 
     private void PostIconResult(UiPostHandle posts, UiWindow child, IUiNativeFileIconSession session, string? extension,
