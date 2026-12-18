@@ -15,7 +15,7 @@ public sealed partial class UiWindow
     public UiPromptStartResult TryShowMessageDialog(string title, string message)
     {
         var options = UiMessageBoxOptions.ForButtons(title, message, UiMessageBoxKind.Information, UiMessageBoxButtonSet.Ok);
-        return TryShowOwnedMessageChild(options, onCompleted: null, showKindCue: false, legacyEnterCloses: true);
+        return TryShowOwnedMessageChild(options, onCompleted: null, legacyEnterCloses: true);
     }
 
     /// <summary>Starts an owned, blocking message box and reports its chosen action after normal retirement.</summary>
@@ -26,11 +26,11 @@ public sealed partial class UiWindow
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(onCompleted);
-        return TryShowOwnedMessageChild(options, onCompleted, showKindCue: true, legacyEnterCloses: false);
+        return TryShowOwnedMessageChild(options, onCompleted, legacyEnterCloses: false);
     }
 
     private UiPromptStartResult TryShowOwnedMessageChild(UiMessageBoxOptions options, Action<string>? onCompleted,
-        bool showKindCue, bool legacyEnterCloses)
+        bool legacyEnterCloses)
     {
         VerifyOwnerThread();
         if (_state != UiWindowState.Open || _context.IsRetained || _context.FormOpeningCancelled ||
@@ -42,24 +42,15 @@ public sealed partial class UiWindow
         try { ValidateOwnerModalFrame(UiFrameMode.GubbDrawn); }
         catch (NotSupportedException) { return UiPromptStartResult.Unavailable; }
 
-        const double initialHeight = 180;
-        const double initialWidth = 400;
-        var messageDialog = new MessageDialog(this, options, onCompleted, showKindCue, legacyEnterCloses);
+        MessageDialog messageDialog = legacyEnterCloses
+            ? MessageDialog.ForMessageDialog(this, options)
+            : MessageDialog.ForMessageBox(this, options, onCompleted!);
         UiWindow? child;
         try
         {
-            (double minimumContentWidth, double minimumContentHeight) = messageDialog.ResolveAndPrepare(initialWidth, initialHeight);
-            double windowWidth = Math.Max(initialWidth, minimumContentWidth);
-            double windowHeight = Math.Max(initialHeight, minimumContentHeight);
-            messageDialog.Prepare(windowWidth, windowHeight);
-            child = TryOpenOwnerModalChild(UiContent.Automatic(messageDialog),
-                new UiWindowOptions(options.Title, windowWidth, windowHeight, Owner: this, Frame: UiFrameMode.GubbDrawn)
-                {
-                    MinimumContentWidth = minimumContentWidth,
-                    MinimumContentHeight = minimumContentHeight,
-                    CaptionPolicy = UiFrameCaptionPolicy.CloseOnly
-                },
-                legacyEnterCloses ? OwnerModalTestingRole.MessageDialog : OwnerModalTestingRole.MessageBox,
+            UiWindowOptions childOptions = messageDialog.PrepareInitialOptions();
+            child = TryOpenOwnerModalChild(UiContent.Automatic(messageDialog), childOptions,
+                messageDialog.TestingRole,
                 onRetired: messageDialog.Retired,
                 onInitialised: messageDialog.Initialise);
         }
@@ -88,7 +79,7 @@ public sealed partial class UiWindow
         private string? _requestedAction;
         private string? _acceptedAction;
 
-        internal MessageDialog(UiWindow owner, UiMessageBoxOptions options, Action<string>? onCompleted,
+        private MessageDialog(UiWindow owner, UiMessageBoxOptions options, Action<string>? onCompleted,
             bool showKindCue, bool legacyEnterCloses)
         {
             _owner = owner;
@@ -174,12 +165,20 @@ public sealed partial class UiWindow
             Root.SetStyleSheets(options.AuthorStyleSheets);
             Root.SetOwnerInheritedThemeStyleSheets(owner.Content.Root.ThemeStyleSheets);
             Preparation = new MessageDialogPreparation(shell, message, actionRow,
-                _buttonsByAction[options.Actions[0].Id], options.Actions.Count);
+                options.Actions.Select(action => _buttonsByAction[action.Id]).ToArray());
         }
 
         internal UiRoot Root { get; }
         internal MessageDialogPreparation Preparation { get; }
         internal IReadOnlyList<UiPromptAction> Actions => _options.Actions;
+        internal OwnerModalTestingRole TestingRole => _legacyEnterCloses
+            ? OwnerModalTestingRole.MessageDialog : OwnerModalTestingRole.MessageBox;
+
+        internal static MessageDialog ForMessageDialog(UiWindow owner, UiMessageBoxOptions options) =>
+            new(owner, options, onCompleted: null, showKindCue: false, legacyEnterCloses: true);
+
+        internal static MessageDialog ForMessageBox(UiWindow owner, UiMessageBoxOptions options, Action<string> onCompleted) =>
+            new(owner, options, onCompleted, showKindCue: true, legacyEnterCloses: false);
 
         internal (double Width, double Height) Prepare(double width, double height)
         {
@@ -190,6 +189,22 @@ public sealed partial class UiWindow
         {
             _ = new StyleResolver().Update(Root, width, height);
             return Prepare(width, height);
+        }
+
+        internal UiWindowOptions PrepareInitialOptions()
+        {
+            const double initialWidth = 400;
+            const double initialHeight = 180;
+            (double minimumWidth, double minimumHeight) = ResolveAndPrepare(initialWidth, initialHeight);
+            double width = Math.Max(initialWidth, minimumWidth);
+            double height = Math.Max(initialHeight, minimumHeight);
+            _ = Prepare(width, height);
+            return new UiWindowOptions(_options.Title, width, height, Owner: _owner, Frame: UiFrameMode.GubbDrawn)
+            {
+                MinimumContentWidth = minimumWidth,
+                MinimumContentHeight = minimumHeight,
+                CaptionPolicy = UiFrameCaptionPolicy.CloseOnly
+            };
         }
 
         internal bool TryGetActionButton(string actionId, out Button? button) =>
@@ -262,8 +277,9 @@ public sealed partial class UiWindow
 }
 
 internal sealed class MessageDialogPreparation(UiElement shell, ScrollPanel message, UiElement actions,
-    Button action, int actionCount)
+    IReadOnlyList<Button> actionButtons)
 {
+    internal readonly record struct ActionSize(double Width, double Height);
     internal readonly record struct Prepared(LogicalBounds Bounds, StyleSheet[] Themes, StyleSheet[] Authors,
         double MinimumWidth, double MinimumHeight);
     private readonly record struct OwnedLocalValue(double Value, long Order);
@@ -314,31 +330,29 @@ internal sealed class MessageDialogPreparation(UiElement shell, ScrollPanel mess
     internal (double Width, double Height) Prepare(UiRoot root, LogicalBounds bounds)
     {
         MessageDialogStyleMetrics MetricsAtWidth(double width) => MessageDialogStyleMetrics.Capture(root, shell, message, actions,
-            action, new LogicalBounds(bounds.X, bounds.Y, width, bounds.Height));
-        int ActionsPerRow(MessageDialogStyleMetrics metrics) => Math.Max(1, (int)Math.Floor((metrics.ActionsContentWidth + metrics.ActionColumnGap) /
-            (metrics.ActionOuterWidth + metrics.ActionColumnGap)));
-        int MinimumActionRows(MessageDialogStyleMetrics metrics) => (actionCount + ActionsPerRow(metrics) - 1) / ActionsPerRow(metrics);
-        double ActionRowsContentHeight(MessageDialogStyleMetrics metrics, int rows) => metrics.ActionsAllocatedContentHeight ??
-            BlockLayout.ClampContentSize(rows * metrics.ActionOuterHeight + (rows - 1) * metrics.ActionRowGap,
-                metrics.ActionsMinimumContentHeight, metrics.ActionsMaximumContentHeight);
+            actionButtons, new LogicalBounds(bounds.X, bounds.Y, width, bounds.Height));
+        double ActionRowsContentHeight(MessageDialogStyleMetrics metrics) => metrics.ActionsAllocatedContentHeight ??
+            BlockLayout.ClampContentSize(MessageDialogStyleMetrics.ArrangeActionRows(metrics.ActionSizes, metrics.ActionsContentWidth,
+                metrics.ActionColumnGap, metrics.ActionRowGap), metrics.ActionsMinimumContentHeight,
+                metrics.ActionsMaximumContentHeight);
 
         MessageDialogStyleMetrics metrics = MetricsAtWidth(bounds.Width);
         double minimumWidth = Math.Max(metrics.ShellMinimumWidth,
-            metrics.ShellHorizontalEdges + metrics.ActionsHorizontalEdges + metrics.ActionOuterWidth);
+            metrics.ShellHorizontalEdges + metrics.ActionsHorizontalEdges + metrics.WidestActionOuterWidth);
         MessageDialogStyleMetrics minimumMetrics = MetricsAtWidth(minimumWidth);
         minimumWidth = Math.Max(minimumWidth, minimumMetrics.ShellHorizontalEdges + minimumMetrics.ActionsHorizontalEdges +
-            minimumMetrics.ActionOuterWidth);
+                minimumMetrics.WidestActionOuterWidth);
         minimumMetrics = MetricsAtWidth(minimumWidth);
         double minimumHeight = metrics.ShellVerticalEdges + metrics.ShellRowGap +
-            (ActionRowsContentHeight(minimumMetrics, MinimumActionRows(minimumMetrics)) + minimumMetrics.ActionsVerticalEdges +
+            (ActionRowsContentHeight(minimumMetrics) + minimumMetrics.ActionsVerticalEdges +
                 minimumMetrics.ActionRowVerticalMargins) + metrics.MessageMinimumOuterHeight + metrics.MessageMarginsVertical;
-        double allocation = ActionRowsContentHeight(metrics, MinimumActionRows(metrics));
+        double allocation = ActionRowsContentHeight(metrics);
         double styleAllocation = allocation + (metrics.ActionsBoxSizing == LayoutBoxSizing.BorderBox ? metrics.ActionsVerticalEdges : 0);
         if (metrics.DeriveActionsHeight) _ownedHeight = SetDerivedAllocation(LayoutProperties.Height, styleAllocation);
         if (metrics.DeriveActionsMinimumHeight) _ownedMinimumHeight = SetDerivedAllocation(LayoutProperties.MinHeight, styleAllocation);
         message.ViewportHeight = Math.Max(metrics.MessageMinimumViewportHeight,
             bounds.Height - metrics.ShellVerticalEdges - metrics.ShellRowGap -
-            (ActionRowsContentHeight(metrics, MinimumActionRows(metrics)) + metrics.ActionsVerticalEdges + metrics.ActionRowVerticalMargins) -
+            (ActionRowsContentHeight(metrics) + metrics.ActionsVerticalEdges + metrics.ActionRowVerticalMargins) -
             metrics.MessageMarginsVertical - metrics.MessageBoxEdgesVertical);
         return (minimumWidth, minimumHeight);
     }
@@ -356,6 +370,16 @@ internal sealed class MessageDialogPreparation(UiElement shell, ScrollPanel mess
         return new Prepared(bounds, themeSnapshot, authorSnapshot, width, height);
     }
 
+    internal (double Width, double Height)? Update(UiRoot root, ControlCoordinator coordinator,
+        LogicalBounds bounds, Func<LogicalBounds, IReadOnlyList<ControlPlacement>>? arrange)
+    {
+        Prepared? prepared = PrepareForUpdate(root, coordinator, bounds);
+        coordinator.Update(bounds, arrange);
+        if (prepared is not { } completed) return null;
+        Complete(completed);
+        return (completed.MinimumWidth, completed.MinimumHeight);
+    }
+
     internal void Complete(Prepared prepared)
     {
         _preparedBounds = prepared.Bounds;
@@ -370,13 +394,39 @@ internal sealed class MessageDialogPreparation(UiElement shell, ScrollPanel mess
         double ActionRowGap, double ActionColumnGap, double ActionsHorizontalEdges, double ActionsVerticalEdges,
         LayoutBoxSizing ActionsBoxSizing, bool DeriveActionsHeight, bool DeriveActionsMinimumHeight,
         double ActionRowVerticalMargins, double? ActionsAllocatedContentHeight, double ActionsMinimumContentHeight,
-        double ActionsMaximumContentHeight, double ActionsContentWidth, double ActionOuterWidth, double ActionOuterHeight)
+        double ActionsMaximumContentHeight, double ActionsContentWidth, ActionSize[] ActionSizes)
     {
+        internal double WidestActionOuterWidth => ActionSizes.Max(size => size.Width);
         internal double ShellHorizontalEdges => ShellPaddingLeft + ShellPaddingRight + ShellBorderHorizontal;
         internal double ShellVerticalEdges => ShellPaddingTop + ShellPaddingBottom + ShellBorderVertical;
 
+        internal static double ArrangeActionRows(IReadOnlyList<ActionSize> sizes, double availableWidth,
+            double columnGap, double rowGap)
+        {
+            double totalHeight = 0;
+            double rowWidth = 0;
+            double rowHeight = 0;
+            int rowCount = 0;
+            foreach (ActionSize size in sizes)
+            {
+                double nextWidth = rowCount == 0 ? size.Width : rowWidth + columnGap + size.Width;
+                if (rowCount != 0 && nextWidth > availableWidth)
+                {
+                    totalHeight += rowHeight + rowGap;
+                    rowWidth = size.Width;
+                    rowHeight = size.Height;
+                    rowCount++;
+                    continue;
+                }
+                rowWidth = nextWidth;
+                rowHeight = Math.Max(rowHeight, size.Height);
+                rowCount++;
+            }
+            return rowCount == 0 ? 0 : totalHeight + rowHeight;
+        }
+
         internal static MessageDialogStyleMetrics Capture(UiRoot root, UiElement shell, ScrollPanel message,
-            UiElement actions, Button action, LogicalBounds viewport)
+            UiElement actions, IReadOnlyList<Button> actionButtons, LogicalBounds viewport)
         {
             double shellPaddingLeft = Read(shell, LayoutProperties.PaddingLeft, "shell padding-left");
             double shellPaddingRight = Read(shell, LayoutProperties.PaddingRight, "shell padding-right");
@@ -385,7 +435,6 @@ internal sealed class MessageDialogPreparation(UiElement shell, ScrollPanel mess
             (double shellBorderHorizontal, double shellBorderVertical) = BlockLayout.BorderExtents(shell);
             (double actionRowBorderHorizontal, double actionRowBorderVertical) = BlockLayout.BorderExtents(actions);
             (double messageBorderHorizontal, double messageBorderVertical) = BlockLayout.BorderExtents(message);
-            (double buttonBorderHorizontal, double buttonBorderVertical) = BlockLayout.BorderExtents(action);
 
             double actionsPaddingLeft = Read(actions, LayoutProperties.PaddingLeft, "action-row padding-left");
             double actionsPaddingRight = Read(actions, LayoutProperties.PaddingRight, "action-row padding-right");
@@ -393,10 +442,6 @@ internal sealed class MessageDialogPreparation(UiElement shell, ScrollPanel mess
             double actionsPaddingBottom = Read(actions, LayoutProperties.PaddingBottom, "action-row padding-bottom");
             double messagePaddingTop = Read(message, LayoutProperties.PaddingTop, "message padding-top");
             double messagePaddingBottom = Read(message, LayoutProperties.PaddingBottom, "message padding-bottom");
-            double actionMarginLeft = Read(action, LayoutProperties.MarginLeft, "action margin-left");
-            double actionMarginRight = Read(action, LayoutProperties.MarginRight, "action margin-right");
-            double actionMarginTop = Read(action, LayoutProperties.MarginTop, "action margin-top");
-            double actionMarginBottom = Read(action, LayoutProperties.MarginBottom, "action margin-bottom");
             double actionRowMarginLeft = Read(actions, LayoutProperties.MarginLeft, "action-row margin-left");
             double actionRowMarginRight = Read(actions, LayoutProperties.MarginRight, "action-row margin-right");
             double actionRowMarginTop = Read(actions, LayoutProperties.MarginTop, "action-row margin-top");
@@ -430,16 +475,25 @@ internal sealed class MessageDialogPreparation(UiElement shell, ScrollPanel mess
             double? actionsAllocatedContentHeight = requestedActionsHeight.HasValue
                 ? BlockLayout.ClampContentSize(Math.Max(0, requestedActionsHeight.Value), actionsMinimum, actionsMaximum)
                 : null;
-            double buttonBoxEdgesHorizontal = Read(action, LayoutProperties.PaddingLeft, "action padding-left") +
-                Read(action, LayoutProperties.PaddingRight, "action padding-right") + buttonBorderHorizontal;
-            double buttonBoxEdgesVertical = Read(action, LayoutProperties.PaddingTop, "action padding-top") +
-                Read(action, LayoutProperties.PaddingBottom, "action padding-bottom") + buttonBorderVertical;
-            double actionWidth = ReadFlexMainContentSize(root, action, LayoutProperties.Width, actionsContentWidth,
-                buttonBoxEdgesHorizontal, "action width");
-            double actionHeight = ReadConstrainedContentSize(root, action, LayoutProperties.Height, actionsAllocatedContentHeight,
-                buttonBoxEdgesVertical, "action height");
-            double actionOuterWidth = actionWidth + buttonBoxEdgesHorizontal + actionMarginLeft + actionMarginRight;
-            double actionOuterHeight = actionHeight + buttonBoxEdgesVertical + actionMarginTop + actionMarginBottom;
+            ActionSize[] actionSizes = new ActionSize[actionButtons.Count];
+            for (int i = 0; i < actionButtons.Count; i++)
+            {
+                Button action = actionButtons[i];
+                (double borderHorizontal, double borderVertical) = BlockLayout.BorderExtents(action);
+                double boxEdgesHorizontal = Read(action, LayoutProperties.PaddingLeft, "action padding-left") +
+                    Read(action, LayoutProperties.PaddingRight, "action padding-right") + borderHorizontal;
+                double boxEdgesVertical = Read(action, LayoutProperties.PaddingTop, "action padding-top") +
+                    Read(action, LayoutProperties.PaddingBottom, "action padding-bottom") + borderVertical;
+                double actionWidth = ReadFlexMainContentSize(root, action, LayoutProperties.Width, actionsContentWidth,
+                    boxEdgesHorizontal, "action width");
+                double actionHeight = ReadConstrainedContentSize(root, action, LayoutProperties.Height, actionsAllocatedContentHeight,
+                    boxEdgesVertical, "action height");
+                double outerWidth = actionWidth + boxEdgesHorizontal + Read(action, LayoutProperties.MarginLeft, "action margin-left") +
+                    Read(action, LayoutProperties.MarginRight, "action margin-right");
+                double outerHeight = actionHeight + boxEdgesVertical + Read(action, LayoutProperties.MarginTop, "action margin-top") +
+                    Read(action, LayoutProperties.MarginBottom, "action margin-bottom");
+                actionSizes[i] = new ActionSize(outerWidth, outerHeight);
+            }
 
             double shellMinimumWidth = ReadLength(root, shell, LayoutProperties.MinWidth, viewport.Width,
                 "shell minimum width", allowZero: true);
@@ -461,7 +515,7 @@ internal sealed class MessageDialogPreparation(UiElement shell, ScrollPanel mess
                 rowGap, columnGap, actionsEdgesHorizontal, actionsEdgesVertical, actionsBoxSizing,
                 deriveActionsHeight, deriveActionsMinimumHeight,
                 actionRowMarginTop + actionRowMarginBottom, actionsAllocatedContentHeight, actionsMinimum,
-                actionsMaximum, actionsContentWidth, actionOuterWidth, actionOuterHeight);
+                actionsMaximum, actionsContentWidth, actionSizes);
         }
 
         private static double ResolveActionContentWidth(UiRoot root, UiElement actions, double shellContentWidth,

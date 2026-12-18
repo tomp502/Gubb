@@ -193,6 +193,6 @@ internal sealed class DesignerFileIconAttachment : IDisposable
 
     private bool IsCurrent(UiWindow window, IUiNativeFileIconSession session) =>
         ReferenceEquals(_window, window) && ReferenceEquals(_session, session) &&
-        window.IsCurrentNativeFileIconSession(session);
+        window.SupportsCurrentNativeFileIcons();
 
 }

@@ -86,6 +86,46 @@ public sealed class StatusBarHostingLayoutTests
         Assert.That(styleRoot.RemoveChild(status), Is.True);
     }
 
+    [Test]
+    public void HostingLayoutChangesOnlyTheEdgeClassesItAdded()
+    {
+        using var status = new StatusBar([new StatusBarPanel("Ready")]);
+        var root = new UiRoot();
+        root.AddChild(status);
+        status.AddClass("gubb-status-bar-border-top");
+        status.AddClass("app-before-hosting");
+        status.AddClass("app-removed-while-hosted");
+
+        status.SetHostingLayout(vertical: false, borderTop: false, borderBottom: true, borderLeft: false, borderRight: false);
+        status.AddClass("app-added-while-hosted");
+        status.RemoveClass("app-removed-while-hosted");
+
+        status.SetHostingLayout(vertical: false, borderTop: true, borderBottom: false, borderLeft: false, borderRight: false);
+        Assert.That(status.Classes, Does.Contain("gubb-status-bar-border-top"),
+            "A class that was already present belongs to the application, even when it matches a host class.");
+        Assert.That(status.Classes, Does.Not.Contain("gubb-status-bar-border-bottom"),
+            "Changing edge removes the old host contribution.");
+        Assert.That(status.Classes, Does.Contain("app-before-hosting"));
+        Assert.That(status.Classes, Does.Contain("app-added-while-hosted"));
+        Assert.That(status.Classes, Does.Not.Contain("app-removed-while-hosted"),
+            "Restoring the host layout does not restore an obsolete class snapshot.");
+
+        status.RestoreHostStyle();
+        Assert.That(status.Classes, Does.Contain("gubb-status-bar-border-top"));
+        Assert.That(status.Classes, Does.Contain("app-added-while-hosted"));
+        Assert.That(status.Classes, Does.Not.Contain("gubb-status-bar-border-bottom"));
+        Assert.That(root.RemoveChild(status), Is.True);
+
+        root.AddChild(status);
+        status.SetHostingLayout(vertical: true, borderTop: false, borderBottom: false, borderLeft: true, borderRight: false);
+        status.RestoreHostStyle();
+        Assert.That(status.Classes, Does.Contain("gubb-status-bar-border-top"),
+            "Reusing the detached bar preserves application classes across another host placement.");
+        Assert.That(status.Classes, Does.Not.Contain("gubb-status-bar-border-left"));
+        Assert.That(status.Classes, Does.Contain("app-added-while-hosted"));
+        Assert.That(root.RemoveChild(status), Is.True);
+    }
+
     private static void AssertResolvedBorder(StatusBar status, StyleProperty<LayoutLength> property,
         LayoutLength expected)
     {

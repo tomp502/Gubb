@@ -363,6 +363,38 @@ public sealed class ShippingBillingBindingAcceptanceTests
     }
 
     [Test]
+    public void Blocking_prompt_cancels_an_active_drag_as_competing_input_once()
+    {
+        RunActualForm((UiForm)CreateOwnerFixture(), window =>
+        {
+            Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            Button source = FormInstance(window).Find<Button>("button")!;
+            Assert.That(window.Content.Root.TryGetLayoutBounds(source, out LayoutBox bounds), Is.True);
+            double x = bounds.BorderBox.X + bounds.BorderBox.Width / 2;
+            double y = bounds.BorderBox.Y + bounds.BorderBox.Height / 2;
+            var completions = new List<DragCompletion>();
+            using IDisposable registration = window.DragDrop.RegisterSource(source, static () => new object(), completions.Add);
+            ControlCoordinator coordinator = (ControlCoordinator)Field(window, "_coordinator");
+
+            Assert.That(coordinator.PointerPressed(x, y), Is.True);
+            coordinator.PointerMoved(x + UiDragDrop.PointerThreshold + 1, y);
+            Assert.That(completions, Is.Empty, "Crossing the threshold starts a live drag without completing it.");
+
+            Assert.That(window.TryShowPrompt(
+                new UiPromptOptions("Block owner", [new UiPromptAction("ok", "OK")], "ok"), _ => { }),
+                Is.EqualTo(UiPromptStartResult.Started));
+            Assert.That(completions, Has.Count.EqualTo(1));
+            Assert.That(completions[0], Is.EqualTo(new DragCompletion(DragCompletionKind.Cancelled,
+                DragCompletionReason.CompetingInput)));
+            Assert.That(window.DragDrop.HasInputOperation, Is.False, "The retired drag cannot remain active under the prompt.");
+
+            coordinator.PointerReleased(x + 20, y);
+            Assert.That(completions, Has.Count.EqualTo(1), "A later release cannot complete the cancelled drag again.");
+            Assert.That(window.IsPromptInputBlocked, Is.True, "Cancelling the drag leaves the requested prompt active.");
+        });
+    }
+
+    [Test]
     public void Replacing_a_menu_registration_during_a_header_press_retires_old_work_only()
     {
         int oldAction = 0;
@@ -2042,6 +2074,37 @@ public sealed class ShippingBillingBindingAcceptanceTests
     }
 
     [Test]
+    public void Cancelled_picker_remembers_the_last_user_navigated_folder()
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("gubb-picker-remembered-folder-");
+        string nested = Directory.CreateDirectory(Path.Combine(directory.FullName, "nested")).FullName;
+        try
+        {
+            RunActualForm((UiForm)CreateOwnerFixture(), owner =>
+            {
+                Assert.That(owner.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+                ValueTask<UiFilePickerResult> operation = owner.PickFileAsync(
+                    new UiFilePickerOptions(UiFilePickerMode.Open, startingDirectory: directory.FullName));
+                (UiWindow child, long revision) = GetCurrentPickerChild(owner);
+                UiFileBrowser browser = UiNode.EnumerateAllElements(child.Content.Root).OfType<UiFileBrowser>().Single();
+                DrainPickerUntil(child, () => browser.CurrentDirectory == directory.FullName && !browser.NavigationPending);
+
+                TextBox location = PickerPart<TextBox>(owner, child, revision, "FilePickerLocation", null);
+                location.Text = nested;
+                Assert.That(child.TryInvoke(PickerPart<Button>(owner, child, revision, "ButtonLabel", "Go")), Is.True);
+                DrainPickerUntil(child, () => browser.CurrentDirectory == nested && !browser.NavigationPending);
+                Assert.That(operation.IsCompleted, Is.False);
+
+                Assert.That(child.TryInvoke(PickerPart<Button>(owner, child, revision, "ButtonLabel", "Cancel")), Is.True);
+                Assert.That(operation.Result.Status, Is.EqualTo(UiFilePickerStatus.Cancelled));
+                Assert.That(owner.Context.CaptureLastFilePickerFolder().Folder, Is.EqualTo(nested),
+                    "A normal Cancel returns the last eligible user destination to the next picker operation.");
+            });
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [Test]
     public void PickFilesAsync_rejects_save_mode_before_reservation_and_cancels_without_paths()
     {
         DirectoryInfo directory = Directory.CreateTempSubdirectory("gubb-multiple-picker-cancel-");
@@ -2798,6 +2861,45 @@ public sealed class ShippingBillingBindingAcceptanceTests
             owner.NotifyNativeClosing();
             Assert.That(cancelCount, Is.Zero, "A late close notification cannot cancel a completed operation.");
             Close(owner);
+        });
+    }
+
+    [Test]
+    public void Owner_modal_focus_restoration_retries_after_activation_and_keeps_newer_focus()
+    {
+        RunActualForm((UiForm)CreateOwnerFixture(), owner =>
+        {
+            Assert.That(owner.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            UiInstance instance = FormInstance(owner);
+            Button prior = instance.Find<Button>("button")!;
+            Button newer = instance.Find<Button>("link")!;
+            owner.HandleInput(coordinator =>
+            {
+                coordinator.SetKeyboardFocus(true);
+                Assert.That(coordinator.SetKeyboardTarget(prior), Is.True);
+            });
+            TestNativeWindow native = owner.GetOpenNativeWindow<TestNativeWindow>();
+            bool enabled = true;
+            native.InputFacts = new(true, false, false, false, false);
+
+            owner.RunOwnedNativeModal(static () => true, static () => { }, () => enabled, value => enabled = value);
+            Assert.That(Field(owner, "_ownerModalRestorePending"), Is.EqualTo(true),
+                "Focus restoration remains pending while the native owner is inactive.");
+
+            native.InputFacts = new(true, true, true, false, false);
+            owner.RestoreOwnerModalFocusIfEligible();
+            Assert.That(prior.IsFocused, Is.True, "The delayed route restores the original eligible control after activation.");
+            Assert.That(Field(owner, "_ownerModalRestorePending"), Is.EqualTo(false));
+
+            native.InputFacts = new(true, false, false, false, false);
+            owner.RunOwnedNativeModal(static () => true, static () => { }, () => enabled, value => enabled = value);
+            native.InputFacts = new(true, true, true, false, false);
+            owner.HandleInput(coordinator => Assert.That(coordinator.SetKeyboardTarget(newer), Is.True));
+            owner.RestoreOwnerModalFocusIfEligible();
+            Assert.That(newer.IsFocused, Is.True,
+                "A newer eligible focus chosen after the owner reactivates is not replaced by the old modal target.");
+            Assert.That(prior.IsFocused, Is.False);
+            Assert.That(Field(owner, "_ownerModalRestorePending"), Is.EqualTo(false));
         });
     }
 
@@ -4295,6 +4397,52 @@ public sealed class ShippingBillingBindingAcceptanceTests
     }
 
     [Test]
+    public void Message_box_minimum_and_action_rows_include_a_wider_later_action()
+    {
+        var actionsStyle = new StyleSheet([
+            new StyleRule(".gubb-message-dialog-actions",
+                new StyleDeclaration<LayoutLength>(LayoutProperties.MaxWidth,
+                    StyleValue<LayoutLength>.From(LayoutLength.Pixels(280)))),
+            new StyleRule(".gubb-message-dialog-actions > .gubb-message-dialog-action:nth-child(2)",
+                new StyleDeclaration<LayoutLength>(LayoutProperties.Width,
+                    StyleValue<LayoutLength>.From(LayoutLength.Pixels(220))))
+        ]);
+        RunActualForm((UiForm)CreateOwnerFixture(), owner =>
+        {
+            var options = new UiMessageBoxOptions("Wider later action", "Choose an action.",
+                UiMessageBoxKind.Question,
+                [new UiPromptAction("short", "Short"), new UiPromptAction("wide", "Wide action")],
+                "short", "short", [actionsStyle]);
+            Assert.That(owner.TryShowMessageBox(options, _ => { }), Is.EqualTo(UiPromptStartResult.Started));
+            Assert.That(owner.TryGetOwnerModalTestingChild(out UiWindow child, out _, out _), Is.True);
+            Assert.That(child.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+
+            UiElement shell = UiNode.EnumerateAllElements(child.Content.Root)
+                .Single(element => element.Classes.Contains("gubb-message-dialog-shell"));
+            UiElement actionRow = UiNode.EnumerateAllElements(child.Content.Root)
+                .Single(element => element.Classes.Contains("gubb-message-dialog-actions"));
+            Button[] buttons = actionRow.Children.OfType<Button>().ToArray();
+            Assert.That(buttons, Has.Length.EqualTo(2));
+            Assert.That(child.Content.Root.TryGetLayoutBounds(shell, out LayoutBox shellBounds), Is.True);
+            Assert.That(child.Content.Root.TryGetLayoutBounds(actionRow, out LayoutBox actionRowBounds), Is.True);
+            Assert.That(child.Content.Root.TryGetLayoutBounds(buttons[0], out LayoutBox shortBounds), Is.True);
+            Assert.That(child.Content.Root.TryGetLayoutBounds(buttons[1], out LayoutBox wideBounds), Is.True);
+            Assert.That(wideBounds.MarginBox.Width, Is.EqualTo(220).Within(0.01));
+            Assert.That(wideBounds.MarginBox.Y, Is.GreaterThan(shortBounds.MarginBox.Y),
+                "The wider second action wraps onto its own row.");
+            Assert.That(actionRowBounds.ContentBox.Width, Is.LessThan(shortBounds.MarginBox.Width + wideBounds.MarginBox.Width + 8));
+            Assert.That(wideBounds.BorderBox.X, Is.GreaterThanOrEqualTo(shellBounds.BorderBox.X));
+            Assert.That(wideBounds.BorderBox.X + wideBounds.BorderBox.Width,
+                Is.LessThanOrEqualTo(shellBounds.BorderBox.X + shellBounds.BorderBox.Width));
+            Assert.That(wideBounds.BorderBox.Y + wideBounds.BorderBox.Height,
+                Is.LessThanOrEqualTo(shellBounds.BorderBox.Y + shellBounds.BorderBox.Height),
+                "The dialog minimum keeps the final action row inside the message window.");
+            Assert.That(child.TryInvoke(buttons[0]), Is.True);
+            Assert.That(child.State, Is.EqualTo(UiWindowState.Closed));
+        });
+    }
+
+    [Test]
     public void Prompt_card_uses_author_styles_then_restores_inherited_font_and_framework_layout_defaults()
     {
         static T ReadStyle<T>(UiElement element, StyleProperty<T> property, StyleOrigin origin)
@@ -4990,6 +5138,7 @@ public sealed class ShippingBillingBindingAcceptanceTests
         public UiNativeTarget Target { get; } = new(UiNativeTargetKind.Win32, 0, 1);
         public List<bool> MenuPointerCaptureChanges { get; } = [];
         public bool IsMenuPointerCaptureHeld { get; private set; }
+        public UiNativeInputFacts InputFacts { get; set; } = new(true, true, true, false, false);
         public Action<bool>? MenuPointerCaptureCallback { get; set; }
         public Action? EndMenuNativeOwnershipCallback { get; set; }
         public int EndMenuNativeOwnershipCount { get; private set; }
@@ -5040,6 +5189,7 @@ public sealed class ShippingBillingBindingAcceptanceTests
                 borderPixels, titlePixels, frame, contentPixelWidth, contentPixelHeight);
         }
         public void SetTitle(string title) { }
+        public UiNativeInputFacts ReadInputFacts() => InputFacts;
         public void Show() => _showObserved();
         public void Invalidate()
         {

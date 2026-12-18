@@ -34,10 +34,7 @@ public sealed partial class UiWindow
             _state == UiWindowState.Open && !_context.IsRetained && !_context.FormOpeningCancelled;
         try
         {
-            _ownerModalRestoreFocus = null;
-            _ownerModalRestoreAttachment = 0;
-            _ownerModalRestorePending = false;
-            _ownerModalRestorePreserveCurrentFocus = false;
+            ClearPendingOwnerModalFocus();
             CancelMiddleClickGesture();
             if (!Current()) throw new InvalidOperationException("The owner changed while opening the modal form.");
             ControlCoordinator coordinator = _coordinator!;
@@ -70,8 +67,6 @@ public sealed partial class UiWindow
             reservation.Child = child;
             _ownerModalRestoreFocus = focus.Control;
             _ownerModalRestoreAttachment = focus.AttachmentVersion;
-            _ownerModalRestorePending = false;
-            _ownerModalRestorePreserveCurrentFocus = false;
             reservation.Started = true;
             started = true;
             return session.Handle;

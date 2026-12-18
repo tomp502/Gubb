@@ -272,30 +272,13 @@ public sealed partial class UiWindow
         Control? prior = _ownerModalRestoreFocus;
         long attachment = _ownerModalRestoreAttachment;
         ClearPendingOwnerModalFocus();
-        if (restoreFocus && _state == UiWindowState.Open && !_context.IsRetained &&
-            _coordinator is { } coordinator && IsFocusRequestHostEligible(coordinator))
-        {
-            long revision = OwnerModalInputRevision;
-            bool focused = Invoke(() => coordinator.SetKeyboardFocus(true));
-            if (focused && revision == OwnerModalInputRevision && _ownerModalReservation is null &&
-                _state == UiWindowState.Open && !_context.IsRetained && ReferenceEquals(_coordinator, coordinator) &&
-                IsFocusRequestHostEligible(coordinator))
-            {
-                bool keepCurrentFocus = preserveCurrentFocus && HasDifferentEligibleFocus(coordinator, prior, attachment);
-                if (revision == OwnerModalInputRevision && _ownerModalReservation is null &&
-                    _state == UiWindowState.Open && !_context.IsRetained && ReferenceEquals(_coordinator, coordinator) &&
-                    IsFocusRequestHostEligible(coordinator) && !keepCurrentFocus && prior is not null && !prior.IsDisposed &&
-                    prior.IsAttached && prior.AttachmentVersion == attachment)
-                    Invoke(() => coordinator.TryRestoreKeyboardFocus(prior, attachment, () => revision == OwnerModalInputRevision &&
-                        _ownerModalReservation is null && IsFocusRequestHostEligible(coordinator)));
-            }
-        }
-        else if (restoreFocus && _state == UiWindowState.Open && !_context.IsRetained)
+        if (restoreFocus && _state == UiWindowState.Open && !_context.IsRetained)
         {
             _ownerModalRestoreFocus = prior;
             _ownerModalRestoreAttachment = attachment;
             _ownerModalRestorePending = true;
             _ownerModalRestorePreserveCurrentFocus = preserveCurrentFocus;
+            RestoreOwnerModalFocusIfEligible();
         }
         if (retirement is { } reason && reservation.Started && reservation.OnRetired is { } callback)
         {

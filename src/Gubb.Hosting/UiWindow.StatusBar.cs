@@ -55,8 +55,7 @@ public sealed partial class UiWindow
             SetStatusBarHostingLayout(original, edge);
             _statusBarEdge = edge;
             _statusBarThickness = effectiveThickness;
-            return CompleteStatusBarGeometryChange(original, original, edge, effectiveThickness, moveGeneration,
-                requireNative: false);
+            return CompleteStatusBarGeometryChange(original, moveGeneration, requireNative: false);
         }
         UiRoot? nextRoot = null;
         ControlCoordinator? nextCoordinator = null;
@@ -126,34 +125,29 @@ public sealed partial class UiWindow
             _context.CaptureFailure(failure);
             throw failure;
         }
-        return CompleteStatusBarGeometryChange(previous, statusBar, effectiveEdge, effectiveThickness, generation,
-            requireNative: true);
+        return CompleteStatusBarGeometryChange(previous, generation, requireNative: true);
     }
 
-    private StatusBar? CompleteStatusBarGeometryChange(StatusBar? previous, StatusBar? expectedBar,
-        UiStatusBarEdge expectedEdge, double? expectedThickness, long generation, bool requireNative)
+    private StatusBar? CompleteStatusBarGeometryChange(StatusBar? previous, long generation, bool requireNative)
     {
         IUiNativeWindow? native = _native;
-        if (!IsCurrentStatusBarChange(expectedBar, expectedEdge, expectedThickness, generation) ||
+        if (!IsCurrentStatusBarChange(generation) ||
             requireNative && native is null) return previous;
         native?.PrepareWindowMinimumContentSizeChange();
-        if (!IsCurrentStatusBarChange(expectedBar, expectedEdge, expectedThickness, generation) ||
+        if (!IsCurrentStatusBarChange(generation) ||
             !ReferenceEquals(_native, native)) return previous;
         OnGeometryChanged();
-        if (!IsCurrentStatusBarChange(expectedBar, expectedEdge, expectedThickness, generation) ||
+        if (!IsCurrentStatusBarChange(generation) ||
             !ReferenceEquals(_native, native)) return previous;
         native?.NotifyHostedChildGeometryChanged();
-        if (!IsCurrentStatusBarChange(expectedBar, expectedEdge, expectedThickness, generation) ||
+        if (!IsCurrentStatusBarChange(generation) ||
             !ReferenceEquals(_native, native)) return previous;
         native?.Invalidate();
         return previous;
     }
 
-    private bool IsCurrentStatusBarChange(StatusBar? expectedBar, UiStatusBarEdge expectedEdge,
-        double? expectedThickness, long generation) =>
-        _state == UiWindowState.Open && generation == _statusBarGeneration &&
-        ReferenceEquals(_statusBar, expectedBar) && _statusBarEdge == expectedEdge &&
-        _statusBarThickness == expectedThickness;
+    private bool IsCurrentStatusBarChange(long generation) =>
+        _state == UiWindowState.Open && generation == _statusBarGeneration;
 
     private static void SetStatusBarHostingLayout(StatusBar bar, UiStatusBarEdge edge) =>
         bar.SetHostingLayout(edge is UiStatusBarEdge.Left or UiStatusBarEdge.Right,

@@ -412,17 +412,14 @@ public sealed partial class UiWindow
             CancelValidation();
             bool canReturnSelection = owner._state == UiWindowState.Open && !owner._context.IsRetained &&
                 !owner._context.FormOpeningCancelled && !CancellationToken.IsCancellationRequested;
-            UiFilePickerStatus resultStatus;
+            bool canRememberFolder = Started && retirement == OwnerModalChildRetirement.Normal && canReturnSelection &&
+                lastEligibleFolder is not null;
             if (MultipleSelection)
             {
                 UiFilePickerMultipleResult result = canReturnSelection
                     ? PendingMultipleResult ?? UiFilePickerMultipleResult.Create(UiFilePickerStatus.Cancelled)
                     : UiFilePickerMultipleResult.Create(UiFilePickerStatus.Cancelled);
-                resultStatus = result.Status;
-                if (Started && retirement == OwnerModalChildRetirement.Normal && owner._state == UiWindowState.Open &&
-                    !owner._context.IsRetained && !owner._context.FormOpeningCancelled && !CancellationToken.IsCancellationRequested &&
-                    resultStatus is UiFilePickerStatus.Selected or UiFilePickerStatus.Cancelled && lastEligibleFolder is not null)
-                    owner._context.RememberLastFilePickerFolder(lastEligibleFolder);
+                RememberFolderFor(result.Status);
                 Finish(result);
                 return;
             }
@@ -430,12 +427,14 @@ public sealed partial class UiWindow
             UiFilePickerResult singleResult = canReturnSelection
                 ? PendingResult ?? UiFilePickerResult.Create(UiFilePickerStatus.Cancelled)
                 : UiFilePickerResult.Create(UiFilePickerStatus.Cancelled);
-            resultStatus = singleResult.Status;
-            if (Started && retirement == OwnerModalChildRetirement.Normal && owner._state == UiWindowState.Open &&
-                !owner._context.IsRetained && !owner._context.FormOpeningCancelled && !CancellationToken.IsCancellationRequested &&
-                resultStatus is UiFilePickerStatus.Selected or UiFilePickerStatus.Cancelled && lastEligibleFolder is not null)
-                owner._context.RememberLastFilePickerFolder(lastEligibleFolder);
+            RememberFolderFor(singleResult.Status);
             Finish(singleResult);
+
+            void RememberFolderFor(UiFilePickerStatus status)
+            {
+                if (canRememberFolder && status is UiFilePickerStatus.Selected or UiFilePickerStatus.Cancelled)
+                    owner._context.RememberLastFilePickerFolder(lastEligibleFolder!);
+            }
         }
 
         internal void FinishStart(UiFilePickerStatus status, string? detail)
@@ -481,7 +480,7 @@ public sealed partial class UiWindow
             if (Starting) { CancellationPending = true; return; }
             if (Child is { } child)
             {
-                if (child.State is UiWindowState.Closing or UiWindowState.Closed || child.State != UiWindowState.Open) return;
+                if (child.State != UiWindowState.Open) return;
                 if (owner._checkingClose || child._checkingClose) { QueueCloseRetry(); return; }
                 SetPendingResult(UiFilePickerResult.Create(UiFilePickerStatus.Cancelled));
                 try

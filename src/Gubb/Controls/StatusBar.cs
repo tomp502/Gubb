@@ -58,7 +58,7 @@ public class StatusBar : UiElement
                 contribution.Add(FrameworkStyleDefaults.StatusBarBorderTopWidth);
                 contribution.Add(FrameworkStyleDefaults.StatusBarBorderTopStyle);
             }
-            else if (_hostClassRestore is null)
+            else if (_hostAddedClasses is null)
             {
                 contribution.Add(FrameworkStyleDefaults.StatusBarTopBorderWidth);
                 contribution.Add(FrameworkStyleDefaults.StatusBarTopBorderStyle);
@@ -110,7 +110,7 @@ public class StatusBar : UiElement
     private ReadOnlyCollection<StatusBarPanel> _panels = Array.AsReadOnly(Array.Empty<StatusBarPanel>());
     private bool _partsReleased;
     private List<Action>? _hostStyleRestore;
-    private string[]? _hostClassRestore;
+    private HashSet<string>? _hostAddedClasses;
 
     /// <summary>Creates a status bar from one or more text panels.</summary>
     /// <param name="panels">Panels in display order. Only the final panel may omit its fixed width.</param>
@@ -168,12 +168,12 @@ public class StatusBar : UiElement
             Save(row.Label.LocalStyle, LayoutProperties.FlexShrink, restore);
         }
         _hostStyleRestore = restore;
-        _hostClassRestore = Classes.ToArray();
-        SetClasses(_hostClassRestore.Concat(
-            (borderTop ? new[] { TopBorderClass } : Array.Empty<string>())
-            .Concat(borderRight ? new[] { RightBorderClass } : Array.Empty<string>())
-            .Concat(borderBottom ? new[] { BottomBorderClass } : Array.Empty<string>())
-            .Concat(borderLeft ? new[] { LeftBorderClass } : Array.Empty<string>())));
+        var addedClasses = new HashSet<string>(StringComparer.Ordinal);
+        _hostAddedClasses = addedClasses;
+        AddHostClass(borderTop, TopBorderClass);
+        AddHostClass(borderRight, RightBorderClass);
+        AddHostClass(borderBottom, BottomBorderClass);
+        AddHostClass(borderLeft, LeftBorderClass);
         LocalStyle.Set(LayoutProperties.Direction, vertical ? FlexDirection.Column : FlexDirection.Row);
         LocalStyle.Set(LayoutProperties.Width, vertical ? LayoutLength.Percentage(100) : LayoutLength.Auto);
         LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(0));
@@ -187,6 +187,11 @@ public class StatusBar : UiElement
                 row.Label.LocalStyle.Set(LayoutProperties.FlexShrink, 0d);
             }
 
+        void AddHostClass(bool requested, string className)
+        {
+            if (requested && AddClass(className)) addedClasses.Add(className);
+        }
+
         static void Save<T>(LocalStyle style, StyleProperty<T> property, List<Action> restore)
         {
             bool hadValue = style.TryGet(property, out T oldValue);
@@ -199,11 +204,9 @@ public class StatusBar : UiElement
         if (_hostStyleRestore is not { } restore) return;
         _hostStyleRestore = null;
         for (int index = restore.Count - 1; index >= 0; index--) restore[index]();
-        if (_hostClassRestore is { } classes)
-        {
-            _hostClassRestore = null;
-            SetClasses(classes);
-        }
+        if (_hostAddedClasses is not { } classes) return;
+        _hostAddedClasses = null;
+        foreach (string className in classes) RemoveClass(className);
     }
 
     internal void VerifyPanelAccess(StatusBarPanel panel)

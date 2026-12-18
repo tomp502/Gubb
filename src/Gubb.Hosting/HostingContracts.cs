@@ -3228,15 +3228,11 @@ public sealed partial class UiWindow : IDisposable
         _prompt?.UpdateViewport(bounds.Height);
         ControlCoordinator? coordinator = _coordinator;
         MessageDialogPreparation? preparation = _content.MessageDialog?.Preparation;
-        MessageDialogPreparation.Prepared? prepared = coordinator is not null && preparation is not null
-            ? preparation.PrepareForUpdate(Content.Root, coordinator, bounds)
+        (double Width, double Height)? minimum = coordinator is not null && preparation is not null
+            ? preparation.Update(Content.Root, coordinator, bounds, Content.Arrange)
             : null;
-        coordinator?.Update(bounds, Content.Arrange);
-        if (prepared is { } result)
-        {
-            preparation!.Complete(result);
-            UpdateWindowMinimumContentSize(result.MinimumWidth, result.MinimumHeight);
-        }
+        if (coordinator is not null && preparation is null) coordinator.Update(bounds, Content.Arrange);
+        if (minimum is { } size) UpdateWindowMinimumContentSize(size.Width, size.Height);
         ApplyPendingWindowMinimumContentSize();
         RefreshFormDefaultCue();
     }
@@ -3303,10 +3299,7 @@ public sealed partial class UiWindow : IDisposable
         _state = UiWindowState.Closing;
         RetireFileDropRegistration();
         if (_fileBrowserMount is { } fileBrowserMount) fileBrowserMount.Dispose();
-        _ownerModalRestoreFocus = null;
-        _ownerModalRestoreAttachment = 0;
-        _ownerModalRestorePending = false;
-        _ownerModalRestorePreserveCurrentFocus = false;
+        ClearPendingOwnerModalFocus();
         StopTestingHost();
         PromptOwnerRetiring();
         CancelPendingClipboardRead();

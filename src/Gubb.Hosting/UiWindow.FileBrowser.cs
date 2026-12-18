@@ -9,7 +9,6 @@ public sealed partial class UiWindow
     internal void VerifyFileIconAccess()
     {
         VerifyOpen();
-        VerifyOwnerThread();
     }
 
     internal void VerifyFileIconOwnerThread() => VerifyOwnerThread();
@@ -21,10 +20,10 @@ public sealed partial class UiWindow
         return (_native as IUiNativeFileIconSource)?.CreateFileIconSession();
     }
 
-    internal bool IsCurrentNativeFileIconSession(IUiNativeFileIconSession session)
+    internal bool SupportsCurrentNativeFileIcons()
     {
         VerifyOwnerThread();
-        return session is not null && _state == UiWindowState.Open && !_context.IsRetained &&
+        return _state == UiWindowState.Open && !_context.IsRetained &&
             _rendering.Factory.SupportsRasterImages && _native is IUiNativeFileIconSource;
     }
 
@@ -243,8 +242,7 @@ public sealed partial class UiWindow
         {
             _window = window;
             _posts = window.Posts;
-            if (window._rendering.Factory.SupportsRasterImages)
-                _session = (window._native as IUiNativeFileIconSource)?.CreateFileIconSession();
+            _session = window.CreateNativeFileIconSession();
         }
 
         internal void Refresh(UiFileBrowserMount mount)

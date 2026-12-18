@@ -331,7 +331,7 @@ public sealed partial class UiWindow
             {
                 CancelMenuInput(restoreFocus: false);
                 if (!request.IsCurrent(coordinator)) return UiPromptStartResult.Unavailable;
-                coordinator.CancelInput();
+                coordinator.CancelInput(cancelDrag: false);
                 if (!request.IsCurrent(coordinator)) return UiPromptStartResult.Unavailable;
                 _dragDrop.Cancel(DragCompletionReason.CompetingInput);
                 if (!request.IsCurrent(coordinator))
