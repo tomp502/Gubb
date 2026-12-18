@@ -3,12 +3,6 @@
     "Project": {
       "commandName": "Project",
       "commandLineArgs": ""
-    },
-    "Wayland (WSL)": {
-      "distributionName": "",
-      "workingDirectory": "{OutDir}",
-      "commandLineArgs": "\"{OutDir}/Gubb.SearchField.Consumer.dll\"",
-      "commandName": "WSL"
     }
   }
 }
