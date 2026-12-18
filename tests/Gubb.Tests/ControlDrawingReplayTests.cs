@@ -195,6 +195,69 @@ public sealed class ControlDrawingReplayTests
     }
 
     [Test]
+    public void SliderFocusOutlineUsesItsNamedColourWithoutChangingTheTrackOrExplicitOutline()
+    {
+        using var root = new UiRoot();
+        root.SetThemeStyleSheets([SuppliedThemes.WindowsXpBlue]);
+        var slider = new Slider { IsTabStop = true, Value = 40 };
+        slider.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        slider.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+        slider.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        root.AddChild(slider);
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        var viewport = new LogicalBounds(0, 0, 120, 32);
+        coordinator.Update(viewport);
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.KeyboardNavigationKeyPressed(EditorKey.Tab, false, false, false, false, false), Is.True);
+        Assert.That(coordinator.TestingFocusedControl, Is.SameAs(slider));
+        Assert.That(slider.IsFocused, Is.True);
+        coordinator.Update(viewport);
+        Assert.That(slider.TryGetEffectiveStyle(StyleProperties.Outline, out EffectiveStyle<OutlineStyle?> frameworkOutline), Is.True);
+        Assert.That(frameworkOutline.Source.Origin, Is.EqualTo(StyleOrigin.Framework));
+        Assert.That(frameworkOutline.Value is { Width: > 0 }, Is.True);
+
+        (SliderDrawing Drawing, RgbColor[] OutlineColours, LogicalBounds[] OutlineBounds) Capture()
+        {
+            using ControlFrame frame = coordinator.Capture();
+            SliderDrawing drawing = (SliderDrawing)frame.DrawOrder.Single(entry => ReferenceEquals(entry.Origin, slider)).Drawing!;
+            CapturedControl[] outlines = frame.DrawOrder.Where(entry => entry.Drawing is RoundedOutlineDrawing or RectangleDrawing).ToArray();
+            RgbColor[] colours = outlines.Select(entry => entry.Drawing switch
+            {
+                RoundedOutlineDrawing rounded => rounded.Colour,
+                RectangleDrawing rectangle => rectangle.Colour,
+                _ => default
+            }).Distinct().ToArray();
+            return (drawing, colours, outlines.Select(entry => entry.Bounds).ToArray());
+        }
+
+        var stock = Capture();
+        Assert.That(stock.OutlineColours, Does.Contain(new RgbColor(36, 94, 219)));
+
+        var authoredFocusColour = new RgbColor(12, 34, 56);
+        slider.LocalStyle.Set(StyleProperties.SliderFocusOutlineColor, authoredFocusColour);
+        coordinator.Update(viewport);
+        var authoredFocus = Capture();
+        Assert.That(authoredFocus.OutlineColours, Does.Contain(authoredFocusColour));
+        Assert.That(authoredFocus.OutlineBounds, Is.EqualTo(stock.OutlineBounds));
+        Assert.That(authoredFocus.Drawing, Is.EqualTo(stock.Drawing),
+            "Changing the focus outline colour does not change the Slider's value, track, thumb image or geometry.");
+
+        var explicitOutlineColour = new RgbColor(90, 80, 70);
+        slider.LocalStyle.Set(StyleProperties.Outline, new OutlineStyle(2, explicitOutlineColour));
+        coordinator.Update(viewport);
+        var explicitOutline = Capture();
+        Assert.That(explicitOutline.OutlineColours, Does.Contain(explicitOutlineColour),
+            "The SliderFocusOutlineColor override only changes the framework supplied outline.");
+
+        slider.LocalStyle.Clear(StyleProperties.Outline);
+        slider.LocalStyle.Clear(StyleProperties.SliderFocusOutlineColor);
+        coordinator.Update(viewport);
+        var restored = Capture();
+        Assert.That(restored.OutlineColours, Is.EqualTo(stock.OutlineColours));
+        Assert.That(restored.Drawing, Is.EqualTo(stock.Drawing));
+    }
+
+    [Test]
     public void GroupBoxCaptionUsesCompiledWrappingAndRestoresItAfterAuthoredNoWrap()
     {
         const string captionText = "Group captions wrap at ordinary word boundaries";
