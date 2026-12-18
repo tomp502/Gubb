@@ -258,6 +258,182 @@ public sealed class ControlDrawingReplayTests
     }
 
     [Test]
+    public void ButtonBackgroundColourResetsSuppressThemeGradientUntilTheDeclarationIsCleared()
+    {
+        using var root = new UiRoot();
+        root.SetThemeStyleSheets([SuppliedThemes.WindowsXpBlue]);
+        var button = new Button("Run");
+        button.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        button.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+        button.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(28));
+        root.AddChild(button);
+        using var coordinator = new ControlCoordinator(root, static () => { }, prepareInline: MeasureInline, measureText: MeasureText);
+        var viewport = new LogicalBounds(0, 0, 120, 40);
+        coordinator.Update(viewport);
+
+        using ControlFrame stockFrame = coordinator.Capture();
+        Assert.That(button.TryGetEffectiveStyle(StyleProperties.BackgroundImage,
+            out EffectiveStyle<CssVerticalGradient?> stockImage), Is.True);
+        CssVerticalGradient stockGradient = stockImage.Value!;
+        Assert.That(stockGradient, Is.Not.Null);
+        var stockContext = new RecordingContext();
+        stockFrame.Draw(stockContext, viewport);
+        Assert.That(stockContext.Fills, Is.Not.Empty, "The stock Button records its normal paint before an app reset.");
+
+        (string Name, StyleValue<RgbaColor?> Reset)[] resets =
+        [
+            ("initial", StyleValue<RgbaColor?>.Initial),
+            ("inherit", StyleValue<RgbaColor?>.Inherit),
+            ("unset", StyleValue<RgbaColor?>.Unset)
+        ];
+        foreach ((string name, StyleValue<RgbaColor?> reset) in resets)
+        {
+            root.SetStyleSheets([new StyleSheet([new StyleRule("button.gubb-button-face",
+                new StyleDeclaration<RgbaColor?>(StyleProperties.BackgroundColor, reset))])]);
+            coordinator.Update(viewport);
+            using ControlFrame frame = coordinator.Capture();
+            var context = new RecordingContext();
+            frame.Draw(context, viewport);
+            Assert.That(context.Fills, Is.Not.EqualTo(stockContext.Fills),
+                $"{name} suppresses the supplied XP button gradient.");
+        }
+
+        root.SetStyleSheets([]);
+        coordinator.Update(viewport);
+        using ControlFrame restoredFrame = coordinator.Capture();
+        var restoredContext = new RecordingContext();
+        restoredFrame.Draw(restoredContext, viewport);
+        Assert.That(restoredContext.Fills, Is.EqualTo(stockContext.Fills),
+            "Clearing the reset restores the original themed Button paint.");
+    }
+
+    [Test]
+    public void AuthoredRangeThumbGradientsReachSliderScrollBarAndTextEditorWithoutATheme()
+    {
+        using var root = new UiRoot();
+        var slider = new Slider { Id = "slider" };
+        var scrollViewport = new ScrollViewport { Id = "scroll-viewport" };
+        scrollViewport.CommitScrollState(OverflowMode.Hidden, 0, 0, 0, OverflowMode.Auto, 180, 80, 0);
+        var scrollBar = new ScrollBar(scrollViewport) { Id = "scrollbar" };
+        var editor = new TextEditor { Id = "editor", Text = "authored thumb", ShowVerticalScrollBar = true };
+        root.AddChild(slider);
+        root.AddChild(scrollViewport);
+        root.AddChild(scrollBar);
+        root.AddChild(editor);
+        var resolver = new StyleResolver();
+        var authored = new CssVerticalGradient([new(0, new RgbColor(18, 52, 86)), new(1, new RgbColor(101, 67, 33))]);
+
+        StyleSheet ThumbSheet(StyleValue<CssVerticalGradient?> value) => new(
+        [
+            new StyleRule("#slider", new StyleDeclaration<CssVerticalGradient?>(StyleProperties.RangeThumbImage, value)),
+            new StyleRule("#scrollbar", new StyleDeclaration<CssVerticalGradient?>(StyleProperties.RangeThumbImage, value)),
+            new StyleRule("#editor", new StyleDeclaration<CssVerticalGradient?>(StyleProperties.TextEditorScrollBarThumbImage, value))
+        ]);
+
+        (CapturedBoxDecoration? Slider, CapturedBoxDecoration? ScrollBar, CapturedBoxDecoration? Editor) Capture()
+        {
+            return (((SliderDrawing)slider.CaptureDrawing()).CompiledFace,
+                ((ScrollBarDrawing)scrollBar.CaptureDrawing()).CompiledFace,
+                ((TextEditorDrawing)editor.CaptureDrawing()).CompiledScrollBarFace);
+        }
+        var noThumbs = (Slider: (CapturedBoxDecoration?)null,
+            ScrollBar: (CapturedBoxDecoration?)null, Editor: (CapturedBoxDecoration?)null);
+
+        root.SetStyleSheets([ThumbSheet(StyleValue<CssVerticalGradient?>.From(authored))]);
+        resolver.Update(root);
+        var authoredDrawings = Capture();
+        Assert.That(authoredDrawings.Slider?.BackgroundImage, Is.EqualTo(authored));
+        Assert.That(authoredDrawings.ScrollBar?.BackgroundImage, Is.EqualTo(authored));
+        Assert.That(authoredDrawings.Editor?.BackgroundImage, Is.EqualTo(authored));
+
+        root.SetStyleSheets([ThumbSheet(StyleValue<CssVerticalGradient?>.From(null))]);
+        resolver.Update(root);
+        Assert.That(Capture(), Is.EqualTo(noThumbs), "An authored none value removes each thumb image.");
+
+        root.SetStyleSheets([ThumbSheet(StyleValue<CssVerticalGradient?>.Initial)]);
+        resolver.Update(root);
+        Assert.That(Capture(), Is.EqualTo(noThumbs), "An initial reset leaves no theme or authored image to draw.");
+
+        root.SetStyleSheets([]);
+        resolver.Update(root);
+        Assert.That(Capture(), Is.EqualTo(noThumbs), "Clearing declarations restores each unthemed solid thumb.");
+    }
+
+    [Test]
+    public void MixedSwitchKeepsActiveThemeFeedbackUnderAuthoredColoursAndRestoresItWhenCleared()
+    {
+        using var root = new UiRoot();
+        root.SetThemeStyleSheets([SuppliedThemes.WindowsXpBlue]);
+        var checkBox = new CheckBox
+        {
+            Id = "switch",
+            ThreeState = true,
+            Appearance = CheckBoxAppearance.Switch,
+            CheckState = CheckBoxCheckState.Indeterminate,
+            IsTabStop = true
+        };
+        checkBox.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        checkBox.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(40));
+        checkBox.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(20));
+        root.AddChild(checkBox);
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        var viewport = new LogicalBounds(0, 0, 50, 30);
+        coordinator.Update(viewport);
+
+        CheckBoxDrawing Capture() => (CheckBoxDrawing)checkBox.CaptureDrawing();
+        static RecordingContext Draw(CheckBoxDrawing drawing)
+        {
+            var context = new RecordingContext();
+            drawing.Draw(context, 40, 20);
+            return context;
+        }
+
+        CheckBoxDrawing idle = Capture();
+        RecordingContext idlePixels = Draw(idle);
+        Assert.That(idle.IsIndeterminate && idle.IsSwitch && !idle.IsPressed, Is.True);
+
+        Assert.That(coordinator.PointerPressed(10, 10), Is.True);
+        try
+        {
+            coordinator.Update(viewport);
+            CheckBoxDrawing active = Capture();
+            Assert.That(active.IsIndeterminate && active.IsSwitch && active.IsPressed, Is.True);
+            RecordingContext activePixels = Draw(active);
+            Assert.That(activePixels.Rounded, Is.Not.EqualTo(idlePixels.Rounded),
+                "The theme's :active selector changes the mixed switch feedback while it is pressed.");
+
+            var authoredBackground = new RgbaColor(22, 44, 66, 255);
+            var authoredForeground = new RgbColor(123, 45, 67);
+            root.SetStyleSheets([new StyleSheet([new StyleRule("#switch",
+                new StyleDeclaration<RgbaColor?>(StyleProperties.BackgroundColor, StyleValue<RgbaColor?>.From(authoredBackground)),
+                new StyleDeclaration<RgbColor>(StyleProperties.Color, StyleValue<RgbColor>.From(authoredForeground)))])]);
+            coordinator.Update(viewport);
+            CheckBoxDrawing overridden = Capture();
+            Assert.That((overridden.IsIndeterminate, overridden.IsPressed, overridden.IsSwitch), Is.EqualTo((true, true, true)));
+            Assert.That((overridden.BackgroundColor, overridden.Foreground), Is.EqualTo((authoredBackground, authoredForeground)));
+            RecordingContext authoredPixels = Draw(overridden);
+            Assert.That(authoredPixels.Rounded.Any(box => box.Background == authoredBackground), Is.True);
+            Assert.That(authoredPixels.Rounded.Any(box => box.Background == new RgbaColor(
+                authoredForeground.R, authoredForeground.G, authoredForeground.B, 255)), Is.True);
+
+            root.SetStyleSheets([]);
+            coordinator.Update(viewport);
+            CheckBoxDrawing restoredActive = Capture();
+            Assert.That((restoredActive.IsIndeterminate, restoredActive.IsPressed, restoredActive.IsSwitch,
+                restoredActive.BackgroundColor, restoredActive.Foreground),
+                Is.EqualTo((active.IsIndeterminate, active.IsPressed, active.IsSwitch,
+                    active.BackgroundColor, active.Foreground)),
+                "Clearing authored colours restores the active mixed-state values.");
+            Assert.That(Draw(restoredActive).Rounded, Is.EqualTo(activePixels.Rounded),
+                "Clearing authored colours restores the same active mixed-state paint.");
+        }
+        finally
+        {
+            coordinator.PointerReleased(10, 10);
+        }
+    }
+
+    [Test]
     public void GroupBoxCaptionUsesCompiledWrappingAndRestoresItAfterAuthoredNoWrap()
     {
         const string captionText = "Group captions wrap at ordinary word boundaries";
