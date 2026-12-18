@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="dark light">
     <script src="../theme.js"></script>
-    <title>Class GubbTestWslgTarget — Gubb API</title>
+    <title>Class RatingValueChangedEventArgs — Gubb API</title>
     <link rel="stylesheet" href="styles/docfx.css">
     <link rel="stylesheet" href="../docs.css">
     <link rel="stylesheet" href="../code.css">
@@ -137,25 +137,25 @@
                 <div></div>
               </nav>
             </details>
-            <div class="article"><article class="content wrap" id="_content" data-uid="Gubb.UiPilot.GubbTestWslgTarget">
+            <div class="article"><article class="content wrap" id="_content" data-uid="Gubb.Controls.RatingValueChangedEventArgs">
 
 
 
-  <h1 id="Gubb_UiPilot_GubbTestWslgTarget" data-uid="Gubb.UiPilot.GubbTestWslgTarget" class="text-break">Class GubbTestWslgTarget</h1>
-  <div class="markdown level0 summary"><p>Paths and distribution name needed to launch one WSLg test session.</p>
+  <h1 id="Gubb_Controls_RatingValueChangedEventArgs" data-uid="Gubb.Controls.RatingValueChangedEventArgs" class="text-break">Class RatingValueChangedEventArgs</h1>
+  <div class="markdown level0 summary"><p>Captures a Rating value-change notification.</p>
 </div>
   <div class="markdown level0 conceptual"></div>
   <div class="inheritance">
     <h5>Inheritance</h5>
     <div class="level0"><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object">object</a></div>
-    <div class="level1"><span class="xref">GubbTestWslgTarget</span></div>
-  </div>
-  <div class="implements">
-    <h5>Implements</h5>
-    <div><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.iequatable-1">IEquatable</a>&lt;<a class="xref" href="Gubb.UiPilot.GubbTestWslgTarget.html">GubbTestWslgTarget</a>&gt;</div>
+    <div class="level1"><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.eventargs">EventArgs</a></div>
+    <div class="level2"><span class="xref">RatingValueChangedEventArgs</span></div>
   </div>
   <div class="inheritedMembers">
     <h5>Inherited Members</h5>
+    <div>
+      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.eventargs.empty">EventArgs.Empty</a>
+    </div>
     <div>
       <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.equals#system-object-equals(system-object)">object.Equals(object)</a>
     </div>
@@ -175,22 +175,22 @@
       <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.tostring">object.ToString()</a>
     </div>
   </div>
-  <h6><strong>Namespace</strong>: <span class="xref">Gubb</span>.<a class="xref" href="Gubb.UiPilot.html">UiPilot</a></h6>
-  <h6><strong>Assembly</strong>: Gubb.UiPilot.dll</h6>
-  <h5 id="Gubb_UiPilot_GubbTestWslgTarget_syntax">Syntax</h5>
+  <h6><strong>Namespace</strong>: <span class="xref">Gubb</span>.<a class="xref" href="Gubb.Controls.html">Controls</a></h6>
+  <h6><strong>Assembly</strong>: Gubb.dll</h6>
+  <h5 id="Gubb_Controls_RatingValueChangedEventArgs_syntax">Syntax</h5>
   <div class="codewrapper">
-    <pre><code class="lang-csharp hljs">public sealed record GubbTestWslgTarget : IEquatable&lt;GubbTestWslgTarget&gt;</code></pre>
+    <pre><code class="lang-csharp hljs">public sealed class RatingValueChangedEventArgs : EventArgs</code></pre>
   </div>
   <h3 id="constructors">Constructors
 </h3>
-  <a id="Gubb_UiPilot_GubbTestWslgTarget__ctor_" data-uid="Gubb.UiPilot.GubbTestWslgTarget.#ctor*"></a>
-  <h4 id="Gubb_UiPilot_GubbTestWslgTarget__ctor_System_String_System_String_System_String_" data-uid="Gubb.UiPilot.GubbTestWslgTarget.#ctor(System.String,System.String,System.String)">GubbTestWslgTarget(string, string, string)</h4>
-  <div class="markdown level1 summary"><p>Paths and distribution name needed to launch one WSLg test session.</p>
+  <a id="Gubb_Controls_RatingValueChangedEventArgs__ctor_" data-uid="Gubb.Controls.RatingValueChangedEventArgs.#ctor*"></a>
+  <h4 id="Gubb_Controls_RatingValueChangedEventArgs__ctor_System_Int32_" data-uid="Gubb.Controls.RatingValueChangedEventArgs.#ctor(System.Int32)">RatingValueChangedEventArgs(int)</h4>
+  <div class="markdown level1 summary"><p>Captures a Rating value-change notification.</p>
 </div>
   <div class="markdown level1 conceptual"></div>
   <h5 class="declaration">Declaration</h5>
   <div class="codewrapper">
-    <pre><code class="lang-csharp hljs">public GubbTestWslgTarget(string Distribution, string ApplicationPath, string RelayPath)</code></pre>
+    <pre><code class="lang-csharp hljs">public RatingValueChangedEventArgs(int value)</code></pre>
   </div>
   <h5 class="parameters">Parameters</h5>
   <table class="table table-bordered table-condensed">
@@ -203,57 +203,23 @@
     </thead>
     <tbody>
       <tr>
-        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
-        <td><span class="parametername">Distribution</span></td>
-        <td><p>The installed WSL distribution to launch.</p>
-</td>
-      </tr>
-      <tr>
-        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
-        <td><span class="parametername">ApplicationPath</span></td>
-        <td><p>The absolute Linux path of the opted-in application executable.</p>
-</td>
-      </tr>
-      <tr>
-        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
-        <td><span class="parametername">RelayPath</span></td>
-        <td><p>The absolute Linux path of the matching Gubb test relay.</p>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int32">int</a></td>
+        <td><span class="parametername">value</span></td>
+        <td><p>The committed rating.</p>
 </td>
       </tr>
     </tbody>
   </table>
   <h3 id="properties">Properties
 </h3>
-  <a id="Gubb_UiPilot_GubbTestWslgTarget_ApplicationPath_" data-uid="Gubb.UiPilot.GubbTestWslgTarget.ApplicationPath*"></a>
-  <h4 id="Gubb_UiPilot_GubbTestWslgTarget_ApplicationPath" data-uid="Gubb.UiPilot.GubbTestWslgTarget.ApplicationPath">ApplicationPath</h4>
-  <div class="markdown level1 summary"><p>The absolute Linux path of the opted-in application executable.</p>
+  <a id="Gubb_Controls_RatingValueChangedEventArgs_Value_" data-uid="Gubb.Controls.RatingValueChangedEventArgs.Value*"></a>
+  <h4 id="Gubb_Controls_RatingValueChangedEventArgs_Value" data-uid="Gubb.Controls.RatingValueChangedEventArgs.Value">Value</h4>
+  <div class="markdown level1 summary"><p>Gets the committed rating.</p>
 </div>
   <div class="markdown level1 conceptual"></div>
   <h5 class="declaration">Declaration</h5>
   <div class="codewrapper">
-    <pre><code class="lang-csharp hljs">public string ApplicationPath { get; init; }</code></pre>
-  </div>
-  <a id="Gubb_UiPilot_GubbTestWslgTarget_Distribution_" data-uid="Gubb.UiPilot.GubbTestWslgTarget.Distribution*"></a>
-  <h4 id="Gubb_UiPilot_GubbTestWslgTarget_Distribution" data-uid="Gubb.UiPilot.GubbTestWslgTarget.Distribution">Distribution</h4>
-  <div class="markdown level1 summary"><p>The installed WSL distribution to launch.</p>
-</div>
-  <div class="markdown level1 conceptual"></div>
-  <h5 class="declaration">Declaration</h5>
-  <div class="codewrapper">
-    <pre><code class="lang-csharp hljs">public string Distribution { get; init; }</code></pre>
-  </div>
-  <a id="Gubb_UiPilot_GubbTestWslgTarget_RelayPath_" data-uid="Gubb.UiPilot.GubbTestWslgTarget.RelayPath*"></a>
-  <h4 id="Gubb_UiPilot_GubbTestWslgTarget_RelayPath" data-uid="Gubb.UiPilot.GubbTestWslgTarget.RelayPath">RelayPath</h4>
-  <div class="markdown level1 summary"><p>The absolute Linux path of the matching Gubb test relay.</p>
-</div>
-  <div class="markdown level1 conceptual"></div>
-  <h5 class="declaration">Declaration</h5>
-  <div class="codewrapper">
-    <pre><code class="lang-csharp hljs">public string RelayPath { get; init; }</code></pre>
-  </div>
-  <h3 id="implements">Implements</h3>
-  <div>
-      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.iequatable-1">IEquatable&lt;T&gt;</a>
+    <pre><code class="lang-csharp hljs">public int Value { get; }</code></pre>
   </div>
 
 </article></div>

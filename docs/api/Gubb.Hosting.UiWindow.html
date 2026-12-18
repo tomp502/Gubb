@@ -1099,6 +1099,55 @@ Native providers currently return <a class="xref" href="Gubb.Hosting.UiFilePicke
       </tr>
     </tbody>
   </table>
+  <a id="Gubb_Hosting_UiWindow_RegisterSplitButton_" data-uid="Gubb.Hosting.UiWindow.RegisterSplitButton*"></a>
+  <h4 id="Gubb_Hosting_UiWindow_RegisterSplitButton_Gubb_Controls_SplitButton_System_Func_System_Collections_Generic_IReadOnlyList_Gubb_Hosting_UiMenuItem___" data-uid="Gubb.Hosting.UiWindow.RegisterSplitButton(Gubb.Controls.SplitButton,System.Func{System.Collections.Generic.IReadOnlyList{Gubb.Hosting.UiMenuItem}})">RegisterSplitButton(SplitButton, Func&lt;IReadOnlyList&lt;UiMenuItem&gt;&gt;)</h4>
+  <div class="markdown level1 summary"><p>Registers the menu supplied by a split button.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public IDisposable RegisterSplitButton(SplitButton button, Func&lt;IReadOnlyList&lt;UiMenuItem&gt;&gt; items)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.SplitButton.html">SplitButton</a></td>
+        <td><span class="parametername">button</span></td>
+        <td><p>A live split button in this window's content tree.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-1">Func</a>&lt;<a class="xref" href="https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1">IReadOnlyList</a>&lt;<a class="xref" href="Gubb.Hosting.UiMenuItem.html">UiMenuItem</a>&gt;&gt;</td>
+        <td><span class="parametername">items</span></td>
+        <td><p>A provider called when the arrow or its keyboard shortcut opens the menu.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.idisposable">IDisposable</a></td>
+        <td><p>A token that removes the menu and makes the arrow unavailable.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
   <a id="Gubb_Hosting_UiWindow_RegisterToolTip_" data-uid="Gubb.Hosting.UiWindow.RegisterToolTip*"></a>
   <h4 id="Gubb_Hosting_UiWindow_RegisterToolTip_Gubb_Controls_Control_System_String_" data-uid="Gubb.Hosting.UiWindow.RegisterToolTip(Gubb.Controls.Control,System.String)">RegisterToolTip(Control, string)</h4>
   <div class="markdown level1 summary"><p>Registers a tooltip for a live control in this window.</p>
@@ -1410,6 +1459,88 @@ Native providers currently return <a class="xref" href="Gubb.Hosting.UiFilePicke
       <tr>
         <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></td>
         <td><p><a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> when the invocation was accepted.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <a id="Gubb_Hosting_UiWindow_TryOpenPopup_" data-uid="Gubb.Hosting.UiWindow.TryOpenPopup*"></a>
+  <h4 id="Gubb_Hosting_UiWindow_TryOpenPopup_Gubb_Controls_Control_System_Double_System_Double_System_Func_Gubb_Ui_AnchoredPopup_Gubb_Ui_UiElement__" data-uid="Gubb.Hosting.UiWindow.TryOpenPopup(Gubb.Controls.Control,System.Double,System.Double,System.Func{Gubb.Ui.AnchoredPopup,Gubb.Ui.UiElement})">TryOpenPopup(Control, double, double, Func&lt;AnchoredPopup, UiElement&gt;)</h4>
+  <div class="markdown level1 summary"><p>Requests an in-window popup anchored to a focusable control.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public bool TryOpenPopup(Control anchor, double width, double height, Func&lt;AnchoredPopup, UiElement&gt; createContent)</code></pre>
+  </div>
+  <h5 class="parameters">Parameters</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Name</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="Gubb.Controls.Control.html">Control</a></td>
+        <td><span class="parametername">anchor</span></td>
+        <td><p>The attached, visible control that opens the popup and regains focus when it closes.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.double">double</a></td>
+        <td><span class="parametername">width</span></td>
+        <td><p>The popup's logical width.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.double">double</a></td>
+        <td><span class="parametername">height</span></td>
+        <td><p>The popup's logical height.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-2">Func</a>&lt;<a class="xref" href="Gubb.Ui.AnchoredPopup.html">AnchoredPopup</a>, <a class="xref" href="Gubb.Ui.UiElement.html">UiElement</a>&gt;</td>
+        <td><span class="parametername">createContent</span></td>
+        <td><p>Creates a detached content subtree and receives the handle used to dismiss or commit it.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="returns">Returns</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.boolean">bool</a></td>
+        <td><p><a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool">true</a> when Gubb admits the request; a pointer request can still be cancelled before it opens.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
+        <td><p><code class="paramref">anchor</code> or <code class="paramref">createContent</code> is null.</p>
+</td>
+      </tr>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentoutofrangeexception">ArgumentOutOfRangeException</a></td>
+        <td><p>A size is not positive and finite.</p>
 </td>
       </tr>
     </tbody>

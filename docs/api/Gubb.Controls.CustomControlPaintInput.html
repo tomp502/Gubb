@@ -254,6 +254,18 @@
   <div class="codewrapper">
     <pre><code class="lang-csharp hljs">public LogicalBounds PaddingBounds { get; }</code></pre>
   </div>
+  <a id="Gubb_Controls_CustomControlPaintInput_PaintTimestamp_" data-uid="Gubb.Controls.CustomControlPaintInput.PaintTimestamp*"></a>
+  <h4 id="Gubb_Controls_CustomControlPaintInput_PaintTimestamp" data-uid="Gubb.Controls.CustomControlPaintInput.PaintTimestamp">PaintTimestamp</h4>
+  <div class="markdown level1 summary"><p>Gets the monotonic <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.diagnostics.stopwatch.gettimestamp">GetTimestamp()</a> value for this drawing capture.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public long PaintTimestamp { get; }</code></pre>
+  </div>
+  <h5 id="Gubb_Controls_CustomControlPaintInput_PaintTimestamp_remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Use <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.diagnostics.stopwatch.getelapsedtime#system-diagnostics-stopwatch-getelapsedtime(system-int64-system-int64)">GetElapsedTime(long, long)</a> to measure elapsed time from another timestamp. Controls in one window presentation capture share the same value.</p>
+</div>
   <a id="Gubb_Controls_CustomControlPaintInput_Styles_" data-uid="Gubb.Controls.CustomControlPaintInput.Styles*"></a>
   <h4 id="Gubb_Controls_CustomControlPaintInput_Styles" data-uid="Gubb.Controls.CustomControlPaintInput.Styles">Styles</h4>
   <div class="markdown level1 summary"><p>Gets the resolved style values captured for this paint.</p>

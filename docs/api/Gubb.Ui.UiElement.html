@@ -166,6 +166,7 @@
       <div class="level3"><a class="xref" href="Gubb.Controls.PropertyGrid.html">PropertyGrid</a></div>
       <div class="level3"><a class="xref" href="Gubb.Controls.RichTextView.html">RichTextView</a></div>
       <div class="level3"><a class="xref" href="Gubb.Controls.ScrollPanel.html">ScrollPanel</a></div>
+      <div class="level3"><a class="xref" href="Gubb.Controls.SplitButton.html">SplitButton</a></div>
       <div class="level3"><a class="xref" href="Gubb.Controls.SplitContainer.html">SplitContainer</a></div>
       <div class="level3"><a class="xref" href="Gubb.Controls.StatusBar.html">StatusBar</a></div>
       <div class="level3"><a class="xref" href="Gubb.Controls.TabView.html">TabView</a></div>
@@ -933,7 +934,7 @@
   </table>
   <a id="Gubb_Ui_UiElement_SetPlainTextContent_" data-uid="Gubb.Ui.UiElement.SetPlainTextContent*"></a>
   <h4 id="Gubb_Ui_UiElement_SetPlainTextContent_System_String_" data-uid="Gubb.Ui.UiElement.SetPlainTextContent(System.String)">SetPlainTextContent(string)</h4>
-  <div class="markdown level1 summary"><p>Replaces all children with a single text run, or removes all children for an empty value.</p>
+  <div class="markdown level1 summary"><p>Sets plain text, retaining one existing non-empty text child when possible.</p>
 </div>
   <div class="markdown level1 conceptual"></div>
   <h5 class="declaration">Declaration</h5>
@@ -1039,6 +1040,9 @@
       </tr>
     </tbody>
   </table>
+  <h5 id="Gubb_Ui_UiElement_TryGetEffectiveStyle__1_Gubb_Styling_StyleProperty___0__Gubb_Styling_EffectiveStyle___0____remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>A host that defers hidden branches may resolve a missing value from the current cascade. That read does not publish styles or layout.</p>
+</div>
   <h5 class="exceptions">Exceptions</h5>
   <table class="table table-bordered table-condensed">
     <thead>

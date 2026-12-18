@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="dark light">
     <script src="../theme.js"></script>
-    <title>Class GubbTestWslgProbe — Gubb API</title>
+    <title>Class AnchoredPopup — Gubb API</title>
     <link rel="stylesheet" href="styles/docfx.css">
     <link rel="stylesheet" href="../docs.css">
     <link rel="stylesheet" href="../code.css">
@@ -137,22 +137,18 @@
                 <div></div>
               </nav>
             </details>
-            <div class="article"><article class="content wrap" id="_content" data-uid="Gubb.UiPilot.GubbTestWslgProbe">
+            <div class="article"><article class="content wrap" id="_content" data-uid="Gubb.Ui.AnchoredPopup">
 
 
 
-  <h1 id="Gubb_UiPilot_GubbTestWslgProbe" data-uid="Gubb.UiPilot.GubbTestWslgProbe" class="text-break">Class GubbTestWslgProbe</h1>
-  <div class="markdown level0 summary"><p>One screen-pixel pointer probe and the Wayland motion event observed after it.</p>
+  <h1 id="Gubb_Ui_AnchoredPopup" data-uid="Gubb.Ui.AnchoredPopup" class="text-break">Class AnchoredPopup</h1>
+  <div class="markdown level0 summary"><p>Controls dismissal and selection commitment for one application supplied popup.</p>
 </div>
   <div class="markdown level0 conceptual"></div>
   <div class="inheritance">
     <h5>Inheritance</h5>
     <div class="level0"><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object">object</a></div>
-    <div class="level1"><span class="xref">GubbTestWslgProbe</span></div>
-  </div>
-  <div class="implements">
-    <h5>Implements</h5>
-    <div><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.iequatable-1">IEquatable</a>&lt;<a class="xref" href="Gubb.UiPilot.GubbTestWslgProbe.html">GubbTestWslgProbe</a>&gt;</div>
+    <div class="level1"><span class="xref">AnchoredPopup</span></div>
   </div>
   <div class="inheritedMembers">
     <h5>Inherited Members</h5>
@@ -175,22 +171,33 @@
       <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.object.tostring">object.ToString()</a>
     </div>
   </div>
-  <h6><strong>Namespace</strong>: <span class="xref">Gubb</span>.<a class="xref" href="Gubb.UiPilot.html">UiPilot</a></h6>
-  <h6><strong>Assembly</strong>: Gubb.UiPilot.dll</h6>
-  <h5 id="Gubb_UiPilot_GubbTestWslgProbe_syntax">Syntax</h5>
+  <h6><strong>Namespace</strong>: <span class="xref">Gubb</span>.<a class="xref" href="Gubb.Ui.html">Ui</a></h6>
+  <h6><strong>Assembly</strong>: Gubb.dll</h6>
+  <h5 id="Gubb_Ui_AnchoredPopup_syntax">Syntax</h5>
   <div class="codewrapper">
-    <pre><code class="lang-csharp hljs">public sealed record GubbTestWslgProbe : IEquatable&lt;GubbTestWslgProbe&gt;</code></pre>
+    <pre><code class="lang-csharp hljs">public sealed class AnchoredPopup</code></pre>
   </div>
-  <h3 id="constructors">Constructors
+  <h3 id="properties">Properties
 </h3>
-  <a id="Gubb_UiPilot_GubbTestWslgProbe__ctor_" data-uid="Gubb.UiPilot.GubbTestWslgProbe.#ctor*"></a>
-  <h4 id="Gubb_UiPilot_GubbTestWslgProbe__ctor_System_Int32_System_Int32_Gubb_UiPilot_GubbTestWaylandEvent_" data-uid="Gubb.UiPilot.GubbTestWslgProbe.#ctor(System.Int32,System.Int32,Gubb.UiPilot.GubbTestWaylandEvent)">GubbTestWslgProbe(int, int, GubbTestWaylandEvent)</h4>
-  <div class="markdown level1 summary"><p>One screen-pixel pointer probe and the Wayland motion event observed after it.</p>
+  <a id="Gubb_Ui_AnchoredPopup_IsOpen_" data-uid="Gubb.Ui.AnchoredPopup.IsOpen*"></a>
+  <h4 id="Gubb_Ui_AnchoredPopup_IsOpen" data-uid="Gubb.Ui.AnchoredPopup.IsOpen">IsOpen</h4>
+  <div class="markdown level1 summary"><p>Gets whether this popup is still the active popup.</p>
 </div>
   <div class="markdown level1 conceptual"></div>
   <h5 class="declaration">Declaration</h5>
   <div class="codewrapper">
-    <pre><code class="lang-csharp hljs">public GubbTestWslgProbe(int ScreenX, int ScreenY, GubbTestWaylandEvent Motion)</code></pre>
+    <pre><code class="lang-csharp hljs">public bool IsOpen { get; }</code></pre>
+  </div>
+  <h3 id="methods">Methods
+</h3>
+  <a id="Gubb_Ui_AnchoredPopup_Commit_" data-uid="Gubb.Ui.AnchoredPopup.Commit*"></a>
+  <h4 id="Gubb_Ui_AnchoredPopup_Commit_System_Action_" data-uid="Gubb.Ui.AnchoredPopup.Commit(System.Action)">Commit(Action)</h4>
+  <div class="markdown level1 summary"><p>Closes this popup, then applies the captured selection after the current content callback has returned.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public void Commit(Action applySelection)</code></pre>
   </div>
   <h5 class="parameters">Parameters</h5>
   <table class="table table-bordered table-condensed">
@@ -203,57 +210,21 @@
     </thead>
     <tbody>
       <tr>
-        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int32">int</a></td>
-        <td><span class="parametername">ScreenX</span></td>
-        <td><p>The pointer's screen X coordinate in physical pixels.</p>
-</td>
-      </tr>
-      <tr>
-        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int32">int</a></td>
-        <td><span class="parametername">ScreenY</span></td>
-        <td><p>The pointer's screen Y coordinate in physical pixels.</p>
-</td>
-      </tr>
-      <tr>
-        <td><a class="xref" href="Gubb.UiPilot.GubbTestWaylandEvent.html">GubbTestWaylandEvent</a></td>
-        <td><span class="parametername">Motion</span></td>
-        <td><p>The matching event observed by the relay.</p>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.action">Action</a></td>
+        <td><span class="parametername">applySelection</span></td>
+        <td><p>Applies the selection chosen by the popup.</p>
 </td>
       </tr>
     </tbody>
   </table>
-  <h3 id="properties">Properties
-</h3>
-  <a id="Gubb_UiPilot_GubbTestWslgProbe_Motion_" data-uid="Gubb.UiPilot.GubbTestWslgProbe.Motion*"></a>
-  <h4 id="Gubb_UiPilot_GubbTestWslgProbe_Motion" data-uid="Gubb.UiPilot.GubbTestWslgProbe.Motion">Motion</h4>
-  <div class="markdown level1 summary"><p>The matching event observed by the relay.</p>
+  <a id="Gubb_Ui_AnchoredPopup_Dismiss_" data-uid="Gubb.Ui.AnchoredPopup.Dismiss*"></a>
+  <h4 id="Gubb_Ui_AnchoredPopup_Dismiss" data-uid="Gubb.Ui.AnchoredPopup.Dismiss">Dismiss()</h4>
+  <div class="markdown level1 summary"><p>Dismisses this popup and returns keyboard focus to its anchor when that anchor is still eligible.</p>
 </div>
   <div class="markdown level1 conceptual"></div>
   <h5 class="declaration">Declaration</h5>
   <div class="codewrapper">
-    <pre><code class="lang-csharp hljs">public GubbTestWaylandEvent Motion { get; init; }</code></pre>
-  </div>
-  <a id="Gubb_UiPilot_GubbTestWslgProbe_ScreenX_" data-uid="Gubb.UiPilot.GubbTestWslgProbe.ScreenX*"></a>
-  <h4 id="Gubb_UiPilot_GubbTestWslgProbe_ScreenX" data-uid="Gubb.UiPilot.GubbTestWslgProbe.ScreenX">ScreenX</h4>
-  <div class="markdown level1 summary"><p>The pointer's screen X coordinate in physical pixels.</p>
-</div>
-  <div class="markdown level1 conceptual"></div>
-  <h5 class="declaration">Declaration</h5>
-  <div class="codewrapper">
-    <pre><code class="lang-csharp hljs">public int ScreenX { get; init; }</code></pre>
-  </div>
-  <a id="Gubb_UiPilot_GubbTestWslgProbe_ScreenY_" data-uid="Gubb.UiPilot.GubbTestWslgProbe.ScreenY*"></a>
-  <h4 id="Gubb_UiPilot_GubbTestWslgProbe_ScreenY" data-uid="Gubb.UiPilot.GubbTestWslgProbe.ScreenY">ScreenY</h4>
-  <div class="markdown level1 summary"><p>The pointer's screen Y coordinate in physical pixels.</p>
-</div>
-  <div class="markdown level1 conceptual"></div>
-  <h5 class="declaration">Declaration</h5>
-  <div class="codewrapper">
-    <pre><code class="lang-csharp hljs">public int ScreenY { get; init; }</code></pre>
-  </div>
-  <h3 id="implements">Implements</h3>
-  <div>
-      <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.iequatable-1">IEquatable&lt;T&gt;</a>
+    <pre><code class="lang-csharp hljs">public void Dismiss()</code></pre>
   </div>
 
 </article></div>

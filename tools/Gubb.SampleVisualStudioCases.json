@@ -197,10 +197,10 @@
         "available": false
       },
       "wayland": {
-        "reason": "The Visual Studio WSL profile was removed; open the default two-window scene manually in a local Wayland session. UiPilot sample-startup rejects ordinary multi-window startup.",
+        "reason": "The Visual Studio WSL profile was removed; open the default two-window scene manually in a local Wayland session. Historical WSLg runtime/F5 acceptance was not run. UiPilot sample-startup rejects ordinary multi-window startup.",
         "available": false
       },
-      "lifecycleNote": "The default two-window scene was opened manually. UiPilot sample-startup rejects ordinary multi-window startup. Closing only the primary is insufficient for process-close acceptance; no automatic sibling close is used.",
+      "lifecycleNote": "Open the default two-window scene manually in a local Wayland session; historical WSLg runtime/F5 acceptance was not run. UiPilot sample-startup rejects ordinary multi-window startup. Closing only the primary is insufficient for process-close acceptance; no automatic sibling close is used.",
       "openMode": "Open Gubb.slnx and set samples/Gubb.Playground.Wayland/Gubb.Playground.Wayland.csproj as the startup project.",
       "normalCloseRequirement": "Close both windows normally and observe clean process exit; the DTE script Stop is not normal-close proof.",
       "readyKind": "Both independent windows are opened before the Run call; the ready breakpoint and resumed-running observation do not prove clean process close."

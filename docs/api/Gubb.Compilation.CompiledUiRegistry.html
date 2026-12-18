@@ -693,7 +693,10 @@
   <h5 id="Gubb_Compilation_CompiledUiRegistry_UseControlFactory__1_System_String_System_Func_Gubb_Compilation_CompiledControlConstruction___0___remarks">Remarks</h5>
   <div class="markdown level1 remarks"><p>This replaces that kind's factory while retaining its property, event, style, and built-in loading rules.
 Calling this method again replaces the earlier factory. The loader checks each returned instance against the
-original kind and its normal ownership and construction requirements.</p>
+original kind and its normal ownership and construction requirements.
+Returning a fresh detached control also transfers its current child tree to the loader. If loading rejects the
+control, Gubb disposes that returned tree; allocations from a factory that throws before returning remain the
+factory's responsibility.</p>
 </div>
 
 </article></div>

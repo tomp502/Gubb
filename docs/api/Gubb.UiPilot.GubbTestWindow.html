@@ -498,7 +498,7 @@
     </tbody>
   </table>
   <h5 id="Gubb_UiPilot_GubbTestWindow_ReadGeometryAsync_System_Threading_CancellationToken__remarks">Remarks</h5>
-  <div class="markdown level1 remarks"><p>Not-ready host observations are retried within the action deadline. If it expires, the timeout includes the last host status and Detail in its message and run receipt. Returned geometry is checked against the current HWND and process; WSLg does not implement this Win32 projection check.</p>
+  <div class="markdown level1 remarks"><p>Not-ready host observations are retried within the action deadline. If it expires, the timeout includes the last host status and Detail in its message and run receipt. Returned geometry is checked against the current HWND and process.</p>
 </div>
   <h5 class="exceptions">Exceptions</h5>
   <table class="table table-bordered table-condensed">
@@ -511,7 +511,7 @@
     <tbody>
       <tr>
         <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.notsupportedexception">NotSupportedException</a></td>
-        <td><p>The selected test host does not expose Win32 projected-window geometry.</p>
+        <td><p>The selected test host does not expose Win32 window geometry.</p>
 </td>
       </tr>
     </tbody>
