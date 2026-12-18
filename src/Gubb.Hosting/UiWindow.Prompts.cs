@@ -338,43 +338,6 @@ public sealed partial class UiWindow
         }
     }
 
-    internal bool TryResolveFilePickerOverwriteAction(string exactLabel, string? expectedIdentity,
-        out Button? button, out string? identity)
-    {
-        VerifyOwnerThread();
-        button = null;
-        identity = null;
-        PromptRequest? prompt = _prompt;
-        if (_state != UiWindowState.Open || prompt is null || prompt.Retiring ||
-            prompt.TestingKind != "file-picker-overwrite" ||
-            !prompt.Options.BlockOwnerInput || prompt.Options.Actions.Count != 2 || prompt.Options.SafeActionId != "cancel" ||
-            !prompt.Options.Actions.Any(action => action.Id == "cancel" && action.Label == "Cancel") ||
-            !prompt.Options.Actions.Any(action => action.Id == "replace" && action.Label == "Replace") ||
-            Owner?._filePickerRequest is not { Started: true, IsTerminal: false, Options.Mode: UiFilePickerMode.SaveAs,
-                Child: { } pickerChild, Browser: { } browser } request ||
-            !ReferenceEquals(pickerChild, this) || !browser.IsCurrentFor(this) || _coordinator is null)
-            return false;
-
-        int actionIndex = -1;
-        for (int index = 0; index < prompt.Options.Actions.Count; index++)
-        {
-            UiPromptAction action = prompt.Options.Actions[index];
-            if (action.Id != (exactLabel == "Replace" ? "replace" : "cancel") ||
-                action.Label is not ("Cancel" or "Replace") ||
-                !string.Equals(action.Label, exactLabel, StringComparison.Ordinal) ||
-                !string.Equals(prompt.Buttons[index].Caption, action.Label, StringComparison.Ordinal)) continue;
-            actionIndex = index;
-            break;
-        }
-        if (actionIndex < 0 || !IsTestingDialogPartVisible(this, prompt.Buttons[actionIndex], requireFullyVisible: true)) return false;
-        string currentIdentity = string.Create(System.Globalization.CultureInfo.InvariantCulture,
-            $"{prompt.Identity:X}:{actionIndex:X}:{prompt.Buttons[actionIndex].AttachmentVersion:X}");
-        if (expectedIdentity is not null && !string.Equals(expectedIdentity, currentIdentity, StringComparison.Ordinal)) return false;
-        button = prompt.Buttons[actionIndex];
-        identity = currentIdentity;
-        return true;
-    }
-
     private void InvokePromptContinuation(Action<string> continuation, string actionId)
     {
         try { continuation(actionId); }
