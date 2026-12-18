@@ -268,6 +268,7 @@ internal sealed class ControlCoordinator : IDisposable
     private bool _pointerInside;
     private double _pointerX, _pointerY;
     private bool _disposed;
+    private bool _completingPointerClick;
     private bool _semanticInvocation;
     private bool _hasViewport;
     private bool _hasHostViewport;
@@ -1388,6 +1389,30 @@ internal sealed class ControlCoordinator : IDisposable
             return false;
         QueueKeyboardDropDownRequest(request);
         return ReferenceEquals(_queuedDropDownRequest, request);
+    }
+
+    internal bool IsCompletingPointerClick => _completingPointerClick;
+
+    internal bool QueuePublicPopupOpenRequest(DropDownOpenRequest request)
+    {
+        VerifyOwnerThread();
+        ArgumentNullException.ThrowIfNull(request);
+        if (!request.IsPublicPopup) throw new ArgumentException("The request is not for a public popup.", nameof(request));
+        bool transferred = false;
+        try
+        {
+            if (!IsDropDownRequestCurrent(request)) return false;
+            QueueValidatedDropDownRequest(request, ref transferred);
+            return ReferenceEquals(_queuedDropDownRequest, request);
+        }
+        finally
+        {
+            if (!transferred)
+            {
+                try { request.Cancel(); }
+                finally { request.Dispose(); }
+            }
+        }
     }
 
     private void ResetFocusedOwnedTypeAhead()
@@ -6542,7 +6567,11 @@ internal sealed class ControlCoordinator : IDisposable
                     IsCurrentKeyboardTarget(spaceTargetAtCheck, attachment) &&
                     (_ownsRoot ? ReferenceEquals(_spaceTarget, spaceTargetAtCheck) : _keyboardFocused && ReferenceEquals(_focusedControl, spaceTargetAtCheck))) &&
             target.IsCollectionActivationAllowed;
-        target.CompleteInputPress(this, identity, activate && ActivationCurrent(), ActivationCurrent);
+        bool activateForDispatch = activate && ActivationCurrent();
+        bool previousPointerClick = _completingPointerClick;
+        _completingPointerClick = owner == InputOwner.Mouse && activateForDispatch;
+        try { target.CompleteInputPress(this, identity, activateForDispatch, ActivationCurrent); }
+        finally { _completingPointerClick = previousPointerClick; }
     }
     internal void CancelInputAndClearHover()
     {

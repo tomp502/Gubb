@@ -2,6 +2,7 @@ using System.Globalization;
 using Gubb.Compilation;
 using Gubb.Controls;
 using Gubb.Drawing;
+using Gubb.Hosting;
 using Gubb.Layout;
 using Gubb.Styling;
 using Gubb.Ui;
@@ -56,6 +57,54 @@ public sealed class EditorPanel : UiElement
 
     public ViewportLabelEditor Editor { get; }
     public NotifyingButton SaveButton { get; }
+}
+
+/// <summary>A library control whose choices are hosted by the window's public anchored-popup API.</summary>
+public sealed class ChoicePicker : UiElement
+{
+    private readonly UiWindow _window;
+    private readonly Button _anchor = new("Colour: Blue");
+    private readonly Label _selection = new() { Text = "Selected: Blue" };
+    private string _selected = "Blue";
+
+    public ChoicePicker(UiWindow window)
+    {
+        _window = window ?? throw new ArgumentNullException(nameof(window));
+        Tag = "section";
+        _anchor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        _anchor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        _selection.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        AddChild(_anchor);
+        AddChild(_selection);
+        _anchor.Click += (_, _) => _window.TryOpenPopup(_anchor, 168, 96, CreatePopupContent);
+    }
+
+    /// <summary>Gets the currently selected colour name.</summary>
+    public string Selected => _selected;
+
+    public event EventHandler? SelectionChanged;
+
+    private UiElement CreatePopupContent(AnchoredPopup popup)
+    {
+        var choices = new UiElement { Tag = "div" };
+        choices.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        foreach (string choice in new[] { "Blue", "Green", "Orange" })
+        {
+            var button = new Button(choice);
+            button.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            button.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+            button.Click += (_, _) => popup.Commit(() =>
+            {
+                if (string.Equals(_selected, choice, StringComparison.Ordinal)) return;
+                _selected = choice;
+                _anchor.Caption = $"Colour: {choice}";
+                _selection.Text = $"Selected: {choice}";
+                SelectionChanged?.Invoke(this, EventArgs.Empty);
+            });
+            choices.AddChild(button);
+        }
+        return choices;
+    }
 }
 
 /// <summary>Registers the derived types for the compiled kinds their base classes already implement.</summary>

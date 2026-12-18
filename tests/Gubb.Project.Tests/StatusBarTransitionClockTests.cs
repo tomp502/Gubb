@@ -26,6 +26,128 @@ namespace Gubb.Project.Tests;
 public sealed class StatusBarTransitionClockTests
 {
     [Test]
+    public void Public_anchored_popup_routes_choice_commits_after_release_and_direct_commit_can_open_successor()
+    {
+        using var fixture = new ManagedWindowFixture(syntheticMeasurement: true);
+        var anchor = new Button("Choose colour");
+        anchor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        anchor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        anchor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        fixture.Root.AddChild(anchor);
+        fixture.Window.Paint();
+        ControlCoordinator controls = fixture.Window.Coordinator!;
+        controls.SetKeyboardFocus(true);
+
+        int commits = 0, factoryCalls = 0;
+        Button? choiceButton = null;
+        AnchoredPopup? firstHandle = null;
+        anchor.Click += (_, _) => Assert.That(fixture.Window.TryOpenPopup(anchor, 168, 96, popup =>
+        {
+            factoryCalls++;
+            firstHandle = popup;
+            var content = new UiElement { Tag = "div" };
+            content.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            choiceButton = new Button("Blue");
+            choiceButton.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            choiceButton.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(168));
+            choiceButton.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(40));
+            choiceButton.Click += (_, _) => popup.Commit(() => commits++);
+            content.AddChild(choiceButton);
+            return content;
+        }), Is.True);
+
+        Assert.That(controls.TryGetDisplayBounds(anchor, out LogicalBounds anchorBounds), Is.True);
+        double anchorX = anchorBounds.X + anchorBounds.Width / 2;
+        double anchorY = anchorBounds.Y + anchorBounds.Height / 2;
+        Assert.That(controls.PointerPressed(anchorX, anchorY), Is.True);
+        controls.PointerReleased(anchorX, anchorY);
+        fixture.Window.CompleteDropDownActivation(pointerReleaseCompleted: true);
+
+        Assert.That(factoryCalls, Is.EqualTo(1));
+        Assert.That(firstHandle!.IsOpen, Is.True);
+        IDropDownPopupSession session = (IDropDownPopupSession)(typeof(UiWindow)
+            .GetField("_popupSession", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(fixture.Window)!);
+        Assert.That(session.Controls!.TryGetDisplayBounds(choiceButton!, out LogicalBounds choiceBounds), Is.True);
+        double choiceX = choiceBounds.X + choiceBounds.Width / 2;
+        double choiceY = choiceBounds.Y + choiceBounds.Height / 2;
+        var left = new MenuPointerButton(MenuPointerButtonKind.Left);
+        Assert.That(fixture.Window.RouteOrdinaryPointerDown(choiceX, choiceY, left), Is.True);
+        Assert.That(commits, Is.Zero, "Commit waits until the choice's Click callback has returned and pointer release is routed.");
+        Assert.That(fixture.Window.RouteOrdinaryPointerUp(choiceX, choiceY, left), Is.True);
+        Assert.That(commits, Is.EqualTo(1));
+        Assert.That(firstHandle.IsOpen, Is.False);
+        Assert.That(controls.CaptureKeyboardFocus().Control, Is.SameAs(anchor));
+
+        AnchoredPopup? directHandle = null, successorHandle = null;
+        Assert.That(fixture.Window.TryOpenPopup(anchor, 120, 72, popup =>
+        {
+            directHandle = popup;
+            return new UiElement();
+        }), Is.True);
+        directHandle!.Commit(() =>
+        {
+            commits++;
+            Assert.That(fixture.Window.TryOpenPopup(anchor, 120, 72, popup =>
+            {
+                successorHandle = popup;
+                return new UiElement();
+            }), Is.True);
+        });
+        Assert.That(commits, Is.EqualTo(2));
+        Assert.That(directHandle.IsOpen, Is.False);
+        directHandle.Commit(() => Assert.Fail("A retired handle must not invoke a selection or close its successor."));
+        Assert.That(successorHandle!.IsOpen, Is.True);
+        Assert.That(fixture.Window.RouteDropDownKey(DropDownKey.Escape, repeat: false, UiKeyModifiers.None), Is.True);
+        Assert.That(successorHandle.IsOpen, Is.False);
+    }
+
+    [Test]
+    public void Public_anchored_popup_refuses_a_parented_factory_result_without_taking_foreign_content()
+    {
+        using var fixture = new ManagedWindowFixture(syntheticMeasurement: true);
+        var anchor = new Button("Open");
+        anchor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        anchor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        anchor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        fixture.Root.AddChild(anchor);
+        var foreignParent = new UiElement();
+        var foreignContent = new UiElement();
+        foreignParent.AddChild(foreignContent);
+        fixture.Window.Paint();
+
+        Assert.That(fixture.Window.TryOpenPopup(anchor, 120, 72, _ => foreignContent), Is.True);
+        Assert.That(fixture.Window.Coordinator!.CaptureKeyboardFocus().Control, Is.SameAs(anchor));
+        Assert.That(typeof(UiWindow).GetField("_popupSession", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(fixture.Window), Is.Null, "An inadmissible factory result retires the request.");
+        Assert.That(foreignContent.Parent, Is.SameAs(foreignParent));
+        Assert.That(foreignContent.IsDisposed, Is.False);
+    }
+
+    [Test]
+    public void Public_anchored_popup_retires_accepted_content_when_the_factory_detaches_its_anchor()
+    {
+        using var fixture = new ManagedWindowFixture(syntheticMeasurement: true);
+        var anchor = new Button("Open");
+        anchor.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        anchor.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        anchor.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(32));
+        fixture.Root.AddChild(anchor);
+        fixture.Window.Paint();
+        Assert.That(fixture.Window.TryFocus(anchor), Is.True);
+        var returned = new UiElement();
+
+        Assert.That(fixture.Window.TryOpenPopup(anchor, 120, 72, _ =>
+        {
+            fixture.Root.RemoveChild(anchor);
+            return returned;
+        }), Is.True, "Admission precedes the content factory; owner changes can still cancel opening.");
+        Assert.That(returned.IsDisposed, Is.True,
+            "A fresh detached tree transfers to Gubb when returned, so a later anchor cancellation retires it.");
+        Assert.That(typeof(UiWindow).GetField("_popupSession", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(fixture.Window), Is.Null);
+    }
+
+    [Test]
     public void TextEditor_font_family_picker_uses_renderer_canonical_names_and_refuses_without_mutating_the_editor()
     {
         var prepared = new List<(string Family, double Size, FontWeight Weight, bool NeedsBold)>();
