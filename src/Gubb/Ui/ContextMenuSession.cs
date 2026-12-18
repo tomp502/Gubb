@@ -30,7 +30,7 @@ internal sealed record MenuOperationContext(ControlCoordinator MainCoordinator, 
 
 internal sealed class ContextMenuSession : IDisposable
 {
-    private readonly record struct MenuMetrics(double RowStride, double ButtonFaceHeight, double PanePadding,
+    private readonly record struct MenuMetrics(double RowStride, double ButtonFaceHeight, PopupInsets PanePadding,
         double PreferredPaneWidth, double ScrollbarWidth, double SeparatorLeftInset, double SeparatorRightInset,
         double SeparatorThickness, double PaneBorderHorizontal, double PaneBorderVertical)
     {
@@ -96,7 +96,7 @@ internal sealed class ContextMenuSession : IDisposable
                     !TryPixels(pane, LayoutProperties.Width, out double preferredPaneWidth) ||
                     !TryPixels(item, LayoutProperties.Height, out double buttonFaceHeight) ||
                     !TryNonNegative(item, LayoutProperties.MarginBottom, out double itemGap) ||
-                    !TryUniformPadding(pane, out double panePadding) ||
+                    !PopupInsets.TryRead(pane, out PopupInsets panePadding) ||
                     !TryPixels(scrollbar, LayoutProperties.Width, out double scrollbarWidth, allowZero: true) ||
                     !TryNonNegative(separator, LayoutProperties.PaddingLeft, out double separatorLeftInset) ||
                     !TryNonNegative(separator, LayoutProperties.PaddingRight, out double separatorRightInset) ||
@@ -105,8 +105,8 @@ internal sealed class ContextMenuSession : IDisposable
                 (double paneBorderHorizontal, double paneBorderVertical) = BlockLayout.BorderExtents(pane);
                 if (!double.IsFinite(rowStride) || rowStride < buttonFaceHeight ||
                     !double.IsFinite(paneBorderHorizontal) || !double.IsFinite(paneBorderVertical) ||
-                    panePadding * 2 + paneBorderHorizontal >= preferredPaneWidth ||
-                    !double.IsFinite(rowStride + panePadding * 2 + paneBorderVertical)) return false;
+                    panePadding.Horizontal + paneBorderHorizontal >= preferredPaneWidth ||
+                    !double.IsFinite(rowStride + panePadding.Vertical + paneBorderVertical)) return false;
                 metrics = new(rowStride, buttonFaceHeight, panePadding, preferredPaneWidth, scrollbarWidth,
                     separatorLeftInset, separatorRightInset, separatorThickness, paneBorderHorizontal, paneBorderVertical);
                 return true;
@@ -128,18 +128,6 @@ internal sealed class ContextMenuSession : IDisposable
             value = 0;
             return element.TryGetEffectiveStyle(property, out EffectiveStyle<double> style) &&
                 (value = style.Value) >= 0 && double.IsFinite(value);
-        }
-
-        private static bool TryUniformPadding(UiElement element, out double value)
-        {
-            value = 0;
-            if (!TryNonNegative(element, LayoutProperties.PaddingTop, out double top) ||
-                !TryNonNegative(element, LayoutProperties.PaddingRight, out double right) ||
-                !TryNonNegative(element, LayoutProperties.PaddingBottom, out double bottom) ||
-                !TryNonNegative(element, LayoutProperties.PaddingLeft, out double left) ||
-                top != right || top != bottom || top != left) return false;
-            value = top;
-            return true;
         }
 
         private static bool HasMetricDiagnostic(UiRoot root, UiElement element, params string[] properties) =>
@@ -985,8 +973,8 @@ internal sealed class ContextMenuSession : IDisposable
     private static bool TryCalculatePaneSize(LogicalBounds content, int actionCount, MenuMetrics metrics, out double width, out double height)
     {
         width = Math.Min(metrics.PreferredPaneWidth, content.Width);
-        height = Math.Min(actionCount * metrics.RowStride + metrics.PanePadding * 2 + metrics.PaneBorderVertical, content.Height);
-        return !(width <= metrics.PaneBorderHorizontal || height < metrics.RowStride + metrics.PanePadding * 2 + metrics.PaneBorderVertical);
+        height = Math.Min(actionCount * metrics.RowStride + metrics.PanePadding.Vertical + metrics.PaneBorderVertical, content.Height);
+        return !(width <= metrics.PaneBorderHorizontal || height < metrics.RowStride + metrics.PanePadding.Vertical + metrics.PaneBorderVertical);
     }
 
     private static void AddPaneRows(UiElement column, Control[] rows, MenuAction[] actions, double innerWidth, MenuMetrics metrics,
@@ -1012,8 +1000,8 @@ internal sealed class ContextMenuSession : IDisposable
             row.LocalStyle.Set(LayoutProperties.MarginRight, 0d);
             row.LocalStyle.Set(LayoutProperties.MarginTop, 0d);
             row.LocalStyle.Set(LayoutProperties.MarginBottom, action.IsSeparator ? 0d : metrics.RowStride - metrics.ButtonFaceHeight);
-            row.LocalStyle.Set(LayoutProperties.PaddingLeft, action.IsSeparator ? metrics.SeparatorLeftInset : Math.Min(metrics.PanePadding, innerWidth / 2));
-            row.LocalStyle.Set(LayoutProperties.PaddingRight, action.IsSeparator ? metrics.SeparatorRightInset : Math.Min(metrics.PanePadding, innerWidth / 2));
+            row.LocalStyle.Set(LayoutProperties.PaddingLeft, action.IsSeparator ? metrics.SeparatorLeftInset : Math.Min(metrics.PanePadding.Left, innerWidth / 2));
+            row.LocalStyle.Set(LayoutProperties.PaddingRight, action.IsSeparator ? metrics.SeparatorRightInset : Math.Min(metrics.PanePadding.Right, innerWidth / 2));
             row.LocalStyle.Set(LayoutProperties.PaddingTop, 0d);
             row.LocalStyle.Set(LayoutProperties.PaddingBottom, 0d);
             row.AddClass(action.IsSeparator ? "menu-separator" : "menu-item");
@@ -1025,20 +1013,20 @@ internal sealed class ContextMenuSession : IDisposable
     private static (ScrollViewport Viewport, UiElement Column, ScrollBar? ScrollBar, double InnerWidth) AddPane(
         UiRoot root, double width, double height, int actionCount, MenuMetrics metrics)
     {
-        bool overflows = actionCount * metrics.RowStride > height - metrics.PanePadding * 2 - metrics.PaneBorderVertical;
-        (double horizontalPadding, double innerWidth, double scrollbarWidth) = CalculatePaneWidths(width, overflows, metrics);
+        bool overflows = actionCount * metrics.RowStride > height - metrics.PanePadding.Vertical - metrics.PaneBorderVertical;
+        (PopupInsets padding, double innerWidth, double scrollbarWidth) = CalculatePaneWidths(width, overflows, metrics);
         var viewport = new ScrollViewport();
         var column = new UiElement();
         ScrollBar? scrollBar = overflows && scrollbarWidth > 0 ? new ScrollBar(viewport) : null;
         viewport.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
-        viewport.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(height - metrics.PanePadding * 2 - metrics.PaneBorderVertical));
+        viewport.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(height - metrics.PanePadding.Vertical - metrics.PaneBorderVertical));
         viewport.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
         column.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         if (scrollBar is not null)
         {
             scrollBar.AddClass("gubb-popup-scrollbar");
             scrollBar.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(scrollbarWidth));
-            scrollBar.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(height - metrics.PanePadding * 2 - metrics.PaneBorderVertical));
+            scrollBar.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(height - metrics.PanePadding.Vertical - metrics.PaneBorderVertical));
         }
         var grid = new UiElement();
         grid.AddClass("gubb-context-menu-pane");
@@ -1046,10 +1034,10 @@ internal sealed class ContextMenuSession : IDisposable
         grid.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(width));
         grid.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(height));
         grid.LocalStyle.Set(LayoutProperties.BoxSizing, LayoutBoxSizing.BorderBox);
-        grid.LocalStyle.Set(LayoutProperties.PaddingLeft, horizontalPadding);
-        grid.LocalStyle.Set(LayoutProperties.PaddingRight, horizontalPadding);
-        grid.LocalStyle.Set(LayoutProperties.PaddingTop, metrics.PanePadding);
-        grid.LocalStyle.Set(LayoutProperties.PaddingBottom, metrics.PanePadding);
+        grid.LocalStyle.Set(LayoutProperties.PaddingLeft, padding.Left);
+        grid.LocalStyle.Set(LayoutProperties.PaddingRight, padding.Right);
+        grid.LocalStyle.Set(LayoutProperties.PaddingTop, padding.Top);
+        grid.LocalStyle.Set(LayoutProperties.PaddingBottom, padding.Bottom);
         grid.LocalStyle.Set(LayoutProperties.GridTemplateColumns, scrollBar is null
             ? new GridTrackList(GridTrack.Pixels(innerWidth))
             : new GridTrackList(GridTrack.Pixels(innerWidth), GridTrack.Pixels(scrollbarWidth)));
@@ -1060,17 +1048,17 @@ internal sealed class ContextMenuSession : IDisposable
         return (viewport, column, scrollBar, innerWidth);
     }
 
-    private static (double HorizontalPadding, double InnerWidth, double ScrollbarWidth) CalculatePaneWidths(double width, bool reserveScrollbar, MenuMetrics metrics)
+    private static (PopupInsets Padding, double InnerWidth, double ScrollbarWidth) CalculatePaneWidths(double width, bool reserveScrollbar, MenuMetrics metrics)
     {
         double contentWidth = Math.Max(0, width - metrics.PaneBorderHorizontal);
         double minimumViewportWidth = Math.Min(1, contentWidth);
-        double horizontalPadding = Math.Min(metrics.PanePadding, Math.Max(0, (contentWidth - minimumViewportWidth) / 2));
-        if (!reserveScrollbar) return (horizontalPadding, Math.Max(minimumViewportWidth, contentWidth - horizontalPadding * 2), 0);
+        PopupInsets padding = metrics.PanePadding.FitWidth(Math.Max(0, contentWidth - minimumViewportWidth));
+        if (!reserveScrollbar) return (padding, Math.Max(minimumViewportWidth, contentWidth - padding.Horizontal), 0);
         double preferredScrollbarWidth = metrics.ScrollbarWidth;
-        double innerWidth = Math.Max(minimumViewportWidth, contentWidth - horizontalPadding * 2 - Math.Min(preferredScrollbarWidth,
-            Math.Max(0, contentWidth - horizontalPadding * 2 - minimumViewportWidth)));
-        double scrollbarWidth = Math.Max(0, contentWidth - horizontalPadding * 2 - innerWidth);
-        return (horizontalPadding, innerWidth, scrollbarWidth);
+        double innerWidth = Math.Max(minimumViewportWidth, contentWidth - padding.Horizontal - Math.Min(preferredScrollbarWidth,
+            Math.Max(0, contentWidth - padding.Horizontal - minimumViewportWidth)));
+        double scrollbarWidth = Math.Max(0, contentWidth - padding.Horizontal - innerWidth);
+        return (padding, innerWidth, scrollbarWidth);
     }
 
     private bool OpenSubmenu(int index, MenuHostFacts facts)

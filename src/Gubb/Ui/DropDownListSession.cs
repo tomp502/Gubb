@@ -29,7 +29,7 @@ internal sealed class DropDownListSession : IDisposable
         LogicalBounds PopupBounds);
 
     private static long _testingPopupGeneration;
-    private readonly record struct PopupMetrics(double PanePadding, double ScrollbarWidth,
+    private readonly record struct PopupMetrics(PopupInsets PanePadding, double ScrollbarWidth,
         double PaneBorderHorizontal, double PaneBorderVertical, double MinimumRowHeight, double ExplicitRowHeight, double PaddingLeft, double PaddingRight,
         double PaddingTop, double PaddingBottom, string? FontFamily, double FontSize, FontWeight FontWeight)
     {
@@ -79,7 +79,7 @@ internal sealed class DropDownListSession : IDisposable
                     HasMetricDiagnostic(root, scrollbar, "width") ||
                     HasMetricDiagnostic(root, row, "min-height", "height", "padding", "padding-top", "padding-right",
                         "padding-bottom", "padding-left", "font", "font-family", "font-size", "font-weight") ||
-                    !TryUniformPadding(pane, out double panePadding) ||
+                    !PopupInsets.TryRead(pane, out PopupInsets panePadding) ||
                     HasMetricDiagnostic(root, pane, "border", "border-width", "border-left-width", "border-right-width", "border-top-width", "border-bottom-width") ||
                     !TryPixels(scrollbar, LayoutProperties.Width, out double scrollbarWidth, allowZero: true) ||
                     !TryPixelsOrAuto(row, LayoutProperties.MinHeight, out double minimumRowHeight) ||
@@ -131,18 +131,6 @@ internal sealed class DropDownListSession : IDisposable
             value = 0;
             return element.TryGetEffectiveStyle(property, out EffectiveStyle<double> style) &&
                 (value = style.Value) >= 0 && double.IsFinite(value);
-        }
-
-        private static bool TryUniformPadding(UiElement element, out double value)
-        {
-            value = 0;
-            if (!TryNonNegative(element, LayoutProperties.PaddingTop, out double top) ||
-                !TryNonNegative(element, LayoutProperties.PaddingRight, out double right) ||
-                !TryNonNegative(element, LayoutProperties.PaddingBottom, out double bottom) ||
-                !TryNonNegative(element, LayoutProperties.PaddingLeft, out double left) ||
-                top != right || top != bottom || top != left) return false;
-            value = top;
-            return true;
         }
 
         private static bool HasMetricDiagnostic(UiRoot root, UiElement element, params string[] properties) =>
@@ -908,23 +896,23 @@ internal sealed class DropDownListSession : IDisposable
         double width = _measureText is null
             ? Math.Max(ownerBounds.Width, 160)
             : Math.Max(ownerBounds.Width, maxTextWidth + popup.PaddingLeft + popup.PaddingRight +
-                popup.ScrollbarWidth + popup.PanePadding * 2 + popup.PaneBorderHorizontal);
+                popup.ScrollbarWidth + popup.PanePadding.Horizontal + popup.PaneBorderHorizontal);
         width = Math.Min(contentWidth, width);
         double paneContentWidth = Math.Max(0, width - popup.PaneBorderHorizontal);
         double minimumViewportWidth = Math.Min(1, paneContentWidth);
-        double horizontalPadding = Math.Min(popup.PanePadding, Math.Max(0, (paneContentWidth - minimumViewportWidth) / 2));
-        double innerWidth = Math.Max(minimumViewportWidth, paneContentWidth - horizontalPadding * 2 - Math.Min(popup.ScrollbarWidth,
-            Math.Max(0, paneContentWidth - horizontalPadding * 2 - minimumViewportWidth)));
-        double scrollBarWidth = Math.Max(0, paneContentWidth - horizontalPadding * 2 - innerWidth);
+        PopupInsets panePadding = popup.PanePadding.FitWidth(Math.Max(0, paneContentWidth - minimumViewportWidth));
+        double innerWidth = Math.Max(minimumViewportWidth, paneContentWidth - panePadding.Horizontal - Math.Min(popup.ScrollbarWidth,
+            Math.Max(0, paneContentWidth - panePadding.Horizontal - minimumViewportWidth)));
+        double scrollBarWidth = Math.Max(0, paneContentWidth - panePadding.Horizontal - innerWidth);
         double availableBelow = Math.Max(0, context.ContentBounds.Bottom - Math.Max(ownerBounds.Bottom, ownerBounds.Y));
         double availableAbove = Math.Max(0, Math.Min(ownerBounds.Y, context.ContentBounds.Bottom) - context.ContentBounds.Y);
-        double preferredHeight = totalRows + popup.PanePadding * 2 + popup.PaneBorderVertical;
+        double preferredHeight = totalRows + popup.PanePadding.Vertical + popup.PaneBorderVertical;
         double below = Math.Min(preferredHeight, availableBelow);
         double above = Math.Min(preferredHeight, availableAbove);
         bool placeAbove = preferredHeight > below && above > below;
         double available = placeAbove ? availableAbove : availableBelow;
         double height = Math.Min(preferredHeight, available);
-        if (height < rowHeight + popup.PanePadding * 2 + popup.PaneBorderVertical || width <= popup.PaneBorderHorizontal) return false;
+        if (height < rowHeight + popup.PanePadding.Vertical + popup.PaneBorderVertical || width <= popup.PaneBorderHorizontal) return false;
         double left = Math.Clamp(ownerBounds.X, context.ContentBounds.X, context.ContentBounds.Right - width);
         double top = placeAbove ? ownerBounds.Y - height : ownerBounds.Bottom;
         top = Math.Clamp(top, context.ContentBounds.Y, context.ContentBounds.Bottom - height);
@@ -941,11 +929,11 @@ internal sealed class DropDownListSession : IDisposable
         _scrollBar = new ScrollBar(_viewport);
         _scrollBar.AddClass("gubb-popup-scrollbar");
         _viewport.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
-        _viewport.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(height - popup.PanePadding * 2 - popup.PaneBorderVertical));
+        _viewport.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(height - popup.PanePadding.Vertical - popup.PaneBorderVertical));
         _viewport.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
         _column.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         _scrollBar.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(scrollBarWidth));
-        _scrollBar.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(height - popup.PanePadding * 2 - popup.PaneBorderVertical));
+        _scrollBar.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(height - popup.PanePadding.Vertical - popup.PaneBorderVertical));
         _root.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
         var grid = new UiElement();
         grid.AddClass("gubb-dropdown-pane");
@@ -953,10 +941,10 @@ internal sealed class DropDownListSession : IDisposable
         grid.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(width));
         grid.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(height));
         grid.LocalStyle.Set(LayoutProperties.BoxSizing, LayoutBoxSizing.BorderBox);
-        grid.LocalStyle.Set(LayoutProperties.PaddingLeft, horizontalPadding);
-        grid.LocalStyle.Set(LayoutProperties.PaddingRight, horizontalPadding);
-        grid.LocalStyle.Set(LayoutProperties.PaddingTop, popup.PanePadding);
-        grid.LocalStyle.Set(LayoutProperties.PaddingBottom, popup.PanePadding);
+        grid.LocalStyle.Set(LayoutProperties.PaddingLeft, panePadding.Left);
+        grid.LocalStyle.Set(LayoutProperties.PaddingRight, panePadding.Right);
+        grid.LocalStyle.Set(LayoutProperties.PaddingTop, panePadding.Top);
+        grid.LocalStyle.Set(LayoutProperties.PaddingBottom, panePadding.Bottom);
         grid.LocalStyle.Set(LayoutProperties.GridTemplateColumns, new GridTrackList(
             GridTrack.Pixels(innerWidth), GridTrack.Pixels(scrollBarWidth)));
         _root.AddChild(grid);
