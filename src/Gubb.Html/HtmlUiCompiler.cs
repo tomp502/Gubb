@@ -976,6 +976,13 @@ public static class HtmlUiCompiler
             bool isStatusBar = HasExplicitKind("statusbar", out var statusBarAttribute);
             bool isNumericUpDown = HasExplicitKind("numericupdown", out var numericUpDownAttribute);
             bool isRating = HasExplicitKind("rating", out var ratingAttribute);
+            bool isRangeSlider = HasExplicitKind("rangeslider", out var rangeSliderAttribute);
+            if (isRangeSlider && (tag != "div" || rangeSliderAttribute!.Value != "true"))
+                Fail(rangeSliderAttribute!.Offset, "data-gubb-rangeslider is supported only on div elements and must be exactly \"true\".");
+            if (isRangeSlider && (depth == 0 || tabViewPage || e.Attributes.ContainsKey("data-gubb-instance")))
+                Fail(rangeSliderAttribute!.Offset, "A RangeSlider must be a nested div outside a UiInstance or direct TabView page.");
+            if (isRangeSlider && string.IsNullOrWhiteSpace(GetNullable(e, "id")))
+                Fail(e.Attributes.GetValueOrDefault("id")?.Offset ?? rangeSliderAttribute!.Offset, "A RangeSlider requires a non-blank id.");
             bool hasGroupBoxMarker = HasExplicitKind("groupbox", out var groupBoxAttribute);
             bool isFileBrowser = HasExplicitKind("filebrowser", out var fileBrowserAttribute);
             bool isComponent = HasExplicitKind("component", out var componentAttribute);
@@ -1367,6 +1374,8 @@ public static class HtmlUiCompiler
                 allowed = allowed.Concat(e.Attributes.Keys.Where(name => name.StartsWith("data-gubb-param-", StringComparison.Ordinal))).ToArray();
             if (isRating)
                 allowed = ["id", "class", "style", "data-gubb-rating", "data-gubb-value", "data-gubb-maximum", "data-gubb-is-enabled", "data-gubb-is-tab-stop", "autofocus"];
+            if (isRangeSlider)
+                allowed = ["id", "class", "style", "data-gubb-rangeslider", "data-gubb-minimum", "data-gubb-maximum", "data-gubb-lower-value", "data-gubb-upper-value", "data-gubb-is-enabled", "data-gubb-is-tab-stop", "data-gubb-on-selection-changed"];
             if (checkboxInput)
                 allowed = allowed.Concat(["data-gubb-three-state", "data-gubb-indeterminate", "data-gubb-appearance"]).ToArray();
             if (tag == "textarea") allowed = allowed.Concat(["data-gubb-on-text-changed", "data-gubb-highlight", "data-gubb-highlight-palette"]).ToArray();
@@ -1621,6 +1630,29 @@ public static class HtmlUiCompiler
                     rangeValue = GetRangeInputDefaultValue(rangeMinimum, rangeMaximum);
                 }
             }
+            int rangeSliderMinimum = 0, rangeSliderMaximum = 100, rangeSliderLower = 0, rangeSliderUpper = 100;
+            if (isRangeSlider)
+            {
+                int ReadRangeValue(string name, int fallback)
+                {
+                    if (!e.Attributes.TryGetValue(name, out var attribute)) return fallback;
+                    if (!int.TryParse(attribute.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value))
+                        Fail(attribute.Offset, $"{name} must be an integral Int32 value.");
+                    return value;
+                }
+                rangeSliderMinimum = ReadRangeValue("data-gubb-minimum", 0);
+                rangeSliderMaximum = ReadRangeValue("data-gubb-maximum", 100);
+                rangeSliderLower = ReadRangeValue("data-gubb-lower-value", rangeSliderMinimum);
+                rangeSliderUpper = ReadRangeValue("data-gubb-upper-value", rangeSliderMaximum);
+                if (rangeSliderMinimum > rangeSliderMaximum)
+                    Fail(e.Attributes.GetValueOrDefault("data-gubb-maximum")?.Offset ?? rangeSliderAttribute!.Offset,
+                        "RangeSlider minimum must not exceed maximum.");
+                if (rangeSliderLower > rangeSliderUpper)
+                    Fail(e.Attributes.GetValueOrDefault("data-gubb-upper-value")?.Offset ?? e.Offset,
+                        "RangeSlider lower value must not exceed upper value.");
+                rangeSliderLower = Math.Clamp(rangeSliderLower, rangeSliderMinimum, rangeSliderMaximum);
+                rangeSliderUpper = Math.Clamp(rangeSliderUpper, rangeSliderMinimum, rangeSliderMaximum);
+            }
             int progressValue = 0;
             if (tag == "progress")
             {
@@ -1709,6 +1741,8 @@ public static class HtmlUiCompiler
             if (tag == "progress" && !classes.Contains("gubb-progress", StringComparer.Ordinal)) classes.Add("gubb-progress");
             if (rangeInput && !classes.Contains("gubb-slider", StringComparer.Ordinal)) classes.Add("gubb-slider");
             if (isRating && !classes.Contains("gubb-rating", StringComparer.Ordinal)) classes.Add("gubb-rating");
+            if (isRangeSlider && !classes.Contains("gubb-slider", StringComparer.Ordinal)) classes.Add("gubb-slider");
+            if (isRangeSlider && !classes.Contains("gubb-range-slider", StringComparer.Ordinal)) classes.Add("gubb-range-slider");
             if (isScrollBar && !classes.Contains("gubb-scrollbar", StringComparer.Ordinal)) classes.Add("gubb-scrollbar");
             if (classes.Any(token => token.Any(char.IsWhiteSpace))) Fail(e.Attributes["class"].Offset, "Class tokens cannot contain whitespace other than ASCII HTML separators.");
             int index = nodes.Count;
@@ -1889,6 +1923,17 @@ public static class HtmlUiCompiler
                 if (ratingIsEnabled is bool enabled) properties.Add(new("is-enabled", CompiledValue.From(enabled)));
                 if (ratingIsTabStop is bool tabStop) properties.Add(new("is-tab-stop", CompiledValue.From(tabStop)));
             }
+            if (isRangeSlider)
+            {
+                properties.Add(new("minimum", CompiledValue.From((double)rangeSliderMinimum)));
+                properties.Add(new("maximum", CompiledValue.From((double)rangeSliderMaximum)));
+                properties.Add(new("lower-value", CompiledValue.From((double)rangeSliderLower)));
+                properties.Add(new("upper-value", CompiledValue.From((double)rangeSliderUpper)));
+                if (ParseBooleanAttribute(e, "data-gubb-is-enabled") is bool enabled)
+                    properties.Add(new("is-enabled", CompiledValue.From(enabled)));
+                if (ParseBooleanAttribute(e, "data-gubb-is-tab-stop") is bool tabStop)
+                    properties.Add(new("is-tab-stop", CompiledValue.From(tabStop)));
+            }
             if (tag == "input" && !rangeInput && !buttonInput && !checkboxInput && !radioInput)
             {
                 string input = Get(e, "value", "");
@@ -1943,6 +1988,13 @@ public static class HtmlUiCompiler
                 events.Add(new("ValueChanged", numericValueChangedAttribute.Value));
                 eventOffsets?.Add(numericValueChangedAttribute.Offset);
             }
+            if (isRangeSlider && e.Attributes.TryGetValue("data-gubb-on-selection-changed", out var rangeSelectionChangedAttribute))
+            {
+                if (string.IsNullOrWhiteSpace(rangeSelectionChangedAttribute.Value))
+                    Fail(rangeSelectionChangedAttribute.Offset, "data-gubb-on-selection-changed requires a non-blank handler key.");
+                events.Add(new("SelectionChanged", rangeSelectionChangedAttribute.Value));
+                eventOffsets?.Add(rangeSelectionChangedAttribute.Offset);
+            }
             if (isComboBox && e.Attributes.TryGetValue("data-gubb-on-value-changed", out var comboBoxValueChangedAttribute))
             {
                 if (string.IsNullOrWhiteSpace(comboBoxValueChangedAttribute.Value))
@@ -1996,6 +2048,14 @@ public static class HtmlUiCompiler
                     }
                     else if (part is Element child)
                         Fail(child.Offset, "A FileBrowser cannot contain authored child elements.");
+                }
+            }
+            else if (isRangeSlider)
+            {
+                foreach (object part in e.Content)
+                {
+                    if (part is TextPart text && IsHtmlWhitespaceOnly(text.Value)) continue;
+                    Fail(part is Element child ? child.Offset : e.Offset, "A RangeSlider cannot contain content.");
                 }
             }
             else if (isListBox)
@@ -2738,6 +2798,7 @@ public static class HtmlUiCompiler
                 "data-gubb-togglebutton" => "togglebutton",
                 "data-gubb-splitcontainer" => "splitcontainer",
                 "data-gubb-tabview" => "tabview",
+                "data-gubb-rangeslider" => "rangeslider",
                 _ => ""
             };
             return kind.Length != 0;

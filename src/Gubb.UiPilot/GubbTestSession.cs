@@ -1632,6 +1632,13 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
                 value.Value.Value >= value.Minimum.Value && value.Value.Value <= value.Maximum.Value &&
                 value.EditorFocused is null &&
                 value.DecimalValue is null && value.DecimalMinimum is null && value.DecimalMaximum is null && value.Increment is null &&
+                HasNoListValue(value),
+            "RangeSlider" => value.IsChecked is null && value.Value is null && value.Minimum.HasValue &&
+                value.Maximum.HasValue && value.Minimum.Value <= value.Maximum.Value &&
+                value.LowerValue.HasValue && value.UpperValue.HasValue &&
+                value.Minimum.Value <= value.LowerValue.Value && value.LowerValue.Value <= value.UpperValue.Value &&
+                value.UpperValue.Value <= value.Maximum.Value && value.EditorFocused is null &&
+                value.DecimalValue is null && value.DecimalMinimum is null && value.DecimalMaximum is null && value.Increment is null &&
                 HasNoDomainValue(value),
             "Rating" => value.IsChecked is null && value.Value is >= 0 && value.Minimum == 0 &&
                 value.Maximum is > 0 && value.Value.Value <= value.Maximum.Value && value.EditorFocused is null &&
@@ -1672,11 +1679,16 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
             SelectedItemLength = value.SelectedItemLength,
             SelectedItemOmitted = value.SelectedItemOmitted,
             ContentRevision = value.ContentRevision,
-            IsIndeterminate = value.IsIndeterminate
+            IsIndeterminate = value.IsIndeterminate,
+            LowerValue = value.LowerValue,
+            UpperValue = value.UpperValue
         };
     }
 
-    private static bool HasNoDomainValue(TestingControlValue value) => value.SelectedIndex is null &&
+    private static bool HasNoDomainValue(TestingControlValue value) => HasNoListValue(value) &&
+        value.LowerValue is null && value.UpperValue is null;
+
+    private static bool HasNoListValue(TestingControlValue value) => value.SelectedIndex is null &&
         value.ItemCount is null && value.SelectedItem is null && value.SelectedItemLength is null &&
         value.SelectedItemOmitted is null && value.ContentRevision is null;
 

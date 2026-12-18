@@ -485,6 +485,7 @@ internal sealed class CombinedThemesFormSample : IDisposable
         ScrollPanel ScrollPanel, ScrollPanel DemoScroll, Expander Expander, Dictionary<string, UiElement> Pages)
         PrepareAuthoredControls(CompiledUiDescription description)
     {
+        UiInstance? galleryInstance = null;
         var handlers = new Dictionary<string, EventHandler>(StringComparer.Ordinal)
         {
             ["open-dialog"] = (_, _) =>
@@ -501,7 +502,13 @@ internal sealed class CombinedThemesFormSample : IDisposable
                 _disableScroll.Caption = enabled ? "Disable scrollbar" : "Enable scrollbar";
                 SetStatus(enabled ? "ScrollPanel enabled." : "ScrollPanel disabled by the application.");
             },
-            ["gallery-link"] = (_, _) => SetStatus("Gallery LinkLabel activated.")
+            ["gallery-link"] = (_, _) => SetStatus("Gallery LinkLabel activated."),
+            ["range-slider-readout"] = (_, args) =>
+            {
+                if (args is RangeSliderSelectionChangedEventArgs selection &&
+                    galleryInstance?.Find<Label>("gallery-range-slider-readout") is { } readout)
+                    readout.Text = $"{selection.LowerValue}–{selection.UpperValue}";
+            }
         };
         var preparedDescription = new CompiledUiDescription(description.Nodes, [], description.RootNodeIndex);
         PreparedUi? prepared = null;
@@ -509,6 +516,7 @@ internal sealed class CombinedThemesFormSample : IDisposable
         {
             prepared = CompiledUiLoader.PrepareForRoot(Root, preparedDescription, handlers);
             UiInstance instance = prepared.Instance;
+            galleryInstance = instance;
             ToolBar toolbar = Required<ToolBar>(instance, "combined-toolbar");
             ScrollPanel scrollPanel = Required<ScrollPanel>(instance, "combined-scroll-panel");
             _ = Required<UiElement>(instance, "combined-preview");

@@ -1986,6 +1986,7 @@ internal sealed class ControlCoordinator : IDisposable
     }
 
     internal bool HasSliderFocus => _keyboardFocused && _focusedControl is Slider slider && IsFocusedCurrent(slider);
+    internal bool IsFocusedControlForOwner(Control control) => _keyboardFocused && ReferenceEquals(_focusedControl, control) && IsFocusedCurrent(control);
     internal bool RouteFocusedRangeKey(RangeControlKey key, bool isRepeat, bool shift, bool control, bool alt, bool super)
     {
         VerifyOwnerThread();

@@ -332,6 +332,14 @@ public static class CompiledUiLoader
                     (int minimum, int maximum) = CompiledUiCodec.ReadSliderBounds(definition);
                     slider.SetRange(minimum, maximum);
                 }
+                if (definition.Kind == "rangeslider" && registry.Kinds["rangeslider"].BuiltInRangeSlider)
+                {
+                    if (element is not RangeSlider rangeSlider)
+                        throw new InvalidDataException("A range slider requires a RangeSlider control.");
+                    (int minimum, int maximum, int lower, int upper) = CompiledUiCodec.ReadRangeSliderSelection(definition);
+                    rangeSlider.SetRange(minimum, maximum);
+                    rangeSlider.SetSelection(lower, upper);
+                }
                 List<object>? expectedInline = CapturesInlineDeclarations(definition.Kind) ? [] : null;
                 string? authoredHighlightLanguage = null;
                 string? authoredHighlightPalette = null;
@@ -339,6 +347,8 @@ public static class CompiledUiLoader
                 {
                     if ((definition.Kind is "listview" or "listbox") && property.Key == "model") continue;
                     if (definition.Kind == "slider" && registry.Kinds["slider"].BuiltInSlider && (property.Key is "minimum" or "maximum")) continue;
+                    if (definition.Kind == "rangeslider" && registry.Kinds["rangeslider"].BuiltInRangeSlider &&
+                        property.Key is "minimum" or "maximum" or "lower-value" or "upper-value") continue;
                     if (definition.Kind == "textarea" && registry.Kinds[definition.Kind].BuiltInTextEditor)
                     {
                         if (property.Key == "highlight-language") { authoredHighlightLanguage = (string)property.Value.Value!; continue; }

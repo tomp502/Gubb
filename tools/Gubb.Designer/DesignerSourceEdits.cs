@@ -200,6 +200,34 @@ internal static partial class DesignerSourceEdits
         return SetAttribute(source, element, valueAttributeName, value.ToString(CultureInfo.InvariantCulture));
     }
 
+    internal static string SetRangeSliderSelection(string source, CompiledUiDescription model, int index, int lower, int upper)
+    {
+        if (lower > upper) throw new ArgumentOutOfRangeException(nameof(lower), "The lower value cannot exceed the upper value.");
+        var (node, element) = GetNode(Parse(source), model, index);
+        if (node.Kind != "rangeslider" || element.Name != "div" ||
+            !element.Attributes.TryGetValue("data-gubb-rangeslider", out var marker) || marker.Value != "true")
+            throw Unsupported("RangeSlider edits require the original marked div.");
+        (int minimum, int maximum, int compiledLower, int compiledUpper) = CompiledUiCodec.ReadRangeSliderSelection(node);
+        if (lower < minimum || upper > maximum)
+            throw Unsupported("The RangeSlider ends must remain within the authored bounds.");
+        if (minimum != ReadAuthored("data-gubb-minimum", 0) || maximum != ReadAuthored("data-gubb-maximum", 100) ||
+            compiledLower != ReadAuthored("data-gubb-lower-value", minimum) ||
+            compiledUpper != ReadAuthored("data-gubb-upper-value", maximum))
+            throw Unsupported("The authored RangeSlider bounds or values no longer match the compiled node.");
+        source = SetAttribute(source, element, "data-gubb-lower-value", lower.ToString(CultureInfo.InvariantCulture));
+        // Reparse after changing the first attribute so the second edit uses current source offsets.
+        element = GetNode(Parse(source), model, index).Element;
+        return SetAttribute(source, element, "data-gubb-upper-value", upper.ToString(CultureInfo.InvariantCulture));
+
+        int ReadAuthored(string name, int fallback)
+        {
+            if (!element.Attributes.TryGetValue(name, out var attribute)) return fallback;
+            if (!int.TryParse(attribute.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value))
+                throw Unsupported($"The authored RangeSlider {name} is not an invariant Int32 value.");
+            return value;
+        }
+    }
+
     internal static string SetInputBooleanAttribute(string source, CompiledUiDescription model, int index, string name, bool enabled)
     {
         ArgumentNullException.ThrowIfNull(name);
