@@ -26,10 +26,10 @@ internal static class DesignerStartupRecoveryCase
         string htmlPath = Path.Combine(root, "startup.html");
         string cssPath = Path.Combine(root, "startup.css");
         byte[] originalHtml = mode == "html"
-            ? "<div"u8.ToArray()
+            ? "<div></div"u8.ToArray()
             : "<!doctype html><html><head><link rel=\"stylesheet\" href=\"startup.css\"></head><body><div class=\"sample\">Ready</div></body></html>\n"u8.ToArray();
         byte[] originalCss = ".sample{"u8.ToArray();
-        string expectedHtml = "<div>";
+        string expectedHtml = "<div></div>";
 
         try
         {
@@ -44,11 +44,16 @@ internal static class DesignerStartupRecoveryCase
                 {
                     editor = window.ById("designer-source");
                     diskBaseline = originalHtml;
-                    await RequireTextAsync(editor, "<div", caseToken);
+                    await RequireTextAsync(editor, "<div></div", caseToken);
                     await RequireFailedOpenStatusAsync(window.ById("designer-status"), caseToken);
                 }
                 else
                 {
+                    await window.ById("designer-files-tab").ClickAsync(caseToken);
+                    string rootName = Path.GetFileName(Path.TrimEndingDirectorySeparator(root));
+                    GubbTestTreeViewLeafLocator leaf = await window.ReadTreeViewLeafLocatorAsync(
+                        "designer-form-files-tree", [rootName, "Stylesheets", "startup.css · linked"], caseToken);
+                    await window.ClickTreeViewLeafAsync("designer-form-files-tree", leaf, caseToken);
                     editor = window.ById("designer-private-linked-css-source");
                     diskBaseline = originalCss;
                     await RequireTextAsync(editor, ".sample{", caseToken);
@@ -72,6 +77,10 @@ internal static class DesignerStartupRecoveryCase
                     await RequireConflictStatusAsync(window.ById("designer-status"), caseToken);
                     await RequireTextAsync(editor, repairedText, caseToken);
                     RequireBytes(htmlPath, external, "A conflicted startup-recovery Save replaced external HTML bytes.");
+                    await File.WriteAllBytesAsync(htmlPath, originalHtml, caseToken);
+                    await window.ById("designer-save").ClickAsync(caseToken);
+                    await RequireSavedStatusAsync(window.ById("designer-status"), caseToken);
+                    RequireBytes(htmlPath, "<div></div>"u8.ToArray(), "Saving the repaired HTML did not write the corrected source.");
                 }
                 else
                 {
@@ -104,7 +113,11 @@ internal static class DesignerStartupRecoveryCase
     private static async Task RequireFailedOpenStatusAsync(GubbTestElement status, CancellationToken token)
     {
         GubbTestElementObservation observation = await status.ObserveForCaseAsync(token);
-        if (observation.Kind != "Label" || observation.Text is null || observation.Text.StartsWith("Saved |", StringComparison.Ordinal))
+        if (observation.Kind != "Label" || observation.Text is not { } text ||
+            !(text.Contains("unapplied", StringComparison.OrdinalIgnoreCase) ||
+              text.Contains("error", StringComparison.OrdinalIgnoreCase) ||
+              text.Contains("failed", StringComparison.OrdinalIgnoreCase) ||
+              text.Contains("invalid", StringComparison.OrdinalIgnoreCase)))
             throw new InvalidOperationException("Designer did not report the invalid startup source as an open failure.");
     }
 
@@ -128,6 +141,13 @@ internal static class DesignerStartupRecoveryCase
         GubbTestElementObservation observation = await status.ObserveForCaseAsync(token);
         if (observation.Kind != "Label" || observation.Text is not { } text || !text.StartsWith("Saved |", StringComparison.Ordinal))
             throw new InvalidOperationException("Designer did not save the recovered linked stylesheet.");
+    }
+
+    private static async Task RequireSavedStatusAsync(GubbTestElement status, CancellationToken token)
+    {
+        GubbTestElementObservation observation = await status.ObserveForCaseAsync(token);
+        if (observation.Kind != "Label" || observation.Text is not { } text || !text.StartsWith("Saved |", StringComparison.Ordinal))
+            throw new InvalidOperationException("Designer did not save the repaired startup HTML.");
     }
 
     private static void RequireBytes(string path, byte[] expected, string message)
