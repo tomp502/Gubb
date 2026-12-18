@@ -723,8 +723,8 @@ public sealed partial class UiWindow
                 return new TestingObservation("unsupported", window, observedElement,
                     Detail: $"Control '{request.Id}' has kind '{observedElement.Kind}'; TextEditor scroll observation supports TextEditor only.")
                     { Wayland = wayland };
-            if (!coordinator.TryGetDisplayPlacement(editor, out LogicalBounds editorBounds,
-                    out LogicalBounds editorClip, completedLayoutOnly: true) || editor.AccessibilityGeometry is not { } editorGeometry)
+            if (!coordinator.TryGetCompletedInputPlacement(editor, out _, out LogicalBounds editorBounds,
+                    out LogicalBounds editorClip) || editor.AccessibilityGeometry is not { } editorGeometry)
                 return new TestingObservation("not-ready", window, observedElement);
             TextEditorScrollBarMetrics scrollBarMetrics = editor.ScrollBarMetrics;
             LogicalBounds viewportBounds = editor.GetTextBounds(editorBounds, scrollBarMetrics);
@@ -733,14 +733,11 @@ public sealed partial class UiWindow
                 !double.IsFinite(viewportBounds.Width) || !double.IsFinite(viewportBounds.Height) ||
                 viewportBounds.Width <= 0 || viewportBounds.Height <= 0 || viewportClip.Width <= 0 || viewportClip.Height <= 0)
                 return new TestingObservation("not-ready", window, observedElement);
-            TextEditorScrollBarLayout verticalLayout = TextEditorDrawing.GetVerticalScrollBarLayout(
-                editorBounds, editor.ShowVerticalScrollBar, editor.HorizontalScrollBarGutterEnabled,
-                editor.Text.Length != 0, editorGeometry.ContentHeight, scrollBarMetrics);
-            TextEditorScrollBarLayout horizontalLayout = TextEditorDrawing.GetHorizontalScrollBarLayout(
-                editorBounds, editor.HorizontalScrollBarGutterEnabled, editor.ShowVerticalScrollBar,
-                editor.Text.Length != 0, editorGeometry.ContentWidth, scrollBarMetrics);
-            bool verticalVisible = verticalLayout.IsVisible;
-            bool horizontalVisible = horizontalLayout.IsVisible;
+            LogicalBounds effectiveEditorClip = editorClip.Intersect(viewport);
+            bool verticalVisible = editor.TryGetScrollBarGeometry(ScrollBarOrientation.Vertical,
+                editorBounds, effectiveEditorClip, out TextEditor.ScrollBarGeometry verticalGeometry);
+            bool horizontalVisible = editor.TryGetScrollBarGeometry(ScrollBarOrientation.Horizontal,
+                editorBounds, effectiveEditorClip, out TextEditor.ScrollBarGeometry horizontalGeometry);
             TestingGeometry? Geometry(LogicalBounds bounds)
             {
                 LogicalBounds clip = bounds.Intersect(editorClip).Intersect(viewport);
@@ -764,15 +761,16 @@ public sealed partial class UiWindow
                     VerticalBarVisible = verticalVisible,
                     HorizontalBarVisible = horizontalVisible,
                     HorizontalOffset = editor.AccessibilityHorizontalScroll,
-                    HorizontalUpperBound = editor.WordWrap ? 0 : horizontalLayout.Range,
-                    VerticalTrack = verticalVisible ? Geometry(verticalLayout.Track) : null,
-                    VerticalThumb = verticalVisible ? Geometry(ScrollBar.ThumbBounds(verticalLayout.Track,
-                        verticalLayout.Extent, verticalLayout.ViewportLength, editor.AccessibilityVerticalScroll,
-                        ScrollBarOrientation.Vertical, scrollBarMetrics.MinimumThumbLength)) : null,
-                    HorizontalTrack = horizontalVisible ? Geometry(horizontalLayout.Track) : null,
-                    HorizontalThumb = horizontalVisible ? Geometry(ScrollBar.ThumbBounds(horizontalLayout.Track,
-                        horizontalLayout.Extent, horizontalLayout.ViewportLength, editor.AccessibilityHorizontalScroll,
-                        ScrollBarOrientation.Horizontal, scrollBarMetrics.MinimumThumbLength)) : null,
+                    HorizontalUpperBound = editor.WordWrap ? 0 : Math.Max(0,
+                        editorGeometry.ContentWidth - editor.TextViewportWidth(editorBounds, scrollBarMetrics)),
+                    VerticalTrack = verticalVisible ? Geometry(verticalGeometry.Track) : null,
+                    VerticalThumb = verticalVisible ? Geometry(ScrollBar.ThumbBounds(verticalGeometry.Track,
+                        verticalGeometry.Extent, verticalGeometry.ViewportLength, editor.AccessibilityVerticalScroll,
+                        ScrollBarOrientation.Vertical, verticalGeometry.Metrics.MinimumThumbLength)) : null,
+                    HorizontalTrack = horizontalVisible ? Geometry(horizontalGeometry.Track) : null,
+                    HorizontalThumb = horizontalVisible ? Geometry(ScrollBar.ThumbBounds(horizontalGeometry.Track,
+                        horizontalGeometry.Extent, horizontalGeometry.ViewportLength, editor.AccessibilityHorizontalScroll,
+                        ScrollBarOrientation.Horizontal, horizontalGeometry.Metrics.MinimumThumbLength)) : null,
                     ActiveScrollGestureId = coordinator.TryGetEditorScrollGesture(editor, out long gestureId,
                         out ScrollBarOrientation gestureOrientation, out bool gestureDragging) ? gestureId : null,
                     ActiveScrollGestureOrientation = gestureId == 0 ? null : gestureOrientation.ToString(),

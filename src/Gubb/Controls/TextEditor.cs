@@ -638,7 +638,7 @@ public class TextEditor : Control
         LogicalBounds track = layout.Track;
         LogicalBounds hitTrack = IntersectScrollBounds(track, clip);
         double extent = layout.Extent, viewport = layout.ViewportLength;
-        if (!layout.IsVisible || !HasPositiveScrollBounds(track) || !HasPositiveScrollBounds(hitTrack) ||
+        if (!layout.IsVisible || !HasPositiveScrollBounds(track) ||
             !double.IsFinite(extent) || !double.IsFinite(viewport) || viewport <= 0) return false;
         geometry = new(orientation, bounds, clip, track, hitTrack, extent, viewport, layout.Range, metrics,
             _scrollBarLayoutRevision, AttachmentVersion);
