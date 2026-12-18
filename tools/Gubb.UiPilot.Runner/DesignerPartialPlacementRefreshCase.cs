@@ -169,10 +169,17 @@ internal static class DesignerPartialPlacementRefreshCase
     {
         await SelectTitleAsync(window, token);
         await window.PressAsync(GubbTestKey.Down, token);
+        await WaitForPropertyIdAsync(window, "shipping", token,
+            "Down from the title did not select the shipping placement.");
         await window.PressAsync(GubbTestKey.Right, token);
-        GubbTestTreeViewLeafLocator locator = await window.ReadTreeViewLeafLocatorAsync("designer-document-tree",
-            ["<div>  #form", "<div>  #shipping", "<label>  #caption"], token);
-        await window.ClickTreeViewLeafAsync("designer-document-tree", locator, token);
+        string? selectedId = await WaitForPropertyIdOneOfAsync(window, "shipping", "caption", token,
+            "Right did not expand the shipping placement or select its caption.");
+        if (selectedId == "shipping")
+        {
+            await window.PressAsync(GubbTestKey.Right, token);
+            await WaitForPropertyIdAsync(window, "caption", token,
+                "Right did not select the shipping partial caption after expanding its placement.");
+        }
         await RequireTextAsync(window.ById("designer-property-id"), "caption", token,
             "Keyboard navigation did not select the shipping partial caption.");
     }
@@ -181,10 +188,17 @@ internal static class DesignerPartialPlacementRefreshCase
     {
         await SelectFirstPartialCaptionAsync(window, token);
         await window.PressAsync(GubbTestKey.Down, token);
+        await WaitForPropertyIdAsync(window, "billing", token,
+            "Down from the shipping caption did not select the billing placement.");
         await window.PressAsync(GubbTestKey.Right, token);
-        GubbTestTreeViewLeafLocator locator = await window.ReadTreeViewLeafLocatorAsync("designer-document-tree",
-            ["<div>  #form", "<div>  #billing", "<label>  #caption"], token);
-        await window.ClickTreeViewLeafAsync("designer-document-tree", locator, token);
+        string? selectedId = await WaitForPropertyIdOneOfAsync(window, "billing", "caption", token,
+            "Right did not expand the billing placement or select its caption.");
+        if (selectedId == "billing")
+        {
+            await window.PressAsync(GubbTestKey.Right, token);
+            await WaitForPropertyIdAsync(window, "caption", token,
+                "Right did not select the billing partial caption after expanding its placement.");
+        }
         await RequireTextAsync(window.ById("designer-property-id"), "caption", token,
             "Keyboard navigation did not select the billing partial caption.");
     }
@@ -228,6 +242,31 @@ internal static class DesignerPartialPlacementRefreshCase
     {
         GubbTestTextState state = await element.ReadTextStateAsync(token);
         if (state.Text != expected) throw new InvalidDataException(message);
+    }
+
+    private static async Task WaitForPropertyIdAsync(GubbTestWindow window, string expected, CancellationToken token, string message)
+    {
+        string? actual = await WaitForPropertyIdOneOfAsync(window, expected, null, token, message);
+        if (actual != expected)
+            throw new InvalidDataException($"{message} Expected '{expected}', observed '{actual ?? "<unavailable>"}'.");
+    }
+
+    private static async Task<string?> WaitForPropertyIdOneOfAsync(GubbTestWindow window, string first, string? second,
+        CancellationToken token, string message)
+    {
+        GubbTestElement field = window.ById("designer-property-id");
+        Stopwatch elapsed = Stopwatch.StartNew();
+        string? actual = null;
+        do
+        {
+            actual = (await field.ReadTextStateAsync(token)).Text;
+            if (string.Equals(actual, first, StringComparison.Ordinal) ||
+                second is not null && string.Equals(actual, second, StringComparison.Ordinal)) return actual;
+            await Task.Delay(TimeSpan.FromMilliseconds(30), token);
+        }
+        while (elapsed.Elapsed < TimeSpan.FromSeconds(2));
+
+        throw new InvalidDataException($"{message} Observed Inspector ID '{actual ?? "<unavailable>"}'.");
     }
 
     private static async Task WaitForTextAsync(GubbTestElement element, string expected, CancellationToken token, string message)
