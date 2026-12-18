@@ -16,7 +16,7 @@ using Task = System.Threading.Tasks.Task;
 namespace Gubb.VisualStudio;
 
 [PackageRegistration(UseManagedResourcesOnly = true, AllowsBackgroundLoading = true)]
-[InstalledProductRegistration("Gubb Designer", "Open Gubb HTML forms in the Visual Studio editor", "0.1.7")]
+[InstalledProductRegistration("Gubb Designer", "Open Gubb HTML forms in the Visual Studio editor", "0.1.8")]
 [ProvideEditorFactory(typeof(GubbDesignerEditorFactory), 101)]
 [ProvideMenuResource("Menus.ctmenu", 1)]
 [ProvideToolWindow(typeof(GubbToolboxToolWindow), Style = VsDockStyle.Tabbed, Window = ToolWindowGuids.Toolbox, Orientation = ToolWindowOrientation.Left, Width = 220, Height = 380)]

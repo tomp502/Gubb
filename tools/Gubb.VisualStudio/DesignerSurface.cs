@@ -72,13 +72,13 @@ internal sealed class DesignerSurface : IDisposable
     private DesignerViewMode _mode = DesignerViewMode.Split;
 
     public DesignerSurface(
-        IWpfTextViewHost htmlHost,
+        IWpfTextView htmlView,
         ITextBuffer buffer,
         string formPath,
         ITextUndoHistoryRegistry undoHistories,
         FrameworkElement sourceWorkspace)
     {
-        _view = htmlHost.TextView;
+        _view = htmlView ?? throw new ArgumentNullException(nameof(htmlView));
         _buffer = buffer;
         _undoHistories = undoHistories;
         _sourceWorkspace = sourceWorkspace ?? throw new ArgumentNullException(nameof(sourceWorkspace));

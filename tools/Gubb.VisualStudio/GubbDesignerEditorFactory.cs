@@ -137,6 +137,7 @@ internal sealed class GubbDesignerDocumentPane : WindowPane, IOleCommandTarget, 
     private readonly TextBlock _sourceStatus = new() { Margin = new Thickness(12), TextWrapping = TextWrapping.Wrap };
     private readonly Grid _root = new();
     private DesignerSurface? _surface;
+    private bool _htmlSourceLoadQueued;
     private bool _closed;
     public DesignerSurface? Surface => _surface;
     public string FormPath => _formPath;
@@ -164,12 +165,12 @@ internal sealed class GubbDesignerDocumentPane : WindowPane, IOleCommandTarget, 
         htmlTab.Source = CreateSourceDocument(_formPath, lines, isHtml: true);
         AddTab(htmlTab);
         SelectSource(htmlTab);
-        _root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        _root.Children.Add(_sourceWorkspace);
         Content = _root;
+        htmlTab.Source.Element.Loaded += OnHtmlSourceLoaded;
         if (TryGetProjectRoot(hierarchy, out string projectRoot))
         {
             _projectRoot = projectRoot;
-            _root.Loaded += OnSourceWorkspaceLoaded;
         }
         else
         {
@@ -178,12 +179,13 @@ internal sealed class GubbDesignerDocumentPane : WindowPane, IOleCommandTarget, 
         }
     }
 
-    private void OnSourceWorkspaceLoaded(object sender, RoutedEventArgs args)
+    private void OnHtmlSourceLoaded(object sender, RoutedEventArgs args)
     {
         ThreadHelper.ThrowIfNotOnUIThread();
-        _root.Loaded -= OnSourceWorkspaceLoaded;
-        Configure(_projectRoot, _package.RunningDocumentTable,
-            _package.RunningDocumentTable as IVsRunningDocumentTable4, _package.DocumentFactory);
+        if (sender is FrameworkElement element)
+            element.Loaded -= OnHtmlSourceLoaded;
+        _htmlSourceLoadQueued = true;
+        TryInitializeSurface();
     }
 
     protected override void OnClose()
@@ -191,6 +193,8 @@ internal sealed class GubbDesignerDocumentPane : WindowPane, IOleCommandTarget, 
         ThreadHelper.ThrowIfNotOnUIThread();
         if (_closed) return;
         _closed = true;
+        if (_sourceTabs.TryGetValue(_formPath, out SourceTab? htmlTab) && htmlTab.Source is not null)
+            htmlTab.Source.Element.Loaded -= OnHtmlSourceLoaded;
         _surface?.Dispose();
         _surface = null;
         foreach (SourceTab tab in _sourceTabs.Values)
@@ -205,14 +209,39 @@ internal sealed class GubbDesignerDocumentPane : WindowPane, IOleCommandTarget, 
     {
         ThreadHelper.ThrowIfNotOnUIThread();
         _projectRoot = Path.GetFullPath(projectRoot);
-        if (_surface is null)
+        TryInitializeSurface();
+    }
+
+    private void TryInitializeSurface()
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        if (_closed || !_htmlSourceLoadQueued || _surface is not null || string.IsNullOrEmpty(_projectRoot))
+            return;
+
+        _htmlSourceLoadQueued = false;
+
+        SourceDocument htmlSource = _sourceTabs[_formPath].Source!;
+        if (!htmlSource.TryCreateView(_adapters, out IWpfTextView? view, out string? failure))
         {
-            SourceDocument htmlSource = _sourceTabs[_formPath].Source!;
-            _surface = new DesignerSurface(htmlSource.Host, htmlSource.Host.TextView.TextDataModel.DocumentBuffer, _formPath, _undoHistories, _sourceWorkspace);
-            _root.Children.Add(_surface.VisualElement);
-            _surface.CssPathsChanged += OnCssPathsChanged;
+            if (failure is not null)
+            {
+                ActivityLog.LogError("Gubb Designer", failure);
+                _sourceStatus.Text = $"Gubb Designer could not prepare the designer view. {failure}";
+                _sourceStatus.VerticalAlignment = VerticalAlignment.Top;
+                _sourceStatus.Background = GubbDark.SurfaceBrush;
+                if (!_sourceContent.Children.Contains(_sourceStatus))
+                    _sourceContent.Children.Add(_sourceStatus);
+            }
+            return;
         }
-        _surface.ConfigureSource(_formPath, projectRoot, runningDocuments, runningDocuments4, _adapters, documents);
+
+        _root.Children.Remove(_sourceWorkspace);
+        IWpfTextView htmlView = view ?? throw new InvalidOperationException("Visual Studio reported a successful editor view lookup without returning a text view.");
+        _surface = new DesignerSurface(htmlView, htmlView.TextDataModel.DocumentBuffer, _formPath, _undoHistories, _sourceWorkspace);
+        _root.Children.Add(_surface.VisualElement);
+        _surface.CssPathsChanged += OnCssPathsChanged;
+        _surface.ConfigureSource(_formPath, _projectRoot, _package.RunningDocumentTable,
+            _package.RunningDocumentTable as IVsRunningDocumentTable4, _adapters, _package.DocumentFactory);
         _surface.ShowDesigner();
     }
 
@@ -244,7 +273,7 @@ internal sealed class GubbDesignerDocumentPane : WindowPane, IOleCommandTarget, 
             _linkedCssPaths.UnionWith(discovered);
             foreach (SourceTab staleTab in _sourceTabs.Values.Where(tab => !tab.IsHtml && !discovered.Contains(tab.Path)).ToArray())
             {
-                if (staleTab.Source?.IsDirty == true)
+                if (staleTab.Source is not null && staleTab.Source.IsDirty != false)
                 {
                     continue;
                 }
@@ -269,11 +298,8 @@ internal sealed class GubbDesignerDocumentPane : WindowPane, IOleCommandTarget, 
             FrameworkElement element = nativeElement as FrameworkElement ??
                 (nativeElement is IVsUIWpfElement wpf && wpf.GetFrameworkElement(out object frameworkElement) >= 0 ? frameworkElement as FrameworkElement : null) ??
                 throw new InvalidOperationException($"Visual Studio returned an unsupported code window element for '{path}'.");
-            Marshal.ThrowExceptionForHR(codeWindow.GetPrimaryView(out IVsTextView nativeView));
-            IWpfTextViewHost host = _adapters.GetWpfTextViewHost(nativeView) ??
-                throw new InvalidOperationException($"Visual Studio did not provide an editor host for '{path}'.");
-            return new SourceDocument(path, codeWindow, uiPane, nativeView, host, element, isHtml,
-                _package.DocumentFactory, UpdateTabCaptions);
+            return new SourceDocument(path, codeWindow, uiPane, lines, element, isHtml,
+                _package.DocumentFactory, _adapters, UpdateTabCaptions);
         }
         catch
         {
@@ -456,47 +482,82 @@ internal sealed class GubbDesignerDocumentPane : WindowPane, IOleCommandTarget, 
 
     private sealed class SourceDocument : IDisposable
     {
+        private readonly IVsCodeWindow _codeWindow;
         private readonly IOleCommandTarget _commandTarget;
         private readonly IVsUIElementPane _uiPane;
-        private readonly ITextDocument? _document;
+        private readonly IVsTextLines _lines;
+        private readonly ITextDocumentFactoryService? _documents;
+        private readonly IVsEditorAdaptersFactoryService? _adapters;
+        private ITextDocument? _document;
         private readonly EventHandler _dirtyStateChanged;
         private readonly Action _refreshTabs;
         public SourceDocument(string path, IVsCodeWindow codeWindow, IVsUIElementPane uiPane,
-            IVsTextView nativeView, IWpfTextViewHost host, FrameworkElement element, bool isHtml,
-            ITextDocumentFactoryService? documents, Action refreshTabs)
+            IVsTextLines lines, FrameworkElement element, bool isHtml,
+            ITextDocumentFactoryService? documents, IVsEditorAdaptersFactoryService? adapters, Action refreshTabs)
         {
             ThreadHelper.ThrowIfNotOnUIThread();
             Path = path;
+            _codeWindow = codeWindow;
             _uiPane = uiPane;
-            NativeView = nativeView;
-            Host = host;
+            _lines = lines;
             Element = element;
             IsHtml = isHtml;
-            _commandTarget = codeWindow as IOleCommandTarget ?? (IOleCommandTarget)nativeView;
+            _commandTarget = codeWindow as IOleCommandTarget ?? throw new InvalidOperationException("Visual Studio's code window does not handle editor commands.");
+            _documents = documents;
+            _adapters = adapters;
             _refreshTabs = refreshTabs;
-            if (documents is not null && documents.TryGetTextDocument(host.TextView.TextDataModel.DocumentBuffer, out ITextDocument document))
+            _dirtyStateChanged = (_, _) =>
             {
-                _document = document;
-                _dirtyStateChanged = (_, _) =>
-                {
-                    ThreadHelper.ThrowIfNotOnUIThread();
-                    _refreshTabs();
-                };
-                _document.DirtyStateChanged += _dirtyStateChanged;
-            }
-            else
-            {
-                _dirtyStateChanged = (_, _) => { };
-            }
+                ThreadHelper.ThrowIfNotOnUIThread();
+                _refreshTabs();
+            };
+            TryAttachDocument();
         }
         public string Path { get; }
-        public IVsTextView NativeView { get; }
-        public IWpfTextViewHost Host { get; }
         public FrameworkElement Element { get; }
         public bool IsHtml { get; }
         public IOleCommandTarget CommandTarget => _commandTarget;
-        public bool IsDirty => _document?.IsDirty == true;
+        public bool? IsDirty => _document?.IsDirty;
         public Button? TabButton { get; set; }
+
+        public bool TryCreateView(IVsEditorAdaptersFactoryService adapters, out IWpfTextView? view, out string? failure)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            view = null;
+            failure = null;
+            int viewResult = _codeWindow.GetPrimaryView(out IVsTextView nativeView);
+            if (viewResult < 0)
+            {
+                failure = $"Could not get the Visual Studio editor view for '{Path}' (HRESULT 0x{viewResult:X8}).";
+                return false;
+            }
+
+            view = adapters.GetWpfTextView(nativeView);
+            if (view is null)
+            {
+                failure = $"Visual Studio did not provide a WPF text view for '{Path}'.";
+                return false;
+            }
+
+            TryAttachDocument(view.TextBuffer);
+            return true;
+        }
+
+        private void TryAttachDocument(ITextBuffer? buffer = null)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            if (_documents is null || _document is not null)
+                return;
+
+            buffer ??= _adapters?.GetDocumentBuffer(_lines);
+            if (buffer is not null && _documents.TryGetTextDocument(buffer, out ITextDocument document))
+            {
+                _document = document;
+                _document.DirtyStateChanged += _dirtyStateChanged;
+                _refreshTabs();
+            }
+        }
+
         public void Dispose()
         {
             ThreadHelper.ThrowIfNotOnUIThread();
