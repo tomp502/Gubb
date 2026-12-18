@@ -66,7 +66,9 @@ public class ProgressBar : Control
             out EffectiveStyle<CssVerticalGradient?> fillImage) ? fillImage.Value : null;
         if (gradient is not null && fillImage.Source.Origin == StyleOrigin.Theme &&
             (DrawingStyleCapture.IsAuthored(this, StyleProperties.ProgressFillColor) ||
-             fillStyle.Value is null && DrawingStyleCapture.IsAuthored(this, StyleProperties.Color)))
+             DrawingStyleCapture.HasAuthoredColourReset(this, StyleProperties.ProgressFillColor) ||
+             fillStyle.Value is null && (DrawingStyleCapture.IsAuthored(this, StyleProperties.Color) ||
+                 DrawingStyleCapture.HasAuthoredColourReset(this, StyleProperties.Color))))
             gradient = null;
         return new ProgressBarDrawing(_value, context.SeparateBlockDecoration ? null : track, radius, fill, gradient);
     }

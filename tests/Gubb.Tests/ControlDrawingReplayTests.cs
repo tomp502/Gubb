@@ -130,6 +130,71 @@ public sealed class ControlDrawingReplayTests
     }
 
     [Test]
+    public void ProgressBarAuthoredColourResetsUseTheResolvedColourAndRestoreThemeFillImage()
+    {
+        using var root = new UiRoot();
+        root.SetThemeStyleSheets([SuppliedThemes.GubbLight]);
+        var parent = new UiElement { Id = "parent" };
+        parent.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        parent.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        var progress = new ProgressBar { Id = "progress", Value = 50 };
+        progress.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        progress.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        progress.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(16));
+        parent.AddChild(progress);
+        root.AddChild(parent);
+        using var coordinator = new ControlCoordinator(root, static () => { });
+        var viewport = new LogicalBounds(0, 0, 140, 24);
+
+        coordinator.Update(viewport);
+        using ControlFrame stockFrame = coordinator.Capture();
+        ProgressBarDrawing stock = (ProgressBarDrawing)stockFrame.DrawOrder.Single(entry =>
+            ReferenceEquals(entry.Origin, progress)).Drawing!;
+        Assert.That(stock.FillGradient, Is.Not.Null);
+
+        (string Name, IStyleDeclaration Declaration)[] resets =
+        {
+            ("color inherit", new StyleDeclaration<RgbColor>(StyleProperties.Color, StyleValue<RgbColor>.Inherit)),
+            ("color unset", new StyleDeclaration<RgbColor>(StyleProperties.Color, StyleValue<RgbColor>.Unset)),
+            ("fill inherit", new StyleDeclaration<RgbColor?>(StyleProperties.ProgressFillColor, StyleValue<RgbColor?>.Inherit)),
+            ("fill unset", new StyleDeclaration<RgbColor?>(StyleProperties.ProgressFillColor, StyleValue<RgbColor?>.Unset))
+        };
+        foreach ((string name, IStyleDeclaration declaration) in resets)
+        {
+            root.SetStyleSheets([new StyleSheet([new StyleRule("#progress", declaration)])]);
+            coordinator.Update(viewport);
+            using ControlFrame frame = coordinator.Capture();
+            ProgressBarDrawing drawing = (ProgressBarDrawing)frame.DrawOrder.Single(entry =>
+                ReferenceEquals(entry.Origin, progress)).Drawing!;
+            Assert.That(drawing.FillGradient, Is.Null, name);
+            RgbColor expected = progress.TryGetEffectiveStyle(StyleProperties.ProgressFillColor,
+                out EffectiveStyle<RgbColor?> fill) && fill.Value is { } selected
+                ? selected
+                : progress.TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> colour)
+                    ? colour.Value : FrameworkStyleDefaults.ProgressBarUnresolvedFillColorValue;
+            Assert.That(drawing.FillColour, Is.EqualTo(expected), name);
+        }
+
+        var authoredImage = new CssVerticalGradient([new(0, new RgbColor(1, 2, 3)), new(1, new RgbColor(4, 5, 6))]);
+        root.SetStyleSheets([new StyleSheet([new StyleRule("#progress",
+            new StyleDeclaration<RgbColor>(StyleProperties.Color, StyleValue<RgbColor>.Inherit),
+            new StyleDeclaration<CssVerticalGradient?>(StyleProperties.ProgressFillImage,
+                StyleValue<CssVerticalGradient?>.From(authoredImage)))])]);
+        coordinator.Update(viewport);
+        using ControlFrame authoredImageFrame = coordinator.Capture();
+        ProgressBarDrawing authoredImageDrawing = (ProgressBarDrawing)authoredImageFrame.DrawOrder.Single(entry =>
+            ReferenceEquals(entry.Origin, progress)).Drawing!;
+        Assert.That(authoredImageDrawing.FillGradient, Is.EqualTo(authoredImage));
+
+        root.SetStyleSheets([]);
+        coordinator.Update(viewport);
+        using ControlFrame restoredFrame = coordinator.Capture();
+        ProgressBarDrawing restored = (ProgressBarDrawing)restoredFrame.DrawOrder.Single(entry =>
+            ReferenceEquals(entry.Origin, progress)).Drawing!;
+        Assert.That(restored.FillGradient, Is.EqualTo(stock.FillGradient));
+    }
+
+    [Test]
     public void GroupBoxCaptionUsesCompiledWrappingAndRestoresItAfterAuthoredNoWrap()
     {
         const string captionText = "Group captions wrap at ordinary word boundaries";

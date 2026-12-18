@@ -559,7 +559,7 @@ public readonly record struct StyleSource(StyleOrigin Origin, string? Selector =
 /// <param name="Source">The declaration source that won resolution.</param>
 public readonly record struct EffectiveStyle<T>(T Value, StyleSource Source) : IEffectiveStyle
 {
-    internal bool AuthoredBackgroundColorReset { get; init; }
+    internal bool AuthoredColourReset { get; init; }
     object? IEffectiveStyle.ValueUntyped => Value;
 }
 

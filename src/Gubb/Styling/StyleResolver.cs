@@ -1560,10 +1560,10 @@ public sealed class StyleResolver
     private static IEffectiveStyle ApplyReset(UiElement element, IStyleProperty property, StyleKeyword keyword, StyleSource source,
         Func<UiElement, IStyleProperty, IEffectiveStyle?>? parentStyle = null)
     {
-        bool authoredBackgroundReset = ReferenceEquals(property, StyleProperties.BackgroundColor) &&
+        bool authoredColourReset = IsAuthoredColourProperty(property) &&
             source.Origin is StyleOrigin.Author or StyleOrigin.Inline;
         if (keyword == StyleKeyword.Initial)
-            return MakeResetEffective(property, property.InitialBoxed, source, authoredBackgroundReset);
+            return MakeResetEffective(property, property.InitialBoxed, source, authoredColourReset);
         if (keyword == StyleKeyword.Inherit || keyword == StyleKeyword.Unset && property.Inherited)
         {
             if (element.Parent is UiElement parent)
@@ -1573,20 +1573,30 @@ public sealed class StyleResolver
                     inherited = stored;
                 if (inherited is { } effective)
                     return MakeResetEffective(property, effective.ValueUntyped, new StyleSource(StyleOrigin.Inherited,
-                        source.Selector, source.RuleOrder, source.DeclarationOrder, parent), authoredBackgroundReset);
+                        source.Selector, source.RuleOrder, source.DeclarationOrder, parent), authoredColourReset);
             }
-            return MakeResetEffective(property, property.InitialBoxed, new StyleSource(StyleOrigin.Initial), authoredBackgroundReset);
+            return MakeResetEffective(property, property.InitialBoxed, new StyleSource(StyleOrigin.Initial), authoredColourReset);
         }
-        return MakeResetEffective(property, property.InitialBoxed, new StyleSource(StyleOrigin.Initial), authoredBackgroundReset);
+        return MakeResetEffective(property, property.InitialBoxed, new StyleSource(StyleOrigin.Initial), authoredColourReset);
     }
 
+    private static bool IsAuthoredColourProperty(IStyleProperty property) =>
+        ReferenceEquals(property, StyleProperties.BackgroundColor) ||
+        ReferenceEquals(property, StyleProperties.Color) ||
+        ReferenceEquals(property, StyleProperties.ProgressFillColor);
+
     private static IEffectiveStyle MakeResetEffective(IStyleProperty property, object? value,
-        StyleSource source, bool authoredBackgroundReset)
+        StyleSource source, bool authoredColourReset)
     {
         IEffectiveStyle effective = property.MakeEffective(value, source);
-        return authoredBackgroundReset && effective is EffectiveStyle<RgbaColor?> background
-            ? background with { AuthoredBackgroundColorReset = true }
-            : effective;
+        if (!authoredColourReset) return effective;
+        return effective switch
+        {
+            EffectiveStyle<RgbaColor?> background => background with { AuthoredColourReset = true },
+            EffectiveStyle<RgbColor?> nullableColour => nullableColour with { AuthoredColourReset = true },
+            EffectiveStyle<RgbColor> colour => colour with { AuthoredColourReset = true },
+            _ => effective
+        };
     }
 
     private static string GetUnsupportedCssWideKeyword(CssSelectedValueParser.CssWideKeywordKind kind)

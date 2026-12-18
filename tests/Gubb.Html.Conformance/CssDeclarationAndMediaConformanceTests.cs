@@ -306,6 +306,42 @@ public sealed class CssDeclarationAndMediaConformanceTests
     }
 
     [Test]
+    public void Compiled_mixed_checkbox_state_selector_matches_both_states_and_updates_after_transitions()
+    {
+        const string source = """
+            <style>
+            #target:indeterminate { color: #aa0000; }
+            #target:checked { color: #0000bb; }
+            #target:indeterminate:checked { color: #00aa00; }
+            </style>
+            <div><input id="target" type="checkbox" /></div>
+            """;
+        CompiledUiDescription description = RoundTrip(HtmlUiCompiler.Compile(source, "mixed-checkbox.html"));
+        using PreparedUi prepared = CompiledUiLoader.Prepare(description);
+        using var root = new UiRoot();
+        root.AddChild(prepared.Instance);
+        root.SetStyleSheets([prepared.StyleSheet]);
+        var resolver = new StyleResolver();
+        CheckBox target = prepared.Instance.Find<CheckBox>("target")!;
+        target.ThreeState = true;
+
+        target.CheckState = CheckBoxCheckState.Indeterminate;
+        resolver.Update(root);
+        Assert.That(resolver.GetEffective(target, StyleProperties.Color), Is.EqualTo(new RgbColor(0, 0xaa, 0)),
+            "The combined selector wins only when both :indeterminate and :checked match.");
+
+        target.CheckState = CheckBoxCheckState.Checked;
+        resolver.Update(root);
+        Assert.That(resolver.GetEffective(target, StyleProperties.Color), Is.EqualTo(new RgbColor(0, 0, 0xbb)),
+            "A checked checkbox no longer matches :indeterminate.");
+
+        target.CheckState = CheckBoxCheckState.Unchecked;
+        resolver.Update(root);
+        Assert.That(resolver.GetEffective(target, StyleProperties.Color), Is.EqualTo(new RgbColor(0x43, 0x53, 0x6b)),
+            "An unchecked checkbox matches neither state rule.");
+    }
+
+    [Test]
     public void Deferred_splitter_metric_codec_rejects_invalid_source_type_keyword_and_var_framing()
     {
         const string key = "-gubb-splitter-grip-mark-length";

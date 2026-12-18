@@ -58,6 +58,53 @@ public sealed class CssAndPartialSourceConformanceTests
         Assert.That(missing!.Message, Does.Contain("CSS import 'missing.css' is not in the supplied catalogue."));
     }
 
+    [TestCase(false, false, false)]
+    [TestCase(false, false, true)]
+    [TestCase(false, true, false)]
+    [TestCase(false, true, true)]
+    [TestCase(true, false, false)]
+    [TestCase(true, false, true)]
+    [TestCase(true, true, false)]
+    [TestCase(true, true, true)]
+    public void Unsupported_layer_statements_and_blocks_report_their_inline_or_linked_source(bool linked,
+        bool block, bool afterOrdinaryRule)
+    {
+        string atRule = block ? "@layer demo { #target { height: 2px; } }" : "@layer reset, base;";
+        const string ordinaryRule = "#target { width: 1px; }";
+        string css = afterOrdinaryRule ? $"{ordinaryRule}\n{atRule}" : $"{atRule}\n{ordinaryRule}";
+        string source;
+        string file;
+        string cssFile = "";
+        using var project = linked ? new TemporaryProject() : null;
+        if (linked)
+        {
+            cssFile = project!.Write("styles/site.css", css);
+            file = project.Write("page.html", "<link rel=\"stylesheet\" href=\"styles/site.css\"><div></div>");
+            source = File.ReadAllText(file);
+        }
+        else
+        {
+            file = "inline-layer.html";
+            source = $"<style>{css}</style><div></div>";
+        }
+
+        HtmlCompilationException error = Assert.Throws<HtmlCompilationException>(() =>
+        {
+            if (linked) _ = HtmlUiCompiler.CompileWithRelativeCss(source, file, includeSourceMap: true, projectRoot: project!.Root);
+            else _ = HtmlUiCompiler.Compile(source, file);
+        })!;
+
+        string expectedFile = linked ? cssFile : file;
+        int atRuleOffset = css.IndexOf("@layer", StringComparison.Ordinal);
+        string locatedText = linked ? css : source;
+        int locatedOffset = linked ? atRuleOffset : source.IndexOf("@layer", StringComparison.Ordinal);
+        int expectedLine = 1 + locatedText[..locatedOffset].Count(character => character == '\n');
+        int lastLineBreak = locatedText.LastIndexOf('\n', Math.Max(0, locatedOffset - 1));
+        int expectedColumn = locatedOffset - lastLineBreak;
+        Assert.That((error.File, error.Line, error.Column), Is.EqualTo((expectedFile, expectedLine, expectedColumn)));
+        Assert.That(error.Message, Does.Contain("Unsupported CSS at-rule '@layer'."));
+    }
+
     [Test]
     public void Nested_relative_stylesheets_report_absolute_source_provenance_and_hashes()
     {

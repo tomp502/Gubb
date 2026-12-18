@@ -214,8 +214,17 @@ internal static class DrawingStyleCapture
         if (element.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> presented) &&
             IsDirectlyPresented(presented.Source.Origin)) return true;
         return element.TryGetUnanimatedStyleBoxed(StyleProperties.BackgroundColor, out IEffectiveStyle stored) &&
-            stored is EffectiveStyle<RgbaColor?> background && background.AuthoredBackgroundColorReset;
+            stored is EffectiveStyle<RgbaColor?> background && background.AuthoredColourReset;
     }
+
+    internal static bool HasAuthoredColourReset(UiElement element, IStyleProperty property) =>
+        element.TryGetUnanimatedStyleBoxed(property, out IEffectiveStyle stored) && stored switch
+        {
+            EffectiveStyle<RgbaColor?> background => background.AuthoredColourReset,
+            EffectiveStyle<RgbColor?> nullableColour => nullableColour.AuthoredColourReset,
+            EffectiveStyle<RgbColor> colour => colour.AuthoredColourReset,
+            _ => false
+        };
 
     private static bool IsDirectlyPresented(StyleOrigin origin) =>
         origin is StyleOrigin.Author or StyleOrigin.Inline or StyleOrigin.Local or StyleOrigin.Transition;
