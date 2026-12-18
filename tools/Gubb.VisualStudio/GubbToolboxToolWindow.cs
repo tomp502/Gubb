@@ -132,7 +132,7 @@ internal sealed class GubbToolboxControl : UserControl
                 Math.Abs(point.Y - _dragStart.Y) < SystemParameters.MinimumVerticalDragDistance)
                 return;
             _dragStarted = true;
-            var data = new DataObject(DesignerMargin.ToolboxDataFormat, kind);
+            var data = new DataObject(DesignerSurface.ToolboxDataFormat, kind);
             DragDrop.DoDragDrop(button, data, DragDropEffects.Copy);
             _suppressClickAfterDrag = true;
         };
@@ -244,7 +244,7 @@ internal sealed class GubbToolboxControl : UserControl
     private void RefreshStatus()
     {
         ThreadHelper.ThrowIfNotOnUIThread();
-        if (!TryGetActiveDesigner(out DesignerMargin margin, out string message))
+        if (!TryGetActiveDesigner(out DesignerSurface margin, out string message))
         {
             _status.Text = message;
             SetButtonsEnabled(false);
@@ -281,7 +281,7 @@ internal sealed class GubbToolboxControl : UserControl
     private void InsertSnippet(string kind)
     {
         ThreadHelper.ThrowIfNotOnUIThread();
-        if (!TryGetActiveDesigner(out DesignerMargin margin, out string message))
+        if (!TryGetActiveDesigner(out DesignerSurface margin, out string message))
         {
             _status.Text = message;
             SetButtonsEnabled(false);
@@ -295,10 +295,10 @@ internal sealed class GubbToolboxControl : UserControl
     private bool CanDrag()
     {
         ThreadHelper.ThrowIfNotOnUIThread();
-        return TryGetActiveDesigner(out DesignerMargin margin, out _) && margin.Mode != DesignerViewMode.Source;
+        return TryGetActiveDesigner(out DesignerSurface margin, out _) && margin.Mode != DesignerViewMode.Source;
     }
 
-    private bool TryGetActiveDesigner(out DesignerMargin margin, out string message)
+    private bool TryGetActiveDesigner(out DesignerSurface margin, out string message)
     {
         ThreadHelper.ThrowIfNotOnUIThread();
         margin = null!;
@@ -310,37 +310,14 @@ internal sealed class GubbToolboxControl : UserControl
             return false;
         }
 
-        IVsTextView? nativeView;
-        try
-        {
-            nativeView = VsShellUtilities.GetTextView(frame);
-        }
-        catch (COMException)
-        {
-            message = "The active document does not expose a Visual Studio text view.";
-            return false;
-        }
-
-        if (nativeView is null)
-        {
-            message = "The active document does not expose a Visual Studio text view.";
-            return false;
-        }
-
-        IWpfTextViewHost? host = _editorAdapters.GetWpfTextViewHost(nativeView);
-        if (host is null)
-        {
-            message = "The active document has no WPF editor host.";
-            return false;
-        }
-
-        if (host.GetTextViewMargin(GubbDesignerMarginProvider.MarginName) is not DesignerMargin activeMargin ||
-            !activeMargin.IsActivated)
+        if (frame.GetProperty((int)__VSFPROPID.VSFPROPID_DocView, out object paneValue) < 0 ||
+            paneValue is not GubbDesignerDocumentPane pane || pane.Surface is not DesignerSurface activeMargin || !activeMargin.IsActivated)
         {
             message = "Open the active HTML form with Open in Gubb Designer before inserting markup.";
             return false;
         }
 
+        pane.SetHtmlSourceSelected();
         margin = activeMargin;
         message = string.Empty;
         return true;
