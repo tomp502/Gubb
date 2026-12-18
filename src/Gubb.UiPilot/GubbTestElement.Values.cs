@@ -14,6 +14,18 @@ public sealed partial class GubbTestElement
             state.PointerCandidateEligible!.Value);
     }
 
+    /// <summary>Reads both ends and the bounds of an ordinary RangeSlider.</summary>
+    public async Task<GubbTestRangeSliderState> ReadRangeSliderStateAsync(CancellationToken cancellationToken = default)
+    {
+        EnsureOrdinaryValueControl();
+        GubbTestControlState state = await _session.ReadControlStateAsync(_id, null, cancellationToken).ConfigureAwait(false);
+        if (state.Status != GubbTestControlStateStatus.Present || state.Kind != "RangeSlider" || state.Value is not
+            { Minimum: { } minimum, Maximum: { } maximum, LowerValue: { } lower, UpperValue: { } upper })
+            throw new InvalidOperationException($"Element '{_id}' is not a present RangeSlider with typed range state.");
+        return new GubbTestRangeSliderState(minimum, maximum, lower, upper, state.Enabled!.Value,
+            state.Focused!.Value, state.PointerCandidateEligible!.Value);
+    }
+
     /// <summary>Reads one supported toggle or selection state without returning text.</summary>
     public async Task<bool> ReadCheckedStateAsync(CancellationToken cancellationToken = default)
     {
@@ -126,6 +138,10 @@ internal sealed record GubbTestListViewResizeResult(double FirstColumnWidth, dou
 /// <param name="PointerCandidateEligible">Whether host hit testing and current input admission allow a pointer action.</param>
 public sealed record GubbTestSliderState(int Minimum, int Maximum, int Value, bool Enabled, bool Focused,
     bool PointerCandidateEligible);
+
+/// <summary>Current RangeSlider bounds and selected ends.</summary>
+public sealed record GubbTestRangeSliderState(int Minimum, int Maximum, int LowerValue, int UpperValue,
+    bool Enabled, bool Focused, bool PointerCandidateEligible);
 
 /// <summary>Current NumericUpDown value, bounds and input facts.</summary>
 /// <param name="Value">Current decimal value.</param>

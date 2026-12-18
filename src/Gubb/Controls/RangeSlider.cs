@@ -7,18 +7,19 @@ namespace Gubb.Controls;
 
 /// <summary>A horizontal integer control for selecting an inclusive lower and upper value.</summary>
 /// <remarks>The default range is 0–100 with both ends initially at their bounds, a small step of 1 and a large step of 10.</remarks>
-public sealed class RangeSlider : Control
+public class RangeSlider : Control
 {
     private enum End { Lower, Upper }
 
     private sealed class PointerGesture(long identity, long attachment, long revision, InputPressRootStamp stamp,
-        End end, double grabOffset, double thumbSize)
+        End end, double grabOffset, double thumbSize, bool chooseEndOnMove)
     {
         internal long Identity { get; } = identity;
         internal long Attachment { get; } = attachment;
         internal long Revision { get; set; } = revision;
         internal InputPressRootStamp Stamp { get; set; } = stamp;
-        internal End ActiveEnd { get; } = end;
+        internal End ActiveEnd { get; set; } = end;
+        internal bool ChooseEndOnMove { get; set; } = chooseEndOnMove;
         internal double GrabOffset { get; } = grabOffset;
         internal double ThumbSize { get; } = thumbSize;
     }
@@ -84,9 +85,17 @@ public sealed class RangeSlider : Control
     /// <summary>Gets the inclusive upper bound.</summary>
     public int Maximum { get { VerifyOwnerThread(); return _maximum; } }
     /// <summary>Gets the current lower end of the selection.</summary>
-    public int LowerValue { get { VerifyOwnerThread(); return _lowerValue; } }
+    public int LowerValue
+    {
+        get { VerifyOwnerThread(); return _lowerValue; }
+        set { VerifyOwnerThread(); SetSelection(Math.Clamp(value, _minimum, _upperValue), _upperValue); }
+    }
     /// <summary>Gets the current upper end of the selection.</summary>
-    public int UpperValue { get { VerifyOwnerThread(); return _upperValue; } }
+    public int UpperValue
+    {
+        get { VerifyOwnerThread(); return _upperValue; }
+        set { VerifyOwnerThread(); SetSelection(_lowerValue, Math.Clamp(value, _lowerValue, _maximum)); }
+    }
 
     /// <summary>Gets or sets the positive step used by arrow-key adjustments.</summary>
     public int SmallChange
@@ -126,11 +135,7 @@ public sealed class RangeSlider : Control
         if (lower > upper) throw new ArgumentOutOfRangeException(nameof(lower), "The lower value must not exceed the upper value.");
         lower = Math.Clamp(lower, _minimum, _maximum);
         upper = Math.Clamp(upper, _minimum, _maximum);
-        if (_lowerValue == lower && _upperValue == upper) return;
-        SetCommittedSelection(lower, upper);
-        BumpInputRevision();
-        NotifyChanged(UiChangeKind.Paint);
-        PublishSelectionChanged(lower, upper);
+        ApplySelectionChange(lower, upper);
     }
 
     /// <summary>Occurs once after a changed pair has been published.</summary>
@@ -189,9 +194,9 @@ public sealed class RangeSlider : Control
         double centre = end == End.Lower ? lowerX : upperX;
         double grab = lowerHit || upperHit ? x - (centre - thumb / 2) : thumb / 2;
         _activeEnd = end;
-        BumpInputRevision();
         NotifyChanged(UiChangeKind.Paint);
-        var gesture = new PointerGesture(identity, AttachmentVersion, _inputRevision, rootStamp, end, grab, thumb);
+        bool chooseOnMove = lowerHit && upperHit && _lowerValue == _upperValue;
+        var gesture = new PointerGesture(identity, AttachmentVersion, _inputRevision, rootStamp, end, grab, thumb, chooseOnMove);
         _pointerGesture = gesture;
         return (lowerHit || upperHit) || ApplyPointerValue(gesture,
             SliderTrackGeometry.ValueFromPoint(x, bounds, thumb, _minimum, _maximum, end == End.Lower ? _lowerValue : _upperValue), continuationCurrent);
@@ -211,9 +216,31 @@ public sealed class RangeSlider : Control
     }
 
     internal override bool IsPointerGestureCurrent(long identity, InputPressRootStamp rootStamp) =>
-        _pointerGesture is { } g && g.Identity == identity && g.Stamp == rootStamp && IsCurrent(g);
+        CheckCurrentGesture(identity, rootStamp);
+    private bool CheckCurrentGesture(long identity, InputPressRootStamp rootStamp)
+    {
+        VerifyOwnerThread();
+        return _pointerGesture is { } g && g.Identity == identity && g.Stamp == rootStamp && IsCurrent(g);
+    }
     internal override Control? ResolvePointerGestureTarget() => this;
     internal override long PointerInteractionRevision => _inputRevision;
+    internal override long GetPointerGestureIdentity(long pressIdentity, long interactionGeneration) => interactionGeneration;
+
+    internal override bool BeginPointerInteraction(long identity, long interactionGeneration,
+        InputPressRootStamp rootStamp, double x, double y, LogicalBounds bounds,
+        Func<bool> rootAdmission, Func<bool> gestureCurrent, Action publishActivePath,
+        Func<LogicalBounds> resolveCurrentBounds,
+        PointerClickInfo? clickInfo = null, bool extendSelection = false, LogicalBounds? clip = null,
+        bool wordClickSecondClick = false)
+    {
+        VerifyOwnerThread();
+        if (!rootAdmission()) return false;
+        publishActivePath();
+        if (!rootAdmission()) return false;
+        LogicalBounds currentBounds = resolveCurrentBounds();
+        return BeginPointerGesture(identity, rootStamp, x, y, currentBounds, gestureCurrent,
+            clickInfo, extendSelection, clip) && gestureCurrent();
+    }
 
     internal override bool UpdatePointerGesture(long identity, InputPressRootStamp currentRootStamp,
         double x, double y, LogicalBounds bounds, Func<bool> continuationCurrent)
@@ -222,13 +249,22 @@ public sealed class RangeSlider : Control
         PointerGesture? gesture = _pointerGesture;
         if (!double.IsFinite(x) || !double.IsFinite(y) || gesture is null || gesture.Identity != identity ||
             gesture.Stamp != currentRootStamp || !IsCurrent(gesture)) return false;
-        return ApplyPointerValue(gesture, SliderTrackGeometry.ValueFromPoint(x - gesture.GrabOffset + gesture.ThumbSize / 2,
-            bounds, gesture.ThumbSize, _minimum, _maximum, gesture.ActiveEnd == End.Lower ? _lowerValue : _upperValue), continuationCurrent);
+        int pointValue = SliderTrackGeometry.ValueFromPoint(x - gesture.GrabOffset + gesture.ThumbSize / 2,
+            bounds, gesture.ThumbSize, _minimum, _maximum, gesture.ActiveEnd == End.Lower ? _lowerValue : _upperValue);
+        if (gesture.ChooseEndOnMove && pointValue != _lowerValue)
+        {
+            gesture.ActiveEnd = pointValue < _lowerValue ? End.Lower : End.Upper;
+            gesture.ChooseEndOnMove = false;
+            _activeEnd = gesture.ActiveEnd;
+            NotifyChanged(UiChangeKind.Paint);
+        }
+        return ApplyPointerValue(gesture, pointValue, continuationCurrent);
     }
 
     internal override bool TryAdvancePointerGestureRevisions(long identity, InputPressRootStamp previousRootStamp,
         InputPressRootStamp currentRootStamp)
     {
+        VerifyOwnerThread();
         PointerGesture? gesture = _pointerGesture;
         if (gesture is null || gesture.Identity != identity || gesture.Stamp != previousRootStamp ||
             currentRootStamp.FocusRevision != previousRootStamp.FocusRevision ||
@@ -245,10 +281,27 @@ public sealed class RangeSlider : Control
         if (!double.IsFinite(x) || !double.IsFinite(y) || g is null || g.Identity != identity || g.Stamp != currentRootStamp || !IsCurrent(g)) return false;
         int value = SliderTrackGeometry.ValueFromPoint(x - g.GrabOffset + g.ThumbSize / 2, bounds, g.ThumbSize, _minimum, _maximum,
             g.ActiveEnd == End.Lower ? _lowerValue : _upperValue);
+        if (g.ChooseEndOnMove && value != _lowerValue)
+        {
+            g.ActiveEnd = value < _lowerValue ? End.Lower : End.Upper;
+            g.ChooseEndOnMove = false;
+            _activeEnd = g.ActiveEnd;
+            NotifyChanged(UiChangeKind.Paint);
+        }
         _pendingRelease = new(identity, g.Attachment, g.Revision, g.ActiveEnd, value);
         _pointerGesture = null;
         return true;
     }
+
+    internal override bool PreparePointerInteractionRelease(long identity, long interactionGeneration,
+        long sourceInputRevision, InputPressRootStamp rootStamp, double x, double y, LogicalBounds bounds,
+        Func<bool> rootAdmission) => double.IsFinite(x) && double.IsFinite(y) && identity == interactionGeneration &&
+        rootStamp.InputRevision == unchecked(sourceInputRevision + 1) && rootAdmission() &&
+        PreparePointerGestureRelease(identity, rootStamp, x, y, bounds);
+
+    internal override bool CompletePointerInteractionRelease(long identity, double x, double y,
+        long pressInteractionGeneration, LogicalBounds? currentWordBounds, Func<bool> completionCurrent) =>
+        CompletePointerGesture(identity, () => identity == pressInteractionGeneration && completionCurrent());
 
     internal override bool CompletePointerGesture(long identity, Func<bool> continuationCurrent)
     {
@@ -256,12 +309,19 @@ public sealed class RangeSlider : Control
         PendingRelease? release = _pendingRelease;
         if (release is null || release.Identity != identity) return false;
         _pendingRelease = null;
-        return !IsDisposed && IsAttached && AttachmentVersion == release.Attachment && _inputRevision == release.Revision &&
-            continuationCurrent() && SetActiveValue(release.ActiveEnd, release.Value);
+        if (IsDisposed || !IsAttached || AttachmentVersion != release.Attachment || _inputRevision != release.Revision || !continuationCurrent()) return false;
+        int oldValue = release.ActiveEnd == End.Lower ? _lowerValue : _upperValue;
+        int peerValue = release.ActiveEnd == End.Lower ? _upperValue : _lowerValue;
+        int nextValue = release.ActiveEnd == End.Lower
+            ? Math.Clamp(release.Value, _minimum, peerValue)
+            : Math.Clamp(release.Value, peerValue, _maximum);
+        long expectedRevision = nextValue == oldValue ? release.Revision : unchecked(release.Revision + 1);
+        return SetActiveValue(release.ActiveEnd, nextValue) && _inputRevision == expectedRevision;
     }
 
     internal override void CancelPointerGesture(long identity)
     {
+        VerifyOwnerThread();
         if (_pointerGesture?.Identity == identity) _pointerGesture = null;
         if (_pendingRelease?.Identity == identity) _pendingRelease = null;
     }
@@ -273,11 +333,7 @@ public sealed class RangeSlider : Control
         int upper = gesture.ActiveEnd == End.Upper ? Math.Clamp(value, _lowerValue, _maximum) : _upperValue;
         if (_lowerValue != lower || _upperValue != upper)
         {
-            SetCommittedSelection(lower, upper);
-            BumpInputRevision();
-            gesture.Revision = _inputRevision;
-            NotifyChanged(UiChangeKind.Paint);
-            PublishSelectionChanged(lower, upper);
+            ApplySelectionChange(lower, upper, gesture);
         }
         return ReferenceEquals(_pointerGesture, gesture) && IsCurrent(gesture) && continuationCurrent();
     }
@@ -286,20 +342,24 @@ public sealed class RangeSlider : Control
     {
         int lower = end == End.Lower ? Math.Clamp(value, _minimum, _upperValue) : _lowerValue;
         int upper = end == End.Upper ? Math.Clamp(value, _lowerValue, _maximum) : _upperValue;
-        if (_lowerValue == lower && _upperValue == upper) return true;
+        ApplySelectionChange(lower, upper);
+        return true;
+    }
+
+    private void ApplySelectionChange(int lower, int upper, PointerGesture? gesture = null)
+    {
+        if (_lowerValue == lower && _upperValue == upper) return;
         SetCommittedSelection(lower, upper);
         BumpInputRevision();
+        if (gesture is not null) gesture.Revision = _inputRevision;
         NotifyChanged(UiChangeKind.Paint);
         PublishSelectionChanged(lower, upper);
-        return true;
     }
 
     internal override bool HandleFocusedRangeKey(ControlCoordinator root, RangeControlKey key, bool isRepeat,
         bool shift, bool control, bool alt, bool super)
     {
-        if (!root.HasSliderFocus) return false;
-        ApplyFocusedKeyCommand(root, key, shift, control, alt, super);
-        return true;
+        return ApplyFocusedKeyCommand(root, key, shift, control, alt, super);
     }
 
     private bool ApplyFocusedKeyCommand(ControlCoordinator root, RangeControlKey key,
@@ -307,7 +367,7 @@ public sealed class RangeSlider : Control
     {
         VerifyOwnerThread();
         root.VerifyOwnerThreadForOwner();
-        if (shift || control || alt || super || key is not (RangeControlKey.Left or RangeControlKey.Right or RangeControlKey.Up or RangeControlKey.Down or RangeControlKey.PageUp or RangeControlKey.PageDown or RangeControlKey.Home or RangeControlKey.End) || !root.HasSliderFocus || !root.IsCollectionNavigationEntryAvailableForOwner(this)) return false;
+        if (shift || control || alt || super || key is not (RangeControlKey.Left or RangeControlKey.Right or RangeControlKey.Up or RangeControlKey.Down or RangeControlKey.PageUp or RangeControlKey.PageDown or RangeControlKey.Home or RangeControlKey.End) || !root.IsFocusedControlForOwner(this) || !root.IsCollectionNavigationEntryAvailableForOwner(this)) return false;
         if (key == RangeControlKey.Up) { _activeEnd = End.Upper; NotifyChanged(UiChangeKind.Paint); return true; }
         if (key == RangeControlKey.Down) { _activeEnd = End.Lower; NotifyChanged(UiChangeKind.Paint); return true; }
         long amount = key switch

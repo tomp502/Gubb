@@ -445,6 +445,7 @@ internal sealed record TestingSplitDividerAdmission(string Status, bool Admitted
 
 internal sealed record TestingControlValue(string Kind, bool? IsChecked = null, bool? EditorFocused = null,
     int? Value = null, int? Minimum = null, int? Maximum = null,
+    int? LowerValue = null, int? UpperValue = null,
     decimal? DecimalValue = null, decimal? DecimalMinimum = null, decimal? DecimalMaximum = null,
     decimal? Increment = null)
 {

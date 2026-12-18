@@ -686,8 +686,6 @@ internal sealed record SliderDrawing(int Value, int Minimum, int Maximum, RgbCol
         if (width <= 0 || height <= 0) return;
         double thumbSize = ThumbSize;
         double thumbX = SliderTrackGeometry.ThumbCentre(Value, Minimum, Maximum, width, thumbSize);
-        double trackY = Math.Max(0, (height - TrackThickness) / 2);
-        double trackWidth = Math.Max(0, width - thumbSize);
         DrawTrack(context, width, thumbSize, height, TrackThickness, TrackColor, TrackTopEdgeColor, TrackBottomEdgeColor);
         double thumbY = Math.Max(0, (height - Math.Min(thumbSize, height)) / 2);
         var thumb = new LogicalBounds(thumbX - thumbSize / 2, thumbY,
@@ -756,11 +754,20 @@ internal sealed record RangeSliderDrawing(int LowerValue, int UpperValue, int Mi
         double lower = SliderTrackGeometry.ThumbCentre(LowerValue, Minimum, Maximum, width, ThumbSize);
         double upper = SliderTrackGeometry.ThumbCentre(UpperValue, Minimum, Maximum, width, ThumbSize);
         double thumbY = Math.Max(0, (height - Math.Min(ThumbSize, height)) / 2);
+        RgbColor activeMark = FocusColour == Foreground ? TrackColor : FocusColour;
         var selection = new LogicalBounds(Math.Min(lower, upper), Math.Max(0, (height - TrackThickness) / 2),
             Math.Max(0, upper - lower), Math.Min(TrackThickness, height));
         context.FillRectangle(selection, Foreground);
-        DrawEnd(context, lower, height, thumbY, width, ActiveEnd == 0);
-        DrawEnd(context, upper, height, thumbY, width, ActiveEnd == 1);
+        if (ActiveEnd == 0)
+        {
+            DrawEnd(context, upper, height, thumbY, width, false);
+            DrawEnd(context, lower, height, thumbY, width, true);
+        }
+        else
+        {
+            DrawEnd(context, lower, height, thumbY, width, false);
+            DrawEnd(context, upper, height, thumbY, width, true);
+        }
 
         void DrawEnd(IControlDrawingContext target, double centre, double totalHeight, double top, double totalWidth, bool active)
         {
@@ -769,7 +776,7 @@ internal sealed record RangeSliderDrawing(int LowerValue, int UpperValue, int Mi
             SliderDrawing.DrawThumb(target, thumb, Foreground, CompiledFace);
             if (active && HasFocus && thumb.Width > 2 && thumb.Height > 2)
             {
-                target.FillRectangle(new LogicalBounds(centre - 0.5, thumb.Y + 2, 1, Math.Max(0, thumb.Height - 4)), FocusColour);
+                target.FillRectangle(new LogicalBounds(centre - 0.5, thumb.Y + 2, 1, Math.Max(0, thumb.Height - 4)), activeMark);
             }
         }
     }

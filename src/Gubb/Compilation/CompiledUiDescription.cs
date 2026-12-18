@@ -494,7 +494,7 @@ public sealed class CompiledUiRegistry
         bool IsBuiltInComboBox = false, bool BuiltInListView = false, bool BuiltInScrollPanel = false,
         bool BuiltInDatePicker = false, bool BuiltInTimePicker = false, bool BuiltInBarChart = false, bool BuiltInCalendar = false,
         bool BuiltInPropertyGrid = false, bool BuiltInDataGrid = false, bool BuiltInStatusBar = false,
-        bool BuiltInRadioButton = false, bool BuiltInScrollBar = false, bool BuiltInSlider = false,
+        bool BuiltInRadioButton = false, bool BuiltInScrollBar = false, bool BuiltInSlider = false, bool BuiltInRangeSlider = false,
         bool BuiltInTextEditor = false, bool BuiltInComponent = false,
         Type? ElementType = null, Func<CompiledControlConstruction, UiElement>? DerivedFactory = null, Type? DerivedType = null)
     {
@@ -712,6 +712,14 @@ public sealed class CompiledUiRegistry
     {
         if (!Kinds.TryAdd("slider", new KindDefinition(static () => new Slider(), static e => e is Slider, BuiltInSlider: true, ElementType: typeof(Slider))))
             throw new ArgumentException("Kind 'slider' is already registered.");
+        return this;
+    }
+
+    private CompiledUiRegistry RegisterBuiltInRangeSliderKind()
+    {
+        if (!Kinds.TryAdd("rangeslider", new KindDefinition(static () => new RangeSlider(), static e => e is RangeSlider,
+            BuiltInRangeSlider: true, ElementType: typeof(RangeSlider))))
+            throw new ArgumentException("Kind 'rangeslider' is already registered.");
         return this;
     }
 
@@ -951,6 +959,7 @@ public sealed class CompiledUiRegistry
                 static value => value.Kind == CompiledValueKind.Boolean && value.Value is bool);
         registry.RegisterKind("progress", static () => new ProgressBar());
         registry.RegisterBuiltInSliderKind();
+        registry.RegisterBuiltInRangeSliderKind();
         registry.RegisterKind("numericupdown", static () => NumericUpDown.CreatePendingCompiled(CultureInfo.CurrentCulture));
         registry.RegisterKind("splitcontainer", static () => new SplitContainer());
         registry.RegisterProperty("splitcontainer", "orientation", CompiledValueKind.String,
@@ -998,7 +1007,7 @@ public sealed class CompiledUiRegistry
             static v => v.Kind == CompiledValueKind.String && v.Value is string json && DropDownList.IsValidCompiledOptions(json));
         registry.RegisterEvent("select", "SelectionChanged",
             static (element, handler) => ((DropDownList)element).SelectionChanged += (sender, args) => handler(sender, args));
-        foreach (string kind in new[] { "textbox", "textarea", "button", "checkbox", "radiobutton", "slider", "select" })
+        foreach (string kind in new[] { "textbox", "textarea", "button", "checkbox", "radiobutton", "slider", "rangeslider", "select" })
             registry.RegisterAutofocusMarker(kind);
         registry.RegisterBuiltInComboBox();
         registry.RegisterProperty("combobox", "model", CompiledValueKind.String,
@@ -1153,6 +1162,9 @@ public sealed class CompiledUiRegistry
         registry.RegisterProperty("slider", "is-enabled", CompiledValueKind.Boolean,
             static (e, v) => e.IsEnabled = (bool)v.Value!,
             static v => v.Kind == CompiledValueKind.Boolean && v.Value is bool);
+        registry.RegisterProperty("rangeslider", "is-enabled", CompiledValueKind.Boolean,
+            static (e, v) => e.IsEnabled = (bool)v.Value!,
+            static v => v.Kind == CompiledValueKind.Boolean && v.Value is bool);
         registry.RegisterProperty("select", "is-enabled", CompiledValueKind.Boolean,
             static (e, v) => e.IsEnabled = (bool)v.Value!,
             static v => v.Kind == CompiledValueKind.Boolean && v.Value is bool);
@@ -1182,6 +1194,9 @@ public sealed class CompiledUiRegistry
             static v => v.Kind == CompiledValueKind.Boolean && v.Value is bool);
         registry.RegisterProperty("slider", "is-tab-stop", CompiledValueKind.Boolean,
             static (e, v) => ((Slider)e).IsTabStop = (bool)v.Value!,
+            static v => v.Kind == CompiledValueKind.Boolean && v.Value is bool);
+        registry.RegisterProperty("rangeslider", "is-tab-stop", CompiledValueKind.Boolean,
+            static (e, v) => ((RangeSlider)e).IsTabStop = (bool)v.Value!,
             static v => v.Kind == CompiledValueKind.Boolean && v.Value is bool);
         registry.RegisterProperty("select", "is-tab-stop", CompiledValueKind.Boolean,
             static (e, v) => ((DropDownList)e).IsTabStop = (bool)v.Value!,
@@ -1235,6 +1250,10 @@ public sealed class CompiledUiRegistry
         registry.RegisterProperty("slider", "value", CompiledValueKind.Number,
             static (e, v) => ((Slider)e).Value = (int)(double)v.Value!,
             static v => v.Value is double number && double.IsFinite(number) && number >= int.MinValue && number <= int.MaxValue && Math.Truncate(number) == number);
+        foreach (string propertyName in new[] { "minimum", "maximum", "lower-value", "upper-value" })
+            registry.RegisterProperty("rangeslider", propertyName, CompiledValueKind.Number,
+                static (_, _) => { },
+                static v => v.Value is double number && double.IsFinite(number) && number >= int.MinValue && number <= int.MaxValue && Math.Truncate(number) == number);
         foreach (string propertyName in new[] { "minimum", "maximum" })
             registry.RegisterProperty("slider", propertyName, CompiledValueKind.Number,
                 static (_, _) => { },
@@ -1243,6 +1262,7 @@ public sealed class CompiledUiRegistry
         registry.RegisterEvent("linklabel", "Click", static (e, handler) => ((LinkLabel)e).Click += handler);
         registry.RegisterEvent("textbox", "TextChanged", static (e, handler) => ((TextBox)e).TextChanged += handler);
         registry.RegisterEvent("textarea", "TextChanged", static (e, handler) => ((TextEditor)e).TextChanged += handler);
+        registry.RegisterEvent("rangeslider", "SelectionChanged", static (e, handler) => ((RangeSlider)e).SelectionChanged += handler);
         registry.RegisterStyleProperty("color", StyleProperties.Color, CompiledValueKind.RgbColor,
             static v => (RgbColor)v.Value!);
         registry.RegisterStyleProperty(StyleProperties.SliderTrackColor.Name, StyleProperties.SliderTrackColor, CompiledValueKind.RgbColor,

@@ -681,7 +681,7 @@ public sealed class UiPreview : Control, IControlPointerGestureTarget
         DropDownListDrawing => true,
         CheckBoxDrawing => true,
         RadioButtonDrawing => true,
-        SliderDrawing => true,
+        SliderDrawing or RangeSliderDrawing => true,
         ProgressBarDrawing => true,
         TextBoxDrawing textBox => textBox.Geometry is null || textBox.Geometry is TextEditorGeometry,
         TextEditorDrawing editor => editor.Geometry is not null &&
