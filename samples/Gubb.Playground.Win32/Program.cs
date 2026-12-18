@@ -1077,7 +1077,7 @@ if (args.Contains("--quote-form", StringComparer.Ordinal))
                 }
                 try
                 {
-                    window.EnableToolTipTesting(sample.ChangeInactiveButton);
+                    GubbTestHost.EnableToolTipTesting(quoteTesting!, sample.ChangeInactiveButton);
                     IDisposable proof = sample.StartToolTipTestProof(window, toolTip!, quoteTesting!);
                     quoteTesting = null;
                     toolTip = null;

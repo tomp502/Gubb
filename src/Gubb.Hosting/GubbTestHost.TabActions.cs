@@ -5,9 +5,9 @@ using Gubb.Ui;
 
 namespace Gubb.Hosting;
 
-public sealed partial class UiWindow
+public static partial class GubbTestHost
 {
-    private TestingObservation ObserveTestingTabAction(TestingWindow window, TestingElement element,
+    internal static TestingObservation ObserveTestingTabAction(UiWindow owner, TestingWindow window, TestingElement element,
         UiElement found, TestingRequest request, ControlCoordinator coordinator, LogicalBounds viewport,
         UiNativeInputFacts facts, bool surfaceVisible, bool inputBlocked, TestingWaylandObservation? wayland)
     {
@@ -55,10 +55,10 @@ public sealed partial class UiWindow
                 TabView.GetTestingIdentity(page), page.AttachmentVersion,
                 TabView.GetTestingIdentity(header), header.AttachmentVersion,
                 ControlEnabledState.IsEnabled(header), IsVisibleForTesting(header),
-                GetTabActionGeometry(coordinator, header, viewport, request.X, request.Y),
+                GetTabActionGeometry(coordinator, header, viewport, request.X, request.Y, window.Revision),
                 TabView.GetTestingIdentity(close), close.AttachmentVersion,
                 ControlEnabledState.IsEnabled(close), IsVisibleForTesting(close),
-                GetTabActionGeometry(coordinator, close, viewport, request.X, request.Y),
+                GetTabActionGeometry(coordinator, close, viewport, request.X, request.Y, window.Revision),
                 tabs.DockLink is not null && transferPeer is not null &&
                     tabs.IsLinkedTransferPairAttached(transferPeer) && coordinator.AreTabViewDockEndpointsEligible(tabs, transferPeer) &&
                     tabs.CanTransferPageTo(transferPeer, page, out _));
@@ -67,7 +67,7 @@ public sealed partial class UiWindow
         if (tabs.TestingNewTabButton is { } addButton)
             newTab = new TestingTabActionButton(TabView.GetTestingIdentity(addButton), addButton.AttachmentVersion,
                 ControlEnabledState.IsEnabled(addButton), IsVisibleForTesting(addButton),
-                GetTabActionGeometry(coordinator, addButton, viewport, request.X, request.Y));
+                GetTabActionGeometry(coordinator, addButton, viewport, request.X, request.Y, window.Revision));
 
         var state = new TestingTabActionState(tabs.TestingIdentity, tabs.AttachmentVersion,
             tabs.StructureRevision, selected < 0 ? null : selected,
@@ -80,7 +80,7 @@ public sealed partial class UiWindow
         if (request.TabActionTarget is not { } target)
             return new TestingObservation("ok", window, element) { TabAction = state, Wayland = wayland };
 
-        string? refusal = !CanAdmitTestingTabAction(tabs, coordinator, facts, surfaceVisible, inputBlocked)
+        string? refusal = !owner.CanAdmitTestingTabAction(tabs, coordinator, facts, surfaceVisible, inputBlocked)
             ? "input-or-window-blocked" : target.OwnerIdentity != tabs.TestingIdentity ||
                 target.OwnerAttachment != tabs.AttachmentVersion ? "owner-replaced" :
             target.StructureRevision != tabs.StructureRevision ? "structure-changed" : null;
@@ -96,7 +96,7 @@ public sealed partial class UiWindow
             else
             {
                 button = currentAdd;
-                geometry = GetTabActionGeometry(coordinator, currentAdd, viewport, target.X, target.Y);
+                geometry = GetTabActionGeometry(coordinator, currentAdd, viewport, target.X, target.Y, window.Revision);
             }
         }
         else if (refusal is null && (uint)target.Index < (uint)pageCount)
@@ -117,7 +117,7 @@ public sealed partial class UiWindow
             else
             {
                 button = currentButton;
-                geometry = GetTabActionGeometry(coordinator, currentButton, viewport, target.X, target.Y);
+                geometry = GetTabActionGeometry(coordinator, currentButton, viewport, target.X, target.Y, window.Revision);
             }
         }
         else if (refusal is null) refusal = "page-ordinal-out-of-range";
@@ -138,15 +138,8 @@ public sealed partial class UiWindow
         };
     }
 
-    private bool CanAdmitTestingTabAction(TabView tabs, ControlCoordinator coordinator,
-        UiNativeInputFacts facts, bool surfaceVisible, bool inputBlocked) =>
-        tabs.IsEnabled && !tabs.IsDisposed && !tabs.IsDetaching && !tabs.IsPageMutationInProgress &&
-        _state == UiWindowState.Open && surfaceVisible && !inputBlocked && !_checkingClose && !_interactionsStopped &&
-        _nativeClosing is null && facts.HostAlive && facts.Active && !facts.NativeGestureActive && !facts.NativeInputBlocked &&
-        !coordinator.HasInputOwner;
-
-    private TestingTabActionGeometry? GetTabActionGeometry(ControlCoordinator coordinator, Button button,
-        LogicalBounds viewport, double? requestedX, double? requestedY)
+    private static TestingTabActionGeometry? GetTabActionGeometry(ControlCoordinator coordinator, Button button,
+        LogicalBounds viewport, double? requestedX, double? requestedY, long layoutRevision)
     {
         if (button.IsDisposed || !IsVisibleForTesting(button) ||
             !coordinator.TryGetDisplayPlacement(button, out LogicalBounds bounds, out LogicalBounds clip,
@@ -161,7 +154,7 @@ public sealed partial class UiWindow
         if (hit is null) return null;
         return new TestingTabActionGeometry(bounds.X, bounds.Y, bounds.Width, bounds.Height,
             visible.X, visible.Y, visible.Width, visible.Height, hit.Value.X, hit.Value.Y,
-            _interactionGeometryRevision);
+            layoutRevision);
     }
 
     private static bool SameTabActionGeometry(TestingTabActionGeometry expected, TestingTabActionGeometry? actual) =>

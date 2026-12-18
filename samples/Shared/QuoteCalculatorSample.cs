@@ -345,7 +345,7 @@ internal sealed class QuoteCalculatorSample : IDisposable
             switch (_phase)
             {
                 case 0:
-                    if (_window.ReadVisibleToolTipForTesting(_sample.ChangeInactiveButton) is not { } baseline)
+                    if (GubbTestHost.ReadVisibleToolTipForTesting(_testingConnection, _sample.ChangeInactiveButton) is not { } baseline)
                     {
                         _timer.Change(50, Timeout.Infinite);
                         return;
@@ -361,7 +361,7 @@ internal sealed class QuoteCalculatorSample : IDisposable
                     _timer.Change(1000, Timeout.Infinite);
                     return;
                 case 2:
-                    if (_window.ReadVisibleToolTipForTesting(_sample.ChangeInactiveButton) is not { } theme)
+                    if (GubbTestHost.ReadVisibleToolTipForTesting(_testingConnection, _sample.ChangeInactiveButton) is not { } theme)
                         throw new InvalidOperationException("The painted quote tooltip disappeared before the authored-sheet check.");
                     ReportAppearance("compiled theme", theme.Generation, theme.Foreground, theme.Background, "#FFFFFF", "#0057FF");
                     _sample.Root.SetStyleSheets([_sample._prepared.StyleSheet, ToolTipAuthorTestSheet]);
@@ -370,7 +370,7 @@ internal sealed class QuoteCalculatorSample : IDisposable
                     _timer.Change(1000, Timeout.Infinite);
                     return;
                 case 3:
-                    if (_window.ReadVisibleToolTipForTesting(_sample.ChangeInactiveButton) is not { } authored)
+                    if (GubbTestHost.ReadVisibleToolTipForTesting(_testingConnection, _sample.ChangeInactiveButton) is not { } authored)
                         throw new InvalidOperationException("The painted quote tooltip disappeared before the detach check.");
                     ReportAppearance("authored sheet", authored.Generation, authored.Foreground, authored.Background, "#FF00FF", "#FFFF00");
                     _sample.ChangeInactiveButton.Parent?.RemoveChild(_sample.ChangeInactiveButton);
@@ -378,7 +378,7 @@ internal sealed class QuoteCalculatorSample : IDisposable
                     _timer.Change(200, Timeout.Infinite);
                     return;
                 default:
-                    var afterDetach = _window.ReadVisibleToolTipForTesting(_sample.ChangeInactiveButton);
+                    var afterDetach = GubbTestHost.ReadVisibleToolTipForTesting(_testingConnection, _sample.ChangeInactiveButton);
                     if (afterDetach is not null)
                         throw new InvalidOperationException("The quote tooltip remained visible after its target detached.");
                     Console.WriteLine("QUOTE_TOOLTIP dismissed after target detach.");

@@ -6,10 +6,10 @@ using System.Text.Json;
 
 namespace Gubb.Hosting;
 
-public sealed partial class UiWindow
+public static partial class GubbTestHost
 {
-    private TestingObservation ObserveTestingDataGrid(TestingWindow window, TestingElement element, DataGrid grid,
-        TestingRequest request, ControlCoordinator coordinator, LogicalBounds viewport, bool inputBlocked,
+    internal static TestingObservation ObserveTestingDataGrid(TestingWindow window, TestingElement element, DataGrid grid,
+        TestingRequest request, ControlCoordinator coordinator, LogicalBounds viewport, long layoutRevision, bool inputBlocked,
         TestingWaylandObservation? wayland)
     {
         if (grid.TestingColumnCount > TestingProtocol.MaximumDataGridColumns)
@@ -81,7 +81,7 @@ public sealed partial class UiWindow
             bool visible = editor is not null && rowElement is not null && IsVisibleForTesting(rowElement) && IsVisibleForTesting(editor);
             bool enabled = rowEnabled && columnEnabled && editor?.IsEnabled == true;
             TestingDataGridGeometry? cellGeometry = editor is null ? null : DataGridGeometry(coordinator, editor, viewport, request,
-                inputBlocked, _interactionGeometryRevision, grid);
+                inputBlocked, layoutRevision, grid);
             visible &= cellGeometry is not null;
             cells.Add(new TestingDataGridCell(cellRequest.Row, cellRequest.Column, rowIdentity, headers[cellRequest.Column],
                 committedText, grid.IsTestingCellReadOnly(cellRequest.Row, cellRequest.Column), rowEnabled,
@@ -102,7 +102,7 @@ public sealed partial class UiWindow
                 grid.TestingIdentity, grid.TestingGridAttachment, grid.TestingRowGeneration,
                 cell.RowIdentity, cell.Row, cell.Column, cell.Header,
                 cell.Geometry?.ContentRevision ?? coordinator.ContentRevision,
-                cell.Geometry?.LayoutRevision ?? _interactionGeometryRevision,
+                cell.Geometry?.LayoutRevision ?? layoutRevision,
                 cell.Geometry?.ElementAttachment ?? 0, cell.Geometry,
                 admitted ? null : exactMiss ? "The requested point no longer hits the resolved DataGrid cell." :
                     "The exact DataGrid cell has no current, enabled clipped hit point.");
@@ -110,7 +110,7 @@ public sealed partial class UiWindow
 
         if (grid.TestingDraftText is { } draftText && !AddDataGridTextLength(draftText.Length, ref totalTextLength))
             return DataGridOverflow(window, element, wayland);
-        var gridState = CreateDataGridState(grid, headers, cells, lookup, action, coordinator, viewport);
+        var gridState = CreateDataGridState(grid, headers, cells, lookup, action, coordinator, viewport, layoutRevision);
         if (JsonSerializer.SerializeToUtf8Bytes(gridState).Length > TestingProtocol.MaximumDataGridPayload)
             return DataGridOverflow(window, element, wayland);
         TestingElement returnedElement = action is { Admitted: true, Geometry: { HitX: double hitX, HitY: double hitY } hitGeometry }
@@ -126,9 +126,9 @@ public sealed partial class UiWindow
         };
     }
 
-    private TestingDataGridState CreateDataGridState(DataGrid grid, IReadOnlyList<string> headers,
+    private static TestingDataGridState CreateDataGridState(DataGrid grid, IReadOnlyList<string> headers,
         IReadOnlyList<TestingDataGridCell> cells, TestingDataGridLookupResult? lookup,
-        TestingDataGridActionAdmission? action, ControlCoordinator coordinator, LogicalBounds viewport)
+        TestingDataGridActionAdmission? action, ControlCoordinator coordinator, LogicalBounds viewport, long layoutRevision)
     {
         var headerStates = new TestingDataGridHeader[headers.Count];
         for (int column = 0; column < headers.Count; column++)
@@ -137,7 +137,7 @@ public sealed partial class UiWindow
             bool visible = label is not null && IsVisibleForTesting(label);
             bool enabled = IsTestingDataGridEnabled(grid) && label is { IsDisposed: false, IsEnabled: true };
             TestingDataGridGeometry? headerGeometry = label is null ? null : DataGridGeometry(coordinator, label,
-                viewport, new TestingRequest(), true, _interactionGeometryRevision);
+                viewport, new TestingRequest(), true, layoutRevision);
             visible &= headerGeometry is not null;
             headerStates[column] = new TestingDataGridHeader(column, headers[column], enabled, visible, headerGeometry);
         }
@@ -165,7 +165,7 @@ public sealed partial class UiWindow
             Array.AsReadOnly(cells.ToArray()), lookup, action);
     }
 
-    private TestingDataGridGeometry? DataGridGeometry(ControlCoordinator coordinator, Control element,
+    private static TestingDataGridGeometry? DataGridGeometry(ControlCoordinator coordinator, Control element,
         LogicalBounds viewport, TestingRequest request, bool inputBlocked, long layoutRevision, DataGrid? grid = null)
     {
         if (!coordinator.TryGetDisplayPlacement(element, out LogicalBounds bounds, out LogicalBounds clip,
@@ -174,27 +174,12 @@ public sealed partial class UiWindow
         if (clipped.Width <= 0 || clipped.Height <= 0) return null;
         double? hitX = null, hitY = null;
         long contentRevision = coordinator.ContentRevision;
-        bool TryHit(double x, double y)
+        if (!inputBlocked && FindTestHitWithRevision(coordinator, element, clipped, request) is { } hit)
         {
-            if (!clipped.Contains(x, y) || !coordinator.TryGetActualHitPlacement(x, y,
-                out Control? hit, out _, out _, out long revision, completedLayoutOnly: true) ||
-                !ReferenceEquals(hit, element)) return false;
-            hitX = x;
-            hitY = y;
-            contentRevision = revision;
-            return true;
+            hitX = hit.X;
+            hitY = hit.Y;
+            contentRevision = hit.ContentRevision;
         }
-        if (!inputBlocked)
-        {
-            if (request.X is double exactX && request.Y is double exactY) _ = TryHit(exactX, exactY);
-            else
-            {
-                foreach (double fy in TestingHitFractions)
-                foreach (double fx in TestingHitFractions)
-                    if (TryHit(clipped.X + clipped.Width * fx, clipped.Y + clipped.Height * fy)) goto FoundHit;
-            }
-        }
-        FoundHit:
         LogicalBounds reportedClip = clip.Intersect(viewport);
         return new TestingDataGridGeometry(bounds.X, bounds.Y, bounds.Width, bounds.Height,
             reportedClip.X, reportedClip.Y, reportedClip.Width, reportedClip.Height, hitX, hitY, contentRevision,
@@ -217,7 +202,7 @@ public sealed partial class UiWindow
         length <= TestingProtocol.MaximumDataGridTextLength &&
         length <= TestingProtocol.MaximumDataGridTotalTextLength - total && (total += length) >= 0;
 
-    private TestingObservation DataGridOverflow(TestingWindow window, TestingElement element, TestingWaylandObservation? wayland) =>
+    private static TestingObservation DataGridOverflow(TestingWindow window, TestingElement element, TestingWaylandObservation? wayland) =>
         new("overflow", window, element, Detail: $"The DataGrid observation exceeds the {TestingProtocol.MaximumDataGridTotalTextLength}-unit aggregate text limit.")
         { DataGridProtocol = TestingProtocol.DataGridProtocolName, Wayland = wayland };
 }

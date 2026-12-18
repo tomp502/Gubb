@@ -5,9 +5,9 @@ using Gubb.Ui;
 
 namespace Gubb.Hosting;
 
-public sealed partial class UiWindow
+public static partial class GubbTestHost
 {
-    private TestingObservation ObserveTestingTreeViewAction(TestingWindow window, TestingElement element,
+    internal static TestingObservation ObserveTestingTreeViewAction(UiWindow owner, TestingWindow window, TestingElement element,
         UiElement found, TestingRequest request, ControlCoordinator coordinator, LogicalBounds viewport,
         UiNativeInputFacts facts, bool surfaceVisible, bool inputBlocked, TestingWaylandObservation? wayland)
     {
@@ -23,8 +23,8 @@ public sealed partial class UiWindow
             return TreeActionResult(pathFailure == "ambiguous" ? "ambiguous" : "stale",
                 pathFailure ?? "The exact TreeView leaf row no longer resolves.");
 
-        long treeIdentity = TestingIdentity(tree);
-        long captionIdentity = TestingIdentity(caption);
+        long treeIdentity = GubbTestHost.TestingIdentity(tree);
+        long captionIdentity = GubbTestHost.TestingIdentity(caption);
         bool initial = target.TreeIdentity == 0 && target.TreeAttachment == 0 && target.Revision == 0 &&
             target.CaptionIdentity == 0 && target.CaptionAttachment == 0 &&
             target.ExpectedGeometry is null && target.X is null && target.Y is null;
@@ -34,13 +34,13 @@ public sealed partial class UiWindow
             return TreeActionResult("stale", "The TreeView or exact file row was replaced, detached or revised.");
 
         TestingTreeViewActionGeometry? geometry = GetTreeViewActionGeometry(coordinator, caption, viewport,
-            target.X, target.Y, inputBlocked);
+            target.X, target.Y, inputBlocked, window.Revision);
         string? refusal = null;
         if (!ControlEnabledState.IsEnabled(tree) || tree.IsDisposed || tree.IsDetaching || caption.IsDisposed || caption.IsDetaching ||
             !caption.IsAttached || !tree.Owns(node) ||
             !tree.IsCurrentFocusCaption(caption, node) || !IsVisibleForTesting(tree) || !IsVisibleForTesting(caption))
             refusal = "The exact TreeView row is detached or hidden.";
-        else if (!CanAdmitTestingTreeViewAction(tree, coordinator, facts, surfaceVisible, inputBlocked))
+        else if (!owner.CanAdmitTestingTreeViewAction(tree, coordinator, facts, surfaceVisible, inputBlocked))
             refusal = "The Win32 input route is blocked or another control owns input.";
         else if (geometry is null)
             refusal = "The exact TreeView file row has no completed visible hit geometry.";
@@ -65,8 +65,8 @@ public sealed partial class UiWindow
         };
     }
 
-    private TestingTreeViewActionGeometry? GetTreeViewActionGeometry(ControlCoordinator coordinator, Button caption,
-        LogicalBounds viewport, double? requestedX, double? requestedY, bool inputBlocked)
+    private static TestingTreeViewActionGeometry? GetTreeViewActionGeometry(ControlCoordinator coordinator, Button caption,
+        LogicalBounds viewport, double? requestedX, double? requestedY, bool inputBlocked, long layoutRevision)
     {
         if (!coordinator.TryGetDisplayPlacement(caption, out LogicalBounds bounds, out LogicalBounds clip,
             completedLayoutOnly: true)) return null;
@@ -77,15 +77,8 @@ public sealed partial class UiWindow
             FindTestHit(coordinator, caption, visible, new TestingRequest(X: requestedX, Y: requestedY));
         if (hit is not { } point) return null;
         return new TestingTreeViewActionGeometry(bounds.X, bounds.Y, bounds.Width, bounds.Height,
-            visible.X, visible.Y, visible.Width, visible.Height, point.X, point.Y, _interactionGeometryRevision);
+            visible.X, visible.Y, visible.Width, visible.Height, point.X, point.Y, layoutRevision);
     }
-
-    private bool CanAdmitTestingTreeViewAction(TreeView tree, ControlCoordinator coordinator,
-        UiNativeInputFacts facts, bool surfaceVisible, bool inputBlocked) =>
-        tree.IsEnabled && !tree.IsDisposed && !tree.IsDetaching && _state == UiWindowState.Open &&
-        surfaceVisible && !inputBlocked && !_checkingClose && !_interactionsStopped && _nativeClosing is null &&
-        facts.HostAlive && facts.Active && !facts.NativeGestureActive && !facts.NativeInputBlocked &&
-        !coordinator.HasInputOwner;
 
     private static bool SameTreeViewActionGeometry(TestingTreeViewActionGeometry first,
         TestingTreeViewActionGeometry? second) => second is not null &&

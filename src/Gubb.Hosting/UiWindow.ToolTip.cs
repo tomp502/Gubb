@@ -20,8 +20,6 @@ public sealed partial class UiWindow
     private Control? _toolTipDismissedTarget;
     private Control? _toolTipObservedTarget;
     private double _toolTipPointerX, _toolTipPointerY;
-    private string? _toolTipTestingDiagnostic;
-
     /// <summary>Registers a tooltip for a live control in this window.</summary>
     /// <param name="target">The control whose visible placement triggers the tooltip.</param>
     /// <param name="text">The tooltip text.</param>
@@ -44,24 +42,16 @@ public sealed partial class UiWindow
         return registration;
     }
 
-    private TestingToolTipAppearance? ReadToolTipObservationForTesting(Control target)
+    internal bool IsTestingToolTipTargetRegistered(GubbTestHost.Connection connection, Control target)
     {
-        ArgumentNullException.ThrowIfNull(target);
         VerifyOwnerThread();
-        if (!ReferenceEquals(_toolTipTestingTarget, target) || target.IsDisposed || !BelongsToContent(target) ||
-            _toolTipOverlay is not { } overlay || !ReferenceEquals(overlay.Target, target) ||
-            !_toolTipRegistrations.TryGetValue(target, out ToolTipRegistration? registration) ||
-            !ReferenceEquals(registration, overlay.Registration) || !IsCurrentTestingToolTipOverlay(overlay))
-            return null;
-        return _toolTipTestingAppearance is { } appearance && appearance.Generation == overlay.Generation
-            ? appearance : null;
+        return ReferenceEquals(_testingHost, connection) && _state == UiWindowState.Open && !_context.IsRetained &&
+            !target.IsDisposed && target.IsAttached && BelongsToContent(target) &&
+            _toolTipRegistrations.ContainsKey(target);
     }
 
-    internal (long Generation, string Foreground, string Background)? ReadVisibleToolTipForTesting(Control target)
-    {
-        TestingToolTipAppearance? appearance = ReadToolTipObservationForTesting(target);
-        return appearance is { } value ? (value.Generation, value.Foreground, value.Background) : null;
-    }
+    internal UiNativeInputFacts ReadTestingNativeInputFacts() => _native?.ReadInputFacts() ?? default;
+    internal bool TestingSurfaceVisible => _native?.IsTestingSurfaceVisible == true;
 
     private static void ValidateToolTipText(string text)
     {
@@ -345,10 +335,11 @@ public sealed partial class UiWindow
 
     private void RetireToolTipAttempt(bool dismissCurrentTarget = false, string? diagnosticReason = null)
     {
-        _toolTipTestingAppearance = null;
         unchecked { _toolTipGeneration++; }
         ToolTipAttempt? attempt = _toolTipAttempt;
         ToolTipOverlaySession? overlay = _toolTipOverlay;
+        if (attempt is not null) _testingHost?.RecordToolTipRetired(attempt.Target, attempt.Generation);
+        else if (overlay is not null) _testingHost?.RecordToolTipRetired(overlay.Target, overlay.Generation);
         if (diagnosticReason is not null)
         {
             if (attempt is not null) RecordToolTipTestingDiagnostic(attempt.Target, diagnosticReason);
@@ -419,10 +410,8 @@ public sealed partial class UiWindow
         _dropDownKeyReleaseDebt.Count != 0 ||
         _menuSession?.HasConsumedReleases == true || _menuBarSession?.HasConsumedReleases == true;
 
-    private void RecordToolTipTestingDiagnostic(Control target, string stage)
-    {
-        if (ReferenceEquals(_toolTipTestingTarget, target)) _toolTipTestingDiagnostic = stage;
-    }
+    private void RecordToolTipTestingDiagnostic(Control target, string stage) =>
+        _testingHost?.RecordToolTipDiagnostic(target, stage);
 
     private sealed record ToolTipOverlayCapture(ToolTipOverlaySession Session, long Generation,
         long ContentRevision, ControlFrame Frame);

@@ -690,7 +690,7 @@ if (args.Contains("--quote-form", StringComparer.Ordinal))
                     testing = GubbTestHost.ConnectIfRequested(window);
                     if (tooltipTestProof && testing is not null)
                     {
-                        window.EnableToolTipTesting(sample.ChangeInactiveButton);
+                        GubbTestHost.EnableToolTipTesting(testing, sample.ChangeInactiveButton);
                         IDisposable activeProof = sample.StartToolTipTestProof(window, toolTip, testing);
                         proof = activeProof;
                         toolTip = null;

@@ -45,7 +45,7 @@ public sealed partial class UiWindow
             return false;
         }
 
-        bool needsBold = editor.StyledBoldRunsForLayout is { Count: > 0 };
+        bool needsBold = editor.HasStyledBoldRuns;
         if (!session.TryPrepareTextEditorFontFamily(canonical, editor.FontSize, editor.FontWeight, needsBold, out error))
             return false;
 

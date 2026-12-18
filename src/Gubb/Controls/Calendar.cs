@@ -800,6 +800,29 @@ public partial class Calendar : UiElement
         button = index >= 0 && _days[index].IsEnabled ? _days[index] : null;
         return button is not null;
     }
+
+    internal bool TryGetVisibleDayPlacement(DateOnly date, ControlCoordinator coordinator, LogicalBounds viewport,
+        double? x, double? y, out Button? button, out LogicalBounds bounds, out LogicalBounds visible, out bool hit)
+    {
+        button = null;
+        bounds = default;
+        visible = default;
+        hit = false;
+        if (x.HasValue != y.HasValue || !IsOwnerEligible || date < _minimumDate || date > _maximumDate ||
+            date.Year != _displayMonth.Year || date.Month != _displayMonth.Month ||
+            !TryGetVisibleDay(date, out button) || button is null || !button.IsAttached || !IsPartAvailable(button) ||
+            !coordinator.TryGetDisplayPlacement(button, out bounds, out LogicalBounds clip, completedLayoutOnly: true))
+            return false;
+        visible = bounds.Intersect(clip).Intersect(viewport);
+        if (visible.Width <= 0 || visible.Height <= 0) return false;
+        if (x is null) return true;
+        if (x is not { } hitX || y is not { } hitY || !visible.Contains(hitX, hitY) ||
+            !coordinator.TryGetActualHitPlacement(hitX, hitY, out Control? actual, out _, out _, out _, completedLayoutOnly: true))
+            return false;
+        hit = ReferenceEquals(actual, button);
+        return hit;
+    }
+
     internal bool TryGetCandidateDay(out Button? button) => TryGetVisibleDay(_candidate, out button);
     internal bool TryGetCandidateCell(out Button? button)
     {

@@ -10,6 +10,7 @@ using Gubb.Layout;
 using Gubb.Styling;
 using Gubb.Themes;
 using Gubb.Ui;
+using Gubb.UiPilot.Protocol;
 using Gubb.Shortcuts;
 
 namespace Gubb.Hosting;
@@ -2463,11 +2464,7 @@ public sealed partial class UiWindow : IDisposable
     private bool IsAuthoredAutofocusTerminallyBlocked()
     {
         if (_state != UiWindowState.Open || _context.IsRetained || IsOwnerModalInputBlocked || _interactionsStopped ||
-            _dropDownActivationInProgress || IsMenuBarModeActive || _pendingMenuBarSnapshot is not null || _menuKeyDebt is not null ||
-            _menuSession?.IsOpen == true || _menuSession?.HasConsumedReleases == true ||
-            _menuBarSession?.IsOpen == true || _menuBarSession?.HasConsumedReleases == true ||
-            _dropDownSession?.IsOpen == true || _dropDownSession?.HasConsumedReleases == true ||
-            _datePickerSession?.IsOpen == true || IsDatePickerInputBlocked)
+            HasFocusOverlayBlocker)
             return true;
         UiNativeInputFacts facts = _native?.ReadInputFacts() ?? default;
         return facts.NativeGestureActive || facts.NativeInputBlocked;
@@ -2537,16 +2534,18 @@ public sealed partial class UiWindow : IDisposable
     private bool IsFocusRequestHostEligible(ControlCoordinator coordinator)
     {
         if (_state != UiWindowState.Open || _context.IsRetained || _geometry is null || IsOwnerModalInputBlocked ||
-            !ReferenceEquals(coordinator, _coordinator) || _interactionsStopped || _dropDownActivationInProgress ||
-            IsMenuBarModeActive || _pendingMenuBarSnapshot is not null || _menuKeyDebt is not null ||
-            _menuSession?.IsOpen == true || _menuSession?.HasConsumedReleases == true ||
-            _menuBarSession?.IsOpen == true || _menuBarSession?.HasConsumedReleases == true ||
-            _dropDownSession?.IsOpen == true || _dropDownSession?.HasConsumedReleases == true ||
-            _datePickerSession?.IsOpen == true || IsDatePickerInputBlocked)
+            !ReferenceEquals(coordinator, _coordinator) || _interactionsStopped || HasFocusOverlayBlocker)
             return false;
         UiNativeInputFacts facts = _native?.ReadInputFacts() ?? default;
         return facts.HostAlive && facts.Active && facts.KeyboardFocused && !facts.NativeGestureActive && !facts.NativeInputBlocked;
     }
+
+    private bool HasFocusOverlayBlocker => _dropDownActivationInProgress || IsMenuBarModeActive ||
+        _pendingMenuBarSnapshot is not null || _menuKeyDebt is not null ||
+        _menuSession?.IsOpen == true || _menuSession?.HasConsumedReleases == true ||
+        _menuBarSession?.IsOpen == true || _menuBarSession?.HasConsumedReleases == true ||
+        _dropDownSession?.IsOpen == true || _dropDownSession?.HasConsumedReleases == true ||
+        _datePickerSession?.IsOpen == true || IsDatePickerInputBlocked;
     internal bool IsDiagnosticsFooterPoint(double x, double y)
     {
         UiGeometrySnapshot? geometry = _geometry;
@@ -2878,15 +2877,15 @@ public sealed partial class UiWindow : IDisposable
                 }
                 frameCapture.CompleteDraw(paintStart, drawStart, drawEnd, drawn, rendererMetrics);
             }
-            if (_toolTipTestingTarget is { } testingToolTipTarget)
+            if (_testingHost is { } testingHost && _toolTipOverlay is { } submittedToolTip)
             {
-                _toolTipTestingAppearance = drawn && toolTipCapture is { } acceptedToolTip &&
-                    ReferenceEquals(acceptedToolTip.Session.Target, testingToolTipTarget) &&
+                TestingToolTipAppearance? appearance = drawn && toolTipCapture is { } acceptedToolTip &&
+                    ReferenceEquals(acceptedToolTip.Session, submittedToolTip) &&
                     IsCurrentToolTipCapture(acceptedToolTip)
                     ? acceptedToolTip.Session.ReadAppearance()
                     : null;
-                if (_toolTipTestingAppearance is not null)
-                    RecordToolTipTestingDiagnostic(testingToolTipTarget, "appearance-published");
+                testingHost.RecordToolTipAppearance(submittedToolTip.Target, submittedToolTip.Generation, appearance);
+                if (appearance is not null) RecordToolTipTestingDiagnostic(submittedToolTip.Target, "appearance-published");
             }
             UpdateContinuousRendering();
             coveredDeferredPaint = drawn && CanConsumeDeferredStatePaint(deferred, frame, drawingOverlay, renderGeometry);
@@ -3034,21 +3033,7 @@ public sealed partial class UiWindow : IDisposable
         ObserveMenuBarState();
         if (_state == UiWindowState.Open && _interactionGeometryRevision != previousInputGeometryRevision &&
             _coordinator is not null && _geometry is not null)
-        {
-            if (ActiveMenuSession is { IsModal: true } activeMenu)
-                activeMenu.Observe(CreateMenuOperationContext(MenuInvocation.Pointer, 0, 0, activeMenu));
-            else if (_dropDownSession is { IsModal: true } dropDown)
-            {
-                long captureGeneration = _nativePointerCaptureGeneration;
-                dropDown.Observe(CreateDropDownOperationContext());
-                RetireInactiveDropDownSession(dropDown, captureGeneration);
-            }
-            else if (_datePickerSession is { IsModal: true } datePicker)
-            {
-                datePicker.Observe(CreateDatePickerOperationContext(datePicker));
-                RetireInactiveDatePickerSession(datePicker);
-            }
-        }
+            ObserveActivePopupAfterLayoutChange();
         else if (_state == UiWindowState.Open && _geometry is null) CancelMenuInput(restoreFocus: false);
         UpdateContinuousRendering();
         TryAuthoredAutofocus();
@@ -3088,21 +3073,27 @@ public sealed partial class UiWindow : IDisposable
                 statusBar.Update(new LogicalBounds(0, 0, band.Width, band.Height));
             }
             ObserveMenuBarState();
-            if (ActiveMenuSession is { IsModal: true } activeMenu)
-                activeMenu.Observe(CreateMenuOperationContext(MenuInvocation.Pointer, 0, 0, activeMenu));
-            else if (_dropDownSession is { IsModal: true } dropDown)
-            {
-                long captureGeneration = _nativePointerCaptureGeneration;
-                dropDown.Observe(CreateDropDownOperationContext());
-                RetireInactiveDropDownSession(dropDown, captureGeneration);
-            }
-            else if (_datePickerSession is { IsModal: true } datePicker)
-            {
-                datePicker.Observe(CreateDatePickerOperationContext(datePicker));
-                RetireInactiveDatePickerSession(datePicker);
-            }
+            ObserveActivePopupAfterLayoutChange();
         }
         _native?.Invalidate();
+    }
+
+    private void ObserveActivePopupAfterLayoutChange()
+    {
+        if (_state != UiWindowState.Open || _coordinator is null || _geometry is null) return;
+        if (ActiveMenuSession is { IsModal: true } activeMenu)
+            activeMenu.Observe(CreateMenuOperationContext(MenuInvocation.Pointer, 0, 0, activeMenu));
+        else if (_dropDownSession is { IsModal: true } dropDown)
+        {
+            long captureGeneration = _nativePointerCaptureGeneration;
+            dropDown.Observe(CreateDropDownOperationContext());
+            RetireInactiveDropDownSession(dropDown, captureGeneration);
+        }
+        else if (_datePickerSession is { IsModal: true } datePicker)
+        {
+            datePicker.Observe(CreateDatePickerOperationContext(datePicker));
+            RetireInactiveDatePickerSession(datePicker);
+        }
     }
 
     private bool ApplyGeometry(UiGeometrySnapshot? geometry, out bool diagnosticsChanged)

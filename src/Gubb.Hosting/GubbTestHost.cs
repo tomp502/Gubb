@@ -1,12 +1,256 @@
 using System.IO.Pipes;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
+using Gubb.Controls;
+using Gubb.Layout;
 using Gubb.UiPilot.Protocol;
+using Gubb.Ui;
 
 namespace Gubb.Hosting;
 
 /// <summary>Connects an opted-in window to a local test runner for read-only observation.</summary>
-public static class GubbTestHost
+public static partial class GubbTestHost
 {
+    private sealed class ElementIdentity(long value) { internal long Value { get; } = value; }
+    internal readonly record struct TestingHit(double X, double Y, long ContentRevision);
+    private static readonly ConditionalWeakTable<UiElement, ElementIdentity> ElementIdentities = new();
+    private static long _nextElementIdentity;
+    private const int MaximumObservedElements = 16_384;
+    private static ReadOnlySpan<double> TestingHitFractions => [0.5, 0.125, 0.875];
+
+    internal static long TestingIdentity(UiElement element) => ElementIdentities.GetValue(element,
+        _ => new ElementIdentity(Interlocked.Increment(ref _nextElementIdentity))).Value;
+
+    internal static void EnableToolTipTesting(IDisposable connection, Control target) =>
+        RequireConnection(connection).EnableToolTipTesting(target);
+
+    internal static (long Generation, string Foreground, string Background)? ReadVisibleToolTipForTesting(
+        IDisposable connection, Control target) => RequireConnection(connection).ReadVisibleToolTipForTesting(target);
+
+    private static Connection RequireConnection(IDisposable connection) => connection as Connection ??
+        throw new InvalidOperationException("The tool-tip proof requires the active Gubb test-host connection.");
+
+    internal static string? GetTestingScope(UiElement element)
+    {
+        var scopes = new Stack<string>();
+        for (UiElement? current = element; current is not null; current = current.Parent)
+            if (current is UiInstance scope) scopes.Push(scope.Id ?? "(unnamed instance)");
+        return scopes.Count == 0 ? null : string.Join("/", scopes);
+    }
+
+    internal static string DescribeTestingScope(UiElement element) => GetTestingScope(element) ?? "the window root";
+
+    internal static string? FindTestingTarget(UiElement root, UiElement? resolvedDialogControl, string id,
+        CancellationToken token, out UiElement? found, out string? detail)
+    {
+        found = resolvedDialogControl;
+        detail = null;
+        if (resolvedDialogControl is not null)
+            return null;
+
+        int count = 0;
+        foreach (UiElement candidate in UiNode.EnumerateAllElements(root))
+        {
+            if (++count > MaximumObservedElements)
+            {
+                detail = "The live tree exceeds the observation limit.";
+                return "error";
+            }
+            token.ThrowIfCancellationRequested();
+            if (candidate.IsDisposed || candidate.IsDetaching || !string.Equals(candidate.Id, id, StringComparison.Ordinal))
+                continue;
+            if (found is not null)
+            {
+                detail = $"The ID occurs in both {DescribeTestingScope(found)} and {DescribeTestingScope(candidate)}.";
+                return "ambiguous";
+            }
+            found = candidate;
+        }
+        if (found is null) return "missing";
+        return null;
+    }
+
+    internal static bool IsVisibleForTesting(UiElement element)
+    {
+        if (!ControlCoordinator.IsVisible(element)) return false;
+        for (UiElement? ancestor = element; ancestor is not null; ancestor = ancestor.Parent)
+            if (ancestor.TryGetEffectiveStyle(LayoutProperties.Display, out var display) && display.Value == LayoutDisplay.None)
+                return false;
+        return true;
+    }
+
+    internal static (double X, double Y)? FindTestHit(ControlCoordinator coordinator, Control control,
+        LogicalBounds clipped, TestingRequest request)
+    {
+        TestingHit? hit = FindTestHitWithRevision(coordinator, control, clipped, request);
+        return hit is { } value ? (value.X, value.Y) : null;
+    }
+
+    internal static TestingHit? FindTestHitWithRevision(ControlCoordinator coordinator, Control control,
+        LogicalBounds clipped, TestingRequest request)
+    {
+        bool TryHit(double x, double y, out TestingHit hit)
+        {
+            hit = default;
+            if (!clipped.Contains(x, y) || !coordinator.TryGetActualHitPlacement(x, y, out Control? actual,
+                    out _, out _, out long contentRevision, completedLayoutOnly: true) || !ReferenceEquals(control, actual))
+                return false;
+            hit = new TestingHit(x, y, contentRevision);
+            return true;
+        }
+
+        if (request.X is double requestedX && request.Y is double requestedY)
+            return TryHit(requestedX, requestedY, out TestingHit exact) ? exact : null;
+
+        foreach (double fy in TestingHitFractions)
+        {
+            double y = clipped.Y + clipped.Height * fy;
+            foreach (double fx in TestingHitFractions)
+            {
+                double x = clipped.X + clipped.Width * fx;
+                if (TryHit(x, y, out TestingHit candidate)) return candidate;
+            }
+        }
+        return null;
+    }
+
+    internal static TestingControlValue? GetTestingControlValue(UiElement element) => element switch
+    {
+        Slider slider => new TestingControlValue("Slider", Value: slider.Value,
+            Minimum: slider.Minimum, Maximum: slider.Maximum),
+        Rating rating => new TestingControlValue("Rating", Value: rating.Value,
+            Minimum: 0, Maximum: rating.Maximum),
+        RangeSlider range => new TestingControlValue("RangeSlider", Minimum: range.Minimum, Maximum: range.Maximum,
+            LowerValue: range.LowerValue, UpperValue: range.UpperValue),
+        ProgressBar progress => new TestingControlValue("ProgressBar", Value: progress.Value,
+            Minimum: 0, Maximum: 100),
+        NumericUpDown numeric => new TestingControlValue("NumericUpDown", EditorFocused: numeric.Editor.IsFocused,
+            DecimalValue: numeric.Value,
+            DecimalMinimum: numeric.Minimum, DecimalMaximum: numeric.Maximum, Increment: numeric.Increment),
+        DomainUpDown domain => TestingDomainUpDownValue(domain),
+        ComboBox combo => TestingComboBoxValue(combo),
+        CheckBox checkBox => new TestingControlValue("CheckBox", IsChecked: checkBox.IsChecked)
+        {
+            IsIndeterminate = checkBox.CheckState == CheckBoxCheckState.Indeterminate
+        },
+        RadioButton radioButton => new TestingControlValue("RadioButton", IsChecked: radioButton.IsChecked),
+        ToggleButton toggleButton => new TestingControlValue("ToggleButton", IsChecked: toggleButton.IsChecked),
+        _ => null
+    };
+
+    internal static bool IsTestingElementFocused(UiElement element, ControlCoordinator coordinator) =>
+        element is SplitButton split
+            ? split.OwnsInputPart(split.PrimaryButton) && coordinator.IsFocusedControlForOwner(split.PrimaryButton)
+            : element.IsFocused;
+
+    internal static TestingTextState CreateTestingTextState(TextBox textBox) => textBox.IsPassword
+        ? new TestingTextState("TextBox", IsMasked: true, TextOmitted: true)
+        : CreateTestingTextState("TextBox", textBox.Text, textBox.Caret, textBox.SelectionStart, textBox.SelectionLength);
+
+    internal static TestingTextState CreateTestingTextState(TextEditor textEditor) =>
+        CreateTestingTextState("TextEditor", textEditor.Text, textEditor.Caret, textEditor.SelectionStart, textEditor.SelectionLength);
+
+    internal static TestingObservation ObserveTabState(TestingWindow window, TestingElement element,
+        string? requestedId, TabView tabView, TestingWaylandObservation? wayland)
+    {
+        if (tabView.IsPendingCompiledLoad || tabView.IsPageMutationInProgress)
+            return new TestingObservation("not-ready", window, element,
+                Detail: "The TabView has no committed page state yet.") { Wayland = wayland };
+
+        int pageCount = tabView.PageCount;
+        if (pageCount > TestingProtocol.MaximumTabStatePageCount)
+            return new TestingObservation("overflow", window,
+                Detail: $"The TabView page count exceeds the {TestingProtocol.MaximumTabStatePageCount}-page observation limit.")
+                { Wayland = wayland };
+        IReadOnlyList<Button> headers = tabView.Headers;
+        if (headers.Count != pageCount)
+            return new TestingObservation("error", window, element,
+                Detail: "The committed TabView header and page counts differ.") { Wayland = wayland };
+
+        int selected = tabView.SelectedIndex;
+        if (pageCount == 0 ? selected != -1 : selected < 0 || selected >= pageCount)
+            return new TestingObservation("error", window, element,
+                Detail: "The committed TabView selected index is outside its page range.") { Wayland = wayland };
+
+        var pages = new TestingTabPage[pageCount];
+        int textLength = 0;
+        for (int index = 0; index < pageCount; index++)
+        {
+            string title = headers[index].Caption;
+            string? pageId = tabView.GetPage(index).Id;
+            int idLength = pageId?.Length ?? 0;
+            if (title.Length > TestingProtocol.MaximumTabStateTextLength - textLength ||
+                idLength > TestingProtocol.MaximumTabStateTextLength - textLength - title.Length)
+                return new TestingObservation("overflow", window,
+                    Detail: $"The TabView titles and page IDs exceed the {TestingProtocol.MaximumTabStateTextLength}-UTF-16-unit observation limit.")
+                    { Wayland = wayland };
+            textLength += title.Length + idLength;
+            pages[index] = new TestingTabPage(index, title, pageId);
+        }
+        var state = new TestingTabState(selected < 0 ? null : selected, Array.AsReadOnly(pages));
+        return new TestingObservation("ok", window, element) { TabState = state, Wayland = wayland };
+    }
+
+    internal static bool IsCurrentCalendarDateTarget(Calendar calendar, TestingCalendarDateTarget target,
+        DateOnly targetMonth, DateOnly targetDate, ControlCoordinator coordinator, LogicalBounds viewport,
+        double? x, double? y, out LogicalBounds bounds, out LogicalBounds visible, out bool hit)
+    {
+        bounds = default;
+        visible = default;
+        hit = false;
+        if (calendar.TestingIdentity != target.OwnerIdentity || calendar.AttachmentVersion != target.OwnerAttachment ||
+            !calendar.IsOwnerEligible || !IsVisibleForTesting(calendar) ||
+            calendar.MappingRevision != target.MappingRevision || calendar.DisplayMonth != targetMonth ||
+            targetDate.Year != targetMonth.Year || targetDate.Month != targetMonth.Month) return false;
+        return calendar.TryGetVisibleDayPlacement(targetDate, coordinator, viewport, x, y,
+            out _, out bounds, out visible, out hit);
+    }
+
+    private static TestingTextState CreateTestingTextState(string kind, string text, int caretIndex,
+        int selectionStart, int selectionLength)
+    {
+        bool textOmitted = text.Length > TestingProtocol.MaximumTextStateLength;
+        return new TestingTextState(kind, IsMasked: false, TextOmitted: textOmitted)
+        {
+            Text = textOmitted ? null : text,
+            TextLength = text.Length,
+            CaretIndex = caretIndex,
+            SelectionStart = selectionStart,
+            SelectionLength = selectionLength
+        };
+    }
+
+    private static TestingControlValue TestingDomainUpDownValue(DomainUpDown domain)
+    {
+        string? selected = domain.SelectedItem;
+        bool omitted = selected is { Length: > TestingProtocol.MaximumControlValueTextLength };
+        return new TestingControlValue("DomainUpDown", EditorFocused: domain.Editor.IsFocused)
+        {
+            SelectedIndex = domain.SelectedIndex,
+            ItemCount = domain.Items.Count,
+            SelectedItem = selected is null || omitted ? null : selected,
+            SelectedItemLength = selected?.Length,
+            SelectedItemOmitted = omitted,
+            ContentRevision = domain.Revision
+        };
+    }
+
+    private static TestingControlValue TestingComboBoxValue(ComboBox combo)
+    {
+        int selectedIndex = combo.SelectedIndex;
+        string? selected = selectedIndex >= 0 ? combo.Items[selectedIndex] : null;
+        bool omitted = selected is { Length: > TestingProtocol.MaximumControlValueTextLength };
+        return new TestingControlValue("ComboBox")
+        {
+            SelectedIndex = selectedIndex,
+            ItemCount = combo.Items.Count,
+            SelectedItem = selected is null || omitted ? null : selected,
+            SelectedItemLength = selected?.Length,
+            SelectedItemOmitted = omitted,
+            ContentRevision = combo.ValueRevision
+        };
+    }
+
     /// <summary>Connects the given open window when the test runner supplied a pipe, session and secret.</summary>
     /// <returns>A disposable connection, or null when the test environment is absent.</returns>
     public static IDisposable? ConnectIfRequested(UiWindow window)
@@ -377,6 +621,9 @@ public static class GubbTestHost
         private DialogBinding? _dialogBinding;
         private readonly Dictionary<string, DialogBinding> _retiredDialogBindings = new(StringComparer.Ordinal);
         private readonly Queue<string> _retiredDialogOrder = new();
+        private Control? _toolTipTarget;
+        private TestingToolTipAppearance? _toolTipAppearance;
+        private string? _toolTipDiagnostic;
 
         internal void Start(string pipeName, TestingHello hello, IUiTestingWaylandWindow? native, string? marker)
         {
@@ -394,7 +641,63 @@ public static class GubbTestHost
             }
         }
 
-        public void Dispose() => _ = StopAsync();
+        public void Dispose()
+        {
+            lock (_gate)
+            {
+                _toolTipTarget = null;
+                _toolTipAppearance = null;
+                _toolTipDiagnostic = null;
+            }
+            _ = StopAsync();
+        }
+
+        internal void EnableToolTipTesting(Control target)
+        {
+            ArgumentNullException.ThrowIfNull(target);
+            if (_lifetime.IsCancellationRequested || !window.IsTestingToolTipTargetRegistered(this, target))
+                throw new InvalidOperationException("Tool-tip testing requires one registered target in an open, testing-connected window.");
+            lock (_gate)
+            {
+                if (_toolTipTarget is not null && !ReferenceEquals(_toolTipTarget, target))
+                    throw new InvalidOperationException("Only one tool-tip target can be enabled for testing in a connection.");
+                _toolTipTarget = target;
+                _toolTipAppearance = null;
+                _toolTipDiagnostic = null;
+            }
+        }
+
+        internal (long Generation, string Foreground, string Background)? ReadVisibleToolTipForTesting(Control target)
+        {
+            if (!ReferenceEquals(ReadToolTipTarget(), target) || string.IsNullOrEmpty(target.Id)) return null;
+            TestingObservation observation = ObserveToolTipForTesting(new TestingRequest(target.Id)
+            {
+                ToolTipProtocol = TestingProtocol.ToolTipProtocolName
+            }, CancellationToken.None);
+            return observation.Status == "ok" && observation.ToolTip is { Admitted: true, Appearance: { } appearance }
+                ? (appearance.Generation, appearance.Foreground, appearance.Background) : null;
+        }
+
+        internal void RecordToolTipDiagnostic(Control target, string stage)
+        {
+            lock (_gate)
+                if (ReferenceEquals(_toolTipTarget, target)) _toolTipDiagnostic = stage;
+        }
+
+        internal void RecordToolTipRetired(Control target, long generation)
+        {
+            lock (_gate)
+                if (ReferenceEquals(_toolTipTarget, target) &&
+                    (_toolTipAppearance is null || _toolTipAppearance.Generation == generation))
+                    _toolTipAppearance = null;
+        }
+
+        internal void RecordToolTipAppearance(Control target, long generation, TestingToolTipAppearance? appearance)
+        {
+            lock (_gate)
+                if (ReferenceEquals(_toolTipTarget, target))
+                    _toolTipAppearance = appearance is { } value && value.Generation == generation ? value : null;
+        }
 
         private Task StopAsync()
         {
@@ -509,7 +812,7 @@ public static class GubbTestHost
                 {
                     if (request.ToolTipProtocol is not null || request.ToolTipTarget is not null)
                     {
-                        reply.SetResult(window.ObserveForTesting(_windowId, request, token));
+                        reply.SetResult(ObserveToolTipForTesting(request, token));
                         return;
                     }
                     bool hasDialogPartFields = request.DialogPart is not null || request.DialogLabel is not null ||
@@ -601,6 +904,90 @@ public static class GubbTestHost
                     };
 
             return await reply.Task.WaitAsync(TimeSpan.FromSeconds(3), token).ConfigureAwait(false);
+        }
+
+        private TestingObservation ObserveToolTipForTesting(TestingRequest request, CancellationToken token)
+        {
+            const string protocol = TestingProtocol.ToolTipProtocolName;
+            TestingRequest ordinary = request with { ToolTipProtocol = null, ToolTipTarget = null };
+            if (ordinary != new TestingRequest(request.Id, request.X, request.Y) ||
+                request.Id is null or "" || request.X.HasValue != request.Y.HasValue ||
+                request.X is double x && (!double.IsFinite(x) || !double.IsFinite(request.Y!.Value)) ||
+                request.ToolTipTarget is not null && !request.X.HasValue)
+                return new TestingObservation("invalid", Detail: "Tool-tip observation requires one ordinary ID, optional paired hit coordinates for discovery, and no other request fields.")
+                    { ToolTipProtocol = protocol };
+            if (request.ToolTipProtocol != protocol)
+                return new TestingObservation("unsupported", Detail: "The requested tool-tip protocol is unsupported.")
+                    { ToolTipProtocol = protocol };
+
+            TestingToolTipTarget? pin = request.ToolTipTarget;
+            if (pin is { } malformed && (malformed.ElementIdentity <= 0 || malformed.Attachment <= 0 || malformed.GeometryRevision <= 0))
+                return new TestingObservation("invalid", Detail: "The tool-tip continuation identity is malformed.")
+                    { ToolTipProtocol = protocol };
+            Control? optedTarget = ReadToolTipTarget();
+            if (optedTarget is null)
+                return pin is null
+                    ? new TestingObservation("unsupported", Detail: "This connection has no opted-in tool-tip target.")
+                        { ToolTipProtocol = protocol }
+                    : new TestingObservation("stale", Detail: "The pinned tool-tip target is no longer attached.")
+                        { ToolTipProtocol = protocol };
+            if (!window.IsTestingToolTipTargetRegistered(this, optedTarget))
+                return pin is null
+                    ? new TestingObservation("denied", Detail: "The opted-in tool-tip target is no longer registered.")
+                        { ToolTipProtocol = protocol }
+                    : new TestingObservation("stale", Detail: "The pinned tool-tip target is no longer attached.")
+                        { ToolTipProtocol = protocol };
+            if (window.State != UiWindowState.Open)
+                return new TestingObservation("closed") { ToolTipProtocol = protocol };
+
+            TestingObservation baseline = window.ObserveForTesting(_windowId, ordinary, token);
+            if (baseline.Status != "ok" || baseline.Element is null || baseline.Window is null)
+            {
+                if (pin is not null && baseline.Status == "missing")
+                    return new TestingObservation("stale", Detail: "The pinned tool-tip target is no longer attached.")
+                        { ToolTipProtocol = protocol };
+                return baseline with { ToolTipProtocol = protocol };
+            }
+            if (!string.Equals(optedTarget.Id, request.Id, StringComparison.Ordinal) ||
+                !string.Equals(baseline.Element.Id, optedTarget.Id, StringComparison.Ordinal) ||
+                optedTarget.AttachmentVersion <= 0 || optedTarget.IsDisposed || !optedTarget.IsAttached ||
+                !window.IsTestingToolTipTargetRegistered(this, optedTarget))
+                return new TestingObservation(pin is null ? "denied" : "stale", baseline.Window, baseline.Element,
+                    Detail: "Only the currently attached, explicitly registered tool-tip fixture target can be observed.")
+                    { ToolTipProtocol = protocol };
+
+            long identity = TestingIdentity(optedTarget);
+            long attachment = optedTarget.AttachmentVersion;
+            long geometryRevision = baseline.Window.Revision;
+            if (pin is { } expected && (expected.ElementIdentity != identity || expected.Attachment != attachment ||
+                expected.GeometryRevision != geometryRevision))
+                return new TestingObservation("stale", Detail: "The tool-tip target attachment or committed geometry changed.")
+                    { ToolTipProtocol = protocol };
+
+            bool hit = baseline.Element.HitX is double hitX && baseline.Element.HitY is double hitY &&
+                (request.X is null || hitX == request.X && hitY == request.Y);
+            UiNativeInputFacts facts = window.ReadTestingNativeInputFacts();
+            ControlCoordinator? coordinator = window.TestingCoordinator;
+            bool inputBlocked = coordinator is null || window.IsTestingInputBlocked(coordinator, facts);
+            bool eligible = hit && baseline.Element.Enabled && baseline.Element.Visible &&
+                !baseline.Window.InputBlocked && window.TestingSurfaceVisible && facts.HostAlive && facts.Active &&
+                facts.KeyboardFocused && !inputBlocked;
+            TestingToolTipAppearance? appearance;
+            string? diagnostic;
+            lock (_gate)
+            {
+                appearance = eligible && ReferenceEquals(_toolTipTarget, optedTarget) ? _toolTipAppearance : null;
+                diagnostic = ReferenceEquals(_toolTipTarget, optedTarget) ? _toolTipDiagnostic : null;
+            }
+            var state = new TestingToolTipState(identity, attachment, geometryRevision, eligible, appearance, diagnostic);
+            return baseline with { Status = eligible ? "ok" : "blocked",
+                Detail = eligible ? null : "The exact target hit or window input state is not currently admissible.",
+                ToolTipProtocol = protocol, ToolTip = state };
+        }
+
+        private Control? ReadToolTipTarget()
+        {
+            lock (_gate) return _toolTipTarget;
         }
 
         private TestingObservation ObserveInClientPromptAction(TestingRequest request, CancellationToken token)

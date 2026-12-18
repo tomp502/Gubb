@@ -164,6 +164,7 @@ public class TextEditor : Control
     }
     internal IReadOnlyList<(int Start, int Length)>? StyledBoldRunsForLayout =>
         IsRichTextMode && _richBoldRuns.Count != 0 ? _richBoldRuns : null;
+    internal bool HasStyledBoldRuns => StyledBoldRunsForLayout is { Count: > 0 };
 
     internal RichTextDocumentSnapshot CaptureRichTextDocument()
     {
