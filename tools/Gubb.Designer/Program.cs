@@ -2733,8 +2733,8 @@ internal static class Program
                             ReplaceWithEmptyContent();
                         }
                         _lastAppliedRelativeCssSourceOnly = sourceIsSaved && _relativeCssSourceOnly;
-                        bool adoptNewRootedSource = _projectRoot is not null && !samePath && sourceSnapshot is { Exists: true };
-                        if (adoptNewRootedSource)
+                        bool adoptOpenedSource = !samePath && sourceSnapshot is { Exists: true };
+                        if (adoptOpenedSource)
                         {
                             _sourcePath = fullPath;
                             _sourceFileBaseline = sourceSnapshot;
