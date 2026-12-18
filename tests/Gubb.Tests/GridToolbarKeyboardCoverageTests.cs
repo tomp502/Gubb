@@ -1405,6 +1405,44 @@ public sealed class GridToolbarKeyboardCoverageTests
     }
 
     [Test]
+    public void DataGrid_f2_draft_survives_until_its_first_published_placement()
+    {
+        var (root, grid, coordinator) = CreateGrid(["Value"], ["before"]);
+        using (coordinator)
+        {
+            coordinator.Update(new LogicalBounds(0, 0, 600, 180));
+            Assert.That(grid.SelectCell(0, 0), Is.True);
+            Control display = grid.GetFocusCellTarget(0, 0)!;
+            Focus(coordinator, display);
+
+            Assert.That(coordinator.HandleFocusedKey(EditorKey.F2, repeat: false, shift: false, control: false,
+                alt: false, super: false, shortcut: false), Is.True);
+            TextBox editor = grid.GetFocusCellEditor(0, 0)!;
+            Assert.That(coordinator.TestingFocusedControl, Is.SameAs(editor));
+            editor.Text = "draft before first layout";
+            Assert.That(coordinator.TryGetObservationPlacement(editor, out _, out _), Is.False,
+                "The completed layout snapshot does not yet contain the new editor.");
+
+            coordinator.Update(new LogicalBounds(0, 0, 600, 180));
+
+            Assert.That(coordinator.TryGetDisplayPlacement(editor, out _, out _), Is.True);
+            Assert.That(coordinator.TestingFocusedControl, Is.SameAs(editor));
+            Assert.That(grid.TestingDraftText, Is.EqualTo("draft before first layout"));
+            var changes = new List<DataGridCellChangedEventArgs>();
+            grid.CellChanged += (_, args) => changes.Add(args);
+
+            Assert.That(coordinator.HandleFocusedKey(EditorKey.Enter, repeat: false, shift: false, control: false,
+                alt: false, super: false, shortcut: false), Is.True);
+
+            Assert.That(grid.GetCellText(0, 0), Is.EqualTo("draft before first layout"));
+            Assert.That(grid.HasPendingEdit, Is.False);
+            Assert.That(coordinator.TestingFocusedControl, Is.SameAs(display));
+            Assert.That(changes.Select(change => (change.Row, change.Column, change.OldText, change.NewText)),
+                Is.EqualTo(new[] { (0, 0, "before", "draft before first layout") }));
+        }
+    }
+
+    [Test]
     public void DataGrid_enter_focuses_the_new_editor_after_committed_placement()
     {
         var (root, grid, coordinator) = CreateGrid(["First", "Second"], ["before"]);
