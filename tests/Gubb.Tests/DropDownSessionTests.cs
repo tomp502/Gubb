@@ -15,19 +15,20 @@ public sealed class DropDownSessionTests
 
     private sealed class Harness : IDisposable
     {
-        internal DropDownList Owner { get; } = new([
-            new DropDownOption("Alpha", "alpha"),
-            new DropDownOption("Beta", "beta"),
-            new DropDownOption("Gamma", "gamma")
-        ], 0);
+        internal DropDownList Owner { get; }
         internal UiRoot Root { get; } = new();
         private readonly bool _usesRootLayout;
         internal ControlCoordinator Coordinator { get; }
         internal DropDownOpenRequest Request { get; }
         internal DropDownListSession Session { get; }
 
-        internal Harness(StyleSheet[]? authors = null)
+        internal Harness(StyleSheet[]? authors = null, IReadOnlyList<DropDownOption>? options = null)
         {
+            Owner = new(options ?? [
+                new DropDownOption("Alpha", "alpha"),
+                new DropDownOption("Beta", "beta"),
+                new DropDownOption("Gamma", "gamma")
+            ], 0);
             _usesRootLayout = authors is not null;
             if (_usesRootLayout)
             {
@@ -149,6 +150,26 @@ public sealed class DropDownSessionTests
         Assert.That(fixture.Session.IsOpen, Is.False);
         Assert.That(fixture.Owner.SelectedIndex, Is.EqualTo(2));
         Assert.That(changes.Select(args => (args.OldIndex, args.NewIndex)), Is.EqualTo(new[] { (0, 2) }));
+    }
+
+    [Test]
+    public void RepeatedCharacterDoesNotAdvanceDropdownTypeAheadAgain()
+    {
+        using var fixture = new Harness(options:
+        [
+            new DropDownOption("Garden", "garden"),
+            new DropDownOption("Gamma", "gamma")
+        ]);
+        fixture.Open();
+
+        Assert.That(fixture.Session.RouteText(fixture.Context(), "g", repeat: false,
+            control: false, alt: false, super: false).Route, Is.EqualTo(DropDownRoute.Consumed));
+        int selected = fixture.Session.TestingTentativeIndex;
+        Assert.That(fixture.Session.RouteText(fixture.Context(), "g", repeat: true,
+            control: false, alt: false, super: false).Route, Is.EqualTo(DropDownRoute.Consumed));
+
+        Assert.That(fixture.Session.TestingTentativeIndex, Is.EqualTo(selected),
+            "A held key must not cycle to another option that starts with the same character.");
     }
 
     [Test]

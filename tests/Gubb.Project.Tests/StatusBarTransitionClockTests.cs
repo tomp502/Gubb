@@ -132,6 +132,10 @@ public sealed class StatusBarTransitionClockTests
 
         Assert.That(fixture.Window.RouteDropDownText(" ", repeat: false, UiKeyModifiers.None), Is.True);
         Assert.That(editor!.Text, Is.EqualTo(" "));
+        Assert.That(fixture.Window.RouteDropDownText("x", repeat: true, UiKeyModifiers.None), Is.True);
+        Assert.That(editor.Text, Is.EqualTo(" x"), "A held character still reaches editable popup content.");
+        Assert.That(fixture.Window.RouteDropDownKey(DropDownKey.Backspace, repeat: false, UiKeyModifiers.None), Is.True);
+        Assert.That(editor.Text, Is.EqualTo(" "));
         Assert.That(fixture.Window.RouteDropDownKey(DropDownKey.Backspace, repeat: false, UiKeyModifiers.None), Is.True);
         Assert.That(editor.Text, Is.Empty);
         editor.Text = "abc";

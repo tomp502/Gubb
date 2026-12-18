@@ -537,6 +537,12 @@ internal sealed class AnchoredPopupSession : IDropDownPopupSession
     private void EndBusy()
     {
         _busy = false;
+        if (_disposed)
+        {
+            try { RetireOverlay(); }
+            finally { ClearActiveState(); }
+            return;
+        }
         if (!_cancelRequested || _operation is not { } context) return;
         if (_dismissFromHost is { } dismiss) dismiss(this);
         else Dismiss(context, restoreFocus: false);

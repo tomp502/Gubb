@@ -2285,7 +2285,7 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                     bool super = NativeMethods.GetKeyState(NativeMethods.VkLWin) < 0 || NativeMethods.GetKeyState(NativeMethods.VkRWin) < 0;
                     if (!control && !alt && !super && popupCharacter >= ' ' &&
                         !char.IsControl(popupCharacter) && popupCharacter is not ('\u2028' or '\u2029') &&
-                        !char.IsSurrogate(popupCharacter) && popupWindow.RouteDropDownText(popupCharacter.ToString(), false,
+                        !char.IsSurrogate(popupCharacter) && popupWindow.RouteDropDownText(popupCharacter.ToString(), repeat,
                             NativeMethods.GetKeyState(NativeMethods.VkShift) < 0 ? UiKeyModifiers.Shift : UiKeyModifiers.None))
                     { DiscardPendingTextSurrogate(); return 0; }
                 }
