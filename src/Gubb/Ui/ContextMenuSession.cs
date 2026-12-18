@@ -30,6 +30,8 @@ internal sealed record MenuOperationContext(ControlCoordinator MainCoordinator, 
 
 internal sealed class ContextMenuSession : IDisposable
 {
+    private const double OrdinaryRowHorizontalInset = 4;
+
     private readonly record struct MenuMetrics(double RowStride, double ButtonFaceHeight, PopupInsets PanePadding,
         double PreferredPaneWidth, double ScrollbarWidth, double SeparatorLeftInset, double SeparatorRightInset,
         double SeparatorThickness, double PaneBorderHorizontal, double PaneBorderVertical)
@@ -1000,8 +1002,8 @@ internal sealed class ContextMenuSession : IDisposable
             row.LocalStyle.Set(LayoutProperties.MarginRight, 0d);
             row.LocalStyle.Set(LayoutProperties.MarginTop, 0d);
             row.LocalStyle.Set(LayoutProperties.MarginBottom, action.IsSeparator ? 0d : metrics.RowStride - metrics.ButtonFaceHeight);
-            row.LocalStyle.Set(LayoutProperties.PaddingLeft, action.IsSeparator ? metrics.SeparatorLeftInset : Math.Min(metrics.PanePadding.Left, innerWidth / 2));
-            row.LocalStyle.Set(LayoutProperties.PaddingRight, action.IsSeparator ? metrics.SeparatorRightInset : Math.Min(metrics.PanePadding.Right, innerWidth / 2));
+            row.LocalStyle.Set(LayoutProperties.PaddingLeft, action.IsSeparator ? metrics.SeparatorLeftInset : Math.Min(OrdinaryRowHorizontalInset, innerWidth / 2));
+            row.LocalStyle.Set(LayoutProperties.PaddingRight, action.IsSeparator ? metrics.SeparatorRightInset : Math.Min(OrdinaryRowHorizontalInset, innerWidth / 2));
             row.LocalStyle.Set(LayoutProperties.PaddingTop, 0d);
             row.LocalStyle.Set(LayoutProperties.PaddingBottom, 0d);
             row.AddClass(action.IsSeparator ? "menu-separator" : "menu-item");

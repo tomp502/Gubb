@@ -236,6 +236,88 @@ public sealed class PopupSessionTests
     }
 
     [Test]
+    public void ContextMenuRowsKeepTheirOwnInsetWhenPanePaddingIsAsymmetric()
+    {
+        const double paneWidth = 140;
+        const double rowInset = 4;
+        StyleSheet author = new([
+            new StyleRule(".gubb-context-menu-pane",
+                new StyleDeclaration<LayoutLength>(LayoutProperties.Width, StyleValue<LayoutLength>.From(LayoutLength.Pixels(paneWidth))),
+                new StyleDeclaration<double>(LayoutProperties.PaddingTop, StyleValue<double>.From(4)),
+                new StyleDeclaration<double>(LayoutProperties.PaddingRight, StyleValue<double>.From(24)),
+                new StyleDeclaration<double>(LayoutProperties.PaddingBottom, StyleValue<double>.From(8)),
+                new StyleDeclaration<double>(LayoutProperties.PaddingLeft, StyleValue<double>.From(6))),
+            new StyleRule(".menu-separator",
+                new StyleDeclaration<double>(LayoutProperties.PaddingLeft, StyleValue<double>.From(8)),
+                new StyleDeclaration<double>(LayoutProperties.PaddingRight, StyleValue<double>.From(11)))
+        ]);
+        using var fixture = new MenuHarness([
+            new MenuAction("More", true, null, [
+                new MenuAction("Nested", true, static () => { }),
+                new MenuAction("", true, null, IsSeparator: true)]),
+            new MenuAction("After", true, static () => { }),
+            new MenuAction("", true, null, IsSeparator: true)
+        ], authors: [author]);
+
+        Assert.That(fixture.Session.TryOpen(fixture.Context()), Is.EqualTo(MenuOpenResult.Opened));
+        Assert.That(fixture.Session.Observe(fixture.Context()), Is.True);
+        var facts = new MenuHostFacts(true, true, true, false, false, true, 1);
+        Assert.That(fixture.Session.RouteKey(MenuKeyInput.Right, repeat: false, facts).Route,
+            Is.EqualTo(MenuRoute.SubmenuOpened));
+        Assert.That(fixture.Session.Observe(fixture.Context()), Is.True);
+
+        using ControlFrame frame = fixture.Session.Capture()!;
+        var rows = new Dictionary<string, CapturedControl>();
+        foreach (string label in new[] { "More  ›", "Nested", "After" })
+        {
+            CapturedControl row = frame.DrawOrder.Single(item => item.Origin is Button button && button.Caption == label);
+            rows.Add(label, row);
+            Assert.That(row.ContentBounds.X, Is.EqualTo(rowInset), $"{label} keeps the ordinary row's left inset.");
+            Assert.That(row.ContentBounds.Width, Is.EqualTo(row.Bounds.Width - 2 * rowInset),
+                $"{label} keeps the ordinary row's usable caption width.");
+        }
+        Assert.That(rows["More  ›"].Bounds.X, Is.EqualTo(fixture.Session.Bounds.X + 7));
+        Assert.That(rows["More  ›"].Bounds.Y, Is.EqualTo(fixture.Session.Bounds.Y + 5));
+        Assert.That(rows["More  ›"].Bounds.Width, Is.EqualTo(108),
+            "The root row column retains the authored 6px/24px pane padding and pane borders.");
+        Assert.That(rows["After"].Bounds.X, Is.EqualTo(rows["More  ›"].Bounds.X));
+        Assert.That(rows["Nested"].Bounds.X, Is.EqualTo(fixture.Session.Bounds.X + paneWidth + 7));
+        Assert.That(rows["Nested"].Bounds.Y, Is.EqualTo(rows["More  ›"].Bounds.Y + 5));
+        Assert.That(rows["Nested"].Bounds.Width, Is.EqualTo(108),
+            "The genuine submenu retains the same authored pane width and insets.");
+
+        CapturedControl[] separators = frame.DrawOrder.Where(item => item.Origin is UiElement element &&
+            element.HasClass("menu-separator")).ToArray();
+        Assert.That(separators, Has.Length.EqualTo(2));
+        Assert.That(separators.Select(item => item.ContentBounds.X), Is.All.EqualTo(8),
+            "Separator metrics remain independent from both pane and ordinary row padding.");
+        Assert.That(separators.Select(item => item.ContentBounds.Width),
+            Is.All.EqualTo(108 - 8 - 11), "The authored separator right inset remains independent too.");
+    }
+
+    [Test]
+    public void ContextMenuOrdinaryRowInsetsClampToHalfOfANarrowRow()
+    {
+        StyleSheet author = new([new StyleRule(".gubb-context-menu-pane",
+            new StyleDeclaration<LayoutLength>(LayoutProperties.Width, StyleValue<LayoutLength>.From(LayoutLength.Pixels(140))),
+            new StyleDeclaration<double>(LayoutProperties.PaddingTop, StyleValue<double>.From(4)),
+            new StyleDeclaration<double>(LayoutProperties.PaddingRight, StyleValue<double>.From(24)),
+            new StyleDeclaration<double>(LayoutProperties.PaddingBottom, StyleValue<double>.From(8)),
+            new StyleDeclaration<double>(LayoutProperties.PaddingLeft, StyleValue<double>.From(6)))]);
+        using var fixture = new MenuHarness([new MenuAction("Narrow", true, static () => { })], authors: [author]);
+        MenuOperationContext narrow = fixture.Context() with { ContentBounds = new LogicalBounds(0, 0, 33, 400) };
+
+        Assert.That(fixture.Session.TryOpen(narrow), Is.EqualTo(MenuOpenResult.Opened));
+        Assert.That(fixture.Session.Observe(narrow), Is.True);
+        using ControlFrame frame = fixture.Session.Capture()!;
+        CapturedControl row = frame.DrawOrder.Single(item => item.Origin is Button button && button.Caption == "Narrow");
+
+        Assert.That(row.Bounds.Width, Is.EqualTo(1), "Pane fitting leaves the minimum one-pixel row viewport.");
+        Assert.That(row.ContentBounds.X, Is.EqualTo(0.5), "The 4px row inset is clamped to half the narrow row.");
+        Assert.That(row.ContentBounds.Width, Is.Zero, "The two clamped insets cannot extend beyond the row.");
+    }
+
+    [Test]
     public void AuthoredContextMenuMetricsStayUniformAtExactFitAndResetOnReopen()
     {
         const double authoredWidth = 180;
