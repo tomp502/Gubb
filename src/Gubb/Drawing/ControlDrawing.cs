@@ -106,6 +106,9 @@ internal sealed record CustomControlDrawing(IReadOnlyList<CustomDrawingCommand> 
                 case CustomDrawText text:
                     context.DrawPreparedText(text.Layout, text.Foreground, Translate(text.Bounds), text.Alignment);
                     break;
+                case CustomDrawImage image:
+                    if (context.SupportsRasterImages) context.DrawImage(image.Image, Translate(image.Bounds));
+                    break;
                 case CustomBaseContentMarker:
                     break;
                 default:
@@ -248,27 +251,6 @@ internal sealed record ImageDrawing(CapturedIcon? Source) : ControlDrawing
         else imageHeight = imageWidth / aspectRatio;
         context.DrawImage(source, new LogicalBounds((width - imageWidth) / 2, (height - imageHeight) / 2,
             imageWidth, imageHeight));
-    }
-}
-
-internal sealed record RatingDrawing(int Value, int Maximum, double StarSize, double Gap, RgbColor Foreground,
-    CapturedIcon? Filled, CapturedIcon? Empty) : ControlDrawing
-{
-    internal override void Draw(IControlDrawingContext context, double width, double height)
-    {
-        for (int index = 0; index < Maximum; index++)
-        {
-            CapturedIcon? image = index < Value ? Filled : Empty;
-            if (image is not { } icon || !context.SupportsRasterImages) continue;
-            double size = Math.Min(StarSize, Math.Min(width, height));
-            double x = index * (StarSize + Gap);
-            double y = (height - size) / 2;
-            double imageWidth = size, imageHeight = size;
-            if (imageWidth / imageHeight > icon.AspectRatio) imageWidth = imageHeight * icon.AspectRatio;
-            else imageHeight = imageWidth / icon.AspectRatio;
-            context.DrawImage(icon, new LogicalBounds(x + (size - imageWidth) / 2,
-                y + (size - imageHeight) / 2, imageWidth, imageHeight));
-        }
     }
 }
 

@@ -1105,6 +1105,8 @@ public sealed partial class UiWindow
     {
         Slider slider => new TestingControlValue("Slider", Value: slider.Value,
             Minimum: slider.Minimum, Maximum: slider.Maximum),
+        Rating rating => new TestingControlValue("Rating", Value: rating.Value,
+            Minimum: 0, Maximum: rating.Maximum),
         ProgressBar progress => new TestingControlValue("ProgressBar", Value: progress.Value,
             Minimum: 0, Maximum: 100),
         NumericUpDown numeric => new TestingControlValue("NumericUpDown", EditorFocused: numeric.Editor.IsFocused,

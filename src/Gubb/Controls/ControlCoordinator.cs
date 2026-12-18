@@ -8717,19 +8717,17 @@ internal sealed class ControlCoordinator : IDisposable
     {
         HashSet<UiElement> hovered = GetHoveredElementsAt(x, y, out UiElement? target,
             out BlockLayoutResult? targetLayout, candidateLayout);
-        if (targetLayout is not null && target is Rating rating && targetLayout.TryGetDisplayBounds(rating, out LayoutBox ratingBox))
-            rating.UpdateHoverPosition(x - ratingBox.ContentBox.X, ratingBox.ContentBox.Width);
+        if (targetLayout is not null && target is not null && targetLayout.TryGetDisplayBounds(target, out LayoutBox targetBox))
+            target.ObserveResolvedPointerPosition(x - targetBox.ContentBox.X, y - targetBox.ContentBox.Y,
+                targetBox.ContentBox.Width, targetBox.ContentBox.Height);
         bool changed = false;
         // Compare the whole path before state changes can notify the host.
         foreach (var element in _elements)
             if (HasInteractionStateChange(element, hovered: hovered.Contains(element))) changed = true;
         if (!changed) return false;
         foreach (var element in _elements)
-        {
-            if (element is Rating rating && !hovered.Contains(rating)) rating.ClearHoverPreview();
             if (HasInteractionStateChange(element, hovered: hovered.Contains(element)))
                 SetElementState(element, hovered: hovered.Contains(element));
-        }
         return changed;
     }
 
@@ -8738,8 +8736,10 @@ internal sealed class ControlCoordinator : IDisposable
         if (!continuationCurrent()) return false;
         HashSet<UiElement> hovered = GetHoveredElementsAt(x, y, out UiElement? target,
             out BlockLayoutResult? targetLayout);
-        if (targetLayout is not null && target is Rating rating && targetLayout.TryGetDisplayBounds(rating, out LayoutBox ratingBox))
-            rating.UpdateHoverPosition(x - ratingBox.ContentBox.X, ratingBox.ContentBox.Width);
+        if (targetLayout is not null && target is not null && targetLayout.TryGetDisplayBounds(target, out LayoutBox targetBox))
+            target.ObserveResolvedPointerPosition(x - targetBox.ContentBox.X, y - targetBox.ContentBox.Y,
+                targetBox.ContentBox.Width, targetBox.ContentBox.Height);
+        if (!continuationCurrent()) return false;
         UiElement[] elements = _elements;
         foreach (UiElement element in elements)
         {

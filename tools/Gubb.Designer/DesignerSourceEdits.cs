@@ -131,12 +131,30 @@ internal static partial class DesignerSourceEdits
         var document = Parse(source);
         RejectAuthoredMenuEdit(model, index);
         var (node, element) = GetNode(document, model, index);
-        if (!((element.Name == "input" && node.Kind == "slider") || (element.Name == "progress" && node.Kind == "progress")))
-            throw Unsupported("Numeric value edits require a Slider input or ProgressBar element.");
+        bool rating = node.Kind == "rating" && element.Name == "div" &&
+            element.Attributes.TryGetValue("data-gubb-rating", out HtmlUiCompiler.Attribute? ratingMarker) &&
+            ratingMarker.Value.Equals("true", StringComparison.OrdinalIgnoreCase);
+        if (!rating && !((element.Name == "input" && node.Kind == "slider") || (element.Name == "progress" && node.Kind == "progress")))
+            throw Unsupported("Numeric value edits require a Slider, ProgressBar or Rating element.");
         CompiledPropertyValue[] compiled = node.Properties.Where(property => property.Key == "value").ToArray();
         if (compiled.Length != 1 || compiled[0].Value is not { Kind: CompiledValueKind.Number, Value: double expected } ||
             !double.IsFinite(expected) || expected != Math.Truncate(expected))
             throw Unsupported("The compiled numeric value is missing or not an integral finite number.");
+        if (rating)
+        {
+            CompiledPropertyValue[] maximumProperties = node.Properties.Where(property => property.Key == "maximum").ToArray();
+            if (maximumProperties.Length != 1 || maximumProperties[0].Value is not
+                { Kind: CompiledValueKind.Number, Value: double maximumNumber } || !double.IsFinite(maximumNumber) ||
+                maximumNumber != Math.Truncate(maximumNumber) || maximumNumber <= 0 || maximumNumber > int.MaxValue)
+                throw Unsupported("The compiled Rating maximum is missing or invalid.");
+            int maximum = (int)maximumNumber;
+            if (element.Attributes.TryGetValue("data-gubb-maximum", out HtmlUiCompiler.Attribute? authoredMaximum) &&
+                (authoredMaximum.HasEntities || !int.TryParse(authoredMaximum.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedMaximum) || parsedMaximum != maximum) ||
+                !element.Attributes.ContainsKey("data-gubb-maximum") && maximum != 5)
+                throw Unsupported("The authored Rating maximum no longer matches the compiled control.");
+            if (expected < int.MinValue || expected > int.MaxValue)
+                throw Unsupported("The compiled Rating value is outside the Int32 range.");
+        }
         if (element.Name == "input" && node.Kind == "slider" && !element.Attributes.ContainsKey("value"))
         {
             if (!element.Attributes.TryGetValue("type", out var typeAttribute) ||
@@ -171,14 +189,15 @@ internal static partial class DesignerSourceEdits
                     double.IsFinite(actual) && actual == expected;
             }
         }
+        string valueAttributeName = rating ? "data-gubb-value" : "value";
         int defaultValue = 0;
-        if (element.Attributes.TryGetValue("value", out var attribute))
+        if (element.Attributes.TryGetValue(valueAttributeName, out var attribute))
         {
             if (attribute.HasEntities || !int.TryParse(attribute.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out defaultValue))
                 throw Unsupported("The authored numeric value is not a plain invariant integer.");
         }
         if (defaultValue != expected) throw Unsupported("The authored numeric value no longer matches the compiled control.");
-        return SetAttribute(source, element, "value", value.ToString(CultureInfo.InvariantCulture));
+        return SetAttribute(source, element, valueAttributeName, value.ToString(CultureInfo.InvariantCulture));
     }
 
     internal static string SetInputBooleanAttribute(string source, CompiledUiDescription model, int index, string name, bool enabled)

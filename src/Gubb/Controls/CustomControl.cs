@@ -213,6 +213,9 @@ public sealed class CustomDrawingBuilder
     /// <param name="colour">The rectangle's RGB colour.</param>
     public void FillRectangle(LogicalBounds bounds, RgbColor colour) => Add(new CustomFillRectangle(bounds, new RgbaColor(colour.R, colour.G, colour.B, 255)));
 
+    internal void DrawCapturedImage(CapturedIcon image, LogicalBounds bounds) =>
+        Add(new CustomDrawImage(image, bounds));
+
     /// <summary>Requests another window drawing after the current successful paint.</summary>
     /// <remarks>Call this on each drawing capture while an animation should continue. Only custom drawings in the window's ordinary content request frames; separately captured popup and status bar drawings, previews and drag representations remain passive. Requests are combined with Gubb's existing window redraw cadence and expire when no current visible, enabled custom drawing requests another frame.</remarks>
     /// <exception cref="InvalidOperationException">The builder is sealed or used from another thread.</exception>
@@ -297,6 +300,7 @@ public sealed class CustomDrawingBuilder
             CustomFillRectangle fill => fill with { Bounds = Translate(fill.Bounds, offsetX, offsetY) },
             CustomRoundedBox rounded => rounded with { Bounds = Translate(rounded.Bounds, offsetX, offsetY) },
             CustomDrawText text => text with { Bounds = Translate(text.Bounds, offsetX, offsetY) },
+            CustomDrawImage image => image with { Bounds = Translate(image.Bounds, offsetX, offsetY) },
             CustomBaseContentMarker marker => marker,
             _ => throw new InvalidOperationException("The custom drawing capture contains an unsupported command.")
         });
@@ -361,6 +365,7 @@ internal sealed record CustomRoundedBox(LogicalBounds Bounds, double Radius, Rgb
     double BorderWidth, RgbColor? BorderColour, RgbColor? BottomBorderColour) : CustomDrawingCommand;
 internal sealed record CustomDrawText(PreparedTextLayout Layout, RgbColor Foreground, LogicalBounds Bounds,
     TextAlignment Alignment) : CustomDrawingCommand;
+internal sealed record CustomDrawImage(CapturedIcon Image, LogicalBounds Bounds) : CustomDrawingCommand;
 internal sealed record CustomBaseContentMarker : CustomDrawingCommand;
 internal readonly record struct CustomContentPadding(double Left, double Right, double Top, double Bottom);
 internal sealed record CustomContentDrawingCapture(CustomContentPadding Padding,

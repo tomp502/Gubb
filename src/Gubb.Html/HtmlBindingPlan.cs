@@ -52,7 +52,7 @@ internal sealed class HtmlBindingPlan(string rootId, string modelType, string mo
                 ReplaceMethod: UniqueName("TryReplacePartial_" + SafeIdentifier(partial.ModelMember), generatedNames),
                 Group: "partial:" + partial.RootId)).ToArray();
         static string ControlType(Declaration declaration) => declaration.TargetKind switch
-        { "label" => "Label", "textbox" => "TextBox", "textarea" => "TextEditor", "checkbox" => "CheckBox", "slider" => "Slider", "datepicker" => "DatePicker", _ => throw new InvalidOperationException() };
+        { "label" => "Label", "textbox" => "TextBox", "textarea" => "TextEditor", "checkbox" => "CheckBox", "slider" => "Slider", "rating" => "Rating", "datepicker" => "DatePicker", _ => throw new InvalidOperationException() };
         static string BindingExpression(Declaration declaration, string target, string model, string ownerCurrent,
             string faultCallback)
         {
@@ -66,6 +66,7 @@ internal sealed class HtmlBindingPlan(string rootId, string modelType, string mo
                 "checkbox" when declaration.Mode == "two-way" => $"global::Gubb.Controls.UiBinding.BindCheckedOwned({target}, {model}, {name}, m => m.{property}, (m, v) => m.{property} = v, {ownerCurrent}{callbackArgument})",
                 "checkbox" => $"global::Gubb.Controls.UiBinding.BindOneWayOwned({target}, {model}, {name}, m => m.{property}, (t, v) => {{ if (t.IsChecked != v) t.IsChecked = v; }}, {ownerCurrent}{callbackArgument})",
                 "slider" when declaration.Mode == "two-way" => $"global::Gubb.Controls.UiBinding.BindTwoWayOwned({target}, global::Gubb.Controls.UiBindingProperties.SliderValue, {model}, {name}, m => m.{property}, (m, v) => m.{property} = v, {ownerCurrent}{callbackArgument})",
+                "rating" when declaration.Mode == "two-way" => $"global::Gubb.Controls.UiBinding.BindTwoWayOwned({target}, global::Gubb.Controls.UiBindingProperties.RatingValue, {model}, {name}, m => m.{property}, (m, v) => m.{property} = v, {ownerCurrent}{callbackArgument})",
                 "textarea" when declaration.Mode == "two-way" => $"global::Gubb.Controls.UiBinding.BindTwoWayOwned({target}, global::Gubb.Controls.UiBindingProperties.TextEditorText, {model}, {name}, m => m.{property}, (m, v) => m.{property} = v, {ownerCurrent}{callbackArgument})",
                 "textarea" => $"global::Gubb.Controls.UiBinding.BindOneWayOwned({target}, {model}, {name}, m => m.{property}, (t, v) => t.Text = v, {ownerCurrent}{callbackArgument})",
                 "datepicker" when declaration.Mode == "two-way" => $"global::Gubb.Controls.UiBinding.BindTwoWayOwned({target}, global::Gubb.Controls.UiBindingProperties.DatePickerSelectedDate, {model}, {name}, m => m.{property}, (m, v) => m.{property} = v, {ownerCurrent}{callbackArgument})",

@@ -951,6 +951,19 @@ public sealed class CompiledUiRegistry
                 static value => value.Kind == CompiledValueKind.Boolean && value.Value is bool);
         registry.RegisterKind("progress", static () => new ProgressBar());
         registry.RegisterBuiltInSliderKind();
+        registry.RegisterKind("rating", static () => new Rating());
+        registry.RegisterProperty("rating", "maximum", CompiledValueKind.Number,
+            static (element, value) => ((Rating)element).Maximum = (int)(double)value.Value!,
+            static value => value.Value is double maximum && double.IsFinite(maximum) && maximum > 0 && maximum <= int.MaxValue && Math.Truncate(maximum) == maximum);
+        registry.RegisterProperty("rating", "value", CompiledValueKind.Number,
+            static (element, value) => ((Rating)element).Value = (int)(double)value.Value!,
+            static value => value.Value is double rating && double.IsFinite(rating) && rating >= int.MinValue && rating <= int.MaxValue && Math.Truncate(rating) == rating);
+        registry.RegisterProperty("rating", "is-enabled", CompiledValueKind.Boolean,
+            static (element, value) => element.IsEnabled = (bool)value.Value!,
+            static value => value.Kind == CompiledValueKind.Boolean && value.Value is bool);
+        registry.RegisterProperty("rating", "is-tab-stop", CompiledValueKind.Boolean,
+            static (element, value) => ((Rating)element).IsTabStop = (bool)value.Value!,
+            static value => value.Kind == CompiledValueKind.Boolean && value.Value is bool);
         registry.RegisterKind("numericupdown", static () => NumericUpDown.CreatePendingCompiled(CultureInfo.CurrentCulture));
         registry.RegisterKind("splitcontainer", static () => new SplitContainer());
         registry.RegisterProperty("splitcontainer", "orientation", CompiledValueKind.String,
@@ -998,7 +1011,7 @@ public sealed class CompiledUiRegistry
             static v => v.Kind == CompiledValueKind.String && v.Value is string json && DropDownList.IsValidCompiledOptions(json));
         registry.RegisterEvent("select", "SelectionChanged",
             static (element, handler) => ((DropDownList)element).SelectionChanged += (sender, args) => handler(sender, args));
-        foreach (string kind in new[] { "textbox", "textarea", "button", "checkbox", "radiobutton", "slider", "select" })
+        foreach (string kind in new[] { "textbox", "textarea", "button", "checkbox", "radiobutton", "slider", "rating", "select" })
             registry.RegisterAutofocusMarker(kind);
         registry.RegisterBuiltInComboBox();
         registry.RegisterProperty("combobox", "model", CompiledValueKind.String,
@@ -1471,6 +1484,14 @@ public sealed class CompiledUiRegistry
             static v => DecodeCompiledCssArtwork((string)v.Value!, "caption"));
         registry.RegisterStyleProperty(StyleProperties.ButtonArtworkImage.Name, StyleProperties.ButtonArtworkImage, CompiledValueKind.String,
             static v => DecodeCompiledCssArtwork((string)v.Value!, "button"));
+        registry.RegisterStyleProperty(StyleProperties.RatingFilledImage.Name, StyleProperties.RatingFilledImage, CompiledValueKind.String,
+            static v => DecodeCompiledCssArtwork((string)v.Value!, "rating filled-star"));
+        registry.RegisterStyleProperty(StyleProperties.RatingEmptyImage.Name, StyleProperties.RatingEmptyImage, CompiledValueKind.String,
+            static v => DecodeCompiledCssArtwork((string)v.Value!, "rating empty-star"));
+        registry.RegisterStyleProperty(StyleProperties.RatingStarSize.Name, StyleProperties.RatingStarSize, CompiledValueKind.Number,
+            static v => (double)v.Value!);
+        registry.RegisterStyleProperty(StyleProperties.RatingStarGap.Name, StyleProperties.RatingStarGap, CompiledValueKind.Number,
+            static v => (double)v.Value!);
         registry.RegisterStyleProperty(StyleProperties.PreviewSelectionColor.Name, StyleProperties.PreviewSelectionColor,
             CompiledValueKind.RgbColor, static v => (RgbColor)v.Value!);
         registry.RegisterStyleProperty(StyleProperties.PreviewSelectionThickness.Name, StyleProperties.PreviewSelectionThickness,
