@@ -942,10 +942,16 @@ public class DropDownList : Control
                         new(focus.Width, focus.Colour), new(focus.Width, focus.Colour), radius);
                 else if (outline.Value is null && outline.Source.Origin == StyleOrigin.Initial)
                 {
-                    RgbColor focus = FrameworkStyleDefaults.FocusMarkColorFor(this);
+                    RgbColor focusColour = FrameworkStyleDefaults.FocusMarkColorFor(this);
                     directBorder = new CapturedBoxDecoration(null,
-                        new(1, focus), new(1, focus), new(1, focus), new(1, focus), radius);
+                        new(1, focusColour), new(1, focusColour), new(1, focusColour), new(1, focusColour), radius);
                 }
+            }
+            else if (context.HasFocus)
+            {
+                RgbColor focusColour = FrameworkStyleDefaults.FocusMarkColorFor(this);
+                directBorder = new CapturedBoxDecoration(null,
+                    new(1, focusColour), new(1, focusColour), new(1, focusColour), new(1, focusColour), radius);
             }
         }
         return new DropDownListDrawing(_selectedIndex < 0 ? string.Empty : _options[_selectedIndex].Text,
