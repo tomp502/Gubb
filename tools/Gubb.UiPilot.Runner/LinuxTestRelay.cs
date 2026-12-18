@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Gubb.UiPilot;
 using Gubb.UiPilot.Protocol;
 using Microsoft.Win32.SafeHandles;
 

@@ -29,17 +29,17 @@ public static partial class GubbTest
         return exception.Data[ReceiptKey] as GubbTestReceipt;
     }
 
-    /// <summary>Starts a Win32 application, runs actions against its authenticated main window, and returns the run receipt.</summary>
+    /// <summary>Starts a local Windows or Linux application, runs actions against its authenticated main window, and returns the run receipt.</summary>
     /// <param name="executable">Path to the application executable.</param>
     /// <param name="script">Actions to run after the opted-in host reports a usable main window.</param>
     /// <param name="options">Child arguments, working directory and readiness, action and close deadlines.</param>
     /// <param name="cancellationToken">Cancels readiness or the active script; cleanup still retires the owned child.</param>
     /// <returns>A receipt describing the child, observed window, completed actions and cleanup outcome.</returns>
-    /// <remarks>This entry point currently uses the Win32 testing host. It verifies the exact child window and input target before sending input. A failed action does not undo earlier input. If the script fails, its exception carries the run receipt retrievable through <see cref="GetReceipt(Exception)"/>.</remarks>
+    /// <remarks>Windows uses the Win32 testing host; Linux uses the local Wayland driver. Each route verifies the exact child window and input target before sending supported input. A failed action does not undo earlier input. If the script fails, its exception carries the run receipt retrievable through <see cref="GetReceipt(Exception)"/>.</remarks>
     /// <exception cref="ArgumentException">The executable path is empty.</exception>
     /// <exception cref="ArgumentNullException"><paramref name="script"/> is <see langword="null"/>.</exception>
     /// <exception cref="FileNotFoundException">The executable does not exist.</exception>
-    /// <exception cref="PlatformNotSupportedException">The current platform has no supported ordinary test driver.</exception>
+    /// <exception cref="PlatformNotSupportedException">The current platform has no supported ordinary test driver or required native process support.</exception>
     public static async Task<GubbTestReceipt> RunAsync(string executable, Func<GubbTestApp, CancellationToken, Task> script,
         GubbTestOptions? options = null, CancellationToken cancellationToken = default)
     {
@@ -49,6 +49,8 @@ public static partial class GubbTest
         ValidateTimeout(options.ReadyTimeout, nameof(options.ReadyTimeout));
         ValidateTimeout(options.ActionTimeout, nameof(options.ActionTimeout));
         ValidateTimeout(options.CloseTimeout, nameof(options.CloseTimeout));
+        if (OperatingSystem.IsLinux())
+            return await RunLinuxAsync(executable, script, options, cancellationToken).ConfigureAwait(false);
         string path = Path.GetFullPath(executable);
         string directory = options.WorkingDirectory is { } workingDirectory
             ? Path.GetFullPath(workingDirectory) : Path.GetDirectoryName(path)!;
@@ -1685,7 +1687,7 @@ public sealed record GubbTestReceipt(string Outcome, string Phase, string? Error
 /// <param name="ContentHeight">Logical height of the content viewport.</param>
 /// <param name="PixelWidth">Physical-pixel width of the full client surface.</param>
 /// <param name="PixelHeight">Physical-pixel height of the full client surface.</param>
-/// <param name="KeyboardLayout">Keyboard layout reported by the Windows desktop for the native or projected window.</param>
+/// <param name="KeyboardLayout">Keyboard layout reported by Windows, or <c>unavailable</c> on Linux.</param>
 /// <remarks>For Wayland, <paramref name="Handle"/> is zero and the content offsets locate the viewport inside the surface. The WSLg receipt carries the separate projected HWND.</remarks>
 public sealed record GubbTestWindowInfo(string Id, long Handle, string Host, string Renderer, string Frame, string Title,
     double Scale, double ContentX, double ContentY, double ContentWidth, double ContentHeight, int PixelWidth, int PixelHeight,

@@ -13,7 +13,7 @@ string[] childArguments = separator < 0 ? [] : args[(separator + 1)..];
 
 if (args.Length == 0 || args is ["--help"] or ["-h"])
 {
-    Console.WriteLine("Runs a named desktop test case on Win32 or a qualified WSLg route.");
+    Console.WriteLine("Runs a named desktop test case on Win32, local Linux Wayland or a qualified WSLg route.");
     WriteUsage(Console.Out);
     return 0;
 }
@@ -25,6 +25,7 @@ var cases = new Dictionary<string, Func<GubbTestApp, CancellationToken, Task>>(S
 {
     ["calculator"] = RunCalculatorAsync,
     ["counter"] = CounterCase.RunAsync,
+    ["counter-inspect"] = CounterCase.RunInspectionAsync,
     ["calculator-theme"] = RunCalculatorThemeAsync,
     ["calendar-date"] = CalendarDateCase.RunAsync,
     ["picker-fields"] = PickerFieldsCase.RunAsync,
@@ -64,6 +65,8 @@ var cases = new Dictionary<string, Func<GubbTestApp, CancellationToken, Task>>(S
 };
 
 string caseName = runnerArguments[0];
+if (caseName == "counter-inspect" && (!OperatingSystem.IsLinux() || runnerArguments.Contains("--wslg", StringComparer.Ordinal)))
+    return UsageError("The counter-inspect diagnostic is available only on the local Linux Wayland route.");
 bool placeInPrimaryLeftThird = runnerArguments.Contains("--left-third", StringComparer.Ordinal);
 if (placeInPrimaryLeftThird)
 {
@@ -103,7 +106,24 @@ if (runnerArguments.Contains("--wslg", StringComparer.Ordinal) && caseName == "c
     return UsageError("The catalogue-startup case currently targets Win32; use wslg-catalogue-startup for supported Wayland catalogue modes.");
 
 Func<CancellationToken, Task<GubbTestReceipt>> run;
-if (caseName == "window-screenshot")
+if (OperatingSystem.IsLinux() && !runnerArguments.Contains("--wslg", StringComparer.Ordinal))
+{
+    if (placeInPrimaryLeftThird)
+        return UsageError("--left-third is available only for authenticated Win32 app cases.");
+    if (runnerArguments.Length != 3 || runnerArguments[1] != "--app" || !IsAbsoluteLinuxPath(runnerArguments[2]))
+        return UsageError("On Linux use: <case> --app <absolute-linux-apphost> [-- <child-arguments...>].");
+    if (caseName is not ("counter" or "counter-inspect" or "calculator" or "button-semantics" or "progress-bar-form" or "clipboard-form"))
+        return UsageError($"The local Linux driver does not yet support the '{caseName}' case.");
+    if (caseName == "button-semantics" && childArguments is not ["--button-semantics"])
+        return UsageError("The button-semantics case requires -- --button-semantics.");
+    if (caseName == "progress-bar-form" && childArguments is not ["--progress-bar-form"])
+        return UsageError("The progress-bar-form case requires -- --progress-bar-form.");
+    if (caseName == "clipboard-form" && childArguments is not ["--clipboard-form"])
+        return UsageError("The clipboard-form case requires -- --clipboard-form.");
+    var options = new GubbTestOptions { Arguments = childArguments };
+    run = token => GubbTest.RunAsync(runnerArguments[2], testCase!, options, token);
+}
+else if (caseName == "window-screenshot")
 {
     if (runnerArguments is not ["window-screenshot", "--app", var screenshotAppPath, "--output", var outputPath])
         return UsageError("Use window-screenshot --app <published-exe> --output <file.png> [-- <child-arguments...>].");
@@ -916,9 +936,10 @@ static int UsageError(string error)
 
 static void WriteUsage(TextWriter output)
 {
+    output.WriteLine("Usage: Gubb.UiPilot.Runner <case> --app <absolute-linux-apphost> [-- <child-arguments...>] (Linux: counter, counter-inspect, calculator, button-semantics, progress-bar-form, clipboard-form)");
     output.WriteLine("Usage: Gubb.UiPilot.Runner <case> --app <published-exe> [-- <child-arguments...>]");
     output.WriteLine("       Gubb.UiPilot.Runner window-screenshot --app <published-exe> --output <file.png> [-- <child-arguments...>]");
     output.WriteLine("       Gubb.UiPilot.Runner <xp-caption-actions|win7-caption-actions|win32-caption-held-theme|combined-gallery|clipboard-form|clipboard-shortcuts> --app <published-exe> --left-third [-- <child-arguments...>]");
     output.WriteLine("       Gubb.UiPilot.Runner <case> --wslg --distribution <distro> --app <absolute-linux-apphost> --relay <absolute-linux-relay-apphost> [-- <child-arguments...>]");
-    output.WriteLine("Cases: calculator, counter, calculator-theme (Win32), calculator-xp-caption (Win32), calendar-date (Win32), status-bar-band (Win32), list-view-resize (Win32), property-grid-form (Win32), tabs-themes, tabs-close (Win32), combined-gallery (Win32), gallery-link (Win32), combined-themes-wslg (WSLg), xp-caption-actions (Win32), win7-caption-actions (Win32), win32-caption-held-theme (Win32), tool-window-caption (Win32), win7-caption-minimise (Win32), xp-win7-controls (Win32), collections-acceptance (Win32), progress-bar-form, slider-values (Win32), button-semantics, button-space (Win32), data-grid-editing, data-grid-double-click (Win32), data-grid-empty-exit (Win32), data-grid-locks (Win32), data-grid-virtualised-editing (Win32), data-grid-wslg-wheel (WSLg), jobs-desk-quantity, textarea (Win32), textarea-wslg (WSLg), text-editor-themes, text-editor-caret-clip (Win32), text-editor-csharp-startup (Win32), rounded-renderer-pixels (Win32), designer-linked-css (Win32), designer-model-reopen (Win32), designer-source-models (Win32), designer-source-models-invalid-checkbox (Win32), designer-source-models-invalid-combobox (Win32), designer-calculator-startup (Win32), designer-document-startup (Win32), designer-startup-recovery (Win32: html|linked-css), designer-partial-source-save (Win32), designer-partial-placement-refresh (Win32), designer-shipping-properties (Win32), designer-workspace (Win32), designer-workspace-controls (Win32), designer-workspace-toolbox-enter (Win32), designer-id-rename (Win32), workbench (Win32), text-editor-middle-scroll (Win32), text-editor-shared-picker (Win32), text-editor-multiple-picker (Win32), message-box (Win32), data-grid-state (Win32), clipboard-form (Win32), clipboard-shortcuts (Win32), combo-box-popup (Win32), context-menu-overflow (Win32), retained-tab-command (Win32), retained-tab-drag (Win32), shipping-billing-keyboard (Win32), picker-fields (Win32), colour-picker-channel (Win32), quote-tooltip (Win32), sample-startup (Win32), catalogue-startup (Win32), wslg-sample-startup (WSLg), wslg-catalogue-startup (WSLg)");
+    output.WriteLine("Cases: calculator, counter, counter-inspect (Linux diagnostic), calculator-theme (Win32), calculator-xp-caption (Win32), calendar-date (Win32), status-bar-band (Win32), list-view-resize (Win32), property-grid-form (Win32), tabs-themes, tabs-close (Win32), combined-gallery (Win32), gallery-link (Win32), combined-themes-wslg (WSLg), xp-caption-actions (Win32), win7-caption-actions (Win32), win32-caption-held-theme (Win32), tool-window-caption (Win32), win7-caption-minimise (Win32), xp-win7-controls (Win32), collections-acceptance (Win32), progress-bar-form, slider-values (Win32), button-semantics, button-space (Win32), data-grid-editing, data-grid-double-click (Win32), data-grid-empty-exit (Win32), data-grid-locks (Win32), data-grid-virtualised-editing (Win32), data-grid-wslg-wheel (WSLg), jobs-desk-quantity, textarea (Win32), textarea-wslg (WSLg), text-editor-themes, text-editor-caret-clip (Win32), text-editor-csharp-startup (Win32), rounded-renderer-pixels (Win32), designer-linked-css (Win32), designer-model-reopen (Win32), designer-source-models (Win32), designer-source-models-invalid-checkbox (Win32), designer-source-models-invalid-combobox (Win32), designer-calculator-startup (Win32), designer-document-startup (Win32), designer-startup-recovery (Win32: html|linked-css), designer-partial-source-save (Win32), designer-partial-placement-refresh (Win32), designer-shipping-properties (Win32), designer-workspace (Win32), designer-workspace-controls (Win32), designer-workspace-toolbox-enter (Win32), designer-id-rename (Win32), workbench (Win32), text-editor-middle-scroll (Win32), text-editor-shared-picker (Win32), text-editor-multiple-picker (Win32), message-box (Win32), data-grid-state (Win32), clipboard-form, clipboard-shortcuts (Win32), combo-box-popup (Win32), context-menu-overflow (Win32), retained-tab-command (Win32), retained-tab-drag (Win32), shipping-billing-keyboard (Win32), picker-fields (Win32), colour-picker-channel (Win32), quote-tooltip (Win32), sample-startup (Win32), catalogue-startup (Win32), wslg-sample-startup (WSLg), wslg-catalogue-startup (WSLg)");
 }
