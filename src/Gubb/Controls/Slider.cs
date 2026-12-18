@@ -11,6 +11,14 @@ public class Slider : Control
 {
     internal override string TestingControlKind => "Slider";
     internal override bool CanDrawFocusOutline => true;
+    internal override OutlineStyle? ResolveFocusOutline(OutlineStyle? outline, StyleSource source)
+    {
+        if (outline is not { } resolved || source.Origin != StyleOrigin.Framework ||
+            !TryGetEffectiveStyle(StyleProperties.SliderFocusOutlineColor, out EffectiveStyle<RgbColor> colour) ||
+            colour.Source.Origin == StyleOrigin.Initial)
+            return outline;
+        return resolved with { Colour = colour.Value };
+    }
     internal override bool AddFrameworkStyleContribution(UiElement element, StyleResolver.FrameworkStyleContribution contribution)
     {
         if (!ReferenceEquals(element, this)) return false;
@@ -163,7 +171,7 @@ public class Slider : Control
             ? colour.Value : FrameworkStyleDefaults.Foreground;
         RgbColor track = TryGetEffectiveStyle(StyleProperties.SliderTrackColor, out EffectiveStyle<RgbColor> trackColour)
             ? trackColour.Value : StyleProperties.SliderTrackColor.InitialValue;
-        CapturedBoxDecoration? face = DrawingStyleCapture.CaptureCompiledRangeFace(this);
+        CapturedBoxDecoration? face = DrawingStyleCapture.CaptureRangeThumbImage(this, StyleProperties.RangeThumbImage);
         (RgbColor? trackTop, RgbColor? trackBottom) = DrawingStyleCapture.CaptureCompiledSliderTrackEdges(this);
         return new SliderDrawing(_value, _minimum, _maximum, foreground, track,
             face, trackTop, trackBottom, EffectiveThumbSize, EffectiveTrackThickness);

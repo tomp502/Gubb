@@ -2337,8 +2337,7 @@ public sealed class ControlDrawingReplayTests
     public void SplitterReplayPreservesBodyAlphaForLegacyAndSeparateDecorationModes(byte alpha)
     {
         var body = new RgbaColor(38, 72, 106, alpha);
-        var gripInk = new RgbColor(9, 19, 29);
-        var focusColour = new RgbColor(81, 101, 121);
+        var gripInk = new RgbColor(81, 101, 121);
         using var root = new UiRoot();
         var split = new SplitContainer();
         root.AddChild(split);
@@ -2348,7 +2347,6 @@ public sealed class ControlDrawingReplayTests
         divider.LocalStyle.Set(StyleProperties.SplitterGripMarkLength, 4d);
         divider.LocalStyle.Set(StyleProperties.SplitterGripMarkThickness, 2d);
         divider.LocalStyle.Set(StyleProperties.SplitterGripMarkGap, 2d);
-        divider.LocalStyle.Set(StyleProperties.SliderFocusOutlineColor, focusColour);
         Assert.That(new StyleResolver().Update(root), Is.True);
         Assert.That(divider.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> effectiveBody), Is.True);
         Assert.That(effectiveBody.Value, Is.EqualTo((RgbaColor?)body), "Style resolution retains the exact authored RGBA body.");
@@ -2391,8 +2389,8 @@ public sealed class ControlDrawingReplayTests
             .Draw(focusedContext, 8, 40);
 
         Assert.That(focusedContext.RgbaFills, Is.EqualTo([(
-            new LogicalBounds(0, 0, 8, 40), new RgbaColor(81, 101, 121, 255))]),
-            "Focus replaces the translucent body with the opaque focus colour.");
+            new LogicalBounds(0, 0, 8, 40), body)]),
+            "Focus keeps the authored body instead of painting over it with an unrelated Slider colour.");
         Assert.That(GripBounds(focusedContext, gripInk), Is.EqualTo(new[]
         {
             new LogicalBounds(3, 12, 2, 4),

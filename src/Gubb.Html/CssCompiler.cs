@@ -1846,7 +1846,7 @@ internal sealed class CssCompiler
 
             static bool IsVariableCapableLonghand(string key) => key is not ("background-image" or "-gubb-choice-mark-image" or "-gubb-listbox-file-image" or "-gubb-listbox-folder-image" or "-gubb-caption-artwork-image" or "-gubb-button-artwork-image" or "-gubb-compiled-range-face" or
                 "-gubb-slider-track-top-edge-color" or "-gubb-slider-track-bottom-edge-color" or "-gubb-range-thumb-image" or
-                "-gubb-text-editor-scrollbar-face" or "-gubb-text-editor-scrollbar-thumb-image" or "-gubb-scrollbar-thumb-width" or
+                "-gubb-text-editor-scrollbar-face" or "-gubb-text-editor-scrollbar-thumb-image" or "-gubb-progress-fill-image" or "-gubb-scrollbar-thumb-width" or
                 "-gubb-scrollbar-thumb-radius" or "-gubb-scrollbar-thumb-color" or "-gubb-scrollbar-track-color" or
                 "-gubb-caption-close-artwork" or "-gubb-caption-frame-artwork" or "-gubb-tree-view-branch-line-color" or
                 "-gubb-tree-view-branch-line-width" or "-gubb-tree-view-branch-halo-color" or "-gubb-caption-layout") && IsSupportedStyleKey(key);
@@ -1876,7 +1876,7 @@ internal sealed class CssCompiler
                 "-gubb-listview-cell-inset-left" or "-gubb-listview-cell-inset-right" or "-gubb-listview-cell-inset-top" or "-gubb-listview-cell-inset-bottom" or
                 "-gubb-tree-view-branch-line-color" or "-gubb-tree-view-branch-line-width" or "-gubb-tree-view-branch-halo-color" or "-gubb-tree-view-branch-halo-extra-width" or
                 "-gubb-caption-artwork-image" or "-gubb-button-artwork-image" or
-                "-gubb-slider-track-top-edge-color" or "-gubb-slider-track-bottom-edge-color" or "-gubb-choice-mark-image" or "-gubb-compiled-range-face" or "-gubb-range-thumb-image" or "-gubb-text-editor-scrollbar-face" or "-gubb-text-editor-scrollbar-thumb-image" or "-gubb-scrollbar-thumb-width" or "-gubb-scrollbar-thumb-radius" or "-gubb-scrollbar-thumb-color" or "-gubb-scrollbar-track-color" or "-gubb-scrollbar-min-thumb-length-px" or "-gubb-text-editor-scrollbar-gutter-width-px" or "-gubb-text-editor-scrollbar-separator-width-px" or
+                "-gubb-slider-track-top-edge-color" or "-gubb-slider-track-bottom-edge-color" or "-gubb-choice-mark-image" or "-gubb-compiled-range-face" or "-gubb-range-thumb-image" or "-gubb-text-editor-scrollbar-face" or "-gubb-text-editor-scrollbar-thumb-image" or "-gubb-progress-fill-image" or "-gubb-scrollbar-thumb-width" or "-gubb-scrollbar-thumb-radius" or "-gubb-scrollbar-thumb-color" or "-gubb-scrollbar-track-color" or "-gubb-scrollbar-min-thumb-length-px" or "-gubb-text-editor-scrollbar-gutter-width-px" or "-gubb-text-editor-scrollbar-separator-width-px" or
                 "-gubb-text-editor-frame-width-px" or "-gubb-text-editor-caret-width-px" or "-gubb-text-box-frame-width-px" or "-gubb-text-box-text-inset-px" or
                 "-gubb-control-focus-mark-color" or "-gubb-toggle-checked-dark-mark-ink" or "-gubb-toggle-checked-light-mark-ink" or "-gubb-toggle-checked-mark-height" or "-gubb-toggle-pressed-mark-factor" or
                 "-gubb-text-editor-caret-color" or "-gubb-text-editor-placeholder-color" or "-gubb-text-editor-selection-color" or

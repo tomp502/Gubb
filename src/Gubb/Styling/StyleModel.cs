@@ -321,6 +321,7 @@ public static class StyleProperties
         value => double.IsFinite(value) && value >= 0);
     internal static StyleProperty<bool> CompiledRangeFace { get; } = new("-gubb-compiled-range-face", false, false, StyleEffect.Paint);
     internal static StyleProperty<CssVerticalGradient?> RangeThumbImage { get; } = new("-gubb-range-thumb-image", null, false, StyleEffect.Paint);
+    internal static StyleProperty<CssVerticalGradient?> ProgressFillImage { get; } = new("-gubb-progress-fill-image", null, false, StyleEffect.Paint);
     internal static StyleProperty<RgbColor> SliderTrackTopEdgeColor { get; } = new("-gubb-slider-track-top-edge-color", RgbColor.White, false, StyleEffect.Paint);
     internal static StyleProperty<RgbColor> SliderTrackBottomEdgeColor { get; } = new("-gubb-slider-track-bottom-edge-color", RgbColor.White, false, StyleEffect.Paint);
     internal static StyleProperty<RgbColor?> ChoiceFaceColor { get; } = new("-gubb-choice-face-color", null, false, StyleEffect.Paint);
@@ -560,6 +561,7 @@ public readonly record struct StyleSource(StyleOrigin Origin, string? Selector =
 /// <param name="Source">The declaration source that won resolution.</param>
 public readonly record struct EffectiveStyle<T>(T Value, StyleSource Source) : IEffectiveStyle
 {
+    internal bool AuthoredBackgroundColorReset { get; init; }
     object? IEffectiveStyle.ValueUntyped => Value;
 }
 

@@ -618,6 +618,7 @@ public partial class TabView : UiElement
         if (TryGetOwnedPageWrapper(element, out TabView pageWrapperOwner) && ReferenceEquals(pageWrapperOwner, this))
         {
             contribution.DiscoverLayoutProperties();
+            contribution.Discover(StyleProperties.BorderRadius);
             contribution.Add(FrameworkStyleDefaults.TabPageWrapperBorderTopWidth);
             contribution.Add(FrameworkStyleDefaults.TabPageWrapperBorderRightWidth);
             contribution.Add(FrameworkStyleDefaults.TabPageWrapperBorderBottomWidth);
@@ -630,6 +631,7 @@ public partial class TabView : UiElement
             contribution.Add(FrameworkStyleDefaults.TabPageWrapperBorderRightColor);
             contribution.Add(FrameworkStyleDefaults.TabPageWrapperBorderBottomColor);
             contribution.Add(FrameworkStyleDefaults.TabPageWrapperBorderLeftColor);
+            contribution.Add(FrameworkStyleDefaults.TabChromeBorderRadius);
             contributed = true;
         }
         if (TryGetFrameworkStateDefaults(element, out FrameworkStateDefaults defaults))
@@ -1132,14 +1134,13 @@ public partial class TabView : UiElement
     private CapturedBoxDecoration AdjustPageChrome(UiElement pageWrapper, CapturedBoxDecoration decoration,
         BlockLayoutResult? layoutSnapshot, LayoutBox? borderBox)
     {
-        bool defaultRadius = !pageWrapper.TryGetEffectiveStyle(StyleProperties.BorderRadius,
-            out EffectiveStyle<double> radiusStyle) || radiusStyle.Source.Origin == StyleOrigin.Initial;
-        if (defaultRadius) decoration = decoration with { Radius = FrameworkStyleDefaults.TabChromeBorderRadius.Value.Value };
         if (layoutSnapshot is null || borderBox is not { } pageBox ||
             !TryCaptureTabPageChrome(pageWrapper, pageBox, layoutSnapshot,
                 out GradientPainter.RoundedCorners occupiedCorners,
                 out GradientPainter.RoundedCorners selectedCorners, out LogicalBounds? opening)) return decoration;
-        GradientPainter.RoundedCorners mask = defaultRadius ? occupiedCorners : selectedCorners;
+        bool frameworkRadius = pageWrapper.TryGetEffectiveStyle(StyleProperties.BorderRadius,
+            out EffectiveStyle<double> radiusStyle) && radiusStyle.Source.Origin == StyleOrigin.Framework;
+        GradientPainter.RoundedCorners mask = frameworkRadius ? occupiedCorners : selectedCorners;
         return decoration with { RoundedCorners = decoration.RoundedCorners & ~mask, TopBorderOpening = opening };
     }
 

@@ -52,6 +52,7 @@ public class CheckBox : Control
 
     internal override bool? EnabledSelectorState => IsEnabledForSelector;
     internal override bool CheckedSelectorState => _checkState != CheckBoxCheckState.Unchecked;
+    internal override bool IndeterminateSelectorState => _checkState == CheckBoxCheckState.Indeterminate;
     private EventHandler<CheckBoxCheckedChangedEventArgs>? _checkedChanged;
     private EventHandler<CheckBoxCheckStateChangedEventArgs>? _checkStateChanged;
     internal event EventHandler<CheckBoxCheckedChangedEventArgs>? OwnerCheckedChanged;
@@ -189,9 +190,7 @@ public class CheckBox : Control
         VerifyOwnerThread();
         RgbColor foreground = TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> colour)
             ? colour.Value : FrameworkStyleDefaults.Foreground;
-        RgbColor focusOutline = TryGetEffectiveStyle(StyleProperties.SliderFocusOutlineColor, out EffectiveStyle<RgbColor> outline) &&
-            outline.Source.Origin != StyleOrigin.Initial ? outline.Value :
-            TryGetEffectiveStyle(StyleProperties.CheckBoxFocusFallbackColor, out EffectiveStyle<RgbColor> fallback)
+        RgbColor focusOutline = TryGetEffectiveStyle(StyleProperties.CheckBoxFocusFallbackColor, out EffectiveStyle<RgbColor> fallback)
                 ? fallback.Value : FrameworkStyleDefaults.CheckBoxFocusFallbackColorValue;
         RgbaColor? background = TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> fill)
             ? fill.Value : null;

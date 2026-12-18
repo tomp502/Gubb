@@ -1655,9 +1655,7 @@ internal sealed class ListViewRow : Control
         RgbColor foreground = TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> color) ? color.Value : defaultForeground;
         RgbaColor? background = TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> bg) ? bg.Value : defaultBackground;
         double font = TryGetEffectiveStyle(StyleProperties.FontSize, out EffectiveStyle<double> size) ? size.Value : FrameworkFontSizeDeclaration.Value.Value;
-        RgbColor sliderFocus = TryGetEffectiveStyle(StyleProperties.SliderFocusOutlineColor, out EffectiveStyle<RgbColor> focusColour)
-            ? focusColour.Value : StyleProperties.SliderFocusOutlineColor.InitialValue;
-        RgbColor focus = FrameworkStyleDefaults.FocusMarkColorFor(this, sliderFocus);
+        RgbColor focus = FrameworkStyleDefaults.FocusMarkColorFor(this);
         RgbColor checkFocus = FrameworkStyleDefaults.FocusMarkColorFor(this, FrameworkStyleDefaults.ListViewCheckFocusInkValue);
         ListViewCellInsets insets = CaptureCellInsets();
         ListViewColumnWidths widths = _owner.ColumnWidths;

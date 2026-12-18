@@ -15,6 +15,7 @@ public class ProgressBar : Control
         if (!ReferenceEquals(element, this)) return false;
         contribution.Discover(StyleProperties.BorderRadius);
         contribution.Discover(StyleProperties.ProgressFillColor);
+        contribution.Discover(StyleProperties.ProgressFillImage);
         contribution.Add(FrameworkStyleDefaults.ProgressBarRadius);
         contribution.Add(FrameworkStyleDefaults.ProgressBarFillColor);
         return false;
@@ -54,20 +55,25 @@ public class ProgressBar : Control
         VerifyOwnerThread();
         RgbaColor? track = TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> background)
             ? background.Value : GetUnresolvedFrameworkBackground();
-        RgbColor fill = TryGetEffectiveStyle(StyleProperties.ProgressFillColor, out EffectiveStyle<RgbColor?> fillStyle) && fillStyle.Value is { } selectedFill
+        bool hasFillStyle = TryGetEffectiveStyle(StyleProperties.ProgressFillColor, out EffectiveStyle<RgbColor?> fillStyle);
+        RgbColor fill = hasFillStyle && fillStyle.Value is { } selectedFill
             ? selectedFill
             : TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> colour)
                 ? colour.Value : FrameworkStyleDefaults.ProgressBarUnresolvedFillColorValue;
         double radius = TryGetEffectiveStyle(StyleProperties.BorderRadius, out EffectiveStyle<double> borderRadius)
             ? borderRadius.Value : FrameworkStyleDefaults.ProgressBarRadius.Value.Value;
-        RgbColor highlight = new((byte)Math.Min(255, fill.R + 16), (byte)Math.Min(255, fill.G + 16), (byte)Math.Min(255, fill.B + 16));
-        var gradient = new CssVerticalGradient([new CssGradientStop(0, highlight), new CssGradientStop(1, fill)]);
-        return new ProgressBarDrawing(_value, context.SeparateBlockDecoration ? null : track, radius, gradient);
+        CssVerticalGradient? gradient = TryGetEffectiveStyle(StyleProperties.ProgressFillImage,
+            out EffectiveStyle<CssVerticalGradient?> fillImage) ? fillImage.Value : null;
+        if (gradient is not null && fillImage.Source.Origin == StyleOrigin.Theme &&
+            (DrawingStyleCapture.IsAuthored(this, StyleProperties.ProgressFillColor) ||
+             fillStyle.Value is null && DrawingStyleCapture.IsAuthored(this, StyleProperties.Color)))
+            gradient = null;
+        return new ProgressBarDrawing(_value, context.SeparateBlockDecoration ? null : track, radius, fill, gradient);
     }
 }
 
 internal sealed record ProgressBarDrawing(int Value, RgbaColor? TrackColour, double Radius,
-    CssVerticalGradient FillGradient) : ControlDrawing
+    RgbColor FillColour, CssVerticalGradient? FillGradient) : ControlDrawing
 {
     internal override void Draw(IControlDrawingContext context, double width, double height)
     {
@@ -77,6 +83,11 @@ internal sealed record ProgressBarDrawing(int Value, RgbaColor? TrackColour, dou
             context.DrawRoundedBox(new LogicalBounds(0, 0, width, height), radius, trackColour, 0, null, null);
         double fillWidth = width * (Math.Clamp(Value, 0, 100) / 100d);
         if (fillWidth <= 0) return;
-        GradientPainter.DrawVertical(context, FillGradient, 0, 0, fillWidth, height, radius);
+        if (FillGradient is { } gradient)
+            GradientPainter.DrawVertical(context, gradient, 0, 0, fillWidth, height, radius);
+        else
+            context.DrawRoundedBox(new LogicalBounds(0, 0, fillWidth, height),
+                Math.Min(radius, Math.Min(fillWidth, height) / 2),
+                new RgbaColor(FillColour.R, FillColour.G, FillColour.B, byte.MaxValue), 0, null, null);
     }
 }

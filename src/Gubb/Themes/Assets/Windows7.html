@@ -10,7 +10,7 @@
   .listview-selected:hover, .listbox-item.listbox-selected:hover { background-color: #0874c8; }
   .listview-selected:active, .listbox-item.listbox-selected:active { background-color: #005a9e; }
   .listview-selected:disabled, .listbox-item.listbox-selected:disabled, .tree-caption.tree-selected:disabled { color: #6d6d6d; background-color: #f0f0f0; background-image: none; }
-  textarea { color: #1e1e1e; background-color: #ffffff; -gubb-text-editor-frame-color: #7f9db9; -gubb-text-editor-selection-color: #ffffff; -gubb-text-editor-selection-background-color: #0067c0; -gubb-text-editor-scrollbar-face: true; -gubb-scrollbar-track-color: #e5ebf0; -gubb-text-editor-scrollbar-thumb-image: linear-gradient(to bottom, #e4edf5 0%, #c5d7e7 12%, #91b0ca 78%, #6587a4 100%); }
+  textarea { color: #1e1e1e; background-color: #ffffff; -gubb-text-editor-frame-color: #7f9db9; -gubb-text-editor-selection-color: #ffffff; -gubb-text-editor-selection-background-color: #0067c0; -gubb-scrollbar-track-color: #e5ebf0; -gubb-text-editor-scrollbar-thumb-image: linear-gradient(to bottom, #e4edf5 0%, #c5d7e7 12%, #91b0ca 78%, #6587a4 100%); }
   textarea:hover { -gubb-text-editor-scrollbar-thumb-image: linear-gradient(to bottom, #edf6fc 0%, #c8e0f1 12%, #83afd0 78%, #4c83aa 100%); }
   textarea:active { -gubb-text-editor-scrollbar-thumb-image: linear-gradient(to bottom, #76a3c3 0%, #5687ad 14%, #3d7198 82%, #b6d2e5 100%); }
   textarea:disabled { -gubb-text-editor-scrollbar-thumb-image: linear-gradient(to bottom, #e1e1e1 0%, #cdcdcd 12%, #b4b4b4 78%, #939393 100%); }
@@ -18,13 +18,13 @@
   textarea:disabled { color: #6d6d6d; background-color: #f0f0f0; -gubb-text-editor-frame-color: #c5c5c5; -gubb-text-editor-focus-frame-color: #c5c5c5; -gubb-text-editor-selection-color: #1e1e1e; -gubb-text-editor-selection-background-color: #d9e5ee; }
   .gubb-splitter { -gubb-splitter-grip-ink: #6d6d6d; }
   .gubb-splitter:focus { -gubb-splitter-grip-ink: #000000; }
-  .gubb-slider { -gubb-compiled-range-face: true; -gubb-slider-track-top-edge-color: #62829d; -gubb-slider-track-bottom-edge-color: #ffffff; color: #3c7fb1; -gubb-slider-track-color: #7f9db9; -gubb-slider-focus-outline-color: #3c7fb1; -gubb-range-thumb-image: linear-gradient(to bottom, #e4edf5 0%, #c5d7e7 12%, #91b0ca 78%, #6587a4 100%); }
+  .gubb-slider { -gubb-slider-track-top-edge-color: #62829d; -gubb-slider-track-bottom-edge-color: #ffffff; color: #3c7fb1; -gubb-slider-track-color: #7f9db9; -gubb-slider-focus-outline-color: #3c7fb1; -gubb-range-thumb-image: linear-gradient(to bottom, #e4edf5 0%, #c5d7e7 12%, #91b0ca 78%, #6587a4 100%); }
   .gubb-slider:hover { color: #2875aa; -gubb-slider-track-color: #6d8da8; -gubb-range-thumb-image: linear-gradient(to bottom, #edf6fc 0%, #c8e0f1 12%, #83afd0 78%, #4c83aa 100%); }
   .gubb-slider:active { color: #285f83; -gubb-slider-track-color: #557b98; -gubb-range-thumb-image: linear-gradient(to bottom, #76a3c3 0%, #5687ad 14%, #3d7198 82%, #b6d2e5 100%); }
   .gubb-slider:focus { -gubb-slider-focus-outline-color: #2875aa; }
   .gubb-slider:disabled { color: #6d6d6d; -gubb-slider-track-color: #a0a0a0; -gubb-slider-focus-outline-color: #6d6d6d; -gubb-range-thumb-image: linear-gradient(to bottom, #e1e1e1 0%, #cdcdcd 12%, #b4b4b4 78%, #939393 100%); }
-  .gubb-progress { background-color: #e0e0e0; color: #0067c0; }
-  .gubb-progress:disabled { background-color: #d9d9d9; color: #6d6d6d; }
+  .gubb-progress { background-color: #e0e0e0; color: #0067c0; -gubb-progress-fill-image: linear-gradient(to bottom, #1077d0 0%, #0067c0 100%); }
+  .gubb-progress:disabled { background-color: #d9d9d9; color: #6d6d6d; -gubb-progress-fill-image: linear-gradient(to bottom, #7d7d7d 0%, #6d6d6d 100%); }
   .datagrid-cell-selected { color: #ffffff; background-color: #0067c0; }
   .datagrid-cell-draft { color: #ffffff; background-color: #6d3a00; }
   button { background-color: #fdfdfd; border-left-color: #aebac5; border-right-color: #aebac5; border-top-color: #aebac5; border-bottom-color: #7b9ebd; border-radius: 4px; }
@@ -44,6 +44,7 @@
   input:not(.gubb-choice):disabled { background-color: #f0f0f0; -gubb-text-editor-selection-color: #1e1e1e; -gubb-text-editor-selection-background-color: #d9e5ee; border-left-color: #c5c5c5; border-right-color: #c5c5c5; border-top-color: #c5c5c5; border-bottom-color: #c5c5c5; }
   .gubb-choice, .listview-item, .listbox-item, .tree-caption { -gubb-choice-face-color: #ffffff; -gubb-choice-edge-color: #7f9db9; -gubb-choice-far-edge-color: #8baac4; -gubb-choice-mark-color: #0067c0; }
   .gubb-choice:hover, .gubb-choice:active, .listview-item:hover, .listview-item:active, .listbox-item:hover, .listbox-item:active, .tree-caption:hover, .tree-caption:active { -gubb-choice-edge-color: #3c7fb1; }
+  input.gubb-choice:active:enabled { -gubb-choice-face-color: #7f7f7f; -gubb-choice-mark-color: #003360; }
   .gubb-choice:disabled, .listview-item:disabled, .listbox-item:disabled, .tree-caption:disabled { -gubb-choice-edge-color: #aca899; -gubb-choice-far-edge-color: #aca899; -gubb-choice-mark-color: #6d6d6d; }
   input.gubb-choice { background-color: transparent; }
   button.listbox-item, button.listbox-empty { color: #1e1e1e; background-color: #ffffff; background-image: none; border-radius: 0px; border-color: #ffffff; }
@@ -173,7 +174,7 @@
   .gubb-toolbar > button:active:enabled { background-color: #cde6f7; }
   .gubb-toolbar > button:focus:enabled { outline: 1px solid #3399ff; }
   .gubb-toolbar > button:disabled { color: #6d6d6d; background-color: transparent; }
-  .gubb-scrollbar { -gubb-compiled-range-face: true; background-color: #f0f0f0; -gubb-scrollbar-track-color: #e5ebf0; color: #6587a4; -gubb-range-thumb-image: linear-gradient(to bottom, #e4edf5 0%, #c5d7e7 12%, #91b0ca 78%, #6587a4 100%); }
+  .gubb-scrollbar { background-color: #f0f0f0; -gubb-scrollbar-track-color: #e5ebf0; color: #6587a4; -gubb-range-thumb-image: linear-gradient(to bottom, #e4edf5 0%, #c5d7e7 12%, #91b0ca 78%, #6587a4 100%); }
   .gubb-scrollbar:hover { background-color: #eaf6ff; color: #3c7fb1; -gubb-range-thumb-image: linear-gradient(to bottom, #edf6fc 0%, #c8e0f1 12%, #83afd0 78%, #4c83aa 100%); }
   .gubb-scrollbar:active { background-color: #cde6f7; color: #285f83; -gubb-range-thumb-image: linear-gradient(to bottom, #76a3c3 0%, #5687ad 14%, #3d7198 82%, #b6d2e5 100%); }
   .gubb-scrollbar:disabled { background-color: #f0f0f0; color: #6d6d6d; -gubb-range-thumb-image: linear-gradient(to bottom, #e1e1e1 0%, #cdcdcd 12%, #b4b4b4 78%, #939393 100%); }

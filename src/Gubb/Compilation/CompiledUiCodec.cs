@@ -1329,7 +1329,7 @@ public static class CompiledUiCodec
                     "overflow-x" or "overflow-y" => (CompiledValueKind.String, typeof(OverflowMode)),
                     "grid-column-start" or "grid-column-end" => (CompiledValueKind.String, typeof(GridPlacement)),
                     "background-color" => (CompiledValueKind.NullableRgbaColor, typeof(RgbaColor?)),
-                    "background-image" => (CompiledValueKind.String, typeof(CssVerticalGradient)),
+                    "background-image" or "-gubb-progress-fill-image" => (CompiledValueKind.String, typeof(CssVerticalGradient)),
                     "top" or "right" or "bottom" or "left" => (CompiledValueKind.String, typeof(LayoutInset)),
                     _ => throw new InvalidDataException($"Deferred CSS shorthand target '{target}' is unsupported.")
                 };

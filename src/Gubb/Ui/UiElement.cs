@@ -697,6 +697,7 @@ public class UiElement : UiNode
     }
     internal virtual bool? EnabledSelectorState => null;
     internal virtual bool CheckedSelectorState => false;
+    internal virtual bool IndeterminateSelectorState => false;
     internal virtual bool ReadWriteSelectorState => false;
     internal virtual bool IsReadOnlyTextOwner => false;
     internal virtual bool PlaceholderShownSelectorState => false;
@@ -728,6 +729,7 @@ public class UiElement : UiNode
     }
 
     internal virtual bool CanDrawFocusOutline => false;
+    internal virtual OutlineStyle? ResolveFocusOutline(OutlineStyle? outline, StyleSource source) => outline;
     internal virtual RgbColor? CaptureFocusOutlineFarEdge() => null;
     internal virtual bool HasGeneratedTabChromeArtwork => false;
     internal virtual bool IsEnabledForSelector => ControlEnabledState.IsEnabledByDefault(this);
@@ -1010,6 +1012,7 @@ public class UiElement : UiNode
             unchecked { _dragEligibilityRevision++; }
         _effective[property] = value;
     }
+
     internal bool TryGetEffectiveStyleUntyped(object property, out IEffectiveStyle result)
     {
         return TryGetEffectiveStyleBoxed(property, out result);

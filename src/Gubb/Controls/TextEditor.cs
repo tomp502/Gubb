@@ -1372,7 +1372,7 @@ public class TextEditor : Control
             _text.Length == 0 ? _placeholder : string.Empty, _placeholderGeometry, _highlightingSnapshot, _caretVisualLine,
             _showVerticalScrollBar, HorizontalScrollBarGutterEnabled, background, foreground,
             captureScrollBarArtwork && (_showVerticalScrollBar || HorizontalScrollBarGutterEnabled)
-                ? DrawingStyleCapture.CaptureTextEditorScrollBarFace(this) : null,
+                ? DrawingStyleCapture.CaptureRangeThumbImage(this, StyleProperties.TextEditorScrollBarThumbImage) : null,
             farEdge, scrollBarPaint, context.RoundedEditorContour,
             CaptureScrollBarMetrics(), caretColor, CaretWidth, placeholderColor, selectionColor, FrameWidth,
             context.RoundedEditorTextClip);

@@ -8,7 +8,7 @@
   .listview-item:disabled, .listview-header:disabled, .listview-empty:disabled { color: #808080; background-color: #ece9d8; }
   .listview-selected, .listbox-selected, .tree-selected, .listbox-item.listbox-selected, .tree-caption.tree-selected { color: #ffffff; background-color: #316ac5; background-image: none; }
   .listview-selected:disabled, .listbox-item.listbox-selected:disabled, .tree-caption.tree-selected:disabled { color: #808080; background-color: #ece9d8; background-image: none; }
-  textarea { color: #000000; background-color: #ffffff; -gubb-text-editor-frame-color: #7f9db9; -gubb-text-editor-far-edge-color: #dbe4eb; -gubb-text-editor-selection-color: #ffffff; -gubb-text-editor-selection-background-color: #316ac5; -gubb-text-editor-scrollbar-face: true; -gubb-scrollbar-track-color: #f7f8fc; -gubb-text-editor-scrollbar-thumb-image: linear-gradient(to bottom, #e5f0ff 0%, #bdd5f5 12%, #8eb5e8 78%, #4f7fbd 100%); }
+  textarea { color: #000000; background-color: #ffffff; -gubb-text-editor-frame-color: #7f9db9; -gubb-text-editor-far-edge-color: #dbe4eb; -gubb-text-editor-selection-color: #ffffff; -gubb-text-editor-selection-background-color: #316ac5; -gubb-scrollbar-track-color: #f7f8fc; -gubb-text-editor-scrollbar-thumb-image: linear-gradient(to bottom, #e5f0ff 0%, #bdd5f5 12%, #8eb5e8 78%, #4f7fbd 100%); }
   textarea:hover { -gubb-text-editor-scrollbar-thumb-image: linear-gradient(to bottom, #f1f7ff 0%, #c6dcfa 12%, #79a6e0 78%, #316ac5 100%); }
   textarea:active { -gubb-text-editor-scrollbar-thumb-image: linear-gradient(to bottom, #8db4e7 0%, #6594d1 12%, #3f72b6 82%, #d3e3fa 100%); }
   textarea:disabled { -gubb-text-editor-scrollbar-thumb-image: linear-gradient(to bottom, #e3e1d8 0%, #d2cfc4 12%, #b7b3a7 78%, #918d83 100%); }
@@ -16,13 +16,13 @@
   textarea:disabled { color: #808080; background-color: #ece9d8; -gubb-text-editor-frame-color: #aca899; -gubb-text-editor-focus-frame-color: #aca899; -gubb-text-editor-far-edge-color: #e8e7e2; -gubb-text-editor-selection-color: #000000; -gubb-text-editor-selection-background-color: #d4d0c8; }
   .gubb-splitter { -gubb-splitter-grip-ink: #6b695f; }
   .gubb-splitter:focus { -gubb-splitter-grip-ink: #000000; }
-  .gubb-slider { -gubb-compiled-range-face: true; -gubb-slider-track-top-edge-color: #7f9db9; -gubb-slider-track-bottom-edge-color: #ffffff; color: #316ac5; -gubb-slider-track-color: #7f9db9; -gubb-slider-focus-outline-color: #316ac5; -gubb-range-thumb-image: linear-gradient(to bottom, #e5f0ff 0%, #bdd5f5 12%, #8eb5e8 78%, #4f7fbd 100%); }
+  .gubb-slider { -gubb-slider-track-top-edge-color: #7f9db9; -gubb-slider-track-bottom-edge-color: #ffffff; color: #316ac5; -gubb-slider-track-color: #7f9db9; -gubb-slider-focus-outline-color: #316ac5; -gubb-range-thumb-image: linear-gradient(to bottom, #e5f0ff 0%, #bdd5f5 12%, #8eb5e8 78%, #4f7fbd 100%); }
   .gubb-slider:hover { color: #245edb; -gubb-slider-track-color: #5b7da5; -gubb-range-thumb-image: linear-gradient(to bottom, #f1f7ff 0%, #c6dcfa 12%, #79a6e0 78%, #316ac5 100%); }
   .gubb-slider:active { color: #1b4fbd; -gubb-slider-track-color: #345d91; -gubb-range-thumb-image: linear-gradient(to bottom, #8db4e7 0%, #6594d1 12%, #3f72b6 82%, #d3e3fa 100%); }
   .gubb-slider:focus { -gubb-slider-focus-outline-color: #245edb; }
   .gubb-slider:disabled { color: #716f64; -gubb-slider-track-color: #aaa699; -gubb-slider-focus-outline-color: #716f64; -gubb-range-thumb-image: linear-gradient(to bottom, #e3e1d8 0%, #d2cfc4 12%, #b7b3a7 78%, #918d83 100%); }
-  .gubb-progress { background-color: #d8d8d8; color: #316ac5; }
-  .gubb-progress:disabled { background-color: #d4d0c8; color: #716f64; }
+  .gubb-progress { background-color: #d8d8d8; color: #316ac5; -gubb-progress-fill-image: linear-gradient(to bottom, #417ad5 0%, #316ac5 100%); }
+  .gubb-progress:disabled { background-color: #d4d0c8; color: #716f64; -gubb-progress-fill-image: linear-gradient(to bottom, #817f74 0%, #716f64 100%); }
   .datagrid-cell-selected { color: #ffffff; background-color: #316ac5; }
   .datagrid-cell-draft { color: #ffffff; background-color: #6d3a00; }
   button { background-color: #ece9d8; border-left-color: #aca899; border-right-color: #aca899; border-top-color: #aca899; border-bottom-color: #716f64; border-radius: 4px; }
@@ -42,6 +42,7 @@
   input:not(.gubb-choice):disabled { background-color: #ece9d8; -gubb-text-editor-selection-color: #000000; -gubb-text-editor-selection-background-color: #d4d0c8; border-left-color: #aca899; border-right-color: #aca899; border-top-color: #aca899; border-bottom-color: #aca899; }
   .gubb-choice, .listview-item, .listbox-item, .tree-caption { -gubb-choice-face-color: #ffffff; -gubb-choice-edge-color: #7aa1bf; -gubb-choice-far-edge-color: #8aaed8; -gubb-choice-mark-color: #1c4b8f; }
   .gubb-choice:hover, .gubb-choice:active, .listview-item:hover, .listview-item:active, .listbox-item:hover, .listbox-item:active, .tree-caption:hover, .tree-caption:active { -gubb-choice-edge-color: #316ac5; }
+  input.gubb-choice:active:enabled { -gubb-choice-face-color: #7f7f7f; -gubb-choice-mark-color: #0e2547; }
   .gubb-choice:disabled, .listview-item:disabled, .listbox-item:disabled, .tree-caption:disabled { -gubb-choice-edge-color: #aca899; -gubb-choice-far-edge-color: #aca899; -gubb-choice-mark-color: #716f64; }
   input.gubb-choice { background-color: transparent; }
   button.listbox-item, button.listbox-empty {
@@ -205,7 +206,7 @@
   .gubb-toolbar > button:active:enabled { background-color: #f5d998; }
   .gubb-toolbar > button:focus:enabled { outline: 1px solid #316ac5; }
   .gubb-toolbar > button:disabled { color: #808080; background-color: transparent; }
-  .gubb-scrollbar { -gubb-compiled-range-face: true; background-color: #ece9d8; -gubb-scrollbar-track-color: #f7f8fc; color: #316ac5; -gubb-range-thumb-image: linear-gradient(to bottom, #e5f0ff 0%, #bdd5f5 12%, #8eb5e8 78%, #4f7fbd 100%); }
+  .gubb-scrollbar { background-color: #ece9d8; -gubb-scrollbar-track-color: #f7f8fc; color: #316ac5; -gubb-range-thumb-image: linear-gradient(to bottom, #e5f0ff 0%, #bdd5f5 12%, #8eb5e8 78%, #4f7fbd 100%); }
   .gubb-scrollbar:hover { background-color: #dbe8fb; color: #1c4ca0; -gubb-range-thumb-image: linear-gradient(to bottom, #f1f7ff 0%, #c6dcfa 12%, #79a6e0 78%, #316ac5 100%); }
   .gubb-scrollbar:active { background-color: #bdd2f2; color: #173e7e; -gubb-range-thumb-image: linear-gradient(to bottom, #8db4e7 0%, #6594d1 12%, #3f72b6 82%, #d3e3fa 100%); }
   .gubb-scrollbar:disabled { background-color: #ece9d8; color: #716f64; -gubb-range-thumb-image: linear-gradient(to bottom, #e3e1d8 0%, #d2cfc4 12%, #b7b3a7 78%, #918d83 100%); }

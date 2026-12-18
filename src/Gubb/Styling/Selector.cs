@@ -22,7 +22,7 @@ public readonly record struct Specificity(int Ids, int ClassesAndStates, int Tag
 }
 
 internal enum SelectorRelation { None, Descendant, Child, AdjacentSibling, SubsequentSibling }
-internal enum SelectorTestKind { Universal, Tag, Id, Class, Hover, Active, Focus, Enabled, Disabled, FirstChild, LastChild, OnlyChild, NthChild, NthLastChild, FirstOfType, LastOfType, OnlyOfType, NthOfType, NthLastOfType, NotStart, NotEnd, NotBranch, IsStart, IsEnd, IsBranch, WhereStart, WhereEnd, WhereBranch, LogicalDescendant = 28, LogicalChild = 29, LogicalAdjacentSibling = 30, LogicalSubsequentSibling = 31, Checked = 32, ReadOnly = 33, ReadWrite = 34, FocusWithin = 35, PlaceholderShown = 36, Root = 37, NthChildOfStart = 38, NthLastChildOfStart = 39, NthOfBranch = 40, NthOfEnd = 41, IdPresent = 42, IdEquals = 43, IdEqualsAsciiIgnoreCase = 44, IdIncludes = 45, IdIncludesAsciiIgnoreCase = 46, IdDashMatch = 47, IdDashMatchAsciiIgnoreCase = 48, IdPrefix = 49, IdPrefixAsciiIgnoreCase = 50, IdSuffix = 51, IdSuffixAsciiIgnoreCase = 52, IdSubstring = 53, IdSubstringAsciiIgnoreCase = 54, ClassIncludes = 55, ClassIncludesAsciiIgnoreCase = 56 }
+internal enum SelectorTestKind { Universal, Tag, Id, Class, Hover, Active, Focus, Enabled, Disabled, FirstChild, LastChild, OnlyChild, NthChild, NthLastChild, FirstOfType, LastOfType, OnlyOfType, NthOfType, NthLastOfType, NotStart, NotEnd, NotBranch, IsStart, IsEnd, IsBranch, WhereStart, WhereEnd, WhereBranch, LogicalDescendant = 28, LogicalChild = 29, LogicalAdjacentSibling = 30, LogicalSubsequentSibling = 31, Checked = 32, ReadOnly = 33, ReadWrite = 34, FocusWithin = 35, PlaceholderShown = 36, Root = 37, NthChildOfStart = 38, NthLastChildOfStart = 39, NthOfBranch = 40, NthOfEnd = 41, IdPresent = 42, IdEquals = 43, IdEqualsAsciiIgnoreCase = 44, IdIncludes = 45, IdIncludesAsciiIgnoreCase = 46, IdDashMatch = 47, IdDashMatchAsciiIgnoreCase = 48, IdPrefix = 49, IdPrefixAsciiIgnoreCase = 50, IdSuffix = 51, IdSuffixAsciiIgnoreCase = 52, IdSubstring = 53, IdSubstringAsciiIgnoreCase = 54, ClassIncludes = 55, ClassIncludesAsciiIgnoreCase = 56, Indeterminate = 57 }
 internal readonly record struct SelectorTest(SelectorTestKind Kind, string? Value = null);
 internal sealed record SelectorPart(IReadOnlyList<SelectorTest> Tests, SelectorRelation RelationToPrevious);
 internal sealed record SelectorBranch(IReadOnlyList<SelectorPart> Parts, Specificity Specificity)
@@ -272,7 +272,7 @@ public sealed class Selector
                             break;
                         case SelectorTestKind.Id: frame.Add(new Specificity(1, 0, 0)); break;
                         case SelectorTestKind.Class: case SelectorTestKind.Hover: case SelectorTestKind.Active:
-                        case SelectorTestKind.Focus: case SelectorTestKind.FocusWithin: case SelectorTestKind.PlaceholderShown: case SelectorTestKind.Root: case SelectorTestKind.Enabled: case SelectorTestKind.Disabled: case SelectorTestKind.Checked: case SelectorTestKind.ReadOnly: case SelectorTestKind.ReadWrite:
+                        case SelectorTestKind.Focus: case SelectorTestKind.FocusWithin: case SelectorTestKind.PlaceholderShown: case SelectorTestKind.Root: case SelectorTestKind.Enabled: case SelectorTestKind.Disabled: case SelectorTestKind.Checked: case SelectorTestKind.Indeterminate: case SelectorTestKind.ReadOnly: case SelectorTestKind.ReadWrite:
                         case SelectorTestKind.FirstChild: case SelectorTestKind.LastChild: case SelectorTestKind.OnlyChild:
                         case SelectorTestKind.NthChild: case SelectorTestKind.NthLastChild:
                         case SelectorTestKind.NthOfType: case SelectorTestKind.NthLastOfType:
@@ -644,6 +644,7 @@ public sealed class Selector
         SelectorTestKind.Enabled => node.EnabledSelectorState == true,
         SelectorTestKind.Disabled => node.EnabledSelectorState == false,
         SelectorTestKind.Checked => node.CheckedSelectorState,
+        SelectorTestKind.Indeterminate => node.IndeterminateSelectorState,
         SelectorTestKind.ReadOnly => !node.ReadWriteSelectorState,
         SelectorTestKind.ReadWrite => node.ReadWriteSelectorState,
         SelectorTestKind.FirstChild => IsFirstElementChild(node),
@@ -1331,7 +1332,7 @@ public sealed class Selector
                     }
                     needCompound = false; continue;
                 }
-                var kind = name.ToLowerInvariant() switch { "root" => SelectorTestKind.Root, "hover" => SelectorTestKind.Hover, "active" => SelectorTestKind.Active, "focus" => SelectorTestKind.Focus, "focus-within" => SelectorTestKind.FocusWithin, "placeholder-shown" => SelectorTestKind.PlaceholderShown, "enabled" => SelectorTestKind.Enabled, "disabled" => SelectorTestKind.Disabled, "checked" => SelectorTestKind.Checked, "read-only" => SelectorTestKind.ReadOnly, "read-write" => SelectorTestKind.ReadWrite, "first-child" => SelectorTestKind.FirstChild, "last-child" => SelectorTestKind.LastChild, "only-child" => SelectorTestKind.OnlyChild, "first-of-type" => SelectorTestKind.FirstOfType, "last-of-type" => SelectorTestKind.LastOfType, "only-of-type" => SelectorTestKind.OnlyOfType, _ => throw Unsupported(text) };
+                var kind = name.ToLowerInvariant() switch { "root" => SelectorTestKind.Root, "hover" => SelectorTestKind.Hover, "active" => SelectorTestKind.Active, "focus" => SelectorTestKind.Focus, "focus-within" => SelectorTestKind.FocusWithin, "placeholder-shown" => SelectorTestKind.PlaceholderShown, "enabled" => SelectorTestKind.Enabled, "disabled" => SelectorTestKind.Disabled, "checked" => SelectorTestKind.Checked, "indeterminate" => SelectorTestKind.Indeterminate, "read-only" => SelectorTestKind.ReadOnly, "read-write" => SelectorTestKind.ReadWrite, "first-child" => SelectorTestKind.FirstChild, "last-child" => SelectorTestKind.LastChild, "only-child" => SelectorTestKind.OnlyChild, "first-of-type" => SelectorTestKind.FirstOfType, "last-of-type" => SelectorTestKind.LastOfType, "only-of-type" => SelectorTestKind.OnlyOfType, _ => throw Unsupported(text) };
                 tests.Add(new(kind)); classes++; needCompound = false; continue;
             }
             if (IsIdentStart(text[i]))

@@ -127,7 +127,6 @@ internal static class FrameworkStyleDefaults
     internal static readonly StyleDeclaration<double> DropDownTextTrailingReserve = Read("dropdown-text-trailing-reserve", StyleProperties.DropDownTextTrailingReserve);
     internal static readonly StyleDeclaration<double> SliderThumbSize = Read("slider-thumb-size", StyleProperties.SliderThumbSize);
     internal static readonly StyleDeclaration<double> SliderTrackThickness = Read("slider-track-thickness", StyleProperties.SliderTrackThickness);
-    internal static readonly StyleDeclaration<double> SliderFocusEdge = Read("slider-focus-edge", StyleProperties.SliderFocusEdge);
     internal static readonly StyleDeclaration<OutlineStyle?> SliderFocusOutline = Read("control-visual-defaults", StyleProperties.Outline);
     internal static readonly StyleDeclaration<double> SliderFocusOutlineOffset = Read("control-visual-defaults", StyleProperties.OutlineOffset);
     internal static readonly StyleDeclaration<double> IconSlotWidth = Read("icon-slot-width", StyleProperties.IconSlotWidth);
@@ -736,7 +735,6 @@ internal static class FrameworkStyleDefaults
     internal static double DropDownTextTrailingReserveValue => DropDownTextTrailingReserve.Value.Value;
     internal static double SliderThumbSizeValue => SliderThumbSize.Value.Value;
     internal static double SliderTrackThicknessValue => SliderTrackThickness.Value.Value;
-    internal static double SliderFocusEdgeValue => SliderFocusEdge.Value.Value;
     internal static double IconSlotWidthValue => IconSlotWidth.Value.Value;
     internal static double IconSlotHeightValue => IconSlotHeight.Value.Value;
     internal static RgbColor? ProgressBarFillColorValue => ProgressBarFillColor.Value.Value;

@@ -326,7 +326,7 @@ internal static class CssSelectedValueParser
             "-gubb-splitter-grip-visible" when lower is "true" or "false" => CompiledValue.From(lower == "true"),
             "background-color" => CompiledValue.From(BackgroundColor(value)),
             "background-image" => CompiledValue.From(ParseBackgroundImage(value)),
-            "-gubb-range-thumb-image" or "-gubb-text-editor-scrollbar-thumb-image" => CompiledValue.From(ParseBackgroundImage(value)),
+            "-gubb-range-thumb-image" or "-gubb-text-editor-scrollbar-thumb-image" or "-gubb-progress-fill-image" => CompiledValue.From(ParseBackgroundImage(value)),
             "-gubb-caption-close-artwork" when lower is "none" or "xp-blue" => CompiledValue.From(lower),
             "-gubb-caption-frame-artwork" when lower is "none" or "xp-blue" => CompiledValue.From(lower),
             "-gubb-button-face" when lower is "true" or "false" => CompiledValue.From(lower == "true"),

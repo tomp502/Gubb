@@ -2645,7 +2645,8 @@ internal sealed class ControlCoordinator : IDisposable
                 if (decoration is not null)
                     drawOrder.Add(new CapturedControl(null, box.BorderBox, contentBounds, decoration, false, clip));
                 if (visible && element.CanDrawFocusOutline &&
-                    GetEffective(element, StyleProperties.Outline) is { Width: > 0 } outline)
+                    element.TryGetEffectiveStyle(StyleProperties.Outline, out EffectiveStyle<OutlineStyle?> outlineStyle) &&
+                    element.ResolveFocusOutline(outlineStyle.Value, outlineStyle.Source) is { Width: > 0 } outline)
                 {
                     double offset = GetEffective(element, StyleProperties.OutlineOffset);
                     if (offset >= 0)
@@ -2758,7 +2759,8 @@ internal sealed class ControlCoordinator : IDisposable
                 drawOrder.Add(new CapturedControl(null, box.BorderBox, contentBounds, decoration, false, clip));
             }
             if (visible && element.CanDrawFocusOutline &&
-                GetEffective(element, StyleProperties.Outline) is { Width: > 0 } insetOutline &&
+                element.TryGetEffectiveStyle(StyleProperties.Outline, out EffectiveStyle<OutlineStyle?> insetOutlineStyle) &&
+                element.ResolveFocusOutline(insetOutlineStyle.Value, insetOutlineStyle.Source) is { Width: > 0 } insetOutline &&
                 GetEffective(element, StyleProperties.OutlineOffset) < 0)
             {
                 double offset = GetEffective(element, StyleProperties.OutlineOffset);

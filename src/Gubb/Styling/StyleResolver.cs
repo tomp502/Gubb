@@ -13,7 +13,7 @@ public sealed class StyleResolver
     private const int AuthorImportantRank = 5;
     private const int InlineImportantRank = 6;
     private static readonly string[] StateSelectorNames =
-        [":hover", ":active", ":focus", ":focus-within", ":enabled", ":disabled", ":checked",
+        [":hover", ":active", ":focus", ":focus-within", ":enabled", ":disabled", ":checked", ":indeterminate",
          ":read-only", ":read-write", ":placeholder-shown"];
     private static readonly HashSet<IStyleProperty> LocalGeometryProperties = new(
         [LayoutProperties.Left, LayoutProperties.Top, LayoutProperties.Width, LayoutProperties.Height,
@@ -1560,8 +1560,10 @@ public sealed class StyleResolver
     private static IEffectiveStyle ApplyReset(UiElement element, IStyleProperty property, StyleKeyword keyword, StyleSource source,
         Func<UiElement, IStyleProperty, IEffectiveStyle?>? parentStyle = null)
     {
+        bool authoredBackgroundReset = ReferenceEquals(property, StyleProperties.BackgroundColor) &&
+            source.Origin is StyleOrigin.Author or StyleOrigin.Inline;
         if (keyword == StyleKeyword.Initial)
-            return property.MakeEffective(property.InitialBoxed, source);
+            return MakeResetEffective(property, property.InitialBoxed, source, authoredBackgroundReset);
         if (keyword == StyleKeyword.Inherit || keyword == StyleKeyword.Unset && property.Inherited)
         {
             if (element.Parent is UiElement parent)
@@ -1570,12 +1572,21 @@ public sealed class StyleResolver
                 if (inherited is null && parentStyle is null && TryGetUnderlying(parent, property, out IEffectiveStyle stored))
                     inherited = stored;
                 if (inherited is { } effective)
-                    return property.MakeEffective(effective.ValueUntyped, new StyleSource(StyleOrigin.Inherited,
-                        source.Selector, source.RuleOrder, source.DeclarationOrder, parent));
+                    return MakeResetEffective(property, effective.ValueUntyped, new StyleSource(StyleOrigin.Inherited,
+                        source.Selector, source.RuleOrder, source.DeclarationOrder, parent), authoredBackgroundReset);
             }
-            return property.MakeEffective(property.InitialBoxed, new StyleSource(StyleOrigin.Initial));
+            return MakeResetEffective(property, property.InitialBoxed, new StyleSource(StyleOrigin.Initial), authoredBackgroundReset);
         }
-        return property.MakeEffective(property.InitialBoxed, new StyleSource(StyleOrigin.Initial));
+        return MakeResetEffective(property, property.InitialBoxed, new StyleSource(StyleOrigin.Initial), authoredBackgroundReset);
+    }
+
+    private static IEffectiveStyle MakeResetEffective(IStyleProperty property, object? value,
+        StyleSource source, bool authoredBackgroundReset)
+    {
+        IEffectiveStyle effective = property.MakeEffective(value, source);
+        return authoredBackgroundReset && effective is EffectiveStyle<RgbaColor?> background
+            ? background with { AuthoredBackgroundColorReset = true }
+            : effective;
     }
 
     private static string GetUnsupportedCssWideKeyword(CssSelectedValueParser.CssWideKeywordKind kind)

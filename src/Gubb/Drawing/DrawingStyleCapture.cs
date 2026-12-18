@@ -106,32 +106,13 @@ internal static class DrawingStyleCapture
         return new CapturedBorderEdge(width.Value, colour);
     }
 
-    internal static CapturedBoxDecoration? CaptureCompiledRangeFace(UiElement element)
+    internal static CapturedBoxDecoration? CaptureRangeThumbImage(UiElement element,
+        StyleProperty<CssVerticalGradient?> property)
     {
-        if (!element.TryGetEffectiveStyle(StyleProperties.CompiledRangeFace, out EffectiveStyle<bool> face) || !face.Value)
+        if (!element.TryGetEffectiveStyle(property, out EffectiveStyle<CssVerticalGradient?> effective) ||
+            effective.Value is not { } image ||
+            effective.Source.Origin == StyleOrigin.Theme && SuppressSuppliedRangeDecoration(element))
             return null;
-        CssVerticalGradient? image = null;
-        if (element.TryGetEffectiveStyle(StyleProperties.RangeThumbImage, out EffectiveStyle<CssVerticalGradient?> effective))
-        {
-            bool themed = effective.Source.Origin == StyleOrigin.Theme;
-            bool suppress = themed && SuppressSuppliedRangeDecoration(element);
-            if (!suppress) image = effective.Value;
-        }
-        return new CapturedBoxDecoration(null, new(0, null), new(0, null), new(0, null), new(0, null),
-            BackgroundImage: image);
-    }
-
-    internal static CapturedBoxDecoration? CaptureTextEditorScrollBarFace(UiElement element)
-    {
-        if (!element.TryGetEffectiveStyle(StyleProperties.TextEditorScrollBarFace, out EffectiveStyle<bool> role) || !role.Value)
-            return null;
-        CssVerticalGradient? image = null;
-        if (element.TryGetEffectiveStyle(StyleProperties.TextEditorScrollBarThumbImage, out EffectiveStyle<CssVerticalGradient?> effective))
-        {
-            bool themed = effective.Source.Origin == StyleOrigin.Theme;
-            bool suppress = themed && SuppressSuppliedRangeDecoration(element);
-            if (!suppress) image = effective.Value;
-        }
         return new CapturedBoxDecoration(null, new(0, null), new(0, null), new(0, null), new(0, null),
             BackgroundImage: image);
     }
@@ -194,9 +175,11 @@ internal static class DrawingStyleCapture
             markImageStyle.Source.Origin != StyleOrigin.Initial;
         CapturedIcon? markImage = null;
         bool explicitForeground = IsAuthored(element, StyleProperties.Color);
-        bool canDrawFace = !HasAuthoredBorder(element) && !IsAuthored(element, StyleProperties.BorderRadius) &&
-            !(element.TryGetEffectiveStyle(StyleProperties.Appearance, out EffectiveStyle<ControlAppearance> faceAppearance) &&
-              faceAppearance.Value == ControlAppearance.None && IsAuthored(element, StyleProperties.Appearance));
+        bool explicitBorder = HasAuthoredBorder(element);
+        bool explicitRadius = IsAuthored(element, StyleProperties.BorderRadius);
+        bool appearanceNone = element.TryGetEffectiveStyle(StyleProperties.Appearance, out EffectiveStyle<ControlAppearance> appearance) &&
+            appearance.Value == ControlAppearance.None && IsAuthored(element, StyleProperties.Appearance);
+        bool canDrawFace = !explicitBorder && !explicitRadius && !appearanceNone;
         bool markUsesFaceSlot = canDrawFace && edge.HasValue &&
             (radioMarkUsesFaceSlot ? face.HasValue : face.HasValue || mark.HasValue || menuMark.HasValue);
         if (hasMarkImage && markImageStyle.Value is { } sourceImage)
@@ -208,13 +191,10 @@ internal static class DrawingStyleCapture
         }
         if (face is null && edge is null && farEdge is null && mark is null && menuMark is null && !hasMarkImage) return null;
 
-        bool explicitBorder = HasAuthoredBorder(element);
-        bool appearanceNone = element.TryGetEffectiveStyle(StyleProperties.Appearance, out EffectiveStyle<ControlAppearance> appearance) &&
-            appearance.Value == ControlAppearance.None && IsAuthored(element, StyleProperties.Appearance);
+        bool explicitBackground = IsAuthored(element, StyleProperties.BackgroundColor);
         return new ChoiceArtworkState(face, edge, farEdge, mark, menuMark,
             explicitChoiceGeometry, markUsesFaceSlot,
-            IsAuthored(element, StyleProperties.BackgroundColor), explicitForeground, explicitBorder,
-            IsAuthored(element, StyleProperties.BorderRadius), appearanceNone, markImage, hasMarkImage);
+            explicitBackground, explicitForeground, explicitBorder, explicitRadius, appearanceNone, markImage, hasMarkImage);
     }
 
     internal static bool UsesCompiledButtonFace(UiElement element) =>
@@ -222,8 +202,9 @@ internal static class DrawingStyleCapture
 
     private static bool ShouldSuppressCompiledButtonThemeImage(UiElement element)
     {
-        if (element.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> background) &&
-            background.Source.Origin is StyleOrigin.Author or StyleOrigin.Inline or StyleOrigin.Local or StyleOrigin.Transition)
+        if (IsAuthored(element, StyleProperties.BackgroundColor) ||
+            element.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> background) &&
+            background.AuthoredBackgroundColorReset)
             return true;
         return element.TryGetEffectiveStyle(StyleProperties.Appearance, out EffectiveStyle<ControlAppearance> appearance) &&
             appearance.Value == ControlAppearance.None &&

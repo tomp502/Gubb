@@ -66,12 +66,6 @@ internal sealed class SplitterControl : Control
             colour = rgba;
             drawBody = !context.SeparateBlockDecoration || context.HasFocus;
         }
-        if (context.HasFocus)
-        {
-            RgbColor focus = TryGetEffectiveStyle(StyleProperties.SliderFocusOutlineColor, out EffectiveStyle<RgbColor> focusColour)
-                ? focusColour.Value : StyleProperties.SliderFocusOutlineColor.InitialValue;
-            colour = new RgbaColor(focus.R, focus.G, focus.B, 255);
-        }
         RgbColor gripInk = TryGetEffectiveStyle(StyleProperties.SplitterGripInk, out EffectiveStyle<RgbColor> effectiveGripInk)
             ? effectiveGripInk.Value : FrameworkStyleDefaults.SplitterGripInk.Value.Value;
         bool gripVisible = TryGetEffectiveStyle(StyleProperties.SplitterGripVisible, out EffectiveStyle<bool> effectiveGripVisible)

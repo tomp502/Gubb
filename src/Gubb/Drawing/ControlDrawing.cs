@@ -565,15 +565,15 @@ internal sealed record CheckBoxDrawing(bool IsChecked, bool IsPressed, bool HasF
         double y = bounds.Y + (bounds.Height - height) / 2;
         var track = new LogicalBounds(x, y, width, height);
         ChoiceArtworkState? art = ChoiceArtwork;
-        RgbColor edge = art?.Edge ?? Foreground;
+        bool canDrawThemeFace = art is { CanDrawChoiceFace: true };
+        RgbColor edge = canDrawThemeFace ? art?.Edge ?? Foreground : Foreground;
         RgbaColor? background = art?.ExplicitBackground == true ? BackgroundColor : null;
-        RgbColor? trackColour = !IsIndeterminate && IsChecked ? art?.Mark ?? art?.Face : art?.Face;
+        RgbColor? trackColour = canDrawThemeFace && art?.ExplicitBackground != true
+            ? !IsIndeterminate && IsChecked ? art?.Mark ?? art?.Face : art?.Face
+            : null;
         if (trackColour is { } trackFill)
-        {
-            if (IsPressed) trackFill = new RgbColor((byte)(trackFill.R / 2), (byte)(trackFill.G / 2), (byte)(trackFill.B / 2));
             background = new RgbaColor(trackFill.R, trackFill.G, trackFill.B, byte.MaxValue);
-        }
-        RgbColor thumbColour = art is { ExplicitForeground: false }
+        RgbColor thumbColour = canDrawThemeFace && art is { ExplicitForeground: false }
             ? art?.FarEdge ?? art?.Face ?? Foreground
             : Foreground;
         double edgeWidth = MarkerEdge * scale;

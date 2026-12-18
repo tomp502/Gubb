@@ -781,7 +781,7 @@ public class ScrollBar : Control
             TryGetEffectiveStyle(StyleProperties.ScrollBarThumbColor, out EffectiveStyle<RgbColor?> thumbColour) ? thumbColour.Value : null,
             TryGetEffectiveStyle(StyleProperties.ScrollBarTrackColor, out EffectiveStyle<RgbaColor?> trackColour) ? trackColour.Value : null);
         return new ScrollBarDrawing(context.SeparateBlockDecoration ? null : track, thumb, Extent, ViewportLength, Offset,
-            _orientation, DrawingStyleCapture.CaptureCompiledRangeFace(this), paint, CaptureMinimumThumbLength());
+            _orientation, DrawingStyleCapture.CaptureRangeThumbImage(this, StyleProperties.RangeThumbImage), paint, CaptureMinimumThumbLength());
     }
 
     private void ValidateViewport()

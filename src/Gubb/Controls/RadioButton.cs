@@ -518,11 +518,9 @@ public class RadioButton : Control
             ? colour.Value : FrameworkStyleDefaults.Foreground;
         RgbaColor? background = TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> fill)
             ? fill.Value : null;
-        RgbColor? focusOutline = TryGetEffectiveStyle(StyleProperties.SliderFocusOutlineColor, out EffectiveStyle<RgbColor> outline) &&
-            outline.Source.Origin != StyleOrigin.Initial ? outline.Value : null;
         return new RadioButtonDrawing(IsChecked, IsInputPressPressed, context.HasFocus, foreground,
             context.SeparateBlockDecoration ? null : background,
-            focusOutline, DrawingStyleCapture.CaptureChoiceArtwork(this,
+            DrawingStyleCapture.CaptureChoiceArtwork(this,
                 explicitChoiceGeometry: true, radioMarkUsesFaceSlot: true),
             TryGetEffectiveStyle(StyleProperties.ChoiceMarkerSize, out EffectiveStyle<double> markerSize) ? markerSize.Value : FrameworkStyleDefaults.ChoiceMarkerSizeValue,
             TryGetEffectiveStyle(StyleProperties.ChoiceMarkerInset, out EffectiveStyle<double> markerInset) ? markerInset.Value : FrameworkStyleDefaults.ChoiceMarkerInsetValue,
