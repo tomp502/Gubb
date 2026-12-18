@@ -2,6 +2,7 @@ using System;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Runtime.InteropServices;
 using Microsoft.VisualStudio;
 using Microsoft.VisualStudio.Editor;
@@ -36,6 +37,9 @@ internal sealed class GubbToolboxControl : UserControl
     private readonly TextBlock _status;
     private IVsMonitorSelection? _monitorSelection;
     private IVsEditorAdaptersFactoryService? _editorAdapters;
+    private Point _dragStart;
+    private bool _dragStarted;
+    private bool _suppressClickAfterDrag;
 
     public GubbToolboxControl()
     {
@@ -55,9 +59,9 @@ internal sealed class GubbToolboxControl : UserControl
         content.Children.Add(CreateSectionHeading("COMMON CONTROLS"));
         _insertButtons = new[]
         {
-            CreateInsertButton("Label", "<label>Label</label>"),
-            CreateInsertButton("Button", "<button type=\"button\">Button</button>"),
-            CreateInsertButton("TextBox", "<input type=\"text\">")
+            CreateInsertButton("Label", "label"),
+            CreateInsertButton("Button", "button"),
+            CreateInsertButton("TextBox", "textbox")
         };
         foreach (Button button in _insertButtons)
         {
@@ -65,7 +69,7 @@ internal sealed class GubbToolboxControl : UserControl
         }
 
         content.Children.Add(CreateSectionHeading("LAYOUT", topMargin: 10));
-        Button containerButton = CreateInsertButton("Container", "<div>\n</div>");
+        Button containerButton = CreateInsertButton("Container", "container");
         content.Children.Add(containerButton);
         _insertButtons = new[] { _insertButtons[0], _insertButtons[1], _insertButtons[2], containerButton };
 
@@ -91,7 +95,7 @@ internal sealed class GubbToolboxControl : UserControl
         RefreshStatus();
     }
 
-    private Button CreateInsertButton(string name, string snippet)
+    private Button CreateInsertButton(string name, string kind)
     {
         ThreadHelper.ThrowIfNotOnUIThread();
         var button = new Button
@@ -101,10 +105,37 @@ internal sealed class GubbToolboxControl : UserControl
             VerticalContentAlignment = VerticalAlignment.Center,
             Padding = new Thickness(7, 5, 7, 5),
             Margin = new Thickness(0, 1, 0, 1),
-            ToolTip = $"Insert {name} markup at the active form caret"
+            ToolTip = $"Insert a Gubb {name} at the active form caret, or drag it onto the canvas"
         };
         GubbDark.ApplyButton(button);
-        button.Click += (_, _) => InsertSnippet(snippet);
+        button.Click += (_, _) =>
+        {
+            if (_suppressClickAfterDrag)
+            {
+                _suppressClickAfterDrag = false;
+                return;
+            }
+            InsertSnippet(kind);
+        };
+        button.PreviewMouseLeftButtonDown += (_, args) =>
+        {
+            _suppressClickAfterDrag = false;
+            _dragStart = args.GetPosition(this);
+            _dragStarted = false;
+        };
+        button.PreviewMouseMove += (_, args) =>
+        {
+            if (args.LeftButton != MouseButtonState.Pressed || _dragStarted || !CanDrag())
+                return;
+            Point point = args.GetPosition(this);
+            if (Math.Abs(point.X - _dragStart.X) < SystemParameters.MinimumHorizontalDragDistance &&
+                Math.Abs(point.Y - _dragStart.Y) < SystemParameters.MinimumVerticalDragDistance)
+                return;
+            _dragStarted = true;
+            var data = new DataObject(DesignerMargin.ToolboxDataFormat, kind);
+            DragDrop.DoDragDrop(button, data, DragDropEffects.Copy);
+            _suppressClickAfterDrag = true;
+        };
         return button;
     }
 
@@ -222,8 +253,8 @@ internal sealed class GubbToolboxControl : UserControl
 
         if (margin.Mode == DesignerViewMode.Design)
         {
-            _status.Text = "Switch to Split or Source view before inserting markup.";
-            SetButtonsEnabled(false);
+            _status.Text = "Drag a control onto the rendered form to place it.";
+            SetButtonsEnabled(true);
             return;
         }
 
@@ -247,7 +278,7 @@ internal sealed class GubbToolboxControl : UserControl
         }
     }
 
-    private void InsertSnippet(string snippet)
+    private void InsertSnippet(string kind)
     {
         ThreadHelper.ThrowIfNotOnUIThread();
         if (!TryGetActiveDesigner(out DesignerMargin margin, out string message))
@@ -257,15 +288,14 @@ internal sealed class GubbToolboxControl : UserControl
             return;
         }
 
-        if (margin.TryInsert(snippet, out message))
-        {
-            _status.Text = message;
-            SetButtonsEnabled(true);
-            return;
-        }
+        _status.Text = "Preparing control markup…";
+        margin.RequestGeneratedSnippet(kind, status => _status.Text = status);
+    }
 
-        _status.Text = message;
-        RefreshStatus();
+    private bool CanDrag()
+    {
+        ThreadHelper.ThrowIfNotOnUIThread();
+        return TryGetActiveDesigner(out DesignerMargin margin, out _) && margin.Mode != DesignerViewMode.Source;
     }
 
     private bool TryGetActiveDesigner(out DesignerMargin margin, out string message)

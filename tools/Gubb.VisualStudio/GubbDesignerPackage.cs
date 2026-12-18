@@ -29,6 +29,8 @@ public sealed class GubbDesignerPackage : AsyncPackage
     private IVsMonitorSelection? _monitorSelection;
     private IVsEditorAdaptersFactoryService? _editorAdapters;
     private ITextDocumentFactoryService? _documents;
+    private IVsRunningDocumentTable? _runningDocuments;
+    private IVsRunningDocumentTable4? _runningDocuments4;
     private IComponentModel? _componentModel;
 
     protected override async Task InitializeAsync(CancellationToken cancellationToken, IProgress<ServiceProgressData> progress)
@@ -38,6 +40,8 @@ public sealed class GubbDesignerPackage : AsyncPackage
         _componentModel = await GetServiceAsync(typeof(SComponentModel)) as IComponentModel;
         _editorAdapters = _componentModel?.GetService<IVsEditorAdaptersFactoryService>();
         _documents = _componentModel?.GetService<ITextDocumentFactoryService>();
+        _runningDocuments = await GetServiceAsync(typeof(SVsRunningDocumentTable)) as IVsRunningDocumentTable;
+        _runningDocuments4 = _runningDocuments as IVsRunningDocumentTable4;
 
         if (await GetServiceAsync(typeof(IMenuCommandService)) is OleMenuCommandService commands)
         {
@@ -53,7 +57,7 @@ public sealed class GubbDesignerPackage : AsyncPackage
         ThreadHelper.ThrowIfNotOnUIThread();
         if (sender is OleMenuCommand command)
         {
-            command.Visible = TryGetSelectedHtmlPath(out _);
+            command.Visible = TryGetSelectedHtmlPath(out _, out _);
             command.Enabled = command.Visible;
         }
     }
@@ -61,7 +65,7 @@ public sealed class GubbDesignerPackage : AsyncPackage
     private void OpenSelectedForm(object sender, EventArgs args)
     {
         ThreadHelper.ThrowIfNotOnUIThread();
-        if (!TryGetSelectedHtmlPath(out string path))
+        if (!TryGetSelectedHtmlPath(out string path, out string projectRoot))
         {
             return;
         }
@@ -120,6 +124,12 @@ public sealed class GubbDesignerPackage : AsyncPackage
                 return;
             }
 
+            if (string.IsNullOrEmpty(projectRoot))
+            {
+                ShowDesignerUnavailable("Visual Studio did not provide the selected project's directory, so Gubb Designer cannot resolve its CSS files.");
+                return;
+            }
+            margin.ConfigureSource(path, projectRoot, _runningDocuments, _runningDocuments4, _editorAdapters, _documents);
             margin.ShowDesigner();
             ShowToolbox(this, EventArgs.Empty);
         }
@@ -165,10 +175,11 @@ public sealed class GubbDesignerPackage : AsyncPackage
         return string.Equals(Path.GetFullPath(left), Path.GetFullPath(right), StringComparison.OrdinalIgnoreCase);
     }
 
-    private bool TryGetSelectedHtmlPath(out string path)
+    private bool TryGetSelectedHtmlPath(out string path, out string projectRoot)
     {
         ThreadHelper.ThrowIfNotOnUIThread();
         path = string.Empty;
+        projectRoot = string.Empty;
         if (_monitorSelection is null)
             return false;
 
@@ -191,6 +202,13 @@ public sealed class GubbDesignerPackage : AsyncPackage
                 return false;
 
             path = Path.GetFullPath(candidate);
+            if (hierarchy.GetProperty(VSConstants.VSITEMID_ROOT, (int)__VSHPROPID.VSHPROPID_ProjectDir, out object projectDirectory) >= 0 && projectDirectory is string directory && !string.IsNullOrWhiteSpace(directory))
+                projectRoot = Path.GetFullPath(directory);
+            else if (project.GetMkDocument(VSConstants.VSITEMID_ROOT, out string projectMoniker) >= 0 && !string.IsNullOrWhiteSpace(projectMoniker))
+            {
+                string fullProject = Path.GetFullPath(projectMoniker);
+                projectRoot = Directory.Exists(fullProject) ? fullProject : Path.GetDirectoryName(fullProject) ?? string.Empty;
+            }
             return true;
         }
         finally
