@@ -43,6 +43,14 @@
 - Typing, Undo and Redo reach the focused ComboBox editor while suggestions are open. Wayland repeats held movement keys in ordinary text editors, and opening a Windows dropdown through accessibility leaves the next physical Space press available.
 - A FileBrowser row gets one chance to handle Enter before the form default, and a list gets one chance to handle Ctrl+A. Escape cancels an active tab drag. Exposed controls can receive hover and wheel input alongside a non-blocking prompt.
 - Shared Undo history survives closing an editor.
+- `Rating` commits whole-star values by pointer or keyboard and previews the hovered score. `Value` is the committed score, `Maximum` sets the number of stars, and `ValueChanged` reports a changed score. Its SVG artwork can be replaced through the existing artwork styles, including with PNG images.
+- `RangeSlider` selects an inclusive integer interval. Set both ends together with `SetSelection`; pointer and keyboard input can bring the ends together but will not cross them. `SplitButton` keeps its primary action separate from its menu arrow, with menus registered through `UiWindow.RegisterSplitButton`.
+- Applications can open an in-window popup next to a focusable control with `UiWindow.TryOpenPopup`. `AnchoredPopup.Commit` closes it before applying the selected value; Escape and an outside press dismiss it without changing the selection.
+- The Combined Themes gallery and control guides now show Rating, RangeSlider and SplitButton, plus a segmented Day/Week/Month choice built from associated labels, a `RadioButtonGroup` and scoped CSS.
+- A captured Windows popup release over the status bar reaches its owner, and resizing a window closes an open DatePicker calendar popup. Repeating `DropDownList.SelectedIndex` at its current value preserves type-ahead text; filtered ComboBox accessibility actions select the displayed source item, and blank Calendar cells do not receive the selected-day style.
+- The file picker includes Drives, Home and Documents. During overwrite confirmation, Save As rechecks the destination if it changes. Formatted text that the target editor cannot accept leaves its draft intact; a failed binding Cancel reload preserves the draft.
+- Tooltip hit testing uses the current target after layout changes. UiPilot can read Rating and RangeSlider values and report a TextEditor’s styled viewport and horizontal range even when the scroll bar is hidden.
+- Derived controls created by compiled factories can subscribe to events in their constructors. Initial property notifications are sent before the entire form is ready, so handlers should not assume sibling controls have already been created.
 
 ### Designer and samples
 
@@ -52,6 +60,7 @@
 - Project Workbench resets Undo when switching files, even when the text is identical.
 - Project binding preflight identifies the `BindingClass` form item that needs attention, and unsupported CSS at-rule diagnostics name the actual rule.
 - The Shipping/Billing sample uses replaceable bindings, default and cancel keys and Replace order in package mode with Gubb 0.8.1.
+- Designer can edit the new control examples in HTML. The current `Gubb.CustomControls` source sample demonstrates an application-owned popup through `UiWindow.TryOpenPopup` and `AnchoredPopup`. Build it from current source or with matching packages. The 0.8.1 SDK predates this API.
 
 ## 0.8.1 — 2026-12-16
 
