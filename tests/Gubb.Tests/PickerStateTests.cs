@@ -242,8 +242,7 @@ public sealed class PickerStateTests
             Is.EqualTo(DropDownRoute.Consumed));
         DropDownRouteResult commit = session.RouteKey(commitContext, DropDownKey.Enter, repeat: false);
         Assert.That(commit.Route, Is.EqualTo(DropDownRoute.Commit));
-        Assert.That(commit.Index, Is.EqualTo(1));
-        Assert.That(session.Commit(commitContext, commit.Index, commit.SessionVersion), Is.True);
+        Assert.That(session.CommitPending(commitContext), Is.True);
 
         Assert.That(combo.Text, Is.EqualTo("Beta"));
         Assert.That(combo.SelectedIndex, Is.EqualTo(1));

@@ -217,7 +217,7 @@ public sealed partial class UiWindow
             if (request.MenuActionTarget is not null && menuProtocol != TestingProtocol.MenuV2)
                 return new TestingObservation("invalid", window, Detail: "Menu row admission requires gubb-menu-v2.")
                     { MenuProtocol = menuProtocol, Wayland = wayland };
-            if (_pendingMenuBarSnapshot is not null)
+            if (HasPendingMenuBarOpen)
                 return new TestingObservation("not-ready", window, Detail: "A menu-bar popup is being opened.")
                     { MenuProtocol = menuProtocol, Wayland = wayland };
             ContextMenuSession? session = null;
@@ -226,7 +226,7 @@ public sealed partial class UiWindow
             if (_menuBarOpenSession is { } barSession && barSession.IsOpen)
             {
                 session = barSession;
-                header = _menuBarSession?.Target as Button;
+                header = barSession.Target as Button;
                 menuBar = true;
             }
             else if (_menuSession is { IsOpen: true } contextSession) session = contextSession;
@@ -970,6 +970,7 @@ public sealed partial class UiWindow
             HasWindowInputOverlayPriority || IsPromptInputBlocked ||
             _promptPointerReleaseDebt.Count != 0 || _promptActionPointerReleaseDebt.Count != 0 ||
             _dragDrop?.HasInputOperation == true || _toolTipAttempt is not null || _toolTipOverlay is not null ||
+            HasFocusOverlayBlocker || _dropDownKeyReleaseDebt.Count != 0 ||
             !coordinator.TryGetTextEditorSelectionGesture(editor, target.GestureGeneration, out _) || !facts.HostAlive || !facts.Active ||
             !facts.KeyboardFocused || !facts.NativeInputBlocked || _native?.Target.Kind != UiNativeTargetKind.Win32 ||
             GubbTestHost.TestingIdentity(editor) != target.ElementIdentity || editor.AttachmentVersion != target.ElementAttachment ||
@@ -1006,7 +1007,7 @@ public sealed partial class UiWindow
         _state == UiWindowState.Open && surfaceVisible && !_checkingClose && !_interactionsStopped && _nativeClosing is null &&
         !_dropDownActivationInProgress && !IsOwnerModalInputBlocked && !IsPromptInputBlocked && !IsDatePickerInputBlocked &&
         _menuSession?.IsModal != true && _menuBarSession?.IsModal != true && _datePickerSession?.IsOpen != true &&
-        !IsMenuBarModeActive && _pendingMenuBarSnapshot is null && _menuKeyDebt is null && _dropDownKeyReleaseDebt.Count == 0 &&
+        !IsMenuBarModeActive && !HasPendingMenuBarOpen && _menuKeyDebt is null && _dropDownKeyReleaseDebt.Count == 0 &&
         _dragDrop?.HasInputOperation != true && !coordinator.HasInputOwner && _toolTipAttempt is null && _toolTipOverlay is null &&
         !session.HasTestingPointerOwner && !session.HasConsumedReleases &&
         _promptPointerReleaseDebt.Count == 0 && _promptActionPointerReleaseDebt.Count == 0 &&
@@ -1017,7 +1018,7 @@ public sealed partial class UiWindow
         _nativeClosing is null && !_dropDownActivationInProgress && !IsOwnerModalInputBlocked && !IsPromptInputBlocked &&
         !IsDatePickerInputBlocked && _dropDownSession?.IsModal != true && _dropDownSession?.HasConsumedReleases != true &&
         _menuSession?.IsModal != true && _menuBarSession?.IsModal != true && _datePickerSession?.IsOpen != true &&
-        !IsMenuBarModeActive && _pendingMenuBarSnapshot is null && _menuKeyDebt is null && _dropDownKeyReleaseDebt.Count == 0 &&
+        !IsMenuBarModeActive && !HasPendingMenuBarOpen && _menuKeyDebt is null && _dropDownKeyReleaseDebt.Count == 0 &&
         _dragDrop?.HasInputOperation != true && !coordinator.HasInputOwner && _toolTipAttempt is null && _toolTipOverlay is null &&
         _promptPointerReleaseDebt.Count == 0 && _promptActionPointerReleaseDebt.Count == 0 &&
         facts.HostAlive && facts.Active && !facts.NativeGestureActive && !facts.NativeInputBlocked;
@@ -1029,7 +1030,7 @@ public sealed partial class UiWindow
         !_dropDownActivationInProgress && !IsOwnerModalInputBlocked && !IsPromptInputBlocked && !IsDatePickerInputBlocked &&
         _dropDownSession?.IsModal != true && _dropDownSession?.HasConsumedReleases != true &&
         _menuSession?.HasConsumedReleases != true && _menuBarSession?.HasConsumedReleases != true &&
-        _menuKeyDebt is null && _pendingMenuBarSnapshot is null && _dropDownKeyReleaseDebt.Count == 0 && !IsMenuBarModeActive &&
+        _menuKeyDebt is null && !HasPendingMenuBarOpen && _dropDownKeyReleaseDebt.Count == 0 && !IsMenuBarModeActive &&
         _dragDrop?.HasInputOperation != true && !coordinator.HasInputOwner &&
         _toolTipAttempt is null && _toolTipOverlay is null &&
         _promptPointerReleaseDebt.Count == 0 && _promptActionPointerReleaseDebt.Count == 0 &&
@@ -1041,7 +1042,7 @@ public sealed partial class UiWindow
         _nativeClosing is null && !IsOwnerModalInputBlocked && !HasWindowInputOverlayPriority && !IsPromptInputBlocked &&
         !IsDatePickerInputBlocked && _promptPointerReleaseDebt.Count == 0 && _promptActionPointerReleaseDebt.Count == 0 &&
         _dropDownSession?.IsModal != true && _menuSession?.IsModal != true && _menuBarSession?.IsModal != true &&
-        _datePickerSession?.IsOpen != true && !IsMenuBarModeActive && _pendingMenuBarSnapshot is null && _menuKeyDebt is null &&
+        _datePickerSession?.IsOpen != true && !IsMenuBarModeActive && !HasPendingMenuBarOpen && _menuKeyDebt is null &&
         _dropDownKeyReleaseDebt.Count == 0 && _dragDrop?.HasInputOperation != true &&
         _toolTipAttempt is null && _toolTipOverlay is null &&
         _native?.Target.Kind == UiNativeTargetKind.Win32 && facts.HostAlive && facts.Active && facts.KeyboardFocused &&

@@ -252,6 +252,9 @@ public partial class ComboBox : UiElement
 
     internal TextBox Editor => _editor;
     internal Button Arrow => _arrow;
+
+    internal bool IsFullListArrowHit(Control? hit) => !IsDisposed && PartsAlive &&
+        ReferenceEquals(hit, _arrow) && OwnsInputPart(_arrow);
     internal bool OwnsPart(Control control) => ReferenceEquals(control, _editor) || ReferenceEquals(control, _arrow);
     internal override bool TryGetOwnedPartSelectorEnabled(UiElement part, out bool enabled)
     {

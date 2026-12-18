@@ -25,11 +25,19 @@ public sealed partial class UiWindow
         Verify();
         if (_state != UiWindowState.Open) return false;
 
+        Control? focusedAtStart = expectedEditor ?? (coordinator.FocusedControlForOwner as Control);
+        long focusRevisionAtStart = coordinator.KeyboardFocusRevision;
+        bool acceptedPaste = false;
+
         void ReadClipboard(Action<string?, string?> completed) => ReadClipboardText(result =>
         {
             if (result.Status == ClipboardStatus.Success)
             {
-                if (result.Text is { } text) completed(text, null);
+                if (result.Text is { } text)
+                {
+                    completed(text, null);
+                    if (acceptedPaste) CompletePendingDropDownRequest(coordinator, focusedAtStart, focusRevisionAtStart);
+                }
                 else completed(null, "Clipboard read succeeded without text.");
             }
             else if (result.Status is ClipboardStatus.NoText or ClipboardStatus.UnsupportedFormat or ClipboardStatus.Cancelled)
@@ -53,7 +61,8 @@ public sealed partial class UiWindow
 
         return coordinator.ClipboardKeyPressed(key,
             key == EditorKey.Paste ? ReadClipboard : null,
-            key is EditorKey.Copy or EditorKey.Cut ? WriteClipboard : null, expectedEditor, ordinaryAdmissible);
+            key is EditorKey.Copy or EditorKey.Cut ? WriteClipboard : null, expectedEditor, ordinaryAdmissible,
+            key == EditorKey.Paste ? () => acceptedPaste = true : null);
     }
 
     internal bool CanExecuteTextClipboardCommand(TextEditor editor, TextClipboardCommand command)
@@ -247,16 +256,7 @@ public sealed partial class UiWindow
         {
             _completion?.TrySetResult(result);
             if (!_window._context.IsRetained && _managedCompletion is { } completed)
-                _window.Invoke(() =>
-                {
-                    ControlCoordinator? coordinator = _window._coordinator;
-                    Control? focusedAtCompletionStart = coordinator?.FocusedControlForOwner;
-                    long focusRevision = coordinator?.KeyboardFocusRevision ?? 0;
-                    completed(result);
-                    if (result.Status == ClipboardStatus.Success && coordinator is not null)
-                        _window.CompletePendingDropDownRequest(coordinator, focusedAtCompletionStart,
-                            focusRevision);
-                });
+                _window.Invoke(() => completed(result));
         }
 
         private void CancellationRequested()

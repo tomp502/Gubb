@@ -106,8 +106,7 @@ public sealed class PopupInputRoutingTests
         Assert.That(fixture.Owner.SelectedIndex, Is.Zero);
         DropDownRouteResult release = fixture.Session.RoutePointer(fixture.Context(), DropDownPointerEvent.Release, left, x, y);
         Assert.That(release.Route, Is.EqualTo(DropDownRoute.Commit));
-        Assert.That(release.Index, Is.EqualTo(1));
-        Assert.That(fixture.Session.Commit(fixture.Context(), release.Index, release.SessionVersion), Is.True);
+        Assert.That(fixture.Session.CommitPending(fixture.Context()), Is.True);
         Assert.That(fixture.Owner.SelectedIndex, Is.EqualTo(1));
         Assert.That(fixture.Session.IsOpen, Is.False);
     }
@@ -215,7 +214,7 @@ public sealed class PopupInputRoutingTests
         Assert.That(fixture.Owner.SelectedIndex, Is.Zero);
         Assert.That(fixture.Session.IsOpen, Is.False);
         Assert.That(fixture.Session.TestingTentativeIndex, Is.EqualTo(-1));
-        Assert.That(fixture.Session.TakeRetiredRequest(), Is.SameAs(fixture.Request));
+        Assert.That(fixture.Request.IsLifetimeCurrent, Is.False);
     }
 
     [Test]
@@ -267,8 +266,7 @@ public sealed class PopupInputRoutingTests
 
         DropDownRouteResult commit = fixture.Session.RouteKey(fixture.Context(), DropDownKey.Enter, repeat: false);
         Assert.That(commit.Route, Is.EqualTo(DropDownRoute.Commit));
-        Assert.That(commit.Index, Is.EqualTo(2));
-        Assert.That(fixture.Session.Commit(fixture.Context(), commit.Index, commit.SessionVersion), Is.True);
+        Assert.That(fixture.Session.CommitPending(fixture.Context()), Is.True);
         Assert.That(fixture.Owner.SelectedIndex, Is.EqualTo(2));
     }
 
@@ -440,8 +438,7 @@ public sealed class PopupInputRoutingTests
         Assert.That(down.Route, Is.EqualTo(DropDownRoute.Consumed));
         DropDownRouteResult commit = session.RouteKey(context, DropDownKey.Enter, repeat: false);
         Assert.That(commit.Route, Is.EqualTo(DropDownRoute.Commit));
-        Assert.That(commit.Index, Is.EqualTo(1));
-        Assert.That(session.Commit(context, commit.Index, commit.SessionVersion), Is.True);
+        Assert.That(session.CommitPending(context), Is.True);
 
         Assert.That(list.SelectedIndex, Is.EqualTo(1));
         Assert.That(list.SelectedValue, Is.EqualTo("beta"));

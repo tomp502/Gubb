@@ -1931,17 +1931,19 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
                         : null;
                     bool submitted;
                     bool textCommandHandled;
+                    bool defaultActionEligible;
+                    bool originalFocusCurrent = true;
                     bool handled;
                     if (focusedKeyOffer is { } textOffer && textOffer.Key == editingCommand)
                         handled = c.HandlePreviouslyOfferedTextCommandFallback(textOffer.Focus, textOffer.Attachment,
                             textOffer.FocusRevision, editingCommand, shift, control: false, submitIntent,
-                            out submitted, out textCommandHandled, out _);
+                            out submitted, out textCommandHandled, out defaultActionEligible, out originalFocusCurrent);
                     else
-                        handled = c.HandleFocusedKey(editingCommand, out submitted, out textCommandHandled,
+                        handled = c.HandleFocusedKey(editingCommand, out submitted, out textCommandHandled, out defaultActionEligible,
                             repeat: false, shift, control: false, altDown, super,
                             context.Keymap.HasShortcutModifier, submitIntent);
-                    if (editingCommand == EditorKey.Enter && textCommandHandled)
-                        ordinary?.TryHandleDefaultButtonAfterTextEnter(submitted, submitIntent);
+                    if (editingCommand == EditorKey.Enter && textCommandHandled && originalFocusCurrent)
+                        ordinary?.TryHandleDefaultButtonAfterTextEnter(defaultActionEligible);
                     if (handled && editingCommand != EditorKey.Enter && !controlDown && !altDown && !superDown &&
                         !context.Keymap.HasLevelThreeModifier)
                         context.ArmTextRepeat(this, c, repeatBefore, key, null, editingCommand, shiftDown);

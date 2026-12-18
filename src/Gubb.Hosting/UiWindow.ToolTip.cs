@@ -405,7 +405,7 @@ public sealed partial class UiWindow
     }
 
     private bool HasWindowInputOverlayPriority => _menuSession?.IsModal == true || _menuBarSession?.IsModal == true ||
-        _dropDownSession?.IsModal == true || IsDatePickerInputBlocked || _pendingMenuBarSnapshot is not null || IsMenuBarModeActive || _menuKeyDebt is not null ||
+        _dropDownSession?.IsModal == true || IsDatePickerInputBlocked || HasPendingMenuBarOpen || IsMenuBarModeActive || _menuKeyDebt is not null ||
         _dropDownActivationInProgress || _dropDownSession?.HasConsumedReleases == true ||
         _dropDownKeyReleaseDebt.Count != 0 ||
         _menuSession?.HasConsumedReleases == true || _menuBarSession?.HasConsumedReleases == true;

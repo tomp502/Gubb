@@ -28,7 +28,7 @@ public sealed partial class UiWindow
             if (_state != UiWindowState.Open || _context.IsRetained || _interactionsStopped || _geometry is null ||
                 _coordinator is not { HasInputOwner: false } || IsOwnerModalInputBlocked || IsPromptInputBlocked || IsMenuInputBlocked ||
                 IsDropDownInputBlocked || IsDatePickerInputBlocked || _menuKeyDebt is not null || IsMenuBarModeActive ||
-                _pendingMenuBarSnapshot is not null || _menuSession?.HasConsumedReleases == true ||
+                HasPendingMenuBarOpen || _menuSession?.HasConsumedReleases == true ||
                 _menuBarSession?.HasConsumedReleases == true || _dropDownSession?.HasConsumedReleases == true) return true;
             UiNativeInputFacts facts = _native?.ReadInputFacts() ?? default;
             return !facts.HostAlive || !facts.Active || !facts.KeyboardFocused || facts.NativeGestureActive || facts.NativeInputBlocked;

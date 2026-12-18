@@ -12,7 +12,7 @@ namespace Gubb.Ui;
 internal enum DropDownKey { Other, Space, Enter, Escape, Up, Down, Left, Right, Home, End, PageUp, PageDown, Delete, Tab }
 internal enum DropDownPointerEvent { Move, Leave, Press, Release }
 internal enum DropDownRoute { ContinueContent, Consumed, Cancel, CancelContinueTab, CancelContinueNative, Commit }
-internal readonly record struct DropDownRouteResult(DropDownRoute Route, int Index = -1, long SessionVersion = 0);
+internal readonly record struct DropDownRouteResult(DropDownRoute Route);
 internal enum DropDownOpenResult { Opened, Busy, Unavailable, InvalidOwner, NoItems, InsufficientRoom }
 internal readonly record struct DropDownHostFacts(bool HostAlive, bool AcceptingInput, bool KeyboardFocused,
     bool NativeGestureActive, bool NativeInputBlocked, bool MainCoordinatorCurrent, long GeometryRevision);
@@ -140,7 +140,6 @@ internal sealed class DropDownListSession : IDisposable
 
     private UiElement? _owner;
     private DropDownOpenRequest? _request;
-    private DropDownOpenRequest? _retiredRequest;
     private UiRoot? _root;
     private ControlCoordinator? _controls;
     private ScrollViewport? _viewport;
@@ -150,6 +149,7 @@ internal sealed class DropDownListSession : IDisposable
     private int[] _choiceIndices = [];
     private int _tentativeIndex = -1;
     private int _pressedIndex = -1;
+    private (int Index, long Version)? _pendingCommit;
     private bool _opening;
     private bool _busy;
     private bool _cancelRequested;
@@ -188,7 +188,7 @@ internal sealed class DropDownListSession : IDisposable
     internal bool IsTransitioning => _busy;
     internal bool IsOpening => _busy && _opening;
     internal UiElement? Owner => _owner;
-    internal DropDownOpenRequest? Request => _request ?? _retiredRequest;
+    internal DropDownOpenRequest? Request => _request;
     internal long GeometryRevision => _geometryRevision;
     internal long TestingPopupGeneration => _testingPopupGenerationValue;
     internal long AccessibilityVersion => _sessionVersion;
@@ -330,6 +330,7 @@ internal sealed class DropDownListSession : IDisposable
         TextContentMeasurer? measureText, Action changed)
     {
         _request = request ?? throw new ArgumentNullException(nameof(request));
+        request.Cancelled = RequestCancelled;
         _owner = request.Owner;
         _prepareText = prepareText;
         _measureText = measureText;
@@ -455,7 +456,8 @@ internal sealed class DropDownListSession : IDisposable
             case DropDownKey.Home: SetTentative(0); return new(DropDownRoute.Consumed);
             case DropDownKey.End: SetTentative((_owner is null ? 0 : ChoiceCount(_owner)) - 1); return new(DropDownRoute.Consumed);
             case DropDownKey.Enter:
-                return new(DropDownRoute.Commit, _tentativeIndex, _sessionVersion);
+                SetPendingCommit(_tentativeIndex);
+                return new(DropDownRoute.Commit);
             default: return new(DropDownRoute.Consumed);
         }
     }
@@ -685,7 +687,7 @@ internal sealed class DropDownListSession : IDisposable
                 if (canContinueNativeInput && _request?.IsSuggestions == true && button.Kind == MenuPointerButtonKind.Left &&
                     _owner is ComboBox combo && context.MainCoordinator.TryGetActualHitPlacement(x, y,
                         out Control? hit, out _, out _, out _, completedLayoutOnly: true) &&
-                    ReferenceEquals(hit, combo.Arrow) && IsCurrent(context, checkFocus: false))
+                    combo.IsFullListArrowHit(hit) && IsCurrent(context, checkFocus: false))
                     return new(DropDownRoute.CancelContinueNative);
                 bool insideContent = context.ContentBounds.Contains(x, y);
                 if (insideContent) RememberConsumedRelease(button);
@@ -708,7 +710,10 @@ internal sealed class DropDownListSession : IDisposable
             if (!IsCurrent(context, checkFocus: false)) return new(DropDownRoute.Consumed);
             int released = FindRowAt(x, y);
             if (pressed >= 0 && released == pressed && _rows[pressed].IsEnabled)
-                return new(DropDownRoute.Commit, pressed, _sessionVersion);
+            {
+                SetPendingCommit(pressed);
+                return new(DropDownRoute.Commit);
+            }
         }
         return new(DropDownRoute.Consumed);
     }
@@ -761,6 +766,7 @@ internal sealed class DropDownListSession : IDisposable
         _opening = false;
         try
         {
+            context.BeforeSelectionCommit();
             context.EndNativeOwnership();
             _controls?.CancelInputAndClearHover();
             RetireOverlay();
@@ -805,7 +811,6 @@ internal sealed class DropDownListSession : IDisposable
             if (!RestoreMainFocus(context, restore: true)) return false;
             long expectedFocusRevision = request.IsSuggestions ? request.FocusRevision : _restoredFocusRevision;
             if (!IsCurrent(context, false, expectedFocusRevision)) return false;
-            request.Cancelled = null;
             context.BeforeSelectionCommit();
             if (!SettleMainLayoutAfterExternalWork(context, owner, request, expectedFocusRevision,
                     requireKeyboardFocus: true) || !IsCurrent(context, false, expectedFocusRevision) ||
@@ -843,18 +848,20 @@ internal sealed class DropDownListSession : IDisposable
         }
     }
 
+    internal bool CommitPending(DropDownOperationContext context)
+    {
+        if (_pendingCommit is not { } pending) return false;
+        _pendingCommit = null;
+        return Commit(context, pending.Index, pending.Version);
+    }
+
+    private void SetPendingCommit(int index) => _pendingCommit = (index, _sessionVersion);
+
     internal void RememberConsumedRelease(MenuPointerButton button) => _consumedReleases.Add(button);
     internal bool HasConsumedRelease(MenuPointerButton button) => _consumedReleases.Contains(button);
     internal bool ConsumeMatchingRelease(MenuPointerButton button) => _consumedReleases.Remove(button);
     internal bool HasTrackedPointerPress => _controls?.HasMouseInteraction == true;
     internal void CancelConsumedReleases() => _consumedReleases.Clear();
-    internal DropDownOpenRequest? TakeRetiredRequest()
-    {
-        DropDownOpenRequest? request = _retiredRequest;
-        _retiredRequest = null;
-        return request;
-    }
-
     private bool TryBuildOverlay(DropDownOperationContext context, LogicalBounds ownerBounds)
     {
         StyleSheet[]? ownerThemes = SnapshotOwnerThemeStyleSheets();
@@ -982,6 +989,7 @@ internal sealed class DropDownListSession : IDisposable
         int selectedIndex = request.IsSuggestions ? 0 : Array.IndexOf(_choiceIndices, SelectedIndex(owner));
         _tentativeIndex = selectedIndex >= 0 ? selectedIndex : 0;
         _pressedIndex = -1;
+        _pendingCommit = null;
         using (ControlFrame prepared = controls.Capture()) { }
         if (!SettleMainLayoutAfterExternalWork(context, owner, request) || !OpeningIsCurrent(context)) return false;
         return _rows.Length != 0;
@@ -1376,6 +1384,7 @@ internal sealed class DropDownListSession : IDisposable
         _choiceIndices = [];
         ResetTypeAhead();
         _tentativeIndex = _pressedIndex = -1;
+        _pendingCommit = null;
         unchecked { _tentativeRevision++; }
         try { controls?.Dispose(); }
         finally { root?.Dispose(); }
@@ -1386,7 +1395,6 @@ internal sealed class DropDownListSession : IDisposable
         DropDownOpenRequest? request = _request;
         if (request is not null) request.Cancelled = null;
         _request = null;
-        _retiredRequest = request;
         _operation = null;
         _geometryRevision = 0;
         _suspendedMainFocus = false;
@@ -1394,6 +1402,7 @@ internal sealed class DropDownListSession : IDisposable
         _suspendedFocusRevision = 0;
         _restoredFocusRevision = 0;
         _busy = _opening = _cancelRequested = false;
+        request?.Dispose();
     }
 
     internal void RequestCancelled()
@@ -1415,7 +1424,7 @@ internal sealed class DropDownListSession : IDisposable
         finally
         {
             try { ClearActiveState(); }
-            finally { _retiredRequest = null; _owner = null; _busy = false; }
+            finally { _owner = null; _busy = false; }
         }
     }
 }

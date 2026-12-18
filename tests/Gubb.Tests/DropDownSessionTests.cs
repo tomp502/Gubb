@@ -89,9 +89,7 @@ public sealed class DropDownSessionTests
         Assert.That(next.Route, Is.EqualTo(DropDownRoute.Consumed));
         DropDownRouteResult commit = fixture.Session.RouteKey(fixture.Context(), DropDownKey.Enter, false);
         Assert.That(commit.Route, Is.EqualTo(DropDownRoute.Commit));
-        Assert.That(commit.Index, Is.EqualTo(1));
-        Assert.That(commit.SessionVersion, Is.GreaterThan(0));
-        Assert.That(fixture.Session.Commit(fixture.Context(), commit.Index, commit.SessionVersion), Is.True);
+        Assert.That(fixture.Session.CommitPending(fixture.Context()), Is.True);
         Assert.That(fixture.Owner.SelectedIndex, Is.EqualTo(1));
         Assert.That(fixture.Session.IsOpen, Is.False);
     }
@@ -120,7 +118,7 @@ public sealed class DropDownSessionTests
         Assert.That(fixture.Session.TestingTentativeIndex, Is.EqualTo(2));
         DropDownRouteResult commit = fixture.Session.RouteKey(fixture.Context(), DropDownKey.Enter, false);
         Assert.That(commit.Route, Is.EqualTo(DropDownRoute.Commit));
-        Assert.That(fixture.Session.Commit(fixture.Context(), commit.Index, commit.SessionVersion), Is.True);
+        Assert.That(fixture.Session.CommitPending(fixture.Context()), Is.True);
         Assert.That(fixture.Owner.SelectedIndex, Is.EqualTo(2));
     }
 
@@ -146,7 +144,7 @@ public sealed class DropDownSessionTests
             control: false, alt: false, super: false).Route, Is.EqualTo(DropDownRoute.Consumed));
         DropDownRouteResult commit = fixture.Session.RouteKey(fixture.Context(), DropDownKey.Enter, false);
         Assert.That(commit.Route, Is.EqualTo(DropDownRoute.Commit));
-        Assert.That(fixture.Session.Commit(fixture.Context(), commit.Index, commit.SessionVersion), Is.True);
+        Assert.That(fixture.Session.CommitPending(fixture.Context()), Is.True);
 
         Assert.That(fixture.Session.IsOpen, Is.False);
         Assert.That(fixture.Owner.SelectedIndex, Is.EqualTo(2));
@@ -182,15 +180,16 @@ public sealed class DropDownSessionTests
     }
 
     [Test]
-    public void DropdownRejectsStaleCommitVersionWithoutChangingSelection()
+    public void DropdownDoesNotOverwriteASelectionChangedWhileThePopupIsOpen()
     {
         using var fixture = new Harness();
         fixture.Open();
         fixture.Session.RouteKey(fixture.Context(), DropDownKey.Down, false);
         DropDownRouteResult commit = fixture.Session.RouteKey(fixture.Context(), DropDownKey.Enter, false);
         Assert.That(commit.Route, Is.EqualTo(DropDownRoute.Commit));
-        Assert.That(fixture.Session.Commit(fixture.Context(), commit.Index, commit.SessionVersion + 1), Is.False);
-        Assert.That(fixture.Owner.SelectedIndex, Is.Zero);
+        fixture.Owner.SelectedIndex = 2;
+        Assert.That(fixture.Session.CommitPending(fixture.Context()), Is.False);
+        Assert.That(fixture.Owner.SelectedIndex, Is.EqualTo(2));
     }
 
     [Test]
