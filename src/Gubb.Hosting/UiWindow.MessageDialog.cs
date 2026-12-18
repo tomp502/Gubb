@@ -179,6 +179,7 @@ public sealed partial class UiWindow
 
         internal UiRoot Root { get; }
         internal MessageDialogPreparation Preparation { get; }
+        internal IReadOnlyList<UiPromptAction> Actions => _options.Actions;
 
         internal (double Width, double Height) Prepare(double width, double height)
         {

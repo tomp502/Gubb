@@ -68,6 +68,39 @@ public sealed partial class UiWindow
     internal string TestingWindowTitle => _title;
     internal UiNativeTarget? TestingNativeTarget => _native?.Target;
     internal ControlCoordinator? TestingCoordinator => _coordinator;
+    internal bool IsRetainedForTesting => _context.IsRetained;
+    internal bool CanWaitForTestingPrompt => _state == UiWindowState.Open && !_context.IsRetained &&
+        _geometry is not null && _coordinator is not null && _renderSession is not null && _content.Arrange is null &&
+        !_interactionsStopped && _ownerModalReservation is null && _filePickerRequest is null && _nativeClosing is null;
+
+    internal bool IsTestingDialogPartVisible(UiWindow child, Control control, bool requireFullyVisible = false)
+    {
+        VerifyOwnerThread();
+        if (!ReferenceEquals(child.Owner, this)) return false;
+        child.VerifyOwnerThread();
+        if (control.IsDisposed || !control.IsAttached || !GubbTestHost.IsVisibleForTesting(control) ||
+            child._geometry is not { } geometry || child._coordinator is not { } coordinator ||
+            !coordinator.TryGetDisplayPlacement(control, out LogicalBounds bounds, out LogicalBounds clip,
+                completedLayoutOnly: true, requireEnabled: false)) return false;
+        LogicalBounds visible = bounds.Intersect(clip).Intersect(geometry.Public.ContentBounds);
+        return visible.Width > 0 && visible.Height > 0 && (!requireFullyVisible || visible == bounds);
+    }
+
+    internal bool TryGetCurrentTestingFilePicker(UiWindow child, out UiFilePickerOptions? options,
+        out UiFilePickerBrowser? browser)
+    {
+        VerifyOwnerThread();
+        if (_filePickerRequest is { Started: true, IsTerminal: false, Browser: { } currentBrowser, Child: { } requestChild } request &&
+            ReferenceEquals(requestChild, child) && currentBrowser.IsCurrentFor(child))
+        {
+            options = request.Options;
+            browser = currentBrowser;
+            return true;
+        }
+        options = null;
+        browser = null;
+        return false;
+    }
 
     internal void RecordTestingDialogRetirement(UiWindow child)
     {
@@ -155,9 +188,9 @@ public sealed partial class UiWindow
 
         bool pickerPromptActionCandidate = allowPickerOverwritePromptAction &&
             IsCurrentPickerOverwritePromptAction(resolvedDialogControl, resolvedDialogPartIdentity, out _);
-        bool promptActionCandidate = allowTestingPromptAction &&
+        bool promptActionCandidate = allowTestingPromptAction && _testingHost is { } testingHost &&
             surfaceVisible && !IsTestingInputBlocked(coordinator, facts, allowTestingPromptActionBlock: true) &&
-            IsCurrentTestingPromptAction(resolvedDialogControl, resolvedDialogPartIdentity);
+            testingHost.IsCurrentPromptAction(this, resolvedDialogControl, resolvedDialogPartIdentity);
         bool inputBlocked = !surfaceVisible || IsTestingInputBlocked(coordinator, facts);
         UiNativeTarget target = native.Target;
         LogicalBounds viewport = geometry.Public.ContentBounds;

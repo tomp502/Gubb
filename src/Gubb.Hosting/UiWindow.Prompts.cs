@@ -366,64 +366,13 @@ public sealed partial class UiWindow
             actionIndex = index;
             break;
         }
-        if (actionIndex < 0 || !IsTestingDialogPartFullyVisible(this, prompt.Buttons[actionIndex])) return false;
+        if (actionIndex < 0 || !IsTestingDialogPartVisible(this, prompt.Buttons[actionIndex], requireFullyVisible: true)) return false;
         string currentIdentity = string.Create(System.Globalization.CultureInfo.InvariantCulture,
             $"{prompt.Identity:X}:{actionIndex:X}:{prompt.Buttons[actionIndex].AttachmentVersion:X}");
         if (expectedIdentity is not null && !string.Equals(expectedIdentity, currentIdentity, StringComparison.Ordinal)) return false;
         button = prompt.Buttons[actionIndex];
         identity = currentIdentity;
         return true;
-    }
-
-    internal TestingDialogPartLookup ResolveTestingPromptAction(string exactActionId, string exactLabel,
-        string? expectedIdentity, bool freshObservation = false)
-    {
-        VerifyOwnerThread();
-        PromptRequest? prompt = _prompt;
-        if (prompt is null && freshObservation && expectedIdentity is null &&
-            _state == UiWindowState.Open && !_context.IsRetained && _geometry is not null &&
-            _coordinator is not null && _renderSession is not null && _content.Arrange is null &&
-            !_interactionsStopped && _ownerModalReservation is null && _filePickerRequest is null &&
-            _nativeClosing is null)
-            return new("not-ready");
-        if (_state != UiWindowState.Open || prompt is null || prompt.Retiring ||
-            prompt.TestingKind is not null || !prompt.Options.BlockOwnerInput ||
-            _coordinator is null || _geometry is null)
-            return new("stale", Detail: "There is no current blocking in-client prompt.");
-
-        int actionIndex = -1;
-        int matches = 0;
-        for (int index = 0; index < prompt.Options.Actions.Count; index++)
-        {
-            UiPromptAction action = prompt.Options.Actions[index];
-            Button button = prompt.Buttons[index];
-            if (!string.Equals(action.Id, exactActionId, StringComparison.Ordinal) ||
-                !string.Equals(action.Label, exactLabel, StringComparison.Ordinal) ||
-                !string.Equals(button.Caption, action.Label, StringComparison.Ordinal) ||
-                !IsTestingDialogPartFullyVisible(this, button)) continue;
-            actionIndex = index;
-            matches++;
-        }
-        if (matches == 0) return new("missing", Detail: "No visible current prompt action has the exact label.");
-        if (matches > 1) return new("ambiguous", Detail: "More than one visible current prompt action has the exact label.");
-
-        UiPromptAction expectedAction = prompt.Options.Actions[actionIndex];
-        Button actionButton = prompt.Buttons[actionIndex];
-        string identity = $"prompt:{prompt.Identity:X}:{actionIndex:X}:{actionButton.AttachmentVersion:X}";
-        TestingDialogPartLookup result = CompleteTestingDialogPart(
-            _interactionGeometryRevision, identity, actionButton, expectedIdentity);
-        return result with { ActionId = expectedAction.Id };
-    }
-
-    internal bool IsCurrentTestingPromptAction(Control? control, string? expectedIdentity)
-    {
-        if (control is not Button button || expectedIdentity is null || _prompt is not { } prompt ||
-            prompt.TestingKind is not null || !prompt.Options.BlockOwnerInput || prompt.Retiring) return false;
-        int index = Array.IndexOf(prompt.Buttons, button);
-        if (index < 0 || index >= prompt.Options.Actions.Count) return false;
-        UiPromptAction action = prompt.Options.Actions[index];
-        TestingDialogPartLookup current = ResolveTestingPromptAction(action.Id, action.Label, expectedIdentity);
-        return current.Status == "ok" && ReferenceEquals(current.Control, button);
     }
 
     private void InvokePromptContinuation(Action<string> continuation, string actionId)

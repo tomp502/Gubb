@@ -8,6 +8,12 @@ using Gubb.Ui;
 
 namespace Gubb.Hosting;
 
+internal sealed record TestingDialogPartLookup(string Status, Control? Control = null, bool? Selected = null,
+    string? Identity = null, string? Detail = null, string? ActionId = null);
+
+internal readonly record struct TestingFileRowLookup(string Status, Button? Control = null, bool? Selected = null,
+    string? Identity = null, string? Detail = null);
+
 /// <summary>Connects an opted-in window to a local test runner for read-only observation.</summary>
 public static partial class GubbTestHost
 {
@@ -1013,7 +1019,7 @@ public static partial class GubbTestHost
                 return new TestingObservation("invalid", Detail: "The in-client prompt action request includes unsupported fields.");
 
             bool freshObservation = request.DialogPartIdentity is null && request.X is null && request.Y is null;
-            TestingDialogPartLookup lookup = window.ResolveTestingPromptAction(actionId, label,
+            TestingDialogPartLookup lookup = ResolveTestingPromptAction(window, actionId, label,
                 request.DialogPartIdentity, freshObservation);
             if (lookup.Status != "ok" || lookup.Control is null || lookup.Identity is null || lookup.ActionId is null)
                 return new TestingObservation(lookup.Status, Detail: lookup.Detail);
@@ -1021,6 +1027,54 @@ public static partial class GubbTestHost
                 request with { DialogPart = null, DialogLabel = null, DialogPartIdentity = null, DialogActionId = null }, token,
                 lookup.Control, lookup.Identity, resolvedPromptActionId: lookup.ActionId, allowTestingPromptAction: true);
             return observation;
+        }
+
+        private static TestingDialogPartLookup ResolveTestingPromptAction(UiWindow owner, string exactActionId,
+            string exactLabel, string? expectedIdentity, bool freshObservation)
+        {
+            UiWindow.PromptRequest? prompt = owner.CurrentPromptForTesting;
+            if (prompt is null)
+                return freshObservation && owner.CanWaitForTestingPrompt ? new("not-ready") :
+                    new("stale", Detail: "There is no current blocking in-client prompt.");
+            if (prompt.Retiring || prompt.TestingKind is not null || !prompt.Options.BlockOwnerInput ||
+                owner.TestingCoordinator is not { } coordinator || !prompt.IsCurrent(coordinator))
+                return new("stale", Detail: "There is no current blocking in-client prompt.");
+
+            int actionIndex = -1;
+            int matches = 0;
+            Button? actionButton = null;
+            for (int index = 0; index < prompt.Options.Actions.Count; index++)
+            {
+                UiPromptAction action = prompt.Options.Actions[index];
+                if (action.Id != exactActionId || action.Label != exactLabel ||
+                    !prompt.TryGetActionButton(action.Id, out Button? button) || button is null ||
+                    !string.Equals(button.Caption, action.Label, StringComparison.Ordinal) ||
+                    !owner.IsTestingDialogPartVisible(owner, button, requireFullyVisible: true)) continue;
+                actionIndex = index;
+                actionButton = button;
+                matches++;
+            }
+            if (matches == 0) return new("missing", Detail: "No visible current prompt action has the exact label.");
+            if (matches > 1) return new("ambiguous", Detail: "More than one visible current prompt action has the exact label.");
+
+            string identity = $"prompt:{prompt.Identity:X}:{actionIndex:X}:{actionButton!.AttachmentVersion:X}";
+            if (expectedIdentity is not null && expectedIdentity != identity)
+                return new("stale", Detail: "The generated control or its listing changed after observation.");
+            return new("ok", actionButton, Identity: identity, ActionId: exactActionId);
+        }
+
+        internal bool IsCurrentPromptAction(UiWindow owner, Control? control, string? expectedIdentity)
+        {
+            if (control is not Button button || expectedIdentity is null ||
+                owner.CurrentPromptForTesting is not { Retiring: false, TestingKind: null, Options.BlockOwnerInput: true } prompt ||
+                owner.TestingCoordinator is not { } coordinator || !prompt.IsCurrent(coordinator)) return false;
+            for (int index = 0; index < prompt.Options.Actions.Count; index++)
+            {
+                UiPromptAction action = prompt.Options.Actions[index];
+                if (prompt.TryGetActionButton(action.Id, out Button? candidate) && ReferenceEquals(candidate, button))
+                    return expectedIdentity == $"prompt:{prompt.Identity:X}:{index:X}:{button.AttachmentVersion:X}";
+            }
+            return false;
         }
 
         private TestingObservation ObserveDialog(TestingRequest request, CancellationToken token)
@@ -1193,7 +1247,7 @@ public static partial class GubbTestHost
                     request.X is double x && (!double.IsFinite(x) || !double.IsFinite(request.Y!.Value)))
                     return ScopedReply(binding, "invalid", "An exact dialog-part hit requires two finite coordinates.");
 
-                partLookup = window.ResolveTestingDialogPart(child, binding.OwnerRevision,
+                partLookup = ResolveTestingDialogPart(window, child, binding.OwnerRevision,
                     request.DialogPart, request.DialogLabel, request.DialogPartIdentity);
                 if (partLookup.Status != "ok")
                     return ScopedReply(binding, partLookup.Status, partLookup.Detail);
@@ -1224,6 +1278,116 @@ public static partial class GubbTestHost
                 DialogRole = binding.Role,
                 DialogProtocol = "gubb-dialog-v1"
             };
+        }
+
+        private static TestingDialogPartLookup ResolveTestingDialogPart(UiWindow owner, UiWindow child,
+            long expectedOwnerModalRevision, string part, string? label, string? expectedIdentity)
+        {
+            if (string.IsNullOrEmpty(part)) return new("error", Detail: "A generated dialog part is required.");
+            if (!ReferenceEquals(child.Owner, owner))
+                return new("wrong-owner", Detail: "The requested dialog child does not belong to this owner.");
+            if (!owner.TryGetOwnerModalTestingChild(out UiWindow liveChild, out OwnerModalTestingRole role, out long revision) ||
+                !ReferenceEquals(liveChild, child) || revision != expectedOwnerModalRevision ||
+                child.State != UiWindowState.Open || child.IsRetainedForTesting)
+                return new("stale", Detail: "The child or its owner-modal reservation changed after observation.");
+            if (child.CachedTestingGeometry is null || child.TestingCoordinator is not { HasCompletedObservationLayout: true })
+                return new("not-ready", Detail: "The owned dialog has no committed control layout yet.");
+
+            if (role == OwnerModalTestingRole.FilePicker)
+            {
+                if (!owner.TryGetCurrentTestingFilePicker(child, out UiFilePickerOptions? options,
+                        out UiFilePickerBrowser? browser) || options is null || browser is null)
+                    return new("error", Detail: "The file picker is no longer the current owner-modal request.");
+                if (part == "FileName")
+                {
+                    if (label is not null) return new("error", Detail: "FileName does not accept a label.");
+                    Control control = browser.FileNameControl;
+                    if (!owner.IsTestingDialogPartVisible(child, control)) return new("not-ready", Detail: "The file-name field has no visible committed placement.");
+                    return CompleteTestingDialogPart(expectedOwnerModalRevision, $"n:{control.AttachmentVersion:X}", control, expectedIdentity);
+                }
+                if (part == "FilePickerLocation")
+                {
+                    if (label is not null) return new("error", Detail: "FilePickerLocation does not accept a label.");
+                    Control control = browser.LocationControl;
+                    if (!owner.IsTestingDialogPartVisible(child, control, requireFullyVisible: true))
+                        return new("not-ready", Detail: "The file-picker location field has no fully visible committed placement.");
+                    return CompleteTestingDialogPart(expectedOwnerModalRevision, $"l:{control.AttachmentVersion:X}", control, expectedIdentity);
+                }
+                if (part == "FileRow")
+                {
+                    if (string.IsNullOrEmpty(label)) return new("error", Detail: "FileRow requires an exact visible label.");
+                    TestingFileRowLookup row = browser.ResolveTestingFileRow(label,
+                        control => owner.IsTestingDialogPartVisible(child, control, requireFullyVisible: true));
+                    if (row.Status != "ok" || row.Control is null)
+                        return new(row.Status, Detail: row.Detail ?? (row.Status == "ambiguous"
+                            ? "More than one current file row has the exact label." : "No current visible file row matches the exact label."));
+                    return CompleteTestingDialogPart(expectedOwnerModalRevision, "r:" + row.Identity, row.Control, expectedIdentity, row.Selected);
+                }
+                if (part == "ButtonLabel")
+                    return ResolveTestingDialogButton(owner, child, expectedOwnerModalRevision, browser.TestingButtons,
+                        label, expectedIdentity, "picker");
+                if (part == "PickerOverwriteAction")
+                {
+                    if (options.Mode != UiFilePickerMode.SaveAs)
+                        return new("unsupported", Detail: "Overwrite actions exist only for a Save As picker.");
+                    if (label is not ("Cancel" or "Replace"))
+                        return new("missing", Detail: "The overwrite action must be exactly Cancel or Replace.");
+                    if (!child.TryResolveFilePickerOverwriteAction(label, expectedIdentity: null,
+                            out Button? action, out string? promptIdentity) || action is null || promptIdentity is null)
+                        return new("not-ready", Detail: "There is no current visible file-picker overwrite action with that identity.");
+                    return CompleteTestingDialogPart(expectedOwnerModalRevision, $"p:{promptIdentity}", action, expectedIdentity);
+                }
+                return new("unsupported", Detail: $"Generated part '{part}' is not supported for a file picker.");
+            }
+
+            if (role is OwnerModalTestingRole.MessageDialog or OwnerModalTestingRole.MessageBox)
+            {
+                if (part != "ButtonLabel") return new("unsupported", Detail: $"Generated part '{part}' is not supported for a message dialog.");
+                if (string.IsNullOrEmpty(label)) return new("error", Detail: "ButtonLabel requires an exact visible label.");
+                if (child.Content.MessageDialog is not { } dialog)
+                    return new("missing", Detail: "No visible message action has the exact label.");
+                var buttons = new List<(string ActionId, Button Button)>();
+                foreach (UiPromptAction action in dialog.Actions)
+                    if (dialog.TryGetActionButton(action.Id, out Button? button) && button is not null &&
+                        action.Label == label && button.Caption == action.Label && owner.IsTestingDialogPartVisible(child, button))
+                        buttons.Add((action.Id, button));
+                if (buttons.Count == 0) return new("missing", Detail: "No visible message action has the exact label.");
+                if (buttons.Count > 1) return new("ambiguous", Detail: "More than one visible message action has the exact label.");
+                (string actionId, Button actionButton) = buttons[0];
+                return CompleteTestingDialogPart(expectedOwnerModalRevision,
+                    $"m:{actionId}:{actionButton.AttachmentVersion:X}", actionButton, expectedIdentity);
+            }
+            return new("unsupported", Detail: "The current owned dialog role does not expose generated controls.");
+        }
+
+        private static TestingDialogPartLookup ResolveTestingDialogButton(UiWindow owner, UiWindow child, long revision,
+            IReadOnlyList<Button> buttons, string? label, string? expectedIdentity, string identityPrefix)
+        {
+            if (string.IsNullOrEmpty(label)) return new("error", Detail: "ButtonLabel requires an exact visible label.");
+            Button? match = null;
+            int matchIndex = -1;
+            int matches = 0;
+            for (int index = 0; index < buttons.Count; index++)
+            {
+                Button button = buttons[index];
+                if (button.Caption != label || !owner.IsTestingDialogPartVisible(child, button)) continue;
+                match = button;
+                matchIndex = index;
+                matches++;
+            }
+            if (matches == 0) return new("missing", Detail: "No visible generated button has the exact label.");
+            if (matches > 1) return new("ambiguous", Detail: "More than one visible generated button has the exact label.");
+            return CompleteTestingDialogPart(revision,
+                $"{identityPrefix}:{matchIndex:X}:{match!.AttachmentVersion:X}", match, expectedIdentity);
+        }
+
+        private static TestingDialogPartLookup CompleteTestingDialogPart(long revision, string partIdentity,
+            Control control, string? expectedIdentity, bool? selected = null)
+        {
+            string identity = $"{revision:X}:{partIdentity}";
+            return expectedIdentity is not null && expectedIdentity != identity
+                ? new("stale", Detail: "The generated control or its listing changed after observation.")
+                : new("ok", control, selected, identity);
         }
 
         private static TestingObservation DialogReply(string status, string? detail = null) =>
