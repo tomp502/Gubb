@@ -61,9 +61,7 @@ internal sealed class ShippingBillingForm : UiForm
 {
     private OrderModel? _order;
     private AddressModel? _manualAddress;
-#if GUBB_SOURCE_SAMPLE
     private FormBindings.ReplacementAttachment? _replacementBindings;
-#endif
 
     internal ShippingBillingForm()
         : base("ShippingBilling.Binding.Form.gubb", new UiWindowOptions("Shipping and billing", 640, 600))
@@ -79,23 +77,15 @@ internal sealed class ShippingBillingForm : UiForm
         _order = order;
         Own(() => _order?.Dispose());
 
-#if GUBB_SOURCE_SAMPLE
         _replacementBindings = Own(FormBindings.AttachReplaceable(Instance, order));
-#else
-        Own(FormBindings.Attach(Instance, order));
-#endif
         BindManualPostcode(_manualAddress);
 
         Button updateBilling = GetControl<Button>("update-billing");
         EventHandler updateBillingHandler = (_, _) =>
         {
-#if GUBB_SOURCE_SAMPLE
             var replacement = new AddressModel("EH2 2YZ");
             if (_replacementBindings!.TryReplacePartial_BillingAddress(replacement))
                 _order!.ReplaceBillingAddress(replacement);
-#else
-            _order!.BillingAddress.Postcode = "EH2 2YZ";
-#endif
         };
         Own(() => updateBilling.Click -= updateBillingHandler);
         updateBilling.Click += updateBillingHandler;
@@ -104,12 +94,9 @@ internal sealed class ShippingBillingForm : UiForm
         EventHandler closeHandler = (_, _) => window.RequestClose();
         Own(() => close.Click -= closeHandler);
         close.Click += closeHandler;
-#if GUBB_SOURCE_SAMPLE
         Own(window.RegisterDefaultButton(updateBilling));
         Own(window.RegisterCancelButton(close));
-#endif
         Button replaceOrder = GetControl<Button>("replace-order");
-#if GUBB_SOURCE_SAMPLE
         EventHandler replaceOrderHandler = (_, _) =>
         {
             var replacement = new OrderModel(new AddressModel("BN1 1AA"), new AddressModel("EH3 3YZ"));
@@ -132,9 +119,6 @@ internal sealed class ShippingBillingForm : UiForm
         };
         Own(() => replaceOrder.Click -= replaceOrderHandler);
         replaceOrder.Click += replaceOrderHandler;
-#else
-        replaceOrder.IsEnabled = false;
-#endif
 
         IDisposable? testing = GubbTestHost.ConnectIfRequested(window);
         if (testing is not null) Own(testing);

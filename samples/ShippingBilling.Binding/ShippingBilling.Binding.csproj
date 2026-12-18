@@ -22,28 +22,27 @@
     <Optimize>false</Optimize>
     <DefineConstants>$(DefineConstants);DEBUG;TRACE</DefineConstants>
   </PropertyGroup>
-  <PropertyGroup Condition="'$(GubbUsePackages)' != 'true'">
-    <DefineConstants>$(DefineConstants);GUBB_SOURCE_SAMPLE</DefineConstants>
-  </PropertyGroup>
   <PropertyGroup Condition="'$(GUBB_PACKAGE_FEED)' != ''">
     <RestoreAdditionalProjectSources>$(RestoreAdditionalProjectSources);$(GUBB_PACKAGE_FEED)</RestoreAdditionalProjectSources>
   </PropertyGroup>
 
   <ItemGroup Condition="'$(GubbUsePackages)' == 'true' and '$(GubbBindingPlatform)' == 'Win32'">
     <PackageReference Include="Gubb.Windows" Version="[$(GubbPackageVersion)]" Condition="'$(GubbBindingPlatform)' == 'Win32'" />
-    <GubbForm Include="Form.html" OutputFile="Form.gubb" ResourceName="ShippingBilling.Binding.Form.gubb" BindingClass="ShippingBilling.Binding.FormBindings" />
   </ItemGroup>
   <ItemGroup Condition="'$(GubbUsePackages)' == 'true' and '$(GubbBindingPlatform)' == 'Wayland'">
     <PackageReference Include="Gubb.Wayland" Version="[$(GubbPackageVersion)]" Condition="'$(GubbBindingPlatform)' == 'Wayland'" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(GubbUsePackages)' == 'true'">
     <GubbForm Include="Form.html" OutputFile="Form.gubb" ResourceName="ShippingBilling.Binding.Form.gubb" BindingClass="ShippingBilling.Binding.FormBindings" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(GubbUsePackages)' != 'true' and '$(GubbBindingPlatform)' == 'Win32'">
     <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Win32/Gubb.Hosting.Desktop.Win32.csproj" />
-    <GubbStarterForm Include="Form.html" OutputFile="Form.gubb" ResourceName="ShippingBilling.Binding.Form.gubb" BindingClass="ShippingBilling.Binding.FormBindings" />
   </ItemGroup>
   <ItemGroup Condition="'$(GubbUsePackages)' != 'true' and '$(GubbBindingPlatform)' == 'Wayland'">
     <ProjectReference Include="../../src/Gubb.Hosting.Desktop.Wayland/Gubb.Hosting.Desktop.Wayland.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(GubbUsePackages)' != 'true'">
     <GubbStarterForm Include="Form.html" OutputFile="Form.gubb" ResourceName="ShippingBilling.Binding.Form.gubb" BindingClass="ShippingBilling.Binding.FormBindings" />
   </ItemGroup>
 

@@ -18,12 +18,9 @@ public sealed class TwoFormStarterPublishAcceptanceTests
         using var temporary = new TemporaryDirectory();
         string projectDirectory = Path.Combine(temporary.Path, "Gubb.Starter.TwoForm");
         CopyDirectory(Path.Combine(repository, "samples", "Gubb.Starter.TwoForm"), projectDirectory);
-        CopyDirectory(Path.Combine(repository, "samples", "Gubb.Starter"), Path.Combine(temporary.Path, "Gubb.Starter"));
         File.Copy(Path.Combine(repository, "global.json"), Path.Combine(temporary.Path, "global.json"));
         string projectFile = Path.Combine(projectDirectory, "Gubb.Starter.TwoForm.csproj");
 
-        ProcessResult restore = await RunDotnetAsync(projectDirectory, feed, "tool", "restore", "--add-source", feed);
-        Assert.That(restore.ExitCode, Is.Zero, restore.Output);
         string platform = OperatingSystem.IsWindows() ? "Win32" : "Wayland";
         ProcessResult initialBuild = await RunBuildOrPublishAsync(projectDirectory, projectFile, feed, platform, "Build");
         Assert.That(initialBuild.ExitCode, Is.Zero, initialBuild.Output);
@@ -100,9 +97,6 @@ public sealed class TwoFormStarterPublishAcceptanceTests
         form.SetAttributeValue(name, value);
         document.Save(projectFile);
     }
-
-    private static Task<ProcessResult> RunDotnetAsync(string directory, string feed, params string[] arguments) =>
-        RunProcessAsync("dotnet", directory, feed, TimeSpan.FromMinutes(5), arguments);
 
     private static Task<ProcessResult> RunBuildOrPublishAsync(string directory, string projectFile, string feed,
         string platform, string target)
