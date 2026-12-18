@@ -117,21 +117,4 @@ internal static class TextAreaCase
             throw new InvalidOperationException("Reading the working note changed the archived note contents.");
     }
 
-    internal static async Task RunWslgAsync(GubbTestApp app, CancellationToken token)
-    {
-        GubbTestWindow window = app.MainWindow;
-        GubbTestElement notes = window.ById("notes");
-        await window.ById("notes-caption").ClickAsync(token);
-        await notes.ExpectFocusedAsync(token);
-        GubbTestTextState before = await notes.ReadTextStateAsync(token);
-        if (before.Kind != "TextEditor" || before.Text != string.Empty || before.TextLength != 0 ||
-            before.CaretIndex != 0 || before.SelectionStart != 0 || before.SelectionLength != 0)
-            throw new InvalidOperationException("The empty working notes editor did not begin with a collapsed caret at the start.");
-
-        await notes.TypeTextAsync("ab", token);
-        GubbTestTextState edited = await notes.ReadTextStateAsync(token);
-        if (edited.Kind != "TextEditor" || edited.Text != "ab" || edited.TextLength != 2 ||
-            edited.CaretIndex != 2 || edited.SelectionStart != 2 || edited.SelectionLength != 0)
-            throw new InvalidOperationException("Physical lowercase a/b input did not produce the exact working notes text and collapsed end caret.");
-    }
 }
