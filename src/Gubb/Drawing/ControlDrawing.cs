@@ -251,6 +251,27 @@ internal sealed record ImageDrawing(CapturedIcon? Source) : ControlDrawing
     }
 }
 
+internal sealed record RatingDrawing(int Value, int Maximum, double StarSize, double Gap, RgbColor Foreground,
+    CapturedIcon? Filled, CapturedIcon? Empty) : ControlDrawing
+{
+    internal override void Draw(IControlDrawingContext context, double width, double height)
+    {
+        for (int index = 0; index < Maximum; index++)
+        {
+            CapturedIcon? image = index < Value ? Filled : Empty;
+            if (image is not { } icon || !context.SupportsRasterImages) continue;
+            double size = Math.Min(StarSize, Math.Min(width, height));
+            double x = index * (StarSize + Gap);
+            double y = (height - size) / 2;
+            double imageWidth = size, imageHeight = size;
+            if (imageWidth / imageHeight > icon.AspectRatio) imageWidth = imageHeight * icon.AspectRatio;
+            else imageHeight = imageWidth / icon.AspectRatio;
+            context.DrawImage(icon, new LogicalBounds(x + (size - imageWidth) / 2,
+                y + (size - imageHeight) / 2, imageWidth, imageHeight));
+        }
+    }
+}
+
 internal readonly record struct ButtonLeadingArtwork(DecodedRasterImage? Image, CapturedIcon? FallbackImage,
     double IconLeading, double IconSize, double TextOffset);
 

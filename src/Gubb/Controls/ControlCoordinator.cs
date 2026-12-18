@@ -8670,14 +8670,22 @@ internal sealed class ControlCoordinator : IDisposable
             scrollState.ModeX, scrollState.ModeY, out geometry);
     }
 
-    private HashSet<UiElement> GetHoveredElementsAt(double x, double y, BlockLayoutResult? candidateLayout = null)
+    private HashSet<UiElement> GetHoveredElementsAt(double x, double y, out UiElement? target,
+        out BlockLayoutResult? targetLayout, BlockLayoutResult? candidateLayout = null)
     {
         bool inside = double.IsFinite(x) && double.IsFinite(y) && _viewport.Contains(x, y);
-        UiElement? target = null;
+        target = null;
+        targetLayout = null;
         if (inside && candidateLayout is not null)
+        {
             target = FindHoverTarget(candidateLayout, x, y);
+            targetLayout = candidateLayout;
+        }
         else if (inside && !_updating && !_modelDirty && !_stateChanged && _usesBlockLayout && _completedBlockLayout is { } layout)
+        {
             target = FindHoverTarget(layout, x, y);
+            targetLayout = layout;
+        }
         else if (inside && HitTest(x, y) is { } hit)
             target = hit;
         var hovered = new HashSet<UiElement>(ReferenceEqualityComparer.Instance);
@@ -8737,22 +8745,31 @@ internal sealed class ControlCoordinator : IDisposable
 
     private bool SetHoverAt(double x, double y, BlockLayoutResult? candidateLayout = null)
     {
-        HashSet<UiElement> hovered = GetHoveredElementsAt(x, y, candidateLayout);
+        HashSet<UiElement> hovered = GetHoveredElementsAt(x, y, out UiElement? target,
+            out BlockLayoutResult? targetLayout, candidateLayout);
+        if (targetLayout is not null && target is Rating rating && targetLayout.TryGetDisplayBounds(rating, out LayoutBox ratingBox))
+            rating.UpdateHoverPosition(x - ratingBox.ContentBox.X, ratingBox.ContentBox.Width);
         bool changed = false;
         // Compare the whole path before state changes can notify the host.
         foreach (var element in _elements)
             if (HasInteractionStateChange(element, hovered: hovered.Contains(element))) changed = true;
         if (!changed) return false;
         foreach (var element in _elements)
+        {
+            if (element is Rating rating && !hovered.Contains(rating)) rating.ClearHoverPreview();
             if (HasInteractionStateChange(element, hovered: hovered.Contains(element)))
                 SetElementState(element, hovered: hovered.Contains(element));
+        }
         return changed;
     }
 
     internal bool SetHoverAtGuarded(double x, double y, Func<bool> continuationCurrent)
     {
         if (!continuationCurrent()) return false;
-        HashSet<UiElement> hovered = GetHoveredElementsAt(x, y);
+        HashSet<UiElement> hovered = GetHoveredElementsAt(x, y, out UiElement? target,
+            out BlockLayoutResult? targetLayout);
+        if (targetLayout is not null && target is Rating rating && targetLayout.TryGetDisplayBounds(rating, out LayoutBox ratingBox))
+            rating.UpdateHoverPosition(x - ratingBox.ContentBox.X, ratingBox.ContentBox.Width);
         UiElement[] elements = _elements;
         foreach (UiElement element in elements)
         {

@@ -457,6 +457,12 @@ public static class StyleProperties
         value => value is null or "none" or "xp-blue");
     internal static StyleProperty<CssArtworkImage?> CaptionArtworkImage { get; } = new("-gubb-caption-artwork-image", null, false, StyleEffect.Paint);
     internal static StyleProperty<CssArtworkImage?> ButtonArtworkImage { get; } = new("-gubb-button-artwork-image", null, false, StyleEffect.Paint);
+    internal static StyleProperty<CssArtworkImage?> RatingFilledImage { get; } = new("-gubb-rating-filled-image", null, false, StyleEffect.Paint);
+    internal static StyleProperty<CssArtworkImage?> RatingEmptyImage { get; } = new("-gubb-rating-empty-image", null, false, StyleEffect.Paint);
+    internal static StyleProperty<double> RatingStarSize { get; } = new("-gubb-rating-star-size", 24d, false, StyleEffect.Layout,
+        value => double.IsFinite(value) && value > 0);
+    internal static StyleProperty<double> RatingStarGap { get; } = new("-gubb-rating-star-gap", 4d, false, StyleEffect.Layout,
+        value => double.IsFinite(value) && value >= 0);
     internal static StyleProperty<RgbColor> PreviewSelectionColor { get; } = StyleProperty<RgbColor>.WithInitialValueFactory(
         "-gubb-preview-selection-color", () => FrameworkStyleDefaults.PreviewSelectionColorValue, false, StyleEffect.Paint);
     internal static StyleProperty<double> PreviewSelectionThickness { get; } = StyleProperty<double>.WithInitialValueFactory(
