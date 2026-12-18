@@ -2101,7 +2101,7 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                         wParam == NativeMethods.VkUp ? DropDownKey.Up : wParam == NativeMethods.VkDown ? DropDownKey.Down :
                         wParam == NativeMethods.VkLeft ? DropDownKey.Left : wParam == NativeMethods.VkRight ? DropDownKey.Right :
                         wParam == NativeMethods.VkHome ? DropDownKey.Home : wParam == NativeMethods.VkEnd ? DropDownKey.End :
-                        wParam == NativeMethods.VkDelete ? DropDownKey.Delete :
+                        wParam == NativeMethods.VkBack ? DropDownKey.Backspace : wParam == NativeMethods.VkDelete ? DropDownKey.Delete :
                         wParam == NativeMethods.VkPrior ? DropDownKey.PageUp : wParam == NativeMethods.VkNext ? DropDownKey.PageDown :
                         wParam == NativeMethods.VkTab ? DropDownKey.Tab : DropDownKey.Other;
                     UiKeyModifiers dropDownModifiers = (shift ? UiKeyModifiers.Shift : UiKeyModifiers.None) |
@@ -2114,6 +2114,21 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                     if (ordinary?.HandleMenuBarModeKey(menuKey, repeat, dropDownModifiers) == true) return 0;
                     if (ordinary?.IsDropDownInputBlocked == true)
                     {
+                        EditorKey? popupEditorKey = control && !alt && !super
+                            ? wParam switch
+                            {
+                                0x41 => EditorKey.SelectAll,
+                                0x43 => EditorKey.Copy,
+                                0x58 => EditorKey.Cut,
+                                0x56 => EditorKey.Paste,
+                                0x5A when shift => EditorKey.Redo,
+                                0x5A => EditorKey.Undo,
+                                0x59 => EditorKey.Redo,
+                                _ => null
+                            }
+                            : null;
+                        if (popupEditorKey is EditorKey editorKey &&
+                            ordinary.RouteDropDownEditorKey(editorKey, repeat, dropDownModifiers)) return 0;
                         if (ordinary.RouteDropDownKey(dropDownKey, repeat, dropDownModifiers)) return 0;
                     }
                     if (ordinary is { CanRouteOrdinaryKeyInput: false }) return 0;
@@ -2268,7 +2283,7 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                     bool control = NativeMethods.GetKeyState(NativeMethods.VkControl) < 0;
                     bool alt = NativeMethods.GetKeyState(NativeMethods.VkMenu) < 0;
                     bool super = NativeMethods.GetKeyState(NativeMethods.VkLWin) < 0 || NativeMethods.GetKeyState(NativeMethods.VkRWin) < 0;
-                    if (!repeat && !control && !alt && !super && popupCharacter != ' ' && popupCharacter >= ' ' &&
+                    if (!control && !alt && !super && popupCharacter >= ' ' &&
                         !char.IsControl(popupCharacter) && popupCharacter is not ('\u2028' or '\u2029') &&
                         !char.IsSurrogate(popupCharacter) && popupWindow.RouteDropDownText(popupCharacter.ToString(), false,
                             NativeMethods.GetKeyState(NativeMethods.VkShift) < 0 ? UiKeyModifiers.Shift : UiKeyModifiers.None))

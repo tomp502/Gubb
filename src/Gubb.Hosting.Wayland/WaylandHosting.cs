@@ -425,7 +425,7 @@ internal sealed partial class WaylandNativeContext : IUiNativeContext
             return ReferenceEquals(current.Control, repeat.Control) &&
                 current.AttachmentVersion == repeat.AttachmentVersion && current.FocusRevision == repeat.FocusRevision &&
                 current.InteractionGeneration == repeat.InteractionGeneration &&
-                repeat.Window.IsRepeatRouteClear(repeat.Text);
+                repeat.Window.IsRepeatRouteClear(repeat.Coordinator, repeat.Text);
         }
         if (!repeat.Window.RepeatTextInput(repeat.Coordinator, repeat.Control, repeat.AttachmentVersion,
                 repeat.FocusRevision, repeat.InteractionGeneration, repeatedText, repeat.Action, repeat.Shift, NativeEligibility,
@@ -1683,7 +1683,7 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
             context.Keymap.IsUp(key) ? DropDownKey.Up : context.Keymap.IsDown(key) ? DropDownKey.Down :
             context.Keymap.IsLeft(key) ? DropDownKey.Left : context.Keymap.IsRight(key) ? DropDownKey.Right :
             context.Keymap.IsHome(key) ? DropDownKey.Home : context.Keymap.IsEnd(key) ? DropDownKey.End :
-            context.Keymap.IsDelete(key) ? DropDownKey.Delete :
+            context.Keymap.IsBackspace(key) ? DropDownKey.Backspace : context.Keymap.IsDelete(key) ? DropDownKey.Delete :
             context.Keymap.KeysymForKey(key) == 0xFF55 ? DropDownKey.PageUp : context.Keymap.KeysymForKey(key) == 0xFF56 ? DropDownKey.PageDown :
             context.Keymap.IsTab(key) ? DropDownKey.Tab : DropDownKey.Other;
         UiKeyModifiers dropDownModifiers = (shiftDown ? UiKeyModifiers.Shift : UiKeyModifiers.None) |
@@ -1712,10 +1712,58 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
         { CancelRepeatForConsumedInput(); return; }
         if (ordinary?.IsDropDownInputBlocked == true)
         {
+            ControlCoordinator? popupCoordinator = ordinary.PublicPopupCoordinatorForInput;
+            EditorKey? popupEditorKey = controlDown && !altDown && !superDown && !context.Keymap.HasLevelThreeModifier
+                ? context.Keymap.IsSelectAllKey(key) ? EditorKey.SelectAll :
+                    context.Keymap.IsCopyKey(key) ? EditorKey.Copy : context.Keymap.IsCutKey(key) ? EditorKey.Cut :
+                    context.Keymap.IsPasteKey(key) ? EditorKey.Paste : context.Keymap.IsUndoKey(key)
+                        ? shiftDown ? EditorKey.Redo : EditorKey.Undo : context.Keymap.IsRedoKey(key) ? EditorKey.Redo : null
+                : null;
+            if (popupEditorKey is EditorKey editorKey &&
+                ordinary.RouteDropDownEditorKey(editorKey, repeat: false, dropDownModifiers))
+            { CancelRepeatForConsumedInput(); return; }
+            if (popupCoordinator is not null && !controlDown && !altDown && !superDown &&
+                (dropDownKey == DropDownKey.Other || dropDownKey == DropDownKey.Space))
+            {
+                string text = TextForKeyOnce();
+                var before = popupCoordinator.CaptureTextRepeatTarget();
+                if (text.Length != 0 && !text.Any(char.IsControl) &&
+                    !text.Contains('\u2028') && !text.Contains('\u2029') &&
+                    ordinary.RouteDropDownText(text, repeat: false, dropDownModifiers))
+                {
+                    if (dropDownKey == DropDownKey.Space)
+                    {
+                        if (!ordinary.IsPublicPopupCoordinator(popupCoordinator))
+                        { CancelRepeatForConsumedInput(); return; }
+                        context.CancelTextRepeat(this);
+                    }
+                    else
+                    {
+                        context.ArmTextRepeat(this, popupCoordinator, before, key, text, action: null, shiftDown);
+                        return;
+                    }
+                }
+            }
+            if (popupCoordinator is not null)
+            {
+                EditorKey? repeatAction = context.Keymap.IsBackspace(key) ? EditorKey.Backspace :
+                    context.Keymap.IsDelete(key) ? EditorKey.Delete : context.Keymap.IsLeft(key) ? EditorKey.Left :
+                    context.Keymap.IsRight(key) ? EditorKey.Right : context.Keymap.IsUp(key) ? EditorKey.Up :
+                    context.Keymap.IsDown(key) ? EditorKey.Down : context.Keymap.IsHome(key) ? EditorKey.Home :
+                    context.Keymap.IsEnd(key) ? EditorKey.End : null;
+                var before = popupCoordinator.CaptureTextRepeatTarget();
+                if (ordinary.RouteDropDownKey(dropDownKey, repeat: false, dropDownModifiers))
+                {
+                    if (repeatAction is EditorKey action && !controlDown && !altDown && !superDown)
+                        context.ArmTextRepeat(this, popupCoordinator, before, key, text: null, action, shiftDown);
+                    else context.CancelTextRepeat(this);
+                    return;
+                }
+            }
             if (dropDownKey == DropDownKey.Other && !controlDown && !altDown && !superDown)
             {
                 string text = TextForKeyOnce();
-                if (text.Length != 0 && text != " " && !text.Any(char.IsControl) &&
+                if (text.Length != 0 && !text.Any(char.IsControl) &&
                     !text.Contains('\u2028') && !text.Contains('\u2029') && ordinary.RouteDropDownText(text, false, dropDownModifiers))
                 { CancelRepeatForConsumedInput(); return; }
             }
@@ -2026,10 +2074,11 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
     {
         if (!context.Keymap.IsRepeatable(key)) return false;
         UiWindow? ordinary = window.OrdinaryWindow;
-        if (ordinary is null || !ReferenceEquals(ordinary.Coordinator, coordinator) ||
-            ordinary.IsPromptInputBlocked || ordinary.IsMenuInputBlocked || ordinary.IsDropDownInputBlocked ||
+        bool publicPopup = ordinary?.IsPublicPopupCoordinator(coordinator) == true;
+        if (ordinary is null || !ordinary.IsTextRepeatCoordinatorCurrent(coordinator) ||
+            ordinary.IsPromptInputBlocked || !publicPopup && (ordinary.IsMenuInputBlocked || ordinary.IsDropDownInputBlocked) ||
             coordinator.HasInputInteraction || !coordinator.IsOrdinaryTextRepeatTarget(target)) return false;
-        if (action == EditorKey.Backspace && !context.Keymap.HasShiftModifier && !context.Keymap.HasControlModifier &&
+        if (!publicPopup && action == EditorKey.Backspace && !context.Keymap.HasShiftModifier && !context.Keymap.HasControlModifier &&
             !context.Keymap.HasAltModifier && !context.Keymap.HasSuperModifier &&
             ordinary.DispatchFunctionKey(15, UiKeyModifiers.None, repeat: true)) return false;
         if (!isText)
@@ -2058,11 +2107,13 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
             text[0] is < '!' or > '~' || !ordinary.HasCharacterShortcut(text[0]);
     }
 
-    internal bool IsRepeatRouteClear(string? text)
+    internal bool IsRepeatRouteClear(ControlCoordinator coordinator, string? text)
     {
         UiWindow? ordinary = window.OrdinaryWindow;
-        return ordinary is { IsPromptInputBlocked: false, IsMenuInputBlocked: false, IsDropDownInputBlocked: false } &&
-            (string.IsNullOrEmpty(text) || text.Length != 1 || text[0] is < '!' or > '~' ||
+        bool publicPopup = ordinary?.IsPublicPopupCoordinator(coordinator) == true;
+        return ordinary is not null && !ordinary.IsPromptInputBlocked && ordinary.IsTextRepeatCoordinatorCurrent(coordinator) &&
+            (publicPopup || !ordinary.IsMenuInputBlocked && !ordinary.IsDropDownInputBlocked) &&
+            (publicPopup || string.IsNullOrEmpty(text) || text.Length != 1 || text[0] is < '!' or > '~' ||
                 !ordinary.HasCharacterShortcut(text[0]));
     }
 
@@ -2071,6 +2122,10 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
         ControlCoordinator.DisableRevisionStamp? disableStamp)
     {
         bool current = false;
+        UiWindow? ordinary = window.OrdinaryWindow;
+        if (ordinary?.IsPublicPopupCoordinator(coordinator) == true)
+            return ordinary.RepeatPopupTextInput(coordinator, target, attachment, focusRevision,
+                interactionGeneration, text, action, shift, nativeEligibility, disableStamp);
         window.HandleInput(c =>
         {
             if (ReferenceEquals(c, coordinator))

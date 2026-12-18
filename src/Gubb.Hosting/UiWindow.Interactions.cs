@@ -1262,7 +1262,7 @@ public sealed partial class UiWindow
             _pendingOpen = null;
             ControlCoordinator.MenuInputState activationState = window?._coordinator?.CaptureMenuInputState() ?? default;
             if (window is null || header is null || generation != _openGeneration || window._state != UiWindowState.Open ||
-                !window._menuBarRegistrationAlive || renderSession is null || !ReferenceEquals(renderSession, window._renderSession) ||
+                !window._menuBarRegistrationAlive || renderSession is null ||
                 !ReferenceEquals(header, CurrentMenuBarHeader) || header.IsDisposed || header.AttachmentVersion != attachment ||
                 !window.BelongsToContent(header) || window._coordinator is not { } coordinator || window._geometry is null ||
                 snapshot is null || snapshot.RegistrationId != registrationId || snapshot.Attachment != attachment ||
@@ -1270,7 +1270,7 @@ public sealed partial class UiWindow
                 !ReferenceEquals(activationState.Focus, snapshot.Focus) || activationState.FocusAttachment != snapshot.FocusAttachment ||
                 activationState.FocusRevision != snapshot.FocusRevision || activationState.InputRevision != snapshot.InputRevision ||
                 coordinator.InteractionGeneration != snapshot.InteractionGeneration || !coordinator.IsMenuBarHeaderEligible(header) ||
-                window._menuSession?.IsModal == true || Session?.IsModal == true || window._popupSession?.IsModal == true ||
+                window._menuSession?.IsModal == true || Session?.IsModal == true ||
                 window._menuSession?.HasConsumedReleases == true || Session?.HasConsumedReleases == true ||
                 window.IsPopupInputBlocked) return;
             if (window._menuKeyDebt is { } outstandingDebt && outstandingDebt.OperationSerial != snapshot.OperationSerial) return;

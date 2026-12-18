@@ -34,9 +34,9 @@ public sealed partial class UiWindow
         {
             if (_state != UiWindowState.Open || _context.IsRetained || _interactionsStopped || _geometry is null ||
                 _coordinator is not { HasInputOwner: false } || IsOwnerModalInputBlocked || IsPromptInputBlocked || IsMenuInputBlocked ||
-                IsDropDownInputBlocked || IsPopupInputBlocked || _menuKeyDebt is not null || IsMenuBarModeActive ||
+                _menuKeyDebt is not null || IsMenuBarModeActive ||
                 HasPendingMenuBarOpen || _menuSession?.HasConsumedReleases == true ||
-                _menuBarSession?.HasConsumedReleases == true || _popupSession?.HasConsumedReleases == true) return true;
+                _menuBarSession?.HasConsumedReleases == true) return true;
             UiNativeInputFacts facts = _native?.ReadInputFacts() ?? default;
             return !facts.HostAlive || !facts.Active || !facts.KeyboardFocused || facts.NativeGestureActive || facts.NativeInputBlocked;
         }

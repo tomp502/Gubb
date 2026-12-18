@@ -78,13 +78,15 @@ public sealed partial class UiWindow
         return admitted;
     }
 
-    private DropDownOperationContext CreatePopupOperationContext(IDropDownPopupSession? beforeCommit = null)
+    private DropDownOperationContext CreatePopupOperationContext(IDropDownPopupSession session)
     {
-        IDropDownPopupSession? nativeOwner = beforeCommit ?? _popupSession;
-        return CreatePopupOperationContextCore(nativeOwner, () =>
-        {
-            if (beforeCommit is not null) RetirePopupBeforeSelectionCommit(beforeCommit);
-        });
+        ControlCoordinator coordinator = _coordinator!;
+        UiGeometrySnapshot geometry = _geometry!;
+        return new(coordinator, geometry.Public.ContentBounds, true, _interactionGeometryRevision,
+            () => { DropDownHostFacts facts = ReadPopupHostFacts(); return facts with { MainCoordinatorCurrent = ReferenceEquals(_coordinator, coordinator) && facts.MainCoordinatorCurrent }; },
+            () => { if (_state == UiWindowState.Open && ReferenceEquals(_coordinator, coordinator) && _geometry is { } current) UpdateCoordinator(current.Public.ContentBounds); },
+            () => EndOwnedMenuNativeOwnership(session), () => _native?.Invalidate(),
+            () => RetirePopupBeforeSelectionCommit(session));
     }
 
     private bool RoutePopupRoute(IDropDownPopupSession session, DropDownRouteResult route, DropDownKey key,
@@ -119,15 +121,23 @@ public sealed partial class UiWindow
             _state != UiWindowState.Open || _coordinator is null || _geometry is null) return false;
         bool committed = false;
         try { committed = session.CommitPending(CreatePopupOperationContext(session)); }
-        finally
-        {
-            if (ReferenceEquals(_popupSession, session) && !session.IsModal && !session.HasConsumedReleases && !session.HasTrackedPointerPress)
-                RetireReleasedPopupSession(session, captureGeneration);
-            else if (!ReferenceEquals(_popupSession, session))
-                CompletePopupTerminally(session, captureGeneration);
-            _native?.Invalidate();
-        }
+        finally { CompletePopupCommit(session, captureGeneration); }
         return committed;
+    }
+
+    private void CompletePopupCommit(IDropDownPopupSession session, long captureGeneration)
+    {
+        if (!ReferenceEquals(_popupSession, session))
+        {
+            CompletePopupTerminally(session, captureGeneration);
+            _native?.Invalidate();
+            return;
+        }
+        if (!RetireReleasedPopupSession(session, captureGeneration) &&
+            !session.IsModal && !session.HasConsumedReleases && !session.HasTrackedPointerPress &&
+            !(ReferenceEquals(_nativePointerCaptureOwner, session) && _nativePointerCaptureGeneration != captureGeneration))
+            session.Dispose();
+        _native?.Invalidate();
     }
 
     private void RetirePopupSession(IDropDownPopupSession session, bool restoreFocus, long captureGeneration)
@@ -147,8 +157,7 @@ public sealed partial class UiWindow
 
     private void RetireInactivePopupSession(IDropDownPopupSession session, long captureGeneration)
     {
-        if (ReferenceEquals(_popupSession, session) && !session.IsModal && !session.HasConsumedReleases && !session.HasTrackedPointerPress)
-            RetireReleasedPopupSession(session, captureGeneration);
+        RetireReleasedPopupSession(session, captureGeneration);
     }
 
     private bool RetireReleasedPopupSession(IDropDownPopupSession session, long captureGeneration)
@@ -388,8 +397,7 @@ public sealed partial class UiWindow
             DropDownOpenResult result;
             try
             {
-                result = session.TryOpen(CreatePopupOperationContextCore(session,
-                    () => RetirePopupBeforeSelectionCommit(session)));
+                result = session.TryOpen(CreatePopupOperationContext(session));
             }
             catch
             {
@@ -456,18 +464,56 @@ public sealed partial class UiWindow
         return true;
     }
 
+    internal bool RouteDropDownEditorKey(EditorKey key, bool repeat, UiKeyModifiers modifiers)
+    {
+        if (_popupSession is not AnchoredPopupSession session || !session.IsModal) return false;
+        if (_state != UiWindowState.Open || _interactionsStopped || _coordinator is null || _geometry is null) return true;
+        long captureGeneration = _nativePointerCaptureGeneration;
+        DropDownRouteResult route = session.RouteEditorKey(CreatePopupOperationContext(session), key, repeat,
+            (modifiers & UiKeyModifiers.Shift) != 0, (modifiers & UiKeyModifiers.Control) != 0,
+            (modifiers & UiKeyModifiers.Alt) != 0, (modifiers & UiKeyModifiers.Super) != 0,
+            (coordinator, command, current) => HandleEditorClipboardKey(coordinator, command, stillAdmissible: current));
+        return RoutePopupRoute(session, route, DropDownKey.Other, captureGeneration, restoreFocusOnNativeContinuation: false);
+    }
+
+    internal bool IsTextRepeatCoordinatorCurrent(ControlCoordinator coordinator) =>
+        ReferenceEquals(_coordinator, coordinator) ||
+        _popupSession is AnchoredPopupSession { IsModal: true } session && ReferenceEquals(session.Controls, coordinator);
+
+    internal bool IsPublicPopupCoordinator(ControlCoordinator coordinator) =>
+        _popupSession is AnchoredPopupSession { IsModal: true } session && ReferenceEquals(session.Controls, coordinator);
+
+    internal ControlCoordinator? PublicPopupCoordinatorForInput =>
+        _popupSession is AnchoredPopupSession { IsModal: true } session ? session.Controls : null;
+
+    internal bool RepeatPopupTextInput(ControlCoordinator coordinator, Control target, long attachment,
+        long focusRevision, long interactionGeneration, string? text, EditorKey? key, bool shift,
+        Func<bool> nativeEligibility, ControlCoordinator.DisableRevisionStamp? disableStamp)
+    {
+        if (_popupSession is not AnchoredPopupSession session || !session.IsModal ||
+            !ReferenceEquals(session.Controls, coordinator)) return false;
+        long captureGeneration = _nativePointerCaptureGeneration;
+        bool accepted = false;
+        DropDownRouteResult route = session.RepeatTextInput(CreatePopupOperationContext(session), target,
+            attachment, focusRevision, interactionGeneration, text, key, shift, nativeEligibility,
+            disableStamp, out accepted);
+        RoutePopupRoute(session, route, DropDownKey.Other, captureGeneration, restoreFocusOnNativeContinuation: false);
+        return accepted;
+    }
+
     internal bool RouteDropDownText(string text, bool repeat, UiKeyModifiers modifiers)
     {
         IDropDownPopupSession? session = _popupSession;
         if (session?.IsModal != true) return false;
+        if (text == " " && session is not AnchoredPopupSession) return false;
         DropDownOperationContext? operation = _state == UiWindowState.Open && !_interactionsStopped &&
             _coordinator is not null && _geometry is not null ? CreatePopupOperationContext(session) : null;
         long captureGeneration = _nativePointerCaptureGeneration;
         DropDownRouteResult route = session.RouteText(operation, text, repeat,
             (modifiers & UiKeyModifiers.Control) != 0,
             (modifiers & UiKeyModifiers.Alt) != 0, (modifiers & UiKeyModifiers.Super) != 0);
-        if (operation is not null) RetireInactivePopupSession(session, captureGeneration);
-        return route.Route != DropDownRoute.ContinueContent;
+        return operation is null ? route.Route != DropDownRoute.ContinueContent :
+            RoutePopupRoute(session, route, DropDownKey.Other, captureGeneration, restoreFocusOnNativeContinuation: false);
     }
 
     internal bool ConsumeDropDownKeyRelease(DropDownKey key)
@@ -576,8 +622,7 @@ public sealed partial class UiWindow
         if (_state != UiWindowState.Open || _interactionsStopped) return true;
         long captureGeneration = _nativePointerCaptureGeneration;
         DropDownRouteResult route = session.RouteWheel(CreatePopupOperationContext(session), x, y, dx, dy, shift);
-        RetireInactivePopupSession(session, captureGeneration);
-        return route.Route != DropDownRoute.ContinueContent;
+        return RoutePopupRoute(session, route, DropDownKey.Other, captureGeneration, restoreFocusOnNativeContinuation: false);
     }
 
     internal ControlFrame? CapturePopupOverlay(IDropDownPopupSession session)
@@ -626,20 +671,7 @@ public sealed partial class UiWindow
             return false;
         bool committed = false;
         try { committed = commit(); }
-        finally
-        {
-            bool retired = ReferenceEquals(_popupSession, session) && !session.IsModal &&
-                !session.HasConsumedReleases && !session.HasTrackedPointerPress &&
-                RetireReleasedPopupSession(session, captureGeneration);
-            bool stillLiveSession = ReferenceEquals(_popupSession, session) &&
-                (session.IsModal || session.HasConsumedReleases || session.HasTrackedPointerPress ||
-                    ReferenceEquals(_nativePointerCaptureOwner, session) && _nativePointerCaptureGeneration != captureGeneration);
-            if (!retired && !stillLiveSession)
-            {
-                session.Dispose();
-            }
-            _native?.Invalidate();
-        }
+        finally { CompletePopupCommit(session, captureGeneration); }
         return committed;
     }
 
@@ -652,14 +684,4 @@ public sealed partial class UiWindow
             _coordinator is not null, _interactionGeometryRevision);
     }
 
-    private DropDownOperationContext CreatePopupOperationContextCore(object? nativeOwner, Action beforeSelectionCommit)
-    {
-        ControlCoordinator coordinator = _coordinator!;
-        UiGeometrySnapshot geometry = _geometry!;
-        return new(coordinator, geometry.Public.ContentBounds, true, _interactionGeometryRevision,
-            () => { DropDownHostFacts facts = ReadPopupHostFacts(); return facts with { MainCoordinatorCurrent = ReferenceEquals(_coordinator, coordinator) && facts.MainCoordinatorCurrent }; },
-            () => { if (_state == UiWindowState.Open && ReferenceEquals(_coordinator, coordinator) && _geometry is { } current) UpdateCoordinator(current.Public.ContentBounds); },
-            () => EndOwnedMenuNativeOwnership(nativeOwner), () => _native?.Invalidate(),
-            beforeSelectionCommit);
-    }
 }

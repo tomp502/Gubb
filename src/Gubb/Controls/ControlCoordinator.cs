@@ -1662,8 +1662,7 @@ internal sealed class ControlCoordinator : IDisposable
         bool ownerRegistered = request.Owner is Control ownerControl
             ? _controls.Contains(ownerControl, ReferenceEqualityComparer.Instance)
             : _elements.Contains(request.Owner, ReferenceEqualityComparer.Instance);
-        return ownerRegistered && request.Owner.IsCurrentDropDownOpenRequest(request) &&
-            TryGetDropDownOwnerPlacement(request.Owner, out _, out _);
+        return ownerRegistered && request.Owner.IsCurrentDropDownOpenRequest(request);
     }
 
     internal long DropDownOwnerRevision(UiElement owner) => owner.DropDownOpenRevision;
@@ -4978,7 +4977,7 @@ internal sealed class ControlCoordinator : IDisposable
         !request.Owner.IsDisposed && request.Owner.AttachmentVersion == request.AttachmentVersion &&
         !request.FocusTarget.IsDisposed && request.FocusTarget.AttachmentVersion == request.FocusAttachmentVersion &&
         ReferenceEquals(_focusedControl, request.FocusTarget) && _focusedAttachmentVersion == request.FocusAttachmentVersion &&
-        _controls.Contains(request.FocusTarget, ReferenceEqualityComparer.Instance) && IsCurrentDropDownOwner(request);
+        _controls.Contains(request.FocusTarget, ReferenceEqualityComparer.Instance) && request.IsAnchorCurrent();
 
     private void ReassertKeyboardFocusLost(DropDownOpenRequest? suspensionOwner = null)
     {

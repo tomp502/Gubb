@@ -6,7 +6,6 @@ public sealed partial class UiWindow
 {
     private NumericRepeatPress? _numericRepeatWakePress;
     private CancellationTokenSource? _numericRepeatWakeCancellation;
-    private long _numericRepeatWakeGeneration;
 
     private void NumericRepeatChanged(NumericRepeatPress press, bool schedule)
     {
@@ -17,36 +16,32 @@ public sealed partial class UiWindow
         }
         if (_state != UiWindowState.Open || _interactionsStopped || _posts is null ||
             !ReferenceEquals(_coordinator, press.Coordinator)) return;
+        StopNumericRepeat();
         _numericRepeatWakePress = press;
-        CancellationTokenSource? previous = _numericRepeatWakeCancellation;
-        _numericRepeatWakeCancellation = null;
-        try { previous?.Cancel(); } catch (ObjectDisposedException) { }
-        previous?.Dispose();
-        long generation = unchecked(++_numericRepeatWakeGeneration);
         var cancellation = new CancellationTokenSource();
         _numericRepeatWakeCancellation = cancellation;
-        _ = DelayNumericRepeat(this, press, _posts, generation,
-            TimeSpan.FromMilliseconds(press.DelayMilliseconds), cancellation.Token);
+        _ = DelayNumericRepeat(this, press, _posts, cancellation,
+            TimeSpan.FromMilliseconds(press.DelayMilliseconds));
     }
 
     private static async Task DelayNumericRepeat(UiWindow window, NumericRepeatPress press, UiPostHandle posts,
-        long generation, TimeSpan delay, CancellationToken cancellationToken)
+        CancellationTokenSource cancellation, TimeSpan delay)
     {
         try
         {
-            await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
-            posts.TryPost(() => window.CompleteNumericRepeatWake(press, generation));
+            await Task.Delay(delay, cancellation.Token).ConfigureAwait(false);
+            posts.TryPost(() => window.CompleteNumericRepeatWake(press, cancellation));
         }
         catch (OperationCanceledException) { }
     }
 
-    private void CompleteNumericRepeatWake(NumericRepeatPress press, long generation)
+    private void CompleteNumericRepeatWake(NumericRepeatPress press, CancellationTokenSource cancellation)
     {
-        if (!ReferenceEquals(_numericRepeatWakePress, press) || _numericRepeatWakeGeneration != generation ||
+        if (!ReferenceEquals(_numericRepeatWakePress, press) || !ReferenceEquals(_numericRepeatWakeCancellation, cancellation) ||
             !ReferenceEquals(_coordinator, press.Coordinator) ||
             _state != UiWindowState.Open || _interactionsStopped) return;
-        _numericRepeatWakeCancellation?.Dispose();
         _numericRepeatWakeCancellation = null;
+        cancellation.Dispose();
         _numericRepeatWakePress = null;
         press.Owner.RunNumericRepeatTick(press);
     }
@@ -54,7 +49,6 @@ public sealed partial class UiWindow
     private void StopNumericRepeat()
     {
         _numericRepeatWakePress = null;
-        unchecked { _numericRepeatWakeGeneration++; }
         CancellationTokenSource? cancellation = _numericRepeatWakeCancellation;
         _numericRepeatWakeCancellation = null;
         try { cancellation?.Cancel(); } catch (ObjectDisposedException) { }
