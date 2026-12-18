@@ -1073,12 +1073,13 @@ internal static class PreviewRootRegistry
 public sealed class UiContent
 {
     private UiContent(UiRoot root, Func<LogicalBounds, IReadOnlyList<ControlPlacement>>? arrange = null,
-        MessageDialogPreparation? messageDialogPreparation = null)
-    { Root = root; Arrange = arrange; MessageDialogPreparation = messageDialogPreparation; }
+        MessageDialogPreparation? messageDialogPreparation = null, UiWindow.MessageDialog? messageDialog = null)
+    { Root = root; Arrange = arrange; MessageDialogPreparation = messageDialogPreparation; MessageDialog = messageDialog; }
     /// <summary>Gets the root attached to the window.</summary>
     public UiRoot Root { get; }
     internal Func<LogicalBounds, IReadOnlyList<ControlPlacement>>? Arrange { get; }
     internal MessageDialogPreparation? MessageDialogPreparation { get; }
+    internal UiWindow.MessageDialog? MessageDialog { get; }
     /// <summary>Uses the root's normal layout rules to fill the window content area.</summary>
     /// <param name="root">A fresh root that is not already attached to a window or preview.</param>
     /// <returns>Content configured for automatic layout.</returns>
@@ -1087,11 +1088,10 @@ public sealed class UiContent
         ArgumentNullException.ThrowIfNull(root);
         return new UiContent(root);
     }
-    internal static UiContent Automatic(UiRoot root, MessageDialogPreparation preparation)
+    internal static UiContent Automatic(UiWindow.MessageDialog dialog)
     {
-        ArgumentNullException.ThrowIfNull(root);
-        ArgumentNullException.ThrowIfNull(preparation);
-        return new UiContent(root, messageDialogPreparation: preparation);
+        ArgumentNullException.ThrowIfNull(dialog);
+        return new UiContent(dialog.Root, messageDialogPreparation: dialog.Preparation, messageDialog: dialog);
     }
     /// <summary>Arranges direct root controls with an application-supplied layout function.</summary>
     /// <param name="root">A fresh root that is not already attached to a window or preview.</param>
@@ -3255,29 +3255,15 @@ public sealed partial class UiWindow : IDisposable
         _prompt?.UpdateViewport(bounds.Height);
         ControlCoordinator? coordinator = _coordinator;
         MessageDialogPreparation? preparation = _content.MessageDialogPreparation;
-        (double Width, double Height)? nextMinimum = null;
-        bool prepared = false;
-        IReadOnlyList<StyleSheet>? themes = null;
-        IReadOnlyList<StyleSheet>? authors = null;
-        StyleSheet[]? preparedThemes = null;
-        StyleSheet[]? preparedAuthors = null;
-        if (coordinator is not null && preparation is not null)
-        {
-            themes = Content.Root.ThemeStyleSheets;
-            authors = Content.Root.StyleSheets;
-            if (preparation.NeedsPreparation(bounds, themes, authors))
-            {
-                preparedThemes = themes.ToArray();
-                preparedAuthors = authors.ToArray();
-                preparation.ReleaseDerivedAllocation();
-                coordinator.ResolveStylesForViewport(bounds);
-                nextMinimum = preparation.Prepare(Content.Root, bounds);
-                prepared = true;
-            }
-        }
+        MessageDialogPreparation.Prepared? prepared = coordinator is not null && preparation is not null
+            ? preparation.PrepareForUpdate(Content.Root, coordinator, bounds)
+            : null;
         coordinator?.Update(bounds, Content.Arrange);
-        if (prepared) preparation!.MarkPrepared(bounds, preparedThemes!, preparedAuthors!);
-        if (nextMinimum is { } minimum) UpdateWindowMinimumContentSize(minimum.Width, minimum.Height);
+        if (prepared is { } result)
+        {
+            preparation!.Complete(result);
+            UpdateWindowMinimumContentSize(result.MinimumWidth, result.MinimumHeight);
+        }
         ApplyPendingWindowMinimumContentSize();
         RefreshFormDefaultCue();
     }
@@ -3343,7 +3329,7 @@ public sealed partial class UiWindow : IDisposable
         if (_state != UiWindowState.Open) return;
         _state = UiWindowState.Closing;
         RetireFileDropRegistration();
-        if (_fileBrowserMount is { } fileBrowserMount) RetireFileBrowserMount(fileBrowserMount);
+        if (_fileBrowserMount is { } fileBrowserMount) fileBrowserMount.Dispose();
         _ownerModalRestoreFocus = null;
         _ownerModalRestoreAttachment = 0;
         _ownerModalRestorePending = false;

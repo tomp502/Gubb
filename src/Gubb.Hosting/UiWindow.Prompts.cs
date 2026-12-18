@@ -16,29 +16,27 @@ public sealed partial class UiWindow
     private readonly HashSet<MenuPointerButtonKind> _promptActionPointerReleaseDebt = [];
     private bool _promptCharacterDebt;
 
-    private sealed class PromptRequest(UiPromptOptions options, Action<string> onCompleted,
-        UiElement overlay, UiElement scroller, UiElement content, UiElement card, Button[] buttons,
+    internal sealed class PromptRequest(UiWindow owner, UiPromptOptions options, Action<string> onCompleted,
         Control? priorFocus, long priorAttachment, double scrollerHeight, long identity, string? testingKind)
     {
+        private readonly UiWindow _owner = owner;
         internal UiPromptOptions Options { get; } = options;
         internal Action<string> OnCompleted { get; set; } = onCompleted;
-        internal UiElement Overlay { get; } = overlay;
-        internal UiElement Scroller { get; } = scroller;
-        internal UiElement Content { get; } = content;
-        internal UiElement Card { get; } = card;
+        internal UiElement Overlay { get; private set; } = null!;
+        internal UiElement Scroller { get; private set; } = null!;
+        internal UiElement Content { get; private set; } = null!;
+        internal UiElement Card { get; private set; } = null!;
         internal double ScrollerHeight { get; set; } = scrollerHeight;
-        internal Button[] Buttons { get; } = buttons;
+        internal Button[] Buttons { get; private set; } = [];
         internal Control? PriorFocus { get; } = priorFocus;
         internal long PriorAttachment { get; } = priorAttachment;
         internal bool Retiring { get; set; }
         internal long Identity { get; } = identity;
         internal string? TestingKind { get; } = testingKind;
-        internal static UiElement CreateOverlay(UiPromptOptions options, double viewportHeight,
-            Action<string> complete, out UiElement scroller, out UiElement content, out UiElement card,
-            out Button[] buttons)
+        internal void CreateOverlay(double viewportHeight)
         {
             var overlay = new UiElement { Tag = "div" };
-            if (!options.BlockOwnerInput) overlay.ExcludeFromPointerSelfHit = true;
+            if (!Options.BlockOwnerInput) overlay.ExcludeFromPointerSelfHit = true;
             overlay.LocalStyle.Set(LayoutProperties.Position, PositionMode.Absolute);
             overlay.LocalStyle.Set(LayoutProperties.Top, LayoutInset.Pixels(0));
             overlay.LocalStyle.Set(LayoutProperties.Left, LayoutInset.Pixels(0));
@@ -46,25 +44,25 @@ public sealed partial class UiWindow
             overlay.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Percentage(100));
             overlay.LocalStyle.Set(LayoutProperties.ZIndex, 100000);
             overlay.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
-            scroller = new UiElement { Tag = "div" };
-            if (!options.BlockOwnerInput) scroller.ExcludeFromPointerSelfHit = true;
-            scroller.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
-            scroller.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(viewportHeight));
-            scroller.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
-            content = new UiElement { Tag = "div" };
-            if (!options.BlockOwnerInput) content.ExcludeFromPointerSelfHit = true;
-            content.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
-            card = new UiElement { Tag = "div" };
-            card.AddClass("gubb-surface");
-            card.AddClass("gubb-prompt");
-            card.InstallFrameworkStyleDefaults(
+            Scroller = new UiElement { Tag = "div" };
+            if (!Options.BlockOwnerInput) Scroller.ExcludeFromPointerSelfHit = true;
+            Scroller.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            Scroller.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(viewportHeight));
+            Scroller.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+            Content = new UiElement { Tag = "div" };
+            if (!Options.BlockOwnerInput) Content.ExcludeFromPointerSelfHit = true;
+            Content.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            Card = new UiElement { Tag = "div" };
+            Card.AddClass("gubb-surface");
+            Card.AddClass("gubb-prompt");
+            Card.InstallFrameworkStyleDefaults(
             [FrameworkStyleDefaults.PromptCardMaxWidth, FrameworkStyleDefaults.PromptCardPaddingLeft,
                 FrameworkStyleDefaults.PromptCardPaddingRight, FrameworkStyleDefaults.PromptCardPaddingTop,
                 FrameworkStyleDefaults.PromptCardPaddingBottom], discoverLayoutProperties: true);
-            card.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
-            card.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Percentage(100));
-            card.LocalStyle.Set(LayoutProperties.BoxSizing, LayoutBoxSizing.BorderBox);
-            var message = new Label { Tag = "label", Text = options.Message };
+            Card.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            Card.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Percentage(100));
+            Card.LocalStyle.Set(LayoutProperties.BoxSizing, LayoutBoxSizing.BorderBox);
+            var message = new Label { Tag = "label", Text = Options.Message };
             message.AddClass("gubb-prompt-message");
             message.InstallFrameworkStyleDefaults([FrameworkStyleDefaults.PromptMessageFontSize], discoverLayoutProperties: false);
             message.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
@@ -76,19 +74,19 @@ public sealed partial class UiWindow
             actionRow.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
             actionRow.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Row);
             actionRow.LocalStyle.Set(LayoutProperties.Wrap, FlexWrap.Wrap);
-            buttons = options.Actions.Select(action =>
+            Buttons = Options.Actions.Select(action =>
             {
                 var button = new Button(action.Label) { Tag = "button" };
-                button.OwnerClick += (_, _) => complete(action.Id);
+                button.OwnerClick += (_, _) => CompleteAction(action.Id);
                 return button;
             }).ToArray();
-            foreach (Button button in buttons) actionRow.AddChild(button);
-            card.AddChild(message);
-            card.AddChild(actionRow);
-            content.AddChild(card);
-            scroller.AddChild(content);
-            overlay.AddChild(scroller);
-            return overlay;
+            foreach (Button button in Buttons) actionRow.AddChild(button);
+            Card.AddChild(message);
+            Card.AddChild(actionRow);
+            Content.AddChild(Card);
+            Scroller.AddChild(Content);
+            overlay.AddChild(Scroller);
+            Overlay = overlay;
         }
         internal string SafeActionId => Options.SafeActionId;
         internal int SafeActionIndex
@@ -121,7 +119,148 @@ public sealed partial class UiWindow
             ScrollerHeight = height;
             Scroller.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(height));
         }
+
+        internal void CompleteAction(string id, MenuKeyInput? completionKey = null, bool characterFollows = false) =>
+            Retire(id, restoreFocus: true, completionKey, characterFollows);
+
+        internal bool IsCurrent(ControlCoordinator coordinator) =>
+            !Retiring && IsActive(coordinator);
+
+        private bool IsActive(ControlCoordinator coordinator) =>
+            _owner._state == UiWindowState.Open && !_owner._context.IsRetained &&
+            ReferenceEquals(_owner._prompt, this) && ReferenceEquals(coordinator, _owner._coordinator);
+
+        internal void Retire(string? completedAction, bool restoreFocus,
+            MenuKeyInput? completionKey = null, bool characterFollows = false)
+        {
+            UiWindow owner = _owner;
+            if (!ReferenceEquals(owner._prompt, this) || Retiring) return;
+            Retiring = true;
+            Action<string>? continuation = completedAction is null ? null : OnCompleted;
+            OnCompleted = null!;
+            if (completionKey is MenuKeyInput key) owner._promptReleaseDebt.Add(key);
+            if (completionKey == MenuKeyInput.Enter && characterFollows) owner._promptCharacterDebt = true;
+
+            Exception? failure = null;
+            bool IsReservedPrompt() => ReferenceEquals(owner._prompt, this);
+            if (IsReservedPrompt() && owner._coordinator is { HasMouseInteraction: true } activeCoordinator)
+                CapturePromptRetirementFailure(ref failure, () => activeCoordinator.CancelInput());
+
+            ControlCoordinator? focusCoordinator = null;
+            Control? focusBeforeDetach = null;
+            bool focusWasInPrompt = false;
+            if (owner._coordinator is { } activeFocusCoordinator && IsActive(activeFocusCoordinator))
+            {
+                focusCoordinator = activeFocusCoordinator;
+                CapturePromptRetirementFailure(ref failure, () =>
+                {
+                    focusBeforeDetach = activeFocusCoordinator.CaptureKeyboardFocus().Control;
+                    focusWasInPrompt = Buttons.Any(button => ReferenceEquals(button, focusBeforeDetach));
+                });
+            }
+
+            UiElement overlay = Overlay;
+            CapturePromptRetirementFailure(ref failure, () =>
+            {
+                if (!ReferenceEquals(owner._promptPendingCleanup, overlay) && !overlay.IsDisposed &&
+                    ReferenceEquals(overlay.Parent, owner.Content.Root))
+                    owner.Content.Root.RemoveChild(overlay);
+            });
+            CapturePromptRetirementFailure(ref failure, () =>
+            {
+                if (!ReferenceEquals(owner._promptPendingCleanup, overlay) && !overlay.IsDisposed &&
+                    (overlay.Parent is null || ReferenceEquals(overlay.Parent, owner.Content.Root)))
+                    overlay.Dispose();
+            });
+
+            if (restoreFocus && focusCoordinator is not null)
+            {
+                CapturePromptRetirementFailure(ref failure, () =>
+                {
+                    if (!IsActive(focusCoordinator) || owner._context.IsRetained ||
+                        PriorFocus is not { IsDisposed: false } prior || prior.AttachmentVersion != PriorAttachment ||
+                        !(Options.BlockOwnerInput || focusWasInPrompt) || !owner.IsFocusRequestHostEligible(focusCoordinator))
+                        return;
+                    if (IsActive(focusCoordinator) && !_owner._context.IsRetained &&
+                        !prior.IsDisposed && prior.AttachmentVersion == PriorAttachment)
+                        focusCoordinator.TryRestoreKeyboardFocus(prior, PriorAttachment);
+                });
+            }
+
+            if (IsReservedPrompt()) owner._prompt = null;
+            if (owner._state == UiWindowState.Open && !owner._context.IsRetained)
+                CapturePromptRetirementFailure(ref failure, () => owner._native?.Invalidate());
+            if (continuation is not null && owner._state == UiWindowState.Open && !owner._context.IsRetained)
+                owner.InvokePromptContinuation(continuation, completedAction!);
+            if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
+        }
+
+        private void CapturePromptRetirementFailure(ref Exception? failure, Action operation)
+        {
+            try { operation(); }
+            catch (Exception error)
+            {
+                failure = failure is null || ReferenceEquals(failure, error)
+                    ? error : new AggregateException(failure, error);
+            }
+        }
+
+        internal bool HandleKey(MenuKeyInput key, bool repeat, UiKeyModifiers modifiers, bool characterFollows)
+        {
+            UiWindow owner = _owner;
+            if (owner._coordinator is not { } coordinator) return false;
+            if (!Options.BlockOwnerInput)
+            {
+                Control? focus = coordinator.CaptureKeyboardFocus().Control;
+                string? focusedAction = ActionIdFor(focus);
+                if (focusedAction is null || repeat || modifiers != UiKeyModifiers.None) return false;
+                if (key == MenuKeyInput.Enter) { CompleteAction(focusedAction, key, characterFollows); return true; }
+                if (key == MenuKeyInput.Escape) { CompleteAction(SafeActionId, key, characterFollows); return true; }
+                return false;
+            }
+            if (key is MenuKeyInput.Enter or MenuKeyInput.Escape) owner._promptReleaseDebt.Add(key);
+            if (key == MenuKeyInput.Escape)
+            {
+                if (!repeat && modifiers == UiKeyModifiers.None) CompleteAction(SafeActionId, key, characterFollows);
+                return true;
+            }
+            if (key == MenuKeyInput.Tab)
+            {
+                if (repeat || modifiers is not (UiKeyModifiers.None or UiKeyModifiers.Shift)) return true;
+                Control? focus = coordinator.CaptureKeyboardFocus().Control;
+                foreach (Button candidate in TabCandidates(focus, modifiers == UiKeyModifiers.Shift))
+                {
+                    if (!IsCurrent(coordinator)) return true;
+                    if (coordinator.SetKeyboardTarget(candidate)) break;
+                    if (!IsCurrent(coordinator)) return true;
+                }
+                return true;
+            }
+            if (key == MenuKeyInput.Enter)
+            {
+                if (repeat || modifiers != UiKeyModifiers.None) return true;
+                Control? focus = coordinator.CaptureKeyboardFocus().Control;
+                string? focusedAction = ActionIdFor(focus);
+                if (focusedAction is not null) CompleteAction(focusedAction, key, characterFollows);
+                return true;
+            }
+            return true;
+        }
+
+        internal bool TryGetActionButton(string exactActionId, out Button? button)
+        {
+            for (int index = 0; index < Options.Actions.Count; index++)
+                if (Options.Actions[index].Id == exactActionId)
+                {
+                    button = Buttons[index];
+                    return true;
+                }
+            button = null;
+            return false;
+        }
     }
+
+    internal PromptRequest? CurrentPromptForTesting => _prompt;
 
     /// <summary>Shows a prompt in this window and reports the selected action ID once its UI has retired.</summary>
     public UiPromptStartResult TryShowPrompt(UiPromptOptions options, Action<string> onCompleted)
@@ -146,36 +285,36 @@ public sealed partial class UiWindow
         using var operation = EnterOperation();
         ControlCoordinator coordinator = _coordinator;
         var prior = coordinator.CaptureKeyboardFocus();
-        var overlay = PromptRequest.CreateOverlay(options, _geometry.Public.ContentBounds.Height,
-            id => CompletePromptAction(id), out UiElement scroller, out UiElement content, out UiElement card,
-            out Button[] buttons);
         long identity = unchecked(++_promptIdentity);
-        var request = new PromptRequest(options, onCompleted, overlay, scroller, content, card, buttons,
+        var request = new PromptRequest(this, options, onCompleted,
             prior.Control, prior.AttachmentVersion, _geometry.Public.ContentBounds.Height, identity, testingKind);
+        request.CreateOverlay(_geometry.Public.ContentBounds.Height);
+        Button[] buttons = request.Buttons;
+        UiElement overlay = request.Overlay;
         _prompt = request;
         try
         {
             if (options.BlockOwnerInput) coordinator.InvalidatePendingEditorClipboardRead();
             RetireToolTipForInput();
-            if (!IsCurrentPrompt(request, identity, coordinator)) return UiPromptStartResult.Unavailable;
+            if (!request.IsCurrent(coordinator)) return UiPromptStartResult.Unavailable;
             if (options.BlockOwnerInput)
             {
                 CancelMenuInput(restoreFocus: false);
-                if (!IsCurrentPrompt(request, identity, coordinator)) return UiPromptStartResult.Unavailable;
+                if (!request.IsCurrent(coordinator)) return UiPromptStartResult.Unavailable;
                 coordinator.CancelInput();
-                if (!IsCurrentPrompt(request, identity, coordinator)) return UiPromptStartResult.Unavailable;
+                if (!request.IsCurrent(coordinator)) return UiPromptStartResult.Unavailable;
                 _dragDrop.Cancel(DragCompletionReason.CompetingInput);
-                if (!IsCurrentPrompt(request, identity, coordinator))
+                if (!request.IsCurrent(coordinator))
                 {
-                    RetirePrompt(request, identity, completedAction: null, restoreFocus: false);
+                    request.Retire(completedAction: null, restoreFocus: false);
                     return UiPromptStartResult.Unavailable;
                 }
             }
             Content.Root.AddChild(overlay);
-            if (!IsCurrentPrompt(request, identity, coordinator) || _geometry is null ||
+            if (!request.IsCurrent(coordinator) || _geometry is null ||
                 buttons.Any(button => button.IsDisposed || !button.IsAttached))
             {
-                RetirePrompt(request, identity, completedAction: null, restoreFocus: false);
+                request.Retire(completedAction: null, restoreFocus: false);
                 return UiPromptStartResult.Unavailable;
             }
             if (options.BlockOwnerInput)
@@ -184,17 +323,17 @@ public sealed partial class UiWindow
                 int safeIndex = request.SafeActionIndex;
                 if (!coordinator.SetKeyboardTarget(buttons[safeIndex]))
                 {
-                    RetirePrompt(request, identity, completedAction: null, restoreFocus: false);
+                    request.Retire(completedAction: null, restoreFocus: false);
                     return UiPromptStartResult.Unavailable;
                 }
-                if (!IsCurrentPrompt(request, identity, coordinator)) return UiPromptStartResult.Unavailable;
+                if (!request.IsCurrent(coordinator)) return UiPromptStartResult.Unavailable;
             }
             _native?.Invalidate();
             return UiPromptStartResult.Started;
         }
         catch
         {
-            if (ReferenceEquals(_prompt, request)) RetirePrompt(request, identity, completedAction: null, restoreFocus: false);
+            if (ReferenceEquals(_prompt, request)) request.Retire(completedAction: null, restoreFocus: false);
             throw;
         }
     }
@@ -207,14 +346,13 @@ public sealed partial class UiWindow
         identity = null;
         PromptRequest? prompt = _prompt;
         if (_state != UiWindowState.Open || prompt is null || prompt.Retiring ||
-            prompt.TestingKind != "file-picker-overwrite" || prompt.Identity != _promptIdentity ||
+            prompt.TestingKind != "file-picker-overwrite" ||
             !prompt.Options.BlockOwnerInput || prompt.Options.Actions.Count != 2 || prompt.Options.SafeActionId != "cancel" ||
             !prompt.Options.Actions.Any(action => action.Id == "cancel" && action.Label == "Cancel") ||
             !prompt.Options.Actions.Any(action => action.Id == "replace" && action.Label == "Replace") ||
             Owner?._filePickerRequest is not { Started: true, IsTerminal: false, Options.Mode: UiFilePickerMode.SaveAs,
                 Child: { } pickerChild, Browser: { } browser } request ||
-            !ReferenceEquals(pickerChild, this) || !browser.IsCurrentFor(this) ||
-            !ReferenceEquals(request.ChildNativeWindow, _native) || _coordinator is null)
+            !ReferenceEquals(pickerChild, this) || !browser.IsCurrentFor(this) || _coordinator is null)
             return false;
 
         int actionIndex = -1;
@@ -250,7 +388,7 @@ public sealed partial class UiWindow
             return new("not-ready");
         if (_state != UiWindowState.Open || prompt is null || prompt.Retiring ||
             prompt.TestingKind is not null || !prompt.Options.BlockOwnerInput ||
-            prompt.Identity != _promptIdentity || _coordinator is null || _geometry is null)
+            _coordinator is null || _geometry is null)
             return new("stale", Detail: "There is no current blocking in-client prompt.");
 
         int actionIndex = -1;
@@ -280,99 +418,12 @@ public sealed partial class UiWindow
     internal bool IsCurrentTestingPromptAction(Control? control, string? expectedIdentity)
     {
         if (control is not Button button || expectedIdentity is null || _prompt is not { } prompt ||
-            prompt.TestingKind is not null || !prompt.Options.BlockOwnerInput || prompt.Retiring ||
-            prompt.Identity != _promptIdentity) return false;
+            prompt.TestingKind is not null || !prompt.Options.BlockOwnerInput || prompt.Retiring) return false;
         int index = Array.IndexOf(prompt.Buttons, button);
         if (index < 0 || index >= prompt.Options.Actions.Count) return false;
         UiPromptAction action = prompt.Options.Actions[index];
         TestingDialogPartLookup current = ResolveTestingPromptAction(action.Id, action.Label, expectedIdentity);
         return current.Status == "ok" && ReferenceEquals(current.Control, button);
-    }
-
-    private bool IsCurrentPrompt(PromptRequest request, long identity, ControlCoordinator coordinator) =>
-        _state == UiWindowState.Open && !_context.IsRetained && identity == _promptIdentity &&
-        ReferenceEquals(_prompt, request) && ReferenceEquals(coordinator, _coordinator);
-
-    private void CompletePromptAction(string id, MenuKeyInput? completionKey = null, bool characterFollows = false)
-    {
-        PromptRequest? request = _prompt;
-        if (request is null) return;
-        RetirePrompt(request, _promptIdentity, id, restoreFocus: true, completionKey, characterFollows);
-    }
-
-    private void RetirePrompt(PromptRequest request, long identity, string? completedAction, bool restoreFocus,
-        MenuKeyInput? completionKey = null, bool characterFollows = false)
-    {
-        if (!ReferenceEquals(_prompt, request) || identity != _promptIdentity || request.Retiring) return;
-        request.Retiring = true;
-        Action<string>? continuation = completedAction is null ? null : request.OnCompleted;
-        request.OnCompleted = null!;
-        if (completionKey is MenuKeyInput key) _promptReleaseDebt.Add(key);
-        if (completionKey == MenuKeyInput.Enter && characterFollows) _promptCharacterDebt = true;
-
-        Exception? failure = null;
-        bool IsReservedPrompt() => ReferenceEquals(_prompt, request) && identity == _promptIdentity;
-        if (IsReservedPrompt() && _coordinator is { HasMouseInteraction: true } activeCoordinator)
-            CapturePromptRetirementFailure(ref failure, () => activeCoordinator.CancelInput());
-
-        ControlCoordinator? focusCoordinator = null;
-        Control? focusBeforeDetach = null;
-        bool focusWasInPrompt = false;
-        if (_coordinator is { } activeFocusCoordinator && IsCurrentPrompt(request, identity, activeFocusCoordinator))
-        {
-            focusCoordinator = activeFocusCoordinator;
-            CapturePromptRetirementFailure(ref failure, () =>
-            {
-                focusBeforeDetach = activeFocusCoordinator.CaptureKeyboardFocus().Control;
-                focusWasInPrompt = request.Buttons.Any(button => ReferenceEquals(button, focusBeforeDetach));
-            });
-        }
-
-        UiElement overlay = request.Overlay;
-        CapturePromptRetirementFailure(ref failure, () =>
-        {
-            if (!ReferenceEquals(_promptPendingCleanup, overlay) && !overlay.IsDisposed &&
-                ReferenceEquals(overlay.Parent, Content.Root))
-                Content.Root.RemoveChild(overlay);
-        });
-        CapturePromptRetirementFailure(ref failure, () =>
-        {
-            if (!ReferenceEquals(_promptPendingCleanup, overlay) && !overlay.IsDisposed &&
-                (overlay.Parent is null || ReferenceEquals(overlay.Parent, Content.Root)))
-                overlay.Dispose();
-        });
-
-        if (restoreFocus && focusCoordinator is not null)
-        {
-            CapturePromptRetirementFailure(ref failure, () =>
-            {
-                if (!IsCurrentPrompt(request, identity, focusCoordinator) || _context.IsRetained ||
-                    request.PriorFocus is not { IsDisposed: false } prior || prior.AttachmentVersion != request.PriorAttachment ||
-                    !(request.Options.BlockOwnerInput || focusWasInPrompt) || !IsFocusRequestHostEligible(focusCoordinator))
-                    return;
-                if (IsCurrentPrompt(request, identity, focusCoordinator) && !_context.IsRetained &&
-                    !prior.IsDisposed && prior.AttachmentVersion == request.PriorAttachment)
-                    focusCoordinator.TryRestoreKeyboardFocus(prior, request.PriorAttachment);
-            });
-        }
-
-        if (IsReservedPrompt()) _prompt = null;
-        if (_state == UiWindowState.Open && !_context.IsRetained)
-            CapturePromptRetirementFailure(ref failure, () => _native?.Invalidate());
-        if (continuation is not null && _state == UiWindowState.Open && !_context.IsRetained)
-            InvokePromptContinuation(continuation, completedAction!);
-        if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
-    }
-
-    private static void CapturePromptRetirementFailure(ref Exception? failure, Action operation)
-    {
-        try { operation(); }
-        catch (Exception error)
-        {
-            failure = failure is null || ReferenceEquals(failure, error)
-                ? error
-                : new AggregateException(failure, error);
-        }
     }
 
     private void InvokePromptContinuation(Action<string> continuation, string actionId)
@@ -385,43 +436,7 @@ public sealed partial class UiWindow
     {
         if (_promptReleaseDebt.Contains(key)) return true;
         PromptRequest? request = _prompt;
-        if (request is null || _state != UiWindowState.Open || _coordinator is not { } coordinator) return false;
-        if (!request.Options.BlockOwnerInput)
-        {
-            Control? focus = coordinator.CaptureKeyboardFocus().Control;
-            string? focusedAction = request.ActionIdFor(focus);
-            if (focusedAction is null || repeat || modifiers != UiKeyModifiers.None) return false;
-            if (key == MenuKeyInput.Enter) { CompletePromptAction(focusedAction, key, characterFollows); return true; }
-            if (key == MenuKeyInput.Escape) { CompletePromptAction(request.SafeActionId, key, characterFollows); return true; }
-            return false;
-        }
-        if (key is MenuKeyInput.Enter or MenuKeyInput.Escape) _promptReleaseDebt.Add(key);
-        if (key == MenuKeyInput.Escape)
-        {
-            if (!repeat && modifiers == UiKeyModifiers.None) CompletePromptAction(request.SafeActionId, key, characterFollows);
-            return true;
-        }
-        if (key == MenuKeyInput.Tab)
-        {
-            if (repeat || modifiers is not (UiKeyModifiers.None or UiKeyModifiers.Shift)) return true;
-            Control? focus = coordinator.CaptureKeyboardFocus().Control;
-            foreach (Button candidate in request.TabCandidates(focus, modifiers == UiKeyModifiers.Shift))
-            {
-                if (!IsCurrentPrompt(request, request.Identity, coordinator)) return true;
-                if (coordinator.SetKeyboardTarget(candidate)) break;
-                if (!IsCurrentPrompt(request, request.Identity, coordinator)) return true;
-            }
-            return true;
-        }
-        if (key == MenuKeyInput.Enter)
-        {
-            if (repeat || modifiers != UiKeyModifiers.None) return true;
-            Control? focus = coordinator.CaptureKeyboardFocus().Control;
-            string? focusedAction = request.ActionIdFor(focus);
-            if (focusedAction is not null) CompletePromptAction(focusedAction, key, characterFollows);
-            return true;
-        }
-        return true;
+        return request is not null && _state == UiWindowState.Open && request.HandleKey(key, repeat, modifiers, characterFollows);
     }
 
     internal bool IsPromptInputBlocked => _prompt?.Options.BlockOwnerInput == true;
@@ -429,13 +444,13 @@ public sealed partial class UiWindow
     private bool IsCurrentBlockingPromptAction(Button button) =>
         _state == UiWindowState.Open && !_context.IsRetained &&
         _prompt is { Options.BlockOwnerInput: true, Retiring: false } request &&
-        request.Identity == _promptIdentity && request.Buttons.Any(candidate => ReferenceEquals(candidate, button));
+        request.Buttons.Any(candidate => ReferenceEquals(candidate, button));
 
     internal bool IsCurrentPromptMousePress(ControlCoordinator coordinator,
         ControlCoordinator.MenuInputState input)
     {
         PromptRequest? request = _prompt;
-        if (request is null || request.Retiring || !IsCurrentPrompt(request, request.Identity, coordinator) ||
+        if (request is null || request.Retiring || !request.IsCurrent(coordinator) ||
             !coordinator.IsMenuInputStateCurrent(input) ||
             input.InputOwnerValue != (int)ControlCoordinator.InputOwner.Mouse ||
             input.ActiveControl is not Button button || input.ActiveAttachment != button.AttachmentVersion ||
@@ -555,7 +570,6 @@ public sealed partial class UiWindow
         request.OnCompleted = null!;
         _prompt = null;
         _promptPendingCleanup = request.Overlay;
-        unchecked { _promptIdentity++; }
         _promptReleaseDebt.Clear();
         _promptPointerReleaseDebt.Clear();
         _promptActionPointerReleaseDebt.Clear();

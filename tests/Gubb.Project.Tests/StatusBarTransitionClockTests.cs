@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using Gubb.Assets;
 using Gubb.Controls;
+using Gubb.Designer;
 using Gubb.Drawing;
 using Gubb.Hosting;
 using Gubb.Layout;
@@ -983,7 +984,7 @@ public sealed class StatusBarTransitionClockTests
     {
         var native = new FakeIconNativeWindow();
         using var fixture = new ManagedWindowFixture(nativeWindow: native, supportsRasterImages: true);
-        UiWindow.DesignerFileIconAttachment icons = fixture.Window.AttachDesignerFileIcons();
+        var icons = new DesignerFileIconAttachment(fixture.Window);
         int oldCalls = 0, currentCalls = 0, lateCalls = 0;
         IconImage? currentImage = null;
 

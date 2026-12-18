@@ -6,8 +6,6 @@ namespace Gubb.Hosting;
 public sealed partial class UiWindow
 {
     private readonly Dictionary<(int Number, UiKeyModifiers Modifiers), FunctionKeyRegistration> _functionKeys = [];
-    private Func<bool, UiKeyModifiers, bool, bool>? _pickerHistoryHandler;
-    private Func<char, UiKeyModifiers, bool, bool>? _pickerEditShortcutHandler;
     internal bool HasCharacterShortcuts => _functionKeys.Keys.Any(key => (key.Number is >= '!' and <= '~') && key.Modifiers == UiKeyModifiers.None);
     internal bool HasCharacterShortcut(char character) => character is >= '!' and <= '~' &&
         _functionKeys.TryGetValue((character, UiKeyModifiers.None), out FunctionKeyRegistration? registration) && registration.Action is not null;
@@ -37,40 +35,18 @@ public sealed partial class UiWindow
             (!facts.NativeInputBlocked || completingPrimaryPointerRelease);
     }
 
-    internal void BindPickerEditShortcutHandler(Func<char, UiKeyModifiers, bool, bool> handler)
-    {
-        ArgumentNullException.ThrowIfNull(handler);
-        _pickerEditShortcutHandler = handler;
-    }
-
-    internal void ClearPickerEditShortcutHandler(Func<char, UiKeyModifiers, bool, bool> handler)
-    {
-        if (ReferenceEquals(_pickerEditShortcutHandler, handler)) _pickerEditShortcutHandler = null;
-    }
-
     internal bool PickerEditShortcutPressed(char letter, UiKeyModifiers modifiers, bool repeat)
     {
-        if (_pickerEditShortcutHandler is not { } handler || !CanDispatchPickerShortcut()) return false;
+        if (_attachedFilePickerBrowser is not { } browser || !CanDispatchPickerShortcut()) return false;
         using var operation = EnterOperation();
-        return handler(letter, modifiers, repeat);
-    }
-
-    internal void BindPickerHistoryHandler(Func<bool, UiKeyModifiers, bool, bool> handler)
-    {
-        ArgumentNullException.ThrowIfNull(handler);
-        _pickerHistoryHandler = handler;
-    }
-
-    internal void ClearPickerHistoryHandler(Func<bool, UiKeyModifiers, bool, bool> handler)
-    {
-        if (ReferenceEquals(_pickerHistoryHandler, handler)) _pickerHistoryHandler = null;
+        return browser.DispatchEditShortcut(letter, modifiers, repeat);
     }
 
     internal bool PickerHistoryKeyPressed(bool repeat, UiKeyModifiers modifiers, bool backward)
     {
-        if (_pickerHistoryHandler is not { } handler || !CanDispatchPickerShortcut()) return false;
+        if (_attachedFilePickerBrowser is not { } browser || !CanDispatchPickerShortcut()) return false;
         using var operation = EnterOperation();
-        return handler(backward, modifiers, repeat);
+        return browser.DispatchHistoryShortcut(backward, modifiers, repeat);
     }
 
     private bool CanDispatchPickerShortcut()
