@@ -278,6 +278,74 @@ public sealed class FrameGradientClipTests
             (operation.GetType(), operation.Bounds, operation.Clip, operation.RoundedClip);
     }
 
+    [Test]
+    public void FrameBorderColourUsesCurrentColorAndKeepsAnExplicitEdgeColour()
+    {
+        const double width = 420, height = 260, frameBorder = 4, titleHeight = 32;
+        var parentColour = new RgbColor(0x35, 0x79, 0xb1);
+        var explicitColour = new RgbColor(0xc4, 0x52, 0x38);
+        StyleSheet currentColour = Compile("""
+            .gubb-frame {
+              color: #3579b1;
+              border-bottom: 4px solid currentColor;
+            }
+            """);
+        StyleSheet explicitOverride = Compile("""
+            .gubb-frame {
+              color: #3579b1;
+              border-bottom: 4px solid #c45238;
+            }
+            """);
+        StyleSheet omittedColour = Compile("""
+            .gubb-frame {
+              color: #3579b1;
+              border-bottom: 4px solid;
+            }
+            """);
+
+        (FrameThemePalette Palette, VulkanDrawOperation[] Operations) Draw(StyleSheet sheet)
+        {
+            FrameThemePalette palette;
+            using (var sampler = new FrameThemeSampler())
+                palette = sampler.Sample([sheet], UiNativeTargetKind.Win32, true, 0, 0, width, height);
+            var frame = new UiFrameSnapshot(UiNativeTargetKind.Win32, "border colour", true, false,
+                0, 0, frameBorder, titleHeight, palette, UiFrameCaptionPolicy.Standard,
+                CaptionLayout: CaptionLayout.Ordinary);
+            var geometry = new UiGeometrySnapshot(new WindowGeometry(
+                new LogicalBounds(0, titleHeight, width - 2 * frameBorder, height - titleHeight - frameBorder), 1),
+                (uint)width, (uint)height, Frame: frame);
+            using var drawing = new VulkanDrawingContext(1, 0, 0, new LogicalBounds(0, 0, width, height));
+            UiFrameDrawing.DrawFrame(drawing, geometry, frame);
+            return (palette, drawing.Operations.ToArray());
+        }
+
+        (FrameThemePalette inheritedPalette, VulkanDrawOperation[] inheritedOperations) = Draw(currentColour);
+        (FrameThemePalette explicitPalette, VulkanDrawOperation[] explicitOperations) = Draw(explicitOverride);
+        (FrameThemePalette omittedPalette, VulkanDrawOperation[] omittedOperations) = Draw(omittedColour);
+
+        Assert.That(inheritedPalette.Border?.Bottom, Is.EqualTo(new FrameThemeEdge(parentColour, 4)));
+        Assert.That(explicitPalette.Border?.Bottom, Is.EqualTo(new FrameThemeEdge(explicitColour, 4)));
+        Assert.That(inheritedPalette.Border?.Top, Is.Not.Null,
+            "The normal Win32 frame fallback keeps its top edge while the authored bottom edge is resolved separately.");
+
+        VulkanFill[] inheritedBottom = inheritedOperations.OfType<VulkanFill>().Where(fill => Matches(fill, parentColour) &&
+            fill.Area.Y >= (height - frameBorder)).ToArray();
+        VulkanFill[] explicitBottom = explicitOperations.OfType<VulkanFill>().Where(fill => Matches(fill, explicitColour) &&
+            fill.Area.Y >= (height - frameBorder)).ToArray();
+        var expectedBottom = new PixelBounds(0, (float)(height - frameBorder), (float)width, (float)frameBorder);
+        Assert.That(inheritedBottom, Is.Not.Empty, "currentColor must reach the bottom frame edge.");
+        Assert.That(explicitBottom, Is.Not.Empty, "An authored edge colour must reach the bottom frame edge.");
+        Assert.That(inheritedBottom.All(fill => fill.Area.Y >= expectedBottom.Y && fill.Area.Y + fill.Area.Height <= expectedBottom.Y + expectedBottom.Height), Is.True);
+        Assert.That(explicitBottom.All(fill => fill.Area.Y >= expectedBottom.Y && fill.Area.Y + fill.Area.Height <= expectedBottom.Y + expectedBottom.Height), Is.True);
+        Assert.That(inheritedOperations.OfType<VulkanFill>().Any(fill => Matches(fill, explicitColour)), Is.False);
+        Assert.That(explicitOperations.OfType<VulkanFill>().Any(fill => Matches(fill, parentColour) &&
+            fill.Area.Y >= (height - frameBorder)), Is.False);
+        Assert.That(omittedPalette.Border?.Bottom, Is.EqualTo(new FrameThemeEdge(parentColour, 4)));
+        Assert.That(omittedOperations.OfType<VulkanFill>().Any(fill => Matches(fill, parentColour) &&
+            fill.Area.Y >= (height - frameBorder)), Is.True,
+            "An omitted edge colour must keep the currentColor bottom border in the actual frame draw.");
+    }
+
     private static StyleSheet Compile(string css)
     {
         CompiledUiDescription compiled = HtmlUiCompiler.Compile($"<style>{css}</style><div></div>", "frame-gradient.html");
