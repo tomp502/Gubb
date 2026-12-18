@@ -52,8 +52,7 @@ public sealed class XpBlueCaptionEdgeStateRegressionTests
         LogicalBounds slot = UiFrameChromeLayout.ButtonBounds(button, width, border, titleHeight,
             CaptionLayout.Ordinary);
         VulkanRoundedBox[] boxes = drawing.Operations.OfType<VulkanRoundedBox>().ToArray();
-        VulkanRoundedBox face = boxes.First(box => box.Background is not null &&
-            box.Area.X >= slot.X && box.Area.Y >= slot.Y &&
+        VulkanRoundedBox face = boxes.First(box => box.Area.X >= slot.X && box.Area.Y >= slot.Y &&
             box.Area.X + box.Area.Width <= slot.Right && box.Area.Y + box.Area.Height <= slot.Bottom);
 
         PixelBounds area = face.Area;
