@@ -5,6 +5,8 @@
 ### Performance
 
 - In the Live Dashboard benchmark on Windows with Vulkan, the 95th-percentile gap between successful draws during the price burst fell from 40 to 28 ms. Estimated allocation was 260 MiB/s, compared with 463 MiB/s originally and 42 MiB/s after the initial changes. [See the measured settings and results](https://tomp502.github.io/Gubb/dashboard-benchmark.html).
+- Fixed-height Labels can repaint locally when replacement text measures the same width, even when the background changes.
+- Gubb skips fully clipped drawings during capture, reuses captured drawing lists and avoids a second Win32 paint when the current frame covers the change. Vulkan collects glyph requirements in one pass.
 
 ### Drawing and animation
 
@@ -14,12 +16,12 @@
 
 ### Styling and controls
 
-- Assigning the current `NumericUpDown.Value` or `TimePicker.SelectedTime` leaves unfinished field text and Undo history alone. A different value still replaces the draft; changing a numeric range preserves the draft unless it clamps the committed value.
+- Assigning the current `NumericUpDown.Value` or `TimePicker.SelectedTime` leaves unfinished field text and Undo history alone. A different value replaces the draft. Changing a numeric range preserves the draft unless it clamps the committed value. Masked DatePicker drafts survive format and range changes while the selected date remains valid.
 - If the control under the pointer cannot scroll any further, the mouse wheel now scrolls the nearest parent that can. A covered pane stays put.
 - GDI now measures and draws text with the same fallback font when an app requests only `JetBrains Mono` and it is missing.
 - `Button` and `ToggleButton` now measure and draw the first line of a caption consistently on GDI and Vulkan. Tabs and form feeds display as spaces. The stored caption is unchanged.
 - A control directly under the form root can use `display: inherit` to take the root's display value.
-- Controls in a `display: none` branch keep their values while Gubb skips work on hidden descendants.
+- Controls in a `display: none` branch keep their values while Gubb skips work on hidden descendants and stops hidden style transitions.
 - TextEditor hides the caret when it moves outside the visible text as you scroll sideways.
 - DataGrid does less preparation while scrolling or moving between cells, including when keyboard focus stays on the grid.
 - Gubb ignores temporary size reports while a Windows window is minimised.
@@ -29,13 +31,21 @@
 - If a later compiled-loading step fails after a factory control is accepted, Gubb disposes the prepared controls it still owns, including detached owned parts, while controls moved under another owner survive.
 - Compiled DatePicker and TimePicker factories must return the requested masked or standard input mode. An HTML input without a type now compiles as a TextBox.
 - A scroll pane with flex: 1 in a definite-height column can use its allocated space even when its percentage basis is zero.
-- CSS background and border shorthands reset their previous declarations. Individual border sides keep their colours, and an explicitly inherited or unset ProgressBar fill colour suppresses the supplied theme gradient.
-- Mixed CheckBox values refresh through bindings. DataGrid keeps keyboard navigation when a selection callback updates another cell and preserves a new editor draft through its first layout.
-- Shared Undo history survives closing an editor, and Undo and Redo reach the focused ComboBox editor while its suggestions are open.
+- CSS `inset` accepts one to four offsets, `background` accepts `none` and a supported vertical `linear-gradient()`, and border shorthands use `currentColor` when the colour is omitted. More supported properties accept `initial`, `inherit` and `unset`.
+- Mixed CheckBoxes match `:indeterminate` as well as `:checked`. Repeating `true` through a Boolean binding preserves a mixed CheckBox, and an explicit `CheckState` can select the requested state.
+- Dropdowns and context menus honour different padding on each edge. Rounded borders keep individual edge colours, and the selected tab joins its page beneath the visible header. An explicitly inherited or unset ProgressBar fill colour suppresses the supplied theme gradient.
+- DataGrid keeps keyboard navigation when a selection callback updates another cell and preserves a new editor draft through its first layout.
+- Typing, Undo and Redo reach the focused ComboBox editor while suggestions are open. Wayland repeats held movement keys in ordinary text editors, and opening a Windows dropdown through accessibility leaves the next physical Space press available.
+- A FileBrowser row gets one chance to handle Enter before the form default, and a list gets one chance to handle Ctrl+A. Escape cancels an active tab drag. Exposed controls can receive hover and wheel input alongside a non-blocking prompt.
+- Shared Undo history survives closing an editor.
 
 ### Designer and samples
 
-- If Designer cannot compile an opened HTML file at startup, the source editor remains available for correction and Save still checks for external file changes. Saved edits can be reopened, and linked partial Apply updates the selected partial.
+- If Designer cannot compile an opened HTML file at startup, the source editor remains available for correction and Save still checks for external file changes.
+- Designer Inspector edits can change linked form field values and headings. Saving and reopening preserves switch and mixed CheckBoxes, ComboBox suggestions and options. Stale Inspector edits require a preview refresh.
+- Edit and save a shared HTML partial from its containing form in Designer. Applying the containing form refreshes every placement of the partial.
+- Project Workbench resets Undo when switching files, even when the text is identical.
+- Project binding preflight identifies the `BindingClass` form item that needs attention, and unsupported CSS at-rule diagnostics name the actual rule.
 - The Shipping/Billing sample uses replaceable bindings, default and cancel keys and Replace order in package mode with Gubb 0.8.1.
 
 ## 0.8.1 — 2026-12-16
