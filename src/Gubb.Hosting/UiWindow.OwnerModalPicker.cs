@@ -28,8 +28,9 @@ public sealed partial class UiWindow
         internal bool Started { get; set; }
     }
     internal bool IsOwnerModalInputBlocked => _ownerModalReservation is not null;
-    internal bool IsNativePickerAdmissionBlocked => _ownerModalReservation is not null || _prompt is not null ||
-        _filePickerRequest is not null || _nativeClosing is not null || _interactionsStopped;
+    internal bool IsOwnerModalAdmissionBlocked => _ownerModalReservation is not null || _nativeClosing is not null;
+    internal bool IsNativePickerAdmissionBlocked => IsOwnerModalAdmissionBlocked || _prompt is not null ||
+        _filePickerRequest is not null || _interactionsStopped;
     internal bool IsOwnerModalChild => Owner?._ownerModalReservation is { } reservation && ReferenceEquals(reservation.Child, this);
 
     internal void ValidateOwnerModalFrame(UiFrameMode requestedFrame)
@@ -95,7 +96,7 @@ public sealed partial class UiWindow
         ArgumentNullException.ThrowIfNull(setEnabled);
         VerifyOpen();
         if (_context.IsRetained || _context.FormOpeningCancelled || _geometry is null ||
-            _coordinator is null || _interactionsStopped || IsNativePickerAdmissionBlocked)
+            _coordinator is null || IsNativePickerAdmissionBlocked)
             throw new InvalidOperationException("A native modal operation cannot start while the owner is unavailable or another input operation is active.");
 
         ControlCoordinator coordinator = _coordinator;
@@ -205,7 +206,7 @@ public sealed partial class UiWindow
         CancelMiddleClickGesture();
         if (options.Owner is not null && !ReferenceEquals(options.Owner, this))
             throw new ArgumentException("The owner-modal child must be owned by this window.", nameof(options));
-        if (_ownerModalReservation is not null) return null;
+        if (IsOwnerModalAdmissionBlocked) return null;
         ValidateOwnerModalFrame(options.Frame);
         using var operation = EnterOperation();
         VerifyOpen();
@@ -308,8 +309,6 @@ public sealed partial class UiWindow
         if (revision != OwnerModalInputRevision || _ownerModalReservation is not null || _state != UiWindowState.Open ||
             _context.IsRetained || !ReferenceEquals(_coordinator, coordinator) || !IsFocusRequestHostEligible(coordinator)) return;
         bool keepCurrentFocus = preserveCurrentFocus && HasDifferentEligibleFocus(coordinator, prior, attachment);
-        if (revision != OwnerModalInputRevision || _ownerModalReservation is not null || _state != UiWindowState.Open ||
-            _context.IsRetained || !ReferenceEquals(_coordinator, coordinator) || !IsFocusRequestHostEligible(coordinator)) return;
         ClearPendingOwnerModalFocus();
         if (!keepCurrentFocus && prior is not null && !prior.IsDisposed && prior.IsAttached && prior.AttachmentVersion == attachment)
             Invoke(() => coordinator.TryRestoreKeyboardFocus(prior, attachment, () => revision == OwnerModalInputRevision &&

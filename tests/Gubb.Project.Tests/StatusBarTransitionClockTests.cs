@@ -1211,6 +1211,39 @@ public sealed class StatusBarTransitionClockTests
     }
 
     [Test]
+    public void File_browser_icon_limit_counts_only_extensions_the_provider_accepts()
+    {
+        string directory = Directory.CreateTempSubdirectory("gubb-file-browser-icon-limit-").FullName;
+        try
+        {
+            for (int index = 0; index < 64; index++)
+            {
+                string unsupportedExtension = "." + new string('x', 65) + index.ToString("D2");
+                File.WriteAllText(Path.Combine(directory, $"a{index:D2}{unsupportedExtension}"), "file");
+            }
+            File.WriteAllText(Path.Combine(directory, "z-valid.txt"), "file");
+
+            var native = new FakeIconNativeWindow();
+            using var fixture = new ManagedWindowFixture(nativeWindow: native, supportsRasterImages: true);
+            var browser = UiFileBrowser.CreateOwnedBrowser();
+            browser.Navigate(directory);
+            fixture.MainTarget.AddChild(browser);
+            fixture.Window.MountFileBrowser(browser);
+
+            Assert.That(SpinWait.SpinUntil(() => native.Posts.HasPending, TimeSpan.FromSeconds(5)), Is.True,
+                "The existing directory worker must publish its listing through the owner queue.");
+            native.DrainPostedCallbacks(fixture.Window);
+
+            Assert.That(native.Session.RequestedExtensions, Is.EqualTo(new[] { ".txt" }),
+                "Unsupported extensions must not use the 64 supported-icon request slots ahead of a valid file.");
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Test]
     public void DesignerFileIconAttachmentReusesPendingExtensionAndIgnoresOldDocumentAndLateResults()
     {
         var native = new FakeIconNativeWindow();
@@ -3544,10 +3577,15 @@ public sealed class StatusBarTransitionClockTests
     private sealed class FakeFileIconSession : IUiNativeFileIconSession
     {
         internal List<Action<DecodedRasterImage?>> FileCallbacks { get; } = [];
+        internal List<string?> RequestedExtensions { get; } = [];
         internal int DisposeCount { get; private set; }
 
         public void RequestFolderIcon(Action<DecodedRasterImage?> completed) { }
-        public void RequestFileIcon(string? extension, Action<DecodedRasterImage?> completed) => FileCallbacks.Add(completed);
+        public void RequestFileIcon(string? extension, Action<DecodedRasterImage?> completed)
+        {
+            RequestedExtensions.Add(extension);
+            FileCallbacks.Add(completed);
+        }
         // Keep handed-off callbacks available after disposal to model late native completion.
         public void Dispose() => DisposeCount++;
         internal void CompleteFile(int index, DecodedRasterImage image) => FileCallbacks[index](image);

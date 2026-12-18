@@ -14,14 +14,14 @@ public sealed partial class UiWindow
         ArgumentNullException.ThrowIfNull(form);
         ArgumentNullException.ThrowIfNull(completed);
         VerifyOpen();
-        if (_ownerModalReservation is not null)
-            throw new InvalidOperationException("An owner-modal child is already open for this window.");
+        if (IsOwnerModalAdmissionBlocked)
+            throw new InvalidOperationException("An owner-modal or native operation is already active for this window.");
         form.ValidateOwnerModalOpen(this);
 
         using var operation = EnterOperation();
         VerifyOpen();
-        if (_ownerModalReservation is not null)
-            throw new InvalidOperationException("An owner-modal child is already open for this window.");
+        if (IsOwnerModalAdmissionBlocked)
+            throw new InvalidOperationException("An owner-modal or native operation is already active for this window.");
         if (_context.IsRetained || _geometry is null || _coordinator is null || _interactionsStopped)
             throw new InvalidOperationException("This window cannot open an owner-modal form now.");
 
@@ -42,8 +42,6 @@ public sealed partial class UiWindow
             if (!Current()) throw new InvalidOperationException("The owner changed while opening the modal form.");
             _ownerModalRestoreFocus = focus.Control;
             _ownerModalRestoreAttachment = focus.AttachmentVersion;
-            _ownerModalRestorePending = false;
-            _ownerModalRestorePreserveCurrentFocus = false;
             if (!CancelCompetingInput(coordinator, Current))
                 throw new InvalidOperationException("The owner changed while opening the modal form.");
 
@@ -65,8 +63,6 @@ public sealed partial class UiWindow
                 throw new InvalidOperationException("The owner-modal form did not remain open.");
             }
             reservation.Child = child;
-            _ownerModalRestoreFocus = focus.Control;
-            _ownerModalRestoreAttachment = focus.AttachmentVersion;
             reservation.Started = true;
             started = true;
             return session.Handle;
