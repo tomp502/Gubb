@@ -154,6 +154,9 @@ public class SplitButton : UiElement
     internal override bool IsOwnedButtonSemanticallyActivatable(Button button) =>
         OwnsInputPart(button) && (ReferenceEquals(button, _primary) || _menuRequested is not null);
 
+    internal override bool IsOwnedButtonFormDefaultCandidate(Button button) =>
+        ReferenceEquals(button, _primary);
+
     internal override bool IsOwnedButtonEnabled(Button button) => IsEnabled && OwnsInputPart(button) &&
         (!ReferenceEquals(button, _arrow) || _menuRequested is not null);
 

@@ -1863,7 +1863,7 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                     try { NativeMethods.ReleaseCapture(); }
                     finally { _expectedContentReleaseCaptureChange = false; }
                 }
-                if (releasedOrdinaryContent) _window.OrdinaryWindow?.CompleteDropDownActivation();
+                if (releasedOrdinaryContent) _window.OrdinaryWindow?.CompleteDropDownActivation(pointerReleaseCompleted: true);
                 if (releasedOrdinaryContent) _window.OrdinaryWindow?.CompleteMenuBarInput();
                 return 0;
             }
@@ -2127,6 +2127,13 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                     bool focusedKeyHandled = false;
                     bool priorityCommandHandled = false;
                     (EditorKey Key, Control? Focus, long Attachment, long FocusRevision)? focusedKeyOffer = null;
+                    bool DeclinedFocusOfferIsCurrent()
+                    {
+                        if (focusedKeyOffer is not { } offer || ordinary?.Coordinator is not { } current ||
+                            current.KeyboardFocusRevisionForOwner != offer.FocusRevision ||
+                            !ReferenceEquals(current.FocusedControlForOwner, offer.Focus)) return false;
+                        return offer.Focus is null || current.IsFocusedKeyOfferCurrent(offer.Focus, offer.Attachment, offer.FocusRevision);
+                    }
                     if (ordinary is not null && focusedKey is EditorKey ownerKey)
                     {
                         _window.HandleInput(c =>
@@ -2136,11 +2143,15 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                                 c.KeyboardFocusRevisionForOwner);
                             focusedKeyHandled = c.HandleFocusedKey(ownerKey, repeat, shift, control, alt, super,
                                 control || super, ownerOnly: true);
-                            if (!focusedKeyHandled && ownerKey is (EditorKey.Enter or EditorKey.Escape))
+                            bool originalFocusCurrent = focused is null
+                                ? c.FocusedControlForOwner is null && c.KeyboardFocusRevisionForOwner == focusedKeyOffer.Value.FocusRevision
+                                : c.IsFocusedKeyOfferCurrent(focused, focusedKeyOffer.Value.Attachment, focusedKeyOffer.Value.FocusRevision);
+                            if (!focusedKeyHandled && originalFocusCurrent && ownerKey is (EditorKey.Enter or EditorKey.Escape))
                                 priorityCommandHandled = c.PriorityCommandKeyPressed(ownerKey, repeat, shift, control, alt, super);
                         });
                     }
                     if (focusedKeyHandled || priorityCommandHandled) return 0;
+                    if (focusedKeyOffer is not null && !DeclinedFocusOfferIsCurrent()) return 0;
                     if (wParam == NativeMethods.VkF10 && shift && !control && !alt && !super)
                     { if (!repeat) ordinary?.TryOpenContextMenu(keyboard: true, 0, 0); return 0; }
                     if (wParam == 0x5D && !control && !alt && !super)

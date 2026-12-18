@@ -1580,7 +1580,7 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
             contentGesture = false;
             window.HandleInput(c => c.PointerReleased(ContentX, ContentY, context.Keymap.HasShiftModifier,
                 context.Keymap.HasControlModifier, context.Keymap.HasAltModifier, context.Keymap.HasSuperModifier));
-            window.OrdinaryWindow?.CompleteDropDownActivation();
+            window.OrdinaryWindow?.CompleteDropDownActivation(pointerReleaseCompleted: true);
             window.OrdinaryWindow?.CompleteMenuBarInput();
         }
     });
@@ -1734,6 +1734,13 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
             context.Keymap.FunctionNumber(key) == 2 ? EditorKey.F2 : null;
         bool focusedKeyHandled = false;
         (EditorKey Key, Control? Focus, long Attachment, long FocusRevision)? focusedKeyOffer = null;
+        bool DeclinedFocusOfferIsCurrent()
+        {
+            if (focusedKeyOffer is not { } offer || ordinary?.Coordinator is not { } current ||
+                current.KeyboardFocusRevisionForOwner != offer.FocusRevision ||
+                !ReferenceEquals(current.FocusedControlForOwner, offer.Focus)) return false;
+            return offer.Focus is null || current.IsFocusedKeyOfferCurrent(offer.Focus, offer.Attachment, offer.FocusRevision);
+        }
         if (focusedKey is EditorKey ownerKey)
             window.HandleInput(c =>
             {
@@ -1745,6 +1752,8 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
                     controlDown, altDown, superDown, context.Keymap.HasShortcutModifier, ownerOnly: true);
             });
         if (focusedKeyHandled) { CancelRepeatForConsumedInput(); return; }
+        if (focusedKeyOffer is not null && !DeclinedFocusOfferIsCurrent())
+        { CancelRepeatForConsumedInput(); return; }
         bool priorityCommandHandled = false;
         if (context.Keymap.IsReturn(key) || context.Keymap.IsEscape(key))
         {

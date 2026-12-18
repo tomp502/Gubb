@@ -188,7 +188,6 @@ internal sealed class DropDownListSession : IDisposable
     internal bool IsTransitioning => _busy;
     internal bool IsOpening => _busy && _opening;
     internal UiElement? Owner => _owner;
-    internal DropDownOpenRequest? Request => _request;
     internal long GeometryRevision => _geometryRevision;
     internal long TestingPopupGeneration => _testingPopupGenerationValue;
     internal long AccessibilityVersion => _sessionVersion;

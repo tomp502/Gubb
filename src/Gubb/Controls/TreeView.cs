@@ -1144,6 +1144,8 @@ public partial class TreeView : UiElement
         TryGetOwnedButton(button, out _, out _) ? TabCandidate : button;
     internal override bool IsOwnedButtonMenuBarHeaderCandidate(Button button) =>
         !TryGetOwnedButton(button, out _, out _);
+    internal override bool IsOwnedButtonFormDefaultCandidate(Button button) =>
+        !TryGetOwnedButton(button, out _, out _);
     internal override bool IsOwnedButtonSemanticallyActivatable(Button button) =>
         TryGetOwnedButton(button, out TreeNode? node, out _) && node is not null;
     internal override bool IsOwnedButtonEnabled(Button button) => TryGetOwnedButton(button, out _, out _) && IsEnabled;

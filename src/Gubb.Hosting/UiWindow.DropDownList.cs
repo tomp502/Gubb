@@ -97,39 +97,46 @@ public sealed partial class UiWindow
         return CommitDropDownSession(session, displayedRowIndex, expectedSessionVersion, _nativePointerCaptureGeneration);
     }
 
-    internal void CompleteDropDownActivation()
+    internal void CompleteDropDownActivation(bool pointerReleaseCompleted = false)
     {
         if (_ownerThread != Environment.CurrentManagedThreadId)
             throw new InvalidOperationException("Drop-down activation is owner-thread-only.");
         using var operation = EnterOperation();
         ControlCoordinator? coordinator = _coordinator;
-        DropDownOpenRequest? request = coordinator?.TakeDropDownOpenRequest();
+        DropDownOpenRequest? request = coordinator?.TakeDropDownOpenRequest(includePointer: pointerReleaseCompleted);
         if (request is null) return;
-        RetireToolTipForInput();
-        if (_state != UiWindowState.Open || _interactionsStopped || _context.IsRetained || _geometry is null ||
-            _renderSession is null || coordinator is null || !ReferenceEquals(coordinator, _coordinator) ||
-            _menuSession?.IsModal == true || _menuSession?.HasConsumedReleases == true ||
-            _menuBarSession?.IsModal == true || _menuBarSession?.HasConsumedReleases == true ||
-            HasPendingMenuBarOpen || _menuKeyDebt is not null || _dropDownSession?.IsModal == true ||
-            _dropDownSession?.HasConsumedReleases == true || IsDatePickerInputBlocked || _dropDownActivationInProgress)
-        {
-            request.Cancel();
-            request.Dispose();
-            return;
-        }
-
-        IUiRenderSession renderSession = _renderSession;
-        coordinator.ReserveMenuOperation();
-        _dropDownActivationInProgress = true;
+        bool adopted = false;
+        bool activationReserved = false;
         try
         {
-            if (request.Owner is DatePicker) CompleteDatePickerActivation(request, renderSession);
-            else CompleteDropDownListActivation(request, renderSession);
+            RetireToolTipForInput();
+            if (_state != UiWindowState.Open || _interactionsStopped || _context.IsRetained || _geometry is null ||
+                _renderSession is not { } renderSession || coordinator is null || !ReferenceEquals(coordinator, _coordinator) ||
+                _menuSession?.IsModal == true || _menuSession?.HasConsumedReleases == true ||
+                _menuBarSession?.IsModal == true || _menuBarSession?.HasConsumedReleases == true ||
+                HasPendingMenuBarOpen || _menuKeyDebt is not null || _dropDownSession?.IsModal == true ||
+                _dropDownSession?.HasConsumedReleases == true || IsDatePickerInputBlocked || _dropDownActivationInProgress)
+                return;
+
+            coordinator.ReserveMenuOperation();
+            _dropDownActivationInProgress = true;
+            activationReserved = true;
+            adopted = request.Owner is DatePicker
+                ? CompleteDatePickerActivation(request, renderSession)
+                : CompleteDropDownListActivation(request, renderSession);
         }
-        finally { _dropDownActivationInProgress = false; }
+        finally
+        {
+            if (activationReserved) _dropDownActivationInProgress = false;
+            if (!adopted)
+            {
+                try { request.Cancel(); }
+                finally { request.Dispose(); }
+            }
+        }
     }
 
-    private void CompleteDropDownListActivation(DropDownOpenRequest request, IUiRenderSession renderSession)
+    private bool CompleteDropDownListActivation(DropDownOpenRequest request, IUiRenderSession renderSession)
     {
         DropDownListSession session = new(request, renderSession.PrepareText, renderSession.MeasureText,
             () => _native?.Invalidate());
@@ -138,16 +145,20 @@ public sealed partial class UiWindow
         try { result = session.TryOpen(CreateDropDownOperationContext(session)); }
         catch
         {
-            AbandonDropDownListActivation(session, request);
+            AbandonDropDownListActivation(session);
             throw;
         }
-        if (result != DropDownOpenResult.Opened) AbandonDropDownListActivation(session, request);
+        if (result != DropDownOpenResult.Opened)
+        {
+            AbandonDropDownListActivation(session);
+            return false;
+        }
+        return true;
     }
 
-    private void AbandonDropDownListActivation(DropDownListSession session, DropDownOpenRequest request)
+    private void AbandonDropDownListActivation(DropDownListSession session)
     {
         if (ReferenceEquals(_dropDownSession, session)) _dropDownSession = null;
-        request.Cancel();
         session.Dispose();
     }
 
@@ -216,7 +227,7 @@ public sealed partial class UiWindow
         DropDownListSession? session = _dropDownSession;
         if (session?.IsModal != true) return false;
         DropDownOperationContext? operation = _state == UiWindowState.Open && !_interactionsStopped &&
-            _coordinator is not null && _geometry is not null ? CreateDropDownOperationContext() : null;
+            _coordinator is not null && _geometry is not null ? CreateDropDownOperationContext(session) : null;
         long captureGeneration = _nativePointerCaptureGeneration;
         DropDownRouteResult route = session.RouteText(operation, text, repeat,
             (modifiers & UiKeyModifiers.Control) != 0,
@@ -372,11 +383,11 @@ public sealed partial class UiWindow
             throw new InvalidOperationException("Drop-down cancellation is owner-thread-only.");
         long captureGeneration = _nativePointerCaptureGeneration;
         DropDownListSession? session = _dropDownSession;
-        DropDownOpenRequest? pending = _coordinator?.TakeDropDownOpenRequest();
+        DropDownOpenRequest? pending = _coordinator?.TakeDropDownOpenRequest(includePointer: true);
         if (pending is not null)
         {
-            pending.Cancel();
-            pending.Dispose();
+            try { pending.Cancel(); }
+            finally { pending.Dispose(); }
         }
         CancelDatePickerInput(restoreFocus);
         bool retired = false;

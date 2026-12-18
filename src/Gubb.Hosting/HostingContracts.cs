@@ -2762,7 +2762,7 @@ public sealed partial class UiWindow : IDisposable
         if (menu?.IsModal != true && dropDown?.IsModal == true)
         {
             long captureGeneration = _nativePointerCaptureGeneration;
-            dropDown.Observe(CreateDropDownOperationContext());
+            dropDown.Observe(CreateDropDownOperationContext(dropDown));
             RetireInactiveDropDownSession(dropDown, captureGeneration);
             if (_state != UiWindowState.Open || _context.IsRetained || !ReferenceEquals(dropDown, _dropDownSession))
                 return AbortedPaintOutcome();
@@ -3085,7 +3085,7 @@ public sealed partial class UiWindow : IDisposable
         else if (_dropDownSession is { IsModal: true } dropDown)
         {
             long captureGeneration = _nativePointerCaptureGeneration;
-            dropDown.Observe(CreateDropDownOperationContext());
+            dropDown.Observe(CreateDropDownOperationContext(dropDown));
             RetireInactiveDropDownSession(dropDown, captureGeneration);
         }
         else if (_datePickerSession is { IsModal: true } datePicker)
@@ -3594,11 +3594,7 @@ public sealed partial class UiWindow : IDisposable
             menuBarRegistration.OpenSession = null;
         }
         DropDownListSession? dropDown = _dropDownSession;
-        DropDownOpenRequest? request = dropDown?.Request;
-        if (_context.IsRetained && request is not null) request.Cancelled = null;
-        else try { request?.Cancel(); } catch (Exception error) { failure = Combine(failure, error); }
         try { dropDown?.Dispose(); } catch (Exception error) { failure = Combine(failure, error); }
-        try { request?.Dispose(); } catch (Exception error) { failure = Combine(failure, error); }
         _dropDownSession = null;
         _dropDownKeyReleaseDebt.Clear();
         DisposeDatePickerInteractions(ref failure);
@@ -3629,10 +3625,13 @@ public sealed partial class UiWindow : IDisposable
         try
         {
             ControlCoordinator coordinator = _coordinator;
+            Control? focusedAtInputStart = coordinator.FocusedControlForOwner as Control;
+            long focusRevisionAtInputStart = coordinator.KeyboardFocusRevision;
             action(coordinator);
             CancelMiddleClickGestureIfBlocked();
             TryAuthoredAutofocus();
             RefreshFormDefaultCue();
+            CompletePendingDropDownRequest(coordinator, focusedAtInputStart, focusRevisionAtInputStart);
             CompleteDropDownActivation();
         }
         catch (Exception error) { if (_native is not null) _native.CaptureCallbackError(error); else _context.CaptureFailure(error); }

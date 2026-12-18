@@ -109,6 +109,7 @@ public sealed class PopupInputRoutingTests
         Assert.That(fixture.Session.CommitPending(fixture.Context()), Is.True);
         Assert.That(fixture.Owner.SelectedIndex, Is.EqualTo(1));
         Assert.That(fixture.Session.IsOpen, Is.False);
+        Assert.That(fixture.Owner.HasOpenInteraction, Is.False);
     }
 
     [Test]
@@ -214,7 +215,6 @@ public sealed class PopupInputRoutingTests
         Assert.That(fixture.Owner.SelectedIndex, Is.Zero);
         Assert.That(fixture.Session.IsOpen, Is.False);
         Assert.That(fixture.Session.TestingTentativeIndex, Is.EqualTo(-1));
-        Assert.That(fixture.Request.IsLifetimeCurrent, Is.False);
     }
 
     [Test]

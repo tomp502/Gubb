@@ -14,7 +14,7 @@ public sealed partial class UiWindow
     private bool IsDatePickerInputBlocked => _datePickerSession?.IsModal == true ||
         _datePickerSession?.HasConsumedReleases == true || _retiredDatePickerSessions.Any(session => session.HasConsumedReleases);
 
-    private void CompleteDatePickerActivation(DropDownOpenRequest request, IUiRenderSession renderSession)
+    private bool CompleteDatePickerActivation(DropDownOpenRequest request, IUiRenderSession renderSession)
     {
         DatePickerSession session = new(request, renderSession.PrepareText, renderSession.MeasureText,
             () => _native?.Invalidate());
@@ -23,16 +23,20 @@ public sealed partial class UiWindow
         try { result = session.TryOpen(CreateDatePickerOperationContext(session)); }
         catch
         {
-            AbandonDatePickerActivation(session, request);
+            AbandonDatePickerActivation(session);
             throw;
         }
-        if (result != DropDownOpenResult.Opened) AbandonDatePickerActivation(session, request);
+        if (result != DropDownOpenResult.Opened)
+        {
+            AbandonDatePickerActivation(session);
+            return false;
+        }
+        return true;
     }
 
-    private void AbandonDatePickerActivation(DatePickerSession session, DropDownOpenRequest request)
+    private void AbandonDatePickerActivation(DatePickerSession session)
     {
         EnterDatePickerTerminal(session);
-        request.Cancel();
         session.Dispose();
         _retiredDatePickerSessions.Remove(session);
         _datePickerRetiredCaptureGeneration.Remove(session);
@@ -247,9 +251,6 @@ public sealed partial class UiWindow
         if (active is not null)
         {
             try { ReleaseOwnedPopupPointerCapture(active); } catch (Exception error) { failure = failure is null ? error : new AggregateException(failure, error); }
-            DropDownOpenRequest? request = active.Request;
-            if (_context.IsRetained && request is not null) request.Cancelled = null;
-            else try { request?.Cancel(); } catch (Exception error) { failure = failure is null ? error : new AggregateException(failure, error); }
             try { active.Dispose(); } catch (Exception error) { failure = failure is null ? error : new AggregateException(failure, error); }
         }
         foreach (DatePickerSession retired in _retiredDatePickerSessions.ToArray())

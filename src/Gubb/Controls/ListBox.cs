@@ -1122,6 +1122,8 @@ public partial class ListBox : UiElement
         TryGetOwnedButton(button, out _, out _) ? TabCandidate : button;
     internal override bool IsOwnedButtonMenuBarHeaderCandidate(Button button) =>
         !TryGetOwnedButton(button, out _, out _);
+    internal override bool IsOwnedButtonFormDefaultCandidate(Button button) =>
+        !TryGetOwnedButton(button, out _, out _);
     internal override bool IsOwnedButtonSemanticallyActivatable(Button button) =>
         TryGetOwnedButton(button, out ListItem? item, out bool empty) && !empty && item is not null;
     internal override bool IsOwnedButtonEnabled(Button button) =>

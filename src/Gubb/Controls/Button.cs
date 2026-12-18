@@ -454,9 +454,11 @@ public class Button : Control
         owner.ResolveOwnedButtonLogicalFocusTarget(this) is not null
             ? owner.ResolveOwnedButtonTabTarget(this)
             : this;
-    internal bool IsOrdinaryFormActionCandidate => IsCollectionPartActivatable && IsMenuBarHeaderCandidate;
-    internal bool IsMenuBarHeaderCandidate => !TabView.TryGetOwnedHeaderIndex(this, out _, out _) &&
+    internal bool IsOrdinaryFormActionCandidate => IsCollectionPartActivatable && IsNotTabViewHeader &&
+        (CollectionOwner is not { } owner || !owner.OwnsInputPart(this) || owner.IsOwnedButtonFormDefaultCandidate(this));
+    internal bool IsMenuBarHeaderCandidate => IsNotTabViewHeader &&
         (CollectionOwner is not { } owner || !owner.OwnsInputPart(this) || owner.IsOwnedButtonMenuBarHeaderCandidate(this));
+    private bool IsNotTabViewHeader => !TabView.TryGetOwnedHeaderIndex(this, out _, out _);
 
     internal bool IsCollectionPartActivatable => CollectionOwner is not { } owner ||
         owner.ResolveOwnedButtonLogicalFocusTarget(this) is null || owner.IsOwnedButtonSemanticallyActivatable(this);

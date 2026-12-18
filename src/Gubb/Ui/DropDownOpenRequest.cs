@@ -116,7 +116,7 @@ internal sealed class DropDownOpenRequest : IDisposable
         return false;
     }
 
-    internal bool IsAnchorCurrent() => IsCurrent() && Coordinator.IsDropDownAnchorCurrent(this, _ancestors);
+    internal bool IsAnchorCurrent() => IsCurrent() && Coordinator.IsDropDownAnchorCurrent(this);
     internal bool IsDisableRevisionCurrent => Owner.DisableRevision == _ownerDisableRevision &&
         FocusTarget.DisableRevision == _focusTargetDisableRevision;
 

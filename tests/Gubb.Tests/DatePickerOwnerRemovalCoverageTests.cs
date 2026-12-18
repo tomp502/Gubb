@@ -28,7 +28,7 @@ public sealed class DatePickerOwnerRemovalCoverageTests
         coordinator.Update(Content);
         Assert.That(coordinator.SetKeyboardTarget(picker.Part), Is.True);
         coordinator.SetKeyboardFocus(true);
-        using var session = OpenSession(picker, coordinator, out DropDownOperationContext context);
+        using var session = OpenSession(picker, coordinator, out _, out DropDownOperationContext context);
         Assert.That(session.IsOpen, Is.True);
         Assert.That(coordinator.CaptureMenuInputState().KeyboardFocused, Is.False);
 
@@ -56,8 +56,8 @@ public sealed class DatePickerOwnerRemovalCoverageTests
         coordinator.Update(Content);
         Assert.That(coordinator.SetKeyboardTarget(removedPicker.Part), Is.True);
         coordinator.SetKeyboardFocus(true);
-        using var oldSession = OpenSession(removedPicker, coordinator, out DropDownOperationContext oldContext);
-        DropDownOpenRequest oldRequest = oldSession.Request!;
+        using var oldSession = OpenSession(removedPicker, coordinator, out DropDownOpenRequest oldRequest,
+            out DropDownOperationContext oldContext);
         Assert.That(oldSession.IsOpen, Is.True);
 
         Assert.That(root.RemoveChild(removedPicker), Is.True);
@@ -155,10 +155,10 @@ public sealed class DatePickerOwnerRemovalCoverageTests
     }
 
     private static DatePickerSession OpenSession(DatePicker picker, ControlCoordinator coordinator,
-        out DropDownOperationContext context)
+        out DropDownOpenRequest request, out DropDownOperationContext context)
     {
         Assert.That(coordinator.TryGetDropDownOwnerPlacement(picker, out LogicalBounds bounds, out LogicalBounds clip), Is.True);
-        var request = new DropDownOpenRequest(picker, coordinator, DropDownInvocation.Keyboard,
+        request = new DropDownOpenRequest(picker, coordinator, DropDownInvocation.Keyboard,
             bounds, clip, coordinator.KeyboardFocusRevision);
         var session = new DatePickerSession(request, null, MeasureText, static () => { });
         context = new DropDownOperationContext(coordinator, Content, true, 1,

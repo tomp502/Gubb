@@ -302,6 +302,7 @@ public class UiElement : UiNode
     internal virtual bool CanFocusOwnedButton(Button button) => true;
     internal virtual Control ResolveOwnedButtonTabTarget(Button button) => button;
     internal virtual bool IsOwnedButtonMenuBarHeaderCandidate(Button button) => true;
+    internal virtual bool IsOwnedButtonFormDefaultCandidate(Button button) => true;
     internal virtual bool IsOwnedButtonSemanticallyActivatable(Button button) => false;
     internal virtual bool IsOwnedButtonEnabled(Button button) => true;
     internal virtual void RecordLogicalFocus(Control control) { }

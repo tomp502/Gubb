@@ -480,6 +480,7 @@ public class NumericUpDown : UiElement
         return true;
     }
     internal override bool IsOwnedButtonMenuBarHeaderCandidate(Button button) => !IsSpinner(button);
+    internal override bool IsOwnedButtonFormDefaultCandidate(Button button) => !IsSpinner(button);
     internal override bool HandleOwnedPartFocusLeaving(Control part, ControlCoordinator.NumericFocusDisposition disposition,
         Control? nextFocusTarget)
     {

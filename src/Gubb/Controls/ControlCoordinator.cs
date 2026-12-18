@@ -1414,12 +1414,14 @@ internal sealed class ControlCoordinator : IDisposable
         }
     }
 
-    internal DropDownOpenRequest? TakeDropDownOpenRequest()
+    internal DropDownOpenRequest? TakeDropDownOpenRequest(bool includePointer = false)
     {
         VerifyOwnerThread();
         if (_disposed) return null;
         DropDownOpenRequest? request = _queuedDropDownRequest;
+        if (request?.Invocation == DropDownInvocation.Pointer && !includePointer) return null;
         _queuedDropDownRequest = null;
+        if (request is not null) request.Cancelled = null;
         return request;
     }
 
@@ -1659,26 +1661,12 @@ internal sealed class ControlCoordinator : IDisposable
         return !_disposed && !owner.IsDisposed && right > left && bottom > top;
     }
 
-    internal bool IsDropDownAnchorCurrent(DropDownOpenRequest request,
-        IReadOnlyList<(UiElement Element, long AttachmentVersion, double ScrollX, double ScrollY)> ancestors)
+    internal bool IsDropDownAnchorCurrent(DropDownOpenRequest request)
     {
         VerifyOwnerThread();
-        if (_disposed || !IsCurrentDropDownOwner(request) ||
-            !TryGetDropDownOwnerPlacement(request.Owner, out LogicalBounds bounds, out LogicalBounds clip) ||
+        if (_disposed || !TryGetDropDownOwnerPlacement(request.Owner, out LogicalBounds bounds, out LogicalBounds clip) ||
             bounds != request.AnchorBounds || clip != request.AnchorClip || DropDownOwnerRevision(request.Owner) != request.SelectionRevision) return false;
-        if (ancestors.Count != 0)
-        {
-            UiNode? current = request.Owner.Parent;
-            for (int i = 0; i < ancestors.Count; i++)
-            {
-                if (current is not UiElement element || !ReferenceEquals(element, ancestors[i].Element) ||
-                    element.AttachmentVersion != ancestors[i].AttachmentVersion ||
-                    element.ScrollOffsetX != ancestors[i].ScrollX || element.ScrollOffsetY != ancestors[i].ScrollY) return false;
-                current = element.Parent;
-            }
-            if (current is UiElement) return false;
-        }
-        return true;
+        return request.AncestorsMatchCurrentTree();
     }
 
     internal void QueueValidatedDropDownRequest(DropDownOpenRequest request, ref bool ownershipTransferred)
@@ -5019,13 +5007,8 @@ internal sealed class ControlCoordinator : IDisposable
             _inputRevision == expectedInputRevision + 1 && _keyboardFocused && _inputOwner == InputOwner.None &&
             IsCurrentKeyboardTarget(expectedEditor, expectedEditorAttachment) && expectedEditorDisableStamp is not { IsCurrent: false };
         void Changed() { if (disableStamp is not { IsCurrent: false }) _changed(); }
-        Control? focusedAtInputStart = _focusedControl;
-        long focusRevisionAtInputStart = _keyboardFocusRevision;
-        bool applied = target.ApplyCommittedTextInput(text, OrdinaryInputIsCurrent, FixedInputTargetIsCurrent,
+        target.ApplyCommittedTextInput(text, OrdinaryInputIsCurrent, FixedInputTargetIsCurrent,
             expectedEditor is null ? null : NativeEditorInputIsCurrent, Changed);
-        if (applied && target is TextBox && target.TryGetTextInputRevision(out long updatedInputRevision) &&
-            updatedInputRevision != targetInputRevision)
-            CompletePendingDropDownRequest(focusedAtInputStart, focusRevisionAtInputStart);
     }
 
     // Repeat is a native-host continuation of a key press. Keep its target fixed

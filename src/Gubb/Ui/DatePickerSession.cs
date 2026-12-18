@@ -72,7 +72,6 @@ internal sealed class DatePickerSession : IDisposable
     internal bool IsModal => _busy || _controls is not null;
     internal bool IsOpen => !_busy && _controls is not null;
     internal bool HasConsumedReleases => _consumedReleases.Count != 0;
-    internal DropDownOpenRequest? Request => _request;
     internal LogicalBounds Bounds { get; private set; }
     internal ControlCoordinator? Controls => _controls;
     internal long TestingPopupGeneration
@@ -571,13 +570,13 @@ internal sealed class DatePickerSession : IDisposable
     private void FinalizeDisposed()
     {
         CancelConsumedReleases();
-        RetireOverlay();
         DropDownOpenRequest? request = _request;
         _request = null;
         _operation = null;
-        request?.Dispose();
         _owner = null;
         _busy = false;
+        try { RetireOverlay(); }
+        finally { request?.Dispose(); }
     }
 
     private bool IsCurrent(DropDownOperationContext context, bool checkFocus)
