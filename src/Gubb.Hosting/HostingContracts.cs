@@ -1073,12 +1073,11 @@ internal static class PreviewRootRegistry
 public sealed class UiContent
 {
     private UiContent(UiRoot root, Func<LogicalBounds, IReadOnlyList<ControlPlacement>>? arrange = null,
-        MessageDialogPreparation? messageDialogPreparation = null, UiWindow.MessageDialog? messageDialog = null)
-    { Root = root; Arrange = arrange; MessageDialogPreparation = messageDialogPreparation; MessageDialog = messageDialog; }
+        UiWindow.MessageDialog? messageDialog = null)
+    { Root = root; Arrange = arrange; MessageDialog = messageDialog; }
     /// <summary>Gets the root attached to the window.</summary>
     public UiRoot Root { get; }
     internal Func<LogicalBounds, IReadOnlyList<ControlPlacement>>? Arrange { get; }
-    internal MessageDialogPreparation? MessageDialogPreparation { get; }
     internal UiWindow.MessageDialog? MessageDialog { get; }
     /// <summary>Uses the root's normal layout rules to fill the window content area.</summary>
     /// <param name="root">A fresh root that is not already attached to a window or preview.</param>
@@ -1091,7 +1090,7 @@ public sealed class UiContent
     internal static UiContent Automatic(UiWindow.MessageDialog dialog)
     {
         ArgumentNullException.ThrowIfNull(dialog);
-        return new UiContent(dialog.Root, messageDialogPreparation: dialog.Preparation, messageDialog: dialog);
+        return new UiContent(dialog.Root, messageDialog: dialog);
     }
     /// <summary>Arranges direct root controls with an application-supplied layout function.</summary>
     /// <param name="root">A fresh root that is not already attached to a window or preview.</param>
@@ -2655,10 +2654,10 @@ public sealed partial class UiWindow : IDisposable
         _coordinator.FocusAdmission = PromptFocusAdmission;
         _benchmarkTraceIdentity = RuntimeHelpers.GetHashCode(this);
         _coordinator.SetBenchmarkTraceIdentity(_benchmarkTraceIdentity.Value);
-        if (_fileBrowserMount is { } reservedFileBrowser) StartReservedFileBrowserMount(reservedFileBrowser);
+        if (_fileBrowserMount is { } reservedFileBrowser) reservedFileBrowser.StartReserved();
         ApplyGeometry(native.ReadGeometry(), out _);
         if (_geometry is not null) UpdateCoordinator(_geometry.Public.ContentBounds);
-        if (_content.MessageDialogPreparation is not null && _context.IsOpening && _geometry is not null &&
+        if (_content.MessageDialog is not null && _context.IsOpening && _geometry is not null &&
             ApplyGeometry(native.ReadGeometry(), out _) && _geometry is { } refreshedGeometry)
             UpdateCoordinator(refreshedGeometry.Public.ContentBounds);
         if (_state != UiWindowState.Open)
@@ -3254,7 +3253,7 @@ public sealed partial class UiWindow : IDisposable
     {
         _prompt?.UpdateViewport(bounds.Height);
         ControlCoordinator? coordinator = _coordinator;
-        MessageDialogPreparation? preparation = _content.MessageDialogPreparation;
+        MessageDialogPreparation? preparation = _content.MessageDialog?.Preparation;
         MessageDialogPreparation.Prepared? prepared = coordinator is not null && preparation is not null
             ? preparation.PrepareForUpdate(Content.Root, coordinator, bounds)
             : null;

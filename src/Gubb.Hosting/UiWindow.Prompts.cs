@@ -173,21 +173,23 @@ public sealed partial class UiWindow
                     overlay.Dispose();
             });
 
+            if (IsReservedPrompt()) owner._prompt = null;
+
             if (restoreFocus && focusCoordinator is not null)
             {
                 CapturePromptRetirementFailure(ref failure, () =>
                 {
-                    if (!IsActive(focusCoordinator) || owner._context.IsRetained ||
+                    if (owner._prompt is not null || owner._state != UiWindowState.Open || owner._context.IsRetained ||
                         PriorFocus is not { IsDisposed: false } prior || prior.AttachmentVersion != PriorAttachment ||
                         !(Options.BlockOwnerInput || focusWasInPrompt) || !owner.IsFocusRequestHostEligible(focusCoordinator))
                         return;
-                    if (IsActive(focusCoordinator) && !_owner._context.IsRetained &&
+                    if (owner._prompt is null && ReferenceEquals(owner._coordinator, focusCoordinator) &&
+                        owner._state == UiWindowState.Open && !_owner._context.IsRetained &&
                         !prior.IsDisposed && prior.AttachmentVersion == PriorAttachment)
                         focusCoordinator.TryRestoreKeyboardFocus(prior, PriorAttachment);
                 });
             }
 
-            if (IsReservedPrompt()) owner._prompt = null;
             if (owner._state == UiWindowState.Open && !owner._context.IsRetained)
                 CapturePromptRetirementFailure(ref failure, () => owner._native?.Invalidate());
             if (continuation is not null && owner._state == UiWindowState.Open && !owner._context.IsRetained)
@@ -257,6 +259,34 @@ public sealed partial class UiWindow
                 }
             button = null;
             return false;
+        }
+
+        internal bool SuppressBackgroundPointer(ControlCoordinator coordinator, double x, double y)
+        {
+            bool isAction = coordinator.TryGetActualHitPlacement(x, y, out Control? hit, out _, out _, out _) &&
+                Buttons.Any(button => ReferenceEquals(button, hit));
+            if (isAction) return false;
+            if (coordinator.HasMouseInteraction) coordinator.CancelInput();
+            return true;
+        }
+
+        internal bool RouteWheel(double x, double y, double horizontal, double vertical, bool shift, bool distance)
+        {
+            UiWindow owner = _owner;
+            double dx = distance ? horizontal : -horizontal * ScrollBar.WheelStep;
+            double dy = distance ? vertical : -vertical * ScrollBar.WheelStep;
+            if (shift && dx == 0) { dx = dy; dy = 0; }
+            if (!Options.BlockOwnerInput)
+            {
+                if (!owner.Content.Root.TryGetLayoutBounds(Card, out LayoutBox cardBox) ||
+                    !owner.Content.Root.TryGetLayoutBounds(Scroller, out LayoutBox scrollerBox) ||
+                    !owner.Content.Root.TryGetLayoutBounds(Content, out LayoutBox contentBox) ||
+                    !cardBox.BorderBox.Contains(x, y) || !scrollerBox.ContentBox.Contains(x, y) ||
+                    contentBox.BorderBox.Height <= scrollerBox.ContentBox.Height || (dx == 0 && dy == 0)) return false;
+            }
+            Scroller.ScrollBy(dx, dy);
+            owner._native?.Invalidate();
+            return true;
         }
     }
 
@@ -487,7 +517,7 @@ public sealed partial class UiWindow
     {
         PromptRequest? request = _prompt;
         return request is not null && request.Options.BlockOwnerInput && _coordinator is { } coordinator &&
-            SuppressPromptBackgroundPointer(request, coordinator, x, y);
+            request.SuppressBackgroundPointer(coordinator, x, y);
     }
 
     internal bool RoutePromptPointerLeave()
@@ -506,7 +536,7 @@ public sealed partial class UiWindow
         bool actionPress = _promptActionPointerReleaseDebt.Remove(button);
         PromptRequest? request = _prompt;
         if (request is null || !request.Options.BlockOwnerInput || _coordinator is not { } coordinator) return actionPress;
-        return SuppressPromptBackgroundPointer(request, coordinator, x, y);
+        return request.SuppressBackgroundPointer(coordinator, x, y);
     }
 
     internal bool ConsumePromptPointerRelease(MenuPointerButtonKind button) =>
@@ -516,36 +546,13 @@ public sealed partial class UiWindow
         bool distance = false)
     {
         PromptRequest? request = _prompt;
-        if (request is null) return false;
-        double dx = distance ? horizontal : -horizontal * ScrollBar.WheelStep;
-        double dy = distance ? vertical : -vertical * ScrollBar.WheelStep;
-        if (shift && dx == 0) { dx = dy; dy = 0; }
-        if (!request.Options.BlockOwnerInput)
-        {
-            if (!Content.Root.TryGetLayoutBounds(request.Card, out LayoutBox cardBox) ||
-                !Content.Root.TryGetLayoutBounds(request.Scroller, out LayoutBox scrollerBox) ||
-                !Content.Root.TryGetLayoutBounds(request.Content, out LayoutBox contentBox) ||
-                !cardBox.BorderBox.Contains(x, y) || !scrollerBox.ContentBox.Contains(x, y) ||
-                contentBox.BorderBox.Height <= scrollerBox.ContentBox.Height || (dx == 0 && dy == 0)) return false;
-        }
-        request.Scroller.ScrollBy(dx, dy);
-        _native?.Invalidate();
-        return true;
+        return request is not null && request.RouteWheel(x, y, horizontal, vertical, shift, distance);
     }
 
     internal void ClearPromptKeyReleaseDebtOnKeyboardFocusLoss()
     {
         _promptReleaseDebt.Remove(MenuKeyInput.Enter);
         _promptReleaseDebt.Remove(MenuKeyInput.Escape);
-    }
-
-    private bool SuppressPromptBackgroundPointer(PromptRequest request, ControlCoordinator coordinator, double x, double y)
-    {
-        bool isAction = coordinator.TryGetActualHitPlacement(x, y, out Control? hit, out _, out _, out _) &&
-            request.Buttons.Any(button => ReferenceEquals(button, hit));
-        if (isAction) return false;
-        if (coordinator.HasMouseInteraction) coordinator.CancelInput();
-        return true;
     }
 
     internal bool ConsumePromptKeyRelease(MenuKeyInput key)

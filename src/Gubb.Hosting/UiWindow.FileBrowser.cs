@@ -12,6 +12,8 @@ public sealed partial class UiWindow
         VerifyOwnerThread();
     }
 
+    internal void VerifyFileIconOwnerThread() => VerifyOwnerThread();
+
     internal IUiNativeFileIconSession? CreateNativeFileIconSession()
     {
         VerifyOpen();
@@ -66,18 +68,8 @@ public sealed partial class UiWindow
             throw new InvalidOperationException("The window already has a picker input route.");
 
         var mount = new UiFileBrowserMount(this, browser);
-        _fileBrowserMount = mount;
-        try
-        {
-            mount.Start(this);
-            browser.StartEmbeddedMount(this);
-            return mount;
-        }
-        catch
-        {
-            mount.Dispose();
-            throw;
-        }
+        mount.MountManually();
+        return mount;
     }
 
     internal void ReserveAutomaticFileBrowser(UiFileBrowser browser)
@@ -93,39 +85,7 @@ public sealed partial class UiWindow
             throw new InvalidOperationException("The window already has a picker input route.");
 
         var mount = new UiFileBrowserMount(this, browser);
-        _fileBrowserMount = mount;
-        try
-        {
-            browser.ReserveEmbeddedMount(this);
-            if (_coordinator is not null)
-            {
-                UiPostHandle? posts = _posts;
-                if (posts is null || !posts.TryPost(() => StartReservedFileBrowserMount(mount)))
-                    throw new InvalidOperationException("The window could not queue the file-browser start.");
-            }
-        }
-        catch
-        {
-            mount.Dispose();
-            throw;
-        }
-    }
-
-    private void StartReservedFileBrowserMount(UiFileBrowserMount mount)
-    {
-        if (!ReferenceEquals(_fileBrowserMount, mount) || mount.Browser is not { } browser ||
-            _state != UiWindowState.Open || _context.IsRetained || _interactionsStopped ||
-            _coordinator is null || !IsFileBrowserInRoot(browser, Content.Root) || !IsAttachedSubtree(browser, _ownerThread)) return;
-        try
-        {
-            mount.Start(this);
-            browser.StartReservedEmbeddedMount(this);
-        }
-        catch
-        {
-            mount.Dispose();
-            throw;
-        }
+        mount.ReserveAutomatic();
     }
 
     private static bool IsAttachedSubtree(UiNode node, int ownerThread)
@@ -169,6 +129,63 @@ public sealed partial class UiWindow
         private UiFileBrowser? _browser = browser;
         internal bool IsStarted { get; private set; }
         internal UiFileBrowser? Browser => _browser;
+
+        internal void MountManually()
+        {
+            UiWindow owner = _window ?? throw new ObjectDisposedException(nameof(UiFileBrowserMount));
+            owner._fileBrowserMount = this;
+            try
+            {
+                Start(owner);
+                _browser!.StartEmbeddedMount(owner);
+            }
+            catch
+            {
+                Dispose();
+                throw;
+            }
+        }
+
+        internal void ReserveAutomatic()
+        {
+            UiWindow owner = _window ?? throw new ObjectDisposedException(nameof(UiFileBrowserMount));
+            owner._fileBrowserMount = this;
+            try
+            {
+                _browser!.ReserveEmbeddedMount(owner);
+                if (owner._coordinator is not null)
+                {
+                    UiPostHandle? posts = owner._posts;
+                    if (posts is null || !posts.TryPost(StartReserved))
+                        throw new InvalidOperationException("The window could not queue the file-browser start.");
+                }
+            }
+            catch
+            {
+                Dispose();
+                throw;
+            }
+        }
+
+        internal void StartReserved()
+        {
+            UiWindow? owner = _window;
+            UiFileBrowser? browser = _browser;
+            if (owner is null || browser is null || !ReferenceEquals(owner._fileBrowserMount, this) ||
+                owner._state != UiWindowState.Open || owner._context.IsRetained || owner._interactionsStopped ||
+                owner._coordinator is null || !IsFileBrowserInRoot(browser, owner.Content.Root) ||
+                !IsAttachedSubtree(browser, owner._ownerThread)) return;
+            try
+            {
+                Start(owner);
+                browser.StartReservedEmbeddedMount(owner);
+            }
+            catch
+            {
+                Dispose();
+                throw;
+            }
+        }
 
         internal void Start(UiWindow owner)
         {

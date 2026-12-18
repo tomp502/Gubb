@@ -116,7 +116,7 @@ internal sealed class DesignerFileIconAttachment : IDisposable
     {
         UiWindow? window = _window;
         if (window is null) return;
-        window.VerifyFileIconAccess();
+        window.VerifyFileIconOwnerThread();
         _window = null;
         IUiNativeFileIconSession? retired = _session;
         _session = null;

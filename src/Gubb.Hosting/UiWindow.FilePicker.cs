@@ -75,92 +75,7 @@ public sealed partial class UiWindow
         var request = new FilePickerRequest(this, options, _posts ?? throw new InvalidOperationException("The window is not open."), cancellationToken, multipleSelection);
         immediate = UiFilePickerResult.Create(UiFilePickerStatus.Cancelled);
         _filePickerRequest = request;
-        request.Starting = true;
-        request.RegisterCancellation();
-        if (request.IsTerminal) return request;
-        if (request.CancellationPending || cancellationToken.IsCancellationRequested)
-        {
-            request.Starting = false;
-            request.FinishStart(UiFilePickerStatus.Cancelled, null);
-            return request;
-        }
-
-        try
-        {
-            (string? rememberedFolder, long rememberedRevision) = _context.CaptureLastFilePickerFolder();
-            var browser = new UiFilePickerBrowser(options.Mode, options.Mode == UiFilePickerMode.Open ? "Open" : "Save",
-                options.StartingDirectory, rememberedFolder,
-                path => _context.ClearLastFilePickerFolder(path, rememberedRevision), options.SuggestedFileName,
-                options.Filters.Select(filter => new FilePickerBrowserFilter(filter.Label, filter.Extensions)).ToArray(),
-                request,
-                multipleSelection: multipleSelection);
-            request.Browser = browser;
-            browser.Content.Root.SetStyleSheets(options.AuthorStyleSheets);
-            browser.Content.Root.SetOwnerInheritedThemeStyleSheets(Content.Root.ThemeStyleSheets);
-            UiWindow? child = TryOpenOwnerModalChild(browser.Content,
-                new UiWindowOptions(options.Mode == UiFilePickerMode.Open ? "Open file" : "Save as", 760, 590)
-                { MinimumContentWidth = 560, MinimumContentHeight = 540 },
-                OwnerModalTestingRole.FilePicker,
-                request.ChildRetired);
-            if (child is null)
-            {
-                request.Starting = false;
-                if (_context.IsRetained)
-                {
-                    request.ReleaseBrowser(dispose: false);
-                    request.FinishStart(UiFilePickerStatus.Failed,
-                        "The UI host retained resources after a native failure.");
-                }
-                else
-                {
-                    request.ReleaseBrowser(dispose: true);
-                    request.Browser = null;
-                    UiFilePickerStatus status = cancellationToken.IsCancellationRequested || _state != UiWindowState.Open
-                        ? UiFilePickerStatus.Cancelled
-                        : _ownerModalReservation is not null ? UiFilePickerStatus.Busy : UiFilePickerStatus.Failed;
-                    request.FinishStart(status,
-                        status == UiFilePickerStatus.Failed ? "The file picker could not be opened." : null);
-                }
-                return request;
-            }
-            request.Child = child;
-            request.ChildPosts = child._posts ?? request.OwnerPosts;
-            request.Started = true;
-            IUiNativeFileIconSource? iconSource = _rendering.Factory.SupportsRasterImages
-                ? child._native as IUiNativeFileIconSource : null;
-            browser.Attach(child, iconSource, request.OwnerPosts);
-            request.Starting = false;
-            if (cancellationToken.IsCancellationRequested || request.CancellationPending)
-                request.Cancel();
-        }
-        catch (Exception error)
-        {
-            request.Starting = false;
-            if (_context.IsRetained)
-            {
-                request.ReleaseBrowser(dispose: false);
-                request.Browser?.StopBrowsing();
-                request.FinishStart(UiFilePickerStatus.Failed,
-                    "The UI host retained resources after a native failure.");
-            }
-            else if (request.Child is { State: UiWindowState.Open } child)
-            {
-                request.SetPendingResult(cancellationToken.IsCancellationRequested || _state != UiWindowState.Open
-                    ? UiFilePickerResult.Create(UiFilePickerStatus.Cancelled)
-                    : UiFilePickerResult.Create(UiFilePickerStatus.Failed, error.Message));
-                try { child.RequestClose(); }
-                catch { request.Browser?.ShowError($"The chooser could not close: {error.Message}"); }
-            }
-            else
-            {
-                request.ReleaseBrowser(dispose: true);
-                request.Browser = null;
-                request.FinishStart(
-                    cancellationToken.IsCancellationRequested || _state != UiWindowState.Open
-                        ? UiFilePickerStatus.Cancelled : UiFilePickerStatus.Failed,
-                    cancellationToken.IsCancellationRequested || _state != UiWindowState.Open ? null : error.Message);
-            }
-        }
+        request.Start();
         return request;
     }
 
@@ -172,8 +87,8 @@ public sealed partial class UiWindow
     private sealed class FilePickerRequest : IUiFilePickerRequest
     {
         private readonly UiWindow _owner;
-        private readonly TaskCompletionSource<UiFilePickerResult> _singleCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private readonly TaskCompletionSource<UiFilePickerMultipleResult> _multipleCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource<UiFilePickerResult>? _singleCompletion;
+        private readonly TaskCompletionSource<UiFilePickerMultipleResult>? _multipleCompletion;
         private CancellationTokenRegistration _registration;
         private int _terminal;
         private CancellationTokenSource? _validationCancellation;
@@ -187,6 +102,10 @@ public sealed partial class UiWindow
             ChildPosts = ownerPosts;
             CancellationToken = cancellationToken;
             MultipleSelection = multipleSelection;
+            if (multipleSelection)
+                _multipleCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            else
+                _singleCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
         }
 
         internal UiFilePickerOptions Options { get; }
@@ -205,10 +124,99 @@ public sealed partial class UiWindow
         internal bool ValidationPending => Volatile.Read(ref _validationCancellation) is not null;
         bool IUiFilePickerRequest.ValidationPending => ValidationPending;
         internal bool IsTerminal => Volatile.Read(ref _terminal) != 0;
-        internal ValueTask<UiFilePickerResult> SingleValueTask => new(_singleCompletion.Task);
-        internal ValueTask<UiFilePickerMultipleResult> MultipleValueTask => new(_multipleCompletion.Task);
+        internal ValueTask<UiFilePickerResult> SingleValueTask => new(
+            (_singleCompletion ?? throw new InvalidOperationException("This picker returns multiple selections.")).Task);
+        internal ValueTask<UiFilePickerMultipleResult> MultipleValueTask => new(
+            (_multipleCompletion ?? throw new InvalidOperationException("This picker returns one selection.")).Task);
 
         internal UiPostHandle ChildPosts { get; set; }
+
+        internal void Start()
+        {
+            UiWindow owner = _owner;
+            Starting = true;
+            RegisterCancellation();
+            if (IsTerminal) return;
+            if (CancellationPending || CancellationToken.IsCancellationRequested)
+            {
+                Starting = false;
+                FinishStart(UiFilePickerStatus.Cancelled, null);
+                return;
+            }
+
+            try
+            {
+                (string? rememberedFolder, long rememberedRevision) = owner._context.CaptureLastFilePickerFolder();
+                var browser = new UiFilePickerBrowser(Options.Mode, Options.Mode == UiFilePickerMode.Open ? "Open" : "Save",
+                    Options.StartingDirectory, rememberedFolder,
+                    path => owner._context.ClearLastFilePickerFolder(path, rememberedRevision), Options.SuggestedFileName,
+                    Options.Filters.Select(filter => new FilePickerBrowserFilter(filter.Label, filter.Extensions)).ToArray(),
+                    this,
+                    multipleSelection: MultipleSelection);
+                Browser = browser;
+                browser.Content.Root.SetStyleSheets(Options.AuthorStyleSheets);
+                browser.Content.Root.SetOwnerInheritedThemeStyleSheets(owner.Content.Root.ThemeStyleSheets);
+                UiWindow? child = owner.TryOpenOwnerModalChild(browser.Content,
+                    new UiWindowOptions(Options.Mode == UiFilePickerMode.Open ? "Open file" : "Save as", 760, 590)
+                    { MinimumContentWidth = 560, MinimumContentHeight = 540 },
+                    OwnerModalTestingRole.FilePicker,
+                    ChildRetired);
+                if (child is null)
+                {
+                    Starting = false;
+                    if (owner._context.IsRetained)
+                    {
+                        ReleaseBrowser(dispose: false);
+                        FinishStart(UiFilePickerStatus.Failed,
+                            "The UI host retained resources after a native failure.");
+                    }
+                    else
+                    {
+                        ReleaseBrowser(dispose: true);
+                        Browser = null;
+                        UiFilePickerStatus status = CancellationToken.IsCancellationRequested || owner._state != UiWindowState.Open
+                            ? UiFilePickerStatus.Cancelled
+                            : owner._ownerModalReservation is not null ? UiFilePickerStatus.Busy : UiFilePickerStatus.Failed;
+                        FinishStart(status, status == UiFilePickerStatus.Failed ? "The file picker could not be opened." : null);
+                    }
+                    return;
+                }
+                Child = child;
+                ChildPosts = child._posts ?? OwnerPosts;
+                Started = true;
+                IUiNativeFileIconSource? iconSource = owner._rendering.Factory.SupportsRasterImages
+                    ? child._native as IUiNativeFileIconSource : null;
+                browser.Attach(child, iconSource, OwnerPosts);
+                Starting = false;
+                if (CancellationToken.IsCancellationRequested || CancellationPending) Cancel();
+            }
+            catch (Exception error)
+            {
+                Starting = false;
+                if (owner._context.IsRetained)
+                {
+                    ReleaseBrowser(dispose: false);
+                    FinishStart(UiFilePickerStatus.Failed,
+                        "The UI host retained resources after a native failure.");
+                }
+                else if (Child is { State: UiWindowState.Open } child)
+                {
+                    SetPendingResult(CancellationToken.IsCancellationRequested || owner._state != UiWindowState.Open
+                        ? UiFilePickerResult.Create(UiFilePickerStatus.Cancelled)
+                        : UiFilePickerResult.Create(UiFilePickerStatus.Failed, error.Message));
+                    try { child.RequestClose(); }
+                    catch { Browser?.ShowError($"The chooser could not close: {error.Message}"); }
+                }
+                else
+                {
+                    ReleaseBrowser(dispose: true);
+                    Browser = null;
+                    FinishStart(CancellationToken.IsCancellationRequested || owner._state != UiWindowState.Open
+                        ? UiFilePickerStatus.Cancelled : UiFilePickerStatus.Failed,
+                        CancellationToken.IsCancellationRequested || owner._state != UiWindowState.Open ? null : error.Message);
+                }
+            }
+        }
 
         internal void SelectionChanged(UiFilePickerBrowser browser)
         {
@@ -404,19 +412,30 @@ public sealed partial class UiWindow
             CancelValidation();
             bool canReturnSelection = owner._state == UiWindowState.Open && !owner._context.IsRetained &&
                 !owner._context.FormOpeningCancelled && !CancellationToken.IsCancellationRequested;
+            UiFilePickerStatus resultStatus;
+            if (MultipleSelection)
+            {
+                UiFilePickerMultipleResult result = canReturnSelection
+                    ? PendingMultipleResult ?? UiFilePickerMultipleResult.Create(UiFilePickerStatus.Cancelled)
+                    : UiFilePickerMultipleResult.Create(UiFilePickerStatus.Cancelled);
+                resultStatus = result.Status;
+                if (Started && retirement == OwnerModalChildRetirement.Normal && owner._state == UiWindowState.Open &&
+                    !owner._context.IsRetained && !owner._context.FormOpeningCancelled && !CancellationToken.IsCancellationRequested &&
+                    resultStatus is UiFilePickerStatus.Selected or UiFilePickerStatus.Cancelled && lastEligibleFolder is not null)
+                    owner._context.RememberLastFilePickerFolder(lastEligibleFolder);
+                Finish(result);
+                return;
+            }
+
             UiFilePickerResult singleResult = canReturnSelection
                 ? PendingResult ?? UiFilePickerResult.Create(UiFilePickerStatus.Cancelled)
                 : UiFilePickerResult.Create(UiFilePickerStatus.Cancelled);
-            UiFilePickerMultipleResult multipleResult = canReturnSelection
-                ? PendingMultipleResult ?? UiFilePickerMultipleResult.Create(UiFilePickerStatus.Cancelled)
-                : UiFilePickerMultipleResult.Create(UiFilePickerStatus.Cancelled);
-            UiFilePickerStatus resultStatus = MultipleSelection ? multipleResult.Status : singleResult.Status;
+            resultStatus = singleResult.Status;
             if (Started && retirement == OwnerModalChildRetirement.Normal && owner._state == UiWindowState.Open &&
                 !owner._context.IsRetained && !owner._context.FormOpeningCancelled && !CancellationToken.IsCancellationRequested &&
                 resultStatus is UiFilePickerStatus.Selected or UiFilePickerStatus.Cancelled && lastEligibleFolder is not null)
                 owner._context.RememberLastFilePickerFolder(lastEligibleFolder);
-            if (MultipleSelection) Finish(multipleResult);
-            else Finish(singleResult);
+            Finish(singleResult);
         }
 
         internal void FinishStart(UiFilePickerStatus status, string? detail)
@@ -551,12 +570,12 @@ public sealed partial class UiWindow
         }
         internal void TryComplete(UiFilePickerResult result)
         {
-            if (MultipleSelection) _multipleCompletion.TrySetResult(UiFilePickerMultipleResult.FromSingle(result));
-            else _singleCompletion.TrySetResult(result);
+            if (MultipleSelection) _multipleCompletion!.TrySetResult(UiFilePickerMultipleResult.FromSingle(result));
+            else _singleCompletion!.TrySetResult(result);
         }
         internal void TryComplete(UiFilePickerMultipleResult result)
         {
-            if (MultipleSelection) _multipleCompletion.TrySetResult(result);
+            if (MultipleSelection) _multipleCompletion!.TrySetResult(result);
             else throw new InvalidOperationException("A multi-file result cannot complete a single-file request.");
         }
     }
