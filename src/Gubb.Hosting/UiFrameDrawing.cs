@@ -701,17 +701,7 @@ internal static class UiFrameDrawing
                     new(top.Value.Width, top.Value.Color), new(bottom.Value.Width, bottom.Value.Color), radius);
                 using (drawing.BeginControl(surface, face))
                     RoundedBoxPainter.DrawDecoration(drawing, face, decoration);
-                return;
             }
-            if (radius >= maximumThickness / 2) return;
-            double thickness = Math.Min(top!.Value.Width, maximumThickness);
-            double sideTop = face.Y + radius;
-            double sideHeight = Math.Max(0, face.Height - radius * 2);
-            if (sideHeight <= 0) return;
-            if (left!.Value.Color != top.Value.Color)
-                DrawEdge(left, new LogicalBounds(face.X, sideTop, thickness, sideHeight));
-            if (right!.Value.Color != top.Value.Color)
-                DrawEdge(right, new LogicalBounds(face.Right - thickness, sideTop, thickness, sideHeight));
             return;
         }
 
