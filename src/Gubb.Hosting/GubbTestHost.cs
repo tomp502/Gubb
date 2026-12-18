@@ -1782,6 +1782,78 @@ public static partial class GubbTestHost
             { ControlStateProtocol = TestingProtocol.ControlStateProtocolName, Wayland = wayland };
         }
 
+        internal static TestingObservation DispatchTypedObservation(UiWindow owner, TestingWindow window,
+            TestingElement observedElement, UiElement found, TestingRequest request, ControlCoordinator coordinator,
+            LogicalBounds viewport, UiNativeInputFacts facts, bool surfaceVisible, bool inputBlocked,
+            bool scopedDialog, bool scrollContinuationAdmitted, bool selectionContinuationAdmitted,
+            TestingTextEditorInputFocusState? inputFocus, IUiTestingKeyboardFactsWindow? keyboardFacts,
+            TestingWaylandObservation? wayland)
+        {
+            if (request.ControlStateProtocol is not null)
+            {
+                if (scopedDialog)
+                    return new TestingObservation("invalid", window,
+                        Detail: "Control-state observation supports ordinary window controls, not scoped dialogs.")
+                    { ControlStateProtocol = TestingProtocol.ControlStateProtocolName, Wayland = wayland };
+                return ObserveControlState(owner, window, observedElement, found, request,
+                    coordinator, viewport, facts, surfaceVisible, inputBlocked, wayland);
+            }
+            if (request.TabActionProtocol is not null)
+                return GubbTestHost.ObserveTestingTabAction(window, observedElement, found, request, coordinator, viewport,
+                    facts, surfaceVisible, inputBlocked, wayland);
+            if (request.TreeViewActionProtocol is not null)
+                return GubbTestHost.ObserveTestingTreeViewAction(window, observedElement, found, request, coordinator, viewport,
+                    facts, surfaceVisible, inputBlocked, wayland);
+            if (request.ComboBoxDisclosureProtocol is not null)
+                return ObserveComboBoxDisclosure(owner, window, observedElement, found, request,
+                    coordinator, viewport, facts, surfaceVisible, inputBlocked, wayland);
+            if (request.ComboBoxPopupProtocol is not null)
+                return ObserveComboBoxPopup(owner, window, observedElement, found, request,
+                    coordinator, viewport, facts, surfaceVisible, inputBlocked, wayland);
+
+            if (request.TextStateProtocol is not null)
+            {
+                TestingTextState? state = found switch
+                {
+                    TextBox textBox => GubbTestHost.CreateTestingTextState(textBox),
+                    TextEditor textEditor => GubbTestHost.CreateTestingTextState(textEditor),
+                    _ => null
+                };
+                if (state is null)
+                    return new TestingObservation("unsupported", window, observedElement,
+                        Detail: $"Control '{request.Id}' has kind '{observedElement.Kind}'; text-state observation supports TextBox and TextEditor.");
+                return new TestingObservation("ok", window, observedElement) { TextState = state, Wayland = wayland };
+            }
+            if (request.TextEditorScrollProtocol is not null)
+                return ObserveTextEditorScroll(window, observedElement, found, request, coordinator,
+                    viewport, scrollContinuationAdmitted, selectionContinuationAdmitted, inputFocus, wayland);
+            if (request.TextEditorHighlightingProtocol is not null)
+                return ObserveTextEditorHighlighting(window, observedElement, request, found, wayland);
+            if (request.TabStateProtocol is not null)
+            {
+                if (found is not TabView tabView)
+                    return new TestingObservation("unsupported", window, observedElement,
+                        Detail: $"Control '{request.Id}' has kind '{observedElement.Kind}'; tab-state observation supports TabView.");
+                return GubbTestHost.ObserveTabState(window, observedElement, request.Id, tabView, wayland);
+            }
+            if (request.DataGridProtocol is not null)
+            {
+                if (found is not DataGrid dataGrid)
+                    return new TestingObservation("unsupported", window, observedElement,
+                        Detail: $"Control '{request.Id}' has kind '{observedElement.Kind}'; DataGrid state observation supports DataGrid.")
+                    { DataGridProtocol = TestingProtocol.DataGridProtocolName, Wayland = wayland };
+                TestingObservation gridObservation = GubbTestHost.ObserveTestingDataGrid(window, observedElement, dataGrid,
+                    request, coordinator, viewport, window.Revision, inputBlocked, wayland);
+                if (!request.ReadKeyboardFacts || gridObservation.Status != "ok") return gridObservation;
+                if (gridObservation.Window is not { Host: "Win32" } || keyboardFacts is null)
+                    return new TestingObservation("unsupported", window, observedElement,
+                        Detail: "Target-thread keyboard facts are available only for Win32 windows.")
+                    { DataGridProtocol = TestingProtocol.DataGridProtocolName, Wayland = wayland };
+                return gridObservation with { KeyboardFacts = keyboardFacts.ReadTestingKeyboardFacts() };
+            }
+            return new TestingObservation("ok", window, observedElement) { Wayland = wayland };
+        }
+
         internal static TestingObservation ObserveTextEditorScroll(TestingWindow window,
             TestingElement observedElement, UiElement found, TestingRequest request, ControlCoordinator coordinator,
             LogicalBounds viewport, bool scrollContinuationAdmitted, bool selectionContinuationAdmitted,
@@ -1931,7 +2003,8 @@ public static partial class GubbTestHost
                 }
                 if (!session.TestingObservationLayoutReady)
                     return new TestingObservation("not-ready", Detail: "Waiting for completed ComboBox popup layout.");
-                if (!owner.CanAdmitTestingComboBoxPopup(session, coordinator, facts, surfaceVisible) &&
+                bool popupAdmitted = owner.CanAdmitTestingComboBoxPopup(session, coordinator, facts, surfaceVisible);
+                if (!popupAdmitted &&
                     (request.ComboBoxPopupActionTarget is not null || request.ComboBoxPopupKeyTarget is not null))
                 {
                     var refused = new TestingComboBoxPopupAdmission(false, false, null,
@@ -1945,7 +2018,7 @@ public static partial class GubbTestHost
                         Wayland = wayland
                     };
                 }
-                if (!owner.CanAdmitTestingComboBoxPopup(session, coordinator, facts, surfaceVisible))
+                if (!popupAdmitted)
                     return new TestingObservation("blocked", window, observedElement,
                         Detail: "The current ComboBox popup is transitioning or another modal, gesture, capture or focus blocker is active.")
                     { ComboBoxPopupProtocol = TestingProtocol.ComboBoxPopupV1, Wayland = wayland };
@@ -1955,30 +2028,14 @@ public static partial class GubbTestHost
                 {
                     bool validRow = PopupTestingAdapter.ValidateComboBoxRow(session, comboTarget, request.X!.Value, request.Y!.Value, out row,
                         out string? rowRefusal);
-                    bool admitted = validRow &&
-                        owner.CanAdmitTestingComboBoxPopup(session, coordinator, facts, surfaceVisible);
-                    string? refusal = admitted ? null :
-                        !validRow ? rowRefusal :
-                        comboTarget.OwnerIdentity != combo.TestingIdentity || comboTarget.OwnerAttachment != combo.AttachmentVersion
-                            ? "owner-identity-mismatch" :
-                        comboTarget.PopupGeneration != session.TestingPopupGeneration ? "popup-generation-mismatch" :
-                        "popup-admission-blocked";
+                    bool admitted = validRow;
+                    string? refusal = admitted ? null : rowRefusal;
                     action = new TestingComboBoxPopupAdmission(false, admitted, row,
                         refusal);
-                    if (!admitted && refusal == "popup-admission-blocked")
-                        return new TestingObservation("ok", window, observedElement,
-                            Detail: "Popup admission changed before row input.")
-                        {
-                            ComboBoxPopup = new TestingComboBoxPopupState(combo.TestingIdentity, combo.AttachmentVersion,
-                                session.TestingPopupGeneration, session.TestingTentativeIndex, row is { } currentRow ? [currentRow] : [], action),
-                            ComboBoxPopupProtocol = TestingProtocol.ComboBoxPopupV1,
-                            Wayland = wayland
-                        };
                 }
                 else if (request.ComboBoxPopupKeyTarget is { } keyTarget)
                 {
-                    bool admitted = session.ValidateTestingPopup(keyTarget.OwnerIdentity, keyTarget.OwnerAttachment, keyTarget.PopupGeneration) &&
-                        owner.CanAdmitTestingComboBoxPopup(session, coordinator, facts, surfaceVisible);
+                    bool admitted = session.ValidateTestingPopup(keyTarget.OwnerIdentity, keyTarget.OwnerAttachment, keyTarget.PopupGeneration);
                     action = new TestingComboBoxPopupAdmission(false, admitted, null,
                         admitted ? null : "The popup generation or owner attachment changed before key input.");
                 }

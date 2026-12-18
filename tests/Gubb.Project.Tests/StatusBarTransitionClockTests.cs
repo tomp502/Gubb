@@ -17,6 +17,7 @@ using Gubb.Hosting.Win32;
 using Gubb.Hosting.Wayland;
 using Gubb.Platform.Win32;
 using Gubb.UiPilot;
+using Gubb.UiPilot.Protocol;
 using NUnit.Framework;
 
 namespace Gubb.Project.Tests;
@@ -203,6 +204,111 @@ public sealed class StatusBarTransitionClockTests
         fixture.Window.Paint();
         Assert.That(fixture.Native.LastContinuousRendering, Is.False,
             "The expired tooltip keyframe no longer requests continuous frames.");
+    }
+
+    [Test]
+    public void Tool_tip_leave_retires_the_attempt_before_its_delayed_completion_can_publish()
+    {
+        using var fixture = new ManagedWindowFixture(syntheticMeasurement: true);
+        fixture.MainTarget.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(100));
+        var target = new Button("Target");
+        target.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        target.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        target.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(28));
+        fixture.MainTarget.AddChild(target);
+        using IDisposable registration = fixture.Window.RegisterToolTip(target, "Cold tooltip");
+        fixture.Window.Paint();
+        Assert.That(fixture.Window.Coordinator!.TryGetDisplayBounds(target, out LogicalBounds bounds), Is.True);
+
+        fixture.Window.ObserveToolTipPointerMove(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
+        FieldInfo attemptField = typeof(UiWindow).GetField("_toolTipAttempt", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        object attempt = attemptField.GetValue(fixture.Window)
+            ?? throw new InvalidOperationException("The first pointer move did not start the registered tooltip's delay.");
+        long generation = (long)attempt.GetType().GetProperty("Generation", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(attempt)!;
+
+        fixture.Window.ObserveToolTipPointerLeave();
+        Assert.That(attemptField.GetValue(fixture.Window), Is.Null,
+            "Leaving before the delay completes retires the pending attempt.");
+        MethodInfo complete = typeof(UiWindow).GetMethod("CompleteToolTipDelay", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        complete.Invoke(fixture.Window, [generation]);
+        Assert.That(CaptureVisibleToolTip(fixture.Window), Is.False,
+            "A late wake for the retired attempt cannot publish a tooltip overlay.");
+    }
+
+    [Test]
+    public void UiPilot_combo_popup_observation_admits_only_the_current_open_session()
+    {
+        using var fixture = new ManagedWindowFixture(syntheticMeasurement: true);
+        var combo = new ComboBox(["Alpha", "Beta"], text: "", suggestionsEnabled: false) { Id = "choice" };
+        combo.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        combo.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(160));
+        combo.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(30));
+        fixture.Root.AddChild(combo);
+        fixture.Window.Paint();
+        Assert.That(fixture.Window.TrySetAccessibilityDropDownExpanded(combo, expanded: true), Is.True,
+            "Opening through the existing window route creates the real ComboBox popup session.");
+
+        TestingObservation initial = fixture.Window.ObserveForTesting("test-window", new TestingRequest("choice")
+        {
+            ComboBoxPopupProtocol = TestingProtocol.ComboBoxPopupV1
+        }, CancellationToken.None);
+        TestingComboBoxPopupState state = initial.ComboBoxPopup!;
+        var current = new TestingComboBoxPopupKeyTarget(state.OwnerIdentity, state.OwnerAttachment,
+            state.PopupGeneration, "Escape");
+        TestingObservation admitted = fixture.Window.ObserveForTesting("test-window", new TestingRequest("choice")
+        {
+            ComboBoxPopupProtocol = TestingProtocol.ComboBoxPopupV1,
+            ComboBoxPopupKeyTarget = current
+        }, CancellationToken.None);
+        Assert.That(admitted.ComboBoxPopup?.Action?.Admitted, Is.True,
+            "The test host admits a typed key target for the current open session.");
+
+        TestingObservation stale = fixture.Window.ObserveForTesting("test-window", new TestingRequest("choice")
+        {
+            ComboBoxPopupProtocol = TestingProtocol.ComboBoxPopupV1,
+            ComboBoxPopupKeyTarget = current with { PopupGeneration = current.PopupGeneration + 1 }
+        }, CancellationToken.None);
+        Assert.That(stale.ComboBoxPopup?.Action?.Admitted, Is.False,
+            "A target from a different popup generation is refused even while the owner remains attached.");
+    }
+
+    [Test]
+    public void Timing_read_handle_keeps_wrapped_samples_and_previous_reads_are_immutable()
+    {
+        const long start = 1;
+        long spacing = Stopwatch.Frequency / 1000;
+        var handle = new UiTimingReadHandle(start);
+
+        for (int index = 0; index < 520; index++)
+        {
+            long at = Stopwatch.Frequency * 2L + index * spacing;
+            handle.RecordDraw(at, at, at, succeeded: true);
+        }
+        long firstObservedAt = Stopwatch.Frequency * 2L + 519 * spacing;
+        handle.RecordPostWait(25, firstObservedAt);
+        UiTimingSnapshot first = handle.ReadLatest()!;
+
+        Assert.That(first, Is.Not.Null);
+        Assert.That(first.SuccessfulHostDrawsPerSecond, Is.EqualTo(256d),
+            "The 512-entry ring reports its 2-second draw rate after wrapping.");
+        Assert.That(first.DrawRateIsLowerBound, Is.True,
+            "The oldest sample is still within the two-second window when the ring is full.");
+        Assert.That(first.LastSuccessfulDrawTimestamp, Is.EqualTo(firstObservedAt));
+        Assert.That(first.SampledPostWait, Is.EqualTo(UiTimingReadHandle.ToDuration(25)));
+
+        long laterObservedAt = firstObservedAt + 300 * spacing;
+        for (int index = 520; index < 820; index++)
+        {
+            long at = Stopwatch.Frequency * 2L + index * spacing;
+            handle.RecordDraw(at, at, at, succeeded: true);
+        }
+        handle.RecordPostWait(40, laterObservedAt);
+        UiTimingSnapshot second = handle.ReadLatest()!;
+
+        Assert.That(second, Is.Not.SameAs(first));
+        Assert.That(second.PublishedAtTimestamp, Is.GreaterThan(first.PublishedAtTimestamp));
+        Assert.That(first.LastSampledPostTimestamp, Is.EqualTo(firstObservedAt),
+            "A later publication must not mutate a snapshot already returned to a reader.");
     }
 
     [Test]

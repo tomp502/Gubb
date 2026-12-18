@@ -339,74 +339,13 @@ public sealed partial class UiWindow
                     request.X is double promptX && request.Y is double promptY && hitX == promptX && hitY == promptY
                 : null
         };
-        if (request.ControlStateProtocol is not null)
-        {
-            if (resolvedDialogControl is not null)
-                return new TestingObservation("invalid", window,
-                    Detail: "Control-state observation supports ordinary window controls, not scoped dialogs.")
-                { ControlStateProtocol = TestingProtocol.ControlStateProtocolName, Wayland = wayland };
-            return GubbTestHost.Connection.ObserveControlState(this, window, observedElement, found, request,
-                coordinator, viewport, facts, surfaceVisible, inputBlocked, wayland);
-        }
-        if (request.TabActionProtocol is not null)
-            return GubbTestHost.ObserveTestingTabAction(this, window, observedElement, found, request, coordinator, viewport,
-                facts, surfaceVisible, inputBlocked, wayland);
-        if (request.TreeViewActionProtocol is not null)
-            return GubbTestHost.ObserveTestingTreeViewAction(this, window, observedElement, found, request, coordinator, viewport,
-                facts, surfaceVisible, inputBlocked, wayland);
-        if (request.ComboBoxDisclosureProtocol is not null)
-            return GubbTestHost.Connection.ObserveComboBoxDisclosure(this, window, observedElement, found, request,
-                coordinator, viewport, facts, surfaceVisible, inputBlocked, wayland);
-        if (request.ComboBoxPopupProtocol is not null)
-            return GubbTestHost.Connection.ObserveComboBoxPopup(this, window, observedElement, found, request,
-                coordinator, viewport, facts, surfaceVisible, inputBlocked, wayland);
-        if (requestingTextState)
-        {
-            TestingTextState? state = found switch
-            {
-                TextBox textBox => GubbTestHost.CreateTestingTextState(textBox),
-                TextEditor textEditor => GubbTestHost.CreateTestingTextState(textEditor),
-                _ => null
-            };
-            if (state is null)
-                return new TestingObservation("unsupported", window, observedElement,
-                    Detail: $"Control '{request.Id}' has kind '{observedElement.Kind}'; text-state observation supports TextBox and TextEditor.");
-            return new TestingObservation("ok", window, observedElement) { TextState = state, Wayland = wayland };
-        }
-        if (request.TextEditorScrollProtocol is not null)
-        {
-            TestingTextEditorInputFocusState? inputFocus =
-                request.TextEditorScrollProtocol == TestingProtocol.TextEditorScrollDriverProtocolName && found is TextEditor inputEditor
-                    ? CaptureTextEditorInputFocus(inputEditor, coordinator) : null;
-            return GubbTestHost.Connection.ObserveTextEditorScroll(window, observedElement, found, request,
-                coordinator, viewport, scrollContinuationAdmitted, selectionContinuationAdmitted, inputFocus, wayland);
-        }
-        if (requestingHighlighting)
-            return GubbTestHost.Connection.ObserveTextEditorHighlighting(window, observedElement, request,
-                found, wayland);
-        if (requestingTabState)
-        {
-            if (found is not TabView tabView)
-                return new TestingObservation("unsupported", window, observedElement,
-                    Detail: $"Control '{request.Id}' has kind '{observedElement.Kind}'; tab-state observation supports TabView.");
-            return GubbTestHost.ObserveTabState(window, observedElement, request.Id, tabView, wayland);
-        }
-        if (requestingDataGrid)
-        {
-            if (found is not DataGrid dataGrid)
-                return new TestingObservation("unsupported", window, observedElement,
-                    Detail: $"Control '{request.Id}' has kind '{observedElement.Kind}'; DataGrid state observation supports DataGrid.")
-                { DataGridProtocol = TestingProtocol.DataGridProtocolName, Wayland = wayland };
-            TestingObservation gridObservation = GubbTestHost.ObserveTestingDataGrid(window, observedElement, dataGrid,
-                request, coordinator, viewport, window.Revision, inputBlocked, wayland);
-            if (!request.ReadKeyboardFacts || gridObservation.Status != "ok") return gridObservation;
-            if (gridObservation.Window is not { Host: "Win32" } || _native is not IUiTestingKeyboardFactsWindow keyboardFacts)
-                return new TestingObservation("unsupported", window, observedElement,
-                    Detail: "Target-thread keyboard facts are available only for Win32 windows.")
-                { DataGridProtocol = TestingProtocol.DataGridProtocolName, Wayland = wayland };
-            return gridObservation with { KeyboardFacts = keyboardFacts.ReadTestingKeyboardFacts() };
-        }
-        return new TestingObservation("ok", window, observedElement) { Wayland = wayland };
+        TestingTextEditorInputFocusState? inputFocus =
+            request.TextEditorScrollProtocol == TestingProtocol.TextEditorScrollDriverProtocolName && found is TextEditor inputEditor
+                ? CaptureTextEditorInputFocus(inputEditor, coordinator) : null;
+        return GubbTestHost.Connection.DispatchTypedObservation(this, window, observedElement, found, request,
+            coordinator, viewport, facts, surfaceVisible, inputBlocked, resolvedDialogControl is not null,
+            scrollContinuationAdmitted, selectionContinuationAdmitted, inputFocus,
+            _native as IUiTestingKeyboardFactsWindow, wayland);
     }
 
     private TestingObservation ObserveWin32HeaderPointerRouteTrace(string windowId, TestingRequest request, CancellationToken token,
@@ -465,20 +404,6 @@ public sealed partial class UiWindow
         facts.NativeInputBlocked || coordinator.HasInputOwner || HasWindowInputOverlayPriority ||
         IsPromptInputBlocked && !allowPickerPromptBlock && !allowTestingPromptActionBlock ||
         _promptPointerReleaseDebt.Count != 0 || _promptActionPointerReleaseDebt.Count != 0;
-
-    internal bool CanAdmitTestingTabAction(TabView tabs, ControlCoordinator coordinator,
-        UiNativeInputFacts facts, bool surfaceVisible, bool inputBlocked) =>
-        tabs.IsEnabled && !tabs.IsDisposed && !tabs.IsDetaching && !tabs.IsPageMutationInProgress &&
-        _state == UiWindowState.Open && surfaceVisible && !inputBlocked && !_checkingClose && !_interactionsStopped &&
-        _nativeClosing is null && facts.HostAlive && facts.Active && !facts.NativeGestureActive && !facts.NativeInputBlocked &&
-        !coordinator.HasInputOwner;
-
-    internal bool CanAdmitTestingTreeViewAction(TreeView tree, ControlCoordinator coordinator,
-        UiNativeInputFacts facts, bool surfaceVisible, bool inputBlocked) =>
-        tree.IsEnabled && !tree.IsDisposed && !tree.IsDetaching && _state == UiWindowState.Open &&
-        surfaceVisible && !inputBlocked && !_checkingClose && !_interactionsStopped && _nativeClosing is null &&
-        facts.HostAlive && facts.Active && !facts.NativeGestureActive && !facts.NativeInputBlocked &&
-        !coordinator.HasInputOwner;
 
     private bool CanAdmitTextEditorScrollContinuation(TextEditor editor, ControlCoordinator coordinator,
         UiNativeInputFacts facts, bool surfaceVisible, TestingTextEditorScrollContinuation target)
@@ -591,10 +516,8 @@ public sealed partial class UiWindow
     private bool CanAdmitResizeInput(UiNativeInputFacts facts, bool surfaceVisible) =>
         _state == UiWindowState.Open && surfaceVisible && !_checkingClose && !_interactionsStopped &&
         _nativeClosing is null && !IsOwnerModalInputBlocked && !HasWindowInputOverlayPriority && !IsPromptInputBlocked &&
-        !IsPopupInputBlocked && _promptPointerReleaseDebt.Count == 0 && _promptActionPointerReleaseDebt.Count == 0 &&
-        _dropDownSession?.IsModal != true && _menuSession?.IsModal != true && _menuBarSession?.IsModal != true &&
-        _popupSession?.IsOpen != true && !IsMenuBarModeActive && !HasPendingMenuBarOpen && _menuKeyDebt is null &&
-        _dropDownKeyReleaseDebt.Count == 0 && _dragDrop?.HasInputOperation != true &&
+        _promptPointerReleaseDebt.Count == 0 && _promptActionPointerReleaseDebt.Count == 0 &&
+        _popupSession?.IsOpen != true && _dragDrop?.HasInputOperation != true &&
         _toolTipAttempt is null && _toolTipOverlay is null &&
         _native?.Target.Kind == UiNativeTargetKind.Win32 && facts.HostAlive && facts.Active && facts.KeyboardFocused &&
         !facts.NativeGestureActive;
