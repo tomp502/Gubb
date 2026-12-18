@@ -9,6 +9,57 @@ namespace Gubb.Tests;
 public sealed class CompiledUiFactoryRollbackCoverageTests
 {
     [Test]
+    public void Factory_controls_accept_constructor_subscribers_and_restored_default_settings()
+    {
+        FactorySubscribedLinkLabel? link = null;
+        FactorySubscribedComboBox? combo = null;
+        FactorySubscribedCalendar? calendar = null;
+        int authoredLinkClicks = 0;
+        CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault()
+            .UseControlFactory<FactorySubscribedLinkLabel>("linklabel", _ => link = new FactorySubscribedLinkLabel())
+            .UseControlFactory<FactorySubscribedComboBox>("combobox", construction => combo = new FactorySubscribedComboBox(construction))
+            .UseControlFactory<FactorySubscribedCalendar>("calendar", construction => calendar = new FactorySubscribedCalendar(construction));
+        DateOnly selectedDate = new(2026, 11, 23);
+        var description = new CompiledUiDescription(
+        [
+            new CompiledNodeDefinition("element", content:
+            [
+                CompiledContent.Child(1), CompiledContent.Child(2), CompiledContent.Child(3)
+            ]),
+            new CompiledNodeDefinition("linklabel", id: "factory-link", tag: "span",
+                properties: [new CompiledPropertyValue("text", CompiledValue.From("Link"))],
+                events: [new CompiledEventBinding("Click", "link-click")]),
+            new CompiledNodeDefinition("combobox", id: "factory-combo", tag: "div", properties:
+                [new CompiledPropertyValue("model", CompiledValue.From(
+                    "{\"items\":[\"Alpha\",\"Beta\"],\"text\":\"\",\"suggestionsEnabled\":false}"))]),
+            new CompiledNodeDefinition("calendar", id: "factory-calendar", tag: "div", properties:
+                [new CompiledPropertyValue("model", CompiledValue.From(
+                    "{\"displayMonth\":\"2026-11-01\",\"selectedDate\":\"2026-11-23\"}"))]),
+        ]);
+
+        using PreparedUi prepared = CompiledUiLoader.Prepare(description,
+            new Dictionary<string, EventHandler> { ["link-click"] = (_, _) => authoredLinkClicks++ }, registry);
+
+        Assert.That(prepared.Instance.Find<FactorySubscribedLinkLabel>("factory-link"), Is.SameAs(link));
+        link!.DispatchClick();
+        Assert.That(link.ClickCount, Is.EqualTo(1));
+        Assert.That(authoredLinkClicks, Is.EqualTo(1));
+
+        Assert.That(prepared.Instance.Find<FactorySubscribedComboBox>("factory-combo"), Is.SameAs(combo));
+        Assert.That(combo!.IsTabStop, Is.True, "The constructor restored the compiled default after temporarily changing it.");
+        combo.Text = "typed after load";
+        Assert.That(combo.Changes.Select(change => (change.OldText, change.NewText,
+            change.OldSelectedIndex, change.NewSelectedIndex)), Is.EqualTo(new[] { ("", "typed after load", -1, -1) }));
+
+        Assert.That(prepared.Instance.Find<FactorySubscribedCalendar>("factory-calendar"), Is.SameAs(calendar));
+        Assert.That(calendar!.DisplayMonth, Is.EqualTo(new DateOnly(2026, 11, 1)));
+        Assert.That(calendar.SelectedDate, Is.EqualTo(selectedDate));
+        Assert.That(calendar.Changes.Select(change => (change.OldDate, change.NewDate)),
+            Is.EqualTo(new[] { ((DateOnly?)null, (DateOnly?)selectedDate) }),
+            "The constructor subscriber sees the authored initial date when the loader assigns it.");
+    }
+
+    [Test]
     public void Derived_listview_selection_callback_cannot_reparent_the_factory_candidate_during_model_load()
     {
         var externalParent = new UiElement();
@@ -984,6 +1035,43 @@ public sealed class CompiledUiFactoryRollbackCoverageTests
 
         internal TrackingLinkLabel(string text) : base(text) =>
             _disposeRegistration = RegisterBeforeDisposeCallback(() => DisposeCount++);
+    }
+
+    private sealed class FactorySubscribedLinkLabel : LinkLabel
+    {
+        internal int ClickCount { get; private set; }
+
+        internal FactorySubscribedLinkLabel() : base()
+        {
+            Click += (_, _) => ClickCount++;
+            IsEnabled = false;
+            IsEnabled = true;
+        }
+    }
+
+    private sealed class FactorySubscribedComboBox : ComboBox
+    {
+        internal List<ComboBoxValueChangedEventArgs> Changes { get; } = [];
+
+        internal FactorySubscribedComboBox(CompiledControlConstruction construction) : base(construction)
+        {
+            ValueChanged += (_, args) => Changes.Add(args);
+            IsTabStop = false;
+            IsTabStop = true;
+        }
+    }
+
+    private sealed class FactorySubscribedCalendar : Calendar
+    {
+        internal List<CalendarSelectionChangedEventArgs> Changes { get; } = [];
+
+        internal FactorySubscribedCalendar(CompiledControlConstruction construction) : base(construction)
+        {
+            SelectionChanged += (_, args) => Changes.Add(args);
+            DateOnly initialMonth = DisplayMonth;
+            DisplayMonth = initialMonth.AddMonths(1);
+            DisplayMonth = initialMonth;
+        }
     }
 
     private sealed class TrackingImage : Image

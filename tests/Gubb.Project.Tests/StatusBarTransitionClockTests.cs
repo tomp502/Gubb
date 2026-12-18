@@ -1108,6 +1108,193 @@ public sealed class StatusBarTransitionClockTests
     [Test]
     [Platform("Win")]
     [Apartment(ApartmentState.STA)]
+    [Explicit("Opens a real Win32 window; run only in a selected native acceptance session.")]
+    [NonParallelizable]
+    public void Win32DropdownRowReleaseOverStatusBandRetiresCaptureWithoutSelection()
+    {
+        using var fixture = new Win32NativeMessageFixture("dropdown status-band pointer capture");
+        var choices = new DropDownList(
+            [new DropDownOption("Route A", "A"), new DropDownOption("Route B", "B")], selectedIndex: 0);
+        SetNativeAccessibilitySize(choices, 220, 32);
+        fixture.Root.AddChild(choices);
+        var statusBar = new StatusBar([new StatusBarPanel("Ready")]);
+        Assert.That(fixture.Window.SetStatusBar(statusBar, UiStatusBarEdge.Bottom, thickness: 32), Is.Null);
+        fixture.Paint();
+        int selectionChanges = 0;
+        choices.SelectionChanged += (_, _) => selectionChanges++;
+
+        Assert.That(fixture.Window.TryFocus(choices), Is.True);
+        SendKey(fixture.Handle, WmKeyDown, VkSpace, KeyDownLParam);
+        SendKey(fixture.Handle, WmKeyUp, VkSpace, KeyUpLParam);
+        fixture.Paint();
+        DropDownListSession session = (DropDownListSession)ReadPrivateField(fixture.Window, "_dropDownSession")!;
+        Assert.That(session.IsOpen, Is.True);
+        Assert.That(fixture.Window.TryGetAccessibilityDropDownChoice(choices, 1, out string caption,
+            out _, out LogicalBounds visible, out _, out _, out _), Is.True);
+        Assert.That(caption, Is.EqualTo("Route B"));
+        Assert.That(visible.Width, Is.GreaterThan(0));
+        Assert.That(visible.Height, Is.GreaterThan(0));
+        nint rowPoint = fixture.ContentPoint(visible.X + visible.Width / 2, visible.Y + visible.Height / 2);
+        SendMouse(fixture, WmLeftButtonDown, MkLeftButton, rowPoint);
+        Assert.That(GetCapture(), Is.EqualTo(fixture.Handle), "The real row press must acquire this window's native capture.");
+        Assert.That(choices.SelectedIndex, Is.Zero);
+
+        UiGeometrySnapshot geometry = fixture.Window.CachedTestingGeometry
+            ?? throw new InvalidOperationException("The native window has not published current geometry.");
+        LogicalBounds band = geometry.StatusBarBounds;
+        Assert.That(band.Height, Is.GreaterThan(0));
+        nint bandPoint = fixture.ContentPoint(band.X + band.Width / 2, band.Y + band.Height / 2);
+        SendMouse(fixture, WmMouseMove, MkLeftButton, bandPoint);
+        SendMouse(fixture, WmLeftButtonUp, 0, bandPoint);
+        fixture.Window.ThrowIfCallbackFailed();
+
+        Assert.That(choices.SelectedIndex, Is.Zero);
+        Assert.That(selectionChanges, Is.Zero, "Releasing outside the popup must not commit its pressed row.");
+        Assert.That(session.IsOpen, Is.True, "Releasing outside the popup clears the row press but leaves the list open.");
+        Assert.That(GetCapture(), Is.EqualTo(IntPtr.Zero), "The status-band release must retire popup capture once.");
+
+        fixture.Paint();
+        DropDownListSession current = (DropDownListSession)ReadPrivateField(fixture.Window, "_dropDownSession")!;
+        Assert.That(current, Is.SameAs(session));
+        Assert.That(fixture.Window.TryGetAccessibilityDropDownChoice(choices, 1, out caption,
+            out _, out visible, out _, out _, out _), Is.True);
+        Assert.That(caption, Is.EqualTo("Route B"));
+        nint reopenedPoint = fixture.ContentPoint(visible.X + visible.Width / 2, visible.Y + visible.Height / 2);
+        SendMouse(fixture, WmLeftButtonDown, MkLeftButton, reopenedPoint);
+        SendMouse(fixture, WmLeftButtonUp, 0, reopenedPoint);
+        fixture.Window.ThrowIfCallbackFailed();
+        Assert.That(choices.SelectedIndex, Is.EqualTo(1));
+        Assert.That(selectionChanges, Is.EqualTo(1), "A fresh row click after the band release must commit normally.");
+        Assert.That(GetCapture(), Is.EqualTo(IntPtr.Zero));
+    }
+
+    [Test]
+    [Platform("Win")]
+    [Apartment(ApartmentState.STA)]
+    [Explicit("Opens a real Win32 window; run only in a selected native acceptance session.")]
+    [NonParallelizable]
+    public void Win32DatePickerDayReleaseOverStatusBandRetiresCaptureWithoutSelection()
+    {
+        using var fixture = new Win32NativeMessageFixture("calendar status-band pointer capture");
+        var picker = new DatePicker(new DateOnly(2026, 12, 10));
+        SetNativeAccessibilitySize(picker, 220, 32, block: false);
+        fixture.Root.AddChild(picker);
+        Assert.That(fixture.Window.SetStatusBar(new StatusBar([new StatusBarPanel("Ready")]),
+            UiStatusBarEdge.Bottom, thickness: 32), Is.Null);
+        fixture.Paint();
+        int selectionChanges = 0;
+        picker.SelectionChanged += (_, _) => selectionChanges++;
+        DateOnly originalDate = picker.SelectedDate!.Value;
+
+        Assert.That(fixture.Window.TryFocus(picker.Children.OfType<Button>().Single()), Is.True);
+        SendKey(fixture.Handle, WmKeyDown, VkSpace, KeyDownLParam);
+        SendKey(fixture.Handle, WmKeyUp, VkSpace, KeyUpLParam);
+        fixture.Paint();
+        DatePickerSession session = (DatePickerSession)ReadPrivateField(fixture.Window, "_datePickerSession")!;
+        Calendar calendar = session.TestingCalendar
+            ?? throw new InvalidOperationException("The normal popup frame did not publish its calendar.");
+        DateOnly targetDate = originalDate.AddDays(1);
+        Assert.That(session.ValidateTestingDateLocator(picker.TestingIdentity, picker.AttachmentVersion,
+            session.TestingPopupGeneration, calendar.MappingRevision, calendar.DisplayMonth, targetDate,
+            null, null, out _, out LogicalBounds visible, out _), Is.True);
+        nint dayPoint = fixture.ContentPoint(visible.X + visible.Width / 2, visible.Y + visible.Height / 2);
+        SendMouse(fixture, WmLeftButtonDown, MkLeftButton, dayPoint);
+        Assert.That(GetCapture(), Is.EqualTo(fixture.Handle), "The real calendar-day press must acquire native capture.");
+        Assert.That(picker.SelectedDate, Is.EqualTo(originalDate));
+
+        UiGeometrySnapshot geometry = fixture.Window.CachedTestingGeometry
+            ?? throw new InvalidOperationException("The native window has not published current geometry.");
+        LogicalBounds band = geometry.StatusBarBounds;
+        Assert.That(band.Height, Is.GreaterThan(0));
+        nint bandPoint = fixture.ContentPoint(band.X + band.Width / 2, band.Y + band.Height / 2);
+        SendMouse(fixture, WmMouseMove, MkLeftButton, bandPoint);
+        SendMouse(fixture, WmLeftButtonUp, 0, bandPoint);
+        fixture.Window.ThrowIfCallbackFailed();
+
+        Assert.That(picker.SelectedDate, Is.EqualTo(originalDate));
+        Assert.That(selectionChanges, Is.Zero, "Releasing outside the calendar must not select the pressed day.");
+        Assert.That(session.IsOpen, Is.True, "Releasing outside the calendar clears the day press but leaves the calendar open.");
+        Assert.That(GetCapture(), Is.EqualTo(IntPtr.Zero), "The status-band release must retire calendar capture once.");
+
+        fixture.Paint();
+        DatePickerSession current = (DatePickerSession)ReadPrivateField(fixture.Window, "_datePickerSession")!;
+        Assert.That(current, Is.SameAs(session));
+        Calendar reopenedCalendar = current.TestingCalendar
+            ?? throw new InvalidOperationException("The reopened calendar did not publish its current layout.");
+        DateOnly reopenedDate = originalDate.AddDays(2);
+        Assert.That(current.ValidateTestingDateLocator(picker.TestingIdentity, picker.AttachmentVersion,
+            current.TestingPopupGeneration, reopenedCalendar.MappingRevision, reopenedCalendar.DisplayMonth,
+            reopenedDate, null, null, out _, out LogicalBounds reopenedVisible, out _), Is.True);
+        nint reopenedDayPoint = fixture.ContentPoint(reopenedVisible.X + reopenedVisible.Width / 2,
+            reopenedVisible.Y + reopenedVisible.Height / 2);
+        SendMouse(fixture, WmLeftButtonDown, MkLeftButton, reopenedDayPoint);
+        SendMouse(fixture, WmLeftButtonUp, 0, reopenedDayPoint);
+        fixture.Window.ThrowIfCallbackFailed();
+        Assert.That(picker.SelectedDate, Is.EqualTo(reopenedDate));
+        Assert.That(selectionChanges, Is.EqualTo(1), "A fresh calendar click after the band release must commit normally.");
+        Assert.That(GetCapture(), Is.EqualTo(IntPtr.Zero));
+    }
+
+    [Test]
+    [Platform("Win")]
+    [Apartment(ApartmentState.STA)]
+    [Explicit("Opens a real Win32 window; run only in a selected native acceptance session.")]
+    [NonParallelizable]
+    public void Win32DismissedDropdownRetainsReleaseOutsideClientAndCanReopen()
+    {
+        using var fixture = new Win32NativeMessageFixture("dropdown outside-window release");
+        var choices = new DropDownList(
+            [new DropDownOption("Route A", "A"), new DropDownOption("Route B", "B")], selectedIndex: 0);
+        SetNativeAccessibilitySize(choices, 220, 32);
+        fixture.Root.AddChild(choices);
+        fixture.Paint();
+        int selectionChanges = 0;
+        choices.SelectionChanged += (_, _) => selectionChanges++;
+
+        Assert.That(fixture.Window.TryFocus(choices), Is.True);
+        SendKey(fixture.Handle, WmKeyDown, VkSpace, KeyDownLParam);
+        SendKey(fixture.Handle, WmKeyUp, VkSpace, KeyUpLParam);
+        fixture.Paint();
+        DropDownListSession original = (DropDownListSession)ReadPrivateField(fixture.Window, "_dropDownSession")!;
+        Assert.That(original.IsOpen, Is.True);
+
+        nint blankPoint = fixture.ContentPoint(390, 300);
+        SendMouse(fixture, WmLeftButtonDown, MkLeftButton, blankPoint);
+        Assert.That(original.IsOpen, Is.False, "A press on blank form content must dismiss the dropdown.");
+        Assert.That(GetCapture(), Is.EqualTo(fixture.Handle),
+            "The dismissed session must retain capture for the matching release outside the client.");
+        Assert.That(choices.SelectedIndex, Is.Zero);
+        Assert.That(selectionChanges, Is.Zero, "The dismissal press must not select or click through to a row.");
+
+        SendMouse(fixture, WmMouseMove, MkLeftButton, PackClientPoint(-12, -9));
+        SendMouse(fixture, WmLeftButtonUp, 0, PackClientPoint(-12, -9));
+        fixture.Window.ThrowIfCallbackFailed();
+        Assert.That(GetCapture(), Is.EqualTo(IntPtr.Zero), "The matching outside release must retire native capture.");
+        Assert.That(choices.SelectedIndex, Is.Zero);
+        Assert.That(selectionChanges, Is.Zero);
+
+        Assert.That(fixture.Window.TryFocus(choices), Is.True);
+        SendKey(fixture.Handle, WmKeyDown, VkSpace, KeyDownLParam);
+        SendKey(fixture.Handle, WmKeyUp, VkSpace, KeyUpLParam);
+        fixture.Paint();
+        DropDownListSession reopened = (DropDownListSession)ReadPrivateField(fixture.Window, "_dropDownSession")!;
+        Assert.That(reopened, Is.Not.SameAs(original));
+        Assert.That(reopened.IsOpen, Is.True, "A fresh opening must work after the outside release is consumed.");
+        Assert.That(fixture.Window.TryGetAccessibilityDropDownChoice(choices, 1, out string caption,
+            out _, out LogicalBounds visible, out _, out _, out _), Is.True);
+        Assert.That(caption, Is.EqualTo("Route B"));
+        nint rowPoint = fixture.ContentPoint(visible.X + visible.Width / 2, visible.Y + visible.Height / 2);
+        SendMouse(fixture, WmLeftButtonDown, MkLeftButton, rowPoint);
+        SendMouse(fixture, WmLeftButtonUp, 0, rowPoint);
+        fixture.Window.ThrowIfCallbackFailed();
+        Assert.That(choices.SelectedIndex, Is.EqualTo(1));
+        Assert.That(selectionChanges, Is.EqualTo(1), "A fresh row click after the outside release must commit normally.");
+        Assert.That(GetCapture(), Is.EqualTo(IntPtr.Zero));
+    }
+
+    [Test]
+    [Platform("Win")]
+    [Apartment(ApartmentState.STA)]
     [Explicit("Opens real Win32 windows; run only in a selected native acceptance session.")]
     [NonParallelizable]
     public void PromptEscapeReleaseDebtIgnoresUnrelatedKeyUpAndClearsOnMatchingKeyUp()
@@ -2372,6 +2559,13 @@ public sealed class StatusBarTransitionClockTests
             ?? throw new InvalidOperationException("The existing content-menu session snapshot is unavailable.");
         return (ContextMenuSession?)field.GetValue(window)
             ?? throw new InvalidOperationException("The registered content menu did not retain its active session.");
+    }
+
+    private static object? ReadPrivateField(object instance, string name)
+    {
+        FieldInfo field = instance.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException($"The private field '{name}' is unavailable.");
+        return field.GetValue(instance);
     }
 
     private static void SendMouse(Win32NativeMessageFixture fixture, uint message, nuint buttons, nint packedPoint) =>

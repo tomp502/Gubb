@@ -1560,6 +1560,148 @@ public sealed class ShippingBillingBindingAcceptanceTests
     }
 
     [Test]
+    public void Hosted_date_picker_resize_retires_calendar_before_paint_and_allows_reopening()
+    {
+        var root = new UiRoot();
+        var picker = new DatePicker(new DateOnly(2026, 12, 10));
+        SetPopupWitnessSize(picker);
+        root.AddChild(picker);
+
+        RunActualForm((UiForm)CreateOwnerFixture(), owner =>
+        {
+            Assert.That(owner.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            UiWindow popupWindow = owner.Context.OpenWindow(UiContent.Automatic(root),
+                new UiWindowOptions("Date picker resize retirement witness", 640, 500, owner));
+            TestNativeWindow native = popupWindow.GetOpenNativeWindow<TestNativeWindow>();
+            try
+            {
+                Assert.That(popupWindow.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+                OpenPopupBySpace(popupWindow, picker);
+                DatePickerSession original = CurrentDatePickerSession(popupWindow);
+                DropDownOpenRequest originalRequest = original.Request
+                    ?? throw new InvalidOperationException("The open DatePicker session has no request.");
+                DateOnly initialDate = picker.SelectedDate!.Value;
+
+                native.Resize(240, 180);
+                popupWindow.OnGeometryChanged();
+
+                Assert.That(original.IsOpen, Is.False, "The resized owner no longer admits the old calendar placement.");
+                Assert.That(typeof(UiWindow).GetField("_datePickerSession", BindingFlags.Instance | BindingFlags.NonPublic)
+                    ?.GetValue(popupWindow), Is.Null, "Geometry change must retire the old session before another paint.");
+                Assert.That((bool)Field(originalRequest, "_disposed"), Is.True,
+                    "Retiring the inactive calendar releases its original open request immediately.");
+                Assert.That(picker.SelectedDate, Is.EqualTo(initialDate));
+
+                native.Resize(640, 500);
+                popupWindow.OnGeometryChanged();
+                Assert.That(popupWindow.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+                OpenPopupBySpace(popupWindow, picker);
+                DatePickerSession reopened = CurrentDatePickerSession(popupWindow);
+                Assert.That(reopened, Is.Not.SameAs(original));
+                Assert.That(reopened.IsOpen, Is.True);
+                Assert.That(picker.SelectedDate, Is.EqualTo(initialDate));
+                Close(popupWindow);
+            }
+            finally
+            {
+                if (popupWindow.State == UiWindowState.Open) Close(popupWindow);
+            }
+            Close(owner);
+        });
+    }
+
+    [Test]
+    [Platform("Win")]
+    public void Hosted_file_picker_places_navigate_from_drives_and_preserve_history()
+    {
+        IReadOnlyList<FilePickerPlace> resolvedPlaces = UiFilePickerPlaces.Resolve(CancellationToken.None);
+        FilePickerPlace[] destinations = resolvedPlaces
+            .Where(place => place.Name is "Home" or "Documents")
+            .ToArray();
+        Assert.That(destinations.Any(place => place.Name == "Home"), Is.True,
+            "The Windows Home place must resolve to an existing user directory.");
+
+        RunActualForm((UiForm)CreateOwnerFixture(), owner =>
+        {
+            Assert.That(owner.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
+            ValueTask<UiFilePickerResult> operation = owner.PickFileAsync(new UiFilePickerOptions(UiFilePickerMode.SaveAs));
+            (UiWindow child, long revision) = GetCurrentPickerChild(owner);
+            try
+            {
+                ListBox list = UiNode.EnumerateAllElements(child.Content.Root).OfType<ListBox>().Single();
+                UiFileBrowser browser = UiNode.EnumerateAllElements(child.Content.Root).OfType<UiFileBrowser>().Single();
+                object request = Field(owner, "_filePickerRequest");
+                UiFilePickerBrowser picker = (UiFilePickerBrowser)(request.GetType()
+                    .GetProperty("Browser", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(request)
+                    ?? throw new InvalidOperationException("The current file picker request has no browser."));
+                Button drives = browser.TestingButtons.Single(button => button.Caption == "Drives");
+                Button back = browser.TestingButtons.Single(button => button.Caption == "Back");
+                Button forward = browser.TestingButtons.Single(button => button.Caption == "Forward");
+                Button newFolder = (Button)Field(picker, "_newFolderButton");
+                UiElement places = ((UiFilePickerPlaces)Field(picker, "_places")).Element;
+                var coordinator = (ControlCoordinator)Field(child, "_coordinator");
+
+                void Click(Button button)
+                {
+                    Assert.That(child.Content.Root.TryGetLayoutBounds(button, out LayoutBox bounds), Is.True,
+                        $"The '{button.Caption}' control must have current layout before its real pointer route.");
+                    double x = bounds.BorderBox.X + bounds.BorderBox.Width / 2;
+                    double y = bounds.BorderBox.Y + bounds.BorderBox.Height / 2;
+                    Assert.That(coordinator.PointerPressed(x, y, shift: false, control: false), Is.True,
+                        $"The pointer press must reach the current '{button.Caption}' control.");
+                    coordinator.PointerReleased(x, y, shift: false, control: false);
+                }
+
+                DrainPickerUntil(child, () => !browser.NavigationPending && browser.CurrentDirectory is not null &&
+                    list.Items.Count > 0 && UiNode.EnumerateAllElements(places).OfType<Button>()
+                        .Any(button => button.Caption == "Home"));
+                var placeButtons = UiNode.EnumerateAllElements(places).OfType<Button>()
+                    .ToDictionary(button => button.Caption, StringComparer.Ordinal);
+
+                foreach (FilePickerPlace destination in destinations)
+                {
+                    string expectedDirectory = Path.GetFullPath(destination.Path);
+                    Assert.That(placeButtons.TryGetValue(destination.Name, out Button? placeButton), Is.True,
+                        $"The actual {destination.Name} Places control must be present.");
+
+                    Click(drives);
+                    DrainPickerUntil(child, () => !browser.NavigationPending && browser.CurrentDirectory is null && list.Items.Count > 0);
+                    Assert.That(newFolder.IsEnabled, Is.False, "New folder remains disabled while Drives has no current directory.");
+                    Assert.That(back.IsEnabled, Is.True, "The user-initiated Drives location is in history.");
+                    Assert.That(forward.IsEnabled, Is.False);
+
+                    Click(placeButton!);
+                    DrainPickerUntil(child, () => !browser.NavigationPending &&
+                        string.Equals(browser.CurrentDirectory, expectedDirectory, StringComparison.OrdinalIgnoreCase));
+                    Assert.That(browser.CurrentDirectory, Is.EqualTo(expectedDirectory));
+                    Assert.That(newFolder.IsEnabled, Is.True);
+                    Assert.That(back.IsEnabled, Is.True);
+                    Assert.That(forward.IsEnabled, Is.False);
+
+                    Click(back);
+                    DrainPickerUntil(child, () => !browser.NavigationPending && browser.CurrentDirectory is null && list.Items.Count > 0);
+                    Assert.That(newFolder.IsEnabled, Is.False);
+                    Assert.That(forward.IsEnabled, Is.True);
+                    Click(forward);
+                    DrainPickerUntil(child, () => !browser.NavigationPending &&
+                        string.Equals(browser.CurrentDirectory, expectedDirectory, StringComparison.OrdinalIgnoreCase));
+                    Assert.That(browser.CurrentDirectory, Is.EqualTo(expectedDirectory));
+                }
+
+                Assert.That(child.TryInvoke(PickerPart<Button>(owner, child, revision, "ButtonLabel", "Cancel")), Is.True);
+                Assert.That(operation.IsCompleted, Is.True);
+                Assert.That(operation.Result.Status, Is.EqualTo(UiFilePickerStatus.Cancelled));
+                Assert.That(child.State, Is.EqualTo(UiWindowState.Closed));
+                Assert.That(owner.IsOwnerModalInputBlocked, Is.False);
+            }
+            finally
+            {
+                if (child.State == UiWindowState.Open) Close(child);
+            }
+        });
+    }
+
+    [Test]
     public void Hosted_combo_box_popup_uses_owner_viewport_styles_and_resets_to_stock_rows()
     {
         var root = new UiRoot();

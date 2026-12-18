@@ -12,6 +12,79 @@ internal static class DesignerWorkspaceCase
     internal static Task<GubbTestReceipt> RunControlsAsync(string executable, CancellationToken token) =>
         RunCoreAsync(executable, controlsMode: true, token);
 
+    internal static async Task<GubbTestReceipt> RunToolboxEnterAsync(string executable, CancellationToken token)
+    {
+        if (!string.Equals(Path.GetFileNameWithoutExtension(executable), "Gubb.Designer", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("The designer-workspace-toolbox-enter case requires Gubb.Designer.", nameof(executable));
+
+        DirectoryInfo fixture = Directory.CreateTempSubdirectory("Gubb.UiPilot.Runner-designer-toolbox-enter-");
+        string root = fixture.FullName;
+        string htmlPath = Path.Combine(root, "workspace.html");
+        string cssPath = Path.Combine(root, "workspace.css");
+        byte[] htmlBytes = Encoding.UTF8.GetBytes(InitialHtml);
+        byte[] cssBytes = Encoding.UTF8.GetBytes(InitialCss + "button { display: block; }\n");
+
+        try
+        {
+            await File.WriteAllBytesAsync(htmlPath, htmlBytes, token);
+            await File.WriteAllBytesAsync(cssPath, cssBytes, token);
+            GubbTestWindowGeometry? initialGeometry = null;
+            GubbTestReceipt receipt = await GubbTest.RunAsync(executable, async (app, caseToken) =>
+            {
+                GubbTestWindow window = app.MainWindow;
+                GubbTestElement source = window.ById("designer-source");
+                initialGeometry = await window.ReadGeometryAsync(caseToken);
+                RequirePositiveWin32Geometry(initialGeometry);
+                await RequireTextAsync(source, InitialHtml, caseToken,
+                    "Designer did not load the exact disposable Toolbox Enter workspace.");
+                await window.ById("designer-status").ExpectTextAsync(
+                    "Saved | preview current - Opened workspace.html.", caseToken);
+                RequireBytes(htmlPath, htmlBytes, "Opening the Toolbox Enter workspace changed its HTML bytes.");
+                RequireBytes(cssPath, cssBytes, "Opening the Toolbox Enter workspace changed its stylesheet bytes.");
+
+                await window.ById("designer-toolbox-tab").ClickAsync(caseToken);
+                GubbTestElement search = window.ById("designer-toolbox-search");
+                await search.ClickAsync(caseToken);
+                await window.PressChordAsync(GubbTestChord.ControlA, caseToken);
+                await search.TypeTextAsync("button", caseToken);
+                await RequireTextAsync(search, "button", caseToken,
+                    "Toolbox search did not retain the Button filter before keyboard activation.");
+                GubbTestTreeViewLeafLocator button = await window.ReadTreeViewLeafLocatorAsync(
+                    "designer-toolbox-tree", ["Display", "Button"], caseToken);
+                await window.ClickTreeViewLeafAsync("designer-toolbox-tree", button, caseToken);
+                await RequireTextAsync(source, InitialHtml, caseToken,
+                    "Toolbox selection changed the authored source before Enter.");
+                await window.PressAsync(GubbTestKey.Enter, caseToken);
+
+                GubbTestTextState afterAdd = await source.ReadTextStateAsync(caseToken);
+                if (afterAdd.Kind != "TextEditor" || afterAdd.Text is not { } addedHtml || addedHtml == InitialHtml ||
+                    CountTag(InitialHtml, "button") != 1 || CountTag(addedHtml, "button") != 2 ||
+                    !addedHtml.Contains("id=\"workspace-button\"", StringComparison.Ordinal))
+                    throw new InvalidDataException("Enter on the focused Toolbox Button leaf did not add exactly one Button while preserving the authored one.");
+                string status = await ReadLabelAsync(window, "designer-status", caseToken);
+                if (!status.StartsWith("Unsaved | preview current - Added button '", StringComparison.Ordinal) ||
+                    !status.EndsWith("'.", StringComparison.Ordinal))
+                    throw new InvalidDataException("The Designer status did not identify the Button added by Toolbox Enter.");
+                RequireBytes(htmlPath, htmlBytes, "Toolbox Enter changed the HTML on disk before Save.");
+
+                await RestoreOriginalSourceAsync(window, source, InitialHtml, caseToken);
+                RequireBytes(htmlPath, htmlBytes, "Restoring the disposable source changed the HTML on disk.");
+                RequireBytes(cssPath, cssBytes, "Toolbox Enter changed the stylesheet bytes.");
+            }, new GubbTestOptions { Arguments = [htmlPath, "--project-root", root], AllowInitialCaptionClick = true }, token);
+
+            if (receipt.Outcome != "passed" || receipt.Window is not { Host: "Win32" } closed ||
+                initialGeometry is not { } opened || closed.Id != opened.Id || closed.Handle != opened.Handle ||
+                receipt.ChildProcessId != opened.ProcessId || receipt.ChildExitCode != 0 || !receipt.CloseRequested ||
+                receipt.UserCloseRequested || receipt.ForcedTermination || receipt.CleanupErrors.Count != 0)
+                throw ReceiptFailure("The Toolbox Enter case did not finish with a normal close of its original Win32 window.", receipt);
+            return receipt;
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
     internal static async Task<GubbTestReceipt> RunIdRenameAsync(string executable, CancellationToken token)
     {
         if (!string.Equals(Path.GetFileNameWithoutExtension(executable), "Gubb.Designer", StringComparison.OrdinalIgnoreCase))
