@@ -96,13 +96,18 @@ internal static class DesignerShippingPropertiesCase
                 RequireBytes(htmlPath, initialBytes, "Applying the colour changed the HTML file before Save.");
                 RequireBytes(cssPath, cssBytes, "Applying the colour changed the linked stylesheet before Save.");
 
+                await window.ById("designer-save").ClickAsync(caseToken);
+                await RequireSavedStatusAsync(window.ById("designer-status"), caseToken);
+                RequireBytes(htmlPath, Encoding.UTF8.GetBytes(colourHtml),
+                    "Saving the postcode value and colour did not write the exact expected source.");
+
                 await SelectNodeAsync(window, ["<div>  #order", "<h1>  #title"], caseToken);
                 await RequireTextAsync(window.ById("designer-property-id"), "title", caseToken,
                     "The heading selection changed unexpectedly before its caption edit.");
                 await RequireTextAsync(window.ById("designer-property-text"), "Shipping and billing", caseToken,
                     "The Inspector did not show the original heading caption.");
                 GubbTestElement textField = window.ById("designer-property-text");
-                await textField.ClickAsync(caseToken);
+                await FocusByTabAsync(window, textField, caseToken);
                 await window.PressChordAsync(GubbTestChord.ControlA, caseToken);
                 await textField.TypeTextAsync(UpdatedTitle, caseToken);
                 await ApplyFromTextFieldAsync(window, textField, caseToken);
@@ -211,6 +216,20 @@ internal static class DesignerShippingPropertiesCase
         GubbTestElement apply = window.ById("designer-property-apply-content");
         await apply.ExpectFocusedAsync(token);
         await window.PressAsync(GubbTestKey.Space, token);
+    }
+
+    private static async Task FocusByTabAsync(GubbTestWindow window, GubbTestElement target, CancellationToken token)
+    {
+        for (int attempt = 0; attempt < 24; attempt++)
+        {
+            GubbTestControlState state = await target.ReadStateAsync(token);
+            if (state.Focused == true) return;
+            await window.PressAsync(GubbTestKey.Tab, token);
+        }
+
+        GubbTestControlState final = await target.ReadStateAsync(token);
+        throw new InvalidDataException(
+            $"Normal Tab navigation did not focus the Inspector Text field after 24 controls; observed kind '{final.Kind}', focus '{final.Focused}'.");
     }
 
     private static async Task WaitForTextAsync(GubbTestElement element, string expected, CancellationToken token, string message)
