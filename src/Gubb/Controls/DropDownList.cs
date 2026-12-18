@@ -910,13 +910,67 @@ public class DropDownList : Control
             ? bg.Value : GetUnresolvedFrameworkBackground();
         if (context.SeparateBlockDecoration) background = null;
         CapturedBoxDecoration? directBorder = null;
-        if (!context.SeparateBlockDecoration && DrawingStyleCapture.CaptureBoxDecoration(this) is { } border)
-            directBorder = border with { Background = null, BackgroundImage = null, Shadow = null };
+        if (!context.SeparateBlockDecoration)
+        {
+            CapturedBoxDecoration? decoration = DrawingStyleCapture.CaptureBoxDecoration(this);
+            double radius = decoration?.Radius ??
+                (TryGetEffectiveStyle(StyleProperties.BorderRadius, out EffectiveStyle<double> effectiveRadius)
+                    ? effectiveRadius.Value : 0);
+            bool hasBorderGeometry = HasResolvedBorderGeometry(this);
+            if (hasBorderGeometry)
+            {
+                if (decoration is { } border)
+                {
+                    CapturedBoxDecoration direct = border with { Background = null, BackgroundImage = null, Shadow = null };
+                    directBorder = direct.Left.Width > 0 || direct.Right.Width > 0 || direct.Top.Width > 0 || direct.Bottom.Width > 0
+                        ? direct : null;
+                }
+            }
+            else
+            {
+                directBorder = new CapturedBoxDecoration(null,
+                    new(1, EffectiveBorderColour(LayoutProperties.BorderLeftColor, foreground)),
+                    new(1, EffectiveBorderColour(LayoutProperties.BorderRightColor, foreground)),
+                    new(1, EffectiveBorderColour(LayoutProperties.BorderTopColor, foreground)),
+                    new(1, EffectiveBorderColour(LayoutProperties.BorderBottomColor, foreground)), radius);
+            }
+            if (context.HasFocus && TryGetEffectiveStyle(StyleProperties.Outline, out EffectiveStyle<OutlineStyle?> outline))
+            {
+                if (outline.Value is { Width: > 0 } focus)
+                    directBorder = new CapturedBoxDecoration(null,
+                        new(focus.Width, focus.Colour), new(focus.Width, focus.Colour),
+                        new(focus.Width, focus.Colour), new(focus.Width, focus.Colour), radius);
+                else if (outline.Value is null && outline.Source.Origin == StyleOrigin.Initial)
+                {
+                    RgbColor focus = FrameworkStyleDefaults.FocusMarkColorFor(this);
+                    directBorder = new CapturedBoxDecoration(null,
+                        new(1, focus), new(1, focus), new(1, focus), new(1, focus), radius);
+                }
+            }
+        }
         return new DropDownListDrawing(_selectedIndex < 0 ? string.Empty : _options[_selectedIndex].Text,
             family, font, foreground, background, _isPressed, weight, directBorder,
             ArrowWidth: TryGetEffectiveStyle(StyleProperties.DropDownArrowWidth, out EffectiveStyle<double> arrowWidth) ? arrowWidth.Value : FrameworkStyleDefaults.DropDownArrowWidthValue,
             TextLeadingInset: TryGetEffectiveStyle(StyleProperties.DropDownTextLeadingInset, out EffectiveStyle<double> leadingInset) ? leadingInset.Value : FrameworkStyleDefaults.DropDownTextLeadingInsetValue,
             TextTrailingReserve: TryGetEffectiveStyle(StyleProperties.DropDownTextTrailingReserve, out EffectiveStyle<double> trailingReserve) ? trailingReserve.Value : FrameworkStyleDefaults.DropDownTextTrailingReserveValue);
+    }
+
+    private RgbColor EffectiveBorderColour(StyleProperty<RgbColor?> property, RgbColor foreground) =>
+        TryGetEffectiveStyle(property, out EffectiveStyle<RgbColor?> colour) ? colour.Value ?? foreground : foreground;
+
+    private static bool HasResolvedBorderGeometry(UiElement element)
+    {
+        static bool HasDeclaration<T>(UiElement target, StyleProperty<T> property) =>
+            target.TryGetEffectiveStyle(property, out EffectiveStyle<T> value) && value.Source.Origin != StyleOrigin.Initial;
+
+        return HasDeclaration(element, LayoutProperties.BorderLeftWidth) ||
+            HasDeclaration(element, LayoutProperties.BorderRightWidth) ||
+            HasDeclaration(element, LayoutProperties.BorderTopWidth) ||
+            HasDeclaration(element, LayoutProperties.BorderBottomWidth) ||
+            HasDeclaration(element, LayoutProperties.BorderLeftStyle) ||
+            HasDeclaration(element, LayoutProperties.BorderRightStyle) ||
+            HasDeclaration(element, LayoutProperties.BorderTopStyle) ||
+            HasDeclaration(element, LayoutProperties.BorderBottomStyle);
     }
 
     private string? ActiveFontFamily => TryGetEffectiveStyle(StyleProperties.FontFamily, out EffectiveStyle<string?> family) ? family.Value : null;
