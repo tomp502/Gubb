@@ -292,14 +292,14 @@ public static class CompiledUiCodec
     internal sealed class LoadingMetadata(
         (int ParentIndex, int ContentIndex)[] authoredParents, Dictionary<int, int>? scrollBarTargets,
         Dictionary<int, AuthoredMenuModel>? authoredMenus,
-        Dictionary<int, IReadOnlyDictionary<string, string>> componentParameters)
+        Dictionary<int, IReadOnlyDictionary<string, string>>? componentParameters)
     {
         internal (int ParentIndex, int ContentIndex)[] AuthoredParents { get; } = authoredParents;
         internal IReadOnlyDictionary<int, AuthoredMenuModel>? AuthoredMenus { get; } = authoredMenus;
         internal int GetScrollBarTarget(int nodeIndex) => scrollBarTargets![nodeIndex];
         internal AuthoredMenuModel GetAuthoredMenu(int nodeIndex) => AuthoredMenus?.GetValueOrDefault(nodeIndex)
             ?? throw new InvalidDataException("Validated authored menu metadata is missing from the loading descriptor.");
-        internal IReadOnlyDictionary<string, string> GetComponentParameters(int nodeIndex) => componentParameters[nodeIndex];
+        internal IReadOnlyDictionary<string, string> GetComponentParameters(int nodeIndex) => componentParameters![nodeIndex];
     }
 
     internal static LoadingMetadata ValidateForLoading(CompiledUiDescription description, IReadOnlyDictionary<string, EventHandler> handlers, CompiledUiRegistry registry)
@@ -464,7 +464,7 @@ public static class CompiledUiCodec
         List<int>? scrollBars = null;
         Dictionary<int, string>? authoredMenuLayouts = null;
         Dictionary<int, AuthoredMenuModel>? authoredMenuHeaders = null;
-        Dictionary<int, IReadOnlyDictionary<string, string>>? componentParameters = collectLoadingMetadata ? [] : null;
+        Dictionary<int, IReadOnlyDictionary<string, string>>? componentParameters = null;
         HashSet<int>? directTabViewPages = null;
         int autofocusCandidates = 0;
         bool IsRootOrDirectTabViewPage(int index) => index == description.RootNodeIndex ||
@@ -497,7 +497,7 @@ public static class CompiledUiCodec
                         !CompiledComponentParameters.TryDeserialize(json, out authored))
                         throw new InvalidDataException("A compiled component accepts only its 'component-key' and one valid 'component-parameters' map.");
                 }
-                if (componentParameters is not null) componentParameters.Add(i, authored);
+                if (collectLoadingMetadata) (componentParameters ??= []).Add(i, authored);
                 if (registry.Components.TryGetValue(key, out CompiledComponentRegistration? registration))
                 {
                     foreach (string name in authored.Keys)
@@ -780,7 +780,7 @@ public static class CompiledUiCodec
                     (location.Kind is CompiledSourceRecordKind.Node or CompiledSourceRecordKind.Rule) && location.ItemIndex != 0)
                     throw new InvalidDataException("A source-map record index is invalid.");
             }
-        return authoredParents is null ? null : new LoadingMetadata(authoredParents, scrollBarTargets, authoredMenuHeaders, componentParameters!);
+        return authoredParents is null ? null : new LoadingMetadata(authoredParents, scrollBarTargets, authoredMenuHeaders, componentParameters);
     }
 
     private static void ValidateAuthoredMenuTree(CompiledUiDescription description, CompiledUiRegistry registry,
@@ -1334,7 +1334,7 @@ public static class CompiledUiCodec
                     "overflow-x" or "overflow-y" => (CompiledValueKind.String, typeof(OverflowMode)),
                     "grid-column-start" or "grid-column-end" => (CompiledValueKind.String, typeof(GridPlacement)),
                     "background-color" => (CompiledValueKind.NullableRgbaColor, typeof(RgbaColor?)),
-                    "background-image" or "-gubb-progress-fill-image" => (CompiledValueKind.String, typeof(CssVerticalGradient)),
+                    "background-image" => (CompiledValueKind.String, typeof(CssVerticalGradient)),
                     "top" or "right" or "bottom" or "left" => (CompiledValueKind.String, typeof(LayoutInset)),
                     _ => throw new InvalidDataException($"Deferred CSS shorthand target '{target}' is unsupported.")
                 };

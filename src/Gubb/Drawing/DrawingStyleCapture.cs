@@ -191,7 +191,7 @@ internal static class DrawingStyleCapture
         }
         if (face is null && edge is null && farEdge is null && mark is null && menuMark is null && !hasMarkImage) return null;
 
-        bool explicitBackground = IsAuthored(element, StyleProperties.BackgroundColor);
+        bool explicitBackground = HasPresentedBackground(element);
         return new ChoiceArtworkState(face, edge, farEdge, mark, menuMark,
             explicitChoiceGeometry, markUsesFaceSlot,
             explicitBackground, explicitForeground, explicitBorder, explicitRadius, appearanceNone, markImage, hasMarkImage);
@@ -202,14 +202,23 @@ internal static class DrawingStyleCapture
 
     private static bool ShouldSuppressCompiledButtonThemeImage(UiElement element)
     {
-        if (IsAuthored(element, StyleProperties.BackgroundColor) ||
-            element.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> background) &&
-            background.AuthoredBackgroundColorReset)
+        if (HasPresentedBackground(element))
             return true;
         return element.TryGetEffectiveStyle(StyleProperties.Appearance, out EffectiveStyle<ControlAppearance> appearance) &&
             appearance.Value == ControlAppearance.None &&
-            appearance.Source.Origin is StyleOrigin.Author or StyleOrigin.Inline or StyleOrigin.Local or StyleOrigin.Transition;
+            IsDirectlyPresented(appearance.Source.Origin);
     }
+
+    private static bool HasPresentedBackground(UiElement element)
+    {
+        if (element.TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> presented) &&
+            IsDirectlyPresented(presented.Source.Origin)) return true;
+        return element.TryGetUnanimatedStyleBoxed(StyleProperties.BackgroundColor, out IEffectiveStyle stored) &&
+            stored is EffectiveStyle<RgbaColor?> background && background.AuthoredBackgroundColorReset;
+    }
+
+    private static bool IsDirectlyPresented(StyleOrigin origin) =>
+        origin is StyleOrigin.Author or StyleOrigin.Inline or StyleOrigin.Local or StyleOrigin.Transition;
 
     internal static T GetEffective<T>(UiElement element, StyleProperty<T> property) =>
         element.TryGetEffectiveStyle(property, out EffectiveStyle<T> effective) ? effective.Value : property.InitialValue;

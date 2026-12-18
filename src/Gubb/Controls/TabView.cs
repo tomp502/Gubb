@@ -1429,7 +1429,7 @@ public partial class TabView : UiElement
         TypeAheadAncestorStamp[] ancestry = root.CaptureInputFocusAncestry(button);
         long inputRevision = root.InputRevisionForOwner, focusRevision = root.KeyboardFocusRevisionForOwner;
         long interaction = root.InteractionGenerationForOwner;
-        if (!root.IsCurrentHeaderStripState(this, ancestry, AttachmentVersion, inputRevision, focusRevision, interaction))
+        if (!root.IsCurrentTabViewHeaderAncestry(ancestry))
             return null;
         return new HeaderStripAdmission(this, button, viewport, ancestry, AttachmentVersion,
             button.AttachmentVersion, viewport.AttachmentVersion, SelectedIndex, SelectionRevision,
@@ -1450,8 +1450,7 @@ public partial class TabView : UiElement
         if (!ReferenceEquals(admission.Owner, this) || !IsCurrentHeaderStripAdmission(admission) ||
             !ReferenceEquals(target, admission.Button) || !root.HasNoInputOwner ||
             !root.IsPointerOperationOwnerEligible(this, admission.Button, checkDetachingSubtree: false) ||
-            !root.IsCurrentHeaderStripState(this, admission.Ancestry, admission.OwnerAttachment,
-                admission.InputRevision, admission.FocusRevision, admission.InteractionGeneration) ||
+            !root.IsCurrentTabViewHeaderAncestry(admission.Ancestry) ||
             !ReferenceEquals(root.FocusedControlForOwner, admission.PriorFocus) ||
             admission.PriorFocus is { } priorFocus && (priorFocus.IsDisposed ||
                 priorFocus.AttachmentVersion != admission.PriorFocusAttachment) ||
@@ -1615,9 +1614,7 @@ public partial class TabView : UiElement
         if (!root.SetActivePathGuarded(null, RetiredCurrent) || !RetiredCurrent()) return true;
         try { root.EnsureCurrentForOwner(); }
         catch (ObjectDisposedException) when (root.IsDisposedForOwner) { return true; }
-        if (!activate || !RetiredCurrent() ||
-            !root.IsCurrentHeaderStripState(this, operation.Ancestry, operation.OwnerAttachment,
-                operation.InputRevision, operation.FocusRevision, operation.InteractionGeneration) ||
+        if (!activate || !RetiredCurrent() || !root.IsCurrentTabViewHeaderAncestry(operation.Ancestry) ||
             !IsHeaderStripButtonInputEligible(root, operation.Button) ||
             !TryGetHeaderStripScrollWidth(root, operation.Button, null, out forward, out width) ||
             forward != operation.Forward || width != operation.ViewportWidth) return true;
@@ -1875,8 +1872,7 @@ public partial class TabView : UiElement
         root.KeyboardFocusRevisionForOwner == capture.FocusRevision &&
         root.InteractionGenerationForOwner == capture.InteractionGeneration &&
         (!currentInputRevision || root.InputRevisionForOwner == capture.InputRevision) &&
-        root.IsCurrentHeaderStripState(this, capture.Ancestry, capture.OwnerAttachment, capture.InputRevision,
-            capture.FocusRevision, capture.InteractionGeneration) &&
+        root.IsCurrentTabViewHeaderAncestry(capture.Ancestry) &&
         root.IsCurrentPhysicalPointerCapture(this, capture, capture.Button, capture.PhysicalCapture);
 
     private bool TryGetHeaderStripScrollWidth(ControlCoordinator root, Button button, BlockLayoutResult? candidate,

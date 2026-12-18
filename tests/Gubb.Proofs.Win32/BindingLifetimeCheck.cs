@@ -125,7 +125,8 @@ internal static class BindingLifetimeCheck
             {
                 binding = UiBinding.BindOneWayAttachment(target, old, nameof(LifetimeModel.Name), model =>
                 {
-                    if (model == old && binding is not null) { binding.TryReplaceSource(next); return "stale"; }
+                    if (model == old && binding is not null)
+                        return binding.TryReplaceSource(next) ? "stale" : model.Name;
                     return model.Name;
                 }, (label, value) => { setterCalls++; label.Text = value; });
                 // The constructor getter cannot replace before the binding variable is assigned; trigger it now.

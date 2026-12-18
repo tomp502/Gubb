@@ -1279,8 +1279,8 @@ internal static class Program
             _colour.IsEnabled = true;
             _colour.Editor.IsEnabled = true;
             _colour.Swatch.IsEnabled = true;
-            _inlineStyle.IsEnabled = true;
-            _applyInlineStyleButton.IsEnabled = _cssInputs.Count == 0;
+            bool canEditSelectedInlineStyle = _inlineStyle.IsEnabled;
+            _applyInlineStyleButton.IsEnabled = _cssInputs.Count == 0 && canEditSelectedInlineStyle;
             _addKind.IsEnabled = true;
             _toolboxSearch.IsEnabled = !PreserveSource;
             _toolbox.IsEnabled = !PreserveSource;
@@ -3506,19 +3506,31 @@ internal static class Program
                     ApplyPreservedEdit(source, expected, index, "Caption applied without rewriting the surrounding HTML.");
                     return;
                 }
+                bool tabViewPageCaption = TryGetSelectedTabViewPage(model, index,
+                    out int pageParentIndex, out int pageOrdinal, out string pageCaption);
+                if (!tabViewPageCaption)
+                {
+                    string originalEditableText = node.Kind switch
+                    {
+                        "label" or "button" => ExistingText(node),
+                        "textbox" => node.Properties.FirstOrDefault(property => property.Key == "text")?.Value.Value as string ?? "",
+                        _ => ""
+                    };
+                    if (text.Length == 0 && !IsInspectorTextRepresentable(originalEditableText)) text = originalEditableText;
+                }
                 CompiledUiDescription next;
                 string status;
-                if (TryGetSelectedTabViewPage(model, index, out int parentIndex, out int pageOrdinal, out string caption))
+                if (tabViewPageCaption)
                 {
-                    bool editableCaption = IsTextBoxSingleLine(caption);
+                    bool editableCaption = IsTextBoxSingleLine(pageCaption);
                     if (editableCaption)
                     {
                         if (string.IsNullOrWhiteSpace(text))
                             throw new InvalidDataException("TabView page captions must not be blank or whitespace-only.");
                         if (!IsTextBoxSingleLine(text))
                             throw new InvalidDataException("TabView page captions must be well-formed single-line text without control characters, U+2028, or U+2029.");
-                        var parent = model.Nodes[parentIndex];
-                        next = ReplaceNode(model, parentIndex, Copy(parent, properties: ReplaceTabViewPageTitle(parent, pageOrdinal, text)));
+                        var parent = model.Nodes[pageParentIndex];
+                        next = ReplaceNode(model, pageParentIndex, Copy(parent, properties: ReplaceTabViewPageTitle(parent, pageOrdinal, text)));
                         status = "TabView page caption and optional inline colour applied.";
                     }
                     else
@@ -3534,7 +3546,7 @@ internal static class Program
                         throw new InvalidDataException("TextBox values must be well-formed single-line text without control characters, U+2028, or U+2029.");
                     CompiledNodeDefinition changed = node.Kind switch
                     {
-                        "label" or "button" => Copy(node, content: [CompiledContent.TextRun(NonAsciiText(node) && text.Length == 0 ? ExistingText(node) : text)]),
+                        "label" or "button" => Copy(node, content: [CompiledContent.TextRun(text)]),
                         "textbox" => Copy(node, properties: ReplaceTextProperty(node, text)),
                         "checkbox" => Copy(node, properties: ReplaceCheckBoxState(node, checkState)),
                         "textarea" or "linklabel" or "combobox" or "image" or "radiobutton" => node,
@@ -3646,6 +3658,11 @@ internal static class Program
             {
                 string sourceBeforeEdit = _source.Text;
                 int index = CurrentIndex(model);
+                if (!CanFormatInlineStyle(model.Nodes[index]))
+                {
+                    SetStatus("The selected element has inline CSS that the visual editor cannot write back. Edit that CSS in the HTML source instead.");
+                    return;
+                }
                 string attemptedStyle = _inlineStyle.Text;
                 if (RequiresSourcePreservingEdits)
                 {
@@ -5876,7 +5893,7 @@ internal static class Program
             _text.Text = PreserveSource && (node.Kind is "label" or "button")
                 ? (IsTextBoxSingleLine(valueText) ? valueText : "")
                 : isTabViewPage ? (IsTextBoxSingleLine(pageCaption) ? pageCaption : "")
-                : valueText.All(ch => ch is >= ' ' and <= '~') ? valueText : "";
+                : IsInspectorTextRepresentable(valueText) ? valueText : "";
             _text.IsEnabled = !SourceOnly && !partialNode && !HasUnappliedSource && (PreserveSource
                 ? (node.Kind is "label" or "button") && IsTextBoxSingleLine(valueText)
                 : isTabViewPage ? IsTextBoxSingleLine(pageCaption)
@@ -5913,9 +5930,13 @@ internal static class Program
             var colour = node.InlineStyle.FirstOrDefault(value => value.Key == "color");
             _colour.Editor.Text = colour is null || colour.Keyword != StyleKeyword.Value ||
                 colour.DeclarationKind != CompiledStyleDeclarationKind.Typed ? "" : FormatColour((RgbColor)colour.Value.Value!);
-            bool hasFiniteAnimation = node.InlineStyle.Any(value => value.Key == "-gubb-background-animation");
-            _inlineStyle.Text = hasFiniteAnimation ? "" : HtmlSourceWriter.FormatDeclarations(node.InlineStyle);
-            if (hasFiniteAnimation) _inlineStyle.IsEnabled = false;
+            bool canFormatInlineStyle = TryFormatInlineStyle(node, out string inlineStyle);
+            _inlineStyle.Text = canFormatInlineStyle ? inlineStyle : "";
+            _inlineStyleNote.Text = canFormatInlineStyle
+                ? "CSS display controls layout participation."
+                : "This selection contains inline CSS that the visual editor cannot write back. Edit it in the HTML source.";
+            _inlineStyle.IsEnabled &= canFormatInlineStyle;
+            _applyInlineStyleButton.IsEnabled &= canFormatInlineStyle;
             _preview.HighlightedElement = selectedIndex is int currentIndex && _document is { } document
                 ? document.ElementAt(currentIndex) : null;
             if (partialNode)
@@ -5956,6 +5977,8 @@ internal static class Program
             else if (node.Kind == "domainupdown") SetStatus("DomainUpDown items and initial selection are authored in source; the text and value fields do not apply.");
             else if (node.Kind == "barchart") SetStatus("BarChart maximum and bars are authored in source; the text and value fields do not apply.");
             else if (node.Kind == "togglebutton") SetStatus("ToggleButton caption and initial checked state are authored in source; the text and value fields do not apply.");
+            else if (!canFormatInlineStyle)
+                SetStatus("This selection contains inline CSS that the visual editor cannot write back. Its preview remains available; edit that CSS in the HTML source.");
             else if (NonAsciiText(node)) SetStatus("Text contains non-ASCII characters; it remains unchanged unless you enter replacement text.");
             if (!SourceOnly && !partialNode && !HasUnappliedSource && !_text.IsEnabled && !hasCheckedValue && !hasNumericValue && _propertyAvailability.Text.Length == 0)
                 _propertyAvailability.Text = $"Text is authored in source for {DisplayControlType(node)}; this field is read-only here.";
@@ -5981,6 +6004,19 @@ internal static class Program
 
         private int CurrentIndex(CompiledUiDescription description) => _selectedNodeIndex is int index && (uint)index < (uint)description.Nodes.Count
             ? index : throw new InvalidOperationException("The selected element no longer exists.");
+
+        private static bool CanFormatInlineStyle(CompiledNodeDefinition node) =>
+            !node.InlineStyle.Any(value => value.Key == "-gubb-background-animation") &&
+            TryFormatInlineStyle(node, out _);
+
+        private static bool TryFormatInlineStyle(CompiledNodeDefinition node, out string formatted)
+        {
+            try { formatted = HtmlSourceWriter.FormatDeclarations(node.InlineStyle); return true; }
+            catch (InvalidDataException) { formatted = ""; return false; }
+        }
+
+        private static bool IsInspectorTextRepresentable(string value) =>
+            value.All(character => character is >= ' ' and <= '~');
         private bool IsStylesheetUnapplied(RelativeCssFile file)
         {
             RelativeCssInput? applied = _relativeCssSession.AppliedInputs.FirstOrDefault(input => PathEquals(input.Path, file.Path));
@@ -9361,6 +9397,7 @@ internal static class Program
             "-gubb-scrollbar-track-color" => ((RgbaColor?)declaration.Value.Value) is { } trackColour ? FormatBackground(trackColour) : "none",
             "background-color" => ((RgbaColor?)declaration.Value.Value) is { } background ? FormatBackground(background) : "initial",
             "background-image" => FormatGradientValue((string)declaration.Value.Value!),
+            "-gubb-progress-fill-image" => FormatProgressFillImage((string?)declaration.Value.Value),
             "-gubb-caption-close-artwork" => (string?)declaration.Value.Value ?? "initial",
             "border-left-color" or "border-right-color" or "border-top-color" or "border-bottom-color" =>
                 ((RgbColor?)declaration.Value.Value) is { } border ? FormatColour(border) : "currentColor",
@@ -9388,6 +9425,8 @@ internal static class Program
         private static string FormatGradientValue(string value) =>
             FormatGradient(CssSelectedValueParser.ParseBackgroundImageCanonical(value)
                 ?? throw new InvalidDataException("A compiled background-image value cannot be written as an absent typed declaration."));
+        private static string FormatProgressFillImage(string? value) => value is null or "none"
+            ? "none" : FormatGradientValue(value);
         private static string Length(LayoutLength value) => value.Kind switch
         {
             LayoutLengthKind.Pixels => Number(value.Value) + "px",

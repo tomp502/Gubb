@@ -5579,6 +5579,9 @@ internal sealed class ControlCoordinator : IDisposable
 
     internal TypeAheadAncestorStamp[] CaptureInputFocusAncestry(UiNode node) => CaptureTypeAheadAncestry(node);
     internal bool IsInputFocusAncestryCurrent(TypeAheadAncestorStamp[] stamps) => IsTypeAheadAncestryCurrent(stamps);
+    internal bool IsCurrentTabViewHeaderAncestry(TypeAheadAncestorStamp[] stamps) =>
+        stamps.Length != 0 && ReferenceEquals(stamps[^1].Element, _root) &&
+        IsInputFocusAncestryCurrent(stamps) && !stamps[^1].Element.HasDetachingNodeInSubtree();
 
     internal bool IsTypeAheadControlEligible(Control control) => !control.IsDisposed && IsInRoot(control) &&
         _controls.Contains(control, ReferenceEqualityComparer.Instance) && HasPlacement(control) &&

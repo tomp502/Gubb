@@ -29,6 +29,7 @@ public enum CheckBoxAppearance
 /// <remarks>Enable <see cref="ThreeState"/> for an indeterminate state with either appearance. State changes are published before their events. The initial state is unchecked.</remarks>
 public class CheckBox : Control
 {
+    internal const string ThemeSwitchClassName = "gubb-choice-switch";
     internal override string TestingControlKind => "CheckBox";
     internal override bool AddFrameworkStyleContribution(UiElement element, StyleResolver.FrameworkStyleContribution contribution)
     {
@@ -53,6 +54,8 @@ public class CheckBox : Control
     internal override bool? EnabledSelectorState => IsEnabledForSelector;
     internal override bool CheckedSelectorState => _checkState != CheckBoxCheckState.Unchecked;
     internal override bool IndeterminateSelectorState => _checkState == CheckBoxCheckState.Indeterminate;
+    internal override bool HasFrameworkSelectorClass(string name) =>
+        name == ThemeSwitchClassName && _appearance == CheckBoxAppearance.Switch;
     private EventHandler<CheckBoxCheckedChangedEventArgs>? _checkedChanged;
     private EventHandler<CheckBoxCheckStateChangedEventArgs>? _checkStateChanged;
     internal event EventHandler<CheckBoxCheckedChangedEventArgs>? OwnerCheckedChanged;
@@ -118,7 +121,7 @@ public class CheckBox : Control
             if (!Enum.IsDefined(value)) throw new ArgumentOutOfRangeException(nameof(value));
             if (_appearance == value) return;
             _appearance = value;
-            NotifyChanged(UiChangeKind.Layout | UiChangeKind.Paint);
+            NotifyChanged(UiChangeKind.Layout | UiChangeKind.Paint | UiChangeKind.Style);
         }
     }
 

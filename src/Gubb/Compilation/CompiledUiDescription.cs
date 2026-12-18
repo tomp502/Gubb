@@ -281,24 +281,7 @@ internal static class CompiledComponentParameters
         var values = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach ((string name, string value) in defaults) values.Add(name, value);
         if (overrides is not null)
-        {
-            if (overrides.Count > MaximumCount) throw new InvalidDataException($"A component reference has more than {MaximumCount} parameters.");
-            foreach ((string name, string value) in overrides)
-            {
-                if (!IsValidName(name)) throw new InvalidDataException($"'{name}' is not a valid component parameter name.");
-                if (value is null) throw new InvalidDataException($"Component parameter '{name}' cannot be null.");
-                try
-                {
-                    if (StrictUtf8.GetByteCount(value) > MaximumStringBytes)
-                        throw new InvalidDataException($"Component parameter '{name}' exceeds the compiled string limit.");
-                }
-                catch (EncoderFallbackException error)
-                {
-                    throw new InvalidDataException($"Component parameter '{name}' must contain well-formed UTF-16.", error);
-                }
-                values[name] = value;
-            }
-        }
+            foreach ((string name, string value) in overrides) values[name] = value;
         return new ReadOnlyDictionary<string, string>(values);
     }
 

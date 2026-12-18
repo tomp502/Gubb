@@ -60,11 +60,10 @@ internal sealed class SplitterControl : Control
         RgbColor foregroundColour = FrameworkStyleDefaults.Foreground;
         if (TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> foreground)) foregroundColour = foreground.Value;
         RgbaColor colour = new(foregroundColour.R, foregroundColour.G, foregroundColour.B, 255);
-        bool drawBody = true;
+        bool drawBody = !context.SeparateBlockDecoration;
         if (TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> background) && background.Value is { } rgba)
         {
             colour = rgba;
-            drawBody = !context.SeparateBlockDecoration || context.HasFocus;
         }
         RgbColor gripInk = TryGetEffectiveStyle(StyleProperties.SplitterGripInk, out EffectiveStyle<RgbColor> effectiveGripInk)
             ? effectiveGripInk.Value : FrameworkStyleDefaults.SplitterGripInk.Value.Value;
