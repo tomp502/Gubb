@@ -54,13 +54,6 @@ public class Label : Control
             VerifyOwnerThread();
             ArgumentNullException.ThrowIfNull(value);
             PlainLabelAdmission.ValidateText(value, nameof(value));
-            var children = InternalChildren;
-            if (value.Length == 0 && children.Count == 0) return;
-            if (value.Length > 0 && children.Count == 1 && children[0] is UiText text && text.Text.Length > 0)
-            {
-                text.Text = value;
-                return;
-            }
             SetPlainTextContent(value);
         }
     }

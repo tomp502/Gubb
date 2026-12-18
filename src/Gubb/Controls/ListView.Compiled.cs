@@ -134,7 +134,7 @@ public partial class ListView
 
     internal CompiledCapture CaptureCompiledState(int? expectedParentIndex)
     {
-        VerifyListViewThread();
+        VerifyOwnerThread();
         ListViewItem[] items = _items.ToArray();
         return new(this, _viewport, _horizontalScrollBar, _content, _header, _emptyRow, items,
             items.Select(item => _rows.GetValueOrDefault(item) ?? throw new InvalidDataException("A ListView item has no generated row.")).ToArray(),

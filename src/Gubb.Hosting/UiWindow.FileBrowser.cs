@@ -19,10 +19,10 @@ public sealed partial class UiWindow
         UiRoot root = Content.Root;
         if (!IsFileBrowserInRoot(browser, root))
             throw new InvalidOperationException("The file browser must belong to the window's current content root.");
-        if (_pickerHistoryHandler is not null || _coordinator is not { } coordinator)
+        if (_pickerHistoryHandler is not null || _coordinator is null)
             throw new InvalidOperationException("The window already has a picker input route.");
 
-        var mount = new UiFileBrowserMount(this, browser, coordinator);
+        var mount = new UiFileBrowserMount(this, browser);
         _fileBrowserMount = mount;
         try
         {
@@ -49,7 +49,7 @@ public sealed partial class UiWindow
         if (_pickerHistoryHandler is not null)
             throw new InvalidOperationException("The window already has a picker input route.");
 
-        var mount = new UiFileBrowserMount(this, browser, coordinator: null);
+        var mount = new UiFileBrowserMount(this, browser);
         _fileBrowserMount = mount;
         try
         {
@@ -87,10 +87,9 @@ public sealed partial class UiWindow
 
     private void StartFileBrowserMount(UiFileBrowserMount mount)
     {
+        VerifyOwnerThread();
         if (!ReferenceEquals(_fileBrowserMount, mount) || mount.Browser is not { } browser ||
-            _coordinator is not { } coordinator || mount.IsStarted) return;
-        if (mount.Coordinator is null) mount.BindCoordinator(coordinator);
-        else if (!ReferenceEquals(mount.Coordinator, coordinator)) return;
+            _coordinator is null || mount.IsStarted) return;
         mount.MarkStarted();
         _fileBrowserIcons ??= new UiWindowFileBrowserIcons(this);
         browser.RowsChanged += mount.RefreshIcons;
@@ -132,20 +131,12 @@ public sealed partial class UiWindow
         mount.Clear();
     }
 
-    private sealed class UiFileBrowserMount(UiWindow window, UiFileBrowser browser, ControlCoordinator? coordinator) : IDisposable
+    private sealed class UiFileBrowserMount(UiWindow window, UiFileBrowser browser) : IDisposable
     {
         private UiWindow? _window = window;
         private UiFileBrowser? _browser = browser;
         internal bool IsStarted { get; private set; }
-        internal ControlCoordinator? Coordinator { get; private set; } = coordinator;
         internal UiFileBrowser? Browser => _browser;
-
-        internal void BindCoordinator(ControlCoordinator coordinator)
-        {
-            if (Coordinator is not null && !ReferenceEquals(Coordinator, coordinator))
-                throw new InvalidOperationException("The file-browser mount belongs to a different coordinator.");
-            Coordinator = coordinator;
-        }
 
         internal void MarkStarted() => IsStarted = true;
 

@@ -279,15 +279,20 @@ public class Slider : Control
             return false;
         _pendingPointerRelease = null;
         double thumbSize = EffectiveThumbSize;
-        double thumbCentre = bounds.X + SliderTrackGeometry.ThumbCentre(_value, _minimum, _maximum, bounds.Width, thumbSize);
-        double thumbLeft = thumbCentre - thumbSize / 2;
-        double thumbTop = bounds.Y + Math.Max(0, (bounds.Height - thumbSize) / 2);
-        double thumbHeight = Math.Min(thumbSize, bounds.Height);
-        bool onThumb = x >= thumbLeft && x <= thumbLeft + thumbSize && y >= thumbTop && y <= thumbTop + thumbHeight;
-        double grabOffset = onThumb ? x - thumbLeft : thumbSize / 2;
+        LogicalBounds thumb = GetPointerThumbBounds(bounds);
+        bool onThumb = x >= thumb.X && x <= thumb.Right && y >= thumb.Y && y <= thumb.Bottom;
+        double grabOffset = onThumb ? x - thumb.X : thumbSize / 2;
         var gesture = new PointerGesture(identity, AttachmentVersion, _inputRevision, rootStamp, grabOffset, thumbSize);
         _pointerGesture = gesture;
         return onThumb || ApplyPointerGestureValue(gesture, ValueFromPoint(x, bounds, thumbSize), continuationCurrent);
+    }
+
+    internal LogicalBounds GetPointerThumbBounds(LogicalBounds bounds)
+    {
+        double thumbSize = EffectiveThumbSize;
+        double centre = bounds.X + SliderTrackGeometry.ThumbCentre(_value, _minimum, _maximum, bounds.Width, thumbSize);
+        return new(centre - thumbSize / 2, bounds.Y + Math.Max(0, (bounds.Height - thumbSize) / 2),
+            thumbSize, Math.Min(thumbSize, bounds.Height));
     }
 
     internal override bool TryAdvancePointerGestureRevisions(long identity, InputPressRootStamp previousRootStamp,

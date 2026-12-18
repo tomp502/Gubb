@@ -8,8 +8,6 @@ namespace Gubb.Hosting;
 
 public sealed partial class UiWindow
 {
-    private const int MaximumDataGridSnapshotTextLength = 7_000;
-
     private TestingObservation ObserveTestingDataGrid(TestingWindow window, TestingElement element, DataGrid grid,
         TestingRequest request, ControlCoordinator coordinator, LogicalBounds viewport, bool inputBlocked,
         TestingWaylandObservation? wayland)
@@ -217,9 +215,9 @@ public sealed partial class UiWindow
 
     private static bool AddDataGridTextLength(int length, ref int total) =>
         length <= TestingProtocol.MaximumDataGridTextLength &&
-        length <= MaximumDataGridSnapshotTextLength - total && (total += length) >= 0;
+        length <= TestingProtocol.MaximumDataGridTotalTextLength - total && (total += length) >= 0;
 
     private TestingObservation DataGridOverflow(TestingWindow window, TestingElement element, TestingWaylandObservation? wayland) =>
-        new("overflow", window, element, Detail: $"The DataGrid observation exceeds the {MaximumDataGridSnapshotTextLength}-unit aggregate text limit.")
+        new("overflow", window, element, Detail: $"The DataGrid observation exceeds the {TestingProtocol.MaximumDataGridTotalTextLength}-unit aggregate text limit.")
         { DataGridProtocol = TestingProtocol.DataGridProtocolName, Wayland = wayland };
 }

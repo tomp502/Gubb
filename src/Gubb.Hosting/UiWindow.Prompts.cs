@@ -33,6 +33,94 @@ public sealed partial class UiWindow
         internal bool Retiring { get; set; }
         internal long Identity { get; } = identity;
         internal string? TestingKind { get; } = testingKind;
+        internal static UiElement CreateOverlay(UiPromptOptions options, double viewportHeight,
+            Action<string> complete, out UiElement scroller, out UiElement content, out UiElement card,
+            out Button[] buttons)
+        {
+            var overlay = new UiElement { Tag = "div" };
+            if (!options.BlockOwnerInput) overlay.ExcludeFromPointerSelfHit = true;
+            overlay.LocalStyle.Set(LayoutProperties.Position, PositionMode.Absolute);
+            overlay.LocalStyle.Set(LayoutProperties.Top, LayoutInset.Pixels(0));
+            overlay.LocalStyle.Set(LayoutProperties.Left, LayoutInset.Pixels(0));
+            overlay.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Percentage(100));
+            overlay.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Percentage(100));
+            overlay.LocalStyle.Set(LayoutProperties.ZIndex, 100000);
+            overlay.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            scroller = new UiElement { Tag = "div" };
+            if (!options.BlockOwnerInput) scroller.ExcludeFromPointerSelfHit = true;
+            scroller.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            scroller.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(viewportHeight));
+            scroller.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
+            content = new UiElement { Tag = "div" };
+            if (!options.BlockOwnerInput) content.ExcludeFromPointerSelfHit = true;
+            content.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            card = new UiElement { Tag = "div" };
+            card.AddClass("gubb-surface");
+            card.AddClass("gubb-prompt");
+            card.InstallFrameworkStyleDefaults(
+            [FrameworkStyleDefaults.PromptCardMaxWidth, FrameworkStyleDefaults.PromptCardPaddingLeft,
+                FrameworkStyleDefaults.PromptCardPaddingRight, FrameworkStyleDefaults.PromptCardPaddingTop,
+                FrameworkStyleDefaults.PromptCardPaddingBottom], discoverLayoutProperties: true);
+            card.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            card.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Percentage(100));
+            card.LocalStyle.Set(LayoutProperties.BoxSizing, LayoutBoxSizing.BorderBox);
+            var message = new Label { Tag = "label", Text = options.Message };
+            message.AddClass("gubb-prompt-message");
+            message.InstallFrameworkStyleDefaults([FrameworkStyleDefaults.PromptMessageFontSize], discoverLayoutProperties: false);
+            message.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            var actionRow = new UiElement { Tag = "div" };
+            actionRow.AddClass("gubb-prompt-actions");
+            actionRow.InstallFrameworkStyleDefaults(
+                [FrameworkStyleDefaults.PromptActionsGap, FrameworkStyleDefaults.PromptActionsJustifyContent],
+                discoverLayoutProperties: true);
+            actionRow.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+            actionRow.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Row);
+            actionRow.LocalStyle.Set(LayoutProperties.Wrap, FlexWrap.Wrap);
+            buttons = options.Actions.Select(action =>
+            {
+                var button = new Button(action.Label) { Tag = "button" };
+                button.OwnerClick += (_, _) => complete(action.Id);
+                return button;
+            }).ToArray();
+            foreach (Button button in buttons) actionRow.AddChild(button);
+            card.AddChild(message);
+            card.AddChild(actionRow);
+            content.AddChild(card);
+            scroller.AddChild(content);
+            overlay.AddChild(scroller);
+            return overlay;
+        }
+        internal string SafeActionId => Options.SafeActionId;
+        internal int SafeActionIndex
+        {
+            get
+            {
+                for (int index = 0; index < Options.Actions.Count; index++)
+                    if (Options.Actions[index].Id == Options.SafeActionId) return index;
+                return -1;
+            }
+        }
+        internal string? ActionIdFor(Control? focus)
+        {
+            int index = Array.FindIndex(Buttons, button => ReferenceEquals(button, focus));
+            return (uint)index < (uint)Options.Actions.Count ? Options.Actions[index].Id : null;
+        }
+        internal IEnumerable<Button> TabCandidates(Control? focus, bool backwards)
+        {
+            int index = Array.FindIndex(Buttons, button => ReferenceEquals(button, focus));
+            int direction = backwards ? -1 : 1;
+            for (int attempt = 0; attempt < Buttons.Length; attempt++)
+            {
+                index = (index + direction + Buttons.Length) % Buttons.Length;
+                yield return Buttons[index];
+            }
+        }
+        internal void UpdateViewport(double height)
+        {
+            if (!double.IsFinite(height) || height < 0 || ScrollerHeight == height) return;
+            ScrollerHeight = height;
+            Scroller.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(height));
+        }
     }
 
     /// <summary>Shows a prompt in this window and reports the selected action ID once its UI has retired.</summary>
@@ -58,8 +146,9 @@ public sealed partial class UiWindow
         using var operation = EnterOperation();
         ControlCoordinator coordinator = _coordinator;
         var prior = coordinator.CaptureKeyboardFocus();
-        var overlay = CreatePromptOverlay(options, _geometry.Public.ContentBounds.Height, out UiElement scroller,
-            out UiElement content, out UiElement card, out Button[] buttons);
+        var overlay = PromptRequest.CreateOverlay(options, _geometry.Public.ContentBounds.Height,
+            id => CompletePromptAction(id), out UiElement scroller, out UiElement content, out UiElement card,
+            out Button[] buttons);
         long identity = unchecked(++_promptIdentity);
         var request = new PromptRequest(options, onCompleted, overlay, scroller, content, card, buttons,
             prior.Control, prior.AttachmentVersion, _geometry.Public.ContentBounds.Height, identity, testingKind);
@@ -92,7 +181,7 @@ public sealed partial class UiWindow
             if (options.BlockOwnerInput)
             {
                 coordinator.SetKeyboardFocus(true);
-                int safeIndex = Array.FindIndex(options.Actions.ToArray(), action => action.Id == options.SafeActionId);
+                int safeIndex = request.SafeActionIndex;
                 if (!coordinator.SetKeyboardTarget(buttons[safeIndex]))
                 {
                     RetirePrompt(request, identity, completedAction: null, restoreFocus: false);
@@ -200,69 +289,6 @@ public sealed partial class UiWindow
         return current.Status == "ok" && ReferenceEquals(current.Control, button);
     }
 
-    private UiElement CreatePromptOverlay(UiPromptOptions options, double viewportHeight, out UiElement scroller,
-        out UiElement layoutContent, out UiElement card, out Button[] buttons)
-    {
-        var overlay = new UiElement { Tag = "div" };
-        if (!options.BlockOwnerInput) overlay.ExcludeFromPointerSelfHit = true;
-        overlay.LocalStyle.Set(LayoutProperties.Position, PositionMode.Absolute);
-        overlay.LocalStyle.Set(LayoutProperties.Top, LayoutInset.Pixels(0));
-        overlay.LocalStyle.Set(LayoutProperties.Left, LayoutInset.Pixels(0));
-        overlay.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Percentage(100));
-        overlay.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Percentage(100));
-        overlay.LocalStyle.Set(LayoutProperties.ZIndex, 100000);
-        overlay.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
-
-        scroller = new UiElement { Tag = "div" };
-        if (!options.BlockOwnerInput) scroller.ExcludeFromPointerSelfHit = true;
-        scroller.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
-        scroller.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(viewportHeight));
-        scroller.LocalStyle.Set(LayoutProperties.OverflowY, OverflowMode.Auto);
-
-        layoutContent = new UiElement { Tag = "div" };
-        if (!options.BlockOwnerInput) layoutContent.ExcludeFromPointerSelfHit = true;
-        layoutContent.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
-        card = new UiElement { Tag = "div" };
-        card.AddClass("gubb-surface");
-        card.AddClass("gubb-prompt");
-        card.InstallFrameworkStyleDefaults(
-        [
-            FrameworkStyleDefaults.PromptCardMaxWidth,
-            FrameworkStyleDefaults.PromptCardPaddingLeft,
-            FrameworkStyleDefaults.PromptCardPaddingRight,
-            FrameworkStyleDefaults.PromptCardPaddingTop,
-            FrameworkStyleDefaults.PromptCardPaddingBottom
-        ], discoverLayoutProperties: true);
-        card.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
-        card.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Percentage(100));
-        card.LocalStyle.Set(LayoutProperties.BoxSizing, LayoutBoxSizing.BorderBox);
-        var message = new Label { Tag = "label", Text = options.Message };
-        message.AddClass("gubb-prompt-message");
-        message.InstallFrameworkStyleDefaults([FrameworkStyleDefaults.PromptMessageFontSize], discoverLayoutProperties: false);
-        message.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
-        var actionRow = new UiElement { Tag = "div" };
-        actionRow.AddClass("gubb-prompt-actions");
-        actionRow.InstallFrameworkStyleDefaults(
-            [FrameworkStyleDefaults.PromptActionsGap, FrameworkStyleDefaults.PromptActionsJustifyContent],
-            discoverLayoutProperties: true);
-        actionRow.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
-        actionRow.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Row);
-        actionRow.LocalStyle.Set(LayoutProperties.Wrap, FlexWrap.Wrap);
-        buttons = options.Actions.Select(action =>
-        {
-            var button = new Button(action.Label) { Tag = "button" };
-            button.OwnerClick += (_, _) => CompletePromptAction(action.Id);
-            return button;
-        }).ToArray();
-        foreach (Button button in buttons) actionRow.AddChild(button);
-        card.AddChild(message);
-        card.AddChild(actionRow);
-        layoutContent.AddChild(card);
-        scroller.AddChild(layoutContent);
-        overlay.AddChild(scroller);
-        return overlay;
-    }
-
     private bool IsCurrentPrompt(PromptRequest request, long identity, ControlCoordinator coordinator) =>
         _state == UiWindowState.Open && !_context.IsRetained && identity == _promptIdentity &&
         ReferenceEquals(_prompt, request) && ReferenceEquals(coordinator, _coordinator);
@@ -363,28 +389,27 @@ public sealed partial class UiWindow
         if (!request.Options.BlockOwnerInput)
         {
             Control? focus = coordinator.CaptureKeyboardFocus().Control;
-            Button? focusedAction = request.Buttons.FirstOrDefault(button => ReferenceEquals(button, focus));
+            string? focusedAction = request.ActionIdFor(focus);
             if (focusedAction is null || repeat || modifiers != UiKeyModifiers.None) return false;
-            if (key == MenuKeyInput.Enter) { CompletePromptAction(request.Options.Actions[Array.IndexOf(request.Buttons, focusedAction)].Id, key, characterFollows); return true; }
-            if (key == MenuKeyInput.Escape) { CompletePromptAction(request.Options.SafeActionId, key, characterFollows); return true; }
+            if (key == MenuKeyInput.Enter) { CompletePromptAction(focusedAction, key, characterFollows); return true; }
+            if (key == MenuKeyInput.Escape) { CompletePromptAction(request.SafeActionId, key, characterFollows); return true; }
             return false;
         }
         if (key is MenuKeyInput.Enter or MenuKeyInput.Escape) _promptReleaseDebt.Add(key);
         if (key == MenuKeyInput.Escape)
         {
-            if (!repeat && modifiers == UiKeyModifiers.None) CompletePromptAction(request.Options.SafeActionId, key, characterFollows);
+            if (!repeat && modifiers == UiKeyModifiers.None) CompletePromptAction(request.SafeActionId, key, characterFollows);
             return true;
         }
         if (key == MenuKeyInput.Tab)
         {
             if (repeat || modifiers is not (UiKeyModifiers.None or UiKeyModifiers.Shift)) return true;
             Control? focus = coordinator.CaptureKeyboardFocus().Control;
-            int index = Array.FindIndex(request.Buttons, button => ReferenceEquals(button, focus));
-            int direction = modifiers == UiKeyModifiers.Shift ? -1 : 1;
-            for (int attempt = 0; attempt < request.Buttons.Length; attempt++)
+            foreach (Button candidate in request.TabCandidates(focus, modifiers == UiKeyModifiers.Shift))
             {
-                index = (index + direction + request.Buttons.Length) % request.Buttons.Length;
-                if (coordinator.SetKeyboardTarget(request.Buttons[index])) break;
+                if (!IsCurrentPrompt(request, request.Identity, coordinator)) return true;
+                if (coordinator.SetKeyboardTarget(candidate)) break;
+                if (!IsCurrentPrompt(request, request.Identity, coordinator)) return true;
             }
             return true;
         }
@@ -392,8 +417,8 @@ public sealed partial class UiWindow
         {
             if (repeat || modifiers != UiKeyModifiers.None) return true;
             Control? focus = coordinator.CaptureKeyboardFocus().Control;
-            Button? focused = request.Buttons.FirstOrDefault(button => ReferenceEquals(button, focus));
-            if (focused is not null) CompletePromptAction(request.Options.Actions[Array.IndexOf(request.Buttons, focused)].Id, key, characterFollows);
+            string? focusedAction = request.ActionIdFor(focus);
+            if (focusedAction is not null) CompletePromptAction(focusedAction, key, characterFollows);
             return true;
         }
         return true;
@@ -477,8 +502,8 @@ public sealed partial class UiWindow
     {
         PromptRequest? request = _prompt;
         if (request is null) return false;
-        double dx = distance ? horizontal : -horizontal * 48;
-        double dy = distance ? vertical : -vertical * 48;
+        double dx = distance ? horizontal : -horizontal * ScrollBar.WheelStep;
+        double dy = distance ? vertical : -vertical * ScrollBar.WheelStep;
         if (shift && dx == 0) { dx = dy; dy = 0; }
         if (!request.Options.BlockOwnerInput)
         {
@@ -521,14 +546,6 @@ public sealed partial class UiWindow
             return true;
         }
         return IsPromptInputBlocked;
-    }
-
-    internal void UpdatePromptViewport(double height)
-    {
-        PromptRequest? request = _prompt;
-        if (request is null || !double.IsFinite(height) || height < 0 || request.ScrollerHeight == height) return;
-        request.ScrollerHeight = height;
-        request.Scroller.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(height));
     }
 
     internal void PromptOwnerRetiring()

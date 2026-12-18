@@ -37,18 +37,6 @@ public sealed partial class UiWindow
             (!facts.NativeInputBlocked || completingPrimaryPointerRelease);
     }
 
-    internal bool TreeActivationKeyPressed(bool repeat, UiKeyModifiers modifiers)
-    {
-        if (_ownerThread != Environment.CurrentManagedThreadId)
-            throw new InvalidOperationException("Tree activation dispatch is owner-thread-only.");
-        if (_state != UiWindowState.Open || _context.IsRetained || _interactionsStopped || IsOwnerModalInputBlocked ||
-            (modifiers & (UiKeyModifiers.Alt | UiKeyModifiers.Super)) != 0 ||
-            _menuSession?.IsModal == true || _menuBarSession?.IsModal == true || IsMenuBarModeActive ||
-            _dropDownSession?.IsModal == true || IsDatePickerInputBlocked) return false;
-        using var operation = EnterOperation();
-        return _coordinator?.TreeActivationKeyPressed(repeat, modifiers == UiKeyModifiers.None) == true;
-    }
-
     internal void BindPickerEditShortcutHandler(Func<char, UiKeyModifiers, bool, bool> handler)
     {
         ArgumentNullException.ThrowIfNull(handler);
@@ -62,12 +50,7 @@ public sealed partial class UiWindow
 
     internal bool PickerEditShortcutPressed(char letter, UiKeyModifiers modifiers, bool repeat)
     {
-        if (_pickerEditShortcutHandler is not { } handler ||
-            _ownerThread != Environment.CurrentManagedThreadId || IsPickerActivationBlocked || _coordinator is null)
-            return false;
-        UiNativeInputFacts facts = _native?.ReadInputFacts() ?? default;
-        if (!facts.HostAlive || !facts.Active || !facts.KeyboardFocused || facts.NativeGestureActive || facts.NativeInputBlocked)
-            return false;
+        if (_pickerEditShortcutHandler is not { } handler || !CanDispatchPickerShortcut()) return false;
         using var operation = EnterOperation();
         return handler(letter, modifiers, repeat);
     }
@@ -85,14 +68,16 @@ public sealed partial class UiWindow
 
     internal bool PickerHistoryKeyPressed(bool repeat, UiKeyModifiers modifiers, bool backward)
     {
-        if (_pickerHistoryHandler is not { } handler || _ownerThread != Environment.CurrentManagedThreadId ||
-            IsPickerActivationBlocked || _coordinator is null)
-            return false;
-        UiNativeInputFacts facts = _native?.ReadInputFacts() ?? default;
-        if (!facts.HostAlive || !facts.Active || !facts.KeyboardFocused || facts.NativeGestureActive || facts.NativeInputBlocked)
-            return false;
+        if (_pickerHistoryHandler is not { } handler || !CanDispatchPickerShortcut()) return false;
         using var operation = EnterOperation();
         return handler(backward, modifiers, repeat);
+    }
+
+    private bool CanDispatchPickerShortcut()
+    {
+        if (_ownerThread != Environment.CurrentManagedThreadId || IsPickerActivationBlocked || _coordinator is null) return false;
+        UiNativeInputFacts facts = _native?.ReadInputFacts() ?? default;
+        return facts.HostAlive && facts.Active && facts.KeyboardFocused && !facts.NativeGestureActive && !facts.NativeInputBlocked;
     }
 
     internal IDisposable RegisterFunctionKey(int number, UiKeyModifiers modifiers, Action action)

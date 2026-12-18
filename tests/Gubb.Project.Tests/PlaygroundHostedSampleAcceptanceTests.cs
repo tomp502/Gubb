@@ -445,6 +445,139 @@ public sealed class PlaygroundHostedSampleAcceptanceTests
     }
 
     [Test]
+    public void Win32_combo_box_sample_clears_dependent_choices_for_unmatched_text()
+    {
+        object sample = CreateSample(SampleAssembly("Win32"), "ComboBoxFormSample");
+        UiRoot root = (UiRoot)Get(sample, "Root");
+        try
+        {
+            ComboBox primary = UiNode.EnumerateAllElements(root).OfType<ComboBox>().Single(control => control.Id == "combo-box-primary");
+            ComboBox dependent = UiNode.EnumerateAllElements(root).OfType<ComboBox>().Single(control => control.Id == "combo-box-dependent");
+            DropDownList route = UiNode.EnumerateAllElements(root).OfType<DropDownList>().Single(control => control.Id == "combo-box-dependent-route");
+            Label output = UiNode.EnumerateAllElements(root).OfType<Label>().Single(control => control.Id == "combo-box-selection");
+
+            primary.SelectedIndex = 3;
+            Assert.That(primary.SelectedIndex, Is.EqualTo(3));
+            Assert.That(output.Text, Is.EqualTo("Text: \"Beta\"; SelectedIndex: 3"));
+            Assert.That(dependent.Text, Is.EqualTo("South depot"));
+            Assert.That(dependent.SelectedIndex, Is.EqualTo(0));
+            Assert.That(route.SelectedIndex, Is.EqualTo(0));
+            Assert.That(route.SelectedValue, Is.EqualTo("South-A"));
+
+            primary.Text = "bex";
+            Assert.That(primary.SelectedIndex, Is.EqualTo(-1));
+            Assert.That(output.Text, Is.EqualTo("Text: \"bex\"; SelectedIndex: -1"));
+            Assert.That(dependent.Text, Is.Empty);
+            Assert.That(dependent.SelectedIndex, Is.EqualTo(-1));
+            Assert.That(route.SelectedIndex, Is.EqualTo(0));
+            Assert.That(route.SelectedValue, Is.Empty);
+
+            primary.SelectedIndex = 5;
+            Assert.That(primary.SelectedIndex, Is.EqualTo(5));
+            Assert.That(output.Text, Is.EqualTo("Text: \"Cedar\"; SelectedIndex: 5"));
+            Assert.That(dependent.Text, Is.EqualTo("South depot"));
+            Assert.That(dependent.SelectedIndex, Is.EqualTo(0));
+            Assert.That(route.SelectedIndex, Is.EqualTo(0));
+            Assert.That(route.SelectedValue, Is.EqualTo("South-A"));
+        }
+        finally
+        {
+            root.Dispose();
+            (sample as IDisposable)?.Dispose();
+        }
+    }
+
+    [Test]
+    public void Win32_text_box_sample_reports_selection_after_select_replace_and_undo()
+    {
+        object sample = CreateSample(SampleAssembly("Win32"), "TextBoxSample");
+        IReadOnlyList<ControlPlacement> placements = (IReadOnlyList<ControlPlacement>)Get(sample, "Placements");
+        UiRoot root = RootForPlacements(placements);
+        try
+        {
+            TextBox editor = (TextBox)Get(sample, "TextBox");
+            Label selection = placements.Select(placement => placement.Control).OfType<Label>()
+                .Single(label => label.Text.StartsWith("Selection: ", StringComparison.Ordinal));
+            const string originalText = "Latin words, punctuation, and spaces";
+            editor.Select(2, 3);
+            Assert.That(selection.Text, Is.EqualTo("Selection: 2 + 3"));
+            ((Button)Get(sample, "SelectButton")).DispatchClick();
+            Assert.That(selection.Text, Is.EqualTo("Selection: 0 + 5"));
+
+            ((Button)Get(sample, "ReplaceButton")).DispatchClick();
+            Assert.That(editor.Text, Is.EqualTo("Gubb words, punctuation, and spaces"));
+            Assert.That(selection.Text, Is.EqualTo("Selection: 4 + 0"));
+
+            Assert.That(editor.HandleKey(EditorKey.Undo, shift: false, control: true), Is.True);
+            Assert.That(editor.Text, Is.EqualTo(originalText));
+            Assert.That(selection.Text, Is.EqualTo("Selection: 0 + 5"));
+        }
+        finally
+        {
+            root.Dispose();
+            (sample as IDisposable)?.Dispose();
+        }
+    }
+
+    [Test]
+    public void Hosted_combo_accessibility_selection_maps_filtered_source_index_and_rejects_stale_row()
+    {
+        using var root = new UiRoot();
+        var combo = new ComboBox(["Alpha", "beta", "ALpine", "Alpha"])
+        {
+            SuggestionsEnabled = true
+        };
+        combo.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(240));
+        combo.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(36));
+        root.AddChild(combo);
+        var capture = new CapturedFrameReceipt();
+        var nativeContext = new HostedTestNativeContext(500, 240, UiNativeTargetKind.Win32);
+        var context = new UiContext(nativeContext,
+            new UiRendering(new HostedTestRenderFactory(capture)), new UiContextOptions(UiExitMode.Explicit));
+        UiWindow? window = null;
+        try
+        {
+            window = context.OpenWindow(UiContent.Automatic(root),
+                new UiWindowOptions("ComboBox filtered accessibility selection", 500, 240, Frame: UiFrameMode.GubbDrawn));
+            window.Paint();
+            window.HandleInput(coordinator =>
+            {
+                coordinator.SetKeyboardFocus(true);
+                Assert.That(coordinator.SetKeyboardTarget(combo.Editor), Is.True);
+            });
+            window.HandleInput(coordinator => coordinator.InputText("Al"));
+
+            Assert.That(combo.Editor.Text, Is.EqualTo("Al"));
+            Assert.That(window.IsAccessibilityDropDownExpanded(combo), Is.True);
+            Assert.That(window.TryGetAccessibilityDropDownChoice(combo, 2, out string caption,
+                out _, out LogicalBounds visible, out long rowAttachment, out long popupGeneration,
+                out long sessionVersion), Is.True);
+            Assert.That(caption, Is.EqualTo("ALpine"));
+            Assert.That(visible.Width, Is.GreaterThan(0));
+            Assert.That(visible.Height, Is.GreaterThan(0));
+
+            Assert.That(window.TrySelectAccessibilityDropDownChoice(combo, 2, rowAttachment,
+                popupGeneration, sessionVersion), Is.True,
+                "The current source index must select its filtered visible row, not the same-numbered visible ordinal.");
+            Assert.That(combo.SelectedIndex, Is.EqualTo(2));
+            Assert.That(combo.Text, Is.EqualTo("ALpine"));
+            Assert.That(window.IsAccessibilityDropDownExpanded(combo), Is.False);
+
+            Assert.That(window.TrySelectAccessibilityDropDownChoice(combo, 2, rowAttachment,
+                popupGeneration, sessionVersion), Is.False,
+                "A row identity from the retired popup cannot be selected again.");
+            Assert.That(combo.SelectedIndex, Is.EqualTo(2));
+            Assert.That(combo.Text, Is.EqualTo("ALpine"));
+        }
+        finally
+        {
+            if (window is { State: UiWindowState.Open }) window.RequestClose();
+            window?.Dispose();
+            context.Dispose();
+        }
+    }
+
+    [Test]
     public void Hosted_combo_suggestions_keep_undo_and_redo_with_the_focused_editor()
     {
         using var root = new UiRoot();
