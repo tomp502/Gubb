@@ -397,7 +397,7 @@ internal sealed class DatePickerSession : IDisposable
                 context.MainCoordinator.DropDownOwnerRevision(owner) != revision || _cancelRequested || request.IsCancelled) return;
             request.Dispose();
             selectionAttempted = true;
-            owner.TryCommit(date, revision);
+            owner.Commit(date, revision);
         }
         finally
         {

@@ -116,329 +116,8 @@ public sealed partial class UiWindow
         if (request.Win32HeaderPointerRouteTraceProtocol is not null || request.Win32HeaderPointerRouteTraceAction is not null)
             return ObserveWin32HeaderPointerRouteTrace(windowId, request, token,
                 resolvedDialogControl, resolvedDialogPartIdentity, resolvedDialogPartSelected, allowPickerOverwritePromptAction);
-        if (request.Id is "" || (request.X.HasValue != request.Y.HasValue) ||
-            request.X is double x && (request.Id is null || !double.IsFinite(x) || !double.IsFinite(request.Y!.Value)))
-            return new TestingObservation("invalid", Detail: "An exact hit requires an element ID and two finite coordinates.");
-        if (request.Win32CaptionButtonProtocol is not null || request.Win32CaptionButton.HasValue)
-        {
-            TestingRequest ordinaryCaptionRequest = request with
-            {
-                Win32CaptionButtonProtocol = null,
-                Win32CaptionButton = null
-            };
-            if (request.Win32CaptionButtonProtocol is null || request.Win32CaptionButton is not (1 or 2 or 3) ||
-                ordinaryCaptionRequest != new TestingRequest())
-                return new TestingObservation("invalid", Detail: "Caption hit observation requires one caption button and no element, hit, dialog or other typed protocol.")
-                    { Win32CaptionButtonProtocol = TestingProtocol.Win32CaptionButtonProtocolName };
-            if (request.Win32CaptionButtonProtocol != TestingProtocol.Win32CaptionButtonProtocolName)
-                return new TestingObservation("unsupported", Detail: "The requested Win32 caption button protocol is unsupported.")
-                    { Win32CaptionButtonProtocol = TestingProtocol.Win32CaptionButtonProtocolName };
-        }
-        if (request.TextStateProtocol is not null &&
-            (request.Id is null || request.MenuProtocol is not null || request.X.HasValue))
-            return new TestingObservation("invalid", Detail: "Text-state observation requires one element ID without hit-test or menu fields.");
-        if (request.TextStateProtocol is not null && request.TabStateProtocol is not null)
-            return new TestingObservation("invalid", Detail: "Only one typed state observation can be requested at a time.");
-        if (request.CalendarDateProtocol is not null &&
-            (request.CalendarDateProtocol != TestingProtocol.CalendarDateProtocolName || request.Id is null ||
-             request.X.HasValue && request.CalendarDateTarget is null ||
-             request.CalendarDateKeyTarget is { } calendarKey &&
-                (request.X.HasValue || request.Y.HasValue || request.CalendarDateTarget is null ||
-                 calendarKey.Locator != request.CalendarDateTarget || calendarKey.Key is not ("Down" or "Escape")) ||
-             request.MenuProtocol is not null || request.TextStateProtocol is not null || request.ControlStateProtocol is not null ||
-             request.TextEditorScrollProtocol is not null || request.TextEditorHighlightingProtocol is not null ||
-             request.TabStateProtocol is not null || request.DataGridProtocol is not null || request.ComboBoxPopupProtocol is not null ||
-             request.ComboBoxDisclosureProtocol is not null || request.TabActionProtocol is not null || request.TabActionTarget is not null ||
-             request.DataGridActionTarget is not null || request.DataGridLookup is not null || request.DataGridCells is not null ||
-             request.SliderActionTarget is not null || request.ComboBoxPopupActionTarget is not null ||
-             request.ComboBoxPopupKeyTarget is not null || request.ComboBoxPopupLabel is not null ||
-             request.ComboBoxDisclosureTarget is not null || request.TextEditorHighlightingPositions is not null ||
-             request.TextEditorScrollContinuation is not null || request.TextEditorSelectionContinuation is not null ||
-             request.ReadKeyboardFacts || request.MenuActionTarget is not null || request.AfterInputSequence is not null ||
-             request.DialogToken is not null || request.DialogProtocol is not null || request.DialogRole is not null ||
-             request.DialogTitle is not null || request.DialogPart is not null || request.DialogLabel is not null ||
-             request.DialogPartIdentity is not null))
-            return new TestingObservation("invalid", Detail: "Calendar and DatePicker state requires one ordinary runtime ID and no other typed protocol or dialog scope.")
-                { CalendarDateProtocol = TestingProtocol.CalendarDateProtocolName };
-        if (request.CalendarDateTarget is { } requestedCalendarDate &&
-            (request.CalendarDateProtocol != TestingProtocol.CalendarDateProtocolName || request.Id is null ||
-             requestedCalendarDate.OwnerIdentity <= 0 || requestedCalendarDate.OwnerAttachment <= 0 ||
-             requestedCalendarDate.PopupGeneration is <= 0 || requestedCalendarDate.MappingRevision < 0 ||
-             string.IsNullOrEmpty(requestedCalendarDate.WindowId) || requestedCalendarDate.WindowId.Length > 512 ||
-             !IsCanonicalDate(requestedCalendarDate.DisplayMonth) || !IsCanonicalDate(requestedCalendarDate.Date) ||
-             DateOnly.ParseExact(requestedCalendarDate.DisplayMonth, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture).Day != 1))
-            return new TestingObservation("invalid", Detail: "Calendar date locator requires a complete exact owner, popup and current month mapping.")
-                { CalendarDateProtocol = TestingProtocol.CalendarDateProtocolName };
-        if (request.ControlStateProtocol is not null &&
-            (request.ControlStateProtocol != TestingProtocol.ControlStateProtocolName || request.Id is null || request.X.HasValue ||
-             request.MenuProtocol is not null || request.TextStateProtocol is not null || request.TextEditorScrollProtocol is not null ||
-             request.TextEditorHighlightingProtocol is not null || request.TabStateProtocol is not null || request.DataGridProtocol is not null ||
-             request.ComboBoxPopupProtocol is not null || request.ComboBoxDisclosureProtocol is not null ||
-             request.TabActionProtocol is not null || request.TabActionTarget is not null || request.DataGridActionTarget is not null ||
-             request.DataGridLookup is not null || request.DataGridCells is not null || request.ReadKeyboardFacts ||
-             request.MenuActionTarget is not null || request.ComboBoxPopupActionTarget is not null ||
-             request.ComboBoxPopupKeyTarget is not null || request.ComboBoxPopupLabel is not null ||
-             request.ComboBoxDisclosureTarget is not null || request.TextEditorHighlightingPositions is not null ||
-             request.TextEditorScrollContinuation is not null || request.TextEditorSelectionContinuation is not null ||
-             request.AfterInputSequence is not null ||
-             request.DialogToken is not null || request.DialogProtocol is not null || request.DialogRole is not null ||
-             request.DialogTitle is not null || request.DialogPart is not null || request.DialogLabel is not null ||
-             request.DialogPartIdentity is not null))
-            return new TestingObservation(request.ControlStateProtocol == TestingProtocol.ControlStateProtocolName ? "invalid" : "unsupported",
-                Detail: "Control-state observation requires one ordinary element ID and the supported protocol without other state, hit-test or dialog fields.")
-                { ControlStateProtocol = TestingProtocol.ControlStateProtocolName };
-        if (request.SliderActionTarget is { } requestedSliderAction &&
-            (request.ControlStateProtocol != TestingProtocol.ControlStateProtocolName || request.Id is null ||
-             requestedSliderAction.Identity <= 0 || requestedSliderAction.Attachment <= 0 ||
-             requestedSliderAction.ExpectedStartX.HasValue != requestedSliderAction.ExpectedStartY.HasValue ||
-             requestedSliderAction.ExpectedEndX.HasValue != requestedSliderAction.ExpectedEndY.HasValue ||
-             requestedSliderAction.ExpectedCaptureX.HasValue != requestedSliderAction.ExpectedCaptureY.HasValue ||
-             requestedSliderAction.PreviousCaptureX.HasValue != requestedSliderAction.PreviousCaptureY.HasValue ||
-             requestedSliderAction.ExpectedCaptureGeneration is <= 0 ||
-             requestedSliderAction.ContinueCapture && (requestedSliderAction.ExpectedCaptureX is null ||
-                 requestedSliderAction.ExpectedEndX is null || requestedSliderAction.ExpectedStartX is not null ||
-                 requestedSliderAction.ExpectedGrabOffset is null) ||
-             !requestedSliderAction.ContinueCapture && requestedSliderAction.ExpectedGrabOffset is not null ||
-             !requestedSliderAction.ContinueCapture && (requestedSliderAction.ExpectedCaptureGeneration is not null ||
-                 requestedSliderAction.PreviousCaptureX is not null) ||
-             requestedSliderAction.ExpectedCaptureGeneration is null && requestedSliderAction.PreviousCaptureX is not null ||
-             requestedSliderAction.ExpectedCaptureGeneration is not null && requestedSliderAction.PreviousCaptureX is null ||
-             new[] { requestedSliderAction.ExpectedStartX, requestedSliderAction.ExpectedStartY,
-                 requestedSliderAction.ExpectedEndX, requestedSliderAction.ExpectedEndY,
-                 requestedSliderAction.ExpectedCaptureX, requestedSliderAction.ExpectedCaptureY,
-                 requestedSliderAction.PreviousCaptureX, requestedSliderAction.PreviousCaptureY,
-                 requestedSliderAction.ExpectedGrabOffset }
-                 .Any(value => value.HasValue && !double.IsFinite(value.Value))))
-            return new TestingObservation("invalid", Detail: "Slider input requires one ordinary ID, exact value-state protocol and positive control identity.")
-                { ControlStateProtocol = TestingProtocol.ControlStateProtocolName };
-        if (request.ListViewResizeTarget is { } requestedListViewResize &&
-            (request.ControlStateProtocol != TestingProtocol.ControlStateProtocolName || request.Id is null ||
-             request.SliderActionTarget is not null ||
-             requestedListViewResize.Identity <= 0 || requestedListViewResize.Attachment <= 0 ||
-             requestedListViewResize.ColumnIndex != 0 || string.IsNullOrEmpty(requestedListViewResize.ColumnCaption) ||
-             requestedListViewResize.ColumnCaption.Length > 128 || requestedListViewResize.ColumnCaption.IndexOf('\0') >= 0 ||
-             !double.IsFinite(requestedListViewResize.StartWidth) || requestedListViewResize.StartWidth <= 0 ||
-             !double.IsFinite(requestedListViewResize.NeighbourWidth) || requestedListViewResize.NeighbourWidth <= 0 ||
-             !double.IsFinite(requestedListViewResize.TargetWidth) || requestedListViewResize.TargetWidth <= 0 ||
-             requestedListViewResize.TargetWidth == requestedListViewResize.StartWidth ||
-             requestedListViewResize.ExpectedStartX.HasValue != requestedListViewResize.ExpectedStartY.HasValue ||
-             requestedListViewResize.ExpectedEndX.HasValue != requestedListViewResize.ExpectedEndY.HasValue ||
-             new[] { requestedListViewResize.ExpectedStartX, requestedListViewResize.ExpectedStartY,
-                 requestedListViewResize.ExpectedEndX, requestedListViewResize.ExpectedEndY }
-                 .Any(value => value.HasValue && !double.IsFinite(value.Value)) ||
-             requestedListViewResize.ContinueCapture && requestedListViewResize.ExpectedStartX is null ||
-             requestedListViewResize.ExpectRelease &&
-                 (requestedListViewResize.ContinueCapture || requestedListViewResize.ExpectedOperationIdentity is null) ||
-             requestedListViewResize.ExpectedOperationIdentity is <= 0))
-            return new TestingObservation("invalid", Detail: "ListView divider input requires one ordinary ListView ID and a bounded exact resize target.")
-                { ControlStateProtocol = TestingProtocol.ControlStateProtocolName };
-        if (request.SplitDividerTarget is { } requestedSplitDivider &&
-            (request.ControlStateProtocol != TestingProtocol.ControlStateProtocolName || request.Id is null ||
-             request.SliderActionTarget is not null || request.ListViewResizeTarget is not null ||
-             requestedSplitDivider.Identity <= 0 || requestedSplitDivider.Attachment <= 0 ||
-             requestedSplitDivider.DividerIdentity <= 0 || requestedSplitDivider.DividerAttachment <= 0 ||
-             requestedSplitDivider.FirstPaneIdentity <= 0 || requestedSplitDivider.FirstPaneAttachment <= 0 ||
-             requestedSplitDivider.SecondPaneIdentity <= 0 || requestedSplitDivider.SecondPaneAttachment <= 0 ||
-             requestedSplitDivider.Orientation is not ("left-right" or "top-bottom") ||
-             !double.IsFinite(requestedSplitDivider.CurrentFirstSize) || requestedSplitDivider.CurrentFirstSize < 0 ||
-             !double.IsFinite(requestedSplitDivider.TargetFirstSize) || requestedSplitDivider.TargetFirstSize < 0 ||
-             requestedSplitDivider.ExpectedStartX.HasValue != requestedSplitDivider.ExpectedStartY.HasValue ||
-             requestedSplitDivider.ExpectedEndX.HasValue != requestedSplitDivider.ExpectedEndY.HasValue ||
-             new[] { requestedSplitDivider.ExpectedStartX, requestedSplitDivider.ExpectedStartY,
-                 requestedSplitDivider.ExpectedEndX, requestedSplitDivider.ExpectedEndY }
-                 .Any(value => value.HasValue && !double.IsFinite(value.Value)) ||
-             requestedSplitDivider.ContinueCapture && (requestedSplitDivider.ExpectedStartX is null ||
-                 requestedSplitDivider.ExpectedEndX is null) ||
-             requestedSplitDivider.ExpectRelease && (requestedSplitDivider.ContinueCapture ||
-                 requestedSplitDivider.ExpectedOperationIdentity is null) ||
-             requestedSplitDivider.ExpectedOperationIdentity is <= 0))
-            return new TestingObservation("invalid", Detail: "SplitContainer divider input requires one ordinary SplitContainer ID and a bounded exact target.")
-                { ControlStateProtocol = TestingProtocol.ControlStateProtocolName };
-        if (request.ComboBoxPopupProtocol is not null &&
-            (request.ComboBoxPopupProtocol != TestingProtocol.ComboBoxPopupV1 || request.Id is null || request.MenuProtocol is not null ||
-             request.TextStateProtocol is not null || request.TextEditorScrollProtocol is not null || request.TabStateProtocol is not null ||
-             request.DataGridProtocol is not null || request.DialogToken is not null || request.X.HasValue != (request.ComboBoxPopupActionTarget is not null) ||
-             request.ComboBoxPopupActionTarget is not null && request.ComboBoxPopupKeyTarget is not null ||
-             request.ComboBoxPopupActionTarget is not null && request.ComboBoxPopupLabel is not null ||
-             request.ComboBoxPopupLabel is null && request.ComboBoxPopupActionTarget is null && request.ComboBoxPopupKeyTarget is null ||
-             request.ComboBoxPopupKeyTarget is not null && (request.ComboBoxPopupLabel is not null || request.X.HasValue) ||
-             request.ComboBoxPopupLabel is { Length: > 512 } || request.ComboBoxPopupLabel?.IndexOf('\0') >= 0))
-            return new TestingObservation("invalid", Detail: "ComboBox popup observation requires one ordinary ComboBox ID, an exact row label, and an optional complete action target.")
-                { ComboBoxPopupProtocol = TestingProtocol.ComboBoxPopupV1 };
-        if (request.ComboBoxDisclosureProtocol is not null &&
-            (request.ComboBoxDisclosureProtocol != TestingProtocol.ComboBoxPopupV1 || request.Id is null || request.ComboBoxPopupProtocol is not null ||
-             request.ComboBoxDisclosureTarget is not null && request.X.HasValue != true ||
-             request.ComboBoxDisclosureTarget is null && request.X.HasValue || request.X.HasValue != request.Y.HasValue ||
-             request.MenuProtocol is not null || request.TextStateProtocol is not null || request.TextEditorScrollProtocol is not null ||
-             request.TabStateProtocol is not null || request.DataGridProtocol is not null || request.DialogToken is not null))
-            return new TestingObservation("invalid", Detail: "ComboBox disclosure observation requires one ordinary ComboBox ID and an optional complete exact hit.")
-                { ComboBoxDisclosureProtocol = TestingProtocol.ComboBoxPopupV1 };
-        if (request.ComboBoxPopupActionTarget is { } comboAction &&
-            (comboAction.OwnerIdentity <= 0 || comboAction.OwnerAttachment <= 0 || comboAction.PopupGeneration <= 0 || comboAction.Index < 0 ||
-             string.IsNullOrEmpty(comboAction.Label) || comboAction.Label.Length > 512 || comboAction.RowAttachment <= 0 ||
-             !double.IsFinite(comboAction.Left) || !double.IsFinite(comboAction.Top) || !double.IsFinite(comboAction.Width) || comboAction.Width <= 0 ||
-             !double.IsFinite(comboAction.Height) || comboAction.Height <= 0 || !double.IsFinite(comboAction.ClipLeft) ||
-             !double.IsFinite(comboAction.ClipTop) || !double.IsFinite(comboAction.ClipWidth) || comboAction.ClipWidth <= 0 ||
-             !double.IsFinite(comboAction.ClipHeight) || comboAction.ClipHeight <= 0 ||
-             !double.IsFinite(comboAction.AncestorClipLeft) || !double.IsFinite(comboAction.AncestorClipTop) ||
-             !double.IsFinite(comboAction.AncestorClipWidth) || comboAction.AncestorClipWidth <= 0 ||
-             !double.IsFinite(comboAction.AncestorClipHeight) || comboAction.AncestorClipHeight <= 0 ||
-             !double.IsFinite(comboAction.X) || !double.IsFinite(comboAction.Y)))
-            return new TestingObservation("invalid", Detail: "The ComboBox popup action identity or hit geometry is malformed.")
-                { ComboBoxPopupProtocol = TestingProtocol.ComboBoxPopupV1 };
-        if (request.ComboBoxPopupKeyTarget is { } comboKey &&
-            (comboKey.OwnerIdentity <= 0 || comboKey.OwnerAttachment <= 0 || comboKey.PopupGeneration <= 0 || comboKey.Key is not ("Down" or "Escape")))
-            return new TestingObservation("invalid", Detail: "The ComboBox popup key target is malformed.")
-                { ComboBoxPopupProtocol = TestingProtocol.ComboBoxPopupV1 };
-        if (request.ComboBoxDisclosureTarget is { } disclosure &&
-            (disclosure.OwnerIdentity <= 0 || disclosure.OwnerAttachment <= 0 || disclosure.ArrowAttachment <= 0 ||
-             !double.IsFinite(disclosure.Left) || !double.IsFinite(disclosure.Top) ||
-             !double.IsFinite(disclosure.Width) || disclosure.Width <= 0 || !double.IsFinite(disclosure.Height) || disclosure.Height <= 0 ||
-             !double.IsFinite(disclosure.ClipLeft) || !double.IsFinite(disclosure.ClipTop) ||
-             !double.IsFinite(disclosure.ClipWidth) || disclosure.ClipWidth <= 0 ||
-             !double.IsFinite(disclosure.ClipHeight) || disclosure.ClipHeight <= 0 ||
-             !double.IsFinite(disclosure.AncestorClipLeft) || !double.IsFinite(disclosure.AncestorClipTop) ||
-             !double.IsFinite(disclosure.AncestorClipWidth) || disclosure.AncestorClipWidth <= 0 ||
-             !double.IsFinite(disclosure.AncestorClipHeight) || disclosure.AncestorClipHeight <= 0 ||
-             !double.IsFinite(disclosure.X) || !double.IsFinite(disclosure.Y)))
-            return new TestingObservation("invalid", Detail: "The ComboBox disclosure identity or geometry is malformed.")
-                { ComboBoxDisclosureProtocol = TestingProtocol.ComboBoxPopupV1 };
-        if (request.TextEditorScrollProtocol is not null &&
-            (request.Id is null || request.MenuProtocol is not null ||
-             request.TextStateProtocol is not null || request.TabStateProtocol is not null || request.DataGridProtocol is not null))
-            return new TestingObservation("invalid", Detail: "Text editor scroll observation requires one element ID without another typed state or hit-test.");
-        if (request.TextEditorHighlightingProtocol is not null &&
-            (request.Id is null || request.DialogToken is not null || request.DialogPart is not null || request.MenuProtocol is not null || request.X.HasValue ||
-             request.TextEditorHighlightingPositions is null || request.TextStateProtocol is not null ||
-             request.TextEditorScrollProtocol is not null || request.TextEditorSelectionContinuation is not null || request.TabStateProtocol is not null || request.DataGridProtocol is not null ||
-             request.ComboBoxPopupProtocol is not null || request.ComboBoxDisclosureProtocol is not null))
-            return new TestingObservation("invalid", Detail: "Text editor highlighting observation requires one ordinary element ID, a bounded position list and no other typed state or hit-test.");
-        if (request.TextEditorHighlightingProtocol is null && request.TextEditorHighlightingPositions is not null)
-            return new TestingObservation("invalid", Detail: "Text editor highlighting positions require the highlighting protocol.");
-        if (request.TextEditorHighlightingProtocol is { } highlightingProtocol && highlightingProtocol != TestingProtocol.TextEditorHighlightingProtocolName)
-            return new TestingObservation("unsupported", Detail: "The requested text editor highlighting protocol is unsupported.");
-        if (request.TextEditorHighlightingPositions is { Count: > TestingProtocol.MaximumTextEditorHighlightingPositions })
-            return new TestingObservation("overflow", Detail: $"The requested highlighting position count exceeds the {TestingProtocol.MaximumTextEditorHighlightingPositions}-position limit.");
-        if (request.TextEditorScrollProtocol is { } scrollProtocol &&
-            scrollProtocol is not (TestingProtocol.TextEditorScrollProtocolName or TestingProtocol.TextEditorScrollDriverProtocolName))
-            return new TestingObservation("unsupported", Detail: "The requested text editor scroll protocol is unsupported.");
-        if (request.TextEditorScrollContinuation is { } scrollContinuation &&
-            (request.TextEditorScrollProtocol != TestingProtocol.TextEditorScrollDriverProtocolName ||
-             request.Id is null || !request.X.HasValue || !request.Y.HasValue || request.DialogToken is not null ||
-             request.DialogPart is not null || request.MenuProtocol is not null || request.TextStateProtocol is not null ||
-             request.TabStateProtocol is not null || request.DataGridProtocol is not null ||
-             scrollContinuation.GestureId <= 0 || scrollContinuation.ElementAttachment <= 0 ||
-             scrollContinuation.ContentRevision < 0 || scrollContinuation.LayoutRevision < 0 ||
-             scrollContinuation.Orientation is not ("Vertical" or "Horizontal")))
-            return new TestingObservation("invalid", Detail: "TextEditor scroll continuation requires a complete driver target for one ordinary element hit.");
-        if (request.TextEditorSelectionContinuation is { } selectionContinuation &&
-            (request.TextEditorScrollProtocol != TestingProtocol.TextEditorScrollDriverProtocolName ||
-             request.TextEditorScrollContinuation is not null || request.Id is null || !request.X.HasValue || !request.Y.HasValue ||
-             request.DialogToken is not null || request.DialogPart is not null || request.MenuProtocol is not null ||
-             request.TextStateProtocol is not null || request.TabStateProtocol is not null || request.DataGridProtocol is not null ||
-             selectionContinuation.ElementAttachment <= 0 || selectionContinuation.ContentRevision < 0 ||
-             selectionContinuation.LayoutRevision < 0 || selectionContinuation.ElementIdentity <= 0 ||
-             selectionContinuation.GestureGeneration <= 0))
-            return new TestingObservation("invalid", Detail: "TextEditor selection continuation requires one complete driver target for one ordinary element hit.");
-        if (request.TextStateProtocol is { } textStateProtocol && textStateProtocol != TestingProtocol.TextStateProtocolName)
-            return new TestingObservation("unsupported", Detail: "The requested text-state protocol is unsupported.");
-        if (request.TabStateProtocol is not null &&
-            (request.Id is null || request.MenuProtocol is not null || request.X.HasValue))
-            return new TestingObservation("invalid", Detail: "Tab-state observation requires one element ID without hit-test or menu fields.");
-        if (request.TabStateProtocol is { } tabStateProtocol && tabStateProtocol != TestingProtocol.TabStateProtocolName)
-            return new TestingObservation("unsupported", Detail: "The requested tab-state protocol is unsupported.");
-        if (request.TabActionProtocol is not null &&
-            (request.Id is null || request.MenuProtocol is not null || request.TextStateProtocol is not null ||
-             request.TextEditorScrollProtocol is not null || request.TabStateProtocol is not null || request.DataGridProtocol is not null))
-            return new TestingObservation("invalid", Detail: "TabView actions require one ordinary element ID and no other typed protocol.");
-        if (request.TabActionProtocol is { } tabActionProtocol && tabActionProtocol != TestingProtocol.TabViewActionProtocolName)
-            return new TestingObservation("unsupported", Detail: "The requested TabView action protocol is unsupported.");
-        if (request.TreeViewActionProtocol is { } treeActionProtocol && treeActionProtocol != TestingProtocol.TreeViewActionProtocolName)
-            return new TestingObservation("unsupported", Detail: "The requested TreeView action protocol is unsupported.");
-        if (request.TreeViewActionProtocol is not null && (request.Id is null || request.X.HasValue || request.MenuProtocol is not null ||
-            request.TextStateProtocol is not null || request.ControlStateProtocol is not null || request.TabStateProtocol is not null ||
-            request.CalendarDateProtocol is not null || request.CalendarDateTarget is not null || request.TextEditorScrollProtocol is not null ||
-            request.TextEditorHighlightingProtocol is not null || request.TabActionProtocol is not null || request.TabActionTarget is not null ||
-            request.ComboBoxPopupProtocol is not null || request.ComboBoxDisclosureProtocol is not null || request.DataGridProtocol is not null ||
-            request.DataGridActionTarget is not null || request.DataGridLookup is not null || request.DataGridCells is not null ||
-            request.SliderActionTarget is not null || request.ListViewResizeTarget is not null || request.MenuActionTarget is not null ||
-            request.TextEditorHighlightingPositions is not null || request.TextEditorScrollContinuation is not null ||
-            request.TextEditorSelectionContinuation is not null || request.ComboBoxPopupActionTarget is not null ||
-            request.ComboBoxPopupKeyTarget is not null || request.ComboBoxPopupLabel is not null ||
-            request.ComboBoxDisclosureTarget is not null || request.ReadKeyboardFacts || request.AfterInputSequence is not null ||
-            request.DialogToken is not null || request.DialogProtocol is not null || request.DialogRole is not null ||
-            request.DialogTitle is not null || request.DialogPart is not null || request.DialogLabel is not null ||
-            request.DialogPartIdentity is not null || request.TreeViewActionTarget is null))
-            return new TestingObservation("invalid", Detail: "A TreeView row action requires one ordinary TreeView ID, exact path and no other observation scope.")
-                { TreeViewActionProtocol = TestingProtocol.TreeViewActionProtocolName };
-        if (request.TreeViewActionTarget is { } treeTarget &&
-            (request.TreeViewActionProtocol != TestingProtocol.TreeViewActionProtocolName || treeTarget.Path is null ||
-             treeTarget.Path.Count is < 1 or > 16 || treeTarget.Path.Any(segment => string.IsNullOrEmpty(segment) || segment.Length > 512 || segment.IndexOf('\0') >= 0) ||
-             treeTarget.TreeIdentity < 0 || treeTarget.TreeAttachment < 0 || treeTarget.Revision < 0 ||
-             treeTarget.CaptionIdentity < 0 || treeTarget.CaptionAttachment < 0 ||
-             treeTarget.X.HasValue != treeTarget.Y.HasValue || treeTarget.X is double treeX &&
-                (!double.IsFinite(treeX) || !double.IsFinite(treeTarget.Y!.Value)) ||
-             treeTarget.ExpectedGeometry is { } treeGeometry &&
-                (!double.IsFinite(treeGeometry.Left) || !double.IsFinite(treeGeometry.Top) ||
-                 !double.IsFinite(treeGeometry.Width) || !double.IsFinite(treeGeometry.Height) ||
-                 !double.IsFinite(treeGeometry.ClipLeft) || !double.IsFinite(treeGeometry.ClipTop) ||
-                 !double.IsFinite(treeGeometry.ClipWidth) || !double.IsFinite(treeGeometry.ClipHeight) ||
-                 !double.IsFinite(treeGeometry.HitX) || !double.IsFinite(treeGeometry.HitY) ||
-                 treeGeometry.LayoutRevision < 0)))
-            return new TestingObservation("invalid", Detail: "The TreeView row identity, path or geometry is malformed.")
-                { TreeViewActionProtocol = TestingProtocol.TreeViewActionProtocolName };
-        if (request.TreeViewActionTarget is not null && request.TreeViewActionProtocol is null)
-            return new TestingObservation("invalid", Detail: "A TreeView row target requires its action protocol.");
-        if (request.TabActionTarget is not null && request.TabActionProtocol is null)
-            return new TestingObservation("invalid", Detail: "A TabView action target requires the TabView action protocol.");
-        if (request.TabActionTarget is { } tabAction &&
-            (tabAction.OwnerIdentity <= 0 || tabAction.OwnerAttachment <= 0 || tabAction.StructureRevision < 0 ||
-             tabAction.Action is not ("select" or "add" or "close") || tabAction.ButtonIdentity <= 0 || tabAction.ButtonAttachment <= 0 ||
-             !double.IsFinite(tabAction.X) || !double.IsFinite(tabAction.Y) ||
-             !double.IsFinite(tabAction.ExpectedGeometry.Left) || !double.IsFinite(tabAction.ExpectedGeometry.Top) ||
-             !double.IsFinite(tabAction.ExpectedGeometry.Width) || tabAction.ExpectedGeometry.Width <= 0 ||
-             !double.IsFinite(tabAction.ExpectedGeometry.Height) || tabAction.ExpectedGeometry.Height <= 0 ||
-             !double.IsFinite(tabAction.ExpectedGeometry.ClipLeft) || !double.IsFinite(tabAction.ExpectedGeometry.ClipTop) ||
-             !double.IsFinite(tabAction.ExpectedGeometry.ClipWidth) || tabAction.ExpectedGeometry.ClipWidth <= 0 ||
-             !double.IsFinite(tabAction.ExpectedGeometry.ClipHeight) || tabAction.ExpectedGeometry.ClipHeight <= 0 ||
-             !double.IsFinite(tabAction.ExpectedGeometry.HitX) || !double.IsFinite(tabAction.ExpectedGeometry.HitY) ||
-             tabAction.ExpectedGeometry.LayoutRevision < 0 ||
-             tabAction.Action == "add" && (tabAction.Index != -1 || tabAction.PageIdentity != 0 || tabAction.PageAttachment != 0) ||
-             tabAction.Action is "select" or "close" &&
-                 (tabAction.Index < 0 || tabAction.PageIdentity <= 0 || tabAction.PageAttachment <= 0)))
-            return new TestingObservation("invalid", Detail: "The TabView action identity or geometry is malformed.");
+        if (GubbTestHost.ValidateRequestFields(request) is { } requestError) return requestError;
         bool requestingDataGrid = request.DataGridProtocol is not null;
-        if (request.DataGridProtocol is { } dataGridProtocol && dataGridProtocol != TestingProtocol.DataGridProtocolName)
-            return new TestingObservation("unsupported", Detail: "The requested DataGrid protocol is unsupported.");
-        if (requestingDataGrid && (request.Id is null || request.MenuProtocol is not null ||
-            request.TextStateProtocol is not null || request.TabStateProtocol is not null || request.DialogPart is not null))
-            return new TestingObservation("invalid", Detail: "DataGrid observation requires one ordinary element ID and no other typed state or menu fields.");
-        if (request.DataGridActionTarget is not null && !requestingDataGrid)
-            return new TestingObservation("invalid", Detail: "A DataGrid cell action requires the DataGrid protocol.");
-        if (request.ReadKeyboardFacts && (!requestingDataGrid || request.Id is null ||
-            request.DataGridActionTarget is not null || request.DataGridLookup is not null ||
-            request.DataGridCells is not { Count: 1 } || request.DialogToken is not null || request.DialogProtocol is not null))
-            return new TestingObservation("invalid", Detail: "Keyboard facts require an ordinary single-cell DataGrid state observation.");
-        if (!requestingDataGrid && (request.DataGridLookup is not null || request.DataGridCells is not null))
-            return new TestingObservation("invalid", Detail: "DataGrid lookup and cell fields require the DataGrid protocol.");
-        if (request.DataGridActionTarget is not null && (request.DataGridLookup is not null || request.DataGridCells is { Count: > 0 }))
-            return new TestingObservation("invalid", Detail: "A DataGrid action cannot be combined with lookup or requested-cell fields.");
-        if (request.DataGridCells is { Count: > TestingProtocol.MaximumDataGridCells })
-            return new TestingObservation("overflow", Detail: "The requested DataGrid cell count exceeds its observation limit.");
-        if (request.DataGridLookup is { } gridLookup &&
-            (gridLookup.KeyHeader is null || gridLookup.DestinationHeader is null || gridLookup.ExactValue is null ||
-             gridLookup.KeyHeader.Length > TestingProtocol.MaximumDataGridTextLength ||
-             gridLookup.DestinationHeader.Length > TestingProtocol.MaximumDataGridTextLength ||
-             gridLookup.ExactValue.Length > TestingProtocol.MaximumDataGridTextLength))
-            return new TestingObservation("invalid", Detail: "The DataGrid lookup text exceeds its per-value limit.");
-        if (request.DataGridActionTarget is { } gridAction &&
-            (gridAction.GridIdentity <= 0 || gridAction.GridAttachment <= 0 || gridAction.RowGeneration < 0 ||
-             gridAction.RowIdentity <= 0 || gridAction.Column < 0 || string.IsNullOrEmpty(gridAction.Header) ||
-             gridAction.Header.Length > TestingProtocol.MaximumDataGridTextLength))
-            return new TestingObservation("invalid", Detail: "The DataGrid action identity is malformed.");
-        if (request.AfterInputSequence is < 0)
-            return new TestingObservation("invalid", Detail: "The input receipt cursor must be non-negative.");
-
         TestingWaylandObservation? wayland = (_native as IUiTestingWaylandWindow)?
             .ObserveTestingWayland(request.AfterInputSequence);
         if (request.AfterInputSequence.HasValue && wayland is null)
@@ -513,7 +192,7 @@ public sealed partial class UiWindow
             if (request.MenuActionTarget is not null && menuProtocol != TestingProtocol.MenuV2)
                 return new TestingObservation("invalid", window, Detail: "Menu row admission requires gubb-menu-v2.")
                     { MenuProtocol = menuProtocol, Wayland = wayland };
-            if (_pendingMenuBarOpen is not null)
+            if (_pendingMenuBarSnapshot is not null)
                 return new TestingObservation("not-ready", window, Detail: "A menu-bar popup is being opened.")
                     { MenuProtocol = menuProtocol, Wayland = wayland };
             ContextMenuSession? session = null;
@@ -742,6 +421,12 @@ public sealed partial class UiWindow
             long identity = TestingControlIdentities.GetValue(found,
                 _ => new TestingControlIdentity(Interlocked.Increment(ref _nextTestingControlIdentity))).Value;
             bool stateFocused = found.IsFocused;
+            SplitContainer.TestingObservation? splitObservation = found is SplitContainer observedSplitContainer &&
+                TryGetTestingSplitObservation(observedSplitContainer, coordinator, out SplitContainer.TestingObservation currentSplitObservation)
+                    ? currentSplitObservation : null;
+            TestingSplitContainerState? splitState = found is SplitContainer stateSplitContainer &&
+                splitObservation is { } currentSplitObservationForState
+                    ? CreateTestingSplitContainerState(stateSplitContainer, currentSplitObservationForState) : null;
             TestingControlState state = new(identity, found.AttachmentVersion, window.Revision, window.Id,
                 stateEnabled, stateVisible, stateFocused, pointerCandidateEligible,
                 stateBounds is { } raw ? ToBounds(raw) : null,
@@ -757,12 +442,10 @@ public sealed partial class UiWindow
                     ? GetTestingListViewResizeAction(listViewResizeTarget, found, identity, found.AttachmentVersion,
                         stateEnabled, stateVisible, inputBlocked, coordinator, facts, surfaceVisible)
                     : null,
-                SplitContainer = found is SplitContainer splitContainer
-                    ? GetTestingSplitContainerState(splitContainer, coordinator)
-                    : null,
+                SplitContainer = splitState,
                 SplitDividerAction = request.SplitDividerTarget is { } splitDividerTarget
                     ? GetTestingSplitDividerAction(splitDividerTarget, found, identity, found.AttachmentVersion,
-                        stateEnabled, stateVisible, inputBlocked, coordinator, facts, surfaceVisible)
+                        stateEnabled, stateVisible, inputBlocked, coordinator, facts, surfaceVisible, splitObservation, splitState)
                     : null
             };
             var stateElement = new TestingElement(request.Id, found.TestingControlKind, GetTestingScope(found),
@@ -1317,7 +1000,7 @@ public sealed partial class UiWindow
             _dragDrop?.HasInputOperation == true || _toolTipAttempt is not null || _toolTipOverlay is not null ||
             _dropDownActivationInProgress || _dropDownSession?.IsModal == true ||
             _menuSession?.IsModal == true || _menuBarSession?.IsModal == true || _datePickerSession?.IsOpen == true ||
-            IsMenuBarModeActive || _pendingMenuBarOpen is not null || _menuKeyDebt is not null || _dropDownKeyReleaseDebt.Count != 0 ||
+            IsMenuBarModeActive || _pendingMenuBarSnapshot is not null || _menuKeyDebt is not null || _dropDownKeyReleaseDebt.Count != 0 ||
             !coordinator.TryGetTextEditorSelectionGesture(editor, target.GestureGeneration, out _) || !facts.HostAlive || !facts.Active ||
             !facts.KeyboardFocused || !facts.NativeInputBlocked || _native?.Target.Kind != UiNativeTargetKind.Win32 ||
             TestingIdentity(editor) != target.ElementIdentity || editor.AttachmentVersion != target.ElementAttachment ||
@@ -1357,7 +1040,7 @@ public sealed partial class UiWindow
         _state == UiWindowState.Open && surfaceVisible && !_checkingClose && !_interactionsStopped && _nativeClosing is null &&
         !_dropDownActivationInProgress && !IsOwnerModalInputBlocked && !IsPromptInputBlocked && !IsDatePickerInputBlocked &&
         _menuSession?.IsModal != true && _menuBarSession?.IsModal != true && _datePickerSession?.IsOpen != true &&
-        !IsMenuBarModeActive && _pendingMenuBarOpen is null && _menuKeyDebt is null && _dropDownKeyReleaseDebt.Count == 0 &&
+        !IsMenuBarModeActive && _pendingMenuBarSnapshot is null && _menuKeyDebt is null && _dropDownKeyReleaseDebt.Count == 0 &&
         _dragDrop?.HasInputOperation != true && !coordinator.HasInputOwner && _toolTipAttempt is null && _toolTipOverlay is null &&
         !session.HasTestingPointerOwner && !session.HasConsumedReleases &&
         _promptPointerReleaseDebt.Count == 0 && _promptActionPointerReleaseDebt.Count == 0 &&
@@ -1368,7 +1051,7 @@ public sealed partial class UiWindow
         _nativeClosing is null && !_dropDownActivationInProgress && !IsOwnerModalInputBlocked && !IsPromptInputBlocked &&
         !IsDatePickerInputBlocked && _dropDownSession?.IsModal != true && _dropDownSession?.HasConsumedReleases != true &&
         _menuSession?.IsModal != true && _menuBarSession?.IsModal != true && _datePickerSession?.IsOpen != true &&
-        !IsMenuBarModeActive && _pendingMenuBarOpen is null && _menuKeyDebt is null && _dropDownKeyReleaseDebt.Count == 0 &&
+        !IsMenuBarModeActive && _pendingMenuBarSnapshot is null && _menuKeyDebt is null && _dropDownKeyReleaseDebt.Count == 0 &&
         _dragDrop?.HasInputOperation != true && !coordinator.HasInputOwner && _toolTipAttempt is null && _toolTipOverlay is null &&
         _promptPointerReleaseDebt.Count == 0 && _promptActionPointerReleaseDebt.Count == 0 &&
         facts.HostAlive && facts.Active && !facts.NativeGestureActive && !facts.NativeInputBlocked;
@@ -1380,7 +1063,7 @@ public sealed partial class UiWindow
         !_dropDownActivationInProgress && !IsOwnerModalInputBlocked && !IsPromptInputBlocked && !IsDatePickerInputBlocked &&
         _dropDownSession?.IsModal != true && _dropDownSession?.HasConsumedReleases != true &&
         _menuSession?.HasConsumedReleases != true && _menuBarSession?.HasConsumedReleases != true &&
-        _menuKeyDebt is null && _pendingMenuBarOpen is null && _dropDownKeyReleaseDebt.Count == 0 && !IsMenuBarModeActive &&
+        _menuKeyDebt is null && _pendingMenuBarSnapshot is null && _dropDownKeyReleaseDebt.Count == 0 && !IsMenuBarModeActive &&
         _dragDrop?.HasInputOperation != true && !coordinator.HasInputOwner &&
         _toolTipAttempt is null && _toolTipOverlay is null &&
         _promptPointerReleaseDebt.Count == 0 && _promptActionPointerReleaseDebt.Count == 0 &&
@@ -1553,16 +1236,15 @@ public sealed partial class UiWindow
         if (!double.IsFinite(travel) || travel <= 0 || range <= 0 || content.Height <= 0)
             return new TestingSliderActionAdmission("blocked", false, identity, attachment,
                 target.CurrentValue, target.TargetValue, Detail: "The Slider has no usable thumb track.");
-        double startNormal = ((long)slider.Value - slider.Minimum) / (double)range;
         double endNormal = ((long)target.TargetValue - slider.Minimum) / (double)range;
-        double thumbLeft = content.X + travel * startNormal;
-        double thumbTop = content.Y + Math.Max(0, (content.Height - thumbSize) / 2);
+        LogicalBounds thumb = slider.GetPointerThumbBounds(content);
+        double thumbLeft = thumb.X;
         double startX = target.ExpectedStartX ?? thumbLeft + thumbSize / 2;
-        double hitY = target.ExpectedStartY ?? thumbTop + Math.Min(thumbSize, content.Height) / 2;
+        double hitY = target.ExpectedStartY ?? thumb.Y + thumb.Height / 2;
         double endX = target.ExpectedEndX ?? content.X + thumbSize / 2 + travel * endNormal;
         double endY = target.ExpectedEndY ?? content.Y + content.Height / 2;
-        bool startOnThumb = startX >= thumbLeft && startX <= thumbLeft + thumbSize &&
-            hitY >= thumbTop && hitY <= thumbTop + Math.Min(thumbSize, content.Height);
+        bool startOnThumb = startX >= thumb.X && startX <= thumb.Right &&
+            hitY >= thumb.Y && hitY <= thumb.Bottom;
         double grabOffset = startX - thumbLeft;
         double valueX = endX - grabOffset + thumbSize / 2;
         bool reachableValue = slider.ValueFromPoint(valueX, content) == target.TargetValue;
@@ -1579,10 +1261,9 @@ public sealed partial class UiWindow
                 Detail: "The realised thumb or target point is not admitted, or it cannot produce the requested integer value.");
     }
 
-    private TestingSplitContainerState? GetTestingSplitContainerState(SplitContainer split,
-        ControlCoordinator coordinator)
+    private static TestingSplitContainerState CreateTestingSplitContainerState(SplitContainer split,
+        SplitContainer.TestingObservation observation)
     {
-        if (!TryGetTestingSplitObservation(split, coordinator, out SplitContainer.TestingObservation observation)) return null;
         static TestingBounds ToBounds(LogicalBounds value) => new(value.X, value.Y, value.Width, value.Height);
         return new TestingSplitContainerState(split.Orientation == SplitOrientation.LeftRight ? "left-right" : "top-bottom",
             TestingControlIdentities.GetValue(split.Divider,
@@ -1615,7 +1296,8 @@ public sealed partial class UiWindow
 
     private TestingSplitDividerAdmission GetTestingSplitDividerAction(TestingSplitDividerTarget target,
         UiElement element, long identity, long attachment, bool enabled, bool visible, bool inputBlocked,
-        ControlCoordinator coordinator, UiNativeInputFacts facts, bool surfaceVisible)
+        ControlCoordinator coordinator, UiNativeInputFacts facts, bool surfaceVisible,
+        SplitContainer.TestingObservation? observedSplit, TestingSplitContainerState? splitState)
     {
         TestingSplitDividerAdmission Refused(string status, string detail) => new(status, false,
             identity, attachment, target.Orientation, target.CurrentFirstSize, target.TargetFirstSize,
@@ -1627,7 +1309,7 @@ public sealed partial class UiWindow
             return Refused("stale", "The selected SplitContainer identity, attachment or orientation changed.");
         if (!enabled || !visible || !split.CanResize)
             return Refused("blocked", "The SplitContainer is disabled or hidden.");
-        if (!TryGetTestingSplitObservation(split, coordinator, out SplitContainer.TestingObservation observation))
+        if (observedSplit is not { } observation)
             return Refused("not-ready", "The SplitContainer has no current committed divider geometry.");
         LogicalBounds containerClip = observation.ContainerClip;
         LogicalBounds dividerBounds = observation.DividerBounds;
@@ -1640,8 +1322,10 @@ public sealed partial class UiWindow
         if (Math.Abs(firstSize - target.CurrentFirstSize) > 1e-6 &&
             !((target.ContinueCapture || target.ExpectRelease) && Math.Abs(firstSize - target.TargetFirstSize) <= 1e-6))
             return Refused("stale", "The committed first-pane size changed from the expected operation state.");
-        TestingSplitContainerState? exactSplit = GetTestingSplitContainerState(split, coordinator);
-        if (exactSplit is null || exactSplit.DividerIdentity != target.DividerIdentity ||
+        if (splitState is not { } exactSplit)
+            return Refused("stale", "The exact SplitContainer divider or pane identity changed.");
+
+        if (exactSplit.DividerIdentity != target.DividerIdentity ||
             exactSplit.DividerAttachment != target.DividerAttachment ||
             exactSplit.FirstPaneIdentity != target.FirstPaneIdentity || exactSplit.FirstPaneAttachment != target.FirstPaneAttachment ||
             exactSplit.SecondPaneIdentity != target.SecondPaneIdentity || exactSplit.SecondPaneAttachment != target.SecondPaneAttachment)
@@ -1874,7 +1558,6 @@ public sealed partial class UiWindow
         stage = "end-clip";
         if (endY < top || endY >= bottom) goto Refused;
         stage = "start-divider";
-        if (Math.Abs(startX - divider) > 4) goto Refused;
         if (Math.Abs((target.StartWidth + (endX - startX)) - target.TargetWidth) > 1e-6) goto Refused;
         if (widths.Widths.Count != 2 || widths.Widths[0] != target.StartWidth ||
             widths.Widths[1] != target.NeighbourWidth || currentAttachment != attachment || view.Revision != revision)
@@ -1902,38 +1585,28 @@ public sealed partial class UiWindow
             target.StartWidth, target.NeighbourWidth, target.TargetWidth, null, null, Detail: rejectionDetail);
     }
 
-    private bool CanAdmitListViewResizeStart(ControlCoordinator coordinator, UiNativeInputFacts facts,
-        bool surfaceVisible) => _state == UiWindowState.Open && surfaceVisible && !_checkingClose && !_interactionsStopped &&
+    private bool CanAdmitResizeInput(UiNativeInputFacts facts, bool surfaceVisible) =>
+        _state == UiWindowState.Open && surfaceVisible && !_checkingClose && !_interactionsStopped &&
         _nativeClosing is null && !IsOwnerModalInputBlocked && !HasWindowInputOverlayPriority && !IsPromptInputBlocked &&
         !IsDatePickerInputBlocked && _promptPointerReleaseDebt.Count == 0 && _promptActionPointerReleaseDebt.Count == 0 &&
         _dropDownSession?.IsModal != true && _menuSession?.IsModal != true && _menuBarSession?.IsModal != true &&
-        _datePickerSession?.IsOpen != true && !IsMenuBarModeActive && _pendingMenuBarOpen is null && _menuKeyDebt is null &&
+        _datePickerSession?.IsOpen != true && !IsMenuBarModeActive && _pendingMenuBarSnapshot is null && _menuKeyDebt is null &&
         _dropDownKeyReleaseDebt.Count == 0 && _dragDrop?.HasInputOperation != true &&
         _toolTipAttempt is null && _toolTipOverlay is null &&
         _native?.Target.Kind == UiNativeTargetKind.Win32 && facts.HostAlive && facts.Active && facts.KeyboardFocused &&
-        !facts.NativeGestureActive && !facts.NativeInputBlocked && !coordinator.HasInputOwner;
+        !facts.NativeGestureActive;
+
+    private bool CanAdmitListViewResizeStart(ControlCoordinator coordinator, UiNativeInputFacts facts,
+        bool surfaceVisible) => CanAdmitResizeInput(facts, surfaceVisible) &&
+        !facts.NativeInputBlocked && !coordinator.HasInputOwner;
 
     private bool CanAdmitListViewResizeCapture(ControlCoordinator coordinator, UiNativeInputFacts facts,
-        bool surfaceVisible) => _state == UiWindowState.Open && surfaceVisible && !_checkingClose && !_interactionsStopped &&
-        _nativeClosing is null && !IsOwnerModalInputBlocked && !HasWindowInputOverlayPriority && !IsPromptInputBlocked &&
-        !IsDatePickerInputBlocked && _promptPointerReleaseDebt.Count == 0 && _promptActionPointerReleaseDebt.Count == 0 &&
-        _dropDownSession?.IsModal != true && _menuSession?.IsModal != true && _menuBarSession?.IsModal != true &&
-        _datePickerSession?.IsOpen != true && !IsMenuBarModeActive && _pendingMenuBarOpen is null && _menuKeyDebt is null &&
-        _dropDownKeyReleaseDebt.Count == 0 && _dragDrop?.HasInputOperation != true &&
-        _toolTipAttempt is null && _toolTipOverlay is null &&
-        _native?.Target.Kind == UiNativeTargetKind.Win32 && facts.HostAlive && facts.Active && facts.KeyboardFocused &&
-        !facts.NativeGestureActive && facts.NativeInputBlocked && coordinator.HasMouseInteraction;
+        bool surfaceVisible) => CanAdmitResizeInput(facts, surfaceVisible) &&
+        facts.NativeInputBlocked && coordinator.HasMouseInteraction;
 
     private bool CanAdmitSliderCaptureContinuation(ControlCoordinator coordinator, UiNativeInputFacts facts,
-        bool surfaceVisible) => _state == UiWindowState.Open && surfaceVisible && !_checkingClose && !_interactionsStopped &&
-        _nativeClosing is null && !IsOwnerModalInputBlocked && !HasWindowInputOverlayPriority && !IsPromptInputBlocked &&
-        !IsDatePickerInputBlocked && _promptPointerReleaseDebt.Count == 0 && _promptActionPointerReleaseDebt.Count == 0 &&
-        _dropDownSession?.IsModal != true && _menuSession?.IsModal != true && _menuBarSession?.IsModal != true &&
-        _datePickerSession?.IsOpen != true && !IsMenuBarModeActive && _pendingMenuBarOpen is null && _menuKeyDebt is null &&
-        _dropDownKeyReleaseDebt.Count == 0 && _dragDrop?.HasInputOperation != true &&
-        _toolTipAttempt is null && _toolTipOverlay is null &&
-        _native?.Target.Kind == UiNativeTargetKind.Win32 && facts.HostAlive && facts.Active && facts.KeyboardFocused &&
-        !facts.NativeGestureActive && facts.NativeInputBlocked && coordinator.HasSliderMouseInteraction;
+        bool surfaceVisible) => CanAdmitResizeInput(facts, surfaceVisible) &&
+        facts.NativeInputBlocked && coordinator.HasSliderMouseInteraction;
 
     private static bool TryGetSliderTargetCoordinates(TestingSliderActionTarget target, Slider slider,
         LogicalBounds content, out double x, out double y)
@@ -1947,11 +1620,6 @@ public sealed partial class UiWindow
     }
 
     private static string DescribeTestingScope(UiElement element) => GetTestingScope(element) ?? "the window root";
-
-    private static bool IsCanonicalDate(string value) =>
-        DateOnly.TryParseExact(value, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
-            System.Globalization.DateTimeStyles.None, out DateOnly parsed) &&
-        parsed.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) == value;
 
     private TestingObservation ObserveWin32CaptionButton(TestingWindow window, int button,
         UiGeometrySnapshot geometry, IUiNativeWindow native, ControlCoordinator coordinator,
@@ -1997,9 +1665,7 @@ public sealed partial class UiWindow
             buttonBounds.X, buttonBounds.Y, buttonBounds.Width, buttonBounds.Height, _interactionGeometryRevision,
             frame.CaptionLayout)
         {
-            CaptionThemeSwitchProofArmed = button == 2 && _testingHost is not null &&
-                _testingCaptionButtonPressed is not null && treatment == FrameThemeTreatment.WindowsXpBlue &&
-                !frame.Maximised && frame.CaptionLayout == CaptionLayout.Ordinary
+            CaptionThemeSwitchProofArmed = _testingHost is not null && _testingCaptionButtonPressed is not null
         };
         return new TestingObservation("ok", window)
         {

@@ -125,6 +125,35 @@ public sealed class DropDownSessionTests
     }
 
     [Test]
+    public void RepeatingTheSelectedIndexKeepsAnOpenTypeAheadPrefixUntilItsSelectionCommits()
+    {
+        using var fixture = new Harness();
+        var changes = new List<DropDownListSelectionChangedEventArgs>();
+        fixture.Owner.SelectionChanged += (_, args) => changes.Add(args);
+        fixture.Open();
+
+        Assert.That(fixture.Session.RouteText(fixture.Context(), "g", repeat: false,
+            control: false, alt: false, super: false).Route, Is.EqualTo(DropDownRoute.Consumed));
+        Assert.That(fixture.Session.IsOpen, Is.True);
+        Assert.That(fixture.Owner.SelectedIndex, Is.Zero);
+
+        fixture.Owner.SelectedIndex = 0;
+
+        Assert.That(fixture.Session.IsOpen, Is.True);
+        Assert.That(fixture.Owner.SelectedIndex, Is.Zero);
+        Assert.That(changes, Is.Empty);
+        Assert.That(fixture.Session.RouteText(fixture.Context(), "a", repeat: false,
+            control: false, alt: false, super: false).Route, Is.EqualTo(DropDownRoute.Consumed));
+        DropDownRouteResult commit = fixture.Session.RouteKey(fixture.Context(), DropDownKey.Enter, false);
+        Assert.That(commit.Route, Is.EqualTo(DropDownRoute.Commit));
+        Assert.That(fixture.Session.Commit(fixture.Context(), commit.Index, commit.SessionVersion), Is.True);
+
+        Assert.That(fixture.Session.IsOpen, Is.False);
+        Assert.That(fixture.Owner.SelectedIndex, Is.EqualTo(2));
+        Assert.That(changes.Select(args => (args.OldIndex, args.NewIndex)), Is.EqualTo(new[] { (0, 2) }));
+    }
+
+    [Test]
     public void DropdownKeepsItsRowInsetAndPaneInsetsIndependent()
     {
         StyleSheet authored = new([

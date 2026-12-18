@@ -196,7 +196,6 @@ public partial class Calendar : UiElement
                 day.CollectionOwner = this;
                 day.SetFrameworkThemeFace(false);
                 day.AddClass("calendar-day");
-                day.AddClass("calendar-layout-cell");
                 SetEqualFlexCell(day);
                 day.IsTabStop = index == 0;
                 day.OwnerClick += DayClick;
@@ -269,12 +268,11 @@ public partial class Calendar : UiElement
         if (_displayMonth < first) _displayMonth = first;
         else if (_displayMonth > last) _displayMonth = last;
         if (_selectedDate is { } value && (value < minimumDate || value > maximumDate)) _selectedDate = null;
-        CalendarSelectionChangedEventArgs? change = oldSelection == _selectedDate ? null : new(oldSelection, _selectedDate);
+        DateOnly? newSelection = _selectedDate;
         ReconcileCandidate(); unchecked { _mappingRevision++; }
         long expectedMappingRevision = _mappingRevision;
         RefreshParts(); ReconcileFocusedDate(focusedDate, expectedMappingRevision);
-        if (change is not null)
-            PublishSelectionChanged(change.OldDate, change.NewDate);
+        PublishSelectionChanged(oldSelection, newSelection);
     }
 
     private bool InRange(DateOnly date) => date >= _minimumDate && date <= _maximumDate;
@@ -614,8 +612,8 @@ public partial class Calendar : UiElement
         element is Button button && OwnsPart(button);
     internal bool HasCompiledInitialState(bool requireFresh) => !IsDisposed && _viewLevel == ViewLevel.Days &&
         (!requireFresh || !OwnerThreadId.HasValue && Parent is null && Tag == "calendar" && Id is null && Classes.Count == 0 && InlineStyle.Declarations.Count == 0) &&
-        _selectedDate is null && _minimumDate == DateOnly.MinValue && _maximumDate == DateOnly.MaxValue && _mappingRevision == 0 &&
-        _candidate == _displayMonth && IsEnabled && !IsHovered && !IsFocused && !IsActive && _selectionChanged is null &&
+        _selectedDate is null && _minimumDate == DateOnly.MinValue && _maximumDate == DateOnly.MaxValue &&
+        _candidate == _displayMonth && IsEnabled && !IsHovered && !IsFocused && !IsActive &&
         _inputCoordinator is null &&
         _pendingFocusIntent is null && _activeButtonSnapshot is null && DayActivated is null && IsCompositionValid &&
         _previous.Caption == "Prev" && _next.Caption == "Next" && _monthLabel.Caption == _displayMonth.ToString("MMMM yyyy", CultureInfo.InvariantCulture) &&
@@ -1036,14 +1034,16 @@ public partial class Calendar : UiElement
             _mappedDates[i] = date;
             Button day = _days[i];
             SetDisplayed(day, true);
-            string caption = date is { } shown && shown.Month == _displayMonth.Month
+            DateOnly shown = date.GetValueOrDefault();
+            bool isDisplayedDay = date.HasValue && shown.Year == _displayMonth.Year && shown.Month == _displayMonth.Month;
+            string caption = isDisplayedDay
                 ? shown.Day.ToString(System.Globalization.CultureInfo.InvariantCulture) : string.Empty;
             SetDayCaption(day, caption);
-            day.IsEnabled = IsEnabled && date is { } valid && InRange(valid) && valid.Month == _displayMonth.Month && valid.Year == _displayMonth.Year;
+            day.IsEnabled = IsEnabled && isDisplayedDay && InRange(shown);
             day.IsTabStop = day.IsEnabled && date == _candidate;
-            if (date == today) day.AddClass("calendar-day-today");
+            if (isDisplayedDay && date == today) day.AddClass("calendar-day-today");
             else day.RemoveClass("calendar-day-today");
-            if (date is not null && _selectedDate == date)
+            if (isDisplayedDay && _selectedDate == date)
             {
                 day.AddClass("calendar-day-selected");
             }

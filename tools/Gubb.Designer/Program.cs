@@ -5,6 +5,7 @@ using System.Net;
 using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Text.Json;
+using Gubb.Assets;
 using Gubb.Compilation;
 using Gubb.Contracts.Hosting;
 using Gubb.Controls;
@@ -27,6 +28,8 @@ internal static class Program
     private const string SelectionChangedHandler = "selection-changed";
     private const int PageSize = 5;
     private const int HtmlSourceMaximumBytes = 1_000_000;
+    private static readonly IconImage FormFileFallback = ListBoxRowDecorationImages.Get(ListBoxRowDecorationKind.File);
+    private static readonly IconImage FormFolderFallback = ListBoxRowDecorationImages.Get(ListBoxRowDecorationKind.Folder);
     private sealed record CssInput(string Identity, string Path);
     private sealed record StartupOptions(string? SourcePath, string? DocumentIdentity, IReadOnlyList<CssInput> CssInputs,
         bool PreserveSource = false, string? WorkbenchProjectPath = null, string? ProjectRoot = null,
@@ -2323,8 +2326,9 @@ internal static class Program
             }
         }
 
-        private void RefreshFormFiles()
+        private void RefreshFormFiles(bool documentChanged = false)
         {
+            _formFileIcons?.ClearPendingCallbacks(documentChanged);
             string selectedKey = _showingCssSource && _relativeCssSession.ActivePath is { } activePath
                 ? CssFileKey(activePath) : "file:html";
             unchecked { _formFilesGeneration++; }
@@ -2340,26 +2344,26 @@ internal static class Program
                 string rootName = Path.GetFileName(htmlDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
                 if (string.IsNullOrWhiteSpace(rootName)) rootName = "Form";
                 TreeNode root = CreateFormFileNode(rootName, "folder:root", FormFileEntryKind.Folder, htmlDirectory,
-                    rootName, null, generation);
+                    rootName);
                 _formFiles.AddNode(root);
                 TreeNode html = CreateFormFileNode($"{Path.GetFileName(htmlPath)}{HtmlDirtyMarker()}", "file:html",
-                    FormFileEntryKind.RootHtml, htmlPath, Path.GetFileName(htmlPath), ".html", generation);
+                    FormFileEntryKind.RootHtml, htmlPath, Path.GetFileName(htmlPath));
                 root.AddNode(html);
 
                 if (_relativeCssSession.Files.Count > 0)
                 {
                     TreeNode cssRoot = CreateFormFileNode("Stylesheets", "folder:css", FormFileEntryKind.Folder,
-                        htmlDirectory, "Stylesheets", null, generation);
+                        htmlDirectory, "Stylesheets");
                     root.AddNode(cssRoot);
                     foreach (RelativeCssFile file in _relativeCssSession.Files.OrderBy(file => CssDisplayPath(file.Path), StringComparer.OrdinalIgnoreCase))
                         AddHierarchicalFile(cssRoot, htmlDirectory, file.Path, CssFileKey(file.Path), FormFileEntryKind.Css,
-                            CssDisplayPath(file.Path), Path.GetExtension(file.Path), generation, "folder:css");
+                            CssDisplayPath(file.Path), "folder:css");
                 }
 
                 if (_projectRoot is not null && _appliedHtmlPartials.Count > 0)
                 {
                     TreeNode partialRoot = CreateFormFileNode("Partials · separate window", "folder:partials",
-                        FormFileEntryKind.Folder, _projectRoot, "Partials", null, generation);
+                        FormFileEntryKind.Folder, _projectRoot, "Partials");
                     root.AddNode(partialRoot);
                     var partialPaths = new HashSet<string>(OperatingSystem.IsWindows()
                         ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
@@ -2368,8 +2372,7 @@ internal static class Program
                         string path = partial.Path;
                         if (!partialPaths.Add(path)) continue;
                         AddHierarchicalFile(partialRoot, _projectRoot, path, PartialFileKey(path),
-                            FormFileEntryKind.Partial, Path.GetRelativePath(_projectRoot, path), ".html", generation,
-                            "folder:partials");
+                            FormFileEntryKind.Partial, Path.GetRelativePath(_projectRoot, path), "folder:partials");
                     }
                 }
                 SetFolderExpansions(root);
@@ -2383,6 +2386,7 @@ internal static class Program
                     ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal));
             SelectSourceFile(selectedCss?.Path ?? "html", updateLayout: false);
             RefreshFormFileLabels();
+            RequestFormFileIcons(generation);
         }
 
         private void SetFolderExpansions(TreeNode node)
@@ -2394,7 +2398,7 @@ internal static class Program
         }
 
         private void AddHierarchicalFile(TreeNode parent, string baseDirectory, string fullPath, string fileKey,
-            FormFileEntryKind kind, string displayPath, string? extension, long generation, string rootKey)
+            FormFileEntryKind kind, string displayPath, string rootKey)
         {
             string relative = Path.GetRelativePath(baseDirectory, fullPath);
             string[] parts = relative.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries);
@@ -2407,30 +2411,77 @@ internal static class Program
                 if (folder is null)
                 {
                     folder = CreateFormFileNode(parts[i], currentKey, FormFileEntryKind.Folder,
-                        Path.Combine(baseDirectory, Path.Combine(parts.Take(i + 1).ToArray())), parts[i], null, generation);
+                        Path.Combine(baseDirectory, Path.Combine(parts.Take(i + 1).ToArray())), parts[i]);
                     current.AddNode(folder);
                 }
                 current = folder;
             }
             current.AddNode(CreateFormFileNode($"{parts[^1]}{FileDirtyMarker(kind, fullPath)} · {FileRoleLabel(kind, fullPath)}",
-                fileKey, kind, fullPath, displayPath, extension, generation));
+                fileKey, kind, fullPath, displayPath));
         }
 
         private TreeNode CreateFormFileNode(string caption, string key, FormFileEntryKind kind, string path,
-            string displayPath, string? extension, long generation)
+            string displayPath)
         {
             var node = new TreeNode(caption, key);
             _formFileNodesByKey.Add(key, node);
             _formFileEntries.Add(node, new FormFileEntry(key, kind, path, displayPath));
-            if (_formFileIcons is { } icons)
-            {
-                node.Icon = kind == FormFileEntryKind.Folder ? icons.GetFolder() : icons.GetFile(extension);
-                if (kind == FormFileEntryKind.Folder)
-                    icons.RequestFolder(image => UpdateFormFileIcon(generation, key, node, image));
-                else
-                    icons.RequestFile(extension, image => UpdateFormFileIcon(generation, key, node, image));
-            }
+            node.Icon = kind == FormFileEntryKind.Folder ? FormFolderFallback : FormFileFallback;
             return node;
+        }
+
+        private void RequestFormFileIcons(long generation)
+        {
+            if (_formFileIcons is not { } icons) return;
+            bool folderRequested = false;
+            HashSet<string> requestedExtensions = new(StringComparer.OrdinalIgnoreCase);
+            foreach ((TreeNode node, FormFileEntry entry) in _formFileEntries)
+            {
+                if (entry.Kind == FormFileEntryKind.Folder)
+                {
+                    node.Icon = icons.GetFolder() ?? FormFolderFallback;
+                    if (!folderRequested)
+                    {
+                        folderRequested = true;
+                        icons.RequestFolder(image => ApplyFormFileIcons(generation, null, image ?? FormFolderFallback));
+                    }
+                    continue;
+                }
+
+                string? extension = NormalizeFormFileIconExtension(Path.GetExtension(entry.Path));
+                if (extension is null) continue;
+                node.Icon = icons.GetFile(extension) ?? FormFileFallback;
+                if (requestedExtensions.Add(extension))
+                    icons.RequestFile(extension, image => ApplyFormFileIcons(generation, extension,
+                        image ?? FormFileFallback));
+            }
+        }
+
+        private void ApplyFormFileIcons(long generation, string? extension, IconImage image)
+        {
+            if (_disposed || generation != _formFilesGeneration || _window is null) return;
+            foreach ((TreeNode node, FormFileEntry entry) in _formFileEntries)
+            {
+                bool matches = extension is null
+                    ? entry.Kind == FormFileEntryKind.Folder
+                    : entry.Kind != FormFileEntryKind.Folder && string.Equals(
+                        NormalizeFormFileIconExtension(Path.GetExtension(entry.Path)), extension,
+                        StringComparison.OrdinalIgnoreCase);
+                if (matches) UpdateFormFileIcon(generation, entry.Key, node, image);
+            }
+        }
+
+        private static string? NormalizeFormFileIconExtension(string? extension)
+        {
+            if (string.IsNullOrWhiteSpace(extension)) return null;
+            string value = extension.Trim();
+            if (value.Length is < 2 or > 64 || value[0] != '.') return null;
+            for (int i = 1; i < value.Length; i++)
+            {
+                char c = value[i];
+                if (!(char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '+' or '-')) return null;
+            }
+            return value.ToLowerInvariant();
         }
 
         private void UpdateFormFileIcon(long generation, string key, TreeNode node, Gubb.Assets.IconImage image)
@@ -3376,8 +3427,7 @@ internal static class Program
             try { onCommitted?.Invoke(); } catch (Exception error) { bookkeepingError = error; }
             try
             {
-                _formFileIcons?.ResetForDocument();
-                RefreshFormFiles();
+                RefreshFormFiles(documentChanged: true);
             }
             catch (Exception error)
             {

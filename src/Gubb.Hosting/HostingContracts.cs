@@ -103,8 +103,6 @@ public sealed class UiMiddleClickEventArgs(UiElement element, double x, double y
     public double Y { get; } = y;
     /// <summary>Gets or sets whether an application handled this middle-click.</summary>
     public bool Handled { get; set; }
-    internal long GestureGeneration { get; init; }
-    internal long ElementAttachmentVersion { get; init; }
 }
 
 /// <summary>Describes a change to a window's effective theme appearance.</summary>
@@ -499,14 +497,12 @@ public sealed class UiPreview : Control, IControlPointerGestureTarget
         long capturedRootAttachment = capturedRoot.AttachmentVersion;
         LogicalBounds capturedViewport = _viewport;
         CachedPreviewFrame? cached = _cachedFrame;
-        if (cached is not null && ReferenceEquals(_cachedFrame, cached) &&
-            cached.Matches(coordinator, capturedRoot, capturedViewport, capturedRootAttachment))
+        if (cached is not null && cached.Matches(coordinator, capturedRoot, capturedViewport, capturedRootAttachment))
         {
             bool cachedFrameCurrent = coordinator.IsPreviewFrameCurrent(cached.Frame);
             VerifyCaptureIdentity(coordinator, capturedRoot, capturedRootAttachment, capturedViewport);
             if (cachedFrameCurrent && ReferenceEquals(_cachedFrame, cached) &&
-                cached.Matches(coordinator, capturedRoot, capturedViewport, capturedRootAttachment) &&
-                CanReuseForPreview(cached.Frame))
+                cached.Matches(coordinator, capturedRoot, capturedViewport, capturedRootAttachment))
             {
                 CapturePreviewOverlays(coordinator, out PreviewSelectionOutline? cachedSelected,
                     out PreviewInsertionMarker? cachedInsertion, out PreviewDesignerInsertionMarker? cachedDesignerInsertion);
@@ -515,8 +511,7 @@ public sealed class UiPreview : Control, IControlPointerGestureTarget
                 cachedFrameCurrent = coordinator.IsPreviewFrameCurrent(cached.Frame);
                 VerifyCaptureIdentity(coordinator, capturedRoot, capturedRootAttachment, capturedViewport);
                 if (cachedFrameCurrent && ReferenceEquals(_cachedFrame, cached) &&
-                    cached.Matches(coordinator, capturedRoot, capturedViewport, capturedRootAttachment) &&
-                    CanReuseForPreview(cached.Frame))
+                    cached.Matches(coordinator, capturedRoot, capturedViewport, capturedRootAttachment))
                     return CreateCachedPreviewDrawing(cached, cachedSelected, cachedInsertion, cachedDesignerInsertion,
                         cachedAppearance);
             }
@@ -2318,8 +2313,6 @@ public sealed partial class UiWindow : IDisposable
         ArgumentNullException.ThrowIfNull(first);
         ArgumentNullException.ThrowIfNull(second);
         VerifyOpen();
-        if (Environment.CurrentManagedThreadId != _ownerThread)
-            throw new InvalidOperationException("TabViews can only be linked on the window owner thread.");
         ControlCoordinator coordinator = _coordinator ?? throw new InvalidOperationException("The window has no live UI coordinator.");
         return TabView.CreateDockLink(first, second, coordinator, _content.Root);
     }
@@ -2360,8 +2353,6 @@ public sealed partial class UiWindow : IDisposable
             if (node is Control control && control is IUiWindowBoundControl)
             {
                 boundControls++;
-                if (!ReferenceEquals(control, reserved))
-                    throw new InvalidOperationException("The window content changed after hosted-control reservation.");
                 _binding.ValidateAttachment(control);
             }
             foreach (UiNode child in node.InternalChildren) VerifyBinding(child);
@@ -2472,7 +2463,7 @@ public sealed partial class UiWindow : IDisposable
     private bool IsAuthoredAutofocusTerminallyBlocked()
     {
         if (_state != UiWindowState.Open || _context.IsRetained || IsOwnerModalInputBlocked || _interactionsStopped ||
-            _dropDownActivationInProgress || IsMenuBarModeActive || _pendingMenuBarOpen is not null || _menuKeyDebt is not null ||
+            _dropDownActivationInProgress || IsMenuBarModeActive || _pendingMenuBarSnapshot is not null || _menuKeyDebt is not null ||
             _menuSession?.IsOpen == true || _menuSession?.HasConsumedReleases == true ||
             _menuBarSession?.IsOpen == true || _menuBarSession?.HasConsumedReleases == true ||
             _dropDownSession?.IsOpen == true || _dropDownSession?.HasConsumedReleases == true ||
@@ -2520,32 +2511,21 @@ public sealed partial class UiWindow : IDisposable
     public bool TryFocus(Control target)
     {
         ArgumentNullException.ThrowIfNull(target);
-        Verify();
-        if (_state != UiWindowState.Open) return false;
-        using var operation = EnterOperation();
-        ControlCoordinator? coordinator = _coordinator;
-        bool focused = coordinator is not null && IsFocusRequestHostEligible(coordinator) &&
-            coordinator.TryRequestFocus(target, () => IsFocusRequestHostEligible(coordinator));
-        if (focused)
-        {
-            _pendingAuthoredAutofocus = null;
-            _authoredAutofocusSuppressed = true;
-            ClearPendingOwnerModalFocus();
-        }
-        return focused;
+        return TryFocus((UiElement)target);
     }
     /// <summary>Requests keyboard focus for an eligible element or its existing composite focus part.</summary>
     /// <returns><see langword="true"/> when an eligible control receives focus; otherwise <see langword="false"/>.</returns>
     public bool TryFocus(UiElement target)
     {
         ArgumentNullException.ThrowIfNull(target);
-        if (target is Control control) return TryFocus(control);
         Verify();
         if (_state != UiWindowState.Open) return false;
         using var operation = EnterOperation();
         ControlCoordinator? coordinator = _coordinator;
         bool focused = coordinator is not null && IsFocusRequestHostEligible(coordinator) &&
-            coordinator.TryRequestFocus(target, () => IsFocusRequestHostEligible(coordinator));
+            (target is Control control
+                ? coordinator.TryRequestFocus(control, () => IsFocusRequestHostEligible(coordinator))
+                : coordinator.TryRequestFocus(target, () => IsFocusRequestHostEligible(coordinator)));
         if (focused)
         {
             _pendingAuthoredAutofocus = null;
@@ -2558,7 +2538,7 @@ public sealed partial class UiWindow : IDisposable
     {
         if (_state != UiWindowState.Open || _context.IsRetained || _geometry is null || IsOwnerModalInputBlocked ||
             !ReferenceEquals(coordinator, _coordinator) || _interactionsStopped || _dropDownActivationInProgress ||
-            IsMenuBarModeActive || _pendingMenuBarOpen is not null || _menuKeyDebt is not null ||
+            IsMenuBarModeActive || _pendingMenuBarSnapshot is not null || _menuKeyDebt is not null ||
             _menuSession?.IsOpen == true || _menuSession?.HasConsumedReleases == true ||
             _menuBarSession?.IsOpen == true || _menuBarSession?.HasConsumedReleases == true ||
             _dropDownSession?.IsOpen == true || _dropDownSession?.HasConsumedReleases == true ||
@@ -3064,7 +3044,10 @@ public sealed partial class UiWindow : IDisposable
                 RetireInactiveDropDownSession(dropDown, captureGeneration);
             }
             else if (_datePickerSession is { IsModal: true } datePicker)
+            {
                 datePicker.Observe(CreateDatePickerOperationContext(datePicker));
+                RetireInactiveDatePickerSession(datePicker);
+            }
         }
         else if (_state == UiWindowState.Open && _geometry is null) CancelMenuInput(restoreFocus: false);
         UpdateContinuousRendering();
@@ -3108,9 +3091,16 @@ public sealed partial class UiWindow : IDisposable
             if (ActiveMenuSession is { IsModal: true } activeMenu)
                 activeMenu.Observe(CreateMenuOperationContext(MenuInvocation.Pointer, 0, 0, activeMenu));
             else if (_dropDownSession is { IsModal: true } dropDown)
+            {
+                long captureGeneration = _nativePointerCaptureGeneration;
                 dropDown.Observe(CreateDropDownOperationContext());
+                RetireInactiveDropDownSession(dropDown, captureGeneration);
+            }
             else if (_datePickerSession is { IsModal: true } datePicker)
+            {
                 datePicker.Observe(CreateDatePickerOperationContext(datePicker));
+                RetireInactiveDatePickerSession(datePicker);
+            }
         }
         _native?.Invalidate();
     }
@@ -3262,19 +3252,23 @@ public sealed partial class UiWindow : IDisposable
         previous?.Frame?.CaptionLayout != next?.Frame?.CaptionLayout;
     private void UpdateCoordinator(LogicalBounds bounds)
     {
-        UpdatePromptViewport(bounds.Height);
+        _prompt?.UpdateViewport(bounds.Height);
         ControlCoordinator? coordinator = _coordinator;
         MessageDialogPreparation? preparation = _content.MessageDialogPreparation;
         (double Width, double Height)? nextMinimum = null;
         bool prepared = false;
+        IReadOnlyList<StyleSheet>? themes = null;
+        IReadOnlyList<StyleSheet>? authors = null;
         StyleSheet[]? preparedThemes = null;
         StyleSheet[]? preparedAuthors = null;
         if (coordinator is not null && preparation is not null)
         {
-            preparedThemes = Content.Root.ThemeStyleSheets.ToArray();
-            preparedAuthors = Content.Root.StyleSheets.ToArray();
-            if (preparation.NeedsPreparation(bounds, preparedThemes, preparedAuthors))
+            themes = Content.Root.ThemeStyleSheets;
+            authors = Content.Root.StyleSheets;
+            if (preparation.NeedsPreparation(bounds, themes, authors))
             {
+                preparedThemes = themes.ToArray();
+                preparedAuthors = authors.ToArray();
                 preparation.ReleaseDerivedAllocation();
                 coordinator.ResolveStylesForViewport(bounds);
                 nextMinimum = preparation.Prepare(Content.Root, bounds);
@@ -3449,7 +3443,7 @@ public sealed partial class UiWindow : IDisposable
             captureTestingRetirement = retirementTarget.Kind == UiNativeTargetKind.Win32 && retirementTarget.Window != 0;
         }
         try { native?.Destroy(); } catch (Exception error) { failure = Combine(failure, error); } finally { _native = null; }
-        if (native is not null &&
+        if (captureTestingRetirement && native is not null &&
             GubbTestHost.Connection.IsVerifiedWin32Retirement(retirementTarget, native.Target,
                 failure is null, exactStartedOwnerReservation: captureTestingRetirement))
             _verifiedOwnerModalTestingRetirement = (retirementRole, retirementRevision, retirementTarget.Window);
@@ -3636,9 +3630,8 @@ public sealed partial class UiWindow : IDisposable
     private void UpdateContinuousRendering()
     {
         Control? control = _binding.ContinuousControl;
-        bool hostedControlDemand = control is not null && !control.IsDisposed && control.IsEnabled &&
-            control is IUiContinuousRenderControl demand && demand.ContinuousRendering &&
-            _coordinator?.IsDrawablePlacement(control) == true;
+        bool hostedControlDemand = control is IUiContinuousRenderControl demand && !control.IsDisposed &&
+            demand.ContinuousRendering && _coordinator?.IsDrawablePlacement(control) == true;
         bool enabled = _state == UiWindowState.Open && (_coordinator?.HasActiveTransitions == true || hostedControlDemand ||
             _customDrawingNextFrameDemand ||
             HasDrawableStatusBarTransitionDemand() || HasMiddleClickTextAutoScrollDemand() || HasDrawableToolTipTransitionDemand());

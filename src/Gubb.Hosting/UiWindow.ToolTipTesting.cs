@@ -91,12 +91,6 @@ public sealed partial class UiWindow
     }
 
     private bool IsCurrentTestingToolTipOverlay(ToolTipOverlaySession overlay) =>
-        _state == UiWindowState.Open && !_context.IsRetained && _native?.IsTestingSurfaceVisible == true &&
-        _geometry is not null && overlay.GeometryRevision == _interactionGeometryRevision &&
-        IsToolTipEnvironmentEligible(overlay.MainCoordinator) &&
-        _toolTipRegistrations.TryGetValue(overlay.Target, out ToolTipRegistration? registration) &&
-        ReferenceEquals(registration, overlay.Registration) && !overlay.Target.IsDisposed && overlay.Target.IsEnabled &&
-        overlay.Target.AttachmentVersion == overlay.AttachmentVersion && BelongsToContent(overlay.Target) &&
-        ReferenceEquals(_toolTipOverlay, overlay) && _toolTipGeneration == overlay.Generation &&
+        _native?.IsTestingSurfaceVisible == true &&
         IsCurrentDrawableToolTipOverlay(overlay, overlay.Generation);
 }

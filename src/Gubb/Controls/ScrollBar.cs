@@ -680,28 +680,27 @@ public class ScrollBar : Control
     }
 
     internal override bool HandleFocusedRangeKey(ControlCoordinator root, RangeControlKey key, bool isRepeat,
-        bool shift, bool control, bool alt, bool super) => HandleRangeKey(root, key, shift, control, alt, super,
-            consumeFocusedNoOp: true);
+        bool shift, bool control, bool alt, bool super) => HandleRangeKey(root, key, shift, control, alt, super);
 
     internal override bool HandleDocumentPageNavigation(ControlCoordinator root, EditorKey key,
         bool shift, bool control, bool alt, bool super)
     {
         if (key is not (EditorKey.PageUp or EditorKey.PageDown) || shift || control || alt || super) return false;
         return HandleRangeKey(root, key == EditorKey.PageDown ? RangeControlKey.PageDown : RangeControlKey.PageUp,
-            shift, control, alt, super, consumeFocusedNoOp: true);
+            shift, control, alt, super);
     }
 
     private bool HandleRangeKey(ControlCoordinator root, RangeControlKey key, bool shift, bool control,
-        bool alt, bool super, bool consumeFocusedNoOp)
+        bool alt, bool super)
     {
         VerifyOwnerThread();
         if (!root.HasKeyboardFocus || !ReferenceEquals(root.CurrentFocusedControl, this) || !CanReceiveKeyboardFocus ||
             !root.IsCurrentKeyboardTargetForOwner(this, AttachmentVersion)) return false;
         ControlCoordinator.FocusedKeyStamp stamp = root.CaptureFocusedKeyStampForOwner(this, captureDisable: true);
         root.EnsureCurrentForOwner();
-        if (!root.IsFocusedKeyStampCurrentForOwner(stamp)) return consumeFocusedNoOp;
+        if (!root.IsFocusedKeyStampCurrentForOwner(stamp)) return true;
         if (shift || control || alt || super || !Viewport.IsScrollInputEnabled(root) || !KeyPressed(key))
-            return consumeFocusedNoOp;
+            return true;
         if (root.IsFocusedKeyStampCurrentForOwner(stamp)) root.NotifyInputOwnerChanged();
         return true;
     }

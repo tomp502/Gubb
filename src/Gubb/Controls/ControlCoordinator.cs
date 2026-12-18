@@ -1402,7 +1402,7 @@ internal sealed class ControlCoordinator : IDisposable
         bool ownershipTransferred = false;
         try
         {
-            if (IsDropDownRequestCurrent(request)) QueueDropDownRequest(request, ref ownershipTransferred);
+            if (IsDropDownRequestCurrent(request)) QueueValidatedDropDownRequest(request, ref ownershipTransferred);
         }
         finally
         {
@@ -1679,17 +1679,6 @@ internal sealed class ControlCoordinator : IDisposable
             if (current is UiElement) return false;
         }
         return true;
-    }
-
-    private void QueueDropDownRequest(DropDownOpenRequest request, ref bool ownershipTransferred)
-    {
-        if (!IsDropDownRequestCurrent(request))
-        {
-            try { request.Cancel(); }
-            finally { request.Dispose(); }
-            return;
-        }
-        QueueValidatedDropDownRequest(request, ref ownershipTransferred);
     }
 
     internal void QueueValidatedDropDownRequest(DropDownOpenRequest request, ref bool ownershipTransferred)
@@ -2253,7 +2242,7 @@ internal sealed class ControlCoordinator : IDisposable
         owner.RouteClosedTypeAheadText(focused, text, static () => true, RootCurrent);
     }
 
-    internal bool TryAdvancePopupInputRevision()
+    internal bool TryAdvanceInputRevision()
     {
         VerifyOwnerThread();
         if (_disposed) return false;
@@ -4883,7 +4872,6 @@ internal sealed class ControlCoordinator : IDisposable
                  !ReferenceEquals(_activePhysicalPointerToken, physicalTokenBeforePickerInvalidation))) return;
         }
         if (requestSuspension && !IsCurrentDropDownFocusSuspension(suspensionOwner!, expectedSuspensionRevision)) return;
-        if (requestSuspension && !IsCurrentDropDownFocusSuspension(suspensionOwner!, expectedSuspensionRevision)) return;
         if (_keyboardFocused == focused)
         {
             if (!focused && disposition == NumericFocusDisposition.Commit)
@@ -5343,24 +5331,6 @@ internal sealed class ControlCoordinator : IDisposable
             _activePhysicalPointerToken is not { } token || !owner.CancelPointerOperationForEscape(token)) return false;
         CancelInput();
         return true;
-    }
-
-    internal bool TreeActivationKeyPressed(bool repeat, bool noModifiers)
-    {
-        VerifyOwnerThread();
-        if (!noModifiers || !_keyboardFocused || _inputOwner != InputOwner.None ||
-            _focusedControl is not Control focused || focused.ResolveLogicalFocusOwner() is not { } owner) return false;
-        long focusRevision = _keyboardFocusRevision, inputRevision = _inputRevision, interaction = _interactionGeneration;
-        DisableRevisionStamp? disable = CaptureDisableRevisionStamp(focused);
-        bool RootCurrent()
-        {
-            EnsureCurrent();
-            return !_disposed && _keyboardFocused && _inputOwner == InputOwner.None && ReferenceEquals(_focusedControl, focused) &&
-                _keyboardFocusRevision == focusRevision && _inputRevision == inputRevision && _interactionGeneration == interaction &&
-                disable is not { IsCurrent: false } && IsCurrentKeyboardTarget(focused) &&
-                IsTypeAheadOwnerEligible(owner) && IsTypeAheadControlEligible(focused);
-        }
-        return owner.HandleCollectionActivationKey(focused, repeat, noModifiers, RootCurrent, () => _inputRevision++);
     }
 
     internal bool PageNavigationKey(bool forward, bool shift, bool control, bool alt, bool super)
