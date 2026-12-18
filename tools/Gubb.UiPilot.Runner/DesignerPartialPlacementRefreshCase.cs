@@ -97,7 +97,7 @@ internal static class DesignerPartialPlacementRefreshCase
 
                 await window.ById("designer-apply").ClickAsync(caseToken);
                 await RequireStatusStartsWithAsync(window.ById("designer-status"),
-                    "Saved | preview current - Source applied to the preview",
+                    "Saved | preview current - HTML and linked CSS applied",
                     caseToken, "Applying the caller did not refresh its partial placements.");
                 await SelectFirstPartialCaptionAsync(window, caseToken);
                 await RequirePartialCaptionAsync(window, NewCaption, caseToken,
@@ -128,7 +128,7 @@ internal static class DesignerPartialPlacementRefreshCase
                 RequireBytes(callerPath, callerBytes, "Undo changed the caller file bytes.");
                 await window.ById("designer-apply").ClickAsync(caseToken);
                 await RequireStatusStartsWithAsync(window.ById("designer-status"),
-                    "Saved | preview current - Source applied to the preview",
+                    "Saved | preview current - HTML and linked CSS applied",
                     caseToken, "Applying the undone caller source did not restore the original heading preview.");
                 await SelectTitleAsync(window, caseToken);
                 await RequireTextAsync(window.ById("designer-property-text"), OriginalTitle, caseToken,
