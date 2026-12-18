@@ -979,6 +979,40 @@ public sealed class StatusBarTransitionClockTests
     }
 
     [Test]
+    public void DesignerFileIconAttachmentReusesPendingExtensionAndIgnoresOldDocumentAndLateResults()
+    {
+        var native = new FakeIconNativeWindow();
+        using var fixture = new ManagedWindowFixture(nativeWindow: native, supportsRasterImages: true);
+        UiWindow.DesignerFileIconAttachment icons = fixture.Window.AttachDesignerFileIcons();
+        int oldCalls = 0, currentCalls = 0, lateCalls = 0;
+        IconImage? currentImage = null;
+
+        Assert.That(icons.GetFile(".html"), Is.Null);
+        icons.RequestFile(".html", _ => oldCalls++);
+        Assert.That(native.SessionCreateCount, Is.EqualTo(1));
+        Assert.That(native.Session.FileCallbacks, Has.Count.EqualTo(1));
+
+        icons.ClearPendingCallbacks(documentChanged: true);
+        icons.RequestFile(".html", image => { currentCalls++; currentImage = image; });
+        Assert.That(native.SessionCreateCount, Is.EqualTo(1), "A document switch reuses the existing native icon session.");
+        Assert.That(native.Session.FileCallbacks, Has.Count.EqualTo(1), "The pending extension has one native request.");
+        native.Session.CompleteFile(0, new DecodedRasterImage(1, 1, [1, 2, 3, 255]));
+        native.DrainPostedCallbacks(fixture.Window);
+        Assert.That(oldCalls, Is.Zero, "A callback from the previous document is discarded.");
+        Assert.That(currentCalls, Is.EqualTo(1));
+        Assert.That(currentImage, Is.Not.Null);
+        Assert.That(icons.GetFile(".html"), Is.SameAs(currentImage));
+
+        icons.RequestFile(".css", _ => lateCalls++);
+        Assert.That(native.Session.FileCallbacks, Has.Count.EqualTo(2));
+        fixture.Window.RequestClose();
+        Assert.That(native.Session.DisposeCount, Is.EqualTo(1));
+        native.Session.CompleteFile(1, new DecodedRasterImage(1, 1, [4, 5, 6, 255]));
+        Assert.That(native.Posts.HasPending, Is.False);
+        Assert.That(lateCalls, Is.Zero);
+    }
+
+    [Test]
     [Platform("Win")]
     [Apartment(ApartmentState.STA)]
     [Explicit("Opens real Win32 windows; run only in a selected native acceptance session.")]
