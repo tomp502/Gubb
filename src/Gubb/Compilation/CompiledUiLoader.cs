@@ -1370,6 +1370,7 @@ public static class CompiledUiLoader
                 "expander" => ((Expander)parent).Content,
                 "scrollpanel" => ((ScrollPanel)parent).Content,
                 "splitcontainer" => contentIndex == 0 ? ((SplitContainer)parent).FirstPane : ((SplitContainer)parent).SecondPane,
+                "splitbutton" => ((SplitButton)parent).PrimaryButton,
                 _ => parent
             };
         }

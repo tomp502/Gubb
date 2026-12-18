@@ -685,7 +685,7 @@ public static class CompiledUiCodec
             if (node.Kind == "element" && node.Tag is not null && (string.Equals(node.Tag, "br", StringComparison.OrdinalIgnoreCase) || string.Equals(node.Tag, "hr", StringComparison.OrdinalIgnoreCase) || string.Equals(node.Tag, "col", StringComparison.OrdinalIgnoreCase)) &&
                 node.Content.Count != 0)
                 throw new InvalidDataException($"A generic {node.Tag} element must be empty.");
-            if ((node.Kind is "label" or "button") && node.Content.Any(item => item is CompiledContent.Node))
+            if ((node.Kind is "label" or "button" or "splitbutton") && node.Content.Any(item => item is CompiledContent.Node))
                 throw new InvalidDataException($"A {node.Kind} can contain ordered text runs only.");
             if (node.Kind == "textbox" && node.Content.Count != 0)
                 throw new InvalidDataException("A textbox takes its initial value from its typed text property.");

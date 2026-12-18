@@ -100,7 +100,7 @@ internal static class HostedPlayground
         UiWindow? owner = null;
         UiWindow? child = null;
         CombinedThemesDialogSample? childSample = null;
-        IDisposable? menu = null, shortcut = null, expanderShortcut = null;
+        IDisposable? menu = null, splitButtonMenu = null, shortcut = null, expanderShortcut = null;
         IDisposable? testing = null;
         IDisposable? childShortcut = null;
         Action? openRequested = null, themeChanged = null, closeRequested = null;
@@ -118,6 +118,7 @@ internal static class HostedPlayground
             owner.Closed += (_, _) => testing?.Dispose();
             sample.AttachMessageDialogMenu(owner);
             menu = owner.RegisterContextMenu(sample.Menu.Target, () => sample.Menu.Actions);
+            splitButtonMenu = sample.RegisterSplitButtonMenu(owner);
             closeRequested = owner.RequestClose;
             sample.Menu.CloseRequested += closeRequested;
             if (captionThemeSwitchTestProof)
@@ -213,6 +214,7 @@ internal static class HostedPlayground
                 try { shortcut?.Dispose(); } catch (Exception error) { failure = Combine(failure, error); }
                 try { expanderShortcut?.Dispose(); } catch (Exception error) { failure = Combine(failure, error); }
                 try { menu?.Dispose(); } catch (Exception error) { failure = Combine(failure, error); }
+                try { splitButtonMenu?.Dispose(); } catch (Exception error) { failure = Combine(failure, error); }
             }
             if (childReturned)
                 try { childShortcut?.Dispose(); } catch (Exception error) { failure = Combine(failure, error); }

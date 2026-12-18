@@ -3568,10 +3568,10 @@ internal static class Program
                 string text = _text.Text;
                 if (PreserveSource)
                 {
-                    if (node.Kind is not ("label" or "button"))
-                        throw new InvalidOperationException("Preserve-source visual captions are available for simple Label and Button controls only.");
+                    if (node.Kind is not ("label" or "button" or "splitbutton"))
+                        throw new InvalidOperationException("Preserve-source visual captions are available for simple Label, Button and SplitButton controls only.");
                     if (!IsTextBoxSingleLine(text))
-                        throw new InvalidDataException("A Label or Button caption must be well-formed single-line text without control characters, U+2028, or U+2029.");
+                        throw new InvalidDataException("A Label, Button or SplitButton caption must be well-formed single-line text without control characters, U+2028, or U+2029.");
                     CompiledUiDescription expected = ReplaceNode(model, index,
                         Copy(node, content: [CompiledContent.TextRun(text)]));
                     string source = DesignerSourceEdits.ReplaceCaption(_source.Text, model, index, text);
@@ -3584,7 +3584,7 @@ internal static class Program
                 {
                     string originalEditableText = node.Kind switch
                     {
-                        "label" or "button" => ExistingText(node),
+                        "label" or "button" or "splitbutton" => ExistingText(node),
                         "textbox" => node.Properties.FirstOrDefault(property => property.Key == "text")?.Value.Value as string ?? "",
                         _ => ""
                     };
@@ -3618,14 +3618,14 @@ internal static class Program
                         throw new InvalidDataException("TextBox values must be well-formed single-line text without control characters, U+2028, or U+2029.");
                     CompiledNodeDefinition changed = node.Kind switch
                     {
-                        "label" or "button" => Copy(node, content: [CompiledContent.TextRun(text)]),
+                        "label" or "button" or "splitbutton" => Copy(node, content: [CompiledContent.TextRun(text)]),
                         "textbox" => Copy(node, properties: ReplaceTextProperty(node, text)),
                         "checkbox" => Copy(node, properties: ReplaceCheckBoxState(node, checkState)),
                         "textarea" or "linklabel" or "combobox" or "image" or "radiobutton" => node,
                         "slider" or "progress" or "rating" => Copy(node, properties: ReplaceNumberProperty(node, ReadNumericValue())),
                         "rangeslider" => Copy(node, properties: ReplaceRangeSliderSelection(node, ReadRangeSliderValues())),
                         "element" or "groupbox" or "expander" or "scrollpanel" or "scrollviewport" or "scrollbar" or "colourfield" or "togglebutton" or "listbox" or "listview" or "splitcontainer" or "toolbar" or "timepicker" or "colourpicker" or "datepicker" or "calendar" or "domainupdown" or "barchart" or "propertygrid" or "datagrid" or "richtextview" or "statusbar" when text.Length == 0 => node,
-                        _ => throw new InvalidOperationException("Select a Label, Button, TextBox, Slider, ProgressBar or Rating to edit its authored value; a blank container field only permits colour changes.")
+                        _ => throw new InvalidOperationException("Select a Label, Button, TextBox, Slider, ProgressBar, Rating or SplitButton to edit its authored value; a blank container field only permits colour changes.")
                     };
                     next = ReplaceNode(model, index, changed);
                     status = node.Kind == "checkbox"
@@ -3673,7 +3673,7 @@ internal static class Program
                     if (!string.Equals(current, text, StringComparison.Ordinal))
                         source = DesignerSourceEdits.ReplaceCaption(source, model, index, text);
                 }
-                else if (node.Kind == "button")
+                else if (node.Kind is "button" or "splitbutton")
                 {
                     string current = string.Concat(node.Content.OfType<CompiledContent.Text>().Select(value => value.Value));
                     if (!string.Equals(current, text, StringComparison.Ordinal))
@@ -5728,6 +5728,7 @@ internal static class Program
         {
             "label" => "Label",
             "button" => "Button",
+            "splitbutton" => "SplitButton",
             "textbox" => "TextBox",
             "checkbox" => "CheckBox",
             "slider" => "Slider",
@@ -5982,17 +5983,17 @@ internal static class Program
                 "textbox" => (string?)node.Properties.FirstOrDefault(value => value.Key == "text")?.Value.Value ?? "",
                 "linklabel" => (string?)node.Properties.FirstOrDefault(value => value?.Key == "text")?.Value.Value ?? "",
                 "textarea" or "checkbox" or "combobox" or "radiobutton" => "",
-                "label" or "button" => string.Concat(node.Content.OfType<CompiledContent.Text>().Select(value => value.Value)),
+                "label" or "button" or "splitbutton" => string.Concat(node.Content.OfType<CompiledContent.Text>().Select(value => value.Value)),
                 _ => ""
             };
-            _text.Text = PreserveSource && (node.Kind is "label" or "button")
+            _text.Text = PreserveSource && (node.Kind is "label" or "button" or "splitbutton")
                 ? (IsTextBoxSingleLine(valueText) ? valueText : "")
                 : isTabViewPage ? (IsTextBoxSingleLine(pageCaption) ? pageCaption : "")
                 : IsInspectorTextRepresentable(valueText) ? valueText : "";
             _text.IsEnabled = !SourceOnly && !partialNode && !HasUnappliedSource && (PreserveSource
-                ? (node.Kind is "label" or "button") && IsTextBoxSingleLine(valueText)
+                ? (node.Kind is "label" or "button" or "splitbutton") && IsTextBoxSingleLine(valueText)
                 : isTabViewPage ? IsTextBoxSingleLine(pageCaption)
-                : node.Kind is "label" or "button" or "textbox");
+                : node.Kind is "label" or "button" or "splitbutton" or "textbox");
             bool hasCheckedValue = node.Kind == "checkbox";
             bool hasNumericValue = node.Kind is "slider" or "progress" or "rating";
             bool hasRangeValues = node.Kind == "rangeslider";
@@ -7124,7 +7125,7 @@ internal static class Program
     }
 
     private static IEnumerable<CompiledNodeDefinition> Selectable(CompiledUiDescription description) =>
-        description.Nodes.Where((node, index) => index == description.RootNodeIndex || node.Kind is "label" or "button" or "checkbox" or "radiobutton" or "togglebutton" or "textbox" or "textarea" or "slider" or "rangeslider" or "rating" or "numericupdown" or "image" or "timepicker" or "colourpicker" or "datepicker" or "filebrowser" or "calendar" or "domainupdown" or "barchart" or "propertygrid" or "datagrid" or "richtextview" or "statusbar" or "linklabel" or "progress" or "select" or "tabview" or "treeview" or "listbox" or "listview" or "groupbox" or "expander" or "scrollpanel" or "scrollviewport" or "scrollbar" or "colourfield" or "splitcontainer" or "combobox" or "toolbar" || node.Kind == "element");
+        description.Nodes.Where((node, index) => index == description.RootNodeIndex || node.Kind is "label" or "button" or "splitbutton" or "checkbox" or "radiobutton" or "togglebutton" or "textbox" or "textarea" or "slider" or "rangeslider" or "rating" or "numericupdown" or "image" or "timepicker" or "colourpicker" or "datepicker" or "filebrowser" or "calendar" or "domainupdown" or "barchart" or "propertygrid" or "datagrid" or "richtextview" or "statusbar" or "linklabel" or "progress" or "select" or "tabview" or "treeview" or "listbox" or "listview" or "groupbox" or "expander" or "scrollpanel" or "scrollviewport" or "scrollbar" or "colourfield" or "splitcontainer" or "combobox" or "toolbar" || node.Kind == "element");
 
     private static CompiledNodeDefinition? FirstSelectable(CompiledUiDescription description)
     {
@@ -7708,7 +7709,7 @@ internal static class Program
                 var tabStopProperties = node.Properties.Where(value => value.Key == "is-tab-stop").ToArray();
                 var autofocusProperties = node.Properties.Where(value => value.Key == "autofocus").ToArray();
                 if (autofocusProperties.Length > 1 || autofocusProperties.Length == 1 &&
-                    (node.Kind is not ("textbox" or "textarea" or "button" or "checkbox" or "radiobutton" or "slider" or "rangeslider" or "rating" or "select") ||
+                    (node.Kind is not ("textbox" or "textarea" or "button" or "splitbutton" or "checkbox" or "radiobutton" or "slider" or "rangeslider" or "rating" or "select") ||
                      autofocusProperties[0].Value is not { Kind: CompiledValueKind.String, Value: string marker } ||
                      !string.Equals(marker, "autofocus", StringComparison.Ordinal)))
                     throw new InvalidDataException("Autofocus must be one canonical marker on a supported control kind.");
@@ -7729,7 +7730,7 @@ internal static class Program
                 if (enabledProperties.Length == 1)
                 {
                     var enabledProperty = enabledProperties[0].Value;
-                    if (node.Kind is not ("button" or "checkbox" or "textbox" or "textarea" or "slider" or "rangeslider" or "rating" or "select" or "progress" or "label"))
+                    if (node.Kind is not ("button" or "splitbutton" or "checkbox" or "textbox" or "textarea" or "slider" or "rangeslider" or "rating" or "select" or "progress" or "label"))
                         throw new InvalidDataException($"Property 'is-enabled' is unsupported for node kind '{node.Kind}'.");
                     if (enabledProperty.Kind != CompiledValueKind.Boolean || enabledProperty.Value is not bool isEnabled)
                         throw new InvalidDataException("Property 'is-enabled' requires a Boolean value.");
@@ -7769,7 +7770,7 @@ internal static class Program
                 if (tabStopProperties.Length == 1)
                 {
                     var tabStopProperty = tabStopProperties[0].Value;
-                    if (node.Kind is not ("button" or "checkbox" or "textbox" or "textarea" or "slider" or "rangeslider" or "rating" or "select"))
+                    if (node.Kind is not ("button" or "splitbutton" or "checkbox" or "textbox" or "textarea" or "slider" or "rangeslider" or "rating" or "select"))
                         throw new InvalidDataException($"Property 'is-tab-stop' is unsupported for node kind '{node.Kind}'.");
                     if (tabStopProperty.Kind != CompiledValueKind.Boolean || tabStopProperty.Value is not bool value)
                         throw new InvalidDataException("Property 'is-tab-stop' requires a Boolean value.");
@@ -7860,7 +7861,7 @@ internal static class Program
                     placeholder = value;
                 }
                 bool buttonInput = node.Kind == "button" && string.Equals(node.Tag, "input", StringComparison.OrdinalIgnoreCase);
-                string tag = buttonInput ? "input" : node.Tag ?? node.Kind switch { "element" or "splitcontainer" or "groupbox" or "rating" or "rangeslider" => "div", "label" => "label", "button" => "button", "checkbox" or "textbox" or "slider" => "input", "textarea" => "textarea", "progress" => "progress", "select" => "select", _ => throw new InvalidDataException($"Unsupported node kind '{node.Kind}'.") };
+                string tag = buttonInput ? "input" : node.Tag ?? node.Kind switch { "element" or "splitcontainer" or "groupbox" or "rating" or "rangeslider" => "div", "label" => "label", "button" or "splitbutton" => "button", "checkbox" or "textbox" or "slider" => "input", "textarea" => "textarea", "progress" => "progress", "select" => "select", _ => throw new InvalidDataException($"Unsupported node kind '{node.Kind}'.") };
                 int ratingValue = 0, ratingMaximum = 5;
                 if (node.Kind == "rating")
                 {
@@ -8087,11 +8088,18 @@ internal static class Program
                     }
                     Attribute("step", "1");
                 }
-                if (node.Kind == "button")
+                if (node.Kind == "button" || node.Kind == "splitbutton")
                 {
                     var binding = node.Events.Count == 1 ? node.Events[0] : null;
+                    if (node.Kind == "splitbutton" &&
+                        (index == description.RootNodeIndex || !IsTag(tag, "button") || string.IsNullOrWhiteSpace(node.Id) ||
+                         node.IsInstanceBoundary || pageTitle is not null || node.Content.Count != 1 ||
+                         node.Content[0] is not CompiledContent.Text { Value: string splitCaption } ||
+                         !CompiledUiRegistry.IsValidTextBoxText(splitCaption)))
+                        throw new InvalidDataException("A SplitButton requires a nested button with an id, a plain-text caption and no TabView page role.");
                     if (node.Events.Count > 1 || (binding is not null && binding.EventKey != "Click"))
-                        throw new InvalidDataException($"Button '{node.Id}' can be written only with zero or one Click handler key.");
+                        throw new InvalidDataException($"{(node.Kind == "splitbutton" ? "SplitButton" : "Button")} '{node.Id}' can be written only with zero or one Click handler key.");
+                    if (node.Kind == "splitbutton") Attribute("data-gubb-splitbutton", "true");
                     if (buttonInput && binding is null)
                         throw new InvalidDataException($"Input button '{node.Id}' requires a Click handler key.");
                     if (buttonInput)
@@ -8190,7 +8198,7 @@ internal static class Program
                     return;
                 }
                 if (node.Kind is "checkbox" or "textbox" or "slider" || buttonInput) { output.Append(" />"); return; }
-                if (node.Kind is "label" or "button")
+                if (node.Kind is "label" or "button" or "splitbutton")
                 {
                     CompiledPropertyValue? iconProperty = null;
                     foreach (CompiledPropertyValue? property in node.Properties)
@@ -9432,7 +9440,7 @@ internal static class Program
                     (uint)targetIndex >= (uint)description.Nodes.Count || !usedTargetIndexes.Add(targetIndex)) continue;
                 CompiledNodeDefinition sourceNode = authoredDescription.Nodes[sourceIndex];
                 CompiledNodeDefinition targetNode = description.Nodes[targetIndex];
-                if (sourceNode.Kind is not ("button" or "linklabel") ||
+                if (sourceNode.Kind is not ("button" or "splitbutton" or "linklabel") ||
                     !SameButtonKindAndTag(sourceNode, targetNode) ||
                     !sourceMetadata.TryGetValue(sourceIndex, out var metadata)) continue;
                 result[targetIndex] = new AuthoredButtonAttributes(metadata.ClickAttribute,
