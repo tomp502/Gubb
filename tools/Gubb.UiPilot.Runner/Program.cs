@@ -4,16 +4,13 @@ using Gubb.Playground.Shared;
 using Gubb.UiPilot;
 using Gubb.UiPilot.Protocol;
 
-if (args is [TestingRelayProtocol.CommandLineSwitch])
-    return await LinuxTestRelay.RunAsync();
-
 int separator = Array.IndexOf(args, "--");
 string[] runnerArguments = separator < 0 ? args : args[..separator];
 string[] childArguments = separator < 0 ? [] : args[(separator + 1)..];
 
 if (args.Length == 0 || args is ["--help"] or ["-h"])
 {
-    Console.WriteLine("Runs a named desktop test case on Win32 or a qualified WSLg route.");
+    Console.WriteLine("Runs a named desktop test case on Win32 or local Linux Wayland.");
     WriteUsage(Console.Out);
     return 0;
 }
@@ -25,6 +22,7 @@ var cases = new Dictionary<string, Func<GubbTestApp, CancellationToken, Task>>(S
 {
     ["calculator"] = RunCalculatorAsync,
     ["counter"] = CounterCase.RunAsync,
+    ["counter-inspect"] = CounterCase.RunInspectionAsync,
     ["calculator-theme"] = RunCalculatorThemeAsync,
     ["calendar-date"] = CalendarDateCase.RunAsync,
     ["picker-fields"] = PickerFieldsCase.RunAsync,
@@ -52,7 +50,6 @@ var cases = new Dictionary<string, Func<GubbTestApp, CancellationToken, Task>>(S
     ["clipboard-shortcuts"] = ClipboardShortcutsCase.RunAsync,
     ["jobs-desk-quantity"] = JobsDeskQuantityCase.RunAsync,
     ["textarea"] = TextAreaCase.RunAsync,
-    ["textarea-wslg"] = TextAreaCase.RunWslgAsync,
     ["text-editor-themes"] = TextEditorThemesFindCase.RunAsync,
     ["text-editor-caret-clip"] = TextEditorCaretClipCase.RunAsync,
     ["text-editor-middle-scroll"] = TextEditorMiddleScrollCase.RunAsync,
@@ -64,13 +61,13 @@ var cases = new Dictionary<string, Func<GubbTestApp, CancellationToken, Task>>(S
 };
 
 string caseName = runnerArguments[0];
+if (caseName == "counter-inspect" && !OperatingSystem.IsLinux())
+    return UsageError("The counter-inspect diagnostic is available only on the local Linux Wayland route.");
 bool placeInPrimaryLeftThird = runnerArguments.Contains("--left-third", StringComparer.Ordinal);
 if (placeInPrimaryLeftThird)
 {
     if (runnerArguments.Count(argument => argument == "--left-third") != 1)
         return UsageError("Specify --left-third once, after --app <published-exe> and before --.");
-    if (runnerArguments.Contains("--wslg", StringComparer.Ordinal))
-        return UsageError("--left-third is available only for authenticated Win32 app cases.");
     if (runnerArguments.Length != 4 || runnerArguments[1] != "--app" || runnerArguments[3] != "--left-third")
         return UsageError("Use --left-third after --app <published-exe> and before --.");
     string placementExecutable = runnerArguments[2];
@@ -81,29 +78,42 @@ if (placeInPrimaryLeftThird)
     runnerArguments = [caseName, "--app", placementExecutable];
 }
 cases.TryGetValue(caseName, out var testCase);
-if (testCase is null && caseName is not ("window-screenshot" or "rounded-renderer-pixels" or "calculator-xp-caption" or "designer-linked-css" or "designer-model-reopen" or "designer-source-models" or "designer-source-models-invalid-checkbox" or "designer-source-models-invalid-combobox" or "designer-calculator-startup" or "designer-document-startup" or "designer-startup-recovery" or "designer-partial-source-save" or "designer-partial-placement-refresh" or "designer-shipping-properties" or "designer-workspace" or "designer-workspace-controls" or "designer-workspace-toolbox-enter" or "designer-id-rename" or "tabs-close" or "workbench" or "text-editor-shared-picker" or "text-editor-multiple-picker" or "text-editor-csharp-startup" or "message-box" or "tool-window-caption" or "data-grid-state" or "data-grid-virtualised-editing" or "data-grid-wslg-wheel" or "combo-box-popup" or "context-menu-overflow" or "combined-themes-wslg" or "property-grid-form" or "catalogue-startup" or "wslg-sample-startup" or "wslg-catalogue-startup"))
+if (testCase is null && caseName is not ("window-screenshot" or "rounded-renderer-pixels" or "calculator-xp-caption" or "designer-linked-css" or "designer-model-reopen" or "designer-source-models" or "designer-source-models-invalid-checkbox" or "designer-source-models-invalid-combobox" or "designer-calculator-startup" or "designer-document-startup" or "designer-startup-recovery" or "designer-partial-source-save" or "designer-partial-placement-refresh" or "designer-shipping-properties" or "designer-workspace" or "designer-workspace-controls" or "designer-workspace-toolbox-enter" or "designer-id-rename" or "tabs-close" or "workbench" or "text-editor-shared-picker" or "text-editor-multiple-picker" or "text-editor-csharp-startup" or "message-box" or "tool-window-caption" or "data-grid-state" or "data-grid-virtualised-editing" or "combo-box-popup" or "context-menu-overflow" or "property-grid-form" or "catalogue-startup"))
     return UsageError($"Unknown test case '{caseName}'.");
 
-if (runnerArguments.Contains("--wslg", StringComparer.Ordinal) &&
-    caseName is "calculator-theme" or "calculator-xp-caption" or "calendar-date" or "status-bar-band" or "tabs-themes" or "tabs-close" or "combined-gallery" or "gallery-link" or "xp-win7-controls" or "data-grid-editing" or "data-grid-double-click" or "data-grid-empty-exit" or "data-grid-locks" or "jobs-desk-quantity" or "textarea" or "list-view-resize" or "picker-fields" or "colour-picker-channel" or "property-grid-form" or "text-editor-multiple-picker" or "text-editor-caret-clip" or "rounded-renderer-pixels")
-    return UsageError($"The {caseName} case is not qualified for WSLg.");
-if (!runnerArguments.Contains("--wslg", StringComparer.Ordinal) && caseName == "textarea-wslg")
-    return UsageError("The textarea-wslg case requires the WSLg target.");
-if (!runnerArguments.Contains("--wslg", StringComparer.Ordinal) && caseName == "combined-themes-wslg")
-    return UsageError("The combined-themes-wslg case requires the WSLg target.");
-if (runnerArguments.Contains("--wslg", StringComparer.Ordinal) && caseName == "calendar-date")
-    return UsageError("The calendar-date case currently targets Win32 only.");
-if (runnerArguments.Contains("--wslg", StringComparer.Ordinal) && caseName == "quote-tooltip")
-    return UsageError("The quote-tooltip case currently targets Win32 only.");
-if (runnerArguments.Contains("--wslg", StringComparer.Ordinal) && caseName == "sample-startup")
-    return UsageError("The sample-startup case requires Win32 because the current authenticated geometry route reads Win32 windows only.");
-if (!runnerArguments.Contains("--wslg", StringComparer.Ordinal) && (caseName is "wslg-sample-startup" or "wslg-catalogue-startup"))
-    return UsageError($"The {caseName} case requires the WSLg target form.");
-if (runnerArguments.Contains("--wslg", StringComparer.Ordinal) && caseName == "catalogue-startup")
-    return UsageError("The catalogue-startup case currently targets Win32; use wslg-catalogue-startup for supported Wayland catalogue modes.");
-
 Func<CancellationToken, Task<GubbTestReceipt>> run;
-if (caseName == "window-screenshot")
+if (OperatingSystem.IsLinux())
+{
+    if (placeInPrimaryLeftThird)
+        return UsageError("--left-third is available only for authenticated Win32 app cases.");
+    if (runnerArguments.Length != 3 || runnerArguments[1] != "--app" || !IsAbsoluteLinuxPath(runnerArguments[2]))
+        return UsageError("On Linux use: <case> --app <absolute-linux-apphost> [-- <child-arguments...>].");
+    if (caseName is not ("counter" or "counter-inspect" or "calculator" or "button-semantics" or "progress-bar-form" or "clipboard-form" or "sample-startup" or "catalogue-startup"))
+        return UsageError($"The local Linux driver does not yet support the '{caseName}' case.");
+    if (caseName == "button-semantics" && childArguments is not ["--button-semantics"])
+        return UsageError("The button-semantics case requires -- --button-semantics.");
+    if (caseName == "progress-bar-form" && childArguments is not ["--progress-bar-form"])
+        return UsageError("The progress-bar-form case requires -- --progress-bar-form.");
+    if (caseName == "clipboard-form" && childArguments is not ["--clipboard-form"])
+        return UsageError("The clipboard-form case requires -- --clipboard-form.");
+    if (caseName == "sample-startup" && childArguments.Length != 0)
+        return UsageError("The sample-startup case accepts no child arguments; it must exercise the sample's normal launch route.");
+    if (caseName == "sample-startup" && string.Equals(Path.GetFileName(runnerArguments[2]), "Gubb.Playground.Wayland", StringComparison.OrdinalIgnoreCase))
+        return UsageError("The Playground ordinary route can open multiple windows; use catalogue-startup with a supported single-window mode.");
+    if (caseName == "catalogue-startup")
+    {
+        if (childArguments.Length != 1) return UsageError("The catalogue-startup case accepts exactly one checked-in Wayland catalogue mode.");
+        PlaygroundSample? sample = PlaygroundSample.Samples.SingleOrDefault(candidate => candidate.Mode == childArguments[0]);
+        if (sample is null || !sample.Wayland || sample.Group == "redirected" || sample.Mode is "--app-vulkan" or "--two-windows" or "--post-result" or "--block-form")
+            return UsageError($"'{childArguments[0]}' is not a supported Wayland catalogue startup mode.");
+    }
+    var options = new GubbTestOptions { Arguments = childArguments };
+    if (caseName is "sample-startup" or "catalogue-startup")
+        run = token => SampleStartupCase.RunWaylandAsync(runnerArguments[2], childArguments, token);
+    else
+        run = token => GubbTest.RunAsync(runnerArguments[2], testCase!, options, token);
+}
+else if (caseName == "window-screenshot")
 {
     if (runnerArguments is not ["window-screenshot", "--app", var screenshotAppPath, "--output", var outputPath])
         return UsageError("Use window-screenshot --app <published-exe> --output <file.png> [-- <child-arguments...>].");
@@ -113,8 +123,6 @@ else if (runnerArguments is [_, "--app", var executable])
 {
     if (string.IsNullOrWhiteSpace(executable))
         return UsageError("--app requires the published Windows executable path.");
-    if (caseName == "data-grid-wslg-wheel")
-        return UsageError("The data-grid-wslg-wheel case requires the WSLg target form.");
     if (caseName == "data-grid-locks" && childArguments is not ["--data-grid-form"])
         return UsageError("The data-grid-locks case requires the opted-in --data-grid-form fixture.");
 
@@ -677,58 +685,9 @@ else if (runnerArguments is [_, "--app", var executable])
         run = token => GubbTest.RunAsync(executable, testCase!, options, token);
     }
 }
-else if (runnerArguments is [_, "--wslg", "--distribution", var distribution, "--app", var applicationPath, "--relay", var relayPath])
-{
-    if (caseName is "combined-gallery" or "gallery-link" or "data-grid-empty-exit" or "data-grid-locks" or "data-grid-double-click" or "xp-caption-actions" or "win7-caption-actions" or "win32-caption-held-theme" or "tool-window-caption" or "win7-caption-minimise" or "xp-win7-controls" or "collections-acceptance" or "designer-linked-css" or "designer-model-reopen" or "designer-source-models" or "designer-source-models-invalid-checkbox" or "designer-source-models-invalid-combobox" or "designer-calculator-startup" or "designer-document-startup" or "designer-workspace" or "designer-workspace-controls" or "designer-workspace-toolbox-enter" or "designer-id-rename" or "workbench" or "text-editor-middle-scroll" or "text-editor-shared-picker" or "text-editor-multiple-picker" or "text-editor-csharp-startup" or "button-space" or "message-box" or "tabs-close" or "data-grid-state" or "data-grid-virtualised-editing" or "clipboard-form" or "clipboard-shortcuts" or "combo-box-popup" or "context-menu-overflow" or "slider-values" or "retained-tab-command" or "retained-tab-drag" or "shipping-billing-keyboard" or "quote-tooltip" or "sample-startup" or "catalogue-startup")
-        return UsageError($"The {caseName} case currently targets Win32 only.");
-    if (string.IsNullOrWhiteSpace(distribution) || distribution.Contains('\0'))
-        return UsageError("--distribution requires a named WSL distribution.");
-    if (caseName == "textarea-wslg" && childArguments is not ["--textarea"])
-        return UsageError("The textarea-wslg case requires the opted-in --textarea fixture.");
-    if (!IsAbsoluteLinuxPath(applicationPath))
-        return UsageError("--app requires an absolute Linux application apphost path for WSLg.");
-    if (!IsAbsoluteLinuxPath(relayPath))
-        return UsageError("--relay requires an absolute Linux Gubb.UiPilot.Runner apphost path.");
-    if (caseName == "wslg-sample-startup" &&
-        string.Equals(Path.GetFileNameWithoutExtension(applicationPath), "Gubb.Playground.Wayland", StringComparison.OrdinalIgnoreCase))
-        return UsageError("The Playground ordinary route may open multiple windows; use wslg-catalogue-startup with a supported single-window mode.");
-
-    var target = new GubbTestWslgTarget(distribution, applicationPath, relayPath);
-    if (caseName == "wslg-sample-startup")
-    {
-        if (childArguments.Length != 0)
-            return UsageError("The wslg-sample-startup case accepts no child arguments; it exercises the ordinary launch route.");
-        run = token => SampleStartupCase.RunWslgAsync(target, childArguments, token);
-    }
-    else if (caseName == "wslg-catalogue-startup")
-    {
-        if (childArguments.Length != 1) return UsageError("The wslg-catalogue-startup case accepts exactly one checked-in Wayland catalogue mode.");
-        PlaygroundSample? sample = PlaygroundSample.Samples.SingleOrDefault(candidate => candidate.Mode == childArguments[0]);
-        if (sample is null || !sample.Wayland || sample.Group == "redirected" || sample.Mode is "--app-vulkan" or "--two-windows" or "--post-result")
-            return UsageError($"'{childArguments[0]}' is not a supported Wayland catalogue startup mode.");
-        run = token => SampleStartupCase.RunWslgAsync(target, childArguments, token);
-    }
-    else if (caseName == "combined-themes-wslg")
-    {
-        if (childArguments is not ["--combined-themes", "--message-box-test-proof"])
-            return UsageError("The combined-themes-wslg case requires -- --combined-themes --message-box-test-proof.");
-        run = token => CombinedThemesWaylandCase.RunAsync(target, token);
-    }
-    else if (caseName == "data-grid-wslg-wheel")
-    {
-        if (childArguments.Length != 0)
-            return UsageError("The data-grid-wslg-wheel case uses the opted-in --data-grid-form --large fixture and accepts no child arguments.");
-        run = token => DataGridWaylandWheelCase.RunAsync(target, token);
-    }
-    else
-    {
-        var options = new GubbTestOptions { Arguments = childArguments };
-        run = token => GubbTest.RunAsync(target, testCase!, options, token);
-    }
-}
 else
 {
-    return UsageError("Specify a Win32 or WSLg target using one of these command forms.");
+    return UsageError("Specify a Win32 or local Linux Wayland target using one of these command forms.");
 }
 
 using var cancellation = new CancellationTokenSource();
@@ -916,9 +875,8 @@ static int UsageError(string error)
 
 static void WriteUsage(TextWriter output)
 {
-    output.WriteLine("Usage: Gubb.UiPilot.Runner <case> --app <published-exe> [-- <child-arguments...>]");
+    output.WriteLine("Usage: Gubb.UiPilot.Runner <case> --app <absolute-linux-apphost> [-- <child-arguments...>] (Linux: counter, counter-inspect, calculator, button-semantics, progress-bar-form, clipboard-form, sample-startup, catalogue-startup)");
+    output.WriteLine("Usage: Gubb.UiPilot.Runner <case> --app <published-exe> [-- <child-arguments...>] (Win32: calculator, counter, calculator-theme, calendar-date, picker-fields, colour-picker-channel, status-bar-band, tabs-themes, tabs-close, combined-gallery, gallery-link, xp-caption-actions, win7-caption-actions, win32-caption-held-theme, win7-caption-minimise, xp-win7-controls, collections-acceptance, progress-bar-form, slider-values, list-view-resize, button-semantics, button-space, data-grid-editing, data-grid-double-click, data-grid-empty-exit, data-grid-locks, data-grid-state, data-grid-virtualised-editing, clipboard-form, clipboard-shortcuts, jobs-desk-quantity, textarea, text-editor-themes, text-editor-caret-clip, text-editor-middle-scroll, retained-tab-command, retained-tab-drag, shipping-billing-keyboard, quote-tooltip, window-screenshot, rounded-renderer-pixels, calculator-xp-caption, designer-linked-css, designer-model-reopen, designer-source-models, designer-source-models-invalid-checkbox, designer-source-models-invalid-combobox, designer-calculator-startup, designer-document-startup, designer-startup-recovery, designer-partial-source-save, designer-partial-placement-refresh, designer-shipping-properties, designer-workspace, designer-workspace-controls, designer-workspace-toolbox-enter, designer-id-rename, workbench, text-editor-shared-picker, text-editor-multiple-picker, text-editor-csharp-startup, message-box, tool-window-caption, combo-box-popup, context-menu-overflow, property-grid-form, sample-startup, catalogue-startup)");
     output.WriteLine("       Gubb.UiPilot.Runner window-screenshot --app <published-exe> --output <file.png> [-- <child-arguments...>]");
     output.WriteLine("       Gubb.UiPilot.Runner <xp-caption-actions|win7-caption-actions|win32-caption-held-theme|combined-gallery|clipboard-form|clipboard-shortcuts> --app <published-exe> --left-third [-- <child-arguments...>]");
-    output.WriteLine("       Gubb.UiPilot.Runner <case> --wslg --distribution <distro> --app <absolute-linux-apphost> --relay <absolute-linux-relay-apphost> [-- <child-arguments...>]");
-    output.WriteLine("Cases: calculator, counter, calculator-theme (Win32), calculator-xp-caption (Win32), calendar-date (Win32), status-bar-band (Win32), list-view-resize (Win32), property-grid-form (Win32), tabs-themes, tabs-close (Win32), combined-gallery (Win32), gallery-link (Win32), combined-themes-wslg (WSLg), xp-caption-actions (Win32), win7-caption-actions (Win32), win32-caption-held-theme (Win32), tool-window-caption (Win32), win7-caption-minimise (Win32), xp-win7-controls (Win32), collections-acceptance (Win32), progress-bar-form, slider-values (Win32), button-semantics, button-space (Win32), data-grid-editing, data-grid-double-click (Win32), data-grid-empty-exit (Win32), data-grid-locks (Win32), data-grid-virtualised-editing (Win32), data-grid-wslg-wheel (WSLg), jobs-desk-quantity, textarea (Win32), textarea-wslg (WSLg), text-editor-themes, text-editor-caret-clip (Win32), text-editor-csharp-startup (Win32), rounded-renderer-pixels (Win32), designer-linked-css (Win32), designer-model-reopen (Win32), designer-source-models (Win32), designer-source-models-invalid-checkbox (Win32), designer-source-models-invalid-combobox (Win32), designer-calculator-startup (Win32), designer-document-startup (Win32), designer-startup-recovery (Win32: html|linked-css), designer-partial-source-save (Win32), designer-partial-placement-refresh (Win32), designer-shipping-properties (Win32), designer-workspace (Win32), designer-workspace-controls (Win32), designer-workspace-toolbox-enter (Win32), designer-id-rename (Win32), workbench (Win32), text-editor-middle-scroll (Win32), text-editor-shared-picker (Win32), text-editor-multiple-picker (Win32), message-box (Win32), data-grid-state (Win32), clipboard-form (Win32), clipboard-shortcuts (Win32), combo-box-popup (Win32), context-menu-overflow (Win32), retained-tab-command (Win32), retained-tab-drag (Win32), shipping-billing-keyboard (Win32), picker-fields (Win32), colour-picker-channel (Win32), quote-tooltip (Win32), sample-startup (Win32), catalogue-startup (Win32), wslg-sample-startup (WSLg), wslg-catalogue-startup (WSLg)");
 }

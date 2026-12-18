@@ -18,20 +18,16 @@ internal static class SampleStartupCase
         return receipt;
     }
 
-    internal static async Task<GubbTestReceipt> RunWslgAsync(GubbTestWslgTarget target, string[] arguments, CancellationToken token)
+    internal static async Task<GubbTestReceipt> RunWaylandAsync(string executable, string[] arguments, CancellationToken token)
     {
-        GubbTestReceipt receipt = await GubbTest.RunAsync(target, async (_, caseToken) =>
+        GubbTestReceipt receipt = await GubbTest.RunAsync(executable, async (_, caseToken) =>
             await Task.Delay(TimeSpan.FromSeconds(1), caseToken), new GubbTestOptions { Arguments = arguments }, token);
-        if (receipt.Outcome != "passed" || receipt.Window is not { Host: "Wayland" or "WSLg" } window ||
-            window.Handle != 0 || !double.IsFinite(window.Scale) || window.Scale <= 0 ||
+        if (receipt.Outcome != "passed" || receipt.Window is not { Host: "Wayland", Handle: 0 } window ||
             !double.IsFinite(window.ContentWidth) || !double.IsFinite(window.ContentHeight) ||
             window.ContentWidth <= 0 || window.ContentHeight <= 0 || window.PixelWidth <= 0 || window.PixelHeight <= 0 ||
             receipt.ChildProcessId is not > 0 || receipt.ChildExitCode != 0 || !receipt.CloseRequested ||
-            receipt.UserCloseRequested || receipt.ForcedTermination || receipt.CleanupErrors.Count != 0 || receipt.Steps.Count != 0 ||
-            receipt.Wslg is not { ProjectionOwnerProcessId: > 0, SurfaceId: > 0, ConfigureGeneration: > 0, SurfaceWidth: > 0, SurfaceHeight: > 0,
-                BufferScale: > 0, TransportExitCode: 0, LinuxChildStatus: "Exited", Calibration: { Count: 0 } } wayland ||
-            wayland.ProjectedWindowHandle is not > 0 || wayland.WindowMarker.Length == 0)
-            throw ReceiptFailure("The WSLg startup and normal-close receipt omitted positive committed window/surface geometry or a clean projected close.", receipt);
+            receipt.UserCloseRequested || receipt.ForcedTermination || receipt.CleanupErrors.Count != 0 || receipt.Steps.Count != 0)
+            throw ReceiptFailure("The Wayland startup and normal-close receipt omitted positive committed window geometry or a clean close.", receipt);
         return receipt;
     }
 

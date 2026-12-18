@@ -65,28 +65,6 @@ internal sealed class WaylandKeymap : IDisposable
     internal bool IsSpace(uint evdevKey) => state != 0 && xkb_state_key_get_one_sym(state, checked(evdevKey + 8)) == 0x20;
     internal bool IsRepeatable(uint evdevKey) => keymap != 0 && xkb_keymap_key_repeats(keymap, checked(evdevKey + 8)) != 0;
     internal uint KeysymForKey(uint evdevKey) => state == 0 ? 0 : xkb_state_key_get_one_sym(state, checked(evdevKey + 8));
-    internal void ReadCtrlFTestMapping(out uint controlKeysym, out uint fKeysym, out bool modifiersClear)
-    {
-        controlKeysym = KeysymForKey(29); // Linux KEY_LEFTCTRL
-        fKeysym = KeysymForKey(33); // Linux KEY_F
-        modifiersClear = state != 0 && !HasShiftModifier && !HasShortcutModifier && !HasLevelThreeModifier;
-    }
-    internal void ReadLatinABTestMapping(out uint aKeysym, out uint bKeysym, out bool modifiersClear)
-    {
-        aKeysym = KeysymForKey(30); // Linux KEY_A
-        bKeysym = KeysymForKey(48); // Linux KEY_B
-        modifiersClear = state != 0 && !HasShiftModifier && !HasShortcutModifier && !HasLevelThreeModifier;
-    }
-    internal void ReadTextAreaEditTestMapping(out uint shiftKeysym, out uint homeKeysym, out uint xKeysym,
-        out uint controlKeysym, out uint zKeysym, out bool modifiersClear)
-    {
-        shiftKeysym = KeysymForKey(42); // Linux KEY_LEFTSHIFT
-        homeKeysym = KeysymForKey(102); // Linux KEY_HOME
-        xKeysym = KeysymForKey(45); // Linux KEY_X
-        controlKeysym = KeysymForKey(29); // Linux KEY_LEFTCTRL
-        zKeysym = KeysymForKey(44); // Linux KEY_Z
-        modifiersClear = state != 0 && !HasShiftModifier && !HasShortcutModifier && !HasLevelThreeModifier;
-    }
     internal bool IsF6(uint evdevKey) => state != 0 && xkb_state_key_get_one_sym(state, checked(evdevKey + 8)) == 0xFFC3;
     internal bool IsF10(uint evdevKey) => state != 0 && xkb_state_key_get_one_sym(state, checked(evdevKey + 8)) == 0xFFC7;
     internal bool IsMenuKey(uint evdevKey) => state != 0 && xkb_state_key_get_one_sym(state, checked(evdevKey + 8)) == 0xFF67;

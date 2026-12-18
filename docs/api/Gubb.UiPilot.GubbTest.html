@@ -245,93 +245,8 @@
     </tbody>
   </table>
   <a id="Gubb_UiPilot_GubbTest_RunAsync_" data-uid="Gubb.UiPilot.GubbTest.RunAsync*"></a>
-  <h4 id="Gubb_UiPilot_GubbTest_RunAsync_Gubb_UiPilot_GubbTestWslgTarget_System_Func_Gubb_UiPilot_GubbTestApp_System_Threading_CancellationToken_System_Threading_Tasks_Task__Gubb_UiPilot_GubbTestOptions_System_Threading_CancellationToken_" data-uid="Gubb.UiPilot.GubbTest.RunAsync(Gubb.UiPilot.GubbTestWslgTarget,System.Func{Gubb.UiPilot.GubbTestApp,System.Threading.CancellationToken,System.Threading.Tasks.Task},Gubb.UiPilot.GubbTestOptions,System.Threading.CancellationToken)">RunAsync(GubbTestWslgTarget, Func&lt;GubbTestApp, CancellationToken, Task&gt;, GubbTestOptions?, CancellationToken)</h4>
-  <div class="markdown level1 summary"><p>Runs an opted-in Linux application through the WSLg relay and returns its session receipt.</p>
-</div>
-  <div class="markdown level1 conceptual"></div>
-  <h5 class="declaration">Declaration</h5>
-  <div class="codewrapper">
-    <pre><code class="lang-csharp hljs">public static Task&lt;GubbTestReceipt&gt; RunAsync(GubbTestWslgTarget target, Func&lt;GubbTestApp, CancellationToken, Task&gt; script, GubbTestOptions? options = null, CancellationToken cancellationToken = default)</code></pre>
-  </div>
-  <h5 class="parameters">Parameters</h5>
-  <table class="table table-bordered table-condensed">
-    <thead>
-      <tr>
-        <th>Type</th>
-        <th>Name</th>
-        <th>Description</th>
-      </tr>
-    </thead>
-    <tbody>
-      <tr>
-        <td><a class="xref" href="Gubb.UiPilot.GubbTestWslgTarget.html">GubbTestWslgTarget</a></td>
-        <td><span class="parametername">target</span></td>
-        <td><p>The Linux distribution, application path and relay executable.</p>
-</td>
-      </tr>
-      <tr>
-        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.func-3">Func</a>&lt;<a class="xref" href="Gubb.UiPilot.GubbTestApp.html">GubbTestApp</a>, <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken">CancellationToken</a>, <a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.tasks.task">Task</a>&gt;</td>
-        <td><span class="parametername">script</span></td>
-        <td><p>Actions to run after the relay authenticates and projects the application's window.</p>
-</td>
-      </tr>
-      <tr>
-        <td><a class="xref" href="Gubb.UiPilot.GubbTestOptions.html">GubbTestOptions</a></td>
-        <td><span class="parametername">options</span></td>
-        <td><p>Child arguments, working directory and readiness, action and close deadlines.</p>
-</td>
-      </tr>
-      <tr>
-        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken">CancellationToken</a></td>
-        <td><span class="parametername">cancellationToken</span></td>
-        <td><p>Cancels readiness or the active script; relay and child cleanup still run.</p>
-</td>
-      </tr>
-    </tbody>
-  </table>
-  <h5 class="returns">Returns</h5>
-  <table class="table table-bordered table-condensed">
-    <thead>
-      <tr>
-        <th>Type</th>
-        <th>Description</th>
-      </tr>
-    </thead>
-    <tbody>
-      <tr>
-        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1">Task</a>&lt;<a class="xref" href="Gubb.UiPilot.GubbTestReceipt.html">GubbTestReceipt</a>&gt;</td>
-        <td><p>A receipt containing relay, projected-window, Wayland and child-exit facts.</p>
-</td>
-      </tr>
-    </tbody>
-  </table>
-  <h5 id="Gubb_UiPilot_GubbTest_RunAsync_Gubb_UiPilot_GubbTestWslgTarget_System_Func_Gubb_UiPilot_GubbTestApp_System_Threading_CancellationToken_System_Threading_Tasks_Task__Gubb_UiPilot_GubbTestOptions_System_Threading_CancellationToken__remarks">Remarks</h5>
-  <div class="markdown level1 remarks"><p>This path requires Windows with WSLg and the named distribution. Pointer movement and key input are supported only where the relay can identify a current Wayland target; a projected Win32 HWND is not proof of Wayland input delivery. Failed actions do not roll back earlier input.</p>
-</div>
-  <h5 class="exceptions">Exceptions</h5>
-  <table class="table table-bordered table-condensed">
-    <thead>
-      <tr>
-        <th>Type</th>
-        <th>Condition</th>
-      </tr>
-    </thead>
-    <tbody>
-      <tr>
-        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.argumentnullexception">ArgumentNullException</a></td>
-        <td><p><code class="paramref">target</code> or <code class="paramref">script</code> is <a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null">null</a>.</p>
-</td>
-      </tr>
-      <tr>
-        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.platformnotsupportedexception">PlatformNotSupportedException</a></td>
-        <td><p>The caller is not running on Windows.</p>
-</td>
-      </tr>
-    </tbody>
-  </table>
-  <a id="Gubb_UiPilot_GubbTest_RunAsync_" data-uid="Gubb.UiPilot.GubbTest.RunAsync*"></a>
   <h4 id="Gubb_UiPilot_GubbTest_RunAsync_System_String_System_Func_Gubb_UiPilot_GubbTestApp_System_Threading_CancellationToken_System_Threading_Tasks_Task__Gubb_UiPilot_GubbTestOptions_System_Threading_CancellationToken_" data-uid="Gubb.UiPilot.GubbTest.RunAsync(System.String,System.Func{Gubb.UiPilot.GubbTestApp,System.Threading.CancellationToken,System.Threading.Tasks.Task},Gubb.UiPilot.GubbTestOptions,System.Threading.CancellationToken)">RunAsync(string, Func&lt;GubbTestApp, CancellationToken, Task&gt;, GubbTestOptions?, CancellationToken)</h4>
-  <div class="markdown level1 summary"><p>Starts a Win32 application, runs actions against its authenticated main window, and returns the run receipt.</p>
+  <div class="markdown level1 summary"><p>Starts a local Windows or Linux application, runs actions against its authenticated main window, and returns the run receipt.</p>
 </div>
   <div class="markdown level1 conceptual"></div>
   <h5 class="declaration">Declaration</h5>
@@ -391,7 +306,7 @@
     </tbody>
   </table>
   <h5 id="Gubb_UiPilot_GubbTest_RunAsync_System_String_System_Func_Gubb_UiPilot_GubbTestApp_System_Threading_CancellationToken_System_Threading_Tasks_Task__Gubb_UiPilot_GubbTestOptions_System_Threading_CancellationToken__remarks">Remarks</h5>
-  <div class="markdown level1 remarks"><p>This entry point currently uses the Win32 testing host. It verifies the exact child window and input target before sending input. A failed action does not undo earlier input. If the script fails, its exception carries the run receipt retrievable through <a class="xref" href="Gubb.UiPilot.GubbTest.html#Gubb_UiPilot_GubbTest_GetReceipt_System_Exception_">GetReceipt(Exception)</a>.</p>
+  <div class="markdown level1 remarks"><p>Windows uses the Win32 testing host; Linux uses the local Wayland driver. Each route verifies the exact child window and input target before sending supported input. A failed action does not undo earlier input. If the script fails, its exception carries the run receipt retrievable through <a class="xref" href="Gubb.UiPilot.GubbTest.html#Gubb_UiPilot_GubbTest_GetReceipt_System_Exception_">GetReceipt(Exception)</a>.</p>
 </div>
   <h5 class="exceptions">Exceptions</h5>
   <table class="table table-bordered table-condensed">
@@ -419,7 +334,7 @@
       </tr>
       <tr>
         <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.platformnotsupportedexception">PlatformNotSupportedException</a></td>
-        <td><p>The current platform has no supported ordinary test driver.</p>
+        <td><p>The current platform has no supported ordinary test driver or required native process support.</p>
 </td>
       </tr>
     </tbody>

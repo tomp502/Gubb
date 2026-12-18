@@ -2539,7 +2539,9 @@ internal abstract partial class GubbTestSession(TimeSpan actionTimeout, Cancella
 
     protected void SaveWindowInfo(TestingWindow window, nint keyboardWindow, uint keyboardProcessId)
     {
-        string keyboardLayout = Win32TestDesktop.KeyboardLayout(keyboardWindow, keyboardProcessId);
+        string keyboardLayout = OperatingSystem.IsWindows()
+            ? Win32TestDesktop.KeyboardLayout(keyboardWindow, keyboardProcessId)
+            : "unavailable";
         WindowInfo = new GubbTestWindowInfo(clean(window.Id), window.Handle, clean(window.Host), clean(window.Renderer), clean(window.Frame),
             clean(window.Title), window.Scale, window.ContentX, window.ContentY, window.ContentWidth, window.ContentHeight,
             window.PixelWidth, window.PixelHeight, keyboardLayout);

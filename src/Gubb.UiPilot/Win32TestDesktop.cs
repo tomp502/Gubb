@@ -90,94 +90,6 @@ internal static partial class Win32TestDesktop
         return layout;
     }
 
-    internal static nint QualifyCtrlFKeyboardLayout(nint window, uint processId)
-    {
-        nint layout = KeyboardLayoutHandle(window, processId);
-        short mapped = VkKeyScanExW('f', layout);
-        uint scanCode = MapVirtualKeyExW(0x46, 4, layout);
-        uint controlScanCode = MapVirtualKeyExW(0xA2, 4, layout);
-        if (mapped != 0x0046 || scanCode != 0x21 || controlScanCode != 0x1D)
-            throw new NotSupportedException("The target Windows keyboard layout does not map unmodified Latin f to the expected Ctrl+F key/scancode.");
-        return layout;
-    }
-
-    internal static nint QualifyLowercaseABKeyboardLayout(nint window, uint processId)
-    {
-        nint layout = KeyboardLayoutHandle(window, processId);
-        if (VkKeyScanExW('a', layout) != 0x0041 || MapVirtualKeyExW(0x41, 4, layout) != 0x1E ||
-            VkKeyScanExW('b', layout) != 0x0042 || MapVirtualKeyExW(0x42, 4, layout) != 0x30)
-            throw new NotSupportedException("The target Windows keyboard layout does not map unmodified Latin a/b to the expected physical scancodes.");
-        return layout;
-    }
-
-    internal static nint QualifyTextAreaEditKeyboardLayout(nint window, uint processId)
-    {
-        nint layout = KeyboardLayoutHandle(window, processId);
-        if (!HasTextAreaEditKeyboardMapping(layout))
-            throw new NotSupportedException("The target Windows keyboard layout does not map TextArea Shift+Home, lowercase x and Ctrl+Z to the qualified physical keys.");
-        return layout;
-    }
-
-    internal static void PressTextAreaEditChord(nint window, uint processId, nint expectedLayout,
-        GubbTestChord chord, Action<int, int> recordInsertion)
-    {
-        VerifyKeyboardTarget(window, processId);
-        if (chord is not (GubbTestChord.ShiftHome or GubbTestChord.ControlZ))
-            throw new ArgumentOutOfRangeException(nameof(chord));
-        if (KeyboardLayoutHandle(window, processId) != expectedLayout || !HasTextAreaEditKeyboardMapping(expectedLayout))
-            throw new InvalidOperationException("The target keyboard layout changed or no longer qualifies for the TextArea edit keys.");
-
-        ushort modifier = chord == GubbTestChord.ShiftHome ? (ushort)0xA0 : (ushort)0xA2;
-        ushort key = chord == GubbTestChord.ShiftHome ? (ushort)0x24 : (ushort)0x5A;
-        ushort modifierScan = chord == GubbTestChord.ShiftHome ? (ushort)0x2A : (ushort)0x1D;
-        ushort keyScan = chord == GubbTestChord.ShiftHome ? (ushort)0x47 : (ushort)0x2C;
-        if (GetAsyncKeyState(key) < 0)
-            throw new InvalidOperationException($"Virtual key 0x{key:X2} is already held down.");
-        if (GetAsyncKeyState(modifier) < 0)
-            throw new InvalidOperationException($"Virtual key 0x{modifier:X2} is already held down.");
-        uint extended = key == 0x24 ? KeyboardExtended : 0;
-        InsertKeyboardSequence(
-        [
-            KeyboardScan(modifierScan, 0),
-            KeyboardScan(keyScan, extended),
-            KeyboardScan(keyScan, extended | KeyboardUp),
-            KeyboardScan(modifierScan, KeyboardUp)
-        ], recordInsertion);
-    }
-
-    internal static void PressTextAreaReplacementX(nint window, uint processId, nint expectedLayout,
-        Action<int, int> recordInsertion)
-    {
-        VerifyKeyboardTarget(window, processId);
-        if (KeyboardLayoutHandle(window, processId) != expectedLayout || !HasTextAreaEditKeyboardMapping(expectedLayout))
-            throw new InvalidOperationException("The target keyboard layout changed or no longer qualifies for the TextArea replacement key.");
-        if (GetAsyncKeyState(0x58) < 0)
-            throw new InvalidOperationException("Virtual key 0x58 is already held down.");
-        InsertPair(KeyboardScan(0x2D, 0), KeyboardScan(0x2D, KeyboardUp), recordInsertion);
-    }
-
-    private static bool HasTextAreaEditKeyboardMapping(nint layout) =>
-        VkKeyScanExW('x', layout) == 0x0058 && MapVirtualKeyExW(0x58, 4, layout) == 0x2D &&
-        VkKeyScanExW('z', layout) == 0x005A && MapVirtualKeyExW(0x5A, 4, layout) == 0x2C &&
-        MapVirtualKeyExW(0x24, 4, layout) == 0xE047 &&
-        MapVirtualKeyExW(0xA0, 4, layout) == 0x2A && MapVirtualKeyExW(0xA2, 4, layout) == 0x1D;
-
-    internal static void PressLowercaseAB(nint window, uint processId, nint expectedLayout, Action<int, int> recordInsertion)
-    {
-        VerifyKeyboardTarget(window, processId);
-        if (KeyboardLayoutHandle(window, processId) != expectedLayout ||
-            VkKeyScanExW('a', expectedLayout) != 0x0041 || MapVirtualKeyExW(0x41, 4, expectedLayout) != 0x1E ||
-            VkKeyScanExW('b', expectedLayout) != 0x0042 || MapVirtualKeyExW(0x42, 4, expectedLayout) != 0x30)
-            throw new InvalidOperationException("The target Windows layout changed or no longer qualifies for the physical a/b scancodes.");
-        if (GetAsyncKeyState(0x41) < 0 || GetAsyncKeyState(0x42) < 0)
-            throw new InvalidOperationException("A physical a/b key is already held down.");
-        InsertKeyboardSequence(
-        [
-            KeyboardScan(0x1E, 0), KeyboardScan(0x1E, KeyboardUp),
-            KeyboardScan(0x30, 0), KeyboardScan(0x30, KeyboardUp)
-        ], recordInsertion);
-    }
-
     internal static ushort[] MapLatinKeys(string text, nint layout)
     {
         if (layout == 0) throw new ArgumentException("A current target keyboard layout is required.", nameof(layout));
@@ -1167,23 +1079,6 @@ internal static partial class Win32TestDesktop
         ], recordInsertion);
     }
 
-    internal static void PressCtrlF(nint window, uint processId, nint expectedLayout, Action<int, int> recordInsertion)
-    {
-        VerifyKeyboardTarget(window, processId);
-        if (KeyboardLayoutHandle(window, processId) != expectedLayout)
-            throw new InvalidOperationException("The target Windows keyboard layout changed before Ctrl+F insertion.");
-        if (VkKeyScanExW('f', expectedLayout) != 0x0046 || MapVirtualKeyExW(0x46, 4, expectedLayout) != 0x21 ||
-            MapVirtualKeyExW(0xA2, 4, expectedLayout) != 0x1D)
-            throw new InvalidOperationException("The target Windows layout no longer qualifies for the Ctrl+F key/scancode mapping.");
-        InsertKeyboardSequence(
-        [
-            Keyboard(0xA2, 0),
-            Keyboard(0x46, 0),
-            Keyboard(0x46, KeyboardUp),
-            Keyboard(0xA2, KeyboardUp)
-        ], recordInsertion);
-    }
-
     internal static void VerifyKeyboardTarget(nint window, uint processId, nint ownerWindow = 0)
     {
         VerifyForeground(window, processId, ownerWindow);
@@ -1208,50 +1103,6 @@ internal static partial class Win32TestDesktop
             return false;
         }, 0);
         return ambiguous ? 0 : result;
-    }
-
-    internal static WindowClient? FindVisibleWindowByTitle(string exactTitle)
-        => FindVisibleWindowByTitles([exactTitle]);
-
-    internal static WindowClient? FindVisibleWindowByTitles(IReadOnlyCollection<string> exactTitles)
-    {
-        if (exactTitles.Count == 0 || exactTitles.Any(string.IsNullOrEmpty) || exactTitles.Distinct(StringComparer.Ordinal).Count() != exactTitles.Count)
-            throw new ArgumentException("At least one distinct exact window title is required.", nameof(exactTitles));
-        var matches = new List<(nint Handle, string Title)>();
-        var caption = new StringBuilder(exactTitles.Max(title => title.Length) + 2);
-        bool enumerated = EnumWindows((window, _) =>
-        {
-            if (!IsWindowVisible(window)) return true;
-            int length = GetWindowTextW(window, caption, caption.Capacity);
-            if (length == 0 || !exactTitles.Contains(caption.ToString(), StringComparer.Ordinal)) return true;
-            matches.Add((window, caption.ToString()));
-            return true;
-        }, 0);
-        if (!enumerated) throw LastError("Cannot enumerate top-level windows for the WSLg launch marker");
-        string? title = SelectUniqueExactWindowTitle(matches.Select(match => match.Title), exactTitles);
-        if (title is null) return null;
-        nint match = matches.Single(candidate => candidate.Title == title).Handle;
-
-        using var dpi = new PhysicalCoordinates();
-        uint thread = GetWindowThreadProcessId(match, out uint processId);
-        VerifyInputWindow(match, processId);
-        uint windowDpi = GetDpiForWindow(match);
-        if (windowDpi == 0 || thread == 0)
-            throw new InvalidOperationException("The WSLg projection does not report a live window thread and DPI.");
-        if (!GetClientRect(match, out Rect client)) throw LastError("Cannot read the WSLg projection client area");
-        if (client.Left != 0 || client.Top != 0 || client.Right <= 0 || client.Bottom <= 0)
-            throw new InvalidOperationException("The WSLg projection does not report a positive client extent.");
-        PixelPoint origin = default;
-        if (!ClientToScreen(match, ref origin)) throw LastError("Cannot map the WSLg projection client origin to screen pixels");
-        return new WindowClient(match, processId, thread, windowDpi, origin, client.Right, client.Bottom);
-    }
-
-    internal static string? SelectUniqueExactWindowTitle(IEnumerable<string> observedTitles, IReadOnlyCollection<string> exactTitles)
-    {
-        string[] matches = observedTitles.Where(title => exactTitles.Contains(title, StringComparer.Ordinal)).ToArray();
-        if (matches.Length > 1)
-            throw new InvalidOperationException("Multiple visible top-level windows have an exact WSLg projection title.");
-        return matches.SingleOrDefault();
     }
 
     internal static PixelPoint ReadPointerPosition()
@@ -1518,9 +1369,6 @@ internal static partial class Win32TestDesktop
     internal readonly record struct CaptionBoundaryTarget(CaptionBoundaryPoint Point, PixelPoint Screen,
         uint Dpi, int ClientWidth, int ClientHeight);
 
-    internal readonly record struct WindowClient(nint Handle, uint ProcessId, uint ThreadId, uint Dpi, PixelPoint Origin,
-        int Width, int Height);
-
     internal readonly record struct WindowGeometry(int Left, int Top, int Right, int Bottom,
         int ClientWidth, int ClientHeight, uint Dpi);
 
@@ -1624,18 +1472,12 @@ internal static partial class Win32TestDesktop
 
     [DllImport("user32.dll")]
     private static extern nint GetKeyboardLayout(uint threadId);
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern uint MapVirtualKeyExW(uint code, uint mapType, nint keyboardLayout);
-
     [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
     private static extern short VkKeyScanExW(char character, nint keyboardLayout);
 
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool EnumWindows(EnumWindowsCallback callback, nint argument);
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
-    private static extern int GetWindowTextW(nint window, StringBuilder text, int maximumCount);
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

@@ -133,7 +133,7 @@ dotnet new gubb-starter --name HelloGubb --output .\HelloGubb --platform Win32</
 dotnet restore
 dotnet build --configuration Release
 dotnet run --configuration Release</code></pre>
-  <p>On Linux, use the following commands from the parent of <code>gubb-sdk</code> instead. Run the app inside a Wayland session with the Wayland client libraries and a working Vulkan driver. Gubb has been tested through WSLg only.</p>
+  <p>On Linux, use the following commands from the parent of <code>gubb-sdk</code> instead. Run the app inside a Wayland session with the Wayland client libraries and a working Vulkan driver. Selected GNOME Wayland runtime checks have used the source-built runner with software Vulkan. They cover specific startup and input cases; they do not establish native GPU performance, KDE behaviour or broad compositor support.</p>
   <pre><code class="language-bash">dotnet nuget add source "$PWD/gubb-sdk/packages" --name GubbSDK
 dotnet new install "$PWD/gubb-sdk/starter"
 dotnet new gubb-starter --name HelloGubb --output HelloGubb --platform Wayland

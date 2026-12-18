@@ -400,6 +400,34 @@
       </tr>
     </tbody>
   </table>
+  <a id="Gubb_Controls_CustomDrawingBuilder_RequestNextFrame_" data-uid="Gubb.Controls.CustomDrawingBuilder.RequestNextFrame*"></a>
+  <h4 id="Gubb_Controls_CustomDrawingBuilder_RequestNextFrame" data-uid="Gubb.Controls.CustomDrawingBuilder.RequestNextFrame">RequestNextFrame()</h4>
+  <div class="markdown level1 summary"><p>Requests another window drawing after the current successful paint.</p>
+</div>
+  <div class="markdown level1 conceptual"></div>
+  <h5 class="declaration">Declaration</h5>
+  <div class="codewrapper">
+    <pre><code class="lang-csharp hljs">public void RequestNextFrame()</code></pre>
+  </div>
+  <h5 id="Gubb_Controls_CustomDrawingBuilder_RequestNextFrame_remarks">Remarks</h5>
+  <div class="markdown level1 remarks"><p>Call this on each drawing capture while an animation should continue. Only custom drawings in the window's ordinary content request frames; separately captured popup and status bar drawings, previews and drag representations remain passive. Requests are combined with Gubb's existing window redraw cadence and expire when no current visible, enabled custom drawing requests another frame.</p>
+</div>
+  <h5 class="exceptions">Exceptions</h5>
+  <table class="table table-bordered table-condensed">
+    <thead>
+      <tr>
+        <th>Type</th>
+        <th>Condition</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.invalidoperationexception">InvalidOperationException</a></td>
+        <td><p>The builder is sealed or used from another thread.</p>
+</td>
+      </tr>
+    </tbody>
+  </table>
 
 </article></div>
           </div>

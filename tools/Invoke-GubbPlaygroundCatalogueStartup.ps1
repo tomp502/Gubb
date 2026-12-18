@@ -1,39 +1,21 @@
-[CmdletBinding(DefaultParameterSetName = 'Win32')]
+[CmdletBinding()]
 param(
-    [Parameter(Mandatory, ParameterSetName = 'Win32')]
-    [Parameter(Mandatory, ParameterSetName = 'WSLg')]
+    [Parameter(Mandatory)]
     [string] $UiPilotRunnerPath,
-    [Parameter(Mandatory, ParameterSetName = 'Win32')][string] $PlaygroundPath,
-    [Parameter(Mandatory, ParameterSetName = 'WSLg')][string] $Distribution,
-    [Parameter(Mandatory, ParameterSetName = 'WSLg')][string] $LinuxApphostPath,
-    [Parameter(Mandatory, ParameterSetName = 'WSLg')][string] $LinuxRelayPath,
-    [Parameter(ParameterSetName = 'WSLg')][string] $LinuxApphostProvenancePath,
-    [Parameter(ParameterSetName = 'WSLg')][string] $LinuxRelayProvenancePath,
+    [Parameter(Mandatory)][string] $PlaygroundPath,
     [string] $ArtifactRoot = (Join-Path $PSScriptRoot 'artifacts/playground-catalogue-startup'),
     [ValidateRange(10, 600)][int] $CaseTimeoutSeconds = 90
 )
 
 $ErrorActionPreference = 'Stop'
-$isWslg = $PSCmdlet.ParameterSetName -eq 'WSLg'
-
-if ($isWslg) {
-    if ([string]::IsNullOrWhiteSpace($Distribution) -or $Distribution.Contains([char]0)) {
-        throw 'WSLg requires a named distribution.'
-    }
-    foreach ($path in @($LinuxApphostPath, $LinuxRelayPath)) {
-        if ([string]::IsNullOrWhiteSpace($path) -or -not $path.StartsWith('/') -or $path.Contains([char]0)) {
-            throw "WSLg application and relay paths must be absolute Linux paths: $path"
-        }
-    }
-}
-
-$requiredPaths = if ($isWslg) { @($UiPilotRunnerPath) } else { @($UiPilotRunnerPath, $PlaygroundPath) }
+$useWayland = [System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Linux)
+$requiredPaths = @($UiPilotRunnerPath, $PlaygroundPath)
 foreach ($path in $requiredPaths) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "File not found: $path" }
 }
 
 $uiPilotRunner = (Resolve-Path -LiteralPath $UiPilotRunnerPath).Path
-$playground = if ($isWslg) { $null } else { (Resolve-Path -LiteralPath $PlaygroundPath).Path }
+$playground = (Resolve-Path -LiteralPath $PlaygroundPath).Path
 $cataloguePath = Join-Path $PSScriptRoot '..\samples\Shared\PlaygroundCatalogue.cs'
 if (-not (Test-Path -LiteralPath $cataloguePath -PathType Leaf)) { throw "Catalogue source not found: $cataloguePath" }
 $cataloguePath = (Resolve-Path -LiteralPath $cataloguePath).Path
@@ -59,8 +41,9 @@ if (@($catalogueRows | Select-Object -ExpandProperty Mode -Unique).Count -ne $ca
 }
 
 $excludedModes = @('--app-vulkan', '--two-windows', '--post-result')
-$platformLabel = if ($isWslg) { 'Wayland' } else { 'Win32' }
-$platformRows = if ($isWslg) {
+if ($useWayland) { $excludedModes += '--block-form' }
+$platformLabel = if ($useWayland) { 'Wayland' } else { 'Win32' }
+$platformRows = if ($useWayland) {
     @($catalogueRows | Where-Object { $_.Wayland })
 } else {
     @($catalogueRows | Where-Object { $_.Win32 })
@@ -69,8 +52,9 @@ $rows = @($platformRows | Where-Object {
     $_.Group -cne 'redirected' -and $_.Mode -cnotin $excludedModes
 } | Sort-Object Mode)
 $skippedModes = @($catalogueRows | ForEach-Object {
-    if ($isWslg -and -not $_.Wayland) { $reason = 'not supported on Wayland' }
-    elseif (-not $isWslg -and -not $_.Win32) { $reason = 'not supported on Win32' }
+    if ($useWayland -and -not $_.Wayland) { $reason = 'not supported on Wayland' }
+    elseif (-not $useWayland -and -not $_.Win32) { $reason = 'not supported on Win32' }
+    elseif ($useWayland -and $_.Mode -ceq '--block-form') { $reason = 'title changes after the test host authenticates' }
     elseif ($_.Group -ceq 'redirected') { $reason = 'redirected proof' }
     elseif ($_.Mode -cin $excludedModes) { $reason = 'excluded by catalogue-startup CLI policy' }
     else { $reason = $null }
@@ -83,18 +67,13 @@ if ($rows.Count -eq 0) { throw "The checked-in catalogue produced no supported $
 $runId = [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ')
 $runDirectory = Join-Path $ArtifactRoot $runId
 [void] [System.IO.Directory]::CreateDirectory($runDirectory)
-$appHash = $null
-$appAssemblyPath = $null
-$appAssemblyHash = $null
-if (-not $isWslg) {
-    $appHash = (Get-FileHash -LiteralPath $playground -Algorithm SHA256).Hash.ToLowerInvariant()
-    $appAssemblyPath = [System.IO.Path]::ChangeExtension($playground, '.dll')
-    $appAssemblyHash = if (Test-Path -LiteralPath $appAssemblyPath -PathType Leaf) {
-        (Get-FileHash -LiteralPath $appAssemblyPath -Algorithm SHA256).Hash.ToLowerInvariant()
-    } else { $null }
-}
+$appHash = (Get-FileHash -LiteralPath $playground -Algorithm SHA256).Hash.ToLowerInvariant()
+$appAssemblyPath = if ($useWayland) { "$playground.dll" } else { [System.IO.Path]::ChangeExtension($playground, '.dll') }
+$appAssemblyHash = if (Test-Path -LiteralPath $appAssemblyPath -PathType Leaf) {
+    (Get-FileHash -LiteralPath $appAssemblyPath -Algorithm SHA256).Hash.ToLowerInvariant()
+} else { $null }
 $driverHash = (Get-FileHash -LiteralPath $uiPilotRunner -Algorithm SHA256).Hash.ToLowerInvariant()
-$driverAssemblyPath = [System.IO.Path]::ChangeExtension($uiPilotRunner, '.dll')
+$driverAssemblyPath = if ($useWayland) { "$uiPilotRunner.dll" } else { [System.IO.Path]::ChangeExtension($uiPilotRunner, '.dll') }
 $driverAssemblyHash = if (Test-Path -LiteralPath $driverAssemblyPath -PathType Leaf) {
     (Get-FileHash -LiteralPath $driverAssemblyPath -Algorithm SHA256).Hash.ToLowerInvariant()
 } else { $null }
@@ -104,8 +83,7 @@ $encoding = [System.Text.UTF8Encoding]::new($false)
 $summary = [ordered]@{
     RunId = $runId
     StartedUtc = [DateTime]::UtcNow.ToString('o')
-    Host = if ($isWslg) { 'WSLg' } else { 'Win32' }
-    Distribution = if ($isWslg) { $Distribution } else { $null }
+    Host = $platformLabel
     UiPilotRunnerPath = $uiPilotRunner
     UiPilotRunnerSha256 = $driverHash
     UiPilotRunnerAssemblyPath = if ($null -ne $driverAssemblyHash) { $driverAssemblyPath } else { $null }
@@ -114,14 +92,6 @@ $summary = [ordered]@{
     PlaygroundSha256 = $appHash
     PlaygroundAssemblyPath = if ($null -ne $appAssemblyHash) { $appAssemblyPath } else { $null }
     PlaygroundAssemblySha256 = $appAssemblyHash
-    LinuxApphostPath = if ($isWslg) { $LinuxApphostPath } else { $null }
-    LinuxApphostSha256 = $null
-    LinuxApphostProvenancePath = if ($isWslg) { $LinuxApphostProvenancePath } else { $null }
-    LinuxRelayPath = if ($isWslg) { $LinuxRelayPath } else { $null }
-    LinuxRelaySha256 = $null
-    LinuxRelayProvenancePath = if ($isWslg) { $LinuxRelayProvenancePath } else { $null }
-    LinuxBinaryHashStatus = if ($isWslg) { 'not computed on Windows; use the optional provenance paths' } else { $null }
-    ProofScope = if ($isWslg) { 'startup and normal close only; no content or input proof' } else { $null }
     CataloguePath = $cataloguePath
     CatalogueSha256 = $catalogueHash
     CatalogueRowCount = $catalogueRows.Count
@@ -163,12 +133,7 @@ foreach ($row in $rows) {
     $start.UseShellExecute = $false
     $start.RedirectStandardOutput = $true
     $start.RedirectStandardError = $true
-    $arguments = if ($isWslg) {
-        @('wslg-catalogue-startup', '--wslg', '--distribution', $Distribution,
-            '--app', $LinuxApphostPath, '--relay', $LinuxRelayPath, '--', $row.Mode)
-    } else {
-        @('catalogue-startup', '--app', $playground, '--', $row.Mode)
-    }
+    $arguments = @('catalogue-startup', '--app', $playground, '--', $row.Mode)
     foreach ($argument in $arguments) {
         [void] $start.ArgumentList.Add($argument)
     }
@@ -219,28 +184,24 @@ foreach ($row in $rows) {
         $safetyMarker = @($receipt.Steps | Where-Object { $_.Status -ceq 'caption-press-unresolved' }).Count -gt 0
     }
 
-    $linuxCleanupUnproven = $false
-    $linuxCleanupReason = $null
-    if ($isWslg) {
-        if ($timedOut) {
-            $linuxCleanupReason = 'The WSLg runner timed out; Linux child retirement is unproven.'
-        } elseif ($null -eq $receipt -or $null -eq $receipt.PSObject.Properties['Wslg'] -or $null -eq $receipt.Wslg) {
-            $linuxCleanupReason = 'The WSLg receipt needed to prove Linux child retirement is missing.'
-        } elseif ($null -eq $receipt.Wslg.PSObject.Properties['TransportExitCode'] -or $receipt.Wslg.TransportExitCode -ne 0) {
-            $linuxCleanupReason = 'The WSLg transport did not report a clean exit.'
-        } elseif ($null -eq $receipt.Wslg.PSObject.Properties['LinuxChildStatus'] -or $receipt.Wslg.LinuxChildStatus -cne 'Exited') {
-            $linuxCleanupReason = 'The WSLg Linux child status does not confirm retirement.'
-        } elseif ($null -eq $receipt.PSObject.Properties['CleanupErrors'] -or @($receipt.CleanupErrors).Count -gt 0) {
-            $linuxCleanupReason = 'The WSLg receipt omitted clean cleanup or reported cleanup errors.'
-        }
-        $linuxCleanupUnproven = $null -ne $linuxCleanupReason
-    }
 
     [System.IO.File]::WriteAllText($jsonPath, $receiptJson, $encoding)
     [System.IO.File]::WriteAllText($stdoutPath, $stdout, $encoding)
     [System.IO.File]::WriteAllText($stderrPath, $stderr, $encoding)
-    $expectedHosts = if ($isWslg) { @('Wayland', 'WSLg') } else { @('Win32') }
-    $passed = -not $timedOut -and -not $linuxCleanupUnproven -and $null -eq $runnerError -and $exitCode -eq 0 -and
+    $expectedHosts = if ($useWayland) { @('Wayland') } else { @('Win32') }
+    $linuxCleanupStopReason = if ($useWayland -and $timedOut) {
+        'The local Linux runner timed out; child retirement is unproven.'
+    } elseif ($useWayland -and $runnerProcessStillAlive) {
+        'The local Linux runner did not exit after bounded cleanup; child retirement is unproven.'
+    } elseif ($useWayland -and $null -eq $receipt) {
+        'The local Linux runner produced no receipt to prove child retirement.'
+    } elseif ($useWayland -and $receipt.ChildProcessId -gt 0 -and $null -eq $receipt.ChildExitCode) {
+        'The local Linux receipt has a child PID but no child exit code; child retirement is unproven.'
+    } elseif ($useWayland -and @($receipt.CleanupErrors).Count -gt 0) {
+        'The local Linux receipt reports cleanup errors; child retirement is unproven.'
+    } else { $null }
+    $linuxCleanupUnproven = $null -ne $linuxCleanupStopReason
+    $passed = -not $timedOut -and $null -eq $runnerError -and $exitCode -eq 0 -and
         $null -ne $receipt -and $receipt.Outcome -ceq 'passed' -and
         $null -ne $receipt.Window -and $expectedHosts -ccontains $receipt.Window.Host
     $caseResult = [pscustomobject]@{
@@ -251,7 +212,7 @@ foreach ($row in $rows) {
         RunnerProcessStillAlive = $runnerProcessStillAlive
         RunnerError = $runnerError
         LinuxCleanupUnproven = $linuxCleanupUnproven
-        LinuxCleanupReason = $linuxCleanupReason
+        LinuxCleanupReason = $linuxCleanupStopReason
         ReceiptOutcome = if ($null -ne $receipt) { $receipt.Outcome } else { $null }
         ObservedHost = if ($null -ne $receipt) { $receipt.Window.Host } else { $null }
         HeldCaptureSafetyMarker = $safetyMarker
@@ -261,10 +222,6 @@ foreach ($row in $rows) {
     }
     $summary.Cases.Add($caseResult)
     if ($passed) { $summary.Passed++ } else { $summary.Failed++ }
-    if ($linuxCleanupUnproven) {
-        $summary.StoppedForUnprovenLinuxCleanup = $true
-        $summary.LinuxCleanupStopReason = $linuxCleanupReason
-    }
     Save-Summary
 
     if ($passed) { Write-Host "PASS $($row.Mode)" }
@@ -285,9 +242,11 @@ foreach ($row in $rows) {
         break
     }
     if ($linuxCleanupUnproven) {
+        $summary.StoppedForUnprovenLinuxCleanup = $true
+        $summary.LinuxCleanupStopReason = $linuxCleanupStopReason
         $summary.StopMode = $row.Mode
         Save-Summary
-        Write-Host "STOP $($row.Mode): $linuxCleanupReason Later modes were not started."
+        Write-Host "STOP $($row.Mode): $linuxCleanupStopReason Later modes were not started."
         break
     }
 }

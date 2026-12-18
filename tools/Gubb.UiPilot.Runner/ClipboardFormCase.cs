@@ -12,13 +12,19 @@ internal static class ClipboardFormCase
         ExpectEditor(await editor.ReadTextStateAsync(token), Seed, "initial seed");
 
         await window.ById("clipboard-copy").ClickAsync(token);
-        await window.ById("clipboard-status").ExpectTextAsync("Copy: Submitted", token);
+        string copyStatus = OperatingSystem.IsLinux()
+            ? "Copy: Submitted - text/plain;charset=utf-8"
+            : "Copy: Submitted";
+        await window.ById("clipboard-status").ExpectTextAsync(copyStatus, token);
 
         await window.ById("clipboard-empty").ClickAsync(token);
         ExpectEditor(await editor.ReadTextStateAsync(token), string.Empty, "empty action");
 
         await window.ById("clipboard-paste").ClickAsync(token);
-        await window.ById("clipboard-status").ExpectTextAsync("Paste: Success", token);
+        string pasteStatus = OperatingSystem.IsLinux()
+            ? "Paste: Success - text/plain;charset=utf-8"
+            : "Paste: Success";
+        await window.ById("clipboard-status").ExpectTextAsync(pasteStatus, token);
         string result = $"Last successful paste ({Seed.Length} UTF-16 units, {Encoding.UTF8.GetByteCount(Seed)} UTF-8 bytes): {Seed}";
         await window.ById("clipboard-result").ExpectTextAsync(result, token);
         ExpectEditor(await editor.ReadTextStateAsync(token), string.Empty, "paste result");

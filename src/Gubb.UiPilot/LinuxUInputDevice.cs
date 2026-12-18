@@ -1,0 +1,224 @@
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+using System.Collections.Generic;
+
+namespace Gubb.UiPilot;
+
+/// <summary>One process-owned absolute pointer and keyboard exposed through Linux uinput.</summary>
+internal sealed class LinuxUInputDevice : IDisposable
+{
+    private const int EvSyn = 0, EvKey = 1, EvAbs = 3;
+    private const int AbsX = 0, AbsY = 1, BtnLeft = 0x110;
+    private const ulong UiSetEvBit = 0x40045564, UiSetKeyBit = 0x40045565, UiSetAbsBit = 0x40045567;
+    private const ulong UiDevCreate = 0x5501, UiDevDestroy = 0x5502;
+    private const int InputEventSize = 24;
+    private const ulong UiDevSetup = 0x405c5503, UiAbsSetup = 0x401c5504;
+    private readonly FileStream _stream;
+    private bool _created;
+    private bool _buttonDown;
+    private readonly HashSet<uint> _heldKeys = [];
+
+    private LinuxUInputDevice(FileStream stream) => _stream = stream;
+
+    internal static LinuxUInputDevice Create()
+    {
+        if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException("Linux uinput is available only on Linux.");
+        var stream = new FileStream("/dev/uinput", FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite);
+        var device = new LinuxUInputDevice(stream);
+        try
+        {
+            device.Configure();
+            return device;
+        }
+        catch
+        {
+            device.Dispose();
+            throw;
+        }
+    }
+
+    private void Configure()
+    {
+        int fd = checked((int)_stream.SafeFileHandle.DangerousGetHandle());
+        Ioctl(fd, UiSetEvBit, EvKey);
+        Ioctl(fd, UiSetEvBit, EvAbs);
+        Ioctl(fd, UiSetKeyBit, BtnLeft);
+        // Advertise the ordinary key range so libinput recognises a keyboard as well as a pointer.
+        for (int key = 1; key < 256; key++) Ioctl(fd, UiSetKeyBit, key);
+        Ioctl(fd, UiSetAbsBit, AbsX);
+        Ioctl(fd, UiSetAbsBit, AbsY);
+
+        byte[] definition = new byte[92];
+        byte[] name = System.Text.Encoding.UTF8.GetBytes("Gubb UiPilot local input\0");
+        BitConverter.GetBytes((ushort)0x03).CopyTo(definition, 0); // BUS_USB
+        BitConverter.GetBytes((ushort)0x1d6b).CopyTo(definition, 2);
+        BitConverter.GetBytes((ushort)0x0104).CopyTo(definition, 4);
+        BitConverter.GetBytes((ushort)1).CopyTo(definition, 6);
+        name.CopyTo(definition, 8);
+        Ioctl(fd, UiDevSetup, definition);
+        SetupAbsoluteAxis(fd, AbsX);
+        SetupAbsoluteAxis(fd, AbsY);
+        Ioctl(fd, UiDevCreate, 0);
+        _created = true;
+    }
+
+    private static void SetupAbsoluteAxis(int fd, int axis)
+    {
+        byte[] setup = new byte[28];
+        BitConverter.GetBytes((uint)axis).CopyTo(setup, 0);
+        BitConverter.GetBytes(0).CopyTo(setup, 4);
+        BitConverter.GetBytes(0).CopyTo(setup, 8);
+        BitConverter.GetBytes(65535).CopyTo(setup, 12);
+        Ioctl(fd, UiAbsSetup, setup);
+    }
+
+    internal void Move(int x, int y)
+    {
+        if ((uint)x > 65535 || (uint)y > 65535) throw new ArgumentOutOfRangeException(nameof(x));
+        WriteEvents((EvAbs, AbsX, x), (EvAbs, AbsY, y));
+    }
+
+    internal void Click(Action<int, int> recordInsertion)
+    {
+        _buttonDown = true;
+        WriteInputEvent(EvKey, BtnLeft, 1, recordInsertion);
+        WriteInputEvent(EvSyn, 0, 0, null);
+        WriteInputEvent(EvKey, BtnLeft, 0, recordInsertion);
+        WriteInputEvent(EvSyn, 0, 0, null);
+        _buttonDown = false;
+    }
+
+    internal void Press(uint code, Action<int, int> recordInsertion)
+    {
+        if (_heldKeys.Count != 0) throw new InvalidOperationException("A Linux virtual key is already held.");
+        _heldKeys.Add(code);
+        WriteInputEvent(EvKey, checked((int)code), 1, recordInsertion);
+        WriteInputEvent(EvSyn, 0, 0, null);
+        WriteInputEvent(EvKey, checked((int)code), 0, recordInsertion);
+        WriteInputEvent(EvSyn, 0, 0, null);
+        _heldKeys.Remove(code);
+    }
+
+    internal void PressCloseShortcut(Action<int, int>? recordInsertion = null)
+    {
+        if (_heldKeys.Count != 0) throw new InvalidOperationException("A Linux virtual key is already held.");
+        _heldKeys.Add(56);
+        _heldKeys.Add(62);
+        WriteInputEvent(EvKey, 56, 1, recordInsertion);
+        WriteInputEvent(EvKey, 62, 1, recordInsertion);
+        WriteInputEvent(EvSyn, 0, 0, null);
+        WriteInputEvent(EvKey, 62, 0, recordInsertion);
+        WriteInputEvent(EvKey, 56, 0, recordInsertion);
+        WriteInputEvent(EvSyn, 0, 0, null);
+        _heldKeys.Clear();
+    }
+
+    internal void ReleaseHeldInputs()
+    {
+        var errors = new List<Exception>();
+        if (_buttonDown)
+        {
+            try
+            {
+                WriteEvents((EvKey, BtnLeft, 0));
+                _buttonDown = false;
+            }
+            catch (Exception error) { errors.Add(error); }
+        }
+        foreach (uint key in _heldKeys.ToArray())
+        {
+            try
+            {
+                WriteEvents((EvKey, checked((int)key), 0));
+                _heldKeys.Remove(key);
+            }
+            catch (Exception error) { errors.Add(error); }
+        }
+        if (errors.Count != 0) throw new AggregateException("Linux uinput could not release every held input.", errors);
+    }
+
+    private void WriteEvents(params (int Type, int Code, int Value)[] events)
+    {
+        foreach ((int type, int code, int value) in events) WriteEvent(type, code, value);
+        WriteEvent(EvSyn, 0, 0);
+    }
+
+    private void WriteEvent(int type, int code, int value)
+    {
+        byte[] bytes = new byte[InputEventSize];
+        BitConverter.GetBytes((ushort)type).CopyTo(bytes, 16);
+        BitConverter.GetBytes((ushort)code).CopyTo(bytes, 18);
+        BitConverter.GetBytes(value).CopyTo(bytes, 20);
+        WriteAll(_stream.SafeFileHandle, bytes);
+    }
+
+    private void WriteInputEvent(int type, int code, int value, Action<int, int>? recordInsertion)
+    {
+        recordInsertion?.Invoke(1, 0);
+        WriteEvent(type, code, value);
+        recordInsertion?.Invoke(0, 1);
+    }
+
+    private static void WriteAll(SafeFileHandle handle, byte[] bytes)
+    {
+        int fd = checked((int)handle.DangerousGetHandle());
+        nint written = Write(fd, bytes, (nuint)bytes.Length);
+        if (written != bytes.Length) throw new IOException($"Linux uinput wrote {written} of {bytes.Length} bytes (errno {Marshal.GetLastPInvokeError()}).");
+    }
+
+    private static void Ioctl(int fd, ulong request, int value)
+    {
+        if (IoctlNative(fd, request, value) != 0)
+            throw new IOException($"Linux uinput ioctl 0x{request:x} failed (errno {Marshal.GetLastPInvokeError()}).");
+    }
+
+    private static void Ioctl(int fd, ulong request, byte[] value)
+    {
+        GCHandle pinned = GCHandle.Alloc(value, GCHandleType.Pinned);
+        try
+        {
+            if (IoctlPointer(fd, request, pinned.AddrOfPinnedObject()) != 0)
+                throw new IOException($"Linux uinput ioctl 0x{request:x} failed (errno {Marshal.GetLastPInvokeError()}).");
+        }
+        finally { pinned.Free(); }
+    }
+
+    public void Dispose()
+    {
+        Exception? failure = null;
+        try
+        {
+            if (_created) ReleaseHeldInputs();
+        }
+        catch (Exception error) { failure = error; }
+        finally
+        {
+            try
+            {
+                if (_created)
+                {
+                    int result = IoctlNative(checked((int)_stream.SafeFileHandle.DangerousGetHandle()), UiDevDestroy, 0);
+                    if (result != 0 && failure is null)
+                        failure = new IOException($"Linux uinput device destruction failed (errno {Marshal.GetLastPInvokeError()}).");
+                }
+            }
+            catch (Exception error) { failure ??= error; }
+            finally
+            {
+                _created = false;
+                try { _stream.Dispose(); }
+                catch (Exception error) { failure ??= error; }
+            }
+        }
+        if (failure is not null) throw failure;
+    }
+
+    [DllImport("libc", EntryPoint = "ioctl", SetLastError = true)]
+    private static extern int IoctlNative(int fd, ulong request, int value);
+
+    [DllImport("libc", EntryPoint = "ioctl", SetLastError = true)]
+    private static extern int IoctlPointer(int fd, ulong request, nint value);
+
+    [DllImport("libc", EntryPoint = "write", SetLastError = true)]
+    private static extern nint Write(int fd, byte[] buffer, nuint count);
+}

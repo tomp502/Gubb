@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Visual Studio and Linux launch
+
+- Removed the Visual Studio WSL launch profiles from the sample projects. Linux samples run directly in a local Wayland session; automated Linux checks use the source-built runner. WSLg runtime evidence remains historical.
+- Removed the WSLg target, projection receipt and relay path from `Gubb.UiPilot`, along with the runner's `--wslg` command-line form. This is a breaking API and CLI change; native Win32 and local Linux runner paths remain.
+
 ### Performance
 
 - In the Live Dashboard benchmark on Windows with Vulkan, the 95th-percentile gap between successful draws during the price burst fell from 40 to 28 ms. Estimated allocation was 260 MiB/s, compared with 463 MiB/s originally and 42 MiB/s after the initial changes. [See the measured settings and results](https://tomp502.github.io/Gubb/dashboard-benchmark.html).

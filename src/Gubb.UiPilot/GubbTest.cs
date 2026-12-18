@@ -29,17 +29,17 @@ public static partial class GubbTest
         return exception.Data[ReceiptKey] as GubbTestReceipt;
     }
 
-    /// <summary>Starts a Win32 application, runs actions against its authenticated main window, and returns the run receipt.</summary>
+    /// <summary>Starts a local Windows or Linux application, runs actions against its authenticated main window, and returns the run receipt.</summary>
     /// <param name="executable">Path to the application executable.</param>
     /// <param name="script">Actions to run after the opted-in host reports a usable main window.</param>
     /// <param name="options">Child arguments, working directory and readiness, action and close deadlines.</param>
     /// <param name="cancellationToken">Cancels readiness or the active script; cleanup still retires the owned child.</param>
     /// <returns>A receipt describing the child, observed window, completed actions and cleanup outcome.</returns>
-    /// <remarks>This entry point currently uses the Win32 testing host. It verifies the exact child window and input target before sending input. A failed action does not undo earlier input. If the script fails, its exception carries the run receipt retrievable through <see cref="GetReceipt(Exception)"/>.</remarks>
+    /// <remarks>Windows uses the Win32 testing host; Linux uses the local Wayland driver. Each route verifies the exact child window and input target before sending supported input. A failed action does not undo earlier input. If the script fails, its exception carries the run receipt retrievable through <see cref="GetReceipt(Exception)"/>.</remarks>
     /// <exception cref="ArgumentException">The executable path is empty.</exception>
     /// <exception cref="ArgumentNullException"><paramref name="script"/> is <see langword="null"/>.</exception>
     /// <exception cref="FileNotFoundException">The executable does not exist.</exception>
-    /// <exception cref="PlatformNotSupportedException">The current platform has no supported ordinary test driver.</exception>
+    /// <exception cref="PlatformNotSupportedException">The current platform has no supported ordinary test driver or required native process support.</exception>
     public static async Task<GubbTestReceipt> RunAsync(string executable, Func<GubbTestApp, CancellationToken, Task> script,
         GubbTestOptions? options = null, CancellationToken cancellationToken = default)
     {
@@ -49,6 +49,8 @@ public static partial class GubbTest
         ValidateTimeout(options.ReadyTimeout, nameof(options.ReadyTimeout));
         ValidateTimeout(options.ActionTimeout, nameof(options.ActionTimeout));
         ValidateTimeout(options.CloseTimeout, nameof(options.CloseTimeout));
+        if (OperatingSystem.IsLinux())
+            return await RunLinuxAsync(executable, script, options, cancellationToken).ConfigureAwait(false);
         string path = Path.GetFullPath(executable);
         string directory = options.WorkingDirectory is { } workingDirectory
             ? Path.GetFullPath(workingDirectory) : Path.GetDirectoryName(path)!;
@@ -485,8 +487,8 @@ public sealed class GubbTestWindow
     /// <summary>Reads committed client geometry and verifies it against the exact Win32 window.</summary>
     /// <param name="cancellationToken">Cancels the bounded observation.</param>
     /// <returns>Current logical client size, physical pixel size, scale and geometry revision.</returns>
-    /// <remarks>Not-ready host observations are retried within the action deadline. If it expires, the timeout includes the last host status and Detail in its message and run receipt. Returned geometry is checked against the current HWND and process; WSLg does not implement this Win32 projection check.</remarks>
-    /// <exception cref="NotSupportedException">The selected test host does not expose Win32 projected-window geometry.</exception>
+    /// <remarks>Not-ready host observations are retried within the action deadline. If it expires, the timeout includes the last host status and Detail in its message and run receipt. Returned geometry is checked against the current HWND and process.</remarks>
+    /// <exception cref="NotSupportedException">The selected test host does not expose Win32 window geometry.</exception>
     public Task<GubbTestWindowGeometry> ReadGeometryAsync(CancellationToken cancellationToken = default)
     {
         if (_dialogToken is not null) throw new NotSupportedException("Window geometry is available for the ordinary main window only.");
@@ -1666,14 +1668,11 @@ public sealed record GubbTestReceipt(string Outcome, string Phase, string? Error
     /// <summary>Whether the application requested its own close during the script.</summary>
     public bool UserCloseRequested { get; init; }
 
-    /// <summary>Projection and relay facts when the run used WSLg.</summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public GubbTestWslgReceipt? Wslg { get; init; }
 }
 
 /// <summary>Authenticated identity and initial projected client facts for the main window.</summary>
 /// <param name="Id">Window identity used by the testing protocol.</param>
-/// <param name="Handle">The Win32 HWND, or zero for a Wayland window. For WSLg, the projected HWND is reported separately by <see cref="GubbTestWslgReceipt.ProjectedWindowHandle"/>.</param>
+/// <param name="Handle">The Win32 HWND, or zero for a Wayland window.</param>
 /// <param name="Host">Host name reported by the application.</param>
 /// <param name="Renderer">Renderer reported by the application.</param>
 /// <param name="Frame">Frame mode reported by the application.</param>
@@ -1685,8 +1684,8 @@ public sealed record GubbTestReceipt(string Outcome, string Phase, string? Error
 /// <param name="ContentHeight">Logical height of the content viewport.</param>
 /// <param name="PixelWidth">Physical-pixel width of the full client surface.</param>
 /// <param name="PixelHeight">Physical-pixel height of the full client surface.</param>
-/// <param name="KeyboardLayout">Keyboard layout reported by the Windows desktop for the native or projected window.</param>
-/// <remarks>For Wayland, <paramref name="Handle"/> is zero and the content offsets locate the viewport inside the surface. The WSLg receipt carries the separate projected HWND.</remarks>
+/// <param name="KeyboardLayout">Keyboard layout reported by Windows, or <c>unavailable</c> on Linux.</param>
+/// <remarks>For Wayland, <paramref name="Handle"/> is zero and the content offsets locate the viewport inside the surface.</remarks>
 public sealed record GubbTestWindowInfo(string Id, long Handle, string Host, string Renderer, string Frame, string Title,
     double Scale, double ContentX, double ContentY, double ContentWidth, double ContentHeight, int PixelWidth, int PixelHeight,
     string KeyboardLayout);
@@ -1817,7 +1816,7 @@ public sealed record GubbTestStep(string Action, string? Locator)
     /// <summary>Process ID expected to own the target window.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public uint? ExpectedProcessId { get; init; }
-    /// <summary>Wayland events collected for a WSLg input observation.</summary>
+    /// <summary>Wayland events collected for an input observation.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public GubbTestWaylandInput? WaylandInput { get; init; }
 }

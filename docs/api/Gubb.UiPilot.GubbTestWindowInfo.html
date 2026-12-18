@@ -182,7 +182,7 @@
     <pre><code class="lang-csharp hljs">public sealed record GubbTestWindowInfo : IEquatable&lt;GubbTestWindowInfo&gt;</code></pre>
   </div>
   <h5 id="Gubb_UiPilot_GubbTestWindowInfo_remarks"><strong>Remarks</strong></h5>
-  <div class="markdown level0 remarks"><p>For Wayland, <code class="paramref">Handle</code> is zero and the content offsets locate the viewport inside the surface. The WSLg receipt carries the separate projected HWND.</p>
+  <div class="markdown level0 remarks"><p>For Wayland, <code class="paramref">Handle</code> is zero and the content offsets locate the viewport inside the surface.</p>
 </div>
   <h3 id="constructors">Constructors
 </h3>
@@ -214,7 +214,7 @@
       <tr>
         <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.int64">long</a></td>
         <td><span class="parametername">Handle</span></td>
-        <td><p>The Win32 HWND, or zero for a Wayland window. For WSLg, the projected HWND is reported separately by <a class="xref" href="Gubb.UiPilot.GubbTestWslgReceipt.html#Gubb_UiPilot_GubbTestWslgReceipt_ProjectedWindowHandle">ProjectedWindowHandle</a>.</p>
+        <td><p>The Win32 HWND, or zero for a Wayland window.</p>
 </td>
       </tr>
       <tr>
@@ -286,13 +286,13 @@
       <tr>
         <td><a class="xref" href="https://learn.microsoft.com/dotnet/api/system.string">string</a></td>
         <td><span class="parametername">KeyboardLayout</span></td>
-        <td><p>Keyboard layout reported by the Windows desktop for the native or projected window.</p>
+        <td><p>Keyboard layout reported by Windows, or <code>unavailable</code> on Linux.</p>
 </td>
       </tr>
     </tbody>
   </table>
   <h5 id="Gubb_UiPilot_GubbTestWindowInfo__ctor_System_String_System_Int64_System_String_System_String_System_String_System_String_System_Double_System_Double_System_Double_System_Double_System_Double_System_Int32_System_Int32_System_String__remarks">Remarks</h5>
-  <div class="markdown level1 remarks"><p>For Wayland, <code class="paramref">Handle</code> is zero and the content offsets locate the viewport inside the surface. The WSLg receipt carries the separate projected HWND.</p>
+  <div class="markdown level1 remarks"><p>For Wayland, <code class="paramref">Handle</code> is zero and the content offsets locate the viewport inside the surface.</p>
 </div>
   <h3 id="properties">Properties
 </h3>
@@ -343,7 +343,7 @@
   </div>
   <a id="Gubb_UiPilot_GubbTestWindowInfo_Handle_" data-uid="Gubb.UiPilot.GubbTestWindowInfo.Handle*"></a>
   <h4 id="Gubb_UiPilot_GubbTestWindowInfo_Handle" data-uid="Gubb.UiPilot.GubbTestWindowInfo.Handle">Handle</h4>
-  <div class="markdown level1 summary"><p>The Win32 HWND, or zero for a Wayland window. For WSLg, the projected HWND is reported separately by <a class="xref" href="Gubb.UiPilot.GubbTestWslgReceipt.html#Gubb_UiPilot_GubbTestWslgReceipt_ProjectedWindowHandle">ProjectedWindowHandle</a>.</p>
+  <div class="markdown level1 summary"><p>The Win32 HWND, or zero for a Wayland window.</p>
 </div>
   <div class="markdown level1 conceptual"></div>
   <h5 class="declaration">Declaration</h5>
@@ -370,7 +370,7 @@
   </div>
   <a id="Gubb_UiPilot_GubbTestWindowInfo_KeyboardLayout_" data-uid="Gubb.UiPilot.GubbTestWindowInfo.KeyboardLayout*"></a>
   <h4 id="Gubb_UiPilot_GubbTestWindowInfo_KeyboardLayout" data-uid="Gubb.UiPilot.GubbTestWindowInfo.KeyboardLayout">KeyboardLayout</h4>
-  <div class="markdown level1 summary"><p>Keyboard layout reported by the Windows desktop for the native or projected window.</p>
+  <div class="markdown level1 summary"><p>Keyboard layout reported by Windows, or <code>unavailable</code> on Linux.</p>
 </div>
   <div class="markdown level1 conceptual"></div>
   <h5 class="declaration">Declaration</h5>
