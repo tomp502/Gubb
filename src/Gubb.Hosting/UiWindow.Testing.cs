@@ -269,6 +269,15 @@ public sealed partial class UiWindow
         if (request.CalendarDateProtocol is not null)
             return GubbTestHost.Connection.ObserveCalendarDate(this, window, found, request,
                 coordinator, viewport, resolvedDialogControl is not null, wayland);
+        if (request.ControlStateProtocol is not null)
+        {
+            if (resolvedDialogControl is not null)
+                return new TestingObservation("invalid", window,
+                    Detail: "Control-state observation supports ordinary window controls, not scoped dialogs.")
+                { ControlStateProtocol = TestingProtocol.ControlStateProtocolName, Wayland = wayland };
+            return GubbTestHost.Connection.ObserveControlState(this, window, found, request,
+                coordinator, viewport, facts, surfaceVisible, inputBlocked, wayland);
+        }
         bool requestingTextState = request.TextStateProtocol is not null;
         bool requestingTabState = request.TabStateProtocol is not null;
         bool requestingHighlighting = request.TextEditorHighlightingProtocol is not null;
@@ -352,20 +361,7 @@ public sealed partial class UiWindow
         Control? resolvedDialogControl, string? resolvedDialogPartIdentity, bool? resolvedDialogPartSelected,
         bool allowPickerOverwritePromptAction)
     {
-        TestingRequest baseRequest = request with
-        {
-            Win32HeaderPointerRouteTraceProtocol = null,
-            Win32HeaderPointerRouteTraceAction = null
-        };
-        bool validEnvelope = request.Win32HeaderPointerRouteTraceProtocol == TestingProtocol.Win32HeaderPointerRouteTraceProtocolName &&
-            request.Id is { Length: > 0 } && request.Win32HeaderPointerRouteTraceAction switch
-            {
-                "arm" => request.X is null && request.Y is null && baseRequest == new TestingRequest(request.Id),
-                "read" => request.X is double x && request.Y is double y && double.IsFinite(x) && double.IsFinite(y) &&
-                    baseRequest == new TestingRequest(request.Id, x, y),
-                _ => false
-            };
-        if (!validEnvelope)
+        if (!GubbTestHost.TryGetHeaderPointerTraceBaseRequest(request, out TestingRequest baseRequest))
             return new TestingObservation("invalid", Detail: "The Win32 header pointer route trace request is invalid.");
         if (_native is not IUiTestingWin32HeaderPointerRouteTraceWindow traceWindow)
             return new TestingObservation("unsupported", Detail: "The native window does not expose the Win32 testing route trace.")
@@ -388,11 +384,7 @@ public sealed partial class UiWindow
         }
         else observation = ObserveForTesting(windowId, baseRequest, token, resolvedDialogControl,
             resolvedDialogPartIdentity, resolvedDialogPartSelected, allowPickerOverwritePromptAction);
-        return observation with
-        {
-            Win32HeaderPointerRouteTraceProtocol = TestingProtocol.Win32HeaderPointerRouteTraceProtocolName,
-            Win32HeaderPointerRouteTrace = traceWindow.ReadTestingHeaderPointerRouteTrace()
-        };
+        return GubbTestHost.CompleteHeaderPointerTraceReply(observation, traceWindow.ReadTestingHeaderPointerRouteTrace());
     }
 
     private static string? SupportedMenuProtocol(string? protocol) => protocol is TestingProtocol.MenuV1 or TestingProtocol.MenuV2
@@ -415,10 +407,9 @@ public sealed partial class UiWindow
             _toolTipAttempt is not null || _toolTipOverlay is not null || !coordinator.HasInputOwner ||
             !facts.HostAlive || !facts.Active || !facts.KeyboardFocused || !facts.NativeInputBlocked ||
             _native?.Target.Kind != UiNativeTargetKind.Win32 ||
-            editor.AttachmentVersion != target.ElementAttachment ||
-            coordinator.ContentRevision != target.ContentRevision || _interactionGeometryRevision != target.LayoutRevision ||
             !coordinator.TryGetEditorScrollGesture(editor, out long gestureId, out ScrollBarOrientation orientation,
-                out bool dragging) || gestureId != target.GestureId || orientation.ToString() != target.Orientation || !dragging)
+                out bool dragging) || !GubbTestHost.MatchesEditorScrollTarget(target, editor.AttachmentVersion,
+                coordinator.ContentRevision, _interactionGeometryRevision, gestureId, orientation.ToString(), dragging))
             return false;
         return true;
     }
@@ -433,9 +424,8 @@ public sealed partial class UiWindow
             _dragDrop?.HasInputOperation == true || _toolTipAttempt is not null || _toolTipOverlay is not null ||
             !coordinator.TryGetTextEditorSelectionGesture(editor, target.GestureGeneration, out _) || !facts.HostAlive || !facts.Active ||
             !facts.KeyboardFocused || !facts.NativeInputBlocked || _native?.Target.Kind != UiNativeTargetKind.Win32 ||
-            GubbTestHost.TestingIdentity(editor) != target.ElementIdentity || editor.AttachmentVersion != target.ElementAttachment ||
-            coordinator.ContentRevision != target.ContentRevision ||
-            _interactionGeometryRevision != target.LayoutRevision)
+            !GubbTestHost.MatchesEditorSelectionTarget(target, GubbTestHost.TestingIdentity(editor),
+                editor.AttachmentVersion, coordinator.ContentRevision, _interactionGeometryRevision))
             return false;
         return true;
     }
@@ -540,23 +530,19 @@ public sealed partial class UiWindow
     {
         if (window.Host != "Win32" || window.Frame != "Gubb-drawn" || native.Target.Kind != UiNativeTargetKind.Win32 ||
             geometry.Frame is not { } frame)
-            return new TestingObservation("unsupported", window,
-                Detail: "Exact caption button checks require the ordinary Win32 Gubb-drawn frame.")
-            { Win32CaptionButtonProtocol = TestingProtocol.Win32CaptionButtonProtocolName, Wayland = wayland };
+            return GubbTestHost.CaptionObservation(window, "unsupported",
+                "Exact caption button checks require the ordinary Win32 Gubb-drawn frame.", wayland);
         if (frame.CaptionLayout != EffectiveCaptionLayout)
-            return new TestingObservation("stale", window,
-                Detail: "The presented caption layout is stale after a frame style change.")
-            { Win32CaptionButtonProtocol = TestingProtocol.Win32CaptionButtonProtocolName, Wayland = wayland };
+            return GubbTestHost.CaptionObservation(window, "stale",
+                "The presented caption layout is stale after a frame style change.", wayland);
         if (!UiFrameChromeLayout.IsButtonPresent(button, frame.CaptionPolicy))
-            return new TestingObservation("unsupported", window,
-                Detail: "The requested caption button is not present under the current caption policy.")
-            { Win32CaptionButtonProtocol = TestingProtocol.Win32CaptionButtonProtocolName, Wayland = wayland };
+            return GubbTestHost.CaptionObservation(window, "unsupported",
+                "The requested caption button is not present under the current caption policy.", wayland);
         if (_state != UiWindowState.Open || !surfaceVisible || inputBlocked || !facts.HostAlive || !facts.Active ||
             facts.NativeGestureActive || facts.NativeInputBlocked || coordinator.HasInputOwner || _checkingClose ||
             _interactionsStopped || _nativeClosing is not null)
-            return new TestingObservation("blocked", window,
-                Detail: "The exact ordinary Gubb-drawn window is not active and clear of input or close operations.")
-            { Win32CaptionButtonProtocol = TestingProtocol.Win32CaptionButtonProtocolName, Wayland = wayland };
+            return GubbTestHost.CaptionObservation(window, "blocked",
+                "The exact ordinary Gubb-drawn window is not active and clear of input or close operations.", wayland);
 
         double surfaceWidth = geometry.PixelWidth / geometry.Public.Scale;
         double surfaceHeight = geometry.PixelHeight / geometry.Public.Scale;
@@ -568,9 +554,8 @@ public sealed partial class UiWindow
             !double.IsFinite(buttonBounds.X) || !double.IsFinite(buttonBounds.Y) ||
             !double.IsFinite(buttonBounds.Width) || !double.IsFinite(buttonBounds.Height) ||
             buttonBounds.Width <= 0 || buttonBounds.Height <= 0)
-            return new TestingObservation("not-ready", window,
-                Detail: "The committed caption button geometry is not positive and finite.")
-            { Win32CaptionButtonProtocol = TestingProtocol.Win32CaptionButtonProtocolName, Wayland = wayland };
+            return GubbTestHost.CaptionObservation(window, "not-ready",
+                "The committed caption button geometry is not positive and finite.", wayland);
 
         int expectedHitCode = button switch { 1 => 8, 2 => 9, 3 => 20, _ => 0 };
         var state = new TestingWin32CaptionButtonState(button, expectedHitCode, (int)treatment,
@@ -580,12 +565,7 @@ public sealed partial class UiWindow
         {
             CaptionThemeSwitchProofArmed = _testingHost is not null && _testingCaptionButtonPressed is not null
         };
-        return new TestingObservation("ok", window)
-        {
-            Win32CaptionButton = state,
-            Win32CaptionButtonProtocol = TestingProtocol.Win32CaptionButtonProtocolName,
-            Wayland = wayland
-        };
+        return GubbTestHost.CaptionObservation(window, "ok", null, wayland, state);
     }
 
 }

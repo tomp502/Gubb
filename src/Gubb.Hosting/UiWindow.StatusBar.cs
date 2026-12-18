@@ -21,7 +21,6 @@ public sealed partial class UiWindow
     {
         VerifyOpen();
         using var operation = EnterOperation();
-        VerifyOpen();
         if (!Enum.IsDefined(edge)) throw new ArgumentOutOfRangeException(nameof(edge));
         if (thickness is double size && (!double.IsFinite(size) || size <= 0))
             throw new ArgumentOutOfRangeException(nameof(thickness), "Status bar thickness must be finite and positive.");

@@ -626,7 +626,7 @@ public sealed partial class UiWindow
         private CancellationTokenSource? _expiry;
 
         private ToolTipOverlaySession(ToolTipRegistration registration, ControlCoordinator mainCoordinator,
-            UiRoot root, ControlCoordinator coordinator, LogicalBounds placement,
+            UiRoot root, ControlCoordinator coordinator,
             long generation, long geometryRevision, LogicalBounds targetBounds, LogicalBounds targetClip,
             StyleSheet[] ownerThemes, StyleSheet[] ownerAuthorSheets, Label label, double pointerX, double pointerY)
         {
@@ -636,7 +636,6 @@ public sealed partial class UiWindow
             AttachmentVersion = Target.AttachmentVersion;
             _root = root;
             _coordinator = coordinator;
-            Placement = placement;
             PointerX = pointerX;
             PointerY = pointerY;
             Generation = generation;
@@ -654,7 +653,6 @@ public sealed partial class UiWindow
         internal long AttachmentVersion { get; }
         internal long Generation { get; }
         internal long GeometryRevision { get; }
-        internal LogicalBounds Placement { get; }
         internal double PointerX { get; private set; }
         internal double PointerY { get; private set; }
         internal LogicalBounds TargetBounds { get; }
@@ -798,7 +796,7 @@ public sealed partial class UiWindow
                     finalPlacement.Y < content.Y || finalPlacement.Bottom > content.Bottom) return null;
                 placement = finalPlacement;
                 var session = new ToolTipOverlaySession(registration, mainCoordinator, root, coordinator,
-                    finalPlacement, generation, geometryRevision, targetBounds, targetClip, ownerThemes, ownerAuthorSheets, label,
+                    generation, geometryRevision, targetBounds, targetClip, ownerThemes, ownerAuthorSheets, label,
                     pointerX, pointerY);
                 transferred = true;
                 return session;

@@ -351,6 +351,9 @@ public sealed class StatusBarTransitionClockTests
         fixture.Window.ObserveToolTipPointerLeave();
         Assert.That(attemptField.GetValue(fixture.Window), Is.Null,
             "Leaving before the delay completes retires the pending attempt.");
+        fixture.Window.ObserveToolTipPointerMove(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
+        Assert.That(attemptField.GetValue(fixture.Window), Is.Not.Null,
+            "Returning to the same registered control after leaving rearms its tooltip delay.");
         MethodInfo complete = typeof(UiWindow).GetMethod("CompleteToolTipDelay", BindingFlags.Instance | BindingFlags.NonPublic)!;
         complete.Invoke(fixture.Window, [generation]);
         Assert.That(CaptureVisibleToolTip(fixture.Window), Is.False,
@@ -3597,10 +3600,11 @@ public sealed class StatusBarTransitionClockTests
         public IReadOnlyList<string> GetSupportedTextEditorFontFamilies() =>
             Array.AsReadOnly((supportedFontFamilies ?? Array.Empty<string>()).ToArray());
         public bool TryPrepareTextEditorFontFamily(string singleFamilyRequest, double fontSize, FontWeight weight,
-            bool needsBold, out string? error)
+            bool needsBold, out string? canonicalFamily, out string? error)
         {
-            if (prepareEditorFontFamily is null) { error = "No test font was configured."; return false; }
+            if (prepareEditorFontFamily is null) { canonicalFamily = null; error = "No test font was configured."; return false; }
             var result = prepareEditorFontFamily(singleFamilyRequest, fontSize, weight, needsBold);
+            canonicalFamily = result.Success ? supportedFontFamilies?.FirstOrDefault(name => name.Equals(singleFamilyRequest, StringComparison.OrdinalIgnoreCase)) : null;
             error = result.Error;
             return result.Success;
         }

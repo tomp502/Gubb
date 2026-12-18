@@ -129,8 +129,8 @@ internal sealed class GdiRenderSession : IUiRenderSession, IUiDirectRenderSessio
     public TextEditorGeometryPreparer? PrepareEditor => PrepareEditorText;
     public IReadOnlyList<string> GetSupportedTextEditorFontFamilies() => _textProvider.GetSupportedTextEditorFontFamilies();
     public bool TryPrepareTextEditorFontFamily(string singleFamilyRequest, double fontSize, FontWeight weight,
-        bool needsBold, out string? error) =>
-        _textProvider.TryPrepareTextEditorFontFamily(singleFamilyRequest, fontSize, weight, needsBold, out error);
+        bool needsBold, out string? canonicalFamily, out string? error) =>
+        _textProvider.TryPrepareTextEditorFontFamily(singleFamilyRequest, fontSize, weight, needsBold, out canonicalFamily, out error);
     public TextBoxGeometryPreparer? PrepareTextBox => PrepareTextBoxText;
     public TextContentMeasurer? MeasureText => MeasurePlainText;
     public InlineTextMaxContentMeasurer? MeasureInlineMaxContent => MeasureInlineMaxContentText;

@@ -270,6 +270,50 @@ public static partial class GubbTestHost
         };
     }
 
+    internal static bool TryGetHeaderPointerTraceBaseRequest(TestingRequest request, out TestingRequest baseRequest)
+    {
+        baseRequest = request with
+        {
+            Win32HeaderPointerRouteTraceProtocol = null,
+            Win32HeaderPointerRouteTraceAction = null
+        };
+        return request.Win32HeaderPointerRouteTraceProtocol == TestingProtocol.Win32HeaderPointerRouteTraceProtocolName &&
+            request.Id is { Length: > 0 } && request.Win32HeaderPointerRouteTraceAction switch
+            {
+                "arm" => request.X is null && request.Y is null && baseRequest == new TestingRequest(request.Id),
+                "read" => request.X is double x && request.Y is double y && double.IsFinite(x) && double.IsFinite(y) &&
+                    baseRequest == new TestingRequest(request.Id, x, y),
+                _ => false
+            };
+    }
+
+    internal static TestingObservation CompleteHeaderPointerTraceReply(TestingObservation observation,
+        TestingWin32HeaderPointerRouteTrace trace) => observation with
+        {
+            Win32HeaderPointerRouteTraceProtocol = TestingProtocol.Win32HeaderPointerRouteTraceProtocolName,
+            Win32HeaderPointerRouteTrace = trace
+        };
+
+    internal static TestingObservation CaptionObservation(TestingWindow window, string status,
+        string? detail, TestingWaylandObservation? wayland, TestingWin32CaptionButtonState? caption = null) =>
+        new(status, window, Detail: detail)
+        {
+            Win32CaptionButton = caption,
+            Win32CaptionButtonProtocol = TestingProtocol.Win32CaptionButtonProtocolName,
+            Wayland = wayland
+        };
+
+    internal static bool MatchesEditorScrollTarget(TestingTextEditorScrollContinuation target,
+        long attachment, long contentRevision, long layoutRevision, long gestureId, string orientation, bool dragging) =>
+        attachment == target.ElementAttachment && contentRevision == target.ContentRevision &&
+        layoutRevision == target.LayoutRevision && gestureId == target.GestureId &&
+        orientation == target.Orientation && dragging;
+
+    internal static bool MatchesEditorSelectionTarget(TestingTextEditorSelectionContinuation target,
+        long identity, long attachment, long contentRevision, long layoutRevision) =>
+        identity == target.ElementIdentity && attachment == target.ElementAttachment &&
+        contentRevision == target.ContentRevision && layoutRevision == target.LayoutRevision;
+
     /// <summary>Connects the given open window when the test runner supplied a pipe, session and secret.</summary>
     /// <returns>A disposable connection, or null when the test environment is absent.</returns>
     public static IDisposable? ConnectIfRequested(UiWindow window)
@@ -1720,7 +1764,7 @@ public static partial class GubbTestHost
         }
 
         internal static TestingObservation ObserveControlState(UiWindow owner, TestingWindow window,
-            TestingElement observedElement, UiElement found, TestingRequest request, ControlCoordinator coordinator,
+            UiElement found, TestingRequest request, ControlCoordinator coordinator,
             LogicalBounds viewport, UiNativeInputFacts facts, bool surfaceVisible, bool inputBlocked,
             TestingWaylandObservation? wayland)
         {
@@ -1778,8 +1822,7 @@ public static partial class GubbTestHost
             }
 
 
-            return new TestingObservation("unsupported", window, observedElement, Detail: "Control-state observation is unsupported.")
-            { ControlStateProtocol = TestingProtocol.ControlStateProtocolName, Wayland = wayland };
+            throw new InvalidOperationException("Control-state observation requires its protocol.");
         }
 
         internal static TestingObservation DispatchTypedObservation(UiWindow owner, TestingWindow window,
@@ -1789,15 +1832,6 @@ public static partial class GubbTestHost
             TestingTextEditorInputFocusState? inputFocus, IUiTestingKeyboardFactsWindow? keyboardFacts,
             TestingWaylandObservation? wayland)
         {
-            if (request.ControlStateProtocol is not null)
-            {
-                if (scopedDialog)
-                    return new TestingObservation("invalid", window,
-                        Detail: "Control-state observation supports ordinary window controls, not scoped dialogs.")
-                    { ControlStateProtocol = TestingProtocol.ControlStateProtocolName, Wayland = wayland };
-                return ObserveControlState(owner, window, observedElement, found, request,
-                    coordinator, viewport, facts, surfaceVisible, inputBlocked, wayland);
-            }
             if (request.TabActionProtocol is not null)
                 return GubbTestHost.ObserveTestingTabAction(window, observedElement, found, request, coordinator, viewport,
                     facts, surfaceVisible, inputBlocked, wayland);

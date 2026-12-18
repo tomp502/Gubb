@@ -206,12 +206,13 @@ internal sealed unsafe class VulkanRenderSession : IUiRenderSession, IUiDirectRe
     public TextEditorGeometryPreparer PrepareEditor => _text.PrepareEditor;
     public IReadOnlyList<string> GetSupportedTextEditorFontFamilies() => _text.TextProvider.GetSupportedTextEditorFontFamilies();
     public bool TryPrepareTextEditorFontFamily(string singleFamilyRequest, double fontSize, FontWeight weight,
-        bool needsBold, out string? error)
+        bool needsBold, out string? canonicalFamily, out string? error)
     {
         IReadOnlyList<string> supported = _text.TextProvider.GetSupportedTextEditorFontFamilies();
         string? canonical = supported.FirstOrDefault(family => family.Equals(singleFamilyRequest, StringComparison.OrdinalIgnoreCase));
         if (canonical is null)
         {
+            canonicalFamily = null;
             error = $"The Vulkan renderer does not report '{singleFamilyRequest}' as an available text family.";
             return false;
         }
@@ -219,16 +220,19 @@ internal sealed unsafe class VulkanRenderSession : IUiRenderSession, IUiDirectRe
         {
             IReadOnlyList<(int Start, int Length)>? boldRuns = needsBold ? [(0, 1)] : null;
             _text.PrepareEditor(" ", fontSize, 0, false, weight, boldRuns, $"\"{canonical}\"");
+            canonicalFamily = canonical;
             error = null;
             return true;
         }
         catch (NotSupportedException refusal)
         {
+            canonicalFamily = null;
             error = refusal.Message;
             return false;
         }
         catch (FileNotFoundException refusal)
         {
+            canonicalFamily = null;
             error = refusal.Message;
             return false;
         }

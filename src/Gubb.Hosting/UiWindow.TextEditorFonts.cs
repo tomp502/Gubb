@@ -29,14 +29,6 @@ public sealed partial class UiWindow
         using var operation = EnterOperation();
         ControlCoordinator coordinator = _coordinator!;
         IUiRenderSession session = _renderSession ?? throw new InvalidOperationException("The window has no active text renderer.");
-        string? canonical = session.GetSupportedTextEditorFontFamilies()
-            .FirstOrDefault(name => name.Equals(family, StringComparison.OrdinalIgnoreCase));
-        if (canonical is null)
-        {
-            error = $"The current renderer does not report '{family}' as an available TextEditor font family.";
-            return false;
-        }
-
         coordinator.EnsureCurrentForOwner();
         if (_state != UiWindowState.Open || !ReferenceEquals(_coordinator, coordinator) ||
             !ReferenceEquals(_renderSession, session) || !IsCurrentEditor(editor, coordinator))
@@ -46,7 +38,8 @@ public sealed partial class UiWindow
         }
 
         bool needsBold = editor.HasStyledBoldRuns;
-        if (!session.TryPrepareTextEditorFontFamily(canonical, editor.FontSize, editor.FontWeight, needsBold, out error))
+        if (!session.TryPrepareTextEditorFontFamily(family, editor.FontSize, editor.FontWeight, needsBold,
+            out string? canonical, out error))
             return false;
 
         if (_state != UiWindowState.Open || !ReferenceEquals(_coordinator, coordinator) ||
@@ -57,7 +50,7 @@ public sealed partial class UiWindow
         }
 
         // Quote the single canonical name so punctuation is not interpreted as a family-list fallback.
-        editor.LocalStyle.Set(StyleProperties.FontFamily, $"\"{canonical}\"");
+        editor.LocalStyle.Set(StyleProperties.FontFamily, $"\"{canonical!}\"");
         error = null;
         return true;
     }

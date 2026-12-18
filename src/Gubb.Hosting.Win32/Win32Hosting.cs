@@ -1699,7 +1699,7 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                             bool bandHandled = ordinary.RouteOrdinaryPointerMove(p.X, p.Y,
                                 out bool bandPromptHandled, out bool bandMenuHandled);
                             if (bandPromptHandled) { route = "status-band-prompt-move"; return 0; }
-                            ordinary.RetireToolTipForInput();
+                            ordinary.ObserveToolTipPointerLeave();
                             if (!bandHandled)
                             {
                                 route = "status-band-coordinator-pointer-left";

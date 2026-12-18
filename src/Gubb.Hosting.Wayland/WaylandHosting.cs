@@ -1368,7 +1368,7 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
         {
             ordinary.MiddleClickPointerMoved(ContentX, ContentY);
             pointerContent = false;
-            ordinary.RetireToolTipForInput();
+            ordinary.ObserveToolTipPointerLeave();
             return;
         }
         if (!contentGesture && ordinary?.IsStatusBarBandPoint(ContentX, ContentY) == true)

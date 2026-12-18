@@ -2221,7 +2221,7 @@ public sealed partial class UiWindow : IDisposable
     private UiWindowState _state;
     private UiGeometrySnapshot? _geometry;
     private int _operationDepth;
-    private bool _cleanupPending, _finishApprovedClose, _checkingClose, _closeIntent, _closingNotificationRaised, _raisingClosing, _retiring;
+    private bool _finishApprovedClose, _checkingClose, _closeIntent, _closingNotificationRaised, _raisingClosing, _retiring;
     private UiForm? _formOwner;
     private bool _formRetirementInvoked;
     private bool _openingForm;
@@ -2262,9 +2262,6 @@ public sealed partial class UiWindow : IDisposable
             if (!_ownedWindows.Contains(child) || child.State != UiWindowState.Open || !ReferenceEquals(child.Owner, this) ||
                 !child.IsOwnerModalChild || !child.Content.Root.ThemeStyleSheetsInheritOwner) continue;
             using var operation = child.EnterNativeOperation();
-            if (_state != UiWindowState.Open || _context.IsRetained || _context.FormOpeningCancelled ||
-                !_ownedWindows.Contains(child) || child.State != UiWindowState.Open || !child.IsOwnerModalChild ||
-                !child.Content.Root.ThemeStyleSheetsInheritOwner) continue;
             child.Content.Root.SetOwnerInheritedThemeStyleSheets(Content.Root.ThemeStyleSheets);
             child.UpdateThemeAppearance();
         }
@@ -2403,7 +2400,6 @@ public sealed partial class UiWindow : IDisposable
         ArgumentNullException.ThrowIfNull(form);
         VerifyOpen();
         using var operation = EnterOperation();
-        VerifyOpen();
         return form.OpenSecondary(this);
     }
     internal void ValidateForFormOpen(UiContext context)
@@ -3074,12 +3070,9 @@ public sealed partial class UiWindow : IDisposable
             _interactionGeometryRevision++;
         }
         bool scaleChanged = geometry is { } nextGeometry && previousGeometry?.Public.Scale != nextGeometry.Public.Scale;
-        double previousTopInset = previousGeometry?.StatusBarTopInset ?? 0;
-        double nextTopInset = geometry?.StatusBarTopInset ?? 0;
-        bool topInsetChanged = previousGeometry is not null && previousTopInset != nextTopInset;
-        double previousLeftInset = previousGeometry?.StatusBarLeftInset ?? 0;
-        double nextLeftInset = geometry?.StatusBarLeftInset ?? 0;
-        bool leftInsetChanged = previousGeometry is not null && previousLeftInset != nextLeftInset;
+        bool insetChanged = previousGeometry is not null &&
+            (previousGeometry.StatusBarTopInset != (geometry?.StatusBarTopInset ?? 0) ||
+             previousGeometry.StatusBarLeftInset != (geometry?.StatusBarLeftInset ?? 0));
         bool statusBarChanged = previousGeometry is not null &&
             (previousGeometry.StatusBarHeight != (geometry?.StatusBarHeight ?? 0) ||
              previousGeometry.StatusBarWidth != (geometry?.StatusBarWidth ?? 0) ||
@@ -3095,7 +3088,7 @@ public sealed partial class UiWindow : IDisposable
             previousGeometry?.ContentOffsetX != geometry?.ContentOffsetX ||
             previousGeometry?.ContentOffsetY != geometry?.ContentOffsetY;
         _geometry = geometry;
-        if (topInsetChanged || leftInsetChanged || statusBarChanged)
+        if (insetChanged || statusBarChanged)
         {
             try { _coordinator?.CancelHostedPointerInput(); }
             catch (Exception error) { _context.CaptureFailure(error); }
@@ -3236,7 +3229,6 @@ public sealed partial class UiWindow : IDisposable
         StopInteractions();
         _coordinator?.CancelTransitions();
         _native?.SetContinuousRendering(false);
-        _cleanupPending = true;
     }
     internal void RaiseClosing()
     {
@@ -3250,12 +3242,11 @@ public sealed partial class UiWindow : IDisposable
     {
         if (_state != UiWindowState.Closing) return;
         _finishApprovedClose = true;
-        _cleanupPending = true;
         TryCleanupAfterChildrenRetire();
     }
     internal void TryCleanupAfterChildrenRetire()
     {
-        if (_operationDepth == 0 && _cleanupPending && _finishApprovedClose && _closingNotificationRaised && _ownedWindows.Count == 0)
+        if (_operationDepth == 0 && _finishApprovedClose && _closingNotificationRaised && _ownedWindows.Count == 0)
             Cleanup();
     }
     private void Cleanup()
@@ -3264,7 +3255,6 @@ public sealed partial class UiWindow : IDisposable
         PromptOwnerRetiring();
         StopActiveFrameCapture();
         _retiring = true;
-        _cleanupPending = false;
         Exception? failure = null;
         IUiNativeWindow? native = _native;
         UiRetirementResult retirement;
@@ -3282,27 +3272,7 @@ public sealed partial class UiWindow : IDisposable
         }
         if (_context.IsRetained) return;
         failure = retirement.Error;
-        RetireStatusBarBand(ref failure);
-        DisposeInteractions(ref failure);
-        try { DisposePromptContent(); } catch (Exception error) { failure = Combine(failure, error); }
-        _coordinator?.CancelTransitions();
-        try { _coordinator?.Dispose(); } catch (Exception error) { failure = Combine(failure, error); }
-        if (_context.IsRetained) return;
-        if (Content.Root.OwnerThreadId.HasValue)
-            try { Content.Root.Detach(); } catch (Exception error) { failure = Combine(failure, error); }
-        if (_context.IsRetained) return;
-        if (Content.Root.OwnerThreadId.HasValue)
-        {
-            _context.RetainUntilProcessExit(this, failure ?? new InvalidOperationException("Window content remained attached during retirement."));
-            return;
-        }
-        if (!Content.Root.OwnerThreadId.HasValue)
-        {
-            _coordinator = null;
-            if (_rootRegistered) { PreviewRootRegistry.Unregister(Content.Root, _rendering); _rootRegistered = false; }
-            try { _renderSession?.Dispose(); } catch (Exception error) { failure = Combine(failure, error); }
-            finally { _renderSession = null; }
-        }
+        if (!RetireContentAfterRenderer(ref failure, "Window content remained attached during retirement.")) return;
         _binding.ReleaseReservation();
         RetireForm(ref failure);
         if (_context.IsRetained) return;
@@ -3347,22 +3317,8 @@ public sealed partial class UiWindow : IDisposable
         StopInteractions();
         if (_context.IsRetained || _retiring) return;
         _coordinator?.CancelTransitions();
-        if (_state == UiWindowState.Closed && _coordinator is null && _renderSession is null && _native is null)
-        {
-            Exception? retirementFailure = null;
-            RetireStatusBarBand(ref retirementFailure);
-            if (_rootRegistered) { PreviewRootRegistry.Unregister(Content.Root, _rendering); _rootRegistered = false; }
-            _binding.ReleaseReservation();
-            try { _fileBrowserIcons?.WindowClosed(); }
-            catch (Exception error) { retirementFailure = Combine(retirementFailure, error); }
-            RetireForm(ref retirementFailure);
-            _abortOpenCleanupComplete = true;
-            if (retirementFailure is not null) ExceptionDispatchInfo.Capture(retirementFailure).Throw();
-            return;
-        }
         _retiring = true;
         using var operation = EnterOperation();
-        if (_state == UiWindowState.Open) _state = UiWindowState.Closing;
         CancelPendingClipboardRead();
         _posts?.Stop();
         if (_binding is IUiCanvasContentBinding canvasBinding) canvasBinding.SealWake();
@@ -3375,28 +3331,7 @@ public sealed partial class UiWindow : IDisposable
         }
         if (_context.IsRetained) return;
         failure = retirement.Error;
-        RetireStatusBarBand(ref failure);
-        DisposeInteractions(ref failure);
-        try { DisposePromptContent(); } catch (Exception error) { failure = Combine(failure, error); }
-        _coordinator?.CancelTransitions();
-        try { _coordinator?.Dispose(); } catch (Exception error) { failure = Combine(failure, error); }
-        if (_context.IsRetained) return;
-        if (Content.Root.OwnerThreadId.HasValue)
-            try { Content.Root.Detach(); } catch (Exception error) { failure = Combine(failure, error); }
-        if (_context.IsRetained) return;
-        if (!Content.Root.OwnerThreadId.HasValue)
-        {
-            _coordinator = null;
-            if (_rootRegistered) { PreviewRootRegistry.Unregister(Content.Root, _rendering); _rootRegistered = false; }
-            try { _renderSession?.Dispose(); } catch (Exception error) { failure = Combine(failure, error); }
-            _renderSession = null;
-        }
-        if (Content.Root.OwnerThreadId.HasValue)
-        {
-            _context.RetainUntilProcessExit(this, failure ?? new InvalidOperationException("Window content remained attached during failed-open cleanup."));
-            return;
-        }
-        if (_rootRegistered) { PreviewRootRegistry.Unregister(Content.Root, _rendering); _rootRegistered = false; }
+        if (!RetireContentAfterRenderer(ref failure, "Window content remained attached during failed-open cleanup.")) return;
         _binding.ReleaseReservation();
         RetireForm(ref failure);
         if (_context.IsRetained) return;
@@ -3408,6 +3343,28 @@ public sealed partial class UiWindow : IDisposable
         _native = null;
         if (!nativeDestroyFailed) _abortOpenCleanupComplete = true;
         if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
+    }
+    private bool RetireContentAfterRenderer(ref Exception? failure, string attachedRootMessage)
+    {
+        RetireStatusBarBand(ref failure);
+        DisposeInteractions(ref failure);
+        try { DisposePromptContent(); } catch (Exception error) { failure = Combine(failure, error); }
+        _coordinator?.CancelTransitions();
+        try { _coordinator?.Dispose(); } catch (Exception error) { failure = Combine(failure, error); }
+        if (_context.IsRetained) return false;
+        if (Content.Root.OwnerThreadId.HasValue)
+            try { Content.Root.Detach(); } catch (Exception error) { failure = Combine(failure, error); }
+        if (_context.IsRetained) return false;
+        if (Content.Root.OwnerThreadId.HasValue)
+        {
+            _context.RetainUntilProcessExit(this, failure ?? new InvalidOperationException(attachedRootMessage));
+            return false;
+        }
+        _coordinator = null;
+        if (_rootRegistered) { PreviewRootRegistry.Unregister(Content.Root, _rendering); _rootRegistered = false; }
+        try { _renderSession?.Dispose(); } catch (Exception error) { failure = Combine(failure, error); }
+        finally { _renderSession = null; }
+        return !_context.IsRetained;
     }
     private void Changed()
     {
@@ -3741,8 +3698,9 @@ internal interface IUiRenderSession : IDisposable
     TextEditorGeometryPreparer? PrepareEditor { get; }
     IReadOnlyList<string> GetSupportedTextEditorFontFamilies() => Array.AsReadOnly(Array.Empty<string>());
     bool TryPrepareTextEditorFontFamily(string singleFamilyRequest, double fontSize, FontWeight weight,
-        bool needsBold, out string? error)
+        bool needsBold, out string? canonicalFamily, out string? error)
     {
+        canonicalFamily = null;
         error = "The current renderer does not provide a TextEditor font-family picker.";
         return false;
     }

@@ -116,10 +116,11 @@ internal sealed class GdiTextShapingProvider : ITextShapingProvider
     }
 
     internal bool TryPrepareTextEditorFontFamily(string family, double fontSize, FontWeight weight, bool needsBold,
-        out string? error)
+        out string? canonicalFamily, out string? error)
     {
         VerifyAccess();
         ArgumentNullException.ThrowIfNull(family);
+        canonicalFamily = null;
         error = null;
         double requestedSize26 = Math.Round(fontSize * 64d, MidpointRounding.AwayFromZero);
         if (!double.IsFinite(fontSize) || requestedSize26 < 1 || requestedSize26 > int.MaxValue)
@@ -152,6 +153,7 @@ internal sealed class GdiTextShapingProvider : ITextShapingProvider
                 int faceId = ResolveExactFaceId(canonical, required);
                 ShapeResolved(" ", size, faceId);
             }
+            canonicalFamily = canonical;
             return true;
         }
         catch (NotSupportedException refusal)
