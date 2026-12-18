@@ -14,10 +14,13 @@ public sealed partial class UiWindow
     private bool IsDatePickerInputBlocked => _datePickerSession?.IsModal == true ||
         _datePickerSession?.HasConsumedReleases == true || _retiredDatePickerSessions.Any(session => session.HasConsumedReleases);
 
-    private bool CompleteDatePickerActivation(DropDownOpenRequest request, IUiRenderSession renderSession)
+    private void CompleteDatePickerActivation(DropDownOpenRequest request, IUiRenderSession renderSession,
+        out bool requestAdopted)
     {
+        requestAdopted = false;
         DatePickerSession session = new(request, renderSession.PrepareText, renderSession.MeasureText,
             () => _native?.Invalidate());
+        requestAdopted = true;
         _datePickerSession = session;
         DropDownOpenResult result;
         try { result = session.TryOpen(CreateDatePickerOperationContext(session)); }
@@ -29,9 +32,8 @@ public sealed partial class UiWindow
         if (result != DropDownOpenResult.Opened)
         {
             AbandonDatePickerActivation(session);
-            return false;
+            return;
         }
-        return true;
     }
 
     private void AbandonDatePickerActivation(DatePickerSession session)

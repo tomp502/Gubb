@@ -16,7 +16,6 @@ public sealed partial class UiWindow
     private ToolTipOverlaySession? _retainedToolTipOverlay;
     private List<ToolTipOverlaySession>? _deferredToolTipOverlayDisposals;
     private int _toolTipOverlayCaptureDepth;
-    private CancellationTokenSource? _toolTipExpiryCancellation;
     private Control? _toolTipDismissedTarget;
     private Control? _toolTipObservedTarget;
     private double _toolTipPointerX, _toolTipPointerY;
@@ -50,8 +49,28 @@ public sealed partial class UiWindow
             _toolTipRegistrations.ContainsKey(target);
     }
 
-    internal UiNativeInputFacts ReadTestingNativeInputFacts() => _native?.ReadInputFacts() ?? default;
-    internal bool TestingSurfaceVisible => _native?.IsTestingSurfaceVisible == true;
+    internal bool HasCurrentDrawableToolTipForTesting(Control target, long geometryRevision,
+        double? requestedX, double? requestedY, out long generation)
+    {
+        VerifyOwnerThread();
+        generation = 0;
+        if (_toolTipOverlay is not { } overlay || !ReferenceEquals(overlay.Target, target) ||
+            overlay.AttachmentVersion != target.AttachmentVersion || geometryRevision != _interactionGeometryRevision ||
+            requestedX is double x && (x != _toolTipPointerX || requestedY != _toolTipPointerY) ||
+            !IsCurrentDrawableToolTipOverlay(overlay, overlay.Generation)) return false;
+        generation = overlay.Generation;
+        return true;
+    }
+
+    internal bool CanAdmitTestingToolTipTarget(Control target)
+    {
+        VerifyOwnerThread();
+        if (_native is not { } native || _coordinator is not { } coordinator ||
+            _testingHost is not { } connection || !IsTestingToolTipTargetRegistered(connection, target)) return false;
+        UiNativeInputFacts facts = native.ReadInputFacts();
+        return native.IsTestingSurfaceVisible && facts.HostAlive && facts.Active && facts.KeyboardFocused &&
+            !IsTestingInputBlocked(coordinator, facts);
+    }
 
     private static void ValidateToolTipText(string text)
     {
@@ -273,7 +292,7 @@ public sealed partial class UiWindow
         attempt.Cancellation.Dispose();
         UiPostHandle posts = _posts!;
         var expiry = new CancellationTokenSource();
-        _toolTipExpiryCancellation = expiry;
+        candidate.SetExpiry(expiry);
         _ = DelayToolTipExpiry(this, generation, posts, expiry.Token);
         _native?.Invalidate();
     }
@@ -290,11 +309,9 @@ public sealed partial class UiWindow
 
     private void ExpireToolTip(long generation)
     {
-        CancellationTokenSource? cancellation = _toolTipExpiryCancellation;
-        if (_toolTipGeneration == generation && _toolTipOverlay is not null)
+        if (_toolTipGeneration == generation && _toolTipOverlay is { } overlay && overlay.Generation == generation)
         {
-            _toolTipExpiryCancellation = null;
-            cancellation?.Dispose();
+            overlay.CancelExpiry();
             RetireToolTipAttempt(dismissCurrentTarget: true, diagnosticReason: "retired:expiry");
         }
     }
@@ -352,10 +369,7 @@ public sealed partial class UiWindow
         try { attempt?.Cancellation.Cancel(); }
         catch (ObjectDisposedException) { }
         attempt?.Cancellation.Dispose();
-        CancellationTokenSource? expiry = _toolTipExpiryCancellation;
-        _toolTipExpiryCancellation = null;
-        try { expiry?.Cancel(); } catch (ObjectDisposedException) { }
-        expiry?.Dispose();
+        overlay?.CancelExpiry();
         if (!_context.IsRetained && overlay is not null)
         {
             if (_toolTipOverlayCaptureDepth != 0) (_deferredToolTipOverlayDisposals ??= []).Add(overlay);
@@ -504,6 +518,7 @@ public sealed partial class UiWindow
             return false;
         }
         _toolTipOverlay = replacement;
+        replacement.SetExpiry(previous.TakeExpiry());
         if (_toolTipOverlayCaptureDepth != 0) (_deferredToolTipOverlayDisposals ??= []).Add(previous);
         else
         {
@@ -619,6 +634,7 @@ public sealed partial class UiWindow
         private readonly StyleSheet[] _ownerAuthorSheets;
         private readonly Label _label;
         private bool _disposed;
+        private CancellationTokenSource? _expiry;
 
         private ToolTipOverlaySession(ToolTipRegistration registration, ControlCoordinator mainCoordinator,
             UiRoot root, ControlCoordinator coordinator, LogicalBounds placement,
@@ -665,6 +681,20 @@ public sealed partial class UiWindow
                 ? $"#{fill.R:X2}{fill.G:X2}{fill.B:X2}"
                 : $"#{fill.R:X2}{fill.G:X2}{fill.B:X2}{fill.A:X2}";
             return new TestingToolTipAppearance(Generation, foregroundText, backgroundText);
+        }
+
+        internal void SetExpiry(CancellationTokenSource? expiry) => _expiry = expiry;
+        internal CancellationTokenSource? TakeExpiry()
+        {
+            CancellationTokenSource? expiry = _expiry;
+            _expiry = null;
+            return expiry;
+        }
+        internal void CancelExpiry()
+        {
+            CancellationTokenSource? expiry = TakeExpiry();
+            try { expiry?.Cancel(); } catch (ObjectDisposedException) { }
+            expiry?.Dispose();
         }
 
         internal bool HasStyles(IReadOnlyList<StyleSheet> ownerThemes, IReadOnlyList<StyleSheet> ownerAuthorSheets) =>
@@ -760,6 +790,7 @@ public sealed partial class UiWindow
         {
             if (_disposed) return;
             _disposed = true;
+            CancelExpiry();
             try { _coordinator.Dispose(); }
             finally { _root.Dispose(); }
         }

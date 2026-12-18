@@ -336,7 +336,7 @@ public sealed class ShippingBillingBindingAcceptanceTests
             Assert.That(window.IsPromptInputBlocked, Is.True);
             Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
 
-            TestingDialogPartLookup firstPart = window.ResolveTestingPromptAction("ok", "OK", null);
+            TestingDialogPartLookup firstPart = GubbTestHost.ResolvePromptActionForTesting(window, "ok", "OK", null);
             Assert.That(firstPart.Status, Is.EqualTo("ok"));
             Assert.That(window.TryInvoke((Button)firstPart.Control!), Is.True);
             Assert.That((firstCompletions, firstAction, buttonActions), Is.EqualTo((1, "ok", 0)));
@@ -344,7 +344,7 @@ public sealed class ShippingBillingBindingAcceptanceTests
             Assert.That(window.TryShowPrompt(nextPrompt, action => { nextCompletions++; nextAction = action; }),
                 Is.EqualTo(UiPromptStartResult.Started), "A fresh blocking prompt can open after the old content press retires.");
             Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
-            TestingDialogPartLookup nextPart = window.ResolveTestingPromptAction("ok", "OK", null);
+            TestingDialogPartLookup nextPart = GubbTestHost.ResolvePromptActionForTesting(window, "ok", "OK", null);
             Assert.That(nextPart.Status, Is.EqualTo("ok"));
             Assert.That(window.Content.Root.TryGetLayoutBounds((UiElement)nextPart.Control!, out LayoutBox nextActionBounds), Is.True);
             double outsideX = buttonBounds.BorderBox.X + 2;
@@ -1517,7 +1517,7 @@ public sealed class ShippingBillingBindingAcceptanceTests
                 Assert.That(popupWindow.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
                 OpenPopupBySpace(popupWindow, picker);
                 DatePickerSession original = CurrentDatePickerSession(popupWindow);
-                DropDownOpenRequest originalRequest = original.Request
+                DropDownOpenRequest originalRequest = CurrentDatePickerRequest(original)
                     ?? throw new InvalidOperationException("The open DatePicker session has no request.");
                 DateOnly? initial = picker.SelectedDate;
                 (double outsideX, double outsideY) = PopupOutsidePoint(original.Bounds, 640, 500);
@@ -1538,7 +1538,7 @@ public sealed class ShippingBillingBindingAcceptanceTests
                 Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true, false }));
                 Assert.That((bool)Field(originalRequest, "_disposed"), Is.True,
                     "Retiring the released popup disposes its exact open request.");
-                Assert.That(original.Request, Is.Null,
+                Assert.That(Field(original, "_request"), Is.Null,
                     "The retired session no longer retains the request it disposed.");
 
                 OpenPopupBySpace(popupWindow, picker);
@@ -1578,7 +1578,7 @@ public sealed class ShippingBillingBindingAcceptanceTests
                 Assert.That(popupWindow.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
                 OpenPopupBySpace(popupWindow, picker);
                 DatePickerSession original = CurrentDatePickerSession(popupWindow);
-                DropDownOpenRequest originalRequest = original.Request
+                DropDownOpenRequest originalRequest = CurrentDatePickerRequest(original)
                     ?? throw new InvalidOperationException("The open DatePicker session has no request.");
                 DateOnly initialDate = picker.SelectedDate!.Value;
 
@@ -1885,12 +1885,12 @@ public sealed class ShippingBillingBindingAcceptanceTests
                     Assert.That(args.NewDate, Is.EqualTo(new DateOnly(2026, 12, 11)));
                     OpenPopupBySpace(popupWindow, picker);
                     successor = CurrentDatePickerSession(popupWindow);
-                    successorRequest = successor.Request;
+                    successorRequest = CurrentDatePickerRequest(successor);
                 };
 
                 OpenPopupBySpace(popupWindow, picker);
                 DatePickerSession original = CurrentDatePickerSession(popupWindow);
-                DropDownOpenRequest originalRequest = original.Request
+                DropDownOpenRequest originalRequest = CurrentDatePickerRequest(original)
                     ?? throw new InvalidOperationException("The open DatePicker session has no request.");
                 picker.SelectedDate = new DateOnly(2026, 12, 11);
 
@@ -1903,7 +1903,7 @@ public sealed class ShippingBillingBindingAcceptanceTests
                 Assert.That(successor!.IsOpen, Is.True,
                     "Completion of the old session does not retire the callback-opened successor.");
                 Assert.That(CurrentDatePickerSession(popupWindow), Is.SameAs(successor));
-                Assert.That(successorRequest, Is.SameAs(successor.Request));
+                Assert.That(successorRequest, Is.SameAs(CurrentDatePickerRequest(successor)));
                 Assert.That(successorRequest, Is.Not.Null);
                 Assert.That((bool)Field(successorRequest!, "_disposed"), Is.False);
                 Assert.That(native.MenuPointerCaptureChanges, Is.Empty,
@@ -3244,7 +3244,7 @@ public sealed class ShippingBillingBindingAcceptanceTests
             Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted),
                 "The normal next paint publishes the prompt action's current geometry.");
 
-            TestingDialogPartLookup action = window.ResolveTestingPromptAction("ok", "OK", null);
+            TestingDialogPartLookup action = GubbTestHost.ResolvePromptActionForTesting(window, "ok", "OK", null);
             Assert.That(action.Status, Is.EqualTo("ok"));
             Assert.That(action.Control, Is.TypeOf<Button>());
             Assert.That(window.TryInvoke((Button)action.Control!), Is.True);
@@ -3268,11 +3268,11 @@ public sealed class ShippingBillingBindingAcceptanceTests
         {
             Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
 
-            TestingDialogPartLookup legacyAbsence = window.ResolveTestingPromptAction("ok", "OK", null);
+            TestingDialogPartLookup legacyAbsence = GubbTestHost.ResolvePromptActionForTesting(window, "ok", "OK", null);
             Assert.That(legacyAbsence.Status, Is.EqualTo("stale"));
             Assert.That(legacyAbsence.Control, Is.Null);
 
-            TestingDialogPartLookup freshAbsence = window.ResolveTestingPromptAction(
+            TestingDialogPartLookup freshAbsence = GubbTestHost.ResolvePromptActionForTesting(window,
                 "ok", "OK", expectedIdentity: null, freshObservation: true);
             Assert.That(freshAbsence.Status, Is.EqualTo("not-ready"));
             Assert.That(freshAbsence.Control, Is.Null);
@@ -3285,7 +3285,7 @@ public sealed class ShippingBillingBindingAcceptanceTests
             }), Is.EqualTo(UiPromptStartResult.Started));
             Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
 
-            TestingDialogPartLookup current = window.ResolveTestingPromptAction(
+            TestingDialogPartLookup current = GubbTestHost.ResolvePromptActionForTesting(window,
                 "ok", "OK", expectedIdentity: null, freshObservation: true);
             Assert.That(current.Status, Is.EqualTo("ok"));
             Assert.That(current.ActionId, Is.EqualTo("ok"));
@@ -3296,7 +3296,7 @@ public sealed class ShippingBillingBindingAcceptanceTests
             Assert.That(completionCount, Is.EqualTo(1));
             Assert.That(completedAction, Is.EqualTo("ok"));
 
-            TestingDialogPartLookup retired = window.ResolveTestingPromptAction(
+            TestingDialogPartLookup retired = GubbTestHost.ResolvePromptActionForTesting(window,
                 "ok", "OK", current.Identity, freshObservation: true);
             Assert.That(retired.Status, Is.EqualTo("stale"));
             Assert.That(retired.Control, Is.Null);
@@ -3406,7 +3406,7 @@ public sealed class ShippingBillingBindingAcceptanceTests
             }), Is.EqualTo(UiPromptStartResult.Started));
             Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
 
-            TestingDialogPartLookup firstPart = window.ResolveTestingPromptAction("ok", "OK", null);
+            TestingDialogPartLookup firstPart = GubbTestHost.ResolvePromptActionForTesting(window, "ok", "OK", null);
             Assert.That(firstPart.Status, Is.EqualTo("ok"));
             Assert.That(firstPart.Control, Is.TypeOf<Button>());
             Button oldAction = (Button)firstPart.Control!;
@@ -3588,7 +3588,7 @@ public sealed class ShippingBillingBindingAcceptanceTests
             }), Is.EqualTo(UiPromptStartResult.Started));
             Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
 
-            TestingDialogPartLookup firstAction = window.ResolveTestingPromptAction("ok", "OK", null);
+            TestingDialogPartLookup firstAction = GubbTestHost.ResolvePromptActionForTesting(window, "ok", "OK", null);
             Assert.That(firstAction.Status, Is.EqualTo("ok"));
             Assert.That(firstAction.Control, Is.TypeOf<Button>());
             Assert.That(window.TryDescribe((Button)firstAction.Control!, out ButtonDescription firstDescription), Is.True);
@@ -3608,7 +3608,7 @@ public sealed class ShippingBillingBindingAcceptanceTests
                 "The completion callback's blocking successor remains active after the old Enter route returns.");
             Assert.That(window.TryInvoke((Button)firstAction.Control!), Is.False,
                 "The old action cannot invoke through its blocking successor.");
-            TestingDialogPartLookup currentAction = window.ResolveTestingPromptAction("cancel", "Cancel", null);
+            TestingDialogPartLookup currentAction = GubbTestHost.ResolvePromptActionForTesting(window, "cancel", "Cancel", null);
             Assert.That(currentAction.Status, Is.EqualTo("ok"));
             Assert.That(window.TryDescribe((Button)currentAction.Control!, out ButtonDescription currentDescription), Is.True);
             Assert.That(currentDescription.CanInvoke, Is.True,
@@ -3678,7 +3678,7 @@ public sealed class ShippingBillingBindingAcceptanceTests
             TestNativeWindow native = window.GetOpenNativeWindow<TestNativeWindow>();
             Assert.That(window.TryShowPrompt(options, _ => completionCount++), Is.EqualTo(UiPromptStartResult.Started));
             Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
-            TestingDialogPartLookup action = window.ResolveTestingPromptAction("ok", "OK", null);
+            TestingDialogPartLookup action = GubbTestHost.ResolvePromptActionForTesting(window, "ok", "OK", null);
             Assert.That(action.Status, Is.EqualTo("ok"));
 
             native.NextInvalidateFailure = sentinel;
@@ -3692,7 +3692,7 @@ public sealed class ShippingBillingBindingAcceptanceTests
             Assert.That(window.TryShowPrompt(next, _ => subsequentCompletionCount++),
                 Is.EqualTo(UiPromptStartResult.Started));
             Assert.That(window.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
-            TestingDialogPartLookup nextAction = window.ResolveTestingPromptAction("ok", "OK", null);
+            TestingDialogPartLookup nextAction = GubbTestHost.ResolvePromptActionForTesting(window, "ok", "OK", null);
             Assert.That(nextAction.Status, Is.EqualTo("ok"));
             Assert.That(window.TryInvoke((Button)nextAction.Control!), Is.True);
             Assert.That(subsequentCompletionCount, Is.EqualTo(1));
@@ -4444,7 +4444,7 @@ public sealed class ShippingBillingBindingAcceptanceTests
     {
         Assert.That(child.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted),
             "The fake-host picker must publish its ordinary child frame before observing a dialog part.");
-        TestingDialogPartLookup lookup = owner.ResolveTestingDialogPart(child, revision, part, label);
+        TestingDialogPartLookup lookup = GubbTestHost.ResolveDialogPartForTesting(owner, child, revision, part, label);
         Assert.That(lookup.Status, Is.EqualTo("ok"), lookup.Detail);
         return (T)(lookup.Control ?? throw new InvalidOperationException($"Picker testing part '{part}' returned no control."));
     }
@@ -4500,6 +4500,9 @@ public sealed class ShippingBillingBindingAcceptanceTests
 
     private static DatePickerSession CurrentDatePickerSession(UiWindow window) =>
         (DatePickerSession)Field(window, "_datePickerSession");
+
+    private static DropDownOpenRequest? CurrentDatePickerRequest(DatePickerSession session) =>
+        Field(session, "_request") as DropDownOpenRequest;
 
     private static (double X, double Y) PopupRowCentre(DropDownListSession session, string caption)
     {

@@ -1,5 +1,7 @@
 using System.IO.Pipes;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text.Json;
 using Gubb.Controls;
 using Gubb.Layout;
@@ -32,6 +34,14 @@ public static partial class GubbTestHost
 
     internal static (long Generation, string Foreground, string Background)? ReadVisibleToolTipForTesting(
         IDisposable connection, Control target) => RequireConnection(connection).ReadVisibleToolTipForTesting(target);
+
+    internal static TestingDialogPartLookup ResolvePromptActionForTesting(UiWindow owner, string exactActionId,
+        string exactLabel, string? expectedIdentity, bool freshObservation = false) =>
+        Connection.ResolveTestingPromptAction(owner, exactActionId, exactLabel, expectedIdentity, freshObservation);
+
+    internal static TestingDialogPartLookup ResolveDialogPartForTesting(UiWindow owner, UiWindow child,
+        long expectedOwnerModalRevision, string part, string? label, string? expectedIdentity = null) =>
+        Connection.ResolveTestingDialogPart(owner, child, expectedOwnerModalRevision, part, label, expectedIdentity);
 
     private static Connection RequireConnection(IDisposable connection) => connection as Connection ??
         throw new InvalidOperationException("The tool-tip proof requires the active Gubb test-host connection.");
@@ -161,22 +171,25 @@ public static partial class GubbTestHost
     {
         if (tabView.IsPendingCompiledLoad || tabView.IsPageMutationInProgress)
             return new TestingObservation("not-ready", window, element,
-                Detail: "The TabView has no committed page state yet.") { Wayland = wayland };
+                Detail: "The TabView has no committed page state yet.")
+            { Wayland = wayland };
 
         int pageCount = tabView.PageCount;
         if (pageCount > TestingProtocol.MaximumTabStatePageCount)
             return new TestingObservation("overflow", window,
                 Detail: $"The TabView page count exceeds the {TestingProtocol.MaximumTabStatePageCount}-page observation limit.")
-                { Wayland = wayland };
+            { Wayland = wayland };
         IReadOnlyList<Button> headers = tabView.Headers;
         if (headers.Count != pageCount)
             return new TestingObservation("error", window, element,
-                Detail: "The committed TabView header and page counts differ.") { Wayland = wayland };
+                Detail: "The committed TabView header and page counts differ.")
+            { Wayland = wayland };
 
         int selected = tabView.SelectedIndex;
         if (pageCount == 0 ? selected != -1 : selected < 0 || selected >= pageCount)
             return new TestingObservation("error", window, element,
-                Detail: "The committed TabView selected index is outside its page range.") { Wayland = wayland };
+                Detail: "The committed TabView selected index is outside its page range.")
+            { Wayland = wayland };
 
         var pages = new TestingTabPage[pageCount];
         int textLength = 0;
@@ -189,7 +202,7 @@ public static partial class GubbTestHost
                 idLength > TestingProtocol.MaximumTabStateTextLength - textLength - title.Length)
                 return new TestingObservation("overflow", window,
                     Detail: $"The TabView titles and page IDs exceed the {TestingProtocol.MaximumTabStateTextLength}-UTF-16-unit observation limit.")
-                    { Wayland = wayland };
+                { Wayland = wayland };
             textLength += title.Length + idLength;
             pages[index] = new TestingTabPage(index, title, pageId);
         }
@@ -286,10 +299,10 @@ public static partial class GubbTestHost
             if (request.Win32CaptionButtonProtocol is null || request.Win32CaptionButton is not (1 or 2 or 3) ||
                 ordinaryCaptionRequest != new TestingRequest())
                 return new TestingObservation("invalid", Detail: "Caption hit observation requires one caption button and no element, hit, dialog or other typed protocol.")
-                    { Win32CaptionButtonProtocol = TestingProtocol.Win32CaptionButtonProtocolName };
+                { Win32CaptionButtonProtocol = TestingProtocol.Win32CaptionButtonProtocolName };
             if (request.Win32CaptionButtonProtocol != TestingProtocol.Win32CaptionButtonProtocolName)
                 return new TestingObservation("unsupported", Detail: "The requested Win32 caption button protocol is unsupported.")
-                    { Win32CaptionButtonProtocol = TestingProtocol.Win32CaptionButtonProtocolName };
+                { Win32CaptionButtonProtocol = TestingProtocol.Win32CaptionButtonProtocolName };
         }
         if (request.TextStateProtocol is not null &&
             (request.Id is null || request.MenuProtocol is not null || request.X.HasValue))
@@ -314,7 +327,7 @@ public static partial class GubbTestHost
              request.DialogPartIdentity is not null))
             return new TestingObservation(request.ControlStateProtocol == TestingProtocol.ControlStateProtocolName ? "invalid" : "unsupported",
                 Detail: "Control-state observation requires one ordinary element ID and the supported protocol without other state, hit-test or dialog fields.")
-                { ControlStateProtocol = TestingProtocol.ControlStateProtocolName };
+            { ControlStateProtocol = TestingProtocol.ControlStateProtocolName };
         if (request.SliderActionTarget is { } requestedSliderAction &&
             (request.ControlStateProtocol != TestingProtocol.ControlStateProtocolName || request.Id is null ||
              requestedSliderAction.Identity <= 0 || requestedSliderAction.Attachment <= 0 ||
@@ -338,7 +351,7 @@ public static partial class GubbTestHost
                  requestedSliderAction.ExpectedGrabOffset }
                  .Any(value => value.HasValue && !double.IsFinite(value.Value))))
             return new TestingObservation("invalid", Detail: "Slider input requires one ordinary ID, exact value-state protocol and positive control identity.")
-                { ControlStateProtocol = TestingProtocol.ControlStateProtocolName };
+            { ControlStateProtocol = TestingProtocol.ControlStateProtocolName };
         if (request.ListViewResizeTarget is { } requestedListViewResize &&
             (request.ControlStateProtocol != TestingProtocol.ControlStateProtocolName || request.Id is null ||
              request.SliderActionTarget is not null ||
@@ -359,7 +372,7 @@ public static partial class GubbTestHost
                  (requestedListViewResize.ContinueCapture || requestedListViewResize.ExpectedOperationIdentity is null) ||
              requestedListViewResize.ExpectedOperationIdentity is <= 0))
             return new TestingObservation("invalid", Detail: "ListView divider input requires one ordinary ListView ID and a bounded exact resize target.")
-                { ControlStateProtocol = TestingProtocol.ControlStateProtocolName };
+            { ControlStateProtocol = TestingProtocol.ControlStateProtocolName };
         if (request.SplitDividerTarget is { } requestedSplitDivider &&
             (request.ControlStateProtocol != TestingProtocol.ControlStateProtocolName || request.Id is null ||
              request.SliderActionTarget is not null || request.ListViewResizeTarget is not null ||
@@ -381,7 +394,7 @@ public static partial class GubbTestHost
                  requestedSplitDivider.ExpectedOperationIdentity is null) ||
              requestedSplitDivider.ExpectedOperationIdentity is <= 0))
             return new TestingObservation("invalid", Detail: "SplitContainer divider input requires one ordinary SplitContainer ID and a bounded exact target.")
-                { ControlStateProtocol = TestingProtocol.ControlStateProtocolName };
+            { ControlStateProtocol = TestingProtocol.ControlStateProtocolName };
         if (request.ComboBoxPopupProtocol is not null &&
             (request.ComboBoxPopupProtocol != TestingProtocol.ComboBoxPopupV1 || request.Id is null || request.MenuProtocol is not null ||
              request.TextStateProtocol is not null || request.TextEditorScrollProtocol is not null || request.TabStateProtocol is not null ||
@@ -392,7 +405,7 @@ public static partial class GubbTestHost
              request.ComboBoxPopupKeyTarget is not null && (request.ComboBoxPopupLabel is not null || request.X.HasValue) ||
              request.ComboBoxPopupLabel is { Length: > 512 } || request.ComboBoxPopupLabel?.IndexOf('\0') >= 0))
             return new TestingObservation("invalid", Detail: "ComboBox popup observation requires one ordinary ComboBox ID, an exact row label, and an optional complete action target.")
-                { ComboBoxPopupProtocol = TestingProtocol.ComboBoxPopupV1 };
+            { ComboBoxPopupProtocol = TestingProtocol.ComboBoxPopupV1 };
         if (request.ComboBoxDisclosureProtocol is not null &&
             (request.ComboBoxDisclosureProtocol != TestingProtocol.ComboBoxPopupV1 || request.Id is null || request.ComboBoxPopupProtocol is not null ||
              request.ComboBoxDisclosureTarget is not null && request.X.HasValue != true ||
@@ -400,7 +413,7 @@ public static partial class GubbTestHost
              request.MenuProtocol is not null || request.TextStateProtocol is not null || request.TextEditorScrollProtocol is not null ||
              request.TabStateProtocol is not null || request.DataGridProtocol is not null || request.DialogToken is not null))
             return new TestingObservation("invalid", Detail: "ComboBox disclosure observation requires one ordinary ComboBox ID and an optional complete exact hit.")
-                { ComboBoxDisclosureProtocol = TestingProtocol.ComboBoxPopupV1 };
+            { ComboBoxDisclosureProtocol = TestingProtocol.ComboBoxPopupV1 };
         if (request.ComboBoxPopupActionTarget is { } comboAction &&
             (comboAction.OwnerIdentity <= 0 || comboAction.OwnerAttachment <= 0 || comboAction.PopupGeneration <= 0 || comboAction.Index < 0 ||
              string.IsNullOrEmpty(comboAction.Label) || comboAction.Label.Length > 512 || comboAction.RowAttachment <= 0 ||
@@ -413,11 +426,11 @@ public static partial class GubbTestHost
              !double.IsFinite(comboAction.AncestorClipHeight) || comboAction.AncestorClipHeight <= 0 ||
              !double.IsFinite(comboAction.X) || !double.IsFinite(comboAction.Y)))
             return new TestingObservation("invalid", Detail: "The ComboBox popup action identity or hit geometry is malformed.")
-                { ComboBoxPopupProtocol = TestingProtocol.ComboBoxPopupV1 };
+            { ComboBoxPopupProtocol = TestingProtocol.ComboBoxPopupV1 };
         if (request.ComboBoxPopupKeyTarget is { } comboKey &&
             (comboKey.OwnerIdentity <= 0 || comboKey.OwnerAttachment <= 0 || comboKey.PopupGeneration <= 0 || comboKey.Key is not ("Down" or "Escape")))
             return new TestingObservation("invalid", Detail: "The ComboBox popup key target is malformed.")
-                { ComboBoxPopupProtocol = TestingProtocol.ComboBoxPopupV1 };
+            { ComboBoxPopupProtocol = TestingProtocol.ComboBoxPopupV1 };
         if (request.ComboBoxDisclosureTarget is { } disclosure &&
             (disclosure.OwnerIdentity <= 0 || disclosure.OwnerAttachment <= 0 || disclosure.ArrowAttachment <= 0 ||
              !double.IsFinite(disclosure.Left) || !double.IsFinite(disclosure.Top) ||
@@ -430,7 +443,7 @@ public static partial class GubbTestHost
              !double.IsFinite(disclosure.AncestorClipHeight) || disclosure.AncestorClipHeight <= 0 ||
              !double.IsFinite(disclosure.X) || !double.IsFinite(disclosure.Y)))
             return new TestingObservation("invalid", Detail: "The ComboBox disclosure identity or geometry is malformed.")
-                { ComboBoxDisclosureProtocol = TestingProtocol.ComboBoxPopupV1 };
+            { ComboBoxDisclosureProtocol = TestingProtocol.ComboBoxPopupV1 };
         if (request.TextEditorScrollProtocol is not null &&
             (request.Id is null || request.MenuProtocol is not null ||
              request.TextStateProtocol is not null || request.TabStateProtocol is not null || request.DataGridProtocol is not null))
@@ -498,7 +511,7 @@ public static partial class GubbTestHost
             request.DialogTitle is not null || request.DialogPart is not null || request.DialogLabel is not null ||
             request.DialogPartIdentity is not null || request.TreeViewActionTarget is null))
             return new TestingObservation("invalid", Detail: "A TreeView row action requires one ordinary TreeView ID, exact path and no other observation scope.")
-                { TreeViewActionProtocol = TestingProtocol.TreeViewActionProtocolName };
+            { TreeViewActionProtocol = TestingProtocol.TreeViewActionProtocolName };
         if (request.TreeViewActionTarget is { } treeTarget &&
             (request.TreeViewActionProtocol != TestingProtocol.TreeViewActionProtocolName || treeTarget.Path is null ||
              treeTarget.Path.Count is < 1 or > 16 || treeTarget.Path.Any(segment => string.IsNullOrEmpty(segment) || segment.Length > 512 || segment.IndexOf('\0') >= 0) ||
@@ -514,7 +527,7 @@ public static partial class GubbTestHost
                  !double.IsFinite(treeGeometry.HitX) || !double.IsFinite(treeGeometry.HitY) ||
                  treeGeometry.LayoutRevision < 0)))
             return new TestingObservation("invalid", Detail: "The TreeView row identity, path or geometry is malformed.")
-                { TreeViewActionProtocol = TestingProtocol.TreeViewActionProtocolName };
+            { TreeViewActionProtocol = TestingProtocol.TreeViewActionProtocolName };
         if (request.TreeViewActionTarget is not null && request.TreeViewActionProtocol is null)
             return new TestingObservation("invalid", Detail: "A TreeView row target requires its action protocol.");
         if (request.TabActionTarget is not null && request.TabActionProtocol is null)
@@ -577,7 +590,7 @@ public static partial class GubbTestHost
              request.X.HasValue || request.Y.HasValue || request.CalendarDateTarget is null ||
              calendarKey.Locator != request.CalendarDateTarget || calendarKey.Key is not ("Down" or "Escape")))
             return new TestingObservation("invalid", Detail: "Calendar and DatePicker state requires one ordinary runtime ID and no other typed protocol or dialog scope.")
-                { CalendarDateProtocol = TestingProtocol.CalendarDateProtocolName };
+            { CalendarDateProtocol = TestingProtocol.CalendarDateProtocolName };
 
         if (request.CalendarDateProtocol is not null &&
             (request.CalendarDateProtocol != TestingProtocol.CalendarDateProtocolName || request.Id is null ||
@@ -596,7 +609,7 @@ public static partial class GubbTestHost
              request.DialogTitle is not null || request.DialogPart is not null || request.DialogLabel is not null ||
              request.DialogPartIdentity is not null))
             return new TestingObservation("invalid", Detail: "Calendar and DatePicker state requires one ordinary runtime ID and no other typed protocol or dialog scope.")
-                { CalendarDateProtocol = TestingProtocol.CalendarDateProtocolName };
+            { CalendarDateProtocol = TestingProtocol.CalendarDateProtocolName };
 
         if (request.CalendarDateTarget is { } date &&
             (request.CalendarDateProtocol != TestingProtocol.CalendarDateProtocolName || request.Id is null ||
@@ -605,7 +618,7 @@ public static partial class GubbTestHost
              !IsCanonicalDate(date.DisplayMonth) || !IsCanonicalDate(date.Date) ||
              DateOnly.ParseExact(date.DisplayMonth, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture).Day != 1))
             return new TestingObservation("invalid", Detail: "Calendar date locator requires a complete exact owner, popup and current month mapping.")
-                { CalendarDateProtocol = TestingProtocol.CalendarDateProtocolName };
+            { CalendarDateProtocol = TestingProtocol.CalendarDateProtocolName };
 
         return null;
     }
@@ -649,12 +662,6 @@ public static partial class GubbTestHost
 
         public void Dispose()
         {
-            lock (_gate)
-            {
-                _toolTipTarget = null;
-                _toolTipAppearance = null;
-                _toolTipDiagnostic = null;
-            }
             _ = StopAsync();
         }
 
@@ -707,7 +714,13 @@ public static partial class GubbTestHost
 
         private Task StopAsync()
         {
-            lock (_gate) return _cancellation ??= _lifetime.CancelAsync();
+            lock (_gate)
+            {
+                _toolTipTarget = null;
+                _toolTipAppearance = null;
+                _toolTipDiagnostic = null;
+                return _cancellation ??= _lifetime.CancelAsync();
+            }
         }
 
         internal static TestingObservation? RejectControlStateDialogMix(TestingRequest request)
@@ -765,34 +778,34 @@ public static partial class GubbTestHost
                     {
                         await TestingProtocol.WriteAsync(pipe, new TestingObservation("error",
                             Detail: "The observation exceeds the test protocol limit.")
-                            {
-                                MenuProtocol = request.MenuProtocol is TestingProtocol.MenuV1 or TestingProtocol.MenuV2
+                        {
+                            MenuProtocol = request.MenuProtocol is TestingProtocol.MenuV1 or TestingProtocol.MenuV2
                                     ? request.MenuProtocol : null,
-                                TextStateProtocol = request.TextStateProtocol == TestingProtocol.TextStateProtocolName
+                            TextStateProtocol = request.TextStateProtocol == TestingProtocol.TextStateProtocolName
                                     ? TestingProtocol.TextStateProtocolName : null,
-                                TextEditorScrollProtocol = request.TextEditorScrollProtocol is TestingProtocol.TextEditorScrollProtocolName or TestingProtocol.TextEditorScrollDriverProtocolName
+                            TextEditorScrollProtocol = request.TextEditorScrollProtocol is TestingProtocol.TextEditorScrollProtocolName or TestingProtocol.TextEditorScrollDriverProtocolName
                                     ? request.TextEditorScrollProtocol : null,
-                                TabStateProtocol = request.TabStateProtocol == TestingProtocol.TabStateProtocolName
+                            TabStateProtocol = request.TabStateProtocol == TestingProtocol.TabStateProtocolName
                                     ? TestingProtocol.TabStateProtocolName : null,
-                                TabActionProtocol = request.TabActionProtocol == TestingProtocol.TabViewActionProtocolName
+                            TabActionProtocol = request.TabActionProtocol == TestingProtocol.TabViewActionProtocolName
                                     ? TestingProtocol.TabViewActionProtocolName : null,
-                                DataGridProtocol = request.DataGridProtocol == TestingProtocol.DataGridProtocolName
+                            DataGridProtocol = request.DataGridProtocol == TestingProtocol.DataGridProtocolName
                                     ? TestingProtocol.DataGridProtocolName : null,
-                                Win32HeaderPointerRouteTraceProtocol = request.Win32HeaderPointerRouteTraceProtocol == TestingProtocol.Win32HeaderPointerRouteTraceProtocolName
+                            Win32HeaderPointerRouteTraceProtocol = request.Win32HeaderPointerRouteTraceProtocol == TestingProtocol.Win32HeaderPointerRouteTraceProtocolName
                                     ? TestingProtocol.Win32HeaderPointerRouteTraceProtocolName : null,
-                                Win32CaptionButtonProtocol = request.Win32CaptionButtonProtocol == TestingProtocol.Win32CaptionButtonProtocolName
+                            Win32CaptionButtonProtocol = request.Win32CaptionButtonProtocol == TestingProtocol.Win32CaptionButtonProtocolName
                                     ? TestingProtocol.Win32CaptionButtonProtocolName : null,
-                                ControlStateProtocol = request.ControlStateProtocol == TestingProtocol.ControlStateProtocolName
+                            ControlStateProtocol = request.ControlStateProtocol == TestingProtocol.ControlStateProtocolName
                                     ? TestingProtocol.ControlStateProtocolName : null,
-                                ComboBoxPopupProtocol = request.ComboBoxPopupProtocol == TestingProtocol.ComboBoxPopupV1
+                            ComboBoxPopupProtocol = request.ComboBoxPopupProtocol == TestingProtocol.ComboBoxPopupV1
                                     ? TestingProtocol.ComboBoxPopupV1 : null,
-                                ComboBoxDisclosureProtocol = request.ComboBoxDisclosureProtocol == TestingProtocol.ComboBoxPopupV1
+                            ComboBoxDisclosureProtocol = request.ComboBoxDisclosureProtocol == TestingProtocol.ComboBoxPopupV1
                                     ? TestingProtocol.ComboBoxPopupV1 : null,
-                                DialogProtocol = request.DialogProtocol == "gubb-dialog-v1" || request.DialogToken is not null
+                            DialogProtocol = request.DialogProtocol == "gubb-dialog-v1" || request.DialogToken is not null
                                     ? "gubb-dialog-v1" : null,
-                                DialogToken = observation.DialogToken,
-                                DialogRole = observation.DialogRole
-                            }, token).ConfigureAwait(false);
+                            DialogToken = observation.DialogToken,
+                            DialogRole = observation.DialogRole
+                        }, token).ConfigureAwait(false);
                     }
                 }
             }
@@ -921,28 +934,28 @@ public static partial class GubbTestHost
                 request.X is double x && (!double.IsFinite(x) || !double.IsFinite(request.Y!.Value)) ||
                 request.ToolTipTarget is not null && !request.X.HasValue)
                 return new TestingObservation("invalid", Detail: "Tool-tip observation requires one ordinary ID, optional paired hit coordinates for discovery, and no other request fields.")
-                    { ToolTipProtocol = protocol };
+                { ToolTipProtocol = protocol };
             if (request.ToolTipProtocol != protocol)
                 return new TestingObservation("unsupported", Detail: "The requested tool-tip protocol is unsupported.")
-                    { ToolTipProtocol = protocol };
+                { ToolTipProtocol = protocol };
 
             TestingToolTipTarget? pin = request.ToolTipTarget;
             if (pin is { } malformed && (malformed.ElementIdentity <= 0 || malformed.Attachment <= 0 || malformed.GeometryRevision <= 0))
                 return new TestingObservation("invalid", Detail: "The tool-tip continuation identity is malformed.")
-                    { ToolTipProtocol = protocol };
+                { ToolTipProtocol = protocol };
             Control? optedTarget = ReadToolTipTarget();
             if (optedTarget is null)
                 return pin is null
                     ? new TestingObservation("unsupported", Detail: "This connection has no opted-in tool-tip target.")
-                        { ToolTipProtocol = protocol }
+                    { ToolTipProtocol = protocol }
                     : new TestingObservation("stale", Detail: "The pinned tool-tip target is no longer attached.")
-                        { ToolTipProtocol = protocol };
+                    { ToolTipProtocol = protocol };
             if (!window.IsTestingToolTipTargetRegistered(this, optedTarget))
                 return pin is null
                     ? new TestingObservation("denied", Detail: "The opted-in tool-tip target is no longer registered.")
-                        { ToolTipProtocol = protocol }
+                    { ToolTipProtocol = protocol }
                     : new TestingObservation("stale", Detail: "The pinned tool-tip target is no longer attached.")
-                        { ToolTipProtocol = protocol };
+                    { ToolTipProtocol = protocol };
             if (window.State != UiWindowState.Open)
                 return new TestingObservation("closed") { ToolTipProtocol = protocol };
 
@@ -951,7 +964,7 @@ public static partial class GubbTestHost
             {
                 if (pin is not null && baseline.Status == "missing")
                     return new TestingObservation("stale", Detail: "The pinned tool-tip target is no longer attached.")
-                        { ToolTipProtocol = protocol };
+                    { ToolTipProtocol = protocol };
                 return baseline with { ToolTipProtocol = protocol };
             }
             if (!string.Equals(optedTarget.Id, request.Id, StringComparison.Ordinal) ||
@@ -960,7 +973,7 @@ public static partial class GubbTestHost
                 !window.IsTestingToolTipTargetRegistered(this, optedTarget))
                 return new TestingObservation(pin is null ? "denied" : "stale", baseline.Window, baseline.Element,
                     Detail: "Only the currently attached, explicitly registered tool-tip fixture target can be observed.")
-                    { ToolTipProtocol = protocol };
+                { ToolTipProtocol = protocol };
 
             long identity = TestingIdentity(optedTarget);
             long attachment = optedTarget.AttachmentVersion;
@@ -968,27 +981,32 @@ public static partial class GubbTestHost
             if (pin is { } expected && (expected.ElementIdentity != identity || expected.Attachment != attachment ||
                 expected.GeometryRevision != geometryRevision))
                 return new TestingObservation("stale", Detail: "The tool-tip target attachment or committed geometry changed.")
-                    { ToolTipProtocol = protocol };
+                { ToolTipProtocol = protocol };
 
             bool hit = baseline.Element.HitX is double hitX && baseline.Element.HitY is double hitY &&
                 (request.X is null || hitX == request.X && hitY == request.Y);
-            UiNativeInputFacts facts = window.ReadTestingNativeInputFacts();
-            ControlCoordinator? coordinator = window.TestingCoordinator;
-            bool inputBlocked = coordinator is null || window.IsTestingInputBlocked(coordinator, facts);
+            bool currentDrawable = window.HasCurrentDrawableToolTipForTesting(optedTarget, geometryRevision,
+                request.X, request.Y, out long currentGeneration);
             bool eligible = hit && baseline.Element.Enabled && baseline.Element.Visible &&
-                !baseline.Window.InputBlocked && window.TestingSurfaceVisible && facts.HostAlive && facts.Active &&
-                facts.KeyboardFocused && !inputBlocked;
+                baseline.Window.KeyboardFocused && !baseline.Window.InputBlocked &&
+                window.CanAdmitTestingToolTipTarget(optedTarget);
             TestingToolTipAppearance? appearance;
             string? diagnostic;
             lock (_gate)
             {
-                appearance = eligible && ReferenceEquals(_toolTipTarget, optedTarget) ? _toolTipAppearance : null;
-                diagnostic = ReferenceEquals(_toolTipTarget, optedTarget) ? _toolTipDiagnostic : null;
+                appearance = eligible && currentDrawable && ReferenceEquals(_toolTipTarget, optedTarget) &&
+                    _toolTipAppearance is { } observedAppearance && observedAppearance.Generation == currentGeneration
+                    ? observedAppearance : null;
+                diagnostic = currentDrawable && ReferenceEquals(_toolTipTarget, optedTarget) ? _toolTipDiagnostic : null;
             }
             var state = new TestingToolTipState(identity, attachment, geometryRevision, eligible, appearance, diagnostic);
-            return baseline with { Status = eligible ? "ok" : "blocked",
+            return baseline with
+            {
+                Status = eligible ? "ok" : "blocked",
                 Detail = eligible ? null : "The exact target hit or window input state is not currently admissible.",
-                ToolTipProtocol = protocol, ToolTip = state };
+                ToolTipProtocol = protocol,
+                ToolTip = state
+            };
         }
 
         private Control? ReadToolTipTarget()
@@ -1029,7 +1047,7 @@ public static partial class GubbTestHost
             return observation;
         }
 
-        private static TestingDialogPartLookup ResolveTestingPromptAction(UiWindow owner, string exactActionId,
+        internal static TestingDialogPartLookup ResolveTestingPromptAction(UiWindow owner, string exactActionId,
             string exactLabel, string? expectedIdentity, bool freshObservation)
         {
             UiWindow.PromptRequest? prompt = owner.CurrentPromptForTesting;
@@ -1057,10 +1075,9 @@ public static partial class GubbTestHost
             if (matches == 0) return new("missing", Detail: "No visible current prompt action has the exact label.");
             if (matches > 1) return new("ambiguous", Detail: "More than one visible current prompt action has the exact label.");
 
-            string identity = $"prompt:{prompt.Identity:X}:{actionIndex:X}:{actionButton!.AttachmentVersion:X}";
-            if (expectedIdentity is not null && expectedIdentity != identity)
-                return new("stale", Detail: "The generated control or its listing changed after observation.");
-            return new("ok", actionButton, Identity: identity, ActionId: exactActionId);
+            TestingDialogPartLookup result = CompleteTestingDialogPart(owner.TestingInteractionGeometryRevision,
+                $"prompt:{prompt.Identity:X}:{actionIndex:X}:{actionButton!.AttachmentVersion:X}", actionButton, expectedIdentity);
+            return result with { ActionId = exactActionId };
         }
 
         internal bool IsCurrentPromptAction(UiWindow owner, Control? control, string? expectedIdentity)
@@ -1072,7 +1089,7 @@ public static partial class GubbTestHost
             {
                 UiPromptAction action = prompt.Options.Actions[index];
                 if (prompt.TryGetActionButton(action.Id, out Button? candidate) && ReferenceEquals(candidate, button))
-                    return expectedIdentity == $"prompt:{prompt.Identity:X}:{index:X}:{button.AttachmentVersion:X}";
+                    return expectedIdentity == $"{owner.TestingInteractionGeometryRevision:X}:prompt:{prompt.Identity:X}:{index:X}:{button.AttachmentVersion:X}";
             }
             return false;
         }
@@ -1280,7 +1297,7 @@ public static partial class GubbTestHost
             };
         }
 
-        private static TestingDialogPartLookup ResolveTestingDialogPart(UiWindow owner, UiWindow child,
+        internal static TestingDialogPartLookup ResolveTestingDialogPart(UiWindow owner, UiWindow child,
             long expectedOwnerModalRevision, string part, string? label, string? expectedIdentity)
         {
             if (string.IsNullOrEmpty(part)) return new("error", Detail: "A generated dialog part is required.");
@@ -1332,10 +1349,7 @@ public static partial class GubbTestHost
                         return new("unsupported", Detail: "Overwrite actions exist only for a Save As picker.");
                     if (label is not ("Cancel" or "Replace"))
                         return new("missing", Detail: "The overwrite action must be exactly Cancel or Replace.");
-                    if (!child.TryResolveFilePickerOverwriteAction(label, expectedIdentity: null,
-                            out Button? action, out string? promptIdentity) || action is null || promptIdentity is null)
-                        return new("not-ready", Detail: "There is no current visible file-picker overwrite action with that identity.");
-                    return CompleteTestingDialogPart(expectedOwnerModalRevision, $"p:{promptIdentity}", action, expectedIdentity);
+                    return ResolveTestingPickerOverwriteAction(owner, child, expectedOwnerModalRevision, label, expectedIdentity);
                 }
                 return new("unsupported", Detail: $"Generated part '{part}' is not supported for a file picker.");
             }
@@ -1346,16 +1360,19 @@ public static partial class GubbTestHost
                 if (string.IsNullOrEmpty(label)) return new("error", Detail: "ButtonLabel requires an exact visible label.");
                 if (child.Content.MessageDialog is not { } dialog)
                     return new("missing", Detail: "No visible message action has the exact label.");
-                var buttons = new List<(string ActionId, Button Button)>();
-                foreach (UiPromptAction action in dialog.Actions)
+                var buttons = new List<(int Index, Button Button)>();
+                for (int index = 0; index < dialog.Actions.Count; index++)
+                {
+                    UiPromptAction action = dialog.Actions[index];
                     if (dialog.TryGetActionButton(action.Id, out Button? button) && button is not null &&
                         action.Label == label && button.Caption == action.Label && owner.IsTestingDialogPartVisible(child, button))
-                        buttons.Add((action.Id, button));
+                        buttons.Add((index, button));
+                }
                 if (buttons.Count == 0) return new("missing", Detail: "No visible message action has the exact label.");
                 if (buttons.Count > 1) return new("ambiguous", Detail: "More than one visible message action has the exact label.");
-                (string actionId, Button actionButton) = buttons[0];
+                (int actionIndex, Button actionButton) = buttons[0];
                 return CompleteTestingDialogPart(expectedOwnerModalRevision,
-                    $"m:{actionId}:{actionButton.AttachmentVersion:X}", actionButton, expectedIdentity);
+                    $"m:{actionIndex:X}:{actionButton.AttachmentVersion:X}", actionButton, expectedIdentity);
             }
             return new("unsupported", Detail: "The current owned dialog role does not expose generated controls.");
         }
@@ -1381,6 +1398,46 @@ public static partial class GubbTestHost
                 $"{identityPrefix}:{matchIndex:X}:{match!.AttachmentVersion:X}", match, expectedIdentity);
         }
 
+        internal static bool IsCurrentTestingPickerOverwritePromptAction(UiWindow child, Control? control,
+            string? expectedIdentity)
+        {
+            if (control is not Button action || expectedIdentity is null || child.Owner is not { } owner ||
+                !owner.TryGetOwnerModalTestingChild(out UiWindow currentChild, out OwnerModalTestingRole role, out long revision) ||
+                !ReferenceEquals(currentChild, child) || role != OwnerModalTestingRole.FilePicker) return false;
+            TestingDialogPartLookup lookup = ResolveTestingPickerOverwriteAction(owner, child, revision,
+                action.Caption, expectedIdentity);
+            return lookup.Status == "ok" && ReferenceEquals(lookup.Control, action);
+        }
+
+        private static TestingDialogPartLookup ResolveTestingPickerOverwriteAction(UiWindow owner, UiWindow child,
+            long revision, string exactLabel, string? expectedIdentity)
+        {
+            if (exactLabel is not ("Cancel" or "Replace") ||
+                !owner.TryGetCurrentTestingFilePicker(child, out UiFilePickerOptions? options, out _) ||
+                options?.Mode != UiFilePickerMode.SaveAs ||
+                child.CurrentPromptForTesting is not
+                {
+                    Retiring: false, TestingKind: "file-picker-overwrite",
+                    Options.BlockOwnerInput: true, Options.Actions.Count: 2, Options.SafeActionId: "cancel"
+                } prompt ||
+                child.TestingCoordinator is not { } coordinator || !prompt.IsCurrent(coordinator) ||
+                !prompt.Options.Actions.Any(action => action.Id == "cancel" && action.Label == "Cancel") ||
+                !prompt.Options.Actions.Any(action => action.Id == "replace" && action.Label == "Replace"))
+                return new("not-ready", Detail: "There is no current visible file-picker overwrite action with that identity.");
+
+            string actionId = exactLabel == "Replace" ? "replace" : "cancel";
+            for (int index = 0; index < prompt.Options.Actions.Count; index++)
+            {
+                UiPromptAction action = prompt.Options.Actions[index];
+                if (action.Id != actionId || action.Label != exactLabel ||
+                    !prompt.TryGetActionButton(action.Id, out Button? button) || button is null ||
+                    button.Caption != action.Label || !child.IsTestingDialogPartVisible(child, button, requireFullyVisible: true)) continue;
+                string partIdentity = $"p:{prompt.Identity:X}:{index:X}:{button.AttachmentVersion:X}";
+                return CompleteTestingDialogPart(revision, partIdentity, button, expectedIdentity);
+            }
+            return new("not-ready", Detail: "There is no current visible file-picker overwrite action with that identity.");
+        }
+
         private static TestingDialogPartLookup CompleteTestingDialogPart(long revision, string partIdentity,
             Control control, string? expectedIdentity, bool? selected = null)
         {
@@ -1388,6 +1445,564 @@ public static partial class GubbTestHost
             return expectedIdentity is not null && expectedIdentity != identity
                 ? new("stale", Detail: "The generated control or its listing changed after observation.")
                 : new("ok", control, selected, identity);
+        }
+
+        internal static TestingObservation ObserveComboBoxDisclosure(UiWindow owner, TestingWindow window,
+            TestingElement observedElement, UiElement found, TestingRequest request, ControlCoordinator coordinator,
+            LogicalBounds viewport, UiNativeInputFacts facts, bool surfaceVisible, bool inputBlocked,
+            TestingWaylandObservation? wayland)
+        {
+            if (request.ComboBoxDisclosureProtocol is not null)
+            {
+                if (window.Host != "Win32")
+                    return new TestingObservation("unsupported", window, observedElement,
+                        Detail: "The private ComboBox disclosure route currently requires the Win32 host.")
+                    { ComboBoxDisclosureProtocol = TestingProtocol.ComboBoxPopupV1, Wayland = wayland };
+                if (found is not ComboBox combo)
+                    return new TestingObservation("unsupported", window, observedElement,
+                        Detail: "The requested control is not a live ordinary ComboBox with its disclosure button attached.")
+                    { ComboBoxDisclosureProtocol = TestingProtocol.ComboBoxPopupV1, Wayland = wayland };
+                if (combo.IsDisposed || combo.Arrow.IsDisposed || !combo.Arrow.IsAttached ||
+                    !ReferenceEquals(combo.Arrow.Parent, combo) || !ControlEnabledState.IsEnabled(combo.Arrow) ||
+                    !GubbTestHost.IsVisibleForTesting(combo.Arrow))
+                    return new TestingObservation("unsupported", window, observedElement,
+                        Detail: "The requested ComboBox is not live with its disclosure button attached.")
+                    { ComboBoxDisclosureProtocol = TestingProtocol.ComboBoxPopupV1, Wayland = wayland };
+                if (owner.TestingDropDownSession?.IsModal == true || owner.TestingDropDownSession?.HasConsumedReleases == true)
+                {
+                    if (request.ComboBoxDisclosureTarget is not null)
+                        return new TestingObservation("ok", window, observedElement)
+                        {
+                            ComboBoxDisclosure = new TestingComboBoxDisclosureState(combo.TestingIdentity, combo.AttachmentVersion,
+                                combo.Arrow.AttachmentVersion, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                                new TestingComboBoxDisclosureAdmission(false, "The ComboBox already has an active popup.")),
+                            ComboBoxDisclosureProtocol = TestingProtocol.ComboBoxPopupV1,
+                            Wayland = wayland
+                        };
+                    return new TestingObservation("blocked", window, observedElement,
+                        Detail: "The ComboBox already has an active popup.")
+                    { ComboBoxDisclosureProtocol = TestingProtocol.ComboBoxPopupV1, Wayland = wayland };
+                }
+                if (!coordinator.TryGetDisplayPlacement(combo.Arrow, out LogicalBounds arrowBounds,
+                        out LogicalBounds arrowClip, completedLayoutOnly: true))
+                    return new TestingObservation("not-ready", window, observedElement,
+                        Detail: "The ComboBox disclosure has no completed visible placement.")
+                    { ComboBoxDisclosureProtocol = TestingProtocol.ComboBoxPopupV1, Wayland = wayland };
+                LogicalBounds arrowVisible = arrowBounds.Intersect(arrowClip).Intersect(viewport);
+                if (arrowVisible.Width <= 0 || arrowVisible.Height <= 0 || arrowVisible != arrowBounds)
+                    return new TestingObservation("not-ready", window, observedElement,
+                        Detail: "The ComboBox disclosure is clipped from the current viewport.")
+                    { ComboBoxDisclosureProtocol = TestingProtocol.ComboBoxPopupV1, Wayland = wayland };
+                TestingComboBoxDisclosureAdmission? disclosureAdmission = null;
+                double disclosureHitX, disclosureHitY;
+                if (request.ComboBoxDisclosureTarget is { } disclosureTarget)
+                {
+                    disclosureHitX = request.X!.Value;
+                    disclosureHitY = request.Y!.Value;
+                    bool admitted = owner.CanAdmitTestingComboBoxDisclosure(coordinator, facts, surfaceVisible) &&
+                        disclosureTarget.OwnerIdentity == combo.TestingIdentity &&
+                        disclosureTarget.OwnerAttachment == combo.AttachmentVersion &&
+                        disclosureTarget.ArrowAttachment == combo.Arrow.AttachmentVersion &&
+                        disclosureTarget.Left == arrowBounds.X && disclosureTarget.Top == arrowBounds.Y &&
+                        disclosureTarget.Width == arrowBounds.Width && disclosureTarget.Height == arrowBounds.Height &&
+                        disclosureTarget.ClipLeft == arrowVisible.X && disclosureTarget.ClipTop == arrowVisible.Y &&
+                        disclosureTarget.ClipWidth == arrowVisible.Width && disclosureTarget.ClipHeight == arrowVisible.Height &&
+                        disclosureTarget.AncestorClipLeft == arrowClip.X && disclosureTarget.AncestorClipTop == arrowClip.Y &&
+                        disclosureTarget.AncestorClipWidth == arrowClip.Width && disclosureTarget.AncestorClipHeight == arrowClip.Height &&
+                        arrowVisible.Contains(disclosureHitX, disclosureHitY) && window.PointerX == disclosureHitX && window.PointerY == disclosureHitY &&
+                        GubbTestHost.FindTestHit(coordinator, combo.Arrow, arrowVisible, request) is { } exactHit &&
+                        exactHit.X == disclosureHitX && exactHit.Y == disclosureHitY;
+                    disclosureAdmission = new TestingComboBoxDisclosureAdmission(admitted,
+                        admitted ? null : "The ComboBox disclosure, hit geometry, focus or input route changed before click.");
+                }
+                else if (!owner.CanAdmitTestingComboBoxDisclosure(coordinator, facts, surfaceVisible) ||
+                    GubbTestHost.FindTestHit(coordinator, combo.Arrow, arrowVisible, request) is not { } hit)
+                    return new TestingObservation("blocked", window, observedElement,
+                        Detail: "The ComboBox disclosure has no unique current native hit admission.")
+                    { ComboBoxDisclosureProtocol = TestingProtocol.ComboBoxPopupV1, Wayland = wayland };
+                else (disclosureHitX, disclosureHitY) = hit;
+                var disclosureState = new TestingComboBoxDisclosureState(combo.TestingIdentity, combo.AttachmentVersion,
+                    combo.Arrow.AttachmentVersion, arrowBounds.X, arrowBounds.Y, arrowBounds.Width, arrowBounds.Height,
+                    arrowVisible.X, arrowVisible.Y, arrowVisible.Width, arrowVisible.Height,
+                    arrowClip.X, arrowClip.Y, arrowClip.Width, arrowClip.Height, disclosureHitX, disclosureHitY, disclosureAdmission);
+                return new TestingObservation("ok", window, observedElement)
+                { ComboBoxDisclosure = disclosureState, ComboBoxDisclosureProtocol = TestingProtocol.ComboBoxPopupV1, Wayland = wayland };
+            }
+            return new TestingObservation("unsupported", window, observedElement,
+                Detail: "The requested ComboBox disclosure route is unsupported.")
+            { ComboBoxDisclosureProtocol = TestingProtocol.ComboBoxPopupV1, Wayland = wayland };
+        }
+
+        internal static TestingObservation ObserveMenu(UiWindow owner, TestingWindow window, TestingRequest request,
+            ControlCoordinator coordinator, UiNativeInputFacts facts, bool surfaceVisible,
+            TestingWaylandObservation? wayland)
+        {
+            if (request.MenuProtocol is { } menuProtocol)
+            {
+                if (menuProtocol is not (TestingProtocol.MenuV1 or TestingProtocol.MenuV2))
+                    return new TestingObservation("unsupported", window, Detail: "The requested menu observation protocol is unsupported.")
+                    { MenuProtocol = TestingProtocol.MenuV1, Wayland = wayland };
+                if (request.MenuActionTarget is not null && menuProtocol != TestingProtocol.MenuV2)
+                    return new TestingObservation("invalid", window, Detail: "Menu row admission requires gubb-menu-v2.")
+                    { MenuProtocol = menuProtocol, Wayland = wayland };
+                if (owner.TestingMenuBarOpenPending)
+                    return new TestingObservation("not-ready", window, Detail: "A menu-bar popup is being opened.")
+                    { MenuProtocol = menuProtocol, Wayland = wayland };
+                ContextMenuSession? session = null;
+                Button? header = null;
+                bool menuBar = false;
+                if (owner.TestingMenuBarOpenSession is { } barSession && barSession.IsOpen)
+                {
+                    session = barSession;
+                    header = barSession.Target as Button;
+                    menuBar = true;
+                }
+                else if (owner.TestingContextMenuSession is { IsOpen: true } contextSession) session = contextSession;
+                else if (owner.TestingMenuBarSession?.IsTransitioning == true || owner.TestingContextMenuSession?.IsTransitioning == true)
+                    return new TestingObservation("not-ready", window, Detail: "A popup is transitioning.")
+                    { MenuProtocol = menuProtocol, Wayland = wayland };
+                else if (owner.TestingMenuBarOpenSession is not null || owner.TestingMenuBarSession?.IsModal == true || owner.TestingContextMenuSession?.IsModal == true)
+                    return new TestingObservation("not-ready", window, Detail: "A popup is closing.")
+                    { MenuProtocol = menuProtocol, Wayland = wayland };
+                if (session is null)
+                {
+                    if (request.MenuActionTarget is not null)
+                        return new TestingObservation("error", window, Detail: "There is no committed registered menu for row admission.")
+                        { MenuProtocol = menuProtocol, Wayland = wayland };
+                    return new TestingObservation("ok", window)
+                    { MenuProtocol = menuProtocol, Wayland = wayland };
+                }
+                if (session.IsTransitioning || !session.IsOpen || coordinator is null)
+                    return new TestingObservation("not-ready", window, Detail: "The popup has no stable committed snapshot yet.")
+                    { MenuProtocol = menuProtocol, Wayland = wayland };
+                if (!session.IsTestingSnapshotReady)
+                    return new TestingObservation("not-ready", window, Detail: "Waiting for completed popup layout.")
+                    { MenuProtocol = menuProtocol, Wayland = wayland };
+                if (menuBar && (header is null || !ReferenceEquals(session, owner.TestingMenuBarOpenSession) || header.IsDisposed ||
+                    !owner.TestingMenuBarRegistrationAlive || session.TargetRegistrationId != owner.TestingMenuBarRegistrationId ||
+                    session.TargetAttachment != header.AttachmentVersion || !owner.IsTestingRegisteredMenuBarHeader(header) ||
+                    !owner.IsTestingContentControl(header) || !coordinator.IsMenuBarHeaderControl(header) ||
+                    !ControlEnabledState.IsEnabled(header) ||
+                    !coordinator.TryGetDisplayPlacement(header, out _, out _, completedLayoutOnly: true) ||
+                    string.IsNullOrEmpty(header.Id) || header.Id.Length > 256))
+                    return new TestingObservation("error", window, Detail: "The open menu is no longer attached to its registered header.")
+                    { MenuProtocol = menuProtocol, Wayland = wayland };
+                if (!menuBar && (!owner.IsTestingCurrentContentMenu(session) ||
+                    session.Target.IsDisposed || session.Target.AttachmentVersion != session.TargetAttachment || !owner.IsTestingContentControl(session.Target)))
+                    return new TestingObservation("error", window, Detail: "The open context menu is no longer attached to its registered target.")
+                    { MenuProtocol = menuProtocol, Wayland = wayland };
+                bool includePaneIdentity = menuProtocol == TestingProtocol.MenuV2;
+                TestingMenuSnapshot? menu = PopupTestingAdapter.CreateMenuSnapshot(session,
+                    menuBar ? header!.Id : null, includePaneIdentity);
+                if (menu is null || menu.SessionVersion <= 0 || menu.OperationSerial <= 0)
+                    return new TestingObservation("error", window, Detail: "The live menu exceeds the observation limits or is incompatible.")
+                    { MenuProtocol = menuProtocol, Wayland = wayland };
+                bool escapeAdmission = owner.CanAdmitTestingMenuEscape(coordinator, facts, surfaceVisible, session) && !menu.HasOpenSubmenu;
+                menu = menu with
+                {
+                    EscapeAdmission = escapeAdmission,
+                    HeaderRegistrationId = menuBar ? session.TargetRegistrationId : null,
+                    HeaderAttachment = menuBar ? session.TargetAttachment : null
+                };
+                if (includePaneIdentity)
+                {
+                    (double X, double Y)? popupPointer = PopupTestingAdapter.ReadMenuPointer(session);
+                    window = window with { PointerX = popupPointer?.X, PointerY = popupPointer?.Y };
+                    if (request.MenuActionTarget is { } actionTarget)
+                    {
+                        string? detail = null;
+                        bool routeReady = menuBar && owner.CanAdmitTestingMenuEscape(coordinator, facts, surfaceVisible, session,
+                            allowOpenSubmenu: true) && !session.HasTrackedPointerPress &&
+                            actionTarget.HeaderId == header!.Id && actionTarget.RegistrationId == session.TargetRegistrationId &&
+                            actionTarget.Attachment == session.TargetAttachment;
+                        TestingMenuRowPlacement? placement = null;
+                        bool candidateRequest = actionTarget.ExpectedPlacement is null && actionTarget.X is null && actionTarget.Y is null;
+                        bool finalRequest = actionTarget.ExpectedPlacement is not null && actionTarget.X is not null && actionTarget.Y is not null;
+                        bool candidateReady = routeReady && candidateRequest &&
+                            PopupTestingAdapter.TryGetMenuActionPlacement(session, actionTarget, out placement, out detail);
+                        PopupTestingActionValidation validation = routeReady && finalRequest
+                            ? PopupTestingAdapter.ValidateMenuAction(session, actionTarget, actionTarget.ExpectedPlacement!,
+                                actionTarget.X!.Value, actionTarget.Y!.Value, out detail)
+                            : PopupTestingActionValidation.Refused;
+                        bool admitted = validation == PopupTestingActionValidation.Admitted;
+                        menu = menu with
+                        {
+                            ActionAdmission = new TestingMenuActionAdmission(candidateReady, admitted, placement,
+                                candidateReady || admitted ? null :
+                                detail ?? (menuBar ? "Another modal, capture, focus, gesture or close blocker prevents a menu row click."
+                                    : "Only a registered menu-bar popup admits row activation."))
+                            {
+                                AwaitingPointer = validation == PopupTestingActionValidation.AwaitingPointer
+                            }
+                        };
+                    }
+                }
+                return new TestingObservation("ok", window) { MenuProtocol = menuProtocol, Menu = menu, Wayland = wayland };
+            }
+            return new TestingObservation("unsupported", window, Detail: "The requested menu protocol is unsupported.")
+            { MenuProtocol = TestingProtocol.MenuV1, Wayland = wayland };
+
+
+        }
+
+        internal static TestingObservation ObserveCalendarDate(UiWindow owner, TestingWindow window,
+            UiElement found, TestingRequest request, ControlCoordinator coordinator, LogicalBounds viewport,
+            bool isScopedDialog, TestingWaylandObservation? wayland)
+        {
+            if (isScopedDialog)
+                return new TestingObservation("invalid", window, Detail: "Calendar and DatePicker state supports ordinary window controls only.")
+                { CalendarDateProtocol = TestingProtocol.CalendarDateProtocolName, Wayland = wayland };
+            Calendar? calendar = found as Calendar;
+            DatePicker? picker = found as DatePicker;
+            if (calendar is null && picker is null)
+                return new TestingObservation("unsupported", window, Detail: "Typed date state supports Calendar and DatePicker controls only.")
+                { CalendarDateProtocol = TestingProtocol.CalendarDateProtocolName, Wayland = wayland };
+            DatePickerSession? activePicker = picker is not null && ReferenceEquals(owner.TestingDatePickerSession?.TestingOwner, picker)
+                ? owner.TestingDatePickerSession : null;
+            Calendar? draft = activePicker?.TestingCalendar;
+            static string FormatDate(DateOnly? date) => date?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) ?? "";
+            TestingCalendarDateState state = calendar is not null
+                ? new TestingCalendarDateState(calendar.TestingIdentity, calendar.AttachmentVersion, window.Revision,
+                    window.Id, calendar.MappingRevision, FormatDate(calendar.SelectedDate),
+                    calendar.MinimumDate.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                    calendar.MaximumDate.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                    calendar.IsOwnerEligible, GubbTestHost.IsVisibleForTesting(calendar), null, calendar.MappingRevision,
+                    calendar.DisplayMonth.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                    FormatDate(calendar.SelectedDate), calendar.CandidateDate.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture))
+                : new TestingCalendarDateState(picker!.TestingIdentity, picker.AttachmentVersion, window.Revision,
+                    window.Id, picker.ValueRevision, FormatDate(picker.SelectedDate),
+                    picker.MinimumDate.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                    picker.MaximumDate.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                    ControlEnabledState.IsEnabled(picker), GubbTestHost.IsVisibleForTesting(picker),
+                    draft is null ? null : activePicker!.TestingPopupGeneration,
+                    draft?.MappingRevision,
+                    draft?.DisplayMonth.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                    FormatDate(draft?.SelectedDate), draft?.CandidateDate.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
+            TestingCalendarDateAdmission? admission = null;
+            if (request.CalendarDateTarget is { } dateTarget)
+            {
+                DateOnly targetMonth = DateOnly.ParseExact(dateTarget.DisplayMonth, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+                DateOnly targetDate = DateOnly.ParseExact(dateTarget.Date, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+                LogicalBounds dateBounds = default, dateVisible = default;
+                bool dateHit = false;
+                (double X, double Y)? popupPointer = activePicker?.TestingPointer;
+                bool admitted = dateTarget.WindowId == window.Id && (request.CalendarDateKeyTarget is not null
+                    ? calendar is null && activePicker is not null && dateTarget.PopupGeneration is { } keyPopupGeneration &&
+                      activePicker.ValidateTestingDateLocator(dateTarget.OwnerIdentity, dateTarget.OwnerAttachment,
+                          keyPopupGeneration, dateTarget.MappingRevision, targetMonth, targetDate, null, null,
+                          out dateBounds, out dateVisible, out dateHit)
+                    : calendar is not null
+                    ? dateTarget.PopupGeneration is null && GubbTestHost.IsCurrentCalendarDateTarget(calendar, dateTarget, targetMonth, targetDate, coordinator, viewport,
+                        request.X, request.Y, out dateBounds, out dateVisible, out dateHit)
+                    : activePicker is not null && dateTarget.PopupGeneration is { } popupGeneration &&
+                      activePicker.ValidateTestingDateLocator(dateTarget.OwnerIdentity, dateTarget.OwnerAttachment,
+                          popupGeneration, dateTarget.MappingRevision, targetMonth, targetDate, request.X, request.Y,
+                          out dateBounds, out dateVisible, out dateHit));
+                admission = new TestingCalendarDateAdmission(admitted, admitted ? null : "owner-popup-month-or-date-changed")
+                {
+                    Geometry = admitted ? new TestingGeometry(dateBounds.X, dateBounds.Y, dateBounds.Width, dateBounds.Height,
+                        dateVisible.X, dateVisible.Y, dateVisible.Width, dateVisible.Height) : null,
+                    Hit = admitted && dateHit,
+                    PointerX = activePicker is not null ? popupPointer?.X : request.X.HasValue ? window.PointerX : null,
+                    PointerY = activePicker is not null ? popupPointer?.Y : request.Y.HasValue ? window.PointerY : null
+                };
+            }
+            var dateElement = new TestingElement(request.Id!, found.TestingControlKind, GubbTestHost.GetTestingScope(found),
+                ControlEnabledState.IsEnabled(found), GubbTestHost.IsVisibleForTesting(found), found.IsFocused,
+                null, false, null, null, null, null, null, null);
+            return new TestingObservation("ok", window, dateElement)
+            {
+                CalendarDateProtocol = TestingProtocol.CalendarDateProtocolName,
+                CalendarDate = state,
+                CalendarDateAdmission = admission,
+                Wayland = wayland
+            };
+        }
+
+        internal static TestingObservation ObserveControlState(UiWindow owner, TestingWindow window,
+            TestingElement observedElement, UiElement found, TestingRequest request, ControlCoordinator coordinator,
+            LogicalBounds viewport, UiNativeInputFacts facts, bool surfaceVisible, bool inputBlocked,
+            TestingWaylandObservation? wayland)
+        {
+            if (request.ControlStateProtocol is not null)
+            {
+                LogicalBounds? stateBounds = null;
+                LogicalBounds? clippedBounds = null;
+                bool stateEnabled = ControlEnabledState.IsEnabled(found);
+                bool stateVisible = GubbTestHost.IsVisibleForTesting(found);
+                bool pointerCandidateEligible = false;
+                if (coordinator.TryGetObservationPlacement(found, out LogicalBounds placed, out LogicalBounds stateClip))
+                {
+                    stateBounds = placed;
+                    LogicalBounds visibleBounds = placed.Intersect(stateClip).Intersect(viewport);
+                    clippedBounds = visibleBounds;
+                    if (found is Control stateControl && stateEnabled && stateVisible && !inputBlocked &&
+                        visibleBounds.Width > 0 && visibleBounds.Height > 0)
+                        pointerCandidateEligible = GubbTestHost.FindTestHit(coordinator, stateControl, visibleBounds, request) is not null;
+                }
+                static TestingBounds ToBounds(LogicalBounds value) => new(value.X, value.Y, value.Width, value.Height);
+                long identity = GubbTestHost.TestingIdentity(found);
+                bool stateFocused = GubbTestHost.IsTestingElementFocused(found, coordinator);
+                SplitContainer.TestingObservation? splitObservation = found is SplitContainer observedSplitContainer &&
+                    GubbTestHost.TryGetTestingSplitObservation(observedSplitContainer, coordinator, out SplitContainer.TestingObservation currentSplitObservation)
+                        ? currentSplitObservation : null;
+                TestingSplitContainerState? splitState = found is SplitContainer stateSplitContainer &&
+                    splitObservation is { } currentSplitObservationForState
+                        ? GubbTestHost.CreateTestingSplitContainerState(stateSplitContainer, currentSplitObservationForState) : null;
+                TestingControlState state = new(identity, found.AttachmentVersion, window.Revision, window.Id,
+                    stateEnabled, stateVisible, stateFocused, pointerCandidateEligible,
+                    stateBounds is { } raw ? ToBounds(raw) : null,
+                    clippedBounds is { } effective ? ToBounds(effective) : null)
+                {
+                    Value = GubbTestHost.GetTestingControlValue(found),
+                    SliderAction = request.SliderActionTarget is { } admittedSliderAction
+                        ? GubbTestHost.GetTestingSliderAction(owner, admittedSliderAction, found, identity, found.AttachmentVersion,
+                            stateEnabled, stateVisible, inputBlocked, stateBounds, clippedBounds, coordinator,
+                            facts, surfaceVisible)
+                        : null,
+                    ListViewResizeAction = request.ListViewResizeTarget is { } listViewResizeTarget
+                        ? GubbTestHost.GetTestingListViewResizeAction(owner, listViewResizeTarget, found, identity, found.AttachmentVersion,
+                            stateEnabled, stateVisible, inputBlocked, coordinator, facts, surfaceVisible)
+                        : null,
+                    SplitContainer = splitState,
+                    SplitDividerAction = request.SplitDividerTarget is { } splitDividerTarget
+                        ? GubbTestHost.GetTestingSplitDividerAction(owner, splitDividerTarget, found, identity, found.AttachmentVersion,
+                            stateEnabled, stateVisible, inputBlocked, coordinator, facts, surfaceVisible, splitObservation, splitState)
+                        : null
+                };
+                var stateElement = new TestingElement(request.Id!, found.TestingControlKind, GubbTestHost.GetTestingScope(found),
+                    stateEnabled, stateVisible, stateFocused, null, false, null, null,
+                    clippedBounds?.X, clippedBounds?.Y, clippedBounds?.Width, clippedBounds?.Height);
+                return new TestingObservation("ok", window, stateElement)
+                { ControlState = state, ControlStateProtocol = TestingProtocol.ControlStateProtocolName, Wayland = wayland };
+            }
+
+
+            return new TestingObservation("unsupported", window, observedElement, Detail: "Control-state observation is unsupported.")
+            { ControlStateProtocol = TestingProtocol.ControlStateProtocolName, Wayland = wayland };
+        }
+
+        internal static TestingObservation ObserveTextEditorScroll(TestingWindow window,
+            TestingElement observedElement, UiElement found, TestingRequest request, ControlCoordinator coordinator,
+            LogicalBounds viewport, bool scrollContinuationAdmitted, bool selectionContinuationAdmitted,
+            TestingTextEditorInputFocusState? inputFocus, TestingWaylandObservation? wayland)
+        {
+            if (request.TextEditorScrollProtocol == TestingProtocol.TextEditorScrollProtocolName &&
+                found is TextEditor fingerprintEditor && fingerprintEditor.Text.Length > TestingProtocol.MaximumPrivateEditorTextLength)
+                return new TestingObservation("overflow", window, observedElement,
+                    Detail: "The private TextEditor snapshot exceeds its 16384 UTF-16-unit limit.");
+            if (found is not TextEditor editor)
+                return new TestingObservation("unsupported", window, observedElement,
+                    Detail: $"Control '{request.Id}' has kind '{observedElement.Kind}'; TextEditor scroll observation supports TextEditor only.")
+                { Wayland = wayland };
+            if (!coordinator.TryGetCompletedInputPlacement(editor, out _, out LogicalBounds editorBounds,
+                    out LogicalBounds editorClip) || editor.AccessibilityGeometry is not { } editorGeometry)
+                return new TestingObservation("not-ready", window, observedElement);
+            TextEditorScrollBarMetrics scrollBarMetrics = editor.ScrollBarMetrics;
+            LogicalBounds viewportBounds = editor.GetTextBounds(editorBounds, scrollBarMetrics);
+            LogicalBounds viewportClip = viewportBounds.Intersect(editorClip).Intersect(viewport);
+            if (!double.IsFinite(viewportBounds.X) || !double.IsFinite(viewportBounds.Y) ||
+                !double.IsFinite(viewportBounds.Width) || !double.IsFinite(viewportBounds.Height) ||
+                viewportBounds.Width <= 0 || viewportBounds.Height <= 0 || viewportClip.Width <= 0 || viewportClip.Height <= 0)
+                return new TestingObservation("not-ready", window, observedElement);
+            LogicalBounds effectiveEditorClip = editorClip.Intersect(viewport);
+            bool verticalVisible = editor.TryGetScrollBarGeometry(ScrollBarOrientation.Vertical,
+                editorBounds, effectiveEditorClip, out TextEditor.ScrollBarGeometry verticalGeometry);
+            bool horizontalVisible = editor.TryGetScrollBarGeometry(ScrollBarOrientation.Horizontal,
+                editorBounds, effectiveEditorClip, out TextEditor.ScrollBarGeometry horizontalGeometry);
+            TestingGeometry? Geometry(LogicalBounds bounds)
+            {
+                LogicalBounds clip = bounds.Intersect(editorClip).Intersect(viewport);
+                return clip.Width > 0 && clip.Height > 0
+                    ? new TestingGeometry(bounds.X, bounds.Y, bounds.Width, bounds.Height,
+                        clip.X, clip.Y, clip.Width, clip.Height)
+                    : null;
+            }
+            return new TestingObservation("ok", window, observedElement)
+            {
+                TextEditorScroll = new TestingTextEditorScrollState(viewportBounds.X, viewportBounds.Y,
+                    viewportBounds.Width, viewportBounds.Height, viewportClip.X, viewportClip.Y,
+                    viewportClip.Width, viewportClip.Height, editor.AccessibilityVerticalScroll,
+                    Math.Max(0, editorGeometry.ContentHeight - editor.TextViewportHeight(editorBounds, scrollBarMetrics)),
+                    window.PointerX, window.PointerY, editor.AttachmentVersion,
+                    coordinator.ContentRevision, window.Revision, editor.Text.Length,
+                    request.TextEditorScrollProtocol == TestingProtocol.TextEditorScrollProtocolName
+                        ? Convert.ToHexString(SHA256.HashData(MemoryMarshal.AsBytes(editor.Text.AsSpan()))) : string.Empty)
+                {
+                    WordWrap = editor.WordWrap,
+                    VerticalBarVisible = verticalVisible,
+                    HorizontalBarVisible = horizontalVisible,
+                    HorizontalOffset = editor.AccessibilityHorizontalScroll,
+                    HorizontalUpperBound = editor.WordWrap ? 0 : Math.Max(0,
+                        editorGeometry.ContentWidth - editor.TextViewportWidth(editorBounds, scrollBarMetrics)),
+                    VerticalTrack = verticalVisible ? Geometry(verticalGeometry.Track) : null,
+                    VerticalThumb = verticalVisible ? Geometry(ScrollBar.ThumbBounds(verticalGeometry.Track,
+                        verticalGeometry.Extent, verticalGeometry.ViewportLength, editor.AccessibilityVerticalScroll,
+                        ScrollBarOrientation.Vertical, verticalGeometry.Metrics.MinimumThumbLength)) : null,
+                    HorizontalTrack = horizontalVisible ? Geometry(horizontalGeometry.Track) : null,
+                    HorizontalThumb = horizontalVisible ? Geometry(ScrollBar.ThumbBounds(horizontalGeometry.Track,
+                        horizontalGeometry.Extent, horizontalGeometry.ViewportLength, editor.AccessibilityHorizontalScroll,
+                        ScrollBarOrientation.Horizontal, horizontalGeometry.Metrics.MinimumThumbLength)) : null,
+                    ActiveScrollGestureId = coordinator.TryGetEditorScrollGesture(editor, out long gestureId,
+                        out ScrollBarOrientation gestureOrientation, out bool gestureDragging) ? gestureId : null,
+                    ActiveScrollGestureOrientation = gestureId == 0 ? null : gestureOrientation.ToString(),
+                    ActiveScrollGestureDragging = gestureId == 0 ? null : gestureDragging,
+                    ScrollContinuationAdmitted = scrollContinuationAdmitted,
+                    SelectionContinuationAdmitted = selectionContinuationAdmitted,
+                    ElementIdentity = TestingIdentity(editor),
+                    SelectionGestureGeneration = coordinator.TryGetTextEditorSelectionGesture(editor, out long selectionGestureGeneration)
+                        ? selectionGestureGeneration : null
+                },
+                TextEditorInputFocus = inputFocus,
+                Wayland = wayland
+            };
+        }
+
+        internal static TestingObservation ObserveTextEditorHighlighting(TestingWindow window,
+            TestingElement observedElement, TestingRequest request, UiElement found,
+            TestingWaylandObservation? wayland)
+        {
+            if (found is not TextEditor editor)
+                return new TestingObservation("unsupported", window, observedElement,
+                    Detail: $"Control '{request.Id}' has kind '{observedElement.Kind}'; highlighting observation supports ordinary TextEditor controls.")
+                { TextEditorHighlightingProtocol = TestingProtocol.TextEditorHighlightingProtocolName, Wayland = wayland };
+            IReadOnlyList<int> positions = request.TextEditorHighlightingPositions!;
+            if (positions.Any(position => position < 0 || position > editor.Text.Length))
+                return new TestingObservation("invalid", window, observedElement,
+                    Detail: "A requested UTF-16 position is outside the current TextEditor document.")
+                { TextEditorHighlightingProtocol = TestingProtocol.TextEditorHighlightingProtocolName, Wayland = wayland };
+            var samples = new TestingTextEditorHighlightingPosition[positions.Count];
+            for (int index = 0; index < positions.Count; index++)
+            {
+                int position = positions[index];
+                string? foreground = editor.TryGetTestingHighlightingForeground(position, out var colour)
+                    ? FormattableString.Invariant($"#{colour.R:X2}{colour.G:X2}{colour.B:X2}") : null;
+                samples[index] = new TestingTextEditorHighlightingPosition(position, foreground);
+            }
+            var state = new TestingTextEditorHighlightingState(editor.TestingThemeAppearance.ToString(),
+                editor.TestingHighlightingProfile, editor.TestingHighlightingPalette?.ToString(),
+                editor.Text.Length, editor.HighlightingDiagnostic, Array.AsReadOnly(samples));
+            return new TestingObservation("ok", window, observedElement)
+            {
+                TextEditorHighlighting = state,
+                TextEditorHighlightingProtocol = TestingProtocol.TextEditorHighlightingProtocolName,
+                Wayland = wayland
+            };
+        }
+
+        internal static TestingObservation ObserveComboBoxPopup(UiWindow owner, TestingWindow window,
+            TestingElement observedElement, UiElement found, TestingRequest request, ControlCoordinator coordinator,
+            LogicalBounds viewport, UiNativeInputFacts facts, bool surfaceVisible, bool inputBlocked,
+            TestingWaylandObservation? wayland)
+        {
+            if (request.ComboBoxPopupProtocol is not null)
+            {
+                if (window.Host != "Win32")
+                    return new TestingObservation("unsupported", window, observedElement,
+                        Detail: "The private ComboBox popup click case currently requires the Win32 host.")
+                    { ComboBoxPopupProtocol = TestingProtocol.ComboBoxPopupV1, Wayland = wayland };
+                if (found is not ComboBox combo)
+                    return new TestingObservation("unsupported", window, observedElement,
+                        Detail: "The private popup route supports ordinary ComboBox only.")
+                    { ComboBoxPopupProtocol = TestingProtocol.ComboBoxPopupV1, Wayland = wayland };
+                DropDownListSession? session = owner.TestingDropDownSession;
+                if (!ReferenceEquals(session?.Owner, combo) || session?.IsOpen != true)
+                {
+                    if (request.ComboBoxPopupActionTarget is not null || request.ComboBoxPopupKeyTarget is not null)
+                    {
+                        long generation = session?.IsOpen == true ? session.TestingPopupGeneration : 0;
+                        long requestedGeneration = request.ComboBoxPopupActionTarget?.PopupGeneration ??
+                            request.ComboBoxPopupKeyTarget?.PopupGeneration ?? 0;
+                        string detail = generation > 0 && generation != requestedGeneration
+                            ? "popup-generation-mismatch" : "popup-closed-or-replaced";
+                        var refused = new TestingComboBoxPopupAdmission(false, false, null,
+                            detail);
+                        var retiredState = new TestingComboBoxPopupState(combo.TestingIdentity, combo.AttachmentVersion, generation, -1, [], refused);
+                        return new TestingObservation("ok", window, observedElement)
+                        {
+                            ComboBoxPopup = retiredState,
+                            ComboBoxPopupProtocol = TestingProtocol.ComboBoxPopupV1,
+                            Wayland = wayland
+                        };
+                    }
+                    return new TestingObservation("closed", window, observedElement,
+                        Detail: "The requested ComboBox does not own the current open popup.")
+                    { ComboBoxPopupProtocol = TestingProtocol.ComboBoxPopupV1, Wayland = wayland };
+                }
+                if (!session.TestingObservationLayoutReady)
+                    return new TestingObservation("not-ready", Detail: "Waiting for completed ComboBox popup layout.");
+                if (!owner.CanAdmitTestingComboBoxPopup(session, coordinator, facts, surfaceVisible) &&
+                    (request.ComboBoxPopupActionTarget is not null || request.ComboBoxPopupKeyTarget is not null))
+                {
+                    var refused = new TestingComboBoxPopupAdmission(false, false, null,
+                        "popup-admission-blocked");
+                    return new TestingObservation("ok", window, observedElement,
+                        Detail: "Another modal, gesture, capture, focus or input owner blocks the current popup route.")
+                    {
+                        ComboBoxPopup = new TestingComboBoxPopupState(combo.TestingIdentity, combo.AttachmentVersion,
+                            session.TestingPopupGeneration, session.TestingTentativeIndex, [], refused),
+                        ComboBoxPopupProtocol = TestingProtocol.ComboBoxPopupV1,
+                        Wayland = wayland
+                    };
+                }
+                if (!owner.CanAdmitTestingComboBoxPopup(session, coordinator, facts, surfaceVisible))
+                    return new TestingObservation("blocked", window, observedElement,
+                        Detail: "The current ComboBox popup is transitioning or another modal, gesture, capture or focus blocker is active.")
+                    { ComboBoxPopupProtocol = TestingProtocol.ComboBoxPopupV1, Wayland = wayland };
+                TestingComboBoxPopupRow? row = null;
+                TestingComboBoxPopupAdmission? action = null;
+                if (request.ComboBoxPopupActionTarget is { } comboTarget)
+                {
+                    bool validRow = PopupTestingAdapter.ValidateComboBoxRow(session, comboTarget, request.X!.Value, request.Y!.Value, out row,
+                        out string? rowRefusal);
+                    bool admitted = validRow &&
+                        owner.CanAdmitTestingComboBoxPopup(session, coordinator, facts, surfaceVisible);
+                    string? refusal = admitted ? null :
+                        !validRow ? rowRefusal :
+                        comboTarget.OwnerIdentity != combo.TestingIdentity || comboTarget.OwnerAttachment != combo.AttachmentVersion
+                            ? "owner-identity-mismatch" :
+                        comboTarget.PopupGeneration != session.TestingPopupGeneration ? "popup-generation-mismatch" :
+                        "popup-admission-blocked";
+                    action = new TestingComboBoxPopupAdmission(false, admitted, row,
+                        refusal);
+                    if (!admitted && refusal == "popup-admission-blocked")
+                        return new TestingObservation("ok", window, observedElement,
+                            Detail: "Popup admission changed before row input.")
+                        {
+                            ComboBoxPopup = new TestingComboBoxPopupState(combo.TestingIdentity, combo.AttachmentVersion,
+                                session.TestingPopupGeneration, session.TestingTentativeIndex, row is { } currentRow ? [currentRow] : [], action),
+                            ComboBoxPopupProtocol = TestingProtocol.ComboBoxPopupV1,
+                            Wayland = wayland
+                        };
+                }
+                else if (request.ComboBoxPopupKeyTarget is { } keyTarget)
+                {
+                    bool admitted = session.ValidateTestingPopup(keyTarget.OwnerIdentity, keyTarget.OwnerAttachment, keyTarget.PopupGeneration) &&
+                        owner.CanAdmitTestingComboBoxPopup(session, coordinator, facts, surfaceVisible);
+                    action = new TestingComboBoxPopupAdmission(false, admitted, null,
+                        admitted ? null : "The popup generation or owner attachment changed before key input.");
+                }
+                else
+                {
+                    if (!PopupTestingAdapter.TryGetComboBoxRow(session, request.ComboBoxPopupLabel!, out row))
+                        return new TestingObservation("ambiguous", window, observedElement,
+                            Detail: "The exact popup label is absent, duplicated or not visible in the clipped popup.")
+                        { ComboBoxPopupProtocol = TestingProtocol.ComboBoxPopupV1, Wayland = wayland };
+                }
+                TestingComboBoxPopupState state = new(combo.TestingIdentity, combo.AttachmentVersion, session.TestingPopupGeneration,
+                    session.TestingTentativeIndex,
+                    row is { } selectedRow ? [selectedRow] : [], action);
+                return new TestingObservation("ok", window, observedElement)
+                {
+                    ComboBoxPopup = state,
+                    ComboBoxPopupProtocol = TestingProtocol.ComboBoxPopupV1,
+                    Wayland = wayland
+                };
+            }
+            return new TestingObservation("unsupported", window, observedElement,
+                Detail: "The requested ComboBox popup route is unsupported.")
+            { ComboBoxPopupProtocol = TestingProtocol.ComboBoxPopupV1, Wayland = wayland };
+
         }
 
         private static TestingObservation DialogReply(string status, string? detail = null) =>

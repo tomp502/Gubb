@@ -79,8 +79,13 @@ public static partial class GubbTestHost
                     target.CurrentValue, target.TargetValue, Detail: "The realised Slider destination is no longer admitted by the live hit test.");
             return new TestingSliderActionAdmission("captured", true, identity, attachment,
                 slider.Value, target.TargetValue, EndX: destinationX, EndY: destinationY)
-            { CaptureActive = true, CaptureX = captureX, CaptureY = captureY,
-                CaptureGeneration = captureGeneration, GrabOffset = target.ExpectedGrabOffset };
+            {
+                CaptureActive = true,
+                CaptureX = captureX,
+                CaptureY = captureY,
+                CaptureGeneration = captureGeneration,
+                GrabOffset = target.ExpectedGrabOffset
+            };
         }
 
         if (inputBlocked || target.ExpectedCaptureX.HasValue || target.ExpectedCaptureY.HasValue)
@@ -93,12 +98,12 @@ public static partial class GubbTestHost
         if (!double.IsFinite(travel) || travel <= 0 || range <= 0 || content.Height <= 0)
             return new TestingSliderActionAdmission("blocked", false, identity, attachment,
                 target.CurrentValue, target.TargetValue, Detail: "The Slider has no usable thumb track.");
-        double endNormal = ((long)target.TargetValue - slider.Minimum) / (double)range;
         LogicalBounds thumb = slider.GetPointerThumbBounds(content);
         double thumbLeft = thumb.X;
         double startX = target.ExpectedStartX ?? content.X + SliderTrackGeometry.ThumbCentre(slider.Value, slider.Minimum, slider.Maximum, content.Width, thumbSize);
         double hitY = target.ExpectedStartY ?? thumb.Y + thumb.Height / 2;
-        double endX = target.ExpectedEndX ?? content.X + thumbSize / 2 + travel * endNormal;
+        double endX = target.ExpectedEndX ?? content.X + SliderTrackGeometry.ThumbCentre(
+            target.TargetValue, slider.Minimum, slider.Maximum, content.Width, thumbSize);
         double endY = target.ExpectedEndY ?? content.Y + content.Height / 2;
         bool startOnThumb = startX >= thumb.X && startX <= thumb.Right &&
             hitY >= thumb.Y && hitY <= thumb.Bottom;
@@ -278,14 +283,17 @@ public static partial class GubbTestHost
             return new("stale", false, identity, attachment, target.ColumnIndex, target.ColumnCaption,
                 target.StartWidth, target.NeighbourWidth, target.TargetWidth, null, null,
                 Detail: "The selected ListView identity or attachment changed.");
+        if (view.Columns.Count != 2 || target.ColumnIndex != 0)
+            return new("unsupported", false, identity, attachment, target.ColumnIndex, target.ColumnCaption,
+                target.StartWidth, target.NeighbourWidth, target.TargetWidth, null, null,
+                Detail: "Scoped divider input supports the first divider of a two-column ListView only.");
         if ((uint)target.ColumnIndex >= (uint)view.Columns.Count ||
             view.Columns[target.ColumnIndex].Caption != target.ColumnCaption ||
             view.ColumnWidths.Widths.Count != view.Columns.Count)
             return new("stale", false, identity, attachment, target.ColumnIndex, target.ColumnCaption,
                 target.StartWidth, target.NeighbourWidth, target.TargetWidth, null, null,
                 Detail: "The expected ListView column or width snapshot changed.");
-        int neighbourIndex = target.ColumnIndex + 1 < view.Columns.Count ? target.ColumnIndex + 1 : target.ColumnIndex - 1;
-        double NeighbourWidth(ListViewColumnWidths widths) => neighbourIndex < 0 ? 0 : widths.Widths[neighbourIndex];
+        double NeighbourWidth(ListViewColumnWidths widths) => widths.Widths[1];
         if (
             !target.ContinueCapture && !target.ExpectRelease &&
                 (view.ColumnWidths.Widths[target.ColumnIndex] != target.StartWidth ||

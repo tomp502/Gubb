@@ -121,9 +121,10 @@ public sealed partial class UiWindow
             coordinator.ReserveMenuOperation();
             _dropDownActivationInProgress = true;
             activationReserved = true;
-            adopted = request.Owner is DatePicker
-                ? CompleteDatePickerActivation(request, renderSession)
-                : CompleteDropDownListActivation(request, renderSession);
+            if (request.Owner is DatePicker)
+                CompleteDatePickerActivation(request, renderSession, out adopted);
+            else
+                CompleteDropDownListActivation(request, renderSession, out adopted);
         }
         finally
         {
@@ -136,10 +137,13 @@ public sealed partial class UiWindow
         }
     }
 
-    private bool CompleteDropDownListActivation(DropDownOpenRequest request, IUiRenderSession renderSession)
+    private void CompleteDropDownListActivation(DropDownOpenRequest request, IUiRenderSession renderSession,
+        out bool requestAdopted)
     {
+        requestAdopted = false;
         DropDownListSession session = new(request, renderSession.PrepareText, renderSession.MeasureText,
             () => _native?.Invalidate());
+        requestAdopted = true;
         _dropDownSession = session;
         DropDownOpenResult result;
         try { result = session.TryOpen(CreateDropDownOperationContext(session)); }
@@ -151,9 +155,7 @@ public sealed partial class UiWindow
         if (result != DropDownOpenResult.Opened)
         {
             AbandonDropDownListActivation(session);
-            return false;
         }
-        return true;
     }
 
     private void AbandonDropDownListActivation(DropDownListSession session)
