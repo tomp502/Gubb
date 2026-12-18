@@ -7,7 +7,7 @@ namespace Gubb.Hosting;
 
 public static partial class GubbTestHost
 {
-    internal static TestingObservation ObserveTestingTabAction(UiWindow owner, TestingWindow window, TestingElement element,
+    internal static TestingObservation ObserveTestingTabAction(TestingWindow window, TestingElement element,
         UiElement found, TestingRequest request, ControlCoordinator coordinator, LogicalBounds viewport,
         UiNativeInputFacts facts, bool surfaceVisible, bool inputBlocked, TestingWaylandObservation? wayland)
     {
@@ -80,7 +80,7 @@ public static partial class GubbTestHost
         if (request.TabActionTarget is not { } target)
             return new TestingObservation("ok", window, element) { TabAction = state, Wayland = wayland };
 
-        string? refusal = !owner.CanAdmitTestingTabAction(tabs, coordinator, facts, surfaceVisible, inputBlocked)
+        string? refusal = !CanAdmitTabAction(tabs, coordinator, facts, surfaceVisible, inputBlocked)
             ? "input-or-window-blocked" : target.OwnerIdentity != tabs.TestingIdentity ||
                 target.OwnerAttachment != tabs.AttachmentVersion ? "owner-replaced" :
             target.StructureRevision != tabs.StructureRevision ? "structure-changed" : null;
@@ -137,6 +137,12 @@ public static partial class GubbTestHost
             Wayland = wayland
         };
     }
+
+    private static bool CanAdmitTabAction(TabView tabs, ControlCoordinator coordinator,
+        UiNativeInputFacts facts, bool surfaceVisible, bool inputBlocked) =>
+        tabs.IsEnabled && !tabs.IsDisposed && !tabs.IsDetaching && !tabs.IsPageMutationInProgress &&
+        surfaceVisible && !inputBlocked && facts.HostAlive && facts.Active && !facts.NativeGestureActive &&
+        !facts.NativeInputBlocked && !coordinator.HasInputOwner;
 
     private static TestingTabActionGeometry? GetTabActionGeometry(ControlCoordinator coordinator, Button button,
         LogicalBounds viewport, double? requestedX, double? requestedY, long layoutRevision)

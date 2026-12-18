@@ -288,12 +288,8 @@ public sealed partial class UiWindow
     {
         DropDownListSession? session = _dropDownSession;
         if (IsAccessibilityInputBlocked(owner) || session is null ||
-            !ReferenceEquals(session.Owner, owner) || session.TestingPopupGeneration != expectedPopupGeneration ||
-            session.AccessibilityVersion != expectedSessionVersion ||
-            !session.TryGetAccessibilityChoice(index, out _, out _, out _, out int displayedRowIndex, out long rowAttachment, out _) ||
-            rowAttachment != expectedRowAttachment || !owner.IsEnabled || owner.IsDisposed || owner.HasDetachingNodeInSubtree()) return false;
-        int count = owner.DropDownChoiceCount;
-        if ((uint)index >= (uint)count) return false;
+            !session.TryGetAccessibilityCommit(owner, index, expectedRowAttachment, expectedPopupGeneration,
+                expectedSessionVersion, out int displayedRowIndex)) return false;
         return CommitDropDownSession(session, displayedRowIndex, expectedSessionVersion, _nativePointerCaptureGeneration);
     }
 

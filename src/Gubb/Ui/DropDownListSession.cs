@@ -301,6 +301,18 @@ internal sealed class DropDownListSession : IDropDownPopupSession
         return true;
     }
 
+    internal bool TryGetAccessibilityCommit(UiElement owner, int index, long expectedRowAttachment,
+        long expectedPopupGeneration, long expectedSessionVersion, out int displayedRowIndex)
+    {
+        displayedRowIndex = -1;
+        if (!ReferenceEquals(_owner, owner) || !IsOpen || _testingPopupGenerationValue != expectedPopupGeneration ||
+            _sessionVersion != expectedSessionVersion || !owner.IsEnabled || owner.IsDisposed || owner.HasDetachingNodeInSubtree() ||
+            !TryGetAccessibilityChoice(index, out _, out _, out _, out int rowIndex, out long rowAttachment, out _) ||
+            rowAttachment != expectedRowAttachment || (uint)index >= (uint)owner.DropDownChoiceCount) return false;
+        displayedRowIndex = rowIndex;
+        return true;
+    }
+
     internal bool TryGetTestingComboBoxRow(PopupComboTestingTarget target,
         out PopupComboTestingRow? current, out PopupTestingFailure failure)
     {

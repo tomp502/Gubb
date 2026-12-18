@@ -26,14 +26,92 @@ public sealed record UiTimingSnapshot(
 /// <summary>Reads the latest immutable timing snapshot without accessing its source window.</summary>
 public sealed class UiTimingReadHandle
 {
+    private const int DrawCapacity = 512;
+    private static readonly long PublishInterval = Stopwatch.Frequency / 4;
+    private readonly long[] _draws = new long[DrawCapacity];
     private UiTimingSnapshot? _latest;
+    private int _drawCount, _drawNext;
+    private long _startedAt, _previousDraw, _lastGap, _lastPrep, _lastDraw;
+    private bool _hasPrepDraw;
+    private long _lastPostWait, _lastPostAt, _lastPublish, _lastFormat;
+    private string? _diagnosticsText;
 
-    internal UiTimingReadHandle() { }
+    internal UiTimingReadHandle(long startedAt) => _startedAt = startedAt;
 
     /// <summary>Returns the latest published snapshot, or null before the first publication.</summary>
     public UiTimingSnapshot? ReadLatest() => Volatile.Read(ref _latest);
 
-    internal void Publish(UiTimingSnapshot snapshot) => Interlocked.Exchange(ref _latest, snapshot);
+    internal string? DiagnosticsText => _diagnosticsText;
+
+    internal void RecordDraw(long paintStartedAt, long drawStartedAt, long drawFinishedAt, bool succeeded)
+    {
+        _lastPrep = Math.Max(0, drawStartedAt - paintStartedAt);
+        _lastDraw = Math.Max(0, drawFinishedAt - drawStartedAt);
+        _hasPrepDraw = true;
+        if (succeeded)
+        {
+            if (_previousDraw != 0) _lastGap = drawFinishedAt - _previousDraw;
+            _previousDraw = drawFinishedAt;
+            _draws[_drawNext] = drawFinishedAt;
+            _drawNext = (_drawNext + 1) % _draws.Length;
+            if (_drawCount < _draws.Length) _drawCount++;
+        }
+        Publish(drawFinishedAt);
+    }
+
+    internal void RecordPostWait(long wait, long observedAt)
+    {
+        _lastPostWait = wait;
+        _lastPostAt = observedAt;
+        Publish(observedAt);
+    }
+
+    internal void RefreshDiagnostics(long now)
+    {
+        if (now - _lastFormat < PublishInterval) return;
+        _lastFormat = now;
+        long window = Stopwatch.Frequency * 2;
+        (double? drawRate, bool capped) = GetDrawRate(now);
+        string rate = drawRate is null ? "warm-up" : $"{(capped ? ">=" : "")}{drawRate.Value:0.0}/s";
+        string gap = _drawCount < 2 ? "unavailable" : FormatTiming(_lastGap);
+        string prep = !_hasPrepDraw ? "unavailable" : FormatTiming(_lastPrep);
+        string draw = !_hasPrepDraw ? "unavailable" : FormatTiming(_lastDraw);
+        string post = _lastPostAt == 0 ? "unavailable" : now - _lastPostAt > window ? "stale" : FormatTiming(_lastPostWait);
+        _diagnosticsText = $"Host draws {rate} · gap {gap} · prep {prep} · draw {draw} · post wait {post} · as of {DateTimeOffset.Now:HH:mm:ss}";
+    }
+
+    private void Publish(long observedAt)
+    {
+        if (observedAt - _lastPublish < PublishInterval) return;
+        _lastPublish = observedAt;
+        (double? rate, bool lowerBound) = GetDrawRate(observedAt);
+        Interlocked.Exchange(ref _latest, new UiTimingSnapshot(
+            observedAt,
+            _previousDraw == 0 ? null : _previousDraw,
+            _lastPostAt == 0 ? null : _lastPostAt,
+            rate,
+            lowerBound,
+            _drawCount < 2 ? null : ToDuration(_lastGap),
+            !_hasPrepDraw ? null : ToDuration(_lastPrep),
+            !_hasPrepDraw ? null : ToDuration(_lastDraw),
+            _lastPostAt == 0 ? null : ToDuration(_lastPostWait)));
+    }
+
+    private (double? Rate, bool IsLowerBound) GetDrawRate(long now)
+    {
+        long window = Stopwatch.Frequency * 2;
+        int count = 0;
+        for (int i = 0; i < _drawCount; i++)
+        {
+            long at = _draws[i];
+            if (at != 0 && now - at <= window) count++;
+        }
+        bool capped = _drawCount == _draws.Length && now - _draws[_drawNext] <= window;
+        double? rate = _startedAt == 0 || now - _startedAt < window ? null : count / 2d;
+        return (rate, rate.HasValue && capped);
+    }
+
+    private static string FormatTiming(long ticks) => $"{ticks * 1000d / Stopwatch.Frequency:0.0} ms";
 
     internal static TimeSpan ToDuration(long stopwatchTicks) =>
         TimeSpan.FromSeconds((double)stopwatchTicks / Stopwatch.Frequency);

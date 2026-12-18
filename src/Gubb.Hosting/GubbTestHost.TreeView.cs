@@ -7,7 +7,7 @@ namespace Gubb.Hosting;
 
 public static partial class GubbTestHost
 {
-    internal static TestingObservation ObserveTestingTreeViewAction(UiWindow owner, TestingWindow window, TestingElement element,
+    internal static TestingObservation ObserveTestingTreeViewAction(TestingWindow window, TestingElement element,
         UiElement found, TestingRequest request, ControlCoordinator coordinator, LogicalBounds viewport,
         UiNativeInputFacts facts, bool surfaceVisible, bool inputBlocked, TestingWaylandObservation? wayland)
     {
@@ -40,7 +40,7 @@ public static partial class GubbTestHost
             !caption.IsAttached || !tree.Owns(node) ||
             !tree.IsCurrentFocusCaption(caption, node) || !IsVisibleForTesting(tree) || !IsVisibleForTesting(caption))
             refusal = "The exact TreeView row is detached or hidden.";
-        else if (!owner.CanAdmitTestingTreeViewAction(tree, coordinator, facts, surfaceVisible, inputBlocked))
+        else if (!CanAdmitTreeViewAction(tree, coordinator, facts, surfaceVisible, inputBlocked))
             refusal = "The Win32 input route is blocked or another control owns input.";
         else if (geometry is null)
             refusal = "The exact TreeView file row has no completed visible hit geometry.";
@@ -64,6 +64,12 @@ public static partial class GubbTestHost
             Wayland = wayland
         };
     }
+
+    private static bool CanAdmitTreeViewAction(TreeView tree, ControlCoordinator coordinator,
+        UiNativeInputFacts facts, bool surfaceVisible, bool inputBlocked) =>
+        tree.IsEnabled && !tree.IsDisposed && !tree.IsDetaching && surfaceVisible && !inputBlocked &&
+        facts.HostAlive && facts.Active && !facts.NativeGestureActive && !facts.NativeInputBlocked &&
+        !coordinator.HasInputOwner;
 
     private static TestingTreeViewActionGeometry? GetTreeViewActionGeometry(ControlCoordinator coordinator, Button caption,
         LogicalBounds viewport, double? requestedX, double? requestedY, bool inputBlocked, long layoutRevision)

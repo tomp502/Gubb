@@ -2215,14 +2215,7 @@ public sealed partial class UiWindow : IDisposable
     private long _captionLayoutGeneration;
     private CaptionLayout _captionLayout;
     private int? _benchmarkTraceIdentity;
-    private readonly long[]? _timingDraws;
-    private int _timingDrawCount, _timingDrawNext;
-    private long _timingStartedAt, _timingPreviousDraw, _timingLastGap, _timingLastPrep, _timingLastDraw;
-    private bool _timingHasPrepDraw;
-    private long _timingLastPostWait, _timingLastPostAt, _timingLastFormat;
-    private long _timingLastPublish;
     private UiTimingReadHandle? _timingReadHandle;
-    private string? _timingDiagnosticsText;
     private string _title;
     private long _titleRevision;
     private UiWindowState _state;
@@ -2257,7 +2250,6 @@ public sealed partial class UiWindow : IDisposable
       _minimumContentWidth = options.MinimumContentWidth; _minimumContentHeight = options.MinimumContentHeight;
       _requestedFrame = options.Frame; _title = options.Title; _binding = binding;
       _lastNotifiedThemeAppearance = EffectiveThemeAppearance(content.Root.ThemeStyleSheets);
-      _timingDraws = options.ShowTimingDiagnostics ? new long[512] : null;
       _dragDrop = new UiDragDrop(content.Root, _ownerThread, () => _native?.ReleaseContentPointerCapture(), error =>
       { if (_native is not null) _native.CaptureCallbackError(error); else _context.CaptureFailure(error); },
       () => { if (_state == UiWindowState.Open) _native?.Invalidate(); }); }
@@ -2322,7 +2314,7 @@ public sealed partial class UiWindow : IDisposable
     internal UiFrameMode RequestedFrame => _requestedFrame;
     internal UiNativeTargetKind NativeTargetKind => _native?.Target.Kind ??
         throw new InvalidOperationException("The window has no live native target.");
-    private string? TimingDiagnosticsText => _timingDiagnosticsText;
+    private string? TimingDiagnosticsText => _timingReadHandle?.DiagnosticsText;
     private IReadOnlyList<StyleSheet> EffectiveFrameStyleSheets =>
         _frameThemeSheets is { } sheets ? sheets : _content.Root.ThemeStyleSheets;
     internal CaptionLayout EffectiveCaptionLayout => _captionLayout;
@@ -2563,7 +2555,7 @@ public sealed partial class UiWindow : IDisposable
         VerifyOpen();
         if (!_creationOptions.ShowTimingDiagnostics)
             throw new InvalidOperationException("Timing diagnostics must be enabled when the window is created.");
-        return _timingReadHandle ??= new UiTimingReadHandle();
+        return _timingReadHandle ??= new UiTimingReadHandle(Stopwatch.GetTimestamp());
     }
     /// <summary>Gets the queue for work that must run on this window's owner thread.</summary>
     public UiPostHandle Posts { get { Verify(); return _posts ?? throw new InvalidOperationException("The window is not open."); } }
@@ -2631,8 +2623,8 @@ public sealed partial class UiWindow : IDisposable
         _native = native;
         if (_creationOptions.ShowTimingDiagnostics)
         {
-            _timingStartedAt = Stopwatch.GetTimestamp();
-            native.Posts.SetTimingObserver(RecordPostWait);
+            _timingReadHandle = new UiTimingReadHandle(Stopwatch.GetTimestamp());
+            native.Posts.SetTimingObserver(_timingReadHandle.RecordPostWait);
         }
         _posts = new UiPostHandle(native.Posts);
         if (_binding is IUiCanvasContentBinding canvasBinding)
@@ -2711,7 +2703,7 @@ public sealed partial class UiWindow : IDisposable
         using var paintTrace = UiBenchmarkTrace.Begin(_benchmarkTraceIdentity, "paint.dispatch");
         UiFrameCapture? frameCapture = _activeFrameCapture;
         long timingPaintStart = _creationOptions.ShowTimingDiagnostics ? Stopwatch.GetTimestamp() : 0;
-        if (timingPaintStart != 0) RefreshTimingDiagnostics(timingPaintStart);
+        if (timingPaintStart != 0) _timingReadHandle?.RefreshDiagnostics(timingPaintStart);
         long paintStart = frameCapture is { IsStopped: false }
             ? timingPaintStart != 0 ? timingPaintStart : Stopwatch.GetTimestamp()
             : 0;
@@ -2828,11 +2820,7 @@ public sealed partial class UiWindow : IDisposable
                     if (timingPaintStart != 0)
                     {
                         long finished = captureThisDraw ? drawEnd : Stopwatch.GetTimestamp();
-                        _timingLastPrep = Math.Max(0, drawStart - timingPaintStart);
-                        _timingLastDraw = Math.Max(0, finished - drawStart);
-                        _timingHasPrepDraw = true;
-                        if (drawn) RecordTimingDraw(finished);
-                        PublishTimingSnapshot(finished);
+                        _timingReadHandle?.RecordDraw(timingPaintStart, drawStart, finished, drawn);
                     }
                 }
                 catch (Exception error)
@@ -2944,71 +2932,6 @@ public sealed partial class UiWindow : IDisposable
             request.Native.Invalidate();
     }
 
-    private void RecordTimingDraw(long at)
-    {
-        if (_timingPreviousDraw != 0) _timingLastGap = at - _timingPreviousDraw;
-        _timingPreviousDraw = at;
-        long[] draws = _timingDraws!;
-        draws[_timingDrawNext] = at;
-        _timingDrawNext = (_timingDrawNext + 1) % draws.Length;
-        if (_timingDrawCount < draws.Length) _timingDrawCount++;
-    }
-
-    private void RecordPostWait(long wait, long observedAt)
-    {
-        _timingLastPostWait = wait;
-        _timingLastPostAt = observedAt;
-        PublishTimingSnapshot(observedAt);
-    }
-
-    private void PublishTimingSnapshot(long observedAt)
-    {
-        UiTimingReadHandle? handle = _timingReadHandle;
-        if (handle is null || observedAt - _timingLastPublish < Stopwatch.Frequency / 4) return;
-        _timingLastPublish = observedAt;
-        (double? rate, bool lowerBound) = GetTimingDrawRate(observedAt);
-        handle.Publish(new UiTimingSnapshot(
-            observedAt,
-            _timingPreviousDraw == 0 ? null : _timingPreviousDraw,
-            _timingLastPostAt == 0 ? null : _timingLastPostAt,
-            rate,
-            lowerBound,
-            _timingDrawCount < 2 ? null : UiTimingReadHandle.ToDuration(_timingLastGap),
-            !_timingHasPrepDraw ? null : UiTimingReadHandle.ToDuration(_timingLastPrep),
-            !_timingHasPrepDraw ? null : UiTimingReadHandle.ToDuration(_timingLastDraw),
-            _timingLastPostAt == 0 ? null : UiTimingReadHandle.ToDuration(_timingLastPostWait)));
-    }
-
-    private void RefreshTimingDiagnostics(long now)
-    {
-        if (now - _timingLastFormat < Stopwatch.Frequency / 4) return;
-        _timingLastFormat = now;
-        long window = Stopwatch.Frequency * 2;
-        (double? drawRate, bool capped) = GetTimingDrawRate(now);
-        string rate = drawRate is null ? "warm-up" : $"{(capped ? ">=" : "")}{drawRate.Value:0.0}/s";
-        string gap = _timingDrawCount < 2 ? "unavailable" : FormatTiming(_timingLastGap);
-        string prep = !_timingHasPrepDraw ? "unavailable" : FormatTiming(_timingLastPrep);
-        string draw = !_timingHasPrepDraw ? "unavailable" : FormatTiming(_timingLastDraw);
-        string post = _timingLastPostAt == 0 ? "unavailable" : now - _timingLastPostAt > window ? "stale" : FormatTiming(_timingLastPostWait);
-        _timingDiagnosticsText = $"Host draws {rate} · gap {gap} · prep {prep} · draw {draw} · post wait {post} · as of {DateTimeOffset.Now:HH:mm:ss}";
-    }
-
-    private (double? Rate, bool IsLowerBound) GetTimingDrawRate(long now)
-    {
-        long window = Stopwatch.Frequency * 2;
-        int count = 0;
-        long[] draws = _timingDraws!;
-        for (int i = 0; i < _timingDrawCount; i++)
-        {
-            long at = draws[i];
-            if (at != 0 && now - at <= window) count++;
-        }
-        bool capped = _timingDrawCount == draws.Length && now - draws[_timingDrawNext] <= window;
-        double? rate = _timingStartedAt == 0 || now - _timingStartedAt < window ? null : count / 2d;
-        return (rate, rate.HasValue && capped);
-    }
-
-    private static string FormatTiming(long ticks) => $"{ticks * 1000d / Stopwatch.Frequency:0.0} ms";
     internal void OnGeometryChanged()
     {
         using var operation = EnterOperation();
