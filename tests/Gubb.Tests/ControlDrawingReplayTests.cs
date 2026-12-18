@@ -2720,7 +2720,7 @@ public sealed class ControlDrawingReplayTests
         var defaultContext = new RecordingContext();
         defaultDrawing.Draw(defaultContext, 100, 24);
         Assert.That(defaultContext.Texts.Single().Bounds, Is.EqualTo(new LogicalBounds(6, 1, 64, 22)));
-        Assert.That(defaultContext.Fills.Where(fill => fill.Bounds.Height == 1 && fill.Bounds.X > 80).Select(fill => fill.Bounds),
+        Assert.That(defaultContext.Fills.Where(fill => fill.Bounds.Height == 1 && fill.Bounds.X > 80 && fill.Bounds.Width <= 7).Select(fill => fill.Bounds),
             Is.EqualTo([new LogicalBounds(82.5, 10.5, 7, 1), new LogicalBounds(83.5, 11.5, 5, 1),
                 new LogicalBounds(84.5, 12.5, 3, 1), new LogicalBounds(85.5, 13.5, 1, 1)]));
 
@@ -2734,7 +2734,7 @@ public sealed class ControlDrawingReplayTests
         var customContext = new RecordingContext();
         customDrawing.Draw(customContext, 100, 24);
         Assert.That(customContext.Texts.Single().Bounds, Is.EqualTo(new LogicalBounds(3, 1, 74, 22)));
-        Assert.That(customContext.Fills.Where(fill => fill.Bounds.Height == 1 && fill.Bounds.X > 85).Select(fill => fill.Bounds),
+        Assert.That(customContext.Fills.Where(fill => fill.Bounds.Height == 1 && fill.Bounds.X > 85 && fill.Bounds.Width <= 7).Select(fill => fill.Bounds),
             Is.EqualTo([new LogicalBounds(87.5, 10.5, 7, 1), new LogicalBounds(88.5, 11.5, 5, 1),
                 new LogicalBounds(89.5, 12.5, 3, 1), new LogicalBounds(90.5, 13.5, 1, 1)]));
         Assert.That(defaultDrawing.Caption, Is.EqualTo("ABC"));
@@ -2742,7 +2742,7 @@ public sealed class ControlDrawingReplayTests
         var retainedDefault = new RecordingContext();
         defaultDrawing.Draw(retainedDefault, 100, 24);
         Assert.That(retainedDefault.Texts.Single().Bounds, Is.EqualTo(new LogicalBounds(6, 1, 64, 22)));
-        Assert.That(retainedDefault.Fills.Where(fill => fill.Bounds.Height == 1 && fill.Bounds.X > 80).Select(fill => fill.Bounds),
+        Assert.That(retainedDefault.Fills.Where(fill => fill.Bounds.Height == 1 && fill.Bounds.X > 80 && fill.Bounds.Width <= 7).Select(fill => fill.Bounds),
             Is.EqualTo([new LogicalBounds(82.5, 10.5, 7, 1), new LogicalBounds(83.5, 11.5, 5, 1),
                 new LogicalBounds(84.5, 12.5, 3, 1), new LogicalBounds(85.5, 13.5, 1, 1)]));
         dropDown.LocalStyle.Clear(StyleProperties.DropDownArrowWidth);

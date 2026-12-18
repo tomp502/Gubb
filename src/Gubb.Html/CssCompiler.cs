@@ -805,9 +805,13 @@ internal sealed class CssCompiler
                         continue;
                     }
                     if (insideMedia) Fail(baseOffset + q, "At-rules inside CSS media groups are unsupported.");
+                    if (!TryReadCssValueIdentifier(text, q + 1, out int atRuleNameEnd, out string atRuleName))
+                        Fail(baseOffset + q, "Unsupported CSS at-rule.");
+                    if (!atRuleName.Equals("import", StringComparison.OrdinalIgnoreCase))
+                        Fail(baseOffset + q, $"Unsupported CSS at-rule '@{atRuleName}'.");
                     if (sawRule || (relativeCssSource is null && (documentIdentity is null || catalogue is null)))
                         Fail(baseOffset + q, "CSS imports must precede rules and require an explicit catalogue.");
-                    int importEnd = ParseImport(text, q, baseOffset, activeIdentity);
+                    int importEnd = ParseImport(text, atRuleNameEnd, q, baseOffset, activeIdentity);
                     q = importEnd;
                     continue;
                 }
@@ -1245,37 +1249,9 @@ internal sealed class CssCompiler
             return output.ToString();
         }
 
-        int ParseImport(string text, int at, int baseOffset, string? containingIdentity)
+        int ParseImport(string text, int nameEnd, int at, int baseOffset, string? containingIdentity)
         {
-            int i = at + 1;
-            var name = new System.Text.StringBuilder();
-            while (i < text.Length)
-            {
-                char c = text[i];
-                if (c == '\\')
-                {
-                    int escapeOffset = i++;
-                    if (i >= text.Length || text[i] is '\r' or '\n' or '\f') Fail(baseOffset + escapeOffset, "Unsupported CSS at-rule.");
-                    int codePoint = ReadCssEscapedCodePoint(text, i, out int consumed);
-                    name.Append(char.ConvertFromUtf32(codePoint));
-                    i += consumed;
-                }
-                else if (char.IsAsciiLetterOrDigit(c) || c is '_' or '-' || c >= '\u0080')
-                {
-                    name.Append(c);
-                    i++;
-                }
-                else break;
-            }
-            const string importName = "import";
-            if (name.Length != importName.Length) Fail(baseOffset + at, "Unsupported CSS at-rule.");
-            for (int nameIndex = 0; nameIndex < importName.Length; nameIndex++)
-            {
-                char c = name[nameIndex];
-                if (c is >= 'A' and <= 'Z') c = (char)(c + ('a' - 'A'));
-                if (c != importName[nameIndex]) Fail(baseOffset + at, "Unsupported CSS at-rule.");
-            }
-            i = SkipImportTrivia(text, i, text.Length, baseOffset);
+            int i = SkipImportTrivia(text, nameEnd, text.Length, baseOffset);
             if (i >= text.Length || text[i] is not ('\'' or '"'))
                 Fail(baseOffset + at, relativeCssSource is null
                     ? "@import requires one quoted catalogue identity."
@@ -1763,7 +1739,6 @@ internal sealed class CssCompiler
                 "-gubb-text-editor-highlight-property-color" or "-gubb-text-editor-highlight-length-color" or
                 "-gubb-text-editor-highlight-punctuation-color" or "-gubb-text-editor-highlight-attribute-color" or
                 "-gubb-text-editor-highlight-value-color" or
-                "-gubb-dropdown-list-frame-color" or "-gubb-dropdown-list-pressed-frame-color" or
                 "border-left-color" or "border-right-color" or "border-top-color" or "border-bottom-color";
 
             string NormalizeLonghandColour(string value, bool hasNonCssTrailingWhitespace, bool hasNonCssWhitespaceOutsideComments)
@@ -1888,7 +1863,6 @@ internal sealed class CssCompiler
                 "-gubb-text-editor-highlight-value-color" or
                 "-gubb-link-label-idle-underline-thickness" or "-gubb-link-label-pressed-underline-thickness" or "-gubb-icon-slot-width" or "-gubb-icon-slot-height" or "-gubb-progress-fill-color" or
                 "-gubb-splitter-grip-ink" or "-gubb-splitter-grip-visible" or "-gubb-splitter-grip-mark-length" or "-gubb-splitter-grip-mark-thickness" or "-gubb-splitter-grip-mark-gap" or
-                "-gubb-dropdown-list-frame-color" or "-gubb-dropdown-list-pressed-frame-color" or
                 "-gubb-bar-chart-axis-ink" or "-gubb-bar-chart-label-ink" or "-gubb-bar-chart-series-ink" or "-gubb-bar-chart-axis-thickness-px" or "-gubb-bar-chart-value-band-px" or "-gubb-bar-chart-label-band-px" or "-gubb-bar-chart-band-gap-px" or "-gubb-bar-chart-bar-inset-px" or
                 "color" or "-gubb-slider-track-color" or "-gubb-slider-focus-outline-color" or "-gubb-choice-face-color" or "-gubb-choice-edge-color" or "-gubb-choice-far-edge-color" or "-gubb-choice-mark-color" or "-gubb-menu-check-color" or "-gubb-text-editor-frame-color" or "-gubb-text-editor-focus-frame-color" or "-gubb-text-editor-selection-background-color" or "-gubb-caption-close-artwork" or "-gubb-caption-frame-artwork" or "-gubb-caption-artwork-image" or "-gubb-tree-view-branch-line-color" or "-gubb-tree-view-branch-line-width" or "-gubb-tree-view-branch-halo-color" or "-gubb-caption-layout" or "background-color" or "background-image" or "border-radius" or "transition" or "box-shadow" or "outline" or "outline-offset" or "font-size" or "font-weight" or "font-family" or "text-align" or "white-space" or "overflow-wrap" or "appearance" or "display" or "visibility" or "grid-template-columns" or "grid-column-start" or "grid-column-end" or "justify-items" or "justify-self" or "list-style-type" or "overflow-y" or "overflow-x" or "box-sizing" or "position" or "z-index" or "order" or "table-layout" or "border-collapse" or "border-spacing" or "vertical-align" or "top" or "right" or "bottom" or "left" or "width" or "height" or
                 "min-width" or "min-height" or "max-width" or "max-height" or "flex-basis" or "row-gap" or "column-gap" or

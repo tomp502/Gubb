@@ -296,7 +296,6 @@ internal static class CssSelectedValueParser
             "-gubb-slider-track-top-edge-color" or "-gubb-slider-track-bottom-edge-color" or
             "-gubb-text-editor-frame-color" or "-gubb-text-editor-focus-frame-color" or
             "-gubb-text-box-frame-color" or "-gubb-text-box-focus-frame-color" or
-            "-gubb-dropdown-list-frame-color" or "-gubb-dropdown-list-pressed-frame-color" or
             "-gubb-text-editor-selection-background-color" or "-gubb-splitter-grip-ink" or
             "-gubb-bar-chart-axis-ink" or "-gubb-preview-selection-color" or
             "-gubb-preview-insertion-color" or "-gubb-preview-designer-contrast-color" => CompiledValue.From(Color(value)),

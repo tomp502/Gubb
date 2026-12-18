@@ -176,8 +176,6 @@ internal static class FrameworkStyleDefaults
     internal static readonly StyleDeclaration<bool> TextBoxPlaceholderItalic = Read("text-box-placeholder", StyleProperties.TextBoxPlaceholderItalic);
     internal static readonly StyleDeclaration<RgbaColor?> TextEditorBackground = Read("text-editor-background", StyleProperties.BackgroundColor);
     internal static readonly StyleDeclaration<RgbaColor?> DropDownListBackground = Read("drop-down-list-background", StyleProperties.BackgroundColor);
-    internal static readonly StyleDeclaration<RgbColor> DropDownListFrameColor = Read("drop-down-list-frame-color", StyleProperties.DropDownListFrameColor);
-    internal static readonly StyleDeclaration<RgbColor> DropDownListPressedFrameColor = Read("drop-down-list-pressed-frame-color", StyleProperties.DropDownListPressedFrameColor);
     internal static readonly StyleDeclaration<RgbColor?> StatusBarTopEdgeColor = Read("status-bar-top-edge-color", LayoutProperties.BorderTopColor);
     internal static readonly StyleDeclaration<RgbColor?> StatusBarBottomEdgeColor = Read("status-bar-bottom-edge-color", LayoutProperties.BorderBottomColor);
     internal static readonly StyleDeclaration<RgbColor?> StatusBarLeftSeparatorColor = Read("status-bar-left-separator-color", LayoutProperties.BorderLeftColor);

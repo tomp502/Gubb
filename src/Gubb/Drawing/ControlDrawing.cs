@@ -419,17 +419,15 @@ internal sealed record LinkLabelDrawing(string Text, RgbColor Foreground, double
 }
 
 internal sealed record DropDownListDrawing(string Caption, string? FontFamily, double FontSize, RgbColor Foreground,
-    RgbaColor? BackgroundColor, bool IsPressed, bool HasFocus, FontWeight Weight = FontWeight.Normal, RgbColor? FrameColour = null,
-    RgbColor NormalFrameColor = default, RgbColor PressedFrameColor = default, RgbColor FocusFrameColor = default,
-    bool SuppressPrivateFrame = false, double ArrowWidth = 28, double TextLeadingInset = 6,
+    RgbaColor? BackgroundColor, bool IsPressed, FontWeight Weight = FontWeight.Normal,
+    CapturedBoxDecoration? DirectBorder = null, double ArrowWidth = 28, double TextLeadingInset = 6,
     double TextTrailingReserve = 2) : ControlDrawing
 {
     internal override void Draw(IControlDrawingContext context, double width, double height)
     {
         var bounds = new LogicalBounds(0, 0, width, height);
         if (BackgroundColor is { } background) context.FillRectangle(bounds, background);
-        RgbColor frame = FrameColour ?? (IsPressed ? PressedFrameColor : NormalFrameColor);
-        if (!SuppressPrivateFrame) PaintFrame(context, bounds, frame);
+        if (DirectBorder is { } border) RoundedBoxPainter.DrawDecoration(context, bounds, border);
         double arrowWidth = Math.Min(ArrowWidth, width);
         var textBounds = new LogicalBounds(TextLeadingInset, 1,
             Math.Max(0, width - arrowWidth - TextLeadingInset - TextTrailingReserve), Math.Max(0, height - 2));
@@ -443,16 +441,6 @@ internal sealed record DropDownListDrawing(string Caption, string? FontFamily, d
             double rowWidth = 7 - row * 2;
             context.FillRectangle(new LogicalBounds(centreX - rowWidth / 2, centreY + direction * (row - 1.5), rowWidth, 1), Foreground);
         }
-        if (HasFocus) PaintFrame(context, bounds, FocusFrameColor);
-    }
-
-    private static void PaintFrame(IControlDrawingContext context, LogicalBounds bounds, RgbColor colour)
-    {
-        if (bounds.Width <= 0 || bounds.Height <= 0) return;
-        context.FillRectangle(new LogicalBounds(0, 0, bounds.Width, 1), colour);
-        if (bounds.Height > 1) context.FillRectangle(new LogicalBounds(0, bounds.Height - 1, bounds.Width, 1), colour);
-        if (bounds.Height > 2) context.FillRectangle(new LogicalBounds(0, 1, 1, bounds.Height - 2), colour);
-        if (bounds.Width > 1 && bounds.Height > 2) context.FillRectangle(new LogicalBounds(bounds.Width - 1, 1, 1, bounds.Height - 2), colour);
     }
 }
 
@@ -605,7 +593,7 @@ internal sealed record CheckBoxDrawing(bool IsChecked, bool IsPressed, bool HasF
 }
 
 internal sealed record RadioButtonDrawing(bool IsChecked, bool IsPressed, bool HasFocus, RgbColor Foreground,
-    RgbaColor? BackgroundColor, RgbColor? FocusOutline = null, ChoiceArtworkState? ChoiceArtwork = null,
+    RgbaColor? BackgroundColor, ChoiceArtworkState? ChoiceArtwork = null,
     double MarkerSize = 20, double MarkerInset = 2, double MarkerEdge = 1, double MarkExtent = 10,
     double FocusInset = 0.5, double FocusEdge = 1, RgbColor? FocusFallback = null) : ControlDrawing
 {
@@ -653,7 +641,7 @@ internal sealed record RadioButtonDrawing(bool IsChecked, bool IsPressed, bool H
         {
             var focus = new LogicalBounds(marker.X + FocusInset, marker.Y + FocusInset,
                 Math.Max(0, marker.Width - FocusInset * 2), Math.Max(0, marker.Height - FocusInset * 2));
-            RgbColor focusEdge = FocusOutline ?? FocusFallback ?? new RgbColor(80, 160, 220);
+            RgbColor focusEdge = FocusFallback ?? new RgbColor(80, 160, 220);
             context.DrawRoundedBox(focus, Math.Min(focus.Width, focus.Height) / 2, null, FocusEdge, focusEdge, focusEdge);
         }
     }
@@ -728,7 +716,6 @@ internal sealed record TextEditorDrawing(string Text, int Anchor, int Caret, boo
     TextEditorGeometry Geometry, string Placeholder, TextEditorGeometry? PlaceholderGeometry,
     TextEditorHighlightingSnapshot? HighlightingSnapshot = null, int CaretVisualLine = -1,
     bool ShowVerticalScrollBar = false, bool ShowHorizontalScrollBar = false,
-    RgbaColor? ScrollBarTrackColour = null,
     RgbColor? ScrollBarThumbColour = null, CapturedBoxDecoration? CompiledScrollBarFace = null,
     RgbColor? FarEdgeColor = null, ScrollBarPaintStyle? ScrollBarPaint = null,
     RoundedBoxContour? RoundedFrameContour = null,
@@ -917,7 +904,6 @@ internal sealed record TextEditorDrawing(string Text, int Anchor, int Caret, boo
         if (!layout.IsVisible) return;
         LogicalBounds track = layout.Track;
         if (ScrollBarPaint?.TrackColour is { } authoredTrackColour) context.FillRectangle(track, authoredTrackColour);
-        else if (ScrollBarTrackColour is { } trackColour) context.FillRectangle(track, trackColour);
         LogicalBounds thumb = ScrollBar.ThumbBounds(track, layout.Extent, layout.ViewportLength, offset,
             orientation, metrics.MinimumThumbLength);
         LogicalBounds separator = orientation == ScrollBarOrientation.Vertical
@@ -1172,7 +1158,7 @@ internal sealed class ControlFrame : ICapturedDrawingFrame
         if (decoration.TopBorderOpening is not null || decoration.Radius > 0 &&
             (decoration.RoundedCorners != GradientPainter.RoundedCorners.All ||
             (decoration.Left != decoration.Right || decoration.Left != decoration.Top ||
-             decoration.Left.Width != decoration.Bottom.Width || decoration.Shadow is { Spread: > 0 })))
+             decoration.Left != decoration.Bottom || decoration.Shadow is { Spread: > 0 })))
         {
             double? pixelScale = decoration.TabHeaderContour && decoration.TopBorderOpening is null
                 ? context.PixelScale : null;

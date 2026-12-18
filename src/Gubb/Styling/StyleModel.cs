@@ -384,8 +384,6 @@ public static class StyleProperties
     internal static StyleProperty<LayoutLength> DataGridValidationBandHeight { get; } = StyleProperty<LayoutLength>.WithInitialValueFactory(
         "-gubb-data-grid-validation-band-height", () => FrameworkStyleDefaults.DataGridValidationBandHeight.Value.Value, false, StyleEffect.Layout, IsPositivePixelLength);
     internal static StyleProperty<RgbColor?> ProgressFillColor { get; } = new("-gubb-progress-fill-color", null, false, StyleEffect.Paint);
-    internal static StyleProperty<RgbColor> DropDownListFrameColor { get; } = new("-gubb-dropdown-list-frame-color", new RgbColor(96, 96, 96), false, StyleEffect.Paint);
-    internal static StyleProperty<RgbColor> DropDownListPressedFrameColor { get; } = new("-gubb-dropdown-list-pressed-frame-color", new RgbColor(130, 130, 130), false, StyleEffect.Paint);
     internal static StyleProperty<RgbColor?> MenuCheckColor { get; } = new("-gubb-menu-check-color", null, false, StyleEffect.Paint);
     internal static StyleProperty<bool> TextEditorScrollBarFace { get; } = new("-gubb-text-editor-scrollbar-face", false, false, StyleEffect.Paint);
     internal static StyleProperty<CssVerticalGradient?> TextEditorScrollBarThumbImage { get; } = new("-gubb-text-editor-scrollbar-thumb-image", null, false, StyleEffect.Paint);

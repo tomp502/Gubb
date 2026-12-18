@@ -215,10 +215,10 @@ internal sealed class FrameThemeSampler : IDisposable
             if (!element.TryGetEffectiveStyle(styleProperty, out EffectiveStyle<LayoutBorderStyle> style) ||
                 style.Value != LayoutBorderStyle.Solid ||
                 !element.TryGetEffectiveStyle(widthProperty, out EffectiveStyle<LayoutLength> width) ||
-                width.Value.Kind != LayoutLengthKind.Pixels || width.Value.Value <= 0 ||
-                !element.TryGetEffectiveStyle(colourProperty, out EffectiveStyle<RgbColor?> colour) || colour.Value is not { } value)
+                width.Value.Kind != LayoutLengthKind.Pixels || !double.IsFinite(width.Value.Value) || width.Value.Value <= 0 ||
+                !element.TryGetEffectiveStyle(colourProperty, out EffectiveStyle<RgbColor?> colour))
                 return null;
-            return new(value, width.Value.Value);
+            return new(colour.Value ?? Effective(element, StyleProperties.Color), width.Value.Value);
         }
 
         FrameThemeBorder border = new(

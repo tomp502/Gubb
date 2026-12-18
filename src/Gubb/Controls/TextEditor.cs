@@ -1370,7 +1370,7 @@ public class TextEditor : Control
             context.SeparateBlockDecoration ? null : background, frame, selection,
             _horizontalScroll, _verticalScroll, _geometry ?? TextEditorGeometry.Empty,
             _text.Length == 0 ? _placeholder : string.Empty, _placeholderGeometry, _highlightingSnapshot, _caretVisualLine,
-            _showVerticalScrollBar, HorizontalScrollBarGutterEnabled, background, foreground,
+            _showVerticalScrollBar, HorizontalScrollBarGutterEnabled, foreground,
             captureScrollBarArtwork && (_showVerticalScrollBar || HorizontalScrollBarGutterEnabled)
                 ? DrawingStyleCapture.CaptureRangeThumbImage(this, StyleProperties.TextEditorScrollBarThumbImage) : null,
             farEdge, scrollBarPaint, context.RoundedEditorContour,

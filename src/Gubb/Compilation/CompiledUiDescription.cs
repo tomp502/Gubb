@@ -1342,10 +1342,6 @@ public sealed class CompiledUiRegistry
                 try { return CssSelectedValueParser.ParseBackgroundImageCanonical((string)v.Value!); }
                 catch (FormatException error) { throw new InvalidDataException("The compiled progress fill image is invalid.", error); }
             });
-        registry.RegisterStyleProperty(StyleProperties.DropDownListFrameColor.Name, StyleProperties.DropDownListFrameColor, CompiledValueKind.RgbColor,
-            static v => (RgbColor)v.Value!);
-        registry.RegisterStyleProperty(StyleProperties.DropDownListPressedFrameColor.Name, StyleProperties.DropDownListPressedFrameColor, CompiledValueKind.RgbColor,
-            static v => (RgbColor)v.Value!);
         registry.RegisterStyleProperty(StyleProperties.MenuCheckColor.Name, StyleProperties.MenuCheckColor, CompiledValueKind.NullableRgbColor,
             static v => (RgbColor?)v.Value);
         registry.RegisterStyleProperty(StyleProperties.CompiledRangeFace.Name, StyleProperties.CompiledRangeFace,

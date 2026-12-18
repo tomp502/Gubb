@@ -64,20 +64,16 @@ public sealed class DropDownListSelectionChangedEventArgs : EventArgs
 public class DropDownList : Control
 {
     internal override string TestingControlKind => "DropDownList";
+    internal override bool CanDrawFocusOutline => true;
     internal override bool AddFrameworkStyleContribution(UiElement element, StyleResolver.FrameworkStyleContribution contribution)
     {
         if (!ReferenceEquals(element, this)) return false;
-        contribution.Discover(StyleProperties.ControlFocusMarkColor);
         contribution.Discover(StyleProperties.DropDownArrowWidth);
         contribution.Discover(StyleProperties.DropDownTextLeadingInset);
         contribution.Discover(StyleProperties.DropDownTextTrailingReserve);
-        contribution.Discover(StyleProperties.DropDownListFrameColor);
-        contribution.Discover(StyleProperties.DropDownListPressedFrameColor);
         contribution.Add(FrameworkStyleDefaults.DropDownArrowWidth);
         contribution.Add(FrameworkStyleDefaults.DropDownTextLeadingInset);
         contribution.Add(FrameworkStyleDefaults.DropDownTextTrailingReserve);
-        contribution.Add(FrameworkStyleDefaults.DropDownListFrameColor);
-        contribution.Add(FrameworkStyleDefaults.DropDownListPressedFrameColor);
         return false;
     }
 
@@ -913,18 +909,11 @@ public class DropDownList : Control
         RgbaColor? background = TryGetEffectiveStyle(StyleProperties.BackgroundColor, out EffectiveStyle<RgbaColor?> bg)
             ? bg.Value : GetUnresolvedFrameworkBackground();
         if (context.SeparateBlockDecoration) background = null;
-        RgbColor? frameColour = TryGetEffectiveStyle(StyleProperties.SliderFocusOutlineColor, out EffectiveStyle<RgbColor> outline) &&
-            outline.Source.Origin != StyleOrigin.Initial ? outline.Value : null;
-        RgbColor focusFrameColour = TryGetEffectiveStyle(StyleProperties.ControlFocusMarkColor, out EffectiveStyle<RgbColor?> focusMark) && focusMark.Value is { } selectedFocus
-            ? selectedFocus : frameColour ?? FrameworkStyleDefaults.FocusMarkColor;
+        CapturedBoxDecoration? directBorder = null;
+        if (!context.SeparateBlockDecoration && DrawingStyleCapture.CaptureBoxDecoration(this) is { } border)
+            directBorder = border with { Background = null, BackgroundImage = null, Shadow = null };
         return new DropDownListDrawing(_selectedIndex < 0 ? string.Empty : _options[_selectedIndex].Text,
-            family, font, foreground, background, _isPressed, IsFocused, weight, frameColour,
-            TryGetEffectiveStyle(StyleProperties.DropDownListFrameColor, out EffectiveStyle<RgbColor> normalFrame)
-                ? normalFrame.Value : FrameworkStyleDefaults.DropDownListFrameColor.Value.Value,
-            TryGetEffectiveStyle(StyleProperties.DropDownListPressedFrameColor, out EffectiveStyle<RgbColor> pressedFrame)
-                ? pressedFrame.Value : FrameworkStyleDefaults.DropDownListPressedFrameColor.Value.Value,
-            focusFrameColour,
-            SuppressPrivateFrame: context.SeparateBlockDecoration || DrawingStyleCapture.HasAuthoredBorder(this),
+            family, font, foreground, background, _isPressed, weight, directBorder,
             ArrowWidth: TryGetEffectiveStyle(StyleProperties.DropDownArrowWidth, out EffectiveStyle<double> arrowWidth) ? arrowWidth.Value : FrameworkStyleDefaults.DropDownArrowWidthValue,
             TextLeadingInset: TryGetEffectiveStyle(StyleProperties.DropDownTextLeadingInset, out EffectiveStyle<double> leadingInset) ? leadingInset.Value : FrameworkStyleDefaults.DropDownTextLeadingInsetValue,
             TextTrailingReserve: TryGetEffectiveStyle(StyleProperties.DropDownTextTrailingReserve, out EffectiveStyle<double> trailingReserve) ? trailingReserve.Value : FrameworkStyleDefaults.DropDownTextTrailingReserveValue);

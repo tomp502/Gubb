@@ -1215,7 +1215,6 @@ public static class CompiledUiCodec
                 "color" or "-gubb-slider-track-color" or "-gubb-slider-focus-outline-color" or
                 "-gubb-checkbox-focus-fallback-color" or "-gubb-radiobutton-focus-fallback-color" or
                 "-gubb-toggle-checked-dark-mark-ink" or "-gubb-toggle-checked-light-mark-ink" or
-                "-gubb-dropdown-list-frame-color" or "-gubb-dropdown-list-pressed-frame-color" or
                 "-gubb-text-editor-frame-color" or "-gubb-text-editor-focus-frame-color" or
                 "-gubb-text-editor-selection-background-color" or "-gubb-splitter-grip-ink" or
                 "-gubb-bar-chart-axis-ink" => (CompiledValueKind.RgbColor, typeof(RgbColor)),

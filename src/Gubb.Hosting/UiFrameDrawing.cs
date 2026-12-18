@@ -136,7 +136,7 @@ internal static class UiFrameDrawing
                     {
                         using (drawing.BeginControl(surface, face))
                         {
-                            DrawAuthoredFrameBox(drawing, face, themedButton);
+                            DrawAuthoredFrameBox(drawing, face, themedButton, !HasDistinctCompleteBorder(themedButton));
                             if (!TryDrawCaptionImage(drawing, face, themedButton, xpProfile: true))
                                 DrawXpFrameGlyph(drawing, face, button, icon, frame.Maximised);
                         }
@@ -147,7 +147,7 @@ internal static class UiFrameDrawing
 
                 using (drawing.BeginControl(surface, buttonBounds))
                 {
-                    DrawAuthoredFrameBox(drawing, buttonBounds, themedButton);
+                    DrawAuthoredFrameBox(drawing, buttonBounds, themedButton, !HasDistinctCompleteBorder(themedButton));
                     if (!TryDrawGenericFrameImage(drawing, buttonBounds.X, titleHeight, themedButton))
                         DrawGenericFrameGlyph(drawing, buttonBounds.X, button, icon, frame.Maximised, width, height,
                             titleHeight);
@@ -320,7 +320,7 @@ internal static class UiFrameDrawing
         // scope and clip the rounded pen to its exact snapped bounds.
         using (drawing.BeginControl(surface, face))
         {
-            DrawAuthoredFrameBox(drawing, face, palette);
+            DrawAuthoredFrameBox(drawing, face, palette, !HasDistinctCompleteBorder(palette));
             if (!TryDrawCaptionImage(drawing, face, palette, xpProfile: true))
                 DrawAuthoredXpFrameGlyph(drawing, face, button, palette.Glyph, palette.FontSize,
                     palette.GlyphWeight, frame.Maximised, scale, originX, originY);
@@ -506,8 +506,12 @@ internal static class UiFrameDrawing
             size, size, width, height);
     }
 
+    private static bool HasDistinctCompleteBorder(FrameThemeButtonPalette palette) =>
+        palette.Border is { Top: { } top, Right: { } right, Bottom: { } bottom, Left: { } left } &&
+        (top.Color != right.Color || top.Color != bottom.Color || top.Color != left.Color);
+
     private static void DrawAuthoredFrameBox(IControlDrawingContext drawing, LogicalBounds face,
-        FrameThemeButtonPalette palette)
+        FrameThemeButtonPalette palette, bool drawBorder = true)
     {
         double radius = Math.Clamp(palette.Radius, 0, Math.Min(face.Width, face.Height) / 2);
         FrameThemeBorder? authoredBorder = palette.Border;
@@ -522,12 +526,13 @@ internal static class UiFrameDrawing
             left is { } leftEdge && leftEdge.Width != edgeWidth)
             throw new NotSupportedException("Authored Close borders require equal edge widths.");
         bool completeBorder = top is not null && right is not null && bottom is not null && left is not null;
-        double border = completeBorder ? Math.Min(Math.Min(face.Width, face.Height), top!.Value.Width) : 0;
+        double borderInset = completeBorder ? Math.Min(Math.Min(face.Width, face.Height), top!.Value.Width) : 0;
+        double border = drawBorder ? borderInset : 0;
         RgbaColor? fill = palette.FillWinner ? palette.Fill : null;
         drawing.DrawRoundedBox(face, radius, palette.FillGradient is null ? fill : null,
             border, completeBorder ? top?.Color : null, completeBorder ? bottom?.Color : null);
         if (palette.FillGradient is { } gradient)
-            GradientPainter.DrawVertical(drawing, gradient, face.X, face.Y, face.Width, face.Height, radius, border);
+            GradientPainter.DrawVertical(drawing, gradient, face.X, face.Y, face.Width, face.Height, radius, borderInset);
     }
 
     private static void DrawGroupedFrameButton(IControlDrawingContext drawing, LogicalBounds face,
@@ -687,6 +692,17 @@ internal static class UiFrameDrawing
 
         if (completeBorder)
         {
+            if (top!.Value.Color != right!.Value.Color || top.Value.Color != bottom!.Value.Color || top.Value.Color != left!.Value.Color)
+            {
+                if (top.Value.Width != right.Value.Width || top.Value.Width != bottom.Value.Width || top.Value.Width != left.Value.Width)
+                    throw new NotSupportedException("Authored Close borders require equal edge widths.");
+                var decoration = new CapturedBoxDecoration(null,
+                    new(left.Value.Width, left.Value.Color), new(right.Value.Width, right.Value.Color),
+                    new(top.Value.Width, top.Value.Color), new(bottom.Value.Width, bottom.Value.Color), radius);
+                using (drawing.BeginControl(surface, face))
+                    RoundedBoxPainter.DrawDecoration(drawing, face, decoration);
+                return;
+            }
             if (radius >= maximumThickness / 2) return;
             double thickness = Math.Min(top!.Value.Width, maximumThickness);
             double sideTop = face.Y + radius;
