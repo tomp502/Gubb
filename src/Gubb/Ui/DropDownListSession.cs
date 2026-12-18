@@ -14,6 +14,34 @@ internal enum DropDownPointerEvent { Move, Leave, Press, Release }
 internal enum DropDownRoute { ContinueContent, Consumed, Cancel, CancelContinueTab, CancelContinueNative, Commit }
 internal readonly record struct DropDownRouteResult(DropDownRoute Route);
 internal enum DropDownOpenResult { Opened, Busy, Unavailable, InvalidOwner, NoItems, InsufficientRoom }
+internal interface IDropDownPopupSession : IDisposable
+{
+    UiElement Owner { get; }
+    bool IsOpen { get; }
+    bool IsModal { get; }
+    bool HasConsumedReleases { get; }
+    bool HasTrackedPointerPress { get; }
+    ControlCoordinator? Controls { get; }
+    LogicalBounds Bounds { get; }
+    long GeometryRevision { get; }
+    bool CanContinueContentInput(DropDownOperationContext context);
+    DropDownOpenResult TryOpen(DropDownOperationContext context);
+    bool Observe(DropDownOperationContext context);
+    DropDownRouteResult RouteKey(DropDownOperationContext context, DropDownKey key, bool repeat,
+        bool shift, bool control, bool alt, bool super);
+    DropDownRouteResult RouteKeyRelease(DropDownOperationContext context, DropDownKey key);
+    DropDownRouteResult RouteText(DropDownOperationContext? context, string text, bool repeat,
+        bool control, bool alt, bool super);
+    DropDownRouteResult RoutePointer(DropDownOperationContext context, DropDownPointerEvent input,
+        MenuPointerButton button, double x, double y, bool canContinueNativeInput);
+    DropDownRouteResult RouteWheel(DropDownOperationContext context, double x, double y, double dx, double dy, bool shift);
+    bool ConsumeMatchingRelease(MenuPointerButton button);
+    bool HasConsumedRelease(MenuPointerButton button);
+    void CancelConsumedReleases();
+    bool Dismiss(DropDownOperationContext context, bool restoreFocus);
+    bool CommitPending(DropDownOperationContext context);
+    ControlFrame? Capture(Func<bool> isCurrentSession);
+}
 internal readonly record struct DropDownHostFacts(bool HostAlive, bool AcceptingInput, bool KeyboardFocused,
     bool NativeGestureActive, bool NativeInputBlocked, bool MainCoordinatorCurrent, long GeometryRevision);
 internal sealed record DropDownOperationContext(ControlCoordinator MainCoordinator, LogicalBounds ContentBounds,
@@ -21,7 +49,7 @@ internal sealed record DropDownOperationContext(ControlCoordinator MainCoordinat
     Action EndNativeOwnership, Action RequestRepaint, Action BeforeSelectionCommit);
 
 /// <summary>Owns the private, in-content overlay for one DropDownList activation request.</summary>
-internal sealed class DropDownListSession : IDisposable
+internal sealed class DropDownListSession : IDropDownPopupSession
 {
     private sealed record TestingRowReceipt(DropDownListSession Owner, long SessionVersion, long OwnerIdentity, long OwnerAttachment,
         long PopupGeneration, int Index, string Label, ControlCoordinator Controls, Button Row,
@@ -172,13 +200,13 @@ internal sealed class DropDownListSession : IDisposable
     private readonly TextContentMeasurer? _measureText;
     private readonly Action _changed;
 
-    internal LogicalBounds Bounds { get; private set; }
-    internal ControlCoordinator? Controls => _controls;
-    internal bool IsOpen => _controls is not null && !_busy;
-    internal bool IsModal => _controls is not null || _busy;
+    public LogicalBounds Bounds { get; private set; }
+    public ControlCoordinator? Controls => _controls;
+    public bool IsOpen => _controls is not null && !_busy;
+    public bool IsModal => _controls is not null || _busy;
     internal bool IsSuggestions => _request?.IsSuggestions == true;
 
-    internal bool CanContinueSuggestionsEditorInput(DropDownOperationContext context)
+    public bool CanContinueContentInput(DropDownOperationContext context)
     {
         if (!IsModal || _request is not { IsSuggestions: true } request || _owner is null || _busy) return false;
         DropDownHostFacts facts = context.ReadHostFacts();
@@ -187,8 +215,8 @@ internal sealed class DropDownListSession : IDisposable
     }
     internal bool IsTransitioning => _busy;
     internal bool IsOpening => _busy && _opening;
-    internal UiElement? Owner => _owner;
-    internal long GeometryRevision => _geometryRevision;
+    public UiElement Owner => _owner ?? throw new ObjectDisposedException(nameof(DropDownListSession));
+    public long GeometryRevision => _geometryRevision;
     internal long TestingPopupGeneration => _testingPopupGenerationValue;
     internal long AccessibilityVersion => _sessionVersion;
     internal bool TestingObservationLayoutReady => _controls is { HasCompletedObservationLayout: true };
@@ -200,7 +228,7 @@ internal sealed class DropDownListSession : IDisposable
         owner.TestingIdentity == ownerIdentity && owner.AttachmentVersion == ownerAttachment &&
         request.AttachmentVersion == ownerAttachment &&
         _testingPopupGenerationValue == popupGeneration;
-    internal bool HasConsumedReleases => _consumedReleases.Count > 0;
+    public bool HasConsumedReleases => _consumedReleases.Count > 0;
 
     internal bool TryGetTestingSnapshot(out PopupComboTestingSnapshot? snapshot)
     {
@@ -336,7 +364,7 @@ internal sealed class DropDownListSession : IDisposable
         _changed = changed ?? throw new ArgumentNullException(nameof(changed));
     }
 
-    internal DropDownOpenResult TryOpen(DropDownOperationContext context)
+    public DropDownOpenResult TryOpen(DropDownOperationContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
         DropDownOpenRequest? request = _request;
@@ -403,7 +431,7 @@ internal sealed class DropDownListSession : IDisposable
         }
     }
 
-    internal bool Observe(DropDownOperationContext context)
+    public bool Observe(DropDownOperationContext context)
     {
         if (_busy) return true;
         if (_controls is null) return false;
@@ -425,7 +453,7 @@ internal sealed class DropDownListSession : IDisposable
         }
     }
 
-    internal DropDownRouteResult RouteKey(DropDownOperationContext context, DropDownKey key, bool repeat,
+    public DropDownRouteResult RouteKey(DropDownOperationContext context, DropDownKey key, bool repeat,
         bool shift = false, bool control = false, bool alt = false, bool super = false)
     {
         if (_busy) return new(DropDownRoute.Consumed);
@@ -460,6 +488,9 @@ internal sealed class DropDownListSession : IDisposable
             default: return new(DropDownRoute.Consumed);
         }
     }
+
+    public DropDownRouteResult RouteKeyRelease(DropDownOperationContext context, DropDownKey key) =>
+        new(DropDownRoute.ContinueContent);
 
     private DropDownRouteResult RoutePageKey(DropDownOperationContext context, DropDownKey key, bool repeat,
         bool shift, bool control, bool alt, bool super)
@@ -589,7 +620,7 @@ internal sealed class DropDownListSession : IDisposable
     private static T EffectiveOrInitial<T>(UiElement element, StyleProperty<T> property) =>
         element.TryGetEffectiveStyle(property, out EffectiveStyle<T> effective) ? effective.Value : property.InitialValue;
 
-    internal DropDownRouteResult RouteText(DropDownOperationContext? context, string text, bool repeat,
+    public DropDownRouteResult RouteText(DropDownOperationContext? context, string text, bool repeat,
         bool control, bool alt, bool super)
     {
         if (_owner?.SupportsDropDownTypeAhead != true || !IsModal)
@@ -661,7 +692,7 @@ internal sealed class DropDownListSession : IDisposable
         return new(DropDownRoute.Consumed);
     }
 
-    internal DropDownRouteResult RoutePointer(DropDownOperationContext context, DropDownPointerEvent input,
+    public DropDownRouteResult RoutePointer(DropDownOperationContext context, DropDownPointerEvent input,
         MenuPointerButton button, double x, double y, bool canContinueNativeInput = false)
     {
         if (_busy) return new(DropDownRoute.Consumed);
@@ -717,7 +748,7 @@ internal sealed class DropDownListSession : IDisposable
         return new(DropDownRoute.Consumed);
     }
 
-    internal DropDownRouteResult RouteWheel(DropDownOperationContext context, double x, double y,
+    public DropDownRouteResult RouteWheel(DropDownOperationContext context, double x, double y,
         double dx, double dy, bool shift)
     {
         if (_busy) return new(DropDownRoute.Consumed);
@@ -728,7 +759,7 @@ internal sealed class DropDownListSession : IDisposable
         return new(DropDownRoute.Consumed);
     }
 
-    internal ControlFrame? Capture(Func<bool> isCurrentSession)
+    public ControlFrame? Capture(Func<bool> isCurrentSession)
     {
         ArgumentNullException.ThrowIfNull(isCurrentSession);
         if (_busy) return null;
@@ -752,7 +783,7 @@ internal sealed class DropDownListSession : IDisposable
         finally { frame?.Dispose(); }
     }
 
-    internal bool Dismiss(DropDownOperationContext context, bool restoreFocus)
+    public bool Dismiss(DropDownOperationContext context, bool restoreFocus)
     {
         if (_busy)
         {
@@ -847,7 +878,7 @@ internal sealed class DropDownListSession : IDisposable
         }
     }
 
-    internal bool CommitPending(DropDownOperationContext context)
+    public bool CommitPending(DropDownOperationContext context)
     {
         if (_pendingCommit is not { } pending) return false;
         _pendingCommit = null;
@@ -857,10 +888,10 @@ internal sealed class DropDownListSession : IDisposable
     private void SetPendingCommit(int index) => _pendingCommit = (index, _sessionVersion);
 
     internal void RememberConsumedRelease(MenuPointerButton button) => _consumedReleases.Add(button);
-    internal bool HasConsumedRelease(MenuPointerButton button) => _consumedReleases.Contains(button);
-    internal bool ConsumeMatchingRelease(MenuPointerButton button) => _consumedReleases.Remove(button);
-    internal bool HasTrackedPointerPress => _controls?.HasMouseInteraction == true;
-    internal void CancelConsumedReleases() => _consumedReleases.Clear();
+    public bool HasConsumedRelease(MenuPointerButton button) => _consumedReleases.Contains(button);
+    public bool ConsumeMatchingRelease(MenuPointerButton button) => _consumedReleases.Remove(button);
+    public bool HasTrackedPointerPress => _controls?.HasMouseInteraction == true;
+    public void CancelConsumedReleases() => _consumedReleases.Clear();
     private bool TryBuildOverlay(DropDownOperationContext context, LogicalBounds ownerBounds)
     {
         StyleSheet[]? ownerThemes = SnapshotOwnerThemeStyleSheets();

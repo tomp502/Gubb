@@ -630,7 +630,7 @@ public sealed partial class UiWindow
     private FrameThemeSampler? _frameThemeSampler;
 
     internal bool IsMenuInputBlocked => _interactionsStopped || _dropDownActivationInProgress ||
-        _menuSession?.IsModal == true || _menuBarSession?.IsModal == true || _dropDownSession?.IsModal == true || IsDatePickerInputBlocked;
+        _menuSession?.IsModal == true || _menuBarSession?.IsModal == true || IsPopupInputBlocked;
 
     internal bool IsPointerWheelInputCurrent(ControlCoordinator coordinator)
     {
@@ -653,7 +653,7 @@ public sealed partial class UiWindow
         RetireToolTipForInput();
         if (_state != UiWindowState.Open || _interactionsStopped || _dropDownActivationInProgress || _menuKeyDebt is not null ||
             (!keyboard && (IsDiagnosticsFooterPoint(x, y) || IsStatusBarBandPoint(x, y))) ||
-            _dropDownSession?.IsModal == true || _dropDownSession?.HasConsumedReleases == true || IsDatePickerInputBlocked ||
+            IsPopupInputBlocked ||
             _menuSession?.HasConsumedReleases == true || HasPendingMenuBarOpen || _menuBarSession?.IsModal == true ||
             _menuBarSession?.HasConsumedReleases == true || _coordinator is null || _geometry is null ||
             _renderSession is not { } renderSession) return false;
@@ -1242,7 +1242,7 @@ public sealed partial class UiWindow
             if (window?._coordinator is not { } coordinator || FindMenuBarEntry(button) is null ||
                 !IsCurrentOwner(window, coordinator) || window._state != UiWindowState.Open || window._interactionsStopped ||
                 window._menuSession?.IsModal == true || Session?.IsModal == true ||
-                window._dropDownSession?.IsModal == true || window.IsDatePickerInputBlocked) return dispatchId;
+                window.IsPopupInputBlocked) return dispatchId;
             if (window._menuKeyDebt is { } debt && debt.OperationSerial != coordinator.MenuOperationSerial) return dispatchId;
             ControlCoordinator.MenuInputState focus = coordinator.CaptureMenuInputState();
             bool ownedSpaceActivation = coordinator.IsCompletingMenuBarSpaceActivation(button, registrationId,
@@ -1323,9 +1323,9 @@ public sealed partial class UiWindow
                 !ReferenceEquals(activationState.Focus, snapshot.Focus) || activationState.FocusAttachment != snapshot.FocusAttachment ||
                 activationState.FocusRevision != snapshot.FocusRevision || activationState.InputRevision != snapshot.InputRevision ||
                 coordinator.InteractionGeneration != snapshot.InteractionGeneration || !coordinator.IsMenuBarHeaderEligible(header) ||
-                window._menuSession?.IsModal == true || Session?.IsModal == true || window._dropDownSession?.IsModal == true ||
+                window._menuSession?.IsModal == true || Session?.IsModal == true || window._popupSession?.IsModal == true ||
                 window._menuSession?.HasConsumedReleases == true || Session?.HasConsumedReleases == true ||
-                window._dropDownSession?.HasConsumedReleases == true || window.IsDatePickerInputBlocked) return;
+                window.IsPopupInputBlocked) return;
             if (window._menuKeyDebt is { } outstandingDebt && outstandingDebt.OperationSerial != snapshot.OperationSerial) return;
             if (Session is { IsModal: false } retiredSession && !ReferenceEquals(retiredSession.Target, header))
             {
@@ -1518,8 +1518,7 @@ public sealed partial class UiWindow
             if (window is null || repeat || window._menuKeyDebt is not null ||
                 _menuBarEntries.Count == 0 || window._state != UiWindowState.Open || window._interactionsStopped ||
                 window._menuSession?.IsModal == true || window._menuSession?.HasConsumedReleases == true ||
-                window._dropDownSession?.IsModal == true || window._dropDownSession?.HasConsumedReleases == true ||
-                window.IsDatePickerInputBlocked || HasPendingOpen ||
+                window.IsPopupInputBlocked || HasPendingOpen ||
                 window._coordinator is not { } coordinator || !IsCurrentOwner(window, coordinator)) return false;
             UiNativeInputFacts facts = window._native?.ReadInputFacts() ?? default;
             if (!facts.HostAlive || !facts.Active || !facts.KeyboardFocused || facts.NativeGestureActive || facts.NativeInputBlocked)
@@ -1566,7 +1565,7 @@ public sealed partial class UiWindow
         {
             UiWindow? window = _owner;
             if (window is null) return false;
-            if (window._menuSession?.IsModal == true || window._dropDownSession?.IsModal == true || window.IsDatePickerInputBlocked)
+            if (window._menuSession?.IsModal == true || window._popupSession?.IsModal == true)
                 return false;
             if (window._menuBarSession?.IsModal == true) return false;
             UiNativeInputFacts nativeFacts = window._native?.ReadInputFacts() ?? default;

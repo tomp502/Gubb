@@ -5,11 +5,8 @@ using Gubb.Styling;
 
 namespace Gubb.Ui;
 
-internal enum DatePickerRoute { ContinueContent, Consumed, Cancel, CancelContinueTab, CancelContinueNative, Commit }
-internal readonly record struct DatePickerRouteResult(DatePickerRoute Route);
-
 /// <summary>Owns the private, in-content calendar overlay for one DatePicker request.</summary>
-internal sealed class DatePickerSession : IDisposable
+internal sealed class DatePickerSession : IDropDownPopupSession
 {
     private static long _testingPopupGeneration;
     private readonly record struct PopupMetrics(double Width, double Height)
@@ -69,11 +66,15 @@ internal sealed class DatePickerSession : IDisposable
     private long _suspendedFocusRevision, _restoredFocusRevision, _geometryRevision, _sessionVersion;
     private long _testingPopupGenerationValue;
 
-    internal bool IsModal => _busy || _controls is not null;
-    internal bool IsOpen => !_busy && _controls is not null;
-    internal bool HasConsumedReleases => _consumedReleases.Count != 0;
-    internal LogicalBounds Bounds { get; private set; }
-    internal ControlCoordinator? Controls => _controls;
+    public bool IsModal => _busy || _controls is not null;
+    public bool IsOpen => !_busy && _controls is not null;
+    public bool HasConsumedReleases => _consumedReleases.Count != 0;
+    public bool HasTrackedPointerPress => _controls?.HasMouseInteraction == true;
+    public LogicalBounds Bounds { get; private set; }
+    public ControlCoordinator? Controls => _controls;
+    public long GeometryRevision => _geometryRevision;
+    public bool CanContinueContentInput(DropDownOperationContext context) => false;
+    UiElement IDropDownPopupSession.Owner => _owner ?? throw new ObjectDisposedException(nameof(DatePickerSession));
     internal long TestingPopupGeneration
     {
         get
@@ -119,7 +120,7 @@ internal sealed class DatePickerSession : IDisposable
         _changed = changed ?? throw new ArgumentNullException(nameof(changed));
     }
 
-    internal DropDownOpenResult TryOpen(DropDownOperationContext context)
+    public DropDownOpenResult TryOpen(DropDownOperationContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
         DropDownOpenRequest? request = _request;
@@ -182,7 +183,7 @@ internal sealed class DatePickerSession : IDisposable
         }
     }
 
-    internal bool Observe(DropDownOperationContext context)
+    public bool Observe(DropDownOperationContext context)
     {
         if (_busy) return true;
         if (_controls is null) return false;
@@ -203,8 +204,9 @@ internal sealed class DatePickerSession : IDisposable
         }
     }
 
-    internal ControlFrame? Capture()
+    public ControlFrame? Capture(Func<bool> isCurrentSession)
     {
+        ArgumentNullException.ThrowIfNull(isCurrentSession);
         if (_operation is not { } context) return null;
         ControlFrame? frame = null;
         try
@@ -215,12 +217,13 @@ internal sealed class DatePickerSession : IDisposable
                 long contentRevision = 0;
                 bool captured = RunGuarded(context, () =>
                 {
+                    if (!isCurrentSession()) return false;
                     capturedControls = _controls;
                     if (capturedControls is null || !ObserveBeforeCapture(context, capturedControls, out frame, out contentRevision)) return false;
                     return true;
                 }, false);
                 if (!captured) return null;
-                if (ReferenceEquals(_controls, capturedControls) && capturedControls!.ContentRevision == contentRevision)
+                if (isCurrentSession() && ReferenceEquals(_controls, capturedControls) && capturedControls!.ContentRevision == contentRevision)
                 {
                     ControlFrame? result = frame;
                     frame = null;
@@ -234,23 +237,23 @@ internal sealed class DatePickerSession : IDisposable
         finally { frame?.Dispose(); }
     }
 
-    internal DatePickerRouteResult RouteKey(DropDownOperationContext context, DropDownKey key, bool repeat,
+    public DropDownRouteResult RouteKey(DropDownOperationContext context, DropDownKey key, bool repeat,
         bool shift, bool control, bool alt, bool super)
     {
         return RunGuarded(context, () =>
         {
-            if (_disposed || _controls is null) return new(DatePickerRoute.ContinueContent);
-            if (!ObserveBeforeInput(context)) return new(DatePickerRoute.Consumed);
+            if (_disposed || _controls is null) return new(DropDownRoute.ContinueContent);
+            if (!ObserveBeforeInput(context)) return new(DropDownRoute.Consumed);
             DropDownHostFacts facts = context.ReadHostFacts();
             if (!facts.KeyboardFocused || facts.NativeGestureActive || !facts.MainCoordinatorCurrent || facts.NativeInputBlocked)
-                return new(DatePickerRoute.Consumed);
-            if (key == DropDownKey.Escape && !repeat) return new(DatePickerRoute.Cancel);
-            if (key == DropDownKey.Tab && !repeat) return new(DatePickerRoute.CancelContinueTab);
-            if (repeat || shift || control || alt || super) return new(DatePickerRoute.Consumed);
+                return new(DropDownRoute.Consumed);
+            if (key == DropDownKey.Escape && !repeat) return new(DropDownRoute.Cancel);
+            if (key == DropDownKey.Tab && !repeat) return new(DropDownRoute.CancelContinueTab);
+            if (repeat || shift || control || alt || super) return new(DropDownRoute.Consumed);
             if (key == DropDownKey.Space)
             {
                 _controls?.SpacePressed(false);
-                return new(DatePickerRoute.Consumed);
+                return new(DropDownRoute.Consumed);
             }
             if (key is DropDownKey.Left or DropDownKey.Right or DropDownKey.Up or DropDownKey.Down or DropDownKey.Home or DropDownKey.End)
             {
@@ -263,7 +266,7 @@ internal sealed class DatePickerSession : IDisposable
                 if (_controls is { } controls && controls.FocusedControl is { } focused && _calendar is { } calendar)
                     calendar.HandleFocusedKey(controls, focused, editorKey, repeat: false, shift: false, control: false,
                         alt: false, super: false, shortcut: false);
-                return new(DatePickerRoute.Consumed);
+                return new(DropDownRoute.Consumed);
             }
             if (key == DropDownKey.Enter)
             {
@@ -272,60 +275,61 @@ internal sealed class DatePickerSession : IDisposable
                         alt: false, super: false, shortcut: false);
                 return TakePendingCommit();
             }
-            return new(DatePickerRoute.Consumed);
-        }, new(DatePickerRoute.Consumed));
+            return new(DropDownRoute.Consumed);
+        }, new(DropDownRoute.Consumed));
     }
 
-    internal DatePickerRouteResult RouteSpaceRelease(DropDownOperationContext context)
+    public DropDownRouteResult RouteKeyRelease(DropDownOperationContext context, DropDownKey key)
     {
+        if (key != DropDownKey.Space) return new(DropDownRoute.ContinueContent);
         return RunGuarded(context, () =>
         {
-            if (_disposed || _controls is null || !ObserveBeforeInput(context)) return new(DatePickerRoute.Consumed);
+            if (_disposed || _controls is null || !ObserveBeforeInput(context)) return new(DropDownRoute.Consumed);
             _controls?.SpaceReleased();
             return TakePendingCommit();
-        }, new(DatePickerRoute.Consumed));
+        }, new(DropDownRoute.Consumed));
     }
 
-    internal DatePickerRouteResult RoutePointer(DropDownOperationContext context, DropDownPointerEvent input,
-        MenuPointerButton button, double x, double y)
+    public DropDownRouteResult RoutePointer(DropDownOperationContext context, DropDownPointerEvent input,
+        MenuPointerButton button, double x, double y, bool canContinueNativeInput = false)
     {
-        if (!_busy && input == DropDownPointerEvent.Release && ConsumeMatchingRelease(button)) return new(DatePickerRoute.Consumed);
+        if (!_busy && input == DropDownPointerEvent.Release && ConsumeMatchingRelease(button)) return new(DropDownRoute.Consumed);
         return RunGuarded(context, () =>
         {
-            if (_disposed || _controls is null) return new(DatePickerRoute.ContinueContent);
-            if (!ObserveBeforeInput(context)) return new(DatePickerRoute.Consumed);
+            if (_disposed || _controls is null) return new(DropDownRoute.ContinueContent);
+            if (!ObserveBeforeInput(context)) return new(DropDownRoute.Consumed);
             ControlCoordinator? controls = _controls;
-            if (controls is null) return new(DatePickerRoute.Consumed);
-            if (input == DropDownPointerEvent.Move) { controls.PointerMoved(x, y); return new(DatePickerRoute.Consumed); }
-            if (input == DropDownPointerEvent.Leave) { controls.PointerLeft(); return new(DatePickerRoute.Consumed); }
+            if (controls is null) return new(DropDownRoute.Consumed);
+            if (input == DropDownPointerEvent.Move) { controls.PointerMoved(x, y); return new(DropDownRoute.Consumed); }
+            if (input == DropDownPointerEvent.Leave) { controls.PointerLeft(); return new(DropDownRoute.Consumed); }
             if (input == DropDownPointerEvent.Press)
             {
                 if (!Bounds.Contains(x, y))
                 {
                     bool inside = context.ContentBounds.Contains(x, y);
                     if (inside) _consumedReleases.Add(button);
-                    return new(inside ? DatePickerRoute.Cancel : DatePickerRoute.CancelContinueNative);
+                    return new(inside ? DropDownRoute.Cancel : DropDownRoute.CancelContinueNative);
                 }
                 if (button.Kind == MenuPointerButtonKind.Left) controls.PointerPressed(x, y);
-                return new(DatePickerRoute.Consumed);
+                return new(DropDownRoute.Consumed);
             }
             if (input == DropDownPointerEvent.Release && button.Kind == MenuPointerButtonKind.Left)
             {
                 controls.PointerReleased(x, y);
                 return TakePendingCommit();
             }
-            return new(DatePickerRoute.Consumed);
-        }, new(DatePickerRoute.Consumed));
+            return new(DropDownRoute.Consumed);
+        }, new(DropDownRoute.Consumed));
     }
 
-    internal DatePickerRouteResult RouteWheel(DropDownOperationContext context, double x, double y, double dx, double dy, bool shift)
+    public DropDownRouteResult RouteWheel(DropDownOperationContext context, double x, double y, double dx, double dy, bool shift)
     {
-        return RunGuarded<DatePickerRouteResult>(context, () =>
+        return RunGuarded<DropDownRouteResult>(context, () =>
         {
-            if (_disposed || _controls is null) return new(DatePickerRoute.ContinueContent);
-            if (!ObserveBeforeInput(context)) return new(DatePickerRoute.Consumed);
-            return new(DatePickerRoute.Consumed);
-        }, new(DatePickerRoute.Consumed));
+            if (_disposed || _controls is null) return new(DropDownRoute.ContinueContent);
+            if (!ObserveBeforeInput(context)) return new(DropDownRoute.Consumed);
+            return new(DropDownRoute.Consumed);
+        }, new(DropDownRoute.Consumed));
     }
 
     internal void RequestCancelled()
@@ -335,21 +339,27 @@ internal sealed class DatePickerSession : IDisposable
         if (_operation is { } operation) Dismiss(operation, false);
     }
 
-    internal void Dismiss(DropDownOperationContext context, bool restoreFocus)
+    public bool Dismiss(DropDownOperationContext context, bool restoreFocus)
     {
-        if (_busy) { _cancelRequested = true; return; }
-        if (_controls is null && _request is null) return;
+        if (_busy) { _cancelRequested = true; return false; }
+        if (_controls is null && _request is null) return false;
         _busy = true;
         try
         {
             context.BeforeSelectionCommit();
+            context.EndNativeOwnership();
             _controls?.CancelInputAndClearHover();
             RetireOverlay();
             RestoreMainFocus(context, restoreFocus);
             if (IsHostAlive(context)) context.RequestRepaint();
         }
         finally { RetireOverlay(); ClearActiveState(); if (_disposed) FinalizeDisposed(); }
+        return true;
     }
+
+    public DropDownRouteResult RouteText(DropDownOperationContext? context, string text, bool repeat,
+        bool control, bool alt, bool super) =>
+        new(_controls is null ? DropDownRoute.ContinueContent : DropDownRoute.Consumed);
 
     private void Commit(DropDownOperationContext context, DateOnly date, long version)
     {
@@ -361,6 +371,7 @@ internal sealed class DatePickerSession : IDisposable
         try
         {
             context.BeforeSelectionCommit();
+            context.EndNativeOwnership();
             if (_cancelRequested || request.IsCancelled || owner.IsDisposed || !owner.PartsAlive || owner.AttachmentVersion != request.AttachmentVersion) return;
             context.UpdateMainLayout();
             if (!IsCurrent(context, false)) return;
@@ -399,16 +410,17 @@ internal sealed class DatePickerSession : IDisposable
         }
     }
 
-    internal void CommitPending(DropDownOperationContext context)
+    public bool CommitPending(DropDownOperationContext context)
     {
-        if (_pendingCommit is not { } pending) return;
+        if (_pendingCommit is not { } pending) return false;
         _pendingCommit = null;
         Commit(context, pending.Date, pending.Version);
+        return true;
     }
 
-    internal bool ConsumeMatchingRelease(MenuPointerButton button) => _consumedReleases.Remove(button);
-    internal bool HasTrackedPointerPress => _controls?.HasMouseInteraction == true;
-    internal void CancelConsumedReleases() => _consumedReleases.Clear();
+    public bool ConsumeMatchingRelease(MenuPointerButton button) => _consumedReleases.Remove(button);
+    public bool HasConsumedRelease(MenuPointerButton button) => _consumedReleases.Contains(button);
+    public void CancelConsumedReleases() => _consumedReleases.Clear();
 
     private bool TryBuildOverlay(DropDownOperationContext context, LogicalBounds anchor)
     {
@@ -533,12 +545,12 @@ internal sealed class DatePickerSession : IDisposable
         return !_cancelRequested;
     }
 
-    private DatePickerRouteResult TakePendingCommit()
+    private DropDownRouteResult TakePendingCommit()
     {
-        if (_pendingActivation is not { } date) return new(DatePickerRoute.Consumed);
+        if (_pendingActivation is not { } date) return new(DropDownRoute.Consumed);
         _pendingActivation = null;
         _pendingCommit = (date, _sessionVersion);
-        return new(DatePickerRoute.Commit);
+        return new(DropDownRoute.Commit);
     }
 
     private T RunGuarded<T>(DropDownOperationContext context, Func<T> operation, T fallback)

@@ -1,4 +1,5 @@
 using System.Globalization;
+using Gubb.Drawing;
 using Gubb.Layout;
 using Gubb.Styling;
 using Gubb.Ui;
@@ -193,6 +194,9 @@ public partial class DatePicker : UiElement
     internal override bool IsCurrentDropDownOpenRequest(DropDownOpenRequest request) =>
         ReferenceEquals(request.Owner, this) && IsCurrentOpeningRequest(request.AttachmentVersion,
             request.SelectionRevision, request.FocusTarget);
+    internal override IDropDownPopupSession CreateDropDownPopupSession(DropDownOpenRequest request,
+        PlainTextPreparer? prepareText, TextContentMeasurer? measureText, Action changed) =>
+        new DatePickerSession(request, prepareText, measureText, changed);
     internal override IDisposable RegisterDropDownOpenCancellation(Action cancel) => RegisterPickerCancellation(cancel);
     private bool TryCreateDropDownActivationRequest(Control focused, ControlCoordinator coordinator,
         bool repeat, long focusRevision, long interactionGeneration, out DropDownOpenRequest? request)

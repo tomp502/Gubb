@@ -455,4 +455,3 @@ public static partial class GubbTestHost
             target.StartWidth, target.NeighbourWidth, target.TargetWidth, null, null, Detail: rejectionDetail);
     }
 }
-

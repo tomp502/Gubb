@@ -417,14 +417,14 @@ public sealed class PopupInputRoutingTests
 
         Assert.That(coordinator.PointerPressed(x, y), Is.True);
         Assert.That(list.IsPressed, Is.True);
-        Assert.That(coordinator.TakeDropDownOpenRequest(), Is.Null);
+        Assert.That(coordinator.TakeDropDownOpenRequest(includePointer: true), Is.Null);
 
         coordinator.PointerReleased(x, y);
 
         Assert.That(list.IsPressed, Is.False);
-        DropDownOpenRequest? request = coordinator.TakeDropDownOpenRequest();
+        DropDownOpenRequest? request = coordinator.TakeDropDownOpenRequest(includePointer: true);
         Assert.That(request, Is.Not.Null);
-        Assert.That(coordinator.TakeDropDownOpenRequest(), Is.Null);
+        Assert.That(coordinator.TakeDropDownOpenRequest(includePointer: true), Is.Null);
         Assert.That(request!.Owner, Is.SameAs(list));
         Assert.That(request.FocusTarget, Is.SameAs(list));
         Assert.That(coordinator.IsDropDownRequestCurrent(request), Is.True);
@@ -477,14 +477,14 @@ public sealed class PopupInputRoutingTests
         ], selectedIndex: 0), Is.True);
         coordinator.PointerReleased(x, y);
         Assert.That(list.IsPressed, Is.False);
-        Assert.That(coordinator.TakeDropDownOpenRequest(), Is.Null);
+        Assert.That(coordinator.TakeDropDownOpenRequest(includePointer: true), Is.Null);
         Assert.That(changes, Is.Empty);
 
         Assert.That(coordinator.PointerPressed(x, y), Is.True);
         coordinator.PointerReleased(x, y);
-        DropDownOpenRequest? request = coordinator.TakeDropDownOpenRequest();
+        DropDownOpenRequest? request = coordinator.TakeDropDownOpenRequest(includePointer: true);
         Assert.That(request, Is.Not.Null);
-        Assert.That(coordinator.TakeDropDownOpenRequest(), Is.Null);
+        Assert.That(coordinator.TakeDropDownOpenRequest(includePointer: true), Is.Null);
         Assert.That(request!.Owner, Is.SameAs(list));
         Assert.That(request.FocusTarget, Is.SameAs(list));
         Assert.That(coordinator.IsDropDownRequestCurrent(request), Is.True);

@@ -103,8 +103,8 @@ public sealed partial class UiWindow
     private bool CanAdmitNativeEditorClipboardCommand(ControlCoordinator coordinator)
     {
         if (_state != UiWindowState.Open || _interactionsStopped || _nativeClosing is not null || _checkingClose ||
-            IsOwnerModalInputBlocked || IsPromptInputBlocked || IsDatePickerInputBlocked || IsMenuInputBlocked ||
-            _dropDownActivationInProgress || _dropDownSession?.HasConsumedReleases == true ||
+            IsOwnerModalInputBlocked || IsPromptInputBlocked || IsPopupInputBlocked || IsMenuInputBlocked ||
+            _dropDownActivationInProgress || _popupSession?.HasConsumedReleases == true ||
             _menuSession?.HasConsumedReleases == true || _menuBarSession?.HasConsumedReleases == true ||
             _nativePointerCaptureOwner is not null || coordinator.HasInputOwner) return false;
         UiNativeInputFacts facts = _native?.ReadInputFacts() ?? default;

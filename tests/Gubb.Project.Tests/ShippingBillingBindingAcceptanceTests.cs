@@ -1315,10 +1315,10 @@ public sealed class ShippingBillingBindingAcceptanceTests
                     Is.EqualTo(new[] { ((DateOnly?)initialDate, (DateOnly?)selectedDate) }));
                 Assert.That(dateSession.IsOpen, Is.False);
                 Assert.That(native.IsMenuPointerCaptureHeld, Is.False);
-                Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true, true, false }),
-                    "The matching DatePicker release uses its capture=false retirement path.");
-                Assert.That(native.EndMenuNativeOwnershipCount, Is.EqualTo(1),
-                    "DatePicker clears capture directly; the preceding DropDown operation ended native ownership once.");
+                Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true, true }),
+                    "The shared popup path ends ownership without issuing a second capture=false request.");
+                Assert.That(native.EndMenuNativeOwnershipCount, Is.EqualTo(2),
+                    "The matching release ends native ownership once for each captured popup.");
                 Close(popupWindow);
             }
             finally
@@ -1586,8 +1586,8 @@ public sealed class ShippingBillingBindingAcceptanceTests
                 popupWindow.OnGeometryChanged();
 
                 Assert.That(original.IsOpen, Is.False, "The resized owner no longer admits the old calendar placement.");
-                Assert.That(typeof(UiWindow).GetField("_datePickerSession", BindingFlags.Instance | BindingFlags.NonPublic)
-                    ?.GetValue(popupWindow), Is.Null, "Geometry change must retire the old session before another paint.");
+                Assert.That(popupWindow.TestingDatePickerSession, Is.Null,
+                    "Geometry change must retire the old session before another paint.");
                 Assert.That((bool)Field(originalRequest, "_disposed"), Is.True,
                     "Retiring the inactive calendar releases its original open request immediately.");
                 Assert.That(picker.SelectedDate, Is.EqualTo(initialDate));
@@ -1837,7 +1837,9 @@ public sealed class ShippingBillingBindingAcceptanceTests
                 Assert.That(picker.SelectedDate, Is.EqualTo(selectedDate));
                 Assert.That(changes.Select(args => (args.OldDate, args.NewDate)),
                     Is.EqualTo(new[] { ((DateOnly?)new DateOnly(2026, 12, 10), (DateOnly?)selectedDate) }));
-                Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true, false }));
+                Assert.That(native.IsMenuPointerCaptureHeld, Is.False);
+                Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true }));
+                Assert.That(native.EndMenuNativeOwnershipCount, Is.EqualTo(1));
 
                 root.SetStyleSheets([]);
                 Assert.That(popupWindow.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
@@ -1848,7 +1850,9 @@ public sealed class ShippingBillingBindingAcceptanceTests
                 Assert.That(picker.SelectedDate, Is.EqualTo(selectedDate));
                 Assert.That(changes.Count, Is.EqualTo(1));
                 Assert.That(popupWindow.RouteDropDownKey(DropDownKey.Escape, repeat: false, UiKeyModifiers.None), Is.True);
-                Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true, false }));
+                Assert.That(native.IsMenuPointerCaptureHeld, Is.False);
+                Assert.That(native.MenuPointerCaptureChanges, Is.EqualTo(new[] { true }));
+                Assert.That(native.EndMenuNativeOwnershipCount, Is.EqualTo(1));
                 Close(popupWindow);
             }
             finally
@@ -1867,6 +1871,8 @@ public sealed class ShippingBillingBindingAcceptanceTests
         SetPopupWitnessSize(picker);
         root.AddChild(picker);
         DatePickerSession? successor = null;
+        DatePickerSession? original = null;
+        DropDownOpenRequest? originalRequest = null;
         DropDownOpenRequest? successorRequest = null;
         int selectionChanges = 0;
 
@@ -1883,21 +1889,30 @@ public sealed class ShippingBillingBindingAcceptanceTests
                 {
                     selectionChanges++;
                     Assert.That(args.NewDate, Is.EqualTo(new DateOnly(2026, 12, 11)));
+                    DatePickerSession retired = original ?? throw new InvalidOperationException(
+                        "The original DatePicker session was not recorded before selection changed.");
+                    Assert.That(retired.IsOpen, Is.False,
+                        "The old calendar closes before the selection callback opens a successor.");
+                    Assert.That(retired.Controls, Is.Null,
+                        "The retired session releases its calendar coordinator before callbacks run.");
+                    Assert.That(CurrentDatePickerRequest(retired), Is.Null,
+                        "The retired session releases its opening request before callbacks run.");
+                    Assert.That(originalRequest, Is.Not.Null);
+                    Assert.That((bool)Field(originalRequest!, "_disposed"), Is.True,
+                        "The old opening request is disposed before the successor opens.");
                     OpenPopupBySpace(popupWindow, picker);
                     successor = CurrentDatePickerSession(popupWindow);
                     successorRequest = CurrentDatePickerRequest(successor);
                 };
 
                 OpenPopupBySpace(popupWindow, picker);
-                DatePickerSession original = CurrentDatePickerSession(popupWindow);
-                DropDownOpenRequest originalRequest = CurrentDatePickerRequest(original)
+                original = CurrentDatePickerSession(popupWindow);
+                originalRequest = CurrentDatePickerRequest(original)
                     ?? throw new InvalidOperationException("The open DatePicker session has no request.");
                 picker.SelectedDate = new DateOnly(2026, 12, 11);
 
                 Assert.That(selectionChanges, Is.EqualTo(1));
-                Assert.That((bool)Field(originalRequest, "_disposed"), Is.True);
-                Assert.That((bool)Field(original, "_disposed"), Is.True,
-                    "The original session is retired before its selection callback opens the next popup.");
+                Assert.That((bool)Field(originalRequest!, "_disposed"), Is.True);
                 Assert.That(successor, Is.Not.Null);
                 Assert.That(successor, Is.Not.SameAs(original));
                 Assert.That(successor!.IsOpen, Is.True,
@@ -2223,6 +2238,8 @@ public sealed class ShippingBillingBindingAcceptanceTests
                     Assert.That(browser.NavigationPending, Is.False);
                     Assert.That(browser.CurrentDirectory, Is.EqualTo(directory.FullName));
 
+                    // The fake native host omits the ordinary window-focus notification.
+                    child.HandleInput(coordinator => coordinator.SetKeyboardFocus(true));
                     Assert.That(child.PickerEditShortcutPressed('L', UiKeyModifiers.Control, repeat: false), Is.True,
                         "The live picker handles its location shortcut before the old browser is retired.");
                     var successorBrowser = new UiFilePickerBrowser(UiFilePickerMode.Open, "Open",
@@ -4496,10 +4513,10 @@ public sealed class ShippingBillingBindingAcceptanceTests
     }
 
     private static DropDownListSession CurrentDropDownSession(UiWindow window) =>
-        (DropDownListSession)Field(window, "_dropDownSession");
+        window.TestingDropDownSession ?? throw new InvalidOperationException("The window has no active list popup session.");
 
     private static DatePickerSession CurrentDatePickerSession(UiWindow window) =>
-        (DatePickerSession)Field(window, "_datePickerSession");
+        window.TestingDatePickerSession ?? throw new InvalidOperationException("The window has no active calendar popup session.");
 
     private static DropDownOpenRequest? CurrentDatePickerRequest(DatePickerSession session) =>
         Field(session, "_request") as DropDownOpenRequest;

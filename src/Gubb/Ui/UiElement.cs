@@ -276,6 +276,10 @@ public class UiElement : UiNode
     { request = null; return false; }
     internal virtual long DropDownOpenRevision => -1;
     internal virtual bool IsCurrentDropDownOpenRequest(DropDownOpenRequest request) => false;
+
+    internal virtual IDropDownPopupSession CreateDropDownPopupSession(DropDownOpenRequest request,
+        PlainTextPreparer? prepareText, TextContentMeasurer? measureText, Action changed) =>
+        new DropDownListSession(request, prepareText, measureText, changed);
     internal virtual bool IsCurrentLabelAssociationTarget(Control target) => ReferenceEquals(this, target);
     internal virtual Control? ResolveLabelAssociationFocusTarget() => this as Control;
     internal virtual bool SupportsDropDownTypeAhead => false;

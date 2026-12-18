@@ -117,7 +117,7 @@ public sealed class DatePickerOwnerRemovalCoverageTests
         Assert.That(session.TryOpen(context), Is.EqualTo(DropDownOpenResult.Opened));
         Assert.That(session.RouteKey(context, DropDownKey.Escape, repeat: false,
             shift: false, control: false, alt: false, super: false).Route,
-            Is.EqualTo(DatePickerRoute.Cancel));
+            Is.EqualTo(DropDownRoute.Cancel));
         session.Dismiss(context, restoreFocus: true);
 
         Assert.That(session.IsOpen, Is.False);

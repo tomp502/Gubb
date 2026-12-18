@@ -331,11 +331,12 @@ public sealed class CalendarDatePickerTests
         Assert.That(fixture.Picker.Part.Caption, Is.EqualTo("28 Feb 2024"));
         Assert.That(fixture.Picker.SelectedDate, Is.EqualTo(new DateOnly(2024, 2, 28)));
 
-        DatePickerRouteResult moved = fixture.Session.RouteKey(fixture.Context, DropDownKey.Right, false, false, false, false, false);
-        Assert.That(moved.Route, Is.EqualTo(DatePickerRoute.Consumed));
+        DropDownRouteResult moved = fixture.Session.RouteKey(fixture.Context, DropDownKey.Right, false, false, false, false, false);
+        Assert.That(moved.Route, Is.EqualTo(DropDownRoute.Consumed));
+        fixture.ObserveOverlay();
         Assert.That(fixture.Session.TestingCalendar!.CandidateDate, Is.EqualTo(new DateOnly(2024, 2, 29)));
-        DatePickerRouteResult commit = fixture.Session.RouteKey(fixture.Context, DropDownKey.Enter, false, false, false, false, false);
-        Assert.That(commit.Route, Is.EqualTo(DatePickerRoute.Commit));
+        DropDownRouteResult commit = fixture.Session.RouteKey(fixture.Context, DropDownKey.Enter, false, false, false, false, false);
+        Assert.That(commit.Route, Is.EqualTo(DropDownRoute.Commit));
 
         fixture.Session.CommitPending(fixture.Context);
 
@@ -364,8 +365,8 @@ public sealed class CalendarDatePickerTests
         Assert.That(fixture.Picker.DisplayFormat, Is.EqualTo("dd/MM/yyyy"));
         Assert.That(fixture.Picker.Part.Caption, Is.EqualTo("28/02/2024"));
 
-        DatePickerRouteResult commit = fixture.Session.RouteKey(fixture.Context, DropDownKey.Enter, false, false, false, false, false);
-        Assert.That(commit.Route, Is.EqualTo(DatePickerRoute.Commit));
+        DropDownRouteResult commit = fixture.Session.RouteKey(fixture.Context, DropDownKey.Enter, false, false, false, false, false);
+        Assert.That(commit.Route, Is.EqualTo(DropDownRoute.Commit));
         fixture.Session.CommitPending(fixture.Context);
         Assert.That(fixture.Picker.SelectedDate, Is.EqualTo(new DateOnly(2024, 2, 29)));
         Assert.That(fixture.Picker.Part.Caption, Is.EqualTo("29/02/2024"));
@@ -383,8 +384,8 @@ public sealed class CalendarDatePickerTests
         Assert.That(fixture.MainKeyboardFocused, Is.False);
         fixture.Session.RouteKey(fixture.Context, DropDownKey.Right, false, false, false, false, false);
 
-        DatePickerRouteResult escape = fixture.Session.RouteKey(fixture.Context, DropDownKey.Escape, false, false, false, false, false);
-        Assert.That(escape.Route, Is.EqualTo(DatePickerRoute.Cancel));
+        DropDownRouteResult escape = fixture.Session.RouteKey(fixture.Context, DropDownKey.Escape, false, false, false, false, false);
+        Assert.That(escape.Route, Is.EqualTo(DropDownRoute.Cancel));
         fixture.Session.Dismiss(fixture.Context, restoreFocus: true);
 
         Assert.That(fixture.Picker.SelectedDate, Is.EqualTo(new DateOnly(2024, 2, 28)));
@@ -406,28 +407,28 @@ public sealed class CalendarDatePickerTests
         var left = new MenuPointerButton(MenuPointerButtonKind.Left);
         var right = new MenuPointerButton(MenuPointerButtonKind.Right);
 
-        DatePickerRouteResult press = fixture.Session.RoutePointer(fixture.Context, DropDownPointerEvent.Press,
+        DropDownRouteResult press = fixture.Session.RoutePointer(fixture.Context, DropDownPointerEvent.Press,
             left, outsideX, outsideY);
-        Assert.That(press.Route, Is.EqualTo(DatePickerRoute.Cancel));
+        Assert.That(press.Route, Is.EqualTo(DropDownRoute.Cancel));
         fixture.Session.Dismiss(fixture.Context, restoreFocus: true);
         Assert.That(fixture.Session.IsOpen, Is.False);
         Assert.That(fixture.Session.HasConsumedReleases, Is.True);
         Assert.That(fixture.Picker.SelectedDate, Is.EqualTo(selected));
         Assert.That(fixture.MainKeyboardFocused, Is.True);
 
-        DatePickerRouteResult unrelatedRelease = fixture.Session.RoutePointer(fixture.Context,
+        DropDownRouteResult unrelatedRelease = fixture.Session.RoutePointer(fixture.Context,
             DropDownPointerEvent.Release, right, outsideX, outsideY);
-        Assert.That(unrelatedRelease.Route, Is.EqualTo(DatePickerRoute.ContinueContent));
+        Assert.That(unrelatedRelease.Route, Is.EqualTo(DropDownRoute.ContinueContent));
         Assert.That(fixture.Session.HasConsumedReleases, Is.True);
 
-        DatePickerRouteResult matchingRelease = fixture.Session.RoutePointer(fixture.Context,
+        DropDownRouteResult matchingRelease = fixture.Session.RoutePointer(fixture.Context,
             DropDownPointerEvent.Release, left, outsideX, outsideY);
-        Assert.That(matchingRelease.Route, Is.EqualTo(DatePickerRoute.Consumed));
+        Assert.That(matchingRelease.Route, Is.EqualTo(DropDownRoute.Consumed));
         Assert.That(fixture.Session.HasConsumedReleases, Is.False);
 
-        DatePickerRouteResult secondRelease = fixture.Session.RoutePointer(fixture.Context,
+        DropDownRouteResult secondRelease = fixture.Session.RoutePointer(fixture.Context,
             DropDownPointerEvent.Release, left, outsideX, outsideY);
-        Assert.That(secondRelease.Route, Is.EqualTo(DatePickerRoute.ContinueContent));
+        Assert.That(secondRelease.Route, Is.EqualTo(DropDownRoute.ContinueContent));
         Assert.That(fixture.Picker.SelectedDate, Is.EqualTo(selected));
         Assert.That(fixture.MainKeyboardFocused, Is.True);
     }
@@ -488,9 +489,9 @@ public sealed class CalendarDatePickerTests
         Assert.That(firstCalendar.DisplayMonth, Is.EqualTo(new DateOnly(2026, 12, 1)));
         Assert.That(fixture.Picker.SelectedDate, Is.EqualTo(initial));
         Assert.That(changes, Is.Empty);
-        DatePickerRouteResult escape = fixture.Session.RouteKey(fixture.Context, DropDownKey.Escape,
+        DropDownRouteResult escape = fixture.Session.RouteKey(fixture.Context, DropDownKey.Escape,
             false, false, false, false, false);
-        Assert.That(escape.Route, Is.EqualTo(DatePickerRoute.Cancel));
+        Assert.That(escape.Route, Is.EqualTo(DropDownRoute.Cancel));
         fixture.Session.Dismiss(fixture.Context, restoreFocus: true);
         Assert.That(fixture.Picker.SelectedDate, Is.EqualTo(initial));
         Assert.That(fixture.MainKeyboardFocused, Is.True);
@@ -510,9 +511,9 @@ public sealed class CalendarDatePickerTests
         Assert.That(fixture.Picker.SelectedDate, Is.EqualTo(initial));
         Assert.That(changes, Is.Empty);
 
-        DatePickerRouteResult commit = fixture.Session.RouteKey(fixture.Context, DropDownKey.Enter,
+        DropDownRouteResult commit = fixture.Session.RouteKey(fixture.Context, DropDownKey.Enter,
             false, false, false, false, false);
-        Assert.That(commit.Route, Is.EqualTo(DatePickerRoute.Commit));
+        Assert.That(commit.Route, Is.EqualTo(DropDownRoute.Commit));
         fixture.Session.CommitPending(fixture.Context);
 
         Assert.That(fixture.Picker.SelectedDate, Is.EqualTo(target));

@@ -1162,7 +1162,7 @@ public sealed class StatusBarTransitionClockTests
         SendKey(fixture.Handle, WmKeyDown, VkSpace, KeyDownLParam);
         SendKey(fixture.Handle, WmKeyUp, VkSpace, KeyUpLParam);
         fixture.Paint();
-        DropDownListSession session = (DropDownListSession)ReadPrivateField(fixture.Window, "_dropDownSession")!;
+        DropDownListSession session = fixture.Window.TestingDropDownSession!;
         Assert.That(session.IsOpen, Is.True);
         Assert.That(fixture.Window.TryGetAccessibilityDropDownChoice(choices, 1, out string caption,
             out _, out LogicalBounds visible, out _, out _, out _), Is.True);
@@ -1189,7 +1189,7 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(GetCapture(), Is.EqualTo(IntPtr.Zero), "The status-band release must retire popup capture once.");
 
         fixture.Paint();
-        DropDownListSession current = (DropDownListSession)ReadPrivateField(fixture.Window, "_dropDownSession")!;
+        DropDownListSession current = fixture.Window.TestingDropDownSession!;
         Assert.That(current, Is.SameAs(session));
         Assert.That(fixture.Window.TryGetAccessibilityDropDownChoice(choices, 1, out caption,
             out _, out visible, out _, out _, out _), Is.True);
@@ -1225,7 +1225,7 @@ public sealed class StatusBarTransitionClockTests
         SendKey(fixture.Handle, WmKeyDown, VkSpace, KeyDownLParam);
         SendKey(fixture.Handle, WmKeyUp, VkSpace, KeyUpLParam);
         fixture.Paint();
-        DatePickerSession session = (DatePickerSession)ReadPrivateField(fixture.Window, "_datePickerSession")!;
+        DatePickerSession session = fixture.Window.TestingDatePickerSession!;
         Calendar calendar = session.TestingCalendar
             ?? throw new InvalidOperationException("The normal popup frame did not publish its calendar.");
         DateOnly targetDate = originalDate.AddDays(1);
@@ -1252,7 +1252,7 @@ public sealed class StatusBarTransitionClockTests
         Assert.That(GetCapture(), Is.EqualTo(IntPtr.Zero), "The status-band release must retire calendar capture once.");
 
         fixture.Paint();
-        DatePickerSession current = (DatePickerSession)ReadPrivateField(fixture.Window, "_datePickerSession")!;
+        DatePickerSession current = fixture.Window.TestingDatePickerSession!;
         Assert.That(current, Is.SameAs(session));
         Calendar reopenedCalendar = current.TestingCalendar
             ?? throw new InvalidOperationException("The reopened calendar did not publish its current layout.");
@@ -1290,7 +1290,7 @@ public sealed class StatusBarTransitionClockTests
         SendKey(fixture.Handle, WmKeyDown, VkSpace, KeyDownLParam);
         SendKey(fixture.Handle, WmKeyUp, VkSpace, KeyUpLParam);
         fixture.Paint();
-        DropDownListSession original = (DropDownListSession)ReadPrivateField(fixture.Window, "_dropDownSession")!;
+        DropDownListSession original = fixture.Window.TestingDropDownSession!;
         Assert.That(original.IsOpen, Is.True);
 
         nint blankPoint = fixture.ContentPoint(390, 300);
@@ -1312,7 +1312,7 @@ public sealed class StatusBarTransitionClockTests
         SendKey(fixture.Handle, WmKeyDown, VkSpace, KeyDownLParam);
         SendKey(fixture.Handle, WmKeyUp, VkSpace, KeyUpLParam);
         fixture.Paint();
-        DropDownListSession reopened = (DropDownListSession)ReadPrivateField(fixture.Window, "_dropDownSession")!;
+        DropDownListSession reopened = fixture.Window.TestingDropDownSession!;
         Assert.That(reopened, Is.Not.SameAs(original));
         Assert.That(reopened.IsOpen, Is.True, "A fresh opening must work after the outside release is consumed.");
         Assert.That(fixture.Window.TryGetAccessibilityDropDownChoice(choices, 1, out string caption,

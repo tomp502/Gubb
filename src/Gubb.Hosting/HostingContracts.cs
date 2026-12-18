@@ -2543,8 +2543,7 @@ public sealed partial class UiWindow : IDisposable
         HasPendingMenuBarOpen || _menuKeyDebt is not null ||
         _menuSession?.IsOpen == true || _menuSession?.HasConsumedReleases == true ||
         _menuBarSession?.IsOpen == true || _menuBarSession?.HasConsumedReleases == true ||
-        _dropDownSession?.IsOpen == true || _dropDownSession?.HasConsumedReleases == true ||
-        _datePickerSession?.IsOpen == true || IsDatePickerInputBlocked;
+        _popupSession?.IsOpen == true || IsPopupInputBlocked;
     internal bool IsDiagnosticsFooterPoint(double x, double y)
     {
         UiGeometrySnapshot? geometry = _geometry;
@@ -2750,21 +2749,13 @@ public sealed partial class UiWindow : IDisposable
             if (_state != UiWindowState.Open || _context.IsRetained || !ReferenceEquals(menu, ActiveMenuSession))
                 return AbortedPaintOutcome();
         }
-        DropDownListSession? dropDown = _dropDownSession;
-        DatePickerSession? datePicker = _datePickerSession;
-        if (menu?.IsModal != true && dropDown?.IsModal != true && datePicker?.IsModal == true)
-        {
-            datePicker.Observe(CreateDatePickerOperationContext(datePicker));
-            RetireInactiveDatePickerSession(datePicker);
-            if (_state != UiWindowState.Open || _context.IsRetained || !ReferenceEquals(datePicker, _datePickerSession))
-                return AbortedPaintOutcome();
-        }
-        if (menu?.IsModal != true && dropDown?.IsModal == true)
+        IDropDownPopupSession? popup = _popupSession;
+        if (menu?.IsModal != true && popup?.IsModal == true)
         {
             long captureGeneration = _nativePointerCaptureGeneration;
-            dropDown.Observe(CreateDropDownOperationContext(dropDown));
-            RetireInactiveDropDownSession(dropDown, captureGeneration);
-            if (_state != UiWindowState.Open || _context.IsRetained || !ReferenceEquals(dropDown, _dropDownSession))
+            popup.Observe(CreatePopupOperationContext(popup));
+            RetireInactivePopupSession(popup, captureGeneration);
+            if (_state != UiWindowState.Open || _context.IsRetained || !ReferenceEquals(popup, _popupSession))
                 return AbortedPaintOutcome();
         }
         AdvanceMiddleClickTextAutoScroll(Stopwatch.GetTimestamp());
@@ -2777,9 +2768,8 @@ public sealed partial class UiWindow : IDisposable
             return AbortedPaintOutcome();
         ToolTipOverlayCapture? toolTipCapture = null;
         using ControlFrame? selectedOverlay = ReferenceEquals(menu, ActiveMenuSession) && menu?.IsOpen == true ? menu.Capture()
-            : menu?.IsModal != true && ReferenceEquals(dropDown, _dropDownSession) && dropDown?.IsOpen == true ? CaptureDropDownOverlay(dropDown)
-            : menu?.IsModal != true && dropDown?.IsModal != true && datePicker?.IsModal == true && ReferenceEquals(datePicker, _datePickerSession) && datePicker.IsOpen ? CaptureDatePickerOverlay(datePicker)
-            : menu?.IsModal != true && dropDown?.IsModal != true && datePicker?.IsModal != true ? (toolTipCapture = CaptureToolTipOverlay(transitionTimestamp))?.Frame : null;
+            : menu?.IsModal != true && popup?.IsModal == true && popup.IsOpen ? CapturePopupOverlay(popup)
+            : menu?.IsModal != true && popup?.IsModal != true ? (toolTipCapture = CaptureToolTipOverlay(transitionTimestamp))?.Frame : null;
         using ControlFrame? autoScrollMarker = CaptureMiddleClickTextAutoScrollMarker();
         ControlFrame? dragOverlay = null;
         if (dragSession != 0 && dragSession == _dragDrop.SessionId &&
@@ -2793,8 +2783,7 @@ public sealed partial class UiWindow : IDisposable
             if (autoScrollMarker is not null) overlay = new MiddleClickAutoScrollOverlay(overlay, autoScrollMarker);
             if (dragSession != _dragDrop.SessionId || _state != UiWindowState.Open || _context.IsRetained || !ReferenceEquals(renderGeometry, _geometry) ||
                 (overlay is not null && menu?.IsOpen == true && !ReferenceEquals(menu, ActiveMenuSession)) ||
-                (overlay is not null && dropDown?.IsOpen == true && !ReferenceEquals(dropDown, _dropDownSession)) ||
-                (overlay is not null && datePicker?.IsOpen == true && !ReferenceEquals(datePicker, _datePickerSession)) ||
+                (overlay is not null && popup?.IsOpen == true && !ReferenceEquals(popup, _popupSession)) ||
                 (toolTipCapture is not null && !IsCurrentToolTipCapture(toolTipCapture)))
                 return AbortedPaintOutcome();
             ICapturedDrawingFrame? clippedOverlay = overlay is null || renderGeometry.StatusBarThickness <= 0
@@ -3059,8 +3048,7 @@ public sealed partial class UiWindow : IDisposable
         _menuSession?.ChildControls?.InvalidateTextGeometry();
         _menuBarSession?.Controls?.InvalidateTextGeometry();
         _menuBarSession?.ChildControls?.InvalidateTextGeometry();
-        _dropDownSession?.Controls?.InvalidateTextGeometry();
-        _datePickerSession?.Controls?.InvalidateTextGeometry();
+        _popupSession?.Controls?.InvalidateTextGeometry();
         RetireToolTipAttempt();
 
         if (_geometry is { } geometry)
@@ -3082,16 +3070,11 @@ public sealed partial class UiWindow : IDisposable
         if (_state != UiWindowState.Open || _coordinator is null || _geometry is null) return;
         if (ActiveMenuSession is { IsModal: true } activeMenu)
             activeMenu.Observe(CreateMenuOperationContext(MenuInvocation.Pointer, 0, 0, activeMenu));
-        else if (_dropDownSession is { IsModal: true } dropDown)
+        else if (_popupSession is { IsModal: true } popup)
         {
             long captureGeneration = _nativePointerCaptureGeneration;
-            dropDown.Observe(CreateDropDownOperationContext(dropDown));
-            RetireInactiveDropDownSession(dropDown, captureGeneration);
-        }
-        else if (_datePickerSession is { IsModal: true } datePicker)
-        {
-            datePicker.Observe(CreateDatePickerOperationContext(datePicker));
-            RetireInactiveDatePickerSession(datePicker);
+            popup.Observe(CreatePopupOperationContext(popup));
+            RetireInactivePopupSession(popup, captureGeneration);
         }
     }
 
@@ -3593,11 +3576,8 @@ public sealed partial class UiWindow : IDisposable
             menuBarRegistration.Session = null;
             menuBarRegistration.OpenSession = null;
         }
-        DropDownListSession? dropDown = _dropDownSession;
-        try { dropDown?.Dispose(); } catch (Exception error) { failure = Combine(failure, error); }
-        _dropDownSession = null;
+        DisposePopupInteractions(ref failure);
         _dropDownKeyReleaseDebt.Clear();
-        DisposeDatePickerInteractions(ref failure);
         try { _frameThemeSampler?.Dispose(); } catch (Exception error) { failure = Combine(failure, error); }
         _frameThemeSampler = null;
         try { _captionLayoutResolver?.Dispose(); } catch (Exception error) { failure = Combine(failure, error); }
