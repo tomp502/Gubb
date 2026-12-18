@@ -2160,7 +2160,7 @@ public sealed class ShippingBillingBindingAcceptanceTests
     }
 
     [Test]
-    public void Hosted_picker_history_shortcuts_follow_parent_history_and_old_retirement_keeps_successor_bindings()
+    public void Hosted_picker_history_shortcuts_follow_parent_history_and_stop_detaches_the_picker_route()
     {
         DirectoryInfo directory = Directory.CreateTempSubdirectory("gubb-picker-history-shortcuts-");
         string nested = Directory.CreateDirectory(Path.Combine(directory.FullName, "nested")).FullName;
@@ -2171,8 +2171,6 @@ public sealed class ShippingBillingBindingAcceptanceTests
             RunActualForm((UiForm)CreateOwnerFixture(), owner =>
             {
                 UiWindow? child = null;
-                Func<char, UiKeyModifiers, bool, bool>? successorEdit = null;
-                Func<bool, UiKeyModifiers, bool, bool>? successorHistory = null;
                 try
                 {
                     Assert.That(owner.PaintWithOutcome(), Is.EqualTo(UiPaintOutcome.Submitted));
@@ -2225,39 +2223,15 @@ public sealed class ShippingBillingBindingAcceptanceTests
                     Assert.That(browser.NavigationPending, Is.False);
                     Assert.That(browser.CurrentDirectory, Is.EqualTo(directory.FullName));
 
-                    int editCalls = 0;
-                    (char Letter, UiKeyModifiers Modifiers, bool Repeat)? editArguments = null;
-                    successorEdit = (letter, modifiers, repeat) =>
-                    {
-                        editCalls++;
-                        editArguments = (letter, modifiers, repeat);
-                        return true;
-                    };
-                    int historyCalls = 0;
-                    (bool Repeat, UiKeyModifiers Modifiers, bool Backward)? historyArguments = null;
-                    successorHistory = (backward, modifiers, repeat) =>
-                    {
-                        historyCalls++;
-                        historyArguments = (repeat, modifiers, backward);
-                        return true;
-                    };
-                    child.BindPickerEditShortcutHandler(successorEdit);
-                    child.BindPickerHistoryHandler(successorHistory);
                     originalBrowser.StopBrowsing();
 
-                    Assert.That(child.PickerEditShortcutPressed('Q', UiKeyModifiers.None, repeat: false), Is.True);
-                    Assert.That(editCalls, Is.EqualTo(1));
-                    Assert.That(editArguments, Is.EqualTo(('Q', UiKeyModifiers.None, false)));
-                    Assert.That(child.PickerHistoryKeyPressed(repeat: true, modifiers: UiKeyModifiers.Control, backward: false), Is.True);
-                    Assert.That(historyCalls, Is.EqualTo(1));
-                    Assert.That(historyArguments, Is.EqualTo((true, UiKeyModifiers.Control, false)));
+                    Assert.That(child.PickerEditShortcutPressed('Q', UiKeyModifiers.None, repeat: false), Is.False,
+                        "A stopped browser no longer receives translated picker keys.");
+                    Assert.That(child.PickerHistoryKeyPressed(repeat: true, modifiers: UiKeyModifiers.Control, backward: false), Is.False,
+                        "A stopped browser no longer receives translated history keys.");
                     Assert.That(operation.IsCompleted, Is.False);
                     Assert.That(owner.IsOwnerModalInputBlocked, Is.True);
 
-                    child.ClearPickerEditShortcutHandler(successorEdit);
-                    child.ClearPickerHistoryHandler(successorHistory);
-                    successorEdit = null;
-                    successorHistory = null;
                     Close(child);
                     Assert.That(operation.IsCompleted, Is.True);
                     Assert.That(operation.Result.Status, Is.EqualTo(UiFilePickerStatus.Cancelled));
@@ -2266,12 +2240,7 @@ public sealed class ShippingBillingBindingAcceptanceTests
                 }
                 finally
                 {
-                    if (child is not null)
-                    {
-                        if (successorEdit is not null) child.ClearPickerEditShortcutHandler(successorEdit);
-                        if (successorHistory is not null) child.ClearPickerHistoryHandler(successorHistory);
-                        if (child.State == UiWindowState.Open) Close(child);
-                    }
+                    if (child is { State: UiWindowState.Open }) Close(child);
                     if (owner.State == UiWindowState.Open) Close(owner);
                 }
             });

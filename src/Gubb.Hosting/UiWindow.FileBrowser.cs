@@ -6,8 +6,51 @@ namespace Gubb.Hosting;
 
 public sealed partial class UiWindow
 {
+    internal void VerifyFileIconAccess()
+    {
+        VerifyOpen();
+        VerifyOwnerThread();
+    }
+
+    internal IUiNativeFileIconSession? CreateNativeFileIconSession()
+    {
+        VerifyOpen();
+        if (!_rendering.Factory.SupportsRasterImages) return null;
+        return (_native as IUiNativeFileIconSource)?.CreateFileIconSession();
+    }
+
+    internal bool IsCurrentNativeFileIconSession(IUiNativeFileIconSession session)
+    {
+        VerifyOwnerThread();
+        return session is not null && _state == UiWindowState.Open && !_context.IsRetained &&
+            _rendering.Factory.SupportsRasterImages && _native is IUiNativeFileIconSource;
+    }
+
+    internal void RequestNativeFolderIcon(IUiNativeFileIconSession session, Action<IconImage?> completed)
+    {
+        ArgumentNullException.ThrowIfNull(completed);
+        session.RequestFolderIcon(image => completed(WrapNativeFileIcon(image)));
+    }
+
+    internal void RequestNativeFileIcon(IUiNativeFileIconSession session, string extension,
+        Action<IconImage?> completed)
+    {
+        ArgumentNullException.ThrowIfNull(completed);
+        session.RequestFileIcon(extension, image => completed(WrapNativeFileIcon(image)));
+    }
+
+    private static IconImage? WrapNativeFileIcon(DecodedRasterImage? image)
+    {
+        if (image is null) return null;
+        try { return RasterImage.FromDecoded(image); }
+        catch (ArgumentException) { return null; }
+        catch (InvalidDataException) { return null; }
+        catch (OverflowException) { return null; }
+    }
+
     private UiFileBrowserMount? _fileBrowserMount;
     private UiWindowFileBrowserIcons? _fileBrowserIcons;
+    private UiFilePickerBrowser? _attachedFilePickerBrowser;
 
     internal IDisposable MountFileBrowser(UiFileBrowser browser)
     {
@@ -19,14 +62,14 @@ public sealed partial class UiWindow
         UiRoot root = Content.Root;
         if (!IsFileBrowserInRoot(browser, root))
             throw new InvalidOperationException("The file browser must belong to the window's current content root.");
-        if (_pickerHistoryHandler is not null || _coordinator is null)
+        if (_attachedFilePickerBrowser is not null || _coordinator is null)
             throw new InvalidOperationException("The window already has a picker input route.");
 
         var mount = new UiFileBrowserMount(this, browser);
         _fileBrowserMount = mount;
         try
         {
-            StartFileBrowserMount(mount);
+            mount.Start(this);
             browser.StartEmbeddedMount(this);
             return mount;
         }
@@ -46,7 +89,7 @@ public sealed partial class UiWindow
         if (_fileBrowserMount is not null)
             throw new InvalidOperationException("The window already has a mounted file browser.");
         browser.ValidateCanStartEmbeddedMount();
-        if (_pickerHistoryHandler is not null)
+        if (_attachedFilePickerBrowser is not null)
             throw new InvalidOperationException("The window already has a picker input route.");
 
         var mount = new UiFileBrowserMount(this, browser);
@@ -63,7 +106,7 @@ public sealed partial class UiWindow
         }
         catch
         {
-            RetireFileBrowserMount(mount);
+            mount.Dispose();
             throw;
         }
     }
@@ -75,25 +118,14 @@ public sealed partial class UiWindow
             _coordinator is null || !IsFileBrowserInRoot(browser, Content.Root) || !IsAttachedSubtree(browser, _ownerThread)) return;
         try
         {
-            StartFileBrowserMount(mount);
+            mount.Start(this);
             browser.StartReservedEmbeddedMount(this);
         }
         catch
         {
-            RetireFileBrowserMount(mount);
+            mount.Dispose();
             throw;
         }
-    }
-
-    private void StartFileBrowserMount(UiFileBrowserMount mount)
-    {
-        VerifyOwnerThread();
-        if (!ReferenceEquals(_fileBrowserMount, mount) || mount.Browser is not { } browser ||
-            _coordinator is null || mount.IsStarted) return;
-        mount.MarkStarted();
-        _fileBrowserIcons ??= new UiWindowFileBrowserIcons(this);
-        browser.RowsChanged += mount.RefreshIcons;
-        mount.RefreshIcons();
     }
 
     private static bool IsAttachedSubtree(UiNode node, int ownerThread)
@@ -114,21 +146,21 @@ public sealed partial class UiWindow
     internal void RetireEmbeddedFileBrowser(UiFileBrowser browser)
     {
         if (_fileBrowserMount is { } mount && ReferenceEquals(mount.Browser, browser))
-            RetireFileBrowserMount(mount);
+            mount.Dispose();
     }
 
-    private void RetireFileBrowserMount(UiFileBrowserMount mount)
+    internal void AttachFilePickerBrowser(UiFilePickerBrowser browser)
     {
-        if (!ReferenceEquals(_fileBrowserMount, mount)) return;
-        _fileBrowserMount = null;
-        UiFileBrowser? browser = mount.Browser;
-        _fileBrowserIcons?.Retire(mount);
-        if (browser is not null)
-        {
-            browser.RowsChanged -= mount.RefreshIcons;
-            browser.RetireEmbeddedMount(this);
-        }
-        mount.Clear();
+        VerifyOwnerThread();
+        if (_attachedFilePickerBrowser is not null)
+            throw new InvalidOperationException("The window already has a picker input route.");
+        _attachedFilePickerBrowser = browser;
+    }
+
+    internal void DetachFilePickerBrowser(UiFilePickerBrowser browser)
+    {
+        VerifyOwnerThread();
+        if (ReferenceEquals(_attachedFilePickerBrowser, browser)) _attachedFilePickerBrowser = null;
     }
 
     private sealed class UiFileBrowserMount(UiWindow window, UiFileBrowser browser) : IDisposable
@@ -138,9 +170,32 @@ public sealed partial class UiWindow
         internal bool IsStarted { get; private set; }
         internal UiFileBrowser? Browser => _browser;
 
-        internal void MarkStarted() => IsStarted = true;
+        internal void Start(UiWindow owner)
+        {
+            owner.VerifyOwnerThread();
+            if (!ReferenceEquals(owner._fileBrowserMount, this) || !ReferenceEquals(_window, owner) ||
+                _browser is not { } browser || owner._coordinator is null || IsStarted ||
+                !IsFileBrowserInRoot(browser, owner.Content.Root)) return;
+            IsStarted = true;
+            owner._fileBrowserIcons ??= new UiWindowFileBrowserIcons(owner);
+            browser.RowsChanged += RefreshIcons;
+            RefreshIcons();
+        }
 
         internal void RefreshIcons() => _window?._fileBrowserIcons?.Refresh(this);
+
+        private void Retire(UiWindow owner)
+        {
+            if (!ReferenceEquals(_window, owner) || !ReferenceEquals(owner._fileBrowserMount, this)) return;
+            owner._fileBrowserIcons?.Retire(this);
+            owner._fileBrowserMount = null;
+            if (_browser is { } browser)
+            {
+                browser.RowsChanged -= RefreshIcons;
+                browser.RetireEmbeddedMount(owner);
+            }
+            Clear();
+        }
 
         public void Dispose()
         {
@@ -148,7 +203,7 @@ public sealed partial class UiWindow
             if (owner is null) return;
             if (owner._ownerThread != Environment.CurrentManagedThreadId)
                 throw new InvalidOperationException("File-browser mounts are owner-thread-only.");
-            owner.RetireFileBrowserMount(this);
+            Retire(owner);
         }
 
         internal void Clear() { _window = null; _browser = null; }
@@ -162,13 +217,10 @@ public sealed partial class UiWindow
         private readonly IUiNativeFileIconSession? _session;
         private readonly Dictionary<string, DecodedRasterImage?> _files = new(StringComparer.OrdinalIgnoreCase);
         private readonly HashSet<string> _pending = new(StringComparer.OrdinalIgnoreCase);
-        private UiFileBrowserMount? _activeMount;
         private DecodedRasterImage? _folder;
         private bool _folderReady;
         private bool _folderPending;
-        private bool _stopped;
         private bool _closed;
-        private long _generation;
 
         internal UiWindowFileBrowserIcons(UiWindow window)
         {
@@ -176,15 +228,13 @@ public sealed partial class UiWindow
             _posts = window.Posts;
             if (window._rendering.Factory.SupportsRasterImages)
                 _session = (window._native as IUiNativeFileIconSource)?.CreateFileIconSession();
-            window.Closing += OnClosing;
         }
 
         internal void Refresh(UiFileBrowserMount mount)
         {
-            if (_closed || _stopped || !ReferenceEquals(_window._fileBrowserMount, mount) || mount.Browser is not { } browser)
+            if (_closed || !ReferenceEquals(_window._fileBrowserMount, mount) || mount.Browser is not { } browser)
                 return;
             if (!IsFileBrowserInRoot(browser, _window.Content.Root)) return;
-            _activeMount = mount;
             browser.RefreshIcons(() => GetFolderIcon(mount), extension => GetFileIcon(mount, extension));
         }
 
@@ -207,54 +257,44 @@ public sealed partial class UiWindow
         {
             if (_folderReady || _folderPending || _session is null) return;
             _folderPending = true;
-            long generation = _generation;
-            _session.RequestFolderIcon(image => _posts.TryPost(() => CompleteFolder(mount, generation, image)));
+            _session.RequestFolderIcon(image => _posts.TryPost(() => CompleteFolder(mount, image)));
         }
 
-        private void CompleteFolder(UiFileBrowserMount expectedMount, long generation, DecodedRasterImage? image)
+        private void CompleteFolder(UiFileBrowserMount expectedMount, DecodedRasterImage? image)
         {
-            if (!IsCurrentIconWork(expectedMount, generation)) return;
+            if (!IsCurrentIconWork(expectedMount)) return;
             _folderPending = false;
             _folderReady = true;
             _folder = image;
-            UiFileBrowserMount? mount = _window._fileBrowserMount;
-            if (_stopped || mount is null || !ReferenceEquals(mount, _activeMount) ||
-                mount.Browser is not { } browser || !IsFileBrowserInRoot(browser, _window.Content.Root)) return;
+            UiFileBrowser browser = expectedMount.Browser!;
             browser.ApplyFolderIcon(image);
         }
 
         private void RequestFile(UiFileBrowserMount mount, string extension)
         {
             _pending.Add(extension);
-            long generation = _generation;
-            _session!.RequestFileIcon(extension, image => _posts.TryPost(() => CompleteFile(mount, generation, extension, image)));
+            _session!.RequestFileIcon(extension, image => _posts.TryPost(() => CompleteFile(mount, extension, image)));
         }
 
-        private void CompleteFile(UiFileBrowserMount expectedMount, long generation, string extension, DecodedRasterImage? image)
+        private void CompleteFile(UiFileBrowserMount expectedMount, string extension, DecodedRasterImage? image)
         {
-            if (!IsCurrentIconWork(expectedMount, generation)) return;
+            if (!IsCurrentIconWork(expectedMount)) return;
             _pending.Remove(extension);
             _files[extension] = image;
-            UiFileBrowserMount? mount = _window._fileBrowserMount;
-            if (_stopped || mount is null || !ReferenceEquals(mount, _activeMount) ||
-                mount.Browser is not { } browser || !IsFileBrowserInRoot(browser, _window.Content.Root)) return;
+            UiFileBrowser browser = expectedMount.Browser!;
             browser.ApplyFileIcon(extension, image);
         }
 
-        private void OnClosing(object? sender, EventArgs args) => _stopped = true;
-
         internal void Retire(UiFileBrowserMount mount)
         {
-            if (!ReferenceEquals(_activeMount, mount)) return;
-            unchecked { _generation++; }
-            _activeMount = null;
+            if (!ReferenceEquals(_window._fileBrowserMount, mount)) return;
             _pending.Clear();
             _folderPending = false;
         }
 
-        private bool IsCurrentIconWork(UiFileBrowserMount mount, long generation) => !_closed && !_stopped &&
-            generation == _generation && ReferenceEquals(_window._fileBrowserMount, mount) &&
-            ReferenceEquals(_activeMount, mount) && mount.Browser is { } browser && IsFileBrowserInRoot(browser, _window.Content.Root);
+        private bool IsCurrentIconWork(UiFileBrowserMount mount) => !_closed &&
+            ReferenceEquals(_window._fileBrowserMount, mount) && mount.Browser is { } browser &&
+            IsFileBrowserInRoot(browser, _window.Content.Root);
 
         internal void WindowClosed()
         {
@@ -263,7 +303,6 @@ public sealed partial class UiWindow
             _session?.Dispose();
             _files.Clear();
             _pending.Clear();
-            _activeMount = null;
         }
     }
 }

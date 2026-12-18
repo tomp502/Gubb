@@ -167,9 +167,15 @@ public sealed class FilePickerPlacesLayoutRegressionTests
         onRememberedStartFailed: null,
         suggestedFileName: null,
         filters: Array.Empty<FilePickerBrowserFilter>(),
-        onAccept: static _ => { },
-        isCurrentRequest: static (_, _) => true,
-        saveValidationPending: static () => false);
+        request: new PassivePickerRequest());
+
+    private sealed class PassivePickerRequest : IUiFilePickerRequest
+    {
+        public bool ValidationPending => false;
+        public bool IsCurrent(UiFilePickerBrowser browser, UiWindow child) => true;
+        public void Accept(UiFilePickerBrowser browser) { }
+        public void SelectionChanged(UiFilePickerBrowser browser) { }
+    }
 
     private static UiFilePickerPlaces SetPlaces(UiFilePickerBrowser browser, IReadOnlyList<FilePickerPlace> places)
     {

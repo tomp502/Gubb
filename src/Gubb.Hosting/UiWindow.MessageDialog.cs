@@ -44,119 +44,15 @@ public sealed partial class UiWindow
 
         const double initialHeight = 180;
         const double initialWidth = 400;
-
-        var root = new UiRoot();
-        var layout = new UiElement { Tag = "div" };
-        layout.AddClass("gubb-message-dialog-shell");
-        layout.InstallFrameworkStyleDefaults(
-        [
-            FrameworkStyleDefaults.MessageDialogShellPaddingLeft,
-            FrameworkStyleDefaults.MessageDialogShellPaddingRight,
-            FrameworkStyleDefaults.MessageDialogShellPaddingTop,
-            FrameworkStyleDefaults.MessageDialogShellPaddingBottom,
-            FrameworkStyleDefaults.MessageDialogShellGap,
-            FrameworkStyleDefaults.MessageDialogShellMinWidth
-        ], discoverLayoutProperties: true);
-        layout.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
-        layout.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Column);
-        layout.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Percentage(100));
-        layout.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Percentage(100));
-        layout.LocalStyle.Set(LayoutProperties.BoxSizing, LayoutBoxSizing.BorderBox);
-        layout.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(0));
-
-        var scroll = new ScrollPanel(FrameworkStyleDefaults.MessageDialogMessageMinHeight.Value.Value.Value);
-        scroll.AddClass("gubb-message-dialog-message");
-        scroll.InstallFrameworkStyleDefaults([FrameworkStyleDefaults.MessageDialogMessageMinHeight], discoverLayoutProperties: true);
-        scroll.LocalStyle.Set(LayoutProperties.FlexGrow, 1);
-        scroll.LocalStyle.Set(LayoutProperties.FlexShrink, 1);
-        scroll.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(0));
-        scroll.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(0));
-        if (showKindCue)
-        {
-            var cue = new Label { Tag = "label", Text = KindLabel(options.Kind) };
-            cue.AddClass("gubb-message-dialog-cue");
-            cue.InstallFrameworkStyleDefaults([FrameworkStyleDefaults.MessageDialogCueFontWeight], discoverLayoutProperties: false);
-            cue.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
-            scroll.Content.AddChild(cue);
-        }
-        var body = new UiElement { Tag = "label" };
-        body.AddClass("gubb-message-dialog-body");
-        body.InstallFrameworkStyleDefaults(
-        [
-            FrameworkStyleDefaults.MessageDialogBodyWhiteSpace,
-            FrameworkStyleDefaults.MessageDialogBodyOverflowWrap
-        ], discoverLayoutProperties: false);
-        body.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
-        body.AddChild(new UiText(options.Message));
-        scroll.Content.AddChild(body);
-
-        var actionRow = new UiElement { Tag = "div" };
-        actionRow.AddClass("gubb-message-dialog-actions");
-        actionRow.InstallFrameworkStyleDefaults(
-            [FrameworkStyleDefaults.MessageDialogActionsGap, FrameworkStyleDefaults.MessageDialogActionsJustifyContent],
-            discoverLayoutProperties: true);
-        actionRow.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
-        actionRow.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Row);
-        actionRow.LocalStyle.Set(LayoutProperties.Wrap, FlexWrap.Wrap);
-        actionRow.LocalStyle.Set(LayoutProperties.FlexShrink, 0);
-        UiWindow? dialog = null;
-        string? requestedAction = null;
-        string? acceptedAction = null;
-        void RequestActionClose(string id)
-        {
-            if (requestedAction is not null || dialog is not { State: UiWindowState.Open }) return;
-            requestedAction = id;
-            try { dialog.RequestClose(); }
-            finally
-            {
-                if (dialog.State == UiWindowState.Open) requestedAction = null;
-            }
-        }
-
-        var buttons = options.Actions.Select(action =>
-        {
-            var button = new Button(action.Label) { Tag = "button" };
-            button.AddClass("gubb-message-dialog-action");
-            button.InstallFrameworkStyleDefaults(
-            [
-                FrameworkStyleDefaults.MessageDialogActionWidth,
-                FrameworkStyleDefaults.MessageDialogActionHeight,
-                FrameworkStyleDefaults.MessageDialogActionFlexShrink,
-                FrameworkStyleDefaults.MessageDialogActionBoxSizing,
-                FrameworkStyleDefaults.MessageDialogActionMarginLeft,
-                FrameworkStyleDefaults.MessageDialogActionMarginRight,
-                FrameworkStyleDefaults.MessageDialogActionMarginTop,
-                FrameworkStyleDefaults.MessageDialogActionMarginBottom
-            ], discoverLayoutProperties: true);
-            button.OwnerClick += (_, _) => RequestActionClose(action.Id);
-            return button;
-        }).ToArray();
-        foreach (Button button in buttons) actionRow.AddChild(button);
-        layout.AddChild(scroll);
-        layout.AddChild(actionRow);
-        root.AddChild(layout);
-        root.SetStyleSheets(options.AuthorStyleSheets);
-        root.SetOwnerInheritedThemeStyleSheets(Content.Root.ThemeStyleSheets);
-        var preparation = new MessageDialogPreparation(layout, scroll, actionRow, buttons, options.Actions.Count);
-
-        void DisposeDetachedRoot()
-        {
-            if (!_context.IsRetained && root.OwnerThreadId is null && !root.IsDisposed) root.Dispose();
-        }
-
+        var messageDialog = new MessageDialog(this, options, onCompleted, showKindCue, legacyEnterCloses);
         UiWindow? child;
-        double minimumContentWidth;
-        double minimumContentHeight;
-        double windowWidth;
-        double windowHeight;
         try
         {
-            _ = new StyleResolver().Update(root, initialWidth, initialHeight);
-            (minimumContentWidth, minimumContentHeight) = preparation.Prepare(root, new LogicalBounds(0, 0, initialWidth, initialHeight));
-            windowWidth = Math.Max(initialWidth, minimumContentWidth);
-            windowHeight = Math.Max(initialHeight, minimumContentHeight);
-            preparation.Prepare(root, new LogicalBounds(0, 0, windowWidth, windowHeight));
-            child = TryOpenOwnerModalChild(UiContent.Automatic(root, preparation),
+            (double minimumContentWidth, double minimumContentHeight) = messageDialog.ResolveAndPrepare(initialWidth, initialHeight);
+            double windowWidth = Math.Max(initialWidth, minimumContentWidth);
+            double windowHeight = Math.Max(initialHeight, minimumContentHeight);
+            messageDialog.Prepare(windowWidth, windowHeight);
+            child = TryOpenOwnerModalChild(UiContent.Automatic(messageDialog),
                 new UiWindowOptions(options.Title, windowWidth, windowHeight, Owner: this, Frame: UiFrameMode.GubbDrawn)
                 {
                     MinimumContentWidth = minimumContentWidth,
@@ -164,50 +60,193 @@ public sealed partial class UiWindow
                     CaptionPolicy = UiFrameCaptionPolicy.CloseOnly
                 },
                 legacyEnterCloses ? OwnerModalTestingRole.MessageDialog : OwnerModalTestingRole.MessageBox,
-                onRetired: (opened, retirement) =>
-                {
-                    if (retirement == OwnerModalChildRetirement.Normal && opened.State == UiWindowState.Closed &&
-                        acceptedAction is { } action && onCompleted is { } callback)
-                        callback(action);
-                },
-                onInitialised: opened =>
-                {
-                    dialog = opened;
-                    opened.SetTestingMessageActions(buttons, options.Actions);
-                    opened.Closed += (_, _) => DisposeDetachedRoot();
-                    opened.Closing += (_, _) =>
-                    {
-                        acceptedAction = requestedAction ?? options.SafeActionId;
-                        requestedAction = null;
-                    };
-                    if (legacyEnterCloses)
-                        _ = opened.RegisterFunctionKey(13, UiKeyModifiers.None, opened.RequestClose);
-                    else
-                        _ = opened.RegisterFunctionKey(13, UiKeyModifiers.None, () =>
-                        {
-                            Control? focused = opened.Coordinator?.CaptureKeyboardFocus().Control;
-                            int index = Array.FindIndex(buttons, button => ReferenceEquals(button, focused) &&
-                                !button.IsDisposed && button.IsAttached && button.IsEnabled);
-                            if (index >= 0) RequestActionClose(options.Actions[index].Id);
-                        });
-
-                    int defaultIndex = 0;
-                    while (options.Actions[defaultIndex].Id != options.DefaultActionId) defaultIndex++;
-                    opened.ArmAuthoredAutofocus(buttons[defaultIndex], buttons[defaultIndex].AttachmentVersion);
-                });
+                onRetired: messageDialog.Retired,
+                onInitialised: messageDialog.Initialise);
         }
         catch
         {
-            DisposeDetachedRoot();
+            messageDialog.DisposeDetachedRoot();
             throw;
         }
 
         if (child is null)
         {
-            DisposeDetachedRoot();
+            messageDialog.DisposeDetachedRoot();
             return _ownerModalReservation is not null ? UiPromptStartResult.Busy : UiPromptStartResult.Unavailable;
         }
         return UiPromptStartResult.Started;
+    }
+
+    internal sealed class MessageDialog
+    {
+        private readonly UiWindow _owner;
+        private readonly UiMessageBoxOptions _options;
+        private readonly Action<string>? _onCompleted;
+        private readonly bool _legacyEnterCloses;
+        private readonly Dictionary<string, Button> _buttonsByAction;
+        private UiWindow? _child;
+        private string? _requestedAction;
+        private string? _acceptedAction;
+
+        internal MessageDialog(UiWindow owner, UiMessageBoxOptions options, Action<string>? onCompleted,
+            bool showKindCue, bool legacyEnterCloses)
+        {
+            _owner = owner;
+            _options = options;
+            _onCompleted = onCompleted;
+            _legacyEnterCloses = legacyEnterCloses;
+
+            Root = new UiRoot();
+            var shell = new UiElement { Tag = "div" };
+            shell.AddClass("gubb-message-dialog-shell");
+            shell.InstallFrameworkStyleDefaults(
+            [
+                FrameworkStyleDefaults.MessageDialogShellPaddingLeft,
+                FrameworkStyleDefaults.MessageDialogShellPaddingRight,
+                FrameworkStyleDefaults.MessageDialogShellPaddingTop,
+                FrameworkStyleDefaults.MessageDialogShellPaddingBottom,
+                FrameworkStyleDefaults.MessageDialogShellGap,
+                FrameworkStyleDefaults.MessageDialogShellMinWidth
+            ], discoverLayoutProperties: true);
+            shell.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+            shell.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Column);
+            shell.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Percentage(100));
+            shell.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Percentage(100));
+            shell.LocalStyle.Set(LayoutProperties.BoxSizing, LayoutBoxSizing.BorderBox);
+            shell.LocalStyle.Set(LayoutProperties.MinHeight, LayoutLength.Pixels(0));
+
+            var message = new ScrollPanel(FrameworkStyleDefaults.MessageDialogMessageMinHeight.Value.Value.Value);
+            message.AddClass("gubb-message-dialog-message");
+            message.InstallFrameworkStyleDefaults([FrameworkStyleDefaults.MessageDialogMessageMinHeight], discoverLayoutProperties: true);
+            message.LocalStyle.Set(LayoutProperties.FlexGrow, 1);
+            message.LocalStyle.Set(LayoutProperties.FlexShrink, 1);
+            message.LocalStyle.Set(LayoutProperties.FlexBasis, LayoutLength.Pixels(0));
+            message.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(0));
+            if (showKindCue)
+            {
+                var cue = new Label { Tag = "label", Text = KindLabel(options.Kind) };
+                cue.AddClass("gubb-message-dialog-cue");
+                cue.InstallFrameworkStyleDefaults([FrameworkStyleDefaults.MessageDialogCueFontWeight], discoverLayoutProperties: false);
+                cue.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+                message.Content.AddChild(cue);
+            }
+            var body = new UiElement { Tag = "label" };
+            body.AddClass("gubb-message-dialog-body");
+            body.InstallFrameworkStyleDefaults(
+            [FrameworkStyleDefaults.MessageDialogBodyWhiteSpace, FrameworkStyleDefaults.MessageDialogBodyOverflowWrap],
+                discoverLayoutProperties: false);
+            body.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+            body.AddChild(new UiText(options.Message));
+            message.Content.AddChild(body);
+
+            var actionRow = new UiElement { Tag = "div" };
+            actionRow.AddClass("gubb-message-dialog-actions");
+            actionRow.InstallFrameworkStyleDefaults(
+                [FrameworkStyleDefaults.MessageDialogActionsGap, FrameworkStyleDefaults.MessageDialogActionsJustifyContent],
+                discoverLayoutProperties: true);
+            actionRow.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Flex);
+            actionRow.LocalStyle.Set(LayoutProperties.Direction, FlexDirection.Row);
+            actionRow.LocalStyle.Set(LayoutProperties.Wrap, FlexWrap.Wrap);
+            actionRow.LocalStyle.Set(LayoutProperties.FlexShrink, 0);
+            _buttonsByAction = new Dictionary<string, Button>(options.Actions.Count, StringComparer.Ordinal);
+            foreach (UiPromptAction action in options.Actions)
+            {
+                var button = new Button(action.Label) { Tag = "button" };
+                button.AddClass("gubb-message-dialog-action");
+                button.InstallFrameworkStyleDefaults(
+                [
+                    FrameworkStyleDefaults.MessageDialogActionWidth,
+                    FrameworkStyleDefaults.MessageDialogActionHeight,
+                    FrameworkStyleDefaults.MessageDialogActionFlexShrink,
+                    FrameworkStyleDefaults.MessageDialogActionBoxSizing,
+                    FrameworkStyleDefaults.MessageDialogActionMarginLeft,
+                    FrameworkStyleDefaults.MessageDialogActionMarginRight,
+                    FrameworkStyleDefaults.MessageDialogActionMarginTop,
+                    FrameworkStyleDefaults.MessageDialogActionMarginBottom
+                ], discoverLayoutProperties: true);
+                button.OwnerClick += (_, _) => RequestActionClose(action.Id);
+                _buttonsByAction.Add(action.Id, button);
+                actionRow.AddChild(button);
+            }
+            shell.AddChild(message);
+            shell.AddChild(actionRow);
+            Root.AddChild(shell);
+            Root.SetStyleSheets(options.AuthorStyleSheets);
+            Root.SetOwnerInheritedThemeStyleSheets(owner.Content.Root.ThemeStyleSheets);
+            Preparation = new MessageDialogPreparation(shell, message, actionRow,
+                _buttonsByAction[options.Actions[0].Id], options.Actions.Count);
+        }
+
+        internal UiRoot Root { get; }
+        internal MessageDialogPreparation Preparation { get; }
+
+        internal (double Width, double Height) Prepare(double width, double height)
+        {
+            return Preparation.Prepare(Root, new LogicalBounds(0, 0, width, height));
+        }
+
+        internal (double Width, double Height) ResolveAndPrepare(double width, double height)
+        {
+            _ = new StyleResolver().Update(Root, width, height);
+            return Prepare(width, height);
+        }
+
+        internal bool TryGetActionButton(string actionId, out Button? button) =>
+            _buttonsByAction.TryGetValue(actionId, out button);
+
+        internal void Initialise(UiWindow child)
+        {
+            _child = child;
+            child.Closed += OnClosed;
+            child.Closing += OnClosing;
+            if (_legacyEnterCloses)
+                _ = child.RegisterFunctionKey(13, UiKeyModifiers.None, child.RequestClose);
+            else
+                _ = child.RegisterFunctionKey(13, UiKeyModifiers.None, ActivateFocusedAction);
+            child.ArmAuthoredAutofocus(_buttonsByAction[_options.DefaultActionId],
+                _buttonsByAction[_options.DefaultActionId].AttachmentVersion);
+        }
+
+        private void ActivateFocusedAction()
+        {
+            UiWindow? child = _child;
+            Control? focused = child?.Coordinator?.CaptureKeyboardFocus().Control;
+            foreach ((string actionId, Button button) in _buttonsByAction)
+                if (ReferenceEquals(button, focused) && !button.IsDisposed && button.IsAttached && button.IsEnabled)
+                {
+                    RequestActionClose(actionId);
+                    break;
+                }
+        }
+
+        private void RequestActionClose(string id)
+        {
+            UiWindow? child = _child;
+            if (_requestedAction is not null || child is not { State: UiWindowState.Open }) return;
+            _requestedAction = id;
+            try { child.RequestClose(); }
+            finally { if (child.State == UiWindowState.Open) _requestedAction = null; }
+        }
+
+        private void OnClosing(object? sender, EventArgs args)
+        {
+            _acceptedAction = _requestedAction ?? _options.SafeActionId;
+            _requestedAction = null;
+        }
+
+        private void OnClosed(object? sender, EventArgs args) => DisposeDetachedRoot();
+
+        internal void Retired(UiWindow child, OwnerModalChildRetirement retirement)
+        {
+            if (ReferenceEquals(_child, child) && retirement == OwnerModalChildRetirement.Normal &&
+                child.State == UiWindowState.Closed && _acceptedAction is { } action && _onCompleted is { } callback)
+                callback(action);
+        }
+
+        internal void DisposeDetachedRoot()
+        {
+            if (!_owner._context.IsRetained && Root.OwnerThreadId is null && !Root.IsDisposed) Root.Dispose();
+        }
     }
 
     private static string KindLabel(UiMessageBoxKind kind) => kind switch
@@ -222,8 +261,10 @@ public sealed partial class UiWindow
 }
 
 internal sealed class MessageDialogPreparation(UiElement shell, ScrollPanel message, UiElement actions,
-    Button[] buttons, int actionCount)
+    Button action, int actionCount)
 {
+    internal readonly record struct Prepared(LogicalBounds Bounds, StyleSheet[] Themes, StyleSheet[] Authors,
+        double MinimumWidth, double MinimumHeight);
     private readonly record struct OwnedLocalValue(double Value, long Order);
     private OwnedLocalValue? _ownedHeight;
     private OwnedLocalValue? _ownedMinimumHeight;
@@ -231,7 +272,7 @@ internal sealed class MessageDialogPreparation(UiElement shell, ScrollPanel mess
     private StyleSheet[]? _preparedThemes;
     private StyleSheet[]? _preparedAuthors;
 
-    internal bool NeedsPreparation(LogicalBounds bounds, IReadOnlyList<StyleSheet> themes, IReadOnlyList<StyleSheet> authors)
+    private bool NeedsPreparation(LogicalBounds bounds, IReadOnlyList<StyleSheet> themes, IReadOnlyList<StyleSheet> authors)
     {
         if (_preparedBounds is not { } previous || previous.Width != bounds.Width || previous.Height != bounds.Height ||
             !SameReferences(_preparedThemes, themes) || !SameReferences(_preparedAuthors, authors)) return true;
@@ -246,7 +287,7 @@ internal sealed class MessageDialogPreparation(UiElement shell, ScrollPanel mess
         return true;
     }
 
-    internal void ReleaseDerivedAllocation()
+    private void ReleaseDerivedAllocation()
     {
         Release(LayoutProperties.Height, _ownedHeight);
         Release(LayoutProperties.MinHeight, _ownedMinimumHeight);
@@ -272,7 +313,7 @@ internal sealed class MessageDialogPreparation(UiElement shell, ScrollPanel mess
     internal (double Width, double Height) Prepare(UiRoot root, LogicalBounds bounds)
     {
         MessageDialogStyleMetrics MetricsAtWidth(double width) => MessageDialogStyleMetrics.Capture(root, shell, message, actions,
-            buttons[0], new LogicalBounds(bounds.X, bounds.Y, width, bounds.Height));
+            action, new LogicalBounds(bounds.X, bounds.Y, width, bounds.Height));
         int ActionsPerRow(MessageDialogStyleMetrics metrics) => Math.Max(1, (int)Math.Floor((metrics.ActionsContentWidth + metrics.ActionColumnGap) /
             (metrics.ActionOuterWidth + metrics.ActionColumnGap)));
         int MinimumActionRows(MessageDialogStyleMetrics metrics) => (actionCount + ActionsPerRow(metrics) - 1) / ActionsPerRow(metrics);
@@ -301,11 +342,24 @@ internal sealed class MessageDialogPreparation(UiElement shell, ScrollPanel mess
         return (minimumWidth, minimumHeight);
     }
 
-    internal void MarkPrepared(LogicalBounds bounds, StyleSheet[] themes, StyleSheet[] authors)
+    internal Prepared? PrepareForUpdate(UiRoot root, ControlCoordinator coordinator, LogicalBounds bounds)
     {
-        _preparedBounds = bounds;
-        _preparedThemes = themes;
-        _preparedAuthors = authors;
+        IReadOnlyList<StyleSheet> themes = root.ThemeStyleSheets;
+        IReadOnlyList<StyleSheet> authors = root.StyleSheets;
+        if (!NeedsPreparation(bounds, themes, authors)) return null;
+        StyleSheet[] themeSnapshot = themes.ToArray();
+        StyleSheet[] authorSnapshot = authors.ToArray();
+        ReleaseDerivedAllocation();
+        coordinator.ResolveStylesForViewport(bounds);
+        (double width, double height) = Prepare(root, bounds);
+        return new Prepared(bounds, themeSnapshot, authorSnapshot, width, height);
+    }
+
+    internal void Complete(Prepared prepared)
+    {
+        _preparedBounds = prepared.Bounds;
+        _preparedThemes = prepared.Themes;
+        _preparedAuthors = prepared.Authors;
     }
 
     private readonly record struct MessageDialogStyleMetrics(double ShellPaddingLeft, double ShellPaddingRight,
