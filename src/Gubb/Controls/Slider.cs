@@ -12,9 +12,12 @@ public class Slider : Control
     internal override string TestingControlKind => "Slider";
     internal override bool CanDrawFocusOutline => true;
     internal override OutlineStyle? ResolveFocusOutline(OutlineStyle? outline, StyleSource source)
+        => ResolveFocusOutlineColour(this, outline, source);
+
+    internal static OutlineStyle? ResolveFocusOutlineColour(UiElement element, OutlineStyle? outline, StyleSource source)
     {
         if (outline is not { } resolved || source.Origin != StyleOrigin.Framework ||
-            !TryGetEffectiveStyle(StyleProperties.SliderFocusOutlineColor, out EffectiveStyle<RgbColor> colour) ||
+            !element.TryGetEffectiveStyle(StyleProperties.SliderFocusOutlineColor, out EffectiveStyle<RgbColor> colour) ||
             colour.Source.Origin == StyleOrigin.Initial)
             return outline;
         return resolved with { Colour = colour.Value };
@@ -217,15 +220,7 @@ public class Slider : Control
 
     private int ValueFromPoint(double x, LogicalBounds bounds, double thumbSize)
     {
-        if (_minimum == _maximum) return _minimum;
-        double travel = bounds.Width - thumbSize;
-        if (!double.IsFinite(x) || !double.IsFinite(travel) || travel <= 0 || bounds.Height <= 0) return Value;
-        double normalized = Math.Clamp((x - bounds.X - thumbSize / 2) / travel, 0, 1);
-        long span = (long)_maximum - _minimum;
-        long offset = (long)Math.Round(normalized * span, MidpointRounding.AwayFromZero);
-        if (normalized <= 0) return _minimum;
-        if (normalized >= 1) return _maximum;
-        return (int)((long)_minimum + offset);
+        return SliderTrackGeometry.ValueFromPoint(x, bounds, thumbSize, _minimum, _maximum, _value);
     }
 
     internal override bool IsPointerGestureCurrent(long identity, InputPressRootStamp rootStamp)
@@ -298,10 +293,8 @@ public class Slider : Control
     internal LogicalBounds GetPointerThumbBounds(LogicalBounds bounds)
     {
         double thumbSize = EffectiveThumbSize;
-        double travel = Math.Max(0, bounds.Width - thumbSize);
-        double range = (long)_maximum - _minimum;
-        double normalized = range == 0 ? 0 : ((long)_value - _minimum) / range;
-        return new(bounds.X + travel * normalized, bounds.Y + Math.Max(0, (bounds.Height - thumbSize) / 2),
+        double centre = bounds.X + SliderTrackGeometry.ThumbCentre(_value, _minimum, _maximum, bounds.Width, thumbSize);
+        return new(centre - thumbSize / 2, bounds.Y + Math.Max(0, (bounds.Height - thumbSize) / 2),
             thumbSize, Math.Min(thumbSize, bounds.Height));
     }
 

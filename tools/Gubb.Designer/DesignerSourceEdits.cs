@@ -34,11 +34,11 @@ internal static partial class DesignerSourceEdits
         var document = Parse(source);
         RejectAuthoredMenuEdit(model, index);
         var (node, element) = GetNode(document, model, index);
-        if (node.Kind is not ("label" or "button") || element.Name != node.Tag)
-            throw Unsupported("Caption edits require a label or button with direct text only.");
+        if (node.Kind is not ("label" or "button" or "splitbutton") || element.Name != node.Tag)
+            throw Unsupported("Caption edits require a Label, Button or SplitButton with direct text only.");
         HtmlUiCompiler.TextPart[]? iconCaptionSpans = GetIconCaptionSpans(node, element);
         if (element.Content.Any(part => part is HtmlUiCompiler.Element) && iconCaptionSpans is null)
-            throw Unsupported("Caption edits require a label or button with direct text only.");
+            throw Unsupported("Caption edits require a Label, Button or SplitButton with direct text only.");
         string current = string.Concat(node.Content.OfType<CompiledContent.Text>().Select(value => value.Value));
         HtmlUiCompiler.TextPart[] spans = iconCaptionSpans ?? element.Content.OfType<HtmlUiCompiler.TextPart>().ToArray();
         if (node.Content.Count != 1 || node.Content[0] is not CompiledContent.Text ||
@@ -131,12 +131,30 @@ internal static partial class DesignerSourceEdits
         var document = Parse(source);
         RejectAuthoredMenuEdit(model, index);
         var (node, element) = GetNode(document, model, index);
-        if (!((element.Name == "input" && node.Kind == "slider") || (element.Name == "progress" && node.Kind == "progress")))
-            throw Unsupported("Numeric value edits require a Slider input or ProgressBar element.");
+        bool rating = node.Kind == "rating" && element.Name == "div" &&
+            element.Attributes.TryGetValue("data-gubb-rating", out HtmlUiCompiler.Attribute? ratingMarker) &&
+            ratingMarker.Value.Equals("true", StringComparison.OrdinalIgnoreCase);
+        if (!rating && !((element.Name == "input" && node.Kind == "slider") || (element.Name == "progress" && node.Kind == "progress")))
+            throw Unsupported("Numeric value edits require a Slider, ProgressBar or Rating element.");
         CompiledPropertyValue[] compiled = node.Properties.Where(property => property.Key == "value").ToArray();
         if (compiled.Length != 1 || compiled[0].Value is not { Kind: CompiledValueKind.Number, Value: double expected } ||
             !double.IsFinite(expected) || expected != Math.Truncate(expected))
             throw Unsupported("The compiled numeric value is missing or not an integral finite number.");
+        if (rating)
+        {
+            CompiledPropertyValue[] maximumProperties = node.Properties.Where(property => property.Key == "maximum").ToArray();
+            if (maximumProperties.Length != 1 || maximumProperties[0].Value is not
+                { Kind: CompiledValueKind.Number, Value: double maximumNumber } || !double.IsFinite(maximumNumber) ||
+                maximumNumber != Math.Truncate(maximumNumber) || maximumNumber <= 0 || maximumNumber > int.MaxValue)
+                throw Unsupported("The compiled Rating maximum is missing or invalid.");
+            int maximum = (int)maximumNumber;
+            if (element.Attributes.TryGetValue("data-gubb-maximum", out HtmlUiCompiler.Attribute? authoredMaximum) &&
+                (authoredMaximum.HasEntities || !int.TryParse(authoredMaximum.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedMaximum) || parsedMaximum != maximum) ||
+                !element.Attributes.ContainsKey("data-gubb-maximum") && maximum != 5)
+                throw Unsupported("The authored Rating maximum no longer matches the compiled control.");
+            if (expected < int.MinValue || expected > int.MaxValue)
+                throw Unsupported("The compiled Rating value is outside the Int32 range.");
+        }
         if (element.Name == "input" && node.Kind == "slider" && !element.Attributes.ContainsKey("value"))
         {
             if (!element.Attributes.TryGetValue("type", out var typeAttribute) ||
@@ -171,14 +189,52 @@ internal static partial class DesignerSourceEdits
                     double.IsFinite(actual) && actual == expected;
             }
         }
+        string valueAttributeName = rating ? "data-gubb-value" : "value";
         int defaultValue = 0;
-        if (element.Attributes.TryGetValue("value", out var attribute))
+        if (element.Attributes.TryGetValue(valueAttributeName, out var attribute))
         {
             if (attribute.HasEntities || !int.TryParse(attribute.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out defaultValue))
                 throw Unsupported("The authored numeric value is not a plain invariant integer.");
         }
         if (defaultValue != expected) throw Unsupported("The authored numeric value no longer matches the compiled control.");
-        return SetAttribute(source, element, "value", value.ToString(CultureInfo.InvariantCulture));
+        return SetAttribute(source, element, valueAttributeName, value.ToString(CultureInfo.InvariantCulture));
+    }
+
+    internal static string SetRangeSliderSelection(string source, CompiledUiDescription model, int index, int lower, int upper)
+    {
+        if (lower > upper) throw new ArgumentOutOfRangeException(nameof(lower), "The lower value cannot exceed the upper value.");
+        var (node, element) = GetNode(Parse(source), model, index);
+        if (node.Kind != "rangeslider" || element.Name != "div" ||
+            !element.Attributes.TryGetValue("data-gubb-rangeslider", out var marker) || marker.Value != "true")
+            throw Unsupported("RangeSlider edits require the original marked div.");
+        (int minimum, int maximum, int compiledLower, int compiledUpper) = CompiledUiCodec.ReadRangeSliderSelection(node);
+        if (lower < minimum || upper > maximum)
+            throw Unsupported("The RangeSlider ends must remain within the authored bounds.");
+        int authoredMinimum = ReadAuthored("data-gubb-minimum", 0);
+        int authoredMaximum = ReadAuthored("data-gubb-maximum", 100);
+        if (authoredMinimum > authoredMaximum)
+            throw Unsupported("The authored RangeSlider bounds no longer match the compiled node.");
+        int rawAuthoredLower = ReadAuthored("data-gubb-lower-value", authoredMinimum);
+        int rawAuthoredUpper = ReadAuthored("data-gubb-upper-value", authoredMaximum);
+        if (rawAuthoredLower > rawAuthoredUpper)
+            throw Unsupported("The authored RangeSlider ends no longer match the compiled node.");
+        int authoredLower = Math.Clamp(rawAuthoredLower, authoredMinimum, authoredMaximum);
+        int authoredUpper = Math.Clamp(rawAuthoredUpper, authoredMinimum, authoredMaximum);
+        if (minimum != authoredMinimum || maximum != authoredMaximum ||
+            compiledLower != authoredLower || compiledUpper != authoredUpper)
+            throw Unsupported("The authored RangeSlider bounds or values no longer match the compiled node.");
+        source = SetAttribute(source, element, "data-gubb-lower-value", lower.ToString(CultureInfo.InvariantCulture));
+        // Reparse after changing the first attribute so the second edit uses current source offsets.
+        element = GetNode(Parse(source), model, index).Element;
+        return SetAttribute(source, element, "data-gubb-upper-value", upper.ToString(CultureInfo.InvariantCulture));
+
+        int ReadAuthored(string name, int fallback)
+        {
+            if (!element.Attributes.TryGetValue(name, out var attribute)) return fallback;
+            if (!int.TryParse(attribute.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value))
+                throw Unsupported($"The authored RangeSlider {name} is not an invariant Int32 value.");
+            return value;
+        }
     }
 
     internal static string SetInputBooleanAttribute(string source, CompiledUiDescription model, int index, string name, bool enabled)
@@ -488,12 +544,12 @@ internal static partial class DesignerSourceEdits
             if (location.Kind != CompiledSourceRecordKind.Node ||
                 (uint)location.OwnerIndex >= (uint)description.Nodes.Count) continue;
             CompiledNodeDefinition node = description.Nodes[location.OwnerIndex];
-            if (node.Kind is not ("button" or "linklabel") ||
+            if (node.Kind is not ("button" or "splitbutton" or "linklabel") ||
                 !document.ElementOffsetsByLocation.TryGetValue((location.Line, location.Column), out int offset) ||
                 !document.ElementsByOffset.TryGetValue(offset, out HtmlUiCompiler.Element? element)) continue;
             string? clickAttribute = element.Attributes.ContainsKey("data-gubb-on-click") ? "data-gubb-on-click" :
                 element.Attributes.ContainsKey("onclick") ? "onclick" : null;
-            bool hasExplicitType = node.Kind == "button" &&
+            bool hasExplicitType = (node.Kind is "button" or "splitbutton") &&
                 string.Equals(node.Tag, "button", StringComparison.OrdinalIgnoreCase) &&
                 element.Attributes.TryGetValue("type", out _);
             string? typeValue = hasExplicitType ? element.Attributes["type"].Value : null;

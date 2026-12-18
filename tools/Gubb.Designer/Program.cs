@@ -467,6 +467,16 @@ internal static class Program
             MaxDecimalPlaces = 0,
             Increment = 1
         };
+        private readonly Label _rangeUpperHeading = new() { Text = "Upper value" };
+        private readonly Label _rangeDomain = new();
+        private readonly UiElement _rangeUpperValueHost = new() { Tag = "div" };
+        private readonly NumericUpDown _rangeUpperValue = new(CultureInfo.InvariantCulture)
+        {
+            Maximum = int.MaxValue,
+            Minimum = int.MinValue,
+            MaxDecimalPlaces = 0,
+            Increment = 1
+        };
         private readonly ColourField _colour = CreateColourField();
         private readonly DropDownList _addKind = new(
             [
@@ -474,7 +484,9 @@ internal static class Program
                 new DropDownOption("Button", "button"),
                 new DropDownOption("TextBox", "textbox"),
                 new DropDownOption("Slider", "slider"),
+                new DropDownOption("RangeSlider", "rangeslider"),
                 new DropDownOption("ProgressBar", "progress"),
+                new DropDownOption("Rating", "rating"),
                 new DropDownOption("CheckBox", "checkbox"),
                 new DropDownOption("DropDownList", "select"),
                 new DropDownOption("ListBox", "listbox"),
@@ -576,7 +588,7 @@ internal static class Program
         private static readonly (string Kind, string Caption)[] PaletteKinds =
         [
             ("label", "Label"), ("button", "Button"), ("textbox", "TextBox"),
-            ("slider", "Slider"), ("progress", "ProgressBar"), ("checkbox", "CheckBox"),
+            ("slider", "Slider"), ("rangeslider", "RangeSlider"), ("progress", "ProgressBar"), ("rating", "Rating"), ("checkbox", "CheckBox"),
             ("select", "DropDownList"), ("listbox", "ListBox"), ("treeview", "TreeView"),
             ("groupbox", "GroupBox"), ("expander", "Expander"), ("scrollpanel", "ScrollPanel"),
             ("timepicker", "TimePicker"), ("colourpicker", "ColourPicker"), ("datepicker", "DatePicker"),
@@ -593,7 +605,7 @@ internal static class Program
         ];
         private static readonly (string Key, string Caption, string[] Kinds)[] ToolboxGroups =
         [
-            ("inputs", "Inputs", ["textbox", "textarea", "slider", "progress", "numericupdown", "domainupdown"]),
+            ("inputs", "Inputs", ["textbox", "textarea", "slider", "rangeslider", "progress", "rating", "numericupdown", "domainupdown"]),
             ("choices", "Choices and pickers", ["checkbox", "radiobutton", "select", "listbox", "combobox", "togglebutton", "linklabel", "timepicker", "colourpicker", "datepicker", "calendar"]),
             ("containers", "Containers and navigation", ["groupbox", "expander", "scrollpanel", "filebrowser", "tabview", "splitcontainer", "toolbar", "scrollbar"]),
             ("data", "Data", ["treeview", "listview", "propertygrid", "datagrid", "barchart"]),
@@ -988,7 +1000,7 @@ internal static class Program
             _frameSettingsCanvas.AddClass("designer-form-settings");
             foreach (Label heading in new[] { _sourceHeading, _previewHeading, _filesHeading, _outlineHeading, _propertiesHeading, _frameSettingsHeading }) heading.AddClass("designer-heading");
             foreach (Label label in new[] { _identitySection, _contentSection, _layoutSection, _appearanceSection }) label.AddClass("designer-section");
-            foreach (Label label in new[] { _valueHeading, _controlTypeLabel, _controlType, _idLabel, _classesLabel, _textLabel, _colourLabel, _widthLabel, _heightLabel, _dimensionHelp, _measuredSize, _propertyAvailability, _inlineStyleHeading, _inlineStyleNote }) label.AddClass("designer-label");
+            foreach (Label label in new[] { _valueHeading, _rangeUpperHeading, _rangeDomain, _controlTypeLabel, _controlType, _idLabel, _classesLabel, _textLabel, _colourLabel, _widthLabel, _heightLabel, _dimensionHelp, _measuredSize, _propertyAvailability, _inlineStyleHeading, _inlineStyleNote }) label.AddClass("designer-label");
             _activeFileBreadcrumb.AddClass("designer-file-breadcrumb");
             _saveScopeHint.AddClass("designer-file-save-scope");
             _selection.AddClass("designer-selection");
@@ -1006,7 +1018,7 @@ internal static class Program
             _outline.AddClass("designer-tree");
             _formFiles.AddClass("designer-tree");
             _formFiles.AddClass("designer-form-files-tree");
-            foreach (UiElement field in new UiElement[] { _path, _text, _checkedValue, _numericValue,
+            foreach (UiElement field in new UiElement[] { _path, _text, _checkedValue, _numericValue, _rangeUpperValue,
                          _authoredId, _authoredClasses, _inlineWidth, _inlineHeight, _source, _inlineStyle, _colour.Editor })
                 field.AddClass("designer-field");
             foreach (Control field in new Control[] { _frameTitleField, _appThemeCssPathField, _frameCssPathField })
@@ -1095,6 +1107,11 @@ internal static class Program
             _numericValue.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Percentage(100));
             _numericValue.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(0));
             _numericValueHost.AddChild(_numericValue);
+            _rangeUpperValueHost.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
+            _rangeUpperValueHost.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Percentage(100));
+            _rangeUpperValue.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Percentage(100));
+            _rangeUpperValue.LocalStyle.Set(LayoutProperties.MinWidth, LayoutLength.Pixels(0));
+            _rangeUpperValueHost.AddChild(_rangeUpperValue);
             _chromeControls.Add(_propertiesHeading);
             _chromeControls.Add(_selectionContextButton);
             _chromeControls.Add(_formContextButton);
@@ -1110,6 +1127,9 @@ internal static class Program
             _selectionInspectorCanvas.AddChild(_valueHeading); _chromeControls.Add(_valueHeading);
             _selectionInspectorCanvas.AddChild(_checkedValue); _chromeControls.Add(_checkedValue);
             _selectionInspectorCanvas.AddChild(_numericValueHost); _chromeControls.Add(_numericValueHost); _chromeControls.Add(_numericValue);
+            _selectionInspectorCanvas.AddChild(_rangeUpperHeading); _chromeControls.Add(_rangeUpperHeading);
+            _selectionInspectorCanvas.AddChild(_rangeDomain); _chromeControls.Add(_rangeDomain);
+            _selectionInspectorCanvas.AddChild(_rangeUpperValueHost); _chromeControls.Add(_rangeUpperValueHost); _chromeControls.Add(_rangeUpperValue);
             _selectionInspectorCanvas.AddChild(_colour); _chromeControls.Add(_colour.Editor); _chromeControls.Add(_colour.Swatch);
             foreach (Control control in new Control[]
                 { _applyPropertiesButton, clearColor, _authoredId, _authoredClasses, _inlineWidth, _inlineHeight, _applyInspectorFields })
@@ -1826,6 +1846,8 @@ internal static class Program
                 if (_valueHeading.Text == "Checked") PlaceLabeledField(_valueHeading, _checkedValue);
                 else PlaceLabeledField(_valueHeading, _numericValueHost);
             }
+            if (IsVisible(_rangeUpperHeading)) PlaceLabeledField(_rangeUpperHeading, _rangeUpperValueHost);
+            if (IsVisible(_rangeDomain)) PlaceRow(_rangeDomain, labelHeight);
 
             PlaceRow(_layoutSection, labelHeight);
             PlaceRow(_dimensionHelp, WrappedTextHeight(_dimensionHelp.Text, width, 14));
@@ -3546,10 +3568,10 @@ internal static class Program
                 string text = _text.Text;
                 if (PreserveSource)
                 {
-                    if (node.Kind is not ("label" or "button"))
-                        throw new InvalidOperationException("Preserve-source visual captions are available for simple Label and Button controls only.");
+                    if (node.Kind is not ("label" or "button" or "splitbutton"))
+                        throw new InvalidOperationException("Preserve-source visual captions are available for simple Label, Button and SplitButton controls only.");
                     if (!IsTextBoxSingleLine(text))
-                        throw new InvalidDataException("A Label or Button caption must be well-formed single-line text without control characters, U+2028, or U+2029.");
+                        throw new InvalidDataException("A Label, Button or SplitButton caption must be well-formed single-line text without control characters, U+2028, or U+2029.");
                     CompiledUiDescription expected = ReplaceNode(model, index,
                         Copy(node, content: [CompiledContent.TextRun(text)]));
                     string source = DesignerSourceEdits.ReplaceCaption(_source.Text, model, index, text);
@@ -3562,7 +3584,7 @@ internal static class Program
                 {
                     string originalEditableText = node.Kind switch
                     {
-                        "label" or "button" => ExistingText(node),
+                        "label" or "button" or "splitbutton" => ExistingText(node),
                         "textbox" => node.Properties.FirstOrDefault(property => property.Key == "text")?.Value.Value as string ?? "",
                         _ => ""
                     };
@@ -3596,13 +3618,14 @@ internal static class Program
                         throw new InvalidDataException("TextBox values must be well-formed single-line text without control characters, U+2028, or U+2029.");
                     CompiledNodeDefinition changed = node.Kind switch
                     {
-                        "label" or "button" => Copy(node, content: [CompiledContent.TextRun(text)]),
+                        "label" or "button" or "splitbutton" => Copy(node, content: [CompiledContent.TextRun(text)]),
                         "textbox" => Copy(node, properties: ReplaceTextProperty(node, text)),
                         "checkbox" => Copy(node, properties: ReplaceCheckBoxState(node, checkState)),
                         "textarea" or "linklabel" or "combobox" or "image" or "radiobutton" => node,
-                        "slider" or "progress" => Copy(node, properties: ReplaceNumberProperty(node, ReadNumericValue())),
+                        "slider" or "progress" or "rating" => Copy(node, properties: ReplaceNumberProperty(node, ReadNumericValue())),
+                        "rangeslider" => Copy(node, properties: ReplaceRangeSliderSelection(node, ReadRangeSliderValues())),
                         "element" or "groupbox" or "expander" or "scrollpanel" or "scrollviewport" or "scrollbar" or "colourfield" or "togglebutton" or "listbox" or "listview" or "splitcontainer" or "toolbar" or "timepicker" or "colourpicker" or "datepicker" or "calendar" or "domainupdown" or "barchart" or "propertygrid" or "datagrid" or "richtextview" or "statusbar" when text.Length == 0 => node,
-                        _ => throw new InvalidOperationException("Select a Label, Button, TextBox, Slider, or ProgressBar to edit its authored value; a blank container field only permits colour changes.")
+                        _ => throw new InvalidOperationException("Select a Label, Button, TextBox, Slider, ProgressBar, Rating or SplitButton to edit its authored value; a blank container field only permits colour changes.")
                     };
                     next = ReplaceNode(model, index, changed);
                     status = node.Kind == "checkbox"
@@ -3650,7 +3673,7 @@ internal static class Program
                     if (!string.Equals(current, text, StringComparison.Ordinal))
                         source = DesignerSourceEdits.ReplaceCaption(source, model, index, text);
                 }
-                else if (node.Kind == "button")
+                else if (node.Kind is "button" or "splitbutton")
                 {
                     string current = string.Concat(node.Content.OfType<CompiledContent.Text>().Select(value => value.Value));
                     if (!string.Equals(current, text, StringComparison.Ordinal))
@@ -3669,12 +3692,19 @@ internal static class Program
                     source = node.Kind switch
                     {
                         "checkbox" => DesignerSourceEdits.SetInputCheckBoxState(source, model, index, _checkedValue.CheckState),
-                        "slider" or "progress" => DesignerSourceEdits.SetNumericValue(source, model, index, ReadNumericValue()),
+                        "slider" or "progress" or "rating" => DesignerSourceEdits.SetNumericValue(source, model, index, ReadNumericValue()),
+                        "rangeslider" => ApplyRangeSliderSource(source, model, index),
                         _ => source
                     };
                 }
             }
             return source;
+        }
+
+        private string ApplyRangeSliderSource(string source, CompiledUiDescription model, int index)
+        {
+            var values = ReadRangeSliderValues();
+            return DesignerSourceEdits.SetRangeSliderSelection(source, model, index, values.Lower, values.Upper);
         }
 
         private void ClearColour()
@@ -4026,7 +4056,7 @@ internal static class Program
             {
                 "timepicker" => (600, 68), "colourpicker" => (600, 240), "datepicker" => (260, 36),
                 "domainupdown" => (320, 48), "barchart" => (440, 180),
-                "slider" => (180, 30), "select" => (240, 36), "listbox" or "treeview" => (280, 180),
+                "slider" or "rangeslider" => (180, 30), "select" => (240, 36), "listbox" or "treeview" => (280, 180),
                 "numericupdown" or "combobox" => (280, 36),
                 "togglebutton" => (240, 36), "linklabel" => (240, 30),
                 "listview" => (300, 180), "textarea" => (320, 180), "colourfield" => (180, 36),
@@ -4077,9 +4107,11 @@ internal static class Program
                 new("box-sizing", StyleKeyword.Value, CompiledValue.From("content-box")),
                 new("height", StyleKeyword.Value, CompiledValue.From(LayoutLength.Pixels(size.Height)))
             };
-            if (kind is "slider" or "select" or "listbox" or "treeview" or "numericupdown" or "togglebutton" or "linklabel" or "combobox" or "listview" or "textarea" or "colourfield" or "propertygrid" or "datagrid" or "richtextview" or "statusbar" or "calendar")
+            if (kind is "slider" or "rangeslider" or "select" or "listbox" or "treeview" or "numericupdown" or "togglebutton" or "linklabel" or "combobox" or "listview" or "textarea" or "colourfield" or "propertygrid" or "datagrid" or "richtextview" or "statusbar" or "calendar")
                 styles.Add(new("width", StyleKeyword.Value, CompiledValue.From(LayoutLength.Pixels(size.Width))));
             if (kind == "slider")
+                styles.Add(new("min-width", StyleKeyword.Value, CompiledValue.From(LayoutLength.Pixels(0))));
+            if (kind == "rangeslider")
                 styles.Add(new("min-width", StyleKeyword.Value, CompiledValue.From(LayoutLength.Pixels(0))));
             if (fixedNewSize)
             {
@@ -4106,6 +4138,9 @@ internal static class Program
                 "button" => new CompiledNodeDefinition("button", id, "button", content: [CompiledContent.TextRun("New button")], events: [new("Click", NoopHandler)]),
                 "textbox" => new CompiledNodeDefinition("textbox", id, "input", properties: [new("text", CompiledValue.From(""))], inlineStyle: styles),
                 "slider" => new CompiledNodeDefinition("slider", id, "input", properties: [new("value", CompiledValue.From(50d))], inlineStyle: styles),
+                "rangeslider" => new CompiledNodeDefinition("rangeslider", id, "div", properties:
+                    [new("minimum", CompiledValue.From(0d)), new("maximum", CompiledValue.From(100d)),
+                     new("lower-value", CompiledValue.From(20d)), new("upper-value", CompiledValue.From(80d))], inlineStyle: styles),
                 "progress" => new CompiledNodeDefinition("progress", id, "progress", properties: [new("value", CompiledValue.From(0d))], inlineStyle: styles),
                 "checkbox" => new CompiledNodeDefinition("checkbox", id, "input", inlineStyle: styles),
                 "select" => new CompiledNodeDefinition("select", id, "select", properties: [new("options", CompiledValue.From(optionsModel))], inlineStyle: styles),
@@ -4204,15 +4239,18 @@ internal static class Program
                     throw new InvalidDataException("The generated control subtree contains an invalid or repeated node.");
                 CompiledNodeDefinition node = nodes[index];
                 foreach (CompiledContent.Node child in node.Content.OfType<CompiledContent.Node>()) pending.Push(child.Index);
-                string? generatedClass = node.Kind switch
+                string[] generatedClasses = node.Kind switch
                 {
-                    "slider" => "gubb-slider",
-                    "progress" => "gubb-progress",
-                    "scrollbar" => "gubb-scrollbar",
-                    _ => null
+                    "slider" => ["gubb-slider"],
+                    "rangeslider" => ["gubb-slider", "gubb-range-slider"],
+                    "progress" => ["gubb-progress"],
+                    "rating" => ["gubb-rating"],
+                    "splitbutton" => ["gubb-split-button"],
+                    "scrollbar" => ["gubb-scrollbar"],
+                    _ => []
                 };
-                string[] classes = generatedClass is null || node.Classes.Contains(generatedClass, StringComparer.Ordinal)
-                    ? node.Classes.ToArray() : [.. node.Classes, generatedClass];
+                string[] classes = [.. node.Classes,
+                    .. generatedClasses.Where(generated => !node.Classes.Contains(generated, StringComparer.Ordinal))];
                 IReadOnlyList<CompiledPropertyValue> properties = node.Properties;
                 if (node.Kind == "radiobutton")
                     properties = properties.Where(property => property.Key != "is-checked" ||
@@ -4712,7 +4750,10 @@ internal static class Program
             expectedClasses = expectedClasses.Concat(after.Kind switch
             {
                 "slider" => ["gubb-slider"],
+                "rangeslider" => ["gubb-slider", "gubb-range-slider"],
                 "progress" => ["gubb-progress"],
+                "rating" => ["gubb-rating"],
+                "splitbutton" => ["gubb-split-button"],
                 "scrollbar" => ["gubb-scrollbar"],
                 _ => Array.Empty<string>()
             }).Distinct(StringComparer.Ordinal).ToArray();
@@ -5690,10 +5731,13 @@ internal static class Program
         {
             "label" => "Label",
             "button" => "Button",
+            "splitbutton" => "SplitButton",
             "textbox" => "TextBox",
             "checkbox" => "CheckBox",
             "slider" => "Slider",
+            "rangeslider" => "RangeSlider",
             "progress" => "ProgressBar",
+            "rating" => "Rating",
             "textarea" => "TextEditor",
             "combobox" => "ComboBox",
             "select" => "DropDownList",
@@ -5731,7 +5775,10 @@ internal static class Program
         private static bool IsGeneratedClass(string kind, string value) => kind switch
         {
             "slider" => value == "gubb-slider",
+            "rangeslider" => value is "gubb-slider" or "gubb-range-slider",
             "progress" => value == "gubb-progress",
+            "rating" => value == "gubb-rating",
+            "splitbutton" => value == "gubb-split-button",
             "scrollbar" => value == "gubb-scrollbar",
             _ => false
         };
@@ -5876,6 +5923,9 @@ internal static class Program
                 _valueHeading.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
                 _checkedValue.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
                 _numericValueHost.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
+            _rangeUpperHeading.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
+            _rangeDomain.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
+            _rangeUpperValueHost.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
                 _checkedValue.IsChecked = false;
                 _numericValue.Value = 0;
                 _checkedValue.IsEnabled = _numericValue.IsEnabled = false;
@@ -5937,28 +5987,39 @@ internal static class Program
                 "textbox" => (string?)node.Properties.FirstOrDefault(value => value.Key == "text")?.Value.Value ?? "",
                 "linklabel" => (string?)node.Properties.FirstOrDefault(value => value?.Key == "text")?.Value.Value ?? "",
                 "textarea" or "checkbox" or "combobox" or "radiobutton" => "",
-                "label" or "button" => string.Concat(node.Content.OfType<CompiledContent.Text>().Select(value => value.Value)),
+                "label" or "button" or "splitbutton" => string.Concat(node.Content.OfType<CompiledContent.Text>().Select(value => value.Value)),
                 _ => ""
             };
-            _text.Text = PreserveSource && (node.Kind is "label" or "button")
+            _text.Text = PreserveSource && (node.Kind is "label" or "button" or "splitbutton")
                 ? (IsTextBoxSingleLine(valueText) ? valueText : "")
                 : isTabViewPage ? (IsTextBoxSingleLine(pageCaption) ? pageCaption : "")
                 : IsInspectorTextRepresentable(valueText) ? valueText : "";
             _text.IsEnabled = !SourceOnly && !partialNode && !HasUnappliedSource && (PreserveSource
-                ? (node.Kind is "label" or "button") && IsTextBoxSingleLine(valueText)
+                ? (node.Kind is "label" or "button" or "splitbutton") && IsTextBoxSingleLine(valueText)
                 : isTabViewPage ? IsTextBoxSingleLine(pageCaption)
-                : node.Kind is "label" or "button" or "textbox");
+                : node.Kind is "label" or "button" or "splitbutton" or "textbox");
             bool hasCheckedValue = node.Kind == "checkbox";
-            bool hasNumericValue = node.Kind is "slider" or "progress";
-            _valueHeading.Text = hasCheckedValue ? "Checked" : "Value";
-            _valueHeading.LocalStyle.Set(LayoutProperties.Display, hasCheckedValue || hasNumericValue ? LayoutDisplay.Block : LayoutDisplay.None);
+            bool hasNumericValue = node.Kind is "slider" or "progress" or "rating";
+            bool hasRangeValues = node.Kind == "rangeslider";
+            _valueHeading.Text = hasCheckedValue ? "Checked" : hasRangeValues ? "Lower value" : "Value";
+            _valueHeading.LocalStyle.Set(LayoutProperties.Display, hasCheckedValue || hasNumericValue || hasRangeValues ? LayoutDisplay.Block : LayoutDisplay.None);
             _checkedValue.LocalStyle.Set(LayoutProperties.Display, hasCheckedValue ? LayoutDisplay.Block : LayoutDisplay.None);
-            _numericValueHost.LocalStyle.Set(LayoutProperties.Display, hasNumericValue ? LayoutDisplay.Block : LayoutDisplay.None);
-            if (hasNumericValue) _numericValue.LocalStyle.Clear(LayoutProperties.Display);
+            _numericValueHost.LocalStyle.Set(LayoutProperties.Display, hasNumericValue || hasRangeValues ? LayoutDisplay.Block : LayoutDisplay.None);
+            _rangeUpperHeading.LocalStyle.Set(LayoutProperties.Display, hasRangeValues ? LayoutDisplay.Block : LayoutDisplay.None);
+            _rangeDomain.LocalStyle.Set(LayoutProperties.Display, hasRangeValues ? LayoutDisplay.Block : LayoutDisplay.None);
+            if (hasRangeValues)
+            {
+                int minimum = (int)(double)(node.Properties.FirstOrDefault(value => value.Key == "minimum")?.Value.Value ?? 0d);
+                int maximum = (int)(double)(node.Properties.FirstOrDefault(value => value.Key == "maximum")?.Value.Value ?? 100d);
+                _rangeDomain.Text = $"Domain: {minimum}–{maximum}";
+            }
+            _rangeUpperValueHost.LocalStyle.Set(LayoutProperties.Display, hasRangeValues ? LayoutDisplay.Block : LayoutDisplay.None);
+            if (hasNumericValue || hasRangeValues) _numericValue.LocalStyle.Clear(LayoutProperties.Display);
             bool valueEditable = !SourceOnly && !PreserveSource && !partialNode && !HasUnappliedSource;
             _checkedValue.IsEnabled = valueEditable && hasCheckedValue;
-            _numericValue.IsEnabled = valueEditable && hasNumericValue;
-            var numericValue = node.Properties.FirstOrDefault(value => value.Key == "value");
+            _numericValue.IsEnabled = valueEditable && (hasNumericValue || hasRangeValues);
+            _rangeUpperValue.IsEnabled = valueEditable && hasRangeValues;
+            var numericValue = node.Properties.FirstOrDefault(value => value.Key == (hasRangeValues ? "lower-value" : "value"));
             if (hasCheckedValue)
             {
                 DesignerSourceEdits.CheckBoxMode checkMode = DesignerSourceEdits.ReadCheckBoxMode(node);
@@ -5976,6 +6037,10 @@ internal static class Program
             }
             _numericValue.Value = hasNumericValue
                 ? (int)(double)(numericValue?.Value.Value ?? (node.Kind == "slider" ? 50d : 0d))
+                : hasRangeValues ? (int)(double)(numericValue?.Value.Value ?? 0d)
+                : 0;
+            _rangeUpperValue.Value = hasRangeValues
+                ? (int)(double)(node.Properties.FirstOrDefault(value => value.Key == "upper-value")?.Value.Value ?? 100d)
                 : 0;
             var colour = node.InlineStyle.FirstOrDefault(value => value.Key == "color");
             _colour.Editor.Text = colour is null || colour.Keyword != StyleKeyword.Value ||
@@ -6973,8 +7038,17 @@ internal static class Program
         private int ReadNumericValue()
         {
             if (!_numericValue.TryCommit())
-                throw new InvalidDataException("Slider and ProgressBar authored values must be signed Int32 integers.");
+                throw new InvalidDataException("Slider, ProgressBar and Rating authored values must be signed Int32 integers.");
             return decimal.ToInt32(_numericValue.Value);
+        }
+
+        private (int Lower, int Upper) ReadRangeSliderValues()
+        {
+            if (!_numericValue.TryCommit() || !_rangeUpperValue.TryCommit())
+                throw new InvalidDataException("RangeSlider ends must be signed Int32 integers.");
+            int lower = decimal.ToInt32(_numericValue.Value), upper = decimal.ToInt32(_rangeUpperValue.Value);
+            if (lower > upper) throw new InvalidDataException("The RangeSlider lower value cannot exceed its upper value.");
+            return (lower, upper);
         }
     }
 
@@ -7055,7 +7129,7 @@ internal static class Program
     }
 
     private static IEnumerable<CompiledNodeDefinition> Selectable(CompiledUiDescription description) =>
-        description.Nodes.Where((node, index) => index == description.RootNodeIndex || node.Kind is "label" or "button" or "checkbox" or "radiobutton" or "togglebutton" or "textbox" or "textarea" or "slider" or "numericupdown" or "image" or "timepicker" or "colourpicker" or "datepicker" or "filebrowser" or "calendar" or "domainupdown" or "barchart" or "propertygrid" or "datagrid" or "richtextview" or "statusbar" or "linklabel" or "progress" or "select" or "tabview" or "treeview" or "listbox" or "listview" or "groupbox" or "expander" or "scrollpanel" or "scrollviewport" or "scrollbar" or "colourfield" or "splitcontainer" or "combobox" or "toolbar" || node.Kind == "element");
+        description.Nodes.Where((node, index) => index == description.RootNodeIndex || node.Kind is "label" or "button" or "splitbutton" or "checkbox" or "radiobutton" or "togglebutton" or "textbox" or "textarea" or "slider" or "rangeslider" or "rating" or "numericupdown" or "image" or "timepicker" or "colourpicker" or "datepicker" or "filebrowser" or "calendar" or "domainupdown" or "barchart" or "propertygrid" or "datagrid" or "richtextview" or "statusbar" or "linklabel" or "progress" or "select" or "tabview" or "treeview" or "listbox" or "listview" or "groupbox" or "expander" or "scrollpanel" or "scrollviewport" or "scrollbar" or "colourfield" or "splitcontainer" or "combobox" or "toolbar" || node.Kind == "element");
 
     private static CompiledNodeDefinition? FirstSelectable(CompiledUiDescription description)
     {
@@ -7160,6 +7234,23 @@ internal static class Program
             else properties.Add(property);
         }
         if (!found) properties.Add(replacement);
+        return properties;
+    }
+
+    private static IReadOnlyList<CompiledPropertyValue> ReplaceRangeSliderSelection(CompiledNodeDefinition node, (int Lower, int Upper) selection)
+    {
+        var replacements = new Dictionary<string, CompiledPropertyValue>(StringComparer.Ordinal)
+        {
+            ["lower-value"] = new("lower-value", CompiledValue.From((double)selection.Lower)),
+            ["upper-value"] = new("upper-value", CompiledValue.From((double)selection.Upper))
+        };
+        var properties = new List<CompiledPropertyValue>(node.Properties.Count + 2);
+        foreach (CompiledPropertyValue property in node.Properties)
+        {
+            if (replacements.Remove(property.Key, out CompiledPropertyValue? replacement)) properties.Add(replacement);
+            else properties.Add(property);
+        }
+        properties.AddRange(replacements.Values);
         return properties;
     }
 
@@ -7622,7 +7713,7 @@ internal static class Program
                 var tabStopProperties = node.Properties.Where(value => value.Key == "is-tab-stop").ToArray();
                 var autofocusProperties = node.Properties.Where(value => value.Key == "autofocus").ToArray();
                 if (autofocusProperties.Length > 1 || autofocusProperties.Length == 1 &&
-                    (node.Kind is not ("textbox" or "textarea" or "button" or "checkbox" or "radiobutton" or "slider" or "select") ||
+                    (node.Kind is not ("textbox" or "textarea" or "button" or "splitbutton" or "checkbox" or "radiobutton" or "slider" or "rangeslider" or "rating" or "select") ||
                      autofocusProperties[0].Value is not { Kind: CompiledValueKind.String, Value: string marker } ||
                      !string.Equals(marker, "autofocus", StringComparison.Ordinal)))
                     throw new InvalidDataException("Autofocus must be one canonical marker on a supported control kind.");
@@ -7643,7 +7734,7 @@ internal static class Program
                 if (enabledProperties.Length == 1)
                 {
                     var enabledProperty = enabledProperties[0].Value;
-                    if (node.Kind is not ("button" or "checkbox" or "textbox" or "textarea" or "slider" or "select" or "progress" or "label"))
+                    if (node.Kind is not ("button" or "splitbutton" or "checkbox" or "textbox" or "textarea" or "slider" or "rangeslider" or "rating" or "select" or "progress" or "label"))
                         throw new InvalidDataException($"Property 'is-enabled' is unsupported for node kind '{node.Kind}'.");
                     if (enabledProperty.Kind != CompiledValueKind.Boolean || enabledProperty.Value is not bool isEnabled)
                         throw new InvalidDataException("Property 'is-enabled' requires a Boolean value.");
@@ -7683,7 +7774,7 @@ internal static class Program
                 if (tabStopProperties.Length == 1)
                 {
                     var tabStopProperty = tabStopProperties[0].Value;
-                    if (node.Kind is not ("button" or "checkbox" or "textbox" or "textarea" or "slider" or "select"))
+                    if (node.Kind is not ("button" or "splitbutton" or "checkbox" or "textbox" or "textarea" or "slider" or "rangeslider" or "rating" or "select"))
                         throw new InvalidDataException($"Property 'is-tab-stop' is unsupported for node kind '{node.Kind}'.");
                     if (tabStopProperty.Kind != CompiledValueKind.Boolean || tabStopProperty.Value is not bool value)
                         throw new InvalidDataException("Property 'is-tab-stop' requires a Boolean value.");
@@ -7774,7 +7865,28 @@ internal static class Program
                     placeholder = value;
                 }
                 bool buttonInput = node.Kind == "button" && string.Equals(node.Tag, "input", StringComparison.OrdinalIgnoreCase);
-                string tag = buttonInput ? "input" : node.Tag ?? node.Kind switch { "element" or "splitcontainer" or "groupbox" => "div", "label" => "label", "button" => "button", "checkbox" or "textbox" or "slider" => "input", "textarea" => "textarea", "progress" => "progress", "select" => "select", _ => throw new InvalidDataException($"Unsupported node kind '{node.Kind}'.") };
+                string tag = buttonInput ? "input" : node.Tag ?? node.Kind switch { "element" or "splitcontainer" or "groupbox" or "rating" or "rangeslider" => "div", "label" => "label", "button" or "splitbutton" => "button", "checkbox" or "textbox" or "slider" => "input", "textarea" => "textarea", "progress" => "progress", "select" => "select", _ => throw new InvalidDataException($"Unsupported node kind '{node.Kind}'.") };
+                int ratingValue = 0, ratingMaximum = 5;
+                if (node.Kind == "rating")
+                {
+                    if (!IsTag(tag, "div") || string.IsNullOrWhiteSpace(node.Id) || index == description.RootNodeIndex ||
+                        pageTitle is not null || node.IsInstanceBoundary || node.Content.Count != 0 || node.Events.Count != 0)
+                        throw new InvalidDataException("A Rating requires a nested div with a non-blank id, no content, events or instance boundary.");
+                    ratingValue = ReadRatingNumber("value", 0);
+                    ratingMaximum = ReadRatingNumber("maximum", 5, requirePositive: true);
+                    if (node.Properties.Any(property => property.Key is not ("value" or "maximum" or "is-enabled" or "is-tab-stop" or "autofocus")))
+                        throw new InvalidDataException("Rating contains an unsupported property.");
+                }
+                int ReadRatingNumber(string name, int defaultValue, bool requirePositive = false)
+                {
+                    CompiledPropertyValue[] matches = node.Properties.Where(property => property.Key == name).ToArray();
+                    if (matches.Length == 0) return defaultValue;
+                    if (matches.Length != 1 || matches[0].Value is not { Kind: CompiledValueKind.Number, Value: double number } ||
+                        !double.IsFinite(number) || number != Math.Truncate(number) ||
+                        number < (requirePositive ? 1 : int.MinValue) || number > int.MaxValue)
+                        throw new InvalidDataException($"Rating {name} must be one {(requirePositive ? "positive" : "signed")} Int32 number.");
+                    return (int)number;
+                }
                 if (node.Kind == "progress" && enabledProperties.Length == 1 && !string.Equals(tag, "progress", StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("Progress 'is-enabled' requires the resolved tag to be progress.");
                 if (node.Kind == "label" && enabledProperties.Length == 1 && !string.Equals(tag, "label", StringComparison.OrdinalIgnoreCase))
@@ -7811,6 +7923,12 @@ internal static class Program
                 output.Append('<').Append(tag);
                 if (node.Id is not null) Attribute("id", node.Id);
                 if (node.Classes.Count != 0) Attribute("class", string.Join(" ", node.Classes));
+                if (node.Kind == "rating")
+                {
+                    Attribute("data-gubb-rating", "true");
+                    Attribute("data-gubb-value", ratingValue.ToString(CultureInfo.InvariantCulture));
+                    Attribute("data-gubb-maximum", ratingMaximum.ToString(CultureInfo.InvariantCulture));
+                }
                 string? authoredMenuLayout = node.Properties.FirstOrDefault(property => property.Key == "authored-menu-layout")?.Value.Value as string;
                 if (authoredMenuLayout == "bar")
                 {
@@ -7848,6 +7966,15 @@ internal static class Program
                     Attribute("data-gubb-viewport", targetId);
                     Attribute("data-gubb-orientation", orientation);
                 }
+                if (node.Kind == "rangeslider")
+                {
+                    (int minimum, int maximum, int lower, int upper) = CompiledUiCodec.ReadRangeSliderSelection(node);
+                    Attribute("data-gubb-rangeslider", "true");
+                    Attribute("data-gubb-minimum", minimum.ToString(CultureInfo.InvariantCulture));
+                    Attribute("data-gubb-maximum", maximum.ToString(CultureInfo.InvariantCulture));
+                    Attribute("data-gubb-lower-value", lower.ToString(CultureInfo.InvariantCulture));
+                    Attribute("data-gubb-upper-value", upper.ToString(CultureInfo.InvariantCulture));
+                }
                 if (node.Kind == "tabview")
                 {
                     Attribute("data-gubb-tabview", "true");
@@ -7869,7 +7996,7 @@ internal static class Program
                 }
                 if (pageTitle is not null) Attribute("data-gubb-tab-title", pageTitle);
                 if (hasLabelFor) Attribute("for", labelFor);
-                if (node.Kind == "label" && enabledProperties.Length == 1)
+                if ((node.Kind is "label" or "rating" or "rangeslider") && enabledProperties.Length == 1)
                     Attribute("data-gubb-is-enabled", (bool)enabledProperties[0].Value.Value! ? "true" : "false");
                 if (tableColumnSpan is int span)
                 {
@@ -7894,7 +8021,7 @@ internal static class Program
                 }
                 if (node.IsInstanceBoundary) Attribute("data-gubb-instance", "true");
                 if (autofocusProperties.Length == 1) Attribute("autofocus", "");
-                if (disabled && node.Kind is not ("progress" or "label")) Attribute("disabled", "");
+                if (disabled && node.Kind is not ("progress" or "label" or "rating" or "rangeslider")) Attribute("disabled", "");
                 if (node.Kind == "checkbox")
                 {
                     Attribute("type", "checkbox");
@@ -7905,7 +8032,11 @@ internal static class Program
                     else if (checkedState) Attribute("checked", "");
                 }
                 if (readOnly) Attribute("readonly", "");
-                if (tabStop is bool isTabStop) Attribute("tabindex", isTabStop ? "0" : "-1");
+                if (tabStop is bool isTabStop)
+                {
+                    if (node.Kind is "rating" or "rangeslider") Attribute("data-gubb-is-tab-stop", isTabStop ? "true" : "false");
+                    else Attribute("tabindex", isTabStop ? "0" : "-1");
+                }
                 if (node.Kind == "textbox")
                 {
                     if (!IsTag(tag, "input"))
@@ -7954,11 +8085,18 @@ internal static class Program
                     }
                     Attribute("step", "1");
                 }
-                if (node.Kind == "button")
+                if (node.Kind == "button" || node.Kind == "splitbutton")
                 {
                     var binding = node.Events.Count == 1 ? node.Events[0] : null;
+                    if (node.Kind == "splitbutton" &&
+                        (index == description.RootNodeIndex || !IsTag(tag, "button") || string.IsNullOrWhiteSpace(node.Id) ||
+                         node.IsInstanceBoundary || pageTitle is not null || node.Content.Count != 1 ||
+                         node.Content[0] is not CompiledContent.Text { Value: string splitCaption } ||
+                         !CompiledUiRegistry.IsValidTextBoxText(splitCaption)))
+                        throw new InvalidDataException("A SplitButton requires a nested button with an id, a plain-text caption and no TabView page role.");
                     if (node.Events.Count > 1 || (binding is not null && binding.EventKey != "Click"))
-                        throw new InvalidDataException($"Button '{node.Id}' can be written only with zero or one Click handler key.");
+                        throw new InvalidDataException($"{(node.Kind == "splitbutton" ? "SplitButton" : "Button")} '{node.Id}' can be written only with zero or one Click handler key.");
+                    if (node.Kind == "splitbutton") Attribute("data-gubb-splitbutton", "true");
                     if (buttonInput && binding is null)
                         throw new InvalidDataException($"Input button '{node.Id}' requires a Click handler key.");
                     if (buttonInput)
@@ -7973,6 +8111,13 @@ internal static class Program
                 }
                 if (dropDown?.SelectionChangedHandlerKey is string selectionChangedHandlerKey)
                     EncodedSelectionChangedAttribute(selectionChangedHandlerKey);
+                if (node.Kind == "rangeslider")
+                {
+                    if (node.Events.Count > 1 || node.Events.Any(binding => binding is null || binding.EventKey != "SelectionChanged" ||
+                        string.IsNullOrWhiteSpace(binding.HandlerKey) || !IsRepresentableSelectionChangedHandlerKey(binding.HandlerKey)))
+                        throw new InvalidDataException("A RangeSlider can contain only one SelectionChanged event with a representable non-blank handler key.");
+                    if (node.Events.Count == 1) Attribute("data-gubb-on-selection-changed", node.Events[0].HandlerKey);
+                }
                 if (inlineStyleOverrideIndex == index)
                 {
                     if (!string.IsNullOrWhiteSpace(inlineStyleOverride)) Attribute("style", inlineStyleOverride);
@@ -8050,7 +8195,7 @@ internal static class Program
                     return;
                 }
                 if (node.Kind is "checkbox" or "textbox" or "slider" || buttonInput) { output.Append(" />"); return; }
-                if (node.Kind is "label" or "button")
+                if (node.Kind is "label" or "button" or "splitbutton")
                 {
                     CompiledPropertyValue? iconProperty = null;
                     foreach (CompiledPropertyValue? property in node.Properties)
@@ -9292,7 +9437,7 @@ internal static class Program
                     (uint)targetIndex >= (uint)description.Nodes.Count || !usedTargetIndexes.Add(targetIndex)) continue;
                 CompiledNodeDefinition sourceNode = authoredDescription.Nodes[sourceIndex];
                 CompiledNodeDefinition targetNode = description.Nodes[targetIndex];
-                if (sourceNode.Kind is not ("button" or "linklabel") ||
+                if (sourceNode.Kind is not ("button" or "splitbutton" or "linklabel") ||
                     !SameButtonKindAndTag(sourceNode, targetNode) ||
                     !sourceMetadata.TryGetValue(sourceIndex, out var metadata)) continue;
                 result[targetIndex] = new AuthoredButtonAttributes(metadata.ClickAttribute,

@@ -14,10 +14,12 @@ internal sealed class CombinedThemesFormSample : IDisposable
     private sealed record GalleryEntry(string Key, string Name, string Group);
     private static readonly GalleryEntry[] GalleryEntries =
     [
-        new("button", "Button", "Basics"), new("toggle-button", "ToggleButton", "Basics"),
+        new("button", "Button", "Basics"), new("split-button", "SplitButton", "Basics"), new("toggle-button", "ToggleButton", "Basics"),
         new("check-box", "CheckBox", "Basics"), new("radio-button", "RadioButton", "Basics"),
+        new("segmented-choice", "Segmented choice", "Basics"),
         new("label", "Label", "Basics"), new("text-box", "TextBox", "Text"),
         new("text-editor", "TextEditor", "Text"), new("slider", "Slider", "Input"),
+        new("rating", "Rating", "Input"), new("range-slider", "RangeSlider", "Input"),
         new("numeric-up-down", "NumericUpDown", "Input"), new("domain-up-down", "DomainUpDown", "Input"),
         new("combo-box", "ComboBox", "Input"), new("drop-down-list", "DropDownList", "Input"),
         new("tree-view", "TreeView", "Collections"), new("list-box", "ListBox", "Collections"),
@@ -38,6 +40,8 @@ internal sealed class CombinedThemesFormSample : IDisposable
     private readonly ToolBar _toolbar;
     private readonly StatusBarPanel _statusPanel;
     private readonly Label _statusLabel;
+    private SplitButton? _splitButton;
+    private Label? _splitButtonStatus;
     private readonly Label _themeReadout;
     private readonly Button _counter;
     private readonly Button _disableScroll;
@@ -212,6 +216,22 @@ internal sealed class CombinedThemesFormSample : IDisposable
             _messageDialogMenu = null;
             _messageDialogOwner = null;
         };
+    }
+
+    internal IDisposable RegisterSplitButtonMenu(UiWindow window)
+    {
+        ArgumentNullException.ThrowIfNull(window);
+        SplitButton button = _splitButton ?? throw new InvalidOperationException("The Gallery SplitButton is not prepared.");
+        return window.RegisterSplitButton(button, () =>
+        [
+            new UiMenuAction("Save As…", true, () => SetSplitButtonStatus("Save As")),
+            new UiMenuAction("Save All", true, () => SetSplitButtonStatus("Save All"))
+        ]);
+    }
+
+    private void SetSplitButtonStatus(string command)
+    {
+        if (_splitButtonStatus is { IsDisposed: false } status) status.Text = command;
     }
 
     private IReadOnlyList<UiMenuItem> CreateFileActions() =>
@@ -406,7 +426,26 @@ internal sealed class CombinedThemesFormSample : IDisposable
         Button update = instance.Find<Button>("gallery-binding-update") ?? throw new InvalidDataException("The binding Button is missing.");
         Label buttonWitness = instance.Find<Label>("gallery-button-label") ?? throw new InvalidDataException("The gallery Button witness Label is missing.");
         Button galleryButton = instance.Find<Button>("gallery-button") ?? throw new InvalidDataException("The gallery Button is missing.");
+        Rating rating = instance.Find<Rating>("gallery-rating") ?? throw new InvalidDataException("The gallery Rating is missing.");
+        Label ratingValue = instance.Find<Label>("gallery-rating-value") ?? throw new InvalidDataException("The gallery Rating readout is missing.");
         galleryButton.Click += (_, _) => buttonWitness.Text = "Applied";
+        rating.ValueChanged += (_, args) => ratingValue.Text = $"{args.Value} of {rating.Maximum}";
+        _splitButton = instance.Find<SplitButton>("gallery-split-save") ?? throw new InvalidDataException("The gallery SplitButton is missing.");
+        _splitButtonStatus = instance.Find<Label>("gallery-split-status") ?? throw new InvalidDataException("The gallery SplitButton status label is missing.");
+        RadioButton day = instance.Find<RadioButton>("gallery-segment-day")
+            ?? throw new InvalidDataException("The segmented choice Day radio is missing.");
+        RadioButton week = instance.Find<RadioButton>("gallery-segment-week")
+            ?? throw new InvalidDataException("The segmented choice Week radio is missing.");
+        RadioButton month = instance.Find<RadioButton>("gallery-segment-month")
+            ?? throw new InvalidDataException("The segmented choice Month radio is missing.");
+        Label periodReadout = instance.Find<Label>("gallery-segment-readout")
+            ?? throw new InvalidDataException("The segmented choice readout is missing.");
+        RadioButtonGroup period = week.Group;
+        string PeriodText(RadioButton? selected) => selected == day ? "Period: Day"
+            : selected == week ? "Period: Week"
+            : selected == month ? "Period: Month" : "Period: none";
+        periodReadout.Text = PeriodText(period.SelectedButton);
+        period.SelectionChanged += (_, args) => periodReadout.Text = PeriodText(args.NewButton);
         _galleryBindings.Add(UiBinding.BindText(text, model, nameof(GalleryBindingModel.Text), source => source.Text,
             (source, value) => source.Text = value));
         _galleryBindings.Add(UiBinding.BindChecked(check, model, nameof(GalleryBindingModel.Checked), source => source.Checked,
@@ -481,6 +520,7 @@ internal sealed class CombinedThemesFormSample : IDisposable
         ScrollPanel ScrollPanel, ScrollPanel DemoScroll, Expander Expander, Dictionary<string, UiElement> Pages)
         PrepareAuthoredControls(CompiledUiDescription description)
     {
+        UiInstance? galleryInstance = null;
         var handlers = new Dictionary<string, EventHandler>(StringComparer.Ordinal)
         {
             ["open-dialog"] = (_, _) =>
@@ -489,6 +529,7 @@ internal sealed class CombinedThemesFormSample : IDisposable
             ["about-dialog"] = (_, _) => StartMessageDialog("About Gubb",
                 "Gubb is a native GUI toolkit with HTML and CSS authoring."),
             ["counter"] = (_, _) => _counter.Caption = $"Clicks: {++_clicks}",
+            ["gallery-split-save"] = (_, _) => SetSplitButtonStatus("Save"),
             ["disable-scroll"] = (_, _) =>
             {
                 bool enabled = !_demoScroll.Viewport.IsEnabled;
@@ -497,7 +538,13 @@ internal sealed class CombinedThemesFormSample : IDisposable
                 _disableScroll.Caption = enabled ? "Disable scrollbar" : "Enable scrollbar";
                 SetStatus(enabled ? "ScrollPanel enabled." : "ScrollPanel disabled by the application.");
             },
-            ["gallery-link"] = (_, _) => SetStatus("Gallery LinkLabel activated.")
+            ["gallery-link"] = (_, _) => SetStatus("Gallery LinkLabel activated."),
+            ["range-slider-readout"] = (_, args) =>
+            {
+                if (args is RangeSliderSelectionChangedEventArgs selection &&
+                    galleryInstance?.Find<Label>("gallery-range-slider-readout") is { } readout)
+                    readout.Text = $"{selection.LowerValue}–{selection.UpperValue}";
+            }
         };
         var preparedDescription = new CompiledUiDescription(description.Nodes, [], description.RootNodeIndex);
         PreparedUi? prepared = null;
@@ -505,6 +552,7 @@ internal sealed class CombinedThemesFormSample : IDisposable
         {
             prepared = CompiledUiLoader.PrepareForRoot(Root, preparedDescription, handlers);
             UiInstance instance = prepared.Instance;
+            galleryInstance = instance;
             ToolBar toolbar = Required<ToolBar>(instance, "combined-toolbar");
             ScrollPanel scrollPanel = Required<ScrollPanel>(instance, "combined-scroll-panel");
             _ = Required<UiElement>(instance, "combined-preview");

@@ -37,6 +37,7 @@ public sealed record UiMenuBarEntry(Button Header, Func<IReadOnlyList<UiMenuItem
 public sealed partial class UiWindow
 {
     private readonly Dictionary<UiElement, ContentMenuRegistration> _contentMenuRegistrations = new(ReferenceEqualityComparer.Instance);
+    private SplitButtonOpenRequest? _pendingSplitButtonOpen;
     private long _contentMenuRegistrationId;
     private ContentMenuOpening? _activeContentMenuOpening;
     private ContextMenuSession? _menuSession;
@@ -68,6 +69,9 @@ public sealed partial class UiWindow
         (Control? Control, long AttachmentVersion) OriginalFocus,
         long FocusRevision, long InputRevision, long InteractionGeneration, bool Keyboard,
         double PointerX, double PointerY, long Generation, ContextMenuSession Session);
+
+    private sealed record SplitButtonOpenRequest(SplitButton Button, ContentMenuRegistration Registration,
+        double PointerX, double PointerY);
 
     private long _contentMenuOpeningGeneration;
 
@@ -258,6 +262,50 @@ public sealed partial class UiWindow
     /// <param name="actions">A provider called for each opening; returned items are captured for that opening.</param>
     /// <returns>A token that removes the registration when disposed.</returns>
     public IDisposable RegisterContextMenu(UiElement target, Func<IReadOnlyList<UiMenuItem>> actions)
+        => RegisterContextMenuCore(target, actions, null);
+
+    /// <summary>Registers the menu supplied by a split button.</summary>
+    /// <param name="button">A live split button in this window's content tree.</param>
+    /// <param name="items">A provider called when the arrow or its keyboard shortcut opens the menu.</param>
+    /// <returns>A token that removes the menu and makes the arrow unavailable.</returns>
+    public IDisposable RegisterSplitButton(SplitButton button, Func<IReadOnlyList<UiMenuItem>> items)
+    {
+        ArgumentNullException.ThrowIfNull(button);
+        ArgumentNullException.ThrowIfNull(items);
+        ContentMenuRegistration? registration = null;
+        EventHandler<SplitButtonMenuRequestedEventArgs> onRequested = (_, args) =>
+        {
+            if (registration is null || !IsCurrentContentMenuRegistration(registration)) return;
+            if (args.Invocation == SplitButtonMenuInvocation.Keyboard)
+            {
+                TryOpenContextMenu(keyboard: true, 0, 0, button.ArrowButton,
+                    rememberRightRelease: false, selectedRegistration: registration!, selectedSource: button.PrimaryButton);
+                return;
+            }
+            ControlCoordinator? coordinator = _coordinator;
+            if (coordinator?.ObservedPointer is { } pointer)
+                _pendingSplitButtonOpen = new(button, registration!, pointer.X, pointer.Y);
+        };
+        registration = RegisterContextMenuCore(button, items, () =>
+        {
+            button.MenuRequested -= onRequested;
+            if (!button.IsDisposed) button.SetMenuRegistered(false);
+        }, splitButtonOnly: true);
+        try
+        {
+            button.MenuRequested += onRequested;
+            button.SetMenuRegistered(true);
+            return registration;
+        }
+        catch
+        {
+            registration.Dispose();
+            throw;
+        }
+    }
+
+    private ContentMenuRegistration RegisterContextMenuCore(UiElement target,
+        Func<IReadOnlyList<UiMenuItem>> actions, Action? onInvalidated, bool splitButtonOnly = false)
     {
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(actions);
@@ -267,7 +315,7 @@ public sealed partial class UiWindow
         if (_contentMenuRegistrations.ContainsKey(target))
             throw new InvalidOperationException("This UI element already has a context menu.");
         long registrationId = checked(++_contentMenuRegistrationId);
-        var registration = new ContentMenuRegistration(this, target, actions, registrationId);
+        var registration = new ContentMenuRegistration(this, target, actions, registrationId, onInvalidated, splitButtonOnly);
         _contentMenuRegistrations.Add(target, registration);
         return registration;
     }
@@ -279,13 +327,29 @@ public sealed partial class UiWindow
 
     private bool TrySelectContentMenuRegistration(UiElement source, out ContentMenuRegistration? registration,
         out ContentMenuPathStamp[] path)
+        => TryCaptureContentMenuPath(source, null, out registration, out path);
+
+    private bool TryCaptureContentMenuPath(UiElement source, UiElement? target,
+        out ContentMenuRegistration? registration, out ContentMenuPathStamp[] path)
     {
+        registration = null;
         var captured = new List<ContentMenuPathStamp>();
-        for (UiNode? node = source; node is not null; node = node.Parent)
+        var visited = new HashSet<UiNode>(ReferenceEqualityComparer.Instance);
+        for (UiNode? node = source; node is not null && visited.Add(node); node = node.Parent)
         {
             captured.Add(new(node, node.Parent, node.AttachmentVersion, node.ParentLinkRevision));
-            if (node is UiElement element && _contentMenuRegistrations.TryGetValue(element, out registration))
+            if (target is not null && ReferenceEquals(node, target))
             {
+                path = captured.ToArray();
+                return true;
+            }
+            if (target is null && node is UiElement element && _contentMenuRegistrations.TryGetValue(element, out registration))
+            {
+                if (registration is { SplitButtonOnly: true })
+                {
+                    registration = null;
+                    continue;
+                }
                 if (registration is null || !IsCurrentContentMenuRegistration(registration))
                 {
                     registration = null;
@@ -648,7 +712,8 @@ public sealed partial class UiWindow
         ? _menuBarSession
         : _menuSession?.IsModal == true || _menuSession?.HasConsumedReleases == true ? _menuSession : null;
 
-    internal bool TryOpenContextMenu(bool keyboard, double x, double y)
+    internal bool TryOpenContextMenu(bool keyboard, double x, double y, Control? placementAnchor = null,
+        bool rememberRightRelease = true, ContentMenuRegistration? selectedRegistration = null, UiElement? selectedSource = null)
     {
         CancelMiddleClickGesture();
         InvalidatePendingInputActivations();
@@ -666,7 +731,8 @@ public sealed partial class UiWindow
         UiElement? source;
         if (keyboard)
         {
-            source = originalFocus.Control;
+            source = selectedSource ?? originalFocus.Control;
+            if (!ReferenceEquals(source, originalFocus.Control)) return false;
             if (source is null) return false;
         }
         else
@@ -680,9 +746,16 @@ public sealed partial class UiWindow
                 focusAfterHit.InputRevision != originalFocus.InputRevision ||
                 coordinator.InteractionGeneration != originalInteractionGeneration) return false;
             originalFocus = focusAfterHit;
+            if (selectedSource is not null && !ReferenceEquals(source, selectedSource)) return false;
         }
-        if (!TrySelectContentMenuRegistration(source, out ContentMenuRegistration? registration,
-                out ContentMenuPathStamp[] path) || registration is null) return false;
+        ContentMenuRegistration? registration = selectedRegistration;
+        ContentMenuPathStamp[] path;
+        if (registration is null)
+        {
+            if (!TrySelectContentMenuRegistration(source, out registration, out path) || registration is null) return false;
+        }
+        else if (!IsCurrentContentMenuRegistration(registration) ||
+            !TryCaptureContentMenuPath(source, registration.Target, out _, out path)) return false;
         UiElement target = registration.Target;
         if (!IsContentMenuPathCurrent(path) || !BelongsToContent(target)) return false;
 
@@ -716,13 +789,14 @@ public sealed partial class UiWindow
             ValidateOpeningFocus = (focus, attachment) => IsCurrentContentMenuOpening(opening) &&
                 ReferenceEquals(focus, opening.OriginalFocus.Control) && attachment == opening.OriginalFocus.AttachmentVersion,
             RetireInvalidMenuTarget = target is Button menuButton ? receipt => RetireMenuForHeaderReconciliation(
-                session, menuButton, registrationId, menuBar: false, openingGeneration: generation, receipt: receipt) : null
+                session, menuButton, registrationId, menuBar: false, openingGeneration: generation, receipt: receipt) : null,
+            PlacementAnchor = placementAnchor
         };
         bool opened = session.TryOpen(context) == MenuOpenResult.Opened;
         if (!opened && ReferenceEquals(_activeContentMenuOpening, opening)) _activeContentMenuOpening = null;
         if (opened && !keyboard)
         {
-            session.RememberConsumedRelease(new MenuPointerButton(MenuPointerButtonKind.Right));
+            if (rememberRightRelease) session.RememberConsumedRelease(new MenuPointerButton(MenuPointerButtonKind.Right));
             TryAcquirePopupPointerCapture(session, captureGeneration,
                 () => ReferenceEquals(ActiveMenuSession, session));
         }
@@ -990,11 +1064,21 @@ public sealed partial class UiWindow
     internal void CompleteMenuBarInput()
     {
         CompleteMenuBarOpen();
+        CompleteSplitButtonMenuOpen();
         if (_menuBarPointerHandoff is not null && _coordinator is { } coordinator)
         {
             ControlCoordinator.MenuInputState input = coordinator.CaptureMenuInputState();
             if (input.InputOwnerValue == 0 && input.ActiveControl is null) _menuBarPointerHandoff = null;
         }
+    }
+
+    private void CompleteSplitButtonMenuOpen()
+    {
+        SplitButtonOpenRequest? request = _pendingSplitButtonOpen;
+        _pendingSplitButtonOpen = null;
+        if (request is null || request.Button.IsDisposed || !IsCurrentContentMenuRegistration(request.Registration)) return;
+        TryOpenContextMenu(keyboard: false, request.PointerX, request.PointerY, request.Button.ArrowButton,
+            rememberRightRelease: false, selectedRegistration: request.Registration, selectedSource: request.Button.ArrowButton);
     }
 
     internal bool RouteMenuKey(MenuKeyInput key, bool repeat, UiKeyModifiers modifiers = UiKeyModifiers.None)
@@ -2033,6 +2117,7 @@ public sealed partial class UiWindow
         }
 
         using var operation = EnterOperation();
+        if (ReferenceEquals(_pendingSplitButtonOpen?.Registration, registration)) _pendingSplitButtonOpen = null;
         registration.Invalidate();
         _contentMenuRegistrations.Remove(registration.Target);
         ContentMenuOpening? opening = _activeContentMenuOpening;
@@ -2148,16 +2233,23 @@ public sealed partial class UiWindow
         internal void Invalidate() => Interlocked.Exchange(ref _owner, null);
     }
 
-    private sealed class ContentMenuRegistration(UiWindow owner, UiElement target,
-        Func<IReadOnlyList<UiMenuItem>?> actions, long registrationId) : IDisposable
+    internal sealed class ContentMenuRegistration(UiWindow owner, UiElement target,
+        Func<IReadOnlyList<UiMenuItem>?> actions, long registrationId, Action? onInvalidated = null,
+        bool splitButtonOnly = false) : IDisposable
     {
         private UiWindow? _owner = owner;
+        private Action? _onInvalidated = onInvalidated;
         internal UiElement Target { get; } = target;
         internal Func<IReadOnlyList<UiMenuItem>?> Actions { get; } = actions;
         internal long RegistrationId { get; } = registrationId;
+        internal bool SplitButtonOnly { get; } = splitButtonOnly;
         internal bool IsOwnedBy(UiWindow window) => ReferenceEquals(_owner, window);
 
-        internal void Invalidate() => Interlocked.Exchange(ref _owner, null);
+        internal void Invalidate()
+        {
+            Interlocked.Exchange(ref _owner, null);
+            Interlocked.Exchange(ref _onInvalidated, null)?.Invoke();
+        }
 
         public void Dispose()
         {

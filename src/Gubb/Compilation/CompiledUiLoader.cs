@@ -332,13 +332,33 @@ public static class CompiledUiLoader
                     (int minimum, int maximum) = CompiledUiCodec.ReadSliderBounds(definition);
                     slider.SetRange(minimum, maximum);
                 }
+                if (definition.Kind == "rangeslider" && registry.Kinds["rangeslider"].BuiltInRangeSlider)
+                {
+                    if (element is not RangeSlider rangeSlider)
+                        throw new InvalidDataException("A range slider requires a RangeSlider control.");
+                    (int minimum, int maximum, int lower, int upper) = CompiledUiCodec.ReadRangeSliderSelection(definition);
+                    rangeSlider.SetRange(minimum, maximum);
+                    rangeSlider.SetSelection(lower, upper);
+                }
                 List<object>? expectedInline = CapturesInlineDeclarations(definition.Kind) ? [] : null;
                 string? authoredHighlightLanguage = null;
                 string? authoredHighlightPalette = null;
-                foreach (var property in definition.Properties)
+                IEnumerable<CompiledPropertyValue> properties = definition.Properties;
+                if (definition.Kind == "rating" && registry.Kinds["rating"].BuiltInRating)
+                {
+                    CompiledPropertyValue[] ratingProperties = definition.Properties.ToArray();
+                    int maximumIndex = Array.FindIndex(ratingProperties, property => property.Key == "maximum");
+                    int valueIndex = Array.FindIndex(ratingProperties, property => property.Key == "value");
+                    if (maximumIndex > valueIndex && valueIndex >= 0)
+                        properties = ratingProperties.Take(valueIndex).Append(ratingProperties[maximumIndex])
+                            .Concat(ratingProperties.Skip(valueIndex).Where((_, index) => index != maximumIndex - valueIndex));
+                }
+                foreach (var property in properties)
                 {
                     if ((definition.Kind is "listview" or "listbox") && property.Key == "model") continue;
                     if (definition.Kind == "slider" && registry.Kinds["slider"].BuiltInSlider && (property.Key is "minimum" or "maximum")) continue;
+                    if (definition.Kind == "rangeslider" && registry.Kinds["rangeslider"].BuiltInRangeSlider &&
+                        property.Key is "minimum" or "maximum" or "lower-value" or "upper-value") continue;
                     if (definition.Kind == "textarea" && registry.Kinds[definition.Kind].BuiltInTextEditor)
                     {
                         if (property.Key == "highlight-language") { authoredHighlightLanguage = (string)property.Value.Value!; continue; }
@@ -358,8 +378,16 @@ public static class CompiledUiLoader
                     }
                     RequireCurrentFactoryOwnership(element);
                     if (initialFocusTarget is null && propertyDefinition.IsAutofocusMarker)
-                        initialFocusTarget = element as Control ??
-                            throw new InvalidDataException("The compiled autofocus node did not create a control.");
+                    {
+                        initialFocusTarget = element as Control;
+                        if (initialFocusTarget is null)
+                            element.TryChooseFocusPart(null, (part, isCurrent) =>
+                            {
+                                if (!isCurrent()) return false;
+                                initialFocusTarget = part;
+                                return true;
+                            });
+                    }
                     if (registry.SupportsAuthoredMenus && property.Key == "authored-menu")
                     {
                         if (element is not Button header) throw new InvalidDataException("Authored menu metadata requires a Button header.");
@@ -1360,6 +1388,7 @@ public static class CompiledUiLoader
                 "expander" => ((Expander)parent).Content,
                 "scrollpanel" => ((ScrollPanel)parent).Content,
                 "splitcontainer" => contentIndex == 0 ? ((SplitContainer)parent).FirstPane : ((SplitContainer)parent).SecondPane,
+                "splitbutton" => ((SplitButton)parent).PrimaryButton,
                 _ => parent
             };
         }

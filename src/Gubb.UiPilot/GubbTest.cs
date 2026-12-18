@@ -1451,6 +1451,10 @@ public sealed record GubbTestControlValue(bool? IsChecked = null, int? Value = n
 {
     /// <summary>Whether a CheckBox is in its indeterminate state; absent for other controls.</summary>
     public bool? IsIndeterminate { get; init; }
+    /// <summary>Lower selected value for a RangeSlider.</summary>
+    public int? LowerValue { get; init; }
+    /// <summary>Upper selected value for a RangeSlider.</summary>
+    public int? UpperValue { get; init; }
     /// <summary>Whether the generated value editor owns keyboard focus.</summary>
     public bool? EditorFocused { get; init; }
     /// <summary>Selected item index for a list-like control.</summary>

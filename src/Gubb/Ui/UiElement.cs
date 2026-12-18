@@ -293,6 +293,8 @@ public class UiElement : UiNode
         bool shift, bool control) => false;
     internal virtual void ObserveInputPointerTarget(Control? target, bool unmodified) { }
     internal virtual void ObserveInputPointerMove(double x, double y) { }
+    internal virtual void ObserveResolvedPointerPosition(double localX, double localY, double contentWidth, double contentHeight) { }
+    internal virtual void OnHoverChanged(bool hovered) { }
     internal virtual void InvalidatePendingInputActivation() { }
     internal virtual bool AllowsDescendantScrollBarKeyboardFocus => true;
     internal virtual bool HandleFocusedRangeKey(ControlCoordinator root, RangeControlKey key, bool isRepeat,
@@ -913,10 +915,12 @@ public class UiElement : UiNode
     {
         VerifyOwnerThread();
         var changed = false;
-        if (hovered is bool h && _hovered != h) { _hovered = h; changed = true; }
+        bool hoverChanged = hovered is bool h && _hovered != h;
+        if (hoverChanged) { _hovered = hovered!.Value; changed = true; }
         if (active is bool a && _active != a) { _active = a; changed = true; }
         if (focused is bool f && _focused != f) { _focused = f; changed = true; }
         if (changed) NotifyChanged(UiChangeKind.State);
+        if (hoverChanged) OnHoverChanged(_hovered);
     }
 
     /// <summary>Looks up the effective value and source of a resolved style property.</summary>

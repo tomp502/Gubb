@@ -106,6 +106,9 @@ internal sealed record CustomControlDrawing(IReadOnlyList<CustomDrawingCommand> 
                 case CustomDrawText text:
                     context.DrawPreparedText(text.Layout, text.Foreground, Translate(text.Bounds), text.Alignment);
                     break;
+                case CustomDrawImage image:
+                    if (context.SupportsRasterImages) context.DrawImage(image.Image, Translate(image.Bounds));
+                    break;
                 case CustomBaseContentMarker:
                     break;
                 default:
@@ -685,29 +688,103 @@ internal sealed record SliderDrawing(int Value, int Minimum, int Maximum, RgbCol
     {
         if (width <= 0 || height <= 0) return;
         double thumbSize = ThumbSize;
-        double travel = Math.Max(0, width - thumbSize);
-        double normalized = Maximum == Minimum ? 0 : ((long)Value - Minimum) / (double)((long)Maximum - Minimum);
-        double thumbX = thumbSize / 2 + travel * normalized;
-        double trackY = Math.Max(0, (height - TrackThickness) / 2);
-        double trackWidth = Math.Max(0, width - thumbSize);
-        if (trackWidth > 0)
-        {
-            var track = new LogicalBounds(thumbSize / 2, trackY, trackWidth, Math.Min(TrackThickness, height));
-            context.FillRectangle(track, TrackColor);
-            if (track.Height > 1 && TrackTopEdgeColor is { } topEdge)
-                context.FillRectangle(new LogicalBounds(track.X, track.Y, track.Width, 1), topEdge);
-            if (track.Height > 1 && TrackBottomEdgeColor is { } bottomEdge)
-                context.FillRectangle(new LogicalBounds(track.X, track.Bottom - 1, track.Width, 1), bottomEdge);
-        }
+        double thumbX = SliderTrackGeometry.ThumbCentre(Value, Minimum, Maximum, width, thumbSize);
+        DrawTrack(context, width, thumbSize, height, TrackThickness, TrackColor, TrackTopEdgeColor, TrackBottomEdgeColor);
         double thumbY = Math.Max(0, (height - Math.Min(thumbSize, height)) / 2);
         var thumb = new LogicalBounds(thumbX - thumbSize / 2, thumbY,
             Math.Min(thumbSize, Math.Max(0, width - (thumbX - thumbSize / 2))), Math.Min(thumbSize, height));
-        if (CompiledFace is { } face)
+        DrawThumb(context, thumb, Foreground, CompiledFace);
+    }
+
+    internal static void DrawTrack(IControlDrawingContext context, double width, double thumbSize, double height, double thickness,
+        RgbColor trackColour, RgbColor? topEdge, RgbColor? bottomEdge)
+    {
+        double trackWidth = Math.Max(0, width - thumbSize);
+        if (trackWidth <= 0) return;
+        var track = new LogicalBounds(thumbSize / 2, Math.Max(0, (height - thickness) / 2), trackWidth,
+            Math.Min(thickness, height));
+        context.FillRectangle(track, trackColour);
+        if (track.Height > 1 && topEdge is { } top) context.FillRectangle(new LogicalBounds(track.X, track.Y, track.Width, 1), top);
+        if (track.Height > 1 && bottomEdge is { } bottom) context.FillRectangle(new LogicalBounds(track.X, track.Bottom - 1, track.Width, 1), bottom);
+    }
+
+    internal static void DrawThumb(IControlDrawingContext context, LogicalBounds thumb, RgbColor foreground,
+        CapturedBoxDecoration? face)
+    {
+        if (face is { } decoration)
         {
-            if (face.BackgroundImage is null) context.FillRectangle(thumb, Foreground);
-            ControlFrame.DrawDecoration(context, thumb, face);
+            if (decoration.BackgroundImage is null) context.FillRectangle(thumb, foreground);
+            ControlFrame.DrawDecoration(context, thumb, decoration);
         }
-        else context.FillRectangle(thumb, Foreground);
+        else context.FillRectangle(thumb, foreground);
+    }
+}
+
+internal static class SliderTrackGeometry
+{
+    internal static double ThumbCentre(int value, int minimum, int maximum, double width, double thumbSize)
+    {
+        double travel = Math.Max(0, width - thumbSize);
+        double normalized = maximum == minimum ? 0 : ((long)value - minimum) / (double)((long)maximum - minimum);
+        return thumbSize / 2 + travel * normalized;
+    }
+
+    internal static int ValueFromPoint(double x, LogicalBounds bounds, double thumbSize,
+        int minimum, int maximum, int unchanged)
+    {
+        if (minimum == maximum) return minimum;
+        double travel = bounds.Width - thumbSize;
+        if (!double.IsFinite(x) || !double.IsFinite(travel) || travel <= 0 || bounds.Height <= 0) return unchanged;
+        double normalized = Math.Clamp((x - bounds.X - thumbSize / 2) / travel, 0, 1);
+        long span = (long)maximum - minimum;
+        long offset = (long)Math.Round(normalized * span, MidpointRounding.AwayFromZero);
+        if (normalized <= 0) return minimum;
+        if (normalized >= 1) return maximum;
+        return (int)((long)minimum + offset);
+    }
+}
+
+internal sealed record RangeSliderDrawing(int LowerValue, int UpperValue, int Minimum, int Maximum,
+    int ActiveEnd, RgbColor Foreground, RgbColor TrackColor, RgbColor FocusColour,
+    CapturedBoxDecoration? CompiledFace, RgbColor? TrackTopEdgeColor, RgbColor? TrackBottomEdgeColor,
+    double ThumbSize, double TrackThickness, bool HasFocus) : ControlDrawing
+{
+    internal override void Draw(IControlDrawingContext context, double width, double height)
+    {
+        if (width <= 0 || height <= 0) return;
+        SliderDrawing.DrawTrack(context, width, ThumbSize, height, TrackThickness, TrackColor,
+            TrackTopEdgeColor, TrackBottomEdgeColor);
+        double lower = SliderTrackGeometry.ThumbCentre(LowerValue, Minimum, Maximum, width, ThumbSize);
+        double upper = SliderTrackGeometry.ThumbCentre(UpperValue, Minimum, Maximum, width, ThumbSize);
+        double thumbY = Math.Max(0, (height - Math.Min(ThumbSize, height)) / 2);
+        RgbColor activeMark = FocusColour == Foreground ? TrackColor : FocusColour;
+        var selection = new LogicalBounds(Math.Min(lower, upper), Math.Max(0, (height - TrackThickness) / 2),
+            Math.Max(0, upper - lower), Math.Min(TrackThickness, height));
+        context.FillRectangle(selection, Foreground);
+        if (ActiveEnd == 0)
+        {
+            DrawEnd(context, upper, height, thumbY, width, false);
+            DrawEnd(context, lower, height, thumbY, width, true);
+        }
+        else
+        {
+            DrawEnd(context, lower, height, thumbY, width, false);
+            DrawEnd(context, upper, height, thumbY, width, true);
+        }
+
+        void DrawEnd(IControlDrawingContext target, double centre, double totalHeight, double top, double totalWidth, bool active)
+        {
+            var thumb = new LogicalBounds(centre - ThumbSize / 2, top,
+                Math.Min(ThumbSize, Math.Max(0, totalWidth - (centre - ThumbSize / 2))), Math.Min(ThumbSize, totalHeight));
+            SliderDrawing.DrawThumb(target, thumb, Foreground, CompiledFace);
+            if (active && HasFocus && thumb.Width > 2 && thumb.Height > 2)
+            {
+                double markerX = centre;
+                if (LowerValue == UpperValue)
+                    markerX += (ActiveEnd == 0 ? -1 : 1) * Math.Min(3, thumb.Width / 4);
+                target.FillRectangle(new LogicalBounds(markerX - 0.5, thumb.Y + 2, 1, Math.Max(0, thumb.Height - 4)), activeMark);
+            }
+        }
     }
 }
 

@@ -15,6 +15,22 @@ public static class ArtworkStyles
         new StyleDeclaration<CssArtworkImage?>(StyleProperties.ButtonArtworkImage,
             StyleValue<CssArtworkImage?>.From(image is null ? null : new CssArtworkImage(image, tintWithCurrentColor)), important);
 
+    /// <summary>Sets or suppresses the filled-star image used by <see cref="Gubb.Controls.Rating"/>.</summary>
+    /// <param name="image">The replacement image, or null to suppress the supplied filled-star image.</param>
+    /// <param name="tintWithCurrentColor">Whether to tint supported monochrome pixels with the resolved foreground colour.</param>
+    /// <param name="important">Whether the declaration takes important cascade priority.</param>
+    public static IStyleDeclaration RatingFilledImage(IconImage? image, bool tintWithCurrentColor = false, bool important = false) =>
+        new StyleDeclaration<CssArtworkImage?>(StyleProperties.RatingFilledImage,
+            StyleValue<CssArtworkImage?>.From(image is null ? null : new CssArtworkImage(image, tintWithCurrentColor)), important);
+
+    /// <summary>Sets or suppresses the empty-star image used by <see cref="Gubb.Controls.Rating"/>.</summary>
+    /// <param name="image">The replacement image, or null to suppress the supplied empty-star image.</param>
+    /// <param name="tintWithCurrentColor">Whether to tint supported monochrome pixels with the resolved foreground colour.</param>
+    /// <param name="important">Whether the declaration takes important cascade priority.</param>
+    public static IStyleDeclaration RatingEmptyImage(IconImage? image, bool tintWithCurrentColor = false, bool important = false) =>
+        new StyleDeclaration<CssArtworkImage?>(StyleProperties.RatingEmptyImage,
+            StyleValue<CssArtworkImage?>.From(image is null ? null : new CssArtworkImage(image, tintWithCurrentColor)), important);
+
     /// <summary>Sets or suppresses artwork for Gubb-drawn window caption buttons.</summary>
     /// <param name="image">The replacement image, or null to suppress the supplied caption artwork.</param>
     /// <param name="tintWithCurrentColor">Whether to tint supported monochrome pixels with the resolved foreground colour.</param>

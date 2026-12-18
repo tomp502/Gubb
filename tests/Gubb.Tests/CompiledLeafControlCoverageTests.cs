@@ -45,6 +45,93 @@ public sealed class CompiledLeafControlCoverageTests
     }
 
     [Test]
+    public void Compiled_rating_applies_maximum_before_value_for_stock_and_derived_factories()
+    {
+        CompiledUiDescription description = RoundTrip(new CompiledUiDescription(
+        [
+            new CompiledNodeDefinition("element", tag: "form", content: [CompiledContent.Child(1)]),
+            new CompiledNodeDefinition("rating", id: "score", tag: "div", properties:
+            [
+                new("value", CompiledValue.From(7d)),
+                new("maximum", CompiledValue.From(10d))
+            ])
+        ]));
+
+        using (PreparedUi prepared = CompiledUiLoader.Prepare(description))
+        {
+            Rating rating = prepared.Instance.Find<Rating>("score")!;
+            Assert.That((rating.Value, rating.Maximum), Is.EqualTo((7, 10)));
+        }
+
+        CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault()
+            .UseControlFactory<DerivedRating>("rating", _ => new DerivedRating());
+        using PreparedUi derived = CompiledUiLoader.Prepare(description, registry: registry);
+        DerivedRating derivedRating = derived.Instance.Find<DerivedRating>("score")!;
+        Assert.That((derivedRating.Value, derivedRating.Maximum), Is.EqualTo((7, 10)));
+    }
+
+    [Test]
+    public void Compiled_rating_leaf_is_rejected_before_its_factory_runs()
+    {
+        int factoryCalls = 0;
+        CompiledUiRegistry registry = CompiledUiRegistry.CreateDefault()
+            .UseControlFactory<DerivedRating>("rating", _ =>
+            {
+                factoryCalls++;
+                return new DerivedRating();
+            });
+        var description = new CompiledUiDescription(
+        [
+            new CompiledNodeDefinition("element", tag: "form", content: [CompiledContent.Child(1)]),
+            new CompiledNodeDefinition("rating", id: "score", tag: "div", content: [new CompiledContent.Text("not a leaf")])
+        ]);
+
+        InvalidDataException error = Assert.Throws<InvalidDataException>(() =>
+            CompiledUiLoader.Prepare(description, registry: registry))!;
+
+        Assert.That(error.Message, Is.EqualTo("A rating cannot contain content."));
+        Assert.That(factoryCalls, Is.Zero);
+    }
+
+    [Test]
+    public void Compiled_autofocus_uses_range_slider_and_split_button_primary_targets()
+    {
+        CompiledUiDescription rangeDescription = RoundTrip(new CompiledUiDescription(
+        [
+            new CompiledNodeDefinition("element", tag: "form", content: [CompiledContent.Child(1)]),
+            new CompiledNodeDefinition("rangeslider", id: "range", tag: "div", properties:
+                [new("autofocus", CompiledValue.From("autofocus"))])
+        ]));
+        using PreparedUi rangePrepared = CompiledUiLoader.Prepare(rangeDescription);
+        RangeSlider range = rangePrepared.Instance.Find<RangeSlider>("range")!;
+        Assert.That(rangePrepared.InitialFocusTarget, Is.SameAs(range));
+
+        CompiledUiDescription splitDescription = RoundTrip(new CompiledUiDescription(
+        [
+            new CompiledNodeDefinition("element", tag: "form", content: [CompiledContent.Child(1)]),
+            new CompiledNodeDefinition("splitbutton", id: "save", tag: "button", properties:
+                [new("autofocus", CompiledValue.From("autofocus"))])
+        ]));
+        using PreparedUi splitPrepared = CompiledUiLoader.Prepare(splitDescription);
+        SplitButton split = splitPrepared.Instance.Find<SplitButton>("save")!;
+        Assert.That(splitPrepared.InitialFocusTarget, Is.SameAs(split.PrimaryButton));
+
+        CompiledUiDescription disabledSplitDescription = RoundTrip(new CompiledUiDescription(
+        [
+            new CompiledNodeDefinition("element", tag: "form", content: [CompiledContent.Child(1)]),
+            new CompiledNodeDefinition("splitbutton", id: "save", tag: "button", properties:
+            [
+                new("is-enabled", CompiledValue.From(false)),
+                new("autofocus", CompiledValue.From("autofocus"))
+            ])
+        ]));
+        using PreparedUi disabledPrepared = CompiledUiLoader.Prepare(disabledSplitDescription);
+        SplitButton disabled = disabledPrepared.Instance.Find<SplitButton>("save")!;
+        Assert.That(disabled.IsEnabled, Is.False);
+        Assert.That(disabledPrepared.InitialFocusTarget, Is.Null);
+    }
+
+    [Test]
     public void Generated_binding_capture_tracks_same_object_membership_in_attached_form()
     {
         using var root = new UiRoot();
@@ -156,4 +243,6 @@ public sealed class CompiledLeafControlCoverageTests
         stream.Position = 0;
         return CompiledUiCodec.Read(stream);
     }
+
+    private sealed class DerivedRating : Rating { }
 }

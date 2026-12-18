@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <script src="theme.js"></script>
+  <title>SplitButton — Gubb</title>
+  <link rel="stylesheet" href="docs.css">
+  <link rel="stylesheet" href="code.css">
+  <script src="code.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header class="site-header"><a class="brand" href="index.html">Gubb 0.8.1</a></header>
+  <div class="docs-layout">
+    <nav class="docs-nav" aria-label="Documentation">
+      <a href="index.html">Docs home</a>
+      <a href="api/index.html">API reference</a>
+      <details class="guide-menu" open>
+        <summary>Guides</summary>
+        <details class="guide-group" open>
+          <summary>Basics</summary>
+          <a href="button.html">Button</a>
+          <a href="split-button.html" aria-current="page">SplitButton</a>
+        </details>
+      </details>
+    </nav>
+    <main id="content" class="docs-content">
+      <p class="eyebrow">Controls</p>
+      <h1>SplitButton</h1>
+      <p class="lede">Use the main face for one action and the arrow for related commands. The application supplies menu items; Gubb handles opening, focus and dismissal.</p>
+
+      <section aria-labelledby="markup-heading">
+        <h2 id="markup-heading">Add the control to the form</h2>
+        <p>Give the authored button a stable ID and mark it as a SplitButton. Its text is authored here; attach the primary handler in <code>OnLoad</code>.</p>
+        <pre><code class="language-html">&lt;button id="save" data-gubb-splitbutton="true"&gt;Save&lt;/button&gt;
+&lt;label id="save-result"&gt;No command run&lt;/label&gt;</code></pre>
+      </section>
+
+      <section aria-labelledby="commands-heading">
+        <h2 id="commands-heading">Supply the menu actions</h2>
+        <p>In the form's <code>OnLoad</code>, connect the primary action and register a provider for the arrow. The provider runs each time the menu opens, so it can return current labels and enabled states.</p>
+        <pre><code class="language-csharp">SplitButton save = GetControl&lt;SplitButton&gt;("save");
+Label result = GetControl&lt;Label&gt;("save-result");
+
+save.Click += (_, _) =&gt; result.Text = "Save";
+IDisposable menu = window.RegisterSplitButton(save, () =&gt;
+    new UiMenuItem[]
+    {
+        new UiMenuAction("Save As…", true, () =&gt; result.Text = "Save As"),
+        new UiMenuAction("Save All", true, () =&gt; result.Text = "Save All")
+    });</code></pre>
+        <p>The menu registration token removes the menu when disposed. Closing the window also retires its registration. Gubb does not save files; each action runs only the code the application supplies.</p>
+      </section>
+
+      <section aria-labelledby="input-heading">
+        <h2 id="input-heading">Open and dismiss the menu</h2>
+        <p>Clicking the main face raises <code>Click</code> once. Clicking the arrow opens its menu without invoking the main action. With the main face focused, <kbd>Down</kbd> or <kbd>Alt</kbd>+<kbd>Down</kbd> opens the same menu. The existing menu supports keyboard selection, <kbd>Escape</kbd> and outside-click dismissal, then returns focus to the button unless an action deliberately moved it.</p>
+        <p>The Gallery example is in <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/CustomCombined.html"><code>CustomCombined.html</code></a> and <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemesFormSample.cs"><code>CombinedThemesFormSample.cs</code></a>. See the <a href="button.html">Button guide</a> and <a href="api/Gubb.Hosting.UiWindow.html">UiWindow API</a> for related details.</p>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

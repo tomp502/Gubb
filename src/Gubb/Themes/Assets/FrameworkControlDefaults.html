@@ -1,6 +1,7 @@
 <style>
   /* Shared control geometry based on Gubb Dark. Theme rules still supply colour and artwork. */
   .gubb-surface { box-sizing: border-box; font-size: 14px; }
+  .gubb-rating { -gubb-rating-filled-image: url("rating-star-filled.svg") currentColor; -gubb-rating-empty-image: url("rating-star-empty.svg") currentColor; -gubb-rating-star-size: 24px; -gubb-rating-star-gap: 4px; }
   label, button, input { font-size: inherit; }
 
   button:where(:not(.stepper-button)) {
@@ -21,6 +22,37 @@
     padding-left: 12px;
     padding-right: 12px;
   }
+  button.gubb-split-button {
+    display: flex;
+    flex-direction: row;
+    align-items: stretch;
+    box-sizing: border-box;
+    width: 140px;
+    min-height: 30px;
+    min-width: 0px;
+    padding: 0;
+    border-width: 0;
+    background-color: transparent;
+    border-radius: 4px;
+  }
+  button.gubb-split-button > .split-button-primary {
+    height: auto;
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-width: 0;
+    border-radius: 0px;
+  }
+  button.gubb-split-button > .split-button-arrow {
+    height: auto;
+    width: 28px;
+    min-width: 28px;
+    flex-grow: 0;
+    flex-shrink: 0;
+    padding: 0;
+    border-left-width: 0;
+    border-radius: 0px;
+  }
+  .gubb-rating:focus:enabled { outline: 1px solid #50aaff; outline-offset: -1px; }
   .expander-header-caption {
     text-align: left;
     border-width: 0;

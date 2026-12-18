@@ -51,6 +51,7 @@
           <a href="colour-field.html">ColourField</a>
           <a href="colour-picker.html">ColourPicker</a>
           <a href="slider.html" aria-current="page">Slider</a>
+          <a href="slider.html#range-slider">RangeSlider</a>
         </details>
         <details class="guide-group">
           <summary>Lists &amp; data</summary>
@@ -143,6 +144,20 @@ parent.AddChild(level);</code></pre>
 
 <p class="note-box"><strong>N.B.</strong> Gubb XAML has no <code>Slider</code> element. Use the HTML or C# route above.</p>
 <p>See the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/SliderFormSample.cs">SliderFormSample.cs</a> example and the <a href="api/Gubb.Controls.Slider.html">Slider API</a>.</p>
+
+<h2 id="range-slider">Select an interval with RangeSlider</h2>
+<p>Use a RangeSlider when the user sets two ends of one whole-number range, such as a minimum and maximum price. The endpoints may meet; they do not cross. This is a separate control from the single-valued <code>Slider</code>.</p>
+<pre><code class="language-html">&lt;div id="price-range" data-gubb-rangeslider="true"
+     data-gubb-minimum="0" data-gubb-maximum="100"
+     data-gubb-lower-value="20" data-gubb-upper-value="80"&gt;&lt;/div&gt;
+&lt;label id="price-range-readout"&gt;20–80&lt;/label&gt;</code></pre>
+<pre><code class="language-csharp">RangeSlider price = GetControl&lt;RangeSlider&gt;("price-range");
+Label readout = GetControl&lt;Label&gt;("price-range-readout");
+price.SelectionChanged += (_, selection) =&gt;
+    readout.Text = $"{selection.LowerValue}–{selection.UpperValue}";
+price.SetSelection(20, 80);</code></pre>
+<p>Read or set <code>LowerValue</code> and <code>UpperValue</code> for one endpoint, or call <code>SetSelection</code> to publish both together. The pair must be ordered and is clamped to <code>Minimum</code> and <code>Maximum</code>. Pointer and keyboard input keep the selected ends ordered; Up selects the upper thumb, Down selects the lower, and Left/Right adjust by <code>SmallChange</code>.</p>
+<p>See the <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/CombinedThemes/CustomCombined.html">Combined Themes Gallery</a> example.</p>
     </article></main>
     <footer>Gubb 0.8.1 · APIs and compiled form formats may change.</footer>
   </div>

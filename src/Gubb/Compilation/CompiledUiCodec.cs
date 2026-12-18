@@ -53,6 +53,24 @@ public static class CompiledUiCodec
         return (minimum, maximum);
     }
 
+    internal static (int Minimum, int Maximum, int Lower, int Upper) ReadRangeSliderSelection(CompiledNodeDefinition node)
+    {
+        int ReadInteger(string key, int fallback)
+        {
+            CompiledPropertyValue? property = node.Properties.FirstOrDefault(item => item.Key == key);
+            if (property is null) return fallback;
+            if (property.Value.Kind != CompiledValueKind.Number || property.Value.Value is not double value ||
+                !double.IsFinite(value) || value != Math.Truncate(value) || value < int.MinValue || value > int.MaxValue)
+                throw new InvalidDataException($"RangeSlider {key} must be a finite integral Int32 number.");
+            return (int)value;
+        }
+        int minimum = ReadInteger("minimum", 0), maximum = ReadInteger("maximum", 100);
+        int lower = ReadInteger("lower-value", minimum), upper = ReadInteger("upper-value", maximum);
+        if (minimum > maximum) throw new InvalidDataException("RangeSlider minimum must not exceed maximum.");
+        if (lower > upper) throw new InvalidDataException("RangeSlider lower-value must not exceed upper-value.");
+        return (minimum, maximum, Math.Clamp(lower, minimum, maximum), Math.Clamp(upper, minimum, maximum));
+    }
+
     internal static bool TryParseCanonicalTime(string value, out TimeOnly time)
     {
         time = default;
@@ -649,6 +667,8 @@ public static class CompiledUiCodec
             if (node.Kind == "slider" && registry.Kinds["slider"].BuiltInSlider &&
                 node.Properties.Any(property => property.Key is "minimum" or "maximum"))
                 _ = ReadSliderBounds(node);
+            if (node.Kind == "rangeslider" && registry.Kinds["rangeslider"].BuiltInRangeSlider)
+                _ = ReadRangeSliderSelection(node);
             var inlineKeys = new HashSet<string>(StringComparer.Ordinal);
             foreach (var declaration in node.InlineStyle)
             {
@@ -665,7 +685,7 @@ public static class CompiledUiCodec
             if (node.Kind == "element" && node.Tag is not null && (string.Equals(node.Tag, "br", StringComparison.OrdinalIgnoreCase) || string.Equals(node.Tag, "hr", StringComparison.OrdinalIgnoreCase) || string.Equals(node.Tag, "col", StringComparison.OrdinalIgnoreCase)) &&
                 node.Content.Count != 0)
                 throw new InvalidDataException($"A generic {node.Tag} element must be empty.");
-            if ((node.Kind is "label" or "button") && node.Content.Any(item => item is CompiledContent.Node))
+            if ((node.Kind is "label" or "button" or "splitbutton") && node.Content.Any(item => item is CompiledContent.Node))
                 throw new InvalidDataException($"A {node.Kind} can contain ordered text runs only.");
             if (node.Kind == "textbox" && node.Content.Count != 0)
                 throw new InvalidDataException("A textbox takes its initial value from its typed text property.");
@@ -679,6 +699,10 @@ public static class CompiledUiCodec
                 throw new InvalidDataException("A progress control cannot contain fallback content.");
             if (node.Kind == "slider" && node.Content.Count != 0)
                 throw new InvalidDataException("A slider cannot contain content.");
+            if (node.Kind == "rating" && node.Content.Count != 0)
+                throw new InvalidDataException("A rating cannot contain content.");
+            if (node.Kind == "rangeslider" && node.Content.Count != 0)
+                throw new InvalidDataException("A range slider cannot contain content.");
             if (node.Kind == "textbox" && node.Events.Count(binding => binding is { EventKey: "TextChanged" }) > 1)
                 throw new InvalidDataException("A compiled TextBox can have at most one TextChanged binding.");
             if (node.Kind == "textarea" && node.Events.Count(binding => binding is { EventKey: "TextChanged" }) > 1)
