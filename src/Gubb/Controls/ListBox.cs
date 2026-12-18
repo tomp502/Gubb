@@ -195,8 +195,8 @@ public partial class ListBox : UiElement
     private ScrollBar? _composedVerticalScrollBar;
     private readonly Dictionary<ListItem, Button> _rows = new(ReferenceEqualityComparer.Instance);
     private bool _useFlexAssignedViewportHeight;
-    private ListItem? _selectedItem;
     private ListItem[] _selectedItems = [];
+    private ListItem? _selectedItem => _selectedItems.Length == 0 ? null : _selectedItems[0];
     private ListBoxSelectionMode _selectionMode;
     private ListItem? _selectionAnchor;
     private bool _hasLogicalFocus;
@@ -262,21 +262,20 @@ public partial class ListBox : UiElement
     }
 
     /// <summary>Gets a read-only snapshot of items in display order.</summary>
-    public IReadOnlyList<ListItem> Items { get { VerifyListThread(); return Array.AsReadOnly(_items.ToArray()); } }
+    public IReadOnlyList<ListItem> Items { get { VerifyOwnerThread(); return Array.AsReadOnly(_items.ToArray()); } }
     /// <summary>Gets or sets the first selected item. Setting it replaces any extended selection.</summary>
     /// <exception cref="ArgumentException">A non-null item is not owned by this list.</exception>
     public ListItem? SelectedItem
     {
-        get { VerifyListThread(); return _selectedItem; }
+        get { VerifyOwnerThread(); return _selectedItem; }
         set
         {
-            VerifyListThread();
+            VerifyOwnerThread();
             value?.VerifyOwner();
             if (value is not null && !Owns(value)) throw new ArgumentException("The selected item must belong to this list.", nameof(value));
             ListItem[] requested = value is null ? [] : [value];
-            if (SelectionEquals(_selectedItems, requested)) return;
             bool requestFocus = value is not null && HasListFocus();
-            CommitSelection(requested, requestFocus, anchorAfterChange: value, setAnchor: true);
+            CommitPreparedSelection(requested, requestFocus, anchorAfterChange: value, setAnchor: true);
         }
     }
     /// <summary>Gets or sets the selection mode.</summary>
@@ -284,10 +283,10 @@ public partial class ListBox : UiElement
     /// <exception cref="ArgumentOutOfRangeException">The value is not a defined selection mode.</exception>
     public ListBoxSelectionMode SelectionMode
     {
-        get { VerifyListThread(); return _selectionMode; }
+        get { VerifyOwnerThread(); return _selectionMode; }
         set
         {
-            VerifyListThread();
+            VerifyOwnerThread();
             if (value is not (ListBoxSelectionMode.Single or ListBoxSelectionMode.Extended)) throw new ArgumentOutOfRangeException(nameof(value));
             if (_selectionMode == value) return;
             _selectionMode = value;
@@ -301,7 +300,7 @@ public partial class ListBox : UiElement
         }
     }
     /// <summary>Gets a read-only snapshot of selected items in display order.</summary>
-    public IReadOnlyList<ListItem> SelectedItems { get { VerifyListThread(); return Array.AsReadOnly((ListItem[])_selectedItems.Clone()); } }
+    public IReadOnlyList<ListItem> SelectedItems { get { VerifyOwnerThread(); return Array.AsReadOnly((ListItem[])_selectedItems.Clone()); } }
 
     /// <summary>Replaces the selection with unique items owned by this list.</summary>
     /// <param name="items">The items to select. The result follows display order, regardless of enumeration order.</param>
@@ -311,7 +310,7 @@ public partial class ListBox : UiElement
     public void SetSelectedItems(IEnumerable<ListItem> items)
     {
         ArgumentNullException.ThrowIfNull(items);
-        VerifyListThread();
+        VerifyOwnerThread();
         long revision = _revision, attachment = AttachmentVersion, epoch = _selectionEpoch;
         ListItem? anchor = _selectionAnchor;
         ListBoxSelectionMode mode = _selectionMode;
@@ -321,31 +320,32 @@ public partial class ListBox : UiElement
         {
             if (item is null) throw new ArgumentException("The selection cannot contain null items.", nameof(items));
             item.VerifyOwner();
-            if (!Owns(item)) throw new ArgumentException("Every selected item must belong to this list.", nameof(items));
+            if (!ReferenceEquals(item.RawListBox, this) || !_rows.TryGetValue(item, out Button? row) || row.IsDisposed ||
+                row.IsDetaching || !ReferenceEquals(row.CollectionOwner, this) || !HasListAncestor(row))
+                throw new ArgumentException("Every selected item must belong to this list.", nameof(items));
             if (!seen.Add(item)) throw new ArgumentException("The selection cannot contain duplicate items.", nameof(items));
             copy.Add(item);
         }
         if (_revision != revision || AttachmentVersion != attachment || _selectionEpoch != epoch || _selectionMode != mode || !ReferenceEquals(_selectionAnchor, anchor))
             throw new InvalidOperationException("The list changed while the selection was being enumerated.");
         if (mode == ListBoxSelectionMode.Single && copy.Count > 1) throw new ArgumentException("Single selection permits at most one item.", nameof(items));
-        copy.Sort((left, right) => _items.IndexOf(left).CompareTo(_items.IndexOf(right)));
-        if (SelectionEquals(_selectedItems, copy)) return;
-        bool requestFocus = copy.Count != 0 && HasListFocus();
-        CommitSelection(copy, requestFocus, anchorAfterChange: copy.FirstOrDefault(), setAnchor: true);
+        ListItem[] ordered = OrderSelection(copy.ToArray(), seen, nameof(items));
+        bool requestFocus = ordered.Length != 0 && HasListFocus();
+        CommitPreparedSelection(ordered, requestFocus, anchorAfterChange: ordered.FirstOrDefault(), setAnchor: true);
     }
     /// <summary>Gets or sets whether the list participates in keyboard tab navigation.</summary>
     public bool IsTabStop
     {
-        get { VerifyListThread(); return _isTabStop; }
-        set { VerifyListThread(); if (_isTabStop == value) return; _isTabStop = value; UpdateTabCandidate(); }
+        get { VerifyOwnerThread(); return _isTabStop; }
+        set { VerifyOwnerThread(); if (_isTabStop == value) return; _isTabStop = value; UpdateTabCandidate(); }
     }
     /// <summary>Gets the local style of the internal scrolling viewport.</summary>
-    public LocalStyle ViewportStyle { get { VerifyListThread(); return _viewport.LocalStyle; } }
+    public LocalStyle ViewportStyle { get { VerifyOwnerThread(); return _viewport.LocalStyle; } }
 
     internal bool UseFlexAssignedViewportHeight
     {
-        get { VerifyListThread(); return _useFlexAssignedViewportHeight; }
-        set { VerifyListThread(); _useFlexAssignedViewportHeight = value; }
+        get { VerifyOwnerThread(); return _useFlexAssignedViewportHeight; }
+        set { VerifyOwnerThread(); _useFlexAssignedViewportHeight = value; }
     }
 
     internal bool OwnsViewport(ScrollViewport viewport) => ReferenceEquals(_viewport, viewport) &&
@@ -362,7 +362,7 @@ public partial class ListBox : UiElement
 
     internal ScrollBar CreateComposedVerticalScrollBar()
     {
-        VerifyListThread();
+        VerifyOwnerThread();
         if (_composedVerticalScrollBar is not null)
             throw new InvalidOperationException("This ListBox already has a composed vertical scrollbar.");
         var bar = new ScrollBar(_viewport);
@@ -374,7 +374,7 @@ public partial class ListBox : UiElement
     internal void SetRowDecoration(ListItem item, DecodedRasterImage? image, ListBoxRowDecorationKind fallbackKind)
     {
         ArgumentNullException.ThrowIfNull(item);
-        VerifyListThread();
+        VerifyOwnerThread();
         if (!Owns(item)) throw new ArgumentException("The decorated item must belong to this list.", nameof(item));
         if (fallbackKind is not (ListBoxRowDecorationKind.File or ListBoxRowDecorationKind.Folder))
             throw new ArgumentOutOfRangeException(nameof(fallbackKind));
@@ -389,10 +389,10 @@ public partial class ListBox : UiElement
     /// <remarks>Turning check boxes off hides their marks but retains each <see cref="ListItem.IsChecked"/> value.</remarks>
     public bool CheckBoxes
     {
-        get { VerifyListThread(); return _checkBoxes; }
+        get { VerifyOwnerThread(); return _checkBoxes; }
         set
         {
-            VerifyListThread();
+            VerifyOwnerThread();
             if (_checkBoxes == value) return;
             _checkBoxes = value;
             ++_revision;
@@ -405,16 +405,16 @@ public partial class ListBox : UiElement
     /// <remarks>The event arguments contain read-only snapshots of the old and new selections. No event is raised when the selection is unchanged.</remarks>
     public event EventHandler<ListBoxSelectionChangedEventArgs>? SelectionChanged
     {
-        add { VerifyListThread(); _selectionChanged += value; }
-        remove { VerifyListThread(); _selectionChanged -= value; }
+        add { VerifyOwnerThread(); _selectionChanged += value; }
+        remove { VerifyOwnerThread(); _selectionChanged -= value; }
     }
 
     /// <summary>Raised synchronously after an attached item's check state changes.</summary>
     /// <remarks>Changing an item while <see cref="CheckBoxes"/> is off still updates its retained check state and raises this event.</remarks>
     public event EventHandler<ListItemCheckedChangedEventArgs>? ItemCheckedChanged
     {
-        add { VerifyListThread(); _itemCheckedChanged += value; }
-        remove { VerifyListThread(); _itemCheckedChanged -= value; }
+        add { VerifyOwnerThread(); _itemCheckedChanged += value; }
+        remove { VerifyOwnerThread(); _itemCheckedChanged -= value; }
     }
 
     /// <summary>Raises <see cref="SelectionChanged"/>.</summary>
@@ -454,7 +454,7 @@ public partial class ListBox : UiElement
     /// <exception cref="InvalidOperationException">The list is collection-bound, or the item already belongs to a list.</exception>
     public void AddItem(ListItem item)
     {
-        VerifyListThread();
+        VerifyOwnerThread();
         InsertItem(_items.Count, item);
     }
     /// <summary>Inserts a detached item at a display index.</summary>
@@ -467,7 +467,7 @@ public partial class ListBox : UiElement
     public void InsertItem(int index, ListItem item)
     {
         ArgumentNullException.ThrowIfNull(item);
-        VerifyListThread(); item.VerifyOwner();
+        VerifyOwnerThread(); item.VerifyOwner();
         VerifyNotCollectionBound();
         if ((uint)index > (uint)_items.Count) throw new ArgumentOutOfRangeException(nameof(index));
         if (item.RawListBox is not null || _rows.ContainsKey(item))
@@ -535,7 +535,7 @@ public partial class ListBox : UiElement
     public bool RemoveItem(ListItem item)
     {
         ArgumentNullException.ThrowIfNull(item);
-        VerifyListThread(); item.VerifyOwner();
+        VerifyOwnerThread(); item.VerifyOwner();
         VerifyNotCollectionBound();
         int index = _items.FindIndex(candidate => ReferenceEquals(candidate, item));
         if (index < 0) return false;
@@ -576,7 +576,6 @@ public partial class ListBox : UiElement
                 ? oldSelection.Where(candidate => !ReferenceEquals(candidate, item)).ToArray() : [selectionFallback];
             ++_selectionEpoch;
         }
-        _selectedItem = _selectedItems.FirstOrDefault();
         if (ReferenceEquals(_selectionAnchor, item)) _selectionAnchor = selectionFallback;
         if (ReferenceEquals(_focusedItem, item)) _focusedItem = focusFallback;
         if (selectedRemoved && _selectionMode == ListBoxSelectionMode.Single) _revealItem = selectionFallback;
@@ -615,7 +614,7 @@ public partial class ListBox : UiElement
     /// <exception cref="InvalidOperationException">The list is collection-bound or changes while its retained rows are being reconciled.</exception>
     public void ClearItems()
     {
-        VerifyListThread();
+        VerifyOwnerThread();
         VerifyNotCollectionBound();
         if (_items.Count == 0) return;
         ListItem[] oldSelection = _selectedItems;
@@ -635,7 +634,7 @@ public partial class ListBox : UiElement
         _rows.Clear();
         _items.Clear();
         ++_structureRevision;
-        _selectedItem = null; _selectedItems = []; _selectionAnchor = null; _focusedItem = null;
+        _selectedItems = []; _selectionAnchor = null; _focusedItem = null;
         if (oldSelection.Length != 0) ++_selectionEpoch;
         ClearRevealRequest();
         long mutationRevision = _revision, mutationAttachment = AttachmentVersion;
@@ -696,14 +695,13 @@ public partial class ListBox : UiElement
     /// <remarks>The request is applied when current layout is available. It has no effect when there is no selected item.</remarks>
     public void RevealSelectedItem()
     {
-        VerifyListThread();
+        VerifyOwnerThread();
         if (_selectedItem is null) return;
         SetRevealRequest(_selectedItem);
         ++_revision;
         NotifyChanged(UiChangeKind.Layout);
     }
 
-    internal void VerifyListThread() => VerifyOwnerThread();
     internal bool Owns(ListItem item) => ReferenceEquals(item.RawListBox, this) && _rows.ContainsKey(item) && _items.Contains(item, ReferenceEqualityComparer.Instance);
     internal bool TryGetCurrentRow(ListItem item, out Button row)
     {
@@ -717,7 +715,7 @@ public partial class ListBox : UiElement
     }
     internal override void RecordLogicalFocus(Control control)
     {
-        VerifyListThread();
+        VerifyOwnerThread();
         if (control is not Button button || !TryGetItem(button, out ListItem? item)) return;
         _hasLogicalFocus = true;
         _logicalFocusedItem = item;
@@ -725,7 +723,7 @@ public partial class ListBox : UiElement
     }
     internal override void ClearLogicalFocus()
     {
-        VerifyListThread();
+        VerifyOwnerThread();
         _hasLogicalFocus = false;
         _logicalFocusedItem = null;
         _logicalFocusedControl = null;
@@ -744,7 +742,7 @@ public partial class ListBox : UiElement
     }
     internal bool SelectAccessibilityItem(ListItem item)
     {
-        VerifyListThread();
+        VerifyOwnerThread();
         if (!Owns(item)) return false;
         if (_selectionMode == ListBoxSelectionMode.Extended) SetSelectedItems([item]);
         else SelectedItem = item;
@@ -752,14 +750,14 @@ public partial class ListBox : UiElement
     }
     internal bool AddAccessibilityItem(ListItem item)
     {
-        VerifyListThread();
+        VerifyOwnerThread();
         if (_selectionMode != ListBoxSelectionMode.Extended || !Owns(item)) return false;
         if (!_selectedItems.Contains(item, ReferenceEqualityComparer.Instance)) SetSelectedItems(_selectedItems.Append(item));
         return _selectedItems.Contains(item, ReferenceEqualityComparer.Instance);
     }
     internal bool RemoveAccessibilityItem(ListItem item)
     {
-        VerifyListThread();
+        VerifyOwnerThread();
         if (!Owns(item)) return false;
         if (_selectedItems.Contains(item, ReferenceEqualityComparer.Instance))
             SetSelectedItems(_selectedItems.Where(candidate => !ReferenceEquals(candidate, item)));
@@ -767,7 +765,7 @@ public partial class ListBox : UiElement
     }
     internal bool TryGetAccessibilityRow(ListItem item, out Button row)
     {
-        VerifyListThread();
+        VerifyOwnerThread();
         if (Owns(item) && _rows.TryGetValue(item, out Button? current) && !current.IsDisposed && !current.IsDetaching)
         { row = current; return true; }
         row = null!;
@@ -1320,7 +1318,7 @@ public partial class ListBox : UiElement
     { _pendingPointerSelectionToken = 0; _pendingPointerItem = null; _pendingPointerRow = null; _pendingPointerShift = _pendingPointerControl = false; }
     internal void FocusAndSelect(ListItem item, bool shift, bool control, bool controlShift = false)
     {
-        VerifyListThread();
+        VerifyOwnerThread();
         if (!Owns(item)) return;
         _focusedItem = item;
         SetRevealRequest(item);
@@ -1359,7 +1357,7 @@ public partial class ListBox : UiElement
         ? _rows[_selectedItem] : _items.Count != 0 ? _rows[_items[0]] : _emptyRow;
     internal bool Navigate(EditorKey key, bool shift = false, bool control = false)
     {
-        VerifyListThread();
+        VerifyOwnerThread();
         if (_items.Count == 0) return false;
         ListItem current = LogicalFocusedItem() ?? _focusedItem ?? _selectedItem ?? _items[0];
         int index = _items.FindIndex(item => ReferenceEquals(item, current));
@@ -1385,13 +1383,13 @@ public partial class ListBox : UiElement
     }
     internal void SelectAllEligible()
     {
-        VerifyListThread();
+        VerifyOwnerThread();
         if (_selectionMode != ListBoxSelectionMode.Extended || CaptureTypeAheadEligibility() is not { } eligibility) return;
         CommitSelection(eligibility.EligibleItems, requestFocus: false);
     }
     internal void ToggleFocusedSelection()
     {
-        VerifyListThread();
+        VerifyOwnerThread();
         if (_selectionMode != ListBoxSelectionMode.Extended) return;
         ListItem? focused = LogicalFocusedItem() ?? _focusedItem ?? _selectedItem;
         if (focused is null || !Owns(focused)) return;
@@ -1407,7 +1405,7 @@ public partial class ListBox : UiElement
 
     internal void PageNavigate(bool forward, BlockLayoutResult? layout, bool shift = false, bool control = false)
     {
-        VerifyListThread();
+        VerifyOwnerThread();
         ResetTypeAhead();
 
         if (layout is null || CaptureTypeAheadEligibility() is not { } eligibility ||
@@ -1484,7 +1482,7 @@ public partial class ListBox : UiElement
 
     internal void TypeAhead(string text)
     {
-        VerifyListThread();
+        VerifyOwnerThread();
         if (!TypeAheadText.IsValidInput(text)) { ResetTypeAhead(); return; }
         if (CaptureTypeAheadEligibility() is not { } eligibility) { ResetTypeAhead(); return; }
 
@@ -1571,10 +1569,32 @@ public partial class ListBox : UiElement
         ListItem? anchorAfterChange = null, bool setAnchor = false)
     {
         ListItem[] next = nextItems.ToArray();
+        HashSet<ListItem> remaining = new(ReferenceEqualityComparer.Instance);
+        foreach (ListItem? item in next)
+        {
+            if (item is null || !remaining.Add(item) || !ReferenceEquals(item.RawListBox, this) ||
+                !_rows.TryGetValue(item, out Button? row) || row.IsDisposed || row.IsDetaching ||
+                !ReferenceEquals(row.CollectionOwner, this) || !HasListAncestor(row))
+                throw new ArgumentException("Every selected item must be a unique item owned by this list.", nameof(nextItems));
+        }
         if (_selectionMode == ListBoxSelectionMode.Single && next.Length > 1) throw new ArgumentException("Single selection permits at most one item.", nameof(nextItems));
-        if (next.Any(item => !Owns(item)) || next.Distinct(ReferenceEqualityComparer.Instance).Count() != next.Length)
-            throw new ArgumentException("Every selected item must be a unique item owned by this list.", nameof(nextItems));
-        Array.Sort(next, (left, right) => _items.IndexOf(left).CompareTo(_items.IndexOf(right)));
+        next = OrderSelection(next, remaining, nameof(nextItems));
+        CommitPreparedSelection(next, requestFocus, focusTarget, anchorAfterChange, setAnchor);
+    }
+
+    private ListItem[] OrderSelection(ListItem[] items, HashSet<ListItem> remaining, string parameterName)
+    {
+        if (items.Length <= 1) return items;
+        List<ListItem> ordered = new(items.Length);
+        foreach (ListItem item in _items)
+            if (remaining.Remove(item)) ordered.Add(item);
+        if (remaining.Count != 0) throw new ArgumentException("Every selected item must belong to this list.", parameterName);
+        return ordered.ToArray();
+    }
+
+    private void CommitPreparedSelection(ListItem[] next, bool requestFocus, ListItem? focusTarget = null,
+        ListItem? anchorAfterChange = null, bool setAnchor = false)
+    {
         ListItem[] previous = _selectedItems;
         bool equal = previous.Length == next.Length && previous.SequenceEqual(next, ReferenceEqualityComparer.Instance);
         if (equal) return;
@@ -1584,7 +1604,6 @@ public partial class ListBox : UiElement
         ListBoxSelectionChangedEventArgs args = new(previous, next);
         _selectedItems = next;
         ++_selectionEpoch;
-        _selectedItem = next.FirstOrDefault();
         ListItem? revealTarget = focusTarget is not null && Owns(focusTarget) ? focusTarget : _selectedItem;
         ++_revision;
         SetRevealRequest(revealTarget);
@@ -1609,7 +1628,7 @@ public partial class ListBox : UiElement
 
     internal void ReserveCollectionBinding(object binding)
     {
-        VerifyListThread();
+        VerifyOwnerThread();
         ArgumentNullException.ThrowIfNull(binding);
         if (_collectionBinding is not null) throw new InvalidOperationException("This ListBox already has a live collection binding.");
         if (_items.Count != 0 || _rows.Count != 0 || _selectedItems.Length != 0)
@@ -1619,7 +1638,7 @@ public partial class ListBox : UiElement
 
     internal void ReleaseCollectionBinding(object binding)
     {
-        VerifyListThread();
+        VerifyOwnerThread();
         if (ReferenceEquals(_collectionBinding, binding)) _collectionBinding = null;
     }
 
@@ -1627,7 +1646,7 @@ public partial class ListBox : UiElement
 
     internal void ApplyBoundItems(object binding, IReadOnlyList<ListItem> nextItems)
     {
-        VerifyListThread();
+        VerifyOwnerThread();
         if (!IsCollectionBindingCurrent(binding)) return;
         _ = ApplyItemsSnapshot(nextItems, () => IsCollectionBindingCurrent(binding), afterLogicalCommit: null);
     }
@@ -1639,7 +1658,7 @@ public partial class ListBox : UiElement
         ArgumentNullException.ThrowIfNull(isCurrent);
         ArgumentNullException.ThrowIfNull(rowDecorations);
         ArgumentNullException.ThrowIfNull(afterLogicalCommit);
-        VerifyListThread();
+        VerifyOwnerThread();
         VerifyNotCollectionBound();
         if (nextItems.Any(item => item is null || item.RawListBox is not null))
             throw new InvalidOperationException("An unbound ListBox snapshot requires fresh items.");
@@ -1728,7 +1747,6 @@ public partial class ListBox : UiElement
         foreach (var pair in nextRows) _rows.Add(pair.Key, pair.Value);
         _items.Clear(); _items.AddRange(nextItems);
         _selectedItems = nextSelection;
-        _selectedItem = nextSelection.FirstOrDefault();
         _selectionAnchor = anchor is not null && nextSet.Contains(anchor) ? anchor : nextSelection.FirstOrDefault();
         _focusedItem = focusedRemoved ? focusFallback : focused;
         if (_focusedItem is not null && !nextSet.Contains(_focusedItem)) _focusedItem = _selectedItem ?? _items.FirstOrDefault();
@@ -2249,7 +2267,7 @@ public partial class ListBox : UiElement
         foreach (ListItem item in _items) item.RawListBox = null;
         foreach (Button row in _rows.Values.ToArray())
             if (!row.IsDisposed && !row.OwnerThreadId.HasValue && row.Parent is null) row.Dispose();
-        _rows.Clear(); _items.Clear(); _selectedItem = null; _selectedItems = []; _selectionAnchor = null; _focusedItem = null;
+        _rows.Clear(); _items.Clear(); _selectedItems = []; _selectionAnchor = null; _focusedItem = null;
         _compiledSeedItems = null; _compiledSeedRows = null;
         if (!_emptyRow.IsDisposed && !_emptyRow.OwnerThreadId.HasValue && _emptyRow.Parent is null) _emptyRow.Dispose();
         base.ReleaseOwnedResources();

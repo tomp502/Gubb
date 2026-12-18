@@ -33,7 +33,6 @@ public class LinkLabel : Control
 
     private readonly UiText _text;
     private EventHandler? _click;
-    private bool _compiledFactoryEligibilityChanged;
 
     /// <summary>Creates a link-style action with the specified text.</summary>
     /// <param name="text">Single-line text with well-formed UTF-16 and no control characters.</param>
@@ -101,9 +100,8 @@ public class LinkLabel : Control
 
     internal UiText? OriginalTextChildForCompiledLoading() =>
         !IsDisposed && OwnerThreadId is null && Parent is null && Id is null && Classes.Count == 1 && HasClass("gubb-link") && Tag == "linklabel" &&
-        IsEnabled && IsTabStop && !ForceDrawWhenOffscreen && !IsPressed && !_compiledFactoryEligibilityChanged &&
-        HasPristineInputPressState &&
-        !IsHovered && !IsActive && !IsFocused && _click is null &&
+        IsEnabled && IsTabStop && !ForceDrawWhenOffscreen && !IsPressed && HasPristineInputPressState &&
+        !IsHovered && !IsActive && !IsFocused &&
         HasOriginalTextChildStructureForCompiledLoading() && _text.Text.Length == 0
             ? _text : null;
 
@@ -169,14 +167,12 @@ public class LinkLabel : Control
 
     internal override void OnEnabledChanged(bool previous, bool current)
     {
-        if (!current) _compiledFactoryEligibilityChanged = true;
         EndCurrentInputPress();
         SetInputPressAppearance(false);
     }
 
     internal override void OnDetaching()
     {
-        _compiledFactoryEligibilityChanged = true;
         EndCurrentInputPress();
         SetInputPressAppearance(false);
     }

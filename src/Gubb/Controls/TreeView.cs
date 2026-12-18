@@ -102,7 +102,7 @@ public partial class TreeView : UiElement
     private ControlCoordinator? _inputCoordinator;
     private long _inputCoordinatorAttachment;
     internal void SetActivationHandler(Action<TreeView, TreeNode?>? callback)
-    { VerifyTreeThread(); _activationRequested = callback; }
+    { VerifyOwnerThread(); _activationRequested = callback; }
 
     /// <summary>Creates an empty tree with tab navigation enabled and check boxes hidden.</summary>
     public TreeView()
@@ -184,17 +184,17 @@ public partial class TreeView : UiElement
     /// <summary>Gets or sets whether the tree participates in keyboard tab navigation.</summary>
     public bool IsTabStop
     {
-        get { VerifyTreeThread(); return _isTabStop; }
-        set { VerifyTreeThread(); if (_isTabStop == value) return; ++_revision; _isTabStop = value; UpdateTabCandidate(); }
+        get { VerifyOwnerThread(); return _isTabStop; }
+        set { VerifyOwnerThread(); if (_isTabStop == value) return; ++_revision; _isTabStop = value; UpdateTabCandidate(); }
     }
     /// <summary>Gets or sets whether rows display check boxes.</summary>
     /// <remarks>Hiding the check boxes retains each node's <see cref="TreeNode.IsChecked"/> value.</remarks>
     public bool CheckBoxes
     {
-        get { VerifyTreeThread(); return _checkBoxes; }
+        get { VerifyOwnerThread(); return _checkBoxes; }
         set
         {
-            VerifyTreeThread();
+            VerifyOwnerThread();
             if (_checkBoxes == value) return;
             _checkBoxes = value;
             ++_revision;
@@ -203,7 +203,7 @@ public partial class TreeView : UiElement
         }
     }
     /// <summary>Gets the local style of the internal scrolling viewport.</summary>
-    public LocalStyle ViewportStyle { get { VerifyTreeThread(); return _viewport.LocalStyle; } }
+    public LocalStyle ViewportStyle { get { VerifyOwnerThread(); return _viewport.LocalStyle; } }
 
     internal bool OwnsViewport(ScrollViewport viewport) => ReferenceEquals(_viewport, viewport) &&
         ReferenceEquals(viewport.Parent, this) && InternalChildren.Count == 1 &&
@@ -238,20 +238,20 @@ public partial class TreeView : UiElement
     /// <remarks>Its arguments retain the previous and new node references for that change. No event is raised when the selected node is unchanged.</remarks>
     public event EventHandler<TreeViewSelectionChangedEventArgs>? SelectionChanged
     {
-        add { VerifyTreeThread(); _selectionChanged += value; }
-        remove { VerifyTreeThread(); _selectionChanged -= value; }
+        add { VerifyOwnerThread(); _selectionChanged += value; }
+        remove { VerifyOwnerThread(); _selectionChanged -= value; }
     }
     /// <summary>Raised synchronously after a node's expanded state changes.</summary>
     public event EventHandler<TreeViewExpansionChangedEventArgs>? ExpansionChanged
     {
-        add { VerifyTreeThread(); _expansionChanged += value; }
-        remove { VerifyTreeThread(); _expansionChanged -= value; }
+        add { VerifyOwnerThread(); _expansionChanged += value; }
+        remove { VerifyOwnerThread(); _expansionChanged -= value; }
     }
     /// <summary>Raised synchronously after an owned node's check state changes.</summary>
     public event EventHandler<TreeViewNodeCheckedChangedEventArgs>? NodeCheckedChanged
     {
-        add { VerifyTreeThread(); _nodeCheckedChanged += value; }
-        remove { VerifyTreeThread(); _nodeCheckedChanged -= value; }
+        add { VerifyOwnerThread(); _nodeCheckedChanged += value; }
+        remove { VerifyOwnerThread(); _nodeCheckedChanged -= value; }
     }
 
     /// <summary>Raises <see cref="SelectionChanged"/>.</summary>
@@ -456,8 +456,7 @@ public partial class TreeView : UiElement
         NotifyChanged(UiChangeKind.Layout);
     }
 
-    internal void VerifyTreeThread() => VerifyOwnerThread();
-    internal ScrollViewport ScrollViewport { get { VerifyTreeThread(); return _viewport; } }
+    internal ScrollViewport ScrollViewport { get { VerifyOwnerThread(); return _viewport; } }
     internal bool Owns(TreeNode node) => ReferenceEquals(node.RawTreeView, this) && IsDescendant(node);
     internal bool IsFocusIntentTargetValid(TreeNode? node)
     {
@@ -612,6 +611,23 @@ public partial class TreeView : UiElement
         bool shift, bool control, bool alt, bool super, bool shortcut)
     {
         if (focusedPart is not Button button || !TryGetOwnedButton(button, out _, out _)) return false;
+        if (key == EditorKey.Enter)
+        {
+            if (!root.IsCollectionNavigationEntryAvailableForOwner(button) || shift || control || alt || super ||
+                CaptureKeyboardState(button) is not { } activation ||
+                !SupportsActivation(activation)) return false;
+            ControlCoordinator.FocusedKeyStamp focusStamp = root.CaptureFocusedKeyStampForOwner(button, captureDisable: true);
+            root.EnsureCurrentForOwner();
+            if (!root.IsFocusedKeyStampCurrentForOwner(focusStamp, requireFocusTarget: true) ||
+                !IsCurrentKeyboardState(activation) || !root.IsInputFocusOwnerEligible(this) ||
+                !SupportsActivation(activation)) return true;
+            if (!repeat)
+            {
+                if (!root.TryAdvanceInputRevision()) return true;
+                RequestActivation(activation);
+            }
+            return true;
+        }
         if ((key is EditorKey.Up or EditorKey.Down or EditorKey.Home or EditorKey.End or EditorKey.Left or EditorKey.Right) &&
             !root.IsCollectionNavigationEntryAvailableForOwner(button)) return false;
         if (key is not (EditorKey.Up or EditorKey.Down or EditorKey.Home or EditorKey.End or EditorKey.Left or EditorKey.Right) ||
@@ -633,17 +649,6 @@ public partial class TreeView : UiElement
         if (!IsCurrentKeyboardState(state) || !root.IsInputFocusOwnerEligible(this) ||
             !root.TryReserveCollectionPageNavigationForOwner(stamp, this, button, out BlockLayoutResult? layout)) return true;
         PageNavigate(state, forward, layout);
-        return true;
-    }
-    internal override bool HandleCollectionActivationKey(Control focused, bool repeat, bool noModifiers,
-        Func<bool> rootContinuation, Action reserveInputRevision)
-    {
-        if (!noModifiers || focused is not Button button || CaptureKeyboardState(button) is not { } state ||
-            !SupportsActivation(state)) return false;
-        if (!rootContinuation() || !SupportsActivation(state)) return true;
-        if (repeat) return true;
-        reserveInputRevision();
-        RequestActivation(state);
         return true;
     }
     internal readonly record struct KeyboardState(TreeView Owner, Button Button, TreeNode? Node, bool Disclosure,
@@ -1008,7 +1013,7 @@ public partial class TreeView : UiElement
     }
     internal override void RecordLogicalFocus(Control control)
     {
-        VerifyTreeThread();
+        VerifyOwnerThread();
         if (control is not Button button || !TryGetNode(button, out TreeNode? node, out _)) return;
         _hasLogicalFocus = true;
         _logicalFocusedNode = node;
@@ -1016,7 +1021,7 @@ public partial class TreeView : UiElement
     }
     internal override void ClearLogicalFocus()
     {
-        VerifyTreeThread();
+        VerifyOwnerThread();
         _hasLogicalFocus = false;
         _logicalFocusedNode = null;
         _logicalFocusedControl = null;
@@ -1412,7 +1417,6 @@ public partial class TreeView : UiElement
 
     private void SelectAndExpand(TreeNode? next)
     {
-        if (next is not null && !Owns(next)) throw new ArgumentException("The selected node must belong to this tree.", nameof(next));
         long attachmentVersion = AttachmentVersion;
         TreeNode? previous = _selectedNode;
         var ancestors = new Stack<TreeNode>();
@@ -1420,7 +1424,6 @@ public partial class TreeView : UiElement
             for (TreeNode? parent = next.RawParent; parent is not null; parent = parent.RawParent)
                 if (!parent.RawExpanded) ancestors.Push(parent);
         TreeNode[] changed = ancestors.ToArray();
-        if (ReferenceEquals(previous, next) && changed.Length == 0) return;
         if (next is null) CancelFocusIntent();
         ++_revision;
         foreach (TreeNode ancestor in changed)
@@ -1438,7 +1441,7 @@ public partial class TreeView : UiElement
             RaiseExpansion(ancestor, true);
             if (IsDisposed) return;
         }
-        if (!ReferenceEquals(previous, next) && IsCurrentSelectionNotification(next, attachmentVersion, selectionRevision))
+        if (IsCurrentSelectionNotification(next, attachmentVersion, selectionRevision))
             RaiseSelection(previous, next);
     }
 

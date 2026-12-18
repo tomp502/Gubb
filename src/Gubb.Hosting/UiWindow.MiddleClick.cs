@@ -7,10 +7,9 @@ public sealed partial class UiWindow
 {
     private const double MiddleClickGestureTolerance = 8;
     private MiddleClickGesture? _middleClickGesture;
-    private long _middleClickGeneration;
 
     private sealed class MiddleClickGesture(UiElement element, Control hitControl, long elementAttachment,
-        long hitAttachment, ControlCoordinator.DisableRevisionStamp disableStamp, double x, double y, long generation)
+        long hitAttachment, ControlCoordinator.DisableRevisionStamp disableStamp, double x, double y)
     {
         internal UiElement Element { get; } = element;
         internal Control HitControl { get; } = hitControl;
@@ -19,7 +18,6 @@ public sealed partial class UiWindow
         internal ControlCoordinator.DisableRevisionStamp DisableStamp { get; } = disableStamp;
         internal double X { get; } = x;
         internal double Y { get; } = y;
-        internal long Generation { get; } = generation;
         internal bool Dispatching { get; set; }
     }
 
@@ -30,7 +28,7 @@ public sealed partial class UiWindow
             if (_state != UiWindowState.Open || _context.IsRetained || _interactionsStopped || _geometry is null ||
                 _coordinator is not { HasInputOwner: false } || IsOwnerModalInputBlocked || IsPromptInputBlocked || IsMenuInputBlocked ||
                 IsDropDownInputBlocked || IsDatePickerInputBlocked || _menuKeyDebt is not null || IsMenuBarModeActive ||
-                _pendingMenuBarOpen is not null || _menuSession?.HasConsumedReleases == true ||
+                _pendingMenuBarSnapshot is not null || _menuSession?.HasConsumedReleases == true ||
                 _menuBarSession?.HasConsumedReleases == true || _dropDownSession?.HasConsumedReleases == true) return true;
             UiNativeInputFacts facts = _native?.ReadInputFacts() ?? default;
             return !facts.HostAlive || !facts.Active || !facts.KeyboardFocused || facts.NativeGestureActive || facts.NativeInputBlocked;
@@ -50,8 +48,7 @@ public sealed partial class UiWindow
             !coordinator.TryGetMiddleClickTarget(x, y, out UiElement? element, out Control? hitControl,
                 out long elementAttachment, out long hitAttachment, out ControlCoordinator.DisableRevisionStamp disableStamp) ||
             element is null || hitControl is null) return;
-        _middleClickGesture = new(element, hitControl, elementAttachment, hitAttachment, disableStamp, x, y,
-            unchecked(++_middleClickGeneration));
+        _middleClickGesture = new(element, hitControl, elementAttachment, hitAttachment, disableStamp, x, y);
     }
 
     internal void MiddleClickPointerMoved(double x, double y)
@@ -81,17 +78,13 @@ public sealed partial class UiWindow
             return;
         }
 
-        var args = new UiMiddleClickEventArgs(gesture.Element, gesture.X, gesture.Y)
-        {
-            GestureGeneration = gesture.Generation,
-            ElementAttachmentVersion = gesture.ElementAttachment
-        };
+        var args = new UiMiddleClickEventArgs(gesture.Element, gesture.X, gesture.Y);
         gesture.Dispatching = true;
         try
         {
             bool invoked = Invoke(_middleClick, args);
             if (invoked && !args.Handled && ReferenceEquals(gesture.HitControl, args.Element) &&
-                IsCurrentMiddleClickGesture(args, args.Element))
+                ReferenceEquals(_middleClickGesture, gesture) && IsMiddleClickGestureTargetCurrent(gesture))
                 TryBeginMiddleClickTextAutoScroll(gesture.HitControl, args.X, args.Y);
         }
         finally
@@ -100,15 +93,9 @@ public sealed partial class UiWindow
         }
     }
 
-    internal bool IsCurrentMiddleClickGesture(UiMiddleClickEventArgs args, UiElement expectedElement)
+    private bool IsMiddleClickGestureTargetCurrent(MiddleClickGesture gesture)
     {
-        VerifyOwnerThread();
-        ArgumentNullException.ThrowIfNull(args);
-        ArgumentNullException.ThrowIfNull(expectedElement);
-        return !IsMiddleClickInputBlocked && _middleClickGesture is { } gesture &&
-            gesture.Generation == args.GestureGeneration && ReferenceEquals(gesture.Element, expectedElement) &&
-            ReferenceEquals(args.Element, expectedElement) && gesture.ElementAttachment == args.ElementAttachmentVersion &&
-            expectedElement.AttachmentVersion == args.ElementAttachmentVersion &&
+        return !IsMiddleClickInputBlocked &&
             _coordinator is { } coordinator && coordinator.IsMiddleClickTargetCurrent(gesture.Element,
                 gesture.ElementAttachment, gesture.HitControl, gesture.HitAttachment, gesture.DisableStamp, gesture.X, gesture.Y);
     }

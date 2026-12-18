@@ -52,7 +52,7 @@ public sealed class ListItem
     internal ListBox? RawListBox { get => _listBox; set => _listBox = value; }
     internal string RawText { get => _text; set => _text = value; }
     internal bool RawIsChecked => _isChecked;
-    internal void VerifyOwner() => _listBox?.VerifyListThread();
+    internal void VerifyOwner() => _listBox?.VerifyOwnerThread();
 
     private static string ValidateText(string text)
     {

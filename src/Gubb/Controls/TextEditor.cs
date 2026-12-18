@@ -160,21 +160,21 @@ public class TextEditor : Control
 
     internal IReadOnlyList<(int Start, int Length)> RichTextBoldRuns
     {
-        get { VerifyUsable(); return _richBoldRuns; }
+        get { VerifyOwnerThread(); return _richBoldRuns; }
     }
     internal IReadOnlyList<(int Start, int Length)>? StyledBoldRunsForLayout =>
         IsRichTextMode && _richBoldRuns.Count != 0 ? _richBoldRuns : null;
 
     internal RichTextDocumentSnapshot CaptureRichTextDocument()
     {
-        VerifyUsable();
+        VerifyOwnerThread();
         EnsureRichTextMode();
         return RichTextDocumentSnapshot.FromImmutableRuns(_text, _richBoldRuns);
     }
 
     internal void LoadRichTextDocument(RichTextDocumentSnapshot snapshot)
     {
-        VerifyUsable();
+        VerifyOwnerThread();
         EnsureRichTextMode();
         ArgumentNullException.ThrowIfNull(snapshot);
         ValidateText(snapshot.Text, nameof(snapshot));
@@ -213,7 +213,7 @@ public class TextEditor : Control
 
     internal void ToggleRichTextBold()
     {
-        VerifyUsable();
+        VerifyOwnerThread();
         EnsureRichTextMode();
         if (_isReadOnly) return;
         RichTextEditorState before = CaptureRichTextState();
@@ -255,10 +255,10 @@ public class TextEditor : Control
     /// <remarks>This setting does not block programmatic assignments to <see cref="Text"/>, <see cref="ResetDocument(string)"/> or <see cref="ReplaceSelection(string)"/>.</remarks>
     public bool IsReadOnly
     {
-        get { VerifyUsable(); return _isReadOnly; }
+        get { VerifyOwnerThread(); return _isReadOnly; }
         set
         {
-            VerifyUsable();
+            VerifyOwnerThread();
             if (_isReadOnly == value) return;
             _isReadOnly = value;
             unchecked { _inputRevision++; }
@@ -272,10 +272,10 @@ public class TextEditor : Control
     /// <exception cref="ArgumentOutOfRangeException">The value is less than zero.</exception>
     public int? MaxLength
     {
-        get { VerifyUsable(); return _maxLength; }
+        get { VerifyOwnerThread(); return _maxLength; }
         set
         {
-            VerifyUsable();
+            VerifyOwnerThread();
             if (value < 0) throw new ArgumentOutOfRangeException(nameof(value));
             if (_maxLength == value) return;
             _maxLength = value;
@@ -289,10 +289,10 @@ public class TextEditor : Control
     /// <remarks>Enabling wrapping resets horizontal scroll to zero and invalidates prepared text geometry.</remarks>
     public bool WordWrap
     {
-        get { VerifyUsable(); return _wordWrap; }
+        get { VerifyOwnerThread(); return _wordWrap; }
         set
         {
-            VerifyUsable();
+            VerifyOwnerThread();
             if (_wordWrap == value) return;
             _wordWrap = value;
             unchecked { _scrollBarLayoutRevision++; }
@@ -313,7 +313,7 @@ public class TextEditor : Control
     /// <exception cref="ArgumentException">The text contains a value that the editor does not accept.</exception>
     public string Text
     {
-        get { VerifyUsable(); return _text; }
+        get { VerifyOwnerThread(); return _text; }
         set => SetDocumentText(value, nameof(value), resetIfUnchanged: false);
     }
 
@@ -326,16 +326,16 @@ public class TextEditor : Control
     public void ResetDocument(string text) => SetDocumentText(text, nameof(text), resetIfUnchanged: true);
 
     /// <summary>Gets the lower UTF-16 offset of the current selection.</summary>
-    public int SelectionStart { get { VerifyUsable(); return Math.Min(_anchor, _caret); } }
+    public int SelectionStart { get { VerifyOwnerThread(); return Math.Min(_anchor, _caret); } }
 
     /// <summary>Gets the number of UTF-16 code units in the current selection.</summary>
-    public int SelectionLength { get { VerifyUsable(); return Math.Abs(_caret - _anchor); } }
+    public int SelectionLength { get { VerifyOwnerThread(); return Math.Abs(_caret - _anchor); } }
 
     /// <summary>Gets the grapheme-aligned UTF-16 anchor of the current selection.</summary>
-    public int SelectionAnchor { get { VerifyUsable(); return _anchor; } }
+    public int SelectionAnchor { get { VerifyOwnerThread(); return _anchor; } }
 
     /// <summary>Gets the grapheme-aligned UTF-16 active caret of the current selection.</summary>
-    public int CaretIndex { get { VerifyUsable(); return _caret; } }
+    public int CaretIndex { get { VerifyOwnerThread(); return _caret; } }
 
     /// <summary>Selects a range whose endpoints are text-element boundaries.</summary>
     /// <param name="start">The UTF-16 offset of the selection's lower endpoint.</param>
@@ -344,7 +344,7 @@ public class TextEditor : Control
     /// <exception cref="ArgumentException">Either endpoint is not a text-element boundary.</exception>
     public void Select(int start, int length)
     {
-        VerifyUsable();
+        VerifyOwnerThread();
         if (start < 0 || length < 0 || start > _text.Length || length > _text.Length - start)
             throw new ArgumentOutOfRangeException(start < 0 || start > _text.Length ? nameof(start) : nameof(length));
         int end = start + length;
@@ -374,7 +374,7 @@ public class TextEditor : Control
     /// <exception cref="ArgumentException">The replacement contains malformed UTF-16.</exception>
     public void ReplaceSelection(string text)
     {
-        VerifyUsable();
+        VerifyOwnerThread();
         ValidateText(text, nameof(text));
         int start = Math.Min(_anchor, _caret), end = Math.Max(_anchor, _caret);
         ReplaceRange(start, end, text, EditKind.Atomic, enforceMaxLength: false, textAlreadyValidated: true);
@@ -384,10 +384,10 @@ public class TextEditor : Control
     /// <remarks>A definition that cannot be applied leaves the text usable without that highlighting and reports the reason through <see cref="HighlightingDiagnostic"/>.</remarks>
     public TextEditorHighlighting? Highlighting
     {
-        get { VerifyUsable(); return _highlighting; }
+        get { VerifyOwnerThread(); return _highlighting; }
         set
         {
-            VerifyUsable();
+            VerifyOwnerThread();
             if (ReferenceEquals(_highlighting, value) && _highlightingDiagnostic is null) return;
             if (value?.FollowsTheme == true)
                 _themePalette = FindThemePalette() ?? value.InitialPalette;
@@ -415,7 +415,7 @@ public class TextEditor : Control
     /// <summary>Gets the current highlighting fallback diagnostic, if the definition could not be applied.</summary>
     public string? HighlightingDiagnostic
     {
-        get { VerifyUsable(); return _highlightingDiagnostic; }
+        get { VerifyOwnerThread(); return _highlightingDiagnostic; }
     }
 
     /// <summary>Raised after the document text changes.</summary>
@@ -545,10 +545,10 @@ public class TextEditor : Control
     /// <remarks>The default is <see langword="false"/>. When enabled, the gutter remains reserved for short documents so wrapping does not change when content starts to overflow.</remarks>
     public bool ShowVerticalScrollBar
     {
-        get { VerifyUsable(); return _showVerticalScrollBar; }
+        get { VerifyOwnerThread(); return _showVerticalScrollBar; }
         set
         {
-            VerifyUsable();
+            VerifyOwnerThread();
             if (_showVerticalScrollBar == value) return;
             _showVerticalScrollBar = value;
             unchecked { _scrollBarLayoutRevision++; }
@@ -567,10 +567,10 @@ public class TextEditor : Control
     /// <remarks>The default is <see langword="false"/>. When enabled, the gutter remains reserved while unwrapped; Word Wrap hides the bar and returns that space to the text viewport.</remarks>
     public bool ShowHorizontalScrollBar
     {
-        get { VerifyUsable(); return _showHorizontalScrollBar; }
+        get { VerifyOwnerThread(); return _showHorizontalScrollBar; }
         set
         {
-            VerifyUsable();
+            VerifyOwnerThread();
             if (_showHorizontalScrollBar == value) return;
             bool gutterWasEnabled = HorizontalScrollBarGutterEnabled;
             _showHorizontalScrollBar = value;
@@ -617,12 +617,12 @@ public class TextEditor : Control
         return false;
     }
 
-    internal bool HasScrollBars { get { VerifyUsable(); return _showVerticalScrollBar || _showHorizontalScrollBar; } }
+    internal bool HasScrollBars { get { VerifyOwnerThread(); return _showVerticalScrollBar || _showHorizontalScrollBar; } }
 
     internal bool TryGetScrollBarGeometry(ScrollBarOrientation orientation, LogicalBounds bounds, LogicalBounds clip,
         out ScrollBarGeometry geometry)
     {
-        VerifyUsable();
+        VerifyOwnerThread();
         geometry = default;
         if (orientation == ScrollBarOrientation.Vertical && !_showVerticalScrollBar ||
             orientation == ScrollBarOrientation.Horizontal && !HorizontalScrollBarGutterEnabled) return false;
@@ -1022,7 +1022,7 @@ public class TextEditor : Control
         long focusRevision, bool keyboardFocused, long interactionGeneration, bool hasHostViewport,
         LogicalBounds hostViewport, out long identity, out bool dragging, out double pageOffset)
     {
-        VerifyUsable();
+        VerifyOwnerThread();
         identity = 0;
         dragging = false;
         pageOffset = 0;
@@ -1059,7 +1059,7 @@ public class TextEditor : Control
     internal bool TryGetScrollBarGesture(long identity, out ScrollBarGeometry geometry,
         out bool dragging, out double grabOffset)
     {
-        VerifyUsable();
+        VerifyOwnerThread();
         if (_scrollBarGesture is { } gesture && gesture.Identity == identity)
         {
             geometry = gesture.Geometry;
@@ -1075,7 +1075,7 @@ public class TextEditor : Control
 
     internal bool TryGetScrollBarCapture(long identity, out ScrollBarCapture capture)
     {
-        VerifyUsable();
+        VerifyOwnerThread();
         if (_scrollBarGesture is { } gesture && gesture.Identity == identity)
         { capture = gesture.Capture; return true; }
         capture = default;
@@ -1084,7 +1084,7 @@ public class TextEditor : Control
 
     internal bool IsCurrentScrollBarGesture(long identity, ScrollBarGeometry geometry)
     {
-        VerifyUsable();
+        VerifyOwnerThread();
         return _scrollBarGesture is { } gesture && gesture.Identity == identity && gesture.Geometry == geometry &&
             IsScrollBarGeometryCurrent(geometry) && geometry.Range > 0 &&
             geometry.TrackLength > ThumbLength(geometry, GetScrollBarOffset(geometry.Orientation));
@@ -1092,7 +1092,7 @@ public class TextEditor : Control
 
     internal bool ApplyScrollBarGestureOffset(long identity, double offset)
     {
-        VerifyUsable();
+        VerifyOwnerThread();
         if (_scrollBarGesture is not { } gesture || gesture.Identity != identity) return false;
         double before = GetScrollBarOffset(gesture.Geometry.Orientation);
         if (offset == before) return false;
@@ -1102,7 +1102,7 @@ public class TextEditor : Control
 
     internal bool UpdateScrollBarGesture(long identity, double x, double y)
     {
-        VerifyUsable();
+        VerifyOwnerThread();
         if (_scrollBarGesture is not { } gesture || gesture.Identity != identity || !gesture.Dragging ||
             !IsScrollBarGeometryCurrent(gesture.Geometry)) return false;
         double pointer = gesture.Geometry.Orientation == ScrollBarOrientation.Vertical ? y : x;
@@ -1113,7 +1113,7 @@ public class TextEditor : Control
     internal bool PrepareScrollBarGestureRelease(long identity, double x, double y,
         out ScrollBarRelease release)
     {
-        VerifyUsable();
+        VerifyOwnerThread();
         release = default;
         if (_scrollBarGesture is not { } gesture || gesture.Identity != identity) return false;
         double pointer = gesture.Geometry.Orientation == ScrollBarOrientation.Vertical ? y : x;
@@ -1135,7 +1135,7 @@ public class TextEditor : Control
     internal bool PublishScrollBarGestureRelease(ScrollBarRelease release,
         ScrollBarGeometry currentGeometry)
     {
-        VerifyUsable();
+        VerifyOwnerThread();
         if (_pendingScrollBarRelease != release || !release.Publish || release.Geometry != currentGeometry ||
             !IsScrollBarGeometryCurrent(currentGeometry) ||
             release.Offset == GetScrollBarOffset(currentGeometry.Orientation)) return false;
@@ -1204,7 +1204,7 @@ public class TextEditor : Control
     }
     internal void ScrollAccessibilityRange(int start, int preferredVisualLine, bool alignBottom)
     {
-        VerifyUsable();
+        VerifyOwnerThread();
         if (_geometry is null || !_geometry.TryLocate(start, out _, out double x, out double y, out double lineHeight, preferredVisualLine)) return;
         double viewportHeight = TextViewportHeight(new LogicalBounds(0, 0, _lastWidth, _lastHeight));
         if (alignBottom) y += lineHeight - viewportHeight;
@@ -1215,7 +1215,7 @@ public class TextEditor : Control
     }
     internal void SelectAccessibilityRange(int start, int length, int preferredVisualLine)
     {
-        VerifyUsable();
+        VerifyOwnerThread();
         if (start < 0 || length < 0 || start > _text.Length || length > _text.Length - start)
             throw new ArgumentOutOfRangeException(start < 0 || start > _text.Length ? nameof(start) : nameof(length));
         int end = start + length;
@@ -1245,7 +1245,7 @@ public class TextEditor : Control
 
     internal void PrepareGeometry(LogicalBounds bounds, TextEditorGeometryPreparer? prepare)
     {
-        VerifyUsable();
+        VerifyOwnerThread();
         if (prepare is null) return;
         double fontSize = FontSize;
         double availableWidth = TextViewportWidth(bounds);
@@ -1272,7 +1272,7 @@ public class TextEditor : Control
     /// <exception cref="ArgumentNullException"><paramref name="input"/> is <see langword="null"/>.</exception>
     protected TextEditorViewport GetViewport(CustomControlPaintInput input)
     {
-        VerifyUsable();
+        VerifyOwnerThread();
         ArgumentNullException.ThrowIfNull(input);
 
         LogicalBounds textBounds = GetTextBounds(input.ContentBounds);
@@ -1315,7 +1315,7 @@ public class TextEditor : Control
 
     internal override ContentMeasurement MeasureContent(ContentMeasurementContext context, double availableWidth)
     {
-        VerifyUsable();
+        VerifyOwnerThread();
         if (context.IsIntrinsicWidthRequest)
             throw new NotSupportedException($"Control '{GetType().Name}' does not provide intrinsic content measurements.");
         TextEditorGeometryPreparer prepare = context.PrepareEditor ?? throw new FlexRowLayoutException(
@@ -1337,7 +1337,7 @@ public class TextEditor : Control
 
     private ControlDrawing CaptureDrawingCore(ControlDrawingCaptureContext context, bool captureScrollBarArtwork)
     {
-        VerifyUsable();
+        VerifyOwnerThread();
         if (context.SeparateBlockDecoration && context.SeparateDecoration is { Radius: > 0 } && context.RoundedEditorContour is null)
             throw new NotSupportedException("Rounded TextEditor drawing requires its captured content contour.");
         RgbColor foreground = TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> color)
@@ -1409,10 +1409,10 @@ public class TextEditor : Control
     /// <remarks>The placeholder is drawn using the editor's prepared text geometry and does not become document text.</remarks>
     public string Placeholder
     {
-        get { VerifyUsable(); return _placeholder; }
+        get { VerifyOwnerThread(); return _placeholder; }
         set
         {
-            VerifyUsable(); ValidateText(value, nameof(value));
+            VerifyOwnerThread(); ValidateText(value, nameof(value));
             if (string.Equals(_placeholder, value, StringComparison.Ordinal)) return;
             bool wasPlaceholderShown = IsPlaceholderShown;
             _placeholder = value;
@@ -1432,7 +1432,7 @@ public class TextEditor : Control
     internal void SetPlaceholderGeometry(TextEditorGeometry geometry, double fontSize, double availableWidth, bool wrap,
         FontWeight weight = FontWeight.Normal, string? fontFamily = null)
     {
-        VerifyUsable();
+        VerifyOwnerThread();
         _placeholderGeometry = geometry ?? throw new ArgumentNullException(nameof(geometry));
         _placeholderGeometryFontSize = fontSize;
         _placeholderGeometryWeight = weight;
@@ -1445,7 +1445,7 @@ public class TextEditor : Control
     internal void SetGeometry(TextEditorGeometry geometry, LogicalBounds bounds, double availableWidth,
         FontWeight weight = FontWeight.Normal, string? fontFamily = null)
     {
-        VerifyUsable();
+        VerifyOwnerThread();
         ArgumentNullException.ThrowIfNull(geometry);
         if (_geometryFontSize != geometry.FontSize || _geometryWeight != weight || _geometryFontFamily != fontFamily ||
             _geometryAttachmentVersion != AttachmentVersion)
@@ -1500,7 +1500,7 @@ public class TextEditor : Control
 
     internal void PointerDown(double x, double y, LogicalBounds bounds, bool extend)
     {
-        VerifyUsable();
+        VerifyOwnerThread();
         double hitX = x - bounds.X - FrameWidth;
         if (_showVerticalScrollBar || HorizontalScrollBarGutterEnabled) hitX = Math.Min(hitX, TextViewportWidth(bounds));
         double hitY = y - bounds.Y - FrameWidth + _verticalScroll;
@@ -1518,7 +1518,7 @@ public class TextEditor : Control
 
     internal bool PointerMove(double x, double y, LogicalBounds bounds)
     {
-        VerifyUsable();
+        VerifyOwnerThread();
         bool canSkipChange = !_ensureCaretVisible && !_geometryDirty && _geometry is not null;
         int previousAnchor = _anchor, previousCaret = _caret;
         int previousVisualLine = _caretVisualLine;
@@ -1865,7 +1865,7 @@ public class TextEditor : Control
 
     internal bool Wheel(double horizontal, double vertical, LogicalBounds bounds)
     {
-        VerifyUsable();
+        VerifyOwnerThread();
         double lineHeight = _geometry?.LineHeight ?? 18;
         return ScrollByWheelDistance(-horizontal * 24, -vertical * lineHeight * 3, bounds);
     }
@@ -1876,7 +1876,7 @@ public class TextEditor : Control
     internal bool HandlePointerWheel(double x, double y, double horizontal, double vertical, bool shift,
         LogicalBounds bounds, Action prepareGeometry)
     {
-        VerifyUsable();
+        VerifyOwnerThread();
         if (GetSharedScrollBarCornerBounds(bounds).Contains(x, y)) return false;
         if (shift && horizontal == 0) { horizontal = vertical; vertical = 0; }
         if (!double.IsFinite(horizontal) || !double.IsFinite(vertical) || horizontal == 0 && vertical == 0) return false;
@@ -1903,7 +1903,7 @@ public class TextEditor : Control
     internal bool HandlePointerWheelDistance(double x, double y, double horizontalDistance,
         double verticalDistance, bool shift, LogicalBounds bounds, Action prepareGeometry)
     {
-        VerifyUsable();
+        VerifyOwnerThread();
         if (shift && horizontalDistance == 0) { horizontalDistance = verticalDistance; verticalDistance = 0; }
         if (!double.IsFinite(horizontalDistance) || !double.IsFinite(verticalDistance) ||
             horizontalDistance == 0 && verticalDistance == 0 || GetSharedScrollBarCornerBounds(bounds).Contains(x, y)) return false;
@@ -1930,7 +1930,7 @@ public class TextEditor : Control
     internal override bool TryCaptureTextAutoScroll(LogicalBounds bounds, out TextAutoScrollReceipt receipt,
         out LogicalBounds textViewport, out bool hasScrollRange)
     {
-        VerifyUsable();
+        VerifyOwnerThread();
         receipt = default;
         textViewport = default;
         hasScrollRange = false;
@@ -1947,7 +1947,7 @@ public class TextEditor : Control
     internal override bool TryCalculateTextAutoScrollMotion(TextAutoScrollReceipt receipt, LogicalBounds bounds,
         double displacementX, double displacementY, out TextAutoScrollMotion motion)
     {
-        VerifyUsable();
+        VerifyOwnerThread();
         motion = default;
         TextEditorGeometry geometry = _geometry ?? TextEditorGeometry.Empty;
         if (_text.Length == 0 || !ReferenceEquals(receipt.Geometry, geometry) ||
@@ -1966,7 +1966,7 @@ public class TextEditor : Control
     internal override bool ApplyTextAutoScroll(TextAutoScrollReceipt receipt, LogicalBounds bounds,
         TextAutoScrollMotion motion, double elapsedSeconds)
     {
-        VerifyUsable();
+        VerifyOwnerThread();
         TextEditorGeometry geometry = _geometry ?? TextEditorGeometry.Empty;
         if (!double.IsFinite(elapsedSeconds) || elapsedSeconds <= 0 || !ReferenceEquals(receipt.Geometry, geometry) ||
             receipt.InputRevision != _inputRevision || receipt.Anchor != _anchor || receipt.Caret != _caret) return false;
@@ -1976,7 +1976,7 @@ public class TextEditor : Control
 
     internal override CapturedControl? CaptureTextAutoScrollMarker(double anchorX, double anchorY)
     {
-        VerifyUsable();
+        VerifyOwnerThread();
         RgbColor foreground = TryGetEffectiveStyle(StyleProperties.Color, out EffectiveStyle<RgbColor> colour)
             ? colour.Value : StyleProperties.Color.InitialValue;
         RgbColor accent = TryGetEffectiveStyle(StyleProperties.TextEditorSelectionBackgroundColor,
@@ -1986,7 +1986,7 @@ public class TextEditor : Control
 
     internal void SetVerticalScrollOffset(double value)
     {
-        VerifyUsable();
+        VerifyOwnerThread();
         if (!double.IsFinite(value)) return;
         double next = Math.Clamp(value, 0, Math.Max(0, (_geometry?.ContentHeight ?? 0) -
             TextViewportHeight(new LogicalBounds(0, 0, _lastWidth, _lastHeight))));
@@ -1998,7 +1998,7 @@ public class TextEditor : Control
 
     internal void SetHorizontalScrollOffset(double value)
     {
-        VerifyUsable();
+        VerifyOwnerThread();
         if (!double.IsFinite(value) || _wordWrap) return;
         double next = Math.Clamp(value, 0, Math.Max(0, (_geometry?.ContentWidth ?? 0) -
             TextViewportWidth(new LogicalBounds(0, 0, _lastWidth, _lastHeight))));
@@ -2010,7 +2010,7 @@ public class TextEditor : Control
 
     private bool ScrollByWheelDistance(double horizontalDistance, double verticalDistance, LogicalBounds bounds)
     {
-        VerifyUsable();
+        VerifyOwnerThread();
         if (!double.IsFinite(horizontalDistance) || !double.IsFinite(verticalDistance) ||
             horizontalDistance == 0 && verticalDistance == 0) return false;
         double horizontalScroll = _wordWrap ? 0 : Math.Clamp(_horizontalScroll + horizontalDistance, 0,
@@ -2027,7 +2027,7 @@ public class TextEditor : Control
     internal bool HandleKey(EditorKey key, bool shift, bool control, Func<string?>? readClipboard = null,
         Action<string>? writeClipboard = null, bool deferSelectionPublication = false)
     {
-        VerifyUsable();
+        VerifyOwnerThread();
         switch (key)
         {
             case EditorKey.Left: MoveSelection(() => { if (control) MoveWord(-1, shift); else MoveHorizontal(-1, shift, false); }, !deferSelectionPublication); return true;
@@ -2147,7 +2147,7 @@ public class TextEditor : Control
         Func<bool> fixedInputTargetIsCurrent, Func<bool>? nativeEditorInputIsCurrent, Action changed)
     {
         if (!(nativeEditorInputIsCurrent ?? fixedInputTargetIsCurrent)()) return false;
-        VerifyUsable();
+        VerifyOwnerThread();
         if (_isReadOnly) return false;
         try { ValidateText(text, nameof(text)); }
         catch (ArgumentException error) { Fail(error.Message); return false; }
@@ -2161,7 +2161,7 @@ public class TextEditor : Control
 
     internal TextSelectionChangedEventArgs? ApplyHistory(EditGroup group, bool undo)
     {
-        VerifyUsable();
+        VerifyOwnerThread();
         int oldAnchor = _anchor, oldCaret = _caret;
         string previousText = _text;
         long previousRevision = _textRevision;
@@ -2269,7 +2269,7 @@ public class TextEditor : Control
         Action<Action<string?, string?, Action<bool>>>? readClipboard,
         Func<string, string?>? writeClipboard, Func<bool> stillCurrent)
     {
-        VerifyUsable();
+        VerifyOwnerThread();
         if (key is EditorKey.Copy or EditorKey.Cut)
         {
             if (_anchor == _caret || key == EditorKey.Cut && _isReadOnly) return;
@@ -2304,7 +2304,7 @@ public class TextEditor : Control
             {
                 try
                 {
-                    VerifyUsable();
+                    VerifyOwnerThread();
                     if (!CurrentPaste() || !stillCurrent() || !CurrentPaste()) { reportCompletion(false); return; }
                     if (failure is not null) { Fail(failure); reportCompletion(true); return; }
                     if (value is null) { reportCompletion(true); return; }
@@ -2430,7 +2430,7 @@ public class TextEditor : Control
 
     private void SetDocumentText(string text, string parameterName, bool resetIfUnchanged)
     {
-        VerifyUsable();
+        VerifyOwnerThread();
         ValidateText(text, parameterName);
         int oldAnchor = _anchor, oldCaret = _caret;
         bool textChanged = !string.Equals(_text, text, StringComparison.Ordinal);
@@ -3030,6 +3030,5 @@ public class TextEditor : Control
         }
     }
     private void Fail(string message) => OnOperationFailed(new TextEditorOperationFailedEventArgs(message));
-    private void VerifyUsable() => VerifyOwnerThread();
     private enum EditKind { None, Atomic, Typing, Backspace, Delete }
 }

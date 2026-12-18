@@ -16,10 +16,13 @@ public sealed partial class UiWindow
 
     internal bool CanContinueSuggestionsEditorInput => _state == UiWindowState.Open && !_interactionsStopped &&
         !_dropDownActivationInProgress && !IsOwnerModalInputBlocked && !IsPromptInputBlocked &&
-        _menuSession?.IsModal != true && _menuBarSession?.IsModal != true && _pendingMenuBarOpen is null &&
+        _menuSession?.IsModal != true && _menuBarSession?.IsModal != true && _pendingMenuBarSnapshot is null &&
         !IsDatePickerInputBlocked && _dropDownSession is { IsSuggestions: true } session &&
         _coordinator is not null && _geometry is not null &&
         session.CanContinueSuggestionsEditorInput(CreateDropDownOperationContext());
+
+    internal bool CanRouteOrdinaryKeyInput => !IsMenuInputBlocked &&
+        !IsPromptInputBlocked || CanContinueSuggestionsEditorInput;
 
     internal void CompletePendingDropDownRequest(ControlCoordinator coordinator,
         Control? focusedAtInputStart, long focusRevision)
@@ -47,7 +50,7 @@ public sealed partial class UiWindow
         caption = string.Empty; bounds = visible = default; rowAttachment = popupGeneration = sessionVersion = 0;
         DropDownListSession? session = _dropDownSession;
         if (IsAccessibilityInputBlocked(owner) || session is null || !ReferenceEquals(session.Owner, owner) ||
-            !session.TryGetAccessibilityChoice(index, out caption, out bounds, out visible, out rowAttachment, out sessionVersion)) return false;
+            !session.TryGetAccessibilityChoice(index, out caption, out bounds, out visible, out _, out rowAttachment, out sessionVersion)) return false;
         popupGeneration = session.TestingPopupGeneration;
         return true;
     }
@@ -62,14 +65,14 @@ public sealed partial class UiWindow
             if (session is { IsOpen: true }) return ReferenceEquals(session.Owner, owner);
             if (IsAccessibilityInputBlocked() || _context.IsRetained || _geometry is null || _renderSession is null ||
                 _menuSession?.HasConsumedReleases == true || _menuBarSession?.HasConsumedReleases == true ||
-                _pendingMenuBarOpen is not null || _menuKeyDebt is not null) return false;
+                _pendingMenuBarSnapshot is not null || _menuKeyDebt is not null) return false;
             if (!TryFocus(owner)) return false;
             if (_dropDownSession is { IsOpen: true } opened) return ReferenceEquals(opened.Owner, owner);
             ControlCoordinator? coordinator = _coordinator;
             if (IsAccessibilityInputBlocked() || _context.IsRetained || _geometry is null ||
                 _renderSession is null || coordinator is null ||
                 _menuSession?.HasConsumedReleases == true || _menuBarSession?.HasConsumedReleases == true ||
-                _pendingMenuBarOpen is not null || _menuKeyDebt is not null ||
+                _pendingMenuBarSnapshot is not null || _menuKeyDebt is not null ||
                 !coordinator.RequestDropDownOpen(owner)) return false;
             CompleteDropDownActivation();
             return _dropDownSession is { IsOpen: true } completed && ReferenceEquals(completed.Owner, owner);
@@ -87,12 +90,11 @@ public sealed partial class UiWindow
         if (IsAccessibilityInputBlocked(owner) || session is null ||
             !ReferenceEquals(session.Owner, owner) || session.TestingPopupGeneration != expectedPopupGeneration ||
             session.AccessibilityVersion != expectedSessionVersion ||
-            !session.TryGetAccessibilityChoice(index, out _, out _, out _, out long rowAttachment, out _) ||
+            !session.TryGetAccessibilityChoice(index, out _, out _, out _, out int displayedRowIndex, out long rowAttachment, out _) ||
             rowAttachment != expectedRowAttachment || !owner.IsEnabled || owner.IsDisposed || owner.HasDetachingNodeInSubtree()) return false;
-        int count = owner switch { ComboBox combo => combo.Items.Count, DropDownList list => list.Options.Count, _ => 0 };
+        int count = owner.DropDownChoiceCount;
         if ((uint)index >= (uint)count) return false;
-        if (!session.TryGetPopupRowForSourceIndex(index, out int rowIndex)) return false;
-        return CommitDropDownSession(session, rowIndex, expectedSessionVersion, _nativePointerCaptureGeneration);
+        return CommitDropDownSession(session, displayedRowIndex, expectedSessionVersion, _nativePointerCaptureGeneration);
     }
 
     internal void CompleteDropDownActivation()
@@ -103,19 +105,12 @@ public sealed partial class UiWindow
         ControlCoordinator? coordinator = _coordinator;
         DropDownOpenRequest? request = coordinator?.TakeDropDownOpenRequest();
         if (request is null) return;
-        if (request.Owner is DatePicker)
-        {
-            RetireToolTipForInput();
-            if (coordinator is not null) CompleteDatePickerActivation(request, coordinator);
-            else { request.Cancel(); request.Dispose(); }
-            return;
-        }
         RetireToolTipForInput();
         if (_state != UiWindowState.Open || _interactionsStopped || _context.IsRetained || _geometry is null ||
             _renderSession is null || coordinator is null || !ReferenceEquals(coordinator, _coordinator) ||
             _menuSession?.IsModal == true || _menuSession?.HasConsumedReleases == true ||
             _menuBarSession?.IsModal == true || _menuBarSession?.HasConsumedReleases == true ||
-            _pendingMenuBarOpen is not null || _menuKeyDebt is not null || _dropDownSession?.IsModal == true ||
+            _pendingMenuBarSnapshot is not null || _menuKeyDebt is not null || _dropDownSession?.IsModal == true ||
             _dropDownSession?.HasConsumedReleases == true || IsDatePickerInputBlocked || _dropDownActivationInProgress)
         {
             request.Cancel();
@@ -123,8 +118,20 @@ public sealed partial class UiWindow
             return;
         }
 
+        IUiRenderSession renderSession = _renderSession;
         coordinator.ReserveMenuOperation();
-        DropDownListSession session = new(request, _renderSession.PrepareText, _renderSession.MeasureText,
+        _dropDownActivationInProgress = true;
+        try
+        {
+            if (request.Owner is DatePicker) CompleteDatePickerActivation(request, renderSession);
+            else CompleteDropDownListActivation(request, renderSession);
+        }
+        finally { _dropDownActivationInProgress = false; }
+    }
+
+    private void CompleteDropDownListActivation(DropDownOpenRequest request, IUiRenderSession renderSession)
+    {
+        DropDownListSession session = new(request, renderSession.PrepareText, renderSession.MeasureText,
             () => _native?.Invalidate());
         _dropDownSession = session;
         request.Cancelled = () =>
@@ -139,27 +146,22 @@ public sealed partial class UiWindow
                 session.TakeRetiredRequest();
             }
         };
-        _dropDownActivationInProgress = true;
-        try
-        {
-            DropDownOpenResult result = session.TryOpen(CreateDropDownOperationContext());
-            if (result != DropDownOpenResult.Opened)
-            {
-                if (ReferenceEquals(_dropDownSession, session)) _dropDownSession = null;
-                request.Cancel();
-                session.Dispose();
-                request.Dispose();
-            }
-        }
+        DropDownOpenResult result;
+        try { result = session.TryOpen(CreateDropDownOperationContext()); }
         catch
         {
-            if (ReferenceEquals(_dropDownSession, session)) _dropDownSession = null;
-            request.Cancel();
-            session.Dispose();
-            request.Dispose();
+            AbandonDropDownListActivation(session, request);
             throw;
         }
-        finally { _dropDownActivationInProgress = false; }
+        if (result != DropDownOpenResult.Opened) AbandonDropDownListActivation(session, request);
+    }
+
+    private void AbandonDropDownListActivation(DropDownListSession session, DropDownOpenRequest request)
+    {
+        if (ReferenceEquals(_dropDownSession, session)) _dropDownSession = null;
+        request.Cancel();
+        session.Dispose();
+        request.Dispose();
     }
 
     internal bool RouteDropDownKey(DropDownKey key, bool repeat, UiKeyModifiers modifiers)
@@ -204,7 +206,7 @@ public sealed partial class UiWindow
         }
 
         if (_state != UiWindowState.Open || _interactionsStopped || _context.IsRetained ||
-            _menuSession?.IsModal == true || _menuBarSession?.IsModal == true || _pendingMenuBarOpen is not null ||
+            _menuSession?.IsModal == true || _menuBarSession?.IsModal == true || _pendingMenuBarSnapshot is not null ||
             IsDatePickerInputBlocked ||
             _dropDownActivationInProgress || _coordinator is null)
             return false;
@@ -251,12 +253,22 @@ public sealed partial class UiWindow
         value == ' ' && _dropDownKeyReleaseDebt.Contains(DropDownKey.Space) ||
         (value is '\r' or '\n') && _dropDownKeyReleaseDebt.Contains(DropDownKey.Enter);
 
-    internal bool RouteDropDownPointer(DropDownPointerEvent input, MenuPointerButton button, double x, double y)
+    internal bool RoutePopupPointer(DropDownPointerEvent input, MenuPointerButton button, double x, double y,
+        object? capturedOwner = null)
     {
+        if (capturedOwner is DatePickerSession capturedDatePicker)
+        {
+            if (ReferenceEquals(_datePickerSession, capturedDatePicker) && capturedDatePicker.IsModal)
+                _coordinator?.InvalidateTextWordClickCandidate();
+            return RouteDatePickerPointer(input, button, x, y, capturedDatePicker);
+        }
+        if (capturedOwner is not null && capturedOwner is not DropDownListSession)
+            return false;
         if (_dropDownSession?.IsModal == true || _datePickerSession?.IsModal == true)
             _coordinator?.InvalidateTextWordClickCandidate();
-        if (RouteDatePickerPointer(input, button, x, y)) return true;
+        if (capturedOwner is null && RouteDatePickerPointer(input, button, x, y)) return true;
         DropDownListSession? session = _dropDownSession;
+        if (capturedOwner is not null && !ReferenceEquals(session, capturedOwner)) return false;
         long captureGeneration = _nativePointerCaptureGeneration;
         if (input == DropDownPointerEvent.Release && session?.ConsumeMatchingRelease(button) == true)
         {
@@ -264,7 +276,7 @@ public sealed partial class UiWindow
                 RetireReleasedDropDownSession(session, captureGeneration);
             return true;
         }
-        if (session?.IsModal != true) return false;
+        if (session?.IsModal != true) return capturedOwner is not null;
         if (_state != UiWindowState.Open || _interactionsStopped) return true;
         bool canContinueNativeInput = input == DropDownPointerEvent.Press && _nativePointerCaptureOwner is null &&
             !session.HasConsumedReleases && !session.HasTrackedPointerPress;
@@ -281,16 +293,26 @@ public sealed partial class UiWindow
             ReleaseOwnedMenuPointerCapture(session, captureGeneration);
         if (route.Route is DropDownRoute.Cancel or DropDownRoute.CancelContinueNative or DropDownRoute.CancelContinueTab)
             RetireDropDownSession(session, restoreFocus: true, captureGeneration);
-        if (input == DropDownPointerEvent.Press && session.HasConsumedReleases && ReferenceEquals(_dropDownSession, session) &&
+        if (input == DropDownPointerEvent.Press && session.HasConsumedRelease(button) && ReferenceEquals(_dropDownSession, session) &&
             _nativePointerCaptureOwner is null)
             TryAcquirePopupPointerCapture(session, captureGeneration,
-                () => ReferenceEquals(_dropDownSession, session) && session.IsModal);
+                () => ReferenceEquals(_dropDownSession, session) && session.HasConsumedRelease(button));
         if (route.Route == DropDownRoute.Commit) CommitDropDownSession(session, route.Index, route.SessionVersion, captureGeneration);
         return route.Route is not (DropDownRoute.ContinueContent or DropDownRoute.CancelContinueNative);
     }
 
-    internal bool RoutePopupPointer(DropDownPointerEvent input, MenuPointerButton button, double x, double y) =>
-        RouteDropDownPointer(input, button, x, y);
+    internal bool RouteCapturedPointerRelease(MenuPointerButton button, double x, double y)
+    {
+        object? captureOwner = _nativePointerCaptureOwner;
+        if (captureOwner is ContextMenuSession)
+        {
+            if (!HasOwnedMenuPointerRelease(button)) return false;
+            RouteMenuPointer(UiMenuPointerEvent.Release, button, x, y);
+            return true;
+        }
+        if (captureOwner is not (DropDownListSession or DatePickerSession)) return false;
+        return RoutePopupPointer(DropDownPointerEvent.Release, button, x, y, captureOwner);
+    }
 
     internal bool RouteOrdinaryPointerDown(double x, double y, MenuPointerButton button)
     {

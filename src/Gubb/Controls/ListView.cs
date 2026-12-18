@@ -84,7 +84,7 @@ public sealed class ListViewItem
         _cells[index] = valid;
         _listView?.OnCellTextChanged(this);
     }
-    internal void VerifyOwner() => _listView?.VerifyListViewThread();
+    internal void VerifyOwner() => _listView?.VerifyOwnerThread();
     internal static string ValidateCellText(string text, string parameterName)
     {
         ArgumentNullException.ThrowIfNull(text, parameterName);
@@ -220,8 +220,8 @@ public partial class ListView : UiElement
     private readonly ScrollBar _horizontalScrollBar;
     private readonly ListViewRow _header;
     private readonly ListViewRow _emptyRow;
-    private ListViewItem? _selectedItem;
     private ListViewItem[] _selectedItems = [];
+    private ListViewItem? _selectedItem => _selectedItems.Length == 0 ? null : _selectedItems[0];
     private ListViewItem? _selectionAnchor, _focusedItem, _revealItem;
     private bool _hasLogicalFocus;
     private ListViewItem? _logicalFocusedItem;
@@ -312,9 +312,9 @@ public partial class ListView : UiElement
     }
 
     /// <summary>Gets the immutable column definitions and their initial widths.</summary>
-    public IReadOnlyList<ListViewColumn> Columns { get { VerifyListViewThread(); return _columns; } }
+    public IReadOnlyList<ListViewColumn> Columns { get { VerifyOwnerThread(); return _columns; } }
     /// <summary>Gets a read-only snapshot of the currently applied column widths.</summary>
-    public IReadOnlyList<double> CurrentColumnWidths { get { VerifyListViewThread(); return _columnWidths.Widths; } }
+    public IReadOnlyList<double> CurrentColumnWidths { get { VerifyOwnerThread(); return _columnWidths.Widths; } }
     /// <summary>Replaces all current column widths as one update.</summary>
     /// <param name="widths">One positive finite logical width per column. The list is copied before publication.</param>
     /// <returns><see langword="true"/> if widths changed; otherwise <see langword="false"/>.</returns>
@@ -324,7 +324,7 @@ public partial class ListView : UiElement
     /// <exception cref="InvalidOperationException">A column resize is currently active.</exception>
     public bool SetColumnWidths(IReadOnlyList<double> widths)
     {
-        VerifyListViewThread();
+        VerifyOwnerThread();
         ArgumentNullException.ThrowIfNull(widths);
         int columnCount = _columns.Count;
         if (widths.Count != columnCount)
@@ -340,7 +340,7 @@ public partial class ListView : UiElement
     /// <exception cref="InvalidOperationException">A column resize is currently active.</exception>
     public bool ResetColumnWidths()
     {
-        VerifyListViewThread();
+        VerifyOwnerThread();
         double[] defaults = _columns.Select(column => column.Width).ToArray();
         return PublishColumnWidths(defaults);
     }
@@ -368,24 +368,19 @@ public partial class ListView : UiElement
     }
 
     /// <summary>Gets a read-only snapshot of the rows in display order.</summary>
-    public IReadOnlyList<ListViewItem> Items { get { VerifyListViewThread(); return Array.AsReadOnly(_items.ToArray()); } }
+    public IReadOnlyList<ListViewItem> Items { get { VerifyOwnerThread(); return Array.AsReadOnly(_items.ToArray()); } }
     /// <summary>Gets or sets the first selected row. Setting this property replaces any extended selection.</summary>
     /// <exception cref="ArgumentException">A non-null row is not owned by this view.</exception>
     public ListViewItem? SelectedItem
     {
-        get { VerifyListViewThread(); return _selectedItem; }
+        get { VerifyOwnerThread(); return _selectedItem; }
         set
         {
-            VerifyListViewThread(); value?.VerifyOwner();
+            VerifyOwnerThread(); value?.VerifyOwner();
             if (value is not null && !Owns(value)) throw new ArgumentException("The selected item must belong to this view.", nameof(value));
-            if (_selectedItems.Length == (value is null ? 0 : 1) && (value is null || ReferenceEquals(_selectedItems[0], value))) return;
-            long revision = _revision, attachment = AttachmentVersion, lifecycle = _lifecycleGeneration;
-            ListViewSelectionMode mode = _selectionMode; ListViewItem? anchor = _selectionAnchor;
             bool requestFocus = value is not null && HasViewFocus();
-            if (IsDisposed || _revision != revision || AttachmentVersion != attachment || _lifecycleGeneration != lifecycle ||
-                _selectionMode != mode || !ReferenceEquals(_selectionAnchor, anchor))
-                throw new InvalidOperationException("The ListView changed while focus state was read.");
-            CommitSelection(value is null ? [] : [value], requestFocus, value, value, setAnchor: true);
+            CommitPreparedSelection(value is null ? [] : [value], CaptureFocusGuard(), requestFocus,
+                value, value, setAnchor: true, preserveAnchorWhenEqual: true);
         }
     }
     /// <summary>Gets or sets the selection mode.</summary>
@@ -393,10 +388,10 @@ public partial class ListView : UiElement
     /// <exception cref="ArgumentOutOfRangeException">The value is not a defined selection mode.</exception>
     public ListViewSelectionMode SelectionMode
     {
-        get { VerifyListViewThread(); return _selectionMode; }
+        get { VerifyOwnerThread(); return _selectionMode; }
         set
         {
-            VerifyListViewThread();
+            VerifyOwnerThread();
             if (!Enum.IsDefined(value)) throw new ArgumentOutOfRangeException(nameof(value));
             if (_selectionMode == value) return;
             _selectionMode = value;
@@ -408,7 +403,7 @@ public partial class ListView : UiElement
         }
     }
     /// <summary>Gets a read-only snapshot of all selected rows in display order.</summary>
-    public IReadOnlyList<ListViewItem> SelectedItems { get { VerifyListViewThread(); return Array.AsReadOnly((ListViewItem[])_selectedItems.Clone()); } }
+    public IReadOnlyList<ListViewItem> SelectedItems { get { VerifyOwnerThread(); return Array.AsReadOnly((ListViewItem[])_selectedItems.Clone()); } }
     /// <summary>Replaces the selection with unique rows owned by this view.</summary>
     /// <param name="items">The rows to select; the resulting order follows the list, not enumeration order.</param>
     /// <exception cref="ArgumentNullException"><paramref name="items"/> is <see langword="null"/>.</exception>
@@ -416,36 +411,44 @@ public partial class ListView : UiElement
     /// <exception cref="InvalidOperationException">The view changes while <paramref name="items"/> is being enumerated.</exception>
     public void SetSelectedItems(IEnumerable<ListViewItem> items)
     {
-        ArgumentNullException.ThrowIfNull(items); VerifyListViewThread(); long revision = _revision, attachment = AttachmentVersion, lifecycle = _lifecycleGeneration; ListViewSelectionMode mode = _selectionMode; ListViewItem? anchor = _selectionAnchor;
+        ArgumentNullException.ThrowIfNull(items); VerifyOwnerThread(); long revision = _revision, attachment = AttachmentVersion, lifecycle = _lifecycleGeneration; ListViewSelectionMode mode = _selectionMode; ListViewItem? anchor = _selectionAnchor;
         ListViewItem[] supplied = items.ToArray();
         if (IsDisposed || _revision != revision || AttachmentVersion != attachment || _lifecycleGeneration != lifecycle || _selectionMode != mode || !ReferenceEquals(_selectionAnchor, anchor)) throw new InvalidOperationException("The ListView changed while selected items were enumerated.");
-        if (supplied.Any(item => item is null || !Owns(item)) || supplied.Distinct(ReferenceEqualityComparer.Instance).Count() != supplied.Length) throw new ArgumentException("Selected items must be unique items owned by this view.", nameof(items));
+        HashSet<ListViewItem> seen = new(ReferenceEqualityComparer.Instance);
+        foreach (ListViewItem? item in supplied)
+        {
+            if (item is null) throw new ArgumentException("Selected items must be unique items owned by this view.", nameof(items));
+            item.VerifyOwner();
+            if (!seen.Add(item)) throw new ArgumentException("Selected items must be unique items owned by this view.", nameof(items));
+            if (!ReferenceEquals(item.RawListView, this) || !_rows.TryGetValue(item, out ListViewRow? row) || !IsCurrentPrivateRow(row))
+                throw new ArgumentException("Selected items must be unique items owned by this view.", nameof(items));
+        }
         if (mode == ListViewSelectionMode.Single && supplied.Length > 1) throw new ArgumentException("Single selection permits at most one item.", nameof(items));
-        ListViewItem[] ordered = _items.Where(item => supplied.Contains(item, ReferenceEqualityComparer.Instance)).ToArray();
-        bool equal = _selectedItems.SequenceEqual(ordered, ReferenceEqualityComparer.Instance);
-        CommitSelection(ordered, false, anchorAfterChange: equal ? null : ordered.FirstOrDefault(), setAnchor: !equal);
+        ListViewItem[] ordered = OrderSelection(supplied, seen, nameof(items));
+        CommitPreparedSelection(ordered, CaptureFocusGuard(), false,
+            anchorAfterChange: ordered.FirstOrDefault(), setAnchor: true, preserveAnchorWhenEqual: true);
     }
     /// <summary>Gets or sets whether the list participates in keyboard tab navigation.</summary>
-    public bool IsTabStop { get { VerifyListViewThread(); return _isTabStop; } set { VerifyListViewThread(); if (_isTabStop != value) { _isTabStop = value; ++_tabCandidateRevision; UpdateTabCandidate(); } } }
+    public bool IsTabStop { get { VerifyOwnerThread(); return _isTabStop; } set { VerifyOwnerThread(); if (_isTabStop != value) { _isTabStop = value; ++_tabCandidateRevision; UpdateTabCandidate(); } } }
     /// <summary>Gets or sets whether rows display check boxes.</summary>
     public bool CheckBoxes
     {
-        get { VerifyListViewThread(); return _checkBoxes; }
+        get { VerifyOwnerThread(); return _checkBoxes; }
         set
         {
-            VerifyListViewThread();
+            VerifyOwnerThread();
             if (_checkBoxes == value) return;
             _checkBoxes = value; ++_revision;
             NotifyChanged(UiChangeKind.Layout);
         }
     }
     /// <summary>Gets the local style of the internal scrolling viewport.</summary>
-    public LocalStyle ViewportStyle { get { VerifyListViewThread(); return _viewport.LocalStyle; } }
+    public LocalStyle ViewportStyle { get { VerifyOwnerThread(); return _viewport.LocalStyle; } }
     /// <summary>Raised synchronously after the selected rows change.</summary>
     /// <remarks>The event arguments contain read-only copies of the old and new selections.</remarks>
-    public event EventHandler<ListViewSelectionChangedEventArgs>? SelectionChanged { add { VerifyListViewThread(); _selectionChanged += value; } remove { VerifyListViewThread(); _selectionChanged -= value; } }
+    public event EventHandler<ListViewSelectionChangedEventArgs>? SelectionChanged { add { VerifyOwnerThread(); _selectionChanged += value; } remove { VerifyOwnerThread(); _selectionChanged -= value; } }
     /// <summary>Raised when a column header is activated.</summary>
-    public event EventHandler<ListViewColumnClickedEventArgs>? ColumnClicked { add { VerifyListViewThread(); _columnClicked += value; } remove { VerifyListViewThread(); _columnClicked -= value; } }
+    public event EventHandler<ListViewColumnClickedEventArgs>? ColumnClicked { add { VerifyOwnerThread(); _columnClicked += value; } remove { VerifyOwnerThread(); _columnClicked -= value; } }
 
     /// <summary>Raises <see cref="SelectionChanged"/>.</summary>
     /// <param name="args">The immutable old and new selections.</param>
@@ -473,7 +476,7 @@ public partial class ListView : UiElement
     public void SortItems(Comparison<ListViewItem> comparison)
     {
         ArgumentNullException.ThrowIfNull(comparison);
-        VerifyListViewThread();
+        VerifyOwnerThread();
         if (_sortingItems) throw new InvalidOperationException("A ListView cannot be sorted recursively.");
         if (IsDisposed || IsDetaching || !IsCurrentCorePartsTree || !HasCurrentItemRows())
             throw new InvalidOperationException("The ListView private parts must remain in their owned positions before sorting items.");
@@ -489,7 +492,7 @@ public partial class ListView : UiElement
                 int result = comparison(left.Item, right.Item);
                 return result != 0 ? result : left.Index.CompareTo(right.Index);
             });
-            VerifyListViewThread();
+            VerifyOwnerThread();
             if (IsDisposed || IsDetaching || !IsCurrentCorePartsTree || !HasCurrentItemRows() ||
                 !_items.SequenceEqual(original, ReferenceEqualityComparer.Instance))
                 throw new InvalidOperationException("The ListView items or owned rows changed while the sort comparison was running.");
@@ -500,8 +503,8 @@ public partial class ListView : UiElement
             _content.ValidateChildPermutation(nextChildren);
             if (nextItems.SequenceEqual(original, ReferenceEqualityComparer.Instance)) return;
             _items.Clear(); _items.AddRange(nextItems);
-            _selectedItems = nextItems.Where(item => _selectedItems.Contains(item, ReferenceEqualityComparer.Instance)).ToArray();
-            _selectedItem = _selectedItems.FirstOrDefault();
+            HashSet<ListViewItem> selected = new(_selectedItems, ReferenceEqualityComparer.Instance);
+            _selectedItems = nextItems.Where(selected.Remove).ToArray();
             ++_revision;
             long sortedRevision = _revision, sortedAttachment = AttachmentVersion;
             ListViewSelectionMode sortedMode = _selectionMode; ListViewItem? sortedAnchor = _selectionAnchor;
@@ -532,7 +535,7 @@ public partial class ListView : UiElement
 
     /// <summary>Raised synchronously after an item's check state changes while it belongs to this view.</summary>
     /// <remarks>Setting an item to its current check value does not raise the event.</remarks>
-    public event EventHandler<ListViewItemCheckedChangedEventArgs>? ItemCheckedChanged { add { VerifyListViewThread(); _itemCheckedChanged += value; } remove { VerifyListViewThread(); _itemCheckedChanged -= value; } }
+    public event EventHandler<ListViewItemCheckedChangedEventArgs>? ItemCheckedChanged { add { VerifyOwnerThread(); _itemCheckedChanged += value; } remove { VerifyOwnerThread(); _itemCheckedChanged -= value; } }
 
     /// <summary>Raises <see cref="ItemCheckedChanged"/>.</summary>
     /// <param name="args">The affected item and its old and new check states.</param>
@@ -551,7 +554,7 @@ public partial class ListView : UiElement
 
     internal void OnItemCheckedChanged(ListViewItem item, bool oldValue, bool newValue)
     {
-        VerifyListViewThread();
+        VerifyOwnerThread();
         if (!Owns(item)) return;
         ++_revision;
         EventHandler<ListViewItemCheckedChangedEventArgs>? handler = _itemCheckedChanged;
@@ -567,7 +570,7 @@ public partial class ListView : UiElement
     /// <exception cref="InvalidOperationException">The row already belongs to a view or the view's owned row structure is invalid.</exception>
     public void AddItem(ListViewItem item)
     {
-        VerifyListViewThread();
+        VerifyOwnerThread();
         InsertItem(_items.Count, item);
     }
     /// <summary>Inserts an unattached row at a display index.</summary>
@@ -579,7 +582,7 @@ public partial class ListView : UiElement
     /// <exception cref="InvalidOperationException">The item already belongs to a view or the view's owned row structure is invalid.</exception>
     public void InsertItem(int index, ListViewItem item)
     {
-        ArgumentNullException.ThrowIfNull(item); VerifyListViewThread(); item.VerifyOwner();
+        ArgumentNullException.ThrowIfNull(item); VerifyOwnerThread(); item.VerifyOwner();
         if ((uint)index > (uint)_items.Count) throw new ArgumentOutOfRangeException(nameof(index));
         ValidateCells(item);
         if (item.RawListView is not null || _rows.ContainsKey(item)) throw new InvalidOperationException("A list view item must be removed before insertion elsewhere.");
@@ -620,7 +623,7 @@ public partial class ListView : UiElement
     /// <exception cref="ArgumentNullException"><paramref name="item"/> is <see langword="null"/>.</exception>
     public bool RemoveItem(ListViewItem item)
     {
-        ArgumentNullException.ThrowIfNull(item); VerifyListViewThread(); item.VerifyOwner();
+        ArgumentNullException.ThrowIfNull(item); VerifyOwnerThread(); item.VerifyOwner();
         int index = _items.FindIndex(candidate => ReferenceEquals(candidate, item)); if (index < 0) return false;
         ListViewItem[] oldItems = _selectedItems; bool selected = _selectedItems.Contains(item, ReferenceEqualityComparer.Instance);
         ListViewFocusGuard focusGuard = CaptureFocusGuard();
@@ -639,7 +642,7 @@ public partial class ListView : UiElement
         long selectionSerial = selected ? ++_selectionCommitSerial : _selectionCommitSerial;
         if (selected)
         {
-            _selectedItems = nextItems; _selectedItem = nextItems.FirstOrDefault();
+            _selectedItems = nextItems;
             if (_selectionMode == ListViewSelectionMode.Single)
             {
                 _selectionAnchor = _selectedItem;
@@ -676,7 +679,7 @@ public partial class ListView : UiElement
     /// <exception cref="AggregateException">Multiple failures occur while retiring rows or completing notifications.</exception>
     public void ClearItems()
     {
-        VerifyListViewThread(); if (_items.Count == 0) return;
+        VerifyOwnerThread(); if (_items.Count == 0) return;
         ListViewFocusGuard focusGuard = CaptureFocusGuard();
         ListViewItem[] oldItems = _selectedItems; bool focusAffected = focusGuard.RequiresViewFocus || _focusIntentPending; long mutationAttachment = focusGuard.AttachmentVersion; long mutationLifecycle = focusGuard.LifecycleGeneration;
         ListViewItem? focusedItem = LogicalFocusedItem(); ListViewRow? retiredFocusedRow = focusedItem is not null ? _rows.GetValueOrDefault(focusedItem) : null;
@@ -687,7 +690,7 @@ public partial class ListView : UiElement
         EventHandler<ListViewSelectionChangedEventArgs>? selectionHandler = oldItems.Length != 0 ? _selectionChanged : null;
         ListViewSelectionChangedEventArgs? selectionArgs = oldItems.Length != 0 ? new(oldItems, []) : null;
         long selectionSerial = oldItems.Length != 0 ? ++_selectionCommitSerial : _selectionCommitSerial;
-        _rows.Clear(); _items.Clear(); _selectedItem = null; _selectedItems = []; _selectionAnchor = null; _focusedItem = null; SetRevealRequest(null);
+        _rows.Clear(); _items.Clear(); _selectedItems = []; _selectionAnchor = null; _focusedItem = null; SetRevealRequest(null);
         List<Exception>? failures = null;
         void CaptureFailure(Action action)
         {
@@ -741,7 +744,7 @@ public partial class ListView : UiElement
     /// <remarks>The request is applied when the view has current layout; it has no effect when there is no selected row.</remarks>
     public void RevealSelectedItem()
     {
-        VerifyListViewThread(); if (_selectedItem is null) return; SetRevealRequest(_selectedItem); ++_revision; NotifyChanged(UiChangeKind.Layout);
+        VerifyOwnerThread(); if (_selectedItem is null) return; SetRevealRequest(_selectedItem); ++_revision; NotifyChanged(UiChangeKind.Layout);
     }
 
     internal void ResetTypeAhead()
@@ -754,7 +757,7 @@ public partial class ListView : UiElement
 
     internal void TypeAhead(string text)
     {
-        VerifyListViewThread();
+        VerifyOwnerThread();
         if (!TypeAheadText.IsValidInput(text)) { ResetTypeAhead(); return; }
         long modelRevision = _revision, attachment = AttachmentVersion; ListViewSelectionMode mode = _selectionMode; ListViewItem? anchor = _selectionAnchor;
         if (CaptureTypeAheadEligibility() is not { } eligibility || IsDisposed || _revision != modelRevision || AttachmentVersion != attachment ||
@@ -783,7 +786,7 @@ public partial class ListView : UiElement
 
     internal void PageNavigate(bool forward, BlockLayoutResult? layout, bool shift = false, bool control = false)
     {
-        VerifyListViewThread();
+        VerifyOwnerThread();
         ResetTypeAhead();
         if (layout is null || !layout.TryGetDisplayBounds(_viewport, out LayoutBox viewportBox)) return;
 
@@ -844,7 +847,6 @@ public partial class ListView : UiElement
         return -1;
     }
 
-    internal void VerifyListViewThread() => VerifyOwnerThread();
     internal bool Owns(ListViewItem item) => ReferenceEquals(item.RawListView, this) && _rows.TryGetValue(item, out ListViewRow? row) &&
         _items.Contains(item, ReferenceEqualityComparer.Instance) && !row.IsDisposed && IsCurrentCorePartsTree && ReferenceEquals(row.Parent, _content);
     private bool IsCurrentCorePartsTree => !IsDisposed && !_viewport.IsDisposed && !_content.IsDisposed && !_header.IsDisposed && !_horizontalScrollBar.IsDisposed &&
@@ -1089,7 +1091,7 @@ public partial class ListView : UiElement
     }
     internal override void RecordLogicalFocus(Control control)
     {
-        VerifyListViewThread();
+        VerifyOwnerThread();
         if (control is not ListViewRow row || !TryGetRow(row, out _, out ListViewItem? item, out bool header) || header) return;
         _hasLogicalFocus = true;
         _logicalFocusedItem = item;
@@ -1097,7 +1099,7 @@ public partial class ListView : UiElement
     }
     internal override void ClearLogicalFocus()
     {
-        VerifyListViewThread();
+        VerifyOwnerThread();
         _hasLogicalFocus = false;
         _logicalFocusedItem = null;
         _logicalFocusedControl = null;
@@ -1201,7 +1203,7 @@ public partial class ListView : UiElement
     }
     internal void Navigate(EditorKey key, bool shift, bool control)
     {
-        VerifyListViewThread(); if (_items.Count == 0) return;
+        VerifyOwnerThread(); if (_items.Count == 0) return;
         ListViewItem current = LogicalFocusedItem() ?? _focusedItem ?? _selectedItem ?? _items[0]; int index = _items.FindIndex(item => ReferenceEquals(item, current));
         ListViewItem? target = key switch { EditorKey.Up when index > 0 => _items[index - 1], EditorKey.Down when index >= 0 && index + 1 < _items.Count => _items[index + 1], EditorKey.Home => _items[0], EditorKey.End => _items[^1], _ => null };
         if (target is null) return;
@@ -1233,7 +1235,7 @@ public partial class ListView : UiElement
     internal void SelectFromInput(ListViewItem item, Action<int>? notificationCheckpoint = null) => SelectFromInput(item, false, false, notificationCheckpoint);
     internal void SelectAllEligible()
     {
-        VerifyListViewThread();
+        VerifyOwnerThread();
         if (_selectionMode != ListViewSelectionMode.Extended) return;
         long revision = _revision, attachment = AttachmentVersion; ListViewSelectionMode mode = _selectionMode; ListViewItem? anchor = _selectionAnchor;
         if (CaptureTypeAheadEligibility() is not { } eligibility || IsDisposed || _revision != revision || AttachmentVersion != attachment ||
@@ -1242,7 +1244,7 @@ public partial class ListView : UiElement
     }
     internal void ToggleFocusedSelection()
     {
-        VerifyListViewThread();
+        VerifyOwnerThread();
         if (_selectionMode != ListViewSelectionMode.Extended) return;
         ListViewItem? focused = LogicalFocusedItem() ?? _focusedItem ?? _selectedItem;
         if (focused is null || !Owns(focused)) return;
@@ -1275,21 +1277,40 @@ public partial class ListView : UiElement
         long beforeProviderRevision = _revision, beforeProviderAttachment = AttachmentVersion, beforeProviderLifecycle = _lifecycleGeneration;
         ListViewSelectionMode beforeProviderMode = _selectionMode; ListViewItem? beforeProviderAnchor = _selectionAnchor;
         ListViewFocusGuard focusGuard = CaptureFocusGuard();
-        if (IsDisposed || _revision != beforeProviderRevision || AttachmentVersion != beforeProviderAttachment || _lifecycleGeneration != beforeProviderLifecycle ||
-            _selectionMode != beforeProviderMode || !ReferenceEquals(_selectionAnchor, beforeProviderAnchor))
-            throw new InvalidOperationException("The ListView changed while focus authority was being captured.");
         ListViewItem[] supplied = requested.ToArray();
         if (IsDisposed || _revision != beforeProviderRevision || AttachmentVersion != beforeProviderAttachment || _lifecycleGeneration != beforeProviderLifecycle ||
             _selectionMode != beforeProviderMode || !ReferenceEquals(_selectionAnchor, beforeProviderAnchor))
             throw new InvalidOperationException("The ListView changed while selected items were enumerated.");
-        if (supplied.Any(item => item is null || !Owns(item)) || supplied.Distinct(ReferenceEqualityComparer.Instance).Count() != supplied.Length)
-            throw new ArgumentException("Selected items must be unique items owned by this view.", nameof(requested));
-        ListViewItem[] next = _items.Where(item => supplied.Contains(item, ReferenceEqualityComparer.Instance)).ToArray();
+        HashSet<ListViewItem> remaining = new(ReferenceEqualityComparer.Instance);
+        foreach (ListViewItem? item in supplied)
+        {
+            if (item is null || !remaining.Add(item) || !ReferenceEquals(item.RawListView, this) ||
+                !_rows.TryGetValue(item, out ListViewRow? row) || !IsCurrentPrivateRow(row))
+                throw new ArgumentException("Selected items must be unique items owned by this view.", nameof(requested));
+        }
+        ListViewItem[] next = OrderSelection(supplied, remaining, nameof(requested));
         if (_selectionMode == ListViewSelectionMode.Single && next.Length > 1) throw new ArgumentException("Single selection permits at most one item.", nameof(requested));
-        if (next.Length != supplied.Length) throw new ArgumentException("Selected items must belong to this view.", nameof(requested));
+        CommitPreparedSelection(next, focusGuard, requestFocus, focusTarget, anchorAfterChange, setAnchor, notificationCheckpoint);
+    }
+
+    private ListViewItem[] OrderSelection(ListViewItem[] items, HashSet<ListViewItem> remaining, string parameterName)
+    {
+        if (items.Length <= 1) return items;
+        List<ListViewItem> ordered = new(items.Length);
+        foreach (ListViewItem item in _items)
+            if (remaining.Remove(item)) ordered.Add(item);
+        if (remaining.Count != 0) throw new ArgumentException("Selected items must belong to this view.", parameterName);
+        return ordered.ToArray();
+    }
+
+    private void CommitPreparedSelection(ListViewItem[] next, ListViewFocusGuard focusGuard, bool requestFocus,
+        ListViewItem? focusTarget = null, ListViewItem? anchorAfterChange = null, bool setAnchor = false,
+        Action<int>? notificationCheckpoint = null, bool preserveAnchorWhenEqual = false)
+    {
         ListViewItem[] old = _selectedItems;
         bool changed = !old.SequenceEqual(next, ReferenceEqualityComparer.Instance);
-        bool anchorChanged = setAnchor && !ReferenceEquals(_selectionAnchor, anchorAfterChange);
+        if (!changed && preserveAnchorWhenEqual) return;
+        bool anchorChanged = setAnchor && !(preserveAnchorWhenEqual && !changed) && !ReferenceEquals(_selectionAnchor, anchorAfterChange);
         if (!changed && !anchorChanged)
         {
             if (focusTarget is not null) { _focusedItem = focusTarget; SetRevealRequest(focusTarget); }
@@ -1308,9 +1329,10 @@ public partial class ListView : UiElement
         FocusIntentKind kind = _focusIntentPending && _focusIntentKind == FocusIntentKind.Structural ? FocusIntentKind.Structural : FocusIntentKind.Selection;
         EventHandler<ListViewSelectionChangedEventArgs>? handler = changed ? _selectionChanged : null;
         ListViewSelectionChangedEventArgs? args = changed ? new(old, next) : null;
-        _selectedItems = next; _selectedItem = next.FirstOrDefault(); if (setAnchor) _selectionAnchor = anchorAfterChange;
+        _selectedItems = next; if (setAnchor) _selectionAnchor = anchorAfterChange;
         if (focusTarget is not null) _focusedItem = focusTarget;
-        SetRevealRequest(focusTarget is not null && Owns(focusTarget) ? focusTarget : _selectedItem);
+        SetRevealRequest(focusTarget is not null &&
+            (next.Contains(focusTarget, ReferenceEqualityComparer.Instance) || Owns(focusTarget)) ? focusTarget : _selectedItem);
         ++_revision; ++_tabCandidateRevision; long selectionSerial = ++_selectionCommitSerial; long attachment = AttachmentVersion; long lifecycle = _lifecycleGeneration;
         long commitRevision = _revision;
         ListViewSelectionMode commitMode = _selectionMode;
@@ -1482,7 +1504,7 @@ public partial class ListView : UiElement
         _hasLogicalFocus = false; _logicalFocusedItem = null; _logicalFocusedControl = null;
         ListViewRow[] rows = _rows.Values.ToArray();
         foreach (ListViewItem item in _items) item.RawListView = null;
-        _rows.Clear(); _items.Clear(); _selectedItem = null; _selectedItems = []; _selectionAnchor = null; _focusedItem = null; _revealItem = null;
+        _rows.Clear(); _items.Clear(); _selectedItems = []; _selectionAnchor = null; _focusedItem = null; _revealItem = null;
         foreach (ListViewRow row in rows) if (!row.IsDisposed && row.Parent is null) row.Dispose();
         if (!_header.IsDisposed && _header.Parent is null) _header.Dispose();
         if (!_emptyRow.IsDisposed && _emptyRow.Parent is null) _emptyRow.Dispose();

@@ -297,11 +297,6 @@ public static class CompiledUiLoader
                 }
                 if (definition.Kind == "listview" && !((ListView)element).HasCompiledDefaultOuter())
                     throw new InvalidDataException("The registered ListView factory must return a fresh ListView with default outer state.");
-                if (definition.Kind == "linklabel")
-                {
-                    originalLinkLabelTextNodes[i] = ((LinkLabel)element).OriginalTextChildForCompiledLoading()
-                        ?? throw new InvalidOperationException("The reserved 'linklabel' factory must create a fresh LinkLabel with its original empty text child and default interaction state.");
-                }
                 if (i == description.RootNodeIndex) instance = (UiInstance)element;
                 if (definition.Kind != "component" && definition.Tag is not null) element.Tag = definition.Tag;
                 element.Id = definition.Id;
@@ -1108,11 +1103,15 @@ public static class CompiledUiLoader
                 TryDisposeRejectedFactoryReturn(candidate);
                 throw new InvalidOperationException("The reserved 'numericupdown' kind must create a fresh pending NumericUpDown with its original scaffold.");
             }
-            if (kindKey == "linklabel" && (candidate is not LinkLabel linkLabel || !kind.Matches(candidate) ||
-                linkLabel.OriginalTextChildForCompiledLoading() is null))
+            if (kindKey == "linklabel")
             {
-                TryDisposeRejectedFactoryReturn(candidate);
-                throw new InvalidOperationException("The reserved 'linklabel' kind must create a fresh LinkLabel with its original empty text child and default interaction state.");
+                if (candidate is not LinkLabel linkLabel || !kind.Matches(candidate) ||
+                    linkLabel.OriginalTextChildForCompiledLoading() is not { } originalText)
+                {
+                    TryDisposeRejectedFactoryReturn(candidate);
+                    throw new InvalidOperationException("The reserved 'linklabel' kind must create a fresh LinkLabel with its original empty text child and default interaction state.");
+                }
+                originalLinkLabelTextNodes[nodeIndex] = originalText;
             }
             if (kindKey == "image" && (candidate is not Image image || !kind.Matches(candidate) ||
                 image.Source is not null || candidate.InternalChildren.Count != 0))

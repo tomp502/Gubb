@@ -916,7 +916,6 @@ public class Button : Control
         get => GetPlainTextContent();
         set
         {
-            VerifyOwnerThread();
             SetPlainTextContent(value);
         }
     }

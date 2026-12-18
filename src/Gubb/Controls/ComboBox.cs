@@ -52,12 +52,10 @@ public partial class ComboBox : UiElement
     private readonly Button _arrow;
     private readonly UiText _arrowTextNode;
     private readonly long _initialEditorInputRevision;
-    private readonly bool _initialSuggestionsEnabled;
     private int _selectedIndex = -1;
     private bool _isTabStop = true, _partsReleased, _suggestionsEnabled;
-    private long _operationSerial, _valueRevision, _enabledSerial, _tabStopSerial;
+    private long _operationSerial, _valueRevision, _enabledSerial, _suggestionsSettingsRevision;
     private long _itemsRevision;
-    private long _suggestionsSettingsRevision;
     private Action? _cancelPicker;
     private PendingSuggestions? _pendingSuggestions;
     private EventHandler<ComboBoxValueChangedEventArgs>? _valueChanged;
@@ -95,7 +93,6 @@ public partial class ComboBox : UiElement
         }
         _items = Array.AsReadOnly(copy);
         _suggestionsEnabled = suggestionsEnabled;
-        _initialSuggestionsEnabled = suggestionsEnabled;
         Tag = "combobox";
         _editor = new TextBox();
         StepperPartConfiguration.ConfigureEditor(_editor);
@@ -215,9 +212,9 @@ public partial class ComboBox : UiElement
         {
             VerifyOwnerThread(); EnsurePartsAvailable();
             if (_suggestionsEnabled == value) return;
+            long settingsRevision = unchecked(++_suggestionsSettingsRevision);
             _suggestionsEnabled = value;
             _pendingSuggestions = null;
-            long settingsRevision = unchecked(++_suggestionsSettingsRevision);
             long ownerAttachment = AttachmentVersion, editorAttachment = _editor.AttachmentVersion;
             if (!value)
             {
@@ -225,8 +222,8 @@ public partial class ComboBox : UiElement
                 _cancelPicker = null;
                 cancel?.Invoke();
             }
-            if (IsDisposed || settingsRevision != _suggestionsSettingsRevision || value != _suggestionsEnabled ||
-                AttachmentVersion != ownerAttachment || _editor.IsDisposed || _editor.AttachmentVersion != editorAttachment ||
+            if (IsDisposed || settingsRevision != _suggestionsSettingsRevision || value != _suggestionsEnabled || AttachmentVersion != ownerAttachment ||
+                _editor.IsDisposed || _editor.AttachmentVersion != editorAttachment ||
                 !ReferenceEquals(_editor.Parent, this)) return;
             NotifyChanged(UiChangeKind.State);
         }
@@ -235,7 +232,7 @@ public partial class ComboBox : UiElement
     public bool IsTabStop
     {
         get { VerifyOwnerThread(); return _isTabStop; }
-        set { VerifyOwnerThread(); EnsurePartsAvailable(); if (_isTabStop == value) return; _isTabStop = value; unchecked { _tabStopSerial++; } _editor.IsTabStop = value; NotifyChanged(UiChangeKind.State); }
+        set { VerifyOwnerThread(); EnsurePartsAvailable(); if (_isTabStop == value) return; _isTabStop = value; _editor.IsTabStop = value; NotifyChanged(UiChangeKind.State); }
     }
     /// <summary>Occurs after text or selected-item state changes through typing or the control's public setters.</summary>
     /// <remarks>Changing only the item snapshot does not raise this event when the text and selected index stay the same.</remarks>
@@ -358,8 +355,7 @@ public partial class ComboBox : UiElement
     }
 
     internal bool HasDefaultCompiledState => !IsDisposed && !_editor.IsDisposed && _selectedIndex == -1 && _isTabStop && _operationSerial == 0 && _valueRevision == 0 &&
-        _enabledSerial == 0 && _tabStopSerial == 0 && _suggestionsSettingsRevision == 0 &&
-        _suggestionsEnabled == _initialSuggestionsEnabled && !_partsReleased && _cancelPicker is null && _valueChanged is null &&
+        !_partsReleased && _cancelPicker is null &&
         IsEnabled && _editor.InputRevision == _initialEditorInputRevision;
 
     internal bool HasOriginalParts => !IsDisposed && !_editor.IsDisposed && !_arrow.IsDisposed &&
@@ -610,7 +606,6 @@ public partial class ComboBox : UiElement
             _cancelPicker = null;
             previous();
         }
-        if (IsDisposed) throw new ObjectDisposedException(nameof(ComboBox));
         VerifyOwnerThread();
         if (_cancelPicker is not null) throw new InvalidOperationException("A ComboBox picker cancellation is already registered.");
         _cancelPicker = cancel;

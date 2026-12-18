@@ -1001,7 +1001,6 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
         if (wasActive != active) window.DirectFrameInput?.ActivationChanged(active);
         if (!active)
         {
-            window.OrdinaryWindow?.CancelMenuInput(restoreFocus: false);
             CancelNativeInput(clearPointer: false, clearKeyboard: true);
         }
         else if (window.OrdinaryWindow is not null && !HasVisibleContent)
@@ -1502,7 +1501,7 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
                 if (window.OrdinaryWindow is not null && !PointerHitsContent) return;
                 pointerContent = contentGesture = true;
                 if (window.DirectFrameInput is { } direct)
-                { window.OrdinaryWindow?.Coordinator?.InvalidateTextWordClickCandidate(); direct.PointerPressed(ContentX, ContentY); }
+                { direct.PointerPressed(ContentX, ContentY); }
                 else window.HandleInput(c => c.PointerPressed(ContentX, ContentY,
                     context.Keymap.HasShiftModifier, context.Keymap.HasControlModifier,
                     context.Keymap.HasAltModifier, context.Keymap.HasSuperModifier,
@@ -1723,8 +1722,9 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
             if (ordinary.RouteDropDownKey(dropDownKey, repeat: false, dropDownModifiers))
             { CancelRepeatForConsumedInput(); return; }
         }
-        if ((ordinary?.IsMenuInputBlocked == true && ordinary.CanContinueSuggestionsEditorInput != true) ||
-            ordinary?.IsPromptInputBlocked == true)
+        if (ordinary is { CanRouteOrdinaryKeyInput: false })
+        { CancelRepeatForConsumedInput(); return; }
+        if (ordinary?.HasEnterShortcutReleaseDebt == true && context.Keymap.IsReturn(key))
         { CancelRepeatForConsumedInput(); return; }
         EditorKey? focusedKey = context.Keymap.IsTab(key) ? EditorKey.Tab :
             context.Keymap.IsLeft(key) ? EditorKey.Left : context.Keymap.IsRight(key) ? EditorKey.Right :
@@ -1777,7 +1777,7 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
         }
         int namedShortcut = context.Keymap.IsReturn(key) ? 13 :
             context.Keymap.IsEscape(key) ? 14 : context.Keymap.IsBackspace(key) ? 15 : 0;
-        if (namedShortcut != 0 && !(namedShortcut == 13 && ordinary?.HasEnterShortcutReleaseDebt == true) &&
+        if (namedShortcut != 0 &&
             !shiftDown && !controlDown && !altDown && !superDown &&
             ordinary?.DispatchFunctionKey(namedShortcut, UiKeyModifiers.None, repeat: false) == true)
         { CancelRepeatForConsumedInput(); return; }
@@ -1940,7 +1940,7 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
                         handled = c.HandleFocusedKey(editingCommand, out submitted, out textCommandHandled,
                             repeat: false, shift, control: false, altDown, super,
                             context.Keymap.HasShortcutModifier, submitIntent);
-                    if (editingCommand == EditorKey.Enter && textCommandHandled && !submitted)
+                    if (editingCommand == EditorKey.Enter && textCommandHandled)
                         ordinary?.TryHandleDefaultButtonAfterTextEnter(submitted, submitIntent);
                     if (handled && editingCommand != EditorKey.Enter && !controlDown && !altDown && !superDown &&
                         !context.Keymap.HasLevelThreeModifier)
@@ -1984,7 +1984,7 @@ internal sealed unsafe partial class WaylandNativeWindow : IUiNativeWindow, IUiN
     });
     internal void KeyboardEnter(nint keys) => Safe(() => { context.ResetCompose(); keyboardFocused = true; heldKeys.Clear(); if (window.OrdinaryWindow?.IsOwnerModalInputBlocked != true) { window.HandleInput(c => c.SetKeyboardFocus(true)); window.OrdinaryWindow?.RestoreOwnerModalFocusIfEligible(); } var array = (WaylandProtocol.Array*)keys; for (nuint offset = 0; offset + 4 <= array->Size; offset += 4) heldKeys.Add(*(uint*)((byte*)array->Data + offset)); });
     internal void RestoreKeyboardFocus() => Safe(() => { context.ResetCompose(); keyboardFocused = true; if (window.OrdinaryWindow?.IsOwnerModalInputBlocked != true) { window.HandleInput(c => c.SetKeyboardFocus(true)); window.OrdinaryWindow?.RestoreOwnerModalFocusIfEligible(); } });
-    internal void KeyboardLeave() => Safe(() => { context.ResetCompose(); keyboardFocused = false; context.NativeWindowKeyboardLost(this); window.OrdinaryWindow?.ClearMiddleClickAutoScrollEscapeKeyState(); window.OrdinaryWindow?.ClearPromptKeyReleaseDebtOnKeyboardFocusLoss(); window.OrdinaryWindow?.ClearFormActionKeyDebts(); window.OrdinaryWindow?.CancelMenuInput(restoreFocus: false); CancelNativeInput(clearPointer: false, clearKeyboard: true); window.HandleInput(c => c.SetKeyboardFocus(false)); });
+    internal void KeyboardLeave() => Safe(() => { context.ResetCompose(); keyboardFocused = false; context.NativeWindowKeyboardLost(this); window.OrdinaryWindow?.ClearMiddleClickAutoScrollEscapeKeyState(); window.OrdinaryWindow?.ClearPromptKeyReleaseDebtOnKeyboardFocusLoss(); window.OrdinaryWindow?.ClearFormActionKeyDebts(); CancelNativeInput(clearPointer: false, clearKeyboard: true); window.HandleInput(c => c.SetKeyboardFocus(false)); });
     internal void CancelKeyboard() => KeyboardLeave();
     internal void CancelInput() => Safe(() => CancelNativeInput(clearPointer: true, clearKeyboard: false));
     private void CancelNativeInput(bool clearPointer, bool clearKeyboard)
