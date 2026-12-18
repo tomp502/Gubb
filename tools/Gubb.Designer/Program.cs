@@ -29,7 +29,8 @@ internal static class Program
     private const int HtmlSourceMaximumBytes = 1_000_000;
     private sealed record CssInput(string Identity, string Path);
     private sealed record StartupOptions(string? SourcePath, string? DocumentIdentity, IReadOnlyList<CssInput> CssInputs,
-        bool PreserveSource = false, string? WorkbenchProjectPath = null, string? ProjectRoot = null);
+        bool PreserveSource = false, string? WorkbenchProjectPath = null, string? ProjectRoot = null,
+        bool OpenKnownPartialSource = false);
     private sealed record PrivateRunSnapshot(int Version, byte[] CompiledUi, string Title, string ThemeName,
         UiFrameMode FrameMode, double Width, double Height, byte[]? AppThemeCss, byte[]? FrameCss);
     private static readonly HashSet<string> SupportedRunHandlers = new(StringComparer.Ordinal)
@@ -84,7 +85,11 @@ internal static class Program
         if (args.Length == 4 && args[0] == "--preserve-source" && args[2] == "--project-root" &&
             !string.IsNullOrWhiteSpace(args[1]) && !string.IsNullOrWhiteSpace(args[3]))
             return new StartupOptions(Path.GetFullPath(args[1]), null, [], ProjectRoot: Path.GetFullPath(args[3]), PreserveSource: true);
-        const string usage = "Usage: Gubb.Designer [<source.html> [--project-root <directory> | --document-id <logical-id> [--css <logical-id> <physical-file>]...]] | --preserve-source <html-path> [--project-root <directory>] | --preserve-source <html-path> --document-id <logical-id> [--css <logical-id> <physical-file>]... | --run <compiled.gubb>";
+        if (args.Length == 5 && args[0] == "--preserve-source" && args[2] == "--project-root" && args[4] == "--partial-source" &&
+            !string.IsNullOrWhiteSpace(args[1]) && !string.IsNullOrWhiteSpace(args[3]))
+            return new StartupOptions(Path.GetFullPath(args[1]), null, [], ProjectRoot: Path.GetFullPath(args[3]),
+                PreserveSource: true, OpenKnownPartialSource: true);
+        const string usage = "Usage: Gubb.Designer [<source.html> [--project-root <directory> | --document-id <logical-id> [--css <logical-id> <physical-file>]...]] | --preserve-source <html-path> [--project-root <directory>] | --preserve-source <html-path> --project-root <directory> --partial-source | --preserve-source <html-path> --document-id <logical-id> [--css <logical-id> <physical-file>]... | --run <compiled.gubb>";
         bool preserveSource = args[0] == "--preserve-source";
         if (!preserveSource && args.Length == 1) return new StartupOptions(Path.GetFullPath(args[0]), null, []);
         int sourceIndex = preserveSource ? 1 : 0;
@@ -317,6 +322,7 @@ internal static class Program
         private readonly string? _sourceSessionPath;
         private readonly string? _projectRoot;
         private readonly bool _preserveSource;
+        private readonly string? _knownPartialSourcePath;
         private bool _preserveSourceHasUtf8Bom;
         private bool _hasModelBindings;
         private bool _relativeCssControlsApplied;
@@ -339,6 +345,10 @@ internal static class Program
         private bool RelativeCssEditMode => !CatalogueMode && !PreserveSource && _relativeCssSessionActive;
         private bool SourceOnly => CatalogueMode && !PreserveSource || _relativeCssSourceOnly && !RelativeCssEditMode;
         private bool PreserveSource => _preserveSource;
+        private bool IsKnownPartialSource => _knownPartialSourcePath is not null && _sourcePath is not null &&
+            PathEquals(_knownPartialSourcePath, _sourcePath);
+        private bool IsKnownPartialPath(string path) => _knownPartialSourcePath is not null &&
+            PathEquals(_knownPartialSourcePath, path);
         private bool RequiresSourcePreservingEdits => _hasModelBindings || RelativeCssEditMode || _appliedHtmlPartials.Count != 0;
         private bool LinkedPreserveSource => CatalogueMode && PreserveSource;
         private readonly UiRoot _chrome = new();
@@ -746,6 +756,8 @@ internal static class Program
             _projectRoot = startup.ProjectRoot;
             _cssInputs = startup.CssInputs;
             _preserveSource = startup.PreserveSource;
+            _knownPartialSourcePath = startup.OpenKnownPartialSource && startup.SourcePath is not null
+                ? Path.GetFullPath(startup.SourcePath) : null;
             _workbenchProjectPath = startup.WorkbenchProjectPath;
             _workbenchSourcePath = startup.WorkbenchProjectPath is null ? null : startup.SourcePath;
             _sourceSessionPath = startup.DocumentIdentity is null ? null : startup.SourcePath;
@@ -2195,7 +2207,9 @@ internal static class Program
             bool showCss = selected is not null;
             _showingCssSource = showCss;
             _source.IsEnabled = !showCss;
-            _sourceHeading.Text = selected is null ? "HTML source" : CssFileLabel(selected);
+            _sourceHeading.Text = selected is null
+                ? IsKnownPartialSource ? "Shared HTML partial · save here, then Apply in containing form" : "HTML source"
+                : CssFileLabel(selected);
             string selectedKey = selected is null ? "file:html" : CssFileKey(selected.Path);
             TreeNode? selectedNode = _formFiles.FindNode(selectedKey);
             if (!ReferenceEquals(_formFiles.SelectedNode, selectedNode))
@@ -2209,13 +2223,14 @@ internal static class Program
                 : $"Stylesheet · {CssDisplayPath(selected.Path)} · {selected.RoleLabel}";
             UndoHistory history = selected?.History ?? _sourceHistory;
             bool selectedDirty = selected is null
-                ? !string.Equals(_source.Text, _lastAppliedText, StringComparison.Ordinal)
+                ? IsKnownPartialSource ? HasUnsavedSource : !string.Equals(_source.Text, _lastAppliedText, StringComparison.Ordinal)
                 : IsStylesheetUnapplied(selected);
             _undoButton.IsEnabled = history.CanUndo;
             _redoButton.IsEnabled = history.CanRedo;
             _discardSourceButton.IsEnabled = selectedDirty;
-            _applySourceButton.IsEnabled = true;
-            _applySourceButton.Caption = _relativeCssSession.Files.Count > 0 ? "Apply" : "Apply HTML";
+            _applySourceButton.IsEnabled = !IsKnownPartialSource;
+            _applySourceButton.Caption = IsKnownPartialSource ? "Apply in form" :
+                _relativeCssSession.Files.Count > 0 ? "Apply" : "Apply HTML";
             if (updateLayout) ApplyLayout(_lastViewport);
         }
 
@@ -2651,14 +2666,7 @@ internal static class Program
                 cssInputsRead = compileResult.RelativeCssInputs;
                 parsed = compileResult.Description;
                 ValidateWithTemporaryPreview(parsed);
-                string appliedSource = source;
                 CompiledUiDescription compiled = parsed;
-                if (!SourceOnly && !RelativeCssEditMode && compileResult.HtmlPartials.Count == 0 &&
-                    compileResult.RelativeCssInputs.Count == 0 && !DesignerSourceEdits.IsHtmlEnvelope(source))
-                {
-                    appliedSource = HtmlSourceWriter.Write(parsed, authoredSource: source, authoredDescription: parsed);
-                    compiled = CompileEditedHtml(appliedSource, fullPath);
-                }
                 var candidate = CreatePreviewDocument(compiled);
                 int firstIndex = Array.IndexOf(compiled.Nodes.ToArray(), FirstSelectable(compiled)!);
                 if (firstIndex < 0) firstIndex = compiled.RootNodeIndex;
@@ -2753,6 +2761,25 @@ internal static class Program
             bool sourceIsSaved, bool sourceHasUtf8Bom, DesignerSourceFile.Snapshot? sourceSnapshot)
         {
             string fullPath = Path.GetFullPath(path);
+            if (IsKnownPartialPath(fullPath))
+            {
+                if (_description is not null || _lastAppliedText is not null) ReplaceWithEmptyContent();
+                _description = null;
+                _selectedNodeIndex = null;
+                _hasModelBindings = false;
+                _appliedHtmlPartials = [];
+                _appliedHtmlPartialNodes = new Dictionary<int, HtmlPartialNodeMetadata>();
+                _sourcePath = fullPath;
+                _path.Text = fullPath;
+                _preserveSourceHasUtf8Bom = sourceHasUtf8Bom;
+                _sourceFileBaseline = sourceSnapshot;
+                _lastSavedText = sourceIsSaved ? source : null;
+                _lastAppliedText = null;
+                SetSourceText(source, clearHistory);
+                RefreshEditor();
+                SetStatus("Shared partial source. Save here, then Apply in the containing form.");
+                return;
+            }
             CompiledUiDescription? parsed = null;
             bool committed = false;
             bool retainCurrentPreview = CatalogueMode && _description is not null && _lastAppliedText is not null;
@@ -2867,6 +2894,11 @@ internal static class Program
 
         private bool ApplySource()
         {
+            if (IsKnownPartialSource)
+            {
+                SetStatus("Save this shared partial, then Apply the containing form to preview it.");
+                return false;
+            }
             if (PreserveSource)
             {
                 return ApplyPreservedSource();
@@ -2874,6 +2906,11 @@ internal static class Program
             string source = _source.Text;
             string path = _path.Text.Trim();
             bool sameAppliedPath = _sourcePath is not null && TryPathEquals(_sourcePath, path);
+            if (!sameAppliedPath && _relativeCssSession.Files.Any(file => file.IsDirty))
+            {
+                SetStatus("Apply cannot switch HTML files while linked CSS has unsaved edits. Restore the current path and Save or Discard the CSS draft, or use Open and its existing prompt.");
+                return false;
+            }
             bool applyingPendingOpen = _pendingOpenSourcePath is not null && TryPathEquals(_pendingOpenSourcePath, path);
             DesignerSourceFile.Snapshot? pendingOpenBaseline = applyingPendingOpen ? _pendingOpenSourceBaseline : null;
             CompiledUiDescription? parsed = null;
@@ -2987,6 +3024,11 @@ internal static class Program
 
         private bool ApplyPreservedSource()
         {
+            if (IsKnownPartialSource)
+            {
+                SetStatus("Save this shared partial, then Apply the containing form to preview it.");
+                return false;
+            }
             string source = _source.Text;
             string path = _sourcePath ?? _path.Text.Trim();
             CompiledUiDescription? parsed = null;
@@ -3540,16 +3582,35 @@ internal static class Program
             }
             else
             {
-                source = node.Kind switch
+                if (node.Kind == "label")
                 {
-                    "label" when node.Tag == "label" => DesignerSourceEdits.ReplaceCaption(source, model, index, text),
-                    "button" when node.Tag == "button" => DesignerSourceEdits.ReplaceCaption(source, model, index, text),
-                    "button" when node.Tag == "input" => DesignerSourceEdits.SetInputValue(source, model, index, text),
-                    "textbox" => DesignerSourceEdits.SetInputValue(source, model, index, text),
-                    "checkbox" => DesignerSourceEdits.SetInputCheckBoxState(source, model, index, _checkedValue.CheckState),
-                    "slider" or "progress" => DesignerSourceEdits.SetNumericValue(source, model, index, ReadNumericValue()),
-                    _ => source
-                };
+                    string current = string.Concat(node.Content.OfType<CompiledContent.Text>().Select(value => value.Value));
+                    if (!string.Equals(current, text, StringComparison.Ordinal))
+                        source = DesignerSourceEdits.ReplaceCaption(source, model, index, text);
+                }
+                else if (node.Kind == "button")
+                {
+                    string current = string.Concat(node.Content.OfType<CompiledContent.Text>().Select(value => value.Value));
+                    if (!string.Equals(current, text, StringComparison.Ordinal))
+                        source = node.Tag == "input"
+                            ? DesignerSourceEdits.SetInputValue(source, model, index, text)
+                            : DesignerSourceEdits.ReplaceCaption(source, model, index, text);
+                }
+                else if (node.Kind == "textbox")
+                {
+                    string current = node.Properties.FirstOrDefault(property => property.Key == "text")?.Value.Value as string ?? "";
+                    if (!string.Equals(current, text, StringComparison.Ordinal))
+                        source = DesignerSourceEdits.SetInputValue(source, model, index, text);
+                }
+                else
+                {
+                    source = node.Kind switch
+                    {
+                        "checkbox" => DesignerSourceEdits.SetInputCheckBoxState(source, model, index, _checkedValue.CheckState),
+                        "slider" or "progress" => DesignerSourceEdits.SetNumericValue(source, model, index, ReadNumericValue()),
+                        _ => source
+                    };
+                }
             }
             return source;
         }
@@ -4346,14 +4407,12 @@ internal static class Program
             bool committed = false;
             try
             {
-                EnsureAppliedPartialSnapshotCurrent();
                 DesignerCompileResult compileResult = RelativeCssEditMode
                     ? CompileRelativeHtmlEdit(source, path)
                     : CompileSource(source, path);
                 parsed = compileResult.Description;
                 if (!SameHtmlPartials(_appliedHtmlPartials, compileResult.HtmlPartials))
                     throw new InvalidDataException("A consumed HTML partial changed on disk. Apply the source before making visual edits.");
-                ValidateWithTemporaryPreview(parsed);
                 bool matches = ignoreSelectedInlineStyle is int styleIndex
                     ? SameCompiledNodesExceptInlineStyle(expected, parsed, styleIndex)
                     : SameCompiledNodes(expected, parsed, allowJoinedTextAt);
@@ -4458,6 +4517,7 @@ internal static class Program
                 start.ArgumentList.Add(path);
                 start.ArgumentList.Add("--project-root");
                 start.ArgumentList.Add(_projectRoot);
+                start.ArgumentList.Add("--partial-source");
                 using Process child = Process.Start(start) ?? throw new InvalidOperationException("The partial source editor did not start.");
                 SetStatus($"Opened the revalidated partial source in a separate Designer process (PID {child.Id}).");
             }
@@ -4804,6 +4864,8 @@ internal static class Program
 
         private bool SaveTo(string path)
         {
+            bool savingKnownPartial = IsKnownPartialSource;
+            string? originalPartialPath = _knownPartialSourcePath;
             var stagedCss = new List<(RelativeCssFile File, DesignerSourceFile.StagedFile Stage)>();
             DesignerSourceFile.StagedFile? stagedHtml = null;
             var savedCss = new List<RelativeCssFile>();
@@ -4834,9 +4896,7 @@ internal static class Program
                 DesignerSourceFile.Snapshot? htmlBaseline = _sourceFileBaseline;
                 if (htmlBaseline is not null && !PathEquals(htmlBaseline.FullPath, path)) htmlBaseline = null;
                 bool htmlNeedsSave = htmlBaseline is null || !string.Equals(_lastSavedText, source, StringComparison.Ordinal);
-                bool guardedSave = linkedSave || htmlBaseline is not null &&
-                    (_projectRoot is not null || _openedRelativeCssSaveBackPath is not null &&
-                        PathEquals(path, _openedRelativeCssSaveBackPath));
+                bool guardedSave = linkedSave || htmlBaseline is not null;
                 foreach (RelativeCssFile file in dirtyCss)
                     ValidateProjectRootDestinationIfEnabled(file.Path);
                 bool hasBom = guardedSave
@@ -4922,6 +4982,8 @@ internal static class Program
             if (htmlSaved && _openedRelativeCssSaveBackPath is not null &&
                 !PathEquals(path, _openedRelativeCssSaveBackPath))
                 _openedRelativeCssSaveBackPath = null;
+
+            if (savingKnownPartial && htmlSaved && !PathEquals(path, originalPartialPath!)) RefreshEditor();
 
             SetStatus(savedCss.Count == 0
                 ? $"Saved source to {savedPath}"
@@ -5092,6 +5154,8 @@ internal static class Program
             bool ownsSnapshot = false;
             try
             {
+                if (IsKnownPartialSource)
+                { SetStatus("A shared partial is not a standalone form. Save here, then Apply it in the containing form."); return; }
                 if (_workbenchProjectPath is not null)
                 { RunWorkbench(); return; }
                 if (SourceOnly)
@@ -5622,8 +5686,6 @@ internal static class Program
             if (!TryCurrent(out CompiledUiDescription model) || _document is not { } document) return;
             string sourceBeforeEdit = _source.Text;
             int index = CurrentIndex(model);
-            try { EnsureAppliedPartialSnapshotCurrent(); }
-            catch (Exception error) { SetStatus(error.Message); return; }
             CompiledNodeDefinition node = model.Nodes[index];
             string existingId = node.Id ?? string.Empty;
             string replacementId = _authoredId.Text;
@@ -5703,7 +5765,6 @@ internal static class Program
                 CompiledUiDescription parsed = inspectorCompile.Description;
                 if (!InspectorCandidateMatches(model, parsed, index, source, replacementId, classes, width, height))
                     throw new InvalidDataException("The source edits did not produce the requested inspector fields without changing other authored elements.");
-                ValidateWithTemporaryPreview(parsed);
                 var candidate = CreatePreviewDocument(parsed);
                 ReplaceDocument(candidate, () =>
                 {
@@ -5741,7 +5802,8 @@ internal static class Program
                 _controlType.Text = "—";
                 _measuredSize.Text = "Measured preview size: unavailable";
                 _propertyAvailability.Text = SourceOnly ? "Read-only: this preview is source-only." : "Select an element to inspect its properties.";
-                _previewHeading.Text = _hasModelBindings ? "Preview · literal defaults; bindings in built apps" : SourceOnly ? "Preview · source-only" : LinkedPreserveSource ? "Preview · linked preserve-source" : PreserveSource ? "Preview · preserve-source" : "Preview · drop unavailable";
+                _previewHeading.Text = IsKnownPartialSource ? "Shared partial · preview in the containing form" :
+                    _hasModelBindings ? "Preview and Run · literal defaults; bindings initialise in built apps" : SourceOnly ? "Preview · source-only" : LinkedPreserveSource ? "Preview · linked preserve-source" : PreserveSource ? "Preview · preserve-source" : "Preview · drop unavailable";
                 _text.Text = ""; _text.IsEnabled = !SourceOnly && !PreserveSource;
                 _valueHeading.Text = "Value";
                 _valueHeading.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.None);
@@ -5796,7 +5858,7 @@ internal static class Program
                 FindButton("Up").IsEnabled = !SourceOnly && !PreserveSource && CanMoveWithoutPartial(_description!, selectedNodeIndex, -1);
                 FindButton("Down").IsEnabled = !SourceOnly && !PreserveSource && CanMoveWithoutPartial(_description!, selectedNodeIndex, 1);
             }
-            _previewHeading.Text = _hasModelBindings ? "Preview · literal defaults; bindings in built apps" :
+            _previewHeading.Text = _hasModelBindings ? "Preview and Run · literal defaults; bindings initialise in built apps" :
                 SourceOnly ? "Preview · source-only" : LinkedPreserveSource ? "Preview · linked preserve-source" : PreserveSource ? "Preview · preserve-source" : TryGetSupportedDropRoot(out _, out _)
                     ? "Preview · drop at pointer"
                     : "Preview · drop unavailable";
@@ -5928,8 +5990,10 @@ internal static class Program
         private bool HasUnappliedStylesheets => _relativeCssSession.Files.Any(file =>
             _relativeCssSession.AppliedInputs.Any(input => PathEquals(input.Path, file.Path)) && IsStylesheetUnapplied(file));
 
-        private bool HasUnappliedSource => _lastAppliedText is null ||
-            !string.Equals(_source.Text, _lastAppliedText, StringComparison.Ordinal) ||
+        private bool HasUnappliedSource => IsKnownPartialSource
+            ? _lastSavedText is null || !string.Equals(_source.Text, _lastSavedText, StringComparison.Ordinal) ||
+                _sourcePath is not null && !TryPathEquals(_sourcePath, _path.Text.Trim()) || HasUnappliedStylesheets
+            : _lastAppliedText is null || !string.Equals(_source.Text, _lastAppliedText, StringComparison.Ordinal) ||
             _sourcePath is not null && !TryPathEquals(_sourcePath, _path.Text.Trim()) || HasUnappliedStylesheets;
 
         private bool HasUnappliedSourceBuffer => _lastAppliedText is null ||
@@ -6600,14 +6664,17 @@ internal static class Program
             }
             else RefreshPaletteSlots();
             RefreshAddPresentation();
-            _statusMessage = SourceOnly
+            _statusMessage = IsKnownPartialSource
+                ? "Shared partial changed. Save here, then Apply the containing form to preview it."
+                : SourceOnly
                 ? "Source changed. Apply compiles HTML and dirty linked CSS buffers, then rereads clean CSS from disk."
                 : LinkedPreserveSource
                     ? "Source changed. Apply rereads linked CSS from disk and compiles the exact HTML buffer without normalising it."
                     : PreserveSource
                         ? "Source changed. Apply compiles the exact editor buffer without normalising it."
                         : "Source changed. Apply to update the preview.";
-            _previewHeading.Text = _hasModelBindings ? "Preview · literal defaults; bindings in built apps" :
+            _previewHeading.Text = IsKnownPartialSource ? "Shared partial · preview in the containing form" :
+                _hasModelBindings ? "Preview and Run · literal defaults; bindings initialise in built apps" :
                 SourceOnly ? "Preview · source-only" : LinkedPreserveSource ? "Preview · linked preserve-source" : PreserveSource
                     ? "Preview · preserve-source; source unapplied"
                     : "Preview · source unapplied; drop unavailable";

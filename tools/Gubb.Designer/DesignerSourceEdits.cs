@@ -116,8 +116,12 @@ internal static partial class DesignerSourceEdits
         var (node, element) = GetNode(document, model, index);
         if (element.Name != "input" || node.Kind is not ("textbox" or "button"))
             throw Unsupported("Value edits require an ordinary TextBox or input Button.");
-        if ((node.Kind == "textbox" && !string.Equals(node.Properties.FirstOrDefault(property => property.Key == "text")?.Value.Value as string ?? "", value, StringComparison.Ordinal)) ||
-            (node.Kind == "button" && !string.Equals(string.Concat(node.Content.OfType<CompiledContent.Text>().Select(part => part.Value)), value, StringComparison.Ordinal)))
+        string compiledValue = node.Kind == "textbox"
+            ? node.Properties.FirstOrDefault(property => property.Key == "text")?.Value.Value as string ?? ""
+            : string.Concat(node.Content.OfType<CompiledContent.Text>().Select(part => part.Value));
+        string authoredValue = element.Attributes.TryGetValue("value", out HtmlUiCompiler.Attribute? valueAttribute)
+            ? valueAttribute.Value : "";
+        if (!string.Equals(authoredValue, compiledValue, StringComparison.Ordinal))
             throw Unsupported("The input value no longer matches the compiled node.");
         return SetAttribute(source, element, "value", value);
     }
