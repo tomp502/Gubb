@@ -527,7 +527,6 @@ public partial class DataGrid : UiElement
     private DraftFocusHandoff? _draftFocusHandoff;
     private PendingDraftFocusReceipt? _pendingDraftFocusReceipt;
     private PendingDraftFocusPublication? _pendingDraftFocusPublication;
-    private bool _pendingDraftFocusCompletionArmed;
     private GridPointerPress? _activePointerPress;
     private GridClickCandidateCapture? _gridClickCandidate;
     private GridClickCandidateCapture? _clickCandidateForPress;
@@ -559,7 +558,6 @@ public partial class DataGrid : UiElement
         _inputCoordinatorAttachment = 0;
         _draftFocusHandoff = null;
         _pendingDraftFocusPublication = null;
-        _pendingDraftFocusCompletionArmed = false;
     }
 
     private void TrackPendingFocusRepair(object operation, Control source, long sourceAttachment)
@@ -1259,14 +1257,15 @@ public partial class DataGrid : UiElement
         int row = selectedCell?.Row ?? 0, column = selectedCell?.Column ?? 0;
         var admission = new FocusRevealAdmission(AttachmentVersion, _rowGeneration, _editGeneration,
             selectedCell, GetCellRowIdentity(row), row, column);
-        ControlCoordinator.DataGridFocusRevealRootState rootState = root.CaptureDataGridFocusRevealRootState(this);
+        ControlCoordinator.DataGridFocusRevealRootState rootState =
+            ControlCoordinator.DataGridFocusRevealRootState.Capture(root, this);
         bool IsCurrent() => !IsDisposed && AttachmentVersion == admission.Attachment &&
             _rowGeneration == admission.RowGeneration && _editGeneration == admission.EditGeneration &&
             SelectedCell == admission.SelectedCell && GetCellRowIdentity(admission.Row) == admission.RowIdentity &&
-            root.IsCurrentDataGridFocusRevealRootState(this, rootState);
+            rootState.IsCurrent(root, this);
 
-        if (!IsCurrent() || !hostAuthority() || !IsCurrent() || !PrepareSelectedCellForFocus() ||
-            !root.EnsureDataGridFocusRevealCurrent()) return false;
+        if (!IsCurrent() || !hostAuthority() || !IsCurrent() || !PrepareSelectedCellForFocus()) return false;
+        if (!root.EnsureCurrentForInput()) return false;
         return IsCurrent() && hostAuthority() && IsCurrent() && GetFocusCellTarget(admission.Row, admission.Column) is not null &&
             continueFocusRequest();
     }
@@ -1455,7 +1454,6 @@ public partial class DataGrid : UiElement
     {
         ArgumentNullException.ThrowIfNull(receipt);
         ArgumentNullException.ThrowIfNull(root);
-        _pendingDraftFocusCompletionArmed = false;
         PendingDraftFocusPublication pending = new(receipt, root.KeyboardFocusRevision,
             root.InputRevision, root.InteractionGeneration);
         _pendingDraftFocusPublication = pending;
@@ -1486,19 +1484,17 @@ public partial class DataGrid : UiElement
         if (!ReferenceEquals(_pendingDraftFocusPublication, pendingOperation))
             return FocusReconciliationResult.Superseded;
         if (stage == FocusReconciliationStage.ReconcileBeforeRetirement)
-            return ReconcilePendingDraftFocus(root, afterLayout)
+            return ReconcilePendingDraftFocus(root, afterLayout, publish: false, out _)
                 ? FocusReconciliationResult.PreserveExactFocus : FocusReconciliationResult.Continue;
-        if (stage == FocusReconciliationStage.PublishAfterPlacement)
-        {
-            ReconcilePendingDraftFocus(root, afterLayout);
-            if (afterLayout && !CompletePendingDraftFocusAfterLayout(root))
-                return FocusReconciliationResult.Superseded;
-        }
+        if (stage == FocusReconciliationStage.PublishAfterPlacement &&
+            !ReconcilePendingDraftFocus(root, afterLayout, publish: afterLayout, out bool superseded) && superseded)
+            return FocusReconciliationResult.Superseded;
         return FocusReconciliationResult.Continue;
     }
 
-    private bool ReconcilePendingDraftFocus(ControlCoordinator root, bool afterLayout)
+    private bool ReconcilePendingDraftFocus(ControlCoordinator root, bool afterLayout, bool publish, out bool superseded)
     {
+        superseded = false;
         bool preservePendingFocus = false;
         if (_pendingDraftFocusPublication is { } pending)
         {
@@ -1508,8 +1504,18 @@ public partial class DataGrid : UiElement
                 ClearPendingDraftFocusPublication(pending);
             else if (root.HasInputFocusPlacement(target))
             {
-                if (afterLayout) _pendingDraftFocusCompletionArmed = true;
-                else ClearPendingDraftFocusPublication(pending);
+                if (publish)
+                {
+                    bool published = root.PublishDataGridFocusStates(target, () =>
+                        ReferenceEquals(_pendingDraftFocusPublication, pending) &&
+                        TryGetPendingDraftFocusTarget(pending.Receipt, out Control? currentTarget) &&
+                        ReferenceEquals(target, currentTarget) &&
+                        root.IsCurrentDataGridPendingFocus(this, target, pending.FocusRevision, pending.InputRevision,
+                            pending.InteractionGeneration) && root.HasInputFocusPlacement(target));
+                    ClearPendingDraftFocusPublication(pending);
+                    superseded = !published;
+                }
+                else if (!afterLayout) ClearPendingDraftFocusPublication(pending);
             }
             else if (afterLayout)
                 ClearPendingDraftFocusPublication(pending);
@@ -1552,41 +1558,11 @@ public partial class DataGrid : UiElement
         return true;
     }
 
-    internal bool CompletePendingDraftFocusAfterLayout(ControlCoordinator root)
-    {
-        if (!_pendingDraftFocusCompletionArmed) return true;
-        _pendingDraftFocusCompletionArmed = false;
-        if (_pendingDraftFocusPublication is not { } pending) return true;
-        if (!TryGetPendingDraftFocusTarget(pending.Receipt, out Control? target) || target is null ||
-            !root.IsCurrentDataGridPendingFocus(this, target, pending.FocusRevision, pending.InputRevision,
-                pending.InteractionGeneration) || !root.HasInputFocusPlacement(target))
-        {
-            ClearPendingDraftFocusPublication(pending);
-            return true;
-        }
-
-        if (root.PublishDataGridFocusStates(target, () =>
-                ReferenceEquals(_pendingDraftFocusPublication, pending) &&
-                TryGetPendingDraftFocusTarget(pending.Receipt, out Control? currentTarget) &&
-                ReferenceEquals(target, currentTarget) &&
-                root.IsCurrentDataGridPendingFocus(this, target, pending.FocusRevision, pending.InputRevision,
-                    pending.InteractionGeneration) && root.HasInputFocusPlacement(target)))
-        {
-            ClearPendingDraftFocusPublication(pending);
-            return true;
-        }
-        ClearPendingDraftFocusPublication(pending);
-        return false;
-    }
-
     private void ClearPendingDraftFocusPublication(PendingDraftFocusPublication expected)
     {
         ClearPendingDraftFocus(expected.Receipt);
         if (ReferenceEquals(_pendingDraftFocusPublication, expected))
-        {
             _pendingDraftFocusPublication = null;
-            _pendingDraftFocusCompletionArmed = false;
-        }
     }
 
     internal bool TryGetPendingDraftFocusTarget(object receipt, out Control? target)
@@ -1625,7 +1601,7 @@ public partial class DataGrid : UiElement
     {
         enabled = false;
         if (!OwnsInputPart(part)) return false;
-        enabled = root.IsEnabledDataGrid(this) && part.IsEnabled;
+        enabled = root.IsEnabled(this) && part.IsEnabled;
         return true;
     }
     internal override bool TryGetOwnedPartSelectorEnabled(UiElement part, out bool enabled)
@@ -2037,7 +2013,7 @@ public partial class DataGrid : UiElement
         if (ShouldRestorePointerFocus(action, hadGridFocus))
         {
             if (SelectedEditor is { } restore && root.TrySetDataGridPointerFocus(restore))
-                root.RevealDataGridFocusTarget(restore, restore.AttachmentVersion, requireFocused: true);
+                root.RevealFocusedControl(restore, restore.AttachmentVersion);
             return;
         }
         try
@@ -2048,7 +2024,7 @@ public partial class DataGrid : UiElement
             if (SelectedEditor is { } selectedEditor)
             {
                 if (!root.TrySetDataGridPointerFocus(selectedEditor)) return;
-                root.RevealDataGridFocusTarget(selectedEditor, selectedEditor.AttachmentVersion, requireFocused: true);
+                root.RevealFocusedControl(selectedEditor, selectedEditor.AttachmentVersion);
                 if (ReferenceEquals(root.FocusedControl, selectedEditor))
                 {
                     root.EnsureCurrentForOwner();
@@ -2402,7 +2378,7 @@ public partial class DataGrid : UiElement
             idleGrid ? source : null);
         if (!handled || IsDisposed) return handled;
         if (!finishInput) return true;
-        if (!rootIsCurrent() || !gridDisableStamp.IsCurrent || !root.IsEnabledDataGrid(this)) return true;
+        if (!rootIsCurrent() || !gridDisableStamp.IsCurrent || !root.IsEnabled(this)) return true;
 
         Control? target = SelectedEditor;
         if (target is not null && !ReferenceEquals(target, source))
@@ -2429,7 +2405,7 @@ public partial class DataGrid : UiElement
             if (startsCellDraft && target is TextBox draftEditor && HasPendingEdit &&
                 TryCapturePendingDraftFocus(source, draftEditor, editGeneration, out object receipt))
                 HoldPendingDraftFocusPublication(receipt, root);
-            root.RevealDataGridFocusTarget(target, target.AttachmentVersion, requireFocused: true);
+            root.RevealFocusedControl(target, target.AttachmentVersion);
         }
         root.NotifyInputOwnerChanged();
         return true;
@@ -2487,7 +2463,7 @@ public partial class DataGrid : UiElement
 
         bool traverse = HandleGridTab(backwards, ContinuationCurrent);
         if (IsDisposed) return true;
-        if (!rootIsCurrent() || !gridDisableStamp.IsCurrent || !root.IsEnabledDataGrid(this)) return true;
+        if (!rootIsCurrent() || !gridDisableStamp.IsCurrent || !root.IsEnabled(this)) return true;
         if (traverse)
         {
             if (SelectedEditor is { } target && !ReferenceEquals(target, root.FocusedControl))
@@ -2497,7 +2473,7 @@ public partial class DataGrid : UiElement
                         root.InputRevision == inputRevision && root.InteractionGeneration == interactionRevision,
                     () => IsSelectedOwnedEditor(target) && root.IsDataGridHandoffTargetEligible(this, target),
                     ControlCoordinator.NumericFocusDisposition.Preserve);
-                root.RevealDataGridFocusTarget(target, target.AttachmentVersion, requireFocused: true);
+                root.RevealFocusedControl(target, target.AttachmentVersion);
             }
             root.NotifyInputOwnerChanged();
             return true;
@@ -2506,13 +2482,13 @@ public partial class DataGrid : UiElement
         if (!HasPendingEdit && root.IsKeyboardFocused && root.InputOwnerIsNone)
         {
             root.EnsureCurrentForOwner();
-            if (!IsDisposed && root.IsEnabledDataGrid(this) && !HasPendingEdit &&
+            if (!IsDisposed && root.IsEnabled(this) && !HasPendingEdit &&
                 CanFinishTabAfterEnsure(root, source, focusRevision) &&
                 SelectedEditor is { } finalTarget && !ReferenceEquals(finalTarget, root.FocusedControl))
             {
                 if (!TryFocusSelectedCell(root, finalTarget,
                         () => CanFinishTabAfterEnsure(root, source, focusRevision))) return true;
-                root.RevealDataGridFocusTarget(finalTarget, finalTarget.AttachmentVersion, requireFocused: true);
+                root.RevealFocusedControl(finalTarget, finalTarget.AttachmentVersion);
             }
         }
         return false;

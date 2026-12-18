@@ -165,7 +165,7 @@ public class DomainUpDown : UiElement
     }
     internal bool PartsAlive => !_partsReleased && !_editor.IsDisposed && !_previousButton.IsDisposed && !_nextButton.IsDisposed;
 
-    internal override bool OwnsInputPart(Control part) => !IsDisposed && !_partsReleased && PartsAlive &&
+    internal override bool OwnsInputPart(Control part) => !IsDisposed && PartsAlive &&
         !part.IsDisposed && ReferenceEquals(part.Parent, this) && OwnsPart(part) &&
         (part is not Button button || ReferenceEquals(button.CollectionOwner, this));
     private DomainKeyAdmission? CaptureDomainKeyAdmission(Control editor) =>
@@ -173,11 +173,11 @@ public class DomainUpDown : UiElement
             ? new DomainKeyAdmission(_editor, AttachmentVersion, _editor.AttachmentVersion, _revision)
             : null;
     private bool IsCurrentDomainKeyAdmission(DomainKeyAdmission admission) =>
-        ReferenceEquals(admission.Editor, _editor) && !IsDisposed && !_partsReleased && PartsAlive &&
+        ReferenceEquals(admission.Editor, _editor) && !IsDisposed && PartsAlive &&
         AttachmentVersion == admission.OwnerAttachment && _editor.AttachmentVersion == admission.EditorAttachment &&
         ReferenceEquals(_editor.Parent, this) && OwnsInputPart(_editor) && _revision == admission.Revision;
     private bool IsCurrentDomainKeyCompletion(DomainKeyAdmission admission, long revision, long editorRevision) =>
-        ReferenceEquals(admission.Editor, _editor) && !IsDisposed && !_partsReleased && PartsAlive &&
+        ReferenceEquals(admission.Editor, _editor) && !IsDisposed && PartsAlive &&
         AttachmentVersion == admission.OwnerAttachment && _editor.AttachmentVersion == admission.EditorAttachment &&
         ReferenceEquals(_editor.Parent, this) && OwnsInputPart(_editor) && _revision == revision &&
         _editor.TryGetTextInputRevision(out long currentEditorRevision) && currentEditorRevision == editorRevision;
@@ -264,7 +264,7 @@ public class DomainUpDown : UiElement
     internal SpinnerAdmission? CaptureSpinnerAdmission(Button spinner) =>
         OwnsInputPart(spinner) && IsSpinner(spinner) ? new SpinnerAdmission(this, spinner, _revision) : null;
     internal bool IsCurrentSpinnerAdmission(SpinnerAdmission admission) =>
-        ReferenceEquals(admission.Owner, this) && !IsDisposed && !_partsReleased && PartsAlive &&
+        ReferenceEquals(admission.Owner, this) && !IsDisposed && PartsAlive &&
         _revision == admission.Revision && !admission.Spinner.IsDisposed && IsSpinner(admission.Spinner) &&
         ReferenceEquals(admission.Spinner.Parent, this);
 
@@ -279,7 +279,7 @@ public class DomainUpDown : UiElement
     }
     internal bool IsCurrentSpinnerPress(SpinnerPress press, Button spinner) =>
         !press.Retired && ReferenceEquals(press.Owner, this) &&
-        ReferenceEquals(press.Spinner, spinner) && !IsDisposed && !_partsReleased && PartsAlive &&
+        ReferenceEquals(press.Spinner, spinner) && !IsDisposed && PartsAlive &&
         AttachmentVersion == press.OwnerAttachment && spinner.AttachmentVersion == press.SpinnerAttachment &&
         _revision == press.Revision && IsSpinner(spinner) && ReferenceEquals(spinner.Parent, this);
     internal void RetireSpinnerPress(SpinnerPress press)
@@ -354,7 +354,7 @@ public class DomainUpDown : UiElement
     {
         completionRevision = _revision;
         completionEditorRevision = 0;
-        if (IsDisposed || _partsReleased || !PartsAlive || !IsEnabled) return;
+        if (IsDisposed || !PartsAlive || !IsEnabled) return;
         _editor.TryGetTextInputRevision(out completionEditorRevision);
         if (_items.Count == 0) return;
         int next = _selectedIndex < 0 ? (direction > 0 ? 0 : _items.Count - 1) : _selectedIndex + direction;
@@ -368,7 +368,7 @@ public class DomainUpDown : UiElement
     private void VerifyPublicAccess()
     {
         VerifyOwnerThread();
-        if (_partsReleased || !PartsAlive) throw new ObjectDisposedException(nameof(DomainUpDown));
+        if (!PartsAlive) throw new ObjectDisposedException(nameof(DomainUpDown));
     }
 
     private static Button CreateButton(string name)
@@ -433,7 +433,6 @@ public class DomainUpDown : UiElement
         base.OnDetaching();
     }
 
-    internal override void ReleaseOwnedResources() => ReleaseParts();
 }
 
 /// <summary>Captures the indices and item values for a <see cref="DomainUpDown.SelectionChanged"/> event.</summary>

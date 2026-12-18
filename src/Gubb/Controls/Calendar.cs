@@ -100,9 +100,8 @@ public partial class Calendar : UiElement
         internal bool RetiredRootFactsCurrent { get; set; }
     }
     internal readonly record struct FocusIntent(FocusSnapshot Snapshot, long MappingRevision);
-    internal readonly record struct NavigationPlan(Button Original, long OriginalAttachment, Button Target, DateOnly Date,
-        ButtonSnapshot TargetSnapshot, long OwnerAttachment, long OwnerDisableRevision, long ExpectedMappingRevision,
-        long FocusRevision, long InputRevision);
+    internal readonly record struct NavigationPlan(long OriginalAttachment, Button Target, DateOnly Date,
+        ButtonSnapshot TargetSnapshot, long OwnerAttachment, long OwnerDisableRevision, long ExpectedMappingRevision);
     private ControlCoordinator? _inputCoordinator;
     private long _inputCoordinatorAttachment;
     private FocusIntent? _pendingFocusIntent;
@@ -444,8 +443,7 @@ public partial class Calendar : UiElement
         if (!TryGetCellValue(target, out DateOnly date) || !TryCaptureButtonSnapshot(target, false, keyboardFocused,
             focusedControl, focusRevision, inputRevision, out ButtonSnapshot targetSnapshot) ||
             targetSnapshot.MappingRevision != expectedMapping) return true;
-        plan = new(original, originalAttachment, target, date, targetSnapshot, ownerAttachment, ownerDisable,
-            expectedMapping, focusRevision, inputRevision);
+        plan = new(originalAttachment, target, date, targetSnapshot, ownerAttachment, ownerDisable, expectedMapping);
         return true;
     }
 
@@ -682,12 +680,11 @@ public partial class Calendar : UiElement
             focusRevision, inputRevision, unchecked(++_nextButtonSnapshotId));
         return true;
     }
-    internal bool IsCurrentButtonSnapshot(ButtonSnapshot snapshot, bool keyboardFocused = false, Control? focusedControl = null,
-        bool requireKeyboardFocus = false) => ReferenceEquals(snapshot.Owner, this) && !IsDisposed && IsOwnerEligible &&
+    internal bool IsCurrentButtonSnapshot(ButtonSnapshot snapshot) => ReferenceEquals(snapshot.Owner, this) && !IsDisposed && IsOwnerEligible &&
         AttachmentVersion == snapshot.OwnerAttachment && DisableRevision == snapshot.OwnerDisableRevision && IsInOwnedTree(snapshot.Part) &&
         !snapshot.Part.IsDisposed && OwnsPart(snapshot.Part) && snapshot.Part.AttachmentVersion == snapshot.PartAttachment &&
         MappingRevision == snapshot.MappingRevision && TryGetCellValue(snapshot.Part, out DateOnly date) && date == snapshot.Date &&
-        IsPartAvailable(snapshot.Part) && (!requireKeyboardFocus || keyboardFocused && ReferenceEquals(focusedControl, snapshot.Part));
+        IsPartAvailable(snapshot.Part);
     private bool IsInOwnedTree(Control part)
     {
         for (UiNode? node = part; node is not null; node = node.Parent) if (ReferenceEquals(node, this)) return true;
@@ -762,7 +759,7 @@ public partial class Calendar : UiElement
     internal bool TryChoosePendingFocusTarget(FocusIntent intent, out Button? target)
     {
         target = null;
-        if (!TryGetPendingFocusIntent(out FocusIntent current) || !Nullable.Equals(current, intent)) return false;
+        if (!Nullable.Equals(_pendingFocusIntent, intent)) return false;
         target = TryGetVisibleDay(intent.Snapshot.Date, out Button? preserved) ? preserved : null;
         target ??= TryGetCandidateCell(out Button? candidate) ? candidate : null;
         return target is not null;

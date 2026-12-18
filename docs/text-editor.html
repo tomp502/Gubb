@@ -145,7 +145,7 @@ Refresh();</code></pre>
 
 <section aria-labelledby="construct">
   <h2 id="construct">Build it in C#</h2>
-  <p>Start with <code>new TextEditor { Text = "Meeting notes", WordWrap = true }</code>. For a normal edit use <code>notes.ReplaceSelection("new text")</code>. Loading a different document with <code>notes.ResetDocument(text)</code> clears undo history, scroll and selection even if the text is unchanged. Assigning a different <code>Text</code> also resets them.</p>
+  <p>Start with <code>new TextEditor { Text = "Meeting notes", WordWrap = true }</code>. For a normal edit use <code>notes.ReplaceSelection("new text")</code>. Loading a different document with <code>notes.ResetDocument(text)</code> clears undo history, scroll and selection even if the text is unchanged. Assigning a different <code>Text</code> also resets them. Disposing an editor clears only its private undo history; a supplied shared <code>UndoHistory</code> remains available to its other editors. Call <code>history.Clear()</code> to clear that shared history explicitly.</p>
   <p class="note-box"><strong>N.B.</strong> Gubb XAML has no <code>TextEditor</code> element. Use the HTML above or the <a href="form-authoring.html">C# form setup</a>.</p>
   <p>See <a href="https://github.com/tomp502/Gubb/blob/main/samples/Shared/ReadOnlyStates/read-only-states.html">the sample markup</a> and the <a href="api/Gubb.Controls.TextEditor.html">TextEditor API reference</a>.</p>
 </section>

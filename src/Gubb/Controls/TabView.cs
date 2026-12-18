@@ -287,7 +287,7 @@ public partial class TabView : UiElement
         if (!OwnsInputPart(part)) return false;
         if (part is Button stripButton && IsHeaderStripButton(stripButton))
             enabled = stripButton.IsEnabled && stripButton.IsAttached &&
-                stripButton.OwnerThreadId == root.OwnerThreadId && !stripButton.HasDetachingNodeInSubtree() &&
+                stripButton.OwnerThreadId == root.OwnerThreadId &&
                 !IsDisposed && OwnerThreadId == root.OwnerThreadId && !HasDetachingNodeInSubtree() && IsEnabled &&
                 root.IsInRootForOwner(this) && root.ContainsCurrentElement(this) && OwnsHeaderStripButton(stripButton);
         else
@@ -1372,9 +1372,9 @@ public partial class TabView : UiElement
         SelectionRequestIdentity == admission.SelectionRequestIdentity &&
         OwnsHeaderStripButton(admission.Button) && TryGetHeaderViewport(admission.Viewport, out _);
     internal bool IsHeaderStripButtonInputEligible(ControlCoordinator coordinator, Button button) =>
-        !button.IsDisposed && button.IsAttached && !button.HasDetachingNodeInSubtree() && button.IsEnabled &&
-        !IsDisposed && OwnerThreadId == coordinator.OwnerThreadId && !HasDetachingNodeInSubtree() && IsEnabled &&
-        OwnsHeaderStripButton(button) && coordinator.IsPointerOperationOwnerEligible(this, button);
+        !button.IsDisposed && button.IsAttached && button.IsEnabled && !IsDisposed &&
+        OwnerThreadId == coordinator.OwnerThreadId && IsEnabled && OwnsHeaderStripButton(button) &&
+        coordinator.IsPointerOperationOwnerEligible(this, button, checkDetachingSubtree: false);
     internal bool IsTabTraversalCandidate(int index) => index == SelectedIndex;
     internal void RememberFocusedHeader(Button? header, bool replace)
     {
@@ -1420,20 +1420,21 @@ public partial class TabView : UiElement
         LogicalBounds hostViewport, ControlCoordinator root)
     {
         if (target is not Button button || !OwnsHeaderStripButton(button) || !root.HasNoInputOwner ||
-            !root.IsPointerOperationOwnerEligible(this, button) ||
+            !root.IsPointerOperationOwnerEligible(this, button, checkDetachingSubtree: false) ||
             !root.TryCapturePointerOwnerGeometry(button, null, out ControlCoordinator.PointerOwnerGeometry geometry) ||
             geometry.Bounds != bounds || geometry.DrawingBounds != drawingBounds || geometry.Clip != clip ||
             HeaderViewport is not { } viewport || !root.TryGetPointerOperationLayout(this, button, null, out BlockLayoutResult layout) ||
             !TryGetHeaderStripScrollWidth(button, layout, out bool forward, out double width)) return null;
         Control? priorFocus = root.FocusedControlForOwner;
         TypeAheadAncestorStamp[] ancestry = root.CaptureInputFocusAncestry(button);
-        if (!root.IsInputFocusAncestryCurrent(ancestry) ||
-            ancestry.Any(stamp => stamp.Element.HasDetachingNodeInSubtree())) return null;
+        long inputRevision = root.InputRevisionForOwner, focusRevision = root.KeyboardFocusRevisionForOwner;
+        long interaction = root.InteractionGenerationForOwner;
+        if (!root.IsCurrentHeaderStripState(this, ancestry, AttachmentVersion, inputRevision, focusRevision, interaction))
+            return null;
         return new HeaderStripAdmission(this, button, viewport, ancestry, AttachmentVersion,
             button.AttachmentVersion, viewport.AttachmentVersion, SelectedIndex, SelectionRevision,
             SelectionRequestIdentity, forward, width, geometry, priorFocus, priorFocus?.AttachmentVersion ?? 0,
-            root.KeyboardFocusRevisionForOwner, root.IsKeyboardFocusedForOwner, root.InputRevisionForOwner,
-            root.InteractionGenerationForOwner);
+            focusRevision, root.IsKeyboardFocusedForOwner, inputRevision, interaction);
     }
 
     internal override Control? GetOwnedPointerOperationDisableTarget(Control target, object admission) =>
@@ -1448,9 +1449,9 @@ public partial class TabView : UiElement
     {
         if (!ReferenceEquals(admission.Owner, this) || !IsCurrentHeaderStripAdmission(admission) ||
             !ReferenceEquals(target, admission.Button) || !root.HasNoInputOwner ||
-            !root.IsPointerOperationOwnerEligible(this, admission.Button) ||
-            !root.IsInputFocusAncestryCurrent(admission.Ancestry) ||
-            admission.Ancestry.Any(stamp => stamp.Element.HasDetachingNodeInSubtree()) ||
+            !root.IsPointerOperationOwnerEligible(this, admission.Button, checkDetachingSubtree: false) ||
+            !root.IsCurrentHeaderStripState(this, admission.Ancestry, admission.OwnerAttachment,
+                admission.InputRevision, admission.FocusRevision, admission.InteractionGeneration) ||
             !ReferenceEquals(root.FocusedControlForOwner, admission.PriorFocus) ||
             admission.PriorFocus is { } priorFocus && (priorFocus.IsDisposed ||
                 priorFocus.AttachmentVersion != admission.PriorFocusAttachment) ||
@@ -1614,8 +1615,9 @@ public partial class TabView : UiElement
         if (!root.SetActivePathGuarded(null, RetiredCurrent) || !RetiredCurrent()) return true;
         try { root.EnsureCurrentForOwner(); }
         catch (ObjectDisposedException) when (root.IsDisposedForOwner) { return true; }
-        if (!activate || !RetiredCurrent() || !root.IsInputFocusAncestryCurrent(operation.Ancestry) ||
-            operation.Ancestry.Any(stamp => stamp.Element.HasDetachingNodeInSubtree()) ||
+        if (!activate || !RetiredCurrent() ||
+            !root.IsCurrentHeaderStripState(this, operation.Ancestry, operation.OwnerAttachment,
+                operation.InputRevision, operation.FocusRevision, operation.InteractionGeneration) ||
             !IsHeaderStripButtonInputEligible(root, operation.Button) ||
             !TryGetHeaderStripScrollWidth(root, operation.Button, null, out forward, out width) ||
             forward != operation.Forward || width != operation.ViewportWidth) return true;
@@ -1873,8 +1875,8 @@ public partial class TabView : UiElement
         root.KeyboardFocusRevisionForOwner == capture.FocusRevision &&
         root.InteractionGenerationForOwner == capture.InteractionGeneration &&
         (!currentInputRevision || root.InputRevisionForOwner == capture.InputRevision) &&
-        root.IsInputFocusAncestryCurrent(capture.Ancestry) &&
-        capture.Ancestry.All(stamp => !stamp.Element.HasDetachingNodeInSubtree()) &&
+        root.IsCurrentHeaderStripState(this, capture.Ancestry, capture.OwnerAttachment, capture.InputRevision,
+            capture.FocusRevision, capture.InteractionGeneration) &&
         root.IsCurrentPhysicalPointerCapture(this, capture, capture.Button, capture.PhysicalCapture);
 
     private bool TryGetHeaderStripScrollWidth(ControlCoordinator root, Button button, BlockLayoutResult? candidate,

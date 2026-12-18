@@ -29,6 +29,8 @@ public sealed class UndoHistory
         _owner = owner;
     }
 
+    internal bool IsOwnedBy(Control owner) => ReferenceEquals(_owner, owner);
+
     /// <summary>Occurs after an edit group is recorded, replayed or cleared.</summary>
     /// <remarks>
     /// Adding or removing a handler must be done on the history's owning thread. During undo or redo, this event is raised after the text replay and before any resulting selection-change event; an exception from a handler propagates and prevents that later selection notification.

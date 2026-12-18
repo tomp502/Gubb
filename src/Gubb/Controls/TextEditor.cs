@@ -2237,7 +2237,10 @@ public class TextEditor : Control
         _scrollBarGesture = null;
         ClearWordClickState();
         Exception? failure = null;
-        try { _undoHistory?.Clear(); } catch (Exception error) { failure = error; }
+        if (_undoHistory is { } history && history.IsOwnedBy(this))
+        {
+            try { history.Clear(); } catch (Exception error) { failure = error; }
+        }
         try { _richHistory?.Clear(); } catch (Exception error) { failure = failure is null ? error : new AggregateException(failure, error); }
         finally { _highlightingCssCache = null; _textChanged = null; _selectionChanged = null; _operationFailed = null; }
         if (failure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();

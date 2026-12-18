@@ -24,7 +24,6 @@ internal sealed class NumericRepeatPress(ControlCoordinator coordinator, Numeric
     internal bool InitialWakeArmed { get; private set; }
     internal bool CancelledForPress { get; private set; }
     internal bool Retired { get; private set; }
-    internal long WakeGeneration { get; set; }
     internal int DelayMilliseconds => Owner.NumericRepeatDelayMilliseconds(this);
 
     internal void StartAttempt() => AttemptStarted = true;

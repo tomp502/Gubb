@@ -23,7 +23,6 @@ public sealed partial class UiWindow
         try { previous?.Cancel(); } catch (ObjectDisposedException) { }
         previous?.Dispose();
         long generation = unchecked(++_numericRepeatWakeGeneration);
-        press.WakeGeneration = generation;
         var cancellation = new CancellationTokenSource();
         _numericRepeatWakeCancellation = cancellation;
         _ = DelayNumericRepeat(this, press, _posts, generation,
@@ -44,7 +43,7 @@ public sealed partial class UiWindow
     private void CompleteNumericRepeatWake(NumericRepeatPress press, long generation)
     {
         if (!ReferenceEquals(_numericRepeatWakePress, press) || _numericRepeatWakeGeneration != generation ||
-            press.WakeGeneration != generation || !ReferenceEquals(_coordinator, press.Coordinator) ||
+            !ReferenceEquals(_coordinator, press.Coordinator) ||
             _state != UiWindowState.Open || _interactionsStopped) return;
         _numericRepeatWakeCancellation?.Dispose();
         _numericRepeatWakeCancellation = null;

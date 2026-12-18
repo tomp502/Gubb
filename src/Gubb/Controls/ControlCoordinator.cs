@@ -913,24 +913,12 @@ internal sealed class ControlCoordinator : IDisposable
             _inputRevision, _interactionGeneration, (int)_inputOwner, _activeControl, _activeAttachmentVersion, _menuOperationSerial);
     }
 
-    internal DataGridFocusRevealRootState CaptureDataGridFocusRevealRootState(DataGrid grid) =>
-        DataGridFocusRevealRootState.Capture(this, grid);
-
-    internal bool IsCurrentDataGridFocusRevealRootState(DataGrid grid, DataGridFocusRevealRootState state) =>
-        state.IsCurrent(this, grid);
-
-    internal bool EnsureDataGridFocusRevealCurrent()
-    {
-        try { EnsureCurrent(); return !_disposed; }
-        catch (ObjectDisposedException) when (_disposed) { return false; }
-    }
-
     internal bool CanBeginDataGridTabReveal(DataGrid grid, MenuInputState revealState) =>
-        _keyboardFocused && revealState.KeyboardFocused && IsEnabled(grid) && IsInRoot(grid);
+        _keyboardFocused && revealState.KeyboardFocused && IsEnabled(grid);
 
     internal bool IsCurrentDataGridTabReveal(DataGrid grid, MenuInputState revealState, Control? previousFocus) =>
         !_disposed && _keyboardFocused && revealState.KeyboardFocused && IsMenuInputStateCurrent(revealState) &&
-        ReferenceEquals(_focusedControl, previousFocus) && IsEnabled(grid) && IsInRoot(grid);
+        ReferenceEquals(_focusedControl, previousFocus) && IsEnabled(grid);
 
     internal bool OwnsRoot => _ownsRoot;
 
@@ -2127,9 +2115,8 @@ internal sealed class ControlCoordinator : IDisposable
         return true;
     }
 
-    internal bool IsEnabledDataGrid(DataGrid grid) => IsEnabled(grid);
-    internal void RevealDataGridFocusTarget(Control target, long attachmentVersion, bool requireFocused) =>
-        RevealFocusedControl(target, attachmentVersion, requireFocused);
+    internal void RevealFocusedControl(Control target, long attachmentVersion) =>
+        RevealFocusedControl(target, attachmentVersion, requireFocused: true);
 
     internal bool TrySetDataGridPointerFocus(Control target) =>
         !_disposed && SetFocusedControl(target, NumericFocusDisposition.Preserve);
@@ -3089,12 +3076,12 @@ internal sealed class ControlCoordinator : IDisposable
         return true;
     }
 
-    internal bool IsPointerOperationOwnerEligible(UiElement owner, Control target) => !_disposed &&
+    internal bool IsPointerOperationOwnerEligible(UiElement owner, Control target, bool checkDetachingSubtree = true) => !_disposed &&
         !owner.IsDisposed && !target.IsDisposed && owner.OwnerThreadId == _ownerThreadId &&
         target.OwnerThreadId == _ownerThreadId && owner.IsEnabled && IsInRoot(owner) &&
         _elements.Contains(owner, ReferenceEqualityComparer.Instance) &&
         _controls.Contains(target, ReferenceEqualityComparer.Instance) &&
-        !owner.HasDetachingNodeInSubtree() && IsEnabled(target) && IsVisible(target) &&
+        (!checkDetachingSubtree || !owner.HasDetachingNodeInSubtree()) && IsEnabled(target) && IsVisible(target) &&
         !HasDisabledControlAncestor(owner);
 
     internal bool TryGetPointerHit(double x, double y, out Control? hit)
@@ -5520,12 +5507,12 @@ internal sealed class ControlCoordinator : IDisposable
         _inputOwner == InputOwner.None && ReferenceEquals(_focusedControl, target) &&
         _focusedAttachmentVersion == target.AttachmentVersion && _keyboardFocusRevision == focusRevision &&
         _inputRevision == inputRevision && _interactionGeneration == interactionGeneration &&
-        !grid.IsDisposed && IsInRoot(grid) && _elements.Contains(grid, ReferenceEqualityComparer.Instance) &&
+        IsEnabled(grid) &&
         !target.IsDisposed && IsInRoot(target) && _controls.Contains(target, ReferenceEqualityComparer.Instance) &&
-        IsEnabled(grid) && IsEnabled(target);
+        IsEnabled(target);
 
     internal bool IsDataGridHandoffTargetEligible(DataGrid grid, Control target) => !_disposed &&
-        !grid.IsDisposed && IsInRoot(grid) && IsEnabled(grid) && !target.IsDisposed && IsInRoot(target) &&
+        IsEnabled(grid) && !target.IsDisposed && IsInRoot(target) &&
         IsEnabled(target);
 
     internal bool PublishDataGridFocusStates(Control target, Func<bool> current) =>
@@ -7152,7 +7139,7 @@ internal sealed class ControlCoordinator : IDisposable
         long inputRevision, long focusRevision, long interaction) =>
         !_disposed && !owner.IsDisposed && owner.OwnerThreadId == _ownerThreadId && IsInRoot(owner) &&
         ContainsCurrentElement(owner) && owner.AttachmentVersion == attachment &&
-        IsTypeAheadAncestryCurrent(ancestry) && ancestry.All(stamp => !stamp.Element.HasDetachingNodeInSubtree()) &&
+        IsTypeAheadAncestryCurrent(ancestry) && !_root.HasDetachingNodeInSubtree() &&
         _inputRevision == inputRevision &&
         _keyboardFocusRevision == focusRevision && _interactionGeneration == interaction;
 
@@ -9798,7 +9785,7 @@ internal sealed class ControlCoordinator : IDisposable
     private bool IsLogicalFocusOwnerEnabled(UiElement owner) =>
         owner.IsLogicalFocusOwnerEnabled(owner.OwnerThreadId == _ownerThreadId && IsInRoot(owner) && ContainsCurrentElement(owner));
 
-    private bool IsEnabled(DataGrid grid) => !grid.IsDisposed && grid.IsEnabled && IsInRoot(grid) &&
+    internal bool IsEnabled(DataGrid grid) => !grid.IsDisposed && grid.IsEnabled && IsInRoot(grid) &&
         ContainsCurrentElement(grid);
 
     private bool IsCurrent(Control control) => IsCurrent(control, _activeAttachmentVersion);

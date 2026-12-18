@@ -78,8 +78,13 @@ public sealed class TabViewTransferTests
             ((UiElement?)afterPage, (UiElement?)beforePage)
         }));
 
-        Exception? disposalFailure = Assert.Catch(() => selectedPage.Dispose());
-        Assert.That(disposalFailure, Is.SameAs(sentinel));
+        Assert.DoesNotThrow(() => selectedPage.Dispose());
+        Assert.That(clearNotifications, Is.Zero);
+        Assert.That(history.CanUndo, Is.True);
+        Assert.That(history.CanRedo, Is.False);
+
+        Exception? clearFailure = Assert.Catch(() => history.Clear());
+        Assert.That(clearFailure, Is.SameAs(sentinel));
         Assert.That(clearNotifications, Is.EqualTo(1));
         Assert.That(history.CanUndo, Is.False);
         Assert.That(history.CanRedo, Is.False);

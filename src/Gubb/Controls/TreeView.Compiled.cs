@@ -9,7 +9,6 @@ public partial class TreeView
 {
     private enum CompiledLoadPhase { Ready, Pending, Initialising, Failed }
 
-    private List<UiNode> _compiledInitialScaffold = [];
     private UiText? _compiledEmptyCaptionText;
     private CompiledLoadPhase _compiledLoadPhase = CompiledLoadPhase.Ready;
     private TreeViewCompiledModel? _stagedCompiledModel;
@@ -19,7 +18,7 @@ public partial class TreeView
     internal static TreeView CreateForCompiledLoading()
     {
         var tree = new TreeView { _compiledLoadPhase = CompiledLoadPhase.Pending };
-        tree.CaptureInitialCompiledScaffold();
+        tree.CaptureOriginalEmptyCaptionText();
         return tree;
     }
 
@@ -30,7 +29,7 @@ public partial class TreeView
         : this()
     {
         _compiledLoadPhase = CompiledLoadPhase.Pending;
-        CaptureInitialCompiledScaffold();
+        CaptureOriginalEmptyCaptionText();
     }
     internal bool IsPendingCompiledLoad => _compiledLoadPhase == CompiledLoadPhase.Pending;
 
@@ -81,7 +80,8 @@ public partial class TreeView
         if (_compiledLoadPhase != CompiledLoadPhase.Pending || IsDisposed ||
             OwnerThreadId.HasValue || Parent is not null || _nodes.Count != 0 || _visuals.Count != 0 || _selectedNode is not null || _checkBoxes)
             return false;
-        if (_compiledInitialScaffold.Any(node => node.IsDisposed)) return false;
+        if (_viewport.IsDisposed || _content.IsDisposed || _emptyCaption.IsDisposed ||
+            _compiledEmptyCaptionText is not { IsDisposed: false }) return false;
         if (!HasValidInternalScaffoldIdentity()) return false;
         return IsEnabled && _isTabStop && _viewport.IsEnabled && _content.IsEnabled &&
             _emptyCaption.IsEnabled && _emptyCaption.IsTabStop &&
@@ -223,7 +223,6 @@ public partial class TreeView
     internal void ReleaseCompiledRollbackScaffold()
     {
         if (_compiledLoadPhase != CompiledLoadPhase.Ready) return;
-        _compiledInitialScaffold = [];
         _compiledEmptyCaptionText = null;
     }
 
@@ -238,7 +237,8 @@ public partial class TreeView
 
     private bool _compiledScaffoldMatchesModel()
     {
-        if (IsDisposed || _checkBoxes || _compiledInitialScaffold.Any(node => node.IsDisposed) || !HasValidInternalScaffoldIdentity() ||
+        if (IsDisposed || _viewport.IsDisposed || _content.IsDisposed || _emptyCaption.IsDisposed ||
+            _compiledEmptyCaptionText is not { IsDisposed: false } || _checkBoxes || !HasValidInternalScaffoldIdentity() ||
             InternalChildren.Count != 1 || !ReferenceEquals(InternalChildren[0], _viewport) ||
             !ReferenceEquals(_viewport.Parent, this) || _viewport.InternalChildren.Count != 1 ||
             !ReferenceEquals(_viewport.InternalChildren[0], _content) || !ReferenceEquals(_content.Parent, _viewport)) return false;
@@ -306,17 +306,11 @@ public partial class TreeView
         return button.InternalChildren.Count == 1 && button.InternalChildren[0] is UiText run && run.Text == text;
     }
 
-    private void CaptureInitialCompiledScaffold()
+    private void CaptureOriginalEmptyCaptionText()
     {
         _compiledEmptyCaptionText = _emptyCaption.InternalChildren.Count == 1
             ? _emptyCaption.InternalChildren[0] as UiText
             : null;
-        void Capture(UiNode node)
-        {
-            _compiledInitialScaffold.Add(node);
-            foreach (UiNode child in node.InternalChildren) Capture(child);
-        }
-        Capture(_viewport);
     }
 }
 
