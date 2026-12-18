@@ -126,10 +126,7 @@ public sealed partial class UiWindow
         {
             _ownerModalReservation = reservation;
             OwnerModalInputRevision = unchecked(OwnerModalInputRevision + 1);
-            _ownerModalRestoreFocus = null;
-            _ownerModalRestoreAttachment = 0;
-            _ownerModalRestorePending = false;
-            _ownerModalRestorePreserveCurrentFocus = false;
+            ClearPendingOwnerModalFocus();
 
             RegisterNativeClosing(nativeClosing);
 
@@ -224,10 +221,7 @@ public sealed partial class UiWindow
             ControlCoordinator coordinator = _coordinator!;
             var focus = coordinator.CaptureKeyboardFocus();
             if (!Current()) return null;
-            _ownerModalRestoreFocus = null;
-            _ownerModalRestoreAttachment = 0;
-            _ownerModalRestorePending = false;
-            _ownerModalRestorePreserveCurrentFocus = false;
+            ClearPendingOwnerModalFocus();
             if (!CancelCompetingInput(coordinator, Current)) return null;
             UiWindow child = _context.OpenWindowForOwnerModal(content, options with { Owner = this }, opened =>
             {
@@ -277,10 +271,7 @@ public sealed partial class UiWindow
         _ownerModalReservation = null;
         Control? prior = _ownerModalRestoreFocus;
         long attachment = _ownerModalRestoreAttachment;
-        _ownerModalRestoreFocus = null;
-        _ownerModalRestoreAttachment = 0;
-        _ownerModalRestorePending = false;
-        _ownerModalRestorePreserveCurrentFocus = false;
+        ClearPendingOwnerModalFocus();
         if (restoreFocus && _state == UiWindowState.Open && !_context.IsRetained &&
             _coordinator is { } coordinator && IsFocusRequestHostEligible(coordinator))
         {
@@ -336,10 +327,7 @@ public sealed partial class UiWindow
         bool keepCurrentFocus = preserveCurrentFocus && HasDifferentEligibleFocus(coordinator, prior, attachment);
         if (revision != OwnerModalInputRevision || _ownerModalReservation is not null || _state != UiWindowState.Open ||
             _context.IsRetained || !ReferenceEquals(_coordinator, coordinator) || !IsFocusRequestHostEligible(coordinator)) return;
-        _ownerModalRestoreFocus = null;
-        _ownerModalRestoreAttachment = 0;
-        _ownerModalRestorePending = false;
-        _ownerModalRestorePreserveCurrentFocus = false;
+        ClearPendingOwnerModalFocus();
         if (!keepCurrentFocus && prior is not null && !prior.IsDisposed && prior.IsAttached && prior.AttachmentVersion == attachment)
             Invoke(() => coordinator.TryRestoreKeyboardFocus(prior, attachment, () => revision == OwnerModalInputRevision &&
                 _ownerModalReservation is null && IsFocusRequestHostEligible(coordinator)));

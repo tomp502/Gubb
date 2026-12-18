@@ -2223,12 +2223,20 @@ public sealed class ShippingBillingBindingAcceptanceTests
                     Assert.That(browser.NavigationPending, Is.False);
                     Assert.That(browser.CurrentDirectory, Is.EqualTo(directory.FullName));
 
+                    Assert.That(child.PickerEditShortcutPressed('L', UiKeyModifiers.Control, repeat: false), Is.True,
+                        "The live picker handles its location shortcut before the old browser is retired.");
+                    var successorBrowser = new UiFilePickerBrowser(UiFilePickerMode.Open, "Open",
+                        startDirectory: null, rememberedStartDirectory: null, onRememberedStartFailed: null,
+                        suggestedFileName: null, filters: Array.Empty<FilePickerBrowserFilter>(),
+                        request: new PassiveFilePickerRequest());
+                    child.DetachFilePickerBrowser(originalBrowser);
+                    child.AttachFilePickerBrowser(successorBrowser);
                     originalBrowser.StopBrowsing();
 
-                    Assert.That(child.PickerEditShortcutPressed('Q', UiKeyModifiers.None, repeat: false), Is.False,
-                        "A stopped browser no longer receives translated picker keys.");
-                    Assert.That(child.PickerHistoryKeyPressed(repeat: true, modifiers: UiKeyModifiers.Control, backward: false), Is.False,
-                        "A stopped browser no longer receives translated history keys.");
+                    Assert.That(Field(child, "_attachedFilePickerBrowser"), Is.SameAs(successorBrowser),
+                        "Retiring the prior browser cannot clear a newer picker attachment.");
+                    child.DetachFilePickerBrowser(successorBrowser);
+                    successorBrowser.Dispose();
                     Assert.That(operation.IsCompleted, Is.False);
                     Assert.That(owner.IsOwnerModalInputBlocked, Is.True);
 
@@ -4551,6 +4559,14 @@ public sealed class ShippingBillingBindingAcceptanceTests
 
     private static object Field(object instance, string name) =>
         instance.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(instance)!;
+
+    private sealed class PassiveFilePickerRequest : IUiFilePickerRequest
+    {
+        public bool ValidationPending => false;
+        public bool IsCurrent(UiFilePickerBrowser browser, UiWindow child) => true;
+        public void Accept(UiFilePickerBrowser browser) { }
+        public void SelectionChanged(UiFilePickerBrowser browser) { }
+    }
 
     private static object Property(object instance, string name) =>
         instance.GetType().GetProperty(name, BindingFlags.Instance | BindingFlags.Public)!.GetValue(instance)
