@@ -151,20 +151,25 @@ public sealed partial class UiWindow
 
     private static bool IsTestingDialogPartVisible(UiWindow child, Control control)
     {
-        if (control.IsDisposed || !control.IsAttached || !IsVisibleForTesting(control) ||
-            child._geometry is not { } geometry || child._coordinator is not { } coordinator ||
-            !coordinator.TryGetDisplayPlacement(control, out LogicalBounds bounds, out LogicalBounds clip,
-                completedLayoutOnly: true, requireEnabled: false)) return false;
-        LogicalBounds visible = bounds.Intersect(clip).Intersect(geometry.Public.ContentBounds);
-        return visible.Width > 0 && visible.Height > 0;
+        return TryGetTestingDialogPartPlacement(child, control, out _, out _);
     }
 
     private static bool IsTestingDialogPartFullyVisible(UiWindow child, Control control)
     {
-        if (!IsTestingDialogPartVisible(child, control) || child._geometry is not { } geometry ||
-            child._coordinator is not { } coordinator ||
-            !coordinator.TryGetDisplayPlacement(control, out LogicalBounds bounds, out LogicalBounds clip,
+        return TryGetTestingDialogPartPlacement(child, control, out LogicalBounds bounds, out LogicalBounds visible) &&
+            visible == bounds;
+    }
+
+    private static bool TryGetTestingDialogPartPlacement(UiWindow child, Control control,
+        out LogicalBounds bounds, out LogicalBounds visible)
+    {
+        bounds = default;
+        visible = default;
+        if (control.IsDisposed || !control.IsAttached || !IsVisibleForTesting(control) ||
+            child._geometry is not { } geometry || child._coordinator is not { } coordinator ||
+            !coordinator.TryGetDisplayPlacement(control, out bounds, out LogicalBounds clip,
                 completedLayoutOnly: true, requireEnabled: false)) return false;
-        return bounds.Intersect(clip).Intersect(geometry.Public.ContentBounds) == bounds;
+        visible = bounds.Intersect(clip).Intersect(geometry.Public.ContentBounds);
+        return visible.Width > 0 && visible.Height > 0;
     }
 }

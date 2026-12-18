@@ -33,7 +33,7 @@ public partial class ListBox
 
     internal void SetCompiledModel(string json)
     {
-        VerifyListThread();
+        VerifyOwnerThread();
         if (_compiledSeedApplied || !string.Equals(Tag, "ul", StringComparison.OrdinalIgnoreCase) ||
             string.IsNullOrWhiteSpace(Id) || !HasOriginalEmptyScaffold())
             throw new InvalidOperationException("A compiled ListBox model can be applied once to a fresh ListBox.");

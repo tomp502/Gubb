@@ -1,5 +1,4 @@
 using Gubb.Assets;
-using Gubb.Controls;
 
 namespace Gubb.Hosting;
 
@@ -16,8 +15,6 @@ public sealed partial class UiWindow
     internal sealed class DesignerFileIconAttachment : IDisposable
     {
         private const int ExtensionLimit = 64;
-        private static readonly IconImage FileFallback = ListBoxRowDecorationImages.Get(ListBoxRowDecorationKind.File);
-        private static readonly IconImage FolderFallback = ListBoxRowDecorationImages.Get(ListBoxRowDecorationKind.Folder);
 
         private readonly UiPostHandle _posts;
         private readonly IUiNativeWindow? _nativeWindow;
@@ -25,12 +22,11 @@ public sealed partial class UiWindow
         private IUiNativeFileIconSession? _session;
         private bool _sessionCreationFailed;
         private readonly Dictionary<string, IconImage?> _files = new(StringComparer.OrdinalIgnoreCase);
-        private readonly Dictionary<string, long> _pendingFiles = new(StringComparer.OrdinalIgnoreCase);
-        private readonly Dictionary<string, List<Action<IconImage>>> _fileCallbacks = new(StringComparer.OrdinalIgnoreCase);
-        private readonly List<Action<IconImage>> _folderCallbacks = [];
+        private readonly HashSet<string> _pendingFiles = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, Action<IconImage?>> _fileCallbacks = new(StringComparer.OrdinalIgnoreCase);
         private UiWindow? _window;
-        private long? _pendingFolderGeneration;
-        private long _generation = 1;
+        private Action<IconImage?>? _folderCallback;
+        private bool _folderPending;
         private IconImage? _folder;
         private bool _folderReady;
 
@@ -44,98 +40,85 @@ public sealed partial class UiWindow
             window.Closing += OnWindowClosing;
         }
 
-        internal IconImage GetFolder()
+        internal IconImage? GetFolder()
         {
             VerifyActiveWindow();
-            return _folderReady ? _folder ?? FolderFallback : FolderFallback;
+            return _folderReady ? _folder : null;
         }
 
-        internal IconImage GetFile(string? extension)
+        internal IconImage? GetFile(string extension)
         {
             VerifyActiveWindow();
-            return NormalizeExtension(extension) is { } key &&
-                _files.TryGetValue(key, out IconImage? image) && image is not null ? image : FileFallback;
+            return _files.TryGetValue(extension, out IconImage? image) ? image : null;
         }
 
-        internal void RequestFolder(Action<IconImage> completed)
+        internal void RequestFolder(Action<IconImage?> completed)
         {
             ArgumentNullException.ThrowIfNull(completed);
             UiWindow window = VerifyActiveWindow();
             if (_folderReady)
             {
-                completed(_folder ?? FolderFallback);
+                completed(_folder);
                 return;
             }
-            if (_pendingFolderGeneration.HasValue)
+            if (_folderPending)
             {
-                _folderCallbacks.Add(completed);
+                _folderCallback = completed;
                 return;
             }
             IUiNativeFileIconSession? session = EnsureSession(window);
             if (session is null)
             {
                 _folderReady = true;
-                completed(FolderFallback);
+                completed(null);
                 return;
             }
 
-            long generation = _generation;
-            _folderCallbacks.Add(completed);
-            StartFolderRequest(window, session, generation);
+            _folderCallback = completed;
+            StartFolderRequest(window, session);
         }
 
-        internal void RequestFile(string? extension, Action<IconImage> completed)
+        internal void RequestFile(string extension, Action<IconImage?> completed)
         {
             ArgumentNullException.ThrowIfNull(completed);
             UiWindow window = VerifyActiveWindow();
-            string? key = NormalizeExtension(extension);
-            if (key is null)
+            if (_files.TryGetValue(extension, out IconImage? cached))
             {
-                completed(FileFallback);
+                completed(cached);
                 return;
             }
-            if (_files.TryGetValue(key, out IconImage? cached))
+            if (_pendingFiles.Contains(extension))
             {
-                completed(cached ?? FileFallback);
-                return;
-            }
-            if (_pendingFiles.ContainsKey(key))
-            {
-                if (!_fileCallbacks.TryGetValue(key, out List<Action<IconImage>>? callbacks))
-                    _fileCallbacks.Add(key, callbacks = []);
-                callbacks.Add(completed);
+                _fileCallbacks[extension] = completed;
                 return;
             }
             if (_files.Count + _pendingFiles.Count >= ExtensionLimit)
             {
-                completed(FileFallback);
+                completed(null);
                 return;
             }
             IUiNativeFileIconSession? session = EnsureSession(window);
             if (session is null)
             {
-                if (_files.Count < ExtensionLimit) _files[key] = null;
-                completed(FileFallback);
+                if (_files.Count < ExtensionLimit) _files[extension] = null;
+                completed(null);
                 return;
             }
 
-            long generation = _generation;
-            _fileCallbacks.Add(key, [completed]);
-            StartFileRequest(window, session, generation, key);
+            _fileCallbacks[extension] = completed;
+            StartFileRequest(window, session, extension);
         }
 
-        internal void ResetForDocument()
+        internal void ClearPendingCallbacks(bool documentChanged = false)
         {
             VerifyActiveWindow();
-            unchecked { _generation++; }
-            _folderCallbacks.Clear();
+            _folderCallback = null;
             _fileCallbacks.Clear();
-            _pendingFiles.Clear();
-            _pendingFolderGeneration = null;
-            IUiNativeFileIconSession? retired = _session;
-            _session = null;
+            if (!documentChanged || !_sessionCreationFailed) return;
             _sessionCreationFailed = false;
-            retired?.Dispose();
+            _files.Clear();
+            _folder = null;
+            _folderReady = false;
         }
 
         public void Dispose()
@@ -144,13 +127,12 @@ public sealed partial class UiWindow
             if (window is null) return;
             window.VerifyOwnerThread();
             _window = null;
-            unchecked { _generation++; }
             IUiNativeFileIconSession? retired = _session;
             _session = null;
-            _folderCallbacks.Clear();
+            _folderCallback = null;
             _fileCallbacks.Clear();
             _pendingFiles.Clear();
-            _pendingFolderGeneration = null;
+            _folderPending = false;
             _files.Clear();
             _folder = null;
             _folderReady = false;
@@ -181,64 +163,59 @@ public sealed partial class UiWindow
 
         private void OnWindowClosing(object? sender, EventArgs args) => Dispose();
 
-        private void PostFolderResult(UiWindow window, IUiNativeFileIconSession session, long generation,
+        private void PostFolderResult(UiWindow window, IUiNativeFileIconSession session,
             DecodedRasterImage? image)
         {
-            try { _posts.TryPost(() => CompleteFolder(window, session, generation, image)); }
+            try { _posts.TryPost(() => CompleteFolder(window, session, image)); }
             catch { }
         }
 
-        private void StartFolderRequest(UiWindow window, IUiNativeFileIconSession session, long generation)
+        private void StartFolderRequest(UiWindow window, IUiNativeFileIconSession session)
         {
-            _pendingFolderGeneration = generation;
-            try { session.RequestFolderIcon(image => PostFolderResult(window, session, generation, image)); }
-            catch { CompleteFolder(window, session, generation, image: null); }
+            _folderPending = true;
+            try { session.RequestFolderIcon(image => PostFolderResult(window, session, image)); }
+            catch { CompleteFolder(window, session, image: null); }
         }
 
-        private void CompleteFolder(UiWindow window, IUiNativeFileIconSession session, long generation,
-            DecodedRasterImage? image)
+        private void CompleteFolder(UiWindow window, IUiNativeFileIconSession session, DecodedRasterImage? image)
         {
-            if (!IsCurrent(window, session, generation) || _pendingFolderGeneration != generation) return;
-            _pendingFolderGeneration = null;
+            if (!IsCurrent(window, session) || !_folderPending) return;
+            _folderPending = false;
             _folder = Wrap(image);
             _folderReady = true;
-            Action<IconImage>[] callbacks = _folderCallbacks.ToArray();
-            _folderCallbacks.Clear();
-            Invoke(callbacks, _folder ?? FolderFallback, window, session, generation);
+            Action<IconImage?>? callback = _folderCallback;
+            _folderCallback = null;
+            if (callback is not null && IsCurrent(window, session)) callback(_folder);
         }
 
-        private void PostFileResult(UiWindow window, IUiNativeFileIconSession session, long generation,
+        private void PostFileResult(UiWindow window, IUiNativeFileIconSession session,
             string extension, DecodedRasterImage? image)
         {
-            try { _posts.TryPost(() => CompleteFile(window, session, generation, extension, image)); }
+            try { _posts.TryPost(() => CompleteFile(window, session, extension, image)); }
             catch { }
         }
 
-        private void CompleteFile(UiWindow window, IUiNativeFileIconSession session, long generation,
-            string extension, DecodedRasterImage? image)
+        private void CompleteFile(UiWindow window, IUiNativeFileIconSession session, string extension,
+            DecodedRasterImage? image)
         {
-            if (!IsCurrent(window, session, generation) ||
-                !_pendingFiles.TryGetValue(extension, out long pendingGeneration) || pendingGeneration != generation) return;
-            _pendingFiles.Remove(extension);
+            if (!IsCurrent(window, session) || !_pendingFiles.Remove(extension)) return;
             IconImage? wrapped = Wrap(image);
             _files[extension] = wrapped;
-            if (!_fileCallbacks.Remove(extension, out List<Action<IconImage>>? callbacks)) return;
-            Invoke(callbacks, wrapped ?? FileFallback, window, session, generation);
+            if (!_fileCallbacks.Remove(extension, out Action<IconImage?>? callback)) return;
+            if (IsCurrent(window, session)) callback(wrapped);
         }
 
-        private void StartFileRequest(UiWindow window, IUiNativeFileIconSession session, long generation,
-            string extension)
+        private void StartFileRequest(UiWindow window, IUiNativeFileIconSession session, string extension)
         {
-            _pendingFiles[extension] = generation;
-            try { session.RequestFileIcon(extension, image => PostFileResult(window, session, generation, extension, image)); }
-            catch { CompleteFile(window, session, generation, extension, image: null); }
+            _pendingFiles.Add(extension);
+            try { session.RequestFileIcon(extension, image => PostFileResult(window, session, extension, image)); }
+            catch { CompleteFile(window, session, extension, image: null); }
         }
 
-        private bool IsCurrent(UiWindow window, IUiNativeFileIconSession session, long generation) =>
+        private bool IsCurrent(UiWindow window, IUiNativeFileIconSession session) =>
             _window is not null && ReferenceEquals(_window, window) &&
             ReferenceEquals(window._designerFileIcons, this) && window._state == UiWindowState.Open &&
-            ReferenceEquals(window._native, _nativeWindow) && ReferenceEquals(_session, session) &&
-            generation == _generation;
+            ReferenceEquals(window._native, _nativeWindow) && ReferenceEquals(_session, session);
 
         private static IconImage? Wrap(DecodedRasterImage? image)
         {
@@ -249,27 +226,5 @@ public sealed partial class UiWindow
             catch (OverflowException) { return null; }
         }
 
-        private static string? NormalizeExtension(string? extension)
-        {
-            if (string.IsNullOrWhiteSpace(extension)) return null;
-            string value = extension.Trim();
-            if (value.Length is < 2 or > 64 || value[0] != '.') return null;
-            for (int i = 1; i < value.Length; i++)
-            {
-                char c = value[i];
-                if (!(char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '+' or '-')) return null;
-            }
-            return value.ToLowerInvariant();
-        }
-
-        private void Invoke(IEnumerable<Action<IconImage>> callbacks, IconImage image, UiWindow window,
-            IUiNativeFileIconSession session, long generation)
-        {
-            foreach (Action<IconImage> callback in callbacks)
-            {
-                if (!IsCurrent(window, session, generation)) return;
-                callback(image);
-            }
-        }
     }
 }

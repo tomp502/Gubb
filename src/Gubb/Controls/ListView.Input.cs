@@ -110,7 +110,7 @@ public partial class ListView
     internal ScrollBarCaptureReceipt? BeginScrollBarCapture(ScrollBar bar, long inputRevision,
         long focusRevision, long interactionGeneration)
     {
-        VerifyListViewThread();
+        VerifyOwnerThread();
         if (_scrollBarCapture is not null || !OwnsViewport(bar.Viewport) || IsDisposed) return null;
         var receipt = new ScrollBarCaptureReceipt(this, bar, ++_nextScrollBarCaptureGeneration,
             AttachmentVersion, _lifecycleGeneration, _eligibilityGeneration, bar.AttachmentVersion,
@@ -131,7 +131,7 @@ public partial class ListView
     internal bool AdvanceScrollBarCapture(ScrollBarCaptureReceipt receipt, long previousInputRevision, long nextInputRevision,
         long focusRevision, long interactionGeneration)
     {
-        VerifyListViewThread();
+        VerifyOwnerThread();
         if (!IsCurrentScrollBarCapture(receipt, previousInputRevision, focusRevision, interactionGeneration) ||
             nextInputRevision != unchecked(previousInputRevision + 1)) return false;
         receipt.InputRevision = nextInputRevision;
@@ -140,7 +140,7 @@ public partial class ListView
 
     internal void RetireScrollBarCapture(ScrollBarCaptureReceipt receipt)
     {
-        if (!IsDisposed) VerifyListViewThread();
+        if (!IsDisposed) VerifyOwnerThread();
         if (ReferenceEquals(_scrollBarCapture, receipt)) _scrollBarCapture = null;
     }
 
@@ -466,7 +466,7 @@ public partial class ListView
     private ListViewResizeCapture? BeginResizeCapture(ListViewResizeAdmission admission, double startX,
         ListViewColumnResizeOperation operation, ControlCoordinator.PhysicalPointerCaptureState physicalCapture)
     {
-        VerifyListViewThread();
+        VerifyOwnerThread();
         if (!ReferenceEquals(admission.View, this) || !IsCurrentResizeAdmission(admission) || _resizeCapture is not null ||
             (uint)operation.Column >= (uint)admission.Widths.Widths.Count || !IsColumnResizeCurrent(operation, admission.Widths))
         {
@@ -552,7 +552,7 @@ public partial class ListView
     private bool AdvanceResizeCapture(ListViewResizeCapture current,
         ControlCoordinator.PhysicalPointerCaptureState physicalCapture, out ListViewResizeCapture next)
     {
-        VerifyListViewThread();
+        VerifyOwnerThread();
         next = current;
         if (!ReferenceEquals(_resizeCapture, current) || physicalCapture.TargetAttachment != current.HeaderAttachment ||
             physicalCapture.PressSequence != current.PhysicalCapture.PressSequence) return false;
@@ -564,7 +564,7 @@ public partial class ListView
     private bool AdvanceHeaderClickCapture(ListViewHeaderClickCapture current,
         ControlCoordinator.PhysicalPointerCaptureState physicalCapture, out ListViewHeaderClickCapture next)
     {
-        VerifyListViewThread();
+        VerifyOwnerThread();
         next = current;
         if (!ReferenceEquals(_headerClickCapture, current) || physicalCapture.TargetAttachment != current.Admission.HeaderAttachment ||
             physicalCapture.PressSequence != current.PhysicalCapture.PressSequence) return false;
@@ -575,7 +575,7 @@ public partial class ListView
 
     internal bool UpdateResizeCapture(ListViewResizeCapture current, ListViewColumnWidths expectedWidths, out ListViewResizeCapture next)
     {
-        VerifyListViewThread();
+        VerifyOwnerThread();
         next = current;
         if (!ReferenceEquals(_resizeCapture, current)) return false;
         next = current with { ExpectedWidths = expectedWidths };
@@ -609,7 +609,7 @@ public partial class ListView
 
     internal bool RetireHeaderClickCapture(ControlCoordinator root, ListViewHeaderClickCapture capture)
     {
-        if (!IsDisposed) VerifyListViewThread();
+        if (!IsDisposed) VerifyOwnerThread();
         if (!ReferenceEquals(_headerClickCapture, capture)) return false;
         _headerClickCapture = null;
         ControlCoordinator.MenuInputState retired = root.CancelPhysicalPointerCapture(this, capture.Admission, capture.Admission.Header,
@@ -632,7 +632,7 @@ public partial class ListView
 
     internal bool ClearRetiredResizeCapture(ControlCoordinator root, ListViewResizeCapture capture)
     {
-        if (!IsDisposed) VerifyListViewThread();
+        if (!IsDisposed) VerifyOwnerThread();
         if (capture.Operation.IsActive || !ReferenceEquals(_resizeCapture, capture)) return false;
         _resizeCapture = null;
         ControlCoordinator.MenuInputState retired = root.CancelPhysicalPointerCapture(this, capture.Operation, capture.Header,
@@ -980,7 +980,7 @@ public partial class ListView
         ListViewResizeGeometry geometry, long inputRevision, long interactionGeneration, long focusRevision,
         bool keyboardFocused, Control? focusedControl, bool hasHostViewport, LogicalBounds hostViewport)
     {
-        VerifyListViewThread();
+        VerifyOwnerThread();
         return new(this, header, _columnWidths, ancestry, geometry, _revision, AttachmentVersion, _lifecycleGeneration,
             _eligibilityGeneration, header.AttachmentVersion, header.EligibilityGeneration, inputRevision,
             interactionGeneration, focusRevision, keyboardFocused, focusedControl, focusedControl?.AttachmentVersion ?? 0,
@@ -990,7 +990,7 @@ public partial class ListView
     internal bool IsCurrentResizeAdmission(ListViewResizeAdmission admission)
     {
         if (IsDisposed) return false;
-        VerifyListViewThread();
+        VerifyOwnerThread();
         return ReferenceEquals(admission.View, this) && !admission.Header.IsDisposed &&
             admission.Header.OwnerThreadId == OwnerThreadId && admission.Header.IsAttached && !HasDetachingNodeInSubtree() &&
             !admission.Header.HasDetachingNodeInSubtree() && AttachmentVersion == admission.ViewAttachment &&
@@ -1066,7 +1066,7 @@ public partial class ListView
 
     internal bool ApplyResizePointerMove(ControlCoordinator root, ListViewResizeCapture capture, double x, double y)
     {
-        VerifyListViewThread();
+        VerifyOwnerThread();
         if (!IsCurrentResizeCapture(root, capture)) return false;
         if (!double.IsFinite(x)) return true;
         if (TryPublishResizeWidth(capture, x, out ListViewColumnWidths published))
@@ -1086,7 +1086,7 @@ public partial class ListView
 
     internal bool RetireResizeCapture(ListViewResizeCapture capture)
     {
-        if (!IsDisposed) VerifyListViewThread();
+        if (!IsDisposed) VerifyOwnerThread();
         if (!ReferenceEquals(_resizeCapture, capture) && !ReferenceEquals(_activeColumnResizeOperation, capture.Operation)) return false;
         bool changed = !ReferenceEquals(_columnWidths, capture.StartWidths);
         bool restored = ReferenceEquals(_activeColumnResizeOperation, capture.Operation) && RestoreColumnResize(capture.Operation);
@@ -1096,7 +1096,7 @@ public partial class ListView
 
     internal bool EndResizeCapture(ListViewResizeCapture capture, double pointerX)
     {
-        VerifyListViewThread();
+        VerifyOwnerThread();
         if (!ReferenceEquals(_resizeCapture, capture)) return false;
         bool changed = TryPublishResizeWidth(capture, pointerX, out _);
         EndColumnResize(capture.Operation);
@@ -1397,7 +1397,7 @@ public partial class ListView
         ListViewRowGestureAdmission? gesture, bool shift, bool control, bool isSpace, long focusRevision,
         long interactionGeneration, long inputRevision)
     {
-        VerifyListViewThread();
+        VerifyOwnerThread();
         _rowInputCapture = null;
         if (!TryGetRow(row, out _, out ListViewItem? item, out bool header) || item is null || header) return null;
         return _rowInputCapture = new(this, item, row, ++_nextRowInputCaptureGeneration, new object(), _revision, AttachmentVersion,
@@ -1407,7 +1407,7 @@ public partial class ListView
 
     internal bool ClearRowInputCapture(ListViewRowInputCapture current)
     {
-        if (!IsDisposed) VerifyListViewThread();
+        if (!IsDisposed) VerifyOwnerThread();
         if (!ReferenceEquals(_rowInputCapture, current)) return false;
         _rowInputCapture = null;
         return true;
@@ -1416,7 +1416,7 @@ public partial class ListView
     internal bool AdvanceRowInputCaptureInputRevision(ListViewRowInputCapture current, long previousRevision,
         long nextRevision, out ListViewRowInputCapture next)
     {
-        VerifyListViewThread();
+        VerifyOwnerThread();
         next = current;
         if (!IsSameRowInputCapture(current) || current.InputRevision != previousRevision) return false;
         next = current with { InputRevision = nextRevision };
@@ -1439,7 +1439,7 @@ public partial class ListView
     internal bool IsSameRowInputCapture(ListViewRowInputCapture capture)
     {
         if (IsDisposed || _rowInputCapture is not { } current) return false;
-        VerifyListViewThread();
+        VerifyOwnerThread();
         return ReferenceEquals(current.View, capture.View) && ReferenceEquals(current.Item, capture.Item) &&
             ReferenceEquals(current.Row, capture.Row) && current.Generation == capture.Generation &&
             ReferenceEquals(current.OperationIdentity, capture.OperationIdentity) &&
@@ -1469,7 +1469,7 @@ public partial class ListView
     internal bool IsCurrentRowInputCapture(ListViewRowInputCapture capture)
     {
         if (IsDisposed) return false;
-        VerifyListViewThread();
+        VerifyOwnerThread();
         return ReferenceEquals(_rowInputCapture, capture) && ReferenceEquals(capture.View, this) &&
         !capture.Row.IsDisposed && capture.Row.Owner == this && ReferenceEquals(capture.Row.Item, capture.Item) &&
         capture.Generation != 0 && capture.ViewRevision == _revision && capture.ViewAttachment == AttachmentVersion &&
@@ -1490,7 +1490,7 @@ public partial class ListView
 
     internal ListViewRowGestureAdmission CaptureRowGesture(ListViewRow row, ListViewItem item)
     {
-        VerifyListViewThread();
+        VerifyOwnerThread();
         return new(this, item, row, _revision, AttachmentVersion, _lifecycleGeneration, _selectionMode,
             _selectedItems.ToArray(), _selectionAnchor);
     }
@@ -1499,7 +1499,7 @@ public partial class ListView
         ListViewCheckAdmission? checkAdmission, long inputRevision, long focusRevision, long interactionGeneration,
         ControlCoordinator.DisableRevisionStamp? disableStamp)
     {
-        VerifyListViewThread();
+        VerifyOwnerThread();
         if (!ReferenceEquals(capture.View, this) || IsDisposed || capture.Row.IsDisposed || !Owns(capture.Item) ||
             !IsRetiredRowInputActionCurrent(capture)) return;
         if (checkAdmission is null)
@@ -1543,7 +1543,7 @@ public partial class ListView
     internal void CompleteRowInputSelection(ListViewItem item, bool shift, bool control, ListViewCheckAdmission? checkAdmission,
         Action<int, long>? selectionReceipt, Func<long, bool>? canToggleCheck)
     {
-        VerifyListViewThread();
+        VerifyOwnerThread();
         bool alreadySingleton = _selectedItems.Length == 1 && ReferenceEquals(_selectedItems[0], item) &&
             ReferenceEquals(_selectionAnchor, item);
         long expectedViewRevision = _revision + (alreadySingleton ? 0 : 1);
@@ -1559,7 +1559,7 @@ public partial class ListView
     internal bool IsCurrentRowGesture(ListViewRowGestureAdmission admission)
     {
         if (IsDisposed) return false;
-        VerifyListViewThread();
+        VerifyOwnerThread();
         return ReferenceEquals(admission.View, this) && !admission.Row.IsDisposed &&
             AttachmentVersion == admission.Attachment && _lifecycleGeneration == admission.Lifecycle && _revision == admission.Revision &&
             _selectionMode == admission.Mode && ReferenceEquals(_selectionAnchor, admission.Anchor) &&
@@ -1572,7 +1572,7 @@ public partial class ListView
         long interactionGeneration, bool hasHostViewport, LogicalBounds hostViewport, bool usesBlockLayout, LogicalBounds layoutViewport,
         out ListViewCheckAdmission admission)
     {
-        VerifyListViewThread();
+        VerifyOwnerThread();
         admission = null!;
         if (!CheckBoxes || !Owns(item) || !ReferenceEquals(row.Owner, this) || !ReferenceEquals(row.Item, item))
             return false;
@@ -1642,7 +1642,7 @@ public partial class ListView
     internal bool IsCurrentCheckAdmission(ListViewCheckAdmission admission)
     {
         if (IsDisposed) return false;
-        VerifyListViewThread();
+        VerifyOwnerThread();
         return ReferenceEquals(admission.View, this) && !admission.Row.IsDisposed &&
             AttachmentVersion == admission.ViewAttachment && _lifecycleGeneration == admission.ViewLifecycle &&
             _eligibilityGeneration == admission.ViewEligibility && admission.Row.AttachmentVersion == admission.RowAttachment &&

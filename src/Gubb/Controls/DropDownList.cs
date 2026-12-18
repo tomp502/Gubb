@@ -313,7 +313,13 @@ public class DropDownList : Control
     public int SelectedIndex
     {
         get { VerifyOwnerThread(); return _selectedIndex; }
-        set => _ = SetSelectedIndex(value);
+        set
+        {
+            VerifyOwnerThread();
+            ValidateIndex(value, _options.Count);
+            if (_selectedIndex == value) return;
+            _ = SetSelectedIndex(value);
+        }
     }
     /// <summary>Gets the selected option's value, or null when no option is selected.</summary>
     public string? SelectedValue
@@ -780,8 +786,6 @@ public class DropDownList : Control
 
     private bool SetSelectedIndex(int value, Func<bool>? disableRevisionCurrent = null, bool preserveInitialTypeAhead = false)
     {
-        VerifyOwnerThread();
-        ValidateIndex(value, _options.Count);
         long operation = unchecked(++_operationRevision);
         bool attachedBeforeCancellation = IsAttached;
         long attachmentBeforeCancellation = AttachmentVersion;

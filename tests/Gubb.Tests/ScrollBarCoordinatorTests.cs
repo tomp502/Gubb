@@ -72,6 +72,71 @@ public sealed class ScrollBarCoordinatorTests
     }
 
     [Test]
+    public void FocusedInnerScrollBarConsumesPageDownAtEndAndHomeEndStayWithItsViewport()
+    {
+        using var root = new UiRoot();
+        var outer = new ScrollPanel(100);
+        outer.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(160));
+        var inner = new ScrollPanel(60);
+        inner.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(120));
+        var innerContent = new UiElement { Tag = "div" };
+        innerContent.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        innerContent.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(240));
+        inner.Content.AddChild(innerContent);
+        var otherControl = new Button("Elsewhere");
+        otherControl.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        otherControl.LocalStyle.Set(LayoutProperties.Width, LayoutLength.Pixels(100));
+        otherControl.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(24));
+        var outerContent = new UiElement { Tag = "div" };
+        outerContent.LocalStyle.Set(LayoutProperties.Display, LayoutDisplay.Block);
+        outerContent.LocalStyle.Set(LayoutProperties.Height, LayoutLength.Pixels(300));
+        outer.Content.AddChild(inner);
+        outer.Content.AddChild(otherControl);
+        outer.Content.AddChild(outerContent);
+        root.AddChild(outer);
+        using var coordinator = new ControlCoordinator(root, static () => { }, measureText: MeasureText);
+        coordinator.Update(ViewportBounds);
+
+        ScrollBar innerBar = inner.VerticalScrollBar;
+        Assert.That(innerBar.HasScrollableRange, Is.True);
+        coordinator.SetKeyboardFocus(true);
+        Assert.That(coordinator.SetKeyboardTarget(innerBar), Is.True,
+            "A real nested ScrollBar with overflow can receive ordinary keyboard focus.");
+        inner.Viewport.ScrollTo(double.MaxValue);
+        coordinator.Update(ViewportBounds);
+        double innerEnd = innerBar.Offset;
+        double outerBefore = outer.Viewport.ScrollOffsetY;
+        Assert.That(innerEnd, Is.GreaterThan(0));
+
+        Assert.That(coordinator.KeyboardNavigationKeyPressed(EditorKey.PageDown, isRepeat: false,
+            shift: false, control: false, alt: false, super: false), Is.True);
+        coordinator.Update(ViewportBounds);
+        Assert.That(innerBar.Offset, Is.EqualTo(innerEnd));
+        Assert.That(outer.Viewport.ScrollOffsetY, Is.EqualTo(outerBefore),
+            "PageDown at the focused inner bar's limit must not move the enclosing panel.");
+
+        Assert.That(coordinator.RouteFocusedRangeKey(RangeControlKey.Home, isRepeat: false,
+            shift: false, control: false, alt: false, super: false), Is.True);
+        coordinator.Update(ViewportBounds);
+        Assert.That(innerBar.Offset, Is.Zero);
+        Assert.That(outer.Viewport.ScrollOffsetY, Is.EqualTo(outerBefore));
+        Assert.That(coordinator.RouteFocusedRangeKey(RangeControlKey.End, isRepeat: false,
+            shift: false, control: false, alt: false, super: false), Is.True);
+        coordinator.Update(ViewportBounds);
+        Assert.That(innerBar.Offset, Is.EqualTo(innerEnd));
+        Assert.That(outer.Viewport.ScrollOffsetY, Is.EqualTo(outerBefore));
+
+        inner.Viewport.ScrollTo(25);
+        coordinator.Update(ViewportBounds);
+        Assert.That(coordinator.SetKeyboardTarget(otherControl), Is.True);
+        double innerBeforeUnfocusedKey = innerBar.Offset;
+        _ = coordinator.KeyboardNavigationKeyPressed(EditorKey.PageDown, isRepeat: false,
+            shift: false, control: false, alt: false, super: false);
+        Assert.That(innerBar.Offset, Is.EqualTo(innerBeforeUnfocusedKey),
+            "A ScrollBar that no longer owns focus must not apply its keyboard action.");
+    }
+
+    [Test]
     public void ThumbDragRemainsCapturedOutsideTrackAndCommitsClampedOffsetOnRelease()
     {
         using var fixture = new Harness();

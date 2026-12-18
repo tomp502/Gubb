@@ -25,9 +25,16 @@ internal sealed class ComboBoxFormSample : IDisposable
                 var scope = FindScope(combo);
                 var output = scope.Find<Label>("combo-box-selection") ?? throw new InvalidOperationException("Selection output is missing.");
                 output.Text = $"Text: \"{selection.NewText}\"; SelectedIndex: {selection.NewSelectedIndex}";
-                string prefix = selection.NewSelectedIndex % 2 == 0 ? "North" : "South";
                 var dependentCombo = scope.Find<ComboBox>("combo-box-dependent") ?? throw new InvalidOperationException("Dependent ComboBox is missing.");
                 var dependent = scope.Find<DropDownList>("combo-box-dependent-route") ?? throw new InvalidOperationException("Dependent route list is missing.");
+                if (selection.NewSelectedIndex < 0)
+                {
+                    if (!dependentCombo.ReplaceItems(["Choose a source first"], selectedIndex: -1)) return;
+                    dependentCombo.Text = string.Empty;
+                    if (!dependent.ReplaceOptions([new DropDownOption("Choose a source first", string.Empty)], selectedIndex: 0)) return;
+                    return;
+                }
+                string prefix = selection.NewSelectedIndex % 2 == 0 ? "North" : "South";
                 dependentCombo.ReplaceItems([$"{prefix} depot", $"{prefix} terminal"], selectedIndex: 0);
                 dependent.ReplaceOptions(
                     [new DropDownOption($"{prefix} route A", $"{prefix}-A"), new DropDownOption($"{prefix} route B", $"{prefix}-B")],

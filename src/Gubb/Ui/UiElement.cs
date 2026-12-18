@@ -291,17 +291,12 @@ public class UiElement : UiNode
     internal virtual void ResetOwnedTypeAhead() { }
     internal virtual bool HandleCollectionPageNavigation(ControlCoordinator root, Control focused, bool forward,
         bool shift, bool control) => false;
-    internal virtual bool HandleCollectionActivationKey(Control focused, bool repeat, bool noModifiers,
-        Func<bool> rootContinuation, Action reserveInputRevision) => false;
     internal virtual void ObserveInputPointerTarget(Control? target, bool unmodified) { }
     internal virtual void ObserveInputPointerMove(double x, double y) { }
     internal virtual void InvalidatePendingInputActivation() { }
     internal virtual bool AllowsDescendantScrollBarKeyboardFocus => true;
     internal virtual bool HandleFocusedRangeKey(ControlCoordinator root, RangeControlKey key, bool isRepeat,
         bool shift, bool control, bool alt, bool super) => false;
-    internal virtual bool ApplyFocusedRangeKey(RangeControlKey key, bool isRepeat, bool shift, bool control,
-        bool alt, bool super, out bool refreshRoot)
-    { refreshRoot = false; return false; }
     internal virtual bool CanFocusOwnedButton(Button button) => true;
     internal virtual Control ResolveOwnedButtonTabTarget(Button button) => button;
     internal virtual bool IsOwnedButtonMenuBarHeaderCandidate(Button button) => true;
@@ -1808,13 +1803,20 @@ public class UiElement : UiNode
         return text.ToString();
     }
 
-    /// <summary>Replaces all children with a single text run, or removes all children for an empty value.</summary>
+    /// <summary>Sets plain text, retaining one existing non-empty text child when possible.</summary>
     /// <param name="value">The replacement text.</param>
     /// <exception cref="ArgumentNullException"><paramref name="value"/> is <see langword="null"/>.</exception>
     protected void SetPlainTextContent(string value)
     {
         VerifyOwnerThread();
         ArgumentNullException.ThrowIfNull(value);
+        IReadOnlyList<UiNode> children = InternalChildren;
+        if (value.Length == 0 && children.Count == 0) return;
+        if (value.Length != 0 && children.Count == 1 && children[0] is UiText text && text.Text.Length != 0)
+        {
+            text.Text = value;
+            return;
+        }
         foreach (var child in InternalChildren.ToArray()) RemoveChild(child);
         if (value.Length > 0) AddChild(new UiText(value));
     }

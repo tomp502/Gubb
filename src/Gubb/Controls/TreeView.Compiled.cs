@@ -41,7 +41,7 @@ public partial class TreeView
 
     internal void SetCompiledModel(string json)
     {
-        VerifyTreeThread();
+        VerifyOwnerThread();
         if (_compiledLoadPhase != CompiledLoadPhase.Pending || _stagedCompiledModel is not null)
             throw new InvalidOperationException("A compiled TreeView model can be staged once while pending.");
         _stagedCompiledModel = TreeViewCompiledModel.Parse(json);
@@ -49,7 +49,7 @@ public partial class TreeView
 
     internal void StageCompiledState(string property, bool value)
     {
-        VerifyTreeThread();
+        VerifyOwnerThread();
         if (_compiledLoadPhase != CompiledLoadPhase.Pending)
             throw new InvalidOperationException("Compiled TreeView state can only be staged while pending.");
         switch (property)
@@ -95,7 +95,7 @@ public partial class TreeView
 
     internal void InitializeFromCompiled()
     {
-        VerifyTreeThread();
+        VerifyOwnerThread();
         if (_compiledLoadPhase != CompiledLoadPhase.Pending || _stagedCompiledModel is null || !IsCompiledScaffoldPristine())
             throw new InvalidDataException("The TreeView factory or metadata setters changed the pending compiled scaffold.");
 
@@ -228,7 +228,7 @@ public partial class TreeView
 
     internal void VerifyNodeModelReady()
     {
-        VerifyTreeThread();
+        VerifyOwnerThread();
         if (_compiledLoadPhase != CompiledLoadPhase.Ready)
             throw new InvalidOperationException("The compiled TreeView model is not ready.");
     }

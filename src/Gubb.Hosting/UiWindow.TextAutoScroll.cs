@@ -77,12 +77,13 @@ public sealed partial class UiWindow
         bool wasMoving = state.Motion.CanMove;
         session.PointerX = x;
         session.PointerY = y;
-        if (!TryValidateMiddleClickTextAutoScroll(session, out state))
+        if (!session.Target.TryCalculateTextAutoScrollMotion(session.Receipt, state.ContentBounds,
+                x - session.AnchorX, y - session.AnchorY, out TextAutoScrollMotion motion))
         {
             CancelMiddleClickTextAutoScroll();
             return;
         }
-        bool isMoving = state.Motion.CanMove;
+        bool isMoving = motion.CanMove;
         if (isMoving && !wasMoving)
         {
             session.LastTick = Stopwatch.GetTimestamp();

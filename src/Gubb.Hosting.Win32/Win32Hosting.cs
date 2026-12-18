@@ -1632,7 +1632,7 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                     if (_window.OrdinaryWindow is { } ordinary && ordinary.RouteOrdinaryPointerDown(p.X, p.Y,
                         new MenuPointerButton(MenuPointerButtonKind.Left))) return 0;
                     if (_window.DirectFrameInput is { } direct)
-                    { _window.OrdinaryWindow?.Coordinator?.InvalidateTextWordClickCandidate(); direct.PointerPressed(p.X, p.Y); return 0; }
+                    { direct.PointerPressed(p.X, p.Y); return 0; }
                     bool capture = false;
                     bool shift = NativeMethods.GetKeyState(NativeMethods.VkShift) < 0;
                     bool control = NativeMethods.GetKeyState(NativeMethods.VkControl) < 0;
@@ -1799,10 +1799,9 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                     if (inStatusBand && ordinary is not null && captureHwndAtStart == hwnd &&
                         _captureGeneration == captureGenerationAtStart &&
                         _captureAcquisitionGeneration == captureAcquisitionAtStart &&
-                        nativeCaptureAtStart == hwnd && NativeMethods.GetCapture() == hwnd && _menuPointerCapture &&
-                        ordinary.HasOwnedMenuPointerRelease(leftButton))
+                        nativeCaptureAtStart == hwnd && NativeMethods.GetCapture() == hwnd && _menuPointerCapture)
                     {
-                        ordinary.RouteMenuPointer(UiMenuPointerEvent.Release, leftButton, p.X, p.Y);
+                        ordinary.RouteCapturedPointerRelease(leftButton, p.X, p.Y);
                     }
                     else if (!inStatusBand || HasContentPointerCapture(hwnd))
                     {
@@ -1949,11 +1948,14 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                     if (ordinary?.RoutePromptWheel(p.X, p.Y, message == NativeMethods.WmMouseHWheel ? -distance : 0,
                         message == NativeMethods.WmMouseWheel ? distance : 0,
                         NativeMethods.GetKeyState(NativeMethods.VkShift) < 0) == true) return 0;
-                    if (ordinary?.RouteMenuWheel(p.X, p.Y, message == NativeMethods.WmMouseHWheel ? distance * 48 : 0,
-                        message == NativeMethods.WmMouseWheel ? -distance * 48 : 0, NativeMethods.GetKeyState(NativeMethods.VkShift) < 0) == true)
+                    double pixelDistance = distance * ScrollBar.WheelStep;
+                    double horizontalPixels = message == NativeMethods.WmMouseHWheel ? pixelDistance : 0;
+                    double verticalPixels = message == NativeMethods.WmMouseWheel ? -pixelDistance : 0;
+                    if (ordinary?.RouteMenuWheel(p.X, p.Y, horizontalPixels, verticalPixels,
+                        NativeMethods.GetKeyState(NativeMethods.VkShift) < 0) == true)
                         return 0;
-                    if (ordinary?.RouteDropDownWheel(p.X, p.Y, message == NativeMethods.WmMouseHWheel ? distance * 48 : 0,
-                        message == NativeMethods.WmMouseWheel ? -distance * 48 : 0, NativeMethods.GetKeyState(NativeMethods.VkShift) < 0) == true)
+                    if (ordinary?.RouteDropDownWheel(p.X, p.Y, horizontalPixels, verticalPixels,
+                        NativeMethods.GetKeyState(NativeMethods.VkShift) < 0) == true)
                         return 0;
                     if (ordinary?.IsStatusBarBandPoint(p.X, p.Y) == true) return 0;
                     if (ordinary?.IsMenuInputBlocked == true) return 0;
@@ -2105,7 +2107,8 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                     {
                         if (ordinary.RouteDropDownKey(dropDownKey, repeat, dropDownModifiers)) return 0;
                     }
-                    if (ordinary is { IsMenuInputBlocked: true } && !ordinary.CanContinueSuggestionsEditorInput) return 0;
+                    if (ordinary is { CanRouteOrdinaryKeyInput: false }) return 0;
+                    if (wParam == NativeMethods.VkReturn && ordinary?.HasEnterShortcutReleaseDebt == true) return 0;
                     EditorKey? focusedKey = wParam == NativeMethods.VkTab ? EditorKey.Tab :
                         wParam == NativeMethods.VkLeft ? EditorKey.Left : wParam == NativeMethods.VkRight ? EditorKey.Right :
                         wParam == NativeMethods.VkUp ? EditorKey.Up : wParam == NativeMethods.VkDown ? EditorKey.Down :
@@ -2135,21 +2138,13 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                     { if (!repeat) ordinary?.TryOpenContextMenu(keyboard: true, 0, 0); return 0; }
                     if (wParam is >= 0x70 and <= 0x7B && ordinary is not null)
                     {
-                        UiKeyModifiers modifiers = (NativeMethods.GetKeyState(NativeMethods.VkShift) < 0 ? UiKeyModifiers.Shift : UiKeyModifiers.None) |
-                            (NativeMethods.GetKeyState(NativeMethods.VkControl) < 0 ? UiKeyModifiers.Control : UiKeyModifiers.None) |
-                            (NativeMethods.GetKeyState(NativeMethods.VkMenu) < 0 ? UiKeyModifiers.Alt : UiKeyModifiers.None) |
-                            ((NativeMethods.GetKeyState(NativeMethods.VkLWin) < 0 || NativeMethods.GetKeyState(NativeMethods.VkRWin) < 0) ? UiKeyModifiers.Super : UiKeyModifiers.None);
-                        if (ordinary.DispatchFunctionKey((int)wParam - 0x6F, modifiers, repeat)) return 0;
+                        if (ordinary.DispatchFunctionKey((int)wParam - 0x6F, dropDownModifiers, repeat)) return 0;
                     }
-                    if (ordinary is not null && wParam is NativeMethods.VkReturn or NativeMethods.VkEscape or NativeMethods.VkBack &&
-                        !(wParam == NativeMethods.VkReturn && ordinary.HasEnterShortcutReleaseDebt))
+                    if (wParam == NativeMethods.VkReturn && ordinary?.HasEnterShortcutReleaseDebt == true) return 0;
+                    if (ordinary is not null && wParam is NativeMethods.VkReturn or NativeMethods.VkEscape or NativeMethods.VkBack)
                     {
                         int namedKey = wParam == NativeMethods.VkReturn ? 13 : wParam == NativeMethods.VkEscape ? 14 : 15;
-                        UiKeyModifiers namedModifiers = (shift ? UiKeyModifiers.Shift : UiKeyModifiers.None) |
-                            (control ? UiKeyModifiers.Control : UiKeyModifiers.None) | (alt ? UiKeyModifiers.Alt : UiKeyModifiers.None) |
-                            (super ? UiKeyModifiers.Super : UiKeyModifiers.None);
-                        if (wParam == NativeMethods.VkReturn && ordinary.TreeActivationKeyPressed(repeat, namedModifiers)) return 0;
-                        if (ordinary.DispatchFunctionKey(namedKey, namedModifiers, repeat)) return 0;
+                        if (ordinary.DispatchFunctionKey(namedKey, dropDownModifiers, repeat)) return 0;
                     }
                     if (ordinary is { IsDropDownInputBlocked: false } &&
                         ordinary.RouteDropDownKey(dropDownKey, repeat, dropDownModifiers)) return 0;
@@ -2175,7 +2170,7 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                         if (ordinary?.TryHandleCancelButtonEscape(repeat) == true) return 0;
                         if (ordinary is { IsOwnerModalChild: true } && ordinary.CloseOwnerModalChildOnEscape(repeat, dropDownModifiers)) return 0;
                     }
-                    HandleKey(wParam, lParam, focusedKeyOffer);
+                    HandleKey(wParam, focusedKeyOffer, repeat, shift, control, alt, super);
                 }
                 return 0;
             }
@@ -2259,8 +2254,7 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                             NativeMethods.GetKeyState(NativeMethods.VkShift) < 0 ? UiKeyModifiers.Shift : UiKeyModifiers.None))
                     { DiscardPendingTextSurrogate(); return 0; }
                 }
-                if (_created && _window.OrdinaryWindow is { IsMenuInputBlocked: true } blockedWindow &&
-                    !blockedWindow.CanContinueSuggestionsEditorInput)
+                if (_created && _window.OrdinaryWindow is { CanRouteOrdinaryKeyInput: false })
                 { DiscardPendingTextSurrogate(); return 0; }
                 if (_created && !FrameGestureActive && wParam <= 0xFFFF)
                 {
@@ -2280,7 +2274,7 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                     }
                     _window.HandleInput(c =>
                     {
-                        if (c.HasTextBoxFocus || c.HasEditorFocus)
+                        if (c.HasTextFocus)
                         {
                             bool editorFocus = c.HasEditorFocus;
                             if (!c.AcceptsFocusedNativeTextModifiers(control, alt)) { DiscardPendingTextSurrogate(); return; }
@@ -3059,14 +3053,10 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
             Marshal.StructureToPtr(proposed, packed, false);
     }
 
-    private void HandleKey(nuint key, nint lParam,
-        (EditorKey Key, Control? Focus, long Attachment, long FocusRevision)? focusedKeyOffer)
+    private void HandleKey(nuint key,
+        (EditorKey Key, Control? Focus, long Attachment, long FocusRevision)? focusedKeyOffer,
+        bool repeat, bool shift, bool ctrl, bool alt, bool super)
     {
-        bool repeat = (unchecked((long)lParam) & (1L << 30)) != 0;
-        bool shift = NativeMethods.GetKeyState(NativeMethods.VkShift) < 0;
-        bool ctrl = NativeMethods.GetKeyState(NativeMethods.VkControl) < 0;
-        bool alt = NativeMethods.GetKeyState(NativeMethods.VkMenu) < 0;
-        bool super = NativeMethods.GetKeyState(NativeMethods.VkLWin) < 0 || NativeMethods.GetKeyState(NativeMethods.VkRWin) < 0;
         bool shortcut = ctrl && !alt;
         bool exactClipboardShortcut = ctrl && !shift && !alt && !super;
         UiWindow? ordinary = _window.OrdinaryWindow;
@@ -3122,7 +3112,7 @@ internal sealed class Win32NativeWindow : IUiNativeWindow, IUiNativeClipboard, I
                         shift, ctrl, alt, super, ctrl || super, focusedSubmitIntent);
                 if (handled)
                 {
-                    if (ownerKey == EditorKey.Enter && textCommandHandled && !submitted)
+                    if (ownerKey == EditorKey.Enter && textCommandHandled)
                         ordinary?.TryHandleDefaultButtonAfterTextEnter(submitted, focusedSubmitIntent);
                     return;
                 }

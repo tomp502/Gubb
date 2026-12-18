@@ -21,6 +21,349 @@ public static class GubbTestHost
         return window.ConnectTestingHost(pipeName, new TestingHello(TestingProtocol.Version, session, secret));
     }
 
+    internal static TestingObservation? ValidateRequestFields(TestingRequest request)
+    {
+        if (request.Id is "" || (request.X.HasValue != request.Y.HasValue) ||
+            request.X is double x && (request.Id is null || !double.IsFinite(x) || !double.IsFinite(request.Y!.Value)))
+            return new TestingObservation("invalid", Detail: "An exact hit requires an element ID and two finite coordinates.");
+        if (request.Win32CaptionButtonProtocol is not null || request.Win32CaptionButton.HasValue)
+        {
+            TestingRequest ordinaryCaptionRequest = request with
+            {
+                Win32CaptionButtonProtocol = null,
+                Win32CaptionButton = null
+            };
+            if (request.Win32CaptionButtonProtocol is null || request.Win32CaptionButton is not (1 or 2 or 3) ||
+                ordinaryCaptionRequest != new TestingRequest())
+                return new TestingObservation("invalid", Detail: "Caption hit observation requires one caption button and no element, hit, dialog or other typed protocol.")
+                    { Win32CaptionButtonProtocol = TestingProtocol.Win32CaptionButtonProtocolName };
+            if (request.Win32CaptionButtonProtocol != TestingProtocol.Win32CaptionButtonProtocolName)
+                return new TestingObservation("unsupported", Detail: "The requested Win32 caption button protocol is unsupported.")
+                    { Win32CaptionButtonProtocol = TestingProtocol.Win32CaptionButtonProtocolName };
+        }
+        if (request.TextStateProtocol is not null &&
+            (request.Id is null || request.MenuProtocol is not null || request.X.HasValue))
+            return new TestingObservation("invalid", Detail: "Text-state observation requires one element ID without hit-test or menu fields.");
+        if (request.TextStateProtocol is not null && request.TabStateProtocol is not null)
+            return new TestingObservation("invalid", Detail: "Only one typed state observation can be requested at a time.");
+        if (ValidateCalendarRequest(request) is { } calendarRequestError) return calendarRequestError;
+        if (request.ControlStateProtocol is not null &&
+            (request.ControlStateProtocol != TestingProtocol.ControlStateProtocolName || request.Id is null || request.X.HasValue ||
+             request.MenuProtocol is not null || request.TextStateProtocol is not null || request.TextEditorScrollProtocol is not null ||
+             request.TextEditorHighlightingProtocol is not null || request.TabStateProtocol is not null || request.DataGridProtocol is not null ||
+             request.ComboBoxPopupProtocol is not null || request.ComboBoxDisclosureProtocol is not null ||
+             request.TabActionProtocol is not null || request.TabActionTarget is not null || request.DataGridActionTarget is not null ||
+             request.DataGridLookup is not null || request.DataGridCells is not null || request.ReadKeyboardFacts ||
+             request.MenuActionTarget is not null || request.ComboBoxPopupActionTarget is not null ||
+             request.ComboBoxPopupKeyTarget is not null || request.ComboBoxPopupLabel is not null ||
+             request.ComboBoxDisclosureTarget is not null || request.TextEditorHighlightingPositions is not null ||
+             request.TextEditorScrollContinuation is not null || request.TextEditorSelectionContinuation is not null ||
+             request.AfterInputSequence is not null ||
+             request.DialogToken is not null || request.DialogProtocol is not null || request.DialogRole is not null ||
+             request.DialogTitle is not null || request.DialogPart is not null || request.DialogLabel is not null ||
+             request.DialogPartIdentity is not null))
+            return new TestingObservation(request.ControlStateProtocol == TestingProtocol.ControlStateProtocolName ? "invalid" : "unsupported",
+                Detail: "Control-state observation requires one ordinary element ID and the supported protocol without other state, hit-test or dialog fields.")
+                { ControlStateProtocol = TestingProtocol.ControlStateProtocolName };
+        if (request.SliderActionTarget is { } requestedSliderAction &&
+            (request.ControlStateProtocol != TestingProtocol.ControlStateProtocolName || request.Id is null ||
+             requestedSliderAction.Identity <= 0 || requestedSliderAction.Attachment <= 0 ||
+             requestedSliderAction.ExpectedStartX.HasValue != requestedSliderAction.ExpectedStartY.HasValue ||
+             requestedSliderAction.ExpectedEndX.HasValue != requestedSliderAction.ExpectedEndY.HasValue ||
+             requestedSliderAction.ExpectedCaptureX.HasValue != requestedSliderAction.ExpectedCaptureY.HasValue ||
+             requestedSliderAction.PreviousCaptureX.HasValue != requestedSliderAction.PreviousCaptureY.HasValue ||
+             requestedSliderAction.ExpectedCaptureGeneration is <= 0 ||
+             requestedSliderAction.ContinueCapture && (requestedSliderAction.ExpectedCaptureX is null ||
+                 requestedSliderAction.ExpectedEndX is null || requestedSliderAction.ExpectedStartX is not null ||
+                 requestedSliderAction.ExpectedGrabOffset is null) ||
+             !requestedSliderAction.ContinueCapture && requestedSliderAction.ExpectedGrabOffset is not null ||
+             !requestedSliderAction.ContinueCapture && (requestedSliderAction.ExpectedCaptureGeneration is not null ||
+                 requestedSliderAction.PreviousCaptureX is not null) ||
+             requestedSliderAction.ExpectedCaptureGeneration is null && requestedSliderAction.PreviousCaptureX is not null ||
+             requestedSliderAction.ExpectedCaptureGeneration is not null && requestedSliderAction.PreviousCaptureX is null ||
+             new[] { requestedSliderAction.ExpectedStartX, requestedSliderAction.ExpectedStartY,
+                 requestedSliderAction.ExpectedEndX, requestedSliderAction.ExpectedEndY,
+                 requestedSliderAction.ExpectedCaptureX, requestedSliderAction.ExpectedCaptureY,
+                 requestedSliderAction.PreviousCaptureX, requestedSliderAction.PreviousCaptureY,
+                 requestedSliderAction.ExpectedGrabOffset }
+                 .Any(value => value.HasValue && !double.IsFinite(value.Value))))
+            return new TestingObservation("invalid", Detail: "Slider input requires one ordinary ID, exact value-state protocol and positive control identity.")
+                { ControlStateProtocol = TestingProtocol.ControlStateProtocolName };
+        if (request.ListViewResizeTarget is { } requestedListViewResize &&
+            (request.ControlStateProtocol != TestingProtocol.ControlStateProtocolName || request.Id is null ||
+             request.SliderActionTarget is not null ||
+             requestedListViewResize.Identity <= 0 || requestedListViewResize.Attachment <= 0 ||
+             requestedListViewResize.ColumnIndex != 0 || string.IsNullOrEmpty(requestedListViewResize.ColumnCaption) ||
+             requestedListViewResize.ColumnCaption.Length > 128 || requestedListViewResize.ColumnCaption.IndexOf('\0') >= 0 ||
+             !double.IsFinite(requestedListViewResize.StartWidth) || requestedListViewResize.StartWidth <= 0 ||
+             !double.IsFinite(requestedListViewResize.NeighbourWidth) || requestedListViewResize.NeighbourWidth <= 0 ||
+             !double.IsFinite(requestedListViewResize.TargetWidth) || requestedListViewResize.TargetWidth <= 0 ||
+             requestedListViewResize.TargetWidth == requestedListViewResize.StartWidth ||
+             requestedListViewResize.ExpectedStartX.HasValue != requestedListViewResize.ExpectedStartY.HasValue ||
+             requestedListViewResize.ExpectedEndX.HasValue != requestedListViewResize.ExpectedEndY.HasValue ||
+             new[] { requestedListViewResize.ExpectedStartX, requestedListViewResize.ExpectedStartY,
+                 requestedListViewResize.ExpectedEndX, requestedListViewResize.ExpectedEndY }
+                 .Any(value => value.HasValue && !double.IsFinite(value.Value)) ||
+             requestedListViewResize.ContinueCapture && requestedListViewResize.ExpectedStartX is null ||
+             requestedListViewResize.ExpectRelease &&
+                 (requestedListViewResize.ContinueCapture || requestedListViewResize.ExpectedOperationIdentity is null) ||
+             requestedListViewResize.ExpectedOperationIdentity is <= 0))
+            return new TestingObservation("invalid", Detail: "ListView divider input requires one ordinary ListView ID and a bounded exact resize target.")
+                { ControlStateProtocol = TestingProtocol.ControlStateProtocolName };
+        if (request.SplitDividerTarget is { } requestedSplitDivider &&
+            (request.ControlStateProtocol != TestingProtocol.ControlStateProtocolName || request.Id is null ||
+             request.SliderActionTarget is not null || request.ListViewResizeTarget is not null ||
+             requestedSplitDivider.Identity <= 0 || requestedSplitDivider.Attachment <= 0 ||
+             requestedSplitDivider.DividerIdentity <= 0 || requestedSplitDivider.DividerAttachment <= 0 ||
+             requestedSplitDivider.FirstPaneIdentity <= 0 || requestedSplitDivider.FirstPaneAttachment <= 0 ||
+             requestedSplitDivider.SecondPaneIdentity <= 0 || requestedSplitDivider.SecondPaneAttachment <= 0 ||
+             requestedSplitDivider.Orientation is not ("left-right" or "top-bottom") ||
+             !double.IsFinite(requestedSplitDivider.CurrentFirstSize) || requestedSplitDivider.CurrentFirstSize < 0 ||
+             !double.IsFinite(requestedSplitDivider.TargetFirstSize) || requestedSplitDivider.TargetFirstSize < 0 ||
+             requestedSplitDivider.ExpectedStartX.HasValue != requestedSplitDivider.ExpectedStartY.HasValue ||
+             requestedSplitDivider.ExpectedEndX.HasValue != requestedSplitDivider.ExpectedEndY.HasValue ||
+             new[] { requestedSplitDivider.ExpectedStartX, requestedSplitDivider.ExpectedStartY,
+                 requestedSplitDivider.ExpectedEndX, requestedSplitDivider.ExpectedEndY }
+                 .Any(value => value.HasValue && !double.IsFinite(value.Value)) ||
+             requestedSplitDivider.ContinueCapture && (requestedSplitDivider.ExpectedStartX is null ||
+                 requestedSplitDivider.ExpectedEndX is null) ||
+             requestedSplitDivider.ExpectRelease && (requestedSplitDivider.ContinueCapture ||
+                 requestedSplitDivider.ExpectedOperationIdentity is null) ||
+             requestedSplitDivider.ExpectedOperationIdentity is <= 0))
+            return new TestingObservation("invalid", Detail: "SplitContainer divider input requires one ordinary SplitContainer ID and a bounded exact target.")
+                { ControlStateProtocol = TestingProtocol.ControlStateProtocolName };
+        if (request.ComboBoxPopupProtocol is not null &&
+            (request.ComboBoxPopupProtocol != TestingProtocol.ComboBoxPopupV1 || request.Id is null || request.MenuProtocol is not null ||
+             request.TextStateProtocol is not null || request.TextEditorScrollProtocol is not null || request.TabStateProtocol is not null ||
+             request.DataGridProtocol is not null || request.DialogToken is not null || request.X.HasValue != (request.ComboBoxPopupActionTarget is not null) ||
+             request.ComboBoxPopupActionTarget is not null && request.ComboBoxPopupKeyTarget is not null ||
+             request.ComboBoxPopupActionTarget is not null && request.ComboBoxPopupLabel is not null ||
+             request.ComboBoxPopupLabel is null && request.ComboBoxPopupActionTarget is null && request.ComboBoxPopupKeyTarget is null ||
+             request.ComboBoxPopupKeyTarget is not null && (request.ComboBoxPopupLabel is not null || request.X.HasValue) ||
+             request.ComboBoxPopupLabel is { Length: > 512 } || request.ComboBoxPopupLabel?.IndexOf('\0') >= 0))
+            return new TestingObservation("invalid", Detail: "ComboBox popup observation requires one ordinary ComboBox ID, an exact row label, and an optional complete action target.")
+                { ComboBoxPopupProtocol = TestingProtocol.ComboBoxPopupV1 };
+        if (request.ComboBoxDisclosureProtocol is not null &&
+            (request.ComboBoxDisclosureProtocol != TestingProtocol.ComboBoxPopupV1 || request.Id is null || request.ComboBoxPopupProtocol is not null ||
+             request.ComboBoxDisclosureTarget is not null && request.X.HasValue != true ||
+             request.ComboBoxDisclosureTarget is null && request.X.HasValue || request.X.HasValue != request.Y.HasValue ||
+             request.MenuProtocol is not null || request.TextStateProtocol is not null || request.TextEditorScrollProtocol is not null ||
+             request.TabStateProtocol is not null || request.DataGridProtocol is not null || request.DialogToken is not null))
+            return new TestingObservation("invalid", Detail: "ComboBox disclosure observation requires one ordinary ComboBox ID and an optional complete exact hit.")
+                { ComboBoxDisclosureProtocol = TestingProtocol.ComboBoxPopupV1 };
+        if (request.ComboBoxPopupActionTarget is { } comboAction &&
+            (comboAction.OwnerIdentity <= 0 || comboAction.OwnerAttachment <= 0 || comboAction.PopupGeneration <= 0 || comboAction.Index < 0 ||
+             string.IsNullOrEmpty(comboAction.Label) || comboAction.Label.Length > 512 || comboAction.RowAttachment <= 0 ||
+             !double.IsFinite(comboAction.Left) || !double.IsFinite(comboAction.Top) || !double.IsFinite(comboAction.Width) || comboAction.Width <= 0 ||
+             !double.IsFinite(comboAction.Height) || comboAction.Height <= 0 || !double.IsFinite(comboAction.ClipLeft) ||
+             !double.IsFinite(comboAction.ClipTop) || !double.IsFinite(comboAction.ClipWidth) || comboAction.ClipWidth <= 0 ||
+             !double.IsFinite(comboAction.ClipHeight) || comboAction.ClipHeight <= 0 ||
+             !double.IsFinite(comboAction.AncestorClipLeft) || !double.IsFinite(comboAction.AncestorClipTop) ||
+             !double.IsFinite(comboAction.AncestorClipWidth) || comboAction.AncestorClipWidth <= 0 ||
+             !double.IsFinite(comboAction.AncestorClipHeight) || comboAction.AncestorClipHeight <= 0 ||
+             !double.IsFinite(comboAction.X) || !double.IsFinite(comboAction.Y)))
+            return new TestingObservation("invalid", Detail: "The ComboBox popup action identity or hit geometry is malformed.")
+                { ComboBoxPopupProtocol = TestingProtocol.ComboBoxPopupV1 };
+        if (request.ComboBoxPopupKeyTarget is { } comboKey &&
+            (comboKey.OwnerIdentity <= 0 || comboKey.OwnerAttachment <= 0 || comboKey.PopupGeneration <= 0 || comboKey.Key is not ("Down" or "Escape")))
+            return new TestingObservation("invalid", Detail: "The ComboBox popup key target is malformed.")
+                { ComboBoxPopupProtocol = TestingProtocol.ComboBoxPopupV1 };
+        if (request.ComboBoxDisclosureTarget is { } disclosure &&
+            (disclosure.OwnerIdentity <= 0 || disclosure.OwnerAttachment <= 0 || disclosure.ArrowAttachment <= 0 ||
+             !double.IsFinite(disclosure.Left) || !double.IsFinite(disclosure.Top) ||
+             !double.IsFinite(disclosure.Width) || disclosure.Width <= 0 || !double.IsFinite(disclosure.Height) || disclosure.Height <= 0 ||
+             !double.IsFinite(disclosure.ClipLeft) || !double.IsFinite(disclosure.ClipTop) ||
+             !double.IsFinite(disclosure.ClipWidth) || disclosure.ClipWidth <= 0 ||
+             !double.IsFinite(disclosure.ClipHeight) || disclosure.ClipHeight <= 0 ||
+             !double.IsFinite(disclosure.AncestorClipLeft) || !double.IsFinite(disclosure.AncestorClipTop) ||
+             !double.IsFinite(disclosure.AncestorClipWidth) || disclosure.AncestorClipWidth <= 0 ||
+             !double.IsFinite(disclosure.AncestorClipHeight) || disclosure.AncestorClipHeight <= 0 ||
+             !double.IsFinite(disclosure.X) || !double.IsFinite(disclosure.Y)))
+            return new TestingObservation("invalid", Detail: "The ComboBox disclosure identity or geometry is malformed.")
+                { ComboBoxDisclosureProtocol = TestingProtocol.ComboBoxPopupV1 };
+        if (request.TextEditorScrollProtocol is not null &&
+            (request.Id is null || request.MenuProtocol is not null ||
+             request.TextStateProtocol is not null || request.TabStateProtocol is not null || request.DataGridProtocol is not null))
+            return new TestingObservation("invalid", Detail: "Text editor scroll observation requires one element ID without another typed state or hit-test.");
+        if (request.TextEditorHighlightingProtocol is not null &&
+            (request.Id is null || request.DialogToken is not null || request.DialogPart is not null || request.MenuProtocol is not null || request.X.HasValue ||
+             request.TextEditorHighlightingPositions is null || request.TextStateProtocol is not null ||
+             request.TextEditorScrollProtocol is not null || request.TextEditorSelectionContinuation is not null || request.TabStateProtocol is not null || request.DataGridProtocol is not null ||
+             request.ComboBoxPopupProtocol is not null || request.ComboBoxDisclosureProtocol is not null))
+            return new TestingObservation("invalid", Detail: "Text editor highlighting observation requires one ordinary element ID, a bounded position list and no other typed state or hit-test.");
+        if (request.TextEditorHighlightingProtocol is null && request.TextEditorHighlightingPositions is not null)
+            return new TestingObservation("invalid", Detail: "Text editor highlighting positions require the highlighting protocol.");
+        if (request.TextEditorHighlightingProtocol is { } highlightingProtocol && highlightingProtocol != TestingProtocol.TextEditorHighlightingProtocolName)
+            return new TestingObservation("unsupported", Detail: "The requested text editor highlighting protocol is unsupported.");
+        if (request.TextEditorHighlightingPositions is { Count: > TestingProtocol.MaximumTextEditorHighlightingPositions })
+            return new TestingObservation("overflow", Detail: $"The requested highlighting position count exceeds the {TestingProtocol.MaximumTextEditorHighlightingPositions}-position limit.");
+        if (request.TextEditorScrollProtocol is { } scrollProtocol &&
+            scrollProtocol is not (TestingProtocol.TextEditorScrollProtocolName or TestingProtocol.TextEditorScrollDriverProtocolName))
+            return new TestingObservation("unsupported", Detail: "The requested text editor scroll protocol is unsupported.");
+        if (request.TextEditorScrollContinuation is { } scrollContinuation &&
+            (request.TextEditorScrollProtocol != TestingProtocol.TextEditorScrollDriverProtocolName ||
+             request.Id is null || !request.X.HasValue || !request.Y.HasValue || request.DialogToken is not null ||
+             request.DialogPart is not null || request.MenuProtocol is not null || request.TextStateProtocol is not null ||
+             request.TabStateProtocol is not null || request.DataGridProtocol is not null ||
+             scrollContinuation.GestureId <= 0 || scrollContinuation.ElementAttachment <= 0 ||
+             scrollContinuation.ContentRevision < 0 || scrollContinuation.LayoutRevision < 0 ||
+             scrollContinuation.Orientation is not ("Vertical" or "Horizontal")))
+            return new TestingObservation("invalid", Detail: "TextEditor scroll continuation requires a complete driver target for one ordinary element hit.");
+        if (request.TextEditorSelectionContinuation is { } selectionContinuation &&
+            (request.TextEditorScrollProtocol != TestingProtocol.TextEditorScrollDriverProtocolName ||
+             request.TextEditorScrollContinuation is not null || request.Id is null || !request.X.HasValue || !request.Y.HasValue ||
+             request.DialogToken is not null || request.DialogPart is not null || request.MenuProtocol is not null ||
+             request.TextStateProtocol is not null || request.TabStateProtocol is not null || request.DataGridProtocol is not null ||
+             selectionContinuation.ElementAttachment <= 0 || selectionContinuation.ContentRevision < 0 ||
+             selectionContinuation.LayoutRevision < 0 || selectionContinuation.ElementIdentity <= 0 ||
+             selectionContinuation.GestureGeneration <= 0))
+            return new TestingObservation("invalid", Detail: "TextEditor selection continuation requires one complete driver target for one ordinary element hit.");
+        if (request.TextStateProtocol is { } textStateProtocol && textStateProtocol != TestingProtocol.TextStateProtocolName)
+            return new TestingObservation("unsupported", Detail: "The requested text-state protocol is unsupported.");
+        if (request.TabStateProtocol is not null &&
+            (request.Id is null || request.MenuProtocol is not null || request.X.HasValue))
+            return new TestingObservation("invalid", Detail: "Tab-state observation requires one element ID without hit-test or menu fields.");
+        if (request.TabStateProtocol is { } tabStateProtocol && tabStateProtocol != TestingProtocol.TabStateProtocolName)
+            return new TestingObservation("unsupported", Detail: "The requested tab-state protocol is unsupported.");
+        if (request.TabActionProtocol is not null &&
+            (request.Id is null || request.MenuProtocol is not null || request.TextStateProtocol is not null ||
+             request.TextEditorScrollProtocol is not null || request.TabStateProtocol is not null || request.DataGridProtocol is not null))
+            return new TestingObservation("invalid", Detail: "TabView actions require one ordinary element ID and no other typed protocol.");
+        if (request.TabActionProtocol is { } tabActionProtocol && tabActionProtocol != TestingProtocol.TabViewActionProtocolName)
+            return new TestingObservation("unsupported", Detail: "The requested TabView action protocol is unsupported.");
+        if (request.TreeViewActionProtocol is { } treeActionProtocol && treeActionProtocol != TestingProtocol.TreeViewActionProtocolName)
+            return new TestingObservation("unsupported", Detail: "The requested TreeView action protocol is unsupported.");
+        if (request.TreeViewActionProtocol is not null && (request.Id is null || request.X.HasValue || request.MenuProtocol is not null ||
+            request.TextStateProtocol is not null || request.ControlStateProtocol is not null || request.TabStateProtocol is not null ||
+            request.CalendarDateProtocol is not null || request.CalendarDateTarget is not null || request.TextEditorScrollProtocol is not null ||
+            request.TextEditorHighlightingProtocol is not null || request.TabActionProtocol is not null || request.TabActionTarget is not null ||
+            request.ComboBoxPopupProtocol is not null || request.ComboBoxDisclosureProtocol is not null || request.DataGridProtocol is not null ||
+            request.DataGridActionTarget is not null || request.DataGridLookup is not null || request.DataGridCells is not null ||
+            request.SliderActionTarget is not null || request.ListViewResizeTarget is not null || request.MenuActionTarget is not null ||
+            request.TextEditorHighlightingPositions is not null || request.TextEditorScrollContinuation is not null ||
+            request.TextEditorSelectionContinuation is not null || request.ComboBoxPopupActionTarget is not null ||
+            request.ComboBoxPopupKeyTarget is not null || request.ComboBoxPopupLabel is not null ||
+            request.ComboBoxDisclosureTarget is not null || request.ReadKeyboardFacts || request.AfterInputSequence is not null ||
+            request.DialogToken is not null || request.DialogProtocol is not null || request.DialogRole is not null ||
+            request.DialogTitle is not null || request.DialogPart is not null || request.DialogLabel is not null ||
+            request.DialogPartIdentity is not null || request.TreeViewActionTarget is null))
+            return new TestingObservation("invalid", Detail: "A TreeView row action requires one ordinary TreeView ID, exact path and no other observation scope.")
+                { TreeViewActionProtocol = TestingProtocol.TreeViewActionProtocolName };
+        if (request.TreeViewActionTarget is { } treeTarget &&
+            (request.TreeViewActionProtocol != TestingProtocol.TreeViewActionProtocolName || treeTarget.Path is null ||
+             treeTarget.Path.Count is < 1 or > 16 || treeTarget.Path.Any(segment => string.IsNullOrEmpty(segment) || segment.Length > 512 || segment.IndexOf('\0') >= 0) ||
+             treeTarget.TreeIdentity < 0 || treeTarget.TreeAttachment < 0 || treeTarget.Revision < 0 ||
+             treeTarget.CaptionIdentity < 0 || treeTarget.CaptionAttachment < 0 ||
+             treeTarget.X.HasValue != treeTarget.Y.HasValue || treeTarget.X is double treeX &&
+                (!double.IsFinite(treeX) || !double.IsFinite(treeTarget.Y!.Value)) ||
+             treeTarget.ExpectedGeometry is { } treeGeometry &&
+                (!double.IsFinite(treeGeometry.Left) || !double.IsFinite(treeGeometry.Top) ||
+                 !double.IsFinite(treeGeometry.Width) || !double.IsFinite(treeGeometry.Height) ||
+                 !double.IsFinite(treeGeometry.ClipLeft) || !double.IsFinite(treeGeometry.ClipTop) ||
+                 !double.IsFinite(treeGeometry.ClipWidth) || !double.IsFinite(treeGeometry.ClipHeight) ||
+                 !double.IsFinite(treeGeometry.HitX) || !double.IsFinite(treeGeometry.HitY) ||
+                 treeGeometry.LayoutRevision < 0)))
+            return new TestingObservation("invalid", Detail: "The TreeView row identity, path or geometry is malformed.")
+                { TreeViewActionProtocol = TestingProtocol.TreeViewActionProtocolName };
+        if (request.TreeViewActionTarget is not null && request.TreeViewActionProtocol is null)
+            return new TestingObservation("invalid", Detail: "A TreeView row target requires its action protocol.");
+        if (request.TabActionTarget is not null && request.TabActionProtocol is null)
+            return new TestingObservation("invalid", Detail: "A TabView action target requires the TabView action protocol.");
+        if (request.TabActionTarget is { } tabAction &&
+            (tabAction.OwnerIdentity <= 0 || tabAction.OwnerAttachment <= 0 || tabAction.StructureRevision < 0 ||
+             tabAction.Action is not ("select" or "add" or "close") || tabAction.ButtonIdentity <= 0 || tabAction.ButtonAttachment <= 0 ||
+             !double.IsFinite(tabAction.X) || !double.IsFinite(tabAction.Y) ||
+             !double.IsFinite(tabAction.ExpectedGeometry.Left) || !double.IsFinite(tabAction.ExpectedGeometry.Top) ||
+             !double.IsFinite(tabAction.ExpectedGeometry.Width) || tabAction.ExpectedGeometry.Width <= 0 ||
+             !double.IsFinite(tabAction.ExpectedGeometry.Height) || tabAction.ExpectedGeometry.Height <= 0 ||
+             !double.IsFinite(tabAction.ExpectedGeometry.ClipLeft) || !double.IsFinite(tabAction.ExpectedGeometry.ClipTop) ||
+             !double.IsFinite(tabAction.ExpectedGeometry.ClipWidth) || tabAction.ExpectedGeometry.ClipWidth <= 0 ||
+             !double.IsFinite(tabAction.ExpectedGeometry.ClipHeight) || tabAction.ExpectedGeometry.ClipHeight <= 0 ||
+             !double.IsFinite(tabAction.ExpectedGeometry.HitX) || !double.IsFinite(tabAction.ExpectedGeometry.HitY) ||
+             tabAction.ExpectedGeometry.LayoutRevision < 0 ||
+             tabAction.Action == "add" && (tabAction.Index != -1 || tabAction.PageIdentity != 0 || tabAction.PageAttachment != 0) ||
+             tabAction.Action is "select" or "close" &&
+                 (tabAction.Index < 0 || tabAction.PageIdentity <= 0 || tabAction.PageAttachment <= 0)))
+            return new TestingObservation("invalid", Detail: "The TabView action identity or geometry is malformed.");
+        bool requestingDataGrid = request.DataGridProtocol is not null;
+        if (request.DataGridProtocol is { } dataGridProtocol && dataGridProtocol != TestingProtocol.DataGridProtocolName)
+            return new TestingObservation("unsupported", Detail: "The requested DataGrid protocol is unsupported.");
+        if (requestingDataGrid && (request.Id is null || request.MenuProtocol is not null ||
+            request.TextStateProtocol is not null || request.TabStateProtocol is not null || request.DialogPart is not null))
+            return new TestingObservation("invalid", Detail: "DataGrid observation requires one ordinary element ID and no other typed state or menu fields.");
+        if (request.DataGridActionTarget is not null && !requestingDataGrid)
+            return new TestingObservation("invalid", Detail: "A DataGrid cell action requires the DataGrid protocol.");
+        if (request.ReadKeyboardFacts && (!requestingDataGrid || request.Id is null ||
+            request.DataGridActionTarget is not null || request.DataGridLookup is not null ||
+            request.DataGridCells is not { Count: 1 } || request.DialogToken is not null || request.DialogProtocol is not null))
+            return new TestingObservation("invalid", Detail: "Keyboard facts require an ordinary single-cell DataGrid state observation.");
+        if (!requestingDataGrid && (request.DataGridLookup is not null || request.DataGridCells is not null))
+            return new TestingObservation("invalid", Detail: "DataGrid lookup and cell fields require the DataGrid protocol.");
+        if (request.DataGridActionTarget is not null && (request.DataGridLookup is not null || request.DataGridCells is { Count: > 0 }))
+            return new TestingObservation("invalid", Detail: "A DataGrid action cannot be combined with lookup or requested-cell fields.");
+        if (request.DataGridCells is { Count: > TestingProtocol.MaximumDataGridCells })
+            return new TestingObservation("overflow", Detail: "The requested DataGrid cell count exceeds its observation limit.");
+        if (request.DataGridLookup is { } gridLookup &&
+            (gridLookup.KeyHeader is null || gridLookup.DestinationHeader is null || gridLookup.ExactValue is null ||
+             gridLookup.KeyHeader.Length > TestingProtocol.MaximumDataGridTextLength ||
+             gridLookup.DestinationHeader.Length > TestingProtocol.MaximumDataGridTextLength ||
+             gridLookup.ExactValue.Length > TestingProtocol.MaximumDataGridTextLength))
+            return new TestingObservation("invalid", Detail: "The DataGrid lookup text exceeds its per-value limit.");
+        if (request.DataGridActionTarget is { } gridAction &&
+            (gridAction.GridIdentity <= 0 || gridAction.GridAttachment <= 0 || gridAction.RowGeneration < 0 ||
+             gridAction.RowIdentity <= 0 || gridAction.Column < 0 || string.IsNullOrEmpty(gridAction.Header) ||
+             gridAction.Header.Length > TestingProtocol.MaximumDataGridTextLength))
+            return new TestingObservation("invalid", Detail: "The DataGrid action identity is malformed.");
+        if (request.AfterInputSequence is < 0)
+            return new TestingObservation("invalid", Detail: "The input receipt cursor must be non-negative.");
+
+        return null;
+    }
+
+    internal static TestingObservation? ValidateCalendarRequest(TestingRequest request)
+    {
+        if (request.CalendarDateKeyTarget is { } calendarKey &&
+            (request.CalendarDateProtocol != TestingProtocol.CalendarDateProtocolName || request.Id is null ||
+             request.X.HasValue || request.Y.HasValue || request.CalendarDateTarget is null ||
+             calendarKey.Locator != request.CalendarDateTarget || calendarKey.Key is not ("Down" or "Escape")))
+            return new TestingObservation("invalid", Detail: "Calendar and DatePicker state requires one ordinary runtime ID and no other typed protocol or dialog scope.")
+                { CalendarDateProtocol = TestingProtocol.CalendarDateProtocolName };
+
+        if (request.CalendarDateProtocol is not null &&
+            (request.CalendarDateProtocol != TestingProtocol.CalendarDateProtocolName || request.Id is null ||
+             request.X.HasValue && request.CalendarDateTarget is null ||
+             request.MenuProtocol is not null || request.TextStateProtocol is not null || request.ControlStateProtocol is not null ||
+             request.TextEditorScrollProtocol is not null || request.TextEditorHighlightingProtocol is not null ||
+             request.TabStateProtocol is not null || request.DataGridProtocol is not null || request.ComboBoxPopupProtocol is not null ||
+             request.ComboBoxDisclosureProtocol is not null || request.TabActionProtocol is not null || request.TabActionTarget is not null ||
+             request.DataGridActionTarget is not null || request.DataGridLookup is not null || request.DataGridCells is not null ||
+             request.SliderActionTarget is not null || request.ComboBoxPopupActionTarget is not null ||
+             request.ComboBoxPopupKeyTarget is not null || request.ComboBoxPopupLabel is not null ||
+             request.ComboBoxDisclosureTarget is not null || request.TextEditorHighlightingPositions is not null ||
+             request.TextEditorScrollContinuation is not null || request.TextEditorSelectionContinuation is not null ||
+             request.ReadKeyboardFacts || request.MenuActionTarget is not null || request.AfterInputSequence is not null ||
+             request.DialogToken is not null || request.DialogProtocol is not null || request.DialogRole is not null ||
+             request.DialogTitle is not null || request.DialogPart is not null || request.DialogLabel is not null ||
+             request.DialogPartIdentity is not null))
+            return new TestingObservation("invalid", Detail: "Calendar and DatePicker state requires one ordinary runtime ID and no other typed protocol or dialog scope.")
+                { CalendarDateProtocol = TestingProtocol.CalendarDateProtocolName };
+
+        if (request.CalendarDateTarget is { } date &&
+            (request.CalendarDateProtocol != TestingProtocol.CalendarDateProtocolName || request.Id is null ||
+             date.OwnerIdentity <= 0 || date.OwnerAttachment <= 0 || date.PopupGeneration is <= 0 || date.MappingRevision < 0 ||
+             string.IsNullOrEmpty(date.WindowId) || date.WindowId.Length > 512 ||
+             !IsCanonicalDate(date.DisplayMonth) || !IsCanonicalDate(date.Date) ||
+             DateOnly.ParseExact(date.DisplayMonth, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture).Day != 1))
+            return new TestingObservation("invalid", Detail: "Calendar date locator requires a complete exact owner, popup and current month mapping.")
+                { CalendarDateProtocol = TestingProtocol.CalendarDateProtocolName };
+
+        return null;
+    }
+
+    private static bool IsCanonicalDate(string value) =>
+        DateOnly.TryParseExact(value, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.None, out DateOnly parsed) &&
+        parsed.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) == value;
     internal sealed class Connection(UiWindow window, UiPostHandle posts) : IDisposable
     {
         private const int MaximumRetiredDialogBindings = 16;
@@ -302,6 +645,7 @@ public static class GubbTestHost
                 request.MenuActionTarget is not null || request.TextStateProtocol is not null ||
                 request.TextEditorScrollProtocol is not null ||
                 request.TabStateProtocol is not null || request.AfterInputSequence.HasValue ||
+                request.CalendarDateKeyTarget is not null ||
                 request.DialogPart is not null || request.DialogLabel is not null || request.DialogPartIdentity is not null)
                 return DialogReply("invalid", "A dialog wait requires the supported protocol, role and exact title.");
             if (!Enum.TryParse(request.DialogRole, ignoreCase: false, out OwnerModalTestingRole expectedRole) ||
@@ -435,6 +779,8 @@ public static class GubbTestHost
                 return caption with { DialogToken = binding.Token, DialogRole = binding.Role, DialogProtocol = "gubb-dialog-v1" };
             }
 
+            if (ValidateCalendarRequest(request) is { } calendarRequestError)
+                return ScopedReply(binding, calendarRequestError.Status, calendarRequestError.Detail);
             TestingDialogPartLookup? partLookup = null;
             if (request.DialogPart is not null)
             {

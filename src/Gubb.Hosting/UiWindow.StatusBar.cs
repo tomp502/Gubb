@@ -52,23 +52,11 @@ public sealed partial class UiWindow
         {
             StatusBar? original = _statusBar;
             long moveGeneration = ++_statusBarGeneration;
-            original.SetHostingLayout(edge is UiStatusBarEdge.Left or UiStatusBarEdge.Right,
-                edge == UiStatusBarEdge.Bottom,
-                edge == UiStatusBarEdge.Top, edge == UiStatusBarEdge.Right, edge == UiStatusBarEdge.Left);
+            SetStatusBarHostingLayout(original, edge);
             _statusBarEdge = edge;
             _statusBarThickness = effectiveThickness;
-            _native?.PrepareWindowMinimumContentSizeChange();
-            if (_state != UiWindowState.Open || moveGeneration != _statusBarGeneration ||
-                !ReferenceEquals(_statusBar, original) || _statusBarEdge != edge || _statusBarThickness != effectiveThickness)
-                return original;
-            OnGeometryChanged();
-            if (_state == UiWindowState.Open && moveGeneration == _statusBarGeneration &&
-                ReferenceEquals(_statusBar, original) && _statusBarEdge == edge && _statusBarThickness == effectiveThickness)
-            {
-                _native?.NotifyHostedChildGeometryChanged();
-                _native?.Invalidate();
-            }
-            return original;
+            return CompleteStatusBarGeometryChange(original, original, edge, effectiveThickness, moveGeneration,
+                requireNative: false);
         }
         UiRoot? nextRoot = null;
         ControlCoordinator? nextCoordinator = null;
@@ -77,9 +65,7 @@ public sealed partial class UiWindow
             var root = new UiRoot();
             try
             {
-                statusBar.SetHostingLayout(edge is UiStatusBarEdge.Left or UiStatusBarEdge.Right,
-                    edge == UiStatusBarEdge.Bottom,
-                    edge == UiStatusBarEdge.Top, edge == UiStatusBarEdge.Right, edge == UiStatusBarEdge.Left);
+                SetStatusBarHostingLayout(statusBar, edge);
                 root.SetStyleSheets(Content.Root.StyleSheets);
                 root.SetInheritedThemeStyleSheets(Content.Root.ThemeStyleSheets);
                 root.AddChild(statusBar);
@@ -140,23 +126,39 @@ public sealed partial class UiWindow
             _context.CaptureFailure(failure);
             throw failure;
         }
-        if (_state == UiWindowState.Open && generation == _statusBarGeneration &&
-            ReferenceEquals(_statusBar, statusBar) && _native is not null)
-        {
-            _native.PrepareWindowMinimumContentSizeChange();
-            if (_state != UiWindowState.Open || generation != _statusBarGeneration ||
-                !ReferenceEquals(_statusBar, statusBar) || _statusBarEdge != effectiveEdge || _statusBarThickness != effectiveThickness)
-                return previous;
-            OnGeometryChanged();
-            if (_state == UiWindowState.Open && generation == _statusBarGeneration &&
-                ReferenceEquals(_statusBar, statusBar) && _statusBarEdge == effectiveEdge && _statusBarThickness == effectiveThickness)
-            {
-                _native?.NotifyHostedChildGeometryChanged();
-                _native?.Invalidate();
-            }
-        }
+        return CompleteStatusBarGeometryChange(previous, statusBar, effectiveEdge, effectiveThickness, generation,
+            requireNative: true);
+    }
+
+    private StatusBar? CompleteStatusBarGeometryChange(StatusBar? previous, StatusBar? expectedBar,
+        UiStatusBarEdge expectedEdge, double? expectedThickness, long generation, bool requireNative)
+    {
+        IUiNativeWindow? native = _native;
+        if (!IsCurrentStatusBarChange(expectedBar, expectedEdge, expectedThickness, generation) ||
+            requireNative && native is null) return previous;
+        native?.PrepareWindowMinimumContentSizeChange();
+        if (!IsCurrentStatusBarChange(expectedBar, expectedEdge, expectedThickness, generation) ||
+            !ReferenceEquals(_native, native)) return previous;
+        OnGeometryChanged();
+        if (!IsCurrentStatusBarChange(expectedBar, expectedEdge, expectedThickness, generation) ||
+            !ReferenceEquals(_native, native)) return previous;
+        native?.NotifyHostedChildGeometryChanged();
+        if (!IsCurrentStatusBarChange(expectedBar, expectedEdge, expectedThickness, generation) ||
+            !ReferenceEquals(_native, native)) return previous;
+        native?.Invalidate();
         return previous;
     }
+
+    private bool IsCurrentStatusBarChange(StatusBar? expectedBar, UiStatusBarEdge expectedEdge,
+        double? expectedThickness, long generation) =>
+        _state == UiWindowState.Open && generation == _statusBarGeneration &&
+        ReferenceEquals(_statusBar, expectedBar) && _statusBarEdge == expectedEdge &&
+        _statusBarThickness == expectedThickness;
+
+    private static void SetStatusBarHostingLayout(StatusBar bar, UiStatusBarEdge edge) =>
+        bar.SetHostingLayout(edge is UiStatusBarEdge.Left or UiStatusBarEdge.Right,
+            edge == UiStatusBarEdge.Bottom, edge == UiStatusBarEdge.Top,
+            edge == UiStatusBarEdge.Right, edge == UiStatusBarEdge.Left);
 
     private static double? AddReservation(double? configured, double? band, string name)
     {
@@ -278,8 +280,7 @@ public sealed partial class UiWindow
             !ReferenceEquals(_statusBarCoordinator, coordinator) || !ReferenceEquals(_geometry, geometry) ||
             geometry.StatusBarThickness <= 0 || bar.IsDisposed || !ReferenceEquals(bar.Parent, root) || root.IsDisposed)
             return false;
-        bool drawable = coordinator.TryGetDisplayPlacement(bar, out LogicalBounds bounds, out LogicalBounds clip,
-            completedLayoutOnly: true) && IntersectsWithArea(bounds, clip);
+        bool drawable = coordinator.TryGetDisplayPlacement(bar, out _, out _, completedLayoutOnly: true);
         return drawable && _state == UiWindowState.Open && generation == _statusBarGeneration &&
             ReferenceEquals(_statusBar, bar) && ReferenceEquals(_statusBarRoot, root) &&
             ReferenceEquals(_statusBarCoordinator, coordinator) && ReferenceEquals(_geometry, geometry);
@@ -292,25 +293,8 @@ public sealed partial class UiWindow
         UiRoot? root = _statusBarRoot;
         UiGeometrySnapshot? geometry = _geometry;
         long generation = _statusBarGeneration;
-        if (_state != UiWindowState.Open || bar is null || coordinator is null || root is null ||
-            geometry is null || geometry.StatusBarThickness <= 0 || generation != _statusBarGeneration ||
-            !ReferenceEquals(_statusBar, bar) || !ReferenceEquals(_statusBarRoot, root) ||
-            !ReferenceEquals(_statusBarCoordinator, coordinator) || !ReferenceEquals(_geometry, geometry) ||
-            bar.IsDisposed || root.IsDisposed || !ReferenceEquals(bar.Parent, root))
-            return false;
-        if (!coordinator.HasActiveTransitions) return false;
-        bool drawable = coordinator.TryGetDisplayPlacement(bar, out LogicalBounds bounds, out LogicalBounds clip,
-            completedLayoutOnly: true) && IntersectsWithArea(bounds, clip);
-        return drawable && _state == UiWindowState.Open && generation == _statusBarGeneration &&
-            ReferenceEquals(_statusBar, bar) && ReferenceEquals(_statusBarRoot, root) &&
-            ReferenceEquals(_statusBarCoordinator, coordinator) && ReferenceEquals(_geometry, geometry) &&
-            !bar.IsDisposed && !root.IsDisposed && ReferenceEquals(bar.Parent, root) && coordinator.HasActiveTransitions;
-    }
-
-    private static bool IntersectsWithArea(LogicalBounds first, LogicalBounds second)
-    {
-        LogicalBounds intersection = first.Intersect(second);
-        return intersection.Width > 0 && intersection.Height > 0;
+        return bar is not null && coordinator is not null && root is not null && geometry is not null &&
+            coordinator.HasActiveTransitions && IsCurrentStatusBarCapture(bar, root, coordinator, generation, geometry);
     }
 
     private sealed class StatusBarCompositeFrame(ControlFrame content, ControlFrame band, UiGeometrySnapshot geometry)

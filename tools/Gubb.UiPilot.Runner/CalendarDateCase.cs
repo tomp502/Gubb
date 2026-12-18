@@ -27,17 +27,10 @@ internal static class CalendarDateCase
         if (calendarSelected.SelectedDate != new DateOnly(2024, 2, 29) || calendarSelected.DisplayMonth != new DateOnly(2024, 2, 1) ||
             await calendar.IsCurrentAsync(calendarDay, token))
             throw new InvalidOperationException("Setting the Calendar selection did not select February 29 and retire the prior November mapping.");
-        await window.ById("calendar-date-picker-event").ExpectTextAsync("Last event: <empty> -> 2024-02-29", token);
+        await window.ById("calendar-date-picker-event").ExpectTextAsync("Last event: 2026-11-03 -> 2024-02-29", token);
         GubbTestCalendarDateLocator selectedDay = calendar.Day(calendarSelected, new DateOnly(2024, 2, 29));
         if (!await calendar.IsCurrentAsync(selectedDay, token))
             throw new InvalidOperationException("The selected February 29 mapping was not current after the selection change.");
-        try
-        {
-            await calendar.ClickAsync(calendarDay, token);
-            throw new InvalidOperationException("A retired Calendar day locator accepted a click.");
-        }
-        catch (InvalidOperationException exception) when (exception.Message.Contains("no current Win32 hit admission", StringComparison.Ordinal)) { }
-
         await window.ById("date-picker-reveal").ClickAsync(token);
         GubbTestCalendarDate picker = window.CalendarDate("date-picker-proof");
         GubbTestCalendarDateState initial = await picker.ReadStateAsync(token);

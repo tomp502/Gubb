@@ -987,6 +987,10 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
             freshWindow.InputBlocked && locator.PopupGeneration is null ||
             !SameGeometry(initialWindow, freshWindow) || geometry != freshGeometry)
             throw new InvalidOperationException("The exact Calendar date changed while foreground was being established.");
+        double? previousPointerX = locator.PopupGeneration is null
+            ? freshWindow.PointerX : fresh.CalendarDateAdmission?.PointerX;
+        double? previousPointerY = locator.PopupGeneration is null
+            ? freshWindow.PointerY : fresh.CalendarDateAdmission?.PointerY;
 
         double visibleLeft = Math.Max(geometry.Left, geometry.ClipLeft);
         double visibleTop = Math.Max(geometry.Top, geometry.ClipTop);
@@ -1006,16 +1010,31 @@ internal sealed partial class Win32GubbTestSession(Stream pipe, uint processId, 
         }
 
         Update(attempt, step => step with { Phase = "recheck exact Calendar date hit" });
-        Win32TestDesktop.VerifyForeground(targetWindow, processId);
-        TestingObservation exact = await ObserveCalendarDateAsync(locator, point.LogicalX, point.LogicalY, attempt, token)
-            .ConfigureAwait(false);
-        if (exact is not { Status: "ok", Window: { } current,
-            CalendarDateAdmission: { Admitted: true, Hit: true, Geometry: { } currentGeometry } } ||
-            current.InputBlocked && locator.PopupGeneration is null ||
-            current.Handle != targetWindow.ToInt64() || current.Host != "Win32" ||
-            !SameGeometry(freshWindow, current) || currentGeometry != geometry ||
-            exact.CalendarDateAdmission?.PointerX != point.LogicalX || exact.CalendarDateAdmission?.PointerY != point.LogicalY)
-            throw new InvalidOperationException($"The exact Calendar date hit changed before native click insertion (status={CleanNullable(exact.Status) ?? "unavailable"}). {CleanNullable(exact.CalendarDateAdmission?.Refusal ?? exact.Detail)}");
+        TestingObservation exact;
+        TestingWindow current;
+        while (true)
+        {
+            VerifyCanSendInput(token);
+            if (TargetWindow(null) != targetWindow)
+                throw new InvalidOperationException("The selected Win32 window changed before Calendar hit acknowledgement.");
+            Win32TestDesktop.VerifyForeground(targetWindow, processId);
+            Win32TestDesktop.VerifyPointerAt(targetWindow, processId, point.Screen);
+            exact = await ObserveCalendarDateAsync(locator, point.LogicalX, point.LogicalY, attempt, token)
+                .ConfigureAwait(false);
+            if (exact is not { Status: "ok", Window: { } observed,
+                CalendarDateAdmission: { Admitted: true, Hit: true, Geometry: { } currentGeometry } admission } ||
+                observed.InputBlocked && locator.PopupGeneration is null ||
+                observed.Handle != targetWindow.ToInt64() || observed.Host != "Win32" ||
+                !SameGeometry(freshWindow, observed) || currentGeometry != geometry)
+                throw new InvalidOperationException($"The exact Calendar date hit changed before native click insertion (status={CleanNullable(exact.Status) ?? "unavailable"}). {CleanNullable(exact.CalendarDateAdmission?.Refusal ?? exact.Detail)}");
+
+            current = observed;
+            if (admission.PointerX == point.LogicalX && admission.PointerY == point.LogicalY)
+                break;
+            if (admission.PointerX != previousPointerX || admission.PointerY != previousPointerY)
+                throw new InvalidOperationException($"Calendar pointer acknowledgement changed unexpectedly: old={previousPointerX?.ToString("R") ?? "unknown"},{previousPointerY?.ToString("R") ?? "unknown"}; requested={point.LogicalX:R},{point.LogicalY:R}; observed={admission.PointerX?.ToString("R") ?? "unknown"},{admission.PointerY?.ToString("R") ?? "unknown"}.");
+            await Task.Delay(ObservationInterval, token).ConfigureAwait(false);
+        }
 
         lock (InputGate)
         {

@@ -30,7 +30,6 @@ public partial class DatePicker : UiElement
     private DateOnly _minimumDate = DateOnly.MinValue, _maximumDate = DateOnly.MaxValue;
     private long _revision, _selectedDateRevision, _operation, _registration, _enabledTraversal;
     private PointerPress? _pointerPress;
-    private long _pointerPressIdentity;
     private Action? _cancel;
     private EventHandler<CalendarSelectionChangedEventArgs>? _selectionChanged;
 
@@ -188,7 +187,8 @@ public partial class DatePicker : UiElement
             !coordinator.IsCurrentKeyboardTargetForOwner(focused, focused.AttachmentVersion) ||
             !OwnsDropDownKeyboardTarget(focused)) return false;
         if (!coordinator.InputOwnerIsNone || coordinator.SemanticInvocationIsActive) return true;
-        return OwnsDropDownKeyboardTarget(focused) && ClearSelectionFromKeyboard(repeat: false);
+        SelectedDate = null;
+        return true;
     }
     internal override bool IsCurrentDropDownOpenRequest(DropDownOpenRequest request) =>
         ReferenceEquals(request.Owner, this) && IsCurrentOpeningRequest(request.AttachmentVersion,
@@ -227,22 +227,22 @@ public partial class DatePicker : UiElement
     internal override bool IsOwnedButtonEnabled(Button button) => OwnsInputPart(button) && IsEnabled;
     internal override bool IsOwnedButtonSemanticallyActivatable(Button button) => OwnsInputPart(button);
 
-    internal sealed record PointerPress(long Identity, DatePicker Owner, Button Part, long OwnerAttachment,
+    internal sealed record PointerPress(DatePicker Owner, Button Part, long OwnerAttachment,
         long OwnerDisableRevision, long PartAttachment, long ValueRevision, long FocusRevision, long InteractionGeneration,
-        ControlCoordinator? Coordinator = null)
+        ControlCoordinator Coordinator)
     {
         internal bool RetiredRootFactsCurrent { get; set; }
     }
 
-    internal PointerPress? CapturePointerAdmission(Button part)
+    internal PointerPress? CapturePointerAdmission(Button part, ControlCoordinator coordinator)
     {
         if (!OwnsInputPart(part) || !IsEnabled || !part.IsEnabled) return null;
-        return new PointerPress(0, this, part, AttachmentVersion, DisableRevision,
-            part.AttachmentVersion, _revision, 0, 0);
+        return new PointerPress(this, part, AttachmentVersion, DisableRevision,
+            part.AttachmentVersion, _revision, 0, 0, coordinator);
     }
 
     internal bool IsCurrentPointerAdmission(PointerPress press) =>
-        ReferenceEquals(press.Owner, this) && press.Identity == 0 && !IsDisposed && IsEnabled && PartsAlive &&
+        ReferenceEquals(press.Owner, this) && !IsDisposed && IsEnabled && PartsAlive &&
         AttachmentVersion == press.OwnerAttachment && DisableRevision == press.OwnerDisableRevision && _revision == press.ValueRevision &&
         OwnsInputPart(press.Part) && press.Part.AttachmentVersion == press.PartAttachment && press.Part.IsEnabled;
 
@@ -250,8 +250,7 @@ public partial class DatePicker : UiElement
         OwnedButtonPressStart admission)
     {
         if (!admission.Pointer || admission.Coordinator is null) return OwnedButtonStartAdmission.Accept();
-        return OwnedButtonStartAdmission.Accept(CapturePointerAdmission(button) is { } capture
-            ? capture with { Coordinator = admission.Coordinator } : null);
+        return OwnedButtonStartAdmission.Accept(CapturePointerAdmission(button, admission.Coordinator));
     }
 
     internal override bool IsOwnedButtonStartStateCurrent(Button button, object admission) =>
@@ -260,9 +259,7 @@ public partial class DatePicker : UiElement
     internal PointerPress? BeginPointerPress(PointerPress admission, long focusRevision, long interactionGeneration)
     {
         if (!IsCurrentPointerAdmission(admission)) return null;
-        long identity = unchecked(++_pointerPressIdentity);
-        if (identity == 0) identity = unchecked(++_pointerPressIdentity);
-        return _pointerPress = admission with { Identity = identity, FocusRevision = focusRevision, InteractionGeneration = interactionGeneration };
+        return _pointerPress = admission with { FocusRevision = focusRevision, InteractionGeneration = interactionGeneration };
     }
 
     internal override object? BeginOwnedButtonPress(Button button, long identity, OwnedButtonPressStart start)
@@ -273,11 +270,7 @@ public partial class DatePicker : UiElement
         ControlCoordinator.MenuInputState rootState = coordinator.CaptureMenuInputState();
         if (rootState.InputRevision != start.InputRevision || rootState.FocusRevision != start.FocusRevision ||
             rootState.InteractionGeneration != start.InteractionGeneration || rootState.KeyboardFocused != start.KeyboardFocused) return null;
-        PointerPress? press = BeginPointerPress(admission, start.FocusRevision, start.InteractionGeneration);
-        if (press is null) return null;
-        press = press with { Coordinator = coordinator };
-        _pointerPress = press;
-        return press;
+        return BeginPointerPress(admission, start.FocusRevision, start.InteractionGeneration);
     }
 
     internal override object? CaptureOwnedButtonReleaseState(Button button, long identity, object receipt) =>
@@ -288,7 +281,7 @@ public partial class DatePicker : UiElement
         receipt is PointerPress press && press.InteractionGeneration == identity && ReferenceEquals(press.Part, button) &&
         (press.RetiredRootFactsCurrent
             ? IsCurrentPointerPressFactsCurrent(press)
-            : IsCurrentPointerRoot(press, active: true) && IsCurrentPointerPress(press, rootCurrent: true));
+            : IsCurrentPointerRoot(press) && IsCurrentPointerPress(press));
 
     internal override void ClearOwnedButtonPress(Button button, long identity, object receipt)
     {
@@ -300,8 +293,8 @@ public partial class DatePicker : UiElement
     {
         if (receipt is not PointerPress press || press.InteractionGeneration != identity || !ReferenceEquals(press.Part, button) ||
             !ReferenceEquals(_pointerPress, press)) return;
-        press.RetiredRootFactsCurrent = IsCurrentPointerRoot(press, active: true) &&
-            IsCurrentPointerPress(press, rootCurrent: true) && IsCurrentPointerPressFactsCurrent(press);
+        press.RetiredRootFactsCurrent = IsCurrentPointerRoot(press) && IsCurrentPointerPress(press) &&
+            IsCurrentPointerPressFactsCurrent(press);
         RetirePointerPress(press);
     }
 
@@ -310,18 +303,17 @@ public partial class DatePicker : UiElement
         AttachmentVersion == press.OwnerAttachment && DisableRevision == press.OwnerDisableRevision &&
         _revision == press.ValueRevision && CanReleasePointerPart(press);
 
-    private static bool IsCurrentPointerRoot(PointerPress press, bool active)
+    private static bool IsCurrentPointerRoot(PointerPress press)
     {
-        if (press.Coordinator is not { } coordinator) return false;
-        ControlCoordinator.MenuInputState state = coordinator.CaptureMenuInputState();
+        ControlCoordinator.MenuInputState state = press.Coordinator.CaptureMenuInputState();
         return state.KeyboardFocused && ReferenceEquals(state.Focus, press.Part) &&
             state.FocusAttachment == press.PartAttachment && state.FocusRevision == press.FocusRevision &&
             state.InteractionGeneration == press.InteractionGeneration &&
-            (!active || state.InputOwnerValue == (int)ControlCoordinator.InputOwner.Mouse &&
-                ReferenceEquals(state.ActiveControl, press.Part) && state.ActiveAttachment == press.PartAttachment);
+            state.InputOwnerValue == (int)ControlCoordinator.InputOwner.Mouse &&
+            ReferenceEquals(state.ActiveControl, press.Part) && state.ActiveAttachment == press.PartAttachment;
     }
 
-    internal bool IsCurrentPointerPress(PointerPress press, bool rootCurrent) => rootCurrent &&
+    internal bool IsCurrentPointerPress(PointerPress press) =>
         ReferenceEquals(press.Owner, this) && ReferenceEquals(_pointerPress, press) && !IsDisposed && IsEnabled && PartsAlive &&
         AttachmentVersion == press.OwnerAttachment && DisableRevision == press.OwnerDisableRevision && _revision == press.ValueRevision &&
         OwnsInputPart(press.Part) && press.Part.AttachmentVersion == press.PartAttachment && press.Part.IsEnabled;
@@ -337,12 +329,10 @@ public partial class DatePicker : UiElement
         !IsDisposed && IsEnabled && PartsAlive && AttachmentVersion == attachment && _revision == valueRevision &&
         _button is not null && ReferenceEquals(focusTarget, _button) && OwnsInputPart(_button);
 
-    internal bool CanActivatePointerPress(PointerPress press) => IsCurrentPointerPress(press, rootCurrent: true);
-
     internal DropDownOpenRequest? PreparePointerOpenRequest(PointerPress press, ControlCoordinator coordinator,
         LogicalBounds bounds, LogicalBounds clip, long focusRevision)
     {
-        if (!IsCurrentPointerPress(press, rootCurrent: true)) return null;
+        if (!IsCurrentPointerPress(press)) return null;
         DropDownOpenRequest request = new(this, _button!, coordinator, DropDownInvocation.Pointer, bounds, clip, focusRevision);
         bool transferred = false;
         try
@@ -370,18 +360,6 @@ public partial class DatePicker : UiElement
         receipt is PointerPress press && press.InteractionGeneration == identity && ReferenceEquals(press.Part, button) &&
         ReferenceEquals(press.Coordinator, coordinator) && IsOwnedButtonPressCurrent(button, identity, press)
             ? PreparePointerOpenRequest(press, coordinator, anchorBounds, anchorClip, focusRevision) : null;
-
-    internal override bool ReleaseOwnedButtonBeforePathCleanup(Button button, long identity, object receipt,
-        ControlCoordinator root, ControlCoordinator.OwnedControlInputRetirement retirement) => false;
-
-    internal override void CompleteOwnedButtonPress(ControlCoordinator root, Button button, long identity,
-        object releaseSnapshot, object? releaseEligibility, bool activate, Func<bool> activationCurrent,
-        ControlCoordinator.InputOwner owner, long attachment, long focusRevision, long retiredInput,
-        long retiredInteraction, ControlCoordinator.DisableRevisionStamp? disableStamp,
-        double? releaseX, double? releaseY, bool checkMarkerReleased)
-    {
-        // Pointer dropdown activation is transferred after Button release; DatePicker does not dispatch Click.
-    }
 
     internal bool CanReleasePointerPart(PointerPress press) => ReferenceEquals(press.Owner, this) &&
         !press.Part.IsDisposed && ReferenceEquals(press.Part, _button) && press.Part.AttachmentVersion == press.PartAttachment &&
@@ -418,20 +396,13 @@ public partial class DatePicker : UiElement
         }
     }
 
-    internal bool ClearSelectionFromKeyboard(bool repeat)
-    {
-        VerifyUsable();
-        if (repeat) return true;
-        SelectedDate = null;
-        return true;
-    }
     internal bool PartsAlive => !IsDisposed && InternalChildren.Count == 1 &&
         (_button is not null && !_button.IsDisposed && _button.Parent == this && ReferenceEquals(InternalChildren[0], _button) ||
          _maskedEditor is not null && !_maskedEditor.IsDisposed && _maskedEditor.Parent == this && ReferenceEquals(InternalChildren[0], _maskedEditor));
     internal bool HasCompiledInitialDateState(DateOnly expected, bool requireFresh) => !IsDisposed && !OwnerThreadId.HasValue &&
         (!requireFresh || Parent is null && Tag == "date-picker" && Id is null && Classes.Count == 0 && InlineStyle.Declarations.Count == 0) &&
         _displayFormat is null && _initialDate == expected && _selectedDate == expected && _minimumDate == DateOnly.MinValue && _maximumDate == DateOnly.MaxValue &&
-        _revision == 0 && _operation == 0 && _registration == 0 && _enabledTraversal == 0 && _cancel is null && PartsAlive &&
+        _cancel is null && PartsAlive &&
         IsEnabled && !IsHovered && !IsFocused && !IsActive &&
         (_button is { } button && button.Caption == Format(expected, null) && button.IsEnabled && button.IsTabStop &&
             !button.IsPressed && !button.IsHovered && !button.IsFocused && !button.IsActive &&
@@ -442,16 +413,14 @@ public partial class DatePicker : UiElement
     internal long ValueRevision => _revision;
     internal long SelectedDateRevision => _selectedDateRevision;
     internal DateOnly OpeningDate => _selectedDate is { } selected ? Clamp(selected) : Clamp(_initialDate);
-    internal bool TryCommit(DateOnly date, long expectedRevision)
+    internal void Commit(DateOnly date, long expectedRevision)
     {
         VerifyUsable();
-        if (date < _minimumDate || date > _maximumDate) return false;
-        if (_revision != expectedRevision || !PartsAlive || HasDetachingNodeInSubtree()) return false;
-        if (_selectedDate == date) return true;
+        if (date < _minimumDate || date > _maximumDate) return;
+        if (_revision != expectedRevision || !PartsAlive || HasDetachingNodeInSubtree()) return;
+        if (_selectedDate == date) return;
         long op = unchecked(++_operation);
-        long attachment = AttachmentVersion;
         Publish(date, op);
-        return Current(op, _revision, attachment) && _selectedDate == date;
     }
     internal IDisposable RegisterPickerCancellation(Action cancel)
     {

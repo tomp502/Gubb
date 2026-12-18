@@ -337,6 +337,44 @@ public sealed class UiBindingTests
     }
 
     [Test]
+    public void Draft_binding_rechecks_malformed_formatted_notifications_and_preserves_draft_when_cancel_readback_is_invalid()
+    {
+        var model = new TextModel("valid");
+        var target = new TextBox();
+        using UiTextDraftBinding binding = BindDraftText(target, model);
+
+        model.SetWithoutNotification("bad\nvalue");
+        Assert.Throws<ArgumentException>(() => model.Raise(nameof(model.Value)));
+        Assert.Throws<ArgumentException>(() => model.Raise(nameof(model.Value)),
+            "A rejected raw value must not be recorded as the last accepted notification.");
+        Assert.That((target.Text, binding.Draft, binding.IsDirty, binding.HasConflict),
+            Is.EqualTo(("valid", "valid", false, false)));
+
+        model.SetWithoutNotification("corrected");
+        model.Raise(nameof(model.Value));
+        Assert.That((target.Text, binding.Draft), Is.EqualTo(("corrected", "corrected")));
+
+        target.Text = "unfinished draft";
+        model.SetWithoutNotification("bad\nreplacement");
+        model.Raise(nameof(model.Value));
+        Assert.That(binding.HasConflict, Is.True);
+        Assert.Throws<ArgumentException>(() => binding.Cancel());
+        Assert.That((target.Text, binding.Draft, binding.IsDirty, binding.HasConflict),
+            Is.EqualTo(("unfinished draft", "unfinished draft", true, true)));
+
+        model.SetWithoutNotification("recovered");
+        model.Raise(nameof(model.Value));
+        binding.Cancel();
+        Assert.That((target.Text, binding.Draft, binding.IsDirty, binding.HasConflict),
+            Is.EqualTo(("recovered", "recovered", false, false)));
+
+        target.Text = "submitted once";
+        Assert.That(binding.TryCommit(), Is.True);
+        Assert.That(binding.TryCommit(), Is.True);
+        Assert.That((model.Value, model.SetCount), Is.EqualTo(("submitted once", 1)));
+    }
+
+    [Test]
     public void Draft_text_validation_rejects_then_commits_canonical_readback_once()
     {
         var model = new TextModel("5");
